@@ -39,6 +39,26 @@ java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-sou
 
 归档缺失、事件格式或顺序无法证明、未审核 DDL 会停止推进并保留原断点，可从界面查看采集恢复情况。Oracle 切主、RAC、在线 redo、原生二进制 JSON、LOB、其他生成表达式及更多目标档案另行验收。[Oracle 活跃事务](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-TRANSACTION.html) · [PDB 世代](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-PDB_INCARNATION.html)
 
+### 需独立实库的采集档案
+
+| 档案 | 实库通过条件 |
+| --- | --- |
+| RAC 多 redo 线程 | 在不同实例提交互相交错的事务，逐线程验证归档覆盖及必要序号，横跨实例故障复核原持久化 SCN 和跨线程提交顺序。移除必需归档时应冻结断点。 |
+| Data Guard 切主 | 实际切换角色并中断旧主连接。由新主核对 DBID、PDB GUID、resetlogs 世代、归档覆盖及原 XID，再核对续传结果。发生历史分叉或必要日志缺失时保留故障前的断点。 |
+| BasicFiles、SecureFiles LOB 与 OSON | 在持有相应授权的环境验证可提供完整镜像的采集路径。XStream Out 是待验路径。覆盖长值可分段、局部修改、同一事务多次修改、回滚、删除、SQL NULL 和重放。逐条核对操作前后字节和事务位置。 |
+
+本地 Oracle Free 档案覆盖单实例和单 PDB。传统 LogMiner 在受测场景缺少可靠的 LOB 撤销内容及 OSON 镜像。对于两次连续更新，同一提交 SCN 的 Flashback 只能验证提交后的结果。XStream API 需按 Oracle GoldenGate 条款获得授权；具体类型和分段行为按实际版本验证。[Oracle 版本授权表](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html) · [Oracle LogMiner 限制](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html) · [Oracle XStream](https://docs.oracle.com/en/database/oracle/oracle-database/26/xstrm/introduction-to-xstream.html)
+
+本机无商业集群时，复用单 PDB 的真实数据库和两种独立故障模型。归档覆盖算法按线程核对 SCN 区间和归档序号，归档副本去重。双线程模型确认单线程恢复不能补另一线程的缺段，序号不连续或 SCN 有缺口时拒绝继续。当前运行配置仍要求单 redo 线程。连接切换模型用两个回环入口指向同一个 Oracle Free。同步进程保持运行，先断两条 JDBC 路由，再启用第二条路由，原 DBID、PDB 世代、快照及 SCN 谱系保持一致。运行夹具时追加 `--logminer --pipeline --source-endpoint-failover`。[Oracle JDBC 多入口](https://docs.oracle.com/en/database/oracle/oracle-database/26/jjdbc/data-sources-and-URLs.html) · [归档序号](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/archivelogRecordSpecifier.html) · [验收记录](../verification/README.md#oracle-archive-thread-coverage-and-jdbc-route-failover)
+
+Oracle 官方发布 `container-registry.oracle.com/database/rac:latest` 和 Oracle Linux 上的 Podman 部署指南，使用前需核对二进制条款与 RAC 授权。Data Guard 使用具备对应功能的数据库版本和主备配置。两条通往同一数据库的 JDBC 路由只覆盖连接切换，真实主备角色变化和多实例提交顺序仍各自验收。[Oracle RAC 容器](https://github.com/oracle/docker-images/tree/main/OracleDatabase/RAC/OracleRealApplicationClusters) · [Oracle 版本授权表](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html)
+
+#### 应用受控写入的全镜像日志
+
+在 Oracle Free 的本机档案中，受控写入程序在原业务事务内锁定行，读取旧值，执行业务写入，再写入有序镜像分片。镜像表使用当前 LogMiner 档案支持的标量和 `RAW`，Rivomesh 将这张表的全量和归档增量送到 PostgreSQL。BLOB 按字节保留，CLOB 转为 UTF-8，OSON 保留 JDBC 原始字节。每个值带摘要和分片序号，接收端可分别识别缺行、SQL NULL 和 JSON null。
+
+此档案适用于所有相关 DML 和 `DBMS_LOB` 局部写入都经过受控写入程序的应用。接收端按事件和列重组镜像。现有业务表的透明 LogMiner 采集仍按原预检限制。Oracle 文档列出局部 LOB 修改可能绕过表 DML 触发器的场景，因此夹具由执行修改的同一事务主动记全镜像。复现使用 `tests/oracle-source-probe.py --logminer --pipeline --managed-image-journal` 并提供应用包和 Oracle JDBC 驱动。[Oracle LOB 限制](https://docs.oracle.com/en/database/oracle/oracle-database/26/adlob/LOB-restrictions.html) · [夹具](../../tests/oracle/ManagedImageJournal.java)
+
 ### RAW 和 Redis Streams
 
 Oracle Free 23.26.4.0.0 可在同一个 V3 任务投递到 PostgreSQL 和 Redis Streams。添加 `REDIS_STREAMS` 目标，配置源 owner 到命名空间的映射和专用持久化 stream。PostgreSQL 把支持的 `RAW(1..2000)` 存为 `bytea`。Redis 的结构事件记录类型 `BYTES` 和声明的长度上限，行事件以 Base64 传递字节，SQL `NULL` 单独表示。快照通过 JDBC 读取 Flashback 字节，增量解析归档前后镜像中的 `HEXTORAW`。如果 LogMiner 将镜像拆成续行记录，任务会在原 SCN 暂停。 [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
@@ -47,11 +67,39 @@ Oracle Free 23.26.4.0.0 可在同一个 V3 任务投递到 PostgreSQL 和 Redis 
 
 夹具追加 `--clickhouse` 可同时验证 Oracle Free 到 ClickHouse 25.8.33.6、PostgreSQL 和 Redis Streams。ClickHouse 的全量、归档增量和重启续传保留 RAW 字节、SQL NULL 和无主键行重数。
 
+使用 `--logminer --pipeline --raw-values --rabbitmq` 验证 Oracle 到 RabbitMQ 4.1.4。夹具把 Flashback 快照和归档事务同时投递到 RabbitMQ 和 PostgreSQL，核对原 SCN 和 XID。单 Broker 使用原存储及入口重启后，Worker 从原 SCN 追平离线归档，原 AMQP 事件 ID 和快照 ID 保持一致。[实库验收](../verification/README.md#oracle-to-native-rabbitmq)
+
+使用 `--logminer --pipeline --raw-values --classic` 验证单节点 ActiveMQ Classic 5.19.12 KahaDB 和 PostgreSQL 并行订阅。只读 OpenWire 浏览器核对 Broker 重启前后的原 JMS ID 和消息字节摘要。Worker 从原 SCN 续传离线事务并保留原 XID、快照 ID、RAW 和无主键行镜像。[实库验收](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
+
+Oracle Free 到 RocketMQ 5.5.0 单同步主 Broker 也已通过实测。原生读取核对队列、CommitLog 偏移和消息字节。Broker 和 Worker 重启后从原 SCN 继续归档增量。复现参数为 `--logminer --pipeline --raw-values --rocketmq`。[实库验收](../verification/README.md#oracle-to-native-rocketmq)
+
+Oracle Free 23.26.4.0.0 的单 PDB 档案已覆盖当前 18 种已实现目标的全量、归档增量和原 SCN 续传。Pulsar 4.0.14 和 Artemis 2.57.0 强杀后用原存储恢复，各自保留原生位置、消息字节和 Flashback 快照。RAC、二进制 JSON 和完整 LOB 镜像仍待完善。[实库验收](../verification/README.md#oracle-to-native-pulsar-and-artemis)
+
 ### MySQL 目标
 
 `--mysql-target --raw-values` 夹具验证 Oracle Free 23.26.4.0.0 到 MySQL 8.4.13 的 Flashback、归档增量和原 SCN 续传。Oracle `DATE` 写入 MySQL `DATETIME(6)`，`RAW(n)` 写入 `VARBINARY(n)`。新建表使用 `utf8mb4_0900_bin`。已有 VARCHAR 主键也需要相同的二进制 NO PAD 排序规则，才能区分仅尾部空格不同的值。已有 RAW 目标列需使用足够宽的 VARBINARY。 [MySQL Unicode 排序规则](https://dev.mysql.com/doc/refman/8.4/en/charset-unicode-sets.html)
 
 先执行 **检查**。源 NUMBER 的小数位超过 30 时返回 `ORACLE_MYSQL_DECIMAL_SCALE_UNSUPPORTED`，需先评审类型映射，再启动建表。列、行及索引键宽仍受 InnoDB 限制。夹具核对 38 位 NUMBER、处于夏令时跳变区间的 DATE、SQL NULL、文本主键和 RAW 主键，重启后按原 SCN 应用停机期间的事务并核对全部快照 ID。 [MySQL DECIMAL 范围](https://dev.mysql.com/doc/refman/8.4/en/precision-math-decimal-characteristics.html) · [InnoDB 限制](https://dev.mysql.com/doc/refman/8.4/en/innodb-limits.html)
+
+### OceanBase MySQL 模式目标
+
+在 V3 向导选择 **Oracle** 源和 **OceanBase** 目标，将每个所选 Oracle owner 映射到同一个 MySQL 模式业务租户中的目标库。目标使用 `jdbc:mysql://` 和租户账号，例如 `rivomesh@business`。Oracle `DATE` 写入 `DATETIME(6)`，`RAW(n)` 写入 `VARBINARY(n)`。当前档案的 NUMBER 小数位上限为 30。 [OceanBase 配置](oceanbase-v3.md)
+
+启动前运行 **检查**。OceanBase 必须提供 `utf8mb4_0900_bin`，且能区别大小写、尾部空格和不同的 Unicode 编码。检查失败时返回 `OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED`。已有目标的文本主键须为采用该排序规则的 VARCHAR。使用 `--logminer --pipeline --raw-values --oceanbase-target` 复验 Flashback、归档增量和原 SCN 续传。 [实库夹具](../../tests/oracle-source-probe.py)
+
+Oracle Free 23.26.4.0.0 和 OceanBase CE 4.3.5.6 实测保留精确 `NUMBER(38,12)`、DATE 的时分秒、SQL NULL 及重复行重数。Controller 和 Worker 强制终止后，OceanBase 沿用原 SCN 和全部目标快照。租户使用 `lower_case_table_names=1`，物理表名显示为小写。 [验收记录](../verification/README.md#oracle-to-native-oceanbase)
+
+### openGauss A 模式目标
+
+在 V3 向导选择 **Oracle** 源和 **Gauss** 目标，将 Oracle owner 显式映射为 openGauss schema。目标配置使用 `product: GAUSS`、`jdbc:postgresql://` 和随包的 Gauss JDBC 驱动。检查要求目标为 openGauss A 模式数据库。商用分布式 GaussDB 的 Oracle 源接入需要多 CN/DN 实机验收。 [高斯索引策略](gaussdb-index-policy.md)
+
+Oracle `DATE` 写入无时区 `TIMESTAMP(6)`，`RAW(n)` 写入 `BYTEA`，精确 NUMBER 保留声明精度和小数位。新建表的文本主键使用 `VARCHAR COLLATE pg_catalog."C"`，区分尾部空格和大小写。已有表的文本主键需符合相同声明，否则返回 `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN`。本档案实测了主键和无主键行身份，Oracle 二级索引仍需人工评审。
+
+Oracle Free 23.26.4.0.0 到 openGauss 7.0.0-RC3 A 模式已验证 Flashback、归档增量和强制重启后的原 SCN 续传。实库覆盖 `NUMBER(38,12)`、SQL NULL、文本及 RAW 主键变更和无主键重复行。使用 `--logminer --pipeline --raw-values --gauss-target` 复验。 [实库夹具](../../tests/oracle-source-probe.py) · [验收记录](../verification/README.md#oracle-to-native-opengauss)
+
+### 南大通用 GBase 8c 目标
+
+实库档案使用 GBase 8c V6 S1.3.0B19 的 PG/UTF8 模式。逐个映射 Oracle owner 到目标 schema，在 V3 向导选择 **GBase 8c**，使用厂商 JDBC 驱动运行 **检查**。Oracle `DATE` 写为无时区时间戳，`RAW(n)` 写为 `BYTEA`，`NUMBER(38,12)` 保留精度，文本主键保留尾部空格。已核对文本和 RAW 主键变更、只删除一条无主键重复记录及强制重启后的原 SCN 续传。 [GBase 8c 目标档案](gbase8c-v3.md) · [验收记录](../verification/README.md#oracle-to-native-gbase-8c)
 
 ### 金仓目标
 
@@ -71,6 +119,24 @@ Oracle Free 23.26.4.0.0 到 Doris 4.1.3 单机目标与 PostgreSQL 的分发通�
 
 Oracle Free 23.26.4.0.0 到 Hive 4.0.1 内置 Derby Metastore 档案通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。ACID 视图保留精确 `NUMBER(38,12)`、Oracle DATE 本地日期时间文本、Base64 RAW 和 SQL NULL。文本与 RAW 主键变更已核对，无主键重复行删除一次后保留一行。夹具检查了重启前后的 Hive 原生回执与停机期间提交的事务。在 Oracle 实库夹具中加入 `--logminer --pipeline --hive-target --raw-values` 可复验。 [Hive 目标档案](hive-v3.md) · [验收记录](../verification/README.md#oracle-to-native-hive)
 
+### Kafka 和 Redis Streams 目标
+
+单 PDB 实库夹具将 Oracle Flashback 全量和归档事务同时投递到 Kafka 4.1.2、Redis Streams 7.4.2 和 PostgreSQL。事件保留 Oracle 表结构、提交 SCN、XID 及精确 RAW 行镜像。Controller 和 Worker 强制终止后，两种 broker 保留原快照标识和已有消息位置，并从原切点补发停机期间提交的事务。消费者独立维护业务处理进度，并按稳定事件 ID 去重。
+
+在 V3 向导中选择 **Oracle** 源和相应 broker 目标，逐个映射所选 owner 的事件命名空间。使用 `--logminer --pipeline --raw-values --kafka --redis` 复验。 [消息目标配置](messaging-v3.md) · [验收记录](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
+
+### NATS JetStream 目标
+
+`--logminer --pipeline --raw-values --jetstream` 实库夹具将 Oracle Free 23.26.4.0.0 同时同步到单节点 NATS 2.11.8 文件流和 PostgreSQL。事件保留 Oracle SCN、XID 和 RAW 行镜像。Controller 与 Worker 停止期间，Broker 在原卷重启，原消息序号和内容保持一致。Worker 启动后沿用原 SCN 和快照标识补发归档事务。 [消息目标配置](messaging-v3.md#nats-jetstream) · [验收记录](../verification/README.md#oracle-to-native-jetstream)
+
+### 原 Oracle 实例故障恢复
+
+实库夹具在同一监听入口使用 Oracle `SHUTDOWN ABORT` 和 `STARTUP`。故障期间
+保留已持久化 SCN、目标回执和快照。原 PDB 打开且新日志归档后，任务自动续传，
+并核对原 DBID 与 incarnation。另一次 Oracle Free 容器重启重新执行初始化，
+采集因此遇到 PDB DDL 暂停。此时按所记录的 SCN 审阅 DDL。RAC 和 Data Guard
+提升需独立验收。[实库验收](../verification/README.md#oracle-source-instance-abort-and-restart)
+
 ### 归档 DDL 评审
 
 所选 PDB 的归档 DDL 触发 `ORACLE_REDO_DDL_REQUIRES_PLAN` 后，在失败任务打开 **采集恢复**，也可以通过只读的 `GET /api/tasks/{id}/capture-recovery` 查询。报告绑定故障代次和末次持久化断点的哈希。`CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL` 对比会列出所选表的日志库结构版本、原定义摘要和当前可见定义的独立摘要，报告所支持的列名、类型、长度、可空性、列顺序和已记录主键的变化。断点准入用于核查保留的 Oracle 源能否重新读取该位置。
@@ -80,6 +146,28 @@ Oracle Free 23.26.4.0.0 到 Hive 4.0.1 内置 Derby Metastore 档案通过了 Fl
 临时实库夹具使用 `tests/oracle-source-probe.py --logminer --pipeline --ddl-review`，并提供 Temurin 21 构件及 Oracle JDBC 驱动。夹具用同一个日志库断点分别对比第一次可见的当前结构、之后的修改，以及超出当前支持范围的结构。
 
 如果触发停止的扫描获得一条完整、PDB 身份已核实的 `USER DDL` 或 `INTERNAL DDL` 记录，报告还会提供 `blockedArchiveEvent`。Oracle Free 26ai 实测的顶层 `USER DDL (PlSql=0 RecDep=0)` 也适用。报告包含 SCN、`RS_ID`、`SSN`、归档区间和 JDBC 所读 SQL 文本的 SHA-256。日志库在同一个采集租约事务内将事件指纹和故障代次一并记录，读取时再次核对断点摘要。后续目录查询或归档读取无法为同一故障替换记录。每个任务最多保留一条观测，新故障可用其自身代次更新存档。
+
+采集恢复从原 SCN 重新核对保留的归档区间。若精确匹配的事件向已选择的表新增可空 `NUMBER(p,s)`、`DATE` 或 `RAW(n)` 列，`blockedArchiveOperation` 会显示所有者、表、列和对应类型的细节。其他 DDL 返回 `UNCLASSIFIED`，无法复查时返回 `UNAVAILABLE`。API 提供结构化字段和归档摘要，任务停在原断点供审阅。
+
+Oracle Free 26ai 实测用当前在线字典读取 `ADD NUMBER` 前的 DML 时，LogMiner 返回状态 2。提前写入 redo 的历史字典配合 `DDL_DICT_TRACKING` 可以恢复变更前后的列布局，两次读取均通过状态检查且字节一致。通过 `--logminer --ddl-dictionary-evidence` 可复现独立 DBA 测试。Worker 默认使用在线字典档案。 [Oracle LogMiner 字典跟踪](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html) · [验证](../verification/README.md#oracle-archived-dictionary-and-ddl-operation-review)
+
+### 使用归档历史字典
+
+在首次建立同步基线前，可选配 `source.oracle.archiveDictionaryStartScn`。由 DBA 在 CDB root 中记录 `CURRENT_SCN`，立即调用 `DBMS_LOGMNR_D.BUILD`，以 `STORE_IN_REDO_LOGS` 将字典写入 redo。归档完整字典后，把之前记录的十进制 SCN 配置为加引号的字符串。保持补充日志，并保留从该 SCN 到当前采集头的一整段连续归档。此值参与日志库和源断点的身份校验。更换字典起点需单独建立基线。 [Oracle LogMiner 字典跟踪](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html)
+
+当前档案限定单 PDB 和单 redo 线程。归档文件列表继续增长时，Worker 复用字典会话。源快照都已完成时，重启可沿用日志库中的来源结构。Worker 在原归档 DDL 前按旧结构投递事务，所选订阅确认后可审批支持类型的可空列新增。审批后的源断点是核实过的 DDL 提交 SCN。Oracle Free 26ai 已通过 18 项实库检查，审批后重启可将同一归档内的后续事务按新结构投递到两路 PostgreSQL，并保留原快照。归档文件数量和源数据类型仍使用现有边界。 [实库夹具](../../tests/oracle-source-probe.py) · [验收记录](../verification/README.md#oracle-mixed-archive-replay-after-ddl-approval)
+
+### 审批执行 Oracle 列新增
+
+Oracle Free 26ai 单 PDB 源支持审批执行有主键表新增一个可空的 `NUMBER(p,s)`、`DATE` 或 `RAW(n)` 列。Oracle `DATE` 在 PostgreSQL 保留为 `timestamp without time zone`，`RAW(1..2000)` 映射为 `bytea`。其他 DDL 形式仍暂停供审阅。目标订阅和外置日志须使用同一 PostgreSQL JDBC 端点、数据库及账号。保留的闭合归档必须能核对原 DDL。在线字典档案要求截至闭合 SCN 的已选表事务全部投递。历史字典档案要求截至已核实 DDL 提交 SCN 的已选表事务全部投递。实时目录须与原表结构加这一列完全一致，且原快照完成、目标回执追平。
+
+1. 打开 **采集恢复**，选择 **审阅 Oracle 列新增**。核对事件 SCN、受影响的目标表和计划摘要。计划绑定原断点及审批后登记的闭合 SCN。
+2. 选择 **应用已审阅列新增**。两个 PostgreSQL 目标表结构、源结构版本、采集 SCN 和审批回执在同一事务提交。存量行的新列为 SQL NULL，任务保持暂停。
+3. 选择 **恢复**。订阅从审批后的闭合 SCN 续传，并沿用原快照 ID。
+
+所选表仍有事务待投递时，会返回 `ORACLE_DDL_PRECEDING_TRANSACTIONS_REQUIRE_REPLAY` 并保持原断点。归档中混有 DML 和 DDL 时，应保留原日志及历史字典供审阅。其他结构变更、独立目标数据库和非共用日志场景需要单独的迁移方案。
+
+向 `POST /api/tasks/{id}/oracle-column/review` 传入 `expectedRevision` 和 `failureGeneration`。向 `POST /api/tasks/{id}/oracle-column/apply` 再传回 `approvedSha256`，请求头包含 `X-Request-ID`。使用含 Oracle JDBC 驱动的运行方式时，CLI 命令为 `plan-oracle-column config.yml failureGeneration` 和 `apply-oracle-column config.yml failureGeneration approvedSha256 requestId`。 [实库执行和回滚证据](../verification/README.md#oracle-approved-nullable-number-addition)
 
 旧故障、记录不完整或证据写入失败时，返回 `ORACLE_DDL_EVIDENCE_UNRECORDED`。记录损坏或绑定的断点不同，返回 `ORACLE_DDL_EVIDENCE_INVALID`。这两种结果都保留原 DDL 停止状态。指纹记录在线目录会话观察到的行。审批新增可空列仍需核实边界两侧的历史字典、完整 DML、结构差异和原断点的目标回执。为临时 DDL 评审夹具追加 `--ddl-fingerprint`，可用原归档记录核对指纹，再归档之后的 DDL 和 DML。
 
@@ -140,17 +228,17 @@ Oracle `DATE` 映射为 PostgreSQL `timestamp(6) without time zone`，保留年�
 
 用 `tests/oracle-source-probe.py --logminer --pipeline` 和冻结 JAR、Oracle JDBC 参数复现临时实库、强杀和恢复。加入 `--text-json` 验证严格文本 JSON，加入 `--date-values` 验证 Oracle DATE，均覆盖有主键、无主键表的 Flashback、归档 CDC 和恢复。[验收记录](../verification/README.md#oracle-archived-cdc-and-restart)
 
-## 整数虚拟列
+## 定点数虚拟列
 
-Oracle 26ai 任务可在向导选中 **同步受支持的整数虚拟列**，或在 V3 YAML 设置 `source.oracle.allowVirtualNumericColumns: true`。启动前先执行检查。
+Oracle 26ai 任务可在向导选中 **同步受支持的数值虚拟列**，或在 V3 YAML 设置 `source.oracle.allowVirtualNumericColumns: true`。启动前先执行检查。
 
-支持三种虚拟 `NUMBER(p,0)` 表达式。可以将一个物理整数列乘以 1 至 999 的整数常量，也可以对两个物理整数列求和或求差。操作数和结果都须明确声明精度，最大 18 位，结果精度须覆盖所有操作数的完整取值范围。例如 `AMOUNT NUMBER(12)`、`ADJUSTMENT NUMBER(12)` 和 `TOTAL NUMBER(16,0) GENERATED ALWAYS AS (AMOUNT + ADJUSTMENT) VIRTUAL`。虚拟主键、函数表达式和小数操作数需要单独支持。 [Oracle 列表达式](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
+虚拟 `NUMBER(p,s)` 支持物理数值列乘常量、两个物理数值列相加、相减或相乘，以及先在括号内求和或求差再乘常量。乘数须为 1 至 999 的整数。输入和结果须明确声明精度 `1 ≤ p ≤ 38` 和小数位数 `0 ≤ s ≤ p`。结果须能精确表示输入声明的完整取值范围。加减保留两列中较大的小数位数，两列相乘需要两列小数位数之和。可用 `NUMBER(15,5)` 保存 `NUMBER(8,2)` 和 `NUMBER(7,3)` 的积。需要舍入的声明在预检中被拒绝。虚拟主键、任意函数、除法和负小数位数需独立适配。 [Oracle 列表达式](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
 
 Worker 在全量阶段读取历史 SCN 的虚拟值并独立核对。增量阶段从归档 redo 和 undo 的物理列分别计算前后镜像。PostgreSQL 接收保存计算值的普通数值列。同一事务内多次更新和无主键重复行保留原有语义。任一操作数为 SQL NULL 时，计算结果为 SQL NULL。
 
 在创建日志时开启此项。设置会改变源指纹。已有任务应先审阅表结构与断点迁移，再启用此功能。
 
-以冻结应用包及 Oracle JDBC 参数运行 `tests/oracle-source-probe.py --logminer --pipeline --virtual-columns --startup-timeout 480`。实库夹具检查前后值、无主键重复行、原快照续传，以及对不支持表达式的拒绝。 [验证证据](../verification/README.md#oracle-virtual-column-feasibility)
+以冻结应用包及 Oracle JDBC 参数运行 `tests/oracle-source-probe.py --logminer --pipeline --virtual-columns --startup-timeout 480`。Oracle Free 到 PostgreSQL 的实库夹具检查整数和小数前后值、无主键重复行、原快照续传，以及对不支持表达式的拒绝。 [验证证据](../verification/README.md#oracle-exact-decimal-virtual-columns)
 
 ## Oracle 虚拟生成列可行性
 

@@ -4,6 +4,7 @@ import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.PipelineFailure;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.RowValues;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
@@ -13,6 +14,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -194,6 +197,36 @@ class PgOutputTest {
         assertEquals("3",commit.changes.get(0).after.get(0).value);
         PipelineFailure ddl=assertThrows(PipelineFailure.class,()->decoder.accept(relation("renamed")));
         assertEquals(PipelineFailure.Phase.DDL,ddl.phase);
+    }
+
+    @Test void truncateRetainsNativeOptionsAndUnsignedRelationIdsWithoutEmittingACommit()throws Exception{
+        TableSchema table=new TableSchema();
+        table.database="sales";
+        table.name="items";
+        PgOutput decoder=new PgOutput(positions,"generation",10,Map.of(123,table),8);
+        assertNull(decoder.accept(frame('B',out->{out.writeLong(16);out.writeLong(0);out.writeInt(7);})));
+        var blocked=assertThrows(PostgresTruncateEvidence.Blocked.class,()->decoder.accept(frame('T',out->{
+            out.writeInt(2);out.writeByte(3);out.writeInt(123);out.writeInt(-1);
+        })));
+        var event=PostgresTruncateEvidence.failedTruncate(blocked);
+        assertEquals(PipelineFailure.Phase.DDL,blocked.phase);
+        assertEquals("0/10",event.transactionFinalLsn());
+        assertEquals(Codec.sha256(Codec.encode(positions.at(8))),event.checkpointSha256());
+        assertTrue(event.cascade());
+        assertTrue(event.restartIdentity());
+        assertEquals(List.of(new PostgresTruncateEvidence.Relation(123,"sales","items"),
+                new PostgresTruncateEvidence.Relation(0xffffffffL,null,null)),event.relations());
+    }
+
+    @Test void incompleteTruncateStopsCaptureWithoutInventingNativeEvidence()throws Exception{
+        PgOutput decoder=new PgOutput(positions,"generation",10,Collections.emptyMap(),8);
+        assertNull(decoder.accept(frame('B',out->{out.writeLong(16);out.writeLong(0);out.writeInt(7);})));
+        var blocked=assertThrows(PipelineFailure.class,()->decoder.accept(frame('T',out->{
+            out.writeInt(2);out.writeByte(0);out.writeInt(123);
+        })));
+        assertEquals(PipelineFailure.Phase.DDL,blocked.phase);
+        assertEquals(PostgresTruncateEvidence.FAILURE_CODE,blocked.getCause().getMessage());
+        assertNull(PostgresTruncateEvidence.failedTruncate(blocked));
     }
 
     @Test void commitTimingIsExactAdvisoryMetadataEvenBeforeThePostgresEpoch()throws Exception{

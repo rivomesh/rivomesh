@@ -1,5 +1,5 @@
 x-mysql57-group: &mysql57-group
-  image: ${SYNC_MYSQL57_IMAGE:-public.ecr.aws/docker/library/mysql:5.7}
+  image: ${SYNC_MYSQL57_IMAGE:-mysql:5.7}
   platform: linux/amd64
 services:
   mysql:

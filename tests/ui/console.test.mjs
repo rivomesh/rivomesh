@@ -384,6 +384,57 @@ test('Kafka notice preview is bound to the verified receipt and displays publica
  }finally{ui.dom.window.close();}
 });
 
+test('Kafka terminal skip submits the exact reason only for the reviewed pre-send rejection',async()=>{
+ const id='verified_skip_review',target='kafka',code='PRECEDING_KAFKA_RECEIPTS_VERIFIED';
+ const task={id:'kafka-skip',revision:'task-revision',formatVersion:3,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
+  status:{run_state:'PAUSED'},destinations:[{id:target,product:'KAFKA',kafkaNoticePlanningAvailable:true,kafkaSkipAvailable:true}],
+  operations:[{id,action:'REVIEW_KAFKA_RECEIPTS',code,status:'SUCCEEDED'}]};
+ const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'GLOBAL',recoveryReview:true}),fallback=ui.w.fetch;
+ const base='/api/tasks/'+task.id,requests=[];
+ const reason='Approved pre-send transaction gap';
+ const approvalScopeSha256='e'.repeat(64);
+ let attempt='SEND_ATTEMPTED';
+ ui.w.fetch=async(path,options)=>{
+  if(path===base+'/recovery-receipts/'+id)return{ok:true,status:200,json:async()=>({kind:'CONTROL_OPERATION',taskId:task.id,
+   id,action:'REVIEW_KAFKA_RECEIPTS',status:'SUCCEEDED',code,subscriptionId:target,kafkaReview:{status:code,target,
+    observedAt:'2026-11-21T12:00:00Z',epoch:'3',errorGeneration:'17',acknowledgedSequence:'6',failedSequence:'7',
+    observedTopicIdentitySha256:'a'.repeat(64),originalFailure:{journalGeneration:'retained'},deliveryAttempt:attempt,
+    nativeReceipts:[{namespace:'orders',offset:'31',payloadSha256:'b'.repeat(64)}]}})};
+  if(path===base+'/kafka-notice-plan'){
+   requests.push(JSON.parse(options.body));
+   return{ok:true,status:200,json:async()=>({status:'KAFKA_NOTICE_PLAN_REVIEWED',executionAuthorized:false,
+    publicationBlockCode:'KAFKA_NOTICE_APPROVAL_REQUIRED',approvalSha256:'c'.repeat(64),approvalScopeSha256,approvalBlockers:[],
+    catalogCoverage:{fixedHistorySha256:'a'.repeat(64)},plan:{task:{taskId:task.id,revision:task.revision},
+     predecessorRequestId:id,payloadSha256:'d'.repeat(64),failure:{failedSequence:'7'},terminal:{reason},
+     controlTopic:{targetId:target,topicName:'control.events',topicId:'cKtKfC5KQGq-qM1RDCb_3w'}}})};
+  }
+  if(path===base+'/kafka-notice-approvals'){
+   requests.push(JSON.parse(options.body));
+   return{ok:true,status:200,json:async()=>({id:options.headers['X-Request-ID'],taskId:task.id,status:'RECORDED',
+    executionAuthorized:false,approvalScopeSha256,plan:{terminal:{reason}}})};
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const open=()=>ui.d.querySelector('[data-recovery-receipt-request="'+id+'"]').click();
+  open();await flush();
+  assert.equal(ui.d.querySelector('[data-recovery-label="kafkaSkip"]'),null);
+  ui.d.querySelector('[data-recovery-label="recoveryClose"]').click();
+  attempt='REJECTED_BEFORE_SEND';
+  open();await flush();
+  const field=ui.d.querySelector('[data-kafka-notice-preview] details input');
+  field.value=reason;
+  field.closest('form').dispatchEvent(new ui.w.Event('submit',{cancelable:true}));
+  await flush();
+  assert.match(ui.d.querySelector('[data-kafka-notice-preview]').textContent,/推进此订阅的断点/);
+  ui.d.querySelector('[data-recovery-label="kafkaNoticeApproveFixed"]').click();await flush();
+  const reviewed={expectedRevision:task.revision,predecessorRequestId:id,skipReason:reason};
+  assert.deepEqual(requests,[reviewed,{...reviewed,approvalScopeSha256}]);
+  assert.ok(ui.d.querySelector('[data-kafka-notice-preflight]'));
+ }finally{ui.dom.window.close();}
+});
+
 for(const product of ['DORIS','REDIS_STREAMS','NATS_JETSTREAM','PULSAR','RABBITMQ']){
 test(product+' destination receipt is scoped to a paused target and displays its exact digest',async()=>{
  const task={id:'analytics-receipt',revision:'current-revision',formatVersion:3,desired:'PAUSED',workerState:'PAUSED',
@@ -601,6 +652,58 @@ test('capture recovery explains a source gap without offering a target skip',asy
  }
 });
 
+for(const scenario of [
+ {name:'column',change:{column:'score',mysqlType:'bigint'},rendered:/sales\.orders · score bigint/},
+ {name:'index',change:{index:{name:'uq_note',sourceUnique:true,columns:['note']}},
+  projection:{targetName:'rm_uq_note',unique:false},rendered:/普通索引 rm_uq_note/},
+ {name:'pending index drop',change:{index:{name:'uq_note',sourceUnique:true,columns:['note'],drop:true}},
+  projection:{targetName:'rm_uq_note',unique:true},pending:true,rendered:/删除索引 · 唯一索引 uq_note/},
+ {name:'index rename',change:{index:{name:'uq_note',sourceUnique:true,columns:['note'],renameTo:'uq_remarks'}},
+  projection:{targetName:'rm_uq_note',unique:false},renamedIndex:{targetName:'rm_uq_remarks',unique:false},
+  rendered:/重命名索引 · 唯一索引 uq_note → uq_remarks/}
+]){
+test(`reviewed MySQL ${scenario.name} DDL needs explicit approval and sends only the scoped digest`,async()=>{
+ const revision='16b764f1-908c-4ff7-b5f4-ffa0096f4d19',sha256='a'.repeat(64);
+ const task={id:'mysql-ddl',formatVersion:3,revision,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+  status:{run_state:'ERROR',error_stage:'DDL',error_code:scenario.pending?'MYSQL_DDL_MIGRATION_PENDING':'DDL_PLAN_REQUIRED'}};
+ const ui=setup([task]),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  let response;
+  if(path.endsWith('/capture-recovery'))response={sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',
+   affectedSubscriptions:['warehouse'],actions:['REPAIR_CAPTURE_CAUSE'],errorGeneration:4,mysqlDdlReviewAvailable:true};
+  else if(path.endsWith('/mysql-ddl/review'))response={sha256,commitInProgress:scenario.pending,plan:{failureGeneration:4,database:'sales',
+   table:'orders',...scenario.change,sourceGtid:'source:12',destinations:{warehouse:{relation:'"copy"."orders"',
+    ...(scenario.projection?{index:scenario.projection}:{}),...(scenario.renamedIndex?{renamedIndex:scenario.renamedIndex}:{})}}}};
+  else if(path.endsWith('/mysql-ddl/apply'))response={};
+  else return fallback(path,options);
+  ui.calls.push({path,...options});
+  return {ok:true,status:path.endsWith('/apply')?202:200,json:async()=>response};
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('.pipeline-failure button').click();await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  [...dialog.querySelectorAll('button')].find(b=>b.textContent==='审阅结构变更计划').click();await flush();
+  assert.match(dialog.textContent,scenario.rendered);
+  if(scenario.renamedIndex)assert.match(dialog.textContent,/普通索引 rm_uq_note → rm_uq_remarks/);
+  if(scenario.pending)assert.match(dialog.textContent,/全部目标提交后才推进源断点/);
+  assert.match(dialog.textContent,/warehouse · "copy"\."orders"/);
+  const submit=[...dialog.querySelectorAll('button')].find(b=>b.textContent==='批准并应用');
+  assert.equal(submit.disabled,true);
+  submit.click();
+  assert.equal(ui.calls.some(call=>call.path.endsWith('/mysql-ddl/apply')),false);
+  dialog.querySelector('input[type=checkbox]').click();
+  submit.click();await flush();
+  const review=ui.calls.find(call=>call.path.endsWith('/mysql-ddl/review'));
+  const apply=ui.calls.find(call=>call.path.endsWith('/mysql-ddl/apply'));
+  assert.deepEqual(JSON.parse(review.body),{expectedRevision:revision,failureGeneration:4});
+  assert.deepEqual(JSON.parse(apply.body),{expectedRevision:revision,failureGeneration:4,approvedSha256:sha256});
+  assert.match(apply.headers['X-Request-ID'],/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+ }finally{ui.dom.window.close();}
+});
+
+}
+
 for(const [product,scope] of [
  ['MySQL', 'CURRENT_MYSQL_CATALOG_VS_JOURNAL'],
  ['PostgreSQL', 'CURRENT_POSTGRESQL_PUBLICATION_VS_JOURNAL'],
@@ -612,10 +715,18 @@ test(`the ${product} DDL review shows advisory recorded and current schema diffe
  ui.w.fetch=async(path,options)=>{
   if(path!=='/api/tasks/ddl-review/capture-recovery')return fallback(path,options);
   ui.calls.push({path,...options});
+  const blockedMysqlQueryEvent=product==='MySQL'?{
+   state:'OBSERVED',fingerprint:'2'.repeat(64),event:{transactionId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:12',
+    logFile:'binlog.000021',startOffset:110,endOffset:202,defaultDatabase:'<img src=x onerror=alert(1)>',
+    decodedSqlSha256:'3'.repeat(64)}
+  }:undefined;
   const blockedArchiveEvent=product==='Oracle PDB'?{
    state:'OBSERVED',fingerprint:'a'.repeat(64),
    event:{eventScn:'110',archiveStartScn:'80',archiveEndScnExclusive:'120',recordSetId:'0x000005.00000010.0010',
     statementSequence:'0',kind:'USER_DDL',decodedSqlSha256:'b'.repeat(64)}
+  }:undefined;
+  const blockedArchiveOperation=product==='Oracle PDB'?{
+   state:'MATCHED',kind:'ADD_NULLABLE_NUMBER',owner:'RIVO_APP',table:'RIVO_ORDERS',column:'EXTRA',precision:12,scale:0
   }:undefined;
   const blockedRelationEvent=product==='PostgreSQL'?{
    state:'OBSERVED',fingerprint:'d'.repeat(64),
@@ -624,7 +735,7 @@ test(`the ${product} DDL review shows advisory recorded and current schema diffe
      {name:'<img src=x onerror=alert(1)>',typeOid:25,typeModifier:-1}]}
   }:undefined;
   const blockedRelationCatalog=product==='PostgreSQL'?{state:'RELATION_REPLACED',currentRelationOid:71}:undefined;
- return {ok:true,status:200,json:async()=>({sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',affectedSubscriptions:['warehouse'],blockedArchiveEvent,blockedRelationEvent,blockedRelationCatalog,
+ return {ok:true,status:200,json:async()=>({sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',affectedSubscriptions:['warehouse'],blockedMysqlQueryEvent,blockedArchiveEvent,blockedArchiveOperation,blockedRelationEvent,blockedRelationCatalog,
    actions:['REPAIR_CAPTURE_CAUSE'],schemaDrift:{scope,state:'CHANGES_VISIBLE',
     changedTables:1,detailsLimited:false,tables:[{database:'sales',table:'orders',change:'TABLE_CHANGED',identityChanged:true,
      columnOrderChanged:true,indexesChanged:true,columns:{added:['planned_field','<img src=x onerror=alert(1)>'],removed:['old_field'],modified:[],
@@ -642,6 +753,11 @@ test(`the ${product} DDL review shows advisory recorded and current schema diffe
   assert.match(dialog.textContent,/行身份键已变化/);
   assert.match(dialog.textContent,/已有列的相对顺序已变化/);
   assert.match(dialog.textContent,/源目录索引定义已变化/);
+  if(product==='MySQL'){
+   assert.match(dialog.textContent,/MySQL 原始 binlog Query 事件/);
+   assert.match(dialog.textContent,/binlog\.000021 · 110–202/);
+   assert.match(dialog.textContent,new RegExp('3'.repeat(64)));
+  }
   if(product==='PostgreSQL'){
    assert.match(dialog.textContent,/PostgreSQL 原始发布结构/);
    assert.match(dialog.textContent,/LSN 0\/120/);
@@ -653,10 +769,120 @@ test(`the ${product} DDL review shows advisory recorded and current schema diffe
    assert.match(dialog.textContent,/SCN 110/);
    assert.match(dialog.textContent,/\[80, 120\)/);
    assert.match(dialog.textContent,new RegExp('a'.repeat(64)));
+   assert.match(dialog.textContent,/RIVO_APP\.RIVO_ORDERS\.EXTRA NUMBER\(12,0\)/);
   }
   assert.equal(dialog.querySelector('img'),null);
   assert.equal(dialog.querySelectorAll('button').length,1);
   assert.equal(ui.calls.find(call=>call.path.endsWith('/capture-recovery')).method,undefined);
+ }finally{ui.dom.window.close();}
+});
+}
+
+test('PostgreSQL truncate review shows the durable message and current publication independently',async()=>{
+ const task={id:'truncate',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+  status:{run_state:'ERROR',error_stage:'DDL',error_code:'POSTGRESQL_TRUNCATE_REQUIRES_PLAN'}};
+ const ui=setup([task]);
+ const invoke=ui.w.fetch;
+ ui.w.fetch=async(input,options)=>{
+  if(!String(input).endsWith('/capture-recovery'))return invoke(input,options);
+  return {ok:true,status:200,json:async()=>({sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',
+   affectedSubscriptions:['pg'],actions:['PRESERVE_SOURCE_LOGS','REVIEW_NEW_BASELINE'],
+   blockedTruncateEvent:{state:'OBSERVED',fingerprint:'7'.repeat(64),
+    event:{transactionFinalLsn:'0/140',cascade:true,restartIdentity:true,relations:[
+      {relationOid:31,recordedNamespace:'sales',recordedRelation:'<em>orders</em>'},{relationOid:32}
+    ]}},
+   blockedTruncateCatalog:{state:'CHECKED',scope:'CURRENT_POSTGRESQL_PUBLICATION',relations:[
+    {relationOid:31,state:'RELATION_RENAMED',currentRelationOid:31,currentNamespace:'sales',currentRelation:'<em>renamed</em>'},
+    {relationOid:32,state:'RELATION_NOT_PUBLISHED'}
+   ]}})};
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('.pipeline-failure button').click();await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/PostgreSQL 原始 TRUNCATE 消息/);
+  assert.match(dialog.textContent,/LSN 0\/140 · CASCADE · RESTART IDENTITY/);
+  assert.match(dialog.textContent,/sales\.<em>orders<\/em> · OID 31/);
+  assert.match(dialog.textContent,/OID 32/);
+  assert.match(dialog.textContent,/当前发布目录/);
+  assert.match(dialog.textContent,/OID 31 · 原 OID 的对象在当前发布目录中已改名或移动。 · sales\.<em>renamed<\/em>/);
+  assert.match(dialog.textContent,/OID 32 · 当前发布目录中找不到原对象。/);
+  assert.equal(dialog.querySelector('em'),null);
+  assert.equal(dialog.querySelectorAll('button').length,1);
+ }finally{ui.dom.window.close();}
+});
+
+test('PostgreSQL truncate approval confirms the reviewed LSN, targets, digest and generation',async()=>{
+ const task={id:'truncate',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:3,
+  workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+  status:{run_state:'ERROR',error_stage:'DDL',error_code:'POSTGRESQL_TRUNCATE_REQUIRES_PLAN'}};
+ const ui=setup([task]),invoke=ui.w.fetch;
+ const event={transactionFinalLsn:'0/140',relations:[{recordedNamespace:'sales',recordedRelation:'items'}]};
+ const sha256='7'.repeat(64),scope={expectedRevision:task.revision,failureGeneration:4};
+ ui.w.fetch=async(path,options)=>{
+  if(path.endsWith('/capture-recovery'))return {ok:true,status:200,json:async()=>({
+   sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',affectedSubscriptions:['pg','peer'],actions:[],
+   errorGeneration:4,postgresTruncateReviewAvailable:true})};
+  if(!path.includes('/postgres-truncate/'))return invoke(path,options);
+  ui.calls.push({path,...options});
+  return {ok:true,status:200,json:async()=>path.endsWith('/review')?{
+   sha256,plan:{failureGeneration:4,event,destinations:{pg:'1'.repeat(64),peer:'2'.repeat(64)}}
+  }:task};
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('.pipeline-failure button').click();await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  [...dialog.querySelectorAll('button')].find(button=>button.textContent==='审阅 PostgreSQL TRUNCATE 计划').click();
+  await flush();
+  assert.match(dialog.textContent,/sales\.items · TRUNCATE/);
+  assert.match(dialog.textContent,/LSN 0\/140/);
+  assert.deepEqual([...dialog.querySelectorAll('li')].map(item=>item.textContent),['pg','peer']);
+  const agree=dialog.querySelector('input[type=checkbox]');
+  const approve=[...dialog.querySelectorAll('button')].find(button=>button.textContent==='批准重放事务');
+  assert.equal(approve.disabled,true);
+  agree.click();approve.click();await flush();
+  const review=ui.calls.find(call=>call.path.endsWith('/postgres-truncate/review'));
+  const submitted=ui.calls.find(call=>call.path.endsWith('/postgres-truncate/approve'));
+  assert.deepEqual(JSON.parse(review.body),scope);
+  assert.deepEqual(JSON.parse(submitted.body),{...scope,approvedSha256:sha256});
+  assert.match(submitted.headers['X-Request-ID'],/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.equal(ui.d.querySelector('dialog.failure-review-dialog'),null);
+ }finally{ui.dom.window.close();}
+});
+
+for(const oracleType of [undefined,'DATE','RAW(16)']){
+test('Oracle '+(oracleType??'NUMBER')+' column approval checks the original SCN and destination plan before submitting',async()=>{
+ const task={id:'oracle-ddl',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:3,
+  workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+  status:{run_state:'ERROR',error_stage:'DDL',error_code:'ORACLE_REDO_DDL_REQUIRES_PLAN'}};
+ const ui=setup([task]),original=ui.w.fetch,sha256='d'.repeat(64);
+ const scope={expectedRevision:task.revision,failureGeneration:4};
+ ui.w.fetch=async(path,options)=>{
+  if(path.endsWith('/capture-recovery'))return {ok:true,status:200,json:async()=>({
+   sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',affectedSubscriptions:['pg','peer'],actions:[],
+   errorGeneration:4,oracleColumnReviewAvailable:true})};
+  if(!path.includes('/oracle-column/'))return original(path,options);
+  ui.calls.push({path,...options});
+  return {ok:true,status:200,json:async()=>path.endsWith('/review')?{
+   sha256,plan:{failureGeneration:4,owner:'APP',table:'ORDERS',column:'EXTRA',precision:12,scale:0,oracleType,
+    eventScn:'12345',closedScn:'12380',destinations:{pg:{relation:'copy.ORDERS'},peer:{relation:'peer.ORDERS'}}}
+  }:task};
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('.pipeline-failure button').click();await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  [...dialog.querySelectorAll('button')].find(button=>button.textContent==='审阅 Oracle 列新增').click();await flush();
+  assert.ok(dialog.textContent.includes('APP.ORDERS · EXTRA '+(oracleType??'NUMBER(12,0)')));
+  assert.match(dialog.textContent,/SCN 12345/);
+  assert.match(dialog.textContent,/闭合归档 SCN 12380/);
+  assert.match(dialog.textContent,/peer\.ORDERS/);
+  const apply=[...dialog.querySelectorAll('button')].find(button=>button.textContent==='应用已审阅列新增');
+  assert.equal(apply.disabled,true);
+  dialog.querySelector('input[type=checkbox]').click();apply.click();await flush();
+  const submitted=ui.calls.find(call=>call.path.endsWith('/oracle-column/apply'));
+  assert.deepEqual(JSON.parse(submitted.body),{...scope,approvedSha256:sha256});
  }finally{ui.dom.window.close();}
 });
 }
@@ -789,7 +1015,7 @@ test('login keeps the token out of persistent browser storage and renders availa
 test('target capabilities distinguish reviewed SQL recovery, manual rebuild and unsupported products',async()=>{
   const capabilities=[
     {id:'POSTGRESQL',role:'SINK',status:'AVAILABLE',transactionSkip:'REVIEWED_LOCAL_TRANSACTION',transactionCompensation:'REVIEWED_BEFORE_IMAGES',rebuildMode:'MANUAL_NEW_BASELINE'},
-    {id:'KAFKA',role:'SINK',status:'PARTIALLY_VERIFIED',transactionSkip:'UNAVAILABLE',transactionCompensation:'UNAVAILABLE',rebuildMode:'MANUAL_NEW_BASELINE'},
+    {id:'KAFKA',role:'SINK',status:'VERIFIED',verificationScope:'LOCAL_MULTI_CONTAINER',transactionSkip:'UNAVAILABLE',transactionCompensation:'UNAVAILABLE',rebuildMode:'MANUAL_NEW_BASELINE'},
     {id:'GBASE_8A',role:'SINK',status:'PLANNED',transactionSkip:'UNAVAILABLE',transactionCompensation:'UNAVAILABLE',rebuildMode:'UNAVAILABLE'},
     {id:'MYSQL',role:'SOURCE',status:'AVAILABLE'}
   ];
@@ -798,10 +1024,14 @@ test('target capabilities distinguish reviewed SQL recovery, manual rebuild and 
     await login(ui);ui.d.getElementById('adapters-nav').click();
     const card=id=>[...ui.d.querySelectorAll('#adapter-list article')].find(row=>row.querySelector('strong').textContent===id);
     assert.match(card('POSTGRESQL').textContent,/跳过事务 · 需审阅的本地事务.*前镜像补偿 · 使用已审阅的前镜像/);
+    assert.equal(card('KAFKA').querySelector('.badge').textContent,'已验证');
+    assert.match(card('KAFKA').textContent,/本机多容器验收.*积压消息补发并可消费/);
     assert.match(card('KAFKA').textContent,/跳过事务 · 不可用.*前镜像补偿 · 不可用.*重建 · 人工规划新基线/);
     assert.match(card('GBASE_8A').textContent,/重建 · 不可用/);
     assert.doesNotMatch(card('MYSQL').textContent,/跳过事务|前镜像补偿|重建/);
     ui.d.getElementById('language').click();
+    assert.equal(card('KAFKA').querySelector('.badge').textContent,'Verified');
+    assert.match(card('KAFKA').textContent,/Local multi-container verification.*consumers receive the retained backlog/);
     assert.match(card('KAFKA').textContent,/Skip transaction · Unavailable.*Rebuild · Plan a new baseline manually/);
     assert.equal(ui.d.querySelectorAll('#adapter-list button').length,0);
   }finally{ui.dom.window.close();}
@@ -871,17 +1101,22 @@ test('v3 wizard maps two databases to independent targets and masks every creden
 
 const additionalSources=[
   {id:'MYSQL',role:'SOURCE',status:'AVAILABLE'},
-  {id:'POSTGRESQL',role:'SOURCE',status:'EXPERIMENTAL'},
+  {id:'POSTGRESQL',role:'SOURCE',status:'VERIFIED'},
   {id:'ORACLE',role:'SOURCE',status:'EXPERIMENTAL'}
 ];
 
-test('PostgreSQL source wizard scopes destinations and submits a masked failover-slot task',async()=>{
+test('verified PostgreSQL source remains selectable and submits a masked failover-slot task',async()=>{
   const ui=setup([],'ADMIN',{authenticated:false,capabilities:additionalSources});
   try{
-    await login(ui);ui.d.getElementById('new-task').click();
+    await login(ui);ui.d.getElementById('adapters-nav').click();
+    const badge=()=>[...ui.d.querySelectorAll('#adapter-list article')].find(card=>card.querySelector('strong').textContent==='POSTGRESQL').querySelector('.badge');
+    assert.equal(badge().textContent,'已验证');assert.ok(badge().classList.contains('good'));
+    ui.d.getElementById('language').click();assert.equal(badge().textContent,'Verified');
+    ui.d.getElementById('language').click();ui.d.getElementById('tasks-nav').click();ui.d.getElementById('new-task').click();
     const form=ui.d.getElementById('create-form'),f=form.elements;
     assert.equal(f.sourceType.querySelector('[value=POSTGRESQL]').disabled,false);
     f.sourceType.value='POSTGRESQL';f.sourceType.dispatchEvent(new ui.w.Event('change'));
+    assert.match(ui.d.getElementById('source-requirements').textContent,/17\.12 和 18\.7 已验证/);
     assert.equal(f.sourceHost.disabled,true);assert.equal(f.oracleRootUrl.disabled,true);
     assert.equal(f.targetType.querySelector('[value=GAUSS]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=MYSQL]').disabled,false);
@@ -889,6 +1124,7 @@ test('PostgreSQL source wizard scopes destinations and submits a masked failover
     assert.equal(f.targetType.querySelector('[value=KINGBASE]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=DM]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=OCEANBASE]').disabled,false);
+    assert.equal(f.targetType.querySelector('[value=GBASE_8C]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=REDIS_STREAMS]').disabled,false);
     f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new ui.w.Event('change'));
     for(const [name,value] of Object.entries({jobId:'web-pg',clusterId:'shared-pg',pgUrl:'jdbc:postgresql://writer:5432/accounts',pgDatabase:'accounts',pgSchemas:'sales, billing',pgVersion:'17.12',pgUsername:'reader',pgPassword:'PRIVATE_PG',pgPublication:'sales_pub'}))f[name].value=value;
@@ -923,6 +1159,9 @@ test('Oracle source wizard derives owner mappings and keeps root and PDB credent
     const form=ui.d.getElementById('create-form'),f=form.elements;
     f.sourceType.value='ORACLE';f.sourceType.dispatchEvent(new ui.w.Event('change'));
     assert.equal(f.targetType.querySelector('[value=MYSQL]').disabled,false);
+    assert.equal(f.targetType.querySelector('[value=OCEANBASE]').disabled,false);
+    assert.equal(f.targetType.querySelector('[value=GAUSS]').disabled,false);
+    assert.equal(f.targetType.querySelector('[value=GBASE_8C]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=REDIS_STREAMS]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=CLICKHOUSE]').disabled,false);
     assert.equal(f.targetType.querySelector('[value=DORIS]').disabled,false);
@@ -1130,8 +1369,8 @@ test('resume carries the precise error generation and untrusted names remain tex
 test('ClickHouse wizard exposes versioned visibility and keeps broker fields disabled',async()=>{
   const ui=setup();try{
     await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');for(const [name,value]of Object.entries({jobId:'analytics',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;
-    ui.d.getElementById('next-step').click();form.elements.targetType.value='CLICKHOUSE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer';form.elements.targetPassword.value='private-clickhouse-password';const root=ui.d.getElementById('primary-messaging');assert.equal(form.elements.targetUrl.value,'http://127.0.0.1:8123');assert.equal(form.elements.metadataSchema.disabled,false);assert.equal(form.elements.targetUsername.disabled,false);assert.equal(root.querySelector('[data-field=stream]').disabled,true);assert.equal(root.querySelector('[data-field=replicas]').parentElement.classList.contains('hidden'),true);assert.match(root.querySelector('p').textContent,/版本化/);assert.match(root.querySelector('p').textContent,/分批可见/);
-    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-clickhouse-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'CLICKHOUSE');assert.equal(target.clickhouse.secondaryIndexes,'DATA_SKIPPING');assert.equal('messaging' in target,false);assert.equal(target.password,'private-clickhouse-password');
+    ui.d.getElementById('next-step').click();form.elements.targetType.value='CLICKHOUSE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer';form.elements.targetPassword.value='private-clickhouse-password';const root=ui.d.getElementById('primary-messaging');assert.equal(form.elements.targetUrl.value,'http://127.0.0.1:8123');assert.equal(form.elements.metadataSchema.disabled,false);assert.equal(form.elements.targetUsername.disabled,false);assert.equal(root.querySelector('[data-field=stream]').disabled,true);assert.equal(root.querySelector('[data-field=replicas]').parentElement.classList.contains('hidden'),true);assert.match(root.querySelector('p').textContent,/版本化/);assert.match(root.querySelector('p').textContent,/分批可见/);const replicas=root.querySelector('[data-field=keeperReplicas]');assert.equal(replicas.disabled,false);assert.equal(replicas.value,'0');replicas.value='3';
+    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-clickhouse-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'CLICKHOUSE');assert.equal(target.clickhouse.secondaryIndexes,'DATA_SKIPPING');assert.equal(target.clickhouse.keeperReplicas,3);assert.equal('messaging' in target,false);assert.equal(target.password,'private-clickhouse-password');
     ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=CLICKHOUSE]').disabled,true);
   }finally{ui.dom.window.close();}
 });
@@ -1403,6 +1642,34 @@ test('DM wizard exposes its lossless text plan and requires acknowledgement befo
   ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-dm-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'DM');assert.equal(target.dm.acknowledgeTextConversions,true);assert.equal('messaging'in target,false);
   ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=DM]').disabled,true);
  }finally{ui.dom.window.close();}
+});
+
+test('GBase 8s wizard maps one source to the connected database for data and receipts', async () => {
+  const ui = setup();
+  try {
+    await login(ui);
+    ui.d.getElementById('new-task').click();
+    const form = ui.d.getElementById('create-form');
+    for (const [name, value] of Object.entries({
+      jobId: 'gbase8s-copy', clusterId: 'source', sourceDatabase: 'sales', sourceUsername: 'reader'
+    })) form.elements[name].value = value;
+    ui.d.getElementById('next-step').click();
+    form.elements.targetType.value = 'GBASE_8S';
+    form.elements.targetType.dispatchEvent(new ui.w.Event('change'));
+    form.elements.targetSchema.value = 'rivosync';
+    form.elements.targetUsername.value = 'writer';
+    assert.match(form.elements.targetUrl.value, /^jdbc:gbasedbt-sqli:\/\//);
+    assert.equal(form.elements.metadataSchema.disabled, true);
+    ui.d.getElementById('next-step').click();
+    form.dispatchEvent(new ui.w.Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    const target = JSON.parse(ui.calls.find(c => c.path === '/api/tasks' && c.method === 'POST').body).config.targets[0];
+    assert.equal(target.product, 'GBASE_8S');
+    assert.equal(target.metadataSchema, 'rivosync');
+    assert.deepEqual(target.mappings, { sales: 'rivosync' });
+  } finally {
+    ui.dom.window.close();
+  }
 });
 
 test('GBase 8c wizard is v3-only, uses the vendor URL and preserves explicit mappings',async()=>{
@@ -1713,6 +1980,19 @@ test('paused destinations show phase-specific recovery guidance in both language
     assert.match(cards[1].textContent,/目标连接或元数据激活/);assert.doesNotMatch(cards[1].textContent,/失败事务序号/);assert.match(cards[2].textContent,/不要手工推进位点/);
     assert.equal(cards.flatMap(c=>[...c.querySelectorAll('button')]).length,3);
     ui.d.getElementById('language').click();cards=[...ui.d.querySelectorAll('.subscription-card')];assert.match(cards[0].textContent,/Destination transaction apply/);assert.match(cards[1].textContent,/metadata activation/);assert.match(cards[2].textContent,/Resume checks them first/);
+  }finally{ui.dom.window.close();}
+});
+
+test('JetStream receipt loss gives original-stream recovery guidance in both languages',async()=>{
+  const task={id:'jetstream-receipt',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',
+    status:{run_state:'RUNNING',lastSequence:5,subscriptions:[{id:'jetstream',state:'PAUSED',acknowledged:4,
+      errorGeneration:1,errorCode:'JETSTREAM_PRECEDING_RECEIPT_LOST',failurePhase:'TARGET_APPLY',failedSequence:5}]},
+    statusAvailable:true,operations:[]};
+  const ui=setup([task]);try{
+    await login(ui);
+    assert.match(ui.d.querySelector('.subscription-card').textContent,/核对原流存储和消费者位点/);
+    ui.d.getElementById('language').click();
+    assert.match(ui.d.querySelector('.subscription-card').textContent,/Verify the original stream storage and consumer positions/);
   }finally{ui.dom.window.close();}
 });
 

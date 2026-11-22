@@ -75,6 +75,40 @@ class MessageSinkTest {
             }
         }
     }
+    @Test void oversizedCommitIsRejectedBeforeAnyBrokerWrite()throws Exception{
+        Broker broker=new Broker();
+        TableSchema table=JdbcSinkTest.schema(false);
+        var mappings=Map.of("sales","replica");
+        try(JdbcJournal journal=new JdbcJournal(settings())){
+            new JournalTest().initialize(journal);
+            Journal.Lease lease=journal.claim("owner",30000);
+            var store=new JdbcPublicationStore(journal,"fast",lease);
+            SourceTransaction sample=JdbcSinkTest.transaction(1,JdbcSinkTest.insert(table,1,"row"));
+            sample.attributes.put("metadata","x".repeat(2048));
+            int maximumMessageBytes;
+            try(MessageSink reference=new MessageSink("fast",mappings,store,()->broker,65536)){
+                reference.activate(lease.epoch);
+                empty(journal,lease,reference,table);
+                broker.accepted.clear();
+                reference.apply(lease.epoch,1,sample);
+                assertEquals("COMMIT",broker.event(2).kind);
+                maximumMessageBytes=broker.accepted.get(2).body.length-1;
+                assertTrue(broker.accepted.get(0).body.length<=maximumMessageBytes);
+                assertTrue(broker.accepted.get(1).body.length<=maximumMessageBytes);
+            }
+            try(MessageSink limited=new MessageSink("fast",mappings,store,()->broker,maximumMessageBytes)){
+                limited.activate(lease.epoch);
+                limited.prepare(lease.epoch,table);
+                broker.accepted.clear();
+                SourceTransaction next=JdbcSinkTest.transaction(2,JdbcSinkTest.insert(table,1,"row"));
+                next.attributes.putAll(sample.attributes);
+                assertEquals("MESSAGE_TOO_LARGE",assertThrows(IllegalStateException.class,
+                        ()->limited.apply(lease.epoch,2,next)).getMessage());
+                assertTrue(broker.accepted.isEmpty());
+                assertEquals(1,limited.checkpoint().sequence);
+            }
+        }
+    }
     @Test void losingInitializedBrokerDestinationsCannotRecreateEmptyChannelsAtAnOldCheckpoint()throws Exception{
         Broker broker=new Broker();TableSchema table=JdbcSinkTest.schema(false);
         try(JdbcJournal j=new JdbcJournal(settings())){

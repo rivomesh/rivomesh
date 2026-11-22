@@ -39,6 +39,26 @@ Capture polls closed archive segments. The durable coordinate binds CDB DBID and
 
 A missing archive, unsupported record, ambiguous ordering or unreviewed DDL stops capture with the previous durable position. Use the capture review and preserve the source and journal. Source promotion, RAC, online-redo capture, native binary JSON, LOBs, other generated expressions and further target profiles require separate acceptance. [Oracle active transactions](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-TRANSACTION.html) · [PDB incarnation](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-PDB_INCARNATION.html)
 
+### Capture profiles requiring a native environment
+
+| Profile | Native pass condition |
+| --- | --- |
+| RAC with multiple redo threads | Interleave commits on independent instances. Verify mandatory archive sequences on each thread and preserve the original durable SCN and cross-thread commit order through instance loss. Missing required archives freeze progress. |
+| Data Guard promotion | Switch roles and cut the former primary connection. Verify DBID, PDB GUID, resetlogs incarnation, archive coverage and original XIDs on the new primary before reconciling delivery. A divergent branch or missing required history holds the original checkpoint. |
+| BasicFiles and SecureFiles LOBs and OSON | Use a licensed environment to prove a capture path with full images. XStream Out is a candidate. Verify chunked values, partial writes, repeated writes in one transaction, rollback, deletes, SQL NULL and replay. Compare each change's previous and next bytes and transaction position. |
+
+The local Oracle Free profile covers one instance and one PDB. Traditional LogMiner lacked reliable LOB undo and OSON images in the tested cases. A Flashback read at a commit SCN verifies the final committed state of successive changes. Oracle licenses the XStream APIs through Oracle GoldenGate. Verify support for each type and chunk format on the deployed version. [Oracle edition matrix](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html) · [LogMiner limitations](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html) · [Oracle XStream](https://docs.oracle.com/en/database/oracle/oracle-database/26/xstrm/introduction-to-xstream.html)
+
+For local testing, use the real single-PDB engine with two fault models. Archive coverage checks SCN spans and sequence numbers independently by thread and ignores redundant copies. The two-thread model refuses a missing sequence or SCN span even when another thread covers the same window. The runnable source still requires a single redo thread. The connection model sends two loopback routes to one Oracle Free instance. The running task holds its cut when both routes are down and resumes through the second route with the original DBID, PDB incarnation, snapshots and SCN lineage. Run the fixture with `--logminer --pipeline --source-endpoint-failover`. [Oracle JDBC routing](https://docs.oracle.com/en/database/oracle/oracle-database/26/jjdbc/data-sources-and-URLs.html) · [Archive sequences](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/archivelogRecordSpecifier.html) · [Verification](../verification/README.md#oracle-archive-thread-coverage-and-jdbc-route-failover)
+
+Oracle publishes `container-registry.oracle.com/database/rac:latest` and a Podman deployment guide for Oracle Linux. Verify binary terms and RAC entitlement before using it. Data Guard requires a database edition with that feature and an actual standby configuration. Two routes to one database cover transport failover. Role changes and cross-instance commit ordering require their respective topologies. [Oracle RAC container guide](https://github.com/oracle/docker-images/tree/main/OracleDatabase/RAC/OracleRealApplicationClusters) · [Oracle edition matrix](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html)
+
+#### Full-image journal for application-managed writes
+
+The local Oracle Free profile uses a managed writer that locks a row, reads its previous values, performs the business change and inserts ordered image chunks in the same Oracle transaction. The journal table uses scalar columns and `RAW` supported by the current LogMiner profile. Rivomesh sends its snapshot and archive CDC to PostgreSQL. The journal preserves BLOB bytes, encodes CLOB as UTF-8 and retains the native JDBC OSON bytes. Each value has a digest and chunk order. The consumer can distinguish an absent row, SQL NULL and JSON null.
+
+This profile requires the application to route related DML and piecewise `DBMS_LOB` writes through the managed writer. Consumers reassemble images by event and column. Direct LogMiner capture of existing business tables retains the original preflight limits. Oracle documents paths where piecewise LOB updates bypass table DML triggers. The fixture writes the images explicitly in the transaction performing the update. Reproduce with `tests/oracle-source-probe.py --logminer --pipeline --managed-image-journal` and the application and Oracle JDBC arguments. [Oracle LOB restrictions](https://docs.oracle.com/en/database/oracle/oracle-database/26/adlob/LOB-restrictions.html) · [Fixture](../../tests/oracle/ManagedImageJournal.java)
+
 ### RAW and Redis Streams
 
 Oracle Free 23.26.4.0.0 can deliver PostgreSQL and Redis Streams in the same V3 task. Add a `REDIS_STREAMS` target with the source owner-to-namespace mapping and a dedicated persistent stream. PostgreSQL stores supported `RAW(1..2000)` as `bytea`. Redis schema events describe the column as `BYTES` with its declared maximum length, and row events use Base64 for the bytes. SQL `NULL` stays separate. Capture reads the Flashback snapshot through JDBC and parses the archived `HEXTORAW` literals in matching redo and undo images. A LogMiner continuation record still stops the task at its previous SCN. [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
@@ -47,11 +67,39 @@ Run the disposable native fixture with `--logminer --pipeline --redis --raw-valu
 
 Add `--clickhouse` to verify Oracle Free to ClickHouse 25.8.33.6 alongside PostgreSQL and Redis Streams. ClickHouse retains exact RAW bytes, SQL NULL and keyless row counts through snapshots, archive replay and restart.
 
+Use `--logminer --pipeline --raw-values --rabbitmq` for the RabbitMQ 4.1.4 profile. The fixture sends Oracle Flashback snapshots and archived transactions to RabbitMQ and PostgreSQL, checks original SCN and XID, and restarts the single broker on the same storage and endpoint. After the Worker resumes, the original AMQP event IDs and snapshot IDs remain and offline archive work is delivered. [Native verification](../verification/README.md#oracle-to-native-rabbitmq)
+
+Use `--logminer --pipeline --raw-values --classic` to verify one ActiveMQ Classic 5.19.12 KahaDB broker and a PostgreSQL subscription. The read-only OpenWire browser checks native JMS IDs and raw payload hashes before and after broker restart. The Worker resumes from the original SCN and confirms the offline transaction with its native XID. Original snapshot IDs and exact RAW and keyless row images survive the restart. [Native verification](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
+
+Oracle Free also passed RocketMQ 5.5.0 as a single synchronous master. Native pull readback preserves the original queue and CommitLog offsets and bytes. Archived work resumes at the original SCN after the Broker and Worker restart. Reproduce with `--logminer --pipeline --raw-values --rocketmq`. [Native verification](../verification/README.md#oracle-to-native-rocketmq)
+
+Oracle Free 23.26.4.0.0 now has bounded native snapshot, archived CDC and original-SCN recovery evidence for all 18 implemented destination products. Pulsar 4.0.14 and Artemis 2.57.0 each preserve the previous native message positions and raw bytes after broker SIGKILL. Flashback snapshots remain unchanged. RAC, binary JSON and complete LOB image capture remain open. [Native verification](../verification/README.md#oracle-to-native-pulsar-and-artemis)
+
 ### MySQL destination
 
 Oracle Free 23.26.4.0.0 to MySQL 8.4.13 passed Flashback, archive CDC and original-SCN restart with the `--mysql-target --raw-values` fixture. MySQL stores Oracle civil `DATE` as `DATETIME(6)` and `RAW(n)` as `VARBINARY(n)`. New destination tables use `utf8mb4_0900_bin`. Existing VARCHAR primary keys need the same binary NO PAD collation to preserve keys with distinct trailing spaces. Existing RAW columns must be sufficiently wide VARBINARY. [MySQL Unicode collations](https://dev.mysql.com/doc/refman/8.4/en/charset-unicode-sets.html)
 
 Use **Check** before starting. A source NUMBER scale above 30 returns `ORACLE_MYSQL_DECIMAL_SCALE_UNSUPPORTED` so the task can review that projection before creating a target table. Native InnoDB column, row and key size limits apply. The fixture preserves a 38-digit NUMBER, a DATE in a civil-clock gap, SQL NULL and distinct text and RAW keys. Committed key changes and the offline transaction retain the original target snapshot IDs after restart. [MySQL DECIMAL limits](https://dev.mysql.com/doc/refman/8.4/en/precision-math-decimal-characteristics.html) · [InnoDB limits](https://dev.mysql.com/doc/refman/8.4/en/innodb-limits.html)
+
+### OceanBase MySQL-mode destination
+
+In the V3 wizard select **Oracle** as the source and **OceanBase** as the target. Map each selected Oracle owner to a destination database in one MySQL-mode user tenant. Connect with `jdbc:mysql://` and a tenant account such as `rivomesh@business`. Oracle `DATE` maps to `DATETIME(6)` and `RAW(n)` maps to `VARBINARY(n)`. The current NUMBER projection supports scales up to 30. [OceanBase configuration](oceanbase-v3.md)
+
+Run **Check** before starting. The tenant must provide `utf8mb4_0900_bin` and distinguish case, trailing spaces and distinct Unicode encodings. A failed collation check returns `OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED`. Existing text primary keys need VARCHAR columns with that collation. Use `--logminer --pipeline --raw-values --oceanbase-target` to reproduce Flashback, archived CDC and original-SCN restart. [Native fixture](../../tests/oracle-source-probe.py)
+
+Oracle Free 23.26.4.0.0 and OceanBase CE 4.3.5.6 passed exact `NUMBER(38,12)`, civil DATE, SQL NULL and duplicate counts. After Controller and Worker SIGKILL, OceanBase reused the original SCN and target snapshots. With `lower_case_table_names=1` the tenant stores physical table names in lowercase. [Verification](../verification/README.md#oracle-to-native-oceanbase)
+
+### openGauss A-mode destination
+
+In the V3 wizard select **Oracle** and **Gauss**. Map the Oracle owners explicitly to openGauss schemas. Use `product: GAUSS`, a `jdbc:postgresql://` URL and the bundled Gauss JDBC driver. Check requires an openGauss A-mode database. Commercial distributed GaussDB needs separate native multi-CN/DN acceptance for Oracle sources. [Gauss index policy](gaussdb-index-policy.md)
+
+Oracle `DATE` maps to `TIMESTAMP(6)` without a time zone, `RAW(n)` maps to `BYTEA`, and NUMBER retains precision and scale. New text primary keys use `VARCHAR COLLATE pg_catalog."C"` to retain trailing spaces and case distinctions. Existing text keys need the same declaration. The Worker reports `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN` on a mismatch. This profile verifies primary keys and keyless row identity. Review Oracle secondary indexes separately.
+
+Oracle Free 23.26.4.0.0 to openGauss 7.0.0-RC3 A mode passed Flashback, archived CDC and forced restart at the original SCN. The fixture checks `NUMBER(38,12)`, SQL NULL, text and RAW key moves and keyless duplicates. Reproduce with `--logminer --pipeline --raw-values --gauss-target`. [Native fixture](../../tests/oracle-source-probe.py) · [Verification](../verification/README.md#oracle-to-native-opengauss)
+
+### GBase 8c destination
+
+The native GBase 8c V6 S1.3.0B19 PG/UTF8 profile maps Oracle owners to GBase schemas. Select **GBase 8c** in the V3 wizard and run **Check** with the vendor JDBC driver. Oracle `DATE` maps to a timestamp without a time zone, `RAW(n)` maps to `BYTEA`, and `NUMBER(38,12)` remains exact. Text keys retain trailing spaces. The fixture verifies text and RAW primary-key changes, deletion of one keyless duplicate and original-SCN recovery after forced restart. [GBase 8c target profile](gbase8c-v3.md) · [Verification](../verification/README.md#oracle-to-native-gbase-8c)
 
 ### Kingbase destination
 
@@ -71,6 +119,26 @@ Oracle Free 23.26.4.0.0 passed Flashback, archived CDC and original-SCN Worker r
 
 Oracle Free 23.26.4.0.0 to Hive 4.0.1 with the embedded Derby metastore passed Flashback, archived CDC and Worker restart at the original SCN. The ACID view retains exact `NUMBER(38,12)`, Oracle civil DATE as text, Base64 RAW and SQL NULL. Both text and RAW key changes are visible, and deleting one duplicate leaves one original keyless occurrence. The fixture compares Hive’s native receipts across restart and verifies the offline commit. Use `--logminer --pipeline --hive-target --raw-values` with the native Oracle fixture. [Hive target profile](hive-v3.md) · [Evidence](../verification/README.md#oracle-to-native-hive)
 
+### Kafka and Redis Streams destinations
+
+The native single-PDB fixture sends Oracle Flashback snapshots and archived transactions to Kafka 4.1.2 and Redis Streams 7.4.2 alongside PostgreSQL. Events retain Oracle schema metadata, the commit SCN and XID, and exact RAW row images. After Controller and Worker SIGKILL, both brokers retain the original snapshot identifiers and previously published positions. The offline transaction appends at the original Oracle cut. Consumer applications track their own processing and deduplicate stable event IDs.
+
+In the V3 wizard choose **Oracle** and the broker as a destination. Map each selected owner to its event namespace. Reproduce with `--logminer --pipeline --raw-values --kafka --redis`. [Messaging configuration](messaging-v3.md) · [Verification](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
+
+### NATS JetStream destination
+
+The native `--logminer --pipeline --raw-values --jetstream` fixture sends Oracle Free 23.26.4.0.0 to a single NATS 2.11.8 file-backed stream and PostgreSQL. Events retain the Oracle SCN, XID and RAW row images. The fixture restarts the broker on its original volume while the Controller and Worker are stopped, verifies the original stream sequences and payloads, then applies archived transactions from the original SCN without replacing snapshot identifiers. [Messaging configuration](messaging-v3.md#nats-jetstream) · [Verification](../verification/README.md#oracle-to-native-jetstream)
+
+### Restart the same Oracle instance
+
+The native fixture uses Oracle `SHUTDOWN ABORT` and `STARTUP` behind the same
+listener. During the outage, the task keeps its durable SCN, target receipt and
+snapshot IDs. Once the original PDB opens and the next log is archived, the task
+continues automatically and verifies the original DBID and incarnations. A
+separate Oracle Free image restart reran initialization and reached a PDB DDL
+stop. Treat that as a DDL review at the recorded SCN. RAC and Data Guard promotion
+require their own qualification. [Native verification](../verification/README.md#oracle-source-instance-abort-and-restart)
+
 ### Archived DDL review
 
 
@@ -83,6 +151,28 @@ The disposable acceptance fixture uses `tests/oracle-source-probe.py --logminer 
 When the stopping scan supplies a complete `USER DDL` or `INTERNAL DDL` row with verified PDB identity, the report also includes `blockedArchiveEvent`. The top-level `USER DDL (PlSql=0 RecDep=0)` form seen on Oracle Free 26ai qualifies. The report records the SCN, `RS_ID`, `SSN`, archive window and SHA-256 of the SQL text as read by JDBC. The journal stores the fingerprint with the failure generation under the capture lease. It checks the checkpoint hash again when serving the report. A subsequent catalog query or archive scan cannot substitute a different row for that failure. The journal keeps at most one observation per pipeline. A newer failure can replace the stored observation under its own generation.
 
 An older failure, incomplete row or failed evidence write returns `ORACLE_DDL_EVIDENCE_UNRECORDED`. A corrupted or differently bound record returns `ORACLE_DDL_EVIDENCE_INVALID`. Both leave the existing DDL stop in force. The fingerprint documents the observed row from the online catalog session. Approval of a nullable column addition still needs the historical dictionary and complete DML at the boundary, a verified schema delta and target receipts at the original cut. Add `--ddl-fingerprint` to the disposable DDL review fixture to compare the stored hash with the archive record and then archive a later DDL and DML.
+
+Capture recovery rereads the retained interval at the original SCN. When the exact verified archive event adds a nullable `NUMBER(p,s)`, `DATE` or `RAW(n)` column to a selected table, it returns `blockedArchiveOperation` with the owner, table, column and type-specific details. Another DDL shape appears as `UNCLASSIFIED`. A failed reread appears as `UNAVAILABLE`. The API exposes typed fields and the original digest. The operation stays blocked for review.
+
+Oracle Free 26ai returned LogMiner status 2 for DML before an `ADD NUMBER` when read using the current online catalog. An independently extracted dictionary in redo and `DDL_DICT_TRACKING` returned the original and new column layouts with status 0 and identical bytes on both reads. Use `--logminer --ddl-dictionary-evidence` to reproduce the DBA-side test. Online catalog mining is the default Worker profile. [Oracle LogMiner dictionary tracking](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html) · [Evidence](../verification/README.md#oracle-archived-dictionary-and-ddl-operation-review)
+
+### Track the archived dictionary
+
+The opt-in `source.oracle.archiveDictionaryStartScn` profile uses archived dictionary tracking from the first baseline. As DBA in the CDB root, record `CURRENT_SCN` immediately before extracting the database dictionary with `DBMS_LOGMNR_D.BUILD` and `STORE_IN_REDO_LOGS`. Archive the completed dictionary, then configure the recorded decimal value as a quoted string. Maintain supplemental logging and retain one continuous set of archived redo from that SCN through the capture head. The configured value is part of the journal and source position identity. Use a separate baseline for a different dictionary floor. [Oracle LogMiner dictionary tracking](https://docs.oracle.com/en/database/oracle/oracle-database/26/sutil/oracle-logminer-utility.html)
+
+This limited profile covers one PDB and one redo thread. The Worker reuses the mining session when the same archive file sequence grows. It restores the stored schemas when all source snapshots are already complete. At the original DDL boundary, the Worker publishes old-layout transactions and lets existing subscriptions drain before approval of the supported nullable column addition. The approved source cut is the verified commit SCN of the archived DDL. Oracle Free 26ai passed 18 native checks, including restart and replay of later transactions in the same archive to two PostgreSQL targets with their original snapshots. The archive file bound and data type limits still apply. [Fixture](../../tests/oracle-source-probe.py) · [Verification](../verification/README.md#oracle-mixed-archive-replay-after-ddl-approval)
+
+### Apply a reviewed Oracle column addition
+
+Oracle Free 26ai single-PDB capture supports a reviewed addition of one nullable `NUMBER(p,s)`, `DATE` or `RAW(n)` column to a table with a primary key. PostgreSQL stores Oracle `DATE` as `timestamp without time zone` and `RAW(1..2000)` as `bytea`. Other DDL forms remain paused for review. The PostgreSQL targets and external PostgreSQL journal must share the JDBC endpoint, database and connection user. The retained closed archive must contain the exact positively matched DDL. The online dictionary profile requires all selected transactions through the closed archive SCN to be drained. The tracked dictionary profile requires selected transactions through the verified DDL commit SCN to be drained. The live catalog must match the original table layout plus the one column. Existing snapshots and target receipts must be complete and caught up.
+
+1. Open **Capture recovery**, then **Review Oracle column addition**. Check the event SCN, target tables and digest. The plan binds the original source checkpoint and the closed SCN it will record.
+2. Confirm **Apply reviewed column addition**. Both PostgreSQL target schemas, the versioned source definition, the captured SCN and the approval receipt commit in one PostgreSQL transaction. Existing rows receive SQL NULL in the new column. The task stays paused.
+3. Select **Resume**. Both subscriptions continue from the approved closed SCN and keep their original snapshot IDs.
+
+`ORACLE_DDL_PRECEDING_TRANSACTIONS_REQUIRE_REPLAY` preserves the old cut if selected work still needs to be delivered. Preserve the original archives and historical dictionary for review when the window contains mixed DML and DDL. The profile requires a separately reviewed migration for other schema shapes, standalone journals or independent target databases.
+
+Send `expectedRevision` and `failureGeneration` to `POST /api/tasks/{id}/oracle-column/review`. Send the returned `approvedSha256` with the same fields and an `X-Request-ID` to `POST /api/tasks/{id}/oracle-column/apply`. In the Oracle JDBC classpath profile, the equivalent CLI commands are `plan-oracle-column config.yml failureGeneration` and `apply-oracle-column config.yml failureGeneration approvedSha256 requestId`. [Native execution and rollback](../verification/README.md#oracle-approved-nullable-number-addition)
 
 ### Savepoints and partial rollback
 
@@ -141,17 +231,17 @@ The profile accepts dates from 1582-10-15 through 9999-12-31. A value before tha
 
 Run `tests/oracle-source-probe.py --logminer --pipeline` with the frozen JAR and Oracle JDBC arguments to reproduce the temporary real databases and actual SIGKILL/restart. Add `--text-json` for strict textual JSON or `--date-values` for Oracle DATE, covering Flashback, archived CDC and recovery for both keyed and keyless tables. [Evidence](../verification/README.md#oracle-archived-cdc-and-restart)
 
-## Integer virtual columns
+## Exact numeric virtual columns
 
-For Oracle 26ai, select **Sync supported integer virtual columns** in the Oracle source form or set `source.oracle.allowVirtualNumericColumns: true` in the V3 YAML. Check the task before starting.
+For Oracle 26ai, select **Sync supported numeric virtual columns** in the Oracle source form or set `source.oracle.allowVirtualNumericColumns: true` in the V3 YAML. Check the task before starting.
 
-The profile accepts three expressions for virtual `NUMBER(p,0)` columns. Multiply one physical integer column by a literal integer from 1 to 999, add two physical integer columns, or subtract one physical integer column from another. Each operand and output needs an explicit precision of at most 18. The output precision must hold the entire declared operand ranges. With `AMOUNT NUMBER(12)` and `ADJUSTMENT NUMBER(12)`, for example, `TOTAL NUMBER(16,0) GENERATED ALWAYS AS (AMOUNT + ADJUSTMENT) VIRTUAL` fits this profile. Virtual primary keys, function expressions and decimal operands require a separate profile. [Oracle column expressions](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
+The profile accepts multiplication of one physical numeric column by an integer constant, addition, subtraction or multiplication of two physical numeric columns, and a parenthesized sum or difference multiplied by an integer constant. A constant multiplier must be between 1 and 999. Specify a precision of 1 through 38 and a scale between zero and the declared precision for all operands and the output. The output must represent the complete declared operand ranges exactly. Sums and differences need at least the larger operand scale, and products need the sum of the scales. A `NUMBER(15,5)` result can hold the product of `NUMBER(8,2)` and `NUMBER(7,3)`. Preflight refuses a definition that requires rounding. Virtual primary keys, arbitrary functions, division and negative scales require separate support. [Oracle column expressions](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
 
 The Worker reads the original Flashback value and verifies it against the same arithmetic used on archived physical operands. PostgreSQL receives a regular numeric column containing that value. Redo and undo generate separate before and after images, so repeated writes within one transaction and keyless duplicate rows keep their original values and multiplicity. A SQL NULL in either operand produces a SQL NULL result.
 
 Enable the setting when creating the journal. It changes the source fingerprint. An existing task needs a separately reviewed schema and checkpoint migration before it can adopt this profile.
 
-Run `tests/oracle-source-probe.py --logminer --pipeline --virtual-columns --startup-timeout 480` with the frozen application and Oracle JDBC arguments. The fixture checks old and new outputs, keyless duplicates, restart from the same snapshot IDs and unsupported expression refusal. Use `--virtual-evidence` for the separate dictionary, Flashback and archived operand inspection. [Verification evidence](../verification/README.md#oracle-virtual-column-feasibility)
+Run `tests/oracle-source-probe.py --logminer --pipeline --virtual-columns --startup-timeout 480` with the frozen application and Oracle JDBC arguments. The Oracle Free to PostgreSQL fixture checks before and after integer and decimal outputs, keyless duplicates, restart from the same snapshot IDs and unsupported expression refusal. Use `--virtual-evidence` for the separate dictionary, Flashback and archived operand inspection. [Verification evidence](../verification/README.md#oracle-exact-decimal-virtual-columns)
 
 ## Oracle virtual column feasibility
 

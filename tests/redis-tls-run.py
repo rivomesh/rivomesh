@@ -76,7 +76,7 @@ def main():
             acl.write_text(f'user default off\nuser admin on >{admin_secret} ~* &* +@all\n'
                 f'user publisher on >{publish_secret} ~{stream} ~{owners} '
                 '+ping +info +select +client|id +client|setinfo +config|get +pttl +hget +hsetnx +exists '
-                '+xgroup|create +type +xadd +waitaof\n')
+                '+xgroup|create +type +xadd +xrange +waitaof\n')
             acl.chmod(0o600)
             config=base/'redis.conf'
             config.write_text(f'bind 127.0.0.1\nport 0\ntls-port {port}\ntls-cert-file "{cert}"\n'

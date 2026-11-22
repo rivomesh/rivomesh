@@ -110,6 +110,7 @@ final class DurableCommands {
             return false;
         var plan=scope.plan();
         return Objects.equals(command.request.identityHash,scope.digest())&&Objects.equals(command.request.reference,plan.predecessorRequestId())
+                &&Objects.equals(command.request.kafkaSkipReason,plan.skipReason())
                 &&Objects.equals(command.task,plan.task().taskId())&&Objects.equals(command.owner,plan.task().ownerNodeId())
                 &&Objects.equals(command.directory,plan.task().ownerDirectoryId())&&Objects.equals(command.actor,plan.administrator().actorId())
                 &&Objects.equals(command.actorRevision,plan.administrator().authorizationRevision())&&"ADMIN".equals(command.actorRole)
@@ -491,7 +492,8 @@ final class DurableCommands {
                 var scope=requireNoticeApproval(c,tasks.record(c,command.task),current,command.request).approval();
                 var plan=scope.plan();
                 if(!plan.noticeId().equals(receipt.noticeId())||!plan.failure().targetId().equals(receipt.targetId())
-                        ||!plan.controlTopic().topicId().equals(receipt.topicId())||!plan.payloadSha256().equals(receipt.payloadSha256()))
+                        ||!plan.controlTopic().topicId().equals(receipt.topicId())||!plan.payloadSha256().equals(receipt.payloadSha256())
+                        ||!Objects.equals(receipt.skippedSequence(),plan.terminal()==null?null:plan.failure().failedSequence()))
                     throw new TaskService.Conflict("KAFKA_NOTICE_RECEIPT_INVALID");
             }
             command.kafkaNoticeReceipt=receipt;
@@ -507,7 +509,7 @@ final class DurableCommands {
     }
     private static boolean validKafkaNoticeReceipt(TaskRequest request,String phase,String code,KafkaNoticePlanning.DispatchReceipt receipt){
         if(request.kind!=TaskRequest.Kind.KAFKA_NOTICE_DISPATCH||!"SUCCEEDED".equals(phase))return receipt==null;
-        return receipt!=null&&KafkaNoticeApproval.DISPATCHED.equals(code);
+        return receipt!=null&&KafkaNoticeApproval.dispatchCode(receipt).equals(code);
     }
     private static Map<String,Object> kafkaNoticeDispatchView(Stored command){
         Map<String,Object> result=view(command);
@@ -593,6 +595,9 @@ final class DurableCommands {
                 ||!original.kafkaClusterSha256().equals(plan.controlTopic().kafkaClusterSha256())
                 ||!observed.observedTopicIdentitySha256().equals(plan.catalogIdentity().businessTopicSha256()))
             throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
+        if(plan.terminal()!=null&&(!"REJECTED_BEFORE_SEND".equals(observed.deliveryAttempt())
+                ||!observed.observedAt().equals(plan.terminal().predecessorObservedAt())))
+            throw new TaskService.Conflict("KAFKA_NOTICE_PRE_SEND_REJECTION_REQUIRED");
         KafkaNoticeCatalog.requireConfigurationCut(tasks,c,task,plan,approval.configurationCutSha256(),approval.fixedHistory());
         return proof;
     }

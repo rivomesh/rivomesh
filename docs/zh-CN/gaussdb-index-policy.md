@@ -24,7 +24,7 @@ MySQL 是数据权威源。同步期间目标仅由同步服务写入，业务�
 
 ## 启动前审阅索引计划
 
-在 v3 控制台执行**检查连接与对象**，然后展开该次操作的**检查结果与操作详情**。v3 CLI 的 `check` 命令返回同一份 `gaussIndexReview`。预检读取每个 Gauss 目标所映射 MySQL 库的源索引元数据。PostgreSQL 和 Oracle 的源端发现目前不提供次级索引定义，对应检查结果为 `SOURCE_INDEX_METADATA_UNAVAILABLE`。
+在 v3 控制台执行**检查连接与对象**，然后展开该次操作的**检查结果与操作详情**。v3 CLI 的 `check` 命令返回同一份 `gaussIndexReview`。预检读取映射到 Gauss 目标的 MySQL 和 PostgreSQL 源索引元数据。Oracle 源的次级索引检查返回 `SOURCE_INDEX_METADATA_UNAVAILABLE`。
 
 | 动作 | 预期结果 |
 |---|---|
@@ -50,6 +50,14 @@ python3 tests/opengauss-index-native.py --artifact /path/to/rivomesh.jar \
 ```
 
 夹具使用本地 Docker 镜像，记录镜像 ID、数据库版本和制品内 JDBC 驱动。商业分布式 GaussDB 和真实 GSI 另行验收。
+
+另有 PostgreSQL 17.12 到 openGauss 7.0.0-RC3 `DBCOMPATIBILITY 'PG'` 实库档案。核对普通二级索引、业务 UNIQUE 降级及主键保留。Worker 强杀后沿用原逻辑槽和快照，离线更新中的空字符串仍为非 NULL。[实库验收](../verification/README.md#postgresql-to-opengauss-pg-compatibility-mode)
+
+同一夹具也通过了 C 模式的非空值、双 schema、普通索引和原逻辑槽重启验证。[实库验收](../verification/README.md#postgresql-to-opengauss-c-compatibility-mode)
+
+PostgreSQL 17.12 到 openGauss 7.0.0-RC3 B 模式已通过 UTF-8 实库验收，覆盖 JSONB 大整数、精确二进制和小数、原生索引列顺序、主键及原逻辑槽续传。目标端新增未经审阅的 UNIQUE 时，B 模式订阅会暂停并保留原回执，同任务中的 PostgreSQL 订阅继续投递。[实库验收](../verification/README.md#postgresql-to-opengauss-b-compatibility-mode)
+
+B 模式请使用专用写入角色。读取该角色实际生效的 `dolphin.sql_mode`，保留原值并追加 `ansi_quotes,pipes_as_concat`，将该角色的 `dolphin.b_compatibility_mode` 设为 `off`，随后重连。夹具使用此组合校验双引号标识符和表达式语义。请只调整专用角色。[Dolphin 会话设置](https://docs.opengauss.org/en/docs/latest/extension_reference/dolphin_guc_parameters.html)
 
 ## UNIQUE(email) 的含义
 
@@ -162,6 +170,31 @@ CREATE INDEX ix_customer_email ON app.customer (email);
 
 **同步阶段不保留 UNIQUE，接管能保证建成功吗？** 不能提前保证。接管必须执行实际语义校验与建约束；不支持的分布/约束或不一致的数据都应阻止接管。
 
+## 按华为文档做本地模拟
+
+使用隔离的华为 GaussDB 开发版验证实际 SQL 和 Rivomesh 使用的 JDBC 驱动。开发版是单机。两个本地 TCP 转发入口指向同一个后端，用来模拟配置两个 CN 地址后遇到入口断开。该测试使用现有驱动的有序地址列表。商业环境仍需按部署版本和驱动重新验证 CN 发现及 `autoBalance` 参数。[华为 GaussDB 开发版](https://www.huaweicloud.com/intl/zh-cn/product/gaussdb/download.html) · [华为分布式 JDBC 连接参数](https://support.huaweicloud.com/distributed-devg-v10-gaussdb/gaussdb-12-0086.html)
+
+原生夹具使用本地已有的开发版镜像，独立创建临时库。入口脚本从 `/run/secrets/db-password` 读取临时口令，数据写入 `/data`，容器内提供本地 `omm` 账号和 `/opt/gauss/bin/gsql`。夹具创建专用写入账号和 B 模式数据库，仅发布回环端口，结束时清理自己的数据卷。开发版二进制需按华为条款自行取得。 [华为 GaussDB 开发版服务声明](https://www.huaweicloud.com/intl/zh-cn/declaration/gaussdb-developer.html)
+
+```sh
+python3 tests/opengauss-index-native.py --artifact ./rivomesh.jar \
+  --gauss-image "$GAUSS_DEVELOPER_IMAGE" --huawei-developer \
+  --output target/gauss-simulation/native
+```
+
+华为 GaussDB 开发版 507.0.T1 B 模式通过 12 项原生检查。自动建 schema 后识别本地 UB-tree，目标重启和双 TCP 入口断开均沿原断点续传。建模业务 GSI 实际创建普通索引，两类身份 GSI 在业务 DDL 前被拒绝。 [验证记录](../verification/README.md#huawei-developer-edition-native-recovery-and-modeled-gsi)
+
+开发版随后通过 13 项原生复验，新增证据表明业务行和回执在两个 JDBC 连接下保持提交、回滚与重开读回一致。分布模型也核对了邮箱变更提交、回滚与原复合键。直接写入目标的邮箱重复值可被普通索引接受，夹具已回滚该写入。 [新增验证记录](../verification/README.md#gaussdb-native-receipt-atomicity-and-distribution-model-updates)
+
+使用临时 PostgreSQL 容器模拟按租户分布的基表、基表上的普通邮箱索引，以及按邮箱独立分布的查询路径。独立查找表仅存在于夹具，服务部署时不会创建这张表。
+
+```sh
+python3 tests/gauss-distribution-model.py --output target/gauss-simulation/distribution.json
+```
+
+PostgreSQL 17.12 本地实测在两个哈希分区写入 34 行，保留复合主键。不含分布键的邮箱唯一索引返回 `0A000`。普通邮箱索引有效且为非唯一，按邮箱查询访问两个分区，按租户查询和按独立分布的邮箱查询各访问一个分区。JSON 报告记录原生查询计划与所返回的行。真实 DN 路由、全局索引维护、CN 目录发现、GTM 及集群存储恢复需要分布式实例验证。 [华为分布式表设计](https://support.huaweicloud.com/bestpractice-gaussdb/gaussdb-22-0158.html) · [华为 GSI 执行计划](https://support.huaweicloud.com/intl/zh-cn/distributed-tngg-v10-gaussdb/gaussdb-24-0125.html)
+
+
 ## 验收清单
 
 - 单列及联合 UNIQUE 转非唯一索引，列顺序、NULL/NOT NULL、索引清单可追踪；PK 和内部唯一约束未被弱化。
@@ -173,7 +206,7 @@ CREATE INDEX ix_customer_email ON app.customer (email);
 
 商用验收要记录分布式 GaussDB 的确切版本、兼容模式、GTM 模式、CN/DN 拓扑及 JDBC 驱动。在一次性测试库用实际写入端分别验证普通业务 `UNIQUE(email)`、建模的业务 GSI、键列换序的复合定位 GSI 和显式全局主键。通过 JDBC 目录核对两类业务索引均为非唯一普通索引，名称和列顺序符合计划，并确认两类身份 GSI 均在建表前停止。对声明分布上的代表查询留存 `EXPLAIN`。随后执行断连重放，同时核验真实主键约束与写入断点。[GaussDB CREATE GLOBAL INDEX](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v8-gaussdb/gaussdb-12-0546.html) · [GaussDB GSI 查询计划](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v8-gaussdb/gaussdb-12-1729.html)
 
-当前 [验证记录](../validation.md) 不包含以上新增能力；不能据此标记索引转换或商业分布式 GaussDB 已通过验收。
+本地结果已汇总至 [验证记录](../verification/README.md#local-gaussdb-distribution-model)。生产资格按商用检查项核验。
 
 
 Doris目标的业务UNIQUE/GSI转换为非唯一倒排索引，内部UNIQUE KEY只保护源行身份；不等于GaussDB普通B树，也不保留业务唯一性、排序规则或全局路由。类型、布局和接管限制见[Doris手册](doris-v3.md)。

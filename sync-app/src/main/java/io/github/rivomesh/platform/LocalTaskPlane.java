@@ -58,6 +58,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case VALIDATION_DIFFERENCES:return tasks.validationDifferences(r.taskId,r.reportId,r.target,r.tableId,r.after,r.limit,r.identityHash,actor,r.adoptedEvidence);
             case REPAIR_PLAN:return tasks.repairPlan(r.taskId,r.reportId,r.planId,actor);
             case CAPTURE_RECOVERY:return tasks.captureRecovery(r.taskId,actor);
+            case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:return tasks.reviewNativeDdl(r,actor);
             case CAPTURE_EXCLUSIONS:return tasks.captureExclusions(r.taskId,r.cursor,r.limit,actor);
             case DIAGNOSTICS:return tasks.workerDiagnostics(r.taskId,r.cursor,r.limit,r.subscriptionId,actor);
             case FAILURE_EVIDENCE_SUMMARY:return tasks.failureEvidence(r.taskId,r.reference,null,0,1,actor);
@@ -70,7 +71,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case ACTION:
                 if(r.recoveryCancel())return tasks.cancelRecovery(r,actor);
                 if(r.validationMaintenance())return tasks.validationMaintenance(r,actor);
-                return tasks.command(r.taskId,r.action,r.revision,r.requestId,r.errorCount,r.subscriptionId,actor,r.validation,r.repair,r.commit,r.skip,r.gap,r.compensation,r.correction,r.captureRetention()?r.reference:null,r.captureExclusion);
+                return tasks.command(r.taskId,r.action,r.revision,r.requestId,r.errorCount,r.subscriptionId,actor,r.validation,r.repair,r.commit,r.skip,r.gap,r.compensation,r.correction,r.captureDigest(),r.captureExclusion);
             default:throw new IllegalArgumentException("TASK_REQUEST_KIND_REQUIRED");
         }
     }

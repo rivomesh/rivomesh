@@ -29,6 +29,8 @@ oidc:
 
 在同一 HTTPS 入口转发 `/`、`/auth/oidc/*` 和 `/api/*`。避免入口访问日志保存回调的请求参数。确保 Controller 能通过 JVM 信任的证书链访问提供方，且各节点时钟同步。启用后登录页出现 **使用组织账号登录**。也可书签访问同一域名下的 `/auth/oidc/start`。
 
+Apache APISIX 3.19.0 独立网关已通过真实 Keycloak 和 Chrome 验收，涵盖 PostgreSQL、MySQL 两种共享控制库。测试把授权起点与回调分派给不同 Controller。在实际 HTTPS 入口配置中使用统一的公开来源，代理日志仅记录必要的路径、后端和状态，排除请求参数、Cookie、认证头和请求体。[APISIX 独立部署](https://apisix.apache.org/zh/docs/apisix/deployment-modes/) · [实库复现](../../tests/keycloak-oidc/README.md)
+
 ## 绑定和撤销
 
 使用管理员账号进入控制台的 **账号与授权**。在已有账号上选择 **绑定组织身份**，填写组织身份提供方为此客户端签发的、区分大小写的 subject。表单显示当前 issuer，预览仅显示是否填写了 subject。绑定后，账号卡片显示 issuer 和主体摘要。需要变更时选择 **替换组织身份**，也可使用 **撤销组织身份** 移除绑定。提交成功后请重新登录。
@@ -54,12 +56,19 @@ oidc:
 
 管理员在账号列表 API 可查看 issuer 和 subject 的 SHA-256 摘要。一个提供方身份只能绑定一个账号。绑定、替换和撤销按共享目录修订规则使所有 Controller 的旧浏览器会话失效。管理员操作记录为 `ACCOUNT_EXTERNAL_BIND` 和 `ACCOUNT_EXTERNAL_REVOKE`。登录回调成功后，审计可追踪本地账号，授权码、令牌和 subject 不写入审计。
 
+## 启用身份提供方主动退出
+
+在每个 Controller 的平台配置或 Helm values 中设置 `oidc.backChannelLogout: true`。在身份提供方注册该客户端的后端退出 URL，例如 `https://sync.example.gov/auth/oidc/backchannel-logout`，并开启会话 ID 要求。同一个提供方会话的 ID token 和签名退出令牌必须携带同一 `sid`。让提供方信任入口的 TLS 证书，并排除该端点的请求正文日志。[OpenID Connect 后端退出规范](https://openid.net/specs/openid-connect-backchannel-1_0.html) · [Keycloak TLS 信任配置](https://www.keycloak.org/server/keycloak-truststore)
+
+启用后重新登录，使浏览器会话关联提供方会话。Rivomesh 按签发方和客户端保存会话 ID 的哈希。收到有效通知后，共享存储撤销相匹配的浏览器会话，并拒绝同一会话的延迟回调。端点接收表单 POST，撤销后返回 HTTP 200，审计记录 `POST_OIDC_BACKCHANNEL_LOGOUT`，原始令牌和会话 ID 均不进入审计。其他提供方会话和 Bearer 凭据仍按原有权限访问。
+
 ## 常见问题
 
 - **OIDC_LOGIN_DENIED**。从 Rivomesh 登录页重新开始。发起登录的浏览器须在五分钟内使用一次回调。新尝试仍失败时，核对确切 issuer、用户 subject、ID Token 的受众、签名公钥和本地账号状态。
 - **OIDC_PROVIDER_UNAVAILABLE**。检查每个 Controller 到固定令牌端点的连通性和 JVM 证书信任，恢复后重新发起登录。已消费的回调不能重试。控制库不可用时返回 `CONTROL_STORE_UNAVAILABLE`。
 - **ACCOUNT_EXTERNAL_IDENTITY_CONFLICT**。在共享目录核对已有绑定，明确撤销后再绑定给另一个账号。
-- **组织账号停用或已退出**。要立刻撤销 Rivomesh 会话，请撤销本地的外部绑定或停用本地账号。会话以 ID Token 到期时间和 Rivomesh 会话期限中较早者为准。Rivomesh 退出结束本地会话。此档案不接收提供方的退出通知，也不会定期反查组织会话。
+- **组织账号停用或已退出**。启用后端退出后，提供方发来的有效签名通知会立即结束关联会话。提供方无法发送通知时，请撤销外部绑定或停用本地账号。会话以 ID Token 到期时间和 Rivomesh 会话期限中较早者为准。Rivomesh 退出结束本地会话。
+- **OIDC_LOGOUT_DENIED**。检查表单 POST 中的 RS256 退出令牌是否由当前密钥签名、签发方和受众是否匹配，并确认有退出事件及 `sid`、`jti`、`iat`、`exp`。会话已撤销时，延迟的登录回调返回 `OIDC_PROVIDER_SESSION_REVOKED`，用户须重新向提供方发起登录。
 - **提供方轮换签名密钥**。协调所有 Controller 更新固定的 `kid` 和公钥后重启。配置切换期间已发起的登录从头开始。此档案采用固定端点与公钥，配置不自动发现或轮换。过渡时仍可使用本地令牌登录。
 
 原 H2 模拟档案覆盖异常签名、一次性 state 和跨入口撤权。真实 Keycloak 26.7.4 也已在两个共享 PostgreSQL 的 Controller 和同一 HTTPS 入口通过。Chrome 从 A 发起登录，再经 B 完成 PKCE S256 回调。签名中的提供方管理员角色不改变本地 Viewer 和任务/节点权限。在 B 撤销绑定后，两个入口都拒绝原会话。[实库验收](../verification/README.md#native-keycloak-login-across-two-controllers) · [复验脚本](../../tests/keycloak-oidc/README.md)

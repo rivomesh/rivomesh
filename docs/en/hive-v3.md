@@ -4,9 +4,9 @@
 
 ## Status
 
-**The first independent native and actual mixed recovery profiles passed; the catalog retains an experimental label.** CLI/Web V3 configuration, isolated JDBC, native HiveServer2 checks, ACID ORC history and latest-version views are implemented. Hive4.0.1/Java8 independent acceptance covered PK moves, keyless multiplicity, precision, lost-confirmation replay, case-folding, restart and older nonempty backup refusal. Actual MySQL8.4.13→PostgreSQL17.12+Hive passed snapshot/CDC, independent Hive outage and catch-up, worker SIGKILL resume, SQL constraint repair/retry, missing-view isolation and truthful pause fences. The final artifact/worktree-assets gate passed too; see [evidence](../verification/README.md). This does not accept every Hive version, cluster or production capacity profile.
+**Hive 4.0.1 has partially verified profiles on Temurin 21.** Rivomesh supports CLI and console configuration, isolated JDBC, native HiveServer2 preflight, ACID ORC history and latest-version views. The MySQL 8.4.13 source profile verifies snapshots, CDC, keyless duplicates, exact types, Worker restart and isolated destination failures.
 
-The first fixture used the official `apache/hive:4.0.1` ARM64 image, one HiveServer2, embedded Derby and a local warehouse. The Temurin 21 fixture also verifies a standalone Hive Metastore backed by PostgreSQL. HDFS/S3, Tez, Kerberos, TLS and clustered failover require separate acceptance. [External PostgreSQL Metastore fixture](#external-postgresql-metastore-fixture)
+The ARM64 Docker profiles cover HiveServer2 binary TLS, external PostgreSQL Metastore restart and member failover, and an HDFS warehouse with two DataNodes. Each profile uses one physical host. Operator-driven PostgreSQL catalog promotion and HDFS QJM NameNode promotion have native verification. Tez, Kerberos, HiveServer2 discovery, automatic promotion and cross-host capacity require separate acceptance. [Verification records](../verification/README.md)
 
 ## Layout and consistency
 
@@ -42,7 +42,7 @@ Source business UNIQUE is not enforced in Hive. GSI global routing, uniqueness, 
 
 Require `hive.txn.manager=org.apache.hadoop.hive.ql.lockmgr.DbTxnManager`, `hive.support.concurrency=true`, `hive.query.results.cache.enabled=false`, and managed full-ACID ORC tables/views. Operate Metastore, warehouse, transaction cleanup and compaction; session flags alone are insufficient. [Hive transactions](https://hive.apache.org/docs/latest/user/hive-transactions/).
 
-Only direct binary `jdbc:hive2://host:port/database` is accepted, with optional `auth=noSasl|none` and `ssl=true|false`. Discovery, HTTP, Kerberos, URL credentials, initialization scripts and arbitrary session options are refused. Credentials use separate fields/environment references. `noSasl` is a matching-server option, not the production security default. TLS is configurable but not accepted by native testing yet.
+Only direct binary `jdbc:hive2://host:port/database` is accepted, with optional `auth=noSasl|none` and `ssl=true|false`. Discovery, HTTP, Kerberos, URL credentials, initialization scripts and arbitrary session options are refused. Credentials use separate fields/environment references. `noSasl` is a matching-server option, not the production security default. With `ssl=true`, configure the server certificate and provision its trust root in the JDK 21 runtime that runs the Worker. The direct binary TLS profile on Hive 4.0.1 rejects an untrusted certificate and a different hostname, then verifies snapshot, CDC, Hive restart and Worker restart. Reproduce with `tests/hive-pipeline-run.sh --tls`. The native TLS run uses embedded Derby and one host. [HiveServer2 TLS configuration](https://hive.apache.org/docs/latest/admin/setting-up-hiveserver2/) · [Verification](../verification/README.md#hiveserver2-binary-tls-and-receipt-recovery)
 
 `queryTimeoutSeconds` is1–1800 (default300). Binary socket timeout is bounded to5–120 seconds and internal connect retries are0. A timeout does not prove the statement was absent. Default SQL/response limits are4MiB/16MiB, at most10,000 returned rows; overflow fails rather than confirming truncated results. Events also obey `maxMessageBytes`.
 
@@ -84,7 +84,20 @@ Disabling cache only on the writer cannot protect other readers. Do not re-enabl
 
 The ARM64 fixture uses MySQL 8.4.13 with PostgreSQL 17.12 and HiveServer2 4.0.1 destinations. When Hive stops, PostgreSQL continues and Hive keeps its journal acknowledgement and exact batch receipt. The fixture reads the original and later receipts directly from Hive and checks the same owner, resource UUID and warehouse location after HiveServer2 and Worker restart. Worker restart reuses the original snapshot. After a PostgreSQL constraint violation, replay to that subscription leaves the Hive receipt unchanged.
 
-Run `RIVOMESH_TEST_PREBUILT=1 bash tests/hive-pipeline-run.sh` after compiling the Java 21 JAR and test classes. The fixture restarts a single HiveServer2 with its embedded Derby Metastore and local warehouse volumes. [Hive transactions](https://hive.apache.org/docs/latest/user/hive-transactions/) · [Verification record](../verification/README.md)
+Build the Temurin 21 JAR and run `bash tests/hive-pipeline-run.sh`. Set `RIVOMESH_TEST_ARTIFACT` to test a different packaged JAR inside the repository. The fixture compiles its acceptance class and restarts a single HiveServer2 with its embedded Derby Metastore and local warehouse volumes. [Hive transactions](https://hive.apache.org/docs/latest/user/hive-transactions/) · [Verification record](../verification/README.md)
+
+### Replace HiveServer2 at its original TLS endpoint
+
+The native process-replacement fixture keeps the independent PostgreSQL catalog, Thrift Metastore and two HDFS DataNodes active. PostgreSQL delivery continues during the HiveServer2 outage. The existing Worker uses the same address to catch up, and the subsequent Worker restart preserves the original snapshot and native receipts. The fixture uses one physical host. [Verification record](../verification/README.md#hiveserver2-replacement-on-the-original-tls-endpoint)
+
+### Metastore Thrift TLS with two endpoints
+
+The external-catalog fixture can enable TLS on both Thrift Metastore endpoints. HiveServer2 uses the fixture trust store. The native probe verifies the trusted endpoints and rejects an untrusted certificate and a hostname mismatch. The failover exercise kills the original Metastore while HiveServer2 and the PostgreSQL catalog stay online. [Hive 4.0.1 Metastore TLS configuration](https://github.com/apache/hive/blob/rel/release-4.0.1/standalone-metastore/metastore-common/src/main/java/org/apache/hadoop/hive/metastore/conf/MetastoreConf.java)
+
+```sh
+bash tests/hive-pipeline-run.sh --tls --internal-metastore-tls --metastore-failover \
+  --postgres-metastore /path/to/postgresql-jdbc.jar
+```
 
 ## External PostgreSQL Metastore fixture
 
@@ -93,9 +106,52 @@ Supply the PostgreSQL JDBC driver separately to run the Java 21 pipeline against
 The completed native run passed seven checks. HiveServer2, Metastore and the catalog stopped together while the separate PostgreSQL business destination advanced. After restart, the PostgreSQL system identifier, Hive table ID, resource UUID, owner and warehouse location matched the original catalog. Worker SIGKILL resumed the original snapshot and four Hive batch receipts remained tied to the same resource. Replaying an independent PostgreSQL constraint error preserved the Hive receipts. [Verification record](../verification/README.md#hive-external-postgresql-metastore-full-restart-and-recovery)
 
 ```sh
-RIVOMESH_TEST_PREBUILT=1 bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
+bash tests/hive-materializer-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
 ```
 
-HiveServer2 and Metastore share a local warehouse volume in this fixture. The restart retains the same PostgreSQL catalog and warehouse volumes. Distributed warehouse storage and automatic Metastore or PostgreSQL failover require their own tests. [Apache Hive Docker setup](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/)
+The local-warehouse fixture shares one volume between HiveServer2 and Metastore. The restart retains the same PostgreSQL catalog and warehouse volumes. PostgreSQL catalog promotion requires a separate profile. [Apache Hive Docker setup](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/)
+
+The materializer fixture takes a cold copy of the PostgreSQL catalog and warehouse at acknowledged batch 1. Hive resumes and acknowledges batch 2. Restoring the older, nonempty copy removes the later visible row. Rivomesh reports `HIVE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED` and retains the original batch-2 journal position. [Native backup verification](../verification/README.md#hive-external-metastore-older-backup-refusal)
 
 The isolated Metastore's Hadoop `core-site.xml` grants its notification API to the `hive` identity from the HiveServer2 Compose hostname. Without that entry, HiveServer2 can fail at startup with `get_current_notificationEventId` authorization errors even when the PostgreSQL schema has passed validation. [Hive 4.0.1 notification authorization](https://github.com/apache/hive/blob/rel/release-4.0.1/standalone-metastore/metastore-server/src/main/java/org/apache/hadoop/hive/metastore/HMSHandler.java#L8993-L9027)
+
+### Metastore member failover
+
+Configure HiveServer2 with both Thrift addresses in `hive.metastore.uris` and set `hive.metastore.uri.selection=SEQUENTIAL`. Both Metastore processes use the same PostgreSQL catalog and warehouse. The fixture kills the first Metastore with SIGKILL after the initial snapshot and CDC. HiveServer2 and the PostgreSQL catalog remain running. The second endpoint continues serving the original Hive table IDs, resource UUID, owner and warehouse location. The Worker confirms subsequent CDC, then restarts from the original snapshot and verifies the exact earlier batch receipts. An independent PostgreSQL subscription failure and repair leaves the Hive receipt unchanged.
+
+```sh
+bash tests/hive-pipeline-run.sh --metastore-failover --postgres-metastore /path/to/postgresql-42.7.14.jar
+```
+
+This single-host profile uses a shared local warehouse volume. Qualify the shared warehouse, catalog failover, and inter-host security separately for production. [Metastore configuration](https://hive.apache.org/docs/latest/admin/adminmanual-metastore-3-0-administration/) · [Native evidence](../verification/README.md#hive-metastore-member-failover)
+
+## HDFS warehouse replica recovery
+
+The HDFS profile runs Hadoop 3.3.6 with one NameNode and two DataNodes on separate named volumes. MySQL CDC feeds Hive ACID ORC and a PostgreSQL target. The fixture kills one DataNode, then restarts HiveServer2 and its external Metastore. Both destinations catch up while Hive uses one live replica. Returning the original DataNode restores two replicas for each existing and newly written warehouse block. [HDFS user guide](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html) · [Native evidence](../verification/README.md#hive-hdfs-warehouse-replica-recovery)
+
+```sh
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar --hdfs
+```
+
+### PostgreSQL catalog promotion
+
+Hive Metastore uses a pgJDBC URL with both hosts and `targetServerType=primary`. The fixture seeds a physical PostgreSQL 17.12 standby and confirms catalog writes with `synchronous_commit=remote_apply`. Before promotion it checks that the standby has replayed the primary cut and fences the old primary. HiveServer2 and Metastore remain online. The original PostgreSQL system ID, Hive table ID, resource ownership and warehouse location are verified. The Worker resumes CDC and reopens the original snapshots after SIGKILL.
+
+```sh
+bash tests/hive-pipeline-run.sh --catalog-failover --postgres-metastore /path/to/postgresql-42.7.14.jar
+```
+
+The fixture uses operator-driven promotion and one physical host. Validate the production fencer, standby replication privilege, client TLS and replacement replica before returning the topology to its normal durability level. [PostgreSQL standby operations](https://www.postgresql.org/docs/17/warm-standby.html) · [pgJDBC connection properties](https://jdbc.postgresql.org/documentation/use/) · [Native evidence](../verification/README.md#hive-postgresql-catalog-promotion)
+
+### HDFS QJM NameNode promotion
+
+The Hadoop 3.3.6 fixture uses two NameNodes, three JournalNodes and two DataNodes. Hive retains the logical `hdfs://warehouse` URI. The fixture pauses one JournalNode, kills the active NameNode and then promotes the standby through the remaining journal quorum. It checks two healthy replicas of the original warehouse blocks, live HiveServer2 and exact batch receipts. The application resumes CDC and the original Worker snapshots. The former active is returned to the original volume as a standby.
+
+```sh
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar --hdfs-ha
+```
+
+The fixture performs fencing and manual promotion within one physical host. Keep all configured JournalNode addresses resolvable during a member failure. Qualify the production fencer and planned cross-host capacity separately. [HDFS QJM configuration](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html)
+
+[Native NameNode promotion evidence](../verification/README.md#hive-hdfs-qjm-namenode-promotion)

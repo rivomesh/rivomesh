@@ -122,6 +122,8 @@ with an external endpoint switch. It does not cover an independent storage
 failure, production load-balancer automation, multi-host filesystem or a
 complete MySQL-to-Classic Worker promotion.
 
+PostgreSQL 17.12 and Oracle Free 23.26.4.0.0 also delivered live source events to one Classic 5.19.12 KahaDB broker alongside a PostgreSQL subscription. The two source fixtures verify original LSN or SCN, source restart and retained JMS IDs and bytes after broker SIGKILL. This profile uses one Broker on its original storage. Shared KahaDB promotion is described above. [Native verification](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
+
 ## FAQ
 
 **Why separate receipts?** Ordinary queue consumers remove events. A durable

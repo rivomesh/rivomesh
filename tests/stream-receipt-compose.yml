@@ -19,6 +19,24 @@ services:
       interval: 1s
       timeout: 3s
       retries: 20
+  journal-postgresql:
+    image: postgres:17.12
+    profiles: [external-postgresql]
+    environment: {POSTGRES_DB: receipts, POSTGRES_USER: fixture, POSTGRES_PASSWORD: "ReceiptFixture-Test"}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fixture", "-d", "receipts"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  journal-mysql:
+    image: mysql:8.4
+    profiles: [external-mysql]
+    environment: {MYSQL_DATABASE: receipts, MYSQL_USER: fixture, MYSQL_PASSWORD: "ReceiptFixture-Test", MYSQL_ROOT_PASSWORD: "ReceiptFixture-Root"}
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 --silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
   tests:
     image: maven:3.9-eclipse-temurin-21
     working_dir: /project

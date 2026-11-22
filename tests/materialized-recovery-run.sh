@@ -2,8 +2,9 @@
 set -euo pipefail
 
 tests="$(cd "$(dirname "$0")" && pwd)"
-artifact=sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar
-python3 "$tests/verify-artifact.py" "$tests/../$artifact"
+artifact=${RIVOMESH_TEST_ARTIFACT:-sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
+python3 "$tests/verify-artifact.py" "$tests/../$artifact" \
+    --jdbc-profile "${RIVOMESH_TEST_JDBC_PROFILE:-bundled}"
 
 run_profile() (
     set -euo pipefail
@@ -51,7 +52,14 @@ YAML
     if [[ "$engine" == hive ]]; then
         "${compose[@]}" run --rm --no-deps -T init
     fi
-    "${compose[@]}" up -d --wait --wait-timeout 420 "$service"
+    local journal="${RIVOMESH_RECEIPT_EXTERNAL_JOURNAL:-}"
+    local -a profiles=("$service")
+    if [[ -n "$journal" ]]; then
+        if [[ "$engine" != redis || ( "$journal" != postgresql && "$journal" != mysql ) ]]; then return 2; fi
+        compose+=(--profile "external-$journal")
+        profiles+=("journal-$journal")
+    fi
+    "${compose[@]}" up -d --wait --wait-timeout 420 "${profiles[@]}"
     local product
     case "$engine" in
         artemis) product=ACTIVEMQ_ARTEMIS ;;
@@ -61,12 +69,26 @@ YAML
         nats) product=NATS_JETSTREAM ;;
         *) product="$(printf '%s' "$engine" | tr '[:lower:]' '[:upper:]')" ;;
     esac
-    "${compose[@]}" run --rm --no-deps -T tests bash -euc '
+    local capacity="${RIVOMESH_ANALYTICAL_CAPACITY_ROWS:-}"
+    if [[ -n "$capacity" ]]; then
+        docker info --format "ANALYTICAL_CAPACITY_VM cpus={{.NCPU}} memoryBytes={{.MemTotal}}"
+        docker inspect --format "ANALYTICAL_CAPACITY_TARGET product=$product image={{.Image}} cpusNanoseconds={{.HostConfig.NanoCpus}} memoryBytes={{.HostConfig.Memory}}" "$("${compose[@]}" ps -q "$service")"
+    fi
+    "${compose[@]}" run --rm --no-deps -T -e "RIVOMESH_RECEIPT_EXTERNAL_JOURNAL=$journal" \
+        -e "RIVOMESH_FIXTURE_ATTEMPTS=${RIVOMESH_FIXTURE_ATTEMPTS:-0}" \
+        -e "RIVOMESH_FIXTURE_SKIP=${RIVOMESH_FIXTURE_SKIP:-0}" tests bash -euc '
         jar=$1
         classes=$(mktemp -d)
         javac -cp "$jar" -d "$classes" tests/analytics/MaterializedRecoveryAcceptance.java
-        timeout 180s java -Xmx384m -cp "$jar:$classes" io.github.rivomesh.cdc.MaterializedRecoveryAcceptance "$2"
-    ' -- "$artifact" "$product"
+        duration=180
+        if [[ -n "$3" ]]; then
+            IFS=, read -ra samples <<< "$3"
+            local_budget=300
+            if [[ "$2" == HIVE ]]; then local_budget=1200; fi
+            duration=$((local_budget * ${#samples[@]}))
+        fi
+        timeout "${duration}s" java -Xmx384m -cp "$jar:$classes" io.github.rivomesh.cdc.MaterializedRecoveryAcceptance "$2" "$3"
+    ' -- "$artifact" "$product" "$capacity"
 )
 
 if (( $# == 0 )); then

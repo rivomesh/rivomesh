@@ -63,6 +63,8 @@ public final class Config {
         public java.util.List<String> tables=new java.util.ArrayList<>();
         public long archivePollMillis=2000;
         public boolean allowVirtualNumericColumns;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String archiveDictionaryStartScn;
     }
 
     public static final class OracleEndpoint {

@@ -41,18 +41,68 @@ def require(check,label,seconds=50):
     raise AssertionError('Timed out: '+label) from reason
 
 
-def compose_config(home,artifact):
+def tls_material(home,java_home):
+    tls = home/'tls'
+    tls.mkdir()
+    ca = tls/'ca.crt'
+    ca_key = tls/'ca.key'
+    subprocess.run(['openssl','req','-new','-x509','-nodes','-newkey','rsa:2048','-days','1',
+                    '-subj','/CN=Rivomesh disposable Redis root','-addext','basicConstraints=critical,CA:TRUE',
+                    '-keyout',str(ca_key),'-out',str(ca)],capture_output=True,check=True,timeout=30)
+    for name in (*NODES,'runner'):
+        key = tls/(name+'.key')
+        req = tls/(name+'.csr')
+        cert = tls/(name+'.crt')
+        ext = tls/(name+'.ext')
+        usage = 'clientAuth' if name=='runner' else 'serverAuth,clientAuth'
+        ext.write_text('subjectAltName=DNS:'+name+(',DNS:redis-rw' if name in NODES[:2] else '')
+                       +'\nextendedKeyUsage='+usage+'\n')
+        subprocess.run(['openssl','req','-new','-nodes','-newkey','rsa:2048','-subj','/CN='+name,
+                        '-keyout',str(key),'-out',str(req)],capture_output=True,check=True,timeout=30)
+        subprocess.run(['openssl','x509','-req','-days','1','-sha256','-in',str(req),'-CA',str(ca),
+                        '-CAkey',str(ca_key),'-CAcreateserial','-out',str(cert),'-extfile',str(ext)],
+                       capture_output=True,check=True,timeout=30)
+        if name in NODES:
+            # The disposable parent is owner-only. Redis drops privileges inside its container.
+            key.chmod(0o644)
+        req.unlink()
+        ext.unlink()
+    keytool = str(java_home/'bin/keytool') if java_home else 'keytool'
+    subprocess.run([keytool,'-importcert','-noprompt','-alias','fixture-ca','-file',str(ca),'-storetype','PKCS12',
+                    '-keystore',str(tls/'trust.p12'),'-storepass','changeit'],capture_output=True,check=True,timeout=30)
+    subprocess.run(['openssl','pkcs12','-export','-name','fixture-publisher','-inkey',str(tls/'runner.key'),
+                    '-in',str(tls/'runner.crt'),'-certfile',str(ca),'-out',str(tls/'publisher.p12'),
+                    '-passout','pass:changeit'],capture_output=True,check=True,timeout=30)
+    for name in ('ca.key','runner.key','runner.crt','ca.srl'):
+        (tls/name).unlink()
+    return sha256(ca)
+
+
+def compose_config(home,artifact,replication_tls):
     services = {}
     for node in NODES:
         services[node] = dict(image=BROKER,hostname=node,volumes=[node+':/data'],
                               command=['redis-server','--appendonly','yes','--appendfsync','always',
                                        '--maxmemory-policy','noeviction','--protected-mode','no',
                                        '--repl-diskless-sync-delay','0','--save',''])
+        if replication_tls:
+            tls = home/'tls'
+            services[node]['volumes'] += [str(tls/file)+':/tls/'+file+':ro' for file in
+                                         ('ca.crt',node+'.crt',node+'.key')]
+            services[node]['command'] += ['--port','0','--tls-port','6379','--tls-replication','yes',
+                                           '--tls-auth-clients','yes','--tls-ca-cert-file','/tls/ca.crt',
+                                           '--tls-cert-file','/tls/'+node+'.crt','--tls-key-file','/tls/'+node+'.key']
     services['redis-a']['networks'] = {'default':{},'access':{'aliases':['redis-rw']}}
     services['runner'] = dict(image=RUNTIME,user=f'{os.getuid()}:{os.getgid()}',
                               networks=['default','access'],
                               volumes=[str(home)+':/fixture',str(artifact)+':/app/rivomesh.jar:ro'],
                               entrypoint=['java','-Xmx208m','-cp','/app/rivomesh.jar:/fixture/classes',CLASS])
+    if replication_tls:
+        services['runner']['environment'] = {'RIVOMESH_TEST_REDIS_URL':'rediss://redis-rw:6379/2'}
+        services['runner']['entrypoint'][1:1] = [
+            '-Djavax.net.ssl.trustStore=/fixture/tls/trust.p12','-Djavax.net.ssl.trustStorePassword=changeit',
+            '-Djavax.net.ssl.keyStore=/fixture/tls/publisher.p12','-Djavax.net.ssl.keyStorePassword=changeit'
+        ]
     return dict(services=services,volumes={node:{} for node in NODES},
                 networks={'default':{},'access':{}})
 
@@ -114,6 +164,7 @@ def main():
     parser.add_argument('--artifact',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--java-home',type=Path,default=os.environ.get('JAVA_HOME'))
+    parser.add_argument('--replication-tls',action='store_true',help='Use private-CA mutual TLS for replication and clients')
     args = parser.parse_args()
     artifact,output = args.artifact.resolve(),args.output.resolve()
     for path in (artifact,output):
@@ -122,7 +173,7 @@ def main():
     project = 'rivomesh-redis-promotion-'+secrets.token_hex(5)
     javac = str(args.java_home/'bin/javac') if args.java_home else 'javac'
     report = dict(status='FAIL',artifactSha256=sha256(artifact),harnessSha256=sha256(Path(__file__)),
-                  acceptanceSourceSha256=sha256(SOURCE),checks=[],phases={})
+                  acceptanceSourceSha256=sha256(SOURCE),replicationTls=args.replication_tls,checks=[],phases={})
 
     def run(*command,check=True,timeout=150,stdin=None):
         return subprocess.run(command,cwd=ROOT,text=True,capture_output=True,input=stdin,
@@ -134,22 +185,30 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix='fixture-',dir=output) as temporary:
         home = Path(temporary)
+        if args.replication_tls:
+            report['caSha256'] = tls_material(home,args.java_home)
         composition = home/'compose.json'
-        composition.write_text(json.dumps(compose_config(home,artifact)))
+        composition.write_text(json.dumps(compose_config(home,artifact,args.replication_tls)))
         command = ('docker','compose','--env-file','/dev/null','-p',project,'-f',str(composition))
 
         def compose(*docker_args,**options):
             return run(*command,*docker_args,**options)
 
+        def client(node):
+            cli = ('exec','-T',node,'redis-cli')
+            if args.replication_tls:
+                cli += ('--tls','--cacert','/tls/ca.crt','--cert','/tls/'+node+'.crt','--key','/tls/'+node+'.key')
+            return cli
+
         def cli(node,*args,db=2,stdin=None):
-            result = compose('exec','-T',node,'redis-cli','--json','-2','-n',str(db),
+            result = compose(*client(node),'--json','-2','-n',str(db),
                              *args,stdin=stdin,timeout=15)
             if stdin is not None:
                 return [json.loads(line) for line in result.stdout.splitlines()]
             return json.loads(result.stdout)
 
         def info(node,section):
-            raw = compose('exec','-T',node,'redis-cli','--raw','INFO',section,timeout=15).stdout
+            raw = compose(*client(node),'--raw','INFO',section,timeout=15).stdout
             return dict(line.split(':',1) for line in raw.splitlines()
                         if ':' in line and not line.startswith('#'))
 
@@ -211,8 +270,18 @@ def main():
             report['javaVersion'] = next(line.strip() for line in version.stderr.splitlines()
                                          if line.strip().startswith('openjdk version '))
             assert report['javaVersion'].startswith('openjdk version "21.')
+            if args.replication_tls:
+                expected = {'port':'0','tls-port':'6379','tls-auth-clients':'yes','tls-replication':'yes'}
+                for node in NODES[:2]:
+                    assert pairs(cli(node,'CONFIG','GET',*expected)) == expected
+                cli_base = ('exec','-T','redis-a','redis-cli')
+                plaintext = compose(*cli_base,'PING',check=False,timeout=10)
+                no_certificate = compose(*cli_base,'--tls','--cacert','/tls/ca.crt','PING',check=False,timeout=10)
+                assert all(probe.returncode and 'PONG' not in probe.stdout for probe in (plaintext,no_certificate))
             assert cli('redis-b','REPLICAOF','redis-a','6379')=='OK'
             require(lambda:replica('redis-b','redis-a'),'designated AOF replica')
+            if args.replication_tls:
+                passed('AOF replication authenticates both Redis peers with the fixture CA and rejects plaintext and absent client certificates')
             initial = phase('initial')
             assert initial['publicationReceipt']['sequence']==initial['journalAcknowledged']==1
             originals = stream('redis-a')
@@ -312,6 +381,23 @@ def main():
             report['physicalRedisEntries'] = len(final_records)
             assert sha256(artifact)==report['artifactSha256']
             passed('Cold restart of the promoted primary loads the same stream IDs, original bytes, group position and empty PEL from AOF')
+            assert re.fullmatch(r'[0-9]+-[0-9]+',last)
+            assert restarted['publicationReceipt']['sequence'] == 2
+            assert restored['nativeProgress'].split(':')[1] == last
+            reply = cli('redis-b',stdin='XDEL '+STREAM+' '+last+'\nWAITAOF 1 1 6000\n')
+            assert reply == [1,[1,1]]
+            preceding_entries = final_records[:-1]
+            assert stream('redis-b') == stream('redis-c') == preceding_entries
+            for name in ('missing-predecessor','reopen-missing-predecessor'):
+                refused = phase(name)
+                assert refused['pauseCode'] == 'REDIS_PRECEDING_RECEIPT_LOST'
+                assert refused['journalAcknowledged'] == refused['publicationReceipt']['sequence'] == 2
+                assert refused['snapshotId'] == initial['snapshotId']
+                assert refused['nativeProgress'] == restored['nativeProgress']
+                for key in ('transactionId','transactionHash'):
+                    assert refused['publicationReceipt'][key] == restored['publicationReceipt'][key]
+                assert stream('redis-b') == stream('redis-c') == preceding_entries
+            passed('Deletion of the confirmed predecessor blocks new publication across restart and preserves the original checkpoint, native receipt and snapshots')
             report['status'] = 'PASS'
         except subprocess.CalledProcessError as failure:
             (output/'failure.log').write_text((failure.stdout or '')+'\n'+(failure.stderr or ''))

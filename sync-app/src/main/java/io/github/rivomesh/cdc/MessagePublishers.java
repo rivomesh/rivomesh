@@ -41,6 +41,7 @@ public final class MessagePublishers {
         final com.rabbitmq.client.Connection connection;final Channel channel;final PipelineConfig.Messaging settings;final AtomicBoolean returned=new AtomicBoolean();final Set<String> prepared=new HashSet<>();
         final RabbitReceiptStream receipts;
         String confirmed;
+        private boolean verifyOnFirstSend;
         Rabbit(PipelineConfig.Target target,String binding)throws Exception{
             settings=target.messaging;ConnectionFactory factory=new ConnectionFactory();factory.setUri(target.url);factory.setUsername(target.username);factory.setPassword(target.password==null?"":target.password);factory.setAutomaticRecoveryEnabled(false);factory.setTopologyRecoveryEnabled(false);factory.setConnectionTimeout(settings.connectTimeoutMillis);factory.setHandshakeTimeout(settings.connectTimeoutMillis);factory.setChannelRpcTimeout(settings.requestTimeoutMillis);factory.setRequestedHeartbeat(20);
             if("amqps".equals(new URI(target.url).getScheme()))factory.enableHostnameVerification();
@@ -65,6 +66,13 @@ public final class MessagePublishers {
         }
         public void publish(List<Message> messages)throws Exception{
             try{
+            if(receipts!=null&&confirmed!=null&&!messages.isEmpty()){
+                String kind=messages.getFirst().headers.get("rivomesh_kind");
+                if(verifyOnFirstSend||"BEGIN".equals(kind)||"SNAPSHOT_BEGIN".equals(kind)){
+                    receipts.requireRecorded(connection,confirmed);
+                    verifyOnFirstSend=false;
+                }
+            }
             returned.set(false);
             for(Message message:messages){Map<String,Object> headers=new HashMap<>(message.headers);if(message.key!=null)headers.put("rivomesh_key",message.key);AMQP.BasicProperties properties=new AMQP.BasicProperties.Builder().contentType("application/json").contentEncoding("utf-8").deliveryMode(2).messageId(message.id).headers(headers).build();channel.basicPublish("",message.destination,true,properties,message.body);}
             channel.waitForConfirmsOrDie(settings.requestTimeoutMillis);
@@ -84,10 +92,14 @@ public final class MessagePublishers {
                 RabbitReceiptStream.parseProgress(progress);
             }
             confirmed=progress;
+            verifyOnFirstSend=progress!=null;
         }
         void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
+            verifyRetained(progress,identityHash,event,"COMMIT");
+        }
+        @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
             if(receipts==null)throw new IllegalStateException("RABBIT_RECEIPT_STREAM_CONFIGURATION_REQUIRED");
-            receipts.verify(connection,progress,identityHash,event);
+            receipts.verify(connection,progress,identityHash,event,kind);
         }
         public void close(){try{connection.abort();}finally{if(receipts!=null)receipts.close();}}
     }
@@ -125,10 +137,15 @@ public final class MessagePublishers {
         public void require(Set<String> destinations)throws Exception{prepare(destinations,false);}
         private void prepare(Set<String> destinations,boolean allowCreate)throws Exception{
             if(identity!=null)return;
+            try{prepareStream(allowCreate);}
+            catch(JetStreamApiException failure){throw metadataFailure(failure);}
+            catch(IllegalStateException failure){throw connectionFailure(failure);}
+        }
+        private void prepareStream(boolean allowCreate)throws Exception{
             StreamInfo info;
             try{info=management.getStreamInfo(target.messaging.stream);}
             catch(JetStreamApiException e){
-                if(e.getApiErrorCode()==10059&&!allowCreate)throw new SyncFailure("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED","MESSAGE_PUBLICATION",false,"An initialized stream is missing; a recovery plan is required",e,null,0,null);
+                if(e.getApiErrorCode()==10059&&!allowCreate)throw missingStream(e);
                 if(e.getApiErrorCode()!=10059||!allowCreate)throw e;Set<String> subjects=new TreeSet<>();for(String namespace:target.mappings.values())subjects.add(namespace+".*");
                 try{info=management.addStream(StreamConfiguration.builder().name(target.messaging.stream).description(binding).subjects(subjects).storageType(StorageType.File).retentionPolicy(RetentionPolicy.Limits).discardPolicy(DiscardPolicy.New).replicas(target.messaging.replicas).build());}
                 catch(JetStreamApiException race){info=management.getStreamInfo(target.messaging.stream);}
@@ -142,7 +159,65 @@ public final class MessagePublishers {
             if(info.getCreateTime()==null)throw uncertain();
             return "NATS_STREAM_V1:"+target.messaging.stream+":"+info.getCreateTime().toInstant()+":"+binding;
         }
+        private static SyncFailure missingStream(JetStreamApiException failure){
+            return new SyncFailure("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED","MESSAGE_PUBLICATION",
+                    false,"The initialized stream is missing",failure,null,0,null);
+        }
+
+        private void verifyStreamIdentity()throws Exception{
+            StreamInfo current;
+            try{current=management.getStreamInfo(target.messaging.stream);}
+            catch(JetStreamApiException failure){
+                if(failure.getApiErrorCode()==10059)throw missingStream(failure);
+                throw metadataFailure(failure);
+            }
+            if(!Objects.equals(identity,streamIdentity(current)))
+                throw new SyncFailure("MESSAGE_DESTINATION_CHANGED_REBUILD_REQUIRED","MESSAGE_PUBLICATION",
+                        false,"The initialized stream has a different creation identity");
+        }
+
+        private void verifyRecordedProgress()throws Exception{
+            if(confirmed==null)return;
+            String[] receipt=parseProgress(confirmed);
+            long sequence=Long.parseLong(receipt[1]);
+            MessageInfo previous;
+            try{previous=management.getMessage(target.messaging.stream,sequence);}
+            catch(JetStreamApiException failure){
+                if(failure.getApiErrorCode()==10059)throw missingStream(failure);
+                if(failure.getErrorCode()==404)throw previousReceiptMissing(failure);
+                throw metadataFailure(failure);
+            }
+            if(previous.getSeq()!=sequence||previous.getData()==null||!Codec.sha256(previous.getData()).equals(receipt[2]))
+                throw previousReceiptMissing(null);
+        }
+
+        private static SyncFailure previousReceiptMissing(Throwable cause){
+            return new SyncFailure("JETSTREAM_PRECEDING_RECEIPT_LOST","MESSAGE_PUBLICATION",
+                    false,"The last confirmed JetStream sequence or its payload no longer matches the receipt",
+                    cause,null,0,null);
+        }
+
+        private Exception connectionFailure(IllegalStateException failure){
+            if(connection.getStatus()==io.nats.client.Connection.Status.CONNECTED)return failure;
+            return new SyncFailure("BROKER_CONNECTION_LOST","MESSAGE_PUBLICATION",
+                    true,"NATS connection closed",failure,null,0,null);
+        }
+
+        private static SyncFailure metadataFailure(JetStreamApiException failure){
+            boolean retryable=failure.getErrorCode()>=500;
+            return new SyncFailure(retryable?"JETSTREAM_METADATA_UNAVAILABLE":"JETSTREAM_METADATA_REJECTED",
+                    "MESSAGE_PUBLICATION",retryable,"JetStream metadata request failed",failure,null,0,null);
+        }
+
         public void publish(List<Message> messages)throws Exception{
+            if(messages.isEmpty())return;
+            try{publishConfirmed(messages);}
+            catch(IllegalStateException failure){throw connectionFailure(failure);}
+        }
+
+        private void publishConfirmed(List<Message> messages)throws Exception{
+            verifyStreamIdentity();
+            verifyRecordedProgress();
             String progress=null;
             for(Message message:messages){Headers headers=new Headers();for(Map.Entry<String,String> header:message.headers.entrySet())headers.add(header.getKey(),header.getValue());if(message.key!=null)headers.add("rivomesh_key",message.key);
                 try{
@@ -152,9 +227,9 @@ public final class MessagePublishers {
                     progress="NATS_V1:"+ack.getSeqno()+":"+Codec.sha256(message.body);
                 }
                 catch(JetStreamApiException e){throw new SyncFailure("JETSTREAM_PUBLISH_REJECTED","MESSAGE_PUBLICATION",e.getErrorCode()>=500,"JetStream rejected publication",e,null,0,null);}
-                catch(IllegalStateException e){if(connection.getStatus()!=io.nats.client.Connection.Status.CONNECTED)throw new SyncFailure("BROKER_CONNECTION_LOST","MESSAGE_PUBLICATION",true,"NATS connection closed",e,null,0,null);throw e;}
             }
-            if(progress!=null)confirmed=progress;
+            verifyStreamIdentity();
+            confirmed=progress;
         }
         @Override public String identity(){return identity;}
         @Override public String confirmedProgress(){return confirmed;}
@@ -170,6 +245,9 @@ public final class MessagePublishers {
             return new IllegalStateException("NATS_JETSTREAM_RECOVERY_PUBLICATION_UNCERTAIN");
         }
         void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
+            verifyRetained(progress,identityHash,event,"COMMIT");
+        }
+        @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
             String[] receipt=parseProgress(progress);
             String name=target.messaging.stream;
             String before=streamIdentity(management.getStreamInfo(name));
@@ -180,7 +258,7 @@ public final class MessagePublishers {
             catch(JetStreamApiException failure){if(failure.getErrorCode()==404)throw uncertain();throw failure;}
             Headers headers=message.getHeaders();
             if(message.getSeq()!=sequence||headers==null||!event.equals(headers.getFirst("Nats-Msg-Id"))
-                    ||!"COMMIT".equals(headers.getFirst("rivomesh_kind"))||message.getData()==null
+                    ||!kind.equals(headers.getFirst("rivomesh_kind"))||message.getData()==null
                     ||!Codec.sha256(message.getData()).equals(receipt[2])
                     ||!before.equals(streamIdentity(management.getStreamInfo(name))))throw uncertain();
         }

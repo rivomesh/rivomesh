@@ -14,7 +14,7 @@
 | D02 | 同一拓扑可选择多个 database，逐库显式映射到目标实例及 database/schema | Web/CLI v3 已实现 `databases` 和各目标 `mappings`；见 V3 运行手册 |
 | D03 | 同一源同时写入多个目标实例及不同产品 | Web/CLI v3 已实现独立目标确认、故障隔离及续传 |
 | D04 | 源端包含 MySQL 5.7、8.0、8.2、8.4，按单机、GTID 主从和单主 MGR 验收 | 四个版本均有三种拓扑的历史实库档案，首版 Temurin 21 组合继续验证 |
-| D05 | 兼容 MySQL、PostgreSQL、openGauss、分布式 GaussDB、达梦、金仓、OceanBase 和 GBase | OceanBase CE MySQL 模式已通过中断和 SQL 恢复。分布式 GaussDB、OceanBase Oracle 模式与 GBase 8a/8s 实库仍待验 |
+| D05 | 兼容 MySQL、PostgreSQL、openGauss、分布式 GaussDB、达梦、金仓、OceanBase 和 GBase | OceanBase CE MySQL 模式已通过中断和 SQL 恢复。GBase 8s 已通过本机限定档案。商业分布式 GaussDB 实机另验，OceanBase Oracle 模式和 GBase 8a 有 SQL 模型 |
 | D06 | Gauss 业务次级 UNIQUE 转普通索引，避免仅为这些索引引入 GSI；其他目标存在约束兼容问题时也可降级 | v3 已实现普通次级索引及业务 UNIQUE 降级；GSI 模型有转换计划，商业分布式实机待验 |
 | D07 | 同步期间目标的订阅表仅由同步服务写；业务接管前校验并恢复必要约束 | 当前即要求独占写；接管工作流待实现 |
 | D08 | 复用原断点自动重试。人工跳过与补偿要求证据和缺口记录，数据库 HA 系统执行主库提升 | 常见 MySQL 切主和续传已通过实测。目标事务跳过、源端受控跳过、补偿与手工修正各有实库档案 |

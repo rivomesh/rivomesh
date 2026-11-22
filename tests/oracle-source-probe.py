@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from contextlib import contextmanager
 from decimal import Decimal
 import hashlib
 import json
@@ -11,12 +12,18 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+import artemis_fixture
+import classic_fixture
+import pulsar_fixture
+import rocket_fixture
 
 
 def execute(*args, stdin=None, env=None, timeout=120, checked=True):
@@ -33,9 +40,14 @@ def required(check, description, timeout=240):
     raise AssertionError(description + ' timed out')
 
 
-def mine_archive(sql, start, end, select_rows, *, checked=True, committed_only=True):
+def mine_archive(sql, start, end, select_rows, *, checked=True, committed_only=True, dictionary_start=None):
     assert start.isdecimal() and end.isdecimal() and int(end)>int(start)
     options='dbms_logmnr.dict_from_online_catalog'
+    first_file = start
+    if dictionary_start is not None:
+        assert dictionary_start.isdecimal() and int(dictionary_start)<=int(start)
+        first_file = dictionary_start
+        options='dbms_logmnr.dict_from_redo_logs + dbms_logmnr.ddl_dict_tracking'
     if committed_only:
         options+=' + dbms_logmnr.committed_data_only'
     return sql(f"""
@@ -46,7 +58,7 @@ def mine_archive(sql, start, end, select_rows, *, checked=True, committed_only=T
                 SELECT DISTINCT name FROM v$archived_log
                 WHERE resetlogs_change#=(SELECT resetlogs_change# FROM v$database)
                   AND name IS NOT NULL AND status='A' AND deleted='NO'
-                  AND first_change# <= {end} AND next_change# > {start}
+                  AND first_change# <= {end} AND next_change# > {first_file}
             ) LOOP
                 dbms_logmnr.add_logfile(
                     logfilename=>file_row.name,
@@ -61,6 +73,83 @@ def mine_archive(sql, start, end, select_rows, *, checked=True, committed_only=T
         {select_rows}
         EXEC dbms_logmnr.end_logmnr
     """,checked=checked)
+
+
+def ddl_dictionary_evidence(sql, output, observed):
+    def scn():
+        return sql('SELECT current_scn FROM v$database;').stdout.strip()
+
+    sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+        CREATE TABLE rivo_app.rivo_ddl_history(id NUMBER(12) PRIMARY KEY,note VARCHAR2(50));
+        ALTER TABLE rivo_app.rivo_ddl_history ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;
+        INSERT INTO rivo_app.rivo_ddl_history VALUES(1,'original');
+        COMMIT;""")
+    dictionary_start = scn()
+    built = sql('EXEC dbms_logmnr_d.build(options=>dbms_logmnr_d.store_in_redo_logs);', checked=False)
+    start = scn()
+    sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+        UPDATE rivo_app.rivo_ddl_history SET note='old layout' WHERE id=1;
+        COMMIT;
+        ALTER TABLE rivo_app.rivo_ddl_history ADD EXTRA NUMBER(12);
+        UPDATE rivo_app.rivo_ddl_history SET note='new layout',extra=9876 WHERE id=1;
+        COMMIT;""")
+    end = scn()
+    sql('ALTER SYSTEM ARCHIVE LOG CURRENT;')
+    select = f"""
+        SET LONG 32767 LONGCHUNKSIZE 32767
+        SELECT JSON_OBJECT('scn' VALUE TO_CHAR(scn),'operation' VALUE operation,'info' VALUE info,
+                'status' VALUE status,'continues' VALUE csf,
+                'redoHex' VALUE RAWTOHEX(UTL_RAW.CAST_TO_RAW(sql_redo)),
+                'undoHex' VALUE RAWTOHEX(UTL_RAW.CAST_TO_RAW(sql_undo))
+                NULL ON NULL RETURNING CLOB)
+        FROM v$logmnr_contents
+        WHERE src_con_name='FREEPDB1' AND
+          ((seg_owner='RIVO_APP' AND table_name='RIVO_DDL_HISTORY' AND operation='UPDATE')
+           OR (operation='DDL' AND UPPER(sql_redo) LIKE '%RIVO_DDL_HISTORY%'))
+          AND scn>={start} AND scn<{end}
+        ORDER BY scn,rs_id,ssn;
+    """
+
+    def rows(result):
+        result_rows = [json.loads(line) for line in result.stdout.splitlines() if line.lstrip().startswith('{')]
+        for row in result_rows:
+            for key in ('redo','undo'):
+                encoded = row.get(key+'Hex')
+                row[key] = bytes.fromhex(encoded).decode('utf-8', errors='replace') if encoded else None
+        return result_rows
+
+    online = rows(mine_archive(sql,start,end,select))
+    assert [row['operation'] for row in online]==['UPDATE','DDL','UPDATE'],online
+    evidence = {'dictionaryBuildExit':built.returncode,'dictionaryBuildCodes':re.findall(r'ORA-\d+',built.stdout),
+                'startScn':start,'endScnExclusive':end,'onlineCatalog':online}
+    if not built.returncode:
+        historical = mine_archive(sql,start,end,select,checked=False,dictionary_start=dictionary_start)
+        evidence.update(historicalDictionaryExit=historical.returncode,
+                        historicalDictionaryCodes=re.findall(r'ORA-\d+',historical.stdout),
+                        historicalDictionary=rows(historical))
+        if not historical.returncode:
+            history=evidence['historicalDictionary']
+            assert [row['operation'] for row in history]==['UPDATE','DDL','UPDATE'],history
+            assert all(row['status']==0 and row['continues']==0 for row in history),history
+            assert "'old layout'" in history[0]['redo'] and '"EXTRA"' not in history[0]['redo'],history
+            assert '"EXTRA"' in history[2]['redo'] and "'9876'" in history[2]['redo'],history
+            assert history==rows(mine_archive(sql,start,end,select,dictionary_start=dictionary_start))
+            audit=mine_archive(sql,start,end,f"""
+                SET LONG 32767 LONGCHUNKSIZE 32767
+                SELECT JSON_OBJECT('scn' VALUE TO_CHAR(scn),'commitScn' VALUE TO_CHAR(commit_scn),
+                    'operation' VALUE operation,'pdb' VALUE src_con_name,'uid' VALUE TO_CHAR(src_con_uid),
+                    'guid' VALUE RAWTOHEX(src_con_guid),'info' VALUE info,'status' VALUE status,'continues' VALUE csf,
+                    'xid' VALUE RAWTOHEX(xid),'recordSet' VALUE TRIM(rs_id),'statementSequence' VALUE ssn,
+                    'owner' VALUE seg_owner,'table' VALUE table_name,'rollback' VALUE rollback,
+                    'redoHex' VALUE RAWTOHEX(UTL_RAW.CAST_TO_RAW(sql_redo)) NULL ON NULL RETURNING CLOB)
+                FROM v$logmnr_contents WHERE operation='DDL' AND scn>={start} AND scn<{end}
+                  AND (src_con_name='FREEPDB1' OR src_con_name IS NULL)
+                ORDER BY scn,rs_id,ssn;
+            """,dictionary_start=dictionary_start)
+            evidence['dictionaryDdlRows']=rows(audit)
+            observed('Archived dictionary tracking returns both table layouts and byte-identical results on reread')
+    (output/'oracle-ddl-dictionary.json').write_text(json.dumps(evidence,indent=2)+'\n')
+    observed('The closed Oracle archive records before-change DML, the exact ADD COLUMN, and after-change DML in SCN order')
 
 
 def verify_virtual_archive(changes):
@@ -816,25 +905,139 @@ def raw_evidence(sql, output, observed):
     observed('Native Oracle RAW redo and undo retain binary values, NULL, and the original Flashback image')
 
 
-def pipeline_profile(options, oracle, sql, root_service, pdb_service, environment, observed):
+@contextmanager
+def listener_failover(output, upstream):
+    relay = Path(__file__).with_name('loopback-relay.py').resolve()
+    with socket.socket() as a, socket.socket() as b:
+        a.bind(('127.0.0.1',0))
+        b.bind(('127.0.0.1',0))
+        ports = (a.getsockname()[1], b.getsockname()[1])
+    processes = {}
+
+    def start(label, port):
+        log = output/f'listener-{label}.log'
+        with log.open('w') as stream:
+            processes[label] = subprocess.Popen((sys.executable,str(relay),str(port),str(upstream)),
+                                                stdout=stream,stderr=subprocess.STDOUT)
+        required(lambda:'READY' in log.read_text(),f'Oracle listener relay {label}',10)
+
+    def stop(label):
+        child = processes.pop(label)
+        child.kill()
+        child.wait(timeout=10)
+
+    try:
+        start('a',ports[0])
+        addresses = ','.join(f'127.0.0.1:{port}' for port in ports)
+        def url(service):
+            return (f'jdbc:oracle:thin:@//{addresses}/{service}'
+                    '?failover=on&load_balance=off&transport_connect_timeout=2&retry_count=0')
+        yield url('FREE'),url('FREEPDB1'),lambda:stop('a'),lambda:start('b',ports[1])
+    finally:
+        for label in list(processes):
+            stop(label)
+
+
+def oceanbase_oracle_sql_model(sql, observed):
+    # Run shared Oracle SQL semantics on the Free engine as a model for the pending target dialect.
+    owner = 'ALTER SESSION SET CONTAINER=FREEPDB1;\n'
+    sql(owner+"""
+        CREATE TABLE rivo_app.rivo_ob_model_rows (
+            id NUMBER(12,0) PRIMARY KEY, amount NUMBER(38,5), note VARCHAR2(40 CHAR), octets RAW(16));
+        CREATE TABLE rivo_app.rivo_ob_model_receipt (
+            stream_seq NUMBER(19,0) PRIMARY KEY, transaction_id VARCHAR2(36 CHAR));
+        INSERT INTO rivo_app.rivo_ob_model_rows VALUES (1,123456789012345678901234567890123.12345,'',HEXTORAW('0000FF80'));
+        INSERT INTO rivo_app.rivo_ob_model_receipt VALUES (1,'original');
+        COMMIT;
+    """)
+    shape = sql(owner+"""
+        SELECT CASE WHEN amount=123456789012345678901234567890123.12345
+                          AND note IS NULL AND RAWTOHEX(octets)='0000FF80'
+                    THEN 'EXACT' ELSE 'DIFFERENT' END
+          FROM rivo_app.rivo_ob_model_rows WHERE id=1;
+    """).stdout.strip()
+    assert shape == 'EXACT', shape
+    observed('Oracle-compatible SQL model retains NUMBER and RAW exactly and exposes empty VARCHAR2 as SQL NULL')
+
+    rejected = sql(owner+"""
+        UPDATE rivo_app.rivo_ob_model_rows SET amount=2 WHERE id=1;
+        INSERT INTO rivo_app.rivo_ob_model_receipt VALUES (1,'duplicate');
+        COMMIT;
+    """, checked=False)
+    assert rejected.returncode != 0 and 'ORA-00001' in rejected.stdout+rejected.stderr
+    kept = sql(owner+"""
+        SELECT transaction_id||':'||(SELECT COUNT(*) FROM rivo_app.rivo_ob_model_rows
+          WHERE id=1 AND amount=123456789012345678901234567890123.12345)
+          FROM rivo_app.rivo_ob_model_receipt WHERE stream_seq=1;
+    """).stdout.strip()
+    assert kept == 'original:1', kept
+    observed('Oracle-compatible SQL model rolls back a business update when the receipt primary key rejects a duplicate')
+
+    ddl_boundary = sql(owner+"""
+        INSERT INTO rivo_app.rivo_ob_model_rows VALUES (2,0,NULL,NULL);
+        INSERT INTO rivo_app.rivo_ob_model_receipt VALUES (2,'before-ddl');
+        CREATE INDEX rivo_app.rivo_ob_model_amount ON rivo_app.rivo_ob_model_rows(amount);
+        ROLLBACK;
+        SELECT transaction_id||':'||(SELECT COUNT(*) FROM rivo_app.rivo_ob_model_rows WHERE id=2)
+          FROM rivo_app.rivo_ob_model_receipt WHERE stream_seq=2;
+    """).stdout.strip()
+    assert ddl_boundary == 'before-ddl:1', ddl_boundary
+    observed('Oracle-compatible SQL model requires a separate DDL phase because CREATE INDEX commits prior DML')
+
+
+def pipeline_profile(options, oracle, sql, root_service, pdb_service, environment, observed, listener_switch=None):
     target = oracle + '-pg'
     redis = oracle + '-redis'
+    kafka = oracle + '-kafka'
+    kafka_topic = 'rivomesh.oracle.parity'
+    jetstream = oracle + '-jetstream'
+    jetstream_name = 'RM_ORACLE_PARITY'
+    jetstream_image = 'nats:2.11.8-alpine'
+    rabbit = oracle + '-rabbit'
+    rabbit_image = 'rabbitmq:4.1.4-alpine'
+    classic = oracle + '-classic'
+    pulsar = oracle + '-pulsar'
+    artemis = oracle + '-artemis'
+    rocket = oracle + '-rocketmq'
+    nameserver = oracle + '-nameserver'
+    pulsar_topic = 'persistent://public/default/rivomesh-oracle-parity'
     clickhouse = oracle + '-ch'
-    mysql = oracle + '-my'
+    mysql = oracle + ('-ob' if options.oceanbase_target else '-my')
+    mysql_protocol_target = options.mysql_target or options.oceanbase_target
+    mysql_name = 'OceanBase MySQL mode' if options.oceanbase_target else 'MySQL'
     kingbase = oracle + '-kb'
+    gauss = oracle + '-gauss'
+    gbase = oracle + '-gbase'
     dameng = oracle + '-dm'
     doris = oracle + '-doris'
     hive = oracle + '-hive'
     env = dict(environment, POSTGRES_PASSWORD=secrets.token_urlsafe(32), RM_ORACLE_TEST_TOKEN=secrets.token_urlsafe(32))
+    if options.ddl_apply_column:
+        env['RM_ORACLE_TEST_VIEWER']=secrets.token_urlsafe(32)
+    if options.rabbitmq:
+        env['RM_RABBIT_PASSWORD'] = secrets.token_urlsafe(32)
+        env['RABBITMQ_DEFAULT_PASS'] = env['RM_RABBIT_PASSWORD']
+    if options.classic:
+        env['RM_CLASSIC_ADMIN']=secrets.token_urlsafe(32)
+        env['RM_CLASSIC_READER']=secrets.token_urlsafe(32)
+    if options.artemis:
+        env['RM_ARTEMIS_PASSWORD']=secrets.token_urlsafe(32)
+        env['ARTEMIS_PASSWORD']=env['RM_ARTEMIS_PASSWORD']
     if options.clickhouse:
         env['CLICKHOUSE_PASSWORD']=secrets.token_hex(24)
     if options.mysql_target:
         env['MYSQL_ROOT_PASSWORD']=secrets.token_hex(24)
+    if options.oceanbase_target:
+        env['OB_TENANT_PASSWORD']='Ob8!'+secrets.token_hex(10)
     if options.kingbase_target:
         env['KINGBASE_FIXTURE_PASSWORD']='Kb!'+secrets.token_hex(12)
+    if options.gauss_target:
+        env['GS_PASSWORD']='Ri8!'+secrets.token_hex(12)
+    if options.gbase8c_target:
+        env['RM_ORACLE_GBASE_PASSWORD']='Ri8@'+secrets.token_hex(12)
     if options.dm_target:
         env['RM_PG_DM_PASSWORD']='Dm8!'+secrets.token_hex(10)
-    if options.date_values or options.mysql_target or options.kingbase_target or options.dm_target or options.doris_target or options.hive_target:
+    if options.date_values or mysql_protocol_target or options.kingbase_target or options.gauss_target or options.gbase8c_target or options.dm_target or options.doris_target or options.hive_target:
         env['TZ'] = 'America/New_York'
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     platform = None
@@ -910,22 +1113,49 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                        '-U','system','-d','test','-p','54321','-At','-F','|','-c',statement,
                        checked=checked).stdout.strip()
 
-    def kb_types():
-        return kb_sql("""
+    def gauss_sql(statement, checked=True):
+        return execute('docker','exec','-i',gauss,'su','-','omm','-c',
+                       'gsql -X -q -A -t -v ON_ERROR_STOP=1 -d sync_test',
+                       stdin=statement+';\n',checked=checked).stdout.strip()
+
+    def gbase_sql(statement, checked=True):
+        return execute('docker','exec',gbase,'/opt/gbase8c/bin/gsql','-U','omm','-d','postgres',
+                       '-At','-v','ON_ERROR_STOP=1','-c',statement,checked=checked).stdout.strip()
+
+    def relation_types(query, schema):
+        return query(f"""
             SELECT upper(encode(convert_to("CODE",'UTF8'),'hex')),"AMOUNT"::text,
                    COALESCE(TO_CHAR("OCURRED",'YYYY-MM-DD HH24:MI:SS'),'<NULL>')
-            FROM kb_copy."RIVO_SYNC_MYSQL_TYPES" ORDER BY encode(convert_to("CODE",'UTF8'),'hex')""",
+            FROM {schema}."RIVO_SYNC_MYSQL_TYPES" ORDER BY encode(convert_to("CODE",'UTF8'),'hex')""",
                       checked=False).splitlines()
 
-    def kb_binary_keys():
-        return kb_sql("""
-            SELECT upper(encode("OCTETS",'hex')),"ID" FROM kb_copy."RIVO_SYNC_RAW_KEYS"
+    def relation_binary_keys(query, schema):
+        return query(f"""
+            SELECT upper(encode("OCTETS",'hex')),"ID" FROM {schema}."RIVO_SYNC_RAW_KEYS"
             ORDER BY encode("OCTETS",'hex')""",checked=False).splitlines()
 
+    def kb_types():
+        return relation_types(kb_sql,'kb_copy')
+
+    def kb_binary_keys():
+        return relation_binary_keys(kb_sql,'kb_copy')
+
+    def relational_values(query, schema, types, keys, keyless):
+        return (relation_types(query,schema)==types and relation_binary_keys(query,schema)==keys and
+                sorted(query(f"""SELECT COALESCE(upper(encode("OCTETS",'hex')),'<NULL>')
+                             FROM {schema}."RIVO_SYNC_RAW_KEYLESS" """,checked=False).splitlines())==keyless)
+
+    relational_targets={}
+    if options.gauss_target:
+        relational_targets['openGauss A mode']=(gauss_sql,'ga_copy','ga_meta')
+    if options.gbase8c_target:
+        relational_targets['GBase 8c PG/UTF8']=(gbase_sql,'gb_copy','gb_meta')
+
     def mysql_sql(statement, checked=True):
-        return execute('docker','exec',mysql,'sh','-c',
-                       'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 -uroot -NB -e "$1"',
-                       'sh',statement,checked=checked).stdout.strip()
+        command = ('MYSQL_PWD="$OB_TENANT_PASSWORD" obclient -h127.0.0.1 -P2881 -uroot@test -NB -e "$1"'
+                   if options.oceanbase_target else
+                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 -uroot -NB -e "$1"')
+        return execute('docker','exec',mysql,'sh','-c',command,'sh',statement,checked=checked).stdout.strip()
 
     def mysql_types():
         return mysql_sql("""
@@ -934,6 +1164,10 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
     def mysql_binary_keys():
         return mysql_sql('SELECT CONCAT(HEX(OCTETS),\'|\',ID) FROM mysql_copy.RIVO_SYNC_RAW_KEYS ORDER BY HEX(OCTETS)',
+                         checked=False).splitlines()
+
+    def mysql_keyless_raw():
+        return mysql_sql("SELECT IFNULL(HEX(OCTETS),'<NULL>') FROM mysql_copy.RIVO_SYNC_RAW_KEYLESS",
                          checked=False).splitlines()
 
     def ch_sql(statement, checked=True):
@@ -973,7 +1207,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         request = urllib.request.Request(base+path,headers=headers,
                                          data=json.dumps(payload).encode() if payload is not None else None)
         try:
-            with opener.open(request,timeout=10) as response:
+            timeout=150 if options.ddl_track_dictionary and path.endswith('/capture-recovery') else 10
+            with opener.open(request,timeout=timeout) as response:
                 return json.load(response)
         except (OSError,urllib.error.URLError):
             return {}
@@ -1005,10 +1240,157 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             records.append((position,event))
         return records
 
-    def redis_cut(kind,count):
-        events=redis_events()
+    def kafka_events():
+        result=execute('docker','exec',kafka,'/opt/kafka/bin/kafka-console-consumer.sh',
+                       '--bootstrap-server','127.0.0.1:9092','--topic',kafka_topic,'--partition','0',
+                       '--offset','earliest','--timeout-ms','2000',
+                       '--property','print.offset=true',checked=False,timeout=25)
+        events=[]
+        for line in result.stdout.splitlines():
+            offset,body=line.split('\t',1)
+            events.append((int(offset.removeprefix('Offset:')),json.loads(body)))
+        assert [offset for offset,_ in events]==list(range(len(events)))
+        return events
+
+    def inspect_jetstream(operation):
+        reader=Path(__file__).resolve().parent/'nats/JetStreamFixtureReader.java'
+        return execute(options.java,'-cp',str(options.artifact.resolve()),str(reader),
+                       jetstream_url,jetstream_name,operation,checked=False,timeout=25)
+
+    def jetstream_events():
+        result=inspect_jetstream('read')
+        if result.returncode and re.search(r'\b10059\b',result.stderr):
+            return []
+        result.check_returncode()
+        events=[json.loads(line) for line in result.stdout.splitlines()]
+        assert [sequence for sequence,_ in events]==list(range(1,len(events)+1))
+        assert len({event['id'] for _,event in events})==len(events)
+        return events
+
+    def rabbit_events():
+        reader = Path(__file__).resolve().parent/'rabbit/ReplicatedRabbitAcceptance.java'
+        queues = ['oracle_events.__schema', 'oracle_events.__transactions',
+                  *('oracle_events.'+table.split('.')[1] for table in source_tables)]
+        with tempfile.TemporaryDirectory(prefix='oracle-amqp-consumer-') as directory:
+            receipt = Path(directory)/'deliveries.json'
+            read = execute(options.java, '-cp', str(options.artifact.resolve()), str(reader), rabbit_port,
+                           'STAGE', str(receipt), *queues, env=env, checked=False, timeout=30)
+            if read.returncode and any(code in read.stderr for code in ('reply-code=404', 'Connection refused')):
+                return []
+            read.check_returncode()
+            deliveries = json.loads(receipt.read_text())
+        exact = {}
+        for delivery in deliveries:
+            raw = base64.b64decode(delivery['bodyBase64'], validate=True)
+            assert raw == exact.setdefault(delivery['id'], raw), 'AMQP repeated an event ID with different bytes'
+        events = [(identifier, json.loads(raw)) for identifier, raw in exact.items()]
+        stage = {'SCHEMA':0, 'SNAPSHOT_BEGIN':1, 'SNAPSHOT_ROW':2, 'SNAPSHOT_END':3,
+                 'BEGIN':0, 'ROW':1, 'COMMIT':2}
+        events.sort(key=lambda item: (item[1].get('sequence') or 0, stage[item[1]['kind']],
+                                      item[1].get('ordinal') or 0, item[0]))
+        return events
+
+    def rabbit_diagnostics(*command):
+        return execute('docker','exec','-u','rabbitmq',rabbit,'rabbitmq-diagnostics','-q',*command,
+                       checked=False)
+
+    def rabbit_reachable():
+        if rabbit_diagnostics('check_running').returncode != 0:
+            return False
+        try:
+            with socket.create_connection(('127.0.0.1', int(rabbit_port)), timeout=2):
+                return True
+        except OSError:
+            return False
+
+    def classic_inspect(*arguments):
+        reader=Path(__file__).resolve().parent/'classic/ClassicFixtureReader.java'
+        return execute(options.java,'-cp',str(options.artifact.resolve()),str(reader),'127.0.0.1',
+                       classic_wire_port,classic_admin_port,*arguments,env=env,checked=False,timeout=30)
+
+    def classic_events():
+        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+                              checked=False)
+        if not re.fullmatch(r'[0-9a-f-]{36}',generation):
+            return []
+        result=classic_inspect('oracle_native','classic',generation)
+        result.check_returncode()
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({record[0][0] for record in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def pulsar_reachable():
+        try:
+            with opener.open(pulsar_admin+'/admin/v2/namespaces/public/default',timeout=2) as response:
+                return response.status==200
+        except (OSError, urllib.error.URLError):
+            return False
+
+    def pulsar_events():
+        reader=Path(__file__).resolve().parent/'pulsar/PulsarFixtureReader.java'
+        result=execute(options.java,'-cp',str(options.artifact.resolve()),str(reader),
+                       pulsar_url,pulsar_admin,pulsar_topic,timeout=45)
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({tuple(position[:2]) for position,_ in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def artemis_inspect(*arguments):
+        reader=Path(__file__).resolve().parent/'artemis/ArtemisFixtureReader.java'
+        return execute(options.java,'-cp',str(options.artifact.resolve()),str(reader),'127.0.0.1',
+                       artemis_port,*arguments,env=env,checked=False,timeout=30)
+
+    def artemis_events():
+        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+                              checked=False)
+        if not re.fullmatch(r'[0-9a-f-]{36}',generation):
+            return []
+        result=artemis_inspect('oracle_native','artemis',generation)
+        result.check_returncode()
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({position[0] for position,_ in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def rocket_inspect(*arguments):
+        reader=Path(__file__).resolve().parent/'rocketmq/RocketFixtureReader.java'
+        return execute(options.java,'-cp',str(options.artifact.resolve()),str(reader),
+                       rocket_nameserver,*arguments,checked=False,timeout=30)
+
+    def rocket_events():
+        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+                              checked=False)
+        if not re.fullmatch(r'[0-9a-f-]{36}',generation):
+            return []
+        result=rocket_inspect('oracle_native','rocketmq',generation)
+        result.check_returncode()
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def message_cut(read,kind,count):
+        events=read()
         return events if sum(event['kind']==kind and (kind!='COMMIT' or event['totalChanges']>0)
                              for _,event in events)==count else None
+
+    confirmed_targets={}
+    if options.redis:
+        confirmed_targets['Redis Streams']=redis_events
+    if options.kafka:
+        confirmed_targets['Kafka']=kafka_events
+    if options.jetstream:
+        confirmed_targets['JetStream']=jetstream_events
+    if options.rabbitmq:
+        confirmed_targets['RabbitMQ']=rabbit_events
+    if options.classic:
+        confirmed_targets['ActiveMQ Classic']=classic_events
+    if options.pulsar:
+        confirmed_targets['Pulsar']=pulsar_events
+    if options.artemis:
+        confirmed_targets['Artemis']=artemis_events
+    if options.rocketmq:
+        confirmed_targets['RocketMQ']=rocket_events
 
     def row_note():
         return target_sql('SELECT "NOTE" FROM copy_app."RIVO_ORDERS" WHERE "ID"=1',checked=False)
@@ -1019,10 +1401,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         order = '"ID"' if key else '"EVENT_AT" NULLS LAST'
         return target_sql(f'SELECT {column} FROM copy_app."{table}" ORDER BY {order}',checked=False).splitlines()
 
-    def virtual_rows(keyed=False):
+    def virtual_rows(keyed=False, decimal=False):
         table='RIVO_SYNC_VIRTUAL_ROWS' if keyed else 'RIVO_SYNC_VIRTUAL_KEYLESS'
+        columns = (('UNIT_PRICE','PRICE_FACTOR','LINE_VALUE','ADJUSTED_PRICE','PRICE_DIFFERENCE') if decimal
+                   else ('AMOUNT','ADJUSTMENT','DERIVED','SUM_VALUE','DIFFERENCE','SCALED_SUM','PRODUCT_VALUE'))
         values="||'|'||".join(f"""COALESCE("{column}"::text,'<NULL>')"""
-                              for column in ('AMOUNT','ADJUSTMENT','DERIVED','SUM_VALUE','DIFFERENCE'))
+                              for column in columns)
         selected=f'''"ID"||'|'||{values}''' if keyed else values
         order='"ID"' if keyed else '"AMOUNT" NULLS LAST'
         return target_sql(f'SELECT {selected} FROM copy_app."{table}" ORDER BY {order}',checked=False).splitlines()
@@ -1038,6 +1422,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         sql('ALTER SYSTEM ARCHIVE LOG CURRENT;')
 
     source_tables = ['RIVO_APP.RIVO_ORDERS', 'RIVO_APP.RIVO_KEYLESS']
+    if options.managed_image_journal:
+        import oracle_image_journal
+        write_images = oracle_image_journal.configure(sql,execute,options,pdb_service,environment)
+        write_images('seed')
+        rotate()
+        source_tables.append(oracle_image_journal.TABLE)
     if options.character_pipeline:
         import oracle_character_evidence
         source_tables += [f'RIVO_APP.{table}' for table in oracle_character_evidence.TABLES]
@@ -1097,15 +1487,27 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
     if options.virtual_columns:
         sql('''ALTER SESSION SET CONTAINER=FREEPDB1;
             CREATE TABLE rivo_app.rivo_sync_virtual_rows (
-                id NUMBER(12) PRIMARY KEY, amount NUMBER(12), adjustment NUMBER(12),
+                id NUMBER(12) PRIMARY KEY, amount NUMBER(8), adjustment NUMBER(8),
+                unit_price NUMBER(8,2), price_factor NUMBER(7,3),
                 derived NUMBER(16,0) GENERATED ALWAYS AS (amount*2) VIRTUAL,
                 sum_value NUMBER(16,0) GENERATED ALWAYS AS (amount+adjustment) VIRTUAL,
-                difference NUMBER(16,0) GENERATED ALWAYS AS (amount-adjustment) VIRTUAL);
+                difference NUMBER(16,0) GENERATED ALWAYS AS (amount-adjustment) VIRTUAL,
+                scaled_sum NUMBER(16,0) GENERATED ALWAYS AS ((amount+adjustment)*3) VIRTUAL,
+                product_value NUMBER(16,0) GENERATED ALWAYS AS (amount*adjustment) VIRTUAL,
+                line_value NUMBER(15,5) GENERATED ALWAYS AS (unit_price*price_factor) VIRTUAL,
+                adjusted_price NUMBER(11,3) GENERATED ALWAYS AS ((unit_price+price_factor)*3) VIRTUAL,
+                price_difference NUMBER(10,3) GENERATED ALWAYS AS (unit_price-price_factor) VIRTUAL);
             CREATE TABLE rivo_app.rivo_sync_virtual_keyless (
-                amount NUMBER(12), adjustment NUMBER(12),
+                amount NUMBER(8), adjustment NUMBER(8),
+                unit_price NUMBER(8,2), price_factor NUMBER(7,3),
                 derived NUMBER(16,0) GENERATED ALWAYS AS (amount*2) VIRTUAL,
                 sum_value NUMBER(16,0) GENERATED ALWAYS AS (amount+adjustment) VIRTUAL,
-                difference NUMBER(16,0) GENERATED ALWAYS AS (amount-adjustment) VIRTUAL);
+                difference NUMBER(16,0) GENERATED ALWAYS AS (amount-adjustment) VIRTUAL,
+                scaled_sum NUMBER(16,0) GENERATED ALWAYS AS ((amount+adjustment)*3) VIRTUAL,
+                product_value NUMBER(16,0) GENERATED ALWAYS AS (amount*adjustment) VIRTUAL,
+                line_value NUMBER(15,5) GENERATED ALWAYS AS (unit_price*price_factor) VIRTUAL,
+                adjusted_price NUMBER(11,3) GENERATED ALWAYS AS ((unit_price+price_factor)*3) VIRTUAL,
+                price_difference NUMBER(10,3) GENERATED ALWAYS AS (unit_price-price_factor) VIRTUAL);
             CREATE TABLE rivo_app.rivo_sync_virtual_unsupported (
                 amount NUMBER(12), derived NUMBER(16,0) GENERATED ALWAYS AS (ABS(amount)) VIRTUAL);
             ALTER TABLE rivo_app.rivo_sync_virtual_rows ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;
@@ -1113,10 +1515,10 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             GRANT SELECT, FLASHBACK ON rivo_app.rivo_sync_virtual_rows TO C##RIVO_PROBE;
             GRANT SELECT, FLASHBACK ON rivo_app.rivo_sync_virtual_keyless TO C##RIVO_PROBE;
             GRANT SELECT, FLASHBACK ON rivo_app.rivo_sync_virtual_unsupported TO C##RIVO_PROBE;
-            INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment) VALUES(1,7,-2);
-            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment) VALUES(3,2);
-            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment) VALUES(3,2);
-            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment) VALUES(4,1);
+            INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment,unit_price,price_factor) VALUES(1,7,-2,0.10,-1.005);
+            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment,unit_price,price_factor) VALUES(3,2,3.10,2.125);
+            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment,unit_price,price_factor) VALUES(3,2,3.10,2.125);
+            INSERT INTO rivo_app.rivo_sync_virtual_keyless(amount,adjustment,unit_price,price_factor) VALUES(4,1,-4.20,1.001);
             COMMIT;''')
         rotate()
         source_tables += ['RIVO_APP.RIVO_SYNC_VIRTUAL_ROWS','RIVO_APP.RIVO_SYNC_VIRTUAL_KEYLESS']
@@ -1138,7 +1540,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         rotate()
         source_tables += ['RIVO_APP.RIVO_SYNC_RAW_ROWS','RIVO_APP.RIVO_SYNC_RAW_KEYLESS']
 
-    if options.mysql_target or options.kingbase_target or options.dm_target or options.doris_target or options.hive_target:
+    if mysql_protocol_target or options.kingbase_target or options.gauss_target or options.gbase8c_target or options.dm_target or options.doris_target or options.hive_target:
         sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
             CREATE TABLE rivo_app.rivo_sync_mysql_types
                 (code VARCHAR2(20 CHAR) PRIMARY KEY, amount NUMBER(38,12) NOT NULL, ocurred DATE);
@@ -1159,12 +1561,29 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
     started=False
     started_redis=False
+    started_kafka=False
+    started_jetstream=False
+    started_rabbit=False
+    started_classic=False
+    started_pulsar=False
+    pulsar_volume=None
+    started_artemis=False
+    artemis_directory=None
+    rocket_directory=None
+    rocket_network=None
+    started_nameserver=False
+    started_rocket=False
+    classic_directory=None
+    jetstream_volume=None
     started_clickhouse=False
     started_mysql=False
     started_kingbase=False
+    started_gauss=False
+    started_gbase=False
     started_dameng=False
     started_doris=False
     hive_document=None
+    ob_directory=None
     try:
         if options.hive_target:
             profile = Path(__file__).resolve().parent/'hive/hive-site.xml'
@@ -1237,14 +1656,56 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             required(lambda:kb_sql('SELECT 1',checked=False)=='1','Kingbase target ready',120)
             kb_port=execute('docker','port',kingbase,'54321/tcp').stdout.strip().rsplit(':',1)[1]
             (output/'kingbase-version.txt').write_text(kb_sql('SELECT version()')+'\n')
-        if options.mysql_target:
-            execute('docker','run','--rm','-d','--name',mysql,
-                    '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::3306',
-                    '--tmpfs','/var/lib/mysql:rw,size=768m,mode=1777',
-                    '-e','MYSQL_ROOT_PASSWORD','-e','MYSQL_ROOT_HOST=%','mysql:8.4',env=env)
+        if options.gauss_target:
+            execute('docker','run','--rm','-d','--name',gauss,
+                    '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::5432',
+                    '--memory','2600m','--shm-size','512m','--tmpfs','/var/lib/opengauss:rw,size=1536m',
+                    '-e','GS_PASSWORD','-e','GS_DB=sync_test','-e','GS_USERNAME=sync_test',
+                    '-e','GS_HOST_AUTH_METHOD=sha256','-e','OTHER_PG_CONF=password_encryption_type = 2',
+                    'opengauss/opengauss-server:latest',env=env)
+            started_gauss=True
+            required(lambda:execute('docker','exec',gauss,'cat','/proc/1/comm',checked=False).stdout.strip()=='gaussdb'
+                     and gauss_sql('SELECT 1',checked=False)=='1','openGauss target ready',120)
+            gauss_port=execute('docker','port',gauss,'5432/tcp').stdout.strip().rsplit(':',1)[1]
+            assert 'openGauss 7.0.0-RC3' in gauss_sql('SELECT VERSION()')
+            assert gauss_sql('SHOW sql_compatibility')=='A'
+            (output/'gauss-version.txt').write_text(gauss_sql('SELECT VERSION()')+'\n')
+        if options.gbase8c_target:
+            fixture=Path(__file__).resolve().parent/'gbase8c'
+            execute('docker','run','--rm','-d','--name',gbase,'--pull','never',
+                    '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::5432',
+                    '--memory','2g','--cpus','2','--mount','type=volume,dst=/var/lib/gbase8c',
+                    '--mount',f'type=bind,src={fixture}/start.sh,dst=/fixture/start.sh,readonly',
+                    '--mount',f'type=bind,src={fixture}/health.sh,dst=/fixture/health.sh,readonly',
+                    '-e','DB_PASSWORD','rivomesh-gbase8c-fixture:V6_S1.3.0B19',
+                    env=dict(env,DB_PASSWORD=env['RM_ORACLE_GBASE_PASSWORD']))
+            started_gbase=True
+            required(lambda:execute('docker','exec',gbase,'/bin/bash','/fixture/health.sh',
+                                    checked=False).returncode==0,'GBase 8c target ready',180)
+            gbase_port=execute('docker','port',gbase,'5432/tcp').stdout.strip().rsplit(':',1)[1]
+            gbase_version=gbase_sql('SELECT VERSION()')
+            assert 'GBase8c' in gbase_version and 'B19' in gbase_version
+            assert gbase_sql('SHOW sql_compatibility')=='PG' and gbase_sql('SHOW server_encoding')=='UTF8'
+            (output/'gbase8c-version.txt').write_text(gbase_version+'\n')
+        if mysql_protocol_target:
+            if options.oceanbase_target:
+                ob_directory=tempfile.TemporaryDirectory(prefix='oceanbase-data-',dir=output.resolve())
+                execute('docker','run','--rm','-d','--name',mysql,
+                        '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::2881',
+                        '--memory','10g','--cpus','6','--mount',f'type=bind,src={ob_directory.name},dst=/root/ob',
+                        '-e','MODE=mini','-e','OB_MEMORY_LIMIT=8G','-e','OB_SYSTEM_MEMORY=1G',
+                        '-e','OB_TENANT_MEMORY_SIZE=3G','-e','OB_TENANT_LOG_DISK_SIZE=2G',
+                        '-e','OB_TENANT_MIN_CPU=1','-e','OB_DATAFILE_SIZE=2G','-e','OB_LOG_DISK_SIZE=5G',
+                        '-e','OB_TENANT_PASSWORD','oceanbase/oceanbase-ce:4.3.5.6-106000012026040916',env=env)
+            else:
+                execute('docker','run','--rm','-d','--name',mysql,
+                        '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::3306',
+                        '--tmpfs','/var/lib/mysql:rw,size=768m,mode=1777',
+                        '-e','MYSQL_ROOT_PASSWORD','-e','MYSQL_ROOT_HOST=%','mysql:8.4',env=env)
             started_mysql=True
-            required(lambda:mysql_sql('SELECT 1',checked=False)=='1','MySQL target ready',120)
-            mysql_port=execute('docker','port',mysql,'3306/tcp').stdout.strip().rsplit(':',1)[1]
+            required(lambda:mysql_sql('SELECT 1',checked=False)=='1',f'{mysql_name} target ready',240)
+            internal_port='2881/tcp' if options.oceanbase_target else '3306/tcp'
+            mysql_port=execute('docker','port',mysql,internal_port).stdout.strip().rsplit(':',1)[1]
             (output/'mysql-version.txt').write_text(mysql_sql('SELECT VERSION()')+'\n')
         if options.clickhouse:
             started_clickhouse=True
@@ -1265,6 +1726,149 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             required(lambda:execute('docker','exec',redis,'redis-cli','PING',checked=False).stdout.strip()=='PONG',
                      'Redis target ready',30)
             redis_port=execute('docker','port',redis,'6379/tcp').stdout.strip().rsplit(':',1)[1]
+        if options.kafka:
+            with socket.create_server(('127.0.0.1',0)) as reservation:
+                kafka_port=reservation.getsockname()[1]
+            execute('docker','run','--rm','-d','--name',kafka,
+                    '--label','io.github.rivomesh.test=oracle-source-target',
+                    '-p',f'127.0.0.1:{kafka_port}:9094','--memory','1200m',
+                    '--tmpfs','/tmp/kafka-oracle-data:rw,size=640m,mode=1777',
+                    '-e','KAFKA_HEAP_OPTS=-Xms256m -Xmx512m','-e','KAFKA_NODE_ID=1',
+                    '-e','KAFKA_PROCESS_ROLES=broker,controller',
+                    '-e','KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:9093',
+                    '-e','KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER',
+                    '-e','KAFKA_INTER_BROKER_LISTENER_NAME=INTERNAL',
+                    '-e','KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT',
+                    '-e','KAFKA_LISTENERS=INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://127.0.0.1:9093',
+                    '-e',f'KAFKA_ADVERTISED_LISTENERS=INTERNAL://127.0.0.1:9092,EXTERNAL://127.0.0.1:{kafka_port}',
+                    '-e','KAFKA_AUTO_CREATE_TOPICS_ENABLE=false','-e','KAFKA_LOG_DIRS=/tmp/kafka-oracle-data',
+                    '-e','KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1','-e','KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0',
+                    'apache/kafka:4.1.2')
+            started_kafka=True
+            required(lambda:execute('docker','exec',kafka,'/opt/kafka/bin/kafka-topics.sh',
+                                    '--bootstrap-server','127.0.0.1:9092','--list',
+                                    checked=False,timeout=20).returncode==0,'Kafka target ready',90)
+            version=execute('docker','exec',kafka,'/opt/kafka/bin/kafka-topics.sh','--version').stdout.strip()
+            (output/'kafka-version.txt').write_text(version+'\n')
+        if options.jetstream:
+            with socket.create_server(('127.0.0.1',0)) as reservation:
+                jetstream_port=reservation.getsockname()[1]
+            execute('docker','run','-d','--name',jetstream,
+                    '--label','io.github.rivomesh.test=oracle-source-target','--memory','256m',
+                    '-p',f'127.0.0.1:{jetstream_port}:4222','--mount','type=volume,dst=/data',
+                    jetstream_image,'nats-server','--jetstream','--store_dir','/data')
+            started_jetstream=True
+            jetstream_volume=execute('docker','inspect','--format',
+                '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}',jetstream).stdout.strip()
+            assert re.fullmatch('[a-f0-9]{64}',jetstream_volume)
+            jetstream_url=f'nats://127.0.0.1:{jetstream_port}'
+            required(lambda:inspect_jetstream('ready').returncode==0,'JetStream target ready',60)
+            version=execute('docker','exec',jetstream,'nats-server','--version').stdout.strip()
+            (output/'jetstream-version.txt').write_text(version+'\n')
+        if options.rabbitmq:
+            with socket.socket() as reservation:
+                reservation.bind(('127.0.0.1',0))
+                rabbit_port=str(reservation.getsockname()[1])
+            execute('docker','run','-d','--name',rabbit,'-p',f'127.0.0.1:{rabbit_port}:5672',
+                    '-e','RABBITMQ_DEFAULT_USER=rabbit_fixture','-e','RABBITMQ_DEFAULT_PASS',
+                    '-e','RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=+S 2:2 +A 4',
+                    '-e','RABBITMQ_CTL_ERL_ARGS=+S 1:1 +A 2',rabbit_image,env=env)
+            started_rabbit=True
+            required(rabbit_reachable,'RabbitMQ target reachable through its host port',60)
+            version=rabbit_diagnostics('server_version')
+            version.check_returncode()
+            (output/'rabbit-version.txt').write_text(version.stdout.strip()+'\n')
+        if options.classic:
+            with socket.socket() as wire, socket.socket() as admin:
+                wire.bind(('127.0.0.1',0))
+                admin.bind(('127.0.0.1',0))
+                classic_wire_port=str(wire.getsockname()[1])
+                classic_admin_port=str(admin.getsockname()[1])
+            classic_directory=tempfile.TemporaryDirectory(prefix='oracle-classic-',dir=output)
+            origin=f'http://127.0.0.1:{classic_admin_port}'
+            mounts=classic_fixture.configuration(Path(classic_directory.name),origin,env['RM_CLASSIC_ADMIN'],
+                                                 env['RM_CLASSIC_READER'])
+            volumes=[argument for mount in mounts for argument in ('-v',mount)]
+            execute('docker','run','-d','--name',classic,'--memory','768m',
+                    '-p',f'127.0.0.1:{classic_wire_port}:61616','-p',f'127.0.0.1:{classic_admin_port}:8161',
+                    '-e','ACTIVEMQ_OPTS_MEMORY='+classic_fixture.MEMORY,
+                    '--mount','type=volume,dst='+classic_fixture.CONTAINER_HOME+'/data',*volumes,classic_fixture.IMAGE)
+            started_classic=True
+            required(lambda:classic_inspect().stdout.strip()=='5.19.12','Classic KahaDB ready',90)
+            (output/'classic-version.txt').write_text('5.19.12\n')
+        if options.pulsar:
+            with socket.create_server(('127.0.0.1',0)) as wire, socket.create_server(('127.0.0.1',0)) as admin:
+                wire_port=wire.getsockname()[1]
+                admin_port=admin.getsockname()[1]
+            pulsar_url=f'pulsar://127.0.0.1:{wire_port}'
+            pulsar_admin=f'http://127.0.0.1:{admin_port}'
+            broker_environment=pulsar_fixture.environment('127.0.0.1',wire_port,admin_port)
+            broker_env_args=[argument for key,value in broker_environment.items() for argument in ('-e',f'{key}={value}')]
+            execute('docker','run','-d','--name',pulsar,'--memory',pulsar_fixture.MEMORY,
+                    '--label','io.github.rivomesh.test=oracle-source-target',
+                    '-p',f'127.0.0.1:{wire_port}:{wire_port}','-p',f'127.0.0.1:{admin_port}:{admin_port}',
+                    '--mount','type=volume,dst='+pulsar_fixture.DATA,*broker_env_args,
+                    pulsar_fixture.IMAGE,*pulsar_fixture.COMMAND)
+            started_pulsar=True
+            pulsar_volume=execute('docker','inspect','--format',
+                '{{range .Mounts}}{{if eq .Destination "/pulsar/data"}}{{.Name}}{{end}}{{end}}',pulsar).stdout.strip()
+            assert re.fullmatch('[a-f0-9]{64}',pulsar_volume)
+            required(pulsar_reachable,'Pulsar persistent namespace ready',120)
+        if options.artemis:
+            with socket.create_server(('127.0.0.1',0)) as reservation:
+                artemis_port=str(reservation.getsockname()[1])
+            artemis_directory=tempfile.TemporaryDirectory(prefix='oracle-artemis-',dir=output)
+            folder=Path(artemis_directory.name).resolve()
+            journal=folder/'data'
+            journal.mkdir()
+            store=str(journal)+':'+artemis_fixture.DATA
+            # Only this bounded fixture shares its disk with the disposable Oracle database.
+            # Keep enough space for the journal while leaving the production policy untouched.
+            assert shutil.disk_usage(journal).free >= 512*1024*1024
+            configuration=folder/'broker.xml'
+            source_config=artemis_fixture.BROKER_SETTINGS.read_text()
+            disk_limit='<max-disk-usage>90</max-disk-usage>'
+            assert source_config.count(disk_limit)==1
+            configuration.write_text(source_config.replace(disk_limit,
+                f'<max-disk-usage>{artemis_fixture.ORACLE_FIXTURE_DISK_LIMIT}</max-disk-usage>'))
+            execute('docker','run','--rm','--user','0:0','-v',store,'--entrypoint','sh',
+                    artemis_fixture.IMAGE,*artemis_fixture.INIT_COMMAND[1:])
+            broker_env_args=[argument for key,value in artemis_fixture.ENVIRONMENT.items()
+                             for argument in ('-e',f'{key}={value}')]
+            execute('docker','run','-d','--name',artemis,'--memory',artemis_fixture.MEMORY,
+                    '--label','io.github.rivomesh.test=oracle-source-target','-p',f'127.0.0.1:{artemis_port}:61616',
+                    '-e','ARTEMIS_PASSWORD',*broker_env_args,'-v',store,
+                    '-v',str(configuration)+':'+artemis_fixture.CONFIG+':ro',
+                    artemis_fixture.IMAGE,'run',env=env)
+            started_artemis=True
+            required(lambda:artemis_inspect().returncode==0,'Artemis Core ready',120)
+        if options.rocketmq:
+            with socket.create_server(('127.0.0.1',0)) as reservation:
+                broker_port=reservation.getsockname()[1]
+            rocket_directory=tempfile.TemporaryDirectory(prefix='oracle-rocketmq-',dir=output)
+            folder=Path(rocket_directory.name).resolve()
+            journal=folder/'store'
+            journal.mkdir()
+            store=str(journal)+':'+rocket_fixture.DATA
+            configuration=folder/'broker.properties'
+            configuration.write_text(rocket_fixture.BROKER_SETTINGS.read_text().replace('brokerIP1=rocketbroker',
+                'brokerIP1=127.0.0.1')+f'listenPort={broker_port}\n')
+            execute('docker','run','--rm','--user','0:0','-v',store,'--entrypoint','sh',
+                    rocket_fixture.IMAGE,*rocket_fixture.INIT_COMMAND[1:])
+            rocket_network=rocket+'-net'
+            execute('docker','network','create','--label','io.github.rivomesh.test=oracle-source-target',rocket_network)
+            execute('docker','run','-d','--name',nameserver,'--memory','512m','--network',rocket_network,
+                    '--network-alias','rocketnamesrv','-p','127.0.0.1::9876',
+                    '-e','JAVA_OPT_EXT='+rocket_fixture.NAME_MEMORY,rocket_fixture.IMAGE,'sh','mqnamesrv')
+            started_nameserver=True
+            nameserver_port=execute('docker','port',nameserver,'9876/tcp').stdout.strip().rsplit(':',1)[1]
+            rocket_nameserver='127.0.0.1:'+nameserver_port
+            execute('docker','run','-d','--name',rocket,'--memory','800m','--network',rocket_network,
+                    '-p',f'127.0.0.1:{broker_port}:{broker_port}','-e','JAVA_OPT_EXT='+rocket_fixture.BROKER_MEMORY,
+                    '-v',store,'-v',str(configuration)+':'+rocket_fixture.CONFIG+':ro',
+                    rocket_fixture.IMAGE,'sh','mqbroker','-c',rocket_fixture.CONFIG)
+            started_rocket=True
+            required(lambda:rocket_inspect().returncode==0,'RocketMQ synchronous broker ready',120)
         execute('docker','run','--rm','-d','--name',target,
                 '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::5432',
                 '-e','POSTGRES_PASSWORD','-e','POSTGRES_DB=sync_test','postgres:17.12',env=env)
@@ -1294,11 +1898,59 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                             'metadataSchema':'copy_meta'}],
                 'chunkSize':2,'heartbeatMillis':500,'leaseMillis':5000,'pollIntervalMillis':150,
             }
+            if options.ddl_track_dictionary:
+                dictionary_start=sql('SELECT current_scn FROM v$database;').stdout.strip()
+                assert dictionary_start.isdecimal()
+                sql('EXEC dbms_logmnr_d.build(options=>dbms_logmnr_d.store_in_redo_logs);')
+                sql('ALTER SYSTEM ARCHIVE LOG CURRENT;')
+                pipeline['source']['oracle']['archiveDictionaryStartScn']=dictionary_start
+            if options.ddl_apply_column:
+                primary=pipeline['targets'][0]
+                pipeline['journal']=dict(mode='EXTERNAL',product='POSTGRESQL',namespace='archive_journal',
+                                         **{key:primary[key] for key in ('url','username','password')})
+                pipeline['targets'].append(dict(primary,id='peer',metadataSchema='peer_meta',mappings={'RIVO_APP':'peer_app'}))
             if options.redis:
                 pipeline['targets'].append(dict(id='redis',product='REDIS_STREAMS',
                                                 url=f'redis://127.0.0.1:{redis_port}/2',
                                                 mappings={'RIVO_APP':'oracle_events'},
                                                 messaging=dict(stream='RM_ORACLE_PARITY')))
+            if options.kafka:
+                pipeline['targets'].append(dict(id='kafka',product='KAFKA',
+                                                url=f'kafka://127.0.0.1:{kafka_port}',
+                                                mappings={'RIVO_APP':'oracle_events'},
+                                                messaging=dict(topic=kafka_topic,autoCreate=True,replicas=1)))
+            if options.jetstream:
+                pipeline['targets'].append(dict(id='jetstream',product='NATS_JETSTREAM',url=jetstream_url,
+                                                mappings={'RIVO_APP':'oracle_events'},
+                                                messaging=dict(stream=jetstream_name,autoCreate=True,replicas=1)))
+            if options.rabbitmq:
+                pipeline['targets'].append(dict(id='rabbit',product='RABBITMQ',
+                                                url=f'amqp://127.0.0.1:{rabbit_port}',username='rabbit_fixture',
+                                                password='${RM_RABBIT_PASSWORD}',mappings={'RIVO_APP':'oracle_events'},
+                                                messaging=dict(queueType='quorum',replicas=1,autoCreate=True)))
+            if options.classic:
+                pipeline['targets'].append(dict(id='classic',product='ACTIVEMQ_CLASSIC',
+                    url=f'activemq://127.0.0.1:{classic_wire_port}',username='admin',
+                    password='${RM_CLASSIC_ADMIN}',mappings={'RIVO_APP':'oracle_events'},
+                    messaging=dict(stream='rivomesh',broker=classic_fixture.BROKER,autoCreate=True,
+                                   adminUrl=f'http://127.0.0.1:{classic_admin_port}/api/jolokia/',
+                                   connectTimeoutMillis=1500,requestTimeoutMillis=3000)))
+            if options.pulsar:
+                pipeline['targets'].append(dict(id='pulsar',product='PULSAR',url=pulsar_url,
+                    mappings={'RIVO_APP':'oracle_events'},
+                    messaging=dict(topic=pulsar_topic,cluster='standalone',adminUrl=pulsar_admin,
+                                   replicas=1,autoCreate=True)))
+            if options.artemis:
+                pipeline['targets'].append(dict(id='artemis',product='ACTIVEMQ_ARTEMIS',
+                    url=f'artemis://127.0.0.1:{artemis_port}',username='rivomesh',password='${RM_ARTEMIS_PASSWORD}',
+                    mappings={'RIVO_APP':'oracle_events'},
+                    messaging=dict(stream='rivomesh',broker=artemis_fixture.BROKER,autoCreate=True,
+                                   replicas=1,connectTimeoutMillis=1500,requestTimeoutMillis=3000)))
+            if options.rocketmq:
+                pipeline['targets'].append(dict(id='rocketmq',product='ROCKETMQ',
+                    url='rocketmq://'+rocket_nameserver,mappings={'RIVO_APP':'oracle_events'},
+                    messaging=dict(topic=rocket_fixture.PREFIX,cluster=rocket_fixture.CLUSTER,broker=rocket_fixture.BROKER,
+                                   autoCreate=True,connectTimeoutMillis=1500,requestTimeoutMillis=3500)))
             if options.dm_target:
                 pipeline['targets'].append(dict(id='dm',product='DM',url=env['RIVOMESH_DM_PROBE_URL'],
                                                 username='SYSDBA',password='${RM_PG_DM_PASSWORD}',
@@ -1323,11 +1975,25 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                                     '?connectTimeout=4&socketTimeout=20',
                                                 username='system',password='${KINGBASE_FIXTURE_PASSWORD}',
                                                 metadataSchema='kb_meta',mappings={'RIVO_APP':'kb_copy'}))
-            if options.mysql_target:
-                pipeline['targets'].append(dict(id='my',product='MYSQL',
+            if options.gauss_target:
+                pipeline['targets'].append(dict(id='gauss',product='GAUSS',
+                                                url=f'jdbc:postgresql://127.0.0.1:{gauss_port}/sync_test'
+                                                    '?prepareThreshold=0&connectTimeout=5&socketTimeout=20',
+                                                username='sync_test',password='${GS_PASSWORD}',
+                                                metadataSchema='ga_meta',mappings={'RIVO_APP':'ga_copy'}))
+            if options.gbase8c_target:
+                pipeline['targets'].append(dict(id='gbase8c',product='GBASE_8C',
+                                                url=f'jdbc:gbase8c://127.0.0.1:{gbase_port}/postgres'
+                                                    '?prepareThreshold=0&connectTimeout=5&socketTimeout=20',
+                                                username='rivomesh_writer',password='${RM_ORACLE_GBASE_PASSWORD}',
+                                                metadataSchema='gb_meta',mappings={'RIVO_APP':'gb_copy'}))
+            if mysql_protocol_target:
+                mysql_user='root@test' if options.oceanbase_target else 'root'
+                password_env='OB_TENANT_PASSWORD' if options.oceanbase_target else 'MYSQL_ROOT_PASSWORD'
+                pipeline['targets'].append(dict(id='my',product='OCEANBASE' if options.oceanbase_target else 'MYSQL',
                                                 url=f'jdbc:mysql://127.0.0.1:{mysql_port}/?sslMode=DISABLED'
                                                     '&allowPublicKeyRetrieval=true&connectTimeout=3000',
-                                                username='root',password='${MYSQL_ROOT_PASSWORD}',
+                                                username=mysql_user,password='${'+password_env+'}',
                                                 metadataSchema='mysql_meta',mappings={'RIVO_APP':'mysql_copy'}))
             if options.clickhouse:
                 pipeline['targets'].append(dict(id='ch',product='CLICKHOUSE',
@@ -1345,6 +2011,15 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             task_file.write_text(json.dumps(pipeline))
             checked=execute(*program,'check',str(task_file),env=env)
             assert json.loads(checked.stdout)['sourceTables']==len(source_tables)
+            if options.gauss_target:
+                gauss_sql("CREATE DATABASE incompatible_mode DBCOMPATIBILITY='B'")
+                negative=folder/'wrong-gauss-mode.json'
+                gauss_target=next(target for target in pipeline['targets'] if target['id']=='gauss')
+                wrong_mode=dict(gauss_target,url=gauss_target['url'].replace('/sync_test?','/incompatible_mode?'))
+                negative.write_text(json.dumps(dict(pipeline,targets=[wrong_mode])))
+                denied=execute(*program,'check',str(negative),env=env,checked=False)
+                assert denied.returncode and 'OPENGAUSS_ORACLE_MODE_A_REQUIRED' in denied.stderr,denied.stderr
+                observed('Oracle to openGauss preflight refuses a live B-mode database')
             if options.text_json:
                 invalid_profile=folder/'unsupported.yml'
                 source_oracle=pipeline['source']['oracle']
@@ -1395,10 +2070,13 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 bind_port=reservation.getsockname()[1]
             base='http://127.0.0.1:'+str(bind_port)
             config=folder/'platform.json'
-            config.write_text(json.dumps({'bind':'127.0.0.1','port':bind_port,'tasksDirectory':str(tasks),
+            platform_settings={'bind':'127.0.0.1','port':bind_port,'tasksDirectory':str(tasks),
                                           'dataDirectory':str(folder/'state'),'autoStart':True,
                                           'authToken':'${RM_ORACLE_TEST_TOKEN}','pollMillis':250,
-                                          'sessions':{'secureCookie':False},'workerHeapMiB':256}))
+                                          'sessions':{'secureCookie':False},'workerHeapMiB':256}
+            if options.ddl_apply_column:
+                platform_settings['users']=[{'id':'fixture-viewer','role':'VIEWER','token':'${RM_ORACLE_TEST_VIEWER}'}]
+            config.write_text(json.dumps(platform_settings))
             try:
                 start_platform(config,'worker-platform.log')
                 required(lambda:row_note()=='after' and progress().get('capture_scn'),'native Oracle snapshot',90)
@@ -1425,10 +2103,13 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                       'WHERE "ID"=1')=='timestamp without time zone'
                     observed('Flashback preserves Oracle DATE leap day, NULL, seconds and two distinct local clocks across a JVM DST gap')
                 if options.virtual_columns:
-                    required(lambda:virtual_rows(True)==['1|7|-2|14|5|9']
-                             and virtual_rows()==['3|2|6|5|1','3|2|6|5|1','4|1|8|5|3'],
+                    required(lambda:virtual_rows(True)==['1|7|-2|14|5|9|15|-14']
+                             and virtual_rows()==['3|2|6|5|1|15|6','3|2|6|5|1|15|6','4|1|8|5|3|15|4'],
                              'Oracle virtual NUMBER snapshot',90)
+                    assert virtual_rows(True,decimal=True)==['1|0.10|-1.005|-0.10050|-2.715|1.105']
+                    assert virtual_rows(decimal=True)==['3.10|2.125|6.58750|15.675|0.975']*2+['-4.20|1.001|-4.20420|-9.597|-5.201']
                     observed('Flashback independently verifies keyed derived values and preserves keyless duplicate multiplicity')
+                    observed('Flashback preserves decimal products, scaled sums and differences with their declared output scales')
                 if options.raw_values:
                     required(lambda:raw_rows('RIVO_SYNC_RAW_ROWS',True)==['1|000aff80','2|<NULL>']
                              and sorted(raw_rows('RIVO_SYNC_RAW_KEYLESS'))==['0100ff','0100ff','<NULL>'],
@@ -1441,12 +2122,13 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                  'ClickHouse Oracle RAW materialized snapshot',120)
                         observed('ClickHouse materializes the original Oracle RAW snapshot with exact NULL and duplicate counts')
                     observed('Flashback preserves Oracle RAW bytes, SQL NULL and keyless duplicate multiplicity')
-                if options.mysql_target:
+                if mysql_protocol_target:
                     expected_before=['41|12345678901234567890123456.123456789012|2024-03-10 02:17:19',
                                      '4120|2.000000000000|<NULL>']
                     required(lambda:mysql_types()==expected_before
-                             and mysql_binary_keys()==['000AFF80|1','000AFF8020|2'],
-                             'MySQL copies Oracle DATE, exact DECIMAL and both kinds of keys',90)
+                             and mysql_binary_keys()==['000AFF80|1','000AFF8020|2']
+                             and sorted(mysql_keyless_raw())==['0100FF','0100FF','<NULL>'],
+                             f'{mysql_name} copies Oracle DATE, exact DECIMAL, both kinds of keys and keyless duplicates',90)
                     shape=mysql_sql("""SELECT CONCAT(COLUMN_NAME,'|',COLUMN_TYPE,'|',IFNULL(COLLATION_NAME,''))
                         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='mysql_copy'
                         AND TABLE_NAME IN ('RIVO_SYNC_MYSQL_TYPES','RIVO_SYNC_RAW_KEYS')
@@ -1457,8 +2139,13 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                           "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
                     original_mysql_snapshots=required(
                         lambda: observed_ids if len((observed_ids:=mysql_sql(mysql_snapshot_query)).splitlines())
-                        ==len(source_tables) else None,'all MySQL target snapshots complete',90)
-                    observed('MySQL preserves civil DATE, exact NUMBER, trailing-space distinct and RAW binary primary keys')
+                        ==len(source_tables) else None,f'all {mysql_name} target snapshots complete',90)
+                    observed(f'{mysql_name} preserves civil DATE, exact NUMBER, trailing-space-distinct text keys, RAW keys and keyless duplicates')
+                    if options.oceanbase_target:
+                        assert mysql_sql('SELECT @@lower_case_table_names')=='1'
+                        assert mysql_sql("SELECT TABLE_NAME FROM information_schema.TABLES "
+                                         "WHERE TABLE_SCHEMA='mysql_copy' AND TABLE_NAME='RIVO_SYNC_MYSQL_TYPES'")=='rivo_sync_mysql_types'
+                        observed('The MySQL-mode tenant stores the selected Oracle table name in lowercase under lower_case_table_names=1')
                 if options.kingbase_target:
                     expected_before=['41|12345678901234567890123456.123456789012|2024-03-10 02:17:19',
                                      '4120|2.000000000000|<NULL>']
@@ -1471,6 +2158,19 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         lambda: observed_ids if len((observed_ids:=kb_sql(kb_snapshot_query)).splitlines())
                         ==len(source_tables) else None,'all Kingbase target snapshots complete',120)
                     observed('Kingbase preserves civil DATE, exact Oracle NUMBER, text keys and RAW primary keys')
+                relational_snapshots={}
+                for name,(query,schema,meta) in relational_targets.items():
+                    required(lambda:relational_values(query,schema,
+                            ['41|12345678901234567890123456.123456789012|2024-03-10 02:17:19','4120|2.000000000000|<NULL>'],
+                            ['000AFF80|1','000AFF8020|2'],['0100FF','0100FF','<NULL>']),
+                            f'{name} copies Oracle DATE, exact NUMBER, text and RAW keys and keyless duplicates',120)
+                    snapshot_query=(f"SELECT snapshot_id FROM {meta}.rm3_sink_table "
+                                    "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
+                    snapshot_ids=required(
+                        lambda: ids if len((ids:=query(snapshot_query)).splitlines())==len(source_tables)
+                        else None,f'all {name} snapshots complete',90)
+                    relational_snapshots[name]=(snapshot_query,snapshot_ids)
+                    observed(f'{name} preserves Oracle civil DATE, exact NUMBER, SQL NULL and keyless duplicates')
                 if options.dm_target:
                     expected_before=['41|12345678901234567890123456.123456789012|2024-03-10 02:17:19',
                                      '4120|2.000000000000|<NULL>']
@@ -1496,12 +2196,23 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 assert int(checkpoint['archiveStartScn'])<=int(before)<int(checkpoint['scn']), (before,checkpoint)
                 assert len(checkpoint['pdbIncarnation'].split(':'))==2
                 observed('Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor')
-                if options.redis:
-                    baseline=required(lambda:redis_cut('SNAPSHOT_END',len(source_tables)), 'Oracle Redis snapshot completion',60)
+                if options.managed_image_journal:
+                    required(lambda:oracle_image_journal.verify(target_sql,('SEED',),output/'image-snapshot.json'),
+                             'Oracle application-managed full-image snapshot',60)
+                    observed('Managed journal snapshot preserves the original framed BasicFiles, SecureFiles and OSON bytes')
+                    write_images('online')
+                    write_images('discard')
+                message_baselines={}
+                message_snapshots={}
+                for name,read in confirmed_targets.items():
+                    baseline=required(lambda:message_cut(read,'SNAPSHOT_END',len(source_tables)),
+                                      f'Oracle {name} snapshot completion',60)
                     snapshot_events={event['snapshotId'] for _,event in baseline if event['kind']=='SNAPSHOT_END'}
+                    message_baselines[name]=baseline
+                    message_snapshots[name]=snapshot_events
                     assert len(snapshot_events)==len(source_tables)
                     assert {event['schema']['sourceEngine'] for _,event in baseline if event['kind']=='SCHEMA'}=={'ORACLE'}
-                    observed('Redis receives the Oracle SCN-anchored Flashback snapshots and normalized table schemas')
+                    observed(f'{name} receives the Oracle SCN-anchored Flashback snapshots and normalized table schemas')
                     if options.raw_values:
                         raw_columns={event['schema']['name']:next(column for column in event['schema']['columns']
                                      if column['name']=='OCTETS') for _,event in baseline
@@ -1511,8 +2222,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         }, raw_columns
 
                 rotate()
-                required(lambda:int(progress().get('capture_scn','0'))>int(checkpoint['scn']),
-                         'archive-only progress while the Oracle transaction remains open',45)
+                def archive_while_open():
+                    status=progress()
+                    assert status.get('run_state')!='ERROR', (status.get('error_code'),status.get('error_stage'))
+                    return int(status.get('capture_scn','0'))>int(checkpoint['scn'])
+                required(archive_while_open,'archive-only progress while the Oracle transaction remains open',
+                         150 if options.ddl_track_dictionary else 45)
                 assert row_note()=='after'
                 online_raw=("""
                     UPDATE rivo_app.rivo_sync_raw_rows SET octets=HEXTORAW('00ff10') WHERE id=1;
@@ -1522,7 +2237,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 online_mysql=("""
                     UPDATE rivo_app.rivo_sync_mysql_types SET code='Z',ocurred=NULL WHERE code='A';
                     UPDATE rivo_app.rivo_sync_raw_keys SET octets=HEXTORAW('81ff00') WHERE id=1;
-                """ if options.mysql_target or options.kingbase_target or options.dm_target or options.doris_target or options.hive_target else '')
+                """ if mysql_protocol_target or options.kingbase_target or options.gauss_target or options.gbase8c_target or options.dm_target or options.doris_target or options.hive_target else '')
                 out,_=long_transaction.communicate(online_raw+online_mysql+"COMMIT;\nEXIT\n",timeout=30)
                 assert long_transaction.returncode==0,out
                 long_transaction=None
@@ -1542,23 +2257,26 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 if options.virtual_columns:
                     virtual_start=sql('SELECT current_scn FROM v$database;').stdout.strip()
                     sql('''ALTER SESSION SET CONTAINER=FREEPDB1;
-                        UPDATE rivo_app.rivo_sync_virtual_rows SET amount=5 WHERE id=1;
-                        UPDATE rivo_app.rivo_sync_virtual_rows SET amount=-8,adjustment=4 WHERE id=1;
-                        INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment) VALUES (2,NULL,6);
+                        UPDATE rivo_app.rivo_sync_virtual_rows SET amount=5,unit_price=2.05 WHERE id=1;
+                        UPDATE rivo_app.rivo_sync_virtual_rows SET amount=-8,adjustment=4,unit_price=-8.12,price_factor=4.005 WHERE id=1;
+                        INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment,unit_price,price_factor) VALUES (2,NULL,6,NULL,6.001);
                         DELETE FROM rivo_app.rivo_sync_virtual_keyless WHERE amount=3 AND ROWNUM=1;
                         COMMIT;''')
                     virtual_end=sql('SELECT current_scn FROM v$database;').stdout.strip()
                 rotate()
                 required(lambda:row_note()=='long transaction','long Oracle transaction delivered after commit',60)
                 observed('Oracle LogMiner delivers an earlier-started transaction only after its archive contains the commit')
-                if options.redis:
-                    online = required(lambda:redis_cut('COMMIT',1),'Oracle archived commit in native Redis',60)
-                    assert online[:len(baseline)] == baseline
+                message_online={}
+                for name,read in confirmed_targets.items():
+                    online=required(lambda:message_cut(read,'COMMIT',1),f'Oracle archived commit in {name}',60)
+                    baseline=message_baselines[name]
+                    assert online[:len(baseline)]==baseline
+                    message_online[name]=online
                     commits = [event for _,event in online if event['kind']=='COMMIT' and event['totalChanges']>0]
                     assert len(commits)==1 and commits[0]['position']['sourceType']=='ORACLE'
                     assert int(commits[0]['position']['payload']['scn'])>=int(checkpoint['scn'])
                     assert commits[0]['position']['payload']['xid']
-                    observed('The native Redis event carries the full original Oracle XID and archived commit SCN')
+                    observed(f'The native {name} event carries the full original Oracle XID and archived commit SCN')
                 if options.raw_values:
                     required(lambda:raw_rows('RIVO_SYNC_RAW_ROWS',True)==['1|00ff10','2|<NULL>']
                              and raw_rows('RIVO_SYNC_RAW_KEYLESS')==['0100ff'],
@@ -1569,18 +2287,25 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                  'ClickHouse Oracle RAW keyless archived delete',90)
                         observed('ClickHouse applies the Oracle archived RAW update and removes exactly one duplicate')
                     observed('Archived Oracle RAW redo and undo update exact bytes and remove one matching keyless row')
-                if options.mysql_target:
+                if mysql_protocol_target:
                     expected_online=['4120|2.000000000000|<NULL>','5A|12345678901234567890123456.123456789012|<NULL>']
                     required(lambda:mysql_types()==expected_online
-                             and mysql_binary_keys()==['000AFF8020|2','81FF00|1'],
-                             'MySQL applies both Oracle primary-key changes without collapsing neighboring keys',90)
-                    observed('Oracle archived CDC changes text and binary keys in MySQL while keeping distinct values')
+                             and mysql_binary_keys()==['000AFF8020|2','81FF00|1']
+                             and mysql_keyless_raw()==['0100FF'],
+                             f'{mysql_name} applies both Oracle key changes and deletes exactly one keyless duplicate',90)
+                    observed(f'Oracle archived CDC changes text and RAW keys in {mysql_name} and removes exactly one keyless duplicate')
                 if options.kingbase_target:
                     expected_online=['4120|2.000000000000|<NULL>','5A|12345678901234567890123456.123456789012|<NULL>']
                     required(lambda:kb_types()==expected_online
                              and kb_binary_keys()==['000AFF8020|2','81FF00|1'],
                              'Kingbase applies archived primary-key changes',90)
                     observed('Kingbase applies both original Oracle text and RAW key changes')
+                for name,(query,schema,_) in relational_targets.items():
+                    required(lambda:relational_values(query,schema,
+                            ['4120|2.000000000000|<NULL>','5A|12345678901234567890123456.123456789012|<NULL>'],
+                            ['000AFF8020|2','81FF00|1'],['0100FF']),
+                            f'{name} applies Oracle key moves and removes a single keyless occurrence',90)
+                    observed(f'{name} applies Oracle text and RAW key moves and removes exactly one duplicate')
                 if options.dm_target:
                     expected_online=['4120|2.000000000000|<NULL>','5A|12345678901234567890123456.123456789012|<NULL>']
                     required(lambda:dm_types()==expected_online
@@ -1607,10 +2332,13 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     observed('Archived redo and undo preserve Oracle DATE and NULL, and identify the exact keyless row across the DST gap')
 
                 if options.virtual_columns:
-                    required(lambda:virtual_rows(True)==['1|-8|4|-16|-4|-12','2|<NULL>|6|<NULL>|<NULL>|<NULL>']
-                             and virtual_rows()==['3|2|6|5|1','4|1|8|5|3'],
+                    required(lambda:virtual_rows(True)==['1|-8|4|-16|-4|-12|-12|-32','2|<NULL>|6|<NULL>|<NULL>|<NULL>|<NULL>|<NULL>']
+                             and virtual_rows()==['3|2|6|5|1|15|6','4|1|8|5|3|15|4'],
                              'Oracle virtual NUMBER archived redo',60)
-                    observed('Archived updates and SQL NULL preserve products, sums and differences and delete one exact keyless row')
+                    assert virtual_rows(True,decimal=True)==['1|-8.12|4.005|-32.52060|-12.345|-12.125',
+                                                           '2|<NULL>|6.001|<NULL>|<NULL>|<NULL>']
+                    assert virtual_rows(decimal=True)==['3.10|2.125|6.58750|15.675|0.975','-4.20|1.001|-4.20420|-9.597|-5.201']
+                    observed('Archived updates and SQL NULL preserve each arithmetic result and delete one exact keyless row')
                     mined=mine_archive(sql,virtual_start,virtual_end,"""
                         SELECT operation||'|'||status||'|'||csf||'|'||sql_undo||'|'||sql_redo
                         FROM v$logmnr_contents
@@ -1623,12 +2351,53 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     (output/'native-virtual-arithmetic-redo.json').write_text(json.dumps(records,indent=2)+'\n')
                     assert sorted(row[0] for row in records)==['DELETE','INSERT','UPDATE','UPDATE'], records
                     assert all(row[1:3]==['0','0'] and all(any('"'+name+'"' in image for image in row[3:])
-                               for name in ('AMOUNT','ADJUSTMENT')) for row in records), records
-                    assert all(not any('"'+name+'"' in image for name in ('DERIVED','SUM_VALUE','DIFFERENCE'))
+                               for name in ('AMOUNT','ADJUSTMENT','UNIT_PRICE','PRICE_FACTOR')) for row in records), records
+                    assert all(not any('"'+name+'"' in image for name in ('DERIVED','SUM_VALUE','DIFFERENCE','SCALED_SUM','PRODUCT_VALUE',
+                                                                        'LINE_VALUE','ADJUSTED_PRICE','PRICE_DIFFERENCE'))
                                for row in records for image in row[3:]), records
-                    observed('Native redo and undo contain both physical operands and omit all three generated values')
+                    observed('Native redo and undo contain all physical operands and omit the integer and decimal generated values')
 
+                if options.managed_image_journal:
+                    required(lambda:oracle_image_journal.verify(target_sql,('SEED','MIDDLE','FINAL'),
+                                                                  output/'image-archive.json'),
+                             'Committed native before and after images delivered',90)
+                    observed('Managed journal retains both changes in one source transaction and excludes rolled-back images')
                 stop_platform(force=True)
+                if options.jetstream:
+                    execute('docker','restart','--timeout','20',jetstream)
+                    required(lambda:inspect_jetstream('ready').returncode==0,'JetStream restarts with the original volume',60)
+                    assert jetstream_events()==message_online['JetStream']
+                    observed('The JetStream broker restarts on its original volume with unchanged sequence numbers and event payloads')
+                if options.rabbitmq:
+                    execute('docker','restart','--timeout','20',rabbit)
+                    required(rabbit_reachable,'RabbitMQ restarts on its original host port',60)
+                    required(lambda:rabbit_events()==message_online['RabbitMQ'],
+                             'RabbitMQ retains its original messages after restart',45)
+                    observed('RabbitMQ restarts on its original storage with the original AMQP event IDs and messages')
+                if options.classic:
+                    execute('docker','kill','-s','SIGKILL',classic)
+                    execute('docker','start',classic)
+                    required(lambda:classic_inspect().stdout.strip()=='5.19.12','Classic original-volume restart',90)
+                    assert classic_events()==message_online['ActiveMQ Classic']
+                    observed('Classic KahaDB restart keeps original JMS IDs, serialized bytes and event IDs')
+                if options.pulsar:
+                    execute('docker','kill','-s','SIGKILL',pulsar)
+                    execute('docker','start',pulsar)
+                    required(pulsar_reachable,'Pulsar original-volume restart',120)
+                    assert pulsar_events()==message_online['Pulsar']
+                    observed('Pulsar restart keeps original ledger entries, serialized bytes and event IDs')
+                if options.artemis:
+                    execute('docker','kill','-s','SIGKILL',artemis)
+                    execute('docker','start',artemis)
+                    required(lambda:artemis_inspect().returncode==0,'Artemis original-volume restart',120)
+                    assert artemis_events()==message_online['Artemis']
+                    observed('Artemis journal restart keeps original Core message IDs, serialized bytes and event IDs')
+                if options.rocketmq:
+                    execute('docker','kill','-s','SIGKILL',rocket)
+                    execute('docker','start',rocket)
+                    required(lambda:rocket_inspect().returncode==0,'RocketMQ original-volume restart',120)
+                    assert rocket_events()==message_online['RocketMQ']
+                    observed('RocketMQ restart keeps original queue and CommitLog offsets, serialized bytes and event IDs')
                 offline_raw=("""
                     INSERT INTO rivo_app.rivo_sync_raw_rows VALUES(3,HEXTORAW('aa0080'));
                     UPDATE rivo_app.rivo_sync_raw_keyless SET octets=HEXTORAW('ffff00')
@@ -1637,7 +2406,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 offline_mysql=("""
                     DELETE FROM rivo_app.rivo_sync_mysql_types WHERE code='A ';
                     INSERT INTO rivo_app.rivo_sync_raw_keys VALUES(HEXTORAW('00ff10'),3);
-                """ if options.mysql_target or options.kingbase_target or options.dm_target or options.doris_target or options.hive_target else '')
+                """ if mysql_protocol_target or options.kingbase_target or options.gauss_target or options.gbase8c_target or options.dm_target or options.doris_target or options.hive_target else '')
                 sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
                     INSERT INTO rivo_app.rivo_orders VALUES(4,'offline');
                     DELETE FROM rivo_app.rivo_keyless WHERE ROWNUM=1;
@@ -1655,9 +2424,11 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         COMMIT;""")
                 if options.virtual_columns:
                     sql('''ALTER SESSION SET CONTAINER=FREEPDB1;
-                        INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment) VALUES (3,11,NULL);
-                        UPDATE rivo_app.rivo_sync_virtual_keyless SET amount=-9,adjustment=-3 WHERE amount=3;
+                        INSERT INTO rivo_app.rivo_sync_virtual_rows(id,amount,adjustment,unit_price,price_factor) VALUES (3,11,NULL,11.23,NULL);
+                        UPDATE rivo_app.rivo_sync_virtual_keyless SET amount=-9,adjustment=-3,unit_price=-9.90,price_factor=-3.010 WHERE amount=3;
                         COMMIT;''')
+                if options.managed_image_journal:
+                    write_images('offline')
                 rotate()
                 required_sql='SELECT "NOTE" FROM copy_app."RIVO_ORDERS" WHERE "ID"=4'
                 start_platform(config,'worker-restart.log')
@@ -1666,34 +2437,47 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                          'Oracle archive catch-up after SIGKILL',75)
                 assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
                 observed('Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots')
-                if options.redis:
-                    recovered=required(lambda:redis_cut('COMMIT',2),
-                                       'Redis catches up with the original Oracle SCN after restart',60)
+                if options.managed_image_journal:
+                    required(lambda:oracle_image_journal.verify(target_sql,('SEED','MIDDLE','FINAL','PARTIAL','DELETE','NULLS'),
+                                                                  output/'image-restarted.json'),
+                             'Offline managed Oracle images after Worker restart',90)
+                    observed('Original SCN resumes framed LOB and OSON images with source deletes and SQL NULL distinct from JSON null')
+                for name,read in confirmed_targets.items():
+                    online=message_online[name]
+                    recovered=required(lambda:message_cut(read,'COMMIT',2),
+                                       f'{name} catches up with the original Oracle SCN after restart',60)
                     assert recovered[:len(online)]==online
-                    assert {event['snapshotId'] for _,event in recovered if event['kind']=='SNAPSHOT_END'}==snapshot_events
-                    observed('Oracle restart appends the offline transaction without replacing prior Redis IDs or snapshot generations')
+                    assert {event['snapshotId'] for _,event in recovered if event['kind']=='SNAPSHOT_END'}==message_snapshots[name]
+                    if options.raw_values:
+                        images=json.dumps([event for _,event in recovered[len(online):] if event['kind']=='ROW'])
+                        for value in ('qgCA','AQD/','//8A'):
+                            assert value in images,(value,images)
+                    observed(f'Oracle restart appends the offline transaction and preserves prior {name} positions and snapshots')
                 if options.raw_values:
                     required(lambda:raw_rows('RIVO_SYNC_RAW_ROWS',True)==['1|00ff10','2|<NULL>','3|aa0080']
                              and raw_rows('RIVO_SYNC_RAW_KEYLESS')==['ffff00'],
                              'Oracle archived RAW restart',60)
-                    if options.redis:
-                        raw_events=[event for _,event in recovered[len(online):]
-                                    if event['kind']=='ROW']
-                        images=json.dumps(raw_events)
-                        for value in ('qgCA','AQD/','//8A'):
-                            assert value in images,(value,images)
                     if options.clickhouse:
                         required(lambda:ch_raw_rows('RIVO_SYNC_RAW_ROWS',True)==['1|00ff10','2|<NULL>','3|aa0080']
                                  and ch_raw_rows('RIVO_SYNC_RAW_KEYLESS')==['ffff00'],
                                  'ClickHouse resumes Oracle archived RAW after restart',90)
                         observed('ClickHouse resumes the Oracle archived SCN with the original keyless identity')
                     observed('Oracle RAW bytes resume from the original SCN and retain binary row images')
-                if options.mysql_target:
+                if mysql_protocol_target:
                     required(lambda:mysql_types()==['5A|12345678901234567890123456.123456789012|<NULL>']
-                             and mysql_binary_keys()==['000AFF8020|2','00FF10|3','81FF00|1'],
-                             'MySQL consumes the original archived SCN after forced restart',90)
+                             and mysql_binary_keys()==['000AFF8020|2','00FF10|3','81FF00|1']
+                             and mysql_keyless_raw()==['FFFF00'],
+                             f'{mysql_name} consumes the original archived SCN after forced restart',90)
                     assert original_mysql_snapshots==mysql_sql(mysql_snapshot_query)
-                    observed('The MySQL target resumes at the original Oracle SCN and keeps each original snapshot')
+                    observed(f'{mysql_name} resumes at the original Oracle SCN and keeps each original snapshot')
+                for name,(query,schema,_) in relational_targets.items():
+                    required(lambda:relational_values(query,schema,
+                            ['5A|12345678901234567890123456.123456789012|<NULL>'],
+                            ['000AFF8020|2','00FF10|3','81FF00|1'],['FFFF00']),
+                            f'{name} applies Oracle archives from the original SCN after forced restart',90)
+                    snapshot_query,snapshot_ids=relational_snapshots[name]
+                    assert snapshot_ids==query(snapshot_query)
+                    observed(f'{name} applies offline Oracle work at the original SCN with the original snapshots')
                 if options.kingbase_target:
                     required(lambda:kb_types()==['5A|12345678901234567890123456.123456789012|<NULL>']
                              and kb_binary_keys()==['000AFF8020|2','00FF10|3','81FF00|1'],
@@ -1732,11 +2516,15 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     observed('Oracle DATE offline insert and keyless update resume after SIGKILL with original snapshot IDs')
 
                 if options.virtual_columns:
-                    required(lambda:virtual_rows(True)==['1|-8|4|-16|-4|-12','2|<NULL>|6|<NULL>|<NULL>|<NULL>',
-                                                          '3|11|<NULL>|22|<NULL>|<NULL>']
-                             and virtual_rows()==['-9|-3|-18|-12|-6','4|1|8|5|3'],'Oracle virtual NUMBER restart',60)
+                    required(lambda:virtual_rows(True)==['1|-8|4|-16|-4|-12|-12|-32','2|<NULL>|6|<NULL>|<NULL>|<NULL>|<NULL>|<NULL>',
+                                                          '3|11|<NULL>|22|<NULL>|<NULL>|<NULL>|<NULL>']
+                             and virtual_rows()==['-9|-3|-18|-12|-6|-36|27','4|1|8|5|3|15|4'],'Oracle virtual NUMBER restart',60)
+                    assert virtual_rows(True,decimal=True)==['1|-8.12|4.005|-32.52060|-12.345|-12.125',
+                                                           '2|<NULL>|6.001|<NULL>|<NULL>|<NULL>',
+                                                           '3|11.23|<NULL>|<NULL>|<NULL>|<NULL>']
+                    assert virtual_rows(decimal=True)==['-9.90|-3.010|29.79900|-38.730|-6.890','-4.20|1.001|-4.20420|-9.597|-5.201']
                     assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
-                    observed('PostgreSQL resumes virtual NUMBER after the Oracle archived gap with its original snapshot IDs')
+                    observed('PostgreSQL resumes integer and decimal virtual NUMBER after the Oracle archived gap with its original snapshot IDs')
 
                 if options.character_pipeline:
                     oracle_character_evidence.verify_pipeline(
@@ -1861,6 +2649,59 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     observed('Both original PostgreSQL receipts advance after SIGKILL with no canceled row changes or resnapshot')
                     return
 
+                if options.source_restart or listener_switch:
+                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job'
+                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'
+                    def ready_source_cut():
+                        status=progress()
+                        receipt=target_sql(receipt_sql)
+                        return (status,receipt) if status.get('sourcePosition') and receipt.startswith(str(status.get('captured_sequence','-'))+'|') else None
+
+                    before, receipt=required(ready_source_cut,'target reaches the original Oracle archive cut',60)
+                    snapshots=target_sql(snapshot_sql)
+                    assert snapshots and before['capture_scn']
+                    old_port=execute('docker','port',oracle,'1521/tcp').stdout.strip()
+                    if listener_switch:
+                        assert 'UPSTREAM_CONNECTED' in (output/'listener-a.log').read_text()
+                        listener_switch[0]()
+                    else:
+                        sql('SHUTDOWN ABORT')
+
+                    def unavailable_capture():
+                        status=progress()
+                        stage=status.get('error_stage') or status.get('worker_error_stage')
+                        return status if status.get('capture_scn')==before['capture_scn'] and stage in (
+                            'SOURCE_CONNECT','SOURCE_READ') else None
+
+                    waiting=required(unavailable_capture,'Worker detects the stopped source at its durable SCN',55)
+                    assert target_sql(receipt_sql)==receipt and target_sql(snapshot_sql)==snapshots
+                    assert waiting.get('error_stage') not in ('DDL','SOURCE_DECODE')
+                    if listener_switch:
+                        observed('Loss of all configured JDBC routes holds the durable SCN, receipt and snapshots')
+                        listener_switch[1]()
+                    else:
+                        observed('Oracle process loss leaves the original captured SCN, target receipt and snapshots in place')
+                        sql('STARTUP')
+
+                    assert execute('docker','port',oracle,'1521/tcp').stdout.strip()==old_port
+                    required(lambda:sql("SELECT open_mode FROM v$pdbs WHERE name='FREEPDB1';",checked=False).stdout.strip()
+                             =='READ WRITE','same Oracle listener and PDB recover',options.startup_timeout)
+                    sql("ALTER SESSION SET CONTAINER=FREEPDB1;\n"
+                        "UPDATE rivo_app.rivo_orders SET note='oracle-source-returned' WHERE id=1;\nCOMMIT;")
+                    rotate()
+                    required(lambda:row_note()=='oracle-source-returned',
+                             'the same task automatically applies new archived work after source restart',90)
+                    after, new_receipt=required(ready_source_cut,'same PostgreSQL target confirms the new Oracle archive position',60)
+                    assert int(after['capture_scn'])>int(before['capture_scn']) and new_receipt!=receipt
+                    assert target_sql(snapshot_sql)==snapshots
+                    for field in ('databaseId','resetlogsScn','pdbGuid','pdbUid','pdbIncarnation'):
+                        assert before['sourcePosition']['payload'][field]==after['sourcePosition']['payload'][field]
+                    if listener_switch:
+                        assert 'UPSTREAM_CONNECTED' in (output/'listener-b.log').read_text()
+                        observed('The existing task reconnects via the second JDBC route and resumes the same Oracle SCN lineage and snapshots')
+                    else:
+                        observed('The Oracle task automatically resumes at the stable listener with the original DBID, incarnation, SCN lineage and snapshots')
+
                 if options.ddl_review:
                     def ddl_cut():
                         return (
@@ -1873,8 +2714,9 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
                     def drained_ddl_cut():
                         status=progress()
-                        if status.get('capture_scn') and status.get('captured_sequence')==target_sql(
-                                'SELECT stream_seq FROM copy_meta.rm3_sink_job'):
+                        scopes=('copy_meta','peer_meta') if options.ddl_apply_column else ('copy_meta',)
+                        if status.get('capture_scn') and all(status.get('captured_sequence')==target_sql(
+                                f'SELECT stream_seq FROM {schema}.rm3_sink_job',checked=False) for schema in scopes):
                             return status,ddl_cut()
                         return None
 
@@ -1882,10 +2724,43 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     durable=review_start['capture_scn']
                 else:
                     durable=progress()['capture_scn']
-                sql('ALTER SESSION SET CONTAINER=FREEPDB1;\nALTER TABLE rivo_app.rivo_orders ADD EXTRA NUMBER(12);')
-                rotate()
-                result=required(lambda:(p if (p:=progress()).get('error_code')=='ORACLE_REDO_DDL_REQUIRES_PLAN' else None),
-                                'Oracle DDL accepted as a typed refusal',60)
+                column_type,source_value,target_value,target_expr,target_type={
+                    'NUMBER':('NUMBER(12)','765' if options.ddl_track_dictionary else '876',
+                              '765' if options.ddl_track_dictionary else '876','"EXTRA"','bigint'),
+                    'DATE':('DATE',"TO_DATE('2025-07-09 13:45:56','YYYY-MM-DD HH24:MI:SS')",
+                            '2025-07-09 13:45:56','"EXTRA"','timestamp without time zone'),
+                    'RAW':('RAW(16)',"HEXTORAW('00FF1000')",'00ff1000',"""encode("EXTRA",'hex')""",'bytea'),
+                }[options.ddl_column_type]
+                if options.ddl_track_dictionary:
+                    stop_platform(force=True)
+                    sql(f"""ALTER SESSION SET CONTAINER=FREEPDB1;
+                        UPDATE rivo_app.rivo_orders SET note='old archived layout' WHERE id=1;
+                        COMMIT;
+                        ALTER TABLE rivo_app.rivo_orders ADD EXTRA {column_type};
+                        UPDATE rivo_app.rivo_orders SET note='new archived layout',extra={source_value} WHERE id=1;
+                        COMMIT;""")
+                    rotate()
+                    start_platform(config,'worker-dictionary-restart.log')
+                else:
+                    sql(f'ALTER SESSION SET CONTAINER=FREEPDB1;\nALTER TABLE rivo_app.rivo_orders ADD EXTRA {column_type};')
+                    rotate()
+                def ddl_pause():
+                    status=progress()
+                    if status.get('run_state')=='ERROR':
+                        assert status.get('error_code')=='ORACLE_REDO_DDL_REQUIRES_PLAN', (
+                            status.get('error_code'),status.get('error_stage'))
+                        return status
+                    return None
+                result=required(ddl_pause,'Oracle DDL accepted as a typed refusal',
+                                210 if options.ddl_track_dictionary else 60)
+                if options.ddl_track_dictionary:
+                    assert int(result['capture_scn'])>int(durable)
+                    assert all(target_sql(f'SELECT "NOTE" FROM {schema}."RIVO_ORDERS" WHERE "ID"=1')=='old archived layout'
+                               for schema in ('copy_app','peer_app'))
+                    assert ddl_cut()[1]==original_cut[1]
+                    original_cut=ddl_cut()
+                    durable=result['capture_scn']
+                    observed('Restart reads the original archived dictionary and delivers the old-layout transaction before DDL')
                 assert result['capture_scn']==durable and result['error_stage']=='DDL'
                 observed('Unreviewed Oracle DDL stops at the preserved SCN and exposes the DDL phase')
                 if options.ddl_review:
@@ -1907,13 +2782,158 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
                     first=required(lambda:report('CHANGES_VISIBLE',['EXTRA']),'Oracle current PDB schema diff',45)
                     assert first['phase']=='DDL' and first['sourceAdmission']=='SOURCE_CHECKPOINT_AVAILABLE'
-                    assert first['scope']=='UNPROVEN_SOURCE_RANGE' and first['affectedSubscriptions']==['pg']
+                    assert first['scope']=='UNPROVEN_SOURCE_RANGE'
+                    assert set(first['affectedSubscriptions'])==({'pg','peer'} if options.ddl_apply_column else {'pg'})
                     assert first['actions']==['PRESERVE_SOURCE_LOGS','REVIEW_NEW_BASELINE']
                     original_table,=first['schemaDrift']['tables']
                     assert (original_table['database'],original_table['table'],original_table['change'])==(
                         'RIVO_APP','RIVO_ORDERS','TABLE_CHANGED')
                     assert original_table['recordedVersion']==1 and ddl_cut()==original_cut
                     observed('Oracle capture review reports the saved schema against the current PDB without changing either cut')
+
+                    if options.ddl_apply_column:
+                        cut=first['errorGeneration']
+                        assert first['oracleColumnReviewAvailable']
+                        task_route='/api/tasks/oracle_native'
+                        def post(route,body,request=None,token='RM_ORACLE_TEST_TOKEN'):
+                            headers={'Authorization':'Bearer '+env[token],'Content-Type':'application/json',
+                                     'X-Request-ID':request or 'oracle_'+secrets.token_hex(12)}
+                            interaction=urllib.request.Request(base+task_route+route,data=json.dumps(body).encode(),headers=headers)
+                            with opener.open(interaction,timeout=150 if options.ddl_track_dictionary else 90) as response:
+                                return json.load(response)
+                        def ddl_cli(action,*args,checked=True):
+                            result=execute(*program,action,str(task_file),*map(str,args),env=env,checked=False,
+                                           timeout=180 if options.ddl_track_dictionary else 120)
+                            if checked and result.returncode:
+                                codes=sorted(set(re.findall(r'(?:ORACLE|MYSQL|JOURNAL|SOURCE|POSTGRESQL|REPAIR)_[A-Z0-9_]+|ORA-\d+',result.stderr)))
+                                raise AssertionError(f'{action} rejected with {codes}')
+                            return result
+                        review_input={'failureGeneration':cut,'expectedRevision':api(task_route)['revision']}
+                        try:
+                            post('/oracle-column/review',review_input,token='RM_ORACLE_TEST_VIEWER')
+                        except urllib.error.HTTPError as denied:
+                            assert denied.code==403
+                        else:
+                            raise AssertionError('Viewer could review the historical Oracle column operation')
+                        review=post('/oracle-column/review',review_input)
+                        if not options.ddl_track_dictionary:
+                            assert json.loads(ddl_cli('plan-oracle-column',cut).stdout)==review
+                        plan=review['plan']
+                        assert plan['column']=='EXTRA' and plan['schemaVersion']==2
+                        if options.ddl_column_type=='NUMBER':
+                            assert plan['precision']==12 and plan['scale']==0 and 'oracleType' not in plan
+                        else:
+                            assert plan['oracleType']==column_type
+                        assert set(plan['destinations'])=={'pg','peer'}
+                        assert plan['sourceBeforeSha256']==first['checkpointHash'] and ddl_cut()==original_cut
+                        request='oracle_apply_column_'+secrets.token_hex(8)
+                        if not options.ddl_track_dictionary:
+                            denied=ddl_cli('apply-oracle-column',cut,'0'*64,request,checked=False)
+                            assert denied.returncode and 'ORACLE_DDL_APPROVED_PLAN_CHANGED' in denied.stderr,denied.stderr
+                        assert ddl_cut()==original_cut
+                        target_sql("""
+                            CREATE FUNCTION archive_journal.refuse_definition_fixture() RETURNS trigger
+                            LANGUAGE plpgsql AS $$
+                            BEGIN
+                                IF NEW.schema_version=2 THEN RAISE EXCEPTION 'ORACLE_COLUMN_TEST_JOURNAL_FAILURE'; END IF;
+                                RETURN NEW;
+                            END
+                            $$;
+                            CREATE TRIGGER refuse_definition_fixture BEFORE INSERT ON archive_journal.rm3_schema
+                            FOR EACH ROW EXECUTE FUNCTION archive_journal.refuse_definition_fixture();
+                        """)
+                        failed=ddl_cli('apply-oracle-column',cut,review['sha256'],request,checked=False)
+                        assert failed.returncode and 'ORACLE_COLUMN_TEST_JOURNAL_FAILURE' in failed.stderr,failed.stderr
+                        target_sql('DROP TRIGGER refuse_definition_fixture ON archive_journal.rm3_schema; '
+                                   'DROP FUNCTION archive_journal.refuse_definition_fixture();')
+                        assert ddl_cut()==original_cut
+                        assert target_sql("SELECT count(*) FROM information_schema.columns "
+                                          "WHERE table_schema IN ('copy_app','peer_app') "
+                                          "AND table_name='RIVO_ORDERS' AND column_name='EXTRA'")=='0'
+                        observed('Failure during journal schema commit rolls back both native column changes and the source cut')
+                        apply_input=dict(review_input,approvedSha256=review['sha256'])
+                        post('/oracle-column/apply',apply_input,request=request)
+                        operation=required(lambda:next((op for op in api(task_route).get('operations',[])
+                                                       if op['id']==request and op['status']!='PENDING'),None),
+                                           'Controller completes the native Oracle migration',
+                                           180 if options.ddl_track_dictionary else 90)
+                        assert operation['status']=='SUCCEEDED',operation.get('code')
+                        receipt=operation['result']
+                        assert receipt==json.loads(ddl_cli('apply-oracle-column',cut,review['sha256'],request).stdout)
+                        assert receipt['receipt']['plan']==plan
+                        assert int(plan['closedScn'])>=int(plan['eventScn'])
+                        if options.ddl_track_dictionary:
+                            assert int(plan['closedScn'])>int(plan['eventScn'])
+                        assert target_sql("SELECT (captured::jsonb)->'payload'->>'scn' FROM archive_journal.rm3_job")==plan['closedScn']
+                        for schema in ('copy_app','peer_app'):
+                            assert target_sql(f'SELECT count(*) FROM {schema}."RIVO_ORDERS" WHERE "EXTRA" IS NOT NULL')=='0'
+                            assert target_sql(f'SELECT pg_typeof("EXTRA") FROM {schema}."RIVO_ORDERS" WHERE "ID"=1')==target_type
+                        assert ddl_cut()[:3]==original_cut[:3]
+                        observed('The exact Oracle archive plan applies a nullable column atomically to both PostgreSQL targets and replays its receipt')
+                        stop_platform(force=True)
+                        if not options.ddl_track_dictionary:
+                            sql(f"""ALTER SESSION SET CONTAINER=FREEPDB1;
+                                UPDATE rivo_app.rivo_orders SET extra={source_value} WHERE id=1;
+                                COMMIT;""")
+                            rotate()
+                        start_platform(config,'oracle-after-column.log')
+                        revision=required(lambda:api(task_route).get('revision'),'Controller restarts with the paused migration',60)
+                        post('/actions',{'action':'RESUME','errorCount':receipt['receipt']['resumeGeneration'],
+                                         'expectedRevision':revision})
+                        def resumed_values():
+                            status=progress()
+                            if status.get('run_state')=='ERROR':
+                                detail=api(route)
+                                native=detail.get('blockedArchiveEvent',{}).get('event',{})
+                                if native:
+                                    rows=mine_archive(sql,native['archiveStartScn'],native['archiveEndScnExclusive'],f"""
+                                        SELECT operation||'|'||scn||'|'||status||'|'||info||'|'||sql_redo
+                                        FROM v$logmnr_contents WHERE operation='DDL' AND src_con_name='FREEPDB1'
+                                        AND scn>={plan['eventScn']} ORDER BY scn,rs_id,ssn;
+                                    """).stdout
+                                    detail['fixtureArchivedRows']=rows
+                                elif options.ddl_track_dictionary:
+                                    anchor=status['sourcePosition']['payload']
+                                    end=sql("SELECT MAX(next_change#) FROM v$archived_log WHERE archived='YES' AND "
+                                            "resetlogs_change#=(SELECT resetlogs_change# FROM v$database);").stdout.strip()
+                                    audit=mine_archive(sql,anchor['archiveStartScn'],end,f"""
+                                        SET LONG 32767 LONGCHUNKSIZE 32767
+                                        SELECT JSON_OBJECT('scn' VALUE TO_CHAR(scn),'commitScn' VALUE TO_CHAR(commit_scn),
+                                            'info' VALUE info,'status' VALUE status,'continues' VALUE csf,'xid' VALUE RAWTOHEX(xid),
+                                            'recordSet' VALUE TRIM(rs_id),'statementSequence' VALUE ssn,'owner' VALUE seg_owner,
+                                            'table' VALUE table_name,'rollback' VALUE rollback,
+                                            'redoHex' VALUE RAWTOHEX(UTL_RAW.CAST_TO_RAW(sql_redo))
+                                            NULL ON NULL RETURNING CLOB)
+                                        FROM v$logmnr_contents WHERE operation='DDL' AND src_con_name='FREEPDB1'
+                                          AND scn>={plan['eventScn']} ORDER BY scn,rs_id,ssn;
+                                    """,dictionary_start=anchor['archiveDictionaryStartScn'],checked=False)
+                                    detail['fixtureArchivedRows']=audit.stdout
+                                (output/'oracle-column-resume-refusal.json').write_text(json.dumps(detail,indent=2)+'\n')
+                                raise AssertionError('Resume encountered '+str(status.get('error_code'))+' at '+str(status.get('capture_scn')))
+                            if options.ddl_track_dictionary:
+                                return all(target_sql(f'SELECT "NOTE",{target_expr} FROM {schema}."RIVO_ORDERS" WHERE "ID"=1')
+                                           =='new archived layout|'+target_value for schema in ('copy_app','peer_app'))
+                            return all(target_sql(f'SELECT {target_expr} FROM {schema}."RIVO_ORDERS" WHERE "ID"=1')==target_value
+                                       for schema in ('copy_app','peer_app'))
+                        required(resumed_values,'original Oracle archive capture resumes after approved column addition',
+                                 180 if options.ddl_track_dictionary else 90)
+                        assert ddl_cut()[1]==original_cut[1]
+                        observed('Both subscriptions reuse the original snapshots and resume Oracle archive CDC with the added column')
+                        if options.ddl_track_dictionary:
+                            return
+                        _,safe_cut=required(drained_ddl_cut,'both subscriptions drain post-migration CDC',60)
+                        sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+                            UPDATE rivo_app.rivo_orders SET note='pending before next DDL' WHERE id=1;
+                            COMMIT;
+                            ALTER TABLE rivo_app.rivo_orders ADD EXTRA_LATER NUMBER(12);""")
+                        rotate()
+                        required(lambda:progress().get('error_code')=='ORACLE_REDO_DDL_REQUIRES_PLAN',
+                                 'Oracle historical DDL blocks a mixed archive',60)
+                        denied=ddl_cli('plan-oracle-column',api(route)['errorGeneration'],checked=False)
+                        assert denied.returncode and 'ORACLE_DDL_PRECEDING_TRANSACTIONS_REQUIRE_REPLAY' in denied.stderr,denied.stderr
+                        assert ddl_cut()==safe_cut
+                        observed('A committed transaction ahead of the next archived DDL prevents approval and holds the original cuts')
+                        return
 
                     if options.ddl_fingerprint:
                         evidence=first.get('blockedArchiveEvent',{})
@@ -1946,6 +2966,9 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         assert kinds[item['info']]==event['kind']
                         assert hashlib.sha256(bytes.fromhex(item['redoHex'])).hexdigest()==event['decodedSqlSha256']
                         assert event['checkpointSha256']==first['checkpointHash']
+                        action=first['blockedArchiveOperation']
+                        assert action=={'state':'MATCHED','kind':'ADD_NULLABLE_NUMBER','owner':'RIVO_APP',
+                                        'table':'RIVO_ORDERS','column':'EXTRA','precision':12,'scale':0},action
                         observed('The blocked failure fingerprint matches the exact archived DDL row')
 
                     sql('ALTER SESSION SET CONTAINER=FREEPDB1;\n'
@@ -1972,6 +2995,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         assert lookup['errorGeneration']==first['errorGeneration']
                         if options.ddl_fingerprint:
                             assert lookup['blockedArchiveEvent']==first['blockedArchiveEvent']
+                            assert lookup['blockedArchiveOperation']==first['blockedArchiveOperation']
                     assert progress()['sourcePosition']==review_start['sourcePosition'] and ddl_cut()==original_cut
                     (output/'oracle-ddl-capture-review.json').write_text(
                         json.dumps({'first':first,'later':later,'unavailable':unavailable},indent=2)+'\n')
@@ -2001,7 +3025,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 for path in (folder/'state'/'logs').glob('*.log'):
                     log=path.read_text(errors='replace')
                     for name in ('RIVOMESH_ORACLE_PROBE_PASSWORD','POSTGRES_PASSWORD',
-                                 'RM_ORACLE_TEST_TOKEN','CLICKHOUSE_PASSWORD','MYSQL_ROOT_PASSWORD','KINGBASE_FIXTURE_PASSWORD','RM_PG_DM_PASSWORD'):
+                                 'RM_ORACLE_TEST_TOKEN','RM_ORACLE_TEST_VIEWER','CLICKHOUSE_PASSWORD','MYSQL_ROOT_PASSWORD','OB_TENANT_PASSWORD','GS_PASSWORD','RM_ORACLE_GBASE_PASSWORD','KINGBASE_FIXTURE_PASSWORD','RM_PG_DM_PASSWORD','RM_RABBIT_PASSWORD',
+                                 'RM_CLASSIC_ADMIN','RM_CLASSIC_READER','RM_ARTEMIS_PASSWORD'):
                         if env.get(name):
                             log=log.replace(env[name],'[REDACTED]')
                     (output/(path.stem+'-redacted.log')).write_text(log)
@@ -2010,10 +3035,45 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             long_transaction.communicate('ROLLBACK;\nEXIT\n',timeout=30)
         if started_redis:
             execute('docker','stop','--time','10',redis)
+        if started_kafka:
+            execute('docker','stop','--time','20',kafka)
+        if started_jetstream:
+            execute('docker','stop','--time','20',jetstream,checked=False)
+            execute('docker','rm','-f','-v',jetstream)
+            if jetstream_volume:
+                assert execute('docker','volume','inspect',jetstream_volume,checked=False).returncode!=0
+        if started_rabbit:
+            execute('docker','rm','-f','-v',rabbit)
+        if started_classic:
+            execute('docker','rm','-f','-v',classic)
+        if started_pulsar:
+            execute('docker','rm','-f','-v',pulsar)
+            if pulsar_volume:
+                assert execute('docker','volume','inspect',pulsar_volume,checked=False).returncode!=0
+        if started_artemis:
+            execute('docker','rm','-f','-v',artemis)
+        if artemis_directory is not None:
+            artemis_directory.cleanup()
+        if started_rocket:
+            execute('docker','rm','-f','-v',rocket)
+        if started_nameserver:
+            execute('docker','rm','-f','-v',nameserver)
+        if rocket_network is not None:
+            execute('docker','network','rm',rocket_network)
+        if rocket_directory is not None:
+            rocket_directory.cleanup()
+        if classic_directory is not None:
+            classic_directory.cleanup()
         if started_clickhouse:
             execute('docker','stop','--time','10',clickhouse,checked=False)
         if started_mysql:
-            execute('docker','stop','--time','10',mysql)
+            execute('docker','stop','--time','60' if options.oceanbase_target else '10',mysql)
+        if ob_directory is not None:
+            ob_directory.cleanup()
+        if started_gbase:
+            execute('docker','stop','--time','45',gbase)
+        if started_gauss:
+            execute('docker','stop','--time','30',gauss)
         if started_kingbase:
             execute('docker','stop','--time','15',kingbase)
         if started_dameng:
@@ -2033,6 +3093,8 @@ def main():
     parser.add_argument('--java', default='java')
     parser.add_argument('--oradata-root', type=Path,
                         help='Create a disposable Oracle data directory on this Docker-shared filesystem')
+    parser.add_argument('--oradata-tmpfs', action='store_true',
+                        help='Use a disposable in-memory Oracle data directory on a Docker host with enough RAM')
     parser.add_argument('--startup-timeout', type=int, default=240,
                         help='Seconds to wait for the disposable Oracle image to become healthy')
     parser.add_argument('--image', default='container-registry.oracle.com/database/free@sha256:'
@@ -2041,20 +3103,40 @@ def main():
     parser.add_argument('--hive-target', action='store_true', help='Verify the Oracle source through native Hive')
     parser.add_argument('--doris-target', action='store_true', help='Verify the Oracle source through native Doris')
     parser.add_argument('--dm-target', action='store_true', help='Verify the Oracle source through native Dameng')
+    parser.add_argument('--gbase8c-target', action='store_true', help='Verify the Oracle source through native GBase 8c PG/UTF8')
+    parser.add_argument('--gauss-target', action='store_true', help='Verify the Oracle source through native openGauss A mode')
     parser.add_argument('--kingbase-target', action='store_true', help='Verify the Oracle source through native Kingbase PG mode')
-    parser.add_argument('--mysql-target', action='store_true', help='Verify the Oracle source through native MySQL 8.4')
+    mysql_protocol = parser.add_mutually_exclusive_group()
+    mysql_protocol.add_argument('--mysql-target', action='store_true', help='Verify the Oracle source through native MySQL 8.4')
+    mysql_protocol.add_argument('--oceanbase-target', action='store_true', help='Verify the Oracle source through native OceanBase MySQL mode')
     parser.add_argument('--clickhouse', action='store_true', help='Materialize the Oracle RAW profile into ClickHouse')
     parser.add_argument('--raw-values', action='store_true',
                         help='Verify Flashback and archived RAW byte values through restart')
+    parser.add_argument('--kafka', action='store_true', help='Add Kafka to the Oracle CDC restart profile')
+    parser.add_argument('--jetstream', action='store_true', help='Add native JetStream to the Oracle CDC restart profile')
+    parser.add_argument('--rabbitmq', action='store_true', help='Add native RabbitMQ to the Oracle CDC restart profile')
+    parser.add_argument('--classic', action='store_true', help='Add native ActiveMQ Classic to the Oracle CDC restart profile')
+    parser.add_argument('--pulsar', action='store_true', help='Add native Pulsar to the Oracle CDC restart profile')
+    parser.add_argument('--artemis', action='store_true', help='Add Artemis Core to the Oracle CDC restart profile')
+    parser.add_argument('--rocketmq', action='store_true', help='Add native RocketMQ to the Oracle CDC restart profile')
     parser.add_argument('--redis', action='store_true' '' .rstrip(), help='Add Redis Streams to the Oracle CDC restart profile')
     parser.add_argument('--raw-evidence', action='store_true', help='Inspect Flashback and archived redo for Oracle RAW')
     parser.add_argument('--pipeline', action='store_true', help='Also verify archive CDC to PostgreSQL after Worker restart')
+    source_fault = parser.add_mutually_exclusive_group()
+    source_fault.add_argument('--source-restart', action='store_true',
+                              help='Abort and restart the Oracle instance at its original listener and archive position')
+    source_fault.add_argument('--source-endpoint-failover', action='store_true',
+                              help='Simulate endpoint loss and reconnect to the same Oracle Free instance')
     parser.add_argument('--text-json', action='store_true', help='Also verify constrained VARCHAR2 to PostgreSQL JSONB')
     parser.add_argument('--date-values', action='store_true', help='Also verify Oracle DATE to PostgreSQL TIMESTAMP')
     parser.add_argument('--virtual-columns', action='store_true',
-                        help='Check opt-in Oracle integer virtual columns through full and archived incremental replication')
+                        help='Check opt-in Oracle integer and decimal virtual columns through full and archived replication')
     parser.add_argument('--virtual-evidence', action='store_true',
                         help='Inspect Oracle virtual NUMBER metadata, Flashback values and actual archived DML')
+    parser.add_argument('--oceanbase-oracle-sql-model', action='store_true',
+                        help='Model Oracle-mode target SQL on Free without a native OceanBase Oracle tenant')
+    parser.add_argument('--managed-image-journal', action='store_true',
+                        help='Verify complete LOB and OSON images through an application-managed Oracle journal')
     parser.add_argument('--lob-evidence', action='store_true',
                         help='Inspect native BasicFiles and SecureFiles BLOB/CLOB Flashback and archived DML')
     parser.add_argument('--lob-preflight', action='store_true',
@@ -2069,6 +3151,14 @@ def main():
                         help='Verify the current PDB schema comparison at a preserved archived DDL fault')
     parser.add_argument('--ddl-fingerprint', action='store_true',
                         help='Match the original fault fingerprint to its archive record before later DDL and DML')
+    parser.add_argument('--ddl-dictionary-evidence', action='store_true',
+                        help='Compare live and archived LogMiner dictionaries across a nullable column addition')
+    parser.add_argument('--ddl-apply-column', action='store_true',
+                        help='Verify one approved Oracle nullable column addition with colocated PostgreSQL targets and journal')
+    parser.add_argument('--ddl-column-type', choices=('NUMBER','DATE','RAW'), default='NUMBER',
+                        help='Choose the added Oracle column type for --ddl-apply-column')
+    parser.add_argument('--ddl-track-dictionary', action='store_true',
+                        help='Verify old and new transactions in the same archive around an approved nullable column addition')
     parser.add_argument('--savepoint-evidence', action='store_true',
                         help='Compare archived partial rollback, its Flashback outcome and the exact Java probe')
     parser.add_argument('--savepoint-pipeline', action='store_true',
@@ -2077,27 +3167,51 @@ def main():
     options = parser.parse_args()
     if options.startup_timeout<1:
         parser.error('--startup-timeout must be positive')
+    if options.oradata_tmpfs and (options.oradata_root is not None or options.source_restart):
+        parser.error('--oradata-tmpfs is for Worker restart tests without an Oracle restart')
+    if options.ddl_dictionary_evidence and not options.logminer:
+        parser.error('--ddl-dictionary-evidence requires --logminer')
+    if options.ddl_track_dictionary and not options.ddl_apply_column:
+        parser.error('--ddl-track-dictionary requires --ddl-apply-column')
+    if options.ddl_column_type!='NUMBER' and not options.ddl_apply_column:
+        parser.error('--ddl-column-type requires --ddl-apply-column')
+    if options.ddl_apply_column:
+        if not options.pipeline or options.ddl_fingerprint:
+            parser.error('--ddl-apply-column uses the managed --pipeline DDL review profile')
+        options.ddl_review=True
     if options.hive_target and not options.raw_values:
         parser.error('--hive-target requires --raw-values')
     if options.doris_target and not options.raw_values:
         parser.error('--doris-target requires --raw-values')
     if options.dm_target and not options.raw_values:
         parser.error('--dm-target requires --raw-values')
+    if options.gbase8c_target and not options.raw_values:
+        parser.error('--gbase8c-target requires --raw-values')
+    if options.gauss_target and not options.raw_values:
+        parser.error('--gauss-target requires --raw-values')
     if options.kingbase_target and not options.raw_values:
         parser.error('--kingbase-target requires --raw-values')
     if options.mysql_target and not options.raw_values:
         parser.error('--mysql-target requires --raw-values')
+    if options.oceanbase_target and not options.raw_values:
+        parser.error('--oceanbase-target requires --raw-values')
     if options.clickhouse and not options.raw_values:
         parser.error('--clickhouse requires --raw-values')
     if options.raw_values and (not options.pipeline or options.text_json or options.date_values
                                or options.virtual_columns or options.savepoint_pipeline or options.character_pipeline):
         parser.error('--raw-values uses the baseline Oracle --pipeline profile')
-    if options.redis and (not options.pipeline or options.text_json or options.date_values or options.virtual_columns or options.savepoint_pipeline or options.character_pipeline):
-        parser.error('--redis uses the baseline Oracle --pipeline profile')
+    if (options.redis or options.kafka or options.jetstream or options.rabbitmq or options.classic or options.pulsar or options.artemis or options.rocketmq) and (not options.pipeline or options.text_json or options.date_values
+                                           or options.virtual_columns or options.savepoint_pipeline or options.character_pipeline):
+        parser.error('Messaging destinations use the baseline Oracle --pipeline profile')
     if options.raw_evidence and not options.logminer:
         parser.error('--raw-evidence requires --logminer')
+    if (options.source_restart or options.source_endpoint_failover) and (
+            not options.pipeline or options.character_pipeline or options.savepoint_pipeline):
+        parser.error('source recovery faults require the baseline Oracle --pipeline profile')
     if options.pipeline and not options.logminer:
         parser.error('--pipeline requires --logminer')
+    if options.managed_image_journal and (not options.pipeline or options.character_pipeline or options.savepoint_pipeline):
+        parser.error('--managed-image-journal requires the baseline --logminer --pipeline profile')
     if options.text_json and not options.pipeline:
         parser.error('--text-json requires --pipeline')
     if options.date_values and not options.pipeline:
@@ -2142,13 +3256,27 @@ def main():
               'characterPipeline':options.character_pipeline,
               'ddlReview':options.ddl_review,
               'ddlFingerprint':options.ddl_fingerprint,
+              'ddlDictionaryEvidence':options.ddl_dictionary_evidence,
+              'ddlApplyColumn':options.ddl_apply_column,'ddlTrackDictionary':options.ddl_track_dictionary,
+              'ddlColumnType':options.ddl_column_type,
               'savepointEvidence':options.savepoint_evidence, 'savepointPipeline':options.savepoint_pipeline,
-              'startupTimeoutSeconds':options.startup_timeout,
-              'redis': options.redis, 'rawEvidence': options.raw_evidence, 'rawValues': options.raw_values,
-              'clickhouse': options.clickhouse, 'mysqlTarget':options.mysql_target,
+              'startupTimeoutSeconds':options.startup_timeout, 'sourceRestart':options.source_restart,
+              'sourceRestartKind':'SQLPLUS_SHUTDOWN_ABORT_AND_STARTUP' if options.source_restart else None,
+              'sourceEndpointFailoverModel':options.source_endpoint_failover,
+              'oceanbaseOracleSqlModel':options.oceanbase_oracle_sql_model,
+              'managedImageJournal':options.managed_image_journal,
+              'redis': options.redis, 'kafka': options.kafka, 'jetstream': options.jetstream, 'rabbitmq':options.rabbitmq,
+              'classic':options.classic,
+              'pulsar':options.pulsar,
+              'artemis':options.artemis,
+              'rocketmq':options.rocketmq,
+              'rawEvidence': options.raw_evidence, 'rawValues': options.raw_values,
+              'clickhouse': options.clickhouse, 'mysqlTarget':options.mysql_target, 'oceanbaseTarget':options.oceanbase_target,
+              'gaussTarget':options.gauss_target, 'gbase8cTarget':options.gbase8c_target,
               'kingbaseTarget':options.kingbase_target, 'dmTarget':options.dm_target,
               'dorisTarget':options.doris_target, 'hiveTarget':options.hive_target, 'project': name,
               'hostMountedOracleData': options.oradata_root is not None,
+              'oracleDataTmpfs': options.oradata_tmpfs,
               'harnessSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'checks': [], 'status': 'FAIL'}
 
@@ -2175,9 +3303,17 @@ def main():
                      '--tmpfs','/opt/oracle/diag:rw,size=128m,mode=0777',
                      '--tmpfs','/opt/oracle/audit:rw,size=64m,mode=0777',
                      '--tmpfs','/tmp:rw,size=256m,mode=1777']
+        if options.oradata_tmpfs:
+            mount=['--tmpfs','/opt/oracle/oradata:rw,size=5500m,mode=0755,uid=54321,gid=54321']
+        binding='127.0.0.1::1521'
+        if options.source_restart:
+            with socket.socket() as reserved:
+                reserved.bind(('127.0.0.1',0))
+                binding=f'127.0.0.1:{reserved.getsockname()[1]}:1521'
         execute('docker', 'run', '-d', '--name', name, *mount,
-                '--label', 'io.github.rivomesh.test=oracle-source', '--cpus=2', '--memory=3g',
-                '--shm-size=1g', '-p', '127.0.0.1::1521', '-e', 'ORACLE_PWD',
+                '--label', 'io.github.rivomesh.test=oracle-source', '--cpus=2',
+                '--memory=7g' if options.oradata_tmpfs else '--memory=3g',
+                '--shm-size=1g', '-p', binding, '-e', 'ORACLE_PWD',
                 '-e', 'ENABLE_ARCHIVELOG=true', '-e', 'ENABLE_FORCE_LOGGING=true',
                 options.image, env=environment, timeout=240)
         started = True
@@ -2369,18 +3505,62 @@ def main():
                 oracle_character_evidence.observe(sql,mine_archive,required,options.output,observed,archive_preview)
         if options.raw_evidence:
             raw_evidence(sql,options.output,observed)
+        if options.ddl_dictionary_evidence:
+            ddl_dictionary_evidence(sql,options.output,observed)
         if options.pipeline:
-            pipeline_profile(options,name,sql,root_service,pdb_service,environment,observed)
+            if options.source_endpoint_failover:
+                with listener_failover(options.output, int(port)) as (root_url,pdb_url,lose,recover):
+                    pipeline_profile(options,name,sql,root_url,pdb_url,environment,observed,(lose,recover))
+            else:
+                pipeline_profile(options,name,sql,root_service,pdb_service,environment,observed)
         if options.dm_target:
             report['dmVersion']=(options.output/'dm-version.txt').read_text().strip()
         if options.kingbase_target:
             report['kingbaseVersion']=(options.output/'kingbase-version.txt').read_text().strip()
         if options.mysql_target:
             report['mysqlVersion']=(options.output/'mysql-version.txt').read_text().strip()
+        if options.gbase8c_target:
+            report['gbase8cVersion']=(options.output/'gbase8c-version.txt').read_text().strip()
+        if options.gauss_target:
+            report['gaussVersion']=(options.output/'gauss-version.txt').read_text().strip()
+        if options.oceanbase_target:
+            report['oceanbaseVersion']=(options.output/'mysql-version.txt').read_text().strip()
+        if options.kafka:
+            report['kafkaVersion']=(options.output/'kafka-version.txt').read_text().strip()
+        if options.jetstream:
+            reader=Path(__file__).resolve().parent/'nats/JetStreamFixtureReader.java'
+            report.update(jetstreamVersion=(options.output/'jetstream-version.txt').read_text().strip(),
+                          jetstreamReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),jetstreamReplicas=1)
+        if options.rabbitmq:
+            reader=Path(__file__).resolve().parent/'rabbit/ReplicatedRabbitAcceptance.java'
+            report.update(rabbitVersion=(options.output/'rabbit-version.txt').read_text().strip(),
+                          rabbitReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),rabbitReplicas=1)
+        if options.classic:
+            reader=Path(__file__).resolve().parent/'classic/ClassicFixtureReader.java'
+            report.update(classicVersion=(options.output/'classic-version.txt').read_text().strip(),
+                          classicImage=classic_fixture.IMAGE,classicReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest())
+        if options.pulsar:
+            reader=Path(__file__).resolve().parent/'pulsar/PulsarFixtureReader.java'
+            image_id=execute('docker','image','inspect','--format','{{.Id}}',pulsar_fixture.IMAGE).stdout.strip()
+            report.update(pulsarImage=pulsar_fixture.IMAGE,pulsarImageId=image_id,
+                          pulsarReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),pulsarReplicas=1)
+        if options.artemis:
+            reader=Path(__file__).resolve().parent/'artemis/ArtemisFixtureReader.java'
+            image_id=execute('docker','image','inspect','--format','{{.Id}}',artemis_fixture.IMAGE).stdout.strip()
+            report.update(artemisImage=artemis_fixture.IMAGE,artemisImageId=image_id,
+                          artemisReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),
+                          artemisFixtureDiskLimitPercent=artemis_fixture.ORACLE_FIXTURE_DISK_LIMIT)
+        if options.rocketmq:
+            reader=Path(__file__).resolve().parent/'rocketmq/RocketFixtureReader.java'
+            image_id=execute('docker','image','inspect','--format','{{.Id}}',rocket_fixture.IMAGE).stdout.strip()
+            report.update(rocketImage=rocket_fixture.IMAGE,rocketImageId=image_id,
+                          rocketReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest())
         if options.clickhouse:
             report['clickhouseVersion']=(options.output/'clickhouse-version.txt').read_text().strip()
         if options.virtual_evidence:
             virtual_evidence(sql,options.output,observed)
+        if options.oceanbase_oracle_sql_model:
+            oceanbase_oracle_sql_model(sql,observed)
         report['status'] = 'PASS'
     except Exception as failure:
         detail = str(failure)

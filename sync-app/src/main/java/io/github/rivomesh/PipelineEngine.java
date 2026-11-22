@@ -64,7 +64,8 @@ public final class PipelineEngine implements AutoCloseable {
             journal.initialize(config.fingerprint(),null,config.subscribers());Journal.Lease lease=journal.claim(config.nodeId.substring(0,Math.min(118,config.nodeId.length()))+"-"+UUID.randomUUID().toString().substring(0,8),config.leaseMillis);
             AtomicReference<Throwable> heartbeat=new AtomicReference<>();scheduler.scheduleAtFixedRate(()->{try{journal.heartbeat(lease,config.leaseMillis);}catch(Throwable e){heartbeat.compareAndSet(null,e);}},config.heartbeatMillis,config.heartbeatMillis,TimeUnit.MILLISECONDS);
             Phase phase=Phase.SOURCE_CONNECT;
-            try(SourceAdapter source=PipelineSources.open(config,(String)journal.status().get("generation"))){
+            String sourceGeneration=(String)journal.status().get("generation");
+            try(SourceAdapter source=PipelineSources.open(config,sourceGeneration)){
                 phase=Phase.JOURNAL_STORAGE;
                 SourcePosition captured=journal.captured();
                 List<SourcePosition> dependencies=journal.dependencies();
@@ -87,18 +88,44 @@ public final class PipelineEngine implements AutoCloseable {
                     phase=Phase.JOURNAL_STORAGE;
                     journal.baseline(lease,captured);
                 }
-                phase=Phase.SOURCE_DISCOVERY;
-                List<TableSchema> discovered=source.discover();Map<String,TableSchema> schemas=new LinkedHashMap<>();for(TableSchema table:discovered)schemas.put(table.id,table);
                 phase=Phase.JOURNAL_STORAGE;
                 List<TableSchema> existing=journal.schemas();
+                phase=Phase.SOURCE_DISCOVERY;
+                List<TableSchema> discovered=source instanceof OracleCdcSource oracle
+                        ?oracle.discoverForReplay(journal,existing):source.discover();
+                Map<String,TableSchema> schemas=new LinkedHashMap<>();
+                for(TableSchema table:discovered)schemas.put(table.id,table);
                 phase=Phase.DDL;
-                for(TableSchema table:existing)if(!schemas.containsKey(table.id)||!Codec.encode(table).equals(Codec.encode(schemas.get(table.id))))throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+                for(TableSchema table:existing){
+                    TableSchema current=schemas.get(table.id);
+                    if(current==null)throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+                    current.version=table.version;
+                    if(!Codec.encode(table).equals(Codec.encode(current)))
+                        throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+                }
                 phase=Phase.JOURNAL_STORAGE;
                 for(TableSchema table:schemas.values())journal.saveSchema(lease,table);
                 phase=Phase.SOURCE_CONNECT;
+                if(source instanceof PostgresqlCdcSource postgres){
+                    phase=Phase.JOURNAL_STORAGE;
+                    postgres.approveTruncate(PostgresTruncateRecovery.pending(config,journal,captured,sourceGeneration));
+                    phase=Phase.SOURCE_CONNECT;
+                }
                 try(SourceAdapter.Stream capture=source.stream(captured,new SourceAdapter.Receiver(){
                     volatile boolean cancelled;
                     public void cancelled(){cancelled=true;}
+                    public void awaitAcknowledged(SourcePosition position)throws Exception{
+                        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+                        while(!cancelled&&!stopped&&heartbeat.get()==null&&System.nanoTime()<deadline){
+                            var status=journal.status();
+                            if(!position.equals(journal.captured()))return;
+                            long sequence=((Number)status.get("lastSequence")).longValue();
+                            var subscriptions=journal.subscriptions();
+                            if(subscriptions.stream().anyMatch(sub->!"RUNNING".equals(sub.state))
+                                    ||subscriptions.stream().allMatch(sub->sub.acknowledged==sequence))return;
+                            Thread.sleep(Math.min(250,config.pollIntervalMillis));
+                        }
+                    }
                     public void committed(SourceTransaction transaction)throws Exception{
                         long reserve;
                         try{reserve=NormalizationBudget.reserve(transaction,schemas);}
@@ -155,7 +182,8 @@ public final class PipelineEngine implements AutoCloseable {
                 Phase failedPhase=capacity?Phase.JOURNAL_STORAGE:PipelineFailure.phase(failure,phase);
                 if(!stopped&&!Sql.retryable(failure)){
                     try{journal.failPipeline(lease,capacity?"JOURNAL_WORKSPACE_REQUIRES_QUOTA_PLAN":sourceErrorCode(failure),
-                            failedPhase,OracleArchiveRead.failedDdl(failure),PostgresRelationEvidence.failedRelation(failure));}catch(JdbcJournal.Fenced ignored){/* a newer owner/control already decided */}catch(Exception save){failure.addSuppressed(save);}
+                            failedPhase,OracleArchiveRead.failedDdl(failure),PostgresRelationEvidence.failedRelation(failure),
+                            PostgresTruncateEvidence.failedTruncate(failure),MysqlQueryEvidence.failedQuery(failure));}catch(JdbcJournal.Fenced ignored){/* a newer owner/control already decided */}catch(Exception save){failure.addSuppressed(save);}
                 }
                 throw new PipelineFailure(failedPhase,failure);
             }finally{scheduler.shutdown();scheduler.awaitTermination(5,TimeUnit.SECONDS);journal.release(lease);}
@@ -236,6 +264,12 @@ public final class PipelineEngine implements AutoCloseable {
     public static Map<String,Object> check(PipelineConfig config)throws Exception{
         Map<String,Object> result=new LinkedHashMap<>();try(SourceAdapter source=PipelineSources.open(config,"check")){List<TableSchema> tables=source.discover();result.put("sourceTables",tables.size());List<Map<String,Object>> plans=new ArrayList<>();for(PipelineConfig.Target target:config.targets)if(target.product==TargetProduct.CLICKHOUSE)for(TableSchema table:tables)if(target.mappings.containsKey(table.database)){ClickHouseIndexPlan plan=ClickHouseIndexPlan.plan(table,target.clickhouse.secondaryIndexes);Map<String,Object> entry=new LinkedHashMap<>();entry.put("target",target.id);entry.put("table",table.qualifiedName());entry.put("plan",plan);plans.add(entry);}if(!plans.isEmpty())result.put("clickhouseIndexPlans",plans);List<Map<String,Object>> dorisPlans=new ArrayList<>();for(PipelineConfig.Target target:config.targets)if(target.product==TargetProduct.DORIS)for(TableSchema table:tables)if(target.mappings.containsKey(table.database)){Map<String,Object> entry=new LinkedHashMap<>();entry.put("target",target.id);entry.put("table",table.qualifiedName());entry.put("plan",DorisIndexPlan.plan(table,target.doris.secondaryIndexes));dorisPlans.add(entry);}if(!dorisPlans.isEmpty())result.put("dorisIndexPlans",dorisPlans);
             List<Map<String,Object>> dmPlans=new ArrayList<>();for(PipelineConfig.Target target:config.targets)if(target.product==TargetProduct.DM)for(TableSchema table:tables)if(target.mappings.containsKey(table.database)){Map<String,Object> entry=new LinkedHashMap<>();entry.put("target",target.id);entry.put("table",table.qualifiedName());entry.put("columns",DmStorage.plan(table,target.dm.acknowledgeTextConversions));dmPlans.add(entry);}if(!dmPlans.isEmpty())result.put("dmStoragePlans",dmPlans);
+            for (PipelineConfig.Target target : config.targets) {
+                if (target.product != TargetProduct.GBASE_8S) continue;
+                for (TableSchema table : tables) {
+                    if (target.mappings.containsKey(table.database)) Gbase8sProfile.validate(table,target.uniquePolicy);
+                }
+            }
             List<Map<String,Object>> hivePlans=new ArrayList<>();
             Map<String,Set<String>> hiveNames=new HashMap<>();
             for(PipelineConfig.Target target:config.targets)if(target.product==TargetProduct.HIVE)for(TableSchema table:tables)if(target.mappings.containsKey(table.database)){
@@ -244,7 +278,7 @@ public final class PipelineEngine implements AutoCloseable {
             }if(!hivePlans.isEmpty())result.put("hiveIndexPlans",hivePlans);
             if ("ORACLE".equals(source.type())) {
                 for (PipelineConfig.Target target : config.targets) {
-                    if (target.product != TargetProduct.MYSQL) continue;
+                    if (!target.product.mysqlDialect()) continue;
                     for (TableSchema table : tables) {
                         if (target.mappings.containsKey(table.database)) JdbcSink.validateOracleMysqlProjection(table);
                     }
@@ -260,7 +294,41 @@ public final class PipelineEngine implements AutoCloseable {
             Map<String,Object> gaussReview=GaussIndexReview.inspect(config.effectiveSourceType(),config.targets,tables);
             if(!gaussReview.isEmpty())result.put("gaussIndexReview",gaussReview);
         }
-        List<String> products=new ArrayList<>();for(PipelineConfig.Target target:config.targets){if(target.product==TargetProduct.HIVE){products.add(target.id+": Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check")));}else if(target.product==TargetProduct.DORIS){products.add(target.id+": Doris "+DorisMaterializer.check(config.dorisSettings(target,"connection-check")));}else if(target.product==TargetProduct.CLICKHOUSE){products.add(target.id+": ClickHouse "+ClickHouseMaterializer.check(PipelineConfig.clickHouseHttp(target)));}else if(target.product.messaging()){MessagePublishers.check(target);products.add(target.id+": "+target.product.name());}else try(Connection c=JdbcConnections.open(PipelineConfig.driver(target.product),target.url,target.username,target.password)){products.add(target.id+": "+(target.product==TargetProduct.OCEANBASE?OceanBaseProfile.check(c):target.product==TargetProduct.GBASE_8C?Gbase8cProfile.check(c):target.product==TargetProduct.KINGBASE?KingbaseProfile.check(c):target.product==TargetProduct.DM?DmProfile.check(c):c.getMetaData().getDatabaseProductName()));}}result.put("targets",products);return result;
+        List<String> products=new ArrayList<>();
+        for(PipelineConfig.Target target:config.targets){
+            Object profile=switch(target.product){
+                case HIVE -> "Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check"));
+                case DORIS -> "Doris "+DorisMaterializer.check(config.dorisSettings(target,"connection-check"));
+                case CLICKHOUSE -> "ClickHouse "+ClickHouseMaterializer.check(PipelineConfig.clickHouseHttp(target),target.metadataSchema,target.mappings.values());
+                default -> checkTarget(config,target);
+            };
+            products.add(target.id+": "+profile);
+        }
+        result.put("targets",products);
+        return result;
+    }
+
+    private static Object checkTarget(PipelineConfig config,PipelineConfig.Target target)throws Exception{
+        if(target.product.messaging()){
+            MessagePublishers.check(target);
+            return target.product.name();
+        }
+        try(Connection c=JdbcConnections.open(PipelineConfig.driver(target.product),target.url,target.username,target.password)){
+            return switch(target.product){
+                case OCEANBASE -> {
+                    Map<String,String> profile=OceanBaseProfile.check(c);
+                    if("ORACLE".equals(config.effectiveSourceType()))OceanBaseProfile.requireOracleCollation(c);
+                    yield profile;
+                }
+                case GBASE_8C -> Gbase8cProfile.check(c);
+                case GBASE_8S -> Gbase8sProfile.check(c,target.metadataSchema);
+                case GAUSS -> "ORACLE".equals(config.effectiveSourceType())
+                        ?OpenGaussOracleProfile.check(c):c.getMetaData().getDatabaseProductName();
+                case KINGBASE -> KingbaseProfile.check(c);
+                case DM -> DmProfile.check(c);
+                default -> c.getMetaData().getDatabaseProductName();
+            };
+        }
     }
     @Override public void close(){stopped=true;SourceAdapter.Stream stream=activeStream;if(stream!=null)try{stream.close();}catch(Exception ignored){/* persisted source position remains unchanged */}}
 }

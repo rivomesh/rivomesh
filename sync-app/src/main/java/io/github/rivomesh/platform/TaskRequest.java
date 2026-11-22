@@ -14,7 +14,7 @@ import java.util.Arrays;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder(alphabetic=true)
 final class TaskRequest {
-    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,CAPTURE_EXCLUSIONS,DIAGNOSTICS,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,KAFKA_NOTICE_PLAN,KAFKA_NOTICE_APPROVAL,KAFKA_NOTICE_PREFLIGHT,KAFKA_NOTICE_DISPATCH,KAFKA_CATALOG_PROBE,KAFKA_PHYSICAL_RECEIPT,ACTION }
+    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,MYSQL_DDL_REVIEW,POSTGRES_TRUNCATE_REVIEW,ORACLE_COLUMN_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,KAFKA_NOTICE_PLAN,KAFKA_NOTICE_APPROVAL,KAFKA_NOTICE_PREFLIGHT,KAFKA_NOTICE_DISPATCH,KAFKA_CATALOG_PROBE,KAFKA_PHYSICAL_RECEIPT,ACTION }
     public int version=1;
     public Kind kind;
     public String taskId,requestId,revision,yaml,reference,cursor,reportId,planId,target,tableId,after,identityHash,action,subscriptionId,ownerNodeId;
@@ -43,6 +43,8 @@ final class TaskRequest {
     public Boolean confirmOriginalUnavailable;
     public RawCaptureHandoffStaging.Binding handoffRawStaging;
     public DurableCommands.KafkaNoticePredecessor kafkaNoticePredecessor;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public String kafkaSkipReason;
     public HandoffPreparations.Plan handoffPreparation;
     public HandoffEvidenceAdoption.Receipt adoptedEvidence;
     TaskRequest(){}
@@ -125,6 +127,9 @@ final class TaskRequest {
                 ||reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")||reference.equals(requestId)
                 ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||yaml!=null||document!=null))
             throw new IllegalArgumentException("KAFKA_NOTICE_APPROVAL_REQUEST_INVALID");
+        if(kafkaSkipReason!=null&&(kind!=Kind.KAFKA_NOTICE_PLAN&&kind!=Kind.KAFKA_NOTICE_APPROVAL
+                ||!io.github.rivomesh.cdc.KafkaNoticePlanning.validSkipReason(kafkaSkipReason)))
+            throw new IllegalArgumentException("KAFKA_NOTICE_TERMINAL_APPROVAL_INVALID");
         if((kind==Kind.KAFKA_NOTICE_PREFLIGHT||kind==Kind.KAFKA_NOTICE_DISPATCH)&&(reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")
                 ||revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                 ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||kind==Kind.KAFKA_NOTICE_PREFLIGHT&&requestId!=null||yaml!=null||document!=null))
@@ -149,6 +154,17 @@ final class TaskRequest {
         if(kind==Kind.DIAGNOSTICS)WorkerDiagnostics.validatePage(cursor,limit,subscriptionId);
         if(kind==Kind.CAPTURE_EXCLUSIONS&&(cursor==null||!cursor.isEmpty()&&!cursor.matches("[A-Za-z0-9_-]{8,128}")
                 ||limit<1||limit>25))throw new IllegalArgumentException("CAPTURE_EXCLUSION_PAGE_INVALID");
+        if(ddlReview()||ddlApproval()){
+            if(errorCount<0||revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                    ||subscriptionId!=null||yaml!=null||document!=null
+                    ||ddlReview()&&(reference!=null||requestId!=null))
+                throw new IllegalArgumentException(mysqlDdlApply()||kind==Kind.MYSQL_DDL_REVIEW
+                        ?"MYSQL_DDL_REQUEST_INVALID":oracleColumnApply()||kind==Kind.ORACLE_COLUMN_REVIEW
+                        ?"ORACLE_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
+            if(mysqlDdlApply())io.github.rivomesh.cdc.JdbcMysqlSchemaMigration.validateApproval(reference,requestId);
+            if(postgresTruncateApprove())io.github.rivomesh.cdc.PostgresTruncateRecovery.validateApproval(reference,requestId);
+            if(oracleColumnApply())io.github.rivomesh.cdc.JdbcOracleColumnMigration.validateApproval(reference,requestId);
+        }
         if(captureRetention()&&(errorCount<0||subscriptionId!=null||reference==null||!reference.matches("[0-9a-f]{64}")))
             throw new IllegalArgumentException("CAPTURE_EVIDENCE_REQUEST_INVALID");
         if(excludesCapture()){
@@ -181,7 +197,7 @@ final class TaskRequest {
         if(recoveryCancel()&&(reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")||reference.equals(requestId)))
             throw new IllegalArgumentException("RECOVERY_CANCEL_REQUEST_INVALID");
         if(kafkaReview())validateKafkaScope(revision,subscriptionId,errorCount);
-        if(kind==Kind.ACTION&&!validationMaintenance()&&!captureRetention()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!kafkaReview()&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        if(kind==Kind.ACTION&&!validationMaintenance()&&!captureRetention()&&!ddlApproval()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!kafkaReview()&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
     }
     static final String KAFKA_REVIEW_ACTION="REVIEW_KAFKA_RECEIPTS";
     static void validateKafkaScope(String revision,String subscription,long generation){
@@ -206,7 +222,7 @@ final class TaskRequest {
     boolean preparedHandoffRpc(){return kind==Kind.HANDOFF_STAGING_RPC||kind==Kind.HANDOFF_READINESS_RPC;}
     boolean readsAdoptedEvidence(){return kind==Kind.VALIDATION_REPORTS||kind==Kind.VALIDATION_REPORT
             ||kind==Kind.VALIDATION_STORAGE||kind==Kind.VALIDATION_DIFFERENCES||kind==Kind.RECOVERY_RECEIPT||kind==Kind.HANDOFF_RAW_HISTORY||kind==Kind.HANDOFF_FAILURE_HISTORY;}
-    boolean readAtRevision(){return kind==Kind.CONFIG_PREVIEW||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_CATALOG_PROBE
+    boolean readAtRevision(){return ddlReview()||kind==Kind.CONFIG_PREVIEW||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_CATALOG_PROBE
             ||kind==Kind.KAFKA_PHYSICAL_RECEIPT||correctionRead()||handoffRpc();}
     boolean compensationAction(){return kind==Kind.ACTION&&CompensationRequest.handles(action);}
     boolean gapAction(){return kind==Kind.ACTION&&Arrays.asList("GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE").contains(action);}
@@ -214,6 +230,15 @@ final class TaskRequest {
     static boolean cancellableRecovery(String action){return CompensationRequest.handles(action)||"CORRECTION_EXECUTE".equals(action);}
     boolean skipRecovery(){return recoveryCancel()||correctionRead()||correctionAction()||compensationAction()||kind==Kind.ACTION&&"GAP_VERIFY_CANCEL".equals(action)||gapAction()||kind==Kind.GAP_VERIFICATION||skipAction()||kind==Kind.SKIP_PLAN||kind==Kind.SKIP_PLANS||kind==Kind.GAPS;}
     boolean commitRecovery(){return kind==Kind.ACTION&&"CONFIRM_COMMIT".equals(action);}
+    static final String MYSQL_DDL_APPLY="MYSQL_DDL_APPLY";
+    boolean mysqlDdlApply(){return kind==Kind.ACTION&&MYSQL_DDL_APPLY.equals(action);}
+    static final String POSTGRES_TRUNCATE_APPROVE="POSTGRES_TRUNCATE_APPROVE";
+    boolean postgresTruncateApprove(){return kind==Kind.ACTION&&POSTGRES_TRUNCATE_APPROVE.equals(action);}
+    static final String ORACLE_COLUMN_APPLY="ORACLE_COLUMN_APPLY";
+    boolean oracleColumnApply(){return kind==Kind.ACTION&&ORACLE_COLUMN_APPLY.equals(action);}
+    boolean ddlApproval(){return mysqlDdlApply()||postgresTruncateApprove()||oracleColumnApply();}
+    boolean ddlReview(){return kind==Kind.MYSQL_DDL_REVIEW||kind==Kind.POSTGRES_TRUNCATE_REVIEW||kind==Kind.ORACLE_COLUMN_REVIEW;}
+    String captureDigest(){return captureRetention()||ddlApproval()?reference:null;}
     boolean excludesCapture(){return kind==Kind.ACTION&&"CAPTURE_EXCLUDE".equals(action);}
     boolean captureRetention(){return kind==Kind.ACTION&&"CAPTURE_RETAIN".equals(action);}
     boolean failureReview(){return kafkaReview()||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_NOTICE_APPROVAL

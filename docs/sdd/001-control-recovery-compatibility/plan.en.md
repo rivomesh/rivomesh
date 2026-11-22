@@ -1,10 +1,10 @@
 # Design boundaries,decisions and delivery order
 
-RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
+RM-SDD-001 · v0.68 · 2026-11-22 · BOUNDED ACCEPTANCE
 
 [Spec](spec.en.md) · [Tasks](tasks.en.md) · [Acceptance](acceptance.en.md) · [中文](plan.md)
 
-Current authority: [requirements.json](requirements.json),[tasks](tasks.en.md) and [acceptance](acceptance.en.md). **36 DONE, 12 PARTIAL and 0 NEW, with 12 open**. [RC-05](design-checkpoint-recovery.en.md) and[RC-03](../../verification/README.md)passed bounded profiles;Bounded gap verification and compensation have passed. Bounded manual correction has passed. Distributed recovery, MySQL 8.0.46, 8.2.0, 8.4.13 and Temurin 21 process and source/target diagnostic profiles passed bounded acceptance.
+Current authority: [requirements.json](requirements.json),[tasks](tasks.en.md) and [acceptance](acceptance.en.md). **48 accepted within their stated profiles**. [RC-05](design-checkpoint-recovery.en.md) and[RC-03](../../verification/README.md)passed bounded profiles;Bounded gap verification and compensation have passed. Bounded manual correction has passed. Distributed recovery, MySQL 8.0.46, 8.2.0, 8.4.13 and Temurin 21 process and source/target diagnostic profiles passed bounded acceptance.
 
 ## Current baseline
 
@@ -14,13 +14,13 @@ Maintain the current first-release specification and [verification baseline](../
 
 | User item | SDD range | Incomplete items |
 |---|---|---|
-| 1 Unified cluster control | CP-01–CP-07 | 1 |
+| 1 Unified cluster control | CP-01–CP-07 | 0 |
 | 2 Persistent login | SE-01–SE-05 | 0 |
-| 3 Skip and corrective data | RC-01–RC-10 | 1 |
-| 4 Source versions/PG/Oracle | SO-01–SO-07 | 2 |
-| 5 Java 21 runtime | JV-01–JV-04 | 2 |
+| 3 Skip and corrective data | RC-01–RC-10 | 0 |
+| 4 Source versions/PG/Oracle | SO-01–SO-07 | 1 |
+| 5 Java 21 runtime | JV-01–JV-04 | 0 |
 | 6 Complete docs | DO-01–DO-05 | 0 |
-| Preserved previous scope | LG-01–LG-10 | 6 |
+| Preserved previous scope | LG-01–LG-10 | 5 |
 
 Each of the 48 records specifies the verified scope and remaining criteria. [Requirement status](requirements.json)
 

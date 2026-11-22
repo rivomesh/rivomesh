@@ -3,6 +3,7 @@ package io.github.rivomesh.cdc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.PipelineSinks;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.platform.ClusterConfig;
 import io.github.rivomesh.platform.ConsoleServer;
@@ -94,6 +95,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 String cluster=broker.describeCluster().clusterId().get(10,TimeUnit.SECONDS);
                 profile=configureNotice(destination,peer,bootstrap,secret,Codec.sha256("KAFKA:"+cluster),control.topicId());
                 if(dispatch){
+                    destination.messaging.retainPublicationAttempts=true;
                     acls.add(acl(ResourceType.CLUSTER,Resource.CLUSTER_NAME,DESCRIBE));
                     for(var target:List.of(destination,peer)){
                         var topic=describe(broker,target.messaging.topic);
@@ -176,6 +178,12 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 require(physical.receipt().observation().topic().topicId().equals(topic.toString()),"Retained receipt does not identify the business Topic");
                 first.action("PAUSE","pause_physical_fixture");
                 var previous=first.review();
+                if(fixed){
+                    require("REJECTED_BEFORE_SEND".equals(previous.path("kafkaReview").path("deliveryAttempt").asText()),
+                            "Original Kafka failure does not carry durable pre-send evidence");
+                    require(previous.equals(second.read(RECEIPTS+REVIEW)),"Controllers disagree on Kafka send evidence");
+                    System.out.println("PASS both Controllers read the retained pre-send rejection for the exact Kafka transaction.");
+                }
                 String revision=first.task().path("revision").asText();
                 var lookup=Codec.JSON.createObjectNode().put("expectedRevision",revision).put("predecessorRequestId",REVIEW);
                 new Management(two,operator).exchange("POST",PHYSICAL,null,lookup,403);
@@ -194,7 +202,14 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 require(before==offset(broker)&&broker.listConsumerGroups().all().get(10,TimeUnit.SECONDS).isEmpty()
                         &&journal.subscriptions().getFirst().acknowledged==physical.receipt().sequence(),"Query advanced a Kafka or journal checkpoint");
                 if(notice!=null){
-                    if(fixed)verifyDispatch(first,second,new Management(two,operator),journal,broker,physical,revision);
+                    if(fixed)verifyDispatch(first,second,new Management(two,operator),journal,broker,physical,revision,
+                            workerConfig,launched.grant(),()->{
+                                agent.close();agentService.close();
+                                var replacementService=new TaskService(owner,new TaskBackend.Database(),worker);
+                                var replacementAgent=new ConsoleServer(owner,replacementService);
+                                replacementAgent.start();
+                                return ()->{try(replacementService;replacementAgent){}};
+                            });
                     else verifyNoticePreflight(first,second,new Management(two,operator),journal,broker,physical,previous,revision,secret);
                     return;
                 }
@@ -346,7 +361,8 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     }
 
     private static void verifyDispatch(Management first,Management second,Management other,JdbcJournal journal,
-                                       Admin broker,KafkaPhysicalReceipt.Signed physical,String revision)throws Exception{
+                                       Admin broker,KafkaPhysicalReceipt.Signed physical,String revision,PipelineConfig config,
+                                       KafkaPhysicalReceipt.Grant grant,Read<AutoCloseable> restartAgent)throws Exception{
         require("3.9.2".equals(org.apache.kafka.common.utils.AppInfoParser.getVersion())
                 &&"4.1.2".equals(io.github.rivomesh.kafka.notice.internal.common.utils.AppInfoParser.getVersion()),
                 "Packed Kafka clients do not resolve separate build identities");
@@ -396,6 +412,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 "Notice changed a source transaction, journal ACK, or group");
         System.out.println("PASS one approved RF3 notice commits; both Controllers replay the same exact receipt without advancing either business destination.");
 
+        var skipped=verifyTerminalSkip(first,second,other,journal,broker,physical,revision,config,grant,restartAgent,sent);
         broker.deleteTopics(List.of(CONTROL)).all().get(15,TimeUnit.SECONDS);
         await(()->broker.listTopics().names().get(5,TimeUnit.SECONDS),names->!names.contains(CONTROL));
         createControl(broker);
@@ -403,7 +420,99 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         first.exchange("POST",dispatch,"uuid_native_replaced",input,409);
         require(offsets(broker).get(CONTROL_PARTITION)==0L&&receipt.equals(second.read(RECEIPTS+send)),
                 "Replacement Topic had a write or changed the held receipt");
+        var proof=skipped.kafkaNotice;
+        try{
+            KafkaTerminalSkip.verifyRetained(config,config.targets.getFirst(),proof);
+            throw new AssertionError("An identically named replacement Kafka Topic satisfied the original skip receipt");
+        }catch(IllegalStateException refused){
+            require("KAFKA_NOTICE_CONTROL_TOPIC_CHANGED".equals(refused.getMessage()),"Wrong replacement Topic refusal");
+        }
         System.out.println("PASS a same-name control Topic replacement refuses later dispatch and preserves the original native receipt.");
+    }
+
+    private static io.github.rivomesh.recovery.SkipReceipt verifyTerminalSkip(
+            Management first,Management second,Management other,JdbcJournal journal,Admin broker,KafkaPhysicalReceipt.Signed physical,
+            String revision,PipelineConfig config,KafkaPhysicalReceipt.Grant grant,Read<AutoCloseable> restartAgent,
+            Map<TopicPartition,Long> baseline)throws Exception{
+        String approvalId="managed_terminal_approval",send="managed_terminal_dispatch";
+        String reason="Approve the synthetic oversized transaction gap";
+        var planInput=Codec.JSON.createObjectNode().put("expectedRevision",revision)
+                .put("predecessorRequestId",REVIEW).put("skipReason",reason);
+        other.exchange("POST",PLAN,null,planInput,403);
+        var preview=first.exchange("POST",PLAN,null,planInput,200);
+        var plan=preview.path("plan");
+        require(reason.equals(plan.path("terminal").path("reason").asText()),"Skip approval did not retain the exact reason");
+        String hash=preview.path("approvalScopeSha256").asText();
+        var approvalInput=planInput.deepCopy().put("approvalScopeSha256",hash);
+        first.exchange("POST",APPROVALS,"managed_bad_terminal_reason",
+                approvalInput.deepCopy().put("skipReason","Different reason must be refused"),409);
+        first.exchange("POST",APPROVALS,approvalId,approvalInput,200);
+        String dispatch=APPROVALS+"/"+approvalId+"/dispatch";
+        var input=Codec.JSON.createObjectNode().put("expectedRevision",revision).put("approvalScopeSha256",hash);
+        require("SENDER_READY".equals(second.exchange("POST",APPROVALS+"/"+approvalId+"/preflight",null,input,200)
+                .path("status").asText()),"Terminal plan was not authorized to dispatch");
+        require(baseline.equals(offsets(broker)),"Terminal approval alone wrote to Kafka");
+
+        String subscriptionTable=journal.table("subscription");
+        try(var c=journal.connect();var sql=c.createStatement()){
+            sql.execute("ALTER TABLE "+subscriptionTable+" ADD CONSTRAINT fixture_terminal_ack CHECK (subscription_id <> 'kafka' OR acknowledged <> 3)");
+        }
+        first.exchange("POST",dispatch,send,input,200);
+        await(()->offsets(broker).get(CONTROL_PARTITION),offset->offset==baseline.get(CONTROL_PARTITION)+2);
+        await(()->second.read(RECEIPTS+send),row->"UNKNOWN".equals(row.path("status").asText()));
+        require(journal.subscriptions().stream().allMatch(row->row.acknowledged==(SUBSCRIPTION.equals(row.id)?2:3)),
+                "A native confirmation without the journal commit changed an ACK");
+        String noticeId=plan.path("noticeId").asText();
+        require("PREPARED".equals(TransactionSkipRecovery.lookup(journal,noticeId).state),
+                "Expected a recoverable gap intent after the journal rollback");
+        try{
+            journal.resumePipeline(1);
+            throw new AssertionError("An incomplete Kafka skip allowed ordinary resume");
+        }catch(IllegalStateException pending){require("SKIP_RECOVERY_PENDING".equals(pending.getMessage()),"Wrong resume refusal");}
+
+        try(var restarted=restartAgent.get()){
+            try(var c=journal.connect();var sql=c.createStatement()){
+                sql.execute("ALTER TABLE "+subscriptionTable+" DROP CONSTRAINT fixture_terminal_ack");
+            }
+            var receipt=await(()->second.read(RECEIPTS+send),row->"SUCCEEDED".equals(row.path("status").asText()));
+            require("KAFKA_NOTICE_TRANSACTION_SKIPPED".equals(receipt.path("code").asText())
+                    &&"3".equals(receipt.path("nativeReceipt").path("skippedSequence").asText())
+                    &&receipt.equals(first.read(RECEIPTS+send))&&receipt.equals(second.exchange("POST",dispatch,send,input,200)),
+                    "Restart did not preserve the original terminal receipt across Controllers");
+        }
+        var stored=TransactionSkipRecovery.lookup(journal,noticeId);
+        var skip=stored.receipt;
+        var after=offsets(broker);
+        var publication=new JdbcPublicationStore(journal,SUBSCRIPTION,null);
+        require("COMPLETED".equals(stored.state)&&skip.kafkaNotice.offset()==baseline.get(CONTROL_PARTITION)
+                &&physical.equals(publication.kafkaPhysicalReceipt(stored.plan.generation,grant))
+                &&publication.checkpoint().sequence==3&&noticeId.equals(publication.checkpoint().skipOperation)
+                &&journal.subscriptions().stream().allMatch(row->row.acknowledged==3)
+                &&after.get(CONTROL_PARTITION)==baseline.get(CONTROL_PARTITION)+2
+                &&after.get(PARTITION).equals(baseline.get(PARTITION))&&after.get(PEER_PARTITION).equals(baseline.get(PEER_PARTITION)),
+                "Terminal replay appended another notice or changed the previous business proof");
+        System.out.println("PASS Kafka RF3 notice survived journal rollback and Agent restart; only the selected logical ACK advanced exactly once.");
+
+        journal.resumePipeline(1);
+        journal.resume(SUBSCRIPTION,2);
+        var grantField=PipelineConfig.class.getDeclaredField("kafkaPhysicalGrant");
+        require(grantField.trySetAccessible(),"Fixture could not install the real Worker grant");
+        grantField.set(config,grant);
+        var lease=journal.claim("synthetic-source-restarted",120000);
+        try(var sink=PipelineSinks.open(config,config.targets.getFirst(),stored.plan.generation,journal,lease)){
+            sink.activate(lease.epoch);
+            sink.prepare(lease.epoch,TABLE);
+            journal.append(lease,transaction(4,stored.plan.generation,false));
+            var next=journal.normalize(lease,journal.read(SUBSCRIPTION,1).getFirst(),
+                    Map.of(TABLE.id,TABLE),Map.of(TABLE.id,position(0)),(position,id)->false);
+            sink.apply(lease.epoch,4,next);
+            journal.acknowledge(lease,SUBSCRIPTION,4);
+        }finally{journal.release(lease);}
+        require(offsets(broker).get(PARTITION)>after.get(PARTITION)&&offsets(broker).get(PEER_PARTITION).equals(after.get(PEER_PARTITION))
+                &&journal.subscriptions().stream().allMatch(row->row.acknowledged==(SUBSCRIPTION.equals(row.id)?4:3)),
+                "Restarted publisher did not continue after the logical gap");
+        System.out.println("PASS reopened Kafka publisher reverified the exact native gap and published the next complete transaction.");
+        return skip;
     }
 
     private static void assertNativeProgress(JdbcJournal journal,Admin broker,Map<TopicPartition,Long> baseline)throws Exception{

@@ -99,6 +99,7 @@ data:
       clientId: {{ required "oidc.clientId is required" .Values.oidc.clientId | quote }}
       keyId: {{ required "oidc.keyId is required" .Values.oidc.keyId | quote }}
       rsaPublicKey: {{ required "oidc.rsaPublicKey is required" .Values.oidc.rsaPublicKey | quote }}
+      backChannelLogout: {{ .Values.oidc.backChannelLogout }}
       clientSecret: "${RIVOMESH_OIDC_CLIENT_SECRET}"
     {{- end }}
     {{- if .Values.cluster.enabled }}

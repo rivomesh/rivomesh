@@ -2,7 +2,9 @@
 
 [中文](../zh-CN/postgresql-source.md)
 
-This experimental profile reads committed transactions from one writable PostgreSQL 17 or 18 primary using built-in `pgoutput`. Configure one source database per task. In this profile, `databases` lists source schemas. Declare destination mappings with `targets[].mappings`.
+Source profiles for PostgreSQL 17.12 and 18.7 passed native database acceptance. Both versions verified synchronized logical slot failover and protection against missing required WAL. PostgreSQL 17.12 covers all 18 implemented destinations. [Acceptance record](../sdd/001-control-recovery-compatibility/acceptance.en.md)
+
+The source reads committed transactions from a writable PostgreSQL primary using built-in `pgoutput`. Configure one source database per task. Use `databases` to list source schemas and declare destination mappings with `targets[].mappings`.
 
 ## Configure and run
 
@@ -34,6 +36,16 @@ PostgreSQL 17.12 to PostgreSQL, ClickHouse 25.8.33.6 and Redis Streams 7.4.2 pas
 
 The native `--doris` fixture verifies PostgreSQL 17.12 to single-node Doris 4.1.3 and PostgreSQL. Doris preserves exact DECIMAL and JSON numbers and stores bytes as Base64. The test updates a primary key, removes one duplicate and verifies target acknowledgements, the original WAL slot, and the PostgreSQL snapshots after SIGKILL. [Doris target configuration](../../config/doris-v3.yml)
 
+The native `--kafka` fixture sends PostgreSQL 17.12 to Kafka 4.1.2 and PostgreSQL. It checks exact JSON integers, DECIMAL, BYTEA and distinct identities for equal keyless rows. Kafka records retain the source LSN and transaction identity across both mapped namespaces. A forced Worker restart preserves the original WAL slot, snapshots and Kafka offsets. During a Kafka broker outage the SQL subscription continues, and Kafka catches up from its retained log when the broker returns. [Verification](../verification/README.md#postgresql-to-native-kafka)
+
+The native `--jetstream` fixture sends PostgreSQL 17.12 to three file-backed NATS 2.11.8 replicas and PostgreSQL. It checks typed WAL events, exact values and distinct row identities. Worker SIGKILL preserves the original WAL slot, snapshots and stream sequences. The fixture kills the stream leader, then reduces the cluster to one live member. The SQL subscription continues while JetStream confirmations stay at the last acknowledged transaction. Restarting an original replica on its original volume restores the majority and delivers the pending transaction. [Verification](../verification/README.md#postgresql-to-native-jetstream)
+
+PostgreSQL 17.12 also passed with a SQL destination and three RabbitMQ 4.1.4 quorum replicas. The majority loss freezes the RabbitMQ receipt while SQL continues. Restarting the Worker preserves the logical slot and both original snapshots. Restoring the original replicas confirms the pending WAL transactions. The consumer verifies exact AMQP bytes before ACK. [Verification](../verification/README.md#postgresql-to-native-rabbitmq)
+
+The ActiveMQ Classic 5.19.12 and Pulsar 4.0.14 profiles each send the same PostgreSQL 17.12 task to a single persistent broker and a PostgreSQL subscription. Exact values, two-schema transaction LSNs and distinct keyless row identities survive Worker restart. The SQL subscription continues with the broker down. Restarting the broker on its original storage preserves the prior JMS IDs or ledger entries and payload hashes while it catches up. [ActiveMQ Classic verification](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic) · [Pulsar verification](../verification/README.md#postgresql-to-native-pulsar)
+
+The same PostgreSQL 17.12 source fixtures pass Artemis 2.57.0 Core and RocketMQ 5.5.0 with a PostgreSQL subscription. SQL continues during broker downtime. Reopening the broker on its original journal preserves Core message IDs or RocketMQ queue and CommitLog offsets, raw bytes and the original source LSN. [Native verification](../verification/README.md#postgresql-to-native-artemis-and-rocketmq)
+
 The `--doris-hive` fixture adds Hive 4.0.1 with an ACID ORC target, local Derby metastore and query-results caching disabled. Hive preserves DECIMAL, JSON numbers and Base64 bytes, applies a primary-key change and one keyless deletion, and acknowledges offline WAL after the original-slot restart alongside PostgreSQL and Doris. Review Hive index omission and configure the destination transaction manager before starting. [Hive profile](hive-v3.md)
 
 The `--kingbase` fixture verifies KingbaseES V009R001C001B0025 in PG mode with UTF8 and one writable instance. The native target retains exact DECIMAL, JSON numbers, bytea and duplicate occurrences. It applies a mixed-schema primary-key update, then resumes the original WAL slot and both targets' snapshots after SIGKILL. [Kingbase target profile](kingbase-v3.md)
@@ -41,6 +53,8 @@ The `--kingbase` fixture verifies KingbaseES V009R001C001B0025 in PG mode with U
 The native `--dm` fixture verifies PostgreSQL 17.12 to Dameng 8.1.4.80 native mode 0 with UTF8 and `BLANK_PAD_MODE=1`. Review JSON-to-CLOB and explicitly enable `dm.acknowledgeTextConversions`. Exact DECIMAL, JSON numbers, bytea stored as BLOB and keyless multiplicity survive restart at the original WAL slot. [Dameng target profile](dm-v3.md)
 
 The native `--oceanbase` fixture verifies PostgreSQL 17.12 to an OceanBase CE 4.3.5.6 MySQL-mode tenant and a PostgreSQL target. It checks exact DECIMAL, JSON integers, BYTEA, key changes and deletion of one duplicate. Both subscriptions retain their original snapshots and catch up from the original WAL slot after SIGKILL. [OceanBase target profile](oceanbase-v3.md) · [Evidence](../verification/README.md#postgresql-to-native-oceanbase)
+
+The native `--gbase8c` fixture sends PostgreSQL 17.12 to GBase 8c V6 S1.3.0B19 PG/UTF8 and PostgreSQL. It maps two source schemas, checks JSON integers, exact DECIMAL, BYTEA and keyless duplicates, and resumes from the original WAL slot after SIGKILL. Both destinations keep their original snapshots. [GBase 8c target profile](gbase8c-v3.md) · [Verification](../verification/README.md#postgresql-to-native-gbase-8c)
 
 Set `source.postgresql.captureSecondaryIndexes: true` when creating a task to include the PostgreSQL secondary-index catalog in the frozen schema. Snapshot acquisition checks the same catalog under the exported snapshot. The option belongs to the pipeline identity. Enabling it on an existing task requires a reviewed baseline because current journal schemas are immutable.
 
@@ -82,6 +96,10 @@ Use Temurin 21 for current builds and fixtures. Earlier cross-runtime results ar
 
 PostgreSQL 18.7 with PostgreSQL 17.12 as the destination passed eight Temurin 21 checks. The fixture covers stored generated values on keyed and keyless updates, materialization at the destination and omission from the publication. Add `--source-image postgres:18 --generated` to reproduce. [Generated column publication](https://www.postgresql.org/docs/18/logical-replication-gencols.html)
 
+The PostgreSQL 18.7 promotion test also preserves the original synchronized logical slot and generated-column snapshots after primary SIGKILL. Deleting the slot halts capture at the last durable LSN. Reproduce with `--source-image postgres:18 --generated --failover`. [Native verification](../verification/README.md#postgresql-18-generated-columns-and-slot-promotion)
+
+Native WAL expiry is covered on PostgreSQL 17.12 and 18.7. A visible slot with `lost / wal_removed` produces the missing-WAL recovery diagnostic while preserving the last durable LSN, destination receipt and snapshots. Use `--failover --lose-wal` in the isolated fixture. [Native verification](../verification/README.md#postgresql-source-milestone-and-native-wal-loss-boundaries)
+
 ## Compare PostgreSQL and MySQL targets at one WAL cut
 
 Use `source.postgresql.commonCutValidation: true` and restart the Worker with the updated configuration. In addition to the ordinary replication and read grants, the source login needs permission to take a `SHARE` lock on the published tables. On PostgreSQL 17 and 18, grant `MAINTAIN` on the explicitly published tables. The login also needs to execute `pg_logical_emit_message(boolean,text,text,boolean)`. [PostgreSQL table locks](https://www.postgresql.org/docs/17/sql-lock.html) · [WAL logical message](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-REPLICATION)
@@ -112,7 +130,11 @@ Use a publication that includes `TRUNCATE` so the source can observe table remov
 
 When a published transaction includes TRUNCATE, Rivomesh records `POSTGRESQL_TRUNCATE_REQUIRES_PLAN` and keeps the original LSN. Every change in that transaction stays unapplied, including inserts or updates that precede the clear operation. Open **Review capture recovery**, retain the required WAL and review a new source baseline before resuming delivery. The table structure can remain unchanged in the schema comparison. Both target receipts and the original snapshot remain available after restart.
 
-Use the [native fixture](../../tests/postgres-source-run.py) with `--source-image postgres:17.12 --truncate-review`. It covers explicit publication setup, a truncate outside the publication, a committed multi-table truncate and exact restart evidence with MySQL and PostgreSQL targets.
+When the stopped transaction contains a complete pgoutput Truncate message, the review shows **Original PostgreSQL TRUNCATE message**. The API returns `blockedTruncateEvent` with the transaction final LSN, the relation OIDs in message order, their recorded names when available, and the `CASCADE` and `RESTART IDENTITY` flags. The journal binds this observation to the failure generation and the preceding durable position. It records the relations in that published message. The blocked transaction can contain other statements as well. A missing or invalid observation has its own diagnostic while the failure and last durable cut remain available. [PostgreSQL message format](https://www.postgresql.org/docs/17/protocol-logicalrep-message-formats.html#PROTOCOL-LOGICALREP-MESSAGE-FORMATS-TRUNCATE)
+
+The **Current publication catalog** list reports live identities independently of the original message. Its API field `blockedTruncateCatalog` compares each OID with the currently published relations. It identifies a rename, a same-name replacement or a relation absent from the publication. When the original message supplied only an OID, the report identifies the current name as a catalog observation. If the current catalog cannot be reached, use the preserved message and the diagnostic code in the recovery review.
+
+Use the [native fixture](../../tests/postgres-source-run.py) with `--source-image postgres:17.12 --truncate-review`. The fixture exercises explicit publication setup, a truncate outside the publication, and a committed multi-table truncate with MySQL and PostgreSQL targets. It compares the original evidence and target cuts after Worker restart, corrupts the evidence hash in the disposable journal, then restores the original stopped LOCAL journal backup. [Verification](../verification/README.md#postgresql-original-truncate-evidence-and-local-journal-restore)
 
 ## Review a paused schema change
 
@@ -123,3 +145,25 @@ When the failing row transaction contains a complete Relation message for a know
 The **Original PostgreSQL relation** section includes a comparison with the current publication (`blockedRelationCatalog` in the API). `MATCH` covers the relation OID, qualified name, replica identity and ordered column names, type OIDs and modifiers. `COLUMN_LAYOUT_CHANGED` identifies column drift on the same relation. `REPLICA_IDENTITY_CHANGED` applies when the recorded identity differs from the table’s current `FULL` setting. `RELATION_RENAMED` means the same OID appears under a different name or schema. `RELATION_REPLACED` means the same qualified name now has a different OID, shown as `currentRelationOid`. `RELATION_NOT_PUBLISHED` means the current task publication contains neither identity. `UNAVAILABLE` includes a diagnostic code and leaves the original Relation visible. Historical index definitions, defaults and execution approval require separate evidence.
 
 Run the disposable native example with `python3 tests/postgres-source-run.py --ddl-review --source-image postgres:17.12 --artifact <release jar> --output target/pg-ddl-review`.
+
+### Approve and replay a retained TRUNCATE
+
+The console and CLI can approve one retained native pgoutput Truncate message for one or more published tables with primary keys. Use PostgreSQL 17 or 18. All PostgreSQL subscriptions and the external journal must share the same destination JDBC URL and account. The plan binds every relation OID to its recorded schema, snapshot and affected destination cuts. The original transaction may contain row changes before and after the truncate. The target executes one explicit `TRUNCATE ... CONTINUE IDENTITY RESTRICT` for the approved table set in each subscription. Source `CASCADE` uses the affected relation list in the retained WAL message. The target statement can clear relations referenced by each other only when they all appear in the same reviewed target set.
+
+To retain existing PostgreSQL target foreign keys, set `postgresExistingForeignKeys: true` on the target from initial task creation. After the original snapshots finish, install the reviewed keys in a maintenance window. The writer accepts `NO ACTION` and `RESTRICT` actions between tables owned by that subscription. An external reference or a change to a reviewed key's native identity invalidates the plan. Source `RESTART IDENTITY` projects explicit values that follow the source reset. A target-owned sequence requires a different plan. Keyless tables, triggers and multiple Truncate messages in the same WAL transaction require a separate recovery plan.
+
+As an administrator, open **Review capture recovery** and select **Review PostgreSQL TRUNCATE**. Verify each source table, the WAL position and its listed destinations. Confirm the plan and choose **Approve transaction replay**. Wait for the task operation to report approval, then select **Resume**.
+
+For a standalone task, use the CLI.
+
+```sh
+java -jar rivomesh.jar plan-postgres-truncate pipeline.yml FAILURE_GENERATION
+java -jar rivomesh.jar approve-postgres-truncate pipeline.yml FAILURE_GENERATION APPROVAL_SHA256 REQUEST_UUID
+java -jar rivomesh.jar resume-pipeline pipeline.yml RESUME_GENERATION
+```
+
+Wait for the complete DDL failure and a drained original delivery cut. The plan records the native relation OID and WAL boundary, snapshot, and each mapped target's current native cut. Compare the returned plan with the intended recovery before using its SHA-256. Approval records the receipt while the pipeline stays paused. Use the returned resume generation to replay the original WAL. The same request UUID and plan hash return the stored approval.
+
+Each destination applies the truncate and all other changes in the original transaction with its normal checkpoint. A target SQL failure rolls back the whole transaction on that destination. Fix the target error and retry the failed subscription. The journal and the original logical slot preserve the transaction. Snapshots keep their recorded identities. Each PostgreSQL subscription commits independently.
+
+Verified fixtures cover PostgreSQL 17.12 and 18.7, one or two destination subscriptions, a target error after the native truncate and a Worker restart. [Native verification](../verification/README.md#postgresql-approved-native-truncate)

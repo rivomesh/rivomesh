@@ -47,6 +47,8 @@ python3 tests/classic-shared-store-run.py \
 
 使用 ARM64 Classic 5.19.12 镜像与 Temurin 21 Rivomesh 进程完成五项实测。夹具在同一个 Docker KahaDB 卷上启动两个真实 Broker，本机转发层同时切换 OpenWire 和 Jolokia。夹具检查原备用进程等待锁、原生 EVENT 和回执确认、双入口断开时发布可重试且断点未前进、强杀主进程后原备用 PID 接手，以及重开发布者后验证同一 OWNER 和已有回执。消费者核对切换前保留和切换后重试的 EVENT。旧主重新加入后保持备用，现任主继续投递。输出目录记录包、Broker 镜像、试验输入摘要和清理结果。该档案覆盖实际发布者、消费者和外部入口切换。独立存储失效、生产负载均衡自动切换、跨主机文件系统和完整 MySQL 到 Classic Worker 切换需要另外验收。
 
+PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 也已通过同时投递 Classic 5.19.12 和 PostgreSQL 订阅的实库验证。两套夹具核对原 LSN 或 SCN、源端续传，以及 Broker 强杀后保留的 JMS ID 和消息字节。该档案使用单 Broker 和原 KahaDB 存储。共享 KahaDB 切换见上文。[实库验收](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
+
 ## FAQ
 
 **为什么另建回执队列？** 普通队列消费会删除事件，原生确认必须在业务ACK之后仍能用于重启和旧备份校验。

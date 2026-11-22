@@ -81,9 +81,9 @@ python3 tools/audit-export.py --verify /private/rivomesh-audit-later.jsonl \
 
 ### 用 S3 Object Lock 留存签名检查点
 
-独立保管方签署已核验的导出末尾检查点后，可通过定时任务运行 `tools/audit-retain-s3.py`。执行环境需要 Python 3、OpenSSL，以及支持 `put-object --if-none-match` 和 `head-object --checksum-mode` 的 AWS CLI v2。应独立登记 AWS 区域、桶名、12 位桶所有者账号、审计 `storeId` 及 PEM 验证公钥。使用已启用 Object Lock 的 AWS S3 通用桶及 IAM 工作负载身份。工具会忽略 CLI 配置中的自定义端点。[AWS S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html)
+使用启用了 Object Lock 和版本管理的专用 MinIO 桶。独立保管方签署已核验的导出末尾检查点后，通过定时任务运行 `tools/audit-retain-s3.py`。独立登记 MinIO HTTPS 端点、签名区域、桶名、审计 `storeId` 及 PEM 验证公钥。任务需要 Python 3、OpenSSL，以及支持 `put-object --if-none-match` 和 `head-object --checksum-mode` 的 AWS CLI v2。CLI 使用 MinIO 账号和命令指定的端点。在 CLI 配置中启用 S3 路径式寻址，并将私有 CA 加入客户端信任库，也可通过 `AWS_CA_BUNDLE` 设置 CA 文件。
 
-将归档任务的 `s3:PutObject`、`s3:PutObjectRetention`、`s3:GetObject`、`s3:GetObjectVersion` 和 `s3:GetObjectRetention` 权限限制在归档前缀。若使用 SSE-KMS，另行授予任务所需的 KMS 权限。使用桶策略强制归档写入携带 `If-None-Match`。删除、绕过治理保留和桶管理权限应归任务身份之外的角色保管。命令参数、检查点和回执均不携带签名私钥或 AWS 凭据。[条件写入桶策略](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
+归档任务只需在归档前缀写入带保留期的对象，并读取指定版本和保留元数据。由单独身份管理删除、保留期和桶配置。通过任务的密钥配置提供 MinIO 凭据，签名私钥和凭据均不进入命令参数、检查点或回执。
 
 ```sh
 python3 tools/audit-retain-s3.py \
@@ -91,18 +91,18 @@ python3 tools/audit-retain-s3.py \
   --checkpoint /custodian/checkpoints/rivomesh-head-later.json \
   --signature /custodian/checkpoints/rivomesh-head-later.sig \
   --public-key /trusted/audit-public.pem --store-id your-enrolled-store-id \
-  --region us-east-1 --bucket your-enrolled-audit-bucket --bucket-owner 123456789012 \
+  --endpoint-url https://archive.example.gov:9000 --region us-east-1 --bucket rivomesh-audit \
   --prefix rivomesh/audit --retain-until 2030-01-01T00:00:00Z
 ```
 
-为本次归档选定一个未来的 UTC 保留截止时间，与原始签名文件一起保管供重试。Linux 定时器和 Kubernetes CronJob 都可以给每批签名导出执行这一命令。工具写入前核验完整导出、分离签名、审计库标识和末尾检查点，每个审计库的每个序号对应一个带 `COMPLIANCE` 保留和 SHA-256 校验值的对象。写入完成或写入响应丢失后，工具核对 S3 精确对象版本的摘要、保留模式和截止时间，再输出 `AUDIT_CHECKPOINT_RETAINED` JSON 回执。将回执中的对象键和 `versionId` 存入独立目录，对非零退出告警。重试只接受字节一致且保留期限满足要求的版本。内容冲突或版本不可验证时，需要人工核对。[S3 条件写入](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) [S3 版本元数据](https://docs.aws.amazon.com/cli/latest/reference/s3api/head-object.html)
+为本次归档选定一个未来的 UTC 保留截止时间，与原始签名文件一起保管供重试。Linux 定时器和 Kubernetes CronJob 都可以给每批签名导出执行这一命令。工具写入前核验完整导出、分离签名、审计库标识和末尾检查点，每个审计库的每个序号对应一个带 `COMPLIANCE` 保留和 SHA-256 校验值的对象。写入完成或写入响应丢失后，工具核对 S3 精确对象版本的摘要、保留模式和截止时间，再输出 `AUDIT_CHECKPOINT_RETAINED` JSON 回执。将回执中的对象键和 `versionId` 存入独立目录，对非零退出告警。重试只接受字节一致且保留期限满足要求的版本。内容冲突或版本不可验证时，需要人工核对。
 
 恢复时将 `RIVOMESH_ARCHIVE_KEY` 和 `RIVOMESH_ARCHIVE_VERSION` 分别设为回执的 `key` 和 `versionId`，读取回执指定的版本。
 
 ```sh
 umask 077
-aws s3api get-object --region us-east-1 --bucket your-enrolled-audit-bucket \
-  --expected-bucket-owner 123456789012 --key "$RIVOMESH_ARCHIVE_KEY" \
+aws s3api get-object --endpoint-url https://archive.example.gov:9000 --region us-east-1 --bucket rivomesh-audit \
+  --key "$RIVOMESH_ARCHIVE_KEY" \
   --version-id "$RIVOMESH_ARCHIVE_VERSION" --checksum-mode ENABLED /private/retained-audit.json
 ```
 
@@ -114,7 +114,7 @@ aws s3api get-object --region us-east-1 --bucket your-enrolled-audit-bucket \
 
 第一次归档必须包含序列为零的初始边界。后续归档加上 `--previous-checkpoint /custodian/checkpoints/previous.json --previous-signature /custodian/checkpoints/previous.sig`，使用最近一次独立验收的完整归档的签名检查点。上一批的最终序列必须是本批事件，或刚好位于首条事件之前。如果本批起点已经越过该序列，工具会在上传前返回 `AUDIT_ANCHOR_OUTSIDE_EXPORT_WINDOW`。先恢复包含缺口的中间归档或较早的数据库副本，再证明缺失区间。重试使用原导出和原签名文件。
 
-归档对象首行包含检查点及其签名。其余字节是原始 JSONL 导出，包括起始边界和完成标记。每次归档或核验先生成私有临时副本，流式处理内容。单次 S3 PUT 最多 5 GB，上传时限为十分钟。为完整对象预留临时空间，按磁盘、上行带宽和本地审计保留范围安排导出频率。[S3 单次上传校验](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html)
+归档对象首行包含检查点及其签名。其余字节是原始 JSONL 导出，包括起始边界和完成标记。每次归档或核验先生成私有临时副本，流式处理内容。单次 S3 PUT 最多 5 GB，上传时限为十分钟。为完整对象预留临时空间，按磁盘、上行带宽和本地审计保留范围安排导出频率。
 
 使用前面的 `get-object` 命令下载目录登记的精确对象版本，保存为 `/private/retained-events.jsonl`。离线核验使用独立配置的公钥和库标识。核验滚动归档时需一并提供上一批的检查点和签名。
 
@@ -123,7 +123,7 @@ python3 tools/audit-retain-s3.py --verify-event-archive /private/retained-events
   --public-key /trusted/audit-public.pem --store-id your-enrolled-store-id
 ```
 
-将输出中的 `checksumSHA256`、`fromExclusive`、`sequence` 和 `checkpointHash` 与独立回执比对。`AUDIT_EVENT_ARCHIVE_VERIFIED` 表示内嵌签名检查点和每一条事件链路都有效。MinIO 实测覆盖精确版本恢复、锁定、重试、跨批次衔接和篡改识别。AWS 身份和桶策略须在部署环境中核验。
+将输出中的 `checksumSHA256`、`fromExclusive`、`sequence` 和 `checkpointHash` 与独立回执比对。`AUDIT_EVENT_ARCHIVE_VERIFIED` 表示内嵌签名检查点和每一条事件链路都有效。MinIO 实测覆盖精确版本恢复、锁定、重试、跨批次衔接和篡改识别。
 
 ## API
 

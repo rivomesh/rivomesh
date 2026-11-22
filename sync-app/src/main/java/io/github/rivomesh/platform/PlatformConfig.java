@@ -43,6 +43,7 @@ public final class PlatformConfig {
     public Oidc oidc;
     public static final class Oidc {
         public String issuer, authorizationEndpoint, tokenEndpoint, clientId, clientSecret, keyId, rsaPublicKey;
+        public boolean backChannelLogout;
     }
 
     public static final class Sessions {

@@ -88,16 +88,67 @@ public final class MysqlCdcSource implements SourceAdapter {
     @Override public boolean includes(SourcePosition baseline,String id){return Gtids.contains(position(baseline).gtidSet,id);}
     public void useSchema(TableSchema table){table.validate();schemas.put(table.database+"\u0000"+table.name,table);}
     @Override public List<TableSchema> discover()throws Exception{
-        List<TableSchema> result=new ArrayList<>();try(Connection c=selected.connect()){
-            for(String database:databases){
-                try(PreparedStatement check=c.prepareStatement("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE BINARY SCHEMA_NAME=?")){
-                    check.setString(1,database);try(ResultSet rs=check.executeQuery()){if(!rs.next())throw new IllegalArgumentException("SOURCE_DATABASE_NOT_VISIBLE_OR_CASE_MISMATCH");}
-                }
-                try(PreparedStatement p=c.prepareStatement("SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")){
-                p.setString(1,database);try(ResultSet rs=p.executeQuery()){while(rs.next()){if(!"InnoDB".equalsIgnoreCase(rs.getString(2)))throw new IllegalArgumentException("SOURCE_ENGINE_UNSUPPORTED");TableSchema schema=describe(c,database,rs.getString(1));useSchema(schema);result.add(schema);}}
-            }}
-        }if(result.isEmpty())throw new IllegalArgumentException("SOURCE_NO_VISIBLE_TABLES");return result;
+        try(Connection connection=selected.connect()){
+            List<TableSchema> result=discover(connection);
+            result.forEach(this::useSchema);
+            return result;
+        }
     }
+
+    private List<TableSchema> discover(Connection connection)throws Exception{
+        List<TableSchema> result=new ArrayList<>();
+        for(String database:databases){
+            try(PreparedStatement check=connection.prepareStatement("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE BINARY SCHEMA_NAME=?")){
+                check.setString(1,database);
+                try(ResultSet rows=check.executeQuery()){
+                    if(!rows.next())throw new IllegalArgumentException("SOURCE_DATABASE_NOT_VISIBLE_OR_CASE_MISMATCH");
+                }
+            }
+            try(PreparedStatement query=connection.prepareStatement("SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")){
+                query.setString(1,database);
+                try(ResultSet rows=query.executeQuery()){
+                    while(rows.next()){
+                        if(!"InnoDB".equalsIgnoreCase(rows.getString(2)))throw new IllegalArgumentException("SOURCE_ENGINE_UNSUPPORTED");
+                        result.add(describe(connection,database,rows.getString(1)));
+                    }
+                }
+            }
+        }
+        if(result.isEmpty())throw new IllegalArgumentException("SOURCE_NO_VISIBLE_TABLES");
+        return result;
+    }
+
+    public List<TableSchema> reviewedMigrationCatalog(SourcePosition before,MysqlQueryEvidence event)throws Exception{
+        SourcePosition after=event.positionAfter(before);
+        validateFailover(before,List.of());
+        try(Connection connection=selected.connect()){
+            requireMigrationHead(connection,after);
+            List<TableSchema> catalog=discover(connection);
+            requireMigrationHead(connection,after);
+            return catalog;
+        }
+    }
+
+    public byte[] reviewedMigrationQuery(SourcePosition before,MysqlQueryEvidence evidence)throws Exception{
+        validateFailover(before,List.of());
+        try(Connection connection=selected.connect()){
+            requireMigrationHead(connection,evidence.positionAfter(before));
+        }
+        return MysqlBinlogEvidence.readQuery(selected,evidence);
+    }
+
+    private void requireMigrationHead(Connection connection,SourcePosition after)throws Exception{
+        try(Statement sql=connection.createStatement();
+            ResultSet rows=sql.executeQuery("SELECT @@GLOBAL.server_uuid,@@GLOBAL.read_only,@@GLOBAL.super_read_only")){
+            if(!rows.next()||!after.getPayload().get("serverUuid").equalsIgnoreCase(rows.getString(1))
+                    ||rows.getBoolean(2)||rows.getBoolean(3))
+                throw new IllegalStateException("MYSQL_DDL_SOURCE_AUTHORITY_CHANGED");
+        }
+        SourcePosition head=position(connection);
+        if(!head.getPayload().get("gtidSet").equals(after.getPayload().get("gtidSet")))
+            throw new IllegalStateException("MYSQL_DDL_SOURCE_HEAD_CHANGED");
+    }
+
     TableSchema describe(Connection c,String database,String name)throws Exception{
         return describe(c,database,name,sqlMode);
     }
@@ -197,8 +248,9 @@ public final class MysqlCdcSource implements SourceAdapter {
         final boolean observeCommitTime;
         volatile boolean closing,delivering;volatile long lastEvent=System.nanoTime();String gtid,committed,file;
         Instant gtidCommittedAt;
+        SourcePosition checkpoint;
         Capture(SourcePosition captured,Receiver receiver)throws Exception{
-            this.receiver=receiver;Model.Position p=position(captured);committed=p.gtidSet;file=p.file;
+            this.receiver=receiver;checkpoint=captured;Model.Position p=position(captured);committed=p.gtidSet;file=p.file;
             observeCommitTime=selected.isKnownNonGroupWriter()&&originalTimingProfile(config.source);
             client=selected.binlogClient();
             client.setServerId(config.source.serverId);
@@ -244,7 +296,7 @@ public final class MysqlCdcSource implements SourceAdapter {
             tx.id=gtid;tx.streamGeneration=generation;tx.position=position(p);tx.sourceCommittedAt=gtidCommittedAt;
             tx.changes.addAll(changes);tx.validate();delivering=true;
             try{receiver.committed(tx);}finally{lastEvent=System.nanoTime();delivering=false;}
-            committed=next;changes.clear();gtid=null;gtidCommittedAt=null;
+            checkpoint=tx.position;committed=next;changes.clear();gtid=null;gtidCommittedAt=null;
         }
         void accept(Event e)throws Exception{
             EventData data=e.getData();EventHeaderV4 h=e.getHeader();
@@ -261,7 +313,18 @@ public final class MysqlCdcSource implements SourceAdapter {
             else if(data instanceof DeleteRowsEventData){DeleteRowsEventData r=(DeleteRowsEventData)data;TableSchema t=table(r.getTableId());for(Object[] b:r.getRows())row(t,Change.Operation.DELETE,b,r.getIncludedColumns(),null,null);}
             else if(data instanceof UpdateRowsEventData){UpdateRowsEventData r=(UpdateRowsEventData)data;TableSchema t=table(r.getTableId());for(Map.Entry<java.io.Serializable[],java.io.Serializable[]> pair:r.getRows())row(t,Change.Operation.UPDATE,pair.getKey(),r.getIncludedColumnsBeforeUpdate(),pair.getValue(),r.getIncludedColumns());}
             else if(data instanceof XidEventData)commit(h);
-            else if(data instanceof QueryEventData){String query=((QueryEventData)data).getSql().trim();if(query.equalsIgnoreCase("BEGIN"))return;if(query.equalsIgnoreCase("ROLLBACK")){changes.clear();commit(h);}else if(query.equalsIgnoreCase("COMMIT"))commit(h);else throw new PipelineFailure(PipelineFailure.Phase.DDL,new IllegalStateException("DDL_PLAN_REQUIRED"));}
+            else if(data instanceof QueryEventData event){
+                String command=event.getSql().trim();
+                if(command.equalsIgnoreCase("BEGIN"))return;
+                if(command.equalsIgnoreCase("ROLLBACK"))changes.clear();
+                else if(!command.equalsIgnoreCase("COMMIT")){
+                    if(!changes.isEmpty())throw new PipelineFailure(PipelineFailure.Phase.DDL,
+                            new IllegalStateException(MysqlQueryEvidence.FAILURE_CODE));
+                    throw MysqlQueryEvidence.stop(checkpoint,gtid,selected.identity(),file,
+                            h.getNextPosition()-h.getEventLength(),h.getNextPosition(),event.getDatabase(),event.getSql());
+                }
+                commit(h);
+            }
         }
         public void check()throws Exception{Throwable e=failure.get();if(e instanceof Exception)throw (Exception)e;if(e!=null)throw new IllegalStateException("MYSQL_CAPTURE_FAILED",e);if(!client.isConnected()||(!delivering&&System.nanoTime()-lastEvent>java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(config.source.binlogIdleTimeoutMillis)))throw new PipelineFailure(PipelineFailure.Phase.SOURCE_READ,new java.io.IOException("MYSQL_STREAM_IDLE_OR_DISCONNECTED"));}
         public void close()throws Exception{closing=true;receiver.cancelled();client.disconnect();}

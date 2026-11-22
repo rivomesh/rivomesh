@@ -14,7 +14,9 @@ try{
  const chunks=[];
  for await(const chunk of process.stdin)chunks.push(chunk);
  const input=JSON.parse(Buffer.concat(chunks));
- const {console:origin,issuer,clientId,adminToken,viewerToken,providerPassword,providerSubject,clientSecret}=input;
+ const {console:origin,issuer,clientId,adminToken,viewerToken,providerPassword,providerSubject,clientSecret,
+  providerAdminPassword,gateway}=input;
+ const realGateway=gateway==='APISIX';
  assert(origin==='https://console.rivomesh.test:8443'&&issuer==='https://identity.rivomesh.test:8443/realms/rivomesh-oidc-fixture');
  const entryHeader='X-Rivomesh-Fixture-Entry';
  const account='/api/accounts/fixture-viewer/external-identity';
@@ -86,6 +88,20 @@ try{
   return {status:r.status,data:await r.json()};
  })()`);
  const session=(entry='a')=>browserCall('/api/session',entry);
+ async function openOrganizationLogin(){
+  await cdp('Page.navigate',{url:origin+'/'});
+  await poll('document.querySelector("#login-dialog")?.open && !document.querySelector("#login-oidc")?.classList.contains("hidden")',
+   'organization sign-in becomes available');
+  await evaluate('document.querySelector("#login-oidc").focus()');await key('Enter',13);
+ }
+ async function completeProviderLogin(){
+  await poll('document.querySelector("#username") && document.querySelector("#password")','Keycloak login form over trusted TLS');
+  await evaluate('document.querySelector("#username").focus()');await cdp('Input.insertText',{text:'fixture-user'});
+  await evaluate('document.querySelector("#password").focus()');await cdp('Input.insertText',{text:providerPassword});
+  await key('Enter',13);
+  await poll(`location.origin===${quote(origin)}&&location.pathname==='/'&&!document.querySelector("#login-dialog")?.open`,
+   'Keycloak callback returns to shared HTTPS console',45);
+ }
  await cdp('Page.navigate',{url:origin+'/'});
  await poll('document.querySelector("#login-dialog")?.open','secure login challenge');
  await evaluate('document.querySelector("#token").focus()');
@@ -110,10 +126,7 @@ try{
  checks.push('A real browser administrator binds a local Viewer through Controller B with CSRF required');
 
  stage='KEYCLOAK_AUTHORIZATION_CODE_AND_PKCE';
- await cdp('Page.reload');
- await poll('document.querySelector("#login-dialog")?.open && !document.querySelector("#login-oidc")?.classList.contains("hidden")',
-  'organization sign-in becomes available');
- await evaluate('document.querySelector("#login-oidc").focus()');await key('Enter',13);
+ await openOrganizationLogin();
  await poll('document.querySelector("#username") && document.querySelector("#password")','Keycloak login form over trusted TLS');
  assert(await evaluate(`(()=>{
   const uri=new URL(location.href),params=uri.searchParams;
@@ -122,14 +135,12 @@ try{
    &&params.get('scope')==='openid'&&params.get('code_challenge_method')==='S256'
    &&/^[A-Za-z0-9_-]{43}$/.test(params.get('code_challenge'))&&params.has('state')&&params.has('nonce');
  })()`));
- await evaluate('document.querySelector("#username").focus()');await cdp('Input.insertText',{text:'fixture-user'});
- await evaluate('document.querySelector("#password").focus()');await cdp('Input.insertText',{text:providerPassword});
- await key('Enter',13);
- await poll(`location.origin===${quote(origin)}&&location.pathname==='/'&&!document.querySelector("#login-dialog")?.open`,
-  'Keycloak callback returns to shared HTTPS console',45);
- const counts=(await request('/__fixture/oidc-counts')).data;
- assert.equal(counts['a.start.302'],1);
- assert.equal(counts['b.callback.303'],1);
+ await completeProviderLogin();
+ if(!realGateway){
+  const counts=(await request('/__fixture/oidc-counts')).data;
+  assert.equal(counts['a.start.302'],1);
+  assert.equal(counts['b.callback.303'],1);
+ }
  checks.push('Actual Keycloak HTTPS code flow with S256 PKCE starts on Controller A and successfully calls back through Controller B');
 
  stage='COOKIE_AND_LOCAL_TASK_GRANTS';
@@ -152,12 +163,44 @@ try{
  await poll('document.querySelector(".task-card")?.textContent.includes("allowed")','authorized task survives reload');
  checks.push('The signed provider role does not expand local Viewer, task or node grants, and reload keeps a Secure HttpOnly cookie');
 
+ stage='KEYCLOAK_SIGNED_BACKCHANNEL_LOGOUT';
+ const providerOrigin=new URL(issuer).origin;
+ const tokenResponse=await fetch(providerOrigin+'/realms/master/protocol/openid-connect/token',{
+  method:'POST',body:new URLSearchParams({grant_type:'password',client_id:'admin-cli',
+   username:'fixture-admin',password:providerAdminPassword})
+ });
+ diagnosis={status:tokenResponse.status};
+ assert.equal(tokenResponse.status,200);
+ const {access_token:providerAdminToken}=await tokenResponse.json();
+ const providerLogout=await fetch(providerOrigin+'/admin/realms/'+new URL(issuer).pathname.split('/').at(-1)
+  +'/users/'+encodeURIComponent(providerSubject)+'/logout',{method:'POST',headers:auth(providerAdminToken)});
+ diagnosis={status:providerLogout.status};
+ assert.equal(providerLogout.status,204);
+ await waitFor(async()=>{
+  if(realGateway)return (await request('/api/session','b',{headers:{Cookie:signed.name+'='+signed.value}})).status===401;
+  const {data}=await request('/__fixture/oidc-counts');
+  diagnosis={succeeded:data['a.logout.200']||0,denied:data['a.logout.400']||0,unavailable:data['a.logout.503']||0};
+  return diagnosis.succeeded===1;
+ },'Keycloak submits a signed backchannel logout over trusted TLS',45);
+ for(const entry of ['a','b']){
+  assert.equal((await request('/api/session',entry,{headers:{Cookie:signed.name+'='+signed.value}})).status,401);
+  assert.equal((await request('/api/session',entry,{headers:auth(viewerToken)})).data.role,'VIEWER');
+ }
+ checks.push('Keycloak backchannel logout invalidates the linked browser cookie on both Controllers and leaves the local bearer valid');
+ stage='NEW_PROVIDER_SESSION';
+ await openOrganizationLogin();
+ await completeProviderLogin();
+ for(const entry of ['a','b'])assert.equal((await session(entry)).data.id,'fixture-viewer');
+ const {cookies:afterLogout}=await cdp('Network.getCookies',{urls:[origin]});
+ const renewed=afterLogout.find(cookie=>cookie.name==='__Host-rivomesh-session');
+ assert(renewed&&renewed.value!==signed.value);
+
  stage='CROSS_ENTRY_REVOKE_AND_ACTIVE_IDP_SESSION';
  const latest=await admin('/api/accounts','a');
  const revoked=await admin(account,'b','DELETE',{expectedRevision:latest.revision});
  assert(!revoked.users.find(user=>user.id==='fixture-viewer').externalIdentity);
  for(const entry of ['a','b']){
-  assert.equal((await request('/api/session',entry,{headers:{Cookie:signed.name+'='+signed.value}})).status,401);
+  assert.equal((await request('/api/session',entry,{headers:{Cookie:renewed.name+'='+renewed.value}})).status,401);
   assert.equal((await session(entry)).status,401);
  }
  await cdp('Page.reload');
@@ -166,16 +209,21 @@ try{
  await evaluate('document.querySelector("#login-oidc").focus()');await key('Enter',13);
  await poll(`location.origin===${quote(origin)}&&location.pathname==='/auth/oidc/callback'
   &&document.body.textContent.includes('OIDC_LOGIN_DENIED')`,'unbound active provider identity is denied',45);
- const denied=(await request('/__fixture/oidc-counts')).data;
- assert.equal(denied['a.start.302'],2);
- assert.equal(denied['b.callback.401'],1);
+ if(!realGateway){
+  const denied=(await request('/__fixture/oidc-counts')).data;
+  assert.equal(denied['a.start.302'],3);
+  assert.equal(denied['b.callback.303'],2);
+  assert.equal(denied['b.callback.401'],1);
+ }
  assert.equal((await request('/api/session','a',{headers:auth(viewerToken)})).data.role,'VIEWER');
  checks.push('Revoking the binding through Controller B invalidates both browser routes and denies the still-authenticated Keycloak subject');
 
  stage='AUDIT_REDACTION';
  const audit=JSON.stringify(await admin('/api/audit/export?limit=1000','b'));
- for(const label of ['ACCOUNT_EXTERNAL_BIND','ACCOUNT_EXTERNAL_REVOKE','GET_OIDC_CALLBACK'])assert(audit.includes(label));
- for(const secret of [adminToken,viewerToken,clientSecret,providerPassword,providerSubject,signed.value])assert(!audit.includes(secret));
+ for(const label of ['ACCOUNT_EXTERNAL_BIND','ACCOUNT_EXTERNAL_REVOKE','GET_OIDC_CALLBACK','POST_OIDC_BACKCHANNEL_LOGOUT'])
+  assert(audit.includes(label));
+ for(const secret of [adminToken,viewerToken,clientSecret,providerPassword,providerSubject,providerAdminPassword,
+  providerAdminToken,signed.value,renewed.value])assert(!audit.includes(secret));
  assert(!/code=|code_verifier=|access_token|id_token/i.test(audit));
  checks.push('The authorized audit export records the binding, callback and revocation without the fixture credentials or callback code');
  console.log(JSON.stringify({status:'PASS',browser:version,checks}));

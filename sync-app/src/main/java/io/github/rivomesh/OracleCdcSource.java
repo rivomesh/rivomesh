@@ -4,6 +4,7 @@ import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcJournal;
+import io.github.rivomesh.cdc.OracleDdlEvidence;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceTransaction;
@@ -32,6 +33,7 @@ final class OracleCdcSource implements SourceAdapter {
     private final String generation,pdbIncarnation;
     private final int maxTransactionRows;
     private final OracleSourceProbe.Authority authority;
+    private final BigInteger dictionaryStart;
     private final Map<String,TableSchema> tables=new LinkedHashMap<>();
     private SourcePosition snapshot;
 
@@ -47,15 +49,17 @@ final class OracleCdcSource implements SourceAdapter {
             throw new IllegalArgumentException("ORACLE_SINGLE_PRIMARY_REQUIRED");
         if(source.expectedVersion!=null&&!source.expectedVersion.matches("23\\.26(?:\\.[0-9]+\\.[0-9]+\\.[0-9]+)?"))
             throw new IllegalArgumentException("SOURCE_VERSION_PROFILE_INVALID");
+        if(options.archiveDictionaryStartScn!=null&&!options.archiveDictionaryStartScn.matches("[1-9][0-9]{0,19}"))
+            throw new IllegalArgumentException("ORACLE_ARCHIVE_DICTIONARY_SCN_INVALID");
         Set<String> owners=new TreeSet<>();
         for(String table:OracleSourceProbe.selectedTables(options.tables))owners.add(table.substring(0,table.indexOf('.')));
         if(!owners.equals(new TreeSet<>(pipeline.databases)))throw new IllegalArgumentException("ORACLE_SOURCE_SCOPE_MISMATCH");
         for(PipelineConfig.Target target:pipeline.targets){
             if(target==null||target.product==null)continue;
             TargetProduct product=target.product;
-            if(product!=TargetProduct.POSTGRESQL&&product!=TargetProduct.MYSQL
-                    &&product!=TargetProduct.CLICKHOUSE&&product!=TargetProduct.KINGBASE
-                    &&product!=TargetProduct.DM&&product!=TargetProduct.DORIS
+            if(product!=TargetProduct.POSTGRESQL&&product!=TargetProduct.MYSQL&&product!=TargetProduct.OCEANBASE
+                    &&product!=TargetProduct.CLICKHOUSE&&product!=TargetProduct.KINGBASE&&product!=TargetProduct.GAUSS
+                    &&product!=TargetProduct.DM&&product!=TargetProduct.DORIS&&product!=TargetProduct.GBASE_8C
                     &&product!=TargetProduct.HIVE&&!product.messaging())
                 throw new IllegalArgumentException("ORACLE_SOURCE_TARGET_PROFILE_UNAVAILABLE");
         }
@@ -72,10 +76,13 @@ final class OracleCdcSource implements SourceAdapter {
         options=config.oracle;
         this.generation=generation;
         maxTransactionRows=pipeline.maxTransactionRows;
+        dictionaryStart=options.archiveDictionaryStartScn==null?null:OracleArchiveWindow.scn(options.archiveDictionaryStartScn);
         try(Connection root=options.root.connect();Connection pdb=options.pdb.connect()){
             authority=OracleSourceProbe.authority(root,config.database);
             OracleSourceProbe.verifyPdb(pdb,config.database,authority);
             pdbIncarnation=pdbIncarnation(root,authority.containerId);
+            if(dictionaryStart!=null&&dictionaryStart.compareTo(OracleArchiveWindow.scn(authority.resetlogsScn))<0)
+                throw invalid("ORACLE_ARCHIVE_DICTIONARY_INCARNATION_CHANGED");
             if(config.expectedVersion!=null&&!config.expectedVersion.equals("23.26")
                     &&!config.expectedVersion.equals(authority.version))throw invalid("ORACLE_SOURCE_VERSION_UNSUPPORTED");
             OracleArchiveWindow.latestEnd(root,authority.resetlogsScn);
@@ -97,6 +104,24 @@ final class OracleCdcSource implements SourceAdapter {
             }
             return new ArrayList<>(tables.values());
         }
+    }
+
+    List<TableSchema> discoverForReplay(JdbcJournal journal,List<TableSchema> history)throws Exception{
+        if(dictionaryStart==null||history.size()!=options.tables.size())return discover();
+        var historical=new LinkedHashMap<String,TableSchema>();
+        for(var table:history){
+            String qualified=table.database+"."+table.name;
+            if(!options.tables.contains(qualified)||!"ORACLE".equals(table.sourceEngine))
+                throw invalid("ORACLE_ARCHIVE_HISTORICAL_SCOPE_CHANGED");
+            var retained=journal.snapshot("source",table.id);
+            if(retained==null||!"COMPLETE".equals(retained.state))return discover();
+            scn(retained.baseline);
+            historical.put(qualified,table);
+        }
+        if(historical.size()!=options.tables.size())throw invalid("ORACLE_ARCHIVE_HISTORICAL_SCOPE_CHANGED");
+        tables.clear();
+        tables.putAll(historical);
+        return new ArrayList<>(tables.values());
     }
 
     private static void requireSupplementalImages(Connection pdb,TableSchema table)throws Exception{
@@ -172,6 +197,10 @@ final class OracleCdcSource implements SourceAdapter {
         Map<String,String> fields=new LinkedHashMap<>(point.getPayload());
         fields.put("archiveStartScn",start.toString());
         fields.put("pdbIncarnation",pdbIncarnation);
+        if(dictionaryStart!=null){
+            if(dictionaryStart.compareTo(start)>0)throw invalid("ORACLE_ARCHIVE_DICTIONARY_AFTER_FLOOR");
+            fields.put("archiveDictionaryStartScn",dictionaryStart.toString());
+        }
         return new SourcePosition(1,type(),config.clusterId,fields);
     }
 
@@ -182,6 +211,8 @@ final class OracleCdcSource implements SourceAdapter {
         if(!authority.databaseId.equals(fields.get("databaseId"))||!authority.resetlogsScn.equals(fields.get("resetlogsScn"))
                 ||!authority.pdbGuid.equals(fields.get("pdbGuid"))||!authority.pdbUid.equals(fields.get("pdbUid"))
                 ||!pdbIncarnation.equals(fields.get("pdbIncarnation")))throw invalid("ORACLE_SOURCE_AUTHORITY_CHANGED");
+        if(!java.util.Objects.equals(options.archiveDictionaryStartScn,fields.get("archiveDictionaryStartScn")))
+            throw invalid("ORACLE_ARCHIVE_DICTIONARY_SCN_CHANGED");
         BigInteger value=OracleArchiveWindow.scn(fields.get("scn"));
         if(floor(point).compareTo(value)>0)throw invalid("ORACLE_POSITION_FLOOR_INVALID");
         return value;
@@ -189,6 +220,59 @@ final class OracleCdcSource implements SourceAdapter {
 
     private BigInteger floor(SourcePosition point){
         return OracleArchiveWindow.scn(point.getPayload().get("archiveStartScn"));
+    }
+
+    Map<String,Object> reviewBlockedArchive(SourcePosition checkpoint,List<TableSchema> history,OracleDdlEvidence event)
+            throws Exception{
+        verifyArchivedCut(checkpoint,event);
+        BigInteger after=scn(checkpoint);
+        BigInteger end=OracleArchiveWindow.scn(event.archiveEndScnExclusive());
+        Map<String,TableSchema> recorded=new LinkedHashMap<>();
+        for(var table:history)recorded.put(table.database+"."+table.name,table);
+        try(Connection root=options.root.connect()){
+            BigInteger now=OracleArchiveWindow.scn(current(root).currentScn);
+            var range=coverage(root,floor(checkpoint),end,now,true);
+            return OracleArchiveRead.inspectBlockedDdl(root,config.database,range,recorded,checkpoint,after,generation,event);
+        }
+    }
+
+    OracleColumnTransition reviewColumnTransition(SourcePosition checkpoint,List<TableSchema> history,OracleDdlEvidence event)
+            throws Exception{
+        verifyArchivedCut(checkpoint,event);
+        BigInteger originalEnd=OracleArchiveWindow.scn(event.archiveEndScnExclusive());
+        Map<String,TableSchema> recorded=new LinkedHashMap<>();
+        for(var table:history)recorded.put(table.database+"."+table.name,table);
+        OracleArchiveRead.ReviewedAddition archived;
+        try(Connection root=options.root.connect()){
+            BigInteger now=OracleArchiveWindow.scn(current(root).currentScn);
+            var prefix=coverage(root,floor(checkpoint),originalEnd,now,true);
+            archived=OracleArchiveRead.requireDrainedDdlPrefix(root,config.database,prefix,recorded,checkpoint,
+                    scn(checkpoint),generation,event);
+        }
+        if(archived==null)throw invalid("ORACLE_DDL_OPERATION_REQUIRES_PLAN");
+        var addition=archived.column();
+        String owner=addition.owner(),table=addition.table(),column=addition.column();
+        var transition=OracleColumnTransition.compare(history,discover(),positionAt(archived.resumeScn(),floor(checkpoint)),addition);
+        try(Connection pdb=options.pdb.connect()){
+            OracleSourceProbe.verifyPdb(pdb,config.database,authority);
+            try(var query=pdb.prepareStatement("SELECT default_length,identity_column FROM all_tab_cols WHERE owner=? AND table_name=? AND column_name=?")){
+                query.setQueryTimeout(20);
+                query.setString(1,owner);
+                query.setString(2,table);
+                query.setString(3,column);
+                try(var row=query.executeQuery()){
+                    if(!row.next()||row.getObject(1)!=null||!"NO".equals(row.getString(2))||row.next())
+                        throw invalid("ORACLE_DDL_COLUMN_LAYOUT_CHANGED");
+                }
+            }
+        }
+        return transition;
+    }
+
+    private void verifyArchivedCut(SourcePosition checkpoint,OracleDdlEvidence event){
+        if(!event.checkpointSha256().equals(Codec.sha256(Codec.encode(checkpoint)))
+                ||!event.archiveStartScn().equals(floor(checkpoint).toString()))
+            throw invalid("ORACLE_DDL_REVIEW_ORIGINAL_EVENT_CHANGED");
     }
 
     @Override public void validateFailover(SourcePosition captured,List<SourcePosition> dependencies)throws Exception{
@@ -285,10 +369,18 @@ final class OracleCdcSource implements SourceAdapter {
     private OracleArchiveWindow.Coverage coverage(Connection root,BigInteger start,BigInteger end,
                                                    BigInteger now,boolean files)throws Exception{
         OracleArchiveWindow window=new OracleArchiveWindow();
-        window.startScn=start.toString();
+        if(dictionaryStart!=null&&dictionaryStart.compareTo(start)>0)
+            throw invalid("ORACLE_ARCHIVE_DICTIONARY_AFTER_FLOOR");
+        window.startScn=(dictionaryStart==null?start:dictionaryStart).toString();
         window.endScnExclusive=end.toString();
         window.decodeCommitted=files;
-        return window.inspect(root,authority.resetlogsScn,now.toString());
+        var covered=window.inspect(root,authority.resetlogsScn,now.toString());
+        if(dictionaryStart==null)return covered;
+        var range=new OracleArchiveWindow.Coverage(start,end);
+        range.summary.putAll(covered.summary);
+        range.files.addAll(covered.files);
+        range.dictionaryTracking=true;
+        return range;
     }
 
     @Override public Stream stream(SourcePosition captured,Receiver receiver){
@@ -314,17 +406,25 @@ final class OracleCdcSource implements SourceAdapter {
 
         void read(){
             try{
-                while(!closing){
-                    poll();
-                    Thread.sleep(options.archivePollMillis);
+                if(dictionaryStart==null)pollLoop(null,null);
+                else try(Connection root=options.root.connect();var session=new OracleArchiveRead.TrackedSession(root)){
+                    pollLoop(root,session);
                 }
             }catch(Throwable e){
                 if(!closing)failure.compareAndSet(null,e);
             }
         }
 
-        void poll()throws Exception{
-            try(Connection root=options.root.connect()){
+        void pollLoop(Connection tracked,OracleArchiveRead.TrackedSession session)throws Exception{
+            while(!closing){
+                if(tracked==null)try(Connection root=options.root.connect()){poll(root,null);}
+                else poll(tracked,session);
+                Thread.sleep(options.archivePollMillis);
+            }
+        }
+
+        void poll(Connection root,OracleArchiveRead.TrackedSession session)throws Exception{
+            try{
                 OracleSourceProbe.Authority observed=current(root);
                 BigInteger now=OracleArchiveWindow.scn(observed.currentScn);
                 BigInteger previous=scn(durable),start=floor(durable);
@@ -334,7 +434,13 @@ final class OracleCdcSource implements SourceAdapter {
                 BigInteger closed=end.subtract(BigInteger.ONE);
                 if(closed.compareTo(previous)<=0)return;
                 OracleArchiveWindow.Coverage range=coverage(root,start,end,now,true);
-                OracleArchiveRead.visit(root,config.database,range,tables,durable,previous,generation,maxTransactionRows,this::persist);
+                try{
+                    OracleArchiveRead.visit(root,config.database,range,tables,durable,previous,generation,maxTransactionRows,session,this::persist);
+                }catch(IllegalStateException blocked){
+                    if(dictionaryStart!=null&&OracleArchiveRead.failedDdl(blocked)!=null)
+                        receiver.awaitAcknowledged(durable);
+                    throw blocked;
+                }
                 BigInteger nextStart=start;
                 if(closed.compareTo(pending.observed)>=0){
                     nextStart=start.max(pending.floor);

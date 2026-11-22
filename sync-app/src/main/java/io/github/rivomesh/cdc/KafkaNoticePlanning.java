@@ -5,12 +5,13 @@ import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.KafkaRecoveryReview.Observation;
 import io.github.rivomesh.cdc.KafkaRecoveryReview.OriginalFailure;
 import io.github.rivomesh.recovery.FailureEvidence;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** Metadata-only notice planning. Inputs carrying authority come from the authenticated control store. */
+/** Inputs carrying authority come from the authenticated control store. */
 public final class KafkaNoticePlanning {
     public record TaskScope(String taskId,String ownerNodeId,String ownerDirectoryId,String configurationVersion,
                             String revision) {
@@ -60,8 +61,29 @@ public final class KafkaNoticePlanning {
 
     public record Prepared(TaskScope task,Administrator administrator,String predecessorRequestId,String predecessorActorId,
                            String predecessorReceiptSha256,TopicReservation controlTopic,FailedTransaction failure,
-                           String noticeId,String payloadSha256,@JsonInclude(JsonInclude.Include.NON_NULL) CatalogIdentity catalogIdentity) {
+                           String noticeId,String payloadSha256,@JsonInclude(JsonInclude.Include.NON_NULL) CatalogIdentity catalogIdentity,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) TerminalApproval terminal) {
+        public Prepared(TaskScope task,Administrator administrator,String predecessorRequestId,String predecessorActorId,
+                        String predecessorReceiptSha256,TopicReservation controlTopic,FailedTransaction failure,
+                        String noticeId,String payloadSha256,CatalogIdentity catalogIdentity){
+            this(task,administrator,predecessorRequestId,predecessorActorId,predecessorReceiptSha256,controlTopic,failure,
+                    noticeId,payloadSha256,catalogIdentity,null);
+        }
         public String approvalSha256(){return Codec.sha256(Codec.encode(this));}
+        public String skipReason(){return terminal==null?null:terminal.reason();}
+    }
+
+    public record TerminalApproval(String reason,String predecessorObservedAt) {
+        public TerminalApproval {
+            if(!validSkipReason(reason)||predecessorObservedAt==null||predecessorObservedAt.length()>40)
+                throw rejected("KAFKA_NOTICE_TERMINAL_APPROVAL_INVALID");
+            Instant.parse(predecessorObservedAt);
+        }
+    }
+
+    public static boolean validSkipReason(String reason){
+        return reason!=null&&reason.trim().length()>=8&&reason.length()<=512
+                &&reason.codePoints().noneMatch(Character::isISOControl);
     }
 
     @FunctionalInterface
@@ -72,10 +94,15 @@ public final class KafkaNoticePlanning {
         void commit(CommitAction action)throws Exception;
     }
 
-    public record DispatchReceipt(String noticeId,String targetId,String topicId,long nativeOffset,String payloadSha256){
+    public record DispatchReceipt(String noticeId,String targetId,String topicId,long nativeOffset,String payloadSha256,
+                                  @JsonInclude(JsonInclude.Include.NON_NULL) String skippedSequence){
+        public DispatchReceipt(String noticeId,String targetId,String topicId,long nativeOffset,String payloadSha256){
+            this(noticeId,targetId,topicId,nativeOffset,payloadSha256,null);
+        }
         public DispatchReceipt {
             if(!FailureEvidence.hash(noticeId)||!id(targetId)||topicId==null||!topicId.matches("[A-Za-z0-9_-]{22}")
-                    ||nativeOffset<0||!FailureEvidence.hash(payloadSha256))
+                    ||nativeOffset<0||!FailureEvidence.hash(payloadSha256)
+                    ||skippedSequence!=null&&!skippedSequence.matches("[1-9][0-9]{0,18}"))
                 throw rejected("KAFKA_NOTICE_RECEIPT_INVALID");
         }
     }
@@ -83,7 +110,48 @@ public final class KafkaNoticePlanning {
     /** Runs only for an authenticated durable request, with the exact approval and a live authority fence. */
     public static DispatchReceipt dispatch(PipelineConfig config,Prepared prepared,List<String> endpoints,String username,String password,
                                            DispatchFence fence)throws Exception{
-        if(prepared==null||fence==null||!config.pipelineId.equals(prepared.task().taskId())||!config.kafkaHistoryFromFirstSend)
+        if(fence==null)throw rejected("KAFKA_NOTICE_APPROVAL_CHANGED");
+        var target=dispatchTarget(config,prepared);
+        var plan=nativePlan(prepared);
+        KafkaRecoveryNotice.Authority authority=new KafkaRecoveryNotice.Authority(){
+            @Override public void verify()throws Exception{fence.verify();}
+            @Override public void commit(CommitAction action)throws Exception{fence.commit(action);}
+        };
+        try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
+            journal.verifyIdentity(config.fingerprint(),config.subscribers());
+            var ledger=new JdbcKafkaNoticeLedger(journal);
+            if(!plan.equals(ledger.prepare(target.id,plan.failure().errorGeneration(),plan.topic(),
+                    plan.precedingReceiptSha256(),plan.terminalApprovalSha256(),authority)))
+                throw rejected("KAFKA_NOTICE_FAILURE_CHANGED");
+            if(prepared.terminal()!=null)KafkaTerminalSkip.prepare(config,target,journal,prepared,plan,authority);
+            ledger.provision();
+            var broker=KafkaNoticeBroker.physicallyAddressed(target,endpoints,username,password);
+            var receipt=new KafkaRecoveryNotice(ledger,broker).publish(plan,plan.hash(),authority);
+            if(receipt!=null&&prepared.terminal()!=null)
+                KafkaTerminalSkip.complete(config,target,journal,prepared,plan,receipt,authority);
+            return receipt==null?null:receipt(prepared,receipt);
+        }
+    }
+
+    /** Rechecks the exact committed record if the journal commit preceded a lost command reply. */
+    public static DispatchReceipt completedTerminal(PipelineConfig config,Prepared prepared,DispatchFence fence)throws Exception{
+        if(prepared.terminal()==null)return null;
+        var target=dispatchTarget(config,prepared);
+        try(var journal=new JdbcJournal(config.existingJournalSettings())){
+            journal.verifyIdentity(config.fingerprint(),config.subscribers());
+            var receipt=KafkaTerminalSkip.completed(config,target,journal,nativePlan(prepared));
+            fence.verify();
+            return receipt==null?null:receipt(prepared,receipt);
+        }
+    }
+
+    private static DispatchReceipt receipt(Prepared prepared,KafkaRecoveryNotice.Receipt receipt){
+        return new DispatchReceipt(receipt.noticeId(),prepared.failure().targetId(),receipt.topic().topicId(),
+                receipt.offset(),receipt.payloadSha256(),prepared.terminal()==null?null:prepared.failure().failedSequence());
+    }
+
+    private static PipelineConfig.Target dispatchTarget(PipelineConfig config,Prepared prepared){
+        if(prepared==null||!config.pipelineId.equals(prepared.task().taskId())||!config.kafkaHistoryFromFirstSend)
             throw rejected("KAFKA_NOTICE_APPROVAL_CHANGED");
         var failure=prepared.failure();
         var control=prepared.controlTopic();
@@ -92,25 +160,29 @@ public final class KafkaNoticePlanning {
         var fixed=target.messaging.physicalTopic;
         if(fixed==null||!fixed.clusterSha256().equals(control.kafkaClusterSha256())||fixed.topicId().equals(control.topicId()))
             throw rejected("KAFKA_NOTICE_PHYSICAL_HISTORY_CHANGED");
-        var topic=new KafkaRecoveryNotice.Topic(control.topicName(),control.kafkaClusterSha256(),control.topicId());
-        KafkaRecoveryNotice.Authority authority=new KafkaRecoveryNotice.Authority(){
-            @Override public void verify()throws Exception{fence.verify();}
-            @Override public void commit(CommitAction action)throws Exception{fence.commit(action);}
-        };
-        try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
-            journal.verifyIdentity(config.fingerprint(),config.subscribers());
-            var ledger=new JdbcKafkaNoticeLedger(journal);
-            var plan=ledger.prepare(target.id,Long.parseLong(failure.errorGeneration()),topic,prepared.predecessorReceiptSha256(),authority);
-            if(!prepared.noticeId().equals(plan.id())||!prepared.payloadSha256().equals(plan.payloadSha256())
-                    ||!failure.journalGeneration().equals(plan.failure().generation())
-                    ||!failure.contentSha256().equals(plan.failure().contentSha256())
-                    ||!failure.epoch().equals(Long.toString(plan.failure().epoch())))
-                throw rejected("KAFKA_NOTICE_FAILURE_CHANGED");
-            ledger.provision();
-            var broker=KafkaNoticeBroker.physicallyAddressed(target,endpoints,username,password);
-            var receipt=new KafkaRecoveryNotice(ledger,broker).publish(plan,plan.hash(),authority);
-            return receipt==null?null:new DispatchReceipt(receipt.noticeId(),target.id,topic.topicId(),receipt.offset(),receipt.payloadSha256());
-        }
+        if(prepared.terminal()!=null)KafkaTerminalSkip.requireRoute(config,target,topic(control));
+        return target;
+    }
+
+    private static KafkaRecoveryNotice.Topic topic(TopicReservation control){
+        return new KafkaRecoveryNotice.Topic(control.topicName(),control.kafkaClusterSha256(),control.topicId());
+    }
+
+    private static KafkaRecoveryNotice.Plan nativePlan(Prepared prepared){
+        var failure=prepared.failure();
+        var nativeFailure=new KafkaRecoveryNotice.Failure(prepared.task().taskId(),failure.targetId(),failure.journalGeneration(),
+                Long.parseLong(failure.epoch()),Long.parseLong(failure.errorGeneration()),Long.parseLong(failure.failedSequence()),
+                failure.contentSha256());
+        var plan=new KafkaRecoveryNotice.Plan(nativeFailure,topic(prepared.controlTopic()),prepared.predecessorReceiptSha256(),
+                terminalDigest(prepared.task(),prepared.administrator(),prepared.controlTopic(),prepared.terminal()));
+        if(!prepared.noticeId().equals(plan.id())||!prepared.payloadSha256().equals(plan.payloadSha256())
+                ||Long.parseLong(failure.acknowledgedSequence())!=plan.failure().sequence()-1)
+            throw rejected("KAFKA_NOTICE_FAILURE_CHANGED");
+        return plan;
+    }
+
+    private static String terminalDigest(TaskScope task,Administrator administrator,TopicReservation reservation,TerminalApproval terminal){
+        return terminal==null?null:Codec.sha256(Codec.encode(List.of(task,administrator,reservation,terminal)));
     }
 
     interface NativeReads {
@@ -122,7 +194,12 @@ public final class KafkaNoticePlanning {
 
     public static Prepared inspect(PipelineConfig config,TaskScope task,Administrator administrator,Predecessor predecessor,
                                    TopicReservation reservation)throws Exception{
-        return inspect(config,task,administrator,predecessor,reservation,new NativeReads(){
+        return inspect(config,task,administrator,predecessor,reservation,(String)null);
+    }
+
+    public static Prepared inspect(PipelineConfig config,TaskScope task,Administrator administrator,Predecessor predecessor,
+                                   TopicReservation reservation,String skipReason)throws Exception{
+        return inspect(config,task,administrator,predecessor,reservation,skipReason,new NativeReads(){
             @Override public Observation inspectPredecessor(PipelineConfig cfg,String target,long generation)throws Exception{
                 return KafkaRecoveryReview.inspect(cfg,target,generation);
             }
@@ -134,6 +211,11 @@ public final class KafkaNoticePlanning {
 
     static Prepared inspect(PipelineConfig config,TaskScope task,Administrator administrator,Predecessor predecessor,
                             TopicReservation reservation,NativeReads reads)throws Exception{
+        return inspect(config,task,administrator,predecessor,reservation,null,reads);
+    }
+
+    private static Prepared inspect(PipelineConfig config,TaskScope task,Administrator administrator,Predecessor predecessor,
+                                    TopicReservation reservation,String skipReason,NativeReads reads)throws Exception{
         Objects.requireNonNull(administrator);
         requireScope(config,task,predecessor,reservation);
         Observation observation=predecessor.observation();
@@ -152,27 +234,34 @@ public final class KafkaNoticePlanning {
         if(!namespaces.equals(new HashSet<>(target.mappings.values())))throw rejected("KAFKA_NOTICE_PREDECESSOR_CHANGED");
 
         long errorGeneration=Long.parseLong(observation.errorGeneration());
-        KafkaRecoveryNotice.Topic topic=new KafkaRecoveryNotice.Topic(reservation.topicName(),reservation.kafkaClusterSha256(),reservation.topicId());
+        KafkaRecoveryNotice.Topic topic=topic(reservation);
+        TerminalApproval terminal=skipReason==null?null:new TerminalApproval(skipReason,observation.observedAt());
+        if(terminal!=null){
+            KafkaTerminalSkip.requireRoute(config,target,topic);
+            if(!"REJECTED_BEFORE_SEND".equals(observation.deliveryAttempt()))
+                throw rejected("KAFKA_NOTICE_PRE_SEND_REJECTION_REQUIRED");
+        }
+        String approval=terminalDigest(task,administrator,reservation,terminal);
         String predecessorDigest=predecessor.digest();
         KafkaRecoveryNotice.Plan plan;
         CatalogIdentity identity;
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());
             JdbcKafkaNoticeLedger ledger=new JdbcKafkaNoticeLedger(journal);
-            plan=ledger.prepare(target.id,errorGeneration,topic,predecessorDigest,()->{});
+            plan=ledger.prepare(target.id,errorGeneration,topic,predecessorDigest,approval,()->{});
             requireFailure(plan.failure(),observation);
             Observation fresh=reads.inspectPredecessor(config,target.id,errorGeneration);
             if(!samePredecessor(observation,fresh))throw rejected("KAFKA_NOTICE_PREDECESSOR_CHANGED");
             String controlIdentity=reads.inspectControlTopic(target,plan);
             identity=new CatalogIdentity(fresh.observedTopicIdentitySha256(),controlIdentity);
-            if(!plan.equals(ledger.prepare(target.id,errorGeneration,topic,predecessorDigest,()->{})))
+            if(!plan.equals(ledger.prepare(target.id,errorGeneration,topic,predecessorDigest,approval,()->{})))
                 throw rejected("KAFKA_NOTICE_FAILURE_CHANGED");
         }
         FailedTransaction failure=new FailedTransaction(target.id,original.journalGeneration(),observation.epoch(),
                 observation.errorGeneration(),observation.acknowledgedSequence(),observation.failedSequence(),
                 original.contentSha256());
         return new Prepared(task,administrator,predecessor.requestId(),predecessor.actorId(),predecessorDigest,
-                reservation,failure,plan.id(),plan.payloadSha256(),identity);
+                reservation,failure,plan.id(),plan.payloadSha256(),identity,terminal);
     }
 
     /** Both prepared snapshots must come from management, including a fresh owner-side inspection. */
@@ -208,6 +297,7 @@ public final class KafkaNoticePlanning {
                 &&before.acknowledgedSequence().equals(fresh.acknowledgedSequence())
                 &&before.failedSequence().equals(fresh.failedSequence())
                 &&before.originalFailure().equals(fresh.originalFailure())
+                &&Objects.equals(before.deliveryAttempt(),fresh.deliveryAttempt())
                 &&before.observedTopicIdentitySha256().equals(fresh.observedTopicIdentitySha256())
                 &&before.nativeReceipts().equals(fresh.nativeReceipts());
     }

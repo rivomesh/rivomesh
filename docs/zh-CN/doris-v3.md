@@ -6,7 +6,7 @@ English：[Doris V3](../en/doris-v3.md)。配置：[doris-v3.yml](../../config/d
 
 已实现原生 MySQL 协议建表/元数据与 HTTP Stream Load 写入，独立原生恢复及真实 MySQL＋PostgreSQL 联合故障链路均已通过，见[归档证据](../verification/README.md)。首批环境为官方 `apache/doris:all-in-one-4.1.3` ARM64 镜像，内部报告 `doris-4.1.3-rc02-7126cf65d96`。这不是全部 Doris 版本、集群或生产性能验收。
 
-Doris 是分析物化目标。关系库事务目标仍使用自身事务/断点协议，Doris 不进入普通 MySQL JDBC Sink，也不作为外部 Journal。源仍为 MySQL，支持多 database 显式映射和同源多目标。
+Doris 是分析物化目标。关系库事务目标仍使用自身事务/断点协议，Doris 不进入普通 MySQL JDBC Sink，也不作为外部 Journal。实测源包括 MySQL、PostgreSQL 和 Oracle。各档案均使用显式命名空间映射，并可同时投递其他目标。
 
 ## 数据布局与一致性
 
@@ -84,3 +84,13 @@ Sources: [Doris prepared statements](https://doris.apache.org/docs/4.x/key-featu
 ARM64 夹具使用 MySQL 8.4.13、PostgreSQL 17.12 和 Doris 4.1.3 单容器镜像。Doris 停机期间 PostgreSQL 继续推进，Doris 保留原确认位点和精确回执。Doris 与 Worker 重启后，仍可从同一批 Doris 元数据 Tablet 读回原回执和后续回执。PostgreSQL 约束错误修复后，单独重放该订阅不会改变 Doris 回执。夹具也验证 Doris 视图丢失时仅暂停该订阅，并将其暂停隔离标记为未确认。
 
 构建 Java 21 发布包和测试类后，运行 `RIVOMESH_TEST_PREBUILT=1 bash tests/doris-pipeline-run.sh`。夹具使用临时数据库，停机和启动沿用原 Doris 数据卷。本场景覆盖单 FE 和单 BE 的连接器行为，多节点故障切换需单独验收。[Doris 单容器测试镜像](https://doris.apache.org/community/developer-guide/all-in-one-image/) · [验收记录](../verification/README.md)
+
+### 三个 BE 副本
+
+Doris 4.1.3 实库夹具使用一个 FE、三个分别挂载持久卷的 BE 进程以及 `doris.replicas: 3`。两个 BE 在线时可确认新批次。只剩一个 BE 时 Doris 保留最后回执并以 `DORIS_LOAD_REJECTED` 暂停，PostgreSQL 订阅继续。原 BE 返回后，在管理界面恢复 Doris 订阅，或向命令行 `resume` 传入当前错误代次。积压 WAL 从原回执接续。全部恢复后，三个原副本的每个 tablet 都达到同一版本。
+
+保持 BE 注册地址与原数据卷配对。夹具使用固定写入 BE，验证其余 BE 故障。另有实库演练强杀单 FE，确认 SQL 同级订阅继续，再用原元数据卷和原地址启动新的 FE 容器。同一 Worker 核对原回执后自动补齐积压。独立三 FE、三 BE 夹具已验证 FE 选主和 Stream Load 写入节点切换。夹具将稳定 SQL 入口切到当选 FE，并将稳定 Stream Load 入口切到可用 BE。Rivomesh 重连后沿用原回执补投积压，入口路由由部署环境提供。生产 TLS、跨主机存储及容量仍需部署验收。[FE 与写入入口证据](../verification/README.md#doris-fe-election-and-load-coordinator-replacement)[FE 替换证据](../verification/README.md#doris-fe-replacement-on-original-metadata)[Doris 多数派写入](https://doris.apache.org/docs/4.x/data-operate/import/load-best-practices/load-high-availability/) · [实库验收](../verification/README.md#doris-three-backend-majority-and-original-replica-recovery)
+
+### Stream Load HTTPS 入口
+
+Doris 4.1.3 实测通过 Apache APISIX 3.19.0 终止 TLS 后接收 Stream Load 请求。将 `doris.loadUrl` 指向 HTTPS 入口，并在 Controller 和 Worker 信任库安装签发 CA。实库夹具在建表前验证 CA 和主机名拒绝，核对全量及增量的 HTTPS 请求，并在 Worker 强杀后保留原 WAL 槽和快照。验收覆盖 Worker 到网关，网关到 BE 使用私有 HTTP 路由。FE SQL 和集群内部链路需分别验收。 [实库夹具](../verification/README.md#doris-stream-load-through-a-tls-gateway)。

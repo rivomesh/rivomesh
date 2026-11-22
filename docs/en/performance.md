@@ -131,6 +131,45 @@ The fixture kills the Worker during the outage, unpauses the destination and sta
 
 On the same Temurin 21 artifact with two CPUs per service, the source committed 768 changes and wrote 12,724,136 binlog bytes. Capture held at sequence 3 and target acknowledgment at 0 for 5.34 seconds over nine observations. The maximum observed logical size was 3,244,602 bytes against a 3,538,944-byte quota. Journal relations occupied 638,976 bytes at the stalled cut. After SIGKILL and restart, the Worker reached acknowledgment 24 and the final source offset in 18.76 seconds. All 64 rows matched, all 32 snapshot identifiers stayed identical, and collection reduced pending logical bytes to zero. [Exact artifact, measurements and content hashes](../verification/baseline.json)
 
+## Analytical write samples
+
+The Docker Desktop VM exposed 10 vCPUs and 15.6 GiB of memory. The application used a 384 MiB heap and local H2. Each row held a 256-byte payload. The fixture wrote 128-row snapshot chunks followed by a single incremental transaction with the same row count as the snapshot. Timings include writes, native readback and exact data comparison. Source capture is outside the measurement.
+
+| Target | Target container resources | 128-row snapshot / CDC | 512-row snapshot / CDC |
+| --- | --- | --- | --- |
+| ClickHouse 25.8.33.6 | Shared CPU, 2 GiB | 1.16 / 0.55 s | 1.38 / 1.65 s |
+| Doris 4.1.3 | 3 CPUs, 6 GiB | 4.02 / 1.87 s | 4.62 / 2.53 s |
+| Hive 4.0.1 | 3 CPUs, 5 GiB | 55.60 / 31.45 s | 101.89 / 76.02 s |
+
+Each size ran once on one host with local storage. Data digests matched across all three targets. Capacity qualification still requires repeated trials, disk and network measurements, and multi-host workloads. [Native measurements](../verification/README.md#native-analytical-capacity-samples)
+
+### Analytical repeat runs
+
+The observed values below are seconds elapsed per phase. Each cell gives the median and the minimum to maximum from three exact data checks under the same configured resource limits. Other workloads share this Docker host.
+
+| Product | Rows per phase | Snapshot (s) | CDC (s) |
+| --- | --- | --- | --- |
+| ClickHouse | 128 | 0.50 (0.46–1.00) | 0.32 (0.29–0.38) |
+| ClickHouse | 512 | 1.78 (0.86–1.78) | 0.82 (0.59–0.92) |
+| Doris | 128 | 2.39 (1.80–5.04) | 1.19 (1.19–1.86) |
+| Doris | 512 | 5.33 (4.07–5.52) | 3.64 (2.97–3.64) |
+| Hive | 128 | 42.52 (33.67–47.65) | 30.90 (25.82–36.08) |
+| Hive | 512 | 96.41 (91.87–146.56) | 67.14 (49.50–74.57) |
+
+[Exact observations](../verification/README.md#repeated-native-analytical-capacity)
+
+### Larger analytical samples
+
+The same 10-vCPU, 15.6 GiB Docker VM and 384 MiB Worker heap were used. ClickHouse and Doris checked the ordered contents using pages of 256 rows to stay within the native response budget. The Hive retry used periodic journal heartbeat and bounded native readback. The first 2,048-row Hive attempt expired the fixture's lease during CDC. The second failed in Hive's MapRedTask with return code 2. The successful Hive measurement used 1,024 rows per phase.
+
+| Product | Rows per phase | Complete runs | Snapshot (s) | CDC (s) |
+| --- | --- | --- | --- | --- |
+| ClickHouse | 2,048 | 3 | 3.14 (3.11–3.65) | 2.16 (2.09–2.20) |
+| Doris | 2,048 | 3 | 12.35 (10.42–15.93) | 7.57 (6.26–7.88) |
+| Hive | 1,024 | 1 | 215.30 | 158.85 |
+
+[Exact digests and measurements](../verification/baseline.json)
+
 ## Building the hardware standard
 
 Keep raw reports and run at least three repetitions for every workload/resource

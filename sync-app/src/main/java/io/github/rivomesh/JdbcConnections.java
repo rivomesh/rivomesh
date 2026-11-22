@@ -26,6 +26,9 @@ public final class JdbcConnections {
             if(c==null)throw new SQLException("DRIVER_URL_MISMATCH","08001");
             if(driver.equals("org.postgresql.Driver")||driver.equals("io.github.rivomesh.gaussdb.jdbc.Driver"))try{postgresSession(c);}catch(SQLException e){c.close();throw e;}return c;
         }catch(SQLException e){
+            // GBase 8s rejects SQL connections while restart passes through quiescent mode.
+            if ("com.gbasedbt.jdbc.Driver".equals(driver) && e.getErrorCode() == -27002)
+                throw new SQLTransientConnectionException("GBASE8S_QUIESCENT_RETRY","08006",e);
             throw e;
         }catch(LinkageError error){
             throw incompatibleDriver(error);

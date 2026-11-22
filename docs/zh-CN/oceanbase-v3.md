@@ -8,6 +8,10 @@ V3 配置、CLI、多目标 Worker 和中英文向导均支持 OceanBase。历�
 
 `product: OCEANBASE` 使用 MySQL Connector/J8.4.0 和 `jdbc:mysql://`，默认端口2881。必须连接 **MySQL 兼容的业务租户**，用户名通常为 `rivomesh@business`；不是 `root@sys`。启动和每次重新连接均核对 OceanBase 产品、兼容模式及非系统租户，并强制 `ob_read_consistency=STRONG`。MySQL 线协议版本号不代表 OceanBase 产品版本。Oracle 模式、seekdb 和其他兼容数据库不在本配置的已验证范围内。
 
+## Oracle 模式 SQL 模型
+
+集中式版试用包可用于后续 Oracle 租户实测。本机模型使用 Oracle Free 26ai，在同一个事务中测试业务行与回执。实测定点 `NUMBER(38,5)` 和 `RAW` 精确保留，空 `VARCHAR2` 读回为 SQL NULL。重复回执导致业务更新一起回滚。显式 `CREATE INDEX` 会提交先前的 DML，写入器需要在业务事务开始前完成 DDL。模型用 `tests/oracle-source-probe.py --oceanbase-oracle-sql-model` 复现。OceanBase 原生租户还需核对驱动、强一致读、空值行为和切换。[试用部署](https://www.oceanbase.com/docs/common-oceanbase-database-standalone-1000000003577351) · [模型证据](../verification/README.md#local-vendor-images-and-sql-models)
+
 ## 启动与恢复
 
 先按示例填写源候选地址、业务租户和逐库映射，并提供 `MYSQL_PASSWORD`、`OCEANBASE_PASSWORD` 环境变量。源 GTID/ROW/FULL 及权限要求见 [V3 手册](pipeline-v3.md)，界面操作见[控制台手册](console-and-deployment.md)。CLI 入口如下：
@@ -20,6 +24,8 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v
 另一终端查看 `status config/oceanbase-v3.yml`。确定性错误修复后，可在界面恢复对应目标，或执行 `resume config/oceanbase-v3.yml oceanbase-business 7`；命令前同样加 `java -jar ...`，其中7必须替换为当前状态返回的 `errorGeneration`。恢复不跳过原失败事务。首批目标接入仅 V3，向导中选择 OceanBase 并填写用户租户身份，额外目标可继续选择 PostgreSQL 等产品。
 
 ## 数据、事务与索引
+
+CE 4.3.5.6 的 MySQL 模式业务租户已在 Temurin 21 上从 MySQL、PostgreSQL 和 Oracle 源通过全量、增量和进程重启验收。Oracle 的 `RAW(n)` 使用 `VARBINARY(n)`，文本主键需采用可区分尾部空格的 `utf8mb4_0900_bin`。默认小写存表名时，重启会识别目标目录中的物理名称并沿用原快照。 [Oracle 源配置](oracle-source.md#oceanbase-mysql-模式目标) · [实测记录](../verification/README.md#oracle-to-native-oceanbase)
 
 源 database 逐库显式映射到同一业务租户内的目标 database。一个配置可同时写 PostgreSQL、OceanBase 等多个目标，各目标独立确认与暂停。服务可创建目标 database 和表，不创建集群、资源池、租户或用户。
 

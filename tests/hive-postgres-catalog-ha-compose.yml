@@ -1,0 +1,24 @@
+services:
+  metastore-db-standby:
+    image: postgres:17.12
+    environment:
+      POSTGRES_PASSWORD: ${RIVOMESH_HIVE_META_PASSWORD:?}
+    volumes:
+      - hive-postgres-catalog-standby:/var/lib/postgresql/data
+    entrypoint: ["bash", "-euc"]
+    command:
+      - |
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        if [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          chown postgres:postgres "$$PGDATA"
+          primary='host=metastore-db user=hive_catalog dbname=hive_metastore application_name=metastore_standby'
+          gosu postgres pg_basebackup -D "$$PGDATA" -R -X stream -d "$$primary"
+        fi
+        exec docker-entrypoint.sh postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hive_catalog -d hive_metastore"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+volumes:
+  hive-postgres-catalog-standby:

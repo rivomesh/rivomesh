@@ -20,26 +20,44 @@ def run(*args, **options):
     return subprocess.run(args, check=True, text=True, **options)
 
 
-def provision_tls(home, keytool):
-    store = home / 'broker.jks'
+def provision_tls(home, keytool, broker_names=()):
     trust = home / 'trust.jks'
-    certificate = home / 'broker.pem'
     # Disposable test-only Java key-store passwords. SCRAM uses a separate randomized secret.
     password = 'fixture-keystore-only'
-    run(keytool, '-genkeypair', '-alias', 'fixture', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '2',
-        '-dname', 'CN=localhost', '-ext', 'SAN=dns:localhost,ip:127.0.0.1', '-storetype', 'JKS',
-        '-keystore', str(store), '-storepass', password, '-keypass', password, capture_output=True)
-    run(keytool, '-exportcert', '-alias', 'fixture', '-rfc', '-keystore', str(store), '-storepass',
-        password, '-file', str(certificate), capture_output=True)
-    run(keytool, '-importcert', '-noprompt', '-alias', 'fixture', '-file', str(certificate),
-        '-storetype', 'JKS', '-keystore', str(trust), '-storepass', password, capture_output=True)
-    store.chmod(0o644)
+    for broker in broker_names or ('broker',):
+        store = home / f'{broker}.jks'
+        certificate = home / f'{broker}.pem'
+        hostname = broker if broker_names else 'localhost'
+        san = f'dns:{broker},dns:localhost,ip:127.0.0.1' if broker_names else 'dns:localhost,ip:127.0.0.1'
+        run(keytool, '-genkeypair', '-alias', broker, '-keyalg', 'RSA', '-keysize', '2048', '-validity', '2',
+            '-dname', 'CN='+hostname, '-ext', 'SAN='+san, '-storetype', 'JKS',
+            '-keystore', str(store), '-storepass', password, '-keypass', password, capture_output=True)
+        run(keytool, '-exportcert', '-alias', broker, '-rfc', '-keystore', str(store), '-storepass',
+            password, '-file', str(certificate), capture_output=True)
+        run(keytool, '-importcert', '-noprompt', '-alias', broker, '-file', str(certificate),
+            '-storetype', 'JKS', '-keystore', str(trust), '-storepass', password, capture_output=True)
+        store.chmod(0o644)
+    trust.chmod(0o644)
+    if broker_names:
+        (home / 'internal.properties').write_text(f"""security.protocol=SSL
+ssl.keystore.location=/fixture/{broker_names[0]}.jks
+ssl.keystore.password={password}
+ssl.key.password={password}
+ssl.truststore.location=/fixture/trust.jks
+ssl.truststore.password={password}
+""")
+        (home / 'internal-no-client.properties').write_text(f"""security.protocol=SSL
+ssl.truststore.location=/fixture/trust.jks
+ssl.truststore.password={password}
+request.timeout.ms=5000
+default.api.timeout.ms=5000
+""")
     (home / 'jaas.conf').write_text('KafkaServer { org.apache.kafka.common.security.scram.ScramLoginModule required; };\n')
     return trust, password
 
 
 def start(home, port, password, name, cluster, node=1, voters='1@127.0.0.1:9093', network=None,
-          image='apache/kafka:3.9.2', fast_abort_reaper=False):
+          image='apache/kafka:3.9.2', fast_abort_reaper=False, mtls_brokers=()):
     internal_host = name if network else '127.0.0.1'
     internal_bind = '' if network else '127.0.0.1'
     replicas = '3' if network else '1'
@@ -64,6 +82,16 @@ def start(home, port, password, name, cluster, node=1, voters='1@127.0.0.1:9093'
         'KAFKA_TRANSACTION_STATE_LOG_MIN_ISR': '2' if network else '1',
         'KAFKA_AUTO_CREATE_TOPICS_ENABLE': 'false',
     }
+    if mtls_brokers:
+        settings.update({
+            'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP': 'INTERNAL:SSL,CONTROLLER:SSL,EXTERNAL:SASL_SSL',
+            'KAFKA_SSL_KEYSTORE_LOCATION': f'/fixture/{name}.jks',
+            'KAFKA_SSL_TRUSTSTORE_LOCATION': '/fixture/trust.jks',
+            'KAFKA_SSL_TRUSTSTORE_PASSWORD': password,
+            'KAFKA_LISTENER_NAME_INTERNAL_SSL_CLIENT_AUTH': 'required',
+            'KAFKA_LISTENER_NAME_CONTROLLER_SSL_CLIENT_AUTH': 'required',
+            'KAFKA_SUPER_USERS': ';'.join([f'User:CN={broker}' for broker in mtls_brokers]+['User:fixture-admin']),
+        })
     if fast_abort_reaper:
         settings['KAFKA_TRANSACTION_ABORT_TIMED_OUT_TRANSACTION_CLEANUP_INTERVAL_MS'] = '1000'
     command = (['docker', 'create', '--rm'] if network else ['docker', 'run', '--rm', '-d']) + [
@@ -77,8 +105,10 @@ def start(home, port, password, name, cluster, node=1, voters='1@127.0.0.1:9093'
     run(*command, image, capture_output=True, timeout=30)
 
 
-def provision_users(name, secret):
+def provision_users(name, secret, mtls=False):
     configs = ['docker', 'exec', name, '/opt/kafka/bin/kafka-configs.sh', '--bootstrap-server', '127.0.0.1:9092']
+    if mtls:
+        configs += ['--command-config','/fixture/internal.properties']
     deadline = time.monotonic() + 120
     while True:
         probe = subprocess.run(['docker', 'exec', name, 'bash', '-c', ': </dev/tcp/127.0.0.1/9092'],
@@ -94,6 +124,14 @@ def provision_users(name, secret):
                 '--add-config', f'SCRAM-SHA-512=[iterations=4096,password={secret}-{role}]', capture_output=True, timeout=35)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             raise RuntimeError(f'Could not provision the synthetic {role} SCRAM identity') from None
+    if mtls:
+        refused=subprocess.run(['docker','exec',name,'/opt/kafka/bin/kafka-topics.sh','--bootstrap-server',
+                                '127.0.0.1:9092','--command-config','/fixture/internal-no-client.properties','--list'],
+                               text=True,capture_output=True,timeout=25)
+        if refused.returncode==0 or not re.search(r'SSL handshake|certificate_required|AuthenticationException',
+                                                  refused.stdout+refused.stderr,re.IGNORECASE):
+            raise RuntimeError('Kafka did not reject the internal listener connection without a client certificate')
+        print('PASS Kafka inter-broker and controller TLS uses distinct trusted broker certificates; the internal listener refuses an unauthenticated client.',flush=True)
 
 
 def private_worker_java(source, directory, certificate):
@@ -165,10 +203,13 @@ def main():
     mode.add_argument('--managed-notice-preflight', action='store_true', help='Use a three-broker TLS/SCRAM control Topic')
     mode.add_argument('--managed-topic-id-ledger', action='store_true', help='Verify the packaged UUID sender with Kafka 4.1.2 RF3')
     mode.add_argument('--managed-notice-dispatch', action='store_true', help='Exercise the approved management UI API and Kafka 4.1.2 RF3 dispatch')
+    options.add_argument('--internal-mtls', action='store_true', help='Use per-broker pinned TLS for the replication and controller listeners')
     options.add_argument('--artifact-sha256', help='Require this SHA-256 of the normal application JAR')
     options.add_argument('--java-home', type=Path, default=os.environ.get('JAVA_HOME'), help='Eclipse Temurin 21 JDK')
     options.add_argument('--preflight', action='store_true', help='Compile the fixture without starting Docker')
     args = options.parse_args()
+    if args.internal_mtls and not args.managed_notice_dispatch:
+        options.error('--internal-mtls requires --managed-notice-dispatch')
     artifact = args.artifact.resolve(strict=True)
     root = Path(__file__).resolve().parent
     if args.java_home is None:
@@ -229,7 +270,8 @@ def main():
         if mysqls:
             broker_home = home / 'broker'
             broker_home.mkdir(mode=0o755)
-        trust, password = provision_tls(broker_home, str(java_home / 'keytool'))
+        mtls_brokers = names if args.internal_mtls else ()
+        trust, password = provision_tls(broker_home, str(java_home / 'keytool'), mtls_brokers)
         cluster = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
         try:
             if network:
@@ -237,12 +279,21 @@ def main():
                 voters = ','.join(f'{node}@{broker}:9093' for node, broker in enumerate(names, 1))
                 for node, (broker, port) in enumerate(zip(names, ports), 1):
                     broker_image = 'apache/kafka:4.1.2' if args.managed_topic_id_ledger or args.managed_notice_dispatch else 'apache/kafka:3.9.2'
-                    start(broker_home, port, password, broker, cluster, node, voters, network, image=broker_image,
-                          fast_abort_reaper=args.managed_topic_id_ledger)
+                    mounted = broker_home
+                    if mtls_brokers:
+                        mounted = broker_home / f'{broker}-private'
+                        mounted.mkdir()
+                        for filename in (f'{broker}.jks','trust.jks','jaas.conf'):
+                            shutil.copy2(broker_home / filename, mounted / filename)
+                        if node==1:
+                            for filename in ('internal.properties','internal-no-client.properties'):
+                                shutil.copy2(broker_home / filename, mounted / filename)
+                    start(mounted, port, password, broker, cluster, node, voters, network, image=broker_image,
+                          fast_abort_reaper=args.managed_topic_id_ledger,mtls_brokers=mtls_brokers)
                 run('docker', 'start', *names, capture_output=True, timeout=35)
             else:
                 start(broker_home, ports[0], password, name, cluster)
-            provision_users(names[0], secret)
+            provision_users(names[0], secret, args.internal_mtls)
             if mysqls:
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     starts = [pool.submit(start_first_send_mysql, home, member, port, secret)

@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.MysqlQueryEvidence;
+
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.recovery.CaptureExclusionPlan;
@@ -15,8 +17,8 @@ public final class JdbcJournal implements NormalizedJournal {
         public String writerAssignment,writerNode;
         public boolean managedWriter;
         public boolean deliveryTiming;
-        public boolean oracleDdlEvidence,postgresRelationEvidence;
-        public Set<String> kafkaPublicationTargets=Set.of();
+        public boolean mysqlQueryEvidence,oracleDdlEvidence,postgresRelationEvidence;
+        public Set<String> kafkaPublicationTargets=Set.of(),publicationAttemptTargets=Set.of();
         public Map<String,KafkaPhysicalReceipt.Topic> kafkaFixedTopics=Map.of();
         @com.fasterxml.jackson.annotation.JsonIgnore
         public KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
@@ -155,6 +157,8 @@ public final class JdbcJournal implements NormalizedJournal {
                 String stream=generation==null?UUID.randomUUID().toString():generation;
                 execute(c,"INSERT INTO "+table("job")+" (pipeline_id,format_version,fingerprint,generation,epoch,owner,lease_until,next_seq,captured,pending_bytes,snapshot_bytes,normalized_seq,identity_bytes,run_state,error_generation) VALUES (?,?,?,?,0,NULL,0,1,NULL,0,0,0,0,'RUNNING',0)",settings.pipelineId,settings.managedWriter?11:settings.writerAssignment==null?3:7,fingerprint,stream);
                 for(String id:ids)execute(c,"INSERT INTO "+table("subscription")+" (pipeline_id,subscription_id,acknowledged,run_state,error_generation) VALUES (?,?,0,'RUNNING',0)",settings.pipelineId,id);
+                for(String target:settings.publicationAttemptTargets)
+                    JdbcPublicationAttempt.seed(this,c,target,stream);
                 if(settings.writerAssignment!=null)JournalWriterAssignment.initial(this,c,stream);
                 if(historyOrigin()!=null)JdbcKafkaHistoryOrigin.insert(this,c,settings.kafkaPhysicalGrant);
                 c.commit();
@@ -180,8 +184,12 @@ public final class JdbcJournal implements NormalizedJournal {
         if(historyOrigin()!=null)JdbcKafkaHistoryOrigin.prepare(this,c);
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("job")+" (pipeline_id VARCHAR(128) PRIMARY KEY,format_version INTEGER NOT NULL,fingerprint VARCHAR(64) NOT NULL,generation VARCHAR(128) NOT NULL,epoch BIGINT NOT NULL,owner VARCHAR(128),lease_until BIGINT NOT NULL,next_seq BIGINT NOT NULL,captured "+text()+",pending_bytes BIGINT NOT NULL,snapshot_bytes BIGINT NOT NULL,normalized_seq BIGINT NOT NULL,identity_bytes BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("pipeline_failure")+" (pipeline_id VARCHAR(128) PRIMARY KEY,error_generation BIGINT NOT NULL,phase VARCHAR(32) NOT NULL)");
+        if(settings.mysqlQueryEvidence)JdbcDdlEvidence.MYSQL.initialize(this,c);
         if(settings.oracleDdlEvidence)JdbcDdlEvidence.ORACLE.initialize(this,c);
-        if(settings.postgresRelationEvidence)JdbcDdlEvidence.POSTGRESQL.initialize(this,c);
+        if(settings.postgresRelationEvidence){
+            JdbcDdlEvidence.POSTGRESQL.initialize(this,c);
+            JdbcDdlEvidence.POSTGRESQL_TRUNCATE.initialize(this,c);
+        }
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("subscription")+" (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,acknowledged BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128),PRIMARY KEY(pipeline_id,subscription_id))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("log")+" (pipeline_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,transaction_id VARCHAR(512) NOT NULL,payload "+text()+" NOT NULL,payload_hash VARCHAR(64) NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,stream_seq))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("receipt")+" (pipeline_id VARCHAR(128) NOT NULL,transaction_id VARCHAR(512) NOT NULL,stream_seq BIGINT NOT NULL,payload_hash VARCHAR(64) NOT NULL,PRIMARY KEY(pipeline_id,transaction_id))");
@@ -191,6 +199,7 @@ public final class JdbcJournal implements NormalizedJournal {
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("snapshot_ack")+" (pipeline_id VARCHAR(128) NOT NULL,snapshot_scope VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,subscription_id VARCHAR(128) NOT NULL,snapshot_id VARCHAR(36) NOT NULL,PRIMARY KEY(pipeline_id,snapshot_scope,table_id,subscription_id))");
         new JdbcNormalization(this).initialize(c);
         JdbcPublicationStore.initialize(this,c);
+        if(!settings.publicationAttemptTargets.isEmpty())JdbcPublicationAttempt.create(this,c);
         JdbcFailureReview.initialize(this,c);
         JdbcCommitAcknowledgement.initialize(this,c);
         if(settings.deliveryTiming)JdbcDeliveryTiming.initialize(this,c,dialect==Dialect.MYSQL);
@@ -279,6 +288,8 @@ public final class JdbcJournal implements NormalizedJournal {
     @Override public void resumePipeline(long expectedErrorGeneration)throws Exception{
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> row=locked(c);if((long)row.get("errorGeneration")!=expectedErrorGeneration)throw new IllegalStateException("ERROR_GENERATION_CHANGED");
             if("TARGET_WRITER".equals(row.get("state")))throw new IllegalStateException("TARGET_WRITER_AUTHORITY_ACTIVE");
+            if(JdbcMysqlSchemaMigration.MIGRATION_PENDING.equals(row.get("errorCode")))
+                throw new IllegalStateException(JdbcMysqlSchemaMigration.MIGRATION_PENDING);
             if(hasTargetGaps((int)row.get("format")))JdbcSkipJournal.requireNoPending(this,c,null);
             execute(c,"UPDATE "+table("job")+" SET run_state='RUNNING',error_code=NULL WHERE pipeline_id=?",settings.pipelineId);c.commit();}
     }
@@ -293,6 +304,15 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
                              PostgresRelationEvidence postgresRelation)throws Exception{
+        failPipeline(lease,code,phase,oracleDdl,postgresRelation,null);
+    }
+    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
+                             PostgresRelationEvidence postgresRelation,PostgresTruncateEvidence postgresTruncate)throws Exception{
+        failPipeline(lease,code,phase,oracleDdl,postgresRelation,postgresTruncate,null);
+    }
+    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
+                             PostgresRelationEvidence postgresRelation,PostgresTruncateEvidence postgresTruncate,
+                             MysqlQueryEvidence mysqlQuery)throws Exception{
         if(code==null||!code.matches("[A-Z][A-Z0-9_]{1,127}"))throw new IllegalArgumentException("ERROR_CODE_INVALID");
         try(Connection c=connect()){
             c.setAutoCommit(false);
@@ -304,20 +324,32 @@ public final class JdbcJournal implements NormalizedJournal {
                 execute(c,"INSERT INTO "+table("pipeline_failure")+" (pipeline_id,error_generation,phase) VALUES (?,?,?)",
                         settings.pipelineId,generation,phase.name());
             }
+            if(settings.mysqlQueryEvidence&&phase==PipelineFailure.Phase.DDL
+                    &&MysqlQueryEvidence.FAILURE_CODE.equals(code)&&mysqlQuery!=null)
+                JdbcDdlEvidence.MYSQL.record(this,c,generation,(String)job.get("captured"),mysqlQuery);
             if(settings.oracleDdlEvidence&&phase==PipelineFailure.Phase.DDL
                     &&"ORACLE_REDO_DDL_REQUIRES_PLAN".equals(code)&&oracleDdl!=null)
                 JdbcDdlEvidence.ORACLE.record(this,c,generation,(String)job.get("captured"),oracleDdl);
             if(settings.postgresRelationEvidence&&phase==PipelineFailure.Phase.DDL
                     &&PostgresRelationEvidence.FAILURE_CODE.equals(code)&&postgresRelation!=null)
                 JdbcDdlEvidence.POSTGRESQL.record(this,c,generation,(String)job.get("captured"),postgresRelation);
+            if(settings.postgresRelationEvidence&&phase==PipelineFailure.Phase.DDL
+                    &&PostgresTruncateEvidence.FAILURE_CODE.equals(code)&&postgresTruncate!=null)
+                JdbcDdlEvidence.POSTGRESQL_TRUNCATE.record(this,c,generation,(String)job.get("captured"),postgresTruncate);
             c.commit();
         }
+    }
+    public Map<String,Object> mysqlQueryEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
+        return JdbcDdlEvidence.MYSQL.review(this,errorGeneration,checkpoint);
     }
     public Map<String,Object> oracleDdlEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
         return JdbcDdlEvidence.ORACLE.review(this,errorGeneration,checkpoint);
     }
     public Map<String,Object> postgresRelationEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
         return JdbcDdlEvidence.POSTGRESQL.review(this,errorGeneration,checkpoint);
+    }
+    public Map<String,Object> postgresTruncateEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
+        return JdbcDdlEvidence.POSTGRESQL_TRUNCATE.review(this,errorGeneration,checkpoint);
     }
     private String pipelineFailurePhase(Connection c,long generation)throws SQLException{
         try(PreparedStatement p=c.prepareStatement("SELECT phase FROM "+table("pipeline_failure")+" WHERE pipeline_id=? AND error_generation=?")){
@@ -559,10 +591,27 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
     @Override public List<TableSchema> schemas()throws Exception{
-        try(Connection c=connect();PreparedStatement p=c.prepareStatement("SELECT payload,payload_hash FROM "+table("schema")+" WHERE pipeline_id=? ORDER BY table_id,schema_version")){
-            p.setString(1,settings.pipelineId);try(ResultSet rs=p.executeQuery()){List<TableSchema> result=new ArrayList<>();while(rs.next()){
-                String payload=rs.getString(1);if(!Codec.sha256(payload).equals(rs.getString(2)))throw new IllegalStateException("SCHEMA_CHECKSUM_MISMATCH");TableSchema schema=Codec.decode(payload,TableSchema.class);schema.validate();result.add(schema);
-            }return result;}
+        try(Connection connection=connect()){return currentSchemas(connection);}
+    }
+    List<TableSchema> currentSchemas(Connection connection)throws SQLException{
+        String active=table("schema");
+        String sql="SELECT s.table_id,s.schema_version,s.payload,s.payload_hash FROM "+active+" s WHERE s.pipeline_id=?"
+                +" AND s.schema_version=(SELECT MAX(v.schema_version) FROM "+active
+                +" v WHERE v.pipeline_id=s.pipeline_id AND v.table_id=s.table_id) ORDER BY s.table_id";
+        try(PreparedStatement query=connection.prepareStatement(sql)){
+            query.setString(1,settings.pipelineId);
+            try(ResultSet rows=query.executeQuery()){
+                List<TableSchema> result=new ArrayList<>();
+                while(rows.next()){
+                    String payload=rows.getString(3);
+                    if(!Codec.sha256(payload).equals(rows.getString(4)))throw new IllegalStateException("SCHEMA_CHECKSUM_MISMATCH");
+                    TableSchema schema=Codec.decode(payload,TableSchema.class);schema.validate();
+                    if(!schema.id.equals(rows.getString(1))||schema.version!=rows.getInt(2))
+                        throw new IllegalStateException("SCHEMA_CHECKSUM_MISMATCH");
+                    result.add(schema);
+                }
+                return result;
+            }
         }
     }
     SnapshotState snapshot(Connection c,String scope,String tableId,boolean lock)throws SQLException{

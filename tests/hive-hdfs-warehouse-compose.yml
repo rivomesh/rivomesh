@@ -1,0 +1,57 @@
+x-hadoop-config: &hadoop-config
+  - ./hive/hdfs-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+  - ./hive/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+
+x-storage: &storage
+  image: apache/hive:4.0.1
+  user: "0:0"
+  entrypoint: ["bash", "-euc"]
+  environment:
+    HADOOP_HEAPSIZE_MAX: 384m
+    HADOOP_OPTS: -XX:ActiveProcessorCount=2
+  mem_limit: 896m
+  cpus: 1
+
+services:
+  warehouse-nn:
+    <<: *storage
+    hostname: warehouse-nn
+    command:
+      - |
+        if [ ! -f /warehouse/state/current/VERSION ]; then
+          /opt/hadoop/bin/hdfs namenode -format -nonInteractive
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    volumes:
+      - ./hive/hdfs-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hive/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-nn:/warehouse/state
+  warehouse-a:
+    <<: *storage
+    hostname: warehouse-a
+    command: ["exec /opt/hadoop/bin/hdfs datanode"]
+    volumes:
+      - ./hive/hdfs-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hive/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-a:/warehouse/state
+  warehouse-b:
+    <<: *storage
+    hostname: warehouse-b
+    command: ["exec /opt/hadoop/bin/hdfs datanode"]
+    volumes:
+      - ./hive/hdfs-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hive/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-b:/warehouse/state
+  hive:
+    volumes: *hadoop-config
+  metastore:
+    volumes: *hadoop-config
+  metastore-secondary:
+    volumes: *hadoop-config
+  metastore-init:
+    volumes: *hadoop-config
+
+volumes:
+  warehouse-nn:
+  warehouse-a:
+  warehouse-b:

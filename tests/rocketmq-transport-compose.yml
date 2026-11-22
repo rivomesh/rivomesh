@@ -27,7 +27,7 @@ services:
       rocketnamesrv: {condition: service_healthy}
       rocket-init: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD-SHELL", "sh mqadmin getBrokerConfig -b rocketbroker:10911 >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "sh mqadmin getBrokerConfig -b rocketbroker:10911 >/dev/null 2>&1 && sh mqadmin clusterList -n rocketnamesrv:9876 2>/dev/null | grep -q 'RivomeshTest.*rivomesh-broker'"]
       interval: 5s
       timeout: 10s
       retries: 40

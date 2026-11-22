@@ -19,7 +19,41 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/clickhou
 
 `check` 读取源/目标能力，检查 UInt128、查询规范化及所需 MergeTree 配置，不创建目标 database/table。`run` 需要创建 database/table/view、INSERT 和 SELECT 权限，以及相关系统目录读取权限。已有非 Atomic database、外部归属业务对象会被拒绝；已初始化对象丢失时，不会沿旧断点悄悄重建空表。
 
-一套部署可配置多个目标实例和多库独立映射。首批使用固定直连服务端；多个独立服务端间负载均衡、Distributed/Replicated/Shared 引擎、Keeper 故障切换及 ClickHouse Cloud 仍需各自配置与验收。
+一套部署可配置多个目标实例和多库独立映射。默认 Atomic 档案使用固定服务入口。Keeper 档案使用一个复制分片和稳定 HTTP 入口。Distributed 表、Shared 引擎与 ClickHouse Cloud 仍需独立验收。
+
+### 使用原存储接管单活动实例
+
+实库夹具停止原进程后，替代进程挂载同一 ClickHouse 数据卷并接入原 HTTP 入口。切换期间 PostgreSQL 目标继续同步，ClickHouse 保留最后确认位置。接管后核对原元数据 UUID 和已有回执，再补齐积压。部署时先隔离旧写入进程，再挂载卷并切换入口。此档案覆盖原存储完好的单活动进程替换。下文的 Keeper 档案使用相互独立的数据卷。[实库验收](../verification/README.md#clickhouse-replacement-on-original-storage)
+
+### Keeper 单分片复制
+
+在新建任务向导选择 **Keeper 数据副本数**，或在目标配置设置
+`clickhouse.keeperReplicas: 3`。已验收档案使用 ClickHouse 25.8.33.6、
+三个数据节点和独立的三节点 Keeper。各数据节点使用稳定节点名、相同的
+`shard` 宏和独立的 `replica` 宏。保留标准表路径
+`/clickhouse/tables/{uuid}/{shard}` 和默认的 `{replica}` 名称。
+
+运行 Rivomesh 前，在每个数据节点创建 Replicated 元数据库及映射库。为各库
+分别分配归属当前部署的 Keeper 路径，所有库使用同一组数据副本。下例需要
+在各成员分别执行，第三个参数填写该成员的名称。按同样方法创建各映射库。
+
+```sql
+CREATE DATABASE rivomesh_v3
+ENGINE = Replicated('/company/cdc/rivomesh_v3', 'main', 'replica-a');
+```
+
+目标配置使用稳定 HTTP 入口，指向单个健康且已追平的同分片副本。故障后由
+部署环境切换入口。写入账号需要读取 `system.clusters` 与
+`system.replicas`，并能解析当前节点宏。启动前在界面执行 **检查**。
+Rivomesh 创建复制回执表、复制数据表和业务视图，已经初始化的任务切换布局
+需要先审阅迁移计划。
+
+数据与回执写入均等待多数副本确认，原生读取使用顺序一致性。数据副本或
+Keeper 失去多数派时保留最后确认的日志回执。业务读请求切换副本后可使用
+`SETTINGS select_sequential_consistency=1` 拒绝过期的本地 parts。
+分析数据按表和批次可见。验收使用单宿主机、六个进程和独立卷。物理主机故障、
+生产 TLS 和容量仍需按环境验收。
+[Replicated 数据库](https://clickhouse.com/docs/reference/engines/database-engines/replicated) · [实库验收](../verification/README.md#clickhouse-keeper-and-data-majority-recovery)
 
 ## 数据与索引
 
@@ -112,3 +146,11 @@ java -jar rivomesh.jar review-clickhouse-recovery config.yml clickhouse 1
 Temurin 21 使用真实 ClickHouse 25.8.33.6 和 LOCAL H2 日志通过了物化验收。服务沿用原数据卷重启后确认第 3 笔提交。还原旧非空卷后，较新的业务行消失，适配器以 `CLICKHOUSE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED` 拒绝写入，日志侧仍保留第 3 笔断点。测试还核对了 NONE 重开、BTREE/GSI 转换后的跳数索引、FINAL、无主键和重复重放。构建后运行 `bash tests/clickhouse-materializer-run.sh`。[确切验收记录](../verification/baseline.json)
 
 历史兼容验收：`target/clickhouse-index-compat-unit.log`58项通过，0失败/错误/跳过；`target/ui-clickhouse-index-compat.log`19项通过。`target/clickhouse-index-native-compat.log` 历史 Java 8 发布包验收通过：NONE布局不建跳数索引且重开保留数据，以及索引FINAL、重放、重启和恢复旧非空卷保护。旧配置省略新字段时保留NONE及旧指纹，新向导/示例显式启用DATA_SKIPPING。归档产物 144098892 字节，SHA25695dbdbb462929ed1a262072e80d1db885696fa53007d5315c38c4d951c193212。此前28项联合链路验收先于这次仅默认兼容策略调整。全部本次测试资源已清理。
+
+### Worker 到数据副本的 HTTPS
+
+目标 URL 使用 `https://`，所有候选数据副本的证书均须覆盖同一个稳定入口名。使用私有 CA 时，将根证书装入 Controller 和 Worker 实际使用的 Java 21 运行时信任库。Docker 或 Kubernetes 可只读挂载到运行时的 `lib/security/jssecacerts`，保留该运行时中其他适配器依赖的信任根。
+
+ClickHouse 25.8.33.6 实测验证 HTTPS 身份，拒绝不受信的 CA 和错误主机名，并在入口仍指向已停止副本时触发切换。网络中断导致 TLS 握手失败时，Worker 从已核验回执重试。证书校验失败时暂停目标投递。Keeper 与数据多数派在原卷恢复后保留断点并追平。同机档案还为三个 Keeper 客户端监听、三个 Keeper Raft 监听和三个副本数据部件传输监听启用 TLS。独立客户端核验九个端点的 CA 和 DNS 名称，并确认被替换的 Keeper 客户端和数据部件明文端口已关闭。ClickHouse 25.8.33.6 内部客户端固定信任私有 CA。该版本的 Keeper 客户端使用解析后的地址连接，DNS 名称由独立探针核验。跨主机验收仍待完成。[夹具与证据](../verification/README.md#clickhouse-keeper-https-and-failover-retry)
+
+可使用[原生 Keeper 与副本部件传输夹具](../verification/README.md#clickhouse-keeper-and-part-transfer-tls)复验内外链路。[ClickHouse TLS 配置](https://clickhouse.com/docs/concepts/features/security/tls/configuring-tls) · [对应版本 Keeper 客户端](https://github.com/ClickHouse/ClickHouse/blob/v25.8.33.6-lts/src/Common/ZooKeeper/ZooKeeperImpl.cpp)。

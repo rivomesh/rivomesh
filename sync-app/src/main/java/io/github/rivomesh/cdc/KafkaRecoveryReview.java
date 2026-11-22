@@ -44,7 +44,7 @@ public final class KafkaRecoveryReview {
             .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     record Cut(String generation,long epoch,long acknowledged,long failedSequence,String rawHash,
                        String normalizedHash,String transactionId,String transactionHash,String clusterHash,
-                       OriginalFailure originalFailure){}
+                       OriginalFailure originalFailure,JdbcPublicationAttempt.State deliveryAttempt){}
     private record Broker(String clusterId,Uuid topicId){}
     public record Receipt(String namespace,String offset,String payloadSha256){
         public Receipt {
@@ -63,19 +63,27 @@ public final class KafkaRecoveryReview {
     public record Observation(String status,String target,String observedAt,String epoch,String errorGeneration,
                               String acknowledgedSequence,String failedSequence,String observedTopicIdentitySha256,
                               List<Receipt> nativeReceipts,
-                              @JsonInclude(JsonInclude.Include.NON_NULL) OriginalFailure originalFailure){
+                              @JsonInclude(JsonInclude.Include.NON_NULL) OriginalFailure originalFailure,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) String deliveryAttempt){
         public Observation(String status,String target,String observedAt,String epoch,String errorGeneration,
                            String acknowledgedSequence,String failedSequence,String observedTopicIdentitySha256,
                            List<Receipt> nativeReceipts){
             this(status,target,observedAt,epoch,errorGeneration,acknowledgedSequence,failedSequence,
-                    observedTopicIdentitySha256,nativeReceipts,null);
+                    observedTopicIdentitySha256,nativeReceipts,null,null);
+        }
+        public Observation(String status,String target,String observedAt,String epoch,String errorGeneration,
+                           String acknowledgedSequence,String failedSequence,String observedTopicIdentitySha256,
+                           List<Receipt> nativeReceipts,OriginalFailure originalFailure){
+            this(status,target,observedAt,epoch,errorGeneration,acknowledgedSequence,failedSequence,
+                    observedTopicIdentitySha256,nativeReceipts,originalFailure,null);
         }
         public Observation {
             if(!VERIFIED.equals(status)||target==null||!target.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
                     ||observedAt==null||observedAt.length()>40||decimal(epoch)<0||decimal(errorGeneration)<0
                     ||decimal(acknowledgedSequence)<1||decimal(failedSequence)<=decimal(acknowledgedSequence)
                     ||!FailureEvidence.hash(observedTopicIdentitySha256)||nativeReceipts==null
-                    ||nativeReceipts.isEmpty()||nativeReceipts.size()>MAXIMUM_OFFSETS/2)
+                    ||nativeReceipts.isEmpty()||nativeReceipts.size()>MAXIMUM_OFFSETS/2
+                    ||deliveryAttempt!=null&&(originalFailure==null||!Set.of("IDLE","REJECTED_BEFORE_SEND","SEND_ATTEMPTED").contains(deliveryAttempt)))
                 throw rejected("KAFKA_RECOVERY_OBSERVATION_INVALID");
             Instant.parse(observedAt);
             nativeReceipts=List.copyOf(nativeReceipts);
@@ -105,7 +113,8 @@ public final class KafkaRecoveryReview {
             if(!before.equals(cut(journal,targetId,expectedErrorGeneration)))throw rejected("KAFKA_RECOVERY_CUT_CHANGED");
             return new Observation(VERIFIED,targetId,Instant.now().toString(),Long.toString(before.epoch()),
                     Long.toString(expectedErrorGeneration),Long.toString(before.acknowledged()),Long.toString(before.failedSequence()),
-                    proof.topicIdentitySha256(),proof.receipts(),before.originalFailure());
+                    proof.topicIdentitySha256(),proof.receipts(),before.originalFailure(),
+                    before.deliveryAttempt()==null?null:before.deliveryAttempt().name());
         }
     }
 
@@ -144,8 +153,11 @@ public final class KafkaRecoveryReview {
                         ||sequence<1||sequence!=failure.subscription.acknowledged||transaction==null||transaction.isBlank()
                         ||!FailureEvidence.hash(hash)||!FailureEvidence.hash(cluster))
                     throw rejected("KAFKA_RECOVERY_PRECEDING_RECEIPT_UNAVAILABLE");
+                var attempt=journal.settings.publicationAttemptTargets.contains(target)
+                        ?JdbcPublicationAttempt.review(journal,c,target,failure.generation,sequence,
+                            failure.failure.projectedHash):null;
                 result=new Cut(failure.generation,failure.epoch,sequence,failure.sequence,failure.rawHash,
-                        failure.normalizedHash,transaction,hash,cluster,originalFailure(failure,cluster));
+                        failure.normalizedHash,transaction,hash,cluster,originalFailure(failure,cluster),attempt);
             }
         }
         return result;

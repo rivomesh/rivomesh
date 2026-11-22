@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -14,8 +15,10 @@ from pathlib import Path
 
 IMAGE = 'apachepulsar/pulsar:4.0.14'
 RUNTIME = 'eclipse-temurin:21-jre'
+BROKERS = ('broker-a', 'broker-b')
 BOOKIES = ('bookie-a', 'bookie-b', 'bookie-c')
 CLUSTER = 'local-quorum'
+BOOKIE_ROLE = 'rivomesh-ledger'
 ZOOKEEPERS = ('zookeeper', 'zookeeper-b', 'zookeeper-c')
 
 
@@ -40,13 +43,16 @@ def wait_for(check, description, timeout=90):
     raise RuntimeError('Timed out: ' + description)
 
 
-def generate_security(folder, openssl):
+def generate_security(folder, openssl, keytool, addresses, bookkeeper_mtls):
     credentials = folder/'tls'
     credentials.mkdir(mode=0o700)
+
     def run(*options):
         subprocess.run((openssl,*options), cwd=credentials, check=True, capture_output=True, timeout=20)
+
     def encode(value):
         return base64.urlsafe_b64encode(value).rstrip(b'=')
+
     key = secrets.token_bytes(32)
     unsigned = encode(b'{"alg":"HS256"}')+b'.'+encode(b'{"sub":"rivomesh-quorum"}')
     token = (unsigned+b'.'+encode(hmac.digest(key,unsigned,'sha256'))).decode()
@@ -55,32 +61,58 @@ def generate_security(folder, openssl):
     (credentials/'auth.header').write_text('Authorization: Bearer '+token+'\n')
     run('req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN=Rivomesh disposable quorum',
         '-addext','basicConstraints=critical,CA:TRUE','-keyout','ca.key','-out','ca.pem')
-    for broker in ('broker-a','broker-b'):
-        (credentials/(broker+'.ext')).write_text('subjectAltName=DNS:'+broker+'\nextendedKeyUsage=serverAuth\n')
-        run('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN='+broker,
-            '-keyout',broker+'.key','-out',broker+'.csr')
-        run('x509','-req','-in',broker+'.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial',
-            '-days','2','-extfile',broker+'.ext','-out',broker+'.pem')
-    for name in ('secret.key','token','auth.header','ca.key','broker-a.key','broker-b.key'):
-        (credentials/name).chmod(0o600)
-    return credentials, (token,base64.b64encode(key).decode())
+    members = tuple(addresses) if addresses else BROKERS
+    for member in members:
+        usages = 'serverAuth,clientAuth' if addresses else 'serverAuth'
+        san = f'DNS:{member},IP:{addresses[member]}' if addresses else f'DNS:{member}'
+        (credentials/(member+'.ext')).write_text(f'subjectAltName={san}\nextendedKeyUsage={usages}\n')
+        subject = '/CN='+member
+        if bookkeeper_mtls and member in BROKERS + BOOKIES:
+            subject += '/OU=0:'+BOOKIE_ROLE
+        run('req','-new','-newkey','rsa:2048','-nodes','-subj',subject,
+            '-keyout',member+'.key','-out',member+'.csr')
+        run('x509','-req','-in',member+'.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial',
+            '-days','2','-extfile',member+'.ext','-out',member+'.pem')
+    redact = (token,base64.b64encode(key).decode())
+    if addresses:
+        password = secrets.token_hex(16)
+        passfile = credentials/'store-password'
+        passfile.write_text(password+'\n')
+        passfile.chmod(0o600)
+        for member in members:
+            run('pkcs12','-export','-inkey',member+'.key','-in',member+'.pem','-certfile','ca.pem',
+                '-out',member+'.p12','-passout','file:store-password')
+        subprocess.run((keytool,'-importcert','-noprompt','-alias','rivomesh-fixture-ca','-file','ca.pem',
+                        '-storetype','PKCS12','-keystore','trust.p12','-storepass:file','store-password'),
+                       cwd=credentials, check=True, capture_output=True, timeout=20)
+        redact += (password,)
+    for secret in (*credentials.glob('*.key'),*credentials.glob('*.p12'),
+                   credentials/'token',credentials/'auth.header'):
+        secret.chmod(0o600)
+    return credentials, redact
 
 
 class Cluster:
-    def __init__(self, name, manifest, credentials=None, redact=()):
+    def __init__(self, name, manifest, secure=False, bookie_data_root=None, zookeeper_mtls=False,
+                 bookkeeper_mtls=False):
         self.name = name
         self.manifest = manifest
         self.containers = []
         self.volumes = []
         self.network = False
-        self.credentials = credentials
-        self.redact = redact
-        self.metadata_nodes = ZOOKEEPERS if credentials else ZOOKEEPERS[:1]
-        self.metadata = 'zk:'+','.join(node+':2181' for node in self.metadata_nodes)
-        self.scheme = 'https' if credentials else 'http'
-        self.web_port = 8443 if credentials else 8080
-        self.data_scheme = 'pulsar+ssl' if credentials else 'pulsar'
-        self.data_port = 6651 if credentials else 6650
+        self.credentials = None
+        self.redact = ()
+        self.addresses = {}
+        self.bookie_data_root = bookie_data_root
+        self.metadata_nodes = ZOOKEEPERS if secure else ZOOKEEPERS[:1]
+        self.zookeeper_mtls = zookeeper_mtls
+        self.bookkeeper_mtls = bookkeeper_mtls
+        metadata_port = 2281 if zookeeper_mtls else 2181
+        self.metadata = 'zk:'+','.join(f'{node}:{metadata_port}' for node in self.metadata_nodes)
+        self.scheme = 'https' if secure else 'http'
+        self.web_port = 8443 if secure else 8080
+        self.data_scheme = 'pulsar+ssl' if secure else 'pulsar'
+        self.data_port = 6651 if secure else 6650
 
     def member(self, short):
         return self.name + '-' + short
@@ -88,18 +120,43 @@ class Cluster:
     def run(self, short, flags, image, command):
         member = self.member(short)
         self.containers.append(member)
+        address = ('--ip',self.addresses[short]) if short in self.addresses else ()
         docker('run', '-d', '--pull=never', '--name', member, '--hostname', short,
-               '--network', self.name, '--network-alias', short, '--cpus', '2', '--memory', '1120m',
+               '--network', self.name, '--network-alias', short, *address, '--cpus', '2', '--memory', '1120m',
                '--label', 'rivomesh.fixture='+self.name, '--user', '0', *flags, image, *command)
         return member
 
     def volume(self, short, destination):
+        if short in BOOKIES and self.bookie_data_root is not None:
+            folder = self.bookie_data_root / short
+            folder.mkdir(parents=True)
+            return ['-v', str(folder)+':'+destination]
         name = self.member(short)
         docker('volume', 'create', '--label', 'rivomesh.fixture='+self.name, name)
         self.volumes.append(name)
         return ['-v', name+':'+destination]
 
     def start(self, short, config, flags, command):
+        if self.zookeeper_mtls:
+            peer_files = {
+                short+'.p12':'identity.p12', 'trust.p12':'trust.p12', 'store-password':'password',
+            }
+            if short in self.metadata_nodes:
+                peer_files.update({short+'.pem':'identity.pem',short+'.key':'identity.key','ca.pem':'ca.pem'})
+            flags = [*flags, *(item for src, dest in peer_files.items()
+                               for item in ('-v',str(self.credentials/src)+':/peer/'+dest+':ro'))]
+            config['JAVA_TOOL_OPTIONS'] = ' '.join((
+                '-Dzookeeper.fips-mode=false',
+                '-Dzookeeper.client.secure=true',
+                '-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty',
+                '-Dzookeeper.ssl.keyStore.location=/peer/identity.p12',
+                '-Dzookeeper.ssl.keyStore.passwordPath=/peer/password',
+                '-Dzookeeper.ssl.keyStore.type=PKCS12',
+                '-Dzookeeper.ssl.trustStore.location=/peer/trust.p12',
+                '-Dzookeeper.ssl.trustStore.passwordPath=/peer/password',
+                '-Dzookeeper.ssl.trustStore.type=PKCS12',
+                '-Dzookeeper.ssl.hostnameVerification=true',
+            ))
         settings = [argument for key, value in config.items() for argument in ('-e', key+'='+value)]
         return self.run(short, [*flags, *settings], IMAGE, ['bash', '-ec', command])
 
@@ -130,6 +187,14 @@ class Cluster:
                 tokenSecretKey='file:///tls/secret.key',
                 brokerClientAuthenticationPlugin='org.apache.pulsar.client.impl.auth.AuthenticationToken',
                 brokerClientAuthenticationParameters='file:///tls/token',
+            )
+        if self.bookkeeper_mtls:
+            settings.update(
+                bookkeeperUseV2WireProtocol='false',bookkeeperTLSClientAuthentication='true',
+                bookkeeperTLSKeyFileType='PKCS12',bookkeeperTLSTrustCertTypes='PKCS12',
+                bookkeeperTLSKeyFilePath='/peer/identity.p12',bookkeeperTLSTrustCertsFilePath='/peer/trust.p12',
+                bookkeeperTLSKeyStorePasswordPath='/peer/password',bookkeeperTLSTrustStorePasswordPath='/peer/password',
+                bookkeeper_tlsHostnameVerificationEnabled='true',PULSAR_PREFIX_bookkeeper_tlsProvider='JDK',
             )
         self.start(broker,settings,flags,'bin/apply-config-from-env.py conf/broker.conf && exec bin/pulsar broker')
 
@@ -165,20 +230,131 @@ class Cluster:
         if self.manifest['metadataElection']['electedLeader'] not in survivors:
             raise RuntimeError('The surviving metadata election did not settle')
 
+    def check_zookeeper_tls(self):
+        node = self.member('zookeeper')
+        for peer in self.metadata_nodes[1:]:
+            probe = ('printf srvr | timeout 10 openssl s_client -quiet -verify_return_error '
+                     '-verify_hostname '+peer+' -CAfile /peer/ca.pem -connect '+peer+':2281')
+            valid = docker('exec',node,'sh','-c',probe+' -cert /peer/identity.pem -key /peer/identity.key',
+                           check=False,timeout=15)
+            if not re.search(r'(?m)^Mode: (leader|follower)$',valid.stdout):
+                raise RuntimeError(f'Authenticated ZooKeeper client did not observe {peer}: {valid.stderr[-450:]}')
+            anonymous = docker('exec',node,'sh','-c',probe,check=False,timeout=15)
+            if 'Mode:' in anonymous.stdout or not re.search(r'certificate required|handshake failure',
+                                                          anonymous.stderr,re.I):
+                raise RuntimeError('ZooKeeper client certificate was not enforced by '+peer)
+            plaintext = docker('exec',node,'nc','-z','-w','3',peer,'2181',check=False,timeout=6)
+            if plaintext.returncode==0:
+                raise RuntimeError('Remote plaintext ZooKeeper listener is reachable on '+peer)
+        self.manifest['zookeeperSecurity'] = {
+            'members':list(self.metadata_nodes), 'securePort':2281, 'peerTls':True,
+            'clientCertificatesRequired':True, 'remotePlaintextReachable':False,
+        }
+
+    @staticmethod
+    def bookkeeper_tls_settings():
+        return {
+            'tlsProvider':'JDK', 'tlsProviderFactoryClass':'org.apache.bookkeeper.tls.TLSContextFactory',
+            'tlsClientAuthentication':'true', 'tlsKeyStoreType':'PKCS12', 'tlsKeyStore':'/peer/identity.p12',
+            'tlsKeyStorePasswordPath':'/peer/password', 'tlsTrustStoreType':'PKCS12',
+            'tlsTrustStore':'/peer/trust.p12', 'tlsTrustStorePasswordPath':'/peer/password',
+        }
+
+    def check_bookkeeper_authorization(self):
+        def protocol_probe(member, name, tls):
+            path = f'/tmp/rivomesh-{name}.conf'
+            settings = {'metadataServiceUri':'metadata-store:'+self.metadata,'useV2WireProtocol':'false',
+                        'readEntryTimeout':'6','addEntryTimeout':'6','timeoutTaskIntervalMillis':'1000'}
+            if tls:
+                settings.update(self.bookkeeper_tls_settings())
+            contents = '\n'.join(f'{key}={value}' for key,value in settings.items())
+            docker('exec',self.member(member),'sh','-ec','printf "%s\n" "$1" > "$2"','sh',contents,path)
+            return docker('exec','-e','BOOKIE_CONF='+path,self.member(member),
+                          'bin/bookkeeper','shell','simpletest','-e','2','-w','2','-a','2','-n','1',
+                          check=False,timeout=45)
+
+        # BookieShell returns zero even if SimpleTestCommand.apply returns false.
+        def observed_write(output):
+            return re.search(r'1 entries written to ledger \d+\. Last entry Id 0',output)
+
+        valid = protocol_probe('bookie-a','authorized',True)
+        valid_log = valid.stdout+valid.stderr
+        if valid.returncode or not observed_write(valid_log) or 'Failed to process command' in valid_log:
+            raise RuntimeError('Authorized BookKeeper native write/readback failed: '+valid_log[-850:])
+        for member, name, tls in [('zookeeper','wrong-role',True),('bookie-a','plaintext',False)]:
+            denied = protocol_probe(member,name,tls)
+            log = denied.stdout+denied.stderr
+            if observed_write(log) or "Failed to process command 'simpletest'" not in log:
+                raise RuntimeError(f'Expected BookKeeper {name} write refusal: {log[-850:]}')
+        lines = [docker('logs','--tail','240',self.member(member)) for member in BOOKIES]
+        if not any('AuthZ failed: No cert role' in result.stdout+result.stderr for result in lines):
+            raise RuntimeError('BookKeeper did not report certificate role rejection')
+        self.manifest['bookkeeperAuthorization'] = {
+            'authorizedRole':BOOKIE_ROLE, 'authorizedNativeWrite':True,
+            'certificateWithoutRoleRejected':True, 'plaintextWriteRejected':True,
+        }
+
+    def check_broker_ledger_tls(self):
+        connected = {}
+        for broker in BROKERS:
+            logs = docker('logs',self.member(broker),timeout=20)
+            observed = sorted(set(re.findall(r'Successfully connected to bookie using TLS: (bookie-[a-c]):3181',
+                                            logs.stdout+logs.stderr)))
+            if len(observed)<2:
+                raise RuntimeError(f'{broker} did not use TLS for a two-bookie write quorum')
+            connected[broker] = observed
+        self.manifest['bookkeeperTlsPeersByBroker']=connected
+
     def bookies_registered(self, expected):
         reply = docker('exec', self.member('bookie-a'), 'bin/bookkeeper', 'shell', 'listbookies', '-rw',
                        check=False, timeout=20)
         observed = reply.stdout + reply.stderr
         return reply.returncode == 0 and {name for name in BOOKIES if 'BookieID:'+name+':3181,' in observed} == set(expected)
 
+    def create_network(self):
+        arguments = ('network','create','--internal','--label','rivomesh.fixture='+self.name)
+        if not self.zookeeper_mtls:
+            docker(*arguments,self.name)
+            self.network = True
+            return
+        for attempt in range(12):
+            subnet = ipaddress.IPv4Network(f'10.{16+secrets.randbelow(112)}.{secrets.randbelow(256)}.0/28')
+            created = docker(*arguments,'--subnet',str(subnet),self.name,check=False)
+            if created.returncode==0:
+                self.network = True
+                members = BROKERS + BOOKIES + ZOOKEEPERS
+                self.addresses = {host:str(subnet[index]) for index,host in enumerate(members,4)}
+                return
+            if 'overlap' not in created.stderr.lower():
+                raise RuntimeError('Could not create an isolated ZooKeeper fixture network')
+        raise RuntimeError('No available private subnet for ZooKeeper peer certificate IPs')
+
     def initialize(self):
-        docker('network', 'create', '--internal', '--label', 'rivomesh.fixture='+self.name, self.name)
-        self.network = True
         if self.credentials:
             members = ''.join(f'server.{index}={node}:2888:3888\n'
                               for index,node in enumerate(self.metadata_nodes,1))
             zk_settings = self.credentials/'ensemble.properties'
             zk_settings.write_text('\n4lw.commands.whitelist=ruok,srvr\n'+members)
+            if self.zookeeper_mtls:
+                with zk_settings.open('a') as config:
+                    config.write('''
+clientPortAddress=127.0.0.1
+secureClientPort=2281
+serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
+sslQuorum=true
+portUnification=false
+ssl.clientAuth=need
+ssl.quorum.clientAuth=need
+ssl.quorum.hostnameVerification=true
+ssl.quorum.clientHostnameVerification=true
+ssl.clientHostnameVerification=false
+ssl.quorum.keyStore.location=/peer/identity.p12
+ssl.quorum.keyStore.passwordPath=/peer/password
+ssl.quorum.keyStore.type=PKCS12
+ssl.quorum.trustStore.location=/peer/trust.p12
+ssl.quorum.trustStore.passwordPath=/peer/password
+ssl.quorum.trustStore.type=PKCS12
+''')
             for index,node in enumerate(self.metadata_nodes,1):
                 self.start(node, {'ZOO_ID':str(index),
                     'PULSAR_MEM':'-Xms96m -Xmx192m -XX:MaxDirectMemorySize=96m'},
@@ -186,6 +362,8 @@ class Cluster:
                     'printf "%s\n" "$ZOO_ID" > /pulsar/data/zookeeper/myid && '
                     'cat /ensemble >> conf/zookeeper.conf && exec bin/pulsar zookeeper')
             wait_for(lambda: self.metadata_leader(self.metadata_nodes), 'three-node ZooKeeper quorum ready')
+            if self.zookeeper_mtls:
+                self.check_zookeeper_tls()
         else:
             self.start('zookeeper', {'metadataStoreUrl': self.metadata,
                         'PULSAR_MEM': '-Xms128m -Xmx256m -XX:MaxDirectMemorySize=128m'},
@@ -205,13 +383,20 @@ class Cluster:
         if initialized.returncode:
             raise RuntimeError('Pulsar cluster metadata initialization failed: ' + initialized.stderr[-2000:])
         for bookie in BOOKIES:
-            self.start(bookie, {
+            settings = {
                 'clusterName': CLUSTER, 'metadataServiceUri': 'metadata-store:'+self.metadata,
                 'advertisedAddress': bookie, 'autoRecoveryDaemonEnabled': 'true',
                 'BOOKIE_MEM': '-Xms128m -Xmx256m -XX:MaxDirectMemorySize=192m',
-            }, self.volume(bookie, '/pulsar/data/bookkeeper'),
-                'bin/apply-config-from-env.py conf/bookkeeper.conf && exec bin/pulsar bookie')
+            }
+            if self.bookkeeper_mtls:
+                settings.update({'PULSAR_PREFIX_'+key:value for key,value in self.bookkeeper_tls_settings().items()})
+                settings.update(PULSAR_PREFIX_bookieAuthProviderFactoryClass='org.apache.bookkeeper.tls.BookieAuthZFactory',
+                                PULSAR_PREFIX_authorizedRoles=BOOKIE_ROLE)
+            self.start(bookie,settings,self.volume(bookie, '/pulsar/data/bookkeeper'),
+                       'bin/apply-config-from-env.py conf/bookkeeper.conf && exec bin/pulsar bookie')
         wait_for(lambda: self.bookies_registered(BOOKIES), 'all three bookies registered')
+        if self.bookkeeper_mtls:
+            self.check_bookkeeper_authorization()
         self.start_broker('broker-a')
         wait_for(lambda: self.active_brokers('broker-a', ('broker-a',)), 'first broker active')
 
@@ -252,7 +437,7 @@ class Cluster:
             raise RuntimeError('Pulsar Java assertions failed')
         logs = docker('logs', runner)
         self.manifest['checks'] = [line[5:] for line in (logs.stdout + logs.stderr).splitlines() if line.startswith('PASS ')]
-        if len(self.manifest['checks']) != (6 if self.credentials else 4):
+        if len(self.manifest['checks']) != (8 if self.credentials else 6):
             raise RuntimeError('Expected all native assertions for the selected profile')
 
     def second_broker(self):
@@ -297,8 +482,19 @@ def main():
         parser.add_argument('--'+argument, type=Path, required=True)
     parser.add_argument('--secure-metadata-quorum', action='store_true',
                         help='Use private TLS/JWT on both brokers and elect a ZooKeeper survivor')
+    parser.add_argument('--bookie-bind-mount', action='store_true',
+                        help='Put disposable BookKeeper data on the Docker-shared output filesystem')
+    parser.add_argument('--zookeeper-mtls', action='store_true',
+                        help='Require mutual TLS on ZooKeeper quorum and remote client links')
+    parser.add_argument('--bookkeeper-mtls', action='store_true',
+                        help='Verify TLS and certificate roles for BookKeeper ledger writes')
     parser.add_argument('--openssl', default='openssl')
+    parser.add_argument('--keytool', default='keytool')
     args = parser.parse_args()
+    if args.zookeeper_mtls and not args.secure_metadata_quorum:
+        parser.error('--zookeeper-mtls requires --secure-metadata-quorum')
+    if args.bookkeeper_mtls and not args.zookeeper_mtls:
+        parser.error('--bookkeeper-mtls requires --zookeeper-mtls')
     args.artifact = args.artifact.resolve(strict=True)
     args.test_classes = args.test_classes.resolve(strict=True)
     test_class = args.test_classes/'io/github/rivomesh/transport/pulsar/PulsarTransportAcceptance.class'
@@ -308,17 +504,25 @@ def main():
                 'brokerImageId': docker('image', 'inspect', '-f', '{{.Id}}', IMAGE).stdout.strip(),
                 'runnerImageId': docker('image', 'inspect', '-f', '{{.Id}}', RUNTIME).stdout.strip(),
                 'brokerCount': 2, 'bookieCount': 3, 'metadataNodes': 3 if args.secure_metadata_quorum else 1,
-                'tlsAndToken': args.secure_metadata_quorum, 'topicQuorum': [2, 2, 2], 'checks': []}
+                'tlsAndToken': args.secure_metadata_quorum, 'topicQuorum': [2, 2, 2],
+                'bookieData': 'docker-shared-output' if args.bookie_bind_mount else 'named-volumes', 'checks': []}
     name = 'rivomesh-pulsar-quorum-'+secrets.token_hex(5)
     with tempfile.TemporaryDirectory(prefix=name+'-', dir=args.output.resolve().parent) as serial:
         workspace=Path(serial)
-        security=generate_security(workspace,args.openssl) if args.secure_metadata_quorum else (None,())
-        cluster = Cluster(name,manifest,*security)
+        bookie_data_root=workspace/'bookies' if args.bookie_bind_mount else None
+        cluster = Cluster(name,manifest,secure=args.secure_metadata_quorum,bookie_data_root=bookie_data_root,
+                          zookeeper_mtls=args.zookeeper_mtls,bookkeeper_mtls=args.bookkeeper_mtls)
         try:
+            cluster.create_network()
+            if args.secure_metadata_quorum:
+                cluster.credentials,cluster.redact=generate_security(
+                    workspace,args.openssl,args.keytool,cluster.addresses,args.bookkeeper_mtls)
             cluster.initialize()
             markers=workspace/'markers'
             markers.mkdir(mode=0o700)
             cluster.scenario(args,markers)
+            if args.bookkeeper_mtls:
+                cluster.check_broker_ledger_tls()
             if manifest['artifactSha256'] != sha256(args.artifact) or manifest['testClassSha256'] != sha256(test_class):
                 raise RuntimeError('Test inputs changed during the run')
             manifest['status'] = 'PASS'

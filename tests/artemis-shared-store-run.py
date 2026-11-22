@@ -81,11 +81,17 @@ class ForwardCore(socketserver.BaseRequestHandler):
                 return
 
 
-def compose_file(workspace, password, cluster_password):
+def compose_file(workspace, password, cluster_password, bind_store):
     base = (ROOT / "tests/artemis-broker.xml").read_text()
+    if bind_store:
+        store = workspace / "journal"
+        store.mkdir()
+        journal_mount = {"type": "bind", "source": str(store), "target": STORE}
+    else:
+        journal_mount = "journal:" + STORE
     services = {"initialize": {"image": IMAGE, "pull_policy": "never", "user": "0:0",
                                "entrypoint": ["sh", "-c", "chown -R artemis:artemis " + STORE],
-                               "volumes": ["journal:" + STORE]}}
+                               "volumes": [journal_mount]}}
     for role, peer, policy in (
             ("primary", "backup", "<primary/>"),
             ("backup", "primary", "<backup><allow-failback>false</allow-failback></backup>")):
@@ -114,12 +120,12 @@ def compose_file(workspace, password, cluster_password):
                             "EXTRA_ARGS": "--no-autotune",
                             "JAVA_ARGS_APPEND": "-Xms128m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2"},
             "ports": ["127.0.0.1::61616"],
-            "volumes": ["journal:" + STORE, {"type": "bind", "source": str(config),
+            "volumes": [journal_mount, {"type": "bind", "source": str(config),
                         "target": "/var/lib/artemis-instance/etc-override/broker.xml", "read_only": True}],
             "command": ["run"],
         }
     config = workspace / "compose.json"
-    config.write_text(json.dumps({"services": services, "volumes": {"journal": {}}}))
+    config.write_text(json.dumps({"services": services, "volumes": {} if bind_store else {"journal": {}}}))
     return config
 
 
@@ -127,7 +133,7 @@ def acceptance(args, output, workspace, report):
     password = secrets.token_urlsafe(18)
     cluster_password = secrets.token_urlsafe(18)
     compose = ("docker", "compose", "-p", report["project"], "-f",
-               str(compose_file(workspace, password, cluster_password)))
+               str(compose_file(workspace, password, cluster_password, args.store_bind_mount)))
     markers = workspace / "markers"
     markers.mkdir()
     runner = None
@@ -168,7 +174,8 @@ def acceptance(args, output, workspace, report):
         assert standby_pid > 0 and not listening("backup")
         checked("The primary accepts CORE while the original backup process remains passive")
 
-        with Gateway(active_port) as gateway, (workspace / "java.log").open("w") as log:
+        log_path = workspace / "java.log"
+        with Gateway(active_port) as gateway, log_path.open("w") as log:
             thread = threading.Thread(target=gateway.serve_forever, daemon=True)
             thread.start()
             try:
@@ -194,6 +201,8 @@ def acceptance(args, output, workspace, report):
                 (markers / "backup-routed").touch()
                 assert runner.wait(timeout=60) == 0
                 checked("The backup accepts the same endpoint and identity and confirms the exact retry after checking history")
+                assert "PROMOTED_BACKUP_REFUSES_LOST_INITIALIZED_QUEUE_WITH_SAVED_RECEIPT" in log_path.read_text()
+                checked("Deleting the initialized queue on the promoted backup leaves its confirmed receipt unchanged without recreating the queue")
             finally:
                 gateway.shutdown()
                 thread.join(timeout=5)
@@ -220,6 +229,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("artifact", "java-home", "test-classes", "output"):
         parser.add_argument("--" + option, type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--store-bind-mount", action="store_true",
+                        help="Use a disposable shared journal on the Docker-shared output filesystem")
     args = parser.parse_args()
     args.output.mkdir(mode=0o700)
     image = run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}} {{.Architecture}}").stdout.strip()
@@ -228,6 +239,7 @@ def main():
     artifact_sha = sha(args.artifact)
     report = {"status": "FAIL", "checks": [], "project": "rivomesh-artemis-ha-" + secrets.token_hex(5),
               "artifactSha256": artifact_sha, "harnessSha256": sha(__file__), "testClassSha256": sha(test_class),
+              "journalStorage": "docker-shared-output" if args.store_bind_mount else "named-volume",
               "testHelperSha256": sha(test_helper), "brokerConfigSha256": sha(ROOT / "tests/artemis-broker.xml"),
               "brokerImage": IMAGE, "brokerImageDetails": image}
     try:

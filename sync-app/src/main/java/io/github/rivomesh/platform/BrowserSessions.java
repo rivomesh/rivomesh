@@ -37,20 +37,27 @@ final class BrowserSessions implements AutoCloseable {
         final AccessControl.Principal principal;
         final String csrf;
         final long expiresAt, idleMillis, credentialExpiresAt;
+        final OidcSession oidcSession;
         long lastSeen;
         Session(AccessControl.Principal principal, String csrf, long now, long absoluteMillis, long idleMillis) {
             this(principal,csrf,now,absoluteMillis,idleMillis,Long.MAX_VALUE);
         }
         Session(AccessControl.Principal principal, String csrf, long now, long absoluteMillis, long idleMillis, long credentialExpiresAt) {
+            this(principal,csrf,now,absoluteMillis,idleMillis,credentialExpiresAt,null);
+        }
+        Session(AccessControl.Principal principal, String csrf, long now, long absoluteMillis, long idleMillis,
+                long credentialExpiresAt, OidcSession oidcSession) {
             this.principal = principal; this.csrf = csrf; lastSeen = now;
             this.credentialExpiresAt=credentialExpiresAt; expiresAt=Math.min(now+absoluteMillis,credentialExpiresAt);
             this.idleMillis=idleMillis;
+            this.oidcSession=oidcSession;
         }
         Map<String,Object> view() {
             Map<String,Object> view = principal.view(); view.put("authentication", "COOKIE"); view.put("csrfToken", csrf);
             view.put("expiresAt", java.time.Instant.ofEpochMilli(expiresAt).toString()); return view;
         }
     }
+    record OidcSession(String hash,long admissionExpiresAt) {}
     static final class Issued {
         final String id; final Session session;
         Issued(String id, Session session) { this.id = id; this.session = session; }
@@ -65,10 +72,14 @@ final class BrowserSessions implements AutoCloseable {
         return create(principal,Long.MAX_VALUE);
     }
     Issued create(AccessControl.Principal principal,long credentialExpiresAt) {
+        return create(principal,credentialExpiresAt,null);
+    }
+    Issued create(AccessControl.Principal principal,long credentialExpiresAt,OidcSession oidcSession) {
         long now=clock.millis();
         if(credentialExpiresAt<=now)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
         String id=secret();
-        Session session=new Session(principal,secret(),now,config.absoluteSeconds*1000L,config.idleSeconds*1000L,credentialExpiresAt);
+        Session session=new Session(principal,secret(),now,config.absoluteSeconds*1000L,config.idleSeconds*1000L,
+                credentialExpiresAt,oidcSession);
         session=store.insert(AccountDirectory.hash(id), session); return new Issued(id, session);
     }
     Session find(String id) { return valid(id) ? store.find(AccountDirectory.hash(id), clock.millis(), config.idleSeconds * 1000L) : null; }

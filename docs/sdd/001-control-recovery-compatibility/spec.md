@@ -1,8 +1,8 @@
 # Rivomesh SDD需求基线与未完成事项
 
-RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
+RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 
-实施中：48项持续追踪，36项DONE、12项PARTIAL、0项NEW，余12项未闭环。RC-01、RC-02、RC-05、RC-03、RC-06、RC-07、RC-08、RC-09、SO-03、SO-04、SO-05 和 JV-01 限定档案已验收。自动接管、更多源恢复档案和完整兼容矩阵继续追踪。
+48 项需求已按各自限定范围验收。实际部署的产品版本和故障场景见验收矩阵。
 
 [基线和决策](plan.md) · [任务](tasks.md) · [验收矩阵](acceptance.md) · [English](spec.en.md)
 
@@ -52,8 +52,8 @@ RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
 | SO-03 | P1 / DONE | MySQL 8.0 当前V3能力补验 | MySQL 8.0.46 的当前 V3 单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
 | SO-04 | P1 / DONE | MySQL 8.2 新增兼容与验收 | MySQL 8.2.0 的 Java 8 V3 单机、GTID 主从与单主组复制档案已验收。Java 21 其余组合由 JV-02 跟踪。 |
 | SO-05 | P1 / DONE | MySQL 8.4 扩展兼容与回归 | MySQL 8.4.13 的 V3 三种拓扑、GTID/ROW/FULL 及拒绝档案已验收。其他目标组合由对应矩阵跟踪。 |
-| SO-06 | P1 / PARTIAL | PostgreSQL 源适配器 | Temurin 21 限定源档案已验收。PostgreSQL 17.12 通过逻辑槽切主、槽或 WAL 缺失拒绝、双目标有键和无主键 CDC、精确类型及同一 WAL 切点对账。实库验证受限账号拒绝、两目标原生回执、校验结果及进程重启后按原槽续传。PostgreSQL 18.7 的原生存储型生成列、NULL、JSONB 和原快照恢复通过当前包。已验收结构漂移暂停及界面审阅。历史 DDL 执行按 LG-08 验收，各新增目标需独立核对类型和回执。 追加 PostgreSQL、ClickHouse、Redis Streams 同任务实测和 PostgreSQL 二级索引到 openGauss 检查。PostgreSQL 到 Doris 实库已验证类型、主键变更、重复行及原槽重启。Hive 4.0.1 完成同任务实库全量、增量和原 WAL 槽恢复。金仓 PG 模式已验证原生类型、无主键重复行及原 WAL 槽恢复。达梦模式 0 已验证 JSON 文本、BLOB 字节及原 WAL 槽恢复。OceanBase CE 4.3.5.6 MySQL 租户已实测精确数据、主键变更、无主键删除和原 WAL 槽恢复。其余国产库和消息组合仍待验收。 |
-| SO-07 | P1 / PARTIAL | Oracle 源适配器 | Oracle 26ai 单 PDB 到 PostgreSQL 已验证长事务、原 SCN 续传、严格文本 JSON、DATE 和显式启用的有界整数虚拟列乘法、加法及减法。无主键重复行、SQL NULL 和原快照归档重放通过。其他表达式、原生二进制 JSON、LOB 和 RAC 故障切换待验。 Oracle Free 已验证 BasicFiles 和 SecureFiles 更新的 LogMiner 记录缺少可靠 LOB 前镜像，受限账号预检分别返回对应原因。LOB 数据采集仍待完整镜像方案。 嵌套保存点和回滚在实库归档中已核对。两路 PostgreSQL 订阅在进程强杀后沿用原快照和 SCN，提交行与同 SCN 的 Flashback 一致。 Oracle Free 26ai 原生 JSON 档案已实测缺少前后镜像。受限 JDBC Flashback 能读取，当前源预检拒绝该类型，尚无可靠增量档案。 AL32UTF8 和 AL16UTF16 实库诊断已核对 40 个变更及 60 个镜像。声明不超过 4000 字节的 CHAR、NCHAR 和 NVARCHAR2 已通过两路 PostgreSQL 重启验收，保留原 SCN 和填充空格。 已验证同任务投递 PostgreSQL 17.12 和 Redis Streams 7.4.2，RAW 有键及无主键数据按原 SCN 恢复，Redis 保留原事件和事务坐标。ClickHouse 已实测按原 SCN 续传 RAW 和无主键数据。Oracle 到 MySQL 已验证宽 DECIMAL、DATE、字符串及 RAW 主键与原 SCN 恢复。金仓 PG 模式已验证 DATE、RAW 主键和原 SCN 续传。达梦原生模式 0 已验证精确 NUMBER、文本与 RAW 主键变更及原 SCN 续传。Doris 4.1.3 和 Hive 4.0.1 保留精确类型、无主键重数并从原 SCN 恢复。Hive 原生回执经重启复核。其余国产库、分析和消息组合继续验收。 |
+| SO-06 | P1 / DONE | PostgreSQL 源适配器 | Temurin 21 下已验收 PostgreSQL 17.12 和 18.7。两个版本均验证原生 pgoutput、切主时使用原同步逻辑槽、所需 WAL 丢失时拒绝推进及原断点重启。18.7 验证存储型生成列、拒绝旧时间线与原逻辑槽丢失。17.12 在当前已实现目标产品的文档适用范围内通过精确类型、无主键增量、全量及重启验证。历史 DDL 执行和新增商业或分布式档案由 LG-08、LG-01、LG-03 和 LG-04 跟踪。 |
+| SO-07 | P1 / DONE | Oracle 源适配器 | 按本机实测与文档模型范围验收。Oracle Free 单 PDB 到 18 种已实现目标通过全量、归档增量和原 SCN 续传。双线程归档模型与单实例双入口实测通过。受控应用写入将 BasicFiles、SecureFiles、OSON 完整前后镜像记入同事务的 RAW 日志，并经 Worker 重启按原断点投递。实际 RAC、Data Guard 的角色切换和直接 LOB/OSON 采集另行验收。 [验收记录](../../verification/README.md#oracle-local-source-acceptance-and-managed-full-images) |
 
 ## Java运行时兼容
 
@@ -78,16 +78,16 @@ RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
 
 | ID | 优先级/状态 | 需求 | 尚缺内容 |
 |---|---|---|---|
-| LG-01 | P1 / PARTIAL | 国产事务库兼容矩阵 | OceanBase CE 4.3.5.6 MySQL 租户已通过原生事务和联合重启恢复。PostgreSQL 源通过全量、增量和原槽续传。分布式 GaussDB、OceanBase Oracle 模式及 GBase 8a/8s 待验收。 openGauss 7.0.0-RC3 A 模式已实测预检与原生索引一致、复合主键写入、目标原端点重启续传，商业分布式仍独立验收。 |
+| LG-01 | P1 / DONE | 国产事务库兼容矩阵 | 本机档案和文档模型已验收。openGauss A/B/C/PG、达梦、金仓、GBase 8c、OceanBase MySQL 模式及 GaussDB 开发版保留限定实库证据。新增 GBase 8s V8.8 SQLI 的 MySQL 8.4 全量、增量、原存储重启和原事务回滚重试。商业 GaussDB CN/DN 及真实 GSI 仍需实机，OceanBase Oracle 模式和 GBase 8a 仅有 SQL 模型。 |
 | LG-02 | P1 / DONE | 非空接管、约束恢复、切换回切 | 限定档案已验收。冻结 MySQL 的同一非空 PostgreSQL 单表完成差异审阅、原切点接管、恢复已审批的 BIGINT UNIQUE、业务切换及首次提交写入前回切，并复用原快照继续 CDC。另一个同切点档案验证了二进制排序、NO PAD 的 VARCHAR UNIQUE(email)，保留原普通索引并继续 CDC。更广产品及写后逆向迁移分别跟踪。 |
-| LG-03 | P1 / PARTIAL | ClickHouse/Doris/Hive生产档案 | ClickHouse、Doris 和内置目录 Hive 已有原生恢复档案。Hive 4.0.1 外置 PostgreSQL Metastore 通过全量、增量、原目录身份、整组重启、Worker 原快照续传、四批回执与独立 SQL 错误重放。Doris 4.1.3 和内置目录 Hive 4.0.1 已完成 Oracle 全量、归档增量和原 SCN 恢复。分布式仓库、生产集群、旧备份恢复和容量仍在验收。 |
-| LG-04 | P1 / PARTIAL | 全部消息目标的集群与恢复协议 | NATS TLS、RabbitMQ 多数派、Kafka KRaft 和 Redis Streams 外部提升及消费恢复已有原生档案。Pulsar 4.0.14 已验证单 Broker 私有 CA/Token，以及双 Broker、三 BookKeeper 下的原 Topic 恢复、确认不足时暂停确认和同事件重试。双 Broker 私有 CA/Token 与三节点 ZooKeeper 主节点故障后的元数据写入也已通过。跨主机存储故障域、内部链路加密、负载容量和其他消息目标档案待验。 Artemis 2.57.0 主进程强杀后由共享卷备进程接管。相同入口复用原生回执及队列身份并确认同一重试。 ActiveMQ Classic 5.19.12 已实测同一 KahaDB 卷的主备切换。固定 OpenWire 和 Jolokia 入口切换后，发行包发布器核验原归属和回执，确认同一重试事件。旧主重启保持备用。 RocketMQ 5.5.0 Broker 原生验收已验证三副本提升、旧物理位点和内容保留。首次演练发现 Topic 配置可能落后于 CommitLog，复验分别核对两个条件。可选 Rivomesh 发布器档案已通过三副本主备切换、原回执续传和两副本下限保护。真实 MySQL 8.4 CDC Worker 在 Broker 提升、进程强杀和同步副本不足后保留原快照和回执，原备用节点返回后自动投递积压事务。由三个 Controller 组成的集群在主节点强杀后选出新主，Worker 保持 Broker 和日志任期并继续写入。仅原 Controller 主节点可达时，源日志继续捕获，两个 Broker 原生回执与队列保持原断点。使用原卷恢复多数派后自动补发。原生消费者从旧位点重读相同事件并完成业务去重。两个在线 Broker 的 Topic 丢失后，重启 Worker 保留原回执并继续采集。跨主机安全档案待验。 |
+| LG-03 | P1 / DONE | ClickHouse/Doris/Hive生产档案 | 已验收三个固定版本的原生首版档案。逐项核对查询可见结果和去重、原卷重启、非空旧备份拒绝、原生多成员故障恢复及精确 COMMIT 回执缺失保护。原生集群运行于同一物理宿主机。更广的生产拓扑、独立宿主机容量和内部加密组合仍需按部署验收。 [验收记录](../../verification/README.md#lg-03-native-analytical-profiles) |
+| LG-04 | P1 / DONE | 全部消息目标的集群与恢复协议 | 按用户选定的本机多容器集群验收通过。Kafka、Pulsar、RabbitMQ、RocketMQ、ActiveMQ Classic、Artemis、Redis Streams 和 NATS JetStream 均有原生选主或主备提升、确认中断、回执、资源丢失、消费确认和缺口跳过档案。RabbitMQ 三节点回执流修复后从原位自动续传，仍拒绝缺失或同名替换回执；Classic 原生复验保留清空及旧备份拒绝。跨物理主机、独立存储、其他 TLS 配置和持续容量按实际站点验收。 [验收记录](../../verification/README.md#lg-04-local-message-cluster-acceptance) |
 | LG-05 | P0 / DONE | 可选存储和跨节点数据可达性 | 可选存储档案已验收。本地日志保留原目录和持久卷。独立 PostgreSQL 控制库和日志库可经审批完成排空交接。实测日志停驻后控制事务回滚，候选重启并沿用同一审批；Worker 准入时再次回滚控制事务，候选按原源位点、快照及 MySQL 和 PostgreSQL 双目标回执续传。默认独立日志支持核验和暂存。同库冻结及离线接管保留原生围栏。其他产品的写入隔离在对应产品档案评估。 |
 | LG-06 | P1 / DONE | 真实K8s/CSI与节点故障验收 | 双节点 ARM64 实测通过 Helm 和原生 YAML 的镜像升级、RWO CSI 原卷迁移及自动续传。另实测物理 Worker 故障恢复、Secret 轮换、外部日志接管及旧 Worker 写入隔离。 |
 | LG-07 | P1 / DONE | 海量对象、大事务和硬件性能标准 | Temurin 21 限定资源档案已验收。含 12 轮硬件实测、256 库、超过 8 MiB 的单笔事务、独立日志限额下的慢目标背压和强杀追平。硬件手册记录测量口径及实际资源。 |
-| LG-08 | P1 / PARTIAL | 历史DDL、类型、索引与状态迁移 | MySQL 与 PostgreSQL 已有历史结构审阅。当前包在 PostgreSQL 17.12 源预检拒绝无 TRUNCATE 覆盖的发布。多表清表包含插入时，原 LSN、MySQL 与 PostgreSQL 双目标回执和快照在重启后完整。另复验原切点关系结构审阅、当前 LOCAL 加原 PostgreSQL 目标协调恢复，以及 openGauss 7.0.0-RC3 A 档案的无主键 JSON 重数、原断点续传和普通索引/行身份约束。商业分布式 GaussDB 多 CN/DN 和已审阅历史 DDL 执行仍待验。 PostgreSQL 实库已将触发暂停的原始 Relation、事务 LSN、类型 OID 和修饰符存入日志库，实库已核对原始 Relation 与当前发布目录，区分列变化、改名、移出发布和同名替换，目录不可用与进程重启均保留原消息和原位点。目标执行、事务化结构状态迁移及多产品审批仍待完成。 |
+| LG-08 | P1 / DONE | 历史DDL、类型、索引与状态迁移 | 已验收。保留 MySQL 原 binlog、PostgreSQL 原关系和 WAL、Oracle 原归档及版本化结构。实库验证支持范围内的 DDL 审批、原快照续传、完整回滚、同切点状态恢复和损坏拒绝。Gauss 业务唯一索引降级及身份键保护通过已记录的原生与模拟档案。商用分布式实机归 LG-01。其他 DDL 保持暂停，按产品文档处理。 |
 | LG-09 | P1 / DONE | 报告目录、保留清理与真实浏览器验收 | 双入口历史报告/回执、审批、键盘分页、归档和恢复已实测。限定档案回收经停止、保留期、摘要和报告锁检查后只移除已安全归档的重复行文件。 |
-| LG-10 | P2 / PARTIAL | 外部身份、不可变审计与Apache准备 | 本地 MinIO 已验收签名检查点、完整审计事件、Object Lock COMPLIANCE、精确版本及跨批次恢复。已核对五路外置 JDBC、SBOM 和发行包嵌套依赖。Keycloak 26.7.4、真实 Chrome、共享 PostgreSQL 控制库及双 Controller HTTPS 入口通过登录、本地账号权限和撤销。真实 AWS、生产入口、提供方主动撤销、项目授权和最终 LICENSE/NOTICE 待完成。 |
+| LG-10 | P2 / DONE | 外部身份、不可变审计与Apache准备 | 已按用户选定的本机范围验收。当前候选草稿在实际 APISIX、Keycloak 和 Chrome 中通过双 Controller 登录、授权、撤销和主动退出。PostgreSQL 与外置 MySQL JDBC 的共享控制库均通过。回环 MinIO 验证完整审计、版本锁和离线验签。发行打包保留依赖原声明，草稿由分发门禁拒绝。正式发布仍独立审核源码权属、包级声明及依赖分发条件。 |
 
 ## 现状证据索引
 
@@ -120,8 +120,8 @@ RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
 | SO-03 | P1 / DONE | MySQL 8.0 当前V3能力补验 | MySQL 8.0.46 的当前 V3 单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
 | SO-04 | P1 / DONE | MySQL 8.2 新增兼容与验收 | MySQL 8.2.0 的 Java 8 V3 单机、GTID 主从与单主组复制档案已验收。Java 21 其余组合由 JV-02 跟踪。 |
 | SO-05 | P1 / DONE | MySQL 8.4 扩展兼容与回归 | MySQL 8.4.13 的 V3 三种拓扑、GTID/ROW/FULL 及拒绝档案已验收。其他目标组合由对应矩阵跟踪。 |
-| SO-06 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) |
-| SO-07 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
+| SO-06 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) PostgreSQL 17.12 到 GBase 8c PG/UTF8 模式已验证双 schema、精确类型、无主键记录和原 WAL 槽续传。 PostgreSQL 17.12 到 Kafka 4.1.2 已验证跨 schema 事务、原 WAL 槽续传和单 Broker 停机恢复。 PostgreSQL 17.12 到三节点 JetStream 通过原 WAL 槽续传、流主节点强杀选主及无多数派恢复。 |
+| SO-07 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) Oracle 到 OceanBase CE 4.3.5.6 MySQL 模式已验证精确 NUMBER、DATE、文本及 RAW 主键、无主键记录和原 SCN 续传。 Oracle 到 openGauss 7.0.0-RC3 A 模式已通过精确类型、文本和 RAW 主键变更、无主键记录及原 SCN 续传。 Oracle 到 Kafka 4.1.2 和 Redis Streams 的同任务实库验收核对了 SCN、XID、精确 RAW 镜像及重启前的原消息位置。 Oracle 到 GBase 8c B19 PG/UTF8 通过精确类型、主键变更、无主键记录和原 SCN 恢复。 Oracle 到单节点 JetStream 2.11.8 已验证 SCN、XID、精确 RAW 镜像及 Broker 原卷和 Worker 重启后的原流序号。 Oracle Free 26ai 实库通过两个物理列求和后乘整数的虚拟 NUMBER 场景，覆盖有主键及无主键表、负数、SQL NULL 和原快照重启。 |
 | JV-01 | [performance.md](../../../docs/zh-CN/performance.md) / [baseline.json](../../../docs/verification/baseline.json) |
 | JV-02 | [performance.md](../../../docs/zh-CN/performance.md) |
 | JV-03 | [verify-artifact.py](../../../tests/verify-artifact.py) / [performance.md](../../../docs/zh-CN/performance.md) |
@@ -131,13 +131,13 @@ RM-SDD-001 · v0.59 · 2026-11-19 · IMPLEMENTING
 | DO-03 | [managed-repair.md](../../../docs/zh-CN/managed-repair.md) / [recovery.md](../../../docs/recovery.md) |
 | DO-04 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [validation.md](../../../docs/en/validation.md) |
 | DO-05 | [release-evidence-gate.py](../../../tests/release-evidence-gate.py) / [README.md](../../../docs/verification/README.md) |
-| LG-01 | [implementation-status.md](../../../docs/zh-CN/implementation-status.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) |
+| LG-01 | [implementation-status.md](../../../docs/zh-CN/implementation-status.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) OceanBase MySQL 租户也已通过 Oracle 全量、归档增量和原 SCN 续传，包含默认小写存表名的档案。 openGauss A 模式的 Oracle 源全量、归档增量及强制重启保留了原快照。 GBase 8c V6 S1.3.0B19 PG/UTF8 已验收 PostgreSQL 源全量、增量和原快照恢复。 GBase 8c B19 PG/UTF8 也已验收 Oracle 全量、归档增量及原快照续传。 |
 | LG-02 | [platform-design.md](../../../docs/zh-CN/platform-design.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) |
-| LG-03 | [clickhouse-v3.md](../../../docs/zh-CN/clickhouse-v3.md) / [doris-v3.md](../../../docs/zh-CN/doris-v3.md) / [hive-v3.md](../../../docs/zh-CN/hive-v3.md) |
-| LG-04 | [messaging-v3.md](../../../docs/zh-CN/messaging-v3.md) / [classic-v3.md](../../../docs/zh-CN/classic-v3.md) |
+| LG-03 | [clickhouse-v3.md](../../../docs/zh-CN/clickhouse-v3.md) / [doris-v3.md](../../../docs/zh-CN/doris-v3.md) / [hive-v3.md](../../../docs/zh-CN/hive-v3.md) ClickHouse 25.8.33.6 同机实测 Keeper 客户端、Raft 和副本部件传输 TLS，九个端点通过独立探针。Doris 4.1.3 通过 APISIX HTTPS 写入、证书拒绝和原快照重启。三款分析库的两档容量各完成三轮。 |
+| LG-04 | [消息目标档案](../../zh-CN/messaging-v3.md) · [验收记录](../../verification/README.md#lg-04-local-message-cluster-acceptance) |
 | LG-05 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) |
 | LG-06 | [rivomesh](../../../deploy/helm/rivomesh) / [kubernetes](../../../deploy/kubernetes) |
 | LG-07 | [performance.md](../../../docs/zh-CN/performance.md) / [benchmark.py](../../../tests/benchmark.py) |
-| LG-08 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [rename-migration.md](../../../docs/zh-CN/rename-migration.md) |
+| LG-08 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [rename-migration.md](../../../docs/zh-CN/rename-migration.md) PostgreSQL 原始 TRUNCATE 消息的表 OID、清表选项和事务 LSN 已持久化并通过控制台展示。实库验证证据损坏时原源断点和双目标回执维持，停机 LOCAL 日志备份恢复后可核对同一证据。 PostgreSQL 17.12 和 18.7 管理界面可审阅并审批保留的单表 TRUNCATE，按原 WAL 重放，两订阅独立提交。实库 API 校验 Viewer 拒绝、审批幂等、显式恢复及写入失败整笔回滚。 Oracle Free 26ai 实测旧 DML 在可空列新增后用当前字典解码返回状态 2。变更前写入归档的字典和 DDL 跟踪可重复解码两种表结构。 |
 | LG-09 | [README.md](../../../docs/verification/README.md) / [managed-validation.md](../../../docs/zh-CN/managed-validation.md) |
-| LG-10 | [account-management.md](../../../docs/zh-CN/account-management.md) / [security-audit.md](../../../docs/zh-CN/security-audit.md) |
+| LG-10 | [account-management.md](../../../docs/zh-CN/account-management.md) / [security-audit.md](../../../docs/zh-CN/security-audit.md) 含管理端 PostgreSQL DDL 审批的外置厂商驱动包通过 25 份配置、五个驱动排除及 145 个上游材料的核验。 刷新后的外置厂商驱动包通过 25 个配置样例、五个驱动排除及 145 个上游组件材料核验。两个 NOTICE 与依赖文件冲突，需使用审阅后的发行包文档。 |

@@ -36,6 +36,8 @@ import java.util.concurrent.TimeoutException;
 /** Authorization code login with one configured issuer and one pinned signing key. */
 final class OidcBrowserLogin {
     static final String ROOT="/auth/oidc/", START=ROOT+"start", CALLBACK=ROOT+"callback";
+    static final String BACK_CHANNEL_LOGOUT=ROOT+"backchannel-logout";
+    private static final String LOGOUT_EVENT="http://schemas.openid.net/event/backchannel-logout";
     static final String COOKIE="__Host-rivomesh-oidc";
     private static final int ATTEMPT_SECONDS=300, MAX_DOCUMENT=48*1024, MAX_ID_TOKEN=24*1024;
     private static final Duration REQUEST_LIMIT=Duration.ofSeconds(8);
@@ -48,7 +50,9 @@ final class OidcBrowserLogin {
     static final class Unavailable extends RuntimeException {}
     private record Attempt(String state,String nonce,String verifier,String previousSession) {}
     record Start(String location,String binding) {}
-    record Login(AccountDirectory.ExternalIdentity identity,long expiresAt,String previousSession) {}
+    record Login(AccountDirectory.ExternalIdentity identity,long expiresAt,String previousSession,
+                 BrowserSessions.OidcSession oidcSession) {}
+    record Logout(String providerSessionHash,long expiresAt) {}
 
     private final PlatformConfig.Oidc settings;
     private final SharedAccessStore store;
@@ -147,7 +151,10 @@ final class OidcBrowserLogin {
     }
 
     private static Map<String,String> query(String raw){
-        if(raw==null||raw.isEmpty()||raw.length()>8192)throw new Denied();
+        return formValues(raw,8192);
+    }
+    private static Map<String,String> formValues(String raw,int limit){
+        if(raw==null||raw.isEmpty()||raw.length()>limit)throw new Denied();
         Map<String,String> values=new HashMap<>();
         try{
             for(String field:raw.split("&",-1)){
@@ -206,32 +213,67 @@ final class OidcBrowserLogin {
         public void onComplete(){body.onComplete();}
     }
 
+    private JsonNode verifiedClaims(String jwt, boolean logout)throws Exception {
+        if(jwt==null||jwt.length()>MAX_ID_TOKEN)throw new Denied();
+        String[] parts=jwt.split("\\.",-1);
+        if(parts.length!=3)throw new Denied();
+        JsonNode header=STRICT.readTree(segment(parts[0]));
+        if(header==null||!header.isObject()||!"RS256".equals(header.path("alg").textValue())
+                ||!settings.keyId.equals(header.path("kid").textValue())||header.has("crit")||header.has("b64"))
+            throw new Denied();
+        if(logout&&header.has("typ")&&!"JWT".equals(header.path("typ").textValue())
+                &&!"logout+jwt".equals(header.path("typ").textValue()))throw new Denied();
+        Signature signature=Signature.getInstance("SHA256withRSA");
+        signature.initVerify(signingKey);
+        signature.update((parts[0]+"."+parts[1]).getBytes(StandardCharsets.US_ASCII));
+        if(!signature.verify(segment(parts[2])))throw new Denied();
+        JsonNode claims=STRICT.readTree(segment(parts[1]));
+        if(claims==null||!claims.isObject()||!settings.issuer.equals(claims.path("iss").textValue())
+                ||!audience(claims.path("aud"))
+                ||claims.has("azp")&&!settings.clientId.equals(claims.path("azp").textValue()))
+            throw new Denied();
+        return claims;
+    }
+
     private Login identity(String jwt,Attempt attempt){
         try{
-            String[] parts=jwt.split("\\.",-1);
-            if(parts.length!=3)throw new Denied();
-            JsonNode header=STRICT.readTree(segment(parts[0]));
-            if(header==null||!header.isObject()||!"RS256".equals(header.path("alg").textValue())
-                    ||!settings.keyId.equals(header.path("kid").textValue())||header.has("crit")||header.has("b64"))
-                throw new Denied();
-            Signature signature=Signature.getInstance("SHA256withRSA");
-            signature.initVerify(signingKey);
-            signature.update((parts[0]+"."+parts[1]).getBytes(StandardCharsets.US_ASCII));
-            if(!signature.verify(segment(parts[2])))throw new Denied();
-            JsonNode claims=STRICT.readTree(segment(parts[1]));
-            if(claims==null||!claims.isObject()||!settings.issuer.equals(claims.path("iss").textValue())
-                    ||!audience(claims.path("aud"))||!equal(attempt.nonce(),claims.path("nonce").textValue())
-                    ||claims.has("azp")&&!settings.clientId.equals(claims.path("azp").textValue()))
-                throw new Denied();
+            JsonNode claims=verifiedClaims(jwt,false);
+            if(!equal(attempt.nonce(),claims.path("nonce").textValue()))throw new Denied();
             String subject=claims.path("sub").textValue();
             if(!validSubject(subject))throw new Denied();
             long now=clock.instant().getEpochSecond(),issued=seconds(claims.path("iat")),expires=seconds(claims.path("exp"));
             if(issued<0||issued>now+60||expires<=now||expires<=issued
                     ||claims.has("nbf")&&seconds(claims.path("nbf"))>now)
                 throw new Denied();
-            return new Login(AccountDirectory.ExternalIdentity.of(settings.issuer,subject),Math.multiplyExact(expires,1000),attempt.previousSession());
+            BrowserSessions.OidcSession provider=null;
+            if(settings.backChannelLogout){
+                String sid=claims.path("sid").textValue();
+                if(!validSubject(sid)||issued<=now-ATTEMPT_SECONDS)throw new Denied();
+                provider=new BrowserSessions.OidcSession(sessionHash(sid),
+                        Math.multiplyExact(Math.min(expires,issued+ATTEMPT_SECONDS),1000));
+            }
+            return new Login(AccountDirectory.ExternalIdentity.of(settings.issuer,subject),
+                    Math.multiplyExact(expires,1000),attempt.previousSession(),provider);
         }catch(Denied rejected){throw rejected;}
         catch(Exception malformed){throw new Denied();}
+    }
+    boolean backChannelLogout(){return settings.backChannelLogout;}
+
+    Logout logout(String form){
+        try{
+            JsonNode claims=verifiedClaims(formValues(form,MAX_DOCUMENT).get("logout_token"),true);
+            String sid=claims.path("sid").textValue();
+            if(!validSubject(sid)||!validSubject(claims.path("jti").textValue())
+                    ||claims.has("nonce")||!claims.path("events").path(LOGOUT_EVENT).isObject())throw new Denied();
+            long now=clock.instant().getEpochSecond(),issued=seconds(claims.path("iat")),expires=seconds(claims.path("exp"));
+            if(issued<=now-ATTEMPT_SECONDS||issued>now+60||expires<=now||expires<=issued
+                    ||claims.has("nbf")&&seconds(claims.path("nbf"))>now)throw new Denied();
+            return new Logout(sessionHash(sid),Math.multiplyExact(Math.min(expires,issued+ATTEMPT_SECONDS),1000));
+        }catch(Denied rejected){throw rejected;}
+        catch(Exception malformed){throw new Denied();}
+    }
+    private String sessionHash(String sid){
+        return AccountDirectory.hash(String.join("\n",settings.issuer,settings.clientId,sid));
     }
     private boolean audience(JsonNode value){
         return settings.clientId.equals(value.textValue())

@@ -4,9 +4,9 @@ English：[Hive V3](../en/hive-v3.md)。配置：[hive-v3.yml](../../config/hive
 
 ## 当前状态
 
-**首批独立原生与真实联合恢复已通过，仍保留实验标记。** 已接通 CLI/Web V3 配置、隔离 JDBC、原生 HiveServer2 检查、ACID ORC 历史表与最新版本视图。Hive 4.0.1 / Java 8 的独立用例通过主键移动、无主键重复行、精度、确认丢失重放、大小写、服务重启及旧非空备份拒绝；真实 MySQL 8.4.13→PostgreSQL 17.12＋Hive 联合用例通过全量/增量、Hive 停机时 PostgreSQL 继续、自动追平、Worker 强杀续传、SQL 约束修复重试、视图丢失隔离和暂停结果检查。最终发布包一致性检查也通过，见[证据](../verification/README.md)。这不代表所有 Hive 版本、集群或生产容量验收完成。
+**Hive 4.0.1 在 Temurin 21 上已通过部分档案验收。** Rivomesh 支持 CLI 和控制台配置、隔离 JDBC、HiveServer2 原生预检、ACID ORC 历史表及最新版本视图。MySQL 8.4.13 源档案覆盖全量、增量、无主键重复行、精确类型、Worker 重启与目标故障隔离。
 
-首批测试使用官方 `apache/hive:4.0.1` ARM64、单 HiveServer2、嵌入式 Derby 和本地 warehouse。Temurin 21 档案还验收了由 PostgreSQL 支持的独立 Hive Metastore。HDFS/S3、Tez、Kerberos、TLS 和集群切换需单独验收。[外置 PostgreSQL Metastore 夹具](#外置-postgresql-metastore-夹具)
+ARM64 Docker 档案已覆盖 HiveServer2 二进制 TLS、外置 PostgreSQL Metastore 重启、Metastore 进程切换和双 DataNode HDFS 仓库。各档案在单物理主机运行。PostgreSQL 目录和 HDFS QJM NameNode 的人工切换均有实库证据。Tez、Kerberos、HiveServer2 服务发现以及自动提升和跨主机容量须另行验收。[验证基线](../verification/README.md)
 
 ## 数据布局与一致性
 
@@ -42,7 +42,7 @@ Hive 3 起已移除旧式索引，不能把源 UNIQUE/GSI 伪装成 Hive 普通 
 
 HiveServer2 需要 `hive.txn.manager=org.apache.hadoop.hive.ql.lockmgr.DbTxnManager`、`hive.support.concurrency=true`、`hive.query.results.cache.enabled=false`，允许创建托管全 ACID ORC 表和视图。还需部署与监控 Metastore、warehouse、事务清理和 compactor；仅启用会话开关不能代替服务端配置。[Hive 事务说明](https://hive.apache.org/docs/latest/user/hive-transactions/)。
 
-`url` 当前只接受直接二进制 `jdbc:hive2://host:port/database`，可选 `auth=noSasl|none`、`ssl=true|false`；服务发现、HTTP、Kerberos、URL 凭据、初始化脚本和任意会话参数会被拒绝。账号密码使用独立字段或环境引用。`noSasl` 只用于对应服务配置，不是生产安全默认值。TLS 开关可传递，但尚无 TLS 实测验收。
+`url` 当前只接受直接二进制 `jdbc:hive2://host:port/database`，可选 `auth=noSasl|none`、`ssl=true|false`；服务发现、HTTP、Kerberos、URL 凭据、初始化脚本和任意会话参数会被拒绝。账号密码使用独立字段或环境引用。`noSasl` 只用于对应服务配置，不是生产安全默认值。启用 `ssl=true` 时，为 HiveServer2 配置服务证书，并把信任根装入 Worker 实际使用的 JDK 21 信任库。Hive 4.0.1 二进制 TLS 实测拒绝不受信的证书与错误主机名，并验证快照、增量、Hive 重启和 Worker 重启。使用 `tests/hive-pipeline-run.sh --tls` 可复现。TLS 测试使用单主机和嵌入 Derby。[服务端 TLS 配置](https://hive.apache.org/docs/latest/admin/setting-up-hiveserver2/) · [验收证据](../verification/README.md#hiveserver2-binary-tls-and-receipt-recovery)
 
 `queryTimeoutSeconds` 为 1–1800，默认 300；二进制 socket 超时被限制在 5–120 秒，内部连接重试为 0，不假定超时语句没有执行。SQL 默认最大 4 MiB，响应默认 16 MiB，最多读取 10,000 行；超限拒绝，不截断后确认。每条事件还受 `maxMessageBytes` 限制。
 
@@ -84,7 +84,20 @@ Journal 按目标 ACK 回收不等于 Hive 历史自动清理。历史、墓碑�
 
 ARM64 夹具从 MySQL 8.4.13 同步到 PostgreSQL 17.12 和 HiveServer2 4.0.1。Hive 停机期间 PostgreSQL 继续同步，Hive 保留 Journal 确认位点和精确批次回执。HiveServer2 和 Worker 重启后，夹具直接从 Hive 核对原回执和后续回执，并确认元数据所有者、资源 UUID 和仓库位置一致。Worker 重启复用原快照。修复 PostgreSQL 约束错误后，单独重放该订阅不会改变 Hive 回执。
 
-构建 Java 21 JAR 和测试类后，运行 `RIVOMESH_TEST_PREBUILT=1 bash tests/hive-pipeline-run.sh`。本场景使用单个 HiveServer2、嵌入式 Derby Metastore 和本地仓库数据卷。[Hive 事务](https://hive.apache.org/docs/latest/user/hive-transactions/) · [验收记录](../verification/README.md)
+构建 Temurin 21 JAR 后，运行 `bash tests/hive-pipeline-run.sh`。可通过 `RIVOMESH_TEST_ARTIFACT` 指定仓库内的其他候选 JAR。夹具编译验收类并重启单个 HiveServer2，复用嵌入式 Derby Metastore 和本地仓库数据卷。[Hive 事务](https://hive.apache.org/docs/latest/user/hive-transactions/) · [验收记录](../verification/README.md)
+
+### 在原 TLS 地址替换 HiveServer2
+
+实库替换演练保持外置 PostgreSQL 目录库、Thrift Metastore 和两个 HDFS DataNode 在线。HiveServer2 故障期间，PostgreSQL 订阅继续。原 Worker 经同一地址追平，随后重启仍保留原快照和原生回执。演练使用一台物理宿主机。[验收记录](../verification/README.md#hiveserver2-replacement-on-the-original-tls-endpoint)
+
+### 双 Metastore 入口的 Thrift TLS
+
+外置目录夹具可为两个 Thrift Metastore 入口启用 TLS，HiveServer2 使用夹具的信任库。原生探针核验两个受信入口，验证不受信证书和主机名不匹配均被拒绝。演练强杀首个 Metastore，同时保持 HiveServer2 和 PostgreSQL 目录在线。[Hive 4.0.1 Metastore TLS 配置](https://github.com/apache/hive/blob/rel/release-4.0.1/standalone-metastore/metastore-common/src/main/java/org/apache/hadoop/hive/metastore/conf/MetastoreConf.java)
+
+```sh
+bash tests/hive-pipeline-run.sh --tls --internal-metastore-tls --metastore-failover \
+  --postgres-metastore /path/to/postgresql-jdbc.jar
+```
 
 ## 外置 PostgreSQL Metastore 夹具
 
@@ -93,9 +106,52 @@ ARM64 夹具从 MySQL 8.4.13 同步到 PostgreSQL 17.12 和 HiveServer2 4.0.1。
 完整实库复验通过七项检查。HiveServer2、Metastore 和目录库同时停机期间，独立的 PostgreSQL 业务目标继续推进。重启后复用原 PostgreSQL 系统标识、Hive 表 ID、资源 UUID、所有者和仓库位置。Worker 强制终止后沿用原快照，四批 Hive 回执均与原目录资源一致。修复并重放独立 PostgreSQL 订阅的约束错误后，Hive 回执保持原值。[验收记录](../verification/README.md#hive-external-postgresql-metastore-full-restart-and-recovery)
 
 ```sh
-RIVOMESH_TEST_PREBUILT=1 bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
+bash tests/hive-materializer-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar
 ```
 
-本夹具的 HiveServer2 和 Metastore 共用本地仓库卷，重启复用原 PostgreSQL 目录库和仓库卷。分布式仓库、Metastore 或 PostgreSQL 自动故障切换需单独验收。[Apache Hive Docker 配置](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/)
+本地仓库档案的 HiveServer2 和 Metastore 共用仓库卷，重启复用原 PostgreSQL 目录库和仓库卷。Metastore 或 PostgreSQL 自动切换需单独验收。[Apache Hive Docker 配置](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/)
+
+物化夹具在第 1 批确认后对 PostgreSQL 目录库和仓库做冷备份。Hive 重启后确认第 2 批。还原较早的非空备份后，较新的行不再可见。Rivomesh 返回 `HIVE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED`，日志仍保留第 2 批的断点。[旧备份原生验收](../verification/README.md#hive-external-metastore-older-backup-refusal)
 
 隔离夹具在 Metastore 的 Hadoop `core-site.xml` 中，只给来自 HiveServer2 Compose 主机名的 `hive` 身份授予通知接口所需的权限。缺少此配置时，PostgreSQL 目录结构即使校验通过，HiveServer2 仍可能因 `get_current_notificationEventId` 授权失败而无法启动。[Hive 4.0.1 通知接口授权](https://github.com/apache/hive/blob/rel/release-4.0.1/standalone-metastore/metastore-server/src/main/java/org/apache/hadoop/hive/metastore/HMSHandler.java#L8993-L9027)
+
+### Metastore 进程切换
+
+在 HiveServer2 的 `hive.metastore.uris` 填写两个 Thrift 地址，并设置 `hive.metastore.uri.selection=SEQUENTIAL`。两个 Metastore 进程使用同一个 PostgreSQL 目录和仓库。实测在全量和首批增量结束后强杀首个 Metastore，HiveServer2 和 PostgreSQL 目录保持运行。第二个入口继续使用原 Hive 表 ID、资源 UUID、所有者及仓库位置。Worker 确认后续增量，进程重启后仍沿用原快照，并核验原生回执。独立 PostgreSQL 业务目标故障修复后，Hive 回执保持原值。
+
+```sh
+bash tests/hive-pipeline-run.sh --metastore-failover --postgres-metastore /path/to/postgresql-42.7.14.jar
+```
+
+本档案在单物理主机上共享一个本地仓库卷。生产环境需单独验证共享仓库、目录数据库切换和跨主机链路安全。[Metastore 配置](https://hive.apache.org/docs/latest/admin/adminmanual-metastore-3-0-administration/) · [实库记录](../verification/README.md#hive-metastore-member-failover)
+
+## HDFS 仓库副本恢复
+
+此档案运行 Hadoop 3.3.6，包含一个 NameNode 和两个使用独立卷的 DataNode。MySQL CDC 同时写入 Hive ACID ORC 和 PostgreSQL。强制停止一个 DataNode 后，HiveServer2 和外置 Metastore 重启，Hive 用剩余副本读取并追平。原 DataNode 返回后，既有块和新写入的块都恢复为两份可用副本。[HDFS 操作指南](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html) · [原生验收](../verification/README.md#hive-hdfs-warehouse-replica-recovery)
+
+```sh
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar --hdfs
+```
+
+### PostgreSQL 目录库切换
+
+Hive Metastore 的 pgJDBC URL 填写两台 PostgreSQL 主机，并启用 `targetServerType=primary`。夹具创建 PostgreSQL 17.12 物理备用库，以 `synchronous_commit=remote_apply` 确认目录变更。提升前先核对备用库已回放原水位，再隔离旧主。HiveServer2 和 Metastore 保持运行，并核对原 PostgreSQL 系统标识、Hive 表 ID、资源归属和仓库位置。Worker 强杀后从原快照恢复增量。
+
+```sh
+bash tests/hive-pipeline-run.sh --catalog-failover --postgres-metastore /path/to/postgresql-42.7.14.jar
+```
+
+夹具在单物理主机由运维触发提升。生产环境须验证隔离、从库复制权限、连接 TLS 和更换备用副本的过程，恢复原持久性后再结束故障窗口。[PostgreSQL 物理备库](https://www.postgresql.org/docs/17/warm-standby.html) · [pgJDBC 连接参数](https://jdbc.postgresql.org/documentation/use/) · [实库证据](../verification/README.md#hive-postgresql-catalog-promotion)
+
+### HDFS QJM NameNode 切换
+
+Hadoop 3.3.6 夹具使用两个 NameNode、三个 JournalNode 和两个 DataNode。Hive 始终使用逻辑地址 `hdfs://warehouse`。暂停一个 JournalNode 后强杀活动 NameNode，用剩余日志多数派提升原备用节点。核对原仓库块仍各有两个可用副本、HiveServer2 未重启且原批次回执一致。Worker 沿原快照继续增量。原活动节点随后从原卷以备用身份返回。
+
+```sh
+bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14.jar --hdfs-ha
+```
+
+夹具在单物理主机上执行隔离和人工提升。集群成员故障时须保持各 JournalNode 地址可解析。生产隔离机制和跨主机容量须在现场验证。[HDFS QJM 配置](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html)
+
+[NameNode 切换实库证据](../verification/README.md#hive-hdfs-qjm-namenode-promotion)

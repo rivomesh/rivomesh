@@ -42,9 +42,13 @@ final class JdbcKafkaNoticeLedger {
     }
 
     Plan prepare(String target,long errorGeneration,Topic topic,String previousReceiptHash,Authority authority)throws Exception {
+        return prepare(target,errorGeneration,topic,previousReceiptHash,null,authority);
+    }
+
+    Plan prepare(String target,long errorGeneration,Topic topic,String previousReceiptHash,String skipApproval,Authority authority)throws Exception {
         return transact((c,job)->{
             authority.verify();
-            return new Plan(failedCut(c,job,target,errorGeneration),topic,previousReceiptHash);
+            return new Plan(failedCut(c,job,target,errorGeneration),topic,previousReceiptHash,skipApproval);
         });
     }
 

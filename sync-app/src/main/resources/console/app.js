@@ -3,8 +3,8 @@ const messages={
 zh:{workspace:'工作空间',tasks:'同步任务',adapters:'连接器能力',localControl:'本机控制节点',previewScope:'当前：MySQL → Gauss / PostgreSQL',subtitle:'管理数据流、查看进度，并从故障处继续。',logout:'退出',newTask:'+ 新建任务',totalTasks:'全部任务',running:'运行中的 Worker',attention:'需要关注',pendingTransactions:'待应用事务',pipelines:'数据流',refresh:'每 3 秒更新',footer:'独立任务 · 持久断点 · 故障恢复',loginTitle:'连接你的工作空间',loginHelp:'输入访问令牌以建立短期安全会话，刷新页面可继续使用。',accessToken:'访问令牌',connect:'连接',createTitle:'创建同步任务',sourceHelp:'配置一个 MySQL 逻辑源。主备候选地址等高级配置可通过独立 YAML 文件加载。',taskId:'任务标识',sourceCluster:'逻辑源集群标识',sourceHost:'MySQL 地址',port:'端口',sourceDatabase:'源 database',replicationId:'复制客户端 serverId',username:'用户名',password:'密码',sourceRequirements:'需要 GTID、ROW/FULL 日志及受支持的有主键 InnoDB 表。新对象支持正在开发中。',targetHelp:'请选择 openGauss / GaussDB 或原生 PostgreSQL。已实测 openGauss 7 和 PostgreSQL 17；其他版本须先验收。',targetSchema:'目标业务 schema',metadataSchema:'管理 schema',passwordHelp:'支持 ${ENV_NAME} 密码引用；任务配置保存在服务端私有文件中。页面不会返回已存密码。',planHelp:'创建后先执行检查，再启动同步。只有启动才会创建缺失表和写入数据。',currentLimit:'当前每份任务为一个 database → 一个 Gauss / PostgreSQL 目标。已有目标首次要求为空；本次不会清空已有数据。',previous:'上一步',next:'下一步',saveTask:'保存任务',step0:'01 · 源库',step1:'02 · 数据库目标',targetType:'目标产品',step2:'03 · 检查计划',adapterHelp:'可用状态反映实际实现与验证。规划中的连接器不能作为当前可运行适配器。',emptyTitle:'让第一条数据流开始流动',emptyHelp:'连接 MySQL 与目标库，先检查，再开始迁移。',selectTask:'选择一个任务查看运行状态',start:'启动 / 重试',stop:'停止本机 Worker',pause:'暂停共享任务',resume:'修复后恢复',check:'检查连接与对象',phase:'同步阶段',sharedState:'共享运行状态',worker:'本机 Worker',copied:'已复制行数',table:'表',snapshot:'全量状态',complete:'完成',pending:'处理中',observed:'上次成功读取',history:'操作记录',position:'源断点与故障详情',scope:'停止只影响本机 Worker；暂停已初始化任务会写入共享状态，阻止备用节点继续。',uninitialized:'任务尚未初始化。可以先检查，再启动。',stale:'当前状态读取失败；以下可能是上次成功读取的结果。',invalid:'未加载的配置文件',created:'任务已保存。建议先检查，然后启动。',accepted:'操作已接收，可在操作记录中查看执行结果。',UNAUTHORIZED:'令牌不正确或已失效。',REVISION_CHANGED:'任务刚被其他操作更新，请刷新后重试。',OPERATION_PENDING:'该任务还有正在执行的操作。',DESTINATION_OVERLAP:'目标业务 schema 与其他任务重叠，请使用独立 schema。',REPLICATION_SERVER_ID_COLLISION:'同一源上的任务必须使用不同的复制客户端 serverId。',TASK_EXISTS:'任务标识已经存在。',CONFIG_FILE_EXISTS:'同名配置文件已存在。',TASK_PAUSED_USE_RESUME:'共享任务已暂停，请修复原因后使用“恢复”。',ERROR_GENERATION_CHANGED:'故障已经变化，旧恢复请求未执行。请检查最新错误。',CONFIG_INVALID:'配置格式或字段无效，请检查配置。',REQUEST_INVALID:'请求字段无效。',NOT_INITIALIZED:'尚未初始化',SHARED_PAUSED:'共享任务已暂停',LOCAL_PAUSED_NOT_INITIALIZED:'仅暂停本机：共享任务尚未初始化',LOCAL_STOPPED:'本机 Worker 已停止',RESUME_REQUESTED:'已允许恢复原失败事务',START_REQUESTED:'已保存启动意图',SQL:'数据库操作未完成，请检查连接、权限及错误码。',UNKNOWN:'操作未完成，请查看错误码与部署日志。'},
 en:{workspace:'WORKSPACE',tasks:'Pipelines',adapters:'Adapter capabilities',localControl:'Local control node',previewScope:'Current: MySQL → Gauss / PostgreSQL',subtitle:'Move data, follow progress, and recover from interruptions.',logout:'Sign out',newTask:'+ New pipeline',totalTasks:'Total pipelines',running:'Running workers',attention:'Needs attention',pendingTransactions:'Pending transactions',pipelines:'Your pipelines',refresh:'UPDATES EVERY 3s',footer:'Isolated tasks · Durable checkpoints · Recovery',loginTitle:'Connect your workspace',loginHelp:'Enter an access token to establish a short-lived session that survives page reload.',accessToken:'Access token',connect:'Connect',createTitle:'Create a pipeline',sourceHelp:'Configure one logical MySQL source. Load independent YAML files for advanced topology settings.',taskId:'Task ID',sourceCluster:'Logical source cluster ID',sourceHost:'MySQL host',port:'Port',sourceDatabase:'Source database',replicationId:'Replication client serverId',username:'Username',password:'Password',sourceRequirements:'Requires GTID, ROW/FULL logging, and supported InnoDB tables with primary keys. New object support is in development.',targetHelp:'Select openGauss / GaussDB or native PostgreSQL. Tested on openGauss 7 and PostgreSQL 17; validate other versions first.',targetSchema:'Business schema',metadataSchema:'Metadata schema',passwordHelp:'${ENV_NAME} password references are supported. Configurations use private server files; stored passwords are never returned.',planHelp:'Check the configuration before starting. Only start creates missing tables and writes data.',currentLimit:'Currently one database → one Gauss / PostgreSQL target per task. Initial target tables must be empty; existing data is never cleared.',previous:'Back',next:'Continue',saveTask:'Save pipeline',step0:'01 · Source',step1:'02 · Database target',targetType:'Target product',step2:'03 · Review plan',adapterHelp:'Availability reflects actual implementation and validation. Planned adapters cannot be used yet.',emptyTitle:'Start your first data flow',emptyHelp:'Connect MySQL and your target, check the plan, then start.',selectTask:'Select a pipeline to inspect its progress',start:'Start / retry',stop:'Stop local worker',pause:'Pause shared task',resume:'Resume after repair',check:'Check connections & objects',phase:'Replication phase',sharedState:'Shared run state',worker:'Local worker',copied:'Copied rows',table:'Table',snapshot:'Snapshot',complete:'Complete',pending:'In progress',observed:'Last successful read',history:'Operations',position:'Source position & error details',scope:'Stop affects this worker only. Pausing an initialized task persists shared state and blocks standby writers.',uninitialized:'Not initialized yet. Check connections, then start.',stale:'Status read failed; displayed data may be from the last successful read.',invalid:'Configurations not loaded',created:'Pipeline saved. Check it before starting.',accepted:'Operation accepted. Follow its result in operation history.',UNAUTHORIZED:'The token is incorrect or expired.',REVISION_CHANGED:'The task changed. Refresh and retry.',OPERATION_PENDING:'Another operation is pending.',DESTINATION_OVERLAP:'Business schemas overlap another task. Use an independent schema.',REPLICATION_SERVER_ID_COLLISION:'Tasks on the same source need distinct replication client serverIds.',TASK_EXISTS:'Task ID already exists.',CONFIG_FILE_EXISTS:'A configuration file already uses this name.',TASK_PAUSED_USE_RESUME:'The shared task is paused. Repair it and choose Resume.',ERROR_GENERATION_CHANGED:'A newer failure exists. The old resume request was rejected.',CONFIG_INVALID:'Invalid configuration or fields.',REQUEST_INVALID:'Invalid request fields.',NOT_INITIALIZED:'Not initialized',SHARED_PAUSED:'Shared task paused',LOCAL_PAUSED_NOT_INITIALIZED:'Local pause only: shared task is not initialized',LOCAL_STOPPED:'Local worker stopped',RESUME_REQUESTED:'Original failed transaction may resume',START_REQUESTED:'Start intent saved',SQL:'Database operation failed. Check connection, privileges, and error codes.',UNKNOWN:'Operation failed. Inspect the error code and deployment logs.'}
 };
-Object.assign(messages.zh,{OK:'检查通过',RUNNING:'运行中',STOPPED:'已停止',PAUSED:'已暂停',READY:'等待执行',PENDING:'进行中',SUCCEEDED:'成功',FAILED:'失败',SNAPSHOT:'全量同步',CATCHUP:'增量追平',STREAMING:'持续增量',RETRYING:'正在重试',WAITING_SOURCE:'等待源恢复',CRASH_LOOP:'反复退出',BACKOFF:'等待重启',QUEUED:'等待资源',AVAILABLE:'可用',PARTIALLY_VERIFIED:'部分验证',PLANNED:'规划中',SOURCE:'源端',SINK:'目标端',OPERATOR_PAUSED:'操作员已暂停',CONTROL_FAILED:'操作失败，请检查部署日志',STORAGE_ERROR:'持久目录读写失败，请检查磁盘和权限'});
-Object.assign(messages.en,{OK:'Check passed',RUNNING:'Running',STOPPED:'Stopped',PAUSED:'Paused',READY:'Ready',PENDING:'Pending',SUCCEEDED:'Succeeded',FAILED:'Failed',SNAPSHOT:'Snapshot',CATCHUP:'Catch-up',STREAMING:'Streaming',RETRYING:'Retrying',WAITING_SOURCE:'Waiting for source',CRASH_LOOP:'Crash loop',BACKOFF:'Restart backoff',QUEUED:'Waiting for capacity',AVAILABLE:'Available',PARTIALLY_VERIFIED:'Partially verified',PLANNED:'Planned',SOURCE:'Source',SINK:'Target',OPERATOR_PAUSED:'Paused by operator',CONTROL_FAILED:'Operation failed; inspect deployment logs',STORAGE_ERROR:'Cannot write persistent storage; check disk and permissions'});
+Object.assign(messages.zh,{OK:'检查通过',RUNNING:'运行中',STOPPED:'已停止',PAUSED:'已暂停',READY:'等待执行',PENDING:'进行中',SUCCEEDED:'成功',FAILED:'失败',SNAPSHOT:'全量同步',CATCHUP:'增量追平',STREAMING:'持续增量',RETRYING:'正在重试',WAITING_SOURCE:'等待源恢复',CRASH_LOOP:'反复退出',BACKOFF:'等待重启',QUEUED:'等待资源',AVAILABLE:'可用',VERIFIED:'已验证',PARTIALLY_VERIFIED:'部分验证',PLANNED:'规划中',SOURCE:'源端',SINK:'目标端',OPERATOR_PAUSED:'操作员已暂停',CONTROL_FAILED:'操作失败，请检查部署日志',STORAGE_ERROR:'持久目录读写失败，请检查磁盘和权限'});
+Object.assign(messages.en,{OK:'Check passed',RUNNING:'Running',STOPPED:'Stopped',PAUSED:'Paused',READY:'Ready',PENDING:'Pending',SUCCEEDED:'Succeeded',FAILED:'Failed',SNAPSHOT:'Snapshot',CATCHUP:'Catch-up',STREAMING:'Streaming',RETRYING:'Retrying',WAITING_SOURCE:'Waiting for source',CRASH_LOOP:'Crash loop',BACKOFF:'Restart backoff',QUEUED:'Waiting for capacity',AVAILABLE:'Available',VERIFIED:'Verified',PARTIALLY_VERIFIED:'Partially verified',PLANNED:'Planned',SOURCE:'Source',SINK:'Target',OPERATOR_PAUSED:'Paused by operator',CONTROL_FAILED:'Operation failed; inspect deployment logs',STORAGE_ERROR:'Cannot write persistent storage; check disk and permissions'});
 messages.zh.importTask='导入 YAML';messages.en.importTask='Import YAML';messages.zh.tablePreview='当前显示表数（其余表仍正常同步）：';messages.en.tablePreview='Tables shown (other tables continue syncing): ';
 Object.assign(messages.zh,{nodeScope:'限定节点数',nodesVersion:'版本',nodesJvm:'JVM / CPU',nodesHeap:'堆容量',nodes:'节点目录',nodesReload:'刷新目录',nodesNext:'下一页节点',nodesHelp:'所有入口查询同一共享节点目录。当前任务操作仍在本机；节点观察不代表已实现远端控制或故障接管。',nodesStandalone:'单机模式：仅当前节点',nodesShared:'共享节点目录',nodesLocal:'当前入口',nodesObserved:'数据库观察时间',nodesHeartbeat:'最近心跳',nodesExpires:'租约到期',nodesEpoch:'注册代次',nodesCapacity:'任务 / 运行容量',nodesTasks:'本节点任务观察',nodesNoTasks:'暂无任务观察',nodesNoLease:'不适用（单机）',nodesUnknown:'未知',nodesRole:'控制器与 Worker',HEALTHY:'心跳有效',STALE:'心跳过期',CONTROL_STORE_UNAVAILABLE:'共享控制库不可达，无法确认节点状态。',NODE_REGISTRATION_FENCED:'当前节点注册已被其他进程替代，请检查重复 nodeId。'});
 Object.assign(messages.en,{nodeScope:'Granted nodes',nodesVersion:'Version',nodesJvm:'JVM / CPU',nodesHeap:'Heap',nodes:'Node registry',nodesReload:'Refresh registry',nodesNext:'Next nodes',nodesHelp:'Every endpoint reads the shared registry. Task actions still run locally; observations do not provide remote control or failover.',nodesStandalone:'Standalone: current node only',nodesShared:'Shared node registry',nodesLocal:'Current endpoint',nodesObserved:'Database observation time',nodesHeartbeat:'Last heartbeat',nodesExpires:'Lease expiry',nodesEpoch:'Registration epoch',nodesCapacity:'Task / running capacity',nodesTasks:'Local task observations',nodesNoTasks:'No task observations',nodesNoLease:'Not applicable (standalone)',nodesUnknown:'Unknown',nodesRole:'Controller and Worker',HEALTHY:'Heartbeat valid',STALE:'Heartbeat expired',CONTROL_STORE_UNAVAILABLE:'The shared control store is unavailable; node health cannot be confirmed.',NODE_REGISTRATION_FENCED:'This registration was replaced. Check duplicate nodeId settings.'});
@@ -117,6 +117,20 @@ Object.assign(messages.en,{
  POSTGRESQL_PUBLICATION_TRUNCATE_REQUIRED:'The source publication needs TRUNCATE coverage. Review its settings and run Check again.',
  POSTGRESQL_TRUNCATE_REQUIRES_PLAN:'The source transaction truncates a table. Capture retains the original position while you review a new baseline.'
 });
+Object.assign(messages.zh,{
+  JETSTREAM_PRECEDING_RECEIPT_LOST:'JetStream 上次已确认的消息缺失或正文已变化。请核对原流存储和消费者位点，恢复并校验原消息后再恢复投递。',
+  MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED:'已初始化的消息目标缺失。请核对入口和原存储，再恢复原资源或审阅重建计划。',
+  JETSTREAM_METADATA_REJECTED:'JetStream 拒绝元数据读取。请核对当前账号对该流的读取权限。',
+  MESSAGE_DESTINATION_CHANGED_REBUILD_REQUIRED:'消息流身份已变化。请恢复原流或审阅重建及消费缺口计划。',
+  JETSTREAM_METADATA_UNAVAILABLE:'暂时无法读取 JetStream 元数据，服务会自动重试。'
+});
+Object.assign(messages.en,{
+  JETSTREAM_PRECEDING_RECEIPT_LOST:'The last confirmed JetStream message is missing or its contents have changed. Verify the original stream storage and consumer positions, then restore and verify the original message before resuming.',
+  MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED:'The initialized message destination is missing. Verify the endpoint and original storage, then restore the resource or review a rebuild plan.',
+  JETSTREAM_METADATA_REJECTED:'JetStream rejected the metadata request. Verify that the current writer can read the stream.',
+  MESSAGE_DESTINATION_CHANGED_REBUILD_REQUIRED:'The message stream identity changed. Restore the original stream or review a rebuild and consumer gap plan.',
+  JETSTREAM_METADATA_UNAVAILABLE:'JetStream metadata is temporarily unavailable. The service retries automatically.'
+});
 function explain(code){return messages[lang][code]||(code&&code.startsWith('SQL_')?t('SQL'):t('UNKNOWN'))+(code?' ['+code+']':'');}
 function notify(message){$('notice').textContent=message;$('notice').classList.remove('hidden');}
 function requestId(){return 'ui_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');}
@@ -210,7 +224,7 @@ async function loadNodes(after=nodeAfter){
  finally{if(ticket===nodeTicket){nodeLoading=false;renderNodes();}}
 }
 function status(task){if(task.workerState!=='RUNNING')return task.workerState;if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='PAUSED'))return 'PARTIAL_FAILURE';if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='RUNNING'&&s.errorCode))return 'RETRYING';return task.status.run_state||task.workerState;}
-function badge(value){return text('span',t(value),'badge '+(['RUNNING','STREAMING','SUCCEEDED','AVAILABLE','HEALTHY'].includes(value)?'good':['PAUSED','CRASH_LOOP','FAILED','ERROR','PARTIAL_FAILURE','STALE'].includes(value)?'bad':['PENDING','BACKOFF','WAITING_SOURCE','RETRYING','PARTIALLY_VERIFIED'].includes(value)?'warn':''));}
+function badge(value){return text('span',t(value),'badge '+(['RUNNING','STREAMING','SUCCEEDED','AVAILABLE','VERIFIED','HEALTHY'].includes(value)?'good':['PAUSED','CRASH_LOOP','FAILED','ERROR','PARTIAL_FAILURE','STALE'].includes(value)?'bad':['PENDING','BACKOFF','WAITING_SOURCE','RETRYING','PARTIALLY_VERIFIED'].includes(value)?'warn':''));}
 function render(){
  window.RivomeshAudit?.render();window.RivomeshAccounts?.render();
  renderOwners();const global=globalTasks();document.querySelector('[data-i18n=localControl]').textContent=t(global?'globalControl':'localControl');document.querySelector('[data-i18n=nodesHelp]').textContent=t(global?'globalNodesHelp':'nodesHelp');
@@ -306,9 +320,30 @@ Object.assign(messages.zh,{
  schemaDriftAdded:'新增列',schemaDriftRemoved:'移除列',schemaDriftModified:'修改列',
  schemaDriftIdentity:'行身份键已变化',schemaDriftOrder:'已有列的相对顺序已变化',schemaDriftIndexes:'源目录索引定义已变化',schemaDriftSame:'当前目录未见结构差异。',
  schemaDriftNoHistory:'日志中没有可用于对比的结构记录。',schemaDriftUnavailable:'当前无法核对结构差异。',
+ mysqlQueryEvent:'MySQL 原始 binlog Query 事件',mysqlQueryUnavailable:'当前无可核对的原始 Query 事件。',
+ mysqlQueryDigest:'解码 SQL 文本摘要',
+ postgresTruncateReview:'审阅 PostgreSQL TRUNCATE 计划',postgresTruncateApprove:'批准重放事务',
+ postgresTruncateConfirm:'我已核对所有源表、WAL 位点和受影响的目标。批准后需要手动恢复任务。',
+ POSTGRESQL_TRUNCATE_APPROVED:'已批准原 WAL 事务，可以恢复任务。',
+ mysqlDdlReview:'审阅结构变更计划',mysqlDdlApply:'批准并应用',mysqlDdlConfirm:'我已核对源 GTID、变更内容和目标表。',
+ mysqlDdlIndexAdd:'新增索引',mysqlDdlIndexDrop:'删除索引',mysqlDdlIndexRename:'重命名索引',mysqlDdlPending:'已批准的分库结构变更正在恢复。已提交目标会重新核验，全部目标提交后才推进源断点。',
+ MYSQL_DDL_MIGRATION_PENDING:'请完成已批准的结构变更，再恢复同步。',
+ mysqlDdlPlanChanged:'故障代次已变化，请重新打开采集恢复。',
+ MYSQL_DDL_MIGRATION_APPLIED:'已应用审批结构变更。任务已暂停，可从操作回执中的代次恢复采集。',
+ MYSQL_DDL_OPERATION_REQUIRES_PLAN:'原事件超出审批结构变更的支持范围。',
+ MYSQL_DDL_SOURCE_HEAD_CHANGED:'源已有后续事务，无法核对原 DDL 切点。',
+ MYSQL_DDL_APPROVED_PLAN_CHANGED:'计划内容已变化，请重新审阅。',
+ mysqlDdlUnique:'唯一索引',mysqlDdlOrdinary:'普通索引',
  oracleArchiveEvent:'Oracle 归档故障指纹',oracleArchiveEventUnavailable:'当前无可核对的原始故障指纹。',
  oracleArchiveWindow:'归档区间',oracleDecodedSqlDigest:'SQL 文本摘要',
+ oracleArchiveAddNullableColumn:'归档中的可空列新增',oracleArchiveOperationUnavailable:'无法从保留归档重新核对该操作。',
+ oracleColumnReview:'审阅 Oracle 列新增',oracleColumnApply:'应用已审阅列新增',
+ oracleColumnConfirm:'确认对下列订阅应用列新增，并保留原快照。',oracleClosedScn:'闭合归档 SCN',
  postgresRelationEvent:'PostgreSQL 原始发布结构',postgresRelationUnavailable:'当前无可核对的原始 Relation 消息。',
+ postgresTruncateEvent:'PostgreSQL 原始 TRUNCATE 消息',postgresTruncateTables:'消息中的关系',
+ postgresTruncateUnavailable:'当前无可核对的原始 TRUNCATE 消息。',postgresTruncateMore:'仅显示前 32 个关系。',
+ postgresTruncateCatalog:'当前发布目录',postgresTruncateCatalogMatch:'OID 和名称均一致。',
+ postgresTruncateCatalogNameUnknown:'当前找到同一 OID，原消息未保存名称。',
  postgresRelationColumns:'发布列',postgresRelationMore:'界面显示前 32 列。完整结构可从恢复 API 查看。',
  postgresRelationCatalogMatch:'当前发布对象的列布局与原始消息一致。',
  postgresRelationCatalogColumnsChanged:'当前发布对象的列布局已变化。',
@@ -325,9 +360,30 @@ Object.assign(messages.en,{
  schemaDriftAdded:'Added columns',schemaDriftRemoved:'Removed columns',schemaDriftModified:'Modified columns',
  schemaDriftIdentity:'Row identity changed',schemaDriftOrder:'Existing column order changed',schemaDriftIndexes:'Source index definitions changed',schemaDriftSame:'The current catalog has no visible structural differences.',
  schemaDriftNoHistory:'The journal has no recorded schema to compare.',schemaDriftUnavailable:'Schema differences are currently unavailable.',
+ mysqlQueryEvent:'Original MySQL binlog Query event',mysqlQueryUnavailable:'The original Query event is unavailable.',
+ mysqlQueryDigest:'Decoded SQL text digest',
+ postgresTruncateReview:'Review PostgreSQL TRUNCATE',postgresTruncateApprove:'Approve transaction replay',
+ postgresTruncateConfirm:'I verified all source tables, the WAL position and the affected destinations. Resume the task after approving.',
+ POSTGRESQL_TRUNCATE_APPROVED:'Original WAL transaction approved. Resume the task to replay it.',
+ mysqlDdlReview:'Review schema change',mysqlDdlApply:'Approve and apply',mysqlDdlConfirm:'I verified the source GTID, proposed change and destination tables.',
+ mysqlDdlIndexAdd:'Add index',mysqlDdlIndexDrop:'Drop index',mysqlDdlIndexRename:'Rename index',mysqlDdlPending:'Resume the approved change. Rivomesh checks committed destinations and advances capture after all destinations commit.',
+ MYSQL_DDL_MIGRATION_PENDING:'Complete the approved schema change before resuming synchronization.',
+ mysqlDdlPlanChanged:'The failure generation has changed. Reopen capture recovery.',
+ MYSQL_DDL_MIGRATION_APPLIED:'The approved schema change was applied. The task is paused at the resume generation in the receipt.',
+ MYSQL_DDL_OPERATION_REQUIRES_PLAN:'The original event is outside the reviewed schema-change profile.',
+ MYSQL_DDL_SOURCE_HEAD_CHANGED:'Later source transactions prevent verification of the original DDL cut.',
+ MYSQL_DDL_APPROVED_PLAN_CHANGED:'The plan has changed. Review it again.',
+ mysqlDdlUnique:'Unique index',mysqlDdlOrdinary:'Ordinary index',
  oracleArchiveEvent:'Blocked Oracle archive event',oracleArchiveEventUnavailable:'The original fault fingerprint is unavailable.',
  oracleArchiveWindow:'Archive interval',oracleDecodedSqlDigest:'SQL text digest',
+ oracleArchiveAddNullableColumn:'Archived addition of a nullable column',oracleArchiveOperationUnavailable:'The archived operation could not be reverified.',
+ oracleColumnReview:'Review Oracle column addition',oracleColumnApply:'Apply reviewed column addition',
+ oracleColumnConfirm:'Apply the column addition to these destinations and retain their original snapshots.',oracleClosedScn:'Closed archive SCN',
  postgresRelationEvent:'Original PostgreSQL relation',postgresRelationUnavailable:'The original Relation message is unavailable.',
+ postgresTruncateEvent:'Original PostgreSQL TRUNCATE message',postgresTruncateTables:'Relations in the message',
+ postgresTruncateUnavailable:'The original TRUNCATE message is unavailable.',postgresTruncateMore:'Showing the first 32 relations.',
+ postgresTruncateCatalog:'Current publication catalog',postgresTruncateCatalogMatch:'The OID and name both match.',
+ postgresTruncateCatalogNameUnknown:'The OID matches. The original message did not record a name.',
  postgresRelationColumns:'Published columns',postgresRelationMore:'Showing the first 32 columns. The recovery API includes the complete descriptor.',
  postgresRelationCatalogMatch:'The current published column layout matches the original message.',
  postgresRelationCatalogColumnsChanged:'The current published column layout has changed.',
@@ -369,7 +425,24 @@ function showSourceSchemaDrift(content,review){
  }
  content.append(section);
 }
-function showOracleArchiveEvent(content,review){
+function showMysqlQueryEvent(content,review){
+ if(!review)return;
+ const section=text('section','','callout');
+ section.append(text('h3',t('mysqlQueryEvent')));
+ if(review.state==='OBSERVED'&&review.event){
+  const event=review.event;
+  section.append(text('p',event.transactionId),text('p',`${event.logFile} · ${event.startOffset}–${event.endOffset}`));
+  if(event.defaultDatabase)section.append(text('p',event.defaultDatabase));
+  section.append(text('code',review.fingerprint),text('p',t('mysqlQueryDigest')+' · '+event.decodedSqlSha256));
+ }else{
+  section.append(text('p',t('mysqlQueryUnavailable')),text('code',review.code||''));
+ }
+ content.append(section);
+}
+function oracleColumnType(column){
+ return column.oracleType??'NUMBER('+column.precision+','+column.scale+')';
+}
+function showOracleArchiveEvent(content,review,operation){
  if(!review)return;
  const section=text('section','','callout');
  section.append(text('h3',t('oracleArchiveEvent')));
@@ -379,6 +452,12 @@ function showOracleArchiveEvent(content,review){
    text('p',t('oracleArchiveWindow')+` · [${event.archiveStartScn}, ${event.archiveEndScnExclusive})`),
    text('code',review.fingerprint),
    text('p',t('oracleDecodedSqlDigest')+' · '+event.decodedSqlSha256));
+  if(operation?.state==='MATCHED'&&['ADD_NULLABLE_NUMBER','ADD_NULLABLE_DATE','ADD_NULLABLE_RAW'].includes(operation.kind)){
+   section.append(text('p',t('oracleArchiveAddNullableColumn')+' · '+operation.owner+'.'+operation.table+'.'+operation.column
+    +' '+oracleColumnType(operation)));
+  }else if(operation?.state==='UNAVAILABLE'){
+   section.append(text('p',t('oracleArchiveOperationUnavailable')),text('code',operation.code||''));
+  }
  }else{
   section.append(text('p',t('oracleArchiveEventUnavailable')),text('code',review.code||''));
  }
@@ -409,6 +488,114 @@ function showPostgresRelationEvent(content,review,catalog){
  }
  content.append(section);
 }
+function showPostgresTruncateEvent(content,review,catalog){
+ if(!review)return;
+ const section=text('section','','callout');
+ section.append(text('h3',t('postgresTruncateEvent')));
+ if(review.state==='OBSERVED'&&review.event){
+  const event=review.event,relations=text('ul');
+  section.append(text('p','LSN '+event.transactionFinalLsn+' · '+(event.cascade?'CASCADE':'RESTRICT')
+    +' · '+(event.restartIdentity?'RESTART IDENTITY':'CONTINUE IDENTITY')),
+   text('code',review.fingerprint),text('p',t('postgresTruncateTables')+' · '+event.relations.length),relations);
+  for(const relation of event.relations.slice(0,32)){
+   const oid='OID '+relation.relationOid;
+   relations.append(text('li',relation.recordedNamespace==null?oid:
+    relation.recordedNamespace+'.'+relation.recordedRelation+' · '+oid));
+  }
+  if(event.relations.length>32)section.append(text('p',t('postgresTruncateMore')));
+  if(catalog?.state==='CHECKED'&&Array.isArray(catalog.relations)){
+   const current=text('ul'),labels={MATCH:'postgresTruncateCatalogMatch',
+    OID_MATCH_WITHOUT_RECORDED_NAME:'postgresTruncateCatalogNameUnknown',
+    RELATION_REPLACED:'postgresRelationCatalogReplaced',RELATION_RENAMED:'postgresRelationCatalogRenamed',
+    RELATION_NOT_PUBLISHED:'postgresRelationCatalogMissing'};
+   for(const relation of catalog.relations.slice(0,32)){
+    const detail=relation.currentRelationOid==null?'':` · ${relation.currentNamespace}.${relation.currentRelation} · OID ${relation.currentRelationOid}`;
+    current.append(text('li',`OID ${relation.relationOid} · ${t(labels[relation.state])}${detail}`));
+   }
+   section.append(text('h4',t('postgresTruncateCatalog')),current);
+  }else if(catalog?.state==='UNAVAILABLE'){
+   section.append(text('p',t('postgresRelationCatalogUnavailable')));
+   if(catalog.code)section.append(text('code',catalog.code));
+  }
+ }else{
+  section.append(text('p',t('postgresTruncateUnavailable')),text('code',review.code||''));
+ }
+ content.append(section);
+}
+function showDdlApproval(content,dialog,task,report){
+ const truncate=report.postgresTruncateReviewAvailable,oracle=report.oracleColumnReviewAvailable;
+ if(!(truncate||oracle||report.mysqlDdlReviewAvailable)||!can('TASK_CONFIG')||task.operations.some(op=>op.status==='PENDING')
+    ||!Number.isSafeInteger(report.errorGeneration)||!task.revision)return;
+ const section=text('section','','callout'),review=text('button',t(truncate?'postgresTruncateReview':oracle?'oracleColumnReview':'mysqlDdlReview'),'quiet'),details=text('div');
+ const endpoint='/tasks/'+encodeURIComponent(task.id)+(truncate?'/postgres-truncate/':oracle?'/oracle-column/':'/mysql-ddl/');
+ const scope={expectedRevision:task.revision,failureGeneration:report.errorGeneration};
+ const headers={'Content-Type':'application/json'};
+ section.append(review,details);
+ review.onclick=async()=>{
+  review.disabled=true;
+  details.replaceChildren(text('p',t('pending')));
+  try{
+   const {plan,sha256,commitInProgress}=await api(endpoint+'review',{method:'POST',headers,body:JSON.stringify(scope)});
+   if(captureRecoveryDialog!==dialog)return;
+   if(plan?.failureGeneration!==scope.failureGeneration||!(/^[0-9a-f]{64}$/).test(sha256))
+    throw new Error(t('mysqlDdlPlanChanged'));
+   const relations=truncate?plan.event?.relations:null;
+   const cuts=truncate?(plan.relationCuts??[{destinations:plan.destinations}]):null;
+   if(truncate&&(!relations?.length||!plan.event.transactionFinalLsn||cuts.length!==relations.length
+      ||relations.some((relation,i)=>!relation.recordedNamespace||!relation.recordedRelation
+       ||!Object.keys(cuts[i]?.destinations??{}).length||((plan.relationCuts)&&cuts[i].relationOid!==relation.relationOid))))
+    throw new Error(t('mysqlDdlPlanChanged'));
+   if(!truncate&&!plan.destinations)throw new Error(t('mysqlDdlPlanChanged'));
+   if(oracle&&(!/^[1-9][0-9]{0,19}$/.test(plan.eventScn)||!/^[1-9][0-9]{0,19}$/.test(plan.closedScn)
+       ||BigInt(plan.eventScn)>BigInt(plan.closedScn)))throw new Error(t('mysqlDdlPlanChanged'));
+   const destinations=text('ul');
+   if(truncate&&relations.length===1){
+    for(const id of Object.keys(cuts[0].destinations))destinations.append(text('li',id));
+   }else if(truncate){
+    for(const [i,relation] of relations.entries()){
+     const table=relation.recordedNamespace+'.'+relation.recordedRelation;
+     destinations.append(text('li',table+' · '+Object.keys(cuts[i].destinations).join(', ')));
+    }
+   }else{
+    for(const [id,target] of Object.entries(plan.destinations)){
+     const projection=target.index?' · '+t(target.index.unique?'mysqlDdlUnique':'mysqlDdlOrdinary')+' '+target.index.targetName+(target.renamedIndex?' → '+target.renamedIndex.targetName:''):'';
+     destinations.append(text('li',id+' · '+target.relation+projection));
+    }
+   }
+   const change=truncate?'TRUNCATE':oracle?plan.column+' '+oracleColumnType(plan):plan.index?t(plan.index.renameTo?'mysqlDdlIndexRename':plan.index.drop?'mysqlDdlIndexDrop':'mysqlDdlIndexAdd')+' · '
+    +t(plan.index.sourceUnique?'mysqlDdlUnique':'mysqlDdlOrdinary')+' '+plan.index.name
+    +(plan.index.renameTo?' → '+plan.index.renameTo:'')+' ('+plan.index.columns.join(', ')+')'
+    :plan.column+' '+plan.mysqlType;
+   const agree=document.createElement('input'),label=text('label');
+   const apply=text('button',t(truncate?'postgresTruncateApprove':oracle?'oracleColumnApply':'mysqlDdlApply'),'primary');
+   agree.type='checkbox';
+   label.append(agree,document.createTextNode(t(truncate?'postgresTruncateConfirm':oracle?'oracleColumnConfirm':'mysqlDdlConfirm')));
+   apply.disabled=true;
+   agree.onchange=()=>{apply.disabled=!agree.checked;};
+   const uuid=requestId().slice(3).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
+   apply.onclick=async()=>{
+    if(!agree.checked)return;
+    apply.disabled=true;agree.disabled=true;
+    try{
+     await api(endpoint+(truncate?'approve':'apply'),{method:'POST',headers:{...headers,'X-Request-ID':uuid},
+      body:JSON.stringify({...scope,approvedSha256:sha256})});
+     if(captureRecoveryDialog===dialog)closeCaptureRecovery();
+     notify(t('accepted'));await refresh();
+    }catch(error){if(captureRecoveryDialog===dialog){notify(error.message);agree.disabled=false;apply.disabled=!agree.checked;}}
+   };
+   const title=truncate
+    ?(relations.length===1?relations[0].recordedNamespace+'.'+relations[0].recordedRelation+' · ':'')+change
+    :(oracle?plan.owner:plan.database)+'.'+plan.table+' · '+change;
+   const position=truncate?'LSN '+plan.event.transactionFinalLsn
+    :oracle?'SCN '+plan.eventScn+' · '+t('oracleClosedScn')+' '+plan.closedScn:plan.sourceGtid;
+   details.replaceChildren(text('p',title),text('p',position),destinations,text('code',sha256),label,apply);
+   if(commitInProgress)details.prepend(text('p',t('mysqlDdlPending'),'warning'));
+  }catch(error){
+   if(captureRecoveryDialog===dialog){details.replaceChildren(text('p',error.message,'warning'));review.disabled=false;}
+  }
+ };
+ content.append(section);
+}
 async function openCaptureRecovery(task){
  closeCaptureRecovery();
  const dialog=text('dialog','','failure-review-dialog'),content=text('section'),close=text('button',t('closeFailureEvidence'));
@@ -425,8 +612,11 @@ async function openCaptureRecovery(task){
    text('p',t('sourceAdmission')+' · '+explain(report.sourceAdmission)),
    text('p',t('affectedSubscriptions')+' · '+report.affectedSubscriptions.join(', ')));
   showSourceSchemaDrift(content,report.schemaDrift);
-  showOracleArchiveEvent(content,report.blockedArchiveEvent);
+  showMysqlQueryEvent(content,report.blockedMysqlQueryEvent);
+  showOracleArchiveEvent(content,report.blockedArchiveEvent,report.blockedArchiveOperation);
   showPostgresRelationEvent(content,report.blockedRelationEvent,report.blockedRelationCatalog);
+  showPostgresTruncateEvent(content,report.blockedTruncateEvent,report.blockedTruncateCatalog);
+  showDdlApproval(content,dialog,task,report);
   const boundary=report.nextTransactionHeaders;
   if(boundary?.scope==='BINLOG_HEADERS_ONLY'){
    const evidence=text('section','','callout');
@@ -658,6 +848,7 @@ async function command(task,action,subscription){try{await api('/tasks/'+encodeU
 Object.assign(messages.zh,{adapterRecoverySkip:'跳过事务',adapterRecoveryCompensation:'前镜像补偿',adapterRecoveryRebuild:'重建',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'需审阅的本地事务',adapterRecovery_REVIEWED_BEFORE_IMAGES:'使用已审阅的前镜像',adapterRecovery_MANUAL_NEW_BASELINE:'人工规划新基线',adapterRecovery_UNAVAILABLE:'不可用'});
 Object.assign(messages.en,{adapterRecoverySkip:'Skip transaction',adapterRecoveryCompensation:'Compensation',adapterRecoveryRebuild:'Rebuild',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'Reviewed local transaction',adapterRecovery_REVIEWED_BEFORE_IMAGES:'Reviewed before-images',adapterRecovery_MANUAL_NEW_BASELINE:'Plan a new baseline manually',adapterRecovery_UNAVAILABLE:'Unavailable'});
 Object.assign(messages.zh,{
+ adapterVerification_LOCAL_MULTI_CONTAINER:'本机多容器验收。使用原持久化数据恢复后，积压消息补发并可消费。',
  adapterRecoveryReceipt:'故障回执',adapterRecoveryNotice:'缺口通知',
  adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT:'Kafka 原生前序 COMMIT',
  adapterRecovery_NATIVE_MATERIALIZED_PRECEDING_COMMIT:'分析目标原生前序 COMMIT',
@@ -666,9 +857,13 @@ Object.assign(messages.zh,{
  rabbitReceiptStream:'启用 RabbitMQ 回执流',rabbitAdmin:'RabbitMQ 管理 API 地址',
  adapterRecovery_MANAGED_PHYSICAL_KAFKA:'托管 Kafka 物理 Topic 审批发送',
  reviewMaterializedReceipt:'核对目标回执',materializedReceiptVerified:'已核对故障前最近一笔已确认回执。',
+ publicationRejectedBeforeSend:'当前发布日志记录了发送前拒绝。',
+ publicationSendAttempted:'当前发布日志记录了发送尝试。需核对 Broker 的实际状态。',
+ publicationNoAttemptEvidence:'当前发布日志没有这笔事务的发送阶段记录。',
  materializedReceiptSequence:'已确认序列',materializedReceiptDigest:'原生回执摘要'
 });
 Object.assign(messages.en,{
+ adapterVerification_LOCAL_MULTI_CONTAINER:'Local multi-container verification. After recovery with the original data, consumers receive the retained backlog.',
  adapterRecoveryReceipt:'Failure receipt',adapterRecoveryNotice:'Gap notice',
  adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT:'Native Kafka preceding COMMIT',
  adapterRecovery_NATIVE_MATERIALIZED_PRECEDING_COMMIT:'Native analytical preceding COMMIT',
@@ -677,6 +872,9 @@ Object.assign(messages.en,{
  rabbitReceiptStream:'Enable RabbitMQ receipt stream',rabbitAdmin:'RabbitMQ management API URL',
  adapterRecovery_MANAGED_PHYSICAL_KAFKA:'Approved dispatch to a managed physical Kafka Topic',
  reviewMaterializedReceipt:'Check destination receipt',materializedReceiptVerified:'Verified the exact receipt preceding the failure.',
+ publicationRejectedBeforeSend:'The publication journal records a rejection before send.',
+ publicationSendAttempted:'The publication journal records a send attempt. Check the actual broker state.',
+ publicationNoAttemptEvidence:'The publication journal has no send stage recorded for this transaction.',
  materializedReceiptSequence:'Acknowledged sequence',materializedReceiptDigest:'Native receipt digest'
 });
 function renderAdapters(){
@@ -684,6 +882,7 @@ function renderAdapters(){
  for(const adapter of capabilities){
   const box=text('article','',adapter.status==='PLANNED'?'planned':'');
   box.append(text('strong',adapter.id),badge(adapter.status),text('p',t(adapter.role)+(adapter.note?' · '+adapter.note:'')));
+  if(adapter.verificationScope)box.append(text('p',t('adapterVerification_'+adapter.verificationScope),'subtle'));
   if(adapter.role==='SINK'){
    const recovery=[['transactionSkip','adapterRecoverySkip'],['transactionCompensation','adapterRecoveryCompensation'],['rebuildMode','adapterRecoveryRebuild'],
     ['failureReceiptReview','adapterRecoveryReceipt'],['gapNotification','adapterRecoveryNotice']]
@@ -725,7 +924,7 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
  const dbs=sourceDatabases(),mappings={};if(dbs.length)mappings[dbs[0]]=target.schema;$('first-extra-mappings').querySelectorAll('input').forEach(input=>mappings[input.dataset.database]=input.value.trim());
  const targets=[{id:f.targetId.value.trim(),product:target.type,url:target.url,username:target.username,password:target.password,metadataSchema:target.metadataSchema,mappings,uniquePolicy:'DOWNGRADE_BUSINESS'}];
  document.querySelectorAll('#extra-targets .target-settings').forEach(card=>{const value=field=>card.querySelector('[data-field="'+field+'"]').value,rows={};card.querySelectorAll('.mapping-fields input').forEach(input=>rows[input.dataset.database]=input.value.trim());targets.push({id:value('id').trim(),product:value('product'),url:value('url').trim(),username:value('username'),password:value('password'),metadataSchema:value('metadataSchema').trim(),mappings:rows,uniquePolicy:'DOWNGRADE_BUSINESS'});});
- targets.forEach((target,index)=>{if(target.product==='DM'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.dm={acknowledgeTextConversions:root.querySelector('[data-field=dmAcknowledgement]').checked};}if(target.product==='HIVE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.hive={acknowledgeIndexOmission:root.querySelector('[data-field=hiveAcknowledgement]').checked,queryTimeoutSeconds:Number(root.querySelector('[data-field=hiveTimeout]').value),maxMessageBytes:Number(root.querySelector('[data-field=maxKiB]').value)*1024};}if(target.product==='CLICKHOUSE')target.clickhouse={secondaryIndexes:'DATA_SKIPPING'};if(target.product==='DORIS'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],value=field=>root.querySelector('[data-field='+field+']').value;target.doris={loadUrl:value('dorisLoadUrl').trim(),redirectOrigins:value('dorisRedirectOrigins').split(',').map(s=>s.trim()).filter(Boolean),replicas:Number(value('dorisReplicas')),buckets:Number(value('dorisBuckets')),secondaryIndexes:value('dorisIndexes'),maxMessageBytes:Number(value('maxKiB'))*1024};}if(messagingProduct(target.product))target.messaging=messageSettings(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.product);});
+ targets.forEach((target,index)=>{if(target.product==='GBASE_8S')target.metadataSchema=Object.values(target.mappings)[0];if(target.product==='DM'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.dm={acknowledgeTextConversions:root.querySelector('[data-field=dmAcknowledgement]').checked};}if(target.product==='HIVE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.hive={acknowledgeIndexOmission:root.querySelector('[data-field=hiveAcknowledgement]').checked,queryTimeoutSeconds:Number(root.querySelector('[data-field=hiveTimeout]').value),maxMessageBytes:Number(root.querySelector('[data-field=maxKiB]').value)*1024};}if(target.product==='CLICKHOUSE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],keeperReplicas=Number(root.querySelector('[data-field=keeperReplicas]').value);target.clickhouse={secondaryIndexes:'DATA_SKIPPING'};if(keeperReplicas)target.clickhouse.keeperReplicas=keeperReplicas;}if(target.product==='DORIS'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],value=field=>root.querySelector('[data-field='+field+']').value;target.doris={loadUrl:value('dorisLoadUrl').trim(),redirectOrigins:value('dorisRedirectOrigins').split(',').map(s=>s.trim()).filter(Boolean),replicas:Number(value('dorisReplicas')),buckets:Number(value('dorisBuckets')),secondaryIndexes:value('dorisIndexes'),maxMessageBytes:Number(value('maxKiB'))*1024};}if(messagingProduct(target.product))target.messaging=messageSettings(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.product);});
  const journal={mode:f.journalMode.value,maxBytes:Number(f.journalMaxMiB.value)*1024*1024};if(journal.mode==='EXTERNAL')Object.assign(journal,{product:f.journalProduct.value,url:f.journalUrl.value.trim(),username:f.journalUsername.value,password:f.journalPassword.value,namespace:f.journalNamespace.value.trim()});
  return {formatVersion:3,pipelineId:f.jobId.value.trim(),nodeId:'console-worker',source,databases:dbs,targets,journal};}
 function showStep(){[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1&&v3())mappingFields();if(step===2){const plan=maskPlan(configFromForm());$('plan-preview').textContent=JSON.stringify(globalTasks()?{...ownerSelection(),config:plan}:plan,null,2);}}
@@ -761,17 +960,23 @@ let extraTargetCounter=1;
 function v3(){return $('create-form').elements.formatVersion.value==='3';}
 Object.assign(messages.zh,{
  sourceEngine:'源数据库类型',sourceJdbc:'源 JDBC URL',pgDatabase:'PostgreSQL 数据库',pgSchemas:'源 Schema（逗号分隔）',pgPublication:'逻辑发布名称',pgSlotPrefix:'逻辑槽前缀',pgFailoverSlot:'使用可切换逻辑槽',pgSecondaryIndexes:'采集 PostgreSQL 二级索引供目标审核',
- pgSourceRequirements:'实验性档案。填写可写主库的地址、数据库及发布名称。切主续传需使用稳定写入入口和已同步逻辑槽。支持 PostgreSQL、MySQL、openGauss、金仓、达梦、ClickHouse、Doris、Hive 和消息目标。创建后先执行检查。',
+ pgSourceRequirements:'PostgreSQL 17.12 和 18.7 已验证，17.12 覆盖当前 18 种已实现目标。填写可写主库的地址、数据库及发布名称。切主续传需使用稳定写入入口和已同步逻辑槽。创建后先执行检查。',
  oraclePdb:'可写 PDB 名称',oracleRootService:'CDB 根服务（归档读取）',oraclePdbService:'PDB 服务（读取快照）',oracleTables:'源表（大写 OWNER.TABLE，每行一张）',
- oracleSourceRequirements:'实验性档案。Agent 需安装 Oracle JDBC 驱动。填写 CDB 根和可写 PDB 两个服务，归档模式与全列补充日志须已配置。支持 PostgreSQL、MySQL、金仓、ClickHouse 和消息目标。创建后先执行检查。',
- oracleVirtualNumeric:'同步受支持的整数虚拟列',oracleTableListInvalid:'填写 1–200 张不重复的表，每张表使用大写 OWNER.TABLE。',sourceJdbcInvalid:'请填写该源数据库的 JDBC URL。'
+ oracleSourceRequirements:'实验性档案。Agent 需安装 Oracle JDBC 驱动。填写 CDB 根和可写 PDB 两个服务，并配置归档模式与全列补充日志。OceanBase 目标使用 MySQL 模式业务租户。Gauss 目标使用 openGauss A 模式。创建后先执行检查。',
+ OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED:'Oracle 源需要能区分大小写和尾部空格的 utf8mb4_0900_bin。请核对 OceanBase 版本和租户。',
+ OPENGAUSS_ORACLE_MODE_A_REQUIRED:'Oracle 源的 Gauss 目标需要 openGauss A 模式数据库。请核对版本和数据库兼容模式。',
+ OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN:'已有目标的文本主键需使用 C 排序规则的 VARCHAR。先检查并迁移目标表结构。',
+ oracleVirtualNumeric:'同步受支持的数值虚拟列',oracleTableListInvalid:'填写 1–200 张不重复的表，每张表使用大写 OWNER.TABLE。',sourceJdbcInvalid:'请填写该源数据库的 JDBC URL。'
 });
 Object.assign(messages.en,{
  sourceEngine:'Source database engine',sourceJdbc:'Source JDBC URL',pgDatabase:'PostgreSQL database',pgSchemas:'Source schemas (comma-separated)',pgPublication:'Logical publication',pgSlotPrefix:'Logical slot prefix',pgFailoverSlot:'Use a failover logical slot',pgSecondaryIndexes:'Capture PostgreSQL secondary indexes for target review',
- pgSourceRequirements:'Experimental. Provide the writable primary address, database and publication. Failover needs a stable writer endpoint and a synchronized logical slot. Available targets include PostgreSQL, MySQL, openGauss, Kingbase, Dameng, ClickHouse, Doris, Hive and message brokers. Run Check after creating the task.',
+ pgSourceRequirements:'Verified on PostgreSQL 17.12 and 18.7. PostgreSQL 17.12 covers all 18 implemented destinations. Provide the writable primary address, database and publication. Failover needs a stable writer endpoint and a synchronized logical slot. Run Check after creating the task.',
  oraclePdb:'Writable PDB name',oracleRootService:'CDB root service (archive capture)',oraclePdbService:'PDB service (snapshot reads)',oracleTables:'Source tables (uppercase OWNER.TABLE, one per line)',
- oracleSourceRequirements:'Experimental. Install Oracle JDBC on the Agent. Supply the CDB root and writable PDB services with archive mode and all-column supplemental logging. Available targets include PostgreSQL, MySQL, Kingbase, ClickHouse and message brokers. Run Check after creating the task.',
- oracleVirtualNumeric:'Sync supported integer virtual columns',oracleTableListInvalid:'Enter 1–200 distinct tables using uppercase OWNER.TABLE.',sourceJdbcInvalid:'Enter a JDBC URL for this source engine.'
+ oracleSourceRequirements:'Experimental. Install Oracle JDBC on the Agent. Supply the CDB root and writable PDB services with archive mode and all-column supplemental logging. Use a MySQL-mode user tenant for OceanBase and an openGauss A-mode database for Gauss. Run Check after creating the task.',
+ OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED:'Oracle sources require utf8mb4_0900_bin with distinct case and trailing spaces. Check the OceanBase version and tenant.',
+ OPENGAUSS_ORACLE_MODE_A_REQUIRED:'Oracle sources require an openGauss A-mode database for the Gauss target. Check the version and database compatibility mode.',
+ OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN:'Existing target text keys need VARCHAR with C collation. Review and migrate the target table first.',
+ oracleVirtualNumeric:'Sync supported numeric virtual columns',oracleTableListInvalid:'Enter 1–200 distinct tables using uppercase OWNER.TABLE.',sourceJdbcInvalid:'Enter a JDBC URL for this source engine.'
 });
 function wizardSource(){return v3()?$('create-form').elements.sourceType.value:'MYSQL';}
 function oracleTables(){return $('create-form').elements.oracleTables.value.split(/[,\n]/).map(name=>name.trim()).filter(Boolean);}
@@ -784,7 +989,7 @@ function clearDraft(){$('create-form').reset();$('extra-targets').replaceChildre
 function sourceMode(){
  const f=$('create-form').elements;
  for(const option of f.sourceType.options){
-  option.disabled=option.value!=='MYSQL'&&(!v3()||!capabilities.some(entry=>entry.role==='SOURCE'&&entry.id===option.value&&['AVAILABLE','EXPERIMENTAL','PARTIALLY_VERIFIED'].includes(entry.status)));
+  option.disabled=option.value!=='MYSQL'&&(!v3()||!capabilities.some(entry=>entry.role==='SOURCE'&&entry.id===option.value&&['AVAILABLE','VERIFIED','EXPERIMENTAL','PARTIALLY_VERIFIED'].includes(entry.status)));
  }
  if(!f.sourceType.value||f.sourceType.selectedOptions[0]?.disabled)f.sourceType.value='MYSQL';
  const type=wizardSource();
@@ -814,8 +1019,8 @@ function journalMode(){const f=$('create-form').elements,external=v3()&&f.journa
 function makeInput(label,field,value,type='text'){const box=text('label'),span=text('span',t(label));span.dataset.i18n=label;const input=document.createElement('input');input.dataset.field=field;input.value=value||'';input.type=type;input.required=type!=='password';if(type==='password')input.autocomplete='new-password';box.append(span,input);return box;}
 function mappingRows(root,databases){const values=new Map([...root.querySelectorAll('input')].map(input=>[input.dataset.database,input.value]));root.replaceChildren();databases.forEach(database=>{const box=text('label'),input=document.createElement('input');box.append(text('span',database+' → schema / database / namespace'));input.required=true;input.dataset.database=database;input.value=values.get(database)||'';box.append(input);root.append(box);});}
 function mappingFields(){const dbs=sourceDatabases();$('primary-map-source').textContent=dbs.length?dbs[0]+' → schema / database / namespace':'';mappingRows($('first-extra-mappings'),dbs.slice(1));document.querySelectorAll('#extra-targets .mapping-fields').forEach(root=>mappingRows(root,dbs));}
-function defaultUrl(product){if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
-function addTarget(){const card=text('section','','target-settings'),header=text('header'),remove=text('button',t('removeTarget'),'quiet');remove.type='button';remove.dataset.i18n='removeTarget';header.append(text('h3',t('targetId')),remove);remove.onclick=()=>card.remove();card.append(header,makeInput('targetId','id','target-'+(++extraTargetCounter)));const typeLabel=text('label'),typeSpan=text('span',t('targetType')),select=document.createElement('select');typeSpan.dataset.i18n='targetType';select.dataset.field='product';['POSTGRESQL','GAUSS','MYSQL','OCEANBASE','GBASE_8C','KINGBASE','DM','RABBITMQ','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','CLICKHOUSE','DORIS','HIVE'].forEach(product=>{const option=text('option',product);option.value=product;select.append(option);});typeLabel.append(typeSpan,select);card.append(typeLabel,makeInput('jdbcUrl','url',defaultUrl('POSTGRESQL')));select.onchange=()=>{card.querySelector('[data-field=url]').value=defaultUrl(select.value);targetMode(card);};const fields=text('div','','form-grid');fields.append(makeInput('username','username',''),makeInput('password','password','','password'),makeInput('metadataSchema','metadataSchema','rivomesh_v3'));card.append(fields);const messaging=text('div','','messaging-settings hidden');card.append(messaging);const mappings=text('div','','form-grid mapping-fields');mappingRows(mappings,sourceDatabases());card.append(mappings);$('extra-targets').append(card);targetMode(card);}
+function defaultUrl(product){if(product==='GBASE_8S')return 'jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y';if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
+function addTarget(){const card=text('section','','target-settings'),header=text('header'),remove=text('button',t('removeTarget'),'quiet');remove.type='button';remove.dataset.i18n='removeTarget';header.append(text('h3',t('targetId')),remove);remove.onclick=()=>card.remove();card.append(header,makeInput('targetId','id','target-'+(++extraTargetCounter)));const typeLabel=text('label'),typeSpan=text('span',t('targetType')),select=document.createElement('select');typeSpan.dataset.i18n='targetType';select.dataset.field='product';['POSTGRESQL','GAUSS','MYSQL','OCEANBASE','GBASE_8C','GBASE_8S','KINGBASE','DM','RABBITMQ','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','CLICKHOUSE','DORIS','HIVE'].forEach(product=>{const option=text('option',product);option.value=product;select.append(option);});typeLabel.append(typeSpan,select);card.append(typeLabel,makeInput('jdbcUrl','url',defaultUrl('POSTGRESQL')));select.onchange=()=>{card.querySelector('[data-field=url]').value=defaultUrl(select.value);targetMode(card);};const fields=text('div','','form-grid');fields.append(makeInput('username','username',''),makeInput('password','password','','password'),makeInput('metadataSchema','metadataSchema','rivomesh_v3'));card.append(fields);const messaging=text('div','','messaging-settings hidden');card.append(messaging);const mappings=text('div','','form-grid mapping-fields');mappingRows(mappings,sourceDatabases());card.append(mappings);$('extra-targets').append(card);targetMode(card);}
 Object.assign(messages.zh,{targetSchema:'目标 schema / database / 消息命名空间',jdbcUrl:'连接地址 / JDBC URL',kafkaSecurity:'Kafka 连接认证',kafkaMechanism:'Kafka SASL 机制',messageTopic:'Kafka 专用 Topic',messageStream:'持久 Stream 名称',messageToken:'NATS 访问令牌（可选）',messageReplicas:'Broker 副本数',messageMaxKiB:'单条消息上限（KiB）',messageHelp:'消息目标使用确认后至少一次投递。消费者必须按事件 ID 去重，按事务边界与计数重组；暂停不能撤回在途消息。',targetHelp:'逐库填写目标 schema/database 或消息命名空间，可添加多个目标。支持 Gauss、PostgreSQL、MySQL、RabbitMQ、NATS JetStream、Kafka、Redis Streams、Pulsar。高级 TLS 和多地址可导入 YAML。',previewScope:'数据库迁移与同步',RABBIT_UNROUTABLE:'RabbitMQ 未找到路由队列，投递已暂停。检查队列后恢复此目标。',BROKER_AUTHENTICATION_REJECTED:'Broker 拒绝认证，请检查凭据。',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream 所有权、持久化或保留策略不符，需要调整配置。'});
 Object.assign(messages.en,{targetSchema:'Target schema / database / message namespace',jdbcUrl:'Connection / JDBC URL',kafkaSecurity:'Kafka security protocol',kafkaMechanism:'Kafka SASL mechanism',messageTopic:'Dedicated Kafka topic',messageStream:'Durable stream name',messageToken:'NATS token (optional)',messageReplicas:'Broker replicas',messageMaxKiB:'Maximum message size (KiB)',messageHelp:'Confirmed at-least-once events. Consumers must deduplicate event IDs and assemble transaction boundaries/counts. Pause cannot retract in-flight messages.',targetHelp:'Map each database to a schema/database or message namespace and add destinations. Gauss, PostgreSQL, MySQL, RabbitMQ, NATS JetStream, Kafka, Redis Streams and Pulsar are implemented. Import YAML for advanced TLS/multiple endpoints.',previewScope:'Database migration and synchronization',RABBIT_UNROUTABLE:'RabbitMQ returned an unroutable publication. Repair the queue and resume this target.',BROKER_AUTHENTICATION_REJECTED:'Broker authentication was rejected. Check credentials.',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream ownership, persistence or retention differs; review its configuration.'});
 function makeSelect(label,field,values){const box=text('label'),span=text('span',t(label)),select=document.createElement('select');span.dataset.i18n=label;select.dataset.field=field;values.forEach(value=>{const option=text('option',value);option.value=value;select.append(option);});box.append(span,select);return box;}
@@ -847,7 +1052,7 @@ function messageSettings(root,product){const value=name=>root.querySelector('[da
 
 function targetMode(card){
  const f=$('create-form').elements,select=card?card.querySelector('[data-field=product]'):f.targetType;
- const type=wizardSource(),allowed=!v3()?['POSTGRESQL','GAUSS']:type==='POSTGRESQL'?['POSTGRESQL','MYSQL','OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','KINGBASE','DM']:type==='ORACLE'?['POSTGRESQL','MYSQL','CLICKHOUSE','DORIS','HIVE','KINGBASE','DM']:null;
+ const type=wizardSource(),allowed=!v3()?['POSTGRESQL','GAUSS']:['POSTGRESQL','ORACLE'].includes(type)?['POSTGRESQL','MYSQL','OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','KINGBASE','DM','GBASE_8C']:null;
  for(const option of select.options){
   const sharedMessaging=v3()&&messagingProduct(option.value);
   option.disabled=Boolean(allowed&&!allowed.includes(option.value)&&!sharedMessaging);
@@ -857,8 +1062,10 @@ function targetMode(card){
   const url=card?card.querySelector('[data-field=url]'):f.targetUrl;
   url.value=defaultUrl(select.value);
  }
- const product=select.value,messaging=v3()&&messagingProduct(product),doris=v3()&&product==='DORIS',hive=v3()&&product==='HIVE',dm=v3()&&product==='DM',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
- if(!root.children.length){root.append(text('p',t('messageHelp'),'callout'),makeInput('messageStream','stream','RIVOMESH'),makeInput('messageTopic','topic','rivomesh.events'),makeInput('rabbitReceiptStream','rabbitReceiptStream','','checkbox'),makeInput('pulsarAdmin','adminUrl','http://127.0.0.1:8080'),makeInput('pulsarCluster','cluster','standalone'),makeInput('rocketBroker','broker','broker-a'),makeInput('rocketRetention','minimumRetentionHours','87600','number'),makeInput('rocketControllerEndpoints','rocketmqControllerEndpoints',''),makeSelect('kafkaSecurity','securityProtocol',['PLAINTEXT','SSL','SASL_PLAINTEXT','SASL_SSL']),makeSelect('kafkaMechanism','saslMechanism',['PLAIN','SCRAM-SHA-256','SCRAM-SHA-512']),makeInput('messageToken','token','','password'),makeInput('messageReplicas','replicas','1','number'),makeInput('messageMaxKiB','maxKiB','1024','number'),makeInput('dorisLoadUrl','dorisLoadUrl','http://127.0.0.1:8040'),makeInput('dorisRedirectOrigins','dorisRedirectOrigins',''),makeInput('dorisReplicas','dorisReplicas','3','number'),makeInput('dorisBuckets','dorisBuckets','4','number'),makeSelect('dorisIndexes','dorisIndexes',['INVERTED','NONE']),makeInput('dmAcknowledgement','dmAcknowledgement','','checkbox'),makeInput('hiveAcknowledgement','hiveAcknowledgement','','checkbox'),makeInput('hiveTimeout','hiveTimeout','300','number'));root.querySelector('[data-field=hiveTimeout]').min=1;root.querySelector('[data-field=hiveTimeout]').max=1800;root.querySelector('[data-field=dorisRedirectOrigins]').required=false;root.querySelector('[data-field=dorisReplicas]').min=1;root.querySelector('[data-field=dorisReplicas]').max=5;root.querySelector('[data-field=dorisBuckets]').min=1;root.querySelector('[data-field=dorisBuckets]').max=64;root.querySelector('[data-field=minimumRetentionHours]').min=1;root.querySelector('[data-field=minimumRetentionHours]').max=2147483647;root.querySelector('[data-field=replicas]').min=1;root.querySelector('[data-field=replicas]').max=5;root.querySelector('[data-field=rocketmqControllerEndpoints]').required=false;root.querySelector('[data-field=maxKiB]').min=1;root.querySelector('[data-field=maxKiB]').max=16384;}
+ const product=select.value,messaging=v3()&&messagingProduct(product),doris=v3()&&product==='DORIS',hive=v3()&&product==='HIVE',dm=v3()&&product==='DM',clickhouse=v3()&&product==='CLICKHOUSE',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
+ if(!root.children.length){root.append(text('p',t('messageHelp'),'callout'),makeInput('messageStream','stream','RIVOMESH'),makeInput('messageTopic','topic','rivomesh.events'),makeInput('rabbitReceiptStream','rabbitReceiptStream','','checkbox'),makeInput('pulsarAdmin','adminUrl','http://127.0.0.1:8080'),makeInput('pulsarCluster','cluster','standalone'),makeInput('rocketBroker','broker','broker-a'),makeInput('rocketRetention','minimumRetentionHours','87600','number'),makeInput('rocketControllerEndpoints','rocketmqControllerEndpoints',''),makeSelect('kafkaSecurity','securityProtocol',['PLAINTEXT','SSL','SASL_PLAINTEXT','SASL_SSL']),makeSelect('kafkaMechanism','saslMechanism',['PLAIN','SCRAM-SHA-256','SCRAM-SHA-512']),makeInput('messageToken','token','','password'),makeInput('messageReplicas','replicas','1','number'),makeInput('messageMaxKiB','maxKiB','1024','number'),makeSelect('clickHouseKeeperReplicas','keeperReplicas',['0','3','4','5','6','7','8','9']),makeInput('dorisLoadUrl','dorisLoadUrl','http://127.0.0.1:8040'),makeInput('dorisRedirectOrigins','dorisRedirectOrigins',''),makeInput('dorisReplicas','dorisReplicas','3','number'),makeInput('dorisBuckets','dorisBuckets','4','number'),makeSelect('dorisIndexes','dorisIndexes',['INVERTED','NONE']),makeInput('dmAcknowledgement','dmAcknowledgement','','checkbox'),makeInput('hiveAcknowledgement','hiveAcknowledgement','','checkbox'),makeInput('hiveTimeout','hiveTimeout','300','number'));root.querySelector('[data-field=hiveTimeout]').min=1;root.querySelector('[data-field=hiveTimeout]').max=1800;root.querySelector('[data-field=dorisRedirectOrigins]').required=false;root.querySelector('[data-field=dorisReplicas]').min=1;root.querySelector('[data-field=dorisReplicas]').max=5;root.querySelector('[data-field=dorisBuckets]').min=1;root.querySelector('[data-field=dorisBuckets]').max=64;root.querySelector('[data-field=minimumRetentionHours]').min=1;root.querySelector('[data-field=minimumRetentionHours]').max=2147483647;root.querySelector('[data-field=replicas]').min=1;root.querySelector('[data-field=replicas]').max=5;root.querySelector('[data-field=rocketmqControllerEndpoints]').required=false;root.querySelector('[data-field=maxKiB]').min=1;root.querySelector('[data-field=maxKiB]').max=16384;}
+ const standalone=root.querySelector('[data-field=keeperReplicas] option[value="0"]');
+ standalone.dataset.i18n='clickHouseSingleServer';standalone.textContent=t('clickHouseSingleServer');
  const username=card?card.querySelector('[data-field=username]'):f.targetUsername,password=card?card.querySelector('[data-field=password]'):f.targetPassword,metadata=card?card.querySelector('[data-field=metadataSchema]'):f.metadataSchema;
  if(root.dataset.product&&root.dataset.product!==product){username.value='';password.value='';root.querySelector('[data-field=token]').value='';if(product==='ROCKETMQ')root.querySelector('[data-field=cluster]').value='BusinessCluster';if(product==='PULSAR'){root.querySelector('[data-field=cluster]').value='standalone';root.querySelector('[data-field=adminUrl]').value='http://127.0.0.1:8080';}if(product==='RABBITMQ'){root.querySelector('[data-field=adminUrl]').value='http://127.0.0.1:15672';root.querySelector('[data-field=rabbitReceiptStream]').checked=false;}if(product==='ACTIVEMQ_CLASSIC'){root.querySelector('[data-field=broker]').value='rivomesh-core';root.querySelector('[data-field=stream]').value='rivomesh';root.querySelector('[data-field=adminUrl]').value='http://127.0.0.1:8161/api/jolokia/';}if(product==='ACTIVEMQ_ARTEMIS'){root.querySelector('[data-field=broker]').value='';root.querySelector('[data-field=stream]').value='rivomesh';}}
  const streamCaption=root.querySelector('[data-field=stream]').previousElementSibling;streamCaption.dataset.i18n=['ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product)?'artemisQueuePrefix':'messageStream';streamCaption.textContent=t(streamCaption.dataset.i18n);const brokerCaption=root.querySelector('[data-field=broker]').previousElementSibling;brokerCaption.dataset.i18n=product==='ACTIVEMQ_CLASSIC'?'classicBroker':product==='ACTIVEMQ_ARTEMIS'?'artemisBrokerName':'rocketBroker';brokerCaption.textContent=t(brokerCaption.dataset.i18n);const topicCaption=root.querySelector('[data-field=topic]').previousElementSibling;topicCaption.dataset.i18n=product==='ROCKETMQ'?'rocketTopicPrefix':'messageTopic';topicCaption.textContent=t(topicCaption.dataset.i18n);const clusterCaption=root.querySelector('[data-field=cluster]').previousElementSibling;clusterCaption.dataset.i18n=product==='ROCKETMQ'?'rocketCluster':'pulsarCluster';clusterCaption.textContent=t(clusterCaption.dataset.i18n);const copies=root.querySelector('[data-field=replicas]').previousElementSibling;copies.dataset.i18n=product==='ACTIVEMQ_ARTEMIS'?'artemisCopies':product==='PULSAR'?'pulsarCopies':'messageReplicas';copies.textContent=t(copies.dataset.i18n);root.dataset.product=product;const topic=root.querySelector('[data-field=topic]');if(product==='PULSAR'&&!topic.value.startsWith('persistent://'))topic.value='persistent://public/default/rivomesh_events';if(product==='KAFKA'&&topic.value.startsWith('persistent://'))topic.value='rivomesh.events';if(product==='ROCKETMQ'&&!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(topic.value))topic.value='rivomesh_events';const replicaCount=root.querySelector('[data-field=replicas]');
@@ -867,7 +1074,7 @@ function targetMode(card){
  if(['ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product))replicaCount.value='1';
  if(product==='ROCKETMQ')refreshRocketControllers(root);
  root.querySelector('[data-field=rocketmqControllerEndpoints]').oninput=()=>refreshRocketControllers(root);
- const adminCaption=root.querySelector('[data-field=adminUrl]').previousElementSibling;adminCaption.dataset.i18n=product==='ACTIVEMQ_CLASSIC'?'classicAdmin':product==='RABBITMQ'?'rabbitAdmin':'pulsarAdmin';adminCaption.textContent=t(adminCaption.dataset.i18n);const help=root.querySelector('p');help.dataset.i18n=product==='DM'?'dmHelp':product==='GBASE_8C'?'gbase8cHelp':product==='KINGBASE'?'kingbaseHelp':product==='HIVE'?'hiveHelp':product==='OCEANBASE'?'oceanBaseHelp':product==='DORIS'?'dorisHelp':product==='CLICKHOUSE'?'clickHouseHelp':product==='ACTIVEMQ_CLASSIC'?'classicHelp':product==='ACTIVEMQ_ARTEMIS'?'artemisHelp':product==='ROCKETMQ'?'rocketHelp':'messageHelp';help.textContent=t(help.dataset.i18n);root.classList.toggle('hidden',!messaging&&!doris&&product!=='CLICKHOUSE'&&product!=='OCEANBASE'&&product!=='KINGBASE'&&product!=='GBASE_8C'&&!hive&&!dm);root.querySelectorAll('input,select').forEach(input=>{
+ const adminCaption=root.querySelector('[data-field=adminUrl]').previousElementSibling;adminCaption.dataset.i18n=product==='ACTIVEMQ_CLASSIC'?'classicAdmin':product==='RABBITMQ'?'rabbitAdmin':'pulsarAdmin';adminCaption.textContent=t(adminCaption.dataset.i18n);const help=root.querySelector('p');help.dataset.i18n=product==='DM'?'dmHelp':product==='GBASE_8S'?'gbase8sHelp':product==='GBASE_8C'?'gbase8cHelp':product==='KINGBASE'?'kingbaseHelp':product==='HIVE'?'hiveHelp':product==='OCEANBASE'?'oceanBaseHelp':product==='DORIS'?'dorisHelp':product==='CLICKHOUSE'?'clickHouseHelp':product==='ACTIVEMQ_CLASSIC'?'classicHelp':product==='ACTIVEMQ_ARTEMIS'?'artemisHelp':product==='ROCKETMQ'?'rocketHelp':'messageHelp';help.textContent=t(help.dataset.i18n);root.classList.toggle('hidden',!messaging&&!doris&&product!=='CLICKHOUSE'&&product!=='OCEANBASE'&&product!=='KINGBASE'&&product!=='GBASE_8C'&&product!=='GBASE_8S'&&!hive&&!dm);root.querySelectorAll('input,select').forEach(input=>{
    const field=input.dataset.field;let visible=messaging;
    if(field==='stream')visible=['NATS_JETSTREAM','REDIS_STREAMS','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product);
    if(field==='token')visible=['NATS_JETSTREAM','PULSAR'].includes(product);
@@ -879,11 +1086,11 @@ function targetMode(card){
    }if(field==='cluster')visible=['PULSAR','ROCKETMQ'].includes(product);if(field==='broker'){visible=['ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product);input.required=['ROCKETMQ','ACTIVEMQ_CLASSIC'].includes(product);}if(field==='minimumRetentionHours'||field==='rocketmqControllerEndpoints')visible=product==='ROCKETMQ';
    if(field==='securityProtocol')visible=product==='KAFKA';
    if(field==='saslMechanism')visible=product==='KAFKA'&&root.querySelector('[data-field=securityProtocol]').value.startsWith('SASL_');
-   if(field.startsWith('doris'))visible=doris;if(field.startsWith('hive'))visible=hive;if(field==='dmAcknowledgement')visible=dm;if(field==='maxKiB')visible=messaging||doris||hive;input.disabled=!(messaging||doris||hive||dm)||!visible;input.parentElement.classList.toggle('hidden',!visible);
+   if(field.startsWith('doris'))visible=doris;if(field.startsWith('hive'))visible=hive;if(field==='dmAcknowledgement')visible=dm;if(field==='keeperReplicas')visible=clickhouse;if(field==='maxKiB')visible=messaging||doris||hive;input.disabled=!visible;input.parentElement.classList.toggle('hidden',!visible);
  });
  const sasl=product==='KAFKA'&&root.querySelector('[data-field=securityProtocol]').value.startsWith('SASL_');username.required=!['NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ'].includes(product)||sasl;password.required=sasl||product==='RABBITMQ'&&root.querySelector('[data-field=rabbitReceiptStream]').checked;
  for(const credential of [username,password]){credential.disabled=['PULSAR','ROCKETMQ'].includes(product);credential.parentElement.classList.toggle('hidden',['PULSAR','ROCKETMQ'].includes(product));if(['PULSAR','ROCKETMQ'].includes(product))credential.value='';}
- root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging;metadata.parentElement.classList.toggle('hidden',messaging);
+ root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging||product==='GBASE_8S';metadata.parentElement.classList.toggle('hidden',metadata.disabled);
 }
 
 function maskPlan(value){if(Array.isArray(value))return value.map(maskPlan);if(value&&typeof value==='object'){const result={};Object.entries(value).forEach(([key,item])=>result[key]=/password|token|secret/i.test(key)?'••••':/url$/i.test(key)&&typeof item==='string'?item.replace(/\/\/[^/@]+@/,'//••••@').replace(/([?&](?:password|sslpassword|token|access_token|secret)=)[^&]*/ig,'$1••••'):maskPlan(item));return result;}return value;}
@@ -901,6 +1108,9 @@ function validateStep(index){const f=$('create-form').elements;
   }
  }
  if(index===1){
+  for(const input of [f.targetType,...document.querySelectorAll('#extra-targets [data-field=product]')]){
+   input.setCustomValidity(input.value==='GBASE_8S'&&sourceDatabases().length!==1?t('GBASE8S_ONE_LOGGED_DATABASE_REQUIRED'):'');
+  }
   for(const input of $('step-1').querySelectorAll('[data-field=rocketmqControllerEndpoints]:enabled'))refreshRocketControllers(input.closest('.messaging-settings'));
   const ids=[f.targetId,...document.querySelectorAll('#extra-targets [data-field=id]')];ids.forEach(input=>input.setCustomValidity(''));if(v3()){const seen=new Set();ids.forEach(input=>{const value=input.value.trim();if(seen.has(value))input.setCustomValidity(t('targetIdDuplicate'));seen.add(value);});}}
  for(const field of $('step-'+index).querySelectorAll('input,select,textarea'))if(!field.reportValidity())return false;return true;}
@@ -963,6 +1173,9 @@ function appendMaterializedReceipt(card,task,sub,destination,pending){
     ||!/^[1-9][0-9]{0,18}$/.test(receipt.acknowledgedSequence||''))throw new Error(t('receiptMismatch'));
    result.append(text('p',t('materializedReceiptVerified')),text('p',t('materializedReceiptSequence')+' · '+receipt.acknowledgedSequence),
     text('p',t('materializedReceiptDigest')+' · '+receipt.nativeReceiptSha256));
+   if(receipt.deliveryAttempt==='REJECTED_BEFORE_SEND')result.append(text('p',t('publicationRejectedBeforeSend')));
+   if(receipt.deliveryAttempt==='SEND_ATTEMPTED')result.append(text('p',t('publicationSendAttempted'),'warning'));
+   if(receipt.deliveryAttempt==='IDLE')result.append(text('p',t('publicationNoAttemptEvidence'),'warning'));
   }catch(error){if(sameScope())result.append(text('p',error.message,'error'));}
   finally{check.disabled=false;}
  };
@@ -1107,6 +1320,20 @@ Object.assign(messages.en,{PUBLICATION_TRANSPORT_UPGRADE_REQUIRES_PLAN:'An estab
 Object.assign(messages.zh,{artemisQueuePrefix:'保留历史队列前缀（自动追加任务代次标识）',artemisBrokerName:'Broker 名称（可选校验）',artemisCopies:'本地同步存储副本数',artemisHelp:'首批 Artemis 配置：单入口 Core 协议、持久非破坏队列、同步提交；消费确认仍保留历史。需要管理权限并使用临时管理回复通道。下游需去重并按协议核对完成；集群/TLS 尚待验收。',ARTEMIS_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'最后确认消息缺失，目标可能还原了旧备份；请核验并制定重建计划。',ARTEMIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED:'最后确认消息内容改变，请核验目标历史并制定重建计划。',ARTEMIS_PROGRESS_INVALID:'Artemis 原生回执格式或队列绑定不符，请核验元数据。',ARTEMIS_QUEUE_CONFIGURATION_REQUIRES_PLAN:'队列持久化、非破坏、路由或保留设置不符，需要配置/重建计划。',ARTEMIS_SECURITY_EXCEPTION:'Artemis 认证或权限被拒绝，请检查目标账号及临时管理通道权限。',ARTEMIS_AUTOMATIC_RESOURCE_CHANGES_MUST_BE_DISABLED:'请关闭业务地址的自动创建/删除，使用专用前缀策略。'});
 Object.assign(messages.en,{artemisQueuePrefix:'Retained queue prefix (generation suffix added)',artemisBrokerName:'Broker name (optional check)',artemisCopies:'Local synchronous storage copies',artemisHelp:'Initial Artemis profile: single Core endpoint, persistent non-destructive queue and synchronous commit. Consumer ACK retains history. Management permission and a temporary reply channel are required. Consumers must deduplicate and verify completion; cluster/TLS acceptance is pending.',ARTEMIS_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'The last confirmed record is missing. Verify an older backup/target history and create a rebuild plan.',ARTEMIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED:'The last confirmed record changed. Verify target history before rebuilding.',ARTEMIS_PROGRESS_INVALID:'Artemis native receipt format or queue binding differs; verify metadata.',ARTEMIS_QUEUE_CONFIGURATION_REQUIRES_PLAN:'Queue durability, non-destructive mode, routing or retention differs; review a configuration/rebuild plan.',ARTEMIS_SECURITY_EXCEPTION:'Artemis rejected authentication or permissions; check credentials and temporary management-channel grants.',ARTEMIS_AUTOMATIC_RESOURCE_CHANGES_MUST_BE_DISABLED:'Disable business-address auto-creation/deletion using a dedicated prefix policy.'});
 
+Object.assign(messages.zh,{
+ clickHouseKeeperReplicas:'Keeper 数据副本数',clickHouseSingleServer:'单服务实例',
+ CLICKHOUSE_REPLICATED_DATABASE_REQUIRED:'请先在 ClickHouse 部署 Replicated 元数据库和映射库，再检查连接。',
+ CLICKHOUSE_KEEPER_TOPOLOGY_REQUIRES_PLAN:'ClickHouse 各映射库需要使用同一组数据副本，且位于同一个分片。',
+ CLICKHOUSE_KEEPER_SETTINGS_REJECTED:'ClickHouse 入口未应用要求的多数派写入与顺序读取设置，请核对代理和账号约束。',
+ CLICKHOUSE_KEEPER_REPLICA_UNAVAILABLE:'ClickHouse 数据副本或 Keeper 暂不可用。原回执保留，服务自动重试。'
+});
+Object.assign(messages.en,{
+ clickHouseKeeperReplicas:'Keeper data replicas',clickHouseSingleServer:'Single server',
+ CLICKHOUSE_REPLICATED_DATABASE_REQUIRED:'Create the Replicated metadata and mapped databases before checking the connection.',
+ CLICKHOUSE_KEEPER_TOPOLOGY_REQUIRES_PLAN:'Use the same single shard and data replicas for all mapped ClickHouse databases.',
+ CLICKHOUSE_KEEPER_SETTINGS_REJECTED:'The ClickHouse endpoint did not apply the required quorum and sequential-read settings. Verify the proxy and writer constraints.',
+ CLICKHOUSE_KEEPER_REPLICA_UNAVAILABLE:'ClickHouse data replicas or Keeper are unavailable. The service keeps the previous receipt and retries.'
+});
 Object.assign(messages.zh,{VERSIONED_MATERIALIZATION:'版本化数据物化',UNCONFIRMED_IN_FLIGHT_MATERIALIZATION:'暂停不能撤回已进入目标的物化请求；业务接管前需要确认在途请求已结束。',operationDetails:'检查结果与操作详情',CLICKHOUSE_INDEX_CONVERSION_REQUIRES_PLAN:'源索引不能安全自动转换；请展开检查结果中的索引计划。可选择明确省略索引的 NONE 模式，新旧任务切换模式需要迁移计划。',CLICKHOUSE_FINAL_INDEX_SAFETY_UNSUPPORTED:'ClickHouse 缺少 FINAL 精确索引模式；请使用已验收版本或制定兼容计划。',CLICKHOUSE_DATA_DEFINITION_CHANGED:'ClickHouse 物理表或索引与预期布局不一致，已停止确认。',metadataSchema:'元数据 schema / database',clickHouseHelp:'ClickHouse 使用版本化物化和 FINAL 查询视图，事务内各行可能分批可见。JSON/日期时间保留为无损文本，业务 UNIQUE 不建约束；普通 BTREE/UNIQUE/GSI 转为非唯一跳数索引，检查结果列出差异。目标仅由同步服务写。恢复会核对原生回执，不能用空表替换旧断点。',CLICKHOUSE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'ClickHouse 已确认回执缺失，可能恢复了旧备份；请核验并制定重建计划。',CLICKHOUSE_RESOURCE_ID_CHANGED:'ClickHouse 对象身份改变，不能沿用原断点。',CLICKHOUSE_TABLE_DEFINITION_CHANGED:'ClickHouse 目标结构或查询视图改变，需要迁移/修复计划。',CLICKHOUSE_CONNECTION_RETRY:'ClickHouse 连接或响应中断，正在按持久断点重试。'});
 Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization',UNCONFIRMED_IN_FLIGHT_MATERIALIZATION:'Pause cannot retract target requests already in flight; confirm quiescence before business takeover.',operationDetails:'Check results and operation details',CLICKHOUSE_INDEX_CONVERSION_REQUIRES_PLAN:'A source index needs an explicit conversion plan. Expand check results to review it. NONE explicitly omits indexes; switching an initialized task needs a migration plan.',CLICKHOUSE_FINAL_INDEX_SAFETY_UNSUPPORTED:'ClickHouse lacks FINAL exact index mode. Use an accepted version or create a compatibility plan.',CLICKHOUSE_DATA_DEFINITION_CHANGED:'ClickHouse physical table/indexes differ from the expected layout; confirmation stopped.',metadataSchema:'Metadata schema / database',clickHouseHelp:'ClickHouse uses versioned rows and FINAL query views. Rows within a transaction may become visible in separate batches. JSON/temporal values remain lossless text; business UNIQUE is not enforced. Plain BTREE/UNIQUE/GSI become non-unique skipping indexes; check results list differences. Only the sync service writes. Recovery verifies native receipts; empty replacement tables cannot reuse old checkpoints.',CLICKHOUSE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'A confirmed ClickHouse receipt is missing, possibly after an older backup. Verify history and create a rebuild plan.',CLICKHOUSE_RESOURCE_ID_CHANGED:'ClickHouse object identity changed; the old checkpoint cannot be reused.',CLICKHOUSE_TABLE_DEFINITION_CHANGED:'ClickHouse data or view definition changed; review a migration/repair plan.',CLICKHOUSE_CONNECTION_RETRY:'ClickHouse connection/response was interrupted; retrying from durable checkpoints.'});
 
@@ -1219,3 +1446,20 @@ Object.assign(messages.en,{failureColumn:'Source column',failureType:'Type',fail
 
 Object.assign(messages.zh,{safeCoveredSequence:'安全覆盖序号（含显式跳过）',contiguousAppliedSequence:'连续已应用序号（遇跳过停止）',contiguousDeliveredSequence:'连续未跳过投递序号',firstSkippedSequence:'首次显式跳过序号',progress_SQL_COMMITTED:'SQL目标已提交；共同点核验不会改写原事务为已应用。',progress_BROKER_ACCEPTED:'Broker已确认接收，不代表下游消费者已完成处理。',progress_MATERIALIZER_ACKNOWLEDGED:'物化协议已确认，不代表所有副本已对外可见。'});
 Object.assign(messages.en,{safeCoveredSequence:'Safe coverage (includes explicit skips)',contiguousAppliedSequence:'Contiguous applied sequence (stops before a skip)',contiguousDeliveredSequence:'Contiguous delivery without skips',firstSkippedSequence:'First explicitly skipped sequence',progress_SQL_COMMITTED:'SQL destination committed;common-cut verification does not relabel the original transaction as applied.',progress_BROKER_ACCEPTED:'Broker acknowledged receipt,not downstream consumer completion.',progress_MATERIALIZER_ACKNOWLEDGED:'Materialization protocol acknowledged,not proof of visibility on every replica.'});
+
+Object.assign(messages.zh,{
+ gbase8sHelp:'GBase 8s V8.8 SQLI 首批档案。将一个 MySQL 库映射到已创建的 UTF-8 日志数据库。业务表和回执在该库，使用外置 GBase 8s JDBC。',
+ GBASE8S_ONE_LOGGED_DATABASE_REQUIRED:'请选择一个 MySQL 源库，并填写一个已启用事务日志的 GBase 8s 数据库。',
+ GBASE8S_CONNECTED_DATABASE_MISMATCH:'JDBC 连接中的数据库名必须与目标映射一致。',
+ GBASE8S_UNBUFFERED_NON_ANSI_LOG_REQUIRED:'目标库需预建为非 ANSI 模式并使用非缓冲事务日志。',
+ GBASE8S_TEXT_IDENTITY_REQUIRES_PLAN:'GBase 8s 首批档案需要数值身份键。',
+ GBASE8S_EMPTY_STRING_REQUIRES_PLAN:'GBase 8s 无法按本档案保留空字符串，请审阅源数据和目标映射。'
+});
+Object.assign(messages.en,{
+ gbase8sHelp:'Initial SQLI profile for GBase 8s V8.8. Map one MySQL database to a provisioned UTF-8 logged database. Data and receipts share that database and use an external GBase 8s JDBC driver.',
+ GBASE8S_ONE_LOGGED_DATABASE_REQUIRED:'Choose one MySQL source database and one logged GBase 8s destination database.',
+ GBASE8S_CONNECTED_DATABASE_MISMATCH:'The JDBC database must match the configured destination mapping.',
+ GBASE8S_UNBUFFERED_NON_ANSI_LOG_REQUIRED:'Provision a non-ANSI database with unbuffered transaction logging.',
+ GBASE8S_TEXT_IDENTITY_REQUIRES_PLAN:'The initial GBase 8s profile requires numeric identity columns.',
+ GBASE8S_EMPTY_STRING_REQUIRES_PLAN:'Review the source data and mapping. This GBase 8s profile cannot preserve empty strings.'
+});

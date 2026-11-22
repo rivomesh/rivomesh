@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import struct
 from urllib.request import urlretrieve
+import xml.etree.ElementTree as ET
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
@@ -34,7 +35,10 @@ if frozen:
     assert hashlib.sha256(source_manifest.read_bytes()).hexdigest()==manifest["sourceManifestSha256"], "Historical source manifest differs"
     print("FROZEN_RELEASE_INPUTS_ACCEPTED:",manifest["artifactSha256"],"; current work-in-progress Java is outside this acceptance scope")
 else:
-    for module in ("sync-app", "gaussdb-driver", "gbase8c-driver", "pulsar-transport", "rocketmq-transport", "artemis-transport", "classic-transport", "hive-transport", "kafka-notice-transport"):
+    maven = {"m": "http://maven.apache.org/POM/4.0.0"}
+    reactor = ET.parse(root / "pom.xml")
+    for entry in reactor.findall("./m:modules/m:module", maven):
+        module = entry.text.strip()
         for source in (root / module / "src/main/java").rglob("*.java"):
             assert source.stat().st_mtime <= jar.stat().st_mtime, "Rebuild after changed source: " + str(source)
     for source in (root / "sync-app/src/test/java").rglob("*.java"):

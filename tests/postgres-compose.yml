@@ -1,6 +1,6 @@
 services:
   mysql-target:
-    image: ${SYNC_MYSQL_TARGET_IMAGE:-public.ecr.aws/docker/library/mysql:8.4}
+    image: ${SYNC_MYSQL_TARGET_IMAGE:-mysql:8.4}
     environment:
       MYSQL_ROOT_PASSWORD: Sync@Test123
       MYSQL_ROOT_HOST: "%"
@@ -11,7 +11,7 @@ services:
       timeout: 5s
       retries: 60
   postgres:
-    image: ${SYNC_POSTGRES_IMAGE:-public.ecr.aws/docker/library/postgres:17}
+    image: ${SYNC_POSTGRES_IMAGE:-postgres:17}
     environment:
       POSTGRES_USER: sync_test
       POSTGRES_PASSWORD: Sync@Test123

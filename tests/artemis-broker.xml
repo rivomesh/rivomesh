@@ -49,6 +49,18 @@
         <auto-create-addresses>false</auto-create-addresses>
         <auto-delete-addresses>false</auto-delete-addresses>
       </address-setting>
+      <address-setting match="rm_gap.#">
+        <no-expiry>true</no-expiry>
+        <max-delivery-attempts>-1</max-delivery-attempts>
+        <address-full-policy>PAGE</address-full-policy>
+        <max-size-bytes>16M</max-size-bytes>
+        <page-size-bytes>1M</page-size-bytes>
+        <auto-create-queues>false</auto-create-queues>
+        <auto-delete-queues>false</auto-delete-queues>
+        <auto-delete-created-queues>false</auto-delete-created-queues>
+        <auto-create-addresses>false</auto-create-addresses>
+        <auto-delete-addresses>false</auto-delete-addresses>
+      </address-setting>
     </address-settings>
   </core>
 </configuration>

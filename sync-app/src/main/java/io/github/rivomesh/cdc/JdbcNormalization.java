@@ -67,7 +67,8 @@ final class JdbcNormalization {
         execute(c,"INSERT INTO "+t("identity")+" (pipeline_id,table_id,row_id,row_hash,payload,payload_bytes) VALUES (?,?,?,?,?,?)",pipeline,table.id,rowId,Codec.sha256(payload),payload,bytes);return bytes;
     }
     boolean seed(Journal.Lease lease,TableSchema table,Journal.SnapshotState snapshot)throws Exception{
-        if(!table.id.equals(snapshot.tableId)||table.version!=snapshot.schemaVersion||!"COMPLETE".equals(snapshot.state))throw new IllegalArgumentException("SNAPSHOT_NOT_COMPLETE");
+        if(!table.id.equals(snapshot.tableId)||snapshot.schemaVersion>table.version
+                ||table.keyless()&&table.version!=snapshot.schemaVersion||!"COMPLETE".equals(snapshot.state))throw new IllegalArgumentException("SNAPSHOT_NOT_COMPLETE");
         if(!table.keyless())return true;
         Journal.SnapshotState manifest=journal.snapshot(snapshot.scope,table.id);
         if(manifest==null||!Codec.encode(snapshot).equals(Codec.encode(manifest)))throw new IllegalStateException("SNAPSHOT_MANIFEST_CHANGED");
@@ -130,6 +131,8 @@ final class JdbcNormalization {
                 if(filter.includes(baseline,normalized.id))continue;
                 if(table.version!=change.schemaVersion)throw new IllegalStateException("HISTORICAL_SCHEMA_VERSION_MISSING");
                 if(change.operation==Change.Operation.DDL||change.operation==Change.Operation.SNAPSHOT)throw new IllegalStateException("DDL_OR_SNAPSHOT_PLAN_REQUIRED");
+                if(change.operation==Change.Operation.TRUNCATE&&table.primaryKey.isEmpty())
+                    throw new IllegalStateException("POSTGRESQL_TRUNCATE_PRIMARY_KEY_REQUIRED");
                 if(table.keyless()){if(seeds.add(table.id))requireSeed(c,table);delta=Math.addExact(delta,identify(c,table,change));}
                 changes.add(change);
             }

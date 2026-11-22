@@ -2,6 +2,8 @@ package io.github.rivomesh.acceptance;
 
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.Sql;
+import io.github.rivomesh.SyncFailure;
+import io.nats.client.JetStreamApiException;
 import io.github.rivomesh.cdc.ConfirmedPublisher;
 import io.github.rivomesh.cdc.MessagePublishers;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -96,6 +98,67 @@ public final class ReplicatedJetStreamAcceptance {
         }
     }
 
+    @FunctionalInterface
+    interface Operation {
+        void run() throws Exception;
+    }
+
+    static void expectRefusal(String code, Operation operation) throws Exception {
+        try {
+            operation.run();
+        } catch (SyncFailure failure) {
+            if (!code.equals(failure.code) || failure.retryable) throw failure;
+            return;
+        }
+        throw new AssertionError("Expected " + code);
+    }
+
+    static void refuseLostHistory() throws Exception {
+        try (ConfirmedPublisher active = MessagePublishers.open(target(), BINDING);
+             Connection connection = inspect()) {
+            active.require(Collections.singleton(SUBJECT));
+            active.publish(Collections.singletonList(event(3)));
+            String progress = active.confirmedProgress();
+            if (progress == null || !progress.startsWith("NATS_V1:3:"))
+                throw new AssertionError("The original confirmed sequence differs");
+
+            var management = connection.jetStreamManagement();
+            var original = management.getStreamInfo(STREAM);
+            if (!management.deleteMessage(STREAM, 3))
+                throw new AssertionError("Unable to delete the fixture receipt");
+            expectRefusal("JETSTREAM_PRECEDING_RECEIPT_LOST",
+                    () -> active.publish(Collections.singletonList(event(4))));
+            if (!progress.equals(active.confirmedProgress())
+                    || management.getStreamInfo(STREAM).getStreamState().getLastSequence() != 3)
+                throw new AssertionError("Deleting the confirmed sequence advanced publication");
+
+            if (!management.deleteStream(STREAM))
+                throw new AssertionError("Unable to delete the fixture stream");
+            expectRefusal("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED",
+                    () -> active.publish(Collections.singletonList(event(4))));
+            try (ConfirmedPublisher restarted = MessagePublishers.open(target(), BINDING)) {
+                restarted.resumeProgress(progress);
+                expectRefusal("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED",
+                        () -> restarted.require(Collections.singleton(SUBJECT)));
+                if (!progress.equals(restarted.confirmedProgress()))
+                    throw new AssertionError("Restart changed the retained receipt");
+            }
+            try {
+                management.getStreamInfo(STREAM);
+                throw new AssertionError("An initialized stream was recreated");
+            } catch (JetStreamApiException missing) {
+                if (missing.getApiErrorCode() != 10059) throw missing;
+            }
+
+            management.addStream(original.getConfiguration());
+            expectRefusal("MESSAGE_DESTINATION_CHANGED_REBUILD_REQUIRED",
+                    () -> active.publish(Collections.singletonList(event(4))));
+            if (!progress.equals(active.confirmedProgress())
+                    || management.getStreamInfo(STREAM).getStreamState().getMsgCount() != 0)
+                throw new AssertionError("The live publisher used a replacement stream");
+        }
+    }
+
     public static void main(String[] args)throws Exception{
         switch(args[0]){
             case "untrusted":refusesCertificate(target());break;
@@ -112,6 +175,7 @@ public final class ReplicatedJetStreamAcceptance {
                 publish(3,false,3);
                 System.out.println("LEADER "+publish(3,false,3));
                 break;
+            case "lost-history":refuseLostHistory();break;
             default:throw new IllegalArgumentException("Invalid fixture phase");
         }
     }

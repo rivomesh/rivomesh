@@ -24,8 +24,10 @@ public final class ReplicatedRabbitAcceptance {
     private ReplicatedRabbitAcceptance() {}
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 3 || !List.of("STAGE", "ACK").contains(args[1]))
-            throw new IllegalArgumentException("Expected port, STAGE or ACK, and receipt path");
+        if (args.length < 3 || !List.of("STAGE", "ACK").contains(args[1]))
+            throw new IllegalArgumentException("Expected port, STAGE or ACK, receipt path and optional queue names");
+        List<String> queues = args.length == 3 ? List.of("orders.__schema", "orders.__transactions", "orders.items")
+                : List.of(args).subList(3, args.length);
 
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("127.0.0.1");
@@ -36,14 +38,17 @@ public final class ReplicatedRabbitAcceptance {
         factory.setConnectionTimeout(3000);
         factory.setHandshakeTimeout(5000);
         factory.setChannelRpcTimeout(5000);
+        int deliveryLimit = Integer.parseInt(System.getenv().getOrDefault("RM_RABBIT_FIXTURE_DELIVERY_LIMIT", "100"));
+        if (deliveryLimit < 100 || deliveryLimit > 500)
+            throw new IllegalArgumentException("Expected a fixture delivery limit between 100 and 500");
         List<Delivery> deliveries = new ArrayList<>();
+        List<Long> deliveryTags = new ArrayList<>();
         try (Connection connection = factory.newConnection("rivomesh-fixture-consumer");
              Channel channel = connection.createChannel()) {
-            long lastTag = 0;
-            for (String queue : List.of("orders.__schema", "orders.__transactions", "orders.items")) {
+            for (String queue : queues) {
                 GetResponse message;
                 while ((message = channel.basicGet(queue, false)) != null) {
-                    if (deliveries.size() >= 100) throw new AssertionError("Fixture delivery limit exceeded");
+                    if (deliveries.size() >= deliveryLimit) throw new AssertionError("Fixture delivery limit exceeded");
                     byte[] body = message.getBody();
                     MessageEvent event = Codec.decode(new String(body, StandardCharsets.UTF_8), MessageEvent.class);
                     var properties = message.getProps();
@@ -53,7 +58,7 @@ public final class ReplicatedRabbitAcceptance {
                             || !event.id.equals(String.valueOf(properties.getHeaders().get("rivomesh_event_id")))
                             || !queue.equals(envelope.getRoutingKey()))
                         throw new AssertionError("Unexpected transport properties");
-                    lastTag = envelope.getDeliveryTag();
+                    deliveryTags.add(envelope.getDeliveryTag());
                     deliveries.add(new Delivery(queue, event.id, envelope.isRedeliver(),
                             Base64.getEncoder().encodeToString(body)));
                 }
@@ -66,7 +71,15 @@ public final class ReplicatedRabbitAcceptance {
                 while (bytes.hasRemaining()) receipt.write(bytes);
                 receipt.force(true);
             }
-            if ("ACK".equals(args[1]) && lastTag > 0) channel.basicAck(lastTag, true);
+            if ("ACK".equals(args[1]) && !deliveryTags.isEmpty()) {
+                channel.txSelect();
+                // Keep the channel open across bounded batches after staging the original bytes.
+                for (int offset = 0; offset < deliveryTags.size(); offset += 16) {
+                    int last = Math.min(offset + 16, deliveryTags.size()) - 1;
+                    channel.basicAck(deliveryTags.get(last), true);
+                    channel.txCommit();
+                }
+            }
         }
     }
 }

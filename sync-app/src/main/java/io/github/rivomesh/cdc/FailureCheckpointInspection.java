@@ -24,6 +24,7 @@ public final class FailureCheckpointInspection {
         FailureEvidence value=retained.value;
         if(!config.pipelineId.equals(value.review.pipelineId)||!config.fingerprint().equals(value.review.fingerprint))throw changed("CONFIGURATION");
         PipelineConfig.Target target=config.targets.stream().filter(t->t.id.equals(value.review.subscription.id)).findFirst().orElseThrow(()->changed("SUBSCRIPTION"));
+        if(MessageTransactionSkip.supports(target))return MessageTransactionSkip.observe(config,target,retained);
         if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
         JdbcSink.Settings settings=config.targetSettings(target,value.review.generation);
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
@@ -68,9 +69,12 @@ public final class FailureCheckpointInspection {
         if(!Codec.encode(expected).equals(Codec.encode(actual)))throw changed("JOURNAL");
     }
     static SourceTransaction projected(FailureEvidence value,JdbcSink.Settings settings){
+        return projected(value,settings.databases);
+    }
+    static SourceTransaction projected(FailureEvidence value,Map<String,String> mappings){
         Journal.FailureReview expected=value.review;
         if(expected.normalized==null)throw new IllegalStateException("FAILURE_CHECKPOINT_NORMALIZATION_REQUIRED");
-        SourceTransaction projected=TransactionProjection.project(expected.normalized,change->value.schemas.get(change.tableId+"/"+change.schemaVersion),table->settings.databases.containsKey(table.database));
+        SourceTransaction projected=TransactionProjection.project(expected.normalized,change->value.schemas.get(change.tableId+"/"+change.schemaVersion),table->mappings.containsKey(table.database));
         if(expected.failure.projectedHash!=null&&!Codec.sha256(Codec.encode(projected)).equals(expected.failure.projectedHash))throw changed("PROJECTION");
         return projected;
     }

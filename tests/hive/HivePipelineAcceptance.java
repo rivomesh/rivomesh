@@ -12,7 +12,68 @@ import java.util.concurrent.TimeUnit;
 
 /** Actual MySQL source, PostgreSQL/Hive targets, journal and fat-JAR worker processes. */
 public final class HivePipelineAcceptance {
-    static final String JAR="/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
+    static final String JAR=Path.of("/project").resolve(System.getenv()
+            .getOrDefault("RIVOMESH_TEST_ARTIFACT","sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).toString();
+    static final boolean METASTORE_FAILOVER="true".equals(System.getenv("RIVOMESH_HIVE_METASTORE_FAILOVER"));
+    static final boolean CATALOG_FAILOVER="true".equals(System.getenv("RIVOMESH_HIVE_CATALOG_FAILOVER"));
+    static final boolean SERVER2_REPLACEMENT=Boolean.parseBoolean(System.getenv("RIVOMESH_HIVE_SERVER2_REPLACEMENT"));
+    static final boolean METASTORE_TLS=Boolean.parseBoolean(System.getenv("RIVOMESH_HIVE_INTERNAL_METASTORE_TLS"));
+    static final boolean HDFS_HA="true".equals(System.getenv("RIVOMESH_HIVE_HDFS_HA"));
+    static final boolean TLS="true".equals(System.getenv("RIVOMESH_HIVE_TLS"));
+
+    static String hiveUrl(String host){
+        return "jdbc:hive2://"+host+":10000/default;auth=noSasl"+(TLS?";ssl=true":"");
+    }
+
+    static void rejectedCertificate(String host)throws Exception{
+        try(HiveSqlClient client=new HiveSqlClient(hiveUrl(host),"hive","",10,4096,4096)){
+            client.query("SELECT 1");
+            throw new AssertionError("Hive TLS accepted a certificate outside the verified identity");
+        }catch(Exception failure){
+            for(Throwable cause=failure;cause!=null;cause=cause.getCause()){
+                if(cause instanceof javax.net.ssl.SSLHandshakeException
+                        ||cause instanceof java.security.cert.CertificateException)return;
+            }
+            throw failure;
+        }
+    }
+    static void metastoreTlsHandshake(String endpoint,String expected,boolean trusted)throws Exception{
+        var context=javax.net.ssl.SSLContext.getInstance("TLS");
+        javax.net.ssl.TrustManager[] trust=null;
+        if(trusted){
+            var store=java.security.KeyStore.getInstance("JKS");
+            try(var input=Files.newInputStream(Path.of("/metastore-tls/trust.jks"))){
+                store.load(input,"changeit".toCharArray());
+            }
+            var trustManager=javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            trustManager.init(store);
+            trust=trustManager.getTrustManagers();
+        }
+        context.init(null,trust,null);
+        try(var plain=new java.net.Socket()){
+            plain.connect(new java.net.InetSocketAddress(endpoint,9083),4000);
+            plain.setSoTimeout(4000);
+            try(var tls=(javax.net.ssl.SSLSocket)context.getSocketFactory().createSocket(plain,expected,9083,true)){
+                var parameters=tls.getSSLParameters();
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                tls.setSSLParameters(parameters);
+                tls.startHandshake();
+            }
+        }
+    }
+
+    static void requireMetastoreTlsRefusal(boolean trusted,String expected)throws Exception{
+        try{
+            metastoreTlsHandshake("metastore",expected,trusted);
+            throw new AssertionError("Metastore accepted unintended endpoint identity");
+        }catch(javax.net.ssl.SSLHandshakeException refused){
+            for(Throwable cause=refused;cause!=null;cause=cause.getCause()){
+                if(cause instanceof java.security.cert.CertificateException)return;
+            }
+            throw refused;
+        }
+    }
+
     final Path directory=Paths.get(System.getenv("RIVOMESH_HIVE_DIR"));
     final String id="hive_"+UUID.randomUUID().toString().replace("-","").substring(0,20);
     final PipelineConfig config=new PipelineConfig();
@@ -81,7 +142,7 @@ public final class HivePipelineAcceptance {
     void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=15000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target hive=new PipelineConfig.Target();hive.id="hive";hive.product=TargetProduct.HIVE;hive.url="jdbc:hive2://hive:10000/default;auth=noSasl";hive.username="hive";hive.password="";hive.metadataSchema=id+"_meta";hive.mappings.put(id,id+"_copy");hive.hive=new PipelineConfig.Hive();hive.hive.acknowledgeIndexOmission=true;hive.hive.queryTimeoutSeconds=300;config.targets.add(hive);
+        PipelineConfig.Target hive=new PipelineConfig.Target();hive.id="hive";hive.product=TargetProduct.HIVE;hive.url=hiveUrl("hive");hive.username="hive";hive.password="";hive.metadataSchema=id+"_meta";hive.mappings.put(id,id+"_copy");hive.hive=new PipelineConfig.Hive();hive.hive.acknowledgeIndexOmission=true;hive.hive.queryTimeoutSeconds=300;config.targets.add(hive);
         PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     void verifyTypes()throws Exception{
@@ -91,6 +152,13 @@ public final class HivePipelineAcceptance {
         try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+Sql.pg(id+"_pg")+".items WHERE id=1")){require(rows.next()&&rows.getString(1).equals("18446744073709551615")&&rows.getString(3).equals("18446744073709551615")&&rows.getString(4).equals("00ff80")&&rows.getLong(5)==14,"PostgreSQL fan-out types changed");}
     }
     void run()throws Exception{
+        if(TLS){rejectedCertificate("hive-wrong-host");System.out.println("HIVE_TLS_HOSTNAME_REJECTED");}
+        if(METASTORE_TLS){
+            metastoreTlsHandshake("metastore","metastore",true);
+            requireMetastoreTlsRefusal(false,"metastore");
+            requireMetastoreTlsRefusal(true,"untrusted-metastore-host");
+            System.out.println("HIVE_METASTORE_TLS_IDENTITY_ACCEPTED: trusts the original metastore and rejects untrusted or mismatched certificates");
+        }
         configure();source("CREATE DATABASE "+Sql.mysql(id));String items=Sql.mysql(id)+".items",duplicates=Sql.mysql(id)+".duplicates";
         try{
             source("CREATE TABLE "+items+" (id BIGINT PRIMARY KEY,u BIGINT UNSIGNED,amount DECIMAL(65,30),payload JSON,bytes VARBINARY(100),base_value INT,calc INT GENERATED ALWAYS AS (base_value*2) STORED,UNIQUE KEY uq_base(base_value)) ENGINE=InnoDB");source("CREATE TABLE "+duplicates+" (value INT,payload JSON) ENGINE=InnoDB");source("INSERT INTO "+items+"(id,u,amount,payload,bytes,base_value) VALUES(1,18446744073709551615,12345678901234567890123456789012345.123456789012345678901234567890,JSON_OBJECT('n',CAST(18446744073709551615 AS UNSIGNED)),0x00ff80,7)");source("INSERT INTO "+duplicates+" VALUES(7,JSON_OBJECT('same',true)),(7,JSON_OBJECT('same',true))");command("check",configuration.toString());
@@ -104,16 +172,29 @@ public final class HivePipelineAcceptance {
                 String original=nativeReceipt(publication),ownership=verifyNativeReceipts(generation,original);
                 long originalSequence=subscription(journal,"hive").acknowledged;
                 System.out.println("HIVE_PIPELINE_CDC_ACCEPTED");
-                phase("stop");insert(4);
-                await(()->pgCount("items")==2&&subscription(journal,"postgres").acknowledged>subscription(journal,"hive").acknowledged);
-                require(originalSequence==subscription(journal,"hive").acknowledged&&original.equals(nativeReceipt(publication)),
-                        "Hive advanced its receipt during the outage");
-                phase("start");
+                if(CATALOG_FAILOVER||METASTORE_FAILOVER||HDFS_HA){
+                    String phase=CATALOG_FAILOVER?"catalog-failover":HDFS_HA?"hdfs-ha":"metastore-failover";
+                    phase(phase);
+                    if(METASTORE_TLS&&METASTORE_FAILOVER){
+                        metastoreTlsHandshake("metastore-secondary","metastore-secondary",true);
+                        System.out.println("HIVE_METASTORE_TLS_SECONDARY_ACCEPTED");
+                    }
+                    insert(4);
+                }else{
+                    phase("stop");insert(4);
+                    await(()->pgCount("items")==2&&subscription(journal,"postgres").acknowledged>subscription(journal,"hive").acknowledged);
+                    require(originalSequence==subscription(journal,"hive").acknowledged&&original.equals(nativeReceipt(publication)),
+                            "Hive advanced its receipt during the outage");
+                    phase("start");
+                }
                 await(()->hiveCount("items")==2&&subscription(journal,"hive").acknowledged==subscription(journal,"postgres").acknowledged);
                 String caughtUp=nativeReceipt(publication);
                 require(ownership.equals(verifyNativeReceipts(generation,original,caughtUp)),
                         "Hive catch-up replaced native batch history or ownership");
-                System.out.println("HIVE_PIPELINE_OUTAGE_RECOVERY_ACCEPTED");
+                if(CATALOG_FAILOVER)System.out.println("HIVE_POSTGRES_CATALOG_CDC_ACCEPTED");
+                else if(HDFS_HA)System.out.println("HIVE_HDFS_HA_CDC_ACCEPTED");
+                else if(SERVER2_REPLACEMENT)System.out.println("HIVE_SERVER2_REPLACEMENT_CDC_ACCEPTED");
+                else System.out.println(METASTORE_FAILOVER?"HIVE_METASTORE_FAILOVER_ACCEPTED":"HIVE_PIPELINE_OUTAGE_RECOVERY_ACCEPTED");
                 kill();insert(5);start();
                 await(()->pgCount("items")==3&&hiveCount("items")==3
                         &&subscription(journal,"hive").acknowledged==subscription(journal,"postgres").acknowledged
@@ -139,15 +220,32 @@ public final class HivePipelineAcceptance {
                 receipts.put("nativeOwnerResourceAndLocationSha256",ownership);
                 receipts.put("snapshotId",snapshot);
                 receipts.put("original",original);
-                receipts.put("afterTargetRestart",caughtUp);
+                receipts.put("after"+recoveryPhaseKey(),caughtUp);
                 receipts.put("afterWorkerRestart",restarted);
                 receipts.put("duringSqlSiblingPause",siblingPaused);
                 new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(directory.resolve("receipts.json").toFile(),receipts);
-                System.out.println("HIVE_RECEIPTS_ACCEPTED: exact batches survive Hive and Worker restart under the original native owner, resource and warehouse location");
+                String recovery=CATALOG_FAILOVER?"PostgreSQL catalog promotion":HDFS_HA?"NameNode promotion":METASTORE_FAILOVER?"Metastore failover":SERVER2_REPLACEMENT?"HiveServer2 replacement":"Hive restart";
+                System.out.println("HIVE_RECEIPTS_ACCEPTED: exact batches survive "+recovery+" and Worker restart under the original native owner, resource and warehouse location");
                 PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){sql.execute("DROP VIEW "+HiveRows.q(id+"_copy")+".items");}insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"hive").state));require("HIVE_TABLE_MISSING_REBUILD_REQUIRED".equals(subscription(journal,"hive").errorCode),"Missing view did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&String.valueOf(fences.get("hive")).startsWith("UNCONFIRMED"),"Pause overstated the materialized fence");
             }
-            System.out.println("HIVE_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+Hive4.0.1, snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, Hive outage with independent SQL progress/catchup, worker SIGKILL resume, SQL error repair/retry while Hive continues, missing-view isolation and honest pause fences");
+            String recovery=CATALOG_FAILOVER?"PostgreSQL catalog promotion within the original Metastore":HDFS_HA?"NameNode promotion within the original HiveServer2":METASTORE_FAILOVER?"Metastore failover within the original HiveServer2":
+                    SERVER2_REPLACEMENT?"HiveServer2 replacement with independent SQL progress and catch-up":
+                    "Hive outage with independent SQL progress and catch-up";
+            System.out.println("HIVE_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+Hive4.0.1, "
+                    +"snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, "+recovery
+                    +", Worker SIGKILL resume, SQL error repair/retry while Hive continues, missing-view isolation and pause fences");
         }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
     }
-    public static void main(String[] args)throws Exception{new HivePipelineAcceptance().run();}
+    static String recoveryPhaseKey(){
+        if(CATALOG_FAILOVER)return "CatalogPromotion";
+        if(HDFS_HA)return "NameNodePromotion";
+        if(SERVER2_REPLACEMENT)return "Server2Replacement";
+        return METASTORE_FAILOVER?"MetastoreFailover":"TargetRestart";
+    }
+    public static void main(String[] args)throws Exception{
+        if(args.length==1&&"reject-untrusted".equals(args[0])){
+            rejectedCertificate("hive");
+            System.out.println("HIVE_TLS_UNTRUSTED_CA_REJECTED");
+        }else new HivePipelineAcceptance().run();
+    }
 }

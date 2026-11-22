@@ -2,6 +2,7 @@
 """Actual Keycloak code flow through two Temurin 21 Controllers behind one HTTPS ingress."""
 import argparse
 import base64
+from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 import http.client
@@ -119,8 +120,10 @@ def realm(secret, subject, password):
             'clientId': CLIENT, 'enabled': True, 'protocol': 'openid-connect', 'publicClient': False,
             'clientAuthenticatorType': 'client-secret', 'secret': secret, 'standardFlowEnabled': True,
             'directAccessGrantsEnabled': False, 'implicitFlowEnabled': False, 'serviceAccountsEnabled': False,
-            'redirectUris': [CALLBACK], 'webOrigins': [CONSOLE],
-            'attributes': {'pkce.code.challenge.method': 'S256', 'id.token.signed.response.alg': 'RS256'},
+            'redirectUris': [CALLBACK], 'webOrigins': [CONSOLE], 'frontchannelLogout': False,
+            'attributes': {'pkce.code.challenge.method': 'S256', 'id.token.signed.response.alg': 'RS256',
+                           'backchannel.logout.url': CONSOLE + '/auth/oidc/backchannel-logout',
+                           'backchannel.logout.session.required': 'true'},
             'protocolMappers': [{
                 'name': 'fixture-admin-looking-claim', 'protocol': 'openid-connect',
                 'protocolMapper': 'oidc-hardcoded-claim-mapper',
@@ -136,35 +139,101 @@ def realm(secret, subject, password):
     }
 
 
-def platform(member, profiles):
+def platform(member, profiles, control_product):
+    if control_product == 'MYSQL':
+        store_url = 'jdbc:mysql://store:3306/fixture_control?allowPublicKeyRetrieval=true&sslMode=DISABLED'
+        store_user = 'root'
+        store_driver = 'com.mysql.cj.jdbc.Driver'
+    else:
+        store_url = 'jdbc:postgresql://store:5432/fixture'
+        store_user = 'postgres'
+        store_driver = 'org.postgresql.Driver'
     return {
         'bind': '0.0.0.0', 'port': 8080, 'authToken': '${RM_OIDC_ADMIN}', 'pollMillis': 250, 'autoStart': False,
         'tasksDirectory': '/test/state/tasks', 'dataDirectory': '/test/state/controller',
         'sessions': {'enabled': True, 'secureCookie': True, 'publicOrigin': CONSOLE},
         'oidc': {'issuer': ISSUER, 'authorizationEndpoint': profiles['authorization_endpoint'],
                  'tokenEndpoint': profiles['token_endpoint'], 'clientId': CLIENT, 'clientSecret': '${RM_OIDC_CLIENT}',
-                 'keyId': profiles['kid'], 'rsaPublicKey': profiles['spki']},
+                 'keyId': profiles['kid'], 'rsaPublicKey': profiles['spki'], 'backChannelLogout': True},
         'cluster': {'id': 'fixture-global', 'nodeId': member, 'sharedAccess': True, 'sharedTasks': True,
-                    'taskKey': '${RM_OIDC_TASK_KEY}', 'url': 'jdbc:postgresql://store:5432/fixture',
-                    'username': 'postgres', 'password': '${RM_OIDC_STORE}', 'namespace': 'fixture_control',
+                    'taskKey': '${RM_OIDC_TASK_KEY}', 'url': store_url,
+                    'driver': store_driver, 'username': store_user,
+                    'password': '${RM_OIDC_STORE}', 'namespace': 'fixture_control',
                     'heartbeatMillis': 1000, 'leaseMillis': 15000}
     }
 
 
+def apisix_configuration(home):
+    config = {
+        'apisix': {'node_listen': 9080, 'enable_control': False,
+                   'ssl': {'listen': [{'port': 8443}], 'fallback_sni': 'console.rivomesh.test'}},
+        'deployment': {'role': 'data_plane', 'role_data_plane': {'config_provider': 'yaml'}},
+        'nginx_config': {'worker_processes': 1,
+                         'http': {'enable_access_log': True,
+                                  'access_log_format': 'rm-oidc|$uri|$upstream_addr|$status'}}
+    }
+    routes = [
+        ('start', '/auth/oidc/start', 'a', 100), ('callback', '/auth/oidc/callback', 'b', 100),
+        ('logout', '/auth/oidc/backchannel-logout', 'a', 100),
+        ('entry-b', '/*', 'b', 20), ('entry-a', '/*', 'a', 10)
+    ]
+    rules = {'routes': [
+        {'id': name, 'uri': uri, 'priority': priority,
+         'upstream': {'type': 'roundrobin', 'nodes': {'controller-' + member + ':8080': 1}},
+         **({'vars': [['http_x_rivomesh_fixture_entry', '==', 'b']]} if name == 'entry-b' else {})}
+        for name, uri, member, priority in routes],
+        'ssls': [{'id': 'fixture-console', 'snis': ['console.rivomesh.test'],
+                  'cert': (home / 'tls/console.pem').read_text(), 'key': (home / 'tls/console.key').read_text()}]}
+    write_json(home / 'apisix-config.yaml', config, mode=0o644)
+    (home / 'apisix-routes.yaml').write_text(json.dumps(rules, indent=2) + '\n#END\n')
+    (home / 'apisix-routes.yaml').chmod(0o644)
+
+
+def apisix_counts(log, members):
+    names = {'/auth/oidc/start': 'start', '/auth/oidc/callback': 'callback',
+             '/auth/oidc/backchannel-logout': 'logout'}
+    counts = Counter()
+    for line in log.splitlines():
+        if not line.startswith('rm-oidc|'):
+            continue
+        _, uri, upstream, status = line.split('|')
+        if uri in names:
+            member = members.get(upstream)
+            if member is None:
+                raise FixtureFailure('APISIX_OIDC_UNEXPECTED_BACKEND')
+            counts['.'.join((member, names[uri], status))] += 1
+    expected = {'a.start.302': 3, 'b.callback.303': 2, 'b.callback.401': 1, 'a.logout.200': 1}
+    if counts - Counter(expected):
+        raise FixtureFailure('APISIX_OIDC_UNEXPECTED_ROUTE_STATUS')
+    return dict(counts) if counts == expected else None
+
+
 def composition(home, artifact, options):
     tls = home / 'tls'
+    if options.control_product == 'MYSQL':
+        store = {'image': options.mysql_image, 'environment': {'MYSQL_DATABASE': 'fixture_control',
+                 'MYSQL_ROOT_HOST': '%', 'MYSQL_ROOT_PASSWORD': '${RM_OIDC_STORE:?required}'},
+                 'healthcheck': {'test': ['CMD-SHELL', 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP '
+                                         '-h 127.0.0.1 -u root -N -e "SELECT 1"'],
+                                 'interval': '2s', 'timeout': '3s', 'retries': 55}}
+    else:
+        store = {'image': options.postgres_image, 'environment': {'POSTGRES_DB': 'fixture',
+                 'POSTGRES_PASSWORD': '${RM_OIDC_STORE:?required}'},
+                 'healthcheck': {'test': ['CMD', 'pg_isready', '-U', 'postgres', '-d', 'fixture'],
+                                 'interval': '2s', 'timeout': '3s', 'retries': 45}}
     services = {
-        'store': {'image': options.postgres_image, 'environment': {'POSTGRES_DB': 'fixture',
-                  'POSTGRES_PASSWORD': '${RM_OIDC_STORE:?required}'},
-                  'healthcheck': {'test': ['CMD', 'pg_isready', '-U', 'postgres', '-d', 'fixture'],
-                                  'interval': '2s', 'timeout': '3s', 'retries': 45}},
+        'store': store,
         'keycloak': {'image': options.keycloak_image, 'ports': ['127.0.0.1::8443'],
                      'networks': {'default': {'aliases': ['identity.rivomesh.test']}},
-                     'environment': {'JAVA_OPTS_APPEND': '-Xms128m -Xmx768m'},
+                     'environment': {'JAVA_OPTS_APPEND': '-Xms128m -Xmx768m',
+                                     'KC_TRUSTSTORE_PATHS': '/ca.pem',
+                                     'KC_BOOTSTRAP_ADMIN_USERNAME': 'fixture-admin',
+                                     'KC_BOOTSTRAP_ADMIN_PASSWORD': '${RM_OIDC_PROVIDER_ADMIN:?required}'},
                      'command': ['start-dev', '--import-realm', '--hostname=' + PROVIDER, '--http-enabled=false',
                                  '--https-certificate-file=/cert.pem', '--https-certificate-key-file=/cert.key'],
                      'volumes': [str(home / 'realm.json') + ':/opt/keycloak/data/import/' + REALM + '-realm.json:ro',
-                                 str(tls / 'identity.key') + ':/cert.key:ro', str(tls / 'identity.pem') + ':/cert.pem:ro']},
+                                 str(tls / 'identity.key') + ':/cert.key:ro', str(tls / 'identity.pem') + ':/cert.pem:ro',
+                                 str(tls / 'root.pem') + ':/ca.pem:ro']},
         'ingress': {'image': options.ingress_image, 'ports': ['127.0.0.1::8443'],
                     'networks': {'default': {'aliases': ['console.rivomesh.test']}},
                     'command': ['python3', '/test/oidc-ingress.py'],
@@ -176,12 +245,23 @@ def composition(home, artifact, options):
                                 for name in ('chromium.mjs', 'oidc-browser.mjs')]
                                + [str(tls / 'root.pem') + ':/test/root.pem:ro']}
     }
+    if options.gateway == 'APISIX':
+        apisix_configuration(home)
+        services['ingress'].pop('command')
+        services['ingress']['environment'] = {'APISIX_STAND_ALONE': 'true'}
+        services['ingress']['volumes'] = [
+            str(home / source) + ':/usr/local/apisix/conf/' + destination + ':ro'
+            for source, destination in (('apisix-config.yaml', 'config.yaml'), ('apisix-routes.yaml', 'apisix.yaml'))
+        ]
+    startup = ['-jar', '/test/rivomesh.jar']
+    if options.mysql_jdbc:
+        startup = ['-cp', '/test/rivomesh.jar:/test/mysql-jdbc.jar', 'io.github.rivomesh.Main']
     for member in ('a', 'b'):
         name = 'controller-' + member
         services[name] = {
             'image': options.runtime_image, 'user': f'{os.getuid()}:{os.getgid()}',
             'command': ['java', '-Xmx256m', '-Djavax.net.ssl.trustStore=/test/trust.p12',
-                        '-Djavax.net.ssl.trustStorePassword=changeit', '-jar', '/test/rivomesh.jar',
+                        '-Djavax.net.ssl.trustStorePassword=changeit', *startup,
                         'serve', '/test/platform.json'],
             'environment': {key: '${' + key + ':?required}'
                             for key in ('RM_OIDC_STORE', 'RM_OIDC_ADMIN', 'RM_OIDC_CLIENT', 'RM_OIDC_TASK_KEY')},
@@ -190,6 +270,8 @@ def composition(home, artifact, options):
                         str(home / name) + ':/test/state', str(tls / 'trust.p12') + ':/test/trust.p12:ro'],
             'depends_on': {'store': {'condition': 'service_healthy'}}
         }
+        if options.mysql_jdbc:
+            services[name]['volumes'].append(str(options.mysql_jdbc) + ':/test/mysql-jdbc.jar:ro')
     return {'services': services}
 
 
@@ -242,10 +324,21 @@ def main():
     browser.add_argument('--build-browser', action='store_true', help='Build a uniquely tagged browser image and remove it after this run.')
     parser.add_argument('--runtime-image', default='eclipse-temurin:21-jre-jammy')
     parser.add_argument('--keycloak-image', default='quay.io/keycloak/keycloak:26.7.4')
+    parser.add_argument('--control-product', choices=('POSTGRESQL', 'MYSQL'), default='POSTGRESQL')
     parser.add_argument('--postgres-image', default='postgres:17.12')
-    parser.add_argument('--ingress-image', default='python:3.13-slim')
+    parser.add_argument('--mysql-image', default='mysql:8.4')
+    parser.add_argument('--mysql-jdbc', type=Path,
+                        help='Mount an external MySQL Connector/J for an external-driver candidate')
+    parser.add_argument('--gateway', choices=('PYTHON', 'APISIX'), default='PYTHON')
+    parser.add_argument('--ingress-image')
     parser.add_argument('--prepare-only', action='store_true', help='Check certificates and configuration without using Docker')
     options = parser.parse_args()
+    if options.mysql_jdbc:
+        if options.control_product != 'MYSQL' or not options.mysql_jdbc.is_file():
+            parser.error('--mysql-jdbc requires a Connector/J file and --control-product MYSQL')
+        options.mysql_jdbc = options.mysql_jdbc.resolve()
+    if options.ingress_image is None:
+        options.ingress_image = 'apache/apisix:3.19.0-debian' if options.gateway == 'APISIX' else 'python:3.13-slim'
     artifact = options.artifact.resolve(strict=True)
     jdk = options.jdk_home.resolve(strict=True)
     if 'JAVA_VERSION="21.' not in (jdk / 'release').read_text():
@@ -253,12 +346,16 @@ def main():
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {'status': 'FAIL', 'artifactSha256': line_hash(artifact), 'keycloakImage': options.keycloak_image,
+              'controlProduct': options.control_product, 'gateway': options.gateway,
               'runtimeImage': options.runtime_image, 'checks': [], 'fixtureImageDigests': {},
               'fixtureSourcesSha256': {name: line_hash(FIXTURE / name) for name in
                                       ('keycloak-oidc.py', 'oidc-ingress.py', 'oidc-browser.mjs',
                                        'chromium.mjs', 'Browser.Dockerfile')}}
+    if options.mysql_jdbc:
+        report['externalMysqlJdbcSha256'] = line_hash(options.mysql_jdbc)
     credentials = {key: secrets.token_urlsafe(40)
-                   for key in ('RM_OIDC_STORE', 'RM_OIDC_ADMIN', 'RM_OIDC_CLIENT', 'viewerToken', 'providerPassword')}
+                   for key in ('RM_OIDC_STORE', 'RM_OIDC_ADMIN', 'RM_OIDC_CLIENT', 'RM_OIDC_PROVIDER_ADMIN',
+                               'viewerToken', 'providerPassword')}
     credentials['RM_OIDC_TASK_KEY'] = base64.b64encode(secrets.token_bytes(32)).decode('ascii')
     credentials['providerSubject'] = str(uuid4())
     env = dict(os.environ, **{key: value for key, value in credentials.items() if key.startswith('RM_')})
@@ -306,7 +403,7 @@ def main():
                 docker('up', '-d', 'store', 'keycloak', stage='START_KEYCLOAK_AND_STORE')
                 profile = probe_provider(opener, port('keycloak'))
                 for member in ('a', 'b'):
-                    write_json(home / ('controller-' + member + '.json'), platform(member, profile))
+                    write_json(home / ('controller-' + member + '.json'), platform(member, profile, options.control_product))
                 report['checks'].append('Keycloak discovery matches fixed TLS endpoints and provides its RS256 public key')
                 docker('up', '-d', 'controller-a', 'controller-b', 'ingress', stage='START_CONTROLLERS_AND_INGRESS')
                 base = 'https://127.0.0.1:' + port('ingress')
@@ -317,8 +414,16 @@ def main():
                     if not runtime.startswith('openjdk 21.') or 'Temurin' not in runtime:
                         raise FixtureFailure('EXPECTED_TEMURIN_21')
                 report['checks'].append('Both actual ingress Controller routes run the same Temurin 21 JAR')
-                payload = {'console': CONSOLE, 'issuer': ISSUER, 'clientId': CLIENT,
+                if options.control_product == 'MYSQL':
+                    report['controlVersion'] = docker('exec','-T','store','sh','-ec',
+                        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot -N -e "SELECT VERSION()"',
+                        stage='VERIFY_MYSQL_VERSION').strip()
+                else:
+                    report['controlVersion'] = docker('exec','-T','store','psql','-X','-qAt','-U','postgres',
+                        '-d','fixture','-c','SHOW server_version',stage='VERIFY_POSTGRESQL_VERSION').split()[0]
+                payload = {'console': CONSOLE, 'issuer': ISSUER, 'clientId': CLIENT, 'gateway': options.gateway,
                            'adminToken': credentials['RM_OIDC_ADMIN'], 'clientSecret': credentials['RM_OIDC_CLIENT'],
+                           'providerAdminPassword': credentials['RM_OIDC_PROVIDER_ADMIN'],
                            **{key: credentials[key] for key in ('viewerToken', 'providerPassword', 'providerSubject')}}
                 raw = docker('run', '--rm', '-T', '--no-deps', 'browser', stage='REAL_CHROME_KEYCLOAK_FLOW',
                              timeout=300, input=json.dumps(payload))
@@ -328,11 +433,23 @@ def main():
                     raise FixtureFailure('REAL_CHROME_KEYCLOAK_FLOW')
                 report['browser'] = browser
                 report['checks'].extend(browser['checks'])
+                if options.gateway == 'APISIX':
+                    backends = {}
+                    for member in ('a', 'b'):
+                        addresses = docker('exec', '-T', 'controller-' + member, 'hostname', '-i',
+                                           stage='APISIX_OIDC_BACKEND_IDENTITY').split()
+                        backends.update({address + ':8080': member for address in addresses})
+                    report['gatewayRoutes'] = ready(lambda: apisix_counts(
+                        docker('logs', '--no-color', '--no-log-prefix', 'ingress', stage='APISIX_OIDC_ROUTE_LOG'),
+                        backends), 'APISIX_OIDC_ROUTE_COUNTS', seconds=15)
+                    report['checks'].append('APISIX TLS route evidence verifies both callback outcomes and provider logout across actual backends')
                 for image in dict.fromkeys(service['image'] for service in spec['services'].values()):
                     report['fixtureImageDigests'][image] = command('docker', 'image', 'inspect', image, '--format', '{{.Id}}',
                                                                   stage='RECORD_FIXTURE_IMAGE').strip()
                 if line_hash(artifact) != report['artifactSha256']:
                     raise FixtureFailure('CANDIDATE_JAR_CHANGED')
+                if options.mysql_jdbc and line_hash(options.mysql_jdbc) != report['externalMysqlJdbcSha256']:
+                    raise FixtureFailure('EXTERNAL_MYSQL_JDBC_CHANGED')
                 report['status'] = 'PASS'
             finally:
                 try:

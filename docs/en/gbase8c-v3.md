@@ -1,6 +1,6 @@
 # GBase 8c destination
 
-`GBASE_8C` is an experimental adapter using the vendor's `com.gbase8c.Driver` and `jdbc:gbase8c://`. **8a, 8c and 8s are separate product families**; PostgreSQL wire compatibility does not establish support for all three. 8a/8s remain separate planned adapters. The first profile targets V6 S1.3.0B19 ARM64, PG/UTF8; the first actual MySQL+PostgreSQL mixed snapshot/CDC/TIME/keyless/text-key/outage/catch-up/worker-kill/SQL-repair/missing-table acceptance passed. This applies to that profile and is not a full production matrix claim.
+`GBASE_8C` is an experimental adapter using the vendor's `com.gbase8c.Driver` and `jdbc:gbase8c://`. **8a, 8c and 8s are separate product families**; PostgreSQL wire compatibility does not establish support for all three. 8a has a separate SQL model. 8s uses its own SQLI JDBC adapter. [GBase compatibility](compatibility.md#local-images-and-documented-models) The first profile targets V6 S1.3.0B19 ARM64, PG/UTF8; the first actual MySQL+PostgreSQL mixed snapshot/CDC/TIME/keyless/text-key/outage/catch-up/worker-kill/SQL-repair/missing-table acceptance passed. This applies to that profile and is not a full production matrix claim.
 
 See [config/gbase8c-v3.yml](../../config/gbase8c-v3.yml). CLI and the Web v3 wizard share this adapter. Pre-create a PG-compatible UTF8 database and a synchronization account allowed to create schemas/tables/indexes and execute DML. The service does not change global compatibility settings or promote database nodes.
 
@@ -57,3 +57,7 @@ Installer SHA-256: `6946abaa7666cbfadea3957682020262a102e52c6f7b4632d1f93fee9d34
 ## Temurin 21 native pipeline
 
 Temurin 21.0.12.1 package `78e0b53d154c53b1d3cb5e1e06e9258f1a502590fc2ce34f4546b7a957dfe36b` verifies actual MySQL 8.4.13 snapshot and CDC to this target and PostgreSQL 17.12. The test checks JSON, keyless multiplicity, original snapshot identity, target outage and restart, Worker SIGKILL and independent SQL repair. [Evidence](../verification/baseline.json)
+
+PostgreSQL 17.12 as a source passed the native B19 PG/UTF8 profile. Map each source schema to a GBase schema and run **Check** with the vendor JDBC driver. The fixture verifies exact DECIMAL and JSON numbers, BYTEA, keyless row counts, and original WAL-slot and snapshot recovery across both subscriptions. Reproduce with `--gbase8c --source-image postgres:17.12`. [Source guide](postgresql-source.md) · [Verification](../verification/README.md#postgresql-to-native-gbase-8c)
+
+Oracle Free 23.26.4.0.0 also passed with the B19 PG/UTF8 target. The fixture preserves civil DATE, exact NUMBER, SQL NULL, RAW and distinct text keys. After a forced restart the target reuses its original snapshots and applies archived changes from the original SCN. Prepare the vendor fixture and use `--logminer --pipeline --raw-values --gbase8c-target`. [Oracle source guide](oracle-source.md) · [Verification](../verification/README.md#oracle-to-native-gbase-8c)

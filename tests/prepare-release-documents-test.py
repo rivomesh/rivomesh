@@ -62,7 +62,7 @@ class PrepareReleaseDocumentsTest(unittest.TestCase):
                     archive.writestr('META-INF/NOTICE', b'Duplicate notice')
 
     def arguments(self, **overrides):
-        result = dict(artifact=self.artifact, license=self.license, notice=self.notice, output=self.output)
+        result = dict(artifact=self.artifact, license=self.license, notice=self.notice, output=self.output, draft=False)
         for field in ('artifact', 'license', 'notice'):
             result[field + '_sha256'] = sha256(result[field].read_bytes()).hexdigest()
         return Namespace(**(result | overrides))
@@ -100,6 +100,17 @@ class PrepareReleaseDocumentsTest(unittest.TestCase):
                     self.assertIn('/from-shaded-package/', document['entry'])
                     self.assertNotIn('referenceComponent', document)
         self.assertFalse(list(self.directory.glob('.rivomesh-release-*')))
+
+    def test_draft_retains_documents_and_marks_the_exact_archive(self):
+        result = prepare.prepare(self.arguments(draft=True))
+        self.assertEqual('DRAFT_RELEASE_DOCUMENTS_PREPARED', result['status'])
+        with ZipFile(self.output) as draft:
+            self.assertIn(prepare.inventory.DRAFT_PACKAGE_DOCUMENTS, draft.namelist())
+            self.assertEqual(self.notice.read_bytes(), draft.read('META-INF/NOTICE'))
+        second = self.arguments(artifact=self.output, artifact_sha256=result['artifactSha256'],
+                                output=self.directory / 'another.jar')
+        with self.assertRaisesRegex(prepare.PreparationError, 'RELEASE_INPUT_ALREADY_CONTAINS_PREPARATION_METADATA'):
+            prepare.prepare(second)
 
     def test_requires_document_pins_and_rejects_invalid_inputs(self):
         invocation = subprocess.run([sys.executable, '-B', str(TOOL), '--artifact', str(self.artifact)],

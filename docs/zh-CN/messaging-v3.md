@@ -8,6 +8,25 @@ V3 的消息目标目前覆盖 Kafka、Pulsar、RabbitMQ、RocketMQ、ActiveMQ C
 
 消息目标使用 **Broker 确认后的至少一次投递**。Broker 与日志数据库之间没有共同事务：消息已接收、确认丢失，或者确认后服务还没写下回执就崩溃，均可能重复。事件 ID 和内容在重放时保持稳定；消费者必须持久去重。目标断点表示 Broker 已确认，不表示业务消费者已经完成处理。不要以此断点直接判断业务接管已就绪。
 
+PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 已分别通过 8 种消息目标的全量、原生事务和源断点续传。使用原存储恢复时，夹具核对原生位置和消息字节。各产品的部署和故障边界见对应档案。[PostgreSQL 验收](../verification/README.md#postgresql-source-milestone-and-native-wal-loss-boundaries) · [Oracle 断点](oracle-source.md)
+
+### 本机多容器集群恢复档案
+
+下表记录每种 Broker 的选主或提升方式，以及对应的资源、回执和消费检查。缺口测试在 Broker 确认后中断日志提交，再核对重试的事件 ID 和内容。经审批跳过事务时，保留原业务回执，只推进选中的订阅逻辑断点。消费端应将事件 ID 和业务变更一同持久化，再确认消息或提交偏移。[非 Kafka 缺口通知](../verification/README.md#native-non-kafka-destination-gap-notices) · [原生事务跳过](../verification/README.md#native-message-transaction-skip)
+
+| 目标 | 本机拓扑与恢复证据 |
+| --- | --- |
+| Kafka | KRaft 选主、同步副本不足时暂停、保留原分区和消费组偏移。多副本缺口 Topic 复核原记录，拒绝替换后的 UUID。[选主与偏移](../verification/README.md#replicated-kafka-publication-and-offsets) · [缺口复核](../verification/README.md#native-message-transaction-skip) |
+| Pulsar | 双 Broker、BookKeeper 多数派和 ZooKeeper 选主。恢复后保留原账本、条目和消息字节，拒绝同名空 Topic。[原生回执和消费去重](../verification/README.md#pulsar-original-topic-and-native-receipt-verification) · [内部 TLS](../verification/README.md#pulsar-authenticated-internal-links) |
+| RabbitMQ | 三成员 quorum 业务队列和可选三成员回执流。多数派丢失时保留回执，SQL 同级目标继续。使用原卷恢复后 Worker 续传，核对原生重投和 ACK，拒绝丢失的队列和同名空回执流。[集群恢复](../verification/README.md#lg-04-local-message-cluster-acceptance) · [回执丢失](../verification/README.md#rabbitmq-preceding-receipt-loss) |
+| RocketMQ | Controller 选主、Broker 提升和同步副本门槛。原 Topic 丢失时保留回执。重开的消费组从已提交偏移继续。[Worker 恢复](../verification/README.md#packaged-mysql-cdc-worker-with-rocketmq-controller-broker-recovery) · [消费确认](../verification/README.md#artemis-and-rocketmq-native-gap-consumer-settlement) |
+| ActiveMQ Classic | KahaDB 共享卷主备，同一 OpenWire 和 Jolokia 入口接管。发布重试和消费事务重投保留原事件 ID。清空队列导致归属记录丢失时停止投递，恢复较早的非空备份时也拒绝续传。[KahaDB 恢复](../verification/README.md#activemq-classic-shared-kahadb-failover) · [资源丢失](../verification/README.md#lg-04-local-message-cluster-acceptance) |
+| ActiveMQ Artemis | 共享存储主备，共用稳定 Core 入口。接管后丢队列时保留原回执。非破坏性游标重读已确认的缺口通知。[共享存储](../verification/README.md#artemis-shared-store-primary-and-backup) · [队列丢失](../verification/README.md#artemis-promoted-backup-queue-loss) · [消费确认](../verification/README.md#artemis-and-rocketmq-native-gap-consumer-settlement) |
+| Redis Streams | 原 AOF 副本提升、双份持久确认和消费组待确认列表恢复。原生回执记录丢失时停在原断点。[副本提升和消费组](../verification/README.md#redis-streams-promotion-and-pending-entry-recovery) · [回执丢失](../verification/README.md#redis-streams-preceding-receipt-loss) |
+| NATS JetStream | 三容器流副本、原生选主与持久确认。流丢失、同名替换或原记录丢失均阻止续传。[多数派和积压](../verification/README.md#nats-jetstream-tls-and-quorum) · [回执丢失](../verification/README.md#postgresql-to-jetstream-with-a-missing-confirmed-receipt) |
+
+管理台将八种目标标记为 **已验证**，并注明本机多容器范围。验收中，恢复原存储或切换至保有原数据的副本后，积压消息补发并由消费者读到。ActiveMQ 共享存储主备共用同一持久目录。Redis 副本由运维或外部故障切换组件提升。[验收范围](../verification/README.md#lg-04-local-message-cluster-acceptance) · [站点部署验收](#站点部署验收)
+
 ## 配置与界面
 
 新建 V3 任务时选择对应消息产品，逐个源 database 填写消息命名空间；可添加其他消息或数据库目标。界面提供 Topic、Stream、Kafka 认证协议/SASL 机制、令牌、副本数和消息上限，预览遮蔽密码/令牌，保存后仍需检查和启动。多地址、高级部署通过 YAML 导入。命名空间只能使用字母开头的字母、数字和下划线，最多 63 个字符。
@@ -137,6 +156,36 @@ targets:
 
 在任务所属 Agent 配置通知写入身份。业务身份需要集群级 `DESCRIBE`，用来核对匹配控制 Topic 的权限。通知身份需要该 Topic 名称的精确 `WRITE` 授权，以及其负责通知所用 `rivomesh-kafka-notice-` 事务标识的权限。Kafka 超级管理员仍由 Broker 运维管控。专用控制 Topic 应隔离其他业务写入方。发送前检查覆盖匹配字面名称、通配符和前缀的授权。 [Kafka 授权](https://kafka.apache.org/41/security/authorization-and-acls/)
 
+### 发送目标缺口观察通知
+
+在 Redis Streams、NATS JetStream、Pulsar、RocketMQ、ActiveMQ Classic、ActiveMQ Artemis 和启用了[回执流](#rabbitmq-回执流)的 RabbitMQ 订阅上，可配置 `messaging.gapNotice: true`。启用后沿用现有业务断点。Kafka 使用下文的审批与投递流程。
+
+Artemis 实库复验按通知 ID 和字节精确核对后 ACK，并在同一非破坏性队列上重新打开消费游标。新游标可重读已确认的消息，消费者应在持久收件箱中按通知 ID 去重。RocketMQ 校验原始偏移和字节，消费后提交该测试消费组的下一偏移，并从已提交偏移重新打开。通知流程保持业务检查点。 [Artemis 非破坏性队列](https://artemis.apache.org/components/artemis/documentation/latest/non-destructive-queues.html) · [验收记录](../verification/README.md#artemis-and-rocketmq-native-gap-consumer-settlement)。
+
+暂停流水线，等待 Worker 释放所有权。失败订阅须有完整的增量投递故障，以及上一笔已确认事务保留的原生 COMMIT。操作人员在具备任务配置、日志库和 Broker 权限的受信主机上审阅当前切点，并使用返回的 SHA-256 审批投递。
+
+```sh
+java -jar rivomesh.jar plan-destination-gap config.yml subscription-id 3
+java -jar rivomesh.jar dispatch-destination-gap config.yml subscription-id 3 APPROVED_SHA256
+```
+
+审阅结果的 `plan.resource` 是独立的 Broker 资源。JetStream 使用主题 `<resource>.notice`。ActiveMQ Classic 另用 `<resource>.receipts` 为回执队列。按产品档案给操作账号和消费者授予所需资源权限。若关闭 `messaging.autoCreate`，投递前须按产品档案预建这些资源及原生归属记录。
+
+`RIVOMESH_DESTINATION_GAP_OBSERVED_V1` 通知包含任务、日志代次、订阅、失败与已确认序列，以及审批范围摘要。通知不携带业务行数据。成功投递会把 Broker 回执写入日志库。在同一暂停切点重试会返回原回执。Broker 已确认但日志库回执写入中断时，重试可能重复投递。消费者用 `noticeId` 去重，并独立记录消费完成状态。
+
+失败事务和各订阅检查点保持原位。切点须与审批一致。每次新投递都会核验前序原生回执。请先恢复原目标证据。命令结果可归入事故记录，目前可通过独立命令行发送。
+
+
+### 跳过发送前超限的事务
+
+新建 Redis Streams、JetStream、RabbitMQ、ActiveMQ Classic、Artemis、Pulsar 或 RocketMQ 任务时，启用 `messaging.gapNotice: true` 和 `messaging.retainPublicationAttempts: true`。RabbitMQ 同时启用回执流。从任务创建起保留发送记录，日志才能覆盖首次业务投递。
+
+出现 `MESSAGE_TOO_LARGE` 后暂停整个任务，保留选中订阅的完整故障证据，再打开目标断点审阅。审阅需要核对原生前序回执和发送前拒绝记录。确认任务、订阅、故障位点及前序回执后，在 **跳过事务** 中显式批准数据缺口。已有发送尝试时需要另行恢复。
+
+专用原生通知的类型为 `RIVOMESH_DESTINATION_TRANSACTION_SKIPPED_V1`。消费者可按任务、流代次、订阅和故障序号关联缺口，并按 `noticeId` 去重。日志分别保留逻辑跳过与最近一笔真实业务回执。审批和确认完成后，显式恢复对应订阅和任务。若原生确认后日志提交中断，按原审批和事件重试。审批待恢复期间任务保持暂停。每两笔真实业务确认之间支持一次跳过。Kafka 保留独立的预留 Topic 审阅和通知协议。 [原生验收](../verification/README.md#native-message-transaction-skip)
+
+下一笔业务事务提交前，保留已确认的跳过通知及原 Broker 资源。发布器从逻辑缺口重开时，会先核对通知 ID、确认时的原生位置及资源身份，再打开业务发布器。缺少这些证据时订阅停在原缺口，从 Broker 原存储恢复该通知后再重试。相同 ID 的早期重复通知无法代替该确认记录。
+
 ### 审批并发送缺口通知
 
 暂停任务，在已完成的 Kafka 回执审阅中预览失败订阅。管理目录通过完整路由核对时，选择 **登记审批**。历史归属不完整时可以 **登记条件审批**。记录封存本次故障、审批人、配置修订、控制 Topic UUID、路由摘要和通知内容。配置、写入权限或物理 Topic 变化后应重新预览和审批。
@@ -148,6 +197,16 @@ API 调用使用 `POST /api/tasks/<task>/kafka-notice-approvals`，携带固定�
 发送接口使用 `POST /api/tasks/<task>/kafka-notice-approvals/<request-id>/dispatch`，保留上述两个字段，并分配新的固定 `X-Request-ID`。两个管理入口都能通过 `GET /api/tasks/<task>/recovery-receipts/<dispatch-request-id>` 查看进度。HTTP 响应丢失时沿用原发送请求 ID。结果不明时保留原发送记录，所属 Agent 核对 Kafka 原生回执后再确认。通知成功记录物理 Topic、原生位点及内容摘要，发送期间保留原失败事务、两路订阅 ACK、业务 Topic 和消费者位点。
 
 所属 Agent 在 Kafka 提交前中断时，事务日志保留待确认的确切位点。只有 Broker 确认事务已中止且原消息仍可核对时才会补发。提交响应丢失时，Agent 从原位点找回已提交通知及回执。控制 Topic 缺失或更换时，操作保持待确认。
+
+### 审批跳过 Kafka 事务
+
+任务和订阅暂停后，打开 Kafka 回执审阅。对于有持久 `REJECTED_BEFORE_SEND` 证据的订阅，选择 **跳过 Kafka 事务**，填写原因，核对缺口，登记审批并检查发送条件，再选择 **确认跳过该事务**。此流程要求 Kafka 4.1 的事务型 Topic UUID 寻址、从首笔发送开始可核验的历史、`retainPublicationAttempts: true`、固定的业务 Topic UUID 和单独预留的控制 Topic。API 在预览和登记审批时提交同一个 `skipReason`，发送前检查和发送使用登记的审批摘要。省略 `skipReason` 则走普通通知流程。
+
+Kafka 将 `RIVOMESH_KAFKA_TRANSACTION_SKIPPED_V1` 提交到控制 Topic。消费者按 `noticeId` 去重，并从消息体读取跳过的流序号。该记录表示指定 Kafka 订阅出现数据缺口。Agent 核对原生记录后，在同一次日志库事务中提交逻辑 ACK、缺口回执及发布尝试状态，保留原业务物理 ACK 和其他订阅断点。日志提交中断时，普通恢复保持阻塞。Agent 重启后沿用原发送和原生位点。成功回执包含 `KAFKA_NOTICE_TRANSACTION_SKIPPED` 和 `nativeReceipt.skippedSequence`。显式恢复订阅和任务后，业务发布器打开时会先核对原控制 Topic UUID 和原生记录，再发送下一笔业务事务。
+
+每两笔已确认业务事务之间可跳过一次。如果失败前可能已经向业务 Topic 发送消息，需要走独立的恢复流程。订阅停在缺口处时应保留原控制记录。原记录或 Topic UUID 无法核实时，恢复原控制 Topic 后重新核对持久请求。
+
+单主机三节点验收还在 Kafka Broker 间及 KRaft Controller 链路启用了双向 TLS。每个节点使用独立证书和私钥。客户端即使信任集群证书，未提供客户端证书时仍会被内部监听端口拒绝。外部监听端口使用 TLS 和 SCRAM。复现使用 `tests/kafka-notice-writer-run.py --managed-notice-dispatch --internal-mtls`。 [验收记录](../verification/README.md#native-message-transaction-skip)
 
 Temurin 21 下的五项实测覆盖分区 Leader 强杀后选主、ISR 只剩一个时元数据仍可提交且发布回执停在序列 2，以及恢复 Broker 后复用原事务续传到序列 3。消费者从位点 7 重开，暂存六条待处理记录并提交到 13。新消费者确认没有剩余记录，13 条原始事件正文仍可读取。
 
@@ -164,12 +223,16 @@ Leader 故障且多数派仍在线时，RabbitMQ 重新选主，Rivomesh 通过�
 
 Broker 确认后推进发布回执。消费者在 ACK 前持久暂存原事件 ID 和消息字节，重投时跨连接按事件 ID 去重。实测收到 19 次投递，共 18 个不同事件 ID。重复投递与原字节一致，本地暂存后的手动 ACK 清空了三个队列。消费 ACK 与业务处理断点应分别核对。[RabbitMQ 消费确认](https://www.rabbitmq.com/docs/4.1/confirms)
 
-可用冻结的发布 JAR、Python 3.11 或更高版本及本地 Temurin 21 JDK 运行隔离档案。夹具将宿主机 AMQP 端口绑定在本机回环接口，检查 Broker 进程故障、源 GTID、Broker 发布回执、消费者原始字节和手动 ACK。TLS、存储丢失、性能和消费者业务事务需另行验收。[实库夹具](../../tests/rabbit-quorum-run.py)
+可用冻结的发布 JAR、Python 3.11 或更高版本及本地 Temurin 21 JDK 运行隔离档案。夹具将宿主机 AMQP 端口绑定在本机回环接口，检查 Broker 进程故障、源坐标、发布回执、消费者原始字节和手动 ACK。默认使用 MySQL GTID，加 `--source POSTGRESQL` 可以检查原 WAL LSN 和逻辑槽。TLS、存储丢失、性能和消费者业务事务需另行验收。[实库夹具](../../tests/rabbit-quorum-run.py)
 
 ```sh
 python3 tests/rabbit-quorum-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/rabbit-quorum-proof
 ```
+
+在上面的命令附加 `--inter-node-tls`，可验证三节点 RabbitMQ 4.1.4 的 Erlang 节点间双向 TLS、主节点故障、多数派要求、积压恢复和队列丢失拒绝。夹具的 AMQP 客户端走隔离测试网络。 [RabbitMQ 节点间 TLS](https://www.rabbitmq.com/docs/4.1/clustering-ssl) · [验收记录](../verification/README.md#oracle-column-recovery-rabbitmq-node-authentication-and-review-template)
+
+400 行恢复档案在 RabbitMQ 仅剩一个副本时暂存一笔 PostgreSQL 事务，恢复多数派后核对消息字节。运行时附加 `--source POSTGRESQL --inter-node-tls --recovery-load-rows 400 --limited-cpus 1`，也可将 CPU 配额设为 `2`。本机恢复耗时包含副本启动，分别记录 Broker 确认和消费者落盘、核对及 ACK。 [实测记录](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
 
 #### RabbitMQ 回执流
 
@@ -179,13 +242,19 @@ python3 tests/rabbit-quorum-run.py --artifact sync-app/target/rivomesh-app-0.1.0
 
 业务发布收到确认后，Rivomesh 把末尾事件摘要与回执标记保存在独立流，读到原生位点后才确认日志事务。任务暂停核对时，系统通过独立游标读取确切位点，业务消费 ACK 保持原值。该回执用于核对生产者发布确认。消费端业务处理仍以自己的断点为准。原位点已经清理时，核对拒绝并保留日志位置。
 
-回执流属于新任务的发布身份。已有普通任务可以继续使用消费者凭据，也可以通过审批建立新的基线。原生验收覆盖单节点 RabbitMQ 4.1.4 和 quorum 业务队列，回执流的集群切换有独立验收范围。
+发布器会在重连后首次发送、以及新事务或快照开始前，重读已保存的原生偏移和摘要。回执流缺失、或同名空流缺少对应回执时，以 `RABBIT_PRECEDING_RECEIPT_LOST` 暂停并保留原确认位点。使用本档案时需估算回执留存空间及额外读回开销。[实库记录](../verification/README.md#rabbitmq-preceding-receipt-loss)
+
+回执流属于新任务的发布身份。已有普通任务可以继续使用消费者凭据，也可以通过审批建立新的基线。配置三个副本时，AMQP 地址需指向回执流副本所在节点，管理入口需能在同集群 Broker 切换后继续访问。回执流选主或本地副本尚未就绪时，以可重试的 `RABBIT_RECEIPT_STREAM_UNAVAILABLE` 暂停，重新读到原回执后续传。使用 `--source POSTGRESQL --inter-node-tls --receipt-stream` 可复验。[RabbitMQ 流副本](https://www.rabbitmq.com/docs/4.1/streams) · [本机集群验收](../verification/README.md#lg-04-local-message-cluster-acceptance)
 
 ### NATS JetStream
 
 NATS 使用 JetStream 发布确认和 `Nats-Msg-Id`。不使用易失 Core NATS。Stream 要求 File 存储、Limits 保留、Discard New、无消息年龄过期、精确的 `namespace.*` subjects，以及配置的副本数。Stream description 绑定 pipeline/subscription/generation，发现不符不会改写既有资源。有限容量满时拒绝新发布；需要恢复容量后重试，不静默覆盖未消费历史。服务不会自动清理消费者历史，请制定容量、归档和消费进度策略。Broker fsync、复制和底层磁盘决定掉电保证。
 
-NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`，配置 `messaging.replicas: 3`，在 JVM 信任库中加入 Broker CA。客户端根据证书核验地址名，并按显式配置连接。实测覆盖 Leader 停止、失去多数派时拒绝确认、恢复后使用原事件 ID 重试。Broker 节点间路由加密和双向 TLS 另行验收。[JetStream 集群](https://docs.nats.io/learn/topologies/jetstream-in-a-cluster) · [验收记录](../verification/README.md#nats-jetstream-tls-and-quorum)
+NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`，配置 `messaging.replicas: 3`，在 JVM 信任库中加入 Broker CA。客户端根据证书核验地址名，并按显式配置连接。实测覆盖 Leader 停止、失去多数派时拒绝确认、恢复后使用原事件 ID 重试。同一三节点夹具已验证路由端口双向 TLS。三个节点各使用独立证书，由同一私有路由 CA 签发，第四个未受信节点被拒绝且原路由保持。客户端端口核验服务端证书并使用 Token。夹具运行在单台主机。[路由 TLS 证据](../verification/README.md#nats-jetstream-private-route-mutual-tls)[JetStream 集群](https://docs.nats.io/learn/topologies/jetstream-in-a-cluster) · [验收记录](../verification/README.md#nats-jetstream-tls-and-quorum)
+
+隔离环境中的 PostgreSQL 同步夹具使用三个文件副本。JetStream 失去多数派时 SQL 目标继续同步，恢复一个原节点后，JetStream 保留已确认消息并补齐积压。Oracle 夹具验证单 Broker 原卷重启后的归档 SCN 续传。验收核对了原流序号和发布确认，消费位点由消费者维护。 [PostgreSQL 验收](../verification/README.md#postgresql-to-native-jetstream) · [Oracle 验收](../verification/README.md#oracle-to-native-jetstream)
+
+Rivomesh 在每批发布前后核验流的创建身份。发送新批次前，还会读取上次确认的消息序号并核对正文摘要。写入账号需要业务 subject 的发布权限，以及该流的读取权限，包括 `$JS.API.STREAM.INFO.<stream>` 和 `$JS.API.STREAM.MSG.GET.<stream>`。首次建流需要单独的创建权限。`JETSTREAM_PRECEDING_RECEIPT_LOST` 表示无法核实上一条已确认消息。恢复投递前请恢复原流存储并核对消费者位点。流缺失或被同名替代时需要明确的恢复方案。
 
 已有 Stream 可用 `autoCreate: false`，但仍须匹配上述属性和绑定。绑定值为 `rivomesh:` 加 `SHA-256(pipelineId + ':' + subscriptionId + ':' + generation)`；generation 从已初始化的只读状态获取。未初始化任务推荐由服务首次创建，不要猜测 generation。
 
@@ -199,13 +268,15 @@ NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`�
 
 每批 `XADD` 后在 **同一物理连接** 执行 WAITAOF，必须确认返回的本地 fsync 数 >=1、从节点 fsync 数 >=`replicas-1`；请求返回或超时本身不能算确认。Socket factory 禁止 SDK 重新打开连接；重试必须构造新客户端并重新认证、选择配置的数据库，避免写入默认数据库 0。发布前后再核对 server run ID 和 client ID，拒绝客户端隐式换连接产生的错误确认。AOF 写入故障、副本不足、noeviction 下 OOM 或断连均保留回执并重试。`replicas: 1` 仅确认本地 AOF，不具有 Redis 故障切换持久性保证；更大值要求实际存在对应数量、开启 AOF 的从节点，不会自动部署复制，也不证明提升任意从库都不丢数据。RDB 单独持久化和易失 Pub/Sub 不能代替此协议。
 
-发布账号需要连接/认证/SELECT（适用时）、INFO、CONFIG GET maxmemory-policy、CLIENT ID、EXISTS/TYPE/PTTL、HGET/HSETNX、XGROUP CREATE、XADD、WAITAOF 权限，并将键权限限制到选定 Stream 与所有权 hash。消费者另配读取/消费者组权限。`check` 只读能力，不创建键。WAITAOF/fsync 会影响延迟，需要按实际磁盘与复制拓扑测量。服务不自动裁剪 Stream，容量和消费者安全归档需要单独规划。
+新一批投递前，发布器用 `XRANGE` 核验已保存的最新 Stream ID 和正文摘要。流仍存在而该条记录缺失或正文不符时，以 `REDIS_PRECEDING_RECEIPT_LOST` 暂停投递。重启发布器仍保留原日志确认位点和回执。恢复原 Stream 的一致副本，或对账并重新建立目标后再续传。归档历史时保留最新回执指向的条目。检查仅覆盖该条目，首批确认后每批增加一次 Redis 读取。[实库记录](../verification/README.md#redis-streams-preceding-receipt-loss)
+
+发布账号需要连接/认证/SELECT（适用时）、INFO、CONFIG GET maxmemory-policy、CLIENT ID、EXISTS/TYPE/PTTL、HGET/HSETNX、XGROUP CREATE、XRANGE、XADD、WAITAOF 权限，并将键权限限制到选定 Stream 与所有权 hash。消费者另配读取/消费者组权限。`check` 只读能力，不创建键。WAITAOF/fsync 会影响延迟，需要按实际磁盘与复制拓扑测量。服务不自动裁剪 Stream，容量和消费者安全归档需要单独规划。
 
 直连主库档案可使用运维系统管理的固定入口。提升原 AOF 副本前先隔离故障主库，并对照保留的确认位点核查原 Stream 记录、归属及消费者组状态。把现有入口指向已提升的副本，再恢复足够的 AOF 副本满足 `replicas`。配置 `replicas: 2` 时，第二份 fsync 未确认会保持发布回执不动。此前本地 `XADD` 仍可能可见，消费者应按事件 ID 去重，等齐事务 COMMIT 和所需行数后处理。[WAITAOF](https://redis.io/docs/latest/commands/waitaof/) · [REPLICAOF](https://redis.io/docs/latest/commands/replicaof/)
 
 先持久暂存原事件和流条目 ID，再执行 `XACK`。消费确认也要落到 AOF 副本时，在 `XACK` 后用同一连接调用 `WAITAOF`，核对本地及副本数。使用 `XAUTOCLAIM` 认领失联消费者的待确认条目，再读取新记录。空闲阈值应考虑正常消费者完成处理所需的时间。[Redis Streams 复制](https://redis.io/docs/latest/develop/data-types/streams/) · [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/)
 
-[Redis 实库夹具](../../tests/redis-promotion-run.py) 使用 Redis 7.4.2、Temurin 21 和写入发布包 JDBC 日志的确定性源事务，验收运维提升、副本 fsync 暂缺及恢复、原字节重投、消费者 ACK 和待确认条目恢复，以及使用提升节点原 AOF 卷冷重启。Sentinel、Redis Cluster、跨节点 TLS 复制和已确认存储本身丢失需分别验收。
+[Redis 实库夹具](../../tests/redis-promotion-run.py) 使用 Redis 7.4.2、Temurin 21 和写入发布包 JDBC 日志的确定性源事务，验收运维提升、副本 fsync 暂缺及恢复、原字节重投、消费者 ACK 和待确认条目恢复，以及使用提升节点原 AOF 卷冷重启。使用 `--replication-tls` 可复现私有 CA 下的加密复制。每个 Redis 节点和发布端独立持有证书。各节点启用 `port 0`、`tls-port 6379`、`tls-auth-clients yes` 和 `tls-replication yes`。Worker 使用 `rediss`、JVM 信任库和客户端密钥库。两个候选主库的证书都覆盖稳定入口名。实测拒绝明文和缺少证书的客户端，并在原副本提升及冷重启后保留 AOF 回执、消费组断点和原待处理项。Sentinel、Redis Cluster、跨物理主机及已确认副本全部丢失另行验收。[Redis TLS 配置](https://redis.io/docs/latest/management/security/encryption/)
 
 Redis 8.0.2 私有 CA 档案在 Temurin 21 验证主机名、限定 ACL 账号和 DB 2。未受信的 CA、证书未覆盖的主机名和错误账号密码均未创建键。AOF 冷重启保留原 Stream ID 和快照，发布器续传到 ACK 2。使用本机 Redis 7.2 及以上和 OpenSSL 执行 `python3 tests/redis-tls-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java-home "$JAVA_HOME" --output target/redis-tls-proof`。 [验收记录](../verification/baseline.json)
 
@@ -241,7 +312,9 @@ messaging:
 
 本机故障夹具使用 Pulsar 4.0.14、两个活动 Broker、三个 BookKeeper 节点和一个 ZooKeeper 节点。验收核对原 Topic 绑定及 2/2/2 的集合、写入和确认策略。服务 Topic 的 Broker 退出后，发布端可通过幸存服务入口重新打开原 Topic。消息写入端在发布未确认时关闭旧连接，并用新连接重试相同事件。两个 bookie 离线时，需要两份确认的发布保持未确认。原 bookie 使用各自的持久卷恢复后，传输端打开原 Topic，并重试同一个稳定事件 ID。消费者应按事件 ID 去重。此档案使用隔离明文网络。安全集群档案同时验证 Broker TLS、Token 与三节点元数据多数派。存储故障域和负载容量仍需单独验收。 [Pulsar 集群配置](https://pulsar.apache.org/docs/4.0.x/deploy-bare-metal/) · [验收记录](../verification/README.md)
 
-安全夹具使用私有 CA，并分别为两个 Broker 的公布主机名签发证书。两个 Broker 入口均要求 HTTPS、Pulsar TLS 与 Token。终止 ZooKeeper 主节点后，剩余两节点重新选主。传输端随后能创建并确认新的已绑定 Topic，且再次核对原 Topic 的已确认历史。BookKeeper 与 ZooKeeper 内部链路位于本机测试网络，生产内部链路加密和跨主机持久性需独立验证。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [ZooKeeper 与 BookKeeper](https://pulsar.apache.org/docs/4.0.x/administration-zk-bk/)
+安全夹具使用私有 CA，并分别为两个 Broker 的公布主机名签发证书。两个 Broker 入口均要求 HTTPS、Pulsar TLS 与 Token。终止 ZooKeeper 主节点后，剩余两节点重新选主。传输端随后能创建并确认新的已绑定 Topic，且再次核对原 Topic 的已确认历史。另一本机档案验证 ZooKeeper 节点间及远程客户端双向 TLS，并按证书角色限制 BookKeeper 写入。两个 Broker 均验证与三个 BookKeeper 节点的 TLS。ZooKeeper 拒绝无证书客户端和远程明文连接，BookKeeper 拒绝明文写入和没有账本授权角色的证书。夹具在同一主机使用 DNS、IP SAN 和 ZooKeeper 非 FIPS 信任管理器。生产故障域、PKI 与 FIPS 需按部署单独验收。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [ZooKeeper 与 BookKeeper](https://pulsar.apache.org/docs/4.0.x/administration-zk-bk/)
+
+发布器在打开已初始化 Topic 和发送下一批消息前，重新读取原生 ledger entry 并核对 SHA-256。Pulsar 管理账号需能读取原 Topic 的原生消息。原回执缺失或变化时以 `PULSAR_RECOVERY_PUBLICATION_UNCERTAIN` 暂停。重启时 Topic 缺失返回 `MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED`。恢复原 Topic 和保留的 ledger 后再重试，部署容量规划需要计入额外读回。
 
 客户端同步发送字节消息，关闭批处理/分片并限制待发送请求数。消息 properties 携带稳定事件 ID、逻辑通道与传输 header，Pulsar key 携带逻辑行/事务键。收到发送确认后才提交日志回执。Pulsar message ID 或 Broker 去重不能代替事件 ID 持久去重和事务暂存；这里不使用 Pulsar 原生事务，更换生产者或源租约接管后仍采用通用至少一次契约。
 
@@ -290,6 +363,43 @@ Kafka 的幂等生产者也不覆盖更换生产者实例后的全部重放。Br
 协议依据：[Kafka 3.9 Java 基线](https://kafka.apache.org/39/operations/java-version/)、[生产者参数](https://kafka.apache.org/39/configuration/producer-configs/)、[RabbitMQ Java 客户端与 Java 8 基线](https://www.rabbitmq.com/client-libraries/java-client)、[确认与可靠性](https://www.rabbitmq.com/docs/reliability)、[NATS Java 客户端](https://github.com/nats-io/nats.java)、[JetStream 设计](https://docs.nats.io/learn/jetstream/)。这些资料说明协议行为，不替代本项目的真实环境验收。
 
 Redis 依据：[WAITAOF 同连接语义和返回计数](https://redis.io/docs/latest/commands/waitaof/)、[持久化](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)、[Jedis](https://github.com/redis/jedis)。当前使用 Jedis 8.0.2 的单连接 API。
+
+## 站点部署验收
+
+在隔离环境复刻生产的 Broker、复制、网络、存储、Rivomesh 日志和业务消费者配置。每轮记录组件版本、制品摘要、拓扑、故障时间和预期恢复入口。故障前、故障中、恢复后分别写入带唯一事件 ID 的事务。记录源位点、Rivomesh 投递断点、Broker 原生位置和消费者业务断点。追到指定源位点后按事件 ID 与内容摘要对账，检查事务完整性和已审批缺口。允许物理重投，同一业务事件只能提交一次。
+
+### 跨物理主机
+
+| 场景 | 通过条件 |
+| --- | --- |
+| 主 Broker 所在宿主机直接断电，连同该机上实际共置的进程一起失联 | 存活副本满足配置要求时完成选主或主备接管。Rivomesh 通过配置的入口重连，从原断点补发故障期间的积压，消费者从原消费断点继续 |
+| Broker 复制链路分区，或只有部分 Worker 能访问 Broker | 有主节点资格的一侧继续服务。少数派、旧主或失去写入资格的 Worker 不推进确认。网络恢复后原任务追平。单独验证选主链路、Broker 间复制链路、Worker 发布链路和消费者连接 |
+| 稳定入口从旧主切换到新主，包括 DNS、负载均衡或管理 API | 验证 DNS 缓存、旧 TCP 连接回收、证书主机名、ACL 及多个配置入口。使用原任务配置恢复；若档案需要外部提升或路由切换，记录操作步骤和耗时 |
+| 旧主或旧 Worker 在接管后重新上线 | 原仲裁和日志写入隔离继续有效。旧主按配置回到备用或跟随状态。消费者按事件 ID、发布代次和序号核对迟到消息，保护当前业务状态 |
+| Broker 故障同时影响共享日志、控制库或其他目标 | 单独核对各目标断点。日志仍可用时，健康同级目标继续；日志失去写入能力时，采集安全停在确定位置，日志恢复后原断点续传 |
+
+运行前核对物理节点与卷的实际分布。多个容器、虚拟机或 Kubernetes Pod 共用同一物理主机时，宿主机关机会同时影响它们。记录每种 Broker 的实际确认门槛和接管方式，例如 Kafka 的 ISR、RabbitMQ 的业务队列与回执流副本、Pulsar 的元数据与账本、RocketMQ 的 Controller 与同步副本、Redis 的 AOF 副本确认，以及 ActiveMQ 主备的共享存储锁。
+
+### 独立存储故障域
+
+| 场景 | 通过条件 |
+| --- | --- |
+| 单个 Broker 数据卷卸载、只读、写入超时或空间耗尽 | 仍有满足持久化要求的副本时继续确认。确认条件不足时保持已确认位点，积压在可用日志内保留并触发告警。原卷恢复或由原副本重建后补发 |
+| 单个存储故障域整体失联 | 按实际共享依赖同时隔离卷、存储控制器或可用区。验证剩余副本和 Rivomesh 日志是否可用，并核对能恢复到哪个已确认位置 |
+| 主备接管时重新挂载原卷 | 验证卷只允许合法的写入者持有，旧进程失去写权限。接管前后核对队列、Topic 或 Stream 的原生身份、前序回执及消费断点 |
+| 恢复较早的备份、创建同名空资源，或清理了已确认回执 | 系统保留旧断点并阻止未经核验的续传。逐条确认哪些历史仍可从原副本、可信备份、源日志或 Rivomesh 日志恢复。缺少必要历史时走经审批的新基线和消费对账 |
+| 所有可用副本或 Rivomesh 日志卷都丢失 | 测量实际可恢复的最新位置，记录缺失区间和实际数据损失。使用恢复后的原资源或新基线重新对账，业务消费者按验证过的断点恢复 |
+
+独立命名卷可以使用同一块磁盘、阵列、CSI 后端或可用区。按实际故障域验证副本隔离。ActiveMQ 共享存储档案需额外验证共享存储本身的高可用，以及中断后原锁、队列身份和回执能否恢复。
+
+### 持续生产负载
+
+1. **固定硬件与负载档位。** 记录每台主机及容器的 CPU、内存和 JVM 限额，磁盘类型、容量、fsync 延迟，网络带宽和跨主机 RTT。固定副本数、TLS、日志模式及保留策略。按生产实际分布准备消息大小、事务批量、表数、并发任务数、目标数及消费组数，每轮保留完整配置。
+2. **覆盖稳态、峰值和离线积压。** 先在正常写入速率下跑过实际的保留、归档或压缩周期，再施加业务峰值、大事务和慢消费。保持源端继续写入，分别中断 Broker、消费者和 Worker，到达预计的最大离线时间后恢复。回放期间也保留实时写入，检查是否能在业务约定时间内追平。
+3. **分开记录生产、发布和消费指标。** 同时测源端事务/秒、Broker 确认的消息/秒与 MiB/秒、消费者业务提交速率和端到端 P95/P99 延迟。记录积压数量、字节和最老事件年龄，重复投递率、重试、告警、CPU、内存、GC、磁盘及网络水位。记录从故障注入到首条恢复确认的时间，再记录到消费者追到指定源位点的时间。
+4. **按业务目标判定。** 稳态积压应收敛，故障积压应在恢复窗口内清空，资源水位应在约定预算内。超出可持续速率时验证限流、配额和告警，确认数据仍可回放。故障、保留过期或批准跳过导致的缺口必须可定位、可对账。
+
+以相同单位粗算追平时间，可用「故障积压 ÷（恢复后持续消费速率 − 持续进入速率）」。差值小于或等于零时，维持当前输入速率就无法清完积压。按每种硬件档位多轮实测并记录结果区间。当前 1 和 2 vCPU 的 RabbitMQ 数据是固定 400 行积压的本机样本。[测量方法](performance.md) · [RabbitMQ 数据](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
 
 ## RocketMQ 原生 TCP 配置
 
@@ -374,7 +484,7 @@ Broker 必须开启持久化、事务和非事务 journal sync，准备阶段读
 
 为同一 Artemis 共享存储主备对配置一个稳定的 TCP 入口，只把新连接转发给当前接受 Core 连接的 Broker。两个实例共享 Bindings、消息日志、分页和大消息目录。发布端继续使用单个 `artemis://` 入口及原队列身份。[Artemis 共享存储主备](https://artemis.apache.org/components/artemis/documentation/latest/ha)
 
-Artemis 2.57.0 双 Broker 实测使用一个本地命名卷和固定回环入口。主进程强制终止后，原备进程接管。入口中断期间发布确认留在原位。恢复转发后，发布端核对原生回执以及 Broker、队列身份，再确认同一个待重试事件。普通消费 ACK 后，两个事件仍在保留队列内。部署时需独立核验存储故障域、Broker 间 TLS、自动回切和容量。[实测证据](../verification/README.md#artemis-shared-store-primary-and-backup)
+Artemis 2.57.0 双 Broker 实测使用一个本地命名卷和固定回环入口。主进程强制终止后，原备进程接管。入口中断期间发布确认留在原位。恢复转发后，发布端核对原生回执以及 Broker、队列身份，再确认同一个待重试事件。普通消费 ACK 后，两个事件仍在保留队列内。部署时需独立核验存储故障域、Broker 间 TLS、自动回切和容量。接管备节点上的已初始化队列被删除后，发布器保留末次回执并拒绝重建。 [主备切换](../verification/README.md#artemis-shared-store-primary-and-backup) · [队列丢失](../verification/README.md#artemis-promoted-backup-queue-loss)
 
 ## 管理接口重试诊断与定点恢复重验
 

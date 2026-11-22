@@ -1,16 +1,18 @@
 # 控制台、多任务与部署
 
-更新：2026-11-18。English: [Console and deployment](../en/console-and-deployment.md)。本页描述已实现功能；完整规划见[平台方案](platform-design.md)。
+更新：2026-11-22。English: [Console and deployment](../en/console-and-deployment.md)。本页描述已实现功能；完整规划见[平台方案](platform-design.md)。
 
 ## 运行边界
 
 平台可以加载多份独立 MySQL 任务配置，每份任务运行在独立 JVM 中，限制堆大小和同时运行数量。V3 已接通多库显式映射、SQL/消息多目标、无主键/JSON/受支持生成列及可选日志；向导提供 Gauss/PostgreSQL/MySQL、已实现的八种消息目标、ClickHouse 和 Doris。V2 单库任务继续保留，剩余连接器在能力页单独标记。详见 [V3 手册](pipeline-v3.md) 和[消息投递协议](messaging-v3.md)。
 
-Web 工作台支持中英文切换、创建向导、连接/源对象检查、启停、共享暂停/恢复、运行/全量/积压状态及操作记录。已提供独立 VIEWER/OPERATOR/ADMIN 令牌身份；ADMIN 可编辑配置、轮换凭据及恢复版本。已提供逐行校验和共同暂停点的审阅修复；失败事务手工补丁/跳过、映射迁移和业务切换向导仍未完成。详见[校验](managed-validation.md)、[修复](managed-repair.md)。
+Web 工作台支持中英文切换、创建向导、连接/源对象检查、启停、共享暂停/恢复、运行/全量/积压状态及操作记录。已提供独立 VIEWER/OPERATOR/ADMIN 令牌身份；ADMIN 可编辑配置、轮换凭据及恢复版本。已提供逐行校验和共同暂停点的审阅修复；失败事务的补录、跳过和接管按具体目标档案启用。详见[校验](managed-validation.md)、[修复](managed-repair.md)。
 
 默认控制范围为本机；可选 `cluster.sharedAccess=true`、`cluster.sharedTasks=true` 启用固定owner全局任务控制。任一入口可管理授权的远程任务，并区分持久接受、实际结果和未知状态。启用、独立目录/密钥、升级拒绝及Helm/原生双节点配置见[全局控制手册](global-control.md)。自动跨节点执行接管仍未完成。
 
 ## 本机启动
+
+从源码启动、IDE 调试、单任务前台运行和日志级别见[本地开发与日志](local-development.md)。
 
 Maven 构建、Controller、Agent 及各 Worker 统一使用 Eclipse Temurin 21 LTS。
 
@@ -79,36 +81,125 @@ API 使用 Authorization: Bearer；写请求要求 Content-Type: application/jso
 
 ## Docker
 
-```bash
+```sh
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs --tail=100 -f rivomesh
 ```
 
-Compose 默认只向本机开放 8080，数据卷持久化任务与控制状态，停止宽限期 90 秒。容器非 root 运行；基础镜像可通过 MAVEN_IMAGE、JAVA_IMAGE 构建参数替换为已准备的内网镜像。镜像未发布到公共仓库，需要自行构建/导入。现阶段镜像中驱动的对外分发许可仍需发布前审核。
+从宿主机访问 http://127.0.0.1:8080。Compose 只向宿主机回环地址发布端口，容器以 UID 10001 运行，停止宽限期为 90 秒。容器内任务配置在 `/app/data/tasks`，控制状态、托管 Worker 日志和本地日志库位于 `/app/data/controller` 下。连接容器外的数据库时，从容器可达的地址填写 JDBC URL 和源地址。
+
+```sh
+task_id=sales-fanout
+docker compose -f deploy/docker-compose.yml exec rivomesh \
+  tail -n 100 "/app/data/controller/logs/${task_id}.log"
+```
+
+`docker compose -f deploy/docker-compose.yml stop` 停止实例并保留数据卷。升级时保留同一卷和任务身份。构建参数 `MAVEN_IMAGE`、`JAVA_IMAGE` 可指向内部镜像仓库的 Temurin 21 基础镜像。需要外置 JDBC 时，为内部部署镜像提供获准的驱动，并以 `java -cp /app/rivomesh.jar:/app/jdbc/* io.github.rivomesh.Main` 作为 Java 入口，保留原来的应用参数。Docker 公开分发前按发布文档审核驱动。[容器配置](../../deploy/docker-compose.yml) · [发布清单](release-inventory.md)
 
 ## Linux 服务
 
-将 JAR 安装为 /opt/rivomesh/rivomesh.jar，创建专用 rivomesh 用户；复制 deploy/linux/platform.yml 到 /etc/rivomesh/platform.yml，将令牌写入仅管理员可读的 /etc/rivomesh/platform.env。使用 deploy/linux/rivomesh.service，准备服务用户可写的 /var/lib/rivomesh。按实际 Java 安装调整 ExecStart，再执行 systemctl daemon-reload 与 systemctl enable --now rivomesh。
+### 首次手动安装
+
+先准备同架构的 Eclipse Temurin 21 和已构建的 JAR。以下命令从含有部署样例的仓库根目录运行。应用安装在 `/opt/rivomesh`，配置在 `/etc/rivomesh`，运行状态在 `/var/lib/rivomesh`。
+
+```sh
+/usr/bin/java -version
+getent passwd rivomesh >/dev/null || sudo useradd --system --user-group \
+  --home-dir /var/lib/rivomesh --shell /usr/sbin/nologin rivomesh
+sudo install -d -m 0755 /opt/rivomesh
+sudo install -d -m 0750 -o root -g rivomesh /etc/rivomesh
+sudo install -d -m 0700 -o rivomesh -g rivomesh \
+  /var/lib/rivomesh /var/lib/rivomesh/tasks /var/lib/rivomesh/controller
+sudo install -m 0644 sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
+sudo install -m 0640 -o root -g rivomesh deploy/linux/platform.yml /etc/rivomesh/platform.yml
+sudo install -m 0644 deploy/linux/rivomesh.service /etc/systemd/system/rivomesh.service
+sudo touch /etc/rivomesh/platform.env
+sudo chmod 0600 /etc/rivomesh/platform.env
+sudoedit /etc/rivomesh/platform.env
+```
+
+环境文件每行写一个 `NAME=value`，包括 `RIVOMESH_TOKEN` 和任务 YAML 实际引用的变量，例如 `MYSQL_PASSWORD`、`POSTGRES_PASSWORD`。默认 unit 使用 `/usr/bin/java`。若 Temurin 21 安装在其他路径，先在 systemd drop-in 中清空 `ExecStart=`，再填写使用该 Java 绝对路径的完整启动命令。需要外置 JDBC 时，把 `-jar` 改为 `-cp '/opt/rivomesh/rivomesh.jar:/opt/rivomesh/jdbc/*' io.github.rivomesh.Main`，再保留 `serve /etc/rivomesh/platform.yml`。确保服务用户可读驱动目录。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now rivomesh
+systemctl status rivomesh --no-pager
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
+sudo journalctl -u rivomesh -n 100 -f
+```
+
+默认监听 127.0.0.1。可从管理员工作站运行 `ssh -N -L 8080:127.0.0.1:8080 operator@server`，或配置 HTTPS 反向代理并设置 `sessions.secureCookie: true` 和匹配的 `sessions.publicOrigin`。任务可在控制台导入，或把任务 YAML 安装为服务用户可读的私有文件，放入 `/var/lib/rivomesh/tasks` 后重启发现。控制台创建的任务通过界面维护。
+
+### 日志、更新与恢复
+
+- 使用 `sudo journalctl -u rivomesh --since '30 minutes ago'` 查看控制进程。使用 `sudo tail -n 100 /var/lib/rivomesh/controller/logs/<任务ID>.log` 查看执行日志，并在需要时读取 `.log.1`。将 `<任务ID>` 替换为真实任务 ID 后执行。
+- 更新前记录候选包校验和、任务意图和源位点，按同一切点备份控制目录、日志库和目标回执。用 `sudo systemctl stop rivomesh` 停止进程，再安装新 JAR 并启动。修改 unit 后执行 `daemon-reload`。平台配置和环境变量在进程重启时重新加载。
+- 从 `readyz` 确认控制面就绪，再检查原任务、快照 ID、订阅回执和积压是否继续推进。回退或恢复备份时核对业务目标与原日志的共同切点。[恢复场景](reconciliation-workflow.md)
 
 ## Kubernetes：Helm 与原生 YAML
 
-先构建镜像并推送/导入集群可用仓库。下面创建密钥的 .env 文件由部署者准备，内容为 token=实际私有令牌，不提交仓库：
+在目标集群上下文核对镜像仓库、镜像架构、命名空间和可绑定的 StorageClass。控制容器和 Worker 共用 Pod 内存预算，默认控制进程堆 512 MiB，最多运行两个 256 MiB Worker，Pod 容器内存上限为 2 GiB。数据挂载在 `/app/data`，保留 PVC 中的任务、控制状态和 LOCAL 日志库。
 
-```bash
+把下方镜像地址换成集群可拉取的地址，然后构建和推送。
+
+```sh
+image=registry.example/rivomesh:0.1.0-candidate
+docker build -t "$image" .
+docker push "$image"
+```
+
+首次安装前准备私有的 `/private/rivomesh-token.env`，文件只包含一行 `token=实际私有令牌`。现有同名 Secret 可直接复用。
+
+```sh
+kubectl config current-context
 kubectl apply -f deploy/kubernetes/namespace.yaml
-kubectl -n rivomesh create secret generic rivomesh-auth --from-env-file=/private/rivomesh-token.env
-# 方式一：Helm，仓库和 tag 按实际镜像修改
-helm upgrade --install rivomesh deploy/helm/rivomesh -n rivomesh --set image.repository=registry.example/rivomesh
-# 方式二：不依赖 Helm，先编辑 YAML 中的镜像和 PVC 配置
-kubectl -n rivomesh apply -f deploy/kubernetes/rivomesh.yaml
+kubectl -n rivomesh create secret generic rivomesh-auth \
+  --from-env-file=/private/rivomesh-token.env
+```
+
+### 方式一：Helm
+
+以下是 HTTPS 入口配置示例。将镜像地址、标签和浏览器访问的 HTTPS Origin 替换为现场值。若使用专用存储类，设置 `persistence.storageClass`。若使用既有 PVC，设置 `persistence.existingClaim`。
+
+```sh
+helm upgrade --install rivomesh deploy/helm/rivomesh -n rivomesh \
+  --set image.repository=registry.example/rivomesh \
+  --set-string image.tag=0.1.0-candidate \
+  --set-string sessions.publicOrigin=https://sync.example.com \
+  --wait --timeout 5m
+```
+
+### 方式二：kubectl 手动应用
+
+从 [原生清单](../../deploy/kubernetes/rivomesh.yaml) 复制现场配置文件（以下以 `/private/rivomesh-site.yaml` 为例）。修改 Deployment 的 `image`，按现场存储设置 PVC 的 `storageClassName`、容量或已有 claim 名称。使用既有 PVC 时删去在该文件中创建新 claim 的资源段。确保 ConfigMap 中 `sessions.publicOrigin` 匹配实际 HTTPS 入口，令牌通过同命名空间下的 Secret 注入。使用此方式时，由 kubectl 单独管理这一套资源。
+
+```sh
+kubectl -n rivomesh apply -f /private/rivomesh-site.yaml
+kubectl -n rivomesh rollout status deployment/rivomesh --timeout=5m
+```
+
+### 访问、日志与升级检查
+
+```sh
+kubectl -n rivomesh get pods,pvc,svc
+kubectl -n rivomesh logs deployment/rivomesh --tail=100
 kubectl -n rivomesh port-forward service/rivomesh 8080:8080
 ```
 
-两种方式二选一，不能同时管理同一套资源。原生 YAML 由同一 Chart 的默认值渲染，默认内容一致。Helm 支持既有 Secret/PVC、存储类、资源和并发参数，values.schema.json 与模板检查无效值。重新生成原生清单：helm template rivomesh deploy/helm/rivomesh --namespace rivomesh。
+在另一终端请求 `http://127.0.0.1:8080/healthz` 和 `/readyz`。临时用纯 HTTP 访问测试控制台时，为该测试部署设置 `sessions.secureCookie=false`（原生 YAML 写 `secureCookie: false`），并清空 HTTPS `publicOrigin`。实际 HTTPS 入口保留 Secure Cookie。部署后可通过控制台导入任务 YAML。文件式任务放在数据 PVC 的 `/app/data/tasks`。数据库连接参数用 Pod 可达的 DNS 或地址。若任务 YAML 使用密码环境引用，通过 Deployment 的 `secretKeyRef` 为执行 Pod 注入对应变量。用 Helm 管理的环境将这些额外环境变量保存在可复用的渲染补丁或站点 Chart 中。Agent 启用 `workerSecretReferences` 时，同时按任务授权对应的变量。
 
-当前控制面单副本、Recreate 更新和持久 PVC；不通过增加 replicas 声称控制面 HA。单任务原有数据库租约接管机制保留，控制面跨实例一致调度尚待实现。探针不因业务源离线/任务暂停而失败。Secret 或原生 ConfigMap 修改后需按操作计划重启；任务保持原身份恢复。
+```sh
+task_id=sales-fanout
+kubectl -n rivomesh exec deployment/rivomesh -- \
+  tail -n 100 "/app/data/controller/logs/${task_id}.log"
+```
 
-Chart 已提供持久化、防提权、只读根文件系统、临时目录、优雅停止和进程探针；已在双节点 Kubernetes v1.31.0 测试两种部署方法。
+Pod 反复重启时，先查看 `kubectl -n rivomesh describe pod <Pod名>` 的调度、镜像、Secret、PVC 及探针事件。当前 Pod 内的容器曾重启时，用 `kubectl -n rivomesh logs <Pod名> --previous` 查看上一实例。托管 Worker 原始日志从执行 Pod 的持久目录读取。
+
+单实例模板使用一个副本、Recreate 和 RWO PVC。更新时保留 claim、任务身份及外置控制库或日志库。原生 ConfigMap 或 Secret 更新后执行 `kubectl -n rivomesh rollout restart deployment/rivomesh`，然后等待 rollout 和源位点推进。Helm 更新平台配置会更新 Pod 规格中的配置摘要。多节点部署使用每节点独立发布、PVC 和 `nodeId`，按全局控制手册配置共享控制库。Helm 和原生清单均有 Kubernetes v1.31.0 双节点的实测记录。[Chart 参数](../../deploy/helm/rivomesh/values.yaml) · [全局控制](global-control.md) · [双节点复验](#双节点-k8s-实库复验)
 
 ## FAQ
 

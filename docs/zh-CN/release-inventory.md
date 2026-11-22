@@ -21,7 +21,11 @@ python3 tests/release-inventory.py \
 
 `6491ea3` 的 Temurin 21 普通 JAR 的 SHA-256 为 `33c95ba4ab9c39ed98a7d6cba377fa236aa493a4846019c04cb2d3d8ea7d585c`。对应的 CycloneDX 1.6 Maven BOM 包含 175 个组件，SHA-256 为 `5af703c8df65db5544097f32c233934fb51043084f1a42dd4263e17ceaac8492`。清单识别出 155 个随包分发的坐标，其中 48 个未列入 Maven BOM，另有 21 个外层许可或通知文件。需要审核的 151 个组件中，有 50 项未在 Maven BOM 声明许可，需要单独补充证据。源码在 `META-INF/rivomesh-licenses/` 保留 GaussDB 与 GBase8c 的上游许可原文。识别到对应驱动标记时，清单会核对内嵌许可的字节摘要。
 
+本轮管理目录与接管历史构建的开发包 `151fd7fe8afd04f0dd702ca0bdeab0a1afd19d29fb4211a3d5add15fb68f28b1` 和外置厂商驱动包 `0a77e20920aaad07db24397d726deec4f3bbdc5c9b306a990ce4d506a0ad9b5a` 均通过 Java 21 包检查。包含 177 个组件的 Maven SBOM 已与两个精确发行包比对。外置驱动包识别到 4 个嵌套 JAR，排除了 5 个外置 JDBC 驱动。其 `NOTICE` 和 `META-INF/NOTICE` 仍匹配单个依赖的通知文件，正式分发还需整包授权文件和 145 项组件审阅。[验收记录](../verification/README.md#management-catalog-owner-history-routes-and-exact-package-checks)
+
 ## ASF 分发审查
+
+仓库根目录记录 Rivomesh 源码的 Apache 2.0 许可和项目署名。开发 JAR 将这两份文件放在 `META-INF/rivomesh-licenses/project/`，同时保留依赖声明。JAR 标准路径上的发布许可和署名须按实际分发内容审阅。[项目 LICENSE](../../LICENSE) · [项目 NOTICE](../../NOTICE) · [ASF 许可文件编制指南](https://infra.apache.org/licensing-howto.html)
 
 开发包内嵌 MySQL Connector/J 8.4.0 社区版，适用 GPLv2 和 Universal FOSS Exception。ASF 当前的 Category X 政策覆盖 GPL 及未获明确允许的例外。发现包内驱动时检查返回 `BUNDLED_MYSQL_CONNECTOR_J`。Apache Flink CDC 采用部署方单独安装驱动的方案。Rivomesh 的外置 JDBC 候选包采用这一打包方式，集成方式和其余分发内容仍需 ASF 审查。[Connector/J 8.4.0 许可证](https://github.com/mysql/mysql-connector-j/blob/8.4.0/LICENSE) · [ASF 第三方许可证政策](https://www.apache.org/legal/resolved.html#category-x) · [Flink CDC MySQL 文档](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/connectors/flink-sources/mysql-cdc/)
 
@@ -134,7 +138,19 @@ python3 tests/prepare-release-documents.py \
 
 使用准备后的 JAR 和新摘要运行包清单及候选制品验收。准备步骤仅装配传入文件。源码权利、依赖条款和实际分发范围随后按下面的门禁独立审阅。
 
+### 组装本机审阅草稿
+
+用上述命令加 `--draft` 和新的输出路径，可在本机用拟提交文件测试包布局。草稿把原包的许可证与声明字节保留到索引指向的归属路径。即使审核表各字段已填，分发门禁也会返回 `DRAFT_PACKAGE_DOCUMENTS` 并拒绝草稿。
+
+用原始 shaded JAR 和审核通过的文件组装发行候选，再按新包摘要重新运行清单与证据核验。 [ASF LICENSE 和 NOTICE 指南](https://infra.apache.org/licensing-howto.html)
+
+### 收集上游署名和许可材料
+
+执行清单命令时可以添加 `--upstream-cache /path/to/maven/repository`。可通过重复该选项使用多个上游缓存。清单按实际包内坐标记录版本固定的 POM 声明、上游父 POM 的坐标和摘要，以及 JAR 原许可或通知文件摘要。若内容匹配，清单会记录外层或内嵌包中的位置。不同组件使用同一许可模板时也可能出现字节匹配。缺项会保留待查。审阅人使用这些证据编制实际制品所需的署名和许可文档，并另行保存审核结果。[ASF 许可文档编制指南](https://infra.apache.org/licensing-howto.html)
+
 ### 分发审核记录
+
+核验指定发行候选时，可附加 `--review-template target/candidate/distribution-review.template.json`。它新建表单，填入制品、BOM、包级声明的哈希以及待审组件的标识。许可条款和证据引用由审阅人填写。空表单提交给 `--asf-review` 时仍会被拒绝。
 
 人工审核完成后，运行清单命令并附加 `--asf-review target/candidate/distribution-review.json`。审核记录包含以下字段。
 
@@ -151,7 +167,7 @@ python3 tests/prepare-release-documents.py \
 
 `ASF_DISTRIBUTION_REVIEW_RECORDED` 表示记录与实际 JAR 匹配且扫描未发现已知阻断项。适用许可和完整内容由审核人员核对。每个对外分发的源码包、二进制包和镜像都分别审查。[ASF 分发包许可要求](https://www.apache.org/legal/release-policy.html#licensing)
 
-源码仍需在权利人审查后补齐项目级 LICENSE 和 NOTICE。准备这两个文件前，先记录代码、素材和厂商组件的来源及贡献权。再核对实际分发 JAR 中的包级文档及需要随包附带的依赖声明。新孵化项目的初始代码按 Incubator 的 podling IP 指南办理。[Podling IP 审查指南](https://incubator.apache.org/guides/ip_clearance.html)
+记录初始源码、素材和厂商材料的来源与贡献权。根据权属记录和制品清单准备包级 LICENSE、NOTICE，并核对须附带的第三方归属。新孵化项目的初始代码按 Incubator 的 podling IP 指南办理。[Podling IP 审查指南](https://incubator.apache.org/guides/ip_clearance.html)
 
 准备阶段使用项目名 **Rivomesh** 和命名空间 `io.github.rivomesh`。后续提案、名称和品牌审查以 ASF 指南为准。[提案指南](https://incubator.apache.org/guides/proposal.html) · [名称检索](https://incubator.apache.org/guides/names.html) · [品牌指南](https://incubator.apache.org/guides/branding.html)
 
@@ -166,5 +182,7 @@ python3 tests/release-evidence-gate.py \
   --kubernetes target/candidate/kubernetes/manifest.json \
   --native-cdc target/candidate/native-cdc/manifest.json
 ```
+
+验证外置厂商候选包时加上 `--jdbc-profile external-vendor-jdbc`。浏览器、Kubernetes 和 CDC 清单均须使用同一候选包摘要，MySQL 实库夹具通过运行时 classpath 提供外置 Connector/J。
 
 门禁同时检查 SDD 状态与证据、文档链接、中英文 API 和连接器覆盖、发布包资源，并以测试凭据解析随包提供的 YAML 示例。单独检查这些内容时使用 `--examples-only`。完整命令要求真实浏览器、独立 Agent 原生恢复，以及两种 Kubernetes 实机部署均使用同一候选包。其他适配器或部署档案的原生结果分别登记在[验收基线](../verification/README.md)。分发审查单独登记并使用同一候选包摘要。

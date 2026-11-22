@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Compare the v3 Gauss index review with the catalog of a disposable openGauss server."""
+"""Verify the v3 index review on openGauss or isolated Huawei GaussDB Developer Edition."""
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -13,6 +14,41 @@ import subprocess
 import tempfile
 import time
 import zipfile
+
+
+RELAY = """
+import asyncio
+
+async def copy(reader, writer):
+    while data := await reader.read(65_536):
+        writer.write(data)
+        await writer.drain()
+
+async def relay(client_r, client_w):
+    server_w = None
+    try:
+        server_r, server_w = await asyncio.open_connection('target', 5432)
+        print('RELAY_CONNECTED', flush=True)
+        tasks = [asyncio.create_task(copy(client_r, server_w)),
+                 asyncio.create_task(copy(server_r, client_w))]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    except OSError:
+        pass
+    finally:
+        client_w.close()
+        if server_w is not None:
+            server_w.close()
+
+async def main():
+    server = await asyncio.start_server(relay, '0.0.0.0', 5432)
+    async with server:
+        await server.serve_forever()
+
+asyncio.run(main())
+"""
 
 
 def execute(*command, env=None, cwd=None, statement=None, checked=True, timeout=120):
@@ -30,15 +66,16 @@ def required(check, label, timeout=100):
     raise AssertionError(label + ' timed out')
 
 
-def loopback_ports():
-    with socket.socket() as source, socket.socket() as target:
-        source.bind(('127.0.0.1',0))
-        target.bind(('127.0.0.1',0))
-        return source.getsockname()[1], target.getsockname()[1]
+def loopback_ports(count):
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket()) for _ in range(count)]
+        for listener in sockets:
+            listener.bind(('127.0.0.1', 0))
+        return [listener.getsockname()[1] for listener in sockets]
 
 
-def compose_services(options, source_port, target_port):
-    return {
+def compose_services(options, source_port, target_port, directory):
+    services = {
         'source': {
             'image': options.mysql_image, 'pull_policy': 'never', 'mem_limit': '1600m',
             'ports': [f'127.0.0.1:{source_port}:3306'],
@@ -65,9 +102,22 @@ def compose_services(options, source_port, target_port):
             },
         },
     }
+    if options.huawei_developer:
+        services['target'] = {
+            'image': options.gauss_image, 'pull_policy': 'never', 'mem_limit': '2600m', 'shm_size': '512m',
+            'ports': [f'127.0.0.1:{target_port}:5432'],
+            'volumes': ['developer-data:/data', str(directory/'developer-password')+':/run/secrets/db-password:ro'],
+            'healthcheck': {
+                'test': ['CMD-SHELL', 'exec runuser -u omm -- /opt/gauss/bin/gsql -X -q -A -t '
+                                      '-d postgres -c "SELECT 1" >/dev/null 2>&1'],
+                'interval': '3s', 'timeout': '6s', 'retries': 65,
+            },
+        }
+    return services
 
 
-def pipeline_configuration(source_port, target_port, database, schema):
+def pipeline_configuration(source_port, target_ports, database, schema):
+    addresses = ','.join(f'127.0.0.1:{port}' for port in target_ports)
     return {
         'formatVersion': 3, 'pipelineId': f'gauss-index-{database}', 'nodeId': 'native-worker',
         'databases': [database],
@@ -76,7 +126,7 @@ def pipeline_configuration(source_port, target_port, database, schema):
                    'serverId': 652113 if database == 'sales' else 652114},
         'journal': {'mode': 'LOCAL', 'path': f'{database}-journal'},
         'targets': [{'id': 'gauss', 'product': 'GAUSS', 'uniquePolicy': 'DOWNGRADE_BUSINESS',
-                     'url': f'jdbc:postgresql://127.0.0.1:{target_port}/sync_test'
+                     'url': f'jdbc:postgresql://{addresses}/sync_test'
                             '?prepareThreshold=0&connectTimeout=5&socketTimeout=15',
                      'username': 'sync_test', 'password': '${RM_INDEX_TARGET_PASSWORD}',
                      'metadataSchema': f'{schema}_meta', 'mappings': {database: schema}}],
@@ -118,16 +168,21 @@ def main():
     parser.add_argument('--artifact', type=Path, required=True)
     parser.add_argument('--java', default='java')
     parser.add_argument('--mysql-image', default='mysql:8.4')
-    parser.add_argument('--gauss-image', required=True, help='Locally available openGauss image')
-    parser.add_argument('--gauss-version', default='7.0.0-RC3', help='Required server version substring')
+    parser.add_argument('--gauss-image', required=True, help='Locally available Gauss image')
+    parser.add_argument('--gauss-version', help='Required server version substring')
+    parser.add_argument('--huawei-developer', action='store_true',
+                        help='Use the Huawei developer binary in a local image accepting /run/secrets/db-password and /data')
+    parser.add_argument('--relay-image', default='python:3.13-slim')
     parser.add_argument('--output', type=Path, required=True)
     options = parser.parse_args()
+    options.gauss_version = options.gauss_version or ('507.0.T1' if options.huawei_developer else '7.0.0-RC3')
     artifact, output = options.artifact.resolve(), options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, RM_INDEX_SOURCE_PASSWORD='Ri9!' + secrets.token_hex(20),
                        RM_INDEX_TARGET_PASSWORD='Ri8!' + secrets.token_hex(12))
     project = 'rivomesh-opengauss-index-' + secrets.token_hex(5)
     report = {'status': 'FAIL', 'project': project, 'checks': [], 'images': {},
+              'targetProfile': 'HUAWEI_DEVELOPER_STANDALONE' if options.huawei_developer else 'OPENGAUSS',
               'artifactSha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
               'scriptSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'runtimeVersion': execute(options.java, '-version').stderr.splitlines()[0]}
@@ -148,8 +203,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rivomesh-opengauss-index-') as directory:
         directory = Path(directory)
         profile = directory / 'compose.json'
-        source_port, target_port = loopback_ports()
-        profile.write_text(json.dumps({'services': compose_services(options,source_port,target_port)}))
+        source_port, target_port, *relay_ports = loopback_ports(4 if options.huawei_developer else 2)
+        jdbc_ports = relay_ports or [target_port]
+        document = {'services': compose_services(options,source_port,target_port,directory)}
+        if options.huawei_developer:
+            for name, port in zip(('relay-a', 'relay-b'), relay_ports):
+                document['services'][name] = {
+                    'image': options.relay_image, 'pull_policy': 'never', 'mem_limit': '80m',
+                    'ports': [f'127.0.0.1:{port}:5432'],
+                    'command': ['python', '-u', '-c', RELAY],
+                }
+            secret = directory/'developer-password'
+            secret.write_text(environment['RM_INDEX_TARGET_PASSWORD']+'\n')
+            secret.chmod(0o600)
+            document['volumes'] = {'developer-data': {}}
+        profile.write_text(json.dumps(document))
         compose_program = ('docker', 'compose', '--env-file', os.devnull,
                            '-p', project, '-f', str(profile))
         program = (options.java, '-Xmx384m', '-jar', str(artifact))
@@ -164,7 +232,11 @@ def main():
                            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -h127.0.0.1 -uroot -N -B',
                            statement=statement, checked=checked)
 
-        def gauss(statement, checked=True):
+        def gauss(statement, checked=True, database='sync_test'):
+            if options.huawei_developer:
+                return compose('exec','-T','target','runuser','-u','omm','--','/opt/gauss/bin/gsql',
+                               '-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-d',database,
+                               statement=statement,checked=checked)
             return compose('exec', '-T', 'target', 'su', '-', 'omm', '-c',
                            'gsql -X -q -A -t -v ON_ERROR_STOP=1 -d sync_test',
                            statement=statement, checked=checked)
@@ -205,7 +277,7 @@ def main():
                 worker.wait(timeout=6)
 
         try:
-            for name in (options.mysql_image, options.gauss_image):
+            for name in [options.mysql_image, options.gauss_image] + ([options.relay_image] if relay_ports else []):
                 image, arch = execute('docker', 'image', 'inspect', '-f',
                                       '{{.Id}}|{{.Architecture}}', name).stdout.strip().split('|')
                 report['images'][name] = {'id': image, 'architecture': arch}
@@ -215,13 +287,33 @@ def main():
             assert compose('port','target','5432').stdout.strip() == f'127.0.0.1:{target_port}'
             native_container = compose('ps', '-q', 'target').stdout.strip()
             report['targetContainer'] = native_container
+            if options.huawei_developer:
+                password = environment['RM_INDEX_TARGET_PASSWORD']
+                gauss(f"CREATE USER sync_test WITH PASSWORD '{password}';", database='postgres')
+                gauss("CREATE DATABASE sync_test OWNER sync_test DBCOMPATIBILITY 'B';", database='postgres')
             report['versions'] = {'source': mysql('SELECT VERSION();').stdout.strip(),
                                   'target': gauss('SELECT version();').stdout.strip(),
                                   'targetMode': gauss('SHOW sql_compatibility;').stdout.strip()}
             assert report['versions']['source'].startswith('8.4.')
             assert options.gauss_version in report['versions']['target'], report['versions']
-            observed('Exact openGauss version and SQL compatibility mode recorded')
-
+            observed('Exact Gauss server version and SQL compatibility mode recorded')
+            gauss("""
+                CREATE TABLE rm3_probe_rows (id INT PRIMARY KEY, probe_token VARCHAR(36) NOT NULL);
+                CREATE TABLE rm3_probe_receipts (id INT PRIMARY KEY, probe_token VARCHAR(36) NOT NULL);
+                GRANT SELECT, INSERT, DELETE ON rm3_probe_rows, rm3_probe_receipts TO sync_test;
+            """)
+            transaction_probe = Path(__file__).resolve().parent / 'roles' / 'JdbcAtomicReceiptAcceptance.java'
+            probe_environment = dict(environment, RIVOMESH_TEST_JDBC_DRIVER=driver,
+                                     RIVOMESH_TEST_JDBC_URL=f'jdbc:postgresql://127.0.0.1:{target_port}/sync_test'
+                                     '?prepareThreshold=0&connectTimeout=5&socketTimeout=15',
+                                     RIVOMESH_TEST_JDBC_USER='sync_test',
+                                     RIVOMESH_TEST_JDBC_PASSWORD=environment['RM_INDEX_TARGET_PASSWORD'])
+            transaction_contract = execute(options.java, '--class-path', str(artifact), str(transaction_probe),
+                                           env=probe_environment, cwd=directory, timeout=45).stdout.splitlines()
+            assert transaction_contract[-1] == 'NATIVE_TRANSACTION_CONTRACT_ACCEPTED', transaction_contract
+            assert gauss('SELECT (SELECT count(*) FROM rm3_probe_rows)+(SELECT count(*) FROM rm3_probe_receipts);').stdout.strip() == '0'
+            evidence('native-transaction-contract', transaction_contract)
+            observed('Business rows and receipts commit together and survive native duplicate-key rollback and reopen')
             mysql("""
                 CREATE DATABASE sales;
                 CREATE TABLE sales.customers (
@@ -241,14 +333,19 @@ def main():
             assert source_duplicate.returncode != 0 and 'ERROR 1062' in source_duplicate.stderr
             observed('Source MySQL continues enforcing UNIQUE(email) while accepting multiple SQL NULLs')
             config = directory / 'sales.yml'
-            config.write_text(json.dumps(pipeline_configuration(source_port,target_port,'sales','replica')))
+            config.write_text(json.dumps(pipeline_configuration(source_port,jdbc_ports,'sales','replica')))
             blocked_config = directory / 'blocked.yml'
             blocked_config.write_text(json.dumps(pipeline_configuration(
-                source_port,target_port,'prefix_scope','blocked_replica')))
+                source_port,jdbc_ports,'prefix_scope','blocked_replica')))
 
             def check(file):
-                return json.loads(execute(*program, 'check', str(file), env=environment,
-                                          cwd=directory).stdout)['gaussIndexReview']
+                result = execute(*program, 'check', str(file), env=environment, cwd=directory, checked=False)
+                if result.returncode != 0:
+                    detail = result.stderr.strip()
+                    for key in ('RM_INDEX_SOURCE_PASSWORD', 'RM_INDEX_TARGET_PASSWORD'):
+                        detail = detail.replace(environment[key], '[REDACTED]')
+                    raise AssertionError('Pipeline check failed: ' + detail)
+                return json.loads(result.stdout)['gaussIndexReview']
 
             review = check(config)
             evidence('index-check', review)
@@ -270,7 +367,8 @@ def main():
             assert native_rows() == ['1|10|first@example.test|1|2','2|10|<null>|3|4','2|11|<null>|3|5']
             indexes = catalog_rows(gauss)
             evidence('native-indexes-initial', indexes)
-            assert len(indexes) == 5 and all(index['ready'] and index['method'] == 'btree' for index in indexes)
+            methods = {'btree', 'ubtree'} if options.huawei_developer else {'btree'}
+            assert len(indexes) == 5 and all(index['ready'] and index['method'] in methods for index in indexes), indexes
             business = {index['name']:index for index in indexes if index['table'] == 'customers'}
             assert len(business) == 3
             for plan in supported_indexes.values():
@@ -304,7 +402,7 @@ def main():
             assert compose('port','target','5432').stdout.strip() == f'127.0.0.1:{target_port}'
             assert receipt() == first and snapshot() == original_snapshot and native_rows() == first_rows
             assert catalog_rows(gauss) == indexes
-            observed('Original openGauss data keeps the native receipt, completed snapshot and physical index OIDs')
+            observed('Original Gauss data keeps the native receipt, completed snapshot and physical index OIDs')
 
             worker = start_worker(config, 'worker-reopen.log')
             final_rows = ['1|10|second@example.test|1|2','2|10|third@example.test|9|8','3|10|<null>|3|4']
@@ -314,8 +412,27 @@ def main():
             assert second['transaction'] != first['transaction'] and second['digest'] != first['digest']
             assert snapshot() == original_snapshot and catalog_rows(gauss) == indexes
             evidence('native-resume', {'snapshot':original_snapshot,'first':first,'second':second,'rows':final_rows})
-            stop_worker()
             observed('Worker reopens the original journal and advances exactly one native transaction without creating indexes')
+
+            if relay_ports:
+                reopen_log = (output/'worker-reopen.log').read_text()
+                assert f'/127.0.0.1:{relay_ports[0]}] Connection is established' in reopen_log
+                relay_b_before = compose('logs', 'relay-b').stdout.count('RELAY_CONNECTED')
+                compose('stop', '-t', '1', 'relay-a')
+                mysql("UPDATE sales.customers SET tier=11 WHERE tenant_id=2 AND customer_id=10;")
+                final_rows[1] = '2|10|third@example.test|11|8'
+                required(lambda: native_rows() == final_rows, 'Same worker resumes via the second endpoint')
+                after_relay = receipt()
+                relay_b_after = compose('logs', 'relay-b').stdout.count('RELAY_CONNECTED')
+                assert worker.poll() is None and relay_b_after > relay_b_before
+                assert after_relay['sequence'] == second['sequence'] + 1 and after_relay['epoch'] == second['epoch']
+                assert after_relay['digest'] != second['digest']
+                assert snapshot() == original_snapshot and catalog_rows(gauss) == indexes
+                evidence('endpoint-resume', {'model': 'TWO_RELAYS_ONE_STANDALONE_GAUSS',
+                                             'before': second, 'after': after_relay, 'rows': final_rows,
+                                             'newConnectionsOnSecondEndpoint': relay_b_after-relay_b_before})
+                observed('The live worker switches TCP endpoints and advances the original native checkpoint once')
+            stop_worker()
 
             blocked_review = check(blocked_config)
             evidence('blocked-index-check', blocked_review)
@@ -340,7 +457,7 @@ def main():
             """)
             keyless_config = directory / 'keyless.yml'
             keyless_config.write_text(json.dumps(pipeline_configuration(
-                source_port, target_port, 'keyless_source', 'keyless_copy')))
+                source_port, jdbc_ports, 'keyless_source', 'keyless_copy')))
             worker = start_worker(keyless_config, 'worker-keyless.log')
 
             def keyless_rows():
@@ -354,7 +471,7 @@ def main():
             assert keyless_snapshot
             assert gauss("""SELECT COUNT(*) FROM pg_catalog.pg_index
                             WHERE indrelid='keyless_copy.events'::regclass AND indisprimary AND indisunique""").stdout.strip()=='1'
-            observed('openGauss retains two identical source rows with a separate stable row identity')
+            observed('Gauss target retains two identical source rows with a separate stable row identity')
 
             mysql("""UPDATE keyless_source.events SET value=9,payload=JSON_OBJECT('tag','changed')
                      WHERE value=7 LIMIT 1;""")
@@ -369,7 +486,14 @@ def main():
             assert gauss('SELECT snapshot_id FROM keyless_copy_meta.rm3_sink_table').stdout.strip()==keyless_snapshot
             after_restart=gauss('SELECT stream_seq FROM keyless_copy_meta.rm3_sink_job').stdout.strip()
             assert int(after_restart)==int(before_restart)+1
-            observed('openGauss resumes the original keyless JSON snapshot and applies one retained delete')
+            observed('Gauss target resumes the original keyless JSON snapshot and applies one retained delete')
+            if options.huawei_developer:
+                fixture = Path(__file__).resolve().parent / 'gauss' / 'ModeledGsiNative.java'
+                model_url = pipeline_configuration(source_port, jdbc_ports, 'sales', 'replica')['targets'][0]['url']
+                execute(options.java, '-Xmx192m', '-cp', str(artifact), str(fixture), model_url,
+                        env=environment, cwd=directory)
+                report['gsiFixtureSha256'] = hashlib.sha256(fixture.read_bytes()).hexdigest()
+                observed('The sink writes modeled business GSI as a native ordinary index and refuses both identity cases')
             report['status'] = 'PASS'
         except Exception as failure:
             detail = str(failure)

@@ -3,6 +3,7 @@ package io.github.rivomesh;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.TableSchema;
 import org.junit.jupiter.api.Test;
 
@@ -144,6 +145,20 @@ class SourceSchemaReviewTest {
                 SourceSchemaReview.compareBlockedPostgresRelation(event, Map.of(-2, renamed, 200, replacement)));
         assertEquals(Map.of("state", "RELATION_NOT_PUBLISHED"),
                 SourceSchemaReview.compareBlockedPostgresRelation(event, Map.of(200, renamed)));
+    }
+
+    @Test void truncateCatalogKeepsUnsignedOidsAndDistinguishesNamesAbsentFromTheOriginalMessage() {
+        var event = new PostgresTruncateEvidence("0".repeat(64), "0/120", true, false, List.of(
+                new PostgresTruncateEvidence.Relation(4294967294L, null, null),
+                new PostgresTruncateEvidence.Relation(100L, "sales", "orders")));
+        var live = Map.of(-2, table("events", 1, "id"), 200, table("orders", 1, "id"));
+        var report = SourceSchemaReview.compareBlockedPostgresTruncate(event, live);
+        assertEquals(List.of(
+                Map.of("state", "OID_MATCH_WITHOUT_RECORDED_NAME", "relationOid", 4294967294L,
+                        "currentRelationOid", 4294967294L, "currentNamespace", "sales", "currentRelation", "events"),
+                Map.of("state", "RELATION_REPLACED", "relationOid", 100L,
+                        "currentRelationOid", 200L, "currentNamespace", "sales", "currentRelation", "orders")),
+                report.get("relations"));
     }
 
     private static PostgresRelationEvidence blockedRelation(String identity) {

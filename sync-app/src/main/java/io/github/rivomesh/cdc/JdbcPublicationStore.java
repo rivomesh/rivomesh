@@ -26,6 +26,18 @@ public final class JdbcPublicationStore implements PublicationStore {
         boolean exists=false;for(Journal.Subscription sub:journal.subscriptions(c))if(subscription.equals(sub.id)){exists=true;if(lease!=null&&!"RUNNING".equals(sub.state))throw new JdbcJournal.Paused();}if(!exists)throw new IllegalArgumentException("SUBSCRIPTION_NOT_FOUND");return job;
     }
     @Override public void check(long epoch)throws Exception{try(Connection c=journal.connect()){c.setAutoCommit(false);fence(c,epoch);c.rollback();}}
+    void recordAttempt(long epoch,long sequence,String projectedHash,JdbcPublicationAttempt.State state)throws Exception{
+        if(!journal.settings.publicationAttemptTargets.contains(subscription))return;
+        try(Connection c=journal.connect()){
+            c.setAutoCommit(false);
+            String generation=(String)fence(c,epoch).get("generation");
+            var checkpoint=checkpoint(c);
+            if(checkpoint.epoch!=epoch||sequence!=Math.addExact(checkpoint.sequence,1))
+                throw new IllegalStateException("PUBLICATION_ATTEMPT_CUT_CHANGED");
+            JdbcPublicationAttempt.record(journal,c,subscription,generation,checkpoint.sequence,projectedHash,state);
+            c.commit();
+        }
+    }
     void beforeSend(long epoch,List<ConfirmedPublisher.Message> messages)throws Exception{
         if(journal.historyOrigin()==null||!journal.settings.kafkaPublicationTargets.contains(subscription))return;
         try(Connection c=journal.connect()){
@@ -57,11 +69,49 @@ public final class JdbcPublicationStore implements PublicationStore {
         }
     }
     private SinkAdapter.Checkpoint checkpoint(Connection c)throws Exception{
+        var checkpoint=new SinkAdapter.Checkpoint();
         try(PreparedStatement p=c.prepareStatement("SELECT epoch,stream_seq,transaction_id,transaction_hash FROM "+t("publication")+" WHERE pipeline_id=? AND subscription_id=?")){
-            p.setString(1,pipeline);p.setString(2,subscription);try(ResultSet rs=p.executeQuery()){SinkAdapter.Checkpoint cp=new SinkAdapter.Checkpoint();if(rs.next()){cp.epoch=rs.getLong(1);cp.sequence=rs.getLong(2);cp.transactionId=rs.getString(3);cp.transactionHash=rs.getString(4);}return cp;}
+            p.setString(1,pipeline);p.setString(2,subscription);
+            try(ResultSet rs=p.executeQuery()){
+                if(rs.next()){
+                    checkpoint.epoch=rs.getLong(1);
+                    checkpoint.sequence=rs.getLong(2);
+                    checkpoint.transactionId=rs.getString(3);
+                    checkpoint.transactionHash=rs.getString(4);
+                }
+            }
+        }
+        if(journal.settings.publicationAttemptTargets.contains(subscription))
+            return JdbcPublicationAttempt.logicalCheckpoint(journal,c,subscription,checkpoint);
+        return checkpoint;
+    }
+    @Override public SinkAdapter.Checkpoint checkpoint()throws Exception{
+        try(Connection c=journal.connect()){
+            if(!journal.settings.publicationAttemptTargets.contains(subscription))return checkpoint(c);
+            c.setAutoCommit(false);
+            journal.locked(c);
+            var checkpoint=checkpoint(c);
+            c.rollback();
+            return checkpoint;
         }
     }
-    @Override public SinkAdapter.Checkpoint checkpoint()throws Exception{try(Connection c=journal.connect()){return checkpoint(c);}}
+    public io.github.rivomesh.recovery.SkipReceipt activeSkipNotice()throws Exception{
+        if(!journal.settings.publicationAttemptTargets.contains(subscription))return null;
+        try(Connection c=journal.connect();var deadline=new RepairConnectionGuard(c,10000)){
+            c.setAutoCommit(false);
+            var job=journal.locked(c);
+            var checkpoint=checkpoint(c);
+            if(checkpoint.skipOperation==null){
+                c.rollback();
+                return null;
+            }
+            var receipt=JdbcSkipJournal.verifyCheckpoint(journal,c,job,subscription,checkpoint);
+            if(receipt.nativeGapNotice==null&&receipt.kafkaNotice==null)throw new IllegalStateException("MESSAGE_SKIP_RECEIPT_INVALID");
+            deadline.verify();
+            c.rollback();
+            return receipt;
+        }
+    }
     @Override public SinkAdapter.Checkpoint activate(long epoch)throws Exception{
         try(Connection c=journal.connect()){c.setAutoCommit(false);Map<String,Object> job=fence(c,epoch);
             boolean exists;try(PreparedStatement p=c.prepareStatement("SELECT generation FROM "+t("publication")+" WHERE pipeline_id=? AND subscription_id=?")){p.setString(1,pipeline);p.setString(2,subscription);try(ResultSet rs=p.executeQuery()){exists=rs.next();if(exists&&!job.get("generation").equals(rs.getString(1)))throw new IllegalStateException("PUBLICATION_GENERATION_MISMATCH");}}
@@ -87,6 +137,8 @@ public final class JdbcPublicationStore implements PublicationStore {
         try(Connection c=journal.connect()){c.setAutoCommit(false);var job=fence(c,epoch);SinkAdapter.Checkpoint cp=checkpoint(c);
             if(cp.epoch!=epoch)throw new JdbcJournal.Fenced();if(cp.sequence==sequence&&transactionId.equals(cp.transactionId)&&hash.equals(cp.transactionHash)){c.commit();return;}
             if(sequence!=cp.sequence+1)throw new IllegalStateException("PUBLICATION_SEQUENCE_GAP");
+            if(journal.settings.publicationAttemptTargets.contains(subscription))
+                JdbcPublicationAttempt.committed(journal,c,subscription,(String)job.get("generation"),cp.sequence,hash);
             if(evidence!=null)JdbcKafkaPhysicalHistory.stage(journal,c,subscription,(String)job.get("generation"),epoch,sequence,hash,evidence);
             execute(c,"UPDATE "+t("publication")+" SET stream_seq=?,transaction_id=?,transaction_hash=? WHERE pipeline_id=? AND subscription_id=?",sequence,transactionId,hash,pipeline,subscription);c.commit();}
     }

@@ -3,12 +3,14 @@
 import argparse
 from datetime import datetime, timedelta
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shlex
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -16,6 +18,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import artemis_fixture
+import classic_fixture
+import clickhouse_keeper_fixture
+import pulsar_fixture
+import rocket_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -36,13 +43,37 @@ type_profile.add_argument('--bytea-values', action='store_true',
                           help='Verify PostgreSQL BYTEA and out-of-line TOAST through PostgreSQL and MySQL')
 type_profile.add_argument('--oceanbase', action='store_true', help='Verify PostgreSQL CDC to an OceanBase MySQL tenant')
 type_profile.add_argument('--dm', action='store_true', help='Verify PostgreSQL CDC to native Dameng')
+type_profile.add_argument('--gbase8c', action='store_true', help='Verify PostgreSQL WAL to native GBase 8c PG/UTF8')
 type_profile.add_argument('--kingbase', action='store_true', help='Verify native PostgreSQL WAL to Kingbase PG mode')
 type_profile.add_argument('--gauss-indexes', action='store_true', help='Verify PostgreSQL secondary indexes on openGauss')
 type_profile.add_argument('--doris', action='store_true', help='Verify WAL materialization to Doris')
+type_profile.add_argument('--doris-replicated', action='store_true', help='Verify Doris target writes and receipts with three BE replicas')
 type_profile.add_argument('--doris-hive', action='store_true', help='Verify WAL fan-out to Doris and Hive')
 type_profile.add_argument('--redis-clickhouse', action='store_true', help='Verify PostgreSQL WAL fan-out to Redis Streams and ClickHouse')
+type_profile.add_argument('--kafka', action='store_true', help='Verify PostgreSQL WAL and restart with native Kafka')
+type_profile.add_argument('--jetstream', action='store_true', help='Verify PostgreSQL WAL with three native JetStream replicas')
+type_profile.add_argument('--classic', action='store_true', help='Verify PostgreSQL WAL and restart through ActiveMQ Classic')
+type_profile.add_argument('--rocketmq', action='store_true', help='Verify PostgreSQL WAL and restart through RocketMQ')
+type_profile.add_argument('--artemis', action='store_true', help='Verify PostgreSQL WAL and restart through Artemis Core')
+type_profile.add_argument('--pulsar', action='store_true', help='Verify PostgreSQL WAL and restart through native Pulsar')
+parser.add_argument('--pulsar-topic-loss', action='store_true',
+                    help='With --pulsar, verify loss of the original topic in the live fan-out pipeline')
 type_profile.add_argument('--common-cut', action='store_true', help='Verify one PostgreSQL validation cut in both native SQL targets')
 type_profile.add_argument('--truncate-review', action='store_true', help='Verify retained DDL boundary for a PostgreSQL TRUNCATE transaction')
+parser.add_argument('--doris-fe-quorum', action='store_true',
+                    help='Elect a new Doris FE leader and refresh the stable fixture SQL entry')
+parser.add_argument('--doris-https', action='store_true',
+                    help='Verify Stream Load over a TLS-terminating APISIX endpoint with --doris')
+parser.add_argument('--clickhouse-shared-store', action='store_true',
+                    help='Recover the ClickHouse fan-out on another server process using the original store')
+parser.add_argument('--clickhouse-keeper', action='store_true',
+                    help='Qualify three data replicas and three Keeper voters with preserved receipts')
+parser.add_argument('--clickhouse-https', action='store_true',
+                    help='Exercise ClickHouse HTTPS and secure Keeper and part replication during failover')
+parser.add_argument('--gauss-mode', choices=('A','B','C','PG'),
+                    help='Create an openGauss database in the selected compatibility mode for --gauss-indexes')
+parser.add_argument('--gauss-dolphin-sql', action='store_true',
+                    help='Use PostgreSQL-compatible SQL on the disposable openGauss B-mode writer role')
 parser.add_argument('--bytea-escape-output', action='store_true', help='Use escape as the source server BYTEA output default')
 parser.add_argument('--previous-numeric-artifact', type=Path,
                     help='Check a prior release against the same native numeric declarations before the candidate')
@@ -52,10 +83,30 @@ parser.add_argument('--tls', action='store_true',
                     help='Require CA and host verification for SQL and pgoutput and exercise rejected certificates')
 parser.add_argument('--failover', action='store_true',
                     help='Exercise a synchronized logical slot through physical standby promotion')
-parser.add_argument('--reject-old-primary', action='store_true',
-                    help='After promotion, route back to the stopped original primary instead of dropping the slot')
+failure_profile = parser.add_mutually_exclusive_group()
+failure_profile.add_argument('--reject-old-primary', action='store_true',
+                             help='After promotion, route back to the stopped original primary')
+failure_profile.add_argument('--lose-wal', action='store_true',
+                             help='After promotion, invalidate the original slot by expiring required WAL')
 parser.add_argument('--jdk', type=int, choices=(21,), default=21)
 args = parser.parse_args()
+doris_targets = args.doris or args.doris_hive or args.doris_replicated
+if args.doris_https and not args.doris:
+    parser.error('--doris-https requires --doris')
+if args.pulsar_topic_loss and not args.pulsar:
+    parser.error('--pulsar-topic-loss requires --pulsar')
+if args.clickhouse_keeper and (not args.redis_clickhouse or args.clickhouse_shared_store):
+    parser.error('--clickhouse-keeper requires --redis-clickhouse and a separate fixture run')
+if args.clickhouse_https and not args.clickhouse_keeper:
+    parser.error('--clickhouse-https requires --clickhouse-keeper')
+if args.clickhouse_shared_store and not args.redis_clickhouse:
+    parser.error('--clickhouse-shared-store requires --redis-clickhouse')
+if args.gauss_mode and not args.gauss_indexes:
+    parser.error('--gauss-mode requires --gauss-indexes')
+if args.gauss_dolphin_sql and args.gauss_mode!='B':
+    parser.error('--gauss-dolphin-sql requires --gauss-mode B')
+if args.doris_fe_quorum and not args.doris_replicated:
+    parser.error('--doris-fe-quorum requires --doris-replicated')
 temporal_targets = args.date_values or args.timestamp_values or args.clock_values
 dual_targets = temporal_targets or args.numeric_values or args.floating_values or args.bytea_values or args.common_cut or args.truncate_review
 if args.bytea_escape_output and not args.bytea_values:
@@ -64,16 +115,17 @@ if args.bytea_values and (args.generated or args.failover):
     parser.error('--bytea-values exercises the direct PostgreSQL 17.12 profile')
 if args.previous_numeric_artifact and not args.numeric_values:
     parser.error('--previous-numeric-artifact requires --numeric-values')
-if args.reject_old_primary and not args.failover:
-    parser.error('--reject-old-primary requires --failover')
+if (args.reject_old_primary or args.lose_wal) and (not args.failover or dual_targets):
+    parser.error('--reject-old-primary and --lose-wal require the one-target --failover profile')
 if args.tls and args.failover:
     parser.error('--tls verifies the direct source and target endpoints. Use --failover for the promotion profile')
 if (args.common_cut or args.truncate_review) and (args.failover or args.generated or args.uuid):
     parser.error('--common-cut and --truncate-review use the direct three-table publication profile')
-direct_fanout = any((args.redis_clickhouse, args.gauss_indexes, args.kingbase, args.dm, args.oceanbase, args.doris, args.doris_hive))
-isolated_resources = args.bytea_values or args.ddl_review or direct_fanout
+direct_fanout = any((args.redis_clickhouse, args.kafka, args.jetstream, args.classic, args.pulsar, args.artemis, args.rocketmq, args.gauss_indexes,
+                     args.kingbase, args.gbase8c, args.dm, args.oceanbase, doris_targets))
+isolated_resources = args.bytea_values or args.ddl_review or args.truncate_review or args.failover or direct_fanout
 if direct_fanout and (args.failover or args.generated or args.uuid or args.tls or args.ddl_review or args.delivery_timing):
-    parser.error('Select the direct three-table PostgreSQL 17 profile for --redis-clickhouse, --gauss-indexes, --kingbase, --dm, --oceanbase or --doris-hive')
+    parser.error('Use the direct three-table PostgreSQL 17 profile for native destination fan-out')
 if args.ddl_review and (args.failover or dual_targets):
     parser.error('--ddl-review is an independent native failure profile')
 artifact = args.artifact.resolve()
@@ -83,6 +135,7 @@ output.mkdir(parents=True, exist_ok=True)
 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
 environment = dict(os.environ, RM_PG_PASSWORD=secrets.token_urlsafe(32), RM_PG_TOKEN=secrets.token_urlsafe(32), RM_PG_GAUSS_PASSWORD='Ri8!'+secrets.token_hex(12), RM_PG_KINGBASE_PASSWORD='Kb!'+secrets.token_hex(12), RM_PG_DM_PASSWORD='Dm8!'+secrets.token_hex(10))
 environment['RM_PG_OB_PASSWORD']='Ob8!'+secrets.token_hex(10)
+environment['RM_PG_GBASE_PASSWORD']='Ri8@'+secrets.token_hex(12)
 project = 'rivomesh-pg-source-' + uuid.uuid4().hex[:10]
 image='eclipse-temurin:'+str(args.jdk)+'-jre-jammy'
 version_major='18' if args.generated else '17'
@@ -90,6 +143,9 @@ report = dict(artifactSha256=digest,status='RUNNING',checks=[],jdk=args.jdk,runt
               sourceImage=args.source_image,failover=args.failover,rejectOldPrimary=args.reject_old_primary,
               uuid=args.uuid,dateValues=args.date_values,timestampValues=args.timestamp_values,
               clockValues=args.clock_values,deliveryTiming=args.delivery_timing,tls=args.tls)
+if args.failover:
+    report.update(generated=args.generated,loseWal=args.lose_wal,project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.numeric_values:
     report.update(numericValues=True,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.floating_values:
@@ -100,16 +156,48 @@ if args.ddl_review:
     report.update(ddlReview=True,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.gauss_indexes:
     report.update(gaussIndexes=True, project=project, harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
-if args.doris or args.doris_hive:
-    report.update(doris=True,dorisHive=args.doris_hive, project=project, harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if doris_targets:
+    report.update(doris=True,dorisHive=args.doris_hive,dorisReplicas=3 if args.doris_replicated else 1,
+                  dorisHttps=args.doris_https,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.dm:
     report.update(dm=True,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.oceanbase:
     report.update(oceanbase=True,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.kingbase:
     report.update(kingbase=True,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.gbase8c:
+    report.update(gbase8c=True,project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 if args.redis_clickhouse:
-    report.update(redisClickHouse=True, project=project, harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+    report.update(redisClickHouse=True,clickhouseSharedStore=args.clickhouse_shared_store,
+                  clickhouseKeeper=args.clickhouse_keeper,clickhouseHttps=args.clickhouse_https,
+                  project=project,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.kafka:
+    report.update(kafka=True, kafkaImage='apache/kafka:4.1.2', project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.jetstream:
+    report.update(jetstream=True, jetstreamImage='nats:2.11.8-alpine', project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.classic:
+    environment.update(RM_CLASSIC_ADMIN=secrets.token_urlsafe(32), RM_CLASSIC_READER=secrets.token_urlsafe(32))
+    report.update(classic=True, classicImage=classic_fixture.IMAGE, project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.pulsar:
+    report.update(pulsar=True, pulsarImage=pulsar_fixture.IMAGE, project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.artemis:
+    environment['RM_ARTEMIS_PASSWORD']=secrets.token_urlsafe(32)
+    report.update(artemis=True, artemisImage=artemis_fixture.IMAGE, project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+if args.rocketmq:
+    report.update(rocketmq=True, rocketImage=rocket_fixture.IMAGE, project=project,
+                  harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+doris_backends=('doris-be-a','doris-be-b','doris-be-c')
+doris_frontends=('doris','doris-fe-b','doris-fe-c')
+kafka_topic = 'rivomesh.postgres.parity'
+pulsar_topic = 'persistent://public/default/rivomesh-postgres-parity'
+jetstream_name = 'RM_POSTGRES_PARITY'
+jetstream_members = ('jetstream-a','jetstream-b','jetstream-c')
+jetstream_urls = ['nats://'+member+':4222' for member in jetstream_members]
 if args.truncate_review:
     report.update(truncateReview=True,harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
 local_http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -133,7 +221,7 @@ def passed(label):
     print('PASS '+label,flush=True)
 
 
-def certificates(directory):
+def certificates(directory, hosts=('source','target')):
     trust=directory/'trust'
     trust.mkdir()
 
@@ -146,7 +234,7 @@ def certificates(directory):
                 '-addext','basicConstraints=critical,CA:TRUE',
                 '-addext','keyUsage=critical,keyCertSign,cRLSign',
                 '-keyout',name+'.key','-out','trust/'+name+'.pem')
-    for name in ('source','target'):
+    for name in hosts:
         service=directory/name
         service.mkdir()
         openssl('req','-new','-nodes','-newkey','rsa:2048','-sha256','-subj','/CN='+name,
@@ -188,11 +276,16 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             url='jdbc:mysql://mysql:3306/?connectTimeout=3000&sslMode=DISABLED&allowPublicKeyRetrieval=true',
             username='root',password='${RM_PG_PASSWORD}',mappings=dict(sales='copy_sales',billing='copy_billing'),
             metadataSchema='copy_meta'))
-    if args.doris or args.doris_hive:
+    if doris_targets:
+        sql_host='doris-entry' if args.doris_fe_quorum else 'doris'
         pipeline['targets'].extend([
-            dict(id='doris', product='DORIS', url='jdbc:mysql://doris:9030/?useSSL=false&connectTimeout=3000&socketTimeout=10000',
+            dict(id='doris', product='DORIS', url=f'jdbc:mysql://{sql_host}:9030/?useSSL=false&connectTimeout=3000&socketTimeout=10000',
                  username='root', password='', mappings=dict(sales='doris_sales',billing='doris_billing'),
-                 metadataSchema='doris_meta', doris=dict(loadUrl='http://doris:8040',replicas=1,buckets=1)),
+                 metadataSchema='doris_meta', doris=dict(
+                    loadUrl=('https://doris-https:8443' if args.doris_https else
+                             'http://doris-entry:8040' if args.doris_fe_quorum else
+                             'http://doris-be-a:8040' if args.doris_replicated else 'http://doris:8040'),
+                    replicas=3 if args.doris_replicated else 1,buckets=1)),
             dict(id='hive', product='HIVE', url='jdbc:hive2://hive:10000/default;auth=noSasl',
                  username='hive', password='', mappings=dict(sales='hive_sales',billing='hive_billing'),
                  metadataSchema='hive_meta', hive=dict(acknowledgeIndexOmission=True,queryTimeoutSeconds=300)),
@@ -205,15 +298,61 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
         pipeline['targets'].extend([
             dict(id='redis', product='REDIS_STREAMS', url='redis://redis:6379/2',
                  mappings=dict(sales='sales_events', billing='billing_events'), messaging=dict(stream='RM_PG_PARITY')),
-            dict(id='clickhouse', product='CLICKHOUSE', url='http://clickhouse:8123',
+            dict(id='clickhouse', product='CLICKHOUSE', url=('https://clickhouse-entry:8443' if args.clickhouse_https else
+                    'http://clickhouse-entry:8123' if args.clickhouse_keeper else 'http://clickhouse:8123'),
                  username='sync_test', password='${RM_PG_PASSWORD}', metadataSchema='ch_meta',
                  mappings=dict(sales='ch_sales', billing='ch_billing')),
         ])
+    if args.clickhouse_keeper:
+        clickhouse_target=next(target for target in pipeline['targets'] if target['id']=='clickhouse')
+        clickhouse_target.setdefault('clickhouse',{}).update(keeperReplicas=3)
+    if args.kafka:
+        pipeline['targets'].append(dict(
+            id='kafka',product='KAFKA',url='kafka://kafka:9092',
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(topic=kafka_topic,autoCreate=True,replicas=1)))
+    if args.jetstream:
+        pipeline['targets'].append(dict(
+            id='jetstream',product='NATS_JETSTREAM',url=jetstream_urls[0],
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(stream=jetstream_name,autoCreate=True,replicas=3,endpoints=jetstream_urls[1:],
+                           connectTimeoutMillis=1500,requestTimeoutMillis=2500)))
+    if args.classic:
+        pipeline['targets'].append(dict(
+            id='classic',product='ACTIVEMQ_CLASSIC',url='activemq://classic:61616',
+            username='admin',password='${RM_CLASSIC_ADMIN}',
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(stream='rivomesh',broker=classic_fixture.BROKER,adminUrl='http://classic:8161/api/jolokia/',
+                           autoCreate=True,connectTimeoutMillis=1500,requestTimeoutMillis=3000)))
+    if args.pulsar:
+        pipeline['targets'].append(dict(
+            id='pulsar',product='PULSAR',url='pulsar://pulsar:6650',
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(topic=pulsar_topic,cluster='standalone',adminUrl='http://pulsar:8080',
+                           autoCreate=True,replicas=1,connectTimeoutMillis=1500,requestTimeoutMillis=5000)))
+    if args.artemis:
+        pipeline['targets'].append(dict(
+            id='artemis',product='ACTIVEMQ_ARTEMIS',url='artemis://artemis:61616',
+            username='rivomesh',password='${RM_ARTEMIS_PASSWORD}',
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(stream='rivomesh',broker=artemis_fixture.BROKER,
+                           autoCreate=True,replicas=1,connectTimeoutMillis=1500,requestTimeoutMillis=3000)))
+    if args.rocketmq:
+        pipeline['targets'].append(dict(
+            id='rocketmq',product='ROCKETMQ',url='rocketmq://rocketnamesrv:9876',
+            mappings=dict(sales='sales_events',billing='billing_events'),
+            messaging=dict(topic=rocket_fixture.PREFIX,cluster=rocket_fixture.CLUSTER,broker=rocket_fixture.BROKER,
+                           autoCreate=True,connectTimeoutMillis=1500,requestTimeoutMillis=3500)))
     if args.dm:
         pipeline['targets'].append(dict(
             id='dm',product='DM',url='jdbc:dm://dm:5236',username='SYSDBA',
             password='${RM_PG_DM_PASSWORD}',metadataSchema='dm_meta',mappings=dict(sales='dm_sales',billing='dm_billing'),
             dm=dict(acknowledgeTextConversions=True)))
+    if args.gbase8c:
+        pipeline['targets'].append(dict(
+            id='gbase8c',product='GBASE_8C',url='jdbc:gbase8c://gbase8c:5432/postgres?prepareThreshold=0&connectTimeout=5&socketTimeout=20',
+            username='rivomesh_writer',password='${RM_PG_GBASE_PASSWORD}',metadataSchema='gb_meta',
+            mappings=dict(sales='gb_sales',billing='gb_billing')))
     if args.kingbase:
         pipeline['targets'].append(dict(
             id='kingbase',product='KINGBASE',url='jdbc:kingbase8://kingbase:54321/test?connectTimeout=4&socketTimeout=20',
@@ -280,6 +419,18 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
                                  entrypoint=['sh','-ec','javac -cp /app/rivomesh.jar -d /tmp /probe/DmSourceTargetProbe.java '
                                                          '&& exec sleep infinity'])
         document['volumes']={'dm_data':{}}
+    if args.gbase8c:
+        for service in ('source','target'):
+            services[service]['tmpfs']=['/var/lib/postgresql/data:rw,size=256m','/var/run/postgresql:rw,size=8m,mode=1777']
+        fixture=ROOT/'tests/gbase8c'
+        services['runner']['environment']['RM_PG_GBASE_PASSWORD']='${RM_PG_GBASE_PASSWORD}'
+        services['gbase8c']=dict(image='rivomesh-gbase8c-fixture:V6_S1.3.0B19',pull_policy='never',mem_limit='2g',
+                                cpus=2,stop_signal='SIGINT',stop_grace_period='45s',
+                                environment=dict(DB_PASSWORD='${RM_PG_GBASE_PASSWORD}'),
+                                volumes=[str(fixture/'start.sh')+':/fixture/start.sh:ro',
+                                         str(fixture/'health.sh')+':/fixture/health.sh:ro',
+                                         'gbase_data:/var/lib/gbase8c'])
+        document['volumes']={'gbase_data':{}}
     if args.kingbase:
         for service in ('source','target'):
             services[service]['tmpfs']=['/var/lib/postgresql/data:rw,size=256m','/var/run/postgresql:rw,size=8m,mode=1777']
@@ -296,10 +447,11 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             services[service]['tmpfs']=['/var/lib/postgresql/data:rw,size=256m','/var/run/postgresql:rw,size=8m,mode=1777']
         services['gauss']=dict(image='opengauss/opengauss-server:latest',mem_limit='2600m',shm_size='512m',
                                tmpfs=['/var/lib/opengauss:rw,size=1536m'],
-                               environment=dict(GS_PASSWORD='${RM_PG_GAUSS_PASSWORD}',GS_DB='sync_test',
+                               environment=dict(GS_PASSWORD='${RM_PG_GAUSS_PASSWORD}',GS_DB='postgres' if args.gauss_mode else 'sync_test',
                                                 GS_USERNAME='sync_test',GS_HOST_AUTH_METHOD='sha256',
-                                                OTHER_PG_CONF='password_encryption_type = 2'))
-    if args.doris or args.doris_hive:
+                                                OTHER_PG_CONF=('password_encryption_type = 2\n'
+                                                               'logging_collector = off')))
+    if doris_targets:
         for service in ('source','target'):
             services[service]['tmpfs']=['/var/lib/postgresql/data:rw,size=256m','/var/run/postgresql:rw,size=8m,mode=1777']
         services['doris']=dict(image='apache/doris:all-in-one-4.1.3',mem_limit='6g',cpus=3,
@@ -307,6 +459,33 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
                                                BE_CONFIG_EXTRA='mem_limit = 2g'),
                               volumes=['doris_meta:/opt/apache-doris/fe/doris-meta',
                                        'doris_storage:/opt/apache-doris/be/storage'])
+        if args.doris_https:
+            tls=Path(private_tls)/'doris-https'
+            tls.mkdir(mode=0o700)
+            trust=certificates(tls,('doris-https',))
+            config=tls/'config.yaml'
+            config.write_text(json.dumps({
+                'apisix':{'node_listen':9080,'enable_control':False,
+                          'ssl':{'listen':[{'port':8443}],'fallback_sni':'doris-https'}},
+                'deployment':{'role':'data_plane','role_data_plane':{'config_provider':'yaml'}},
+                'nginx_config':{'worker_processes':1,'http':{'enable_access_log':True,
+                    'access_log_format':'rivomesh-doris|$ssl_protocol|$request_method|$uri|$upstream_status'}}}))
+            route=tls/'apisix.yaml'
+            route.write_text(json.dumps({
+                'routes':[{'id':'doris-health','uri':'/api/health','methods':['GET'],'upstream_id':'doris-be'},
+                          {'id':'doris-load','uri':'/api/*','methods':['PUT'],'upstream_id':'doris-be'}],
+                'upstreams':[{'id':'doris-be','type':'roundrobin','nodes':{'doris:8040':1}}],
+                'ssls':[{'id':'doris-tls','snis':['doris-https'],
+                         'cert':(tls/'doris-https/server.crt').read_text(),
+                         'key':(tls/'doris-https/server.key').read_text()}]})+'\n#END\n')
+            services['doris-https']=dict(image='apache/apisix:3.19.0-debian',mem_limit='256m',
+                networks={'default':{'aliases':['doris-wrong-name']}},environment={'APISIX_STAND_ALONE':'true'},
+                volumes=[str(file)+':/usr/local/apisix/conf/'+file.name+':ro' for file in (config,route)])
+            keytool=str(Path(os.environ['JAVA_HOME'])/'bin/keytool') if 'JAVA_HOME' in os.environ else 'keytool'
+            subprocess.run([keytool,'-importcert','-noprompt','-alias','fixture-ca','-file',str(trust/'accepted.pem'),
+                            '-storetype','JKS','-keystore',str(trust/'jssecacerts'),'-storepass','changeit'],
+                           capture_output=True,check=True,timeout=30)
+            services['runner']['volumes'].append(str(trust/'jssecacerts')+':/opt/java/openjdk/lib/security/jssecacerts:ro')
         hive_paths=['hive_meta:/opt/hive/rivomesh-meta','hive_data:/opt/hive/data/warehouse',
                     str(Path(__file__).resolve().parent/'hive/hive-site.xml')+':/opt/hive/conf/hive-site.xml:ro']
         services['hive_init']=dict(image='apache/hive:4.0.1',user='root',volumes=hive_paths,
@@ -322,12 +501,191 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
         if not args.doris_hive:
             services.pop('hive')
             services.pop('hive_init')
+        if args.doris_replicated:
+            services['doris'].update(mem_limit='2g',cpus=2,environment=dict(DORIS_ROLE='fe',FE_HEAP='768m'),
+                                     volumes=['doris_meta:/opt/apache-doris/fe/doris-meta'])
+            document['volumes']={'doris_meta':{}}
+            network_ids=subprocess.check_output(['docker','network','ls','-q'],text=True,timeout=20).splitlines()
+            networks=json.loads(subprocess.check_output(['docker','network','inspect',*network_ids],text=True,timeout=20))
+            used=[ipaddress.ip_network(config['Subnet']) for network in networks
+                  for config in (network['IPAM']['Config'] or []) if config.get('Subnet') and ':' not in config['Subnet']]
+            candidates=list(ipaddress.ip_network('172.30.0.0/16').subnets(new_prefix=28))
+            offset=int(project.rsplit('-',1)[1],16)%len(candidates)
+            subnet=next(block for block in candidates[offset:]+candidates[:offset]
+                        if not any(block.overlaps(existing) for existing in used))
+            document['networks']={'default':{'ipam':{'config':[{'subnet':str(subnet)}]}}}
+            services['doris']['networks']={'default':{'ipv4_address':str(subnet.network_address+5)}}
+            if args.doris_fe_quorum:
+                doris_route=home/'doris-route'
+                doris_route.mkdir()
+                (doris_route/'frontend').write_text('doris')
+                (doris_route/'backend').write_text('doris-be-a')
+                (doris_route/'proxy.py').write_text("""
+import select
+import socket
+import socketserver
+import threading
+from pathlib import Path
+
+
+class Forward(socketserver.BaseRequestHandler):
+    def handle(self):
+        port = self.server.server_address[1]
+        route, peers = {
+            9030: ('frontend', ('doris', 'doris-fe-b', 'doris-fe-c')),
+            8040: ('backend', ('doris-be-a', 'doris-be-b', 'doris-be-c')),
+        }[port]
+        selected = Path('/route', route).read_text().strip()
+        if selected not in peers:
+            return
+        try:
+            with socket.create_connection((selected, port), timeout=2) as upstream:
+                upstream.settimeout(None)
+                peers = (upstream, self.request)
+                while True:
+                    readable, _, _ = select.select(peers, (), ())
+                    for origin in readable:
+                        data = origin.recv(65536)
+                        if not data:
+                            return
+                        (self.request if origin is upstream else upstream).sendall(data)
+        except OSError:
+            return
+
+
+with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
+    with socketserver.ThreadingTCPServer(('0.0.0.0', 8040), Forward) as load:
+        threading.Thread(target=load.serve_forever, daemon=True).start()
+        sql.serve_forever()
+""")
+                for number,service in enumerate(doris_frontends[1:],1):
+                    volume=f'doris_fe_{number}'
+                    services[service]=dict(services['doris'],
+                        environment=dict(DORIS_ROLE='fe',FE_MASTER='doris',FE_HEAP='768m'),
+                        networks={'default':{'ipv4_address':str(subnet.network_address+5+number)}},
+                        volumes=[volume+':/opt/apache-doris/fe/doris-meta'])
+                    document['volumes'][volume]={}
+                services['doris-entry']=dict(image='python:3.13-slim',mem_limit='128m',
+                    command=['python','-u','/route/proxy.py'],volumes=[str(doris_route)+':/route:ro'],
+                    networks={'default':{'ipv4_address':str(subnet.network_address+11)}})
+            for number,service in enumerate(doris_backends):
+                volume=f'doris_be_{number}'
+                services[service]=dict(image=services['doris']['image'],mem_limit='2g',cpus=2,
+                    environment=dict(DORIS_ROLE='be',FE_MASTER=','.join(doris_frontends) if args.doris_fe_quorum else 'doris',BE_HEAP='256m',
+                                     BE_CONFIG_EXTRA='mem_limit = 1536m'),
+                    networks={'default':{'ipv4_address':str(subnet.network_address+number+8)}},
+                    volumes=[volume+':/opt/apache-doris/be/storage'])
+                document['volumes'][volume]={}
+    clickhouse_node='clickhouse'
     if args.redis_clickhouse:
         services['redis'] = dict(image='redis:7.4.2-alpine',
                                  command=['redis-server','--appendonly','yes','--appendfsync','always'])
         services['clickhouse'] = dict(image='clickhouse/clickhouse-server:25.8.33.6',
                                       environment=dict(CLICKHOUSE_USER='sync_test', CLICKHOUSE_PASSWORD='${RM_PG_PASSWORD}',
                                                        CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT='1'))
+        if args.clickhouse_shared_store:
+            configuration=str(ROOT/'tests/clickhouse-config.xml')
+            services['clickhouse'].update(mem_limit='2g',cpus=2,volumes=[
+                'clickhouse_data:/var/lib/clickhouse',configuration+':/etc/clickhouse-server/config.d/fixture.xml:ro'])
+            services['clickhouse_standby']=dict(services['clickhouse'],
+                networks={'default':{'aliases':['clickhouse']}})
+            document.setdefault('volumes',{})['clickhouse_data']={}
+        if args.clickhouse_keeper:
+            clickhouse_entry=clickhouse_keeper_fixture.configure(home,document,https=args.clickhouse_https)
+    if args.kafka:
+        services['kafka'] = dict(image=report['kafkaImage'], mem_limit='1200m',
+            volumes=['kafka_data:/var/lib/kafka/data'],stop_grace_period='20s',
+            environment=dict(
+                KAFKA_HEAP_OPTS='-Xms256m -Xmx512m',KAFKA_NODE_ID='1',
+                KAFKA_PROCESS_ROLES='broker,controller',KAFKA_CONTROLLER_QUORUM_VOTERS='1@127.0.0.1:9093',
+                KAFKA_CONTROLLER_LISTENER_NAMES='CONTROLLER',KAFKA_INTER_BROKER_LISTENER_NAME='PLAINTEXT',
+                KAFKA_LISTENER_SECURITY_PROTOCOL_MAP='PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT',
+                KAFKA_LISTENERS='PLAINTEXT://:9092,CONTROLLER://127.0.0.1:9093',
+                KAFKA_ADVERTISED_LISTENERS='PLAINTEXT://kafka:9092',KAFKA_AUTO_CREATE_TOPICS_ENABLE='false',
+                KAFKA_LOG_DIRS='/var/lib/kafka/data',KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR='1',
+                KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS='0'))
+        document.setdefault('volumes',{})['kafka_data']={}
+    if args.jetstream:
+        for member in jetstream_members:
+            routes=', '.join('nats://'+peer+':6222' for peer in jetstream_members if peer!=member)
+            (home/(member+'.conf')).write_text(
+                f'server_name: {member}\nport: 4222\n'
+                'jetstream {store_dir: "/data", max_mem_store: 64MB, max_file_store: 128MB}\n'
+                f'cluster {{name: rivomesh_native, listen: "0.0.0.0:6222", routes: [{routes}]}}\n')
+            services[member]=dict(image=report['jetstreamImage'],mem_limit='256m',command=['-c','/fixture.conf'],
+                                  volumes=[str(home/(member+'.conf'))+':/fixture.conf:ro',member+':/data'])
+            document.setdefault('volumes',{})[member]={}
+        reader=ROOT/'tests/nats/JetStreamFixtureReader.java'
+        report['jetstreamReaderSha256']=hashlib.sha256(reader.read_bytes()).hexdigest()
+        services['jetstream_reader']=dict(image='maven:3.9-eclipse-temurin-21',entrypoint=['sleep','infinity'],
+                                           volumes=[str(artifact)+':/app/rivomesh.jar:ro',
+                                                    str(reader)+':/app/JetStreamFixtureReader.java:ro'])
+    if args.classic:
+        mounts=classic_fixture.configuration(home,'http://classic:8161',environment['RM_CLASSIC_ADMIN'],
+                                             environment['RM_CLASSIC_READER'])
+        services['classic']=dict(image=report['classicImage'],mem_limit='768m',stop_grace_period='20s',
+                                 environment={'ACTIVEMQ_OPTS_MEMORY':classic_fixture.MEMORY},
+                                 volumes=mounts+['classic_data:'+classic_fixture.CONTAINER_HOME+'/data'])
+        document.setdefault('volumes',{})['classic_data']={}
+        services['runner']['environment']['RM_CLASSIC_ADMIN']='${RM_CLASSIC_ADMIN}'
+        reader=ROOT/'tests/classic/ClassicFixtureReader.java'
+        report['classicReaderSha256']=hashlib.sha256(reader.read_bytes()).hexdigest()
+        services['classic_reader']=dict(image='maven:3.9-eclipse-temurin-21',entrypoint=['sleep','infinity'],
+            environment={key:'${'+key+'}' for key in ('RM_CLASSIC_ADMIN','RM_CLASSIC_READER')},
+            volumes=[str(artifact)+':/app/rivomesh.jar:ro',str(reader)+':/app/ClassicFixtureReader.java:ro'])
+    if args.pulsar:
+        services['pulsar']=dict(image=report['pulsarImage'],mem_limit=pulsar_fixture.MEMORY,stop_grace_period='30s',
+            environment=pulsar_fixture.environment('pulsar'), command=pulsar_fixture.COMMAND,
+            volumes=['pulsar_data:'+pulsar_fixture.DATA])
+        if args.pulsar_topic_loss:
+            journal=home/'pulsar-data'
+            journal.mkdir()
+            store=str(journal)+':'+pulsar_fixture.DATA
+            services['pulsar_init']=dict(image=report['pulsarImage'],user='0:0',
+                entrypoint=['chown','10000:0',pulsar_fixture.DATA],volumes=[store])
+            services['pulsar'].update(volumes=[store],depends_on={'pulsar_init':{'condition':'service_completed_successfully'}})
+            report.update(pulsarData='docker-shared-output',pulsarTopicLoss=True)
+        else:
+            document.setdefault('volumes',{})['pulsar_data']={}
+        reader=ROOT/'tests/pulsar/PulsarFixtureReader.java'
+        report['pulsarReaderSha256']=hashlib.sha256(reader.read_bytes()).hexdigest()
+        services['pulsar_reader']=dict(image='maven:3.9-eclipse-temurin-21',entrypoint=['sleep','infinity'],
+            volumes=[str(artifact)+':/app/rivomesh.jar:ro',str(reader)+':/app/PulsarFixtureReader.java:ro'])
+    if args.artemis:
+        journal=home/'artemis-data'
+        journal.mkdir()
+        store=str(journal)+':'+artemis_fixture.DATA
+        services['artemis_init']=dict(image=artemis_fixture.IMAGE,user='0:0',
+                                     entrypoint=artemis_fixture.INIT_COMMAND,volumes=[store])
+        services['artemis']=dict(image=artemis_fixture.IMAGE,mem_limit=artemis_fixture.MEMORY,
+            command=['run'],environment=dict(artemis_fixture.ENVIRONMENT,ARTEMIS_PASSWORD='${RM_ARTEMIS_PASSWORD}'),
+            volumes=[store,artemis_fixture.BROKER_MOUNT],
+            depends_on={'artemis_init':{'condition':'service_completed_successfully'}})
+        services['runner']['environment']['RM_ARTEMIS_PASSWORD']='${RM_ARTEMIS_PASSWORD}'
+        reader=ROOT/'tests/artemis/ArtemisFixtureReader.java'
+        report['artemisReaderSha256']=hashlib.sha256(reader.read_bytes()).hexdigest()
+        services['artemis_reader']=dict(image='maven:3.9-eclipse-temurin-21',entrypoint=['sleep','infinity'],
+            environment={'RM_ARTEMIS_PASSWORD':'${RM_ARTEMIS_PASSWORD}'},
+            volumes=[str(artifact)+':/app/rivomesh.jar:ro',str(reader)+':/app/ArtemisFixtureReader.java:ro'])
+    if args.rocketmq:
+        journal=home/'rocketmq-data'
+        journal.mkdir()
+        store=str(journal)+':'+rocket_fixture.DATA
+        services['rocket_init']=dict(image=rocket_fixture.IMAGE,user='0:0',
+                                     entrypoint=rocket_fixture.INIT_COMMAND,volumes=[store])
+        services['rocketnamesrv']=dict(image=rocket_fixture.IMAGE,mem_limit='512m',
+            command=['sh','mqnamesrv'],environment={'JAVA_OPT_EXT':rocket_fixture.NAME_MEMORY})
+        services['rocketmq']=dict(image=rocket_fixture.IMAGE,mem_limit='800m',
+            command=['sh','mqbroker','-c',rocket_fixture.CONFIG],
+            environment={'JAVA_OPT_EXT':rocket_fixture.BROKER_MEMORY},
+            networks={'default':{'aliases':['rocketbroker']}},
+            volumes=[store,str(rocket_fixture.BROKER_SETTINGS)+':'+rocket_fixture.CONFIG+':ro'],
+            depends_on={'rocket_init':{'condition':'service_completed_successfully'},
+                        'rocketnamesrv':{'condition':'service_started'}})
+        reader=ROOT/'tests/rocketmq/RocketFixtureReader.java'
+        report['rocketReaderSha256']=hashlib.sha256(reader.read_bytes()).hexdigest()
+        services['rocket_reader']=dict(image='maven:3.9-eclipse-temurin-21',entrypoint=['sleep','infinity'],
+            volumes=[str(artifact)+':/app/rivomesh.jar:ro',str(reader)+':/app/RocketFixtureReader.java:ro'])
     if temporal_targets:
         services['source']['command']+=['-c','datestyle=SQL, DMY']
         services['runner']['environment']['TZ']='Pacific/Apia' if args.date_values else 'America/Los_Angeles'
@@ -371,7 +729,6 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
     if args.delivery_timing:
         services['source']['command']+=['-c','track_commit_timestamp=on']
     if args.failover:
-        assert not args.generated, 'Use the first physical promotion profile with PostgreSQL 17'
         services['source']['networks']={'default':{},'access':{'aliases':['source-rw']}}
         services['source']['command']+=['-c','synchronized_standby_slots=rivomesh_wal']
         services['runner']['networks']=['default','access']
@@ -415,14 +772,100 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             records.append((position, payload))
         return records
 
-    def clickhouse(statement):
-        return compose('exec','-T','clickhouse','sh','-ec',
+    def kafka_events():
+        # A fixed partition view observes broker offsets without advancing a consumer group.
+        received=compose('exec','-T','kafka','/opt/kafka/bin/kafka-console-consumer.sh',
+                         '--bootstrap-server','kafka:9092','--topic',kafka_topic,'--partition','0',
+                         '--offset','earliest','--timeout-ms','2500','--property','print.offset=true',
+                         check=False)
+        records=[]
+        for line in received.stdout.splitlines():
+            offset,body=line.split('\t',1)
+            records.append((int(offset.removeprefix('Offset:')),json.loads(body)))
+        assert [offset for offset,_ in records]==list(range(len(records)))
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def jetstream_inspect(operation):
+        return compose('exec','-T','jetstream_reader','java','-cp','/app/rivomesh.jar',
+                       '/app/JetStreamFixtureReader.java',','.join(jetstream_urls),
+                       jetstream_name,operation).stdout.strip()
+
+    def jetstream_events():
+        records=[json.loads(line) for line in jetstream_inspect('read').splitlines()]
+        assert [sequence for sequence,_ in records]==list(range(1,len(records)+1))
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def classic_inspect(*arguments):
+        return compose('exec','-T','classic_reader','java','-cp','/app/rivomesh.jar',
+                       '/app/ClassicFixtureReader.java','classic','61616','8161',*arguments).stdout.strip()
+
+    def classic_events():
+        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        assert re.fullmatch(r'[0-9a-f-]{36}',generation)
+        records=[json.loads(line) for line in classic_inspect('postgres_source','classic',generation).splitlines()]
+        assert len({record[0][0] for record in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def pulsar_inspect(*arguments):
+        return compose('exec','-T','pulsar_reader','java','-cp','/app/rivomesh.jar',
+                       '/app/PulsarFixtureReader.java','pulsar://pulsar:6650','http://pulsar:8080',
+                       pulsar_topic,*arguments).stdout.strip()
+
+    def pulsar_events():
+        records=[json.loads(line) for line in pulsar_inspect().splitlines()]
+        assert len({tuple(position[:2]) for position,_ in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def artemis_inspect(*arguments):
+        return compose('exec','-T','artemis_reader','java','-cp','/app/rivomesh.jar',
+                       '/app/ArtemisFixtureReader.java','artemis','61616',*arguments,check=False)
+
+    def artemis_events():
+        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        assert re.fullmatch(r'[0-9a-f-]{36}',generation)
+        result=artemis_inspect('postgres_source','artemis',generation)
+        result.check_returncode()
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({position[0] for position,_ in records})==len(records)
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def rocket_inspect(*arguments):
+        return compose('exec','-T','rocket_reader','java','-cp','/app/rivomesh.jar',
+                       '/app/RocketFixtureReader.java','rocketnamesrv:9876',*arguments,check=False)
+
+    def rocket_events():
+        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        assert re.fullmatch(r'[0-9a-f-]{36}',generation)
+        result=rocket_inspect('postgres_source','rocketmq',generation)
+        result.check_returncode()
+        records=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len({event['id'] for _,event in records})==len(records)
+        return records
+
+    def clickhouse(statement,member=None):
+        return compose('exec','-T',member or clickhouse_node,'sh','-ec',
                        'clickhouse-client --user sync_test --password "$CLICKHOUSE_PASSWORD" --query "$1"',
                        'clickhouse-client',statement).stdout.strip()
 
-    def doris(statement):
-        return compose('exec','-T','doris','mysql','--protocol=TCP','-h127.0.0.1','-P9030','-uroot',
-                       '-NB','-e',statement).stdout.strip()
+    doris_frontend='doris'
+
+    def doris(statement,*,headers=False,frontend=None):
+        output=compose('exec','-T',frontend or doris_frontend,'mysql','--protocol=TCP','-h127.0.0.1','-P9030','-uroot',
+                       '-B' if headers else '-NB','-e',statement).stdout
+        return output.rstrip('\n') if headers else output.strip()
+
+    def doris_catalog(statement,frontend=None):
+        heading,*rows=doris(statement,headers=True,frontend=frontend).splitlines()
+        columns=heading.split('\t')
+        return [dict(zip(columns,row.split('\t'),strict=True)) for row in rows]
+
+    def doris_nodes():
+        return {node['BackendId']:node['Alive']=='true' for node in doris_catalog('SHOW BACKENDS')}
 
     def hive(statement):
         return compose('exec','-T','hive','beeline','--silent=true','--showHeader=false','--outputformat=tsv2',
@@ -448,13 +891,17 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
                        'MYSQL_PWD="$OB_TENANT_PASSWORD" obclient -h127.0.0.1 -P2881 -uroot@test -NB -e "$1"',
                        'fixture',statement,check=checked).stdout.strip()
 
+    def gbase8c(statement):
+        return compose('exec','-T','gbase8c','/opt/gbase8c/bin/gsql','-U','omm','-d','postgres',
+                       '-At','-v','ON_ERROR_STOP=1','-c',statement).stdout.strip()
+
     def kingbase(statement):
         return compose('exec','-T','kingbase','/home/kingbase/install/kingbase/bin/ksql',
                        '-U','system','-d','test','-p','54321','-At','-F','|','-c',statement).stdout.strip()
 
-    def gauss(statement):
+    def gauss(statement,*,database='sync_test'):
         return compose('exec','-T','gauss','su','-','omm','-c',
-                       'gsql -X -v ON_ERROR_STOP=1 -d sync_test -At -F "|" -c ' + shlex.quote(statement)).stdout.strip()
+                       'gsql -X -v ON_ERROR_STOP=1 -d '+database+' -At -F "|" -c '+shlex.quote(statement)).stdout.strip()
 
     def date_rows():
         key=("SELECT TO_CHAR(event_date,'YYYY-MM-DD'),COALESCE(TO_CHAR(follow_up,'YYYY-MM-DD'),'<NULL>') "
@@ -673,25 +1120,59 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
 
     try:
         endpoints=['source','target']+(['mysql'] if dual_targets else [])
-        if args.doris or args.doris_hive:
+        if doris_targets:
             endpoints.extend(('hive','doris') if args.doris_hive else ('doris',))
+            if args.doris_https:
+                endpoints.append('doris-https')
+            if args.doris_replicated:
+                endpoints.extend(doris_backends)
+            if args.doris_fe_quorum:
+                endpoints.append('doris-entry')
         if args.redis_clickhouse:
             endpoints.extend(('redis','clickhouse'))
+            if args.clickhouse_keeper:
+                endpoints.extend((*clickhouse_keeper_fixture.KEEPERS,*clickhouse_keeper_fixture.REPLICAS[1:],'clickhouse-entry'))
+        if args.kafka:
+            endpoints.append('kafka')
+        if args.jetstream:
+            endpoints.extend((*jetstream_members,'jetstream_reader'))
+        if args.classic:
+            endpoints.extend(('classic','classic_reader'))
+        if args.pulsar:
+            endpoints.extend(('pulsar','pulsar_reader'))
+        if args.artemis:
+            endpoints.extend(('artemis','artemis_reader'))
+        if args.rocketmq:
+            endpoints.extend(('rocketmq','rocket_reader'))
         if args.dm:
             endpoints.extend(('dm','dm_probe'))
         if args.oceanbase:
             endpoints.append('oceanbase')
+        if args.gbase8c:
+            endpoints.append('gbase8c')
         if args.kingbase:
             endpoints.append('kingbase')
         if args.gauss_indexes:
             endpoints.append('gauss')
         compose('up','-d',*endpoints)
-        if args.doris or args.doris_hive:
+        if doris_targets:
             require(lambda:doris('SELECT 1')=='1','Doris SQL available',180)
+            if args.doris_fe_quorum:
+                for number,frontend in enumerate(doris_frontends[1:],2):
+                    compose('up','-d',frontend)
+                    require(lambda:len(rows:=doris_catalog('SHOW FRONTENDS'))==number
+                            and all(row['Alive']=='true' and row['Join']=='true' for row in rows),
+                            'new Doris follower opens and joins its original cluster',180)
+                frontends={row['Host']:row['Name'] for row in doris_catalog('SHOW FRONTENDS')}
+                assert len(frontends)==3
+                report['dorisFrontendIds']=sorted(frontends.values())
             report['dorisWireVersion']=doris('SELECT VERSION()')
             report['dorisImage']='apache/doris:all-in-one-4.1.3'
-            require(lambda:doris('SHOW BACKENDS') and '\ttrue\t' in doris('SHOW BACKENDS'),
-                    'Doris data backend available',180)
+            replicas=3 if args.doris_replicated else 1
+            require(lambda:len(nodes:=doris_nodes())==replicas and all(nodes.values()),
+                    'Doris data backends available',240)
+            if args.doris_replicated:
+                report['dorisNodeIds']=sorted(doris_nodes())
             if args.doris_hive:
                 require(lambda:hive('SELECT 1')=='1','HiveServer2 available',240)
                 report['hiveVersion']='4.0.1'
@@ -699,6 +1180,41 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             require(lambda: compose('exec','-T','redis','redis-cli','PING').stdout.strip() == 'PONG',
                     'Redis target ready')
             report['clickHouseVersion'] = require(lambda: clickhouse('SELECT version()'), 'ClickHouse target ready')
+            if args.clickhouse_keeper:
+                for replica in clickhouse_keeper_fixture.REPLICAS:
+                    require(lambda:clickhouse('SELECT version()',replica),'ClickHouse replica listening',90)
+                    for database in ('ch_meta','ch_sales','ch_billing'):
+                        ddl=f"CREATE DATABASE IF NOT EXISTS {database} ENGINE=Replicated('/fixture/{database}','one','{replica}')"
+                        require(lambda:clickhouse(ddl,replica)=='',
+                                'register native replicated database',90)
+                for replica in clickhouse_keeper_fixture.REPLICAS:
+                    require(lambda:clickhouse("SELECT count() FROM system.clusters WHERE cluster IN ('ch_meta','ch_sales','ch_billing')",replica)=='9',
+                            'all three Replicated databases see exactly three members',90)
+        if args.kafka:
+            kafka_cli=('exec','-T','kafka','/opt/kafka/bin/kafka-topics.sh')
+            require(lambda:compose(*kafka_cli,'--bootstrap-server','kafka:9092','--list',check=False).returncode==0,
+                    'Kafka broker ready',90)
+            report['kafkaVersion']=compose(*kafka_cli,'--version').stdout.strip()
+        if args.jetstream:
+            require(lambda:jetstream_inspect('ready')=='','JetStream account ready',90)
+            report['jetstreamVersion']=compose('exec','-T',jetstream_members[0],'nats-server','--version').stdout.strip()
+        if args.classic:
+            report['classicVersion']=require(lambda:classic_inspect()=='5.19.12' and '5.19.12','Classic KahaDB ready',90)
+            report['classicImageId']=subprocess.check_output(
+                ['docker','image','inspect','--format','{{.Id}}',report['classicImage']],text=True,timeout=20).strip()
+        if args.pulsar:
+            require(lambda:compose('exec','-T','pulsar','curl','-fsS','http://127.0.0.1:8080/admin/v2/namespaces/public/default',
+                                   check=False).returncode==0,'Pulsar persistent namespace ready',120)
+            report['pulsarImageId']=subprocess.check_output(
+                ['docker','image','inspect','--format','{{.Id}}',report['pulsarImage']],text=True,timeout=20).strip()
+        if args.artemis:
+            require(lambda:artemis_inspect().returncode==0,'Artemis Core ready',120)
+            report['artemisImageId']=subprocess.check_output(
+                ['docker','image','inspect','--format','{{.Id}}',report['artemisImage']],text=True,timeout=20).strip()
+        if args.rocketmq:
+            require(lambda:rocket_inspect().returncode==0,'RocketMQ synchronous broker ready',120)
+            report['rocketImageId']=subprocess.check_output(
+                ['docker','image','inspect','--format','{{.Id}}',report['rocketImage']],text=True,timeout=20).strip()
         if args.bytea_values:
             for service in ('source','target'):
                 require(lambda s=service:compose('exec','-T',s,'pg_isready','-h','127.0.0.1',
@@ -719,12 +1235,39 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
                     raise RuntimeError('OceanBase exited before accepting tenant connections')
                 return oceanbase('SELECT VERSION()',checked=False)
             report['oceanbaseVersion']=require(oceanbase_ready,'OceanBase tenant ready',420)
+        if args.gbase8c:
+            require(lambda:compose('exec','-T','gbase8c','/bin/bash','/fixture/health.sh',check=False).returncode==0,
+                    'GBase 8c target ready',180)
+            report['gbase8cVersion']=gbase8c('SELECT version()')
+            report['gbase8cMode']=gbase8c('SHOW sql_compatibility')
+            report['gbase8cEncoding']=gbase8c('SHOW server_encoding')
+            assert 'GBase8c' in report['gbase8cVersion'] and 'B19' in report['gbase8cVersion']
+            assert report['gbase8cMode']=='PG' and report['gbase8cEncoding']=='UTF8'
         if args.kingbase:
             report['kingbaseVersion']=require(lambda:kingbase('SELECT version()'),'Kingbase target ready',240)
             assert 'V009R001C001B0025' in report['kingbaseVersion']
         if args.gauss_indexes:
-            report['gaussVersion']=require(lambda:gauss('SELECT version()'),'openGauss target ready')
+            report['gaussVersion']=require(lambda:gauss('SELECT version()',database='postgres'),'openGauss target ready')
             assert '7.0.0-RC3' in report['gaussVersion']
+            if args.gauss_mode:
+                require(lambda:gauss("SELECT rolname FROM pg_roles WHERE rolname='sync_test'",database='postgres')
+                        =='sync_test','openGauss fixture role ready')
+                encoding=" ENCODING 'UTF8'" if args.gauss_dolphin_sql else ''
+                gauss(f"CREATE DATABASE sync_test OWNER sync_test DBCOMPATIBILITY '{args.gauss_mode}'"+encoding,
+                      database='postgres')
+            report['gaussMode']=require(lambda:gauss('SHOW sql_compatibility'),'openGauss mode ready')
+            assert report['gaussMode']==(args.gauss_mode or 'A')
+            if args.gauss_dolphin_sql:
+                existing=gauss('SHOW dolphin.sql_mode')
+                assert not existing or re.fullmatch('[a-z_]+(,[a-z_]+)*',existing)
+                modes=existing.split(',') if existing else []
+                for setting in ('ansi_quotes','pipes_as_concat'):
+                    if setting not in modes:
+                        modes.append(setting)
+                profile=','.join(modes)
+                gauss(f"ALTER ROLE sync_test SET dolphin.sql_mode TO '{profile}'")
+                gauss("ALTER ROLE sync_test SET dolphin.b_compatibility_mode TO 'off'")
+                report.update(gaussDolphinSqlModes=modes,gaussDolphinCompatibilityForWriter=False)
         report['sourceVersion']=sql('source',"SHOW server_version")
         if dual_targets:
             report['mysqlVersion']=require(lambda:mysql('SELECT VERSION()'),'MySQL target ready')
@@ -931,7 +1474,7 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             sql('source',"ALTER PUBLICATION rivomesh_test SET (publish='insert,update,delete,truncate')")
             passed('Preflight refuses to start a publication that silently omits TRUNCATE')
         if args.gauss_indexes:
-            sql('source',"CREATE INDEX idx_amount ON sales.items(amount); "
+            sql('source',"CREATE INDEX idx_amount ON sales.items(amount,active); "
                          "CREATE UNIQUE INDEX idx_unique_label ON billing.ledger(label); "
                          "CREATE INDEX idx_partial ON sales.items(id) WHERE active")
             partial=json.loads(compose('run','--rm','--no-deps','runner','check','/fixture/tasks/postgres_source.yml').stdout)['gaussIndexReview']
@@ -940,6 +1483,83 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             assert sql('source',"SELECT count(*) FROM pg_replication_slots WHERE plugin='pgoutput'")=='0'
             sql('source','DROP INDEX sales.idx_partial')
             passed('PostgreSQL reports a partial index for review without mutating the published schema')
+        if args.clickhouse_keeper:
+            def expect_wrong_membership(config):
+                target=next(item for item in config['targets'] if item['id']=='clickhouse')
+                target['clickhouse']['keeperReplicas']=4
+
+            untrusted_endpoint('clickhouse-wrong-membership',expect_wrong_membership,
+                               ('clickhouse_keeper_topology_requires_plan',))
+            assert clickhouse("SELECT count() FROM system.tables WHERE database IN ('ch_meta','ch_sales','ch_billing')")=='0'
+            report['clickhouseKeeperFixtureSha256']=hashlib.sha256(Path(clickhouse_keeper_fixture.__file__).read_bytes()).hexdigest()
+            passed('Keeper preflight refuses unexpected membership before creating target tables')
+            if args.clickhouse_https:
+                targets = [
+                    (host, clickhouse_keeper_fixture.KEEPER_TLS_PORT, 9181)
+                    for host in clickhouse_keeper_fixture.KEEPERS
+                ] + [
+                    (host, clickhouse_keeper_fixture.RAFT_PORT, None)
+                    for host in clickhouse_keeper_fixture.KEEPERS
+                ] + [
+                    (host, clickhouse_keeper_fixture.REPLICA_TLS_PORT, 9009)
+                    for host in clickhouse_keeper_fixture.REPLICAS
+                ]
+                probe = r'''
+import json
+import socket
+import ssl
+import sys
+
+trusted = ssl.create_default_context(cafile='/fixture-ca.pem')
+untrusted = ssl.create_default_context()
+versions = {}
+for host, port, clear_port in json.loads(sys.argv[1]):
+    with socket.create_connection((host, port), timeout=3) as raw:
+        with trusted.wrap_socket(raw, server_hostname=host) as connection:
+            versions[f'{host}:{port}'] = connection.version()
+    for context, name in ((untrusted, host), (trusted, 'wrong.internal')):
+        try:
+            with socket.create_connection((host, port), timeout=3) as raw:
+                with context.wrap_socket(raw, server_hostname=name):
+                    raise AssertionError(f'{host}:{port} accepted incorrect trust or name')
+        except ssl.SSLCertVerificationError:
+            pass
+    if clear_port is not None:
+        try:
+            with socket.create_connection((host, clear_port), timeout=3):
+                raise AssertionError(f'{host}:{clear_port} exposes the replaced clear-text endpoint')
+        except ConnectionRefusedError:
+            pass
+print(json.dumps(versions))
+'''
+                result = compose('exec','-T','clickhouse-entry','python','-c',probe,json.dumps(targets))
+                report['clickhouseInternalTlsVersions'] = json.loads(result.stdout)
+                passed('All Keeper client, Raft and data part endpoints present CA and hostname verified TLS identities')
+
+                def wrong_clickhouse_hostname(config):
+                    target=next(item for item in config['targets'] if item['id']=='clickhouse')
+                    target['url']='https://clickhouse-wrong-name:8443'
+
+                untrusted_endpoint('clickhouse-wrong-hostname',wrong_clickhouse_hostname,('clickhouse_tls_rejected',))
+                denied=compose('run','--rm','--no-deps','-e',
+                               'JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/opt/java/openjdk/lib/security/cacerts',
+                               'runner','check',
+                               '/fixture/tasks/postgres_source.yml',check=False)
+                assert denied.returncode!=0 and 'CLICKHOUSE_TLS_REJECTED' in denied.stderr+denied.stdout
+                assert clickhouse("SELECT count() FROM system.tables WHERE database IN ('ch_meta','ch_sales','ch_billing')")=='0'
+                passed('TLS preflight refuses an untrusted ClickHouse CA or a wrong endpoint hostname before target creation')
+        if args.doris_https:
+            def wrong_doris_hostname(config):
+                target=next(item for item in config['targets'] if item['id']=='doris')
+                target['doris']['loadUrl']='https://doris-wrong-name:8443'
+
+            untrusted_endpoint('doris-wrong-hostname',wrong_doris_hostname,('doris_tls_rejected',))
+            denied=compose('run','--rm','--no-deps','-e',
+                           'JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/opt/java/openjdk/lib/security/cacerts',
+                           'runner','check','/fixture/tasks/postgres_source.yml',check=False)
+            assert denied.returncode!=0 and 'DORIS_TLS_REJECTED' in denied.stdout+denied.stderr
+            assert doris("SELECT count(*) FROM information_schema.tables WHERE TABLE_SCHEMA IN ('doris_meta','doris_sales','doris_billing')")=='0'
+            passed('Doris Stream Load over APISIX rejects an untrusted CA and an incorrect hostname before destination creation')
         preflight=compose('run','--rm','--no-deps','runner','check','/fixture/tasks/postgres_source.yml')
         table_count=3+int(args.uuid)+int(args.ddl_review)+2*int(dual_targets and not (args.common_cut or args.truncate_review))
         assert json.loads(preflight.stdout)['sourceTables']==table_count
@@ -954,7 +1574,7 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
         if args.bytea_escape_output:
             assert sql('source','SHOW bytea_output')=='escape'
             report['sourceByteaOutput']='escape'
-        require(stream_ready,'native consistent snapshot',240 if args.doris or args.doris_hive else 120)
+        require(stream_ready,'native consistent snapshot',240 if doris_targets else 120)
         if args.tls:
             require(lambda: int(active_tls('source','rivomesh-tls-source'))>0
                     and int(active_tls('target','rivomesh-tls-target'))>0,
@@ -976,7 +1596,25 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             review=json.loads(preflight.stdout)['gaussIndexReview']
             assert review['state']=='REVIEWED' and review['indexCounts']['supported']==1 and review['indexCounts']['downgradedUnique']==1
             report['sourceIndexReview']=review
-            require(lambda:gauss('SELECT count(*) FROM ga_sales.duplicates')=='2','openGauss keyless snapshot')
+            def gauss_snapshot():
+                subscription=next(item for item in task()['status']['subscriptions'] if item['id']=='gauss')
+                if subscription['state']=='PAUSED':
+                    layout=gauss("SELECT table_schema,table_name,column_name,udt_name FROM information_schema.columns "
+                                 "WHERE table_schema IN ('ga_sales','ga_billing') ORDER BY 1,2,ordinal_position")
+                    (output/'gauss-failure-catalog.txt').write_text(layout+'\n')
+                    raise RuntimeError('openGauss snapshot paused with '+subscription['errorCode'])
+                return gauss('SELECT count(*) FROM ga_sales.duplicates')=='2'
+
+            require(gauss_snapshot,'openGauss keyless snapshot')
+
+            def gauss_item(key):
+                row=gauss("SELECT id,amount,active,payload::text,encode(data,'hex') FROM ga_sales.items")
+                fields=row.split('|')
+                return (len(fields)==5 and fields[:3]==[str(key),'123456789012.1234','t']
+                        and json.loads(fields[3])=={'n':18446744073709551615} and fields[4]=='001aff')
+
+            require(lambda:gauss_item(1),'openGauss preserves exact decimal, JSONB, Boolean and bytes')
+            passed('openGauss preserves JSONB integer precision and exact binary and decimal values')
             catalog_sql="""SELECT n.nspname, c.relname, x.relname, i.indisprimary, i.indisunique
                 FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
                 JOIN pg_class x ON x.oid=i.indexrelid
@@ -989,18 +1627,46 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             passed('openGauss creates the reviewed normal indexes and retains both primary keys')
             sql('source',"UPDATE sales.items SET id=42 WHERE id=1; "
                          "DELETE FROM sales.duplicates WHERE ctid=(SELECT ctid FROM sales.duplicates ORDER BY ctid LIMIT 1)")
-            require(lambda:gauss('SELECT id FROM ga_sales.items')=='42' and gauss('SELECT count(*) FROM ga_sales.duplicates')=='1',
+            require(lambda:gauss_item(42) and gauss('SELECT count(*) FROM ga_sales.duplicates')=='1',
                     'openGauss receives the key update and one duplicate deletion')
             snapshots=gauss('SELECT snapshot_id FROM ga_meta.rm3_sink_table ORDER BY table_id')
             slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             compose('kill','-s','SIGKILL','runner')
-            sql('source',"UPDATE billing.ledger SET label='after restart'")
+            if args.gauss_mode=='PG':
+                sql('source',"UPDATE billing.ledger SET label=''")
+                offline_query="SELECT label IS NOT NULL AND octet_length(label)=0 FROM ga_billing.ledger"
+                expected_value='t'
+            else:
+                sql('source',"UPDATE billing.ledger SET label='after restart'")
+                offline_query='SELECT label FROM ga_billing.ledger'
+                expected_value='after restart'
             compose('up','-d','runner')
-            require(lambda:gauss('SELECT label FROM ga_billing.ledger')=='after restart' and equal(),
+            require(lambda:gauss(offline_query)==expected_value and equal(),
                     'openGauss receives offline WAL work')
+            if args.gauss_mode=='PG':
+                passed('openGauss PG mode preserves a non-NULL empty string during original-slot catch-up')
             assert gauss(catalog_sql)==catalog and gauss('SELECT snapshot_id FROM ga_meta.rm3_sink_table ORDER BY table_id')==snapshots
             assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
             passed('PostgreSQL and openGauss retain the original index definitions and snapshots through Worker restart')
+            if args.gauss_mode=='B':
+                checkpoint=gauss('SELECT stream_seq FROM ga_meta.rm3_sink_job')
+                compose('kill','-s','SIGKILL','runner')
+                gauss('CREATE UNIQUE INDEX fixture_manual_unique ON ga_billing.ledger(label)')
+                sql('source',"UPDATE billing.ledger SET label='reject index drift'")
+                compose('up','-d','runner')
+
+                def blocked_unique():
+                    subscriptions=task()['status'].get('subscriptions',[])
+                    destination=next((sub for sub in subscriptions if sub['id']=='gauss'),{})
+                    return destination.get('state')=='PAUSED' and destination.get('errorCode')=='EXISTING_UNIQUE_REQUIRES_PLAN'
+
+                require(blocked_unique,'openGauss B mode detects an unreviewed existing UNIQUE after restart')
+                require(lambda:sql('target','SELECT label FROM copy_billing.ledger')=='reject index drift',
+                        'PostgreSQL sibling advances during pending openGauss index review')
+                assert gauss('SELECT stream_seq FROM ga_meta.rm3_sink_job')==checkpoint
+                assert gauss('SELECT label FROM ga_billing.ledger')==expected_value
+                assert any(line.endswith('|fixture_manual_unique|f|t') for line in gauss(catalog_sql).splitlines())
+                passed('openGauss B mode refuses unreviewed target UNIQUE and preserves the original receipt')
             report['status']='PASS'
             raise SystemExit(0)
         if args.dm:
@@ -1071,39 +1737,44 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             report['status']='PASS'
             raise SystemExit(0)
 
-        if args.kingbase:
-            expected={'pg','kingbase'}
+        if args.kingbase or args.gbase8c:
+            if args.gbase8c:
+                query,name,namespace,expected=gbase8c,'GBase 8c','gb',{'pg','gbase8c'}
+            else:
+                query,name,namespace,expected=kingbase,'Kingbase','kb',{'pg','kingbase'}
 
             def native_rows(key, hexadecimal, duplicates, label):
-                return (kingbase("SELECT id,amount::text,payload->>'n',encode(data,'hex') FROM kb_sales.items")
+                return (query(f"SELECT id,amount::text,payload->>'n',encode(data,'hex') FROM {namespace}_sales.items")
                         ==f'{key}|123456789012.1234|18446744073709551615|{hexadecimal}'
-                        and kingbase('SELECT count(*) FROM kb_sales.duplicates')==str(duplicates)
-                        and kingbase('SELECT label FROM kb_billing.ledger')==label)
+                        and query(f'SELECT count(*) FROM {namespace}_sales.duplicates')==str(duplicates)
+                        and query(f'SELECT label FROM {namespace}_billing.ledger')==label)
 
-            require(lambda:native_rows(1,'001aff',2,'before'),'Kingbase exact snapshot',120)
-            original=kingbase("SELECT snapshot_id FROM kb_meta.rm3_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id")
-            assert len(original.splitlines())==3
-            passed('Kingbase preserves PostgreSQL JSON numbers, bytea, exact decimals and keyless multiplicity')
+            require(lambda:native_rows(1,'001aff',2,'before'),f'{name} exact snapshot',120)
+            snapshot_query=(f"SELECT snapshot_id FROM {namespace}_meta.rm3_sink_table "
+                             "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
+            original=require(lambda:ids if len((ids:=query(snapshot_query)).splitlines())==3 else None,
+                             f'all {name} snapshots complete')
+            passed(f'{name} preserves PostgreSQL JSON numbers, bytea, exact decimals and keyless multiplicity')
             sql('source',"BEGIN; UPDATE sales.items SET id=9,data=decode('baff','hex') WHERE id=1; "
                          "DELETE FROM sales.duplicates WHERE ctid=(SELECT ctid FROM sales.duplicates ORDER BY ctid LIMIT 1); "
                          "UPDATE billing.ledger SET label='online' WHERE id=1; COMMIT")
-            require(lambda:native_rows(9,'baff',1,'online') and equal(),'Kingbase atomic mixed-schema update')
+            require(lambda:native_rows(9,'baff',1,'online') and equal(),f'{name} atomic mixed-schema update')
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=1,'both SQL receipts')
-            passed('Kingbase applies the changed key and removes exactly one keyless row')
+            passed(f'{name} applies the changed key and removes exactly one keyless row')
             slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             compose('kill','-s','SIGKILL','runner')
             sql('source',"UPDATE billing.ledger SET label='offline' WHERE id=1")
             compose('up','-d','runner')
-            require(lambda:native_rows(9,'baff',1,'offline') and equal(),'Kingbase offline WAL restart')
+            require(lambda:native_rows(9,'baff',1,'offline') and equal(),f'{name} offline WAL restart')
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=2,'both restarted SQL receipts')
-            assert original==kingbase("SELECT snapshot_id FROM kb_meta.rm3_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id")
+            assert original==query(snapshot_query)
             assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
-            passed('Kingbase and PostgreSQL keep both original snapshots and the original WAL slot after SIGKILL')
+            passed(f'{name} and PostgreSQL keep both original snapshots and the original WAL slot after SIGKILL')
             report['status']='PASS'
             raise SystemExit(0)
 
-        if args.doris or args.doris_hive:
+        if doris_targets:
             expected={'pg','doris','hive'} if args.doris_hive else {'pg','doris'}
             targets=[(doris,'doris'),(hive,'hive')] if args.doris_hive else [(doris,'doris')]
             profile='Doris and Hive' if args.doris_hive else 'Doris'
@@ -1142,6 +1813,12 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
                     profile+' applies the changed key and exactly one keyless delete',timeout)
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=1,
                     'all target ACKs',timeout)
+            if args.doris_https:
+                logs=compose('logs','--no-color','doris-https').stdout
+                loads=re.findall(r'rivomesh-doris\|(TLSv1\.[23])\|PUT\|/api/[^|]+/_stream_load\|200',logs)
+                assert loads, 'APISIX did not observe successful Stream Load requests over TLS'
+                report['dorisStreamLoadTlsVersions']=sorted(set(loads))
+                passed('APISIX observes successful TLS Stream Load requests for the exact native snapshot and CDC rows')
             passed(profile+' targets apply the same logical transaction with a key change and a single duplicate deletion')
 
             slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
@@ -1155,11 +1832,368 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             passed('PostgreSQL to '+profile+' resumes the original slot and snapshots after forced restart')
+            if args.doris_replicated:
+                metadata='doris_meta.rm3_doris_'+hashlib.sha256(b'postgres_source:doris').hexdigest()[:48]
+                receipt_query=f"SELECT DISTINCT id,hash FROM {metadata} WHERE kind='RECEIPT' ORDER BY id"
+                identities=sorted(doris_nodes())
+                initial_receipts=set(doris(receipt_query).splitlines())
+                assert initial_receipts
+                if args.doris_fe_quorum:
+                    def active_frontend(member):
+                        rows=doris_catalog('SHOW FRONTENDS',frontend=member)
+                        leader=next((row for row in rows if row['Alive']=='true' and row['IsMaster']=='true'),None)
+                        if leader is None or leader['Name'] not in report['dorisFrontendIds']:
+                            return None
+                        return leader
+
+                    original=active_frontend('doris')
+                    assert original and original['Host']==str(subnet.network_address+5)
+                    def route_to(kind, member):
+                        pending=doris_route/('next-'+kind)
+                        pending.write_text(member)
+                        pending.replace(doris_route/kind)
+
+                    prior_cut=latest_fanout_cut(expected)
+                    assert prior_cut
+                    compose('kill','-s','SIGKILL','doris')
+                    sql('source',"UPDATE billing.ledger SET label='doris leader offline' WHERE id=1")
+                    require(equal,'PostgreSQL advances before the stable Doris entry reopens')
+
+                    def doris_subscription():
+                        return next((row for row in task().get('status',{}).get('subscriptions',[])
+                                     if row['id']=='doris'), {})
+
+                    waiting=doris_subscription()
+                    assert int(waiting['acknowledged'])==int(prior_cut['lastSequence'])
+                    assert int(waiting['pendingTransactions'])>0
+
+                    def newly_elected():
+                        leader=active_frontend(doris_frontends[1])
+                        return leader if leader and leader['Name']!=original['Name'] else None
+
+                    leader=require(newly_elected,'Doris elects a different FE majority leader',180)
+                    elected_index=int(ipaddress.ip_address(leader['Host']))-int(subnet.network_address)-5
+                    assert elected_index in (1,2)
+                    doris_frontend=doris_frontends[elected_index]
+                    route_to('frontend',doris_frontend)
+                    require(lambda:warehouse_rows([['9','uv8=']],1,'doris leader offline')
+                            and latest_fanout_cut(expected), 'Doris resumes via the new leader at the same configured entry',180)
+                    assert initial_receipts < set(doris(receipt_query).splitlines())
+                    report['dorisFrontendInitialLeader']=original['Name']
+                    report['dorisFrontendReplacementLeader']=leader['Name']
+                    passed('Doris elects a new FE leader and the same Worker confirms the retained WAL at its unchanged SQL entry')
+
+                    compose('start','doris')
+                    require(lambda:len(rows:=doris_catalog('SHOW FRONTENDS'))==3
+                            and {row['Name'] for row in rows}==set(report['dorisFrontendIds'])
+                            and all(row['Alive']=='true' and row['Join']=='true' for row in rows),
+                            'the stopped original master rejoins on its original FE metadata',180)
+                    sql('source',"UPDATE billing.ledger SET label='original doris frontend restored' WHERE id=1")
+                    require(lambda:warehouse_rows([['9','uv8=']],1,'original doris frontend restored')
+                            and equal() and latest_fanout_cut(expected), 'both targets advance after the original FE returns',180)
+                    assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
+                    assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                    passed('The original FE rejoins with its metadata and both targets keep the original snapshots and logical slot')
+
+                    previous=latest_fanout_cut(expected)
+                    assert previous
+                    receipts=set(doris(receipt_query).splitlines())
+                    compose('kill','-s','SIGKILL',doris_backends[0])
+                    sql('source',"UPDATE billing.ledger SET label='doris writer offline' WHERE id=1")
+                    require(equal,'PostgreSQL advances while the original Doris load entrance has no writer')
+                    waiting=doris_subscription()
+                    assert int(waiting['acknowledged'])==int(previous['lastSequence'])
+                    assert int(waiting['pendingTransactions'])>0
+                    require(lambda:sum(doris_nodes().values())==2,'Doris sees the original load coordinator stopped',120)
+                    route_to('backend',doris_backends[1])
+                    require(lambda:warehouse_rows([['9','uv8=']],1,'doris writer offline')
+                            and latest_fanout_cut(expected), 'same load entry reaches an original available BE',180)
+                    assert receipts < set(doris(receipt_query).splitlines())
+                    compose('start',doris_backends[0])
+                    require(lambda:sorted(nodes:=doris_nodes())==identities and all(nodes.values()),
+                            'the original load coordinator returns on its storage',120)
+                    report['dorisLoadCoordinatorReplacement']=doris_backends[1]
+                    passed('The unchanged Stream Load entrance switches to a surviving BE and confirms the original pending WAL')
+                    report['status']='PASS'
+                    raise SystemExit(0)
+                owned=[table for table in doris('SHOW TABLES FROM doris_meta').splitlines()
+                       if table.startswith(('rm3_doris_','rm3_data_'))]
+                assert len(owned)==4
+
+                def tablets():
+                    result={}
+                    for table in owned:
+                        replicas=doris_catalog('SHOW TABLETS FROM doris_meta.'+table)
+                        if len(replicas)!=3 or sorted(row['BackendId'] for row in replicas)!=identities:
+                            return None
+                        if len({row['Version'] for row in replicas})!=1:
+                            return None
+                        result[table]=sorted((row['TabletId'],row['BackendId']) for row in replicas)
+                    return result
+
+                original_tablets=require(tablets,'three current native copies of every Doris tablet',120)
+                report['dorisTabletIds']=sorted({tablet for replicas in original_tablets.values() for tablet,_ in replicas})
+
+                def doris_delivery():
+                    return next(row for row in task()['status']['subscriptions'] if row['id']=='doris')
+
+                compose('kill','-s','SIGKILL',doris_backends[2])
+                require(lambda:sum(doris_nodes().values())==2,'Doris sees two live original backends',120)
+                sql('source',"UPDATE billing.ledger SET label='two replicas' WHERE id=1")
+                require(lambda:warehouse_rows([['9','uv8=']],1,'two replicas') and equal()
+                        and latest_fanout_cut(expected),'Doris confirms writes with two of three replicas',180)
+                majority_receipts=set(doris(receipt_query).splitlines())
+                assert initial_receipts < majority_receipts
+                passed('Doris confirms the new receipt with a native majority after one BE SIGKILL')
+
+                acknowledged=int(doris_delivery()['acknowledged'])
+                compose('kill','-s','SIGKILL',doris_backends[1])
+                require(lambda:sum(doris_nodes().values())==1,'Doris sees loss of write majority',120)
+                sql('source',"UPDATE billing.ledger SET label='awaiting majority' WHERE id=1")
+                require(equal,'PostgreSQL delivery continues below the Doris replica majority')
+                blocked=require(lambda:row if (row:=doris_delivery())['state']=='PAUSED' else None,
+                                'Doris reports the native load rejection below the replica majority')
+                assert blocked['errorCode']=='DORIS_LOAD_REJECTED' and int(blocked['pendingTransactions'])==1
+                assert int(blocked['acknowledged'])==acknowledged
+                assert set(doris(receipt_query).splitlines())==majority_receipts
+
+                compose('start',doris_backends[1])
+                require(lambda:sum(doris_nodes().values())==2,'Doris marks the original backend alive',120)
+
+                def restored_majority():
+                    row=doris_delivery()
+                    return row if row['state']=='PAUSED' or int(row['acknowledged'])>acknowledged else None
+
+                restored=require(restored_majority,'Doris recovers or exposes the exact paused error generation',180)
+                if restored['state']=='PAUSED':
+                    report['dorisMinorityError']=restored['errorCode']
+                    http(route+'/actions',dict(action='RESUME_TARGET',expectedRevision=task()['revision'],
+                                               subscriptionId='doris',errorCount=restored['errorGeneration']))
+                require(lambda:warehouse_rows([['9','uv8=']],1,'awaiting majority') and latest_fanout_cut(expected),
+                        'Doris catches up the retained WAL once two replicas are available',180)
+                passed('Loss of Doris write majority preserves the native receipt while PostgreSQL continues, then the original majority catches up')
+
+                compose('start',doris_backends[2])
+                require(lambda:sorted(nodes:=doris_nodes())==identities and all(nodes.values()),
+                        'all original Doris backends return',120)
+                require(lambda:tablets()==original_tablets,'all original Doris tablet copies reach the same version',180)
+                assert majority_receipts < set(doris(receipt_query).splitlines())
+                assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
+                passed('Returning the last original Doris backend catches up all original tablet copies and preserves the source slot')
+
+                original_fe=compose('ps','-q','doris').stdout.strip()
+                before_fe=set(doris(receipt_query).splitlines())
+                before_fe_ack=int(doris_delivery()['acknowledged'])
+                assert original_fe and before_fe
+                compose('kill','-s','SIGKILL','doris')
+                sql('source',"UPDATE billing.ledger SET label='doris fe offline' WHERE id=1")
+                require(equal,'PostgreSQL continues without the Doris frontend')
+                waiting=doris_delivery()
+                assert int(waiting['acknowledged'])==before_fe_ack and int(waiting['pendingTransactions'])>0
+
+                compose('up','-d','--no-deps','--force-recreate','doris')
+                replacement_fe=compose('ps','-q','doris').stdout.strip()
+                assert replacement_fe and replacement_fe!=original_fe
+                require(lambda:doris('SELECT 1')=='1','replacement opens the original FE catalog',180)
+                require(lambda:sorted(nodes:=doris_nodes())==identities and all(nodes.values()),
+                        'replacement FE reaches the original backends',180)
+                require(lambda:warehouse_rows([['9','uv8=']],1,'doris fe offline') and latest_fanout_cut(expected),
+                        'Doris catches up automatically from the original frontend metadata',180)
+                assert before_fe < set(doris(receipt_query).splitlines())
+                require(lambda:tablets()==original_tablets,'original tablets converge after frontend replacement',180)
+                assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report['dorisFrontendMode']='single-active replacement on the original metadata volume'
+                passed('Replacing the stopped Doris frontend on its original metadata retains native receipts and catches up automatically')
+
             report['status']='PASS'
             raise SystemExit(0)
 
+        if args.kafka or args.jetstream or args.classic or args.pulsar or args.artemis or args.rocketmq:
+            if args.kafka:
+                broker, name, observe = 'kafka','Kafka',kafka_events
+            elif args.jetstream:
+                broker, name, observe = 'jetstream','JetStream',jetstream_events
+            elif args.classic:
+                broker, name, observe = 'classic','ActiveMQ Classic',classic_events
+            elif args.pulsar:
+                broker, name, observe = 'pulsar','Pulsar',pulsar_events
+            elif args.artemis:
+                broker, name, observe = 'artemis','Artemis',artemis_events
+            else:
+                broker, name, observe = 'rocketmq','RocketMQ',rocket_events
+            expected={'pg',broker}
+            def complete_snapshots():
+                if not latest_fanout_cut(expected):
+                    return None
+                events=observe()
+                return events if sum(event['kind']=='SNAPSHOT_END' for _,event in events)==3 else None
+
+            before=require(complete_snapshots,f'PostgreSQL and {name} snapshots drain')
+            schemas={event['tableId']:event['schema'] for _,event in before if event['kind']=='SCHEMA'}
+            assert set(schema['name'] for schema in schemas.values())=={'items','duplicates','ledger'}
+            assert all(schema['sourceEngine']=='POSTGRESQL' for schema in schemas.values())
+            snapshots={event['snapshotId'] for _,event in before if event['kind']=='SNAPSHOT_END'}
+            assert len(snapshots)==3
+            rows={schema['name']:[event for _,event in before
+                                  if event['kind']=='SNAPSHOT_ROW' and event['tableId']==table]
+                  for table,schema in schemas.items()}
+            assert [len(rows[name]) for name in ('items','duplicates','ledger')]==[1,2,1]
+            item=rows['items'][0]['change']['after']
+            assert item[1]['value']=='123456789012.1234'
+            assert json.loads(item[3]['value'])=={'n':18446744073709551615} and item[4]['value']=='ABr/'
+            duplicates=[event['change'] for event in rows['duplicates']]
+            assert duplicates[0]['after']==duplicates[1]['after']
+            assert duplicates[0]['rowId']!=duplicates[1]['rowId']
+            passed(f'{name} retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows')
+
+            sql('source',"BEGIN; UPDATE sales.items SET id=9, data=decode('baff','hex') WHERE id=1; "
+                         "DELETE FROM sales.duplicates WHERE ctid=(SELECT ctid FROM sales.duplicates ORDER BY ctid LIMIT 1); "
+                         "UPDATE billing.ledger SET label='online' WHERE id=1; COMMIT")
+            require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=1 and equal(),
+                    f'{name} and PostgreSQL acknowledge the mixed-schema transaction')
+            online=observe()
+            assert online[:len(before)]==before
+            commits=[event for _,event in online[len(before):] if event['kind']=='COMMIT']
+            assert len(commits)==2 and len({event['transactionId'] for event in commits})==1
+            assert {event['namespace'] for event in commits}=={'sales_events','billing_events'}
+            assert all(event['totalChanges']==3 and event['position']['sourceType']=='POSTGRESQL'
+                       and event['position']['payload']['lsn'] for event in commits)
+            changes=[event['change'] for _,event in online[len(before):] if event['kind']=='ROW']
+            assert len(changes)==3
+            assert sum(change['operation']=='DELETE' for change in changes)==1
+            assert any(change.get('before') and change.get('after') and change['before'][0]['value']=='1'
+                       and change['after'][0]['value']=='9' for change in changes)
+            passed(f'{name} preserves the original LSN and groups all three changes of the two-schema commit')
+
+            slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
+            assert slot
+            compose('kill','-s','SIGKILL','runner')
+            sql('source',"UPDATE billing.ledger SET label='offline' WHERE id=1")
+            compose('up','-d','runner')
+            require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=2 and equal(),
+                    'both destinations acknowledge offline WAL after restart')
+            recovered=observe()
+            assert recovered[:len(online)]==online
+            assert len([event for _,event in recovered[len(online):] if event['kind']=='COMMIT'])==2
+            assert {event['snapshotId'] for _,event in recovered if event['kind']=='SNAPSHOT_END'}==snapshots
+            assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            passed(f'Offline WAL resumes from the original slot with unchanged {name} positions and snapshot identifiers')
+
+            def assert_continuation(prior, observed, expected_label):
+                added=observed[len(prior):]
+                assert observed[:len(prior)]==prior
+                changes=[event['change'] for _,event in added if event['kind']=='ROW']
+                assert len(changes)==1 and changes[0]['after'][1]['value']==expected_label
+                assert len([event for _,event in added if event['kind']=='COMMIT'])==2
+
+            if args.jetstream:
+                original_leader=jetstream_inspect('leader')
+                assert original_leader in jetstream_members
+                compose('kill','-s','SIGKILL',original_leader)
+                sql('source',"UPDATE billing.ledger SET label='leader offline' WHERE id=1")
+                require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=3 and equal(),
+                        'both destinations acknowledge WAL after JetStream leader loss')
+                replacement_leader=jetstream_inspect('leader')
+                assert replacement_leader in set(jetstream_members)-{original_leader}
+                re_elected=observe()
+                assert_continuation(recovered,re_elected,'leader offline')
+                recovered=re_elected
+                stop_member=next(member for member in jetstream_members
+                                 if member not in (original_leader,replacement_leader))
+                passed('JetStream elects a new leader after SIGKILL and preserves earlier PostgreSQL events')
+
+            if args.pulsar_topic_loss:
+                def pulsar_subscription():
+                    return next(item for item in task()['status']['subscriptions'] if item['id']=='pulsar')
+
+                durable_ack=int(pulsar_subscription()['acknowledged'])
+                assert pulsar_inspect('exists')=='true'
+                pulsar_inspect('delete')
+                sql('source',"UPDATE billing.ledger SET label='pulsar topic deleted' WHERE id=1")
+                require(equal,'PostgreSQL applies WAL when the original Pulsar topic is deleted')
+
+                def pulsar_blocked():
+                    current=pulsar_subscription()
+                    if current.get('state')=='PAUSED' and current.get('errorCode') in (
+                            'PULSAR_RECOVERY_PUBLICATION_UNCERTAIN','MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED'):
+                        return current
+                    return None
+
+                blocked=require(pulsar_blocked,'Pulsar refuses to publish without its initialized topic')
+                assert int(blocked['acknowledged'])==durable_ack and int(blocked['pendingTransactions'])>0
+                compose('kill','-s','SIGKILL','runner')
+                compose('up','-d','runner')
+                sql('source',"UPDATE billing.ledger SET label='after blocked pulsar restart' WHERE id=1")
+                require(equal,'PostgreSQL continues from its original slot after Worker restart')
+                repeated=require(pulsar_blocked,'Pulsar preserves the stopped cut after Worker restart')
+                assert int(repeated['acknowledged'])==durable_ack and int(repeated['pendingTransactions'])>0
+                assert repeated['errorGeneration']==blocked['errorGeneration']
+                assert pulsar_inspect('exists')=='false'
+                assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report['pulsarPreservedAcknowledgement']=durable_ack
+                report['pulsarLostTerminalPosition']=recovered[-1][0]
+                passed('Deleting the initialized Pulsar topic fences its original cut across Worker restart while PostgreSQL keeps applying WAL')
+                report['status']='PASS'
+                raise SystemExit(0)
+
+            acknowledged={item['id']:int(item['acknowledged']) for item in task()['status']['subscriptions']}
+            if args.classic or args.pulsar or args.artemis or args.rocketmq:
+                compose('kill','-s','SIGKILL',broker)
+            else:
+                compose('stop',stop_member if args.jetstream else broker)
+            sql('source',"UPDATE billing.ledger SET label='broker offline' WHERE id=1")
+            require(equal,f'PostgreSQL continues during the {name} outage')
+            stalled={item['id']:item for item in task()['status']['subscriptions']}
+            assert int(stalled[broker]['acknowledged'])==acknowledged[broker]
+            assert int(stalled[broker]['pendingTransactions'])>0
+            compose('start',original_leader if args.jetstream else broker)
+            require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>acknowledged[broker],
+                    f'{name} acknowledges the outage transaction after recovery')
+            resumed=observe()
+            assert_continuation(recovered,resumed,'broker offline')
+            assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
+            passed(f'PostgreSQL progresses while {name} is offline and {name} resumes from its retained broker log')
+            if args.jetstream:
+                def jetstream_subscription():
+                    return next((item for item in task().get('status',{}).get('subscriptions',[])
+                                 if item['id']=='jetstream'), {})
+
+                durable_ack=int(jetstream_subscription()['acknowledged'])
+                last_sequence=int(jetstream_inspect('last-sequence'))
+                assert last_sequence==resumed[-1][0]
+                assert int(jetstream_inspect('delete-last'))==last_sequence
+                sql('source',"UPDATE billing.ledger SET label='jetstream receipt deleted' WHERE id=1")
+                require(equal,'PostgreSQL consumes the retained WAL after the JetStream receipt is deleted')
+
+                def same_blocked_receipt():
+                    current=jetstream_subscription()
+                    return current if current.get('state')=='PAUSED' and current.get('errorCode')=='JETSTREAM_PRECEDING_RECEIPT_LOST' else None
+
+                blocked=require(same_blocked_receipt,'JetStream refuses publication without the preceding message')
+                assert int(blocked['acknowledged'])==durable_ack and int(blocked['pendingTransactions'])>0
+                assert int(jetstream_inspect('last-sequence'))==last_sequence
+                compose('kill','-s','SIGKILL','runner')
+                compose('up','-d','runner')
+                sql('source',"UPDATE billing.ledger SET label='after blocked JetStream restart' WHERE id=1")
+                require(equal,'PostgreSQL continues from its original cut after the Worker restarts')
+                repeated=require(same_blocked_receipt,'JetStream retains its blocked receipt after Worker restart')
+                assert int(repeated['acknowledged'])==durable_ack and int(repeated['pendingTransactions'])>0
+                assert repeated['errorGeneration']==blocked['errorGeneration']
+                assert int(jetstream_inspect('last-sequence'))==last_sequence
+                assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report['jetstreamLostSequence']=last_sequence
+                report['jetstreamPreservedAcknowledgement']=durable_ack
+                passed('JetStream preserves the original cut across deletion of a confirmed message and Worker restart while SQL advances')
+
+            report['status']='PASS'
+            raise SystemExit(0)
         if args.redis_clickhouse:
-            require(latest_fanout_cut, 'PostgreSQL, Redis and ClickHouse snapshots drain')
+            require(lambda:(cut:=latest_fanout_cut()) and cut.get('phase')=='STREAMING',
+                    'PostgreSQL, Redis and ClickHouse snapshots drain')
             require(lambda: clickhouse('SELECT count() FROM ch_sales.duplicates') == '2',
                     'ClickHouse keeps both identical keyless occurrences')
             assert clickhouse('SELECT id,toString(amount),hex(data) FROM ch_sales.items') == '1\t123456789012.1234\t001AFF'
@@ -1194,7 +2228,8 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             compose('up','-d','runner')
             require(lambda: clickhouse("SELECT label FROM ch_billing.ledger") == 'offline' and equal(),
                     'restarted Worker delivers the offline PostgreSQL transaction')
-            require(lambda: (status := latest_fanout_cut()) and int(status['lastSequence']) >= 2, 'three recovered receipts')
+            committed_status=require(lambda: (status := latest_fanout_cut()) and int(status['lastSequence']) >= 2
+                                     and status, 'three recovered receipts')
             recovered = redis_events()
             assert recovered[:len(online)] == online
             assert {event['snapshotId'] for _,event in recovered if event['kind'] == 'SNAPSHOT_END'} == baseline_ids
@@ -1203,6 +2238,148 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id') == snapshot_ids
             assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
             passed('Original WAL slot, Redis stream offsets and SQL snapshots survive an abrupt Worker restart')
+            if args.clickhouse_keeper:
+                first, second, third=clickhouse_keeper_fixture.REPLICAS
+                metadata='rm3_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
+                uuid_query=f"SELECT toString(uuid) FROM system.tables WHERE database='ch_meta' AND name='{metadata}'"
+                receipt_query=(f"SELECT DISTINCT id,hash FROM ch_meta.{metadata} WHERE kind='RECEIPT' ORDER BY id "
+                               "SETTINGS select_sequential_consistency=1")
+                original_uuid=clickhouse(uuid_query)
+                original_receipts=set(clickhouse(receipt_query).splitlines())
+                assert original_uuid and original_receipts
+
+                def same_native_cut(member, receipts):
+                    return clickhouse(uuid_query,member)==original_uuid and receipts <= set(clickhouse(receipt_query,member).splitlines())
+
+                for member in (second,third):
+                    require(lambda:same_native_cut(member,original_receipts),'replica sees original UUID and exact receipt rows')
+                    assert clickhouse('SELECT id,hex(data) FROM ch_sales.items',member)=='9\tBAFF'
+                passed('Three independent data volumes retain the same native table UUID, receipt rows and WAL materialization')
+
+                def subscription():
+                    return next((item for item in task().get('status',{}).get('subscriptions',[])
+                                 if item['id']=='clickhouse'),{})
+
+                def hold_after_loss(label, expected):
+                    sql('source',f"UPDATE billing.ledger SET label='{label}' WHERE id=1")
+                    require(equal,'PostgreSQL continues while ClickHouse cannot confirm')
+                    require(lambda: (current:=subscription()) and int(current['acknowledged'])==expected
+                            and int(current['pendingTransactions'])>0,'ClickHouse retains the previous acknowledgement')
+
+                def catch_up(label):
+                    return clickhouse('SELECT label FROM ch_billing.ledger')==label and latest_fanout_cut()
+
+                last=int(subscription()['acknowledged'])
+                compose('kill','-s','SIGKILL',first)
+                hold_after_loss('data replica replacement',last)
+                clickhouse_keeper_fixture.route(clickhouse_entry,second)
+                clickhouse_node=second
+                require(lambda:catch_up('data replica replacement'),'original replica catches up via stable HTTP entry',150)
+                assert same_native_cut(second,original_receipts)
+                passed('The same Worker resumes from the prior quorum receipt on another ClickHouse server and disk')
+
+                last=int(subscription()['acknowledged'])
+                receipts_after_move=set(clickhouse(receipt_query).splitlines())
+                compose('kill','-s','SIGKILL',third)
+                require(lambda:clickhouse(f"SELECT active_replicas FROM system.replicas WHERE database='ch_meta' AND table='{metadata}'")=='1',
+                        'Keeper recognizes both stopped data replicas',90)
+                hold_after_loss('data majority lost',last)
+                require(lambda:subscription().get('errorCode') in ('CLICKHOUSE_KEEPER_REPLICA_UNAVAILABLE','CLICKHOUSE_SERVER_285'),
+                        'ClickHouse explicitly refuses confirmation without the data quorum',90)
+                assert int(subscription()['acknowledged'])==last and set(clickhouse(receipt_query).splitlines())==receipts_after_move
+                compose('start',first)
+                require(lambda:catch_up('data majority lost'),'data majority restoration replays the pending WAL',150)
+                passed('Losing the data majority preserves prior receipts and restoration on original volumes resumes automatically')
+
+                last=int(subscription()['acknowledged'])
+                keeper_a,keeper_b,keeper_c=clickhouse_keeper_fixture.KEEPERS
+                compose('kill','-s','SIGKILL',keeper_b,keeper_c)
+                hold_after_loss('keeper majority lost',last)
+                require(lambda:subscription().get('errorCode') in ('CLICKHOUSE_KEEPER_REPLICA_UNAVAILABLE',
+                        'CLICKHOUSE_SERVER_242','CLICKHOUSE_SERVER_999','CLICKHOUSE_CONNECTION_RETRY'),
+                        'ClickHouse reports an unavailable Keeper majority',90)
+                assert int(subscription()['acknowledged'])==last
+                compose('start',keeper_b)
+                require(lambda:catch_up('keeper majority lost'),'Keeper majority restored on original storage',150)
+                assert int(subscription()['acknowledged'])>last
+                compose('start',keeper_c,third)
+                latest_receipts=set(clickhouse(receipt_query).splitlines())
+                require(lambda:same_native_cut(third,latest_receipts),'returning data replica sees all durable receipts',120)
+                assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report['clickhouseMetadataUuid']=original_uuid
+                report['clickhouseOriginalReceiptCount']=len(original_receipts)
+                report['clickhouseFinalReceiptCount']=len(latest_receipts)
+                passed('Losing Keeper majority isolates ClickHouse delivery and original Keeper volumes restore the previous cut')
+            if args.clickhouse_shared_store:
+                metadata='rm3_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
+                uuid_query=f"SELECT toString(uuid) FROM system.tables WHERE database='ch_meta' AND name='{metadata}'"
+                receipt_query=(f"SELECT DISTINCT id,hash FROM ch_meta.{metadata} WHERE kind='RECEIPT' ORDER BY id")
+                original_uuid=clickhouse(uuid_query)
+                original_receipts=set(clickhouse(receipt_query).splitlines())
+                assert original_uuid and original_receipts
+                prior=compose('ps','-q','clickhouse').stdout.strip()
+                last_ack=int(next(item['acknowledged'] for item in task()['status']['subscriptions']
+                                  if item['id']=='clickhouse'))
+                compose('kill','-s','SIGKILL','clickhouse')
+                assert not compose('ps','-q','--status','running','clickhouse').stdout.strip()
+                sql('source',"UPDATE billing.ledger SET label='shared-store takeover' WHERE id=1")
+                require(equal,'PostgreSQL progresses without a ClickHouse server')
+                stopped=next(item for item in task()['status']['subscriptions'] if item['id']=='clickhouse')
+                assert int(stopped['acknowledged'])==last_ack and int(stopped['pendingTransactions'])>0
+                compose('up','-d','clickhouse_standby')
+                clickhouse_node='clickhouse_standby'
+                replacement=compose('ps','-q',clickhouse_node).stdout.strip()
+                assert replacement and replacement!=prior
+                require(lambda:clickhouse(uuid_query)==original_uuid,'replacement reopens original ClickHouse metadata UUID',120)
+                require(lambda:clickhouse("SELECT label FROM ch_billing.ledger")=='shared-store takeover'
+                        and latest_fanout_cut(), 'the same writer route catches up to the replacement ClickHouse server',120)
+                assert original_receipts < set(clickhouse(receipt_query).splitlines())
+                after_takeover=redis_events()
+                assert after_takeover[:len(recovered)]==recovered
+                assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report['clickhouseMetadataUuid']=original_uuid
+                report['clickhouseOriginalReceiptCount']=len(original_receipts)
+                passed('The single-active ClickHouse replacement on original storage preserves UUID, receipts and snapshots and catches up')
+            elif not args.clickhouse_keeper:
+                last_id,last_event=recovered[-1]
+                assert last_event['kind']=='COMMIT'
+                prior_ack=int(committed_status['lastSequence'])
+                assert int(last_event['sequence'])==prior_ack
+                removed=compose('exec','-T','redis','redis-cli','--raw','-n','2',
+                                'XDEL','RM_PG_PARITY',last_id).stdout.strip()
+                assert removed=='1'
+                remaining=recovered[:-1]
+                assert redis_events()==remaining
+
+                def redis_paused():
+                    return next((item for item in task()['status']['subscriptions']
+                                 if item['id']=='redis' and item['state']=='PAUSED'
+                                 and item['errorCode']=='REDIS_PRECEDING_RECEIPT_LOST'),None)
+
+                def siblings_delivered(label):
+                    return sql('target','SELECT label FROM copy_billing.ledger')==label \
+                        and clickhouse('SELECT label FROM ch_billing.ledger')==label
+
+                sql('source',"UPDATE billing.ledger SET label='redis predecessor removed' WHERE id=1")
+                require(lambda:siblings_delivered('redis predecessor removed'),'PostgreSQL and ClickHouse continue after Redis loses its predecessor')
+                paused=require(redis_paused,'Redis refuses publication after losing its confirmed COMMIT')
+                assert int(paused['acknowledged'])==prior_ack and int(paused['pendingTransactions'])>0
+                assert redis_events()==remaining
+                compose('kill','-s','SIGKILL','runner')
+                compose('up','-d','runner')
+                sql('source',"UPDATE billing.ledger SET label='after Redis pause restart' WHERE id=1")
+                require(lambda:siblings_delivered('after Redis pause restart'),'Both siblings continue after Worker restart')
+                restored=require(redis_paused,'Redis pause survives Worker restart')
+                assert restored['errorGeneration']==paused['errorGeneration']
+                assert int(restored['acknowledged'])==prior_ack and int(restored['pendingTransactions'])>=2
+                assert redis_events()==remaining
+                assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                report.update(redisDeletedPrecedingId=last_id,redisPreservedAcknowledgement=prior_ack,
+                              redisPreservedErrorGeneration=paused['errorGeneration'])
+                passed('Redis preserves its acknowledgement, error generation and stream history while PostgreSQL and ClickHouse advance across Worker restart')
             report['status'] = 'PASS'
             raise SystemExit(0)
         if dual_targets:
@@ -1218,7 +2395,8 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             predecessor=require(bytea_receipt,'exact preceding source and target receipts')
             passed('TRUNCATE on an unpublished table leaves both destinations receiving published commits')
             sql('source',"BEGIN; INSERT INTO billing.ledger VALUES(2,'before truncate'); "
-                         "TRUNCATE sales.items,sales.duplicates; INSERT INTO billing.ledger VALUES(3,'after truncate'); COMMIT")
+                         "TRUNCATE sales.items,sales.duplicates RESTART IDENTITY CASCADE; "
+                         "INSERT INTO billing.ledger VALUES(3,'after truncate'); COMMIT")
 
             def stopped_at_truncate():
                 status=task()['status']
@@ -1236,15 +2414,80 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             assert review['phase']=='DDL' and set(review['affectedSubscriptions'])=={'pg','mysql'}
             assert review['actions']==['PRESERVE_SOURCE_LOGS','REVIEW_NEW_BASELINE']
             assert review['schemaDrift']['state']=='NO_VISIBLE_CHANGE'
+            blocked=review['blockedTruncateEvent']
+            assert blocked['state']=='OBSERVED' and blocked['protocol']=='PGOUTPUT_V1_TRUNCATE'
+            event=blocked['event']
+            assert event['checkpointSha256']==review['checkpointHash']
+            lsn=lambda value:int(value.split('/')[0],16)<<32|int(value.split('/')[1],16)
+            assert lsn(event['transactionFinalLsn'])>lsn(predecessor['lsn'])
+            assert event['cascade'] and event['restartIdentity']
+            assert sorted(event['relations'],key=lambda relation:relation['recordedRelation'])==[
+                {'relationOid':int(sql('source',f"SELECT 'sales.{name}'::regclass::oid")),
+                 'recordedNamespace':'sales','recordedRelation':name}
+                for name in ('duplicates','items')]
+            catalog=review['blockedTruncateCatalog']
+            assert catalog['scope']=='CURRENT_POSTGRESQL_PUBLICATION' and catalog['state']=='CHECKED'
+            original_oids={relation['recordedRelation']:relation['relationOid'] for relation in event['relations']}
+            assert {(entry['currentRelation'],entry['relationOid'],entry['state']) for entry in catalog['relations']}=={
+                (name,oid,'MATCH') for name,oid in original_oids.items()}
+            report['blockedTruncateEvent']=blocked
             passed('A published multi-table TRUNCATE retains the original LSN and both original receipts with no partial inserts')
+            passed('The native TRUNCATE message retains both relation OIDs, CASCADE, RESTART IDENTITY and the original LSN binding')
+            sql('source','ALTER TABLE sales.items RENAME TO items_after_truncate; '
+                         'ALTER PUBLICATION rivomesh_test DROP TABLE sales.duplicates')
+            changed_catalog=http(route+'/capture-recovery')
+            assert changed_catalog['blockedTruncateEvent']==blocked
+            assert changed_catalog['checkpointHash']==review['checkpointHash']
+            current={entry['relationOid']:entry for entry in changed_catalog['blockedTruncateCatalog']['relations']}
+            assert current[original_oids['items']]==dict(state='RELATION_RENAMED',relationOid=original_oids['items'],
+                currentRelationOid=original_oids['items'],currentNamespace='sales',currentRelation='items_after_truncate')
+            assert current[original_oids['duplicates']]==dict(state='RELATION_NOT_PUBLISHED',relationOid=original_oids['duplicates'])
+            report['changedTruncateCatalog']=changed_catalog['blockedTruncateCatalog']
+            assert bytea_receipt()==predecessor
+            sql('source','ALTER TABLE sales.items_after_truncate RENAME TO items; '
+                         'ALTER PUBLICATION rivomesh_test ADD TABLE sales.duplicates')
+            passed('Current publication distinguishes the renamed OID and removed relation while native evidence and target cuts remain unchanged')
             compose('kill','-s','SIGKILL','runner')
             compose('up','-d','runner')
             require(stopped_at_truncate,'restart retains the original error and source position')
-            assert http(route+'/capture-recovery')['checkpointHash']==review['checkpointHash']
+            restored=http(route+'/capture-recovery')
+            assert restored['checkpointHash']==review['checkpointHash']
+            assert restored['blockedTruncateEvent']==blocked
             assert bytea_receipt()==predecessor
             assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
             assert mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==mysql_snapshots
             passed('Worker restart retains the paused DDL evidence and the same snapshot generations')
+
+            compose('kill','-s','SIGKILL','runner')
+            journal=home/'platform/journals/postgres_source/rivomesh.mv.db'
+            assert journal.is_file() and not journal.is_symlink()
+            backup=home/'blocked-journal.backup'
+            shutil.copy2(journal,backup)
+            jdbc_path='/fixture/'+journal.relative_to(home).as_posix().removesuffix('.mv.db')
+            corrupt="UPDATE \"rivomesh_v3\".\"rm3_postgres_truncate_failure\" SET payload_hash=REPEAT('0',64)"
+            changed=compose('run','--rm','--no-deps','--entrypoint','java','runner',
+                '-cp','/app/rivomesh.jar','org.h2.tools.Shell','-url',f'jdbc:h2:file:{jdbc_path};IFEXISTS=TRUE',
+                '-user','','-password','','-sql',corrupt)
+            assert '(Update count: 1' in changed.stdout,changed.stdout
+            compose('up','-d','runner')
+            require(stopped_at_truncate,'corrupt evidence retains the paused pipeline state')
+            unhealthy=http(route+'/capture-recovery')
+            assert unhealthy['blockedTruncateEvent']=={
+                'state':'UNAVAILABLE','code':'POSTGRESQL_TRUNCATE_EVIDENCE_INVALID'}
+            assert 'blockedTruncateCatalog' not in unhealthy
+            assert unhealthy['checkpointHash']==review['checkpointHash'] and bytea_receipt()==predecessor
+            passed('A changed LOCAL evidence hash is rejected while the original capture cut and target receipts remain intact')
+
+            compose('kill','-s','SIGKILL','runner')
+            shutil.copy2(backup,journal)
+            compose('up','-d','runner')
+            require(stopped_at_truncate,'the stopped journal backup restores the original failure')
+            restored=http(route+'/capture-recovery')
+            assert restored['blockedTruncateEvent']==blocked and restored['checkpointHash']==review['checkpointHash']
+            assert restored['errorGeneration']==review['errorGeneration'] and bytea_receipt()==predecessor
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            assert mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==mysql_snapshots
+            passed('Restoring the stopped LOCAL journal preserves the original TRUNCATE evidence, failure generation and target snapshots')
             assert hashlib.sha256(artifact.read_bytes()).hexdigest()==digest
             report['status']='PASS'
             raise SystemExit(0)
@@ -1868,33 +3111,55 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             assert sql('target',"SELECT label FROM copy_billing.ledger WHERE id=1")=='promoted commit'
             passed('Routing back to the old primary after promotion is refused and preserves the durable new-timeline checkpoint')
         elif not dual_targets and not args.ddl_review:
-            require(lambda:sql('source',"SELECT active FROM pg_replication_slots WHERE slot_name='"+slot+"'")=='f','old slot disconnected')
-            sql('source',"SELECT pg_drop_replication_slot('"+slot+"')")
+            slot_predicate=" FROM pg_replication_slots WHERE slot_name='"+slot+"'"
+            require(lambda:sql('source','SELECT active'+slot_predicate)=='f','old slot disconnected')
+            original_receipt=sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job')
+            if args.lose_wal:
+                sql('source',"ALTER SYSTEM SET max_slot_wal_keep_size = '0'")
+                assert sql('source','SELECT pg_reload_conf()')=='t'
+                require(lambda:sql('source','SHOW max_slot_wal_keep_size')=='0','bounded retention takes effect')
+                sql('source',"UPDATE billing.ledger SET label='unavailable WAL' WHERE id=1")
+                native_slot='SELECT wal_status,invalidation_reason'+slot_predicate
+                for _ in range(4):
+                    sql('source',"SELECT pg_logical_emit_message(false,'fixture-retention',repeat('r',1048576))")
+                    sql('source','SELECT pg_switch_wal()')
+                    sql('source','CHECKPOINT')
+                    if sql('source',native_slot)=='lost|wal_removed':
+                        break
+                assert sql('source',native_slot)=='lost|wal_removed'
+                report['nativeSlotState']='lost|wal_removed'
+                passed('Native checkpoint retention removes required WAL while the original logical slot remains visible')
+            else:
+                sql('source',"SELECT pg_drop_replication_slot('"+slot+"')")
+                native_slot='SELECT COUNT(*)'+slot_predicate
+            expected_slot='lost|wal_removed' if args.lose_wal else '0'
             compose('up','-d','runner')
 
-            def missing_slot_fault():
+            def unavailable_wal():
                 status=task()['status']
                 return status if status.get('error_code')=='POSTGRESQL_REQUIRED_WAL_UNAVAILABLE' and status.get('run_state')=='ERROR' else None
 
-            missing=require(missing_slot_fault,'lost slot fails closed')
-            assert missing['capture_lsn']==durable
-            assert sql('source',"SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name='"+slot+"'")=='0'
-            passed('The missing slot is refused and the last durable LSN remains available')
+            refused=require(unavailable_wal,'unavailable WAL fails closed')
+            assert refused['capture_lsn']==durable and sql('source',native_slot)==expected_slot
+            assert sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job')==original_receipt
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            passed('The lost WAL is refused at the original LSN' if args.lose_wal else
+                   'The missing slot is refused and the last durable LSN remains available')
             recovery=http(route+'/capture-recovery')
             assert recovery['sourceAdmission']=='POSTGRESQL_REQUIRED_WAL_UNAVAILABLE'
             assert recovery['phase']=='SOURCE_CONNECT' and recovery['scope']=='UNPROVEN_SOURCE_RANGE'
             assert recovery['affectedSubscriptions']==['pg'] and len(recovery['checkpointHash'])==64
             assert recovery['actions']==['PRESERVE_SOURCE_LOGS','RESTORE_LOGS_OR_SELECT_ELIGIBLE_SOURCE','REVIEW_NEW_BASELINE']
-            assert task()['status']['capture_lsn']==durable
-            assert sql('source',"SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name='"+slot+"'")=='0'
-            passed('Capture recovery explains the missing slot and affected subscriptions while retaining the checkpoint')
+            assert task()['status']['capture_lsn']==durable and sql('source',native_slot)==expected_slot
+            passed('Capture recovery explains unavailable WAL and affected subscriptions while retaining the checkpoint' if args.lose_wal else
+                   'Capture recovery explains the missing slot and affected subscriptions while retaining the checkpoint')
         assert hashlib.sha256(artifact.read_bytes()).hexdigest()==digest
         if previous_numeric_jar:
             assert hashlib.sha256(previous_numeric_jar.read_bytes()).hexdigest()==report['previousNumericArtifactSha256']
         report['status']='PASS'
     except Exception as error:
         report['status']='FAIL'
-        if args.doris_hive:
+        if args.doris_hive or args.doris_replicated:
             try:
                 cut=task()['status']
                 report['targetStateAtFailure']={
@@ -1906,14 +3171,30 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
             except (OSError,KeyError,NameError):
                 pass
         log_services=('runner','standby','source') if args.failover else ('runner',)
+        if args.doris_https:
+            log_services+=('doris','doris-https')
+        if args.doris_replicated:
+            log_services+=('doris',*doris_backends)
+        if args.doris_fe_quorum:
+            log_services+=(*doris_frontends[1:],'doris-entry')
+        if args.clickhouse_shared_store:
+            log_services+=('clickhouse','clickhouse_standby')
+        if args.clickhouse_keeper:
+            log_services+=(*clickhouse_keeper_fixture.REPLICAS,*clickhouse_keeper_fixture.KEEPERS,'clickhouse-entry')
+        if args.gauss_indexes:
+            log_services+=('gauss',)
+        if args.pulsar:
+            log_services+=('pulsar',)
         log=compose('logs','--no-color','--tail','80',*log_services,check=False).stdout
         worker_log=home/'platform'/'logs'/'postgres_source.log'
         if worker_log.is_file():
             log+='\n'+'\n'.join(worker_log.read_text(errors='replace').splitlines()[-80:])
         if isinstance(error,subprocess.CalledProcessError):
             log+='\n'+(error.stdout or '')+'\n'+(error.stderr or '')
-        for key in ('RM_PG_PASSWORD','RM_PG_TOKEN','RM_PG_GAUSS_PASSWORD','RM_PG_KINGBASE_PASSWORD','RM_PG_DM_PASSWORD','RM_PG_OB_PASSWORD'):
-            log=log.replace(environment[key],'[REDACTED]')
+        for key in ('RM_PG_PASSWORD','RM_PG_TOKEN','RM_PG_GAUSS_PASSWORD','RM_PG_KINGBASE_PASSWORD','RM_PG_DM_PASSWORD',
+                    'RM_PG_OB_PASSWORD','RM_PG_GBASE_PASSWORD','RM_CLASSIC_ADMIN','RM_CLASSIC_READER','RM_ARTEMIS_PASSWORD'):
+            if environment.get(key):
+                log=log.replace(environment[key],'[REDACTED]')
         (output/'runner-redacted.log').write_text(log)
         raise
     finally:

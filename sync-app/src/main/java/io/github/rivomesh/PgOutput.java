@@ -6,6 +6,8 @@ import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateRecovery;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
 import java.io.ByteArrayOutputStream;
@@ -36,6 +38,7 @@ final class PgOutput {
     static final String VALIDATION_MESSAGE="common-cut-v1";
     private boolean open,transactionalMessage;
     private SourcePosition durablePosition;
+    private PostgresTruncateRecovery.Plan approvedTruncate;
     private long finalLsn,lastCommit,transactionBytes,beginCommitMicros;
 
     PgOutput(PostgresSourcePosition positions,String generation,int maxRows,
@@ -52,6 +55,10 @@ final class PgOutput {
         durablePosition=checkpoint;
     }
 
+    void approveTruncate(PostgresTruncateRecovery.Plan plan){
+        approvedTruncate=plan;
+    }
+
     SourceTransaction accept(ByteBuffer frame)throws Exception{
         SourceTransaction committed=null;
         int message=Byte.toUnsignedInt(frame.get());
@@ -61,7 +68,10 @@ final class PgOutput {
             case 'M':committed=message(frame);break;
             case 'R':relation(frame);break;
             case 'I':case 'U':case 'D':row(frame,message);break;
-            case 'T':throw schemaFailure("POSTGRESQL_TRUNCATE_REQUIRES_PLAN");
+            case 'T':
+                var rejected=blockedTruncate(frame);
+                if(rejected!=null)throw rejected;
+                break;
             default:throw invalid("POSTGRESQL_PGOUTPUT_MESSAGE_UNSUPPORTED");
         }
         if(frame.hasRemaining())throw invalid("POSTGRESQL_PGOUTPUT_MESSAGE_TRAILING_DATA");
@@ -176,6 +186,57 @@ final class PgOutput {
             // A partial descriptor must not replace the durable failure with an invented observation.
         }
         return schemaFailure(PostgresRelationEvidence.FAILURE_CODE);
+    }
+
+    private PipelineFailure blockedTruncate(ByteBuffer frame) {
+        String code=PostgresTruncateEvidence.FAILURE_CODE;
+        if(!open||Long.compareUnsigned(finalLsn,positions.lsn(durablePosition))<=0
+                ||frame.remaining()<Integer.BYTES+1) return schemaFailure(code);
+        int count=frame.getInt();
+        int flags=Byte.toUnsignedInt(frame.get());
+        if(count<1||count>PostgresTruncateEvidence.MAX_RELATIONS||flags>3
+                ||frame.remaining()!=count*Integer.BYTES) return schemaFailure(code);
+        try {
+            var relations=new ArrayList<PostgresTruncateEvidence.Relation>(count);
+            for(int index=0;index<count;index++){
+                int oid=frame.getInt();
+                TableSchema schema=schemas.get(oid);
+                relations.add(new PostgresTruncateEvidence.Relation(Integer.toUnsignedLong(oid),
+                        schema==null?null:schema.database,schema==null?null:schema.name));
+            }
+            var evidence=new PostgresTruncateEvidence(Codec.sha256(Codec.encode(durablePosition)),
+                    PostgresSourcePosition.format(finalLsn),(flags&1)!=0,(flags&2)!=0,relations);
+            if(approvedTruncate!=null&&approvedTruncate.event().equals(evidence)
+                    &&count<=maxRows-changes.size()){
+                var cuts=approvedTruncate.orderedCuts();
+                if(cuts.size()!=count)throw invalid("POSTGRESQL_TRUNCATE_APPROVAL_INVALID");
+                var reviewed=new ArrayList<Change>(count);
+                String digest=approvedTruncate.digest();
+                for(int index=0;index<count;index++){
+                    long relationOid=relations.get(index).relationOid();
+                    var schema=schemas.get((int)relationOid);
+                    var cut=cuts.get(index);
+                    if(schema==null||schema.primaryKey.isEmpty()||relationOid!=cut.relationOid()
+                            ||!schema.id.equals(cut.tableId())||!Codec.sha256(Codec.encode(schema)).equals(cut.schemaSha256()))
+                        return new PostgresTruncateEvidence.Blocked(evidence);
+                    var truncate=new Change();
+                    truncate.tableId=schema.id;
+                    truncate.schemaVersion=schema.version;
+                    truncate.operation=Change.Operation.TRUNCATE;
+                    truncate.attributes.put(PostgresTruncateRecovery.PROOF,digest);
+                    if(evidence.restartIdentity())truncate.attributes.put(PostgresTruncateRecovery.SOURCE_RESTART_IDENTITY,"true");
+                    truncate.attributes.put("snapshotId",cut.snapshotId());
+                    cut.destinations().forEach((target,boundary)->truncate.attributes.put("target."+target,boundary));
+                    reviewed.add(truncate);
+                }
+                changes.addAll(reviewed);
+                approvedTruncate=null;
+                return null;
+            }
+            return new PostgresTruncateEvidence.Blocked(evidence);
+        }catch(IllegalArgumentException invalid){
+            return schemaFailure(code);
+        }
     }
 
     private void row(ByteBuffer frame,int message)throws Exception{

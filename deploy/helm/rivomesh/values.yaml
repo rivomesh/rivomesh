@@ -44,6 +44,7 @@ oidc:
   clientId: ""
   keyId: ""
   rsaPublicKey: "" # Canonical base64 of DER SubjectPublicKeyInfo.
+  backChannelLogout: false
   existingSecret: ""
   clientSecretKey: client-secret
 # Use separate Helm releases/PVCs per node; sharedTasks opts into fixed-owner global control.

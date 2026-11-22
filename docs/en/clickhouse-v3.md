@@ -35,9 +35,52 @@ non-Atomic databases and foreign business objects are rejected. A missing
 initialized object is not silently recreated at an old checkpoint.
 
 One deployment can configure several target instances and independently mapped
-databases. Use a fixed direct server endpoint for this profile. Load-balancing
-between independent servers, Distributed/Replicated/Shared engines, Keeper
-failover and ClickHouse Cloud require separate profiles and acceptance.
+databases. The default Atomic profile uses a fixed direct server endpoint. The
+Keeper profile below uses one replicated shard and a stable HTTP entry.
+Distributed tables, Shared engines and ClickHouse Cloud require separate
+acceptance.
+
+### Single-active replacement on the same store
+
+The native fixture stops the original server before starting a replacement on the same ClickHouse data volume and stable HTTP entry. PostgreSQL delivery continues during the gap. ClickHouse keeps its last acknowledgement, then resumes and verifies the original metadata UUID and prior batch receipts. Keep the replacement isolated until the operator or storage system fences the old writer, and verify that the preserved volume and endpoint belong to the same target. This profile covers a server replacement with retained local storage. A separate Keeper profile uses independent replica volumes. [Native verification](../verification/README.md#clickhouse-replacement-on-original-storage)
+
+### Keeper-backed single-shard replication
+
+Select **Keeper data replicas** in the create-task wizard or set
+`clickhouse.keeperReplicas: 3` on the destination. The accepted topology uses
+ClickHouse 25.8.33.6 with three data servers and a separate three-member Keeper
+ensemble. Use stable data-server names, a common server `shard` macro and a
+different server `replica` macro on each member. Keep the standard table path
+`/clickhouse/tables/{uuid}/{shard}` and the default `{replica}` name.
+
+Before running Rivomesh, create the metadata database and every mapped database
+on each data server with the Replicated database engine. Use a distinct,
+deployment-owned Keeper path for each database and the same replica membership
+for all databases. For example, run this on each member with that member's name
+in the third argument. Repeat for the mapped databases and their own paths.
+
+```sql
+CREATE DATABASE rivomesh_v3
+ENGINE = Replicated('/company/cdc/rivomesh_v3', 'main', 'replica-a');
+```
+
+Point the destination at a stable HTTP entry that routes to a single healthy,
+caught-up data replica. On failure the deployment can switch the entry to
+another replica of the same shard. The writer needs to read `system.clusters`
+and `system.replicas` and to resolve the local ClickHouse macros. Run **Check** to
+verify membership before starting. Rivomesh creates replicated receipt and
+physical data tables plus the business views. Changing the profile of an
+initialized task requires a reviewed migration.
+
+The writer requests a majority for both data and receipt inserts and uses
+sequential consistency for native reads. It retains the last confirmed
+journal receipt while the data replicas or Keeper lack a majority. For
+business queries through a replacement replica, use
+`SETTINGS select_sequential_consistency=1` to reject stale native parts.
+Analytical visibility remains per batch and table. The Docker acceptance uses
+one host with independent volumes for all six processes. Physical host loss,
+production TLS and capacity need environment-specific qualification.
+[Replicated databases](https://clickhouse.com/docs/reference/engines/database-engines/replicated) · [Native acceptance](../verification/README.md#clickhouse-keeper-and-data-majority-recovery)
 
 ## Data and indexes
 
@@ -214,3 +257,11 @@ large-catalog and soak acceptance.
 Temurin 21 passed the ClickHouse 25.8.33.6 materializer against a real server with a LOCAL H2 journal. After restarting from its original volume, it confirmed sequence 3. Restoring an older nonempty volume removed a later visible row. The adapter refused to write with `CLICKHOUSE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED` and kept the journal-backed checkpoint at sequence 3. The test also covered NONE reopen, BTREE/GSI-derived skipping indexes, FINAL, keyless rows and duplicate replay. Run `bash tests/clickhouse-materializer-run.sh` with the packaged JAR. [Exact acceptance](../verification/baseline.json)
 
 Historical compatibility acceptance: `target/clickhouse-index-compat-unit.log`58PASS/0fail/error/skip and `target/ui-clickhouse-index-compat.log`19PASS. `target/clickhouse-index-native-compat.log` actual-release Java8 native acceptance passed explicit NONE create/reopen without indexes plus indexed FINAL/replay/restart/old-volume rollback protection. Omitted config options retain NONE and the old fingerprint; new wizard/example explicitly opt into DATA_SKIPPING. Archived artifact 144098892 bytes, SHA25695dbdbb462929ed1a262072e80d1db885696fa53007d5315c38c4d951c193212. Earlier28-pipeline acceptance predates this default-only compatibility adjustment. All own test resources cleaned.
+
+### Worker-to-replica HTTPS
+
+Use an `https://` target URL and a stable hostname that appears on every candidate data replica certificate. For a private CA, install its trust root in the Java 21 runtime used by the Controller and the Worker. A Docker or Kubernetes mount can provide a read-only Java trust store at the runtime's `lib/security/jssecacerts` path. Preserve the trusted roots needed by the other adapters in that runtime.
+
+The native ClickHouse 25.8.33.6 profile checks trusted HTTPS, refuses an untrusted CA or mismatched hostname, and tests failover while the entrance is still pointed at the stopped replica. Interrupted network handshakes retry from the verified receipt. Certificate validation failures pause delivery. Recovery of Keeper and data majority on the original volumes preserves receipts and the source checkpoint. The same local profile also runs the three Keeper client listeners, three Keeper Raft listeners and three replica part-transfer listeners over TLS. An independent client checks the CA and DNS name on all nine endpoints and verifies that the replaced clear-text Keeper and part listeners are closed. ClickHouse 25.8.33.6 uses a pinned private CA for its internal client. Its Keeper client connects using a resolved address, so the fixture uses the independent probe for DNS name validation. Separate-host acceptance is still pending. [Fixture and evidence](../verification/README.md#clickhouse-keeper-https-and-failover-retry)
+
+Reproduce the internal and external TLS checks with the [native Keeper and part-transfer fixture](../verification/README.md#clickhouse-keeper-and-part-transfer-tls). [ClickHouse TLS configuration](https://clickhouse.com/docs/concepts/features/security/tls/configuring-tls) · [Pinned Keeper client](https://github.com/ClickHouse/ClickHouse/blob/v25.8.33.6-lts/src/Common/ZooKeeper/ZooKeeperImpl.cpp).

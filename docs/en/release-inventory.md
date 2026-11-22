@@ -21,7 +21,11 @@ The scan reads Maven properties inside the Hive SDK, identifies the three packag
 
 The normal Temurin 21 JAR from `6491ea3` has SHA-256 `33c95ba4ab9c39ed98a7d6cba377fa236aa493a4846019c04cb2d3d8ea7d585c`. Its CycloneDX 1.6 Maven BOM has 175 components and SHA-256 `5af703c8df65db5544097f32c233934fb51043084f1a42dd4263e17ceaac8492`. The scan identifies 155 packaged coordinates, including 48 absent from the Maven BOM, and 21 outer license or notice files. Of 151 component reviews required for this JAR, 50 have no declared license in the Maven BOM and need separate evidence. The source preserves exact upstream GaussDB and GBase8c notices under `META-INF/rivomesh-licenses/`. The inventory checks these against the corresponding upstream bytes when it finds the driver marker.
 
+In the catalog and owner-history build, the development JAR `151fd7fe8afd04f0dd702ca0bdeab0a1afd19d29fb4211a3d5add15fb68f28b1` and external-vendor JAR `0a77e20920aaad07db24397d726deec4f3bbdc5c9b306a990ce4d506a0ad9b5a` passed the Java 21 artifact checks. One 177-component Maven SBOM compares against both exact packages. The external candidate contains four identified nested JARs and excludes the five externalized JDBC payloads. Its `NOTICE` and `META-INF/NOTICE` match dependency notices. The distribution-level review still needs the assembled package documents and review for 145 components. [Verification](../verification/README.md#management-catalog-owner-history-routes-and-exact-package-checks)
+
 ## ASF distribution review
+
+The repository includes the Apache 2.0 license and attribution for Rivomesh source. The development JAR copies the project documents to `META-INF/rivomesh-licenses/project/` alongside dependency materials. The reviewed package documents at the standard JAR paths describe the contents of the exact distribution. [Project LICENSE](../../LICENSE) · [Project NOTICE](../../NOTICE) · [Assembling LICENSE and NOTICE](https://infra.apache.org/licensing-howto.html)
 
 The development JAR bundles MySQL Connector/J 8.4.0 Community under GPLv2 with the Universal FOSS Exception. The current ASF Category X policy covers GPL and exceptions it does not specifically allow. The review check reports `BUNDLED_MYSQL_CONNECTOR_J` while this driver is present. Apache Flink CDC documents a separate operator-installed driver. Rivomesh's external JDBC candidate follows that packaging pattern and still needs ASF review of its integration model and all other distributed components. [Connector/J 8.4.0 license](https://github.com/mysql/mysql-connector-j/blob/8.4.0/LICENSE) · [ASF third-party license policy](https://www.apache.org/legal/resolved.html#category-x) · [Flink CDC MySQL documentation](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/connectors/flink-sources/mysql-cdc/)
 
@@ -134,7 +138,19 @@ The step copies the reviewed bytes to both root paths and both `META-INF` paths.
 
 Use the prepared JAR and its new SHA-256 for the package inventory and candidate tests. Document preparation assembles the supplied files. Review the rights, dependency terms and actual distribution independently with the gate below.
 
+### Prepare a local review draft
+
+Use the same command with `--draft` and a new output path to test the archive layout with proposed documents. The draft retains the previous package license and notice bytes at their indexed attribution paths. The inventory emits `DRAFT_PACKAGE_DOCUMENTS` and the distribution gate rejects the draft even when the associated review record has every field filled.
+
+Build the release candidate from the original shaded JAR and the reviewed files. Run the inventory and collect evidence against that final package digest. [ASF LICENSE and NOTICE guide](https://infra.apache.org/licensing-howto.html)
+
+### Collect upstream attribution for the review
+
+Add `--upstream-cache /path/to/maven/repository` to the inventory command. The option can be repeated for additional upstream caches. Each packaged coordinate records available version-pinned POM declarations (with parent coordinates and hashes where relevant) and upstream JAR license or notice digests. Exact matches include the nested or outer package location. A byte match can occur across separate components when they use the same license template. Components without upstream material remain listed for follow-up. Reviewers use the records to prepare the release's required attribution and retain their decisions separately. [ASF LICENSE and NOTICE assembly guide](https://infra.apache.org/licensing-howto.html)
+
 ### Distribution review record
+
+Run `--review-template target/candidate/distribution-review.template.json` with the inventory arguments for the exact candidate. It creates a new file containing the artifact, BOM and package-document hashes and the required component keys. Reviewers supply all license selections and evidence references. The blank form stays blocked when passed to `--asf-review`.
 
 Run the inventory with `--asf-review target/candidate/distribution-review.json` to check an exact JAR against a completed manual review. Use the following fields in that record.
 
@@ -151,7 +167,7 @@ With `--asf-review`, the inventory writes `ASF_DISTRIBUTION_REVIEW_BLOCKED` and 
 
 `ASF_DISTRIBUTION_REVIEW_RECORDED` confirms the record matches the inspected JAR and that the scanner found no known blocker. Reviewers determine the applicable terms and verify all content. Repeat the review for each source archive, binary and image that will be distributed. [ASF distribution licensing requirements](https://www.apache.org/legal/release-policy.html#licensing)
 
-The source tree still needs project-level LICENSE and NOTICE files after review by the rights holders. Record the contribution rights and provenance of code, assets and vendor components before preparing those files. Verify that the exact JAR carries the resulting package-level documents and the required dependency attributions. For a new podling, follow the initial codebase process in the Incubator's podling IP guide. [Podling IP clearance](https://incubator.apache.org/guides/ip_clearance.html)
+Record the contribution rights and provenance of the initial source tree, including its code, assets and vendor materials. Use that record and the exact artifact inventory to prepare the package-level LICENSE and NOTICE and verify the required dependency attributions. For a new podling, follow the initial codebase process in the Incubator's podling IP guide. [Podling IP clearance](https://incubator.apache.org/guides/ip_clearance.html)
 
 Use the project name **Rivomesh** and namespace `io.github.rivomesh` during preparation. The ASF proposal, naming and branding guides define the later review and adoption process. [Proposal guide](https://incubator.apache.org/guides/proposal.html) · [Name search](https://incubator.apache.org/guides/names.html) · [Branding](https://incubator.apache.org/guides/branding.html)
 
@@ -166,5 +182,7 @@ python3 tests/release-evidence-gate.py \
   --kubernetes target/candidate/kubernetes/manifest.json \
   --native-cdc target/candidate/native-cdc/manifest.json
 ```
+
+Pass `--jdbc-profile external-vendor-jdbc` to validate the external-vendor candidate. Use the same digest for the Chrome, Kubernetes and CDC manifests. The native MySQL fixture supplies its Connector/J on the runtime classpath.
 
 The gate also checks SDD status and evidence, local links, bilingual API and connector coverage, packaged resources, and all shipped YAML examples using synthetic credentials. `--examples-only` runs these checks by themselves. The full command requires a real browser, successful native recovery with separate Agents, and both live Kubernetes deployment profiles on the same artifact. Record separate native results for each additional adapter or deployment profile on the [verification baseline](../verification/README.md). Record the distribution review separately using the same candidate digest.

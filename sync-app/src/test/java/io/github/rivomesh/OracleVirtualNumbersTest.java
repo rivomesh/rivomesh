@@ -73,6 +73,79 @@ class OracleVirtualNumbersTest {
                 Cell.value("1999999999998"),Cell.value("0")));
     }
 
+    @Test void checksGroupedArithmeticAcrossBothInputDomains(){
+        var schema=sums();
+        var sum=schema.columns.get(3);
+        sum.generationExpression="(\"AMOUNT\"+\"ADJUSTMENT\")*3";
+        var difference=schema.columns.get(4);
+        difference.generationExpression="(\"AMOUNT\" - \"ADJUSTMENT\") * 9";
+        var plan=OracleVirtualNumbers.plan(schema);
+        plan.verifySnapshot(List.of(Cell.value("1"),Cell.value("-8"),Cell.value("4"),Cell.value("-12"),Cell.value("-108")));
+        plan.verifySnapshot(List.of(Cell.value("1"),Cell.value("999999999999"),Cell.value("999999999999"),
+                Cell.value("5999999999994"),Cell.value("0")));
+        plan.verifySnapshot(List.of(Cell.value("1"),Cell.value(null),Cell.value("4"),Cell.value(null),Cell.value(null)));
+        sum.precision=12;
+        assertEquals("ORACLE_VIRTUAL_PRECISION_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                ()->OracleVirtualNumbers.plan(schema)).getMessage());
+    }
+
+    @Test void multipliesTwoPhysicalColumnsWithinDeclaredPrecision(){
+        var schema=sums();
+        schema.columns.get(1).precision=9;
+        schema.columns.get(2).precision=9;
+        var product=schema.columns.get(3);
+        product.precision=18;
+        product.generationExpression="\"AMOUNT\"*\"ADJUSTMENT\"";
+        var plan=OracleVirtualNumbers.plan(schema);
+        plan.verifySnapshot(List.of(Cell.value("1"),Cell.value("999999999"),Cell.value("-999999999"),
+                Cell.value("-999999998000000001"),Cell.value("1999999998")));
+        plan.verifySnapshot(List.of(Cell.value("1"),Cell.value(null),Cell.value("4"),Cell.value(null),Cell.value(null)));
+        product.precision=17;
+        assertEquals("ORACLE_VIRTUAL_PRECISION_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                ()->OracleVirtualNumbers.plan(schema)).getMessage());
+    }
+
+    @Test void preservesDecimalProductsAndSumsInEachImage() throws Exception {
+        TableSchema schema=table(false);
+        var amount=schema.columns.get(1);
+        amount.type=TableSchema.Type.DECIMAL;
+        amount.precision=8;
+        amount.scale=2;
+        var adjustment=number("ADJUSTMENT",7);
+        adjustment.type=TableSchema.Type.DECIMAL;
+        adjustment.scale=3;
+        schema.columns.add(2,adjustment);
+        var product=schema.columns.get(3);
+        product.type=TableSchema.Type.DECIMAL;
+        product.precision=15;
+        product.scale=5;
+        product.generationExpression="\"AMOUNT\"*\"ADJUSTMENT\"";
+        var sum=number("SUM_VALUE",11);
+        sum.type=TableSchema.Type.DECIMAL;
+        sum.scale=3;
+        sum.generationKind="VIRTUAL";
+        sum.generationExpression="(\"AMOUNT\"+\"ADJUSTMENT\")*3";
+        schema.columns.add(sum);
+
+        OracleVirtualNumbers.plan(schema).verifySnapshot(List.of(Cell.value("1"),Cell.value("0.1"),
+                Cell.value("-1.005"),Cell.value("-0.1005"),Cell.value("-2.715")));
+        String target="\"RIVO_APP\".\"RIVO_VIRTUAL_ROWS\"";
+        String redo="update "+target+" set \"AMOUNT\"='-8.12',\"ADJUSTMENT\"='4.005'"
+                +" where \"ID\"='1' and \"AMOUNT\"='0.1' and \"ADJUSTMENT\"='-1.005'";
+        String undo="update "+target+" set \"AMOUNT\"='0.1',\"ADJUSTMENT\"='-1.005'"
+                +" where \"ID\"='1' and \"AMOUNT\"='-8.12' and \"ADJUSTMENT\"='4.005'";
+        Change change=OracleRedoDml.decode(schema,"UPDATE",redo,undo);
+        assertEquals(List.of("1","0.10","-1.005","-0.10050","-2.715"),change.before.stream().map(cell->cell.value).toList());
+        assertEquals(List.of("1","-8.12","4.005","-32.52060","-12.345"),change.after.stream().map(cell->cell.value).toList());
+        product.scale=4;
+        assertEquals("ORACLE_VIRTUAL_PRECISION_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                ()->OracleVirtualNumbers.plan(schema)).getMessage());
+        product.scale=5;
+        product.precision=14;
+        assertEquals("ORACLE_VIRTUAL_PRECISION_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                ()->OracleVirtualNumbers.plan(schema)).getMessage());
+    }
+
     @Test void requiresBothOperandsAndPrecisionForBothInputDomains()throws Exception{
         TableSchema schema=sums();
         String target="\"RIVO_APP\".\"RIVO_VIRTUAL_ROWS\"";

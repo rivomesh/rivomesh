@@ -1,10 +1,14 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.cdc.JdbcMysqlSchemaMigration;
+
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.Journal;
+import io.github.rivomesh.cdc.OracleDdlEvidence;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 import io.github.rivomesh.recovery.CaptureExclusionPlan;
@@ -140,6 +144,10 @@ public final class CaptureRecoveryReview {
                 }
             }
             Map<String,Object> nativeEvidence=new LinkedHashMap<>();
+            if("MYSQL".equals(config.effectiveSourceType())&&"DDL".equals(phase)
+                    &&MysqlQueryEvidence.FAILURE_CODE.equals(before.get("errorCode")))
+                nativeEvidence.put("blockedMysqlQueryEvent",journal.mysqlQueryEvidence(
+                        ((Number)before.get("errorGeneration")).longValue(),checkpoint));
             if("ORACLE".equals(config.effectiveSourceType())&&"DDL".equals(phase)
                     &&"ORACLE_REDO_DDL_REQUIRES_PLAN".equals(before.get("errorCode")))
                 nativeEvidence.put("blockedArchiveEvent",journal.oracleDdlEvidence(
@@ -148,12 +156,16 @@ public final class CaptureRecoveryReview {
                     &&PostgresRelationEvidence.FAILURE_CODE.equals(before.get("errorCode")))
                 nativeEvidence.put("blockedRelationEvent",journal.postgresRelationEvidence(
                         ((Number)before.get("errorGeneration")).longValue(),checkpoint));
+            if("POSTGRESQL".equals(config.effectiveSourceType())&&"DDL".equals(phase)
+                    &&PostgresTruncateEvidence.FAILURE_CODE.equals(before.get("errorCode")))
+                nativeEvidence.put("blockedTruncateEvent",journal.postgresTruncateEvidence(
+                        ((Number)before.get("errorGeneration")).longValue(),checkpoint));
             ByteArrayOutputStream retained=archiveDirectory==null?null:new ByteArrayOutputStream();
             String admission=checkpoint==null?"SOURCE_POSITION_UNAVAILABLE":
                     probe(config,(String)before.get("generation"),checkpoint,journal,phase,nativeEvidence,verifyContents,retained,request==null?null:request.boundaryHash);
 
-            if(observedRelation(nativeEvidence)!=null&&!nativeEvidence.containsKey("blockedRelationCatalog"))
-                nativeEvidence.put("blockedRelationCatalog",Map.of("state","UNAVAILABLE","code",admission));
+            catalogUnavailable(nativeEvidence,"blockedRelationEvent",PostgresRelationEvidence.class,"blockedRelationCatalog",admission);
+            catalogUnavailable(nativeEvidence,"blockedTruncateEvent",PostgresTruncateEvidence.class,"blockedTruncateCatalog",admission);
 
             if(verifyContents&&!nativeEvidence.containsKey("nextTransactionContents"))
                 throw new IllegalStateException(request==null?"MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE: "+admission:
@@ -173,6 +185,17 @@ public final class CaptureRecoveryReview {
             report.put("scope","UNPROVEN_SOURCE_RANGE");
             report.put("actions",actions(admission,phase,config.effectiveSourceType(),(String)before.get("errorCode")));
             report.putAll(nativeEvidence);
+            boolean mysqlDdlPending=JdbcMysqlSchemaMigration.MIGRATION_PENDING.equals(before.get("errorCode"));
+            if((mysqlDdlPending||observedEvent(nativeEvidence,"blockedMysqlQueryEvent",MysqlQueryEvidence.class)!=null)
+                    &&JdbcMysqlSchemaMigration.supported(config))
+                report.put("mysqlDdlReviewAvailable",true);
+            if(nativeEvidence.get("blockedArchiveOperation") instanceof Map<?,?> operation
+                    &&"MATCHED".equals(operation.get("state"))&&io.github.rivomesh.cdc.JdbcOracleColumnMigration.supports(config))
+                report.put("oracleColumnReviewAvailable",true);
+            PostgresTruncateEvidence truncate=observedEvent(nativeEvidence,"blockedTruncateEvent",PostgresTruncateEvidence.class);
+            if(truncate!=null
+                    &&io.github.rivomesh.cdc.PostgresTruncateRecovery.supports(config))
+                report.put("postgresTruncateReviewAvailable",true);
             if(archiveDirectory!=null){
                 if(request!=null)request.authorize.call();
                 report.put("retainedEvidence",MysqlContentArchive.retain(archiveDirectory,report,retained.toByteArray(),reference,capture));
@@ -249,21 +272,35 @@ public final class CaptureRecoveryReview {
         List<SourcePosition> dependencies=journal.dependencies();
         SourceSchemaReview.Scope schemaScope=schemaScope(config.effectiveSourceType(),phase);
         List<TableSchema> history=schemaScope==null?List.of():journal.schemas();
-        PostgresRelationEvidence relation=observedRelation(nativeEvidence);
+        PostgresRelationEvidence relation=observedEvent(nativeEvidence,"blockedRelationEvent",PostgresRelationEvidence.class);
+        PostgresTruncateEvidence truncate=observedEvent(nativeEvidence,"blockedTruncateEvent",PostgresTruncateEvidence.class);
         try(SourceAdapter source=PipelineSources.open(config,generation)){
             source.validateFailover(checkpoint,dependencies);
+            var oracleDdl=observedEvent(nativeEvidence,"blockedArchiveEvent",OracleDdlEvidence.class);
+            if(oracleDdl!=null&&source instanceof OracleCdcSource oracle){
+                try{
+                    nativeEvidence.put("blockedArchiveOperation",oracle.reviewBlockedArchive(checkpoint,history,oracleDdl));
+                }catch(InterruptedException interrupted){throw interrupted;}
+                catch(Exception unavailable){
+                    nativeEvidence.put("blockedArchiveOperation",Map.of("state","UNAVAILABLE",
+                            "code",PipelineEngine.sourceErrorCode(unavailable)));
+                }
+            }
             if(schemaScope!=null){
                 try{
                     List<TableSchema> catalog=source.discover();
                     nativeEvidence.put("schemaDrift",SourceSchemaReview.compare(schemaScope,history,catalog));
-                    if(relation!=null&&source instanceof PostgresqlCdcSource postgres)
-                        nativeEvidence.put("blockedRelationCatalog",postgres.reviewBlockedRelation(relation));
+                    if(source instanceof PostgresqlCdcSource postgres){
+                        if(relation!=null)nativeEvidence.put("blockedRelationCatalog",postgres.reviewBlockedRelation(relation));
+                        if(truncate!=null)nativeEvidence.put("blockedTruncateCatalog",postgres.reviewBlockedTruncate(truncate));
+                    }
                 }catch(InterruptedException interrupted){
                     throw interrupted;
                 }catch(Exception unavailable){
                     String code=PipelineEngine.sourceErrorCode(unavailable);
                     nativeEvidence.put("schemaDrift",SourceSchemaReview.unavailable(schemaScope,code));
                     if(relation!=null)nativeEvidence.put("blockedRelationCatalog",Map.of("state","UNAVAILABLE","code",code));
+                    if(truncate!=null)nativeEvidence.put("blockedTruncateCatalog",Map.of("state","UNAVAILABLE","code",code));
                 }
             }
             if(source instanceof MysqlCdcSource&&"SOURCE_DECODE".equals(phase)){
@@ -288,10 +325,15 @@ public final class CaptureRecoveryReview {
         }
     }
 
-    private static PostgresRelationEvidence observedRelation(Map<String,Object> nativeEvidence){
-        if(nativeEvidence.get("blockedRelationEvent") instanceof Map<?,?> evidence
-                &&evidence.get("event") instanceof PostgresRelationEvidence relation)return relation;
+    private static <T> T observedEvent(Map<String,Object> nativeEvidence,String key,Class<T> type){
+        if(nativeEvidence.get(key) instanceof Map<?,?> proof&&type.isInstance(proof.get("event")))
+            return type.cast(proof.get("event"));
         return null;
+    }
+
+    private static void catalogUnavailable(Map<String,Object> evidence,String event,Class<?> type,String catalog,String code){
+        if(observedEvent(evidence,event,type)!=null)
+            evidence.putIfAbsent(catalog,Map.of("state","UNAVAILABLE","code",code));
     }
 
     static SourceSchemaReview.Scope schemaScope(String sourceType,String phase){

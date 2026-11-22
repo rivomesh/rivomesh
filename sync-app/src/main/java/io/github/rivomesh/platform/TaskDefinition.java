@@ -58,8 +58,11 @@ public final class TaskDefinition {
             if(destination.product==TargetProduct.RABBITMQ&&destination.messaging.rabbitReceiptStream)
                 row.put("rabbitReceiptReviewAvailable",true);
             if(destination.product==TargetProduct.KAFKA||destination.product==TargetProduct.PULSAR)row.put("resource",destination.messaging.topic);
-            if(destination.product==TargetProduct.KAFKA&&destination.messaging.recoveryNotice!=null)
+            if(destination.product==TargetProduct.KAFKA&&destination.messaging.recoveryNotice!=null){
                 row.put("kafkaNoticePlanningAvailable",true);
+                if(pipeline.kafkaHistoryFromFirstSend&&destination.messaging.physicalTopic!=null
+                        &&destination.messaging.retainPublicationAttempts)row.put("kafkaSkipAvailable",true);
+            }
             if(destination.product==TargetProduct.REDIS_STREAMS||destination.product==TargetProduct.NATS_JETSTREAM)row.put("resource",destination.messaging.stream);
             if(destination.product==TargetProduct.ROCKETMQ){row.put("topicPrefix",destination.messaging.topic);if(generation!=null)row.put("resource",io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic(destination.messaging.topic,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));}
             if(destination.product==TargetProduct.ACTIVEMQ_ARTEMIS){row.put("queuePrefix",destination.messaging.stream);if(generation!=null)row.put("resource",io.github.rivomesh.transport.artemis.ArtemisTransport.physicalQueue(destination.messaging.stream,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));}

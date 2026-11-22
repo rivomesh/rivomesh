@@ -30,11 +30,13 @@ Rivomesh 面向政企的数据库迁移、持续同步、数据分发、迁移�
 
 ## 3. 模块划分与核心契约
 
+各项契约对应的 Java 类和 Maven 模块见[仓库目录与接口](repository-layout.md)。
+
 ```mermaid
 flowchart LR
     U[Web / API / CLI / 配置文件] --> C[控制面：任务、计划、权限、诊断]
     C --> W[隔离 Worker 与任务状态机]
-    S[Source SPI：MySQL；未来 PG / Oracle] --> W
+    S[MySQL、PostgreSQL 和 Oracle 源适配器] --> W
     W --> J[Journal SPI：本地 / 目标库 / 独立存储]
     J --> R[关系库 Sink]
     J --> A[分析库与 Hive Sink]
@@ -54,7 +56,7 @@ flowchart LR
 
 源位置采用带版本的类型化载荷：MySQL GTID/恢复依赖，PostgreSQL LSN/slot/数据库与实例血缘，Oracle SCN/事务/redo 上下文等由适配器解释。统一层不通过比较字符串决定先后，不能只保存“最大已见 SCN/LSN”而丢弃长事务或未提交片段。快照片段也需要稳定 ID、完整性标记和断点。
 
-PostgreSQL 适配器后续需处理导出快照、slot/WAL 保留、REPLICA IDENTITY、未变化 TOAST 值和切主后 slot 就绪；Oracle 需处理补充日志、redo/归档、长事务、RAC/CDB/PDB、LOB 及源血缘。官方资料说明 PG slot 切换有同步就绪前提，Oracle CDC 的补充日志也是明确条件。[PostgreSQL](https://www.postgresql.org/docs/current/logical-replication-failover.html)、[Oracle CDC 参考](https://debezium.io/documentation/reference/stable/connectors/oracle.html)。驱动和采集方式分别审查分发许可；不把未来连接器当作当前已支持的回切通道。
+PostgreSQL 源手册记录导出快照、逻辑槽与 WAL 保留、复制标识、TOAST 和同步槽切主。Oracle 源手册记录补充日志、归档 redo、长事务和 CDB/PDB 血缘，RAC 和 LOB 采集单独验收。各种驱动与采集方式分别审查分发许可。[PostgreSQL 源](postgresql-source.md) · [Oracle 源](oracle-source.md) · [发布清单](release-inventory.md)
 
 ## 4. 目标能力与一致性
 

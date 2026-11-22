@@ -5,6 +5,8 @@ import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateRecovery;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
@@ -72,7 +74,8 @@ final class PostgresqlCdcSource implements SourceAdapter {
             if (product != TargetProduct.POSTGRESQL && product != TargetProduct.MYSQL
                     && product != TargetProduct.OCEANBASE
                     && !product.materialized() && product != TargetProduct.GAUSS
-                    && product != TargetProduct.KINGBASE && product != TargetProduct.DM && !product.messaging()) {
+                    && product != TargetProduct.KINGBASE && product != TargetProduct.DM
+                    && product != TargetProduct.GBASE_8C && !product.messaging()) {
                 throw invalid("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             }
         }
@@ -249,6 +252,10 @@ final class PostgresqlCdcSource implements SourceAdapter {
 
     Map<String,Object> reviewBlockedRelation(PostgresRelationEvidence relation){
         return SourceSchemaReview.compareBlockedPostgresRelation(relation,tables);
+    }
+
+    Map<String,Object> reviewBlockedTruncate(PostgresTruncateEvidence event){
+        return SourceSchemaReview.compareBlockedPostgresTruncate(event,tables);
     }
 
     Map<Integer,TableSchema> inspectTables(Connection c)throws Exception{
@@ -464,6 +471,12 @@ final class PostgresqlCdcSource implements SourceAdapter {
         };
     }
 
+    private PostgresTruncateRecovery.Plan approvedTruncate;
+
+    void approveTruncate(PostgresTruncateRecovery.Plan approval){
+        approvedTruncate=approval;
+    }
+
     @Override public Stream stream(SourcePosition captured,Receiver receiver)throws Exception{
         return new Capture(captured,receiver);
     }
@@ -482,6 +495,7 @@ final class PostgresqlCdcSource implements SourceAdapter {
             this.receiver=receiver;
             this.decoder=new PgOutput(positions,generation,maxRows,new LinkedHashMap<>(tables),start);
             decoder.durableAt(captured);
+            decoder.approveTruncate(approvedTruncate);
             connection=replication();
             try{
                 requireIdentity(connection);

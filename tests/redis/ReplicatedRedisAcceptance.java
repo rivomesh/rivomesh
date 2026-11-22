@@ -139,6 +139,7 @@ public final class ReplicatedRedisAcceptance {
         int sequence = switch (phase) {
             case "initial" -> 1;
             case "no-replica", "restored", "after-cold-restart" -> 2;
+            case "missing-predecessor", "reopen-missing-predecessor" -> 3;
             default -> throw new IllegalArgumentException("Unknown Redis fixture phase");
         };
         Map<String, Object> result = new LinkedHashMap<>();
@@ -163,12 +164,29 @@ public final class ReplicatedRedisAcceptance {
                 sink.prepare(lease.epoch, TABLE);
             }
             SourceTransaction expected = transaction(sequence);
-            if (!"restored".equals(phase)) require(journal.append(lease, expected) == sequence, "Source sequence changed");
+            if (!"restored".equals(phase) && !"reopen-missing-predecessor".equals(phase))
+                require(journal.append(lease, expected) == sequence, "Source sequence changed");
             Journal.Record pending = journal.read(TARGET, 1).getFirst();
             String expectedHash = Codec.sha256(Codec.encode(expected));
             require(pending.sequence == sequence && expectedHash.equals(Codec.sha256(Codec.encode(pending.transaction)))
                     && expected.position.equals(journal.captured()), "Retained source receipt differs");
-            if ("no-replica".equals(phase)) {
+            String previousProgress = store.progress();
+            if (sequence == 3) {
+                require(previousProgress != null, "The native predecessor receipt was not persisted");
+                try {
+                    sink.apply(lease.epoch, pending.sequence, pending.transaction);
+                    throw new AssertionError("Publication continued after loss of its confirmed predecessor");
+                } catch (SyncFailure missing) {
+                    require(!missing.retryable && "REDIS_PRECEDING_RECEIPT_LOST".equals(missing.code),
+                            "Unexpected Redis predecessor check result");
+                    result.put("pauseCode", missing.code);
+                }
+                var blocked = sink.checkpoint();
+                require(blocked.sequence == before.sequence && before.transactionId.equals(blocked.transactionId)
+                                && before.transactionHash.equals(blocked.transactionHash)
+                                && previousProgress.equals(store.progress()),
+                        "Missing preceding entry changed the durable receipt");
+            } else if ("no-replica".equals(phase)) {
                 try {
                     sink.apply(lease.epoch, pending.sequence, pending.transaction);
                     throw new AssertionError("Publication confirmed without its required replica fsync");
@@ -191,6 +209,7 @@ public final class ReplicatedRedisAcceptance {
             result.put("sourceTransactionId", expected.id);
             result.put("sourceTransactionHash", expectedHash);
             result.put("publicationReceipt", sink.checkpoint());
+            result.put("nativeProgress", store.progress());
             result.put("journalAcknowledged", journal.subscriptions().getFirst().acknowledged);
             return result;
         }

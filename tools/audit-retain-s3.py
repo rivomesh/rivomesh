@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 
 exporter = importlib.util.spec_from_file_location("audit_export", Path(__file__).with_name("audit-export.py"))
@@ -50,7 +51,7 @@ def encode(data):
 
 
 def s3(action, destination, *options, timeout=30):
-    # Only the enrolled AWS destination is supported. Ignore endpoint overrides in shared CLI configuration.
+    # Use the enrolled endpoint from the command and ignore endpoint overrides in shared CLI configuration.
     environment = dict(os.environ, AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true")
     try:
         result = subprocess.run(
@@ -80,8 +81,10 @@ def version_id(response):
 
 
 def confirmed_version(args, requested, key, body_path, checksum, size, mime, timeout=30):
-    destination = ("--bucket", args.bucket, "--key", key, "--expected-bucket-owner", args.bucket_owner,
+    destination = ("--endpoint-url", args.endpoint_url, "--bucket", args.bucket, "--key", key,
                    "--region", args.region)
+    if args.bucket_owner is not None:
+        destination += ("--expected-bucket-owner", args.bucket_owner)
     put = s3("put-object", destination, "--body", str(body_path), "--content-type", mime,
              "--if-none-match", "*", "--checksum-algorithm", "SHA256", "--checksum-sha256", checksum,
              "--object-lock-mode", "COMPLIANCE", "--object-lock-retain-until-date", args.retain_until,
@@ -170,9 +173,21 @@ def verify_archive(args):
     return {"status": "AUDIT_EVENT_ARCHIVE_VERIFIED", **window, "checksumSHA256": checksum}
 
 
+def valid_endpoint(value):
+    if not re.fullmatch(r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?", value):
+        return False
+    try:
+        endpoint = urlsplit(value)
+        return (endpoint.port != 0 and
+                (endpoint.scheme == "https" or endpoint.hostname in {"127.0.0.1", "::1"}))
+    except ValueError:
+        return False
+
+
 def retain(args):
     if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", args.bucket)
-            or not re.fullmatch(r"[0-9]{12}", args.bucket_owner)
+            or not valid_endpoint(args.endpoint_url)
+            or args.bucket_owner is not None and not re.fullmatch(r"[0-9]{12}", args.bucket_owner)
             or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+", args.region)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*", args.prefix)
             or len(args.prefix) > 512):
@@ -227,18 +242,19 @@ def main():
     parser.add_argument("--previous-checkpoint", type=Path, help="Independently retained preceding signed audit head")
     parser.add_argument("--previous-signature", type=Path)
     paths = ("export", "checkpoint", "signature")
-    destination = ("bucket", "bucket-owner", "region", "prefix", "retain-until")
+    destination = ("endpoint-url", "bucket", "region", "prefix", "retain-until")
     for option in paths:
         parser.add_argument("--" + option, type=Path)
     for option in destination:
         parser.add_argument("--" + option)
+    parser.add_argument("--bucket-owner", help="Optional expected owner when enforced by the storage provider")
     args = parser.parse_args()
     previous = (args.previous_checkpoint, args.previous_signature)
     if any(previous) and (not all(previous) or not (args.retain_events or args.verify_event_archive is not None)):
         parser.error("Event continuity requires both --previous-checkpoint and --previous-signature")
     storage_args = [getattr(args, option.replace("-", "_")) for option in (*paths, *destination)]
     if args.verify_event_archive is not None:
-        if any(value is not None for value in storage_args):
+        if args.bucket_owner is not None or any(value is not None for value in storage_args):
             parser.error("Offline verification uses the archive and independent verification inputs")
     elif None in storage_args:
         parser.error("Retention requires --" + ", --".join((*paths, *destination)))

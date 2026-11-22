@@ -59,6 +59,9 @@ public final class ConsoleServer implements AutoCloseable {
             if(path.equals(OidcBrowserLogin.START)||path.equals(OidcBrowserLogin.CALLBACK)){
                 oidcLogin(exchange,path,method);return;
             }
+            if(path.equals(OidcBrowserLogin.BACK_CHANNEL_LOGOUT)){
+                oidcLogout(exchange,method);return;
+            }
             if(!path.startsWith("/api/")) {
                 if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
                 String resource=switch(path) {
@@ -190,11 +193,13 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-notice-plan")&&method.equals("POST")){
                 JsonNode input=body(exchange);
-                if(input.size()!=2||!input.path("predecessorRequestId").isTextual()||!input.path("expectedRevision").isTextual())
+                if(input.size()!=(input.has("skipReason")?3:2)||!input.path("predecessorRequestId").isTextual()
+                        ||!input.path("expectedRevision").isTextual()||input.has("skipReason")&&!input.path("skipReason").isTextual())
                     throw new IllegalArgumentException("KAFKA_NOTICE_REQUEST_INVALID");
                 TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,parts[3]);
                 request.reference=input.path("predecessorRequestId").asText();
                 request.revision=input.path("expectedRevision").asText();
+                request.kafkaSkipReason=input.path("skipReason").textValue();
                 try{json(exchange,200,control.invoke(request,principal));}
                 catch(NoSuchElementException missing){
                     if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
@@ -204,12 +209,14 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-notice-approvals")&&method.equals("POST")){
                 JsonNode input=body(exchange);
-                if(input.size()!=3||!input.path("predecessorRequestId").isTextual()||!input.path("expectedRevision").isTextual()
-                        ||!input.path("approvalScopeSha256").isTextual())
+                if(input.size()!=(input.has("skipReason")?4:3)||!input.path("predecessorRequestId").isTextual()
+                        ||!input.path("expectedRevision").isTextual()||!input.path("approvalScopeSha256").isTextual()
+                        ||input.has("skipReason")&&!input.path("skipReason").isTextual())
                     throw new IllegalArgumentException("KAFKA_NOTICE_APPROVAL_REQUEST_INVALID");
                 TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_APPROVAL,parts[3]);
                 request.reference=input.path("predecessorRequestId").asText();request.revision=input.path("expectedRevision").asText();
                 request.identityHash=input.path("approvalScopeSha256").asText();request.requestId=singleHeader(exchange,"X-Request-ID");
+                request.kafkaSkipReason=input.path("skipReason").textValue();
                 try{json(exchange,200,control.invoke(request,principal));}
                 catch(NoSuchElementException missing){
                     if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
@@ -382,6 +389,28 @@ public final class ConsoleServer implements AutoCloseable {
                 request.subscriptionId=query.get("subscriptionId");
                 json(exchange,200,control.invoke(request,principal));return;
             }
+            if(parts.length==6&&parts[1].equals("api")&&parts[2].equals("tasks")&&method.equals("POST")
+                    &&(parts[4].equals("mysql-ddl")&&(parts[5].equals("review")||parts[5].equals("apply"))
+                    ||parts[4].equals("oracle-column")&&(parts[5].equals("review")||parts[5].equals("apply"))
+                    ||parts[4].equals("postgres-truncate")&&(parts[5].equals("review")||parts[5].equals("approve")))){
+                if(!principal.administers())throw new SecurityException("FORBIDDEN");
+                boolean mysql=parts[4].equals("mysql-ddl"),oracle=parts[4].equals("oracle-column"),apply=!parts[5].equals("review");
+                JsonNode input=body(exchange),generation=input.path("failureGeneration");
+                if(input.size()!=(apply?3:2)||!input.path("expectedRevision").isTextual()
+                        ||!generation.isIntegralNumber()||!generation.canConvertToLong()
+                        ||apply&&!input.path("approvedSha256").isTextual())
+                    throw new IllegalArgumentException(mysql?"MYSQL_DDL_REQUEST_INVALID":oracle?"ORACLE_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
+                TaskRequest.Kind kind=mysql?TaskRequest.Kind.MYSQL_DDL_REVIEW:oracle?TaskRequest.Kind.ORACLE_COLUMN_REVIEW:TaskRequest.Kind.POSTGRES_TRUNCATE_REVIEW;
+                TaskRequest request=TaskRequest.of(apply?TaskRequest.Kind.ACTION:kind,parts[3]);
+                request.revision=input.path("expectedRevision").textValue();
+                request.errorCount=generation.longValue();
+                if(apply){
+                    request.action=mysql?TaskRequest.MYSQL_DDL_APPLY:oracle?TaskRequest.ORACLE_COLUMN_APPLY:TaskRequest.POSTGRES_TRUNCATE_APPROVE;
+                    request.reference=input.path("approvedSha256").textValue();
+                    request.requestId=singleHeader(exchange,"X-Request-ID");
+                }
+                json(exchange,apply?202:200,control.invoke(request,principal));return;
+            }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("capture-recovery")&&method.equals("GET")){
                 json(exchange,200,invoke(TaskRequest.Kind.CAPTURE_RECOVERY,parts[3],principal));return;
             }
@@ -496,7 +525,7 @@ public final class ConsoleServer implements AutoCloseable {
         catch(SecurityException e){error(exchange,403,"FORBIDDEN");}
         catch(IllegalArgumentException e){
             String message=e.getMessage();
-            boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||message.matches("(CORRECTION|HANDOFF|KAFKA_RECOVERY|KAFKA_NOTICE|KAFKA_PHYSICAL_RECEIPT|MATERIALIZED_RECOVERY)_[A-Z_]+")
+            boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||message.matches("(CORRECTION|HANDOFF|KAFKA_RECOVERY|KAFKA_NOTICE|KAFKA_PHYSICAL_RECEIPT|MATERIALIZED_RECOVERY|MYSQL_DDL|ORACLE_DDL)_[A-Z_]+")
                     ||exchange.getRequestURI().getPath().startsWith("/api/accounts")&&message.matches("ACCOUNT_[A-Z_]+"));
             error(exchange,400,known?message:"REQUEST_INVALID");
         }
@@ -526,7 +555,7 @@ public final class ConsoleServer implements AutoCloseable {
         OidcBrowserLogin.Login login=oidc.finish(query,BrowserSessions.readCookie(cookies,OidcBrowserLogin.COOKIE));
         AccessControl.Principal principal=tasks.oidcPrincipal(login.identity());
         if(principal==null)throw new OidcBrowserLogin.Denied();
-        BrowserSessions.Issued issued=sessions.create(principal,login.expiresAt());
+        BrowserSessions.Issued issued=sessions.create(principal,login.expiresAt(),login.oidcSession());
         sessions.revoke(login.previousSession());
         event.actorId=principal.id;
         event.actorRole=principal.role.name();
@@ -535,6 +564,21 @@ public final class ConsoleServer implements AutoCloseable {
         response.add("Set-Cookie",sessions.credentialCookie(issued));
         response.set("Location","/");
         exchange.sendResponseHeaders(303,-1);
+    }
+    private void oidcLogout(HttpExchange exchange,String method)throws Exception{
+        if(oidc==null||!oidc.backChannelLogout()){error(exchange,404,"NOT_FOUND");return;}
+        if(!"POST".equals(method)){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
+        String type=singleHeader(exchange,"Content-Type");
+        if(type==null||!"application/x-www-form-urlencoded".equalsIgnoreCase(type.split(";",2)[0].strip())
+                ||exchange.getRequestURI().getRawQuery()!=null){error(exchange,400,"OIDC_LOGOUT_DENIED");return;}
+        try{
+            String form=new String(read(exchange.getRequestBody(),48*1024),StandardCharsets.UTF_8);
+            OidcBrowserLogin.Logout logout=oidc.logout(form);
+            String peer=exchange.getRemoteAddress().getAddress().getHostAddress();
+            auditScope.set(new AuditScope(tasks.auditBegin("POST_OIDC_BACKCHANNEL_LOGOUT",null,null,peer,null)));
+            tasks.sharedAccess().revokeOidcSession(logout);
+            json(exchange,200,Map.of("status","SIGNED_OUT"));
+        }catch(OidcBrowserLogin.Denied rejected){error(exchange,400,"OIDC_LOGOUT_DENIED");}
     }
     private static void correctionInput(TaskRequest request,JsonNode input)throws Exception{
         JsonNode error=input.path("errorCount");
@@ -572,6 +616,12 @@ public final class ConsoleServer implements AutoCloseable {
         return expected.equals(origin);
     }
     private static String auditAction(String method,String path){
+        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/mysql-ddl/(review|apply)"))
+            return path.endsWith("/apply")?"POST_MYSQL_DDL_APPLY":"POST_MYSQL_DDL_REVIEW";
+        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/oracle-column/(review|apply)"))
+            return path.endsWith("/apply")?"POST_ORACLE_COLUMN_APPLY":"POST_ORACLE_COLUMN_REVIEW";
+        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/postgres-truncate/(review|approve)"))
+            return path.endsWith("/approve")?"POST_POSTGRES_TRUNCATE_APPROVE":"POST_POSTGRES_TRUNCATE_REVIEW";
         if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-plan"))
             return "POST_KAFKA_NOTICE_PLAN";
         if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-approvals"))

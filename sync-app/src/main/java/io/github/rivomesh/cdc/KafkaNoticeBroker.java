@@ -187,7 +187,7 @@ final class KafkaNoticeBroker implements KafkaRecoveryNotice.Broker {
 
         @Override public long send(byte[] payload)throws Exception{
             if(!Arrays.equals(plan.payload(),payload))throw rejected("KAFKA_NOTICE_PAYLOAD_CHANGED");
-            return transaction.send(plan.id(),payload,KafkaRecoveryNotice.KIND);
+            return transaction.send(plan.id(),payload,plan.kind());
         }
 
         @Override public void commit()throws Exception{
@@ -214,7 +214,7 @@ final class KafkaNoticeBroker implements KafkaRecoveryNotice.Broker {
         @Override public long send(byte[] payload)throws Exception {
             if(sent||!Arrays.equals(plan.payload(),payload))throw rejected("KAFKA_NOTICE_PAYLOAD_CHANGED");
             ProducerRecord<String,byte[]> record=new ProducerRecord<>(plan.topic().name(),0,plan.id(),payload);
-            record.headers().add("rivomesh_notice_kind",KafkaRecoveryNotice.KIND.getBytes(StandardCharsets.US_ASCII));
+            record.headers().add("rivomesh_notice_kind",plan.kind().getBytes(StandardCharsets.US_ASCII));
             RecordMetadata metadata=producer.send(record).get(5,TimeUnit.SECONDS);
             if(!metadata.hasOffset()||metadata.partition()!=0||!plan.topic().name().equals(metadata.topic()))
                 throw rejected("KAFKA_NOTICE_NATIVE_OFFSET_INVALID");
@@ -248,7 +248,7 @@ final class KafkaNoticeBroker implements KafkaRecoveryNotice.Broker {
                     continue;
                 }
                 var header=record.headers().lastHeader("rivomesh_notice_kind");
-                if(receipt!=null||header==null||!Arrays.equals(header.value(),KafkaRecoveryNotice.KIND.getBytes(StandardCharsets.US_ASCII))
+                if(receipt!=null||header==null||!Arrays.equals(header.value(),plan.kind().getBytes(StandardCharsets.US_ASCII))
                         ||!Arrays.equals(plan.payload(),record.value()))throw rejected("KAFKA_NOTICE_NATIVE_RECEIPT_CONFLICT");
                 receipt=new Receipt(plan.id(),plan.topic(),record.offset(),Codec.sha256(record.value()));
             }

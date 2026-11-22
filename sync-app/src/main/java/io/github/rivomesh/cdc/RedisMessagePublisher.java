@@ -76,6 +76,7 @@ public final class RedisMessagePublisher implements ConfirmedPublisher {
     @Override public void publish(List<Message> messages)throws Exception{
         try{
             String connection=connectionToken();String stream=target.messaging.stream;
+            verifyRecordedProgress(stream);
             String progress=null;
             for(Message message:messages){
                 Map<String,String> fields=new LinkedHashMap<>(message.headers);fields.put("rivomesh_event_id",message.id);fields.put("rivomesh_channel",message.destination);if(message.key!=null)fields.put("rivomesh_key",message.key);fields.put("body",new String(message.body,StandardCharsets.UTF_8));
@@ -108,19 +109,31 @@ public final class RedisMessagePublisher implements ConfirmedPublisher {
     private static IllegalStateException uncertain(){
         return new IllegalStateException("REDIS_STREAMS_RECOVERY_PUBLICATION_UNCERTAIN");
     }
+    private Map<String,String> recordedFields(String stream,String[] receipt){
+        var entries=client.xrange(stream,receipt[1],receipt[1],1);
+        if(entries.size()!=1||!receipt[1].equals(entries.getFirst().getID().toString()))return Map.of();
+        var fields=entries.getFirst().getFields();
+        String body=fields.get("body");
+        return body!=null&&receipt[2].equals(Codec.sha256(body))?fields:Map.of();
+    }
+    private void verifyRecordedProgress(String stream)throws SyncFailure{
+        if(confirmed==null||!recordedFields(stream,parseProgress(confirmed)).isEmpty())return;
+        if(!client.exists(stream))
+            throw rejected("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED","The initialized Redis stream is missing");
+        throw rejected("REDIS_PRECEDING_RECEIPT_LOST","The preceding Redis stream entry is missing or its body differs");
+    }
     void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
+        verifyRetained(progress,identityHash,event,"COMMIT");
+    }
+    @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         String[] receipt=parseProgress(progress);
         prepare(false);
         if(!Codec.sha256(identity()).equals(identityHash))throw uncertain();
         try{
             String connection=connectionToken();
             String stream=target.messaging.stream;
-            var entries=client.xrange(stream,receipt[1],receipt[1],1);
-            if(entries.size()!=1||!entries.getFirst().getID().toString().equals(receipt[1]))throw uncertain();
-            var fields=entries.getFirst().getFields();
-            String body=fields.get("body");
-            if(!event.equals(fields.get("rivomesh_event_id"))||!"COMMIT".equals(fields.get("rivomesh_kind"))
-                    ||body==null||!Codec.sha256(body).equals(receipt[2])
+            var fields=recordedFields(stream,receipt);
+            if(!event.equals(fields.get("rivomesh_event_id"))||!kind.equals(fields.get("rivomesh_kind"))
                     ||!binding.equals(client.hget(OWNERS,stream))||client.pttl(stream)!=-1
                     ||client.pttl(OWNERS)!=-1||!connection.equals(connectionToken()))throw uncertain();
         }catch(Exception error){throw failure(error);}

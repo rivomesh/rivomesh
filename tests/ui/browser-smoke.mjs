@@ -199,7 +199,7 @@ try{
     await evaluate(`(()=>{
       const f=document.querySelector('#create-form').elements;
       document.querySelector('#next-step').click();
-      f.targetSchema.value='browser_copy';
+      f.targetSchema.value=${JSON.stringify(id.replaceAll('-','_')+'_copy')};
       f.targetUsername.value='fixture';
       document.querySelector('#next-step').click();
     })()`);
@@ -209,19 +209,28 @@ try{
     })()`));
     await evaluate("document.querySelector('#save-task').focus()");
     await key('Enter',13);
-    await waitFor(()=>evaluate(`!document.querySelector('#create-dialog').open&&
-      Array.from(document.querySelectorAll('.task-card')).some(card=>card.textContent.includes(${JSON.stringify(id)}))`),
-                  'actual API saves '+id+' as a stopped task');
+    try {
+      await waitFor(()=>evaluate(`!document.querySelector('#create-dialog').open&&
+        Array.from(document.querySelectorAll('.task-card')).some(card=>card.textContent.includes(${JSON.stringify(id)}))`),
+                    'actual API saves '+id+' as a stopped task');
+    } catch (error) {
+      const details=await evaluate(`({
+        error:document.querySelector('#create-error').textContent,
+        invalid:[...document.querySelectorAll('#create-form :invalid[name]')].map(field=>field.name)
+      })`);
+      throw new Error('Wizard save failed for '+id+' '+JSON.stringify(details),{cause:error});
+    }
   }
 
   await fillSource('POSTGRESQL',{jobId:'browser-pg',clusterId:'browser-pg-source',pgUrl:'jdbc:postgresql://fixture.invalid/accounts',
     pgDatabase:'accounts',pgSchemas:'sales',pgUsername:'fixture',pgPassword:'fixture-private-pg',pgPublication:'browser_pub'});
   assert(await evaluate("!document.querySelector('[name=pgUrl]').disabled&&document.querySelector('[name=sourceHost]').disabled"));
-  assert(await evaluate("document.querySelector('[name=targetType] option[value=GAUSS]').disabled"));
+  assert(await evaluate(`['GAUSS','CLICKHOUSE','REDIS_STREAMS'].every(product =>
+    document.querySelector('[name=targetType] option[value='+product+']:enabled'))`));
   await viewport(1280,900);
   await screenshot('postgresql-task-wizard');
   await finishTask('browser-pg');
-  passed('PostgreSQL wizard hides MySQL fields, restricts targets and saves a stopped task via the real API');
+  passed('PostgreSQL wizard offers relational, analytical and messaging targets and saves a stopped task via the real API');
 
   await viewport(390,844);
   await fillSource('ORACLE',{jobId:'browser-ora',clusterId:'browser-ora-source',oraclePdb:'FREEPDB1',
@@ -233,7 +242,8 @@ try{
     return dialog.scrollWidth<=dialog.clientWidth&&bounds.left>=0&&bounds.right<=innerWidth&&
       document.querySelector('#next-step').getBoundingClientRect().bottom<=bounds.bottom&&
       document.querySelector('[name=oracleVersion]').labels[0].textContent.includes('source version')&&
-      document.querySelector('[name=targetType] option[value=MYSQL]').disabled;
+      ['MYSQL','DORIS','KAFKA'].every(product =>
+        document.querySelector('[name=targetType] option[value='+product+']:enabled'));
   })()`));
   await screenshot('oracle-task-wizard-narrow');
   await finishTask('browser-ora');

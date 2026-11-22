@@ -8,12 +8,13 @@ import json
 import os
 from pathlib import Path
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.error import URLError
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 
 spec = importlib.util.spec_from_file_location("audit_retention_test", Path(__file__).with_name("audit-retain-s3-test.py"))
@@ -32,7 +33,14 @@ def fixture(workspace, minio, cli):
     console_port = free_port()
     while console_port == port:
         console_port = free_port()
-    endpoint = f"http://127.0.0.1:{port}"
+    endpoint = f"https://127.0.0.1:{port}"
+    certs = workspace / "tls"
+    certs.mkdir(mode=0o700)
+    certificate = certs / "public.crt"
+    subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", str(certs / "private.key"), "-out", str(certificate)],
+                   check=True, capture_output=True, timeout=15)
     access, secret = "rivomesh-fixture", "rivomesh-fixture-secret"
     minio_env = {"PATH": os.environ["PATH"], "MINIO_ROOT_USER": access, "MINIO_ROOT_PASSWORD": secret,
                  "MINIO_BROWSER": "off", "MINIO_UPDATE": "off"}
@@ -42,15 +50,14 @@ def fixture(workspace, minio, cli):
                "AWS_SECRET_ACCESS_KEY": secret, "AWS_REGION": "us-east-1", "AWS_MAX_ATTEMPTS": "1",
                "AWS_EC2_METADATA_DISABLED": "true", "AWS_CONFIG_FILE": str(aws_config),
                "AWS_SHARED_CREDENTIALS_FILE": str(workspace / "empty-credentials"),
+               "AWS_CA_BUNDLE": str(certificate),
+               "AWS_ENDPOINT_URL": f"http://127.0.0.1:{console_port}",
                "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true"}
-    shim = workspace / "aws"
-    shim.write_text("#!" + sys.executable + "\nimport os, sys\n"
-                    + f"os.execv({str(cli)!r}, [{str(cli)!r}, '--endpoint-url', {endpoint!r}, *sys.argv[1:]])\n",
-                    encoding="utf-8")
-    shim.chmod(0o700)
+    (workspace / "aws").symlink_to(cli)
 
     def aws(action, *options, expected_error=None):
-        response = subprocess.run([str(shim), "s3api", action, "--no-cli-pager", "--output", "json", *options],
+        response = subprocess.run([str(cli), "s3api", action, "--endpoint-url", endpoint, "--no-cli-pager",
+                                   "--output", "json", *options],
                                   env=aws_env, capture_output=True, text=True, timeout=15)
         if expected_error:
             assert response.returncode and expected_error in response.stderr, (action, response.stderr)
@@ -59,11 +66,11 @@ def fixture(workspace, minio, cli):
         return json.loads(response.stdout) if response.stdout else {}
 
     with (workspace / "server.log").open("w", encoding="utf-8") as log:
-        server = subprocess.Popen([str(minio), "server", "--address", f"127.0.0.1:{port}",
+        server = subprocess.Popen([str(minio), "server", "--certs-dir", str(certs), "--address", f"127.0.0.1:{port}",
                                    "--console-address", f"127.0.0.1:{console_port}", str(workspace / "data")],
                                   cwd=workspace, env=minio_env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         try:
-            web = build_opener(ProxyHandler({}))
+            web = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context(cafile=str(certificate))))
             timeout = time.monotonic() + 20
             while True:
                 try:
@@ -86,8 +93,13 @@ def fixture(workspace, minio, cli):
             deadline = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
             command = [sys.executable, "-B", str(fixtures.RETENTION), "--export", str(export), "--checkpoint", str(checkpoint),
                        "--signature", str(signature), "--public-key", str(public), "--store-id", "scope-1",
-                       "--bucket", bucket, "--bucket-owner", "012345678901", "--region", "us-east-1",
+                       "--endpoint-url", endpoint, "--bucket", bucket, "--region", "us-east-1",
                        "--prefix", "rivomesh/audit", "--retain-until", deadline]
+            untrusted_env = dict(aws_env)
+            del untrusted_env["AWS_CA_BUNDLE"]
+            untrusted = subprocess.run(command, env=untrusted_env, capture_output=True, text=True, timeout=30)
+            assert untrusted.returncode and not untrusted.stdout and "AUDIT_RETENTION_VERSION_UNCONFIRMED" in untrusted.stderr
+            print("UNTRUSTED_STORAGE_CERTIFICATE_REFUSED_WITHOUT_RECEIPT", flush=True)
             published = subprocess.run(command, env=aws_env, capture_output=True, text=True, timeout=30)
             assert published.returncode == 0, published.stderr
             receipt = json.loads(published.stdout)

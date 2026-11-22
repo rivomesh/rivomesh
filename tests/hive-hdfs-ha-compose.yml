@@ -1,0 +1,72 @@
+x-config: &config
+  - ./hive/hdfs-ha-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+  - ./hive/hdfs-ha-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+
+x-hadoop: &hadoop
+  image: apache/hive:4.0.1
+  user: "0:0"
+  entrypoint: ["bash", "-euc"]
+  environment:
+    HADOOP_HEAPSIZE_MAX: 384m
+    HADOOP_OPTS: -XX:ActiveProcessorCount=2
+  mem_limit: 896m
+  cpus: 1
+
+x-journal: &journal
+  <<: *hadoop
+  command: ["exec /opt/hadoop/bin/hdfs journalnode"]
+  healthcheck:
+    test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8485"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
+
+services:
+  warehouse-nn:
+    volumes: *config
+  warehouse-a:
+    volumes: *config
+  warehouse-b:
+    volumes: *config
+  warehouse-nn-b:
+    <<: *hadoop
+    hostname: warehouse-nn-b
+    command:
+      - |
+        if [ ! -f /warehouse/state/current/VERSION ]; then
+          /opt/hadoop/bin/hdfs namenode -bootstrapStandby -nonInteractive
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    volumes:
+      - ./hive/hdfs-ha-core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hive/hdfs-ha-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-nn-b:/warehouse/state
+  warehouse-jn-1:
+    <<: *journal
+    volumes:
+      - ./hive/hdfs-ha-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-jn-1:/warehouse/state
+  warehouse-jn-2:
+    <<: *journal
+    volumes:
+      - ./hive/hdfs-ha-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-jn-2:/warehouse/state
+  warehouse-jn-3:
+    <<: *journal
+    volumes:
+      - ./hive/hdfs-ha-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - warehouse-jn-3:/warehouse/state
+  hive:
+    volumes: *config
+  metastore:
+    volumes: *config
+  metastore-secondary:
+    volumes: *config
+  metastore-init:
+    volumes: *config
+
+volumes:
+  warehouse-nn-b:
+  warehouse-jn-1:
+  warehouse-jn-2:
+  warehouse-jn-3:

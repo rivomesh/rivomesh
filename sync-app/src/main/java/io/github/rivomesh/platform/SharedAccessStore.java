@@ -13,12 +13,15 @@ final class SharedAccessStore {
     private final JdbcControlStore db;
     private final SharedAudit audit;
     private final String cluster,policy;
+    private final boolean providerLogout;
     final String identity;
     private volatile boolean available=true;
     boolean ready(){return available;}
     private static final int MAX_DIRECTORY=4*1024*1024;
+    private static final long LOGOUT_TOMBSTONE_MILLIS=600_000;
     SharedAccessStore(PlatformConfig config,AccountDirectory.State seed,String expected,Map<String,Object> migrationAnchor)throws Exception{
         this.config=config;cluster=config.cluster.id;db=new JdbcControlStore(config.cluster);audit=new SharedAudit(db,cluster,config.auditMaxEvents);
+        providerLogout=config.oidc!=null&&config.oidc.backChannelLogout;
         policy=AuditStore.hash(config.sessions.enabled+":"+config.sessions.secureCookie+":"+config.sessions.rememberBrowser+":"+config.sessions.idleSeconds+":"+config.sessions.absoluteSeconds+":"+config.sessions.maximum+":"+config.auditMaxEvents);
         String chosen;
         try(Connection c=db.connect()){
@@ -30,13 +33,24 @@ final class SharedAccessStore {
                         +" (cluster_id VARCHAR(128) NOT NULL,state_hash VARCHAR(64) NOT NULL,expires_at BIGINT NOT NULL,"
                         +"PRIMARY KEY(cluster_id,state_hash))"+suffix);
             }
+            if(providerLogout){
+                JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("oidc_session")
+                        +" (cluster_id VARCHAR(128) NOT NULL,session_hash VARCHAR(64) NOT NULL,provider_session_hash VARCHAR(64) NOT NULL,"
+                        +"PRIMARY KEY(cluster_id,session_hash), FOREIGN KEY(cluster_id,session_hash) REFERENCES "
+                        +db.table("session")+"(cluster_id,session_hash) ON DELETE CASCADE)"+suffix);
+                db.index(c,"oidc_session","rmc_oidc_session_provider","cluster_id, provider_session_hash");
+                JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("oidc_logout")
+                        +" (cluster_id VARCHAR(128) NOT NULL,provider_session_hash VARCHAR(64) NOT NULL,expires_at BIGINT NOT NULL,"
+                        +"PRIMARY KEY(cluster_id,provider_session_hash))"+suffix);
+            }
             audit.initialize(c);
             String expectedTables="'rmc_access_root','rmc_session','rmc_audit_head','rmc_audit_event','rmc_audit_receipt'";
             if(config.oidc!=null)expectedTables+=",'rmc_oidc_attempt'";
+            if(providerLogout)expectedTables+=",'rmc_oidc_session','rmc_oidc_logout'";
             if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES "
                     +"WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ("+expectedTables+")",config.cluster.namespace);ResultSet r=p.executeQuery()){
                 int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}
-                if(count!=(config.oidc==null?5:6))throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
+                if(count!=(config.oidc==null?5:providerLogout?8:6))throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
             }
             c.setAutoCommit(false);
             try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("access_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){
@@ -140,18 +154,54 @@ final class SharedAccessStore {
         }catch(TaskService.Conflict conflict){throw conflict;}
         catch(Exception failure){throw new ControlStore.Unavailable();}
     }
+    void revokeOidcSession(OidcBrowserLogin.Logout logout){
+        if(!providerLogout)throw new OidcBrowserLogin.Denied();
+        try(Connection c=db.connect()){
+            c.setAutoCommit(false);
+            root(c,true,identity);
+            long now=db.now(c);
+            if(logout.expiresAt()<=now)throw new OidcBrowserLogin.Denied();
+            String hash=logout.providerSessionHash();
+            db.update(c,"DELETE FROM "+db.table("oidc_logout")+" WHERE cluster_id=? AND expires_at<=?",cluster,now);
+            if(!providerSessionRevoked(c,hash,now)){
+                db.update(c,"INSERT INTO "+db.table("oidc_logout")+" (cluster_id,provider_session_hash,expires_at) VALUES (?,?,?)",
+                        cluster,hash,now+LOGOUT_TOMBSTONE_MILLIS);
+            }
+            db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=? AND session_hash IN (SELECT session_hash FROM "
+                    +db.table("oidc_session")+" WHERE cluster_id=? AND provider_session_hash=?)",cluster,cluster,hash);
+            c.commit();
+        }catch(OidcBrowserLogin.Denied|TaskService.Conflict rejected){throw rejected;}
+        catch(Exception failure){throw new ControlStore.Unavailable();}
+    }
+
+    private void requireOpenProviderSession(Connection c,BrowserSessions.OidcSession provider,long now)throws SQLException{
+        if(!providerLogout||provider.admissionExpiresAt()<=now||providerSessionRevoked(c,provider.hash(),now))
+            throw new TaskService.Conflict("OIDC_PROVIDER_SESSION_REVOKED");
+    }
+
+    private boolean providerSessionRevoked(Connection c,String hash,long now)throws SQLException{
+        try(PreparedStatement p=db.prepare(c,"SELECT 1 FROM "+db.table("oidc_logout")
+                +" WHERE cluster_id=? AND provider_session_hash=? AND expires_at>?",cluster,hash,now);
+            ResultSet rows=p.executeQuery()){
+            return rows.next();
+        }
+    }
     BrowserSessions.Store sessions(){return new Sessions();}
     private final class Sessions implements BrowserSessions.Store {
         public BrowserSessions.Session insert(String hash,BrowserSessions.Session proposed){
             try(Connection c=db.connect()){
                 c.setAutoCommit(false);AccountDirectory.State state=root(c,true,identity);AccountDirectory.current(state,proposed.principal);AccountDirectory.User user=state.users.get(proposed.principal.id);
                 if(user==null||!user.enabled||user.deleted)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");long now=db.now(c),idle=config.sessions.idleSeconds*1000L;
+                if(proposed.oidcSession!=null)requireOpenProviderSession(c,proposed.oidcSession,now);
                 db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=? AND (expires_at<=? OR last_seen<=?)",cluster,now,now-idle);
                 try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("session")+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getInt(1)>=config.sessions.maximum)throw new TaskService.Conflict("SESSION_CAPACITY_REACHED");}
                 BrowserSessions.Session saved=new BrowserSessions.Session(proposed.principal,proposed.csrf,now,
-                        config.sessions.absoluteSeconds*1000L,idle,proposed.credentialExpiresAt);
+                        config.sessions.absoluteSeconds*1000L,idle,proposed.credentialExpiresAt,proposed.oidcSession);
                 if(saved.expiresAt<=now)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-                db.update(c,"INSERT INTO "+db.table("session")+" (cluster_id,session_hash,user_id,authorization_revision,csrf,issued_at,last_seen,expires_at) VALUES (?,?,?,?,?,?,?,?)",cluster,hash,user.id,state.revision,saved.csrf,now,now,saved.expiresAt);c.commit();return saved;
+                db.update(c,"INSERT INTO "+db.table("session")+" (cluster_id,session_hash,user_id,authorization_revision,csrf,issued_at,last_seen,expires_at) VALUES (?,?,?,?,?,?,?,?)",cluster,hash,user.id,state.revision,saved.csrf,now,now,saved.expiresAt);
+                if(saved.oidcSession!=null)db.update(c,"INSERT INTO "+db.table("oidc_session")
+                        +" (cluster_id,session_hash,provider_session_hash) VALUES (?,?,?)",cluster,hash,saved.oidcSession.hash());
+                c.commit();return saved;
             }catch(TaskService.Conflict conflict){throw conflict;}catch(Exception failure){throw new ControlStore.Unavailable();}
         }
         public BrowserSessions.Session find(String hash,long ignoredNow,long ignoredIdle){

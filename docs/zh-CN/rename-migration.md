@@ -17,7 +17,7 @@ Java 基础包和 Maven groupId 现统一为 `io.github.rivomesh`。启动类、
 | Maven groupId / Java 基础包 | `io.github.rivomesh` |
 | 可执行 artifactId / 入口 | `rivomesh-app` / `io.github.rivomesh.Main` |
 | 重定位驱动 artifactId / JDBC 类 | `rivomesh-gaussdb-driver` / `io.github.rivomesh.gaussdb.jdbc.Driver` |
-| 源码模块目录 | 保留 `sync-app`、`gaussdb-driver`，无需与 artifactId 同名 |
+| 源码模块目录 | 应用在 `sync-app`，重定位驱动在 `connectors/jdbc/gaussdb-driver`。参见[仓库目录与接口](repository-layout.md)。 |
 
 命名是技术更名，不代表已取得域名/商标或被 Apache 接纳；对外发布前另完成相应审查。
 

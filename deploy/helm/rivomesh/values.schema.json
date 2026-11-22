@@ -527,6 +527,7 @@
         "clientId": { "type": "string" },
         "keyId": { "type": "string" },
         "rsaPublicKey": { "type": "string" },
+        "backChannelLogout": { "type": "boolean" },
         "existingSecret": { "type": "string" },
         "clientSecretKey": { "type": "string" }
       }

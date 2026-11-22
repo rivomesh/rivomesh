@@ -115,7 +115,7 @@ final class OwnerExecution {
             return;
         }
         commands.completeKafkaNoticeDispatch(dispatch,receipt==null?"UNKNOWN":"SUCCEEDED",
-                receipt==null?"KAFKA_NOTICE_NATIVE_RECEIPT_PENDING":KafkaNoticeApproval.DISPATCHED,receipt,agents,lease,directory);
+                receipt==null?"KAFKA_NOTICE_NATIVE_RECEIPT_PENDING":KafkaNoticeApproval.dispatchCode(receipt),receipt,agents,lease,directory);
     }
 
     private static String safe(String value,String fallback){return value!=null&&value.matches("[A-Z0-9_]{1,120}")?value:fallback;}

@@ -45,6 +45,12 @@ with zipfile.ZipFile(artifact) as jar:
         else:
             expected=snapshot_sources.get('sync-app/src/main/resources/console/'+resource)
             assert expected and hashlib.sha256(jar.read('console/'+resource)).hexdigest()==expected, 'Frozen console asset differs: '+resource
+    for document in ("LICENSE", "NOTICE"):
+        entry = "META-INF/rivomesh-licenses/project/" + document
+        if snapshot_sources is None:
+            assert jar.read(entry) == (root / document).read_bytes(), "Project license document differs: " + document
+        elif document in snapshot_sources:
+            assert hashlib.sha256(jar.read(entry)).hexdigest() == snapshot_sources[document], "Frozen project document differs: " + document
     for name in names:
         if name.endswith(".class") and not name.startswith("META-INF/versions/"):
             with jar.open(name) as entry:
@@ -107,7 +113,7 @@ with zipfile.ZipFile(artifact) as jar:
     for file in ("gaussdb-jdbc.txt", "gbase8c-jdbc.txt"):
         assert ("META-INF/rivomesh-licenses/" + file in names) == embedded_vendor, "Wrong JDBC notice: " + file
     if embedded_vendor:
-        gbase_vendor=root / "gbase8c-driver/target/vendor/gbase8c-jdbc-3.0.0B02.jar"
+        gbase_vendor=root / "connectors/jdbc/gbase8c-driver/target/vendor/gbase8c-jdbc-3.0.0B02.jar"
         assert hashlib.sha256(gbase_vendor.read_bytes()).hexdigest()=="fe115f05124f6b9f37e49c829a0def28f7d09a6d871dd62a0c9f856b0aaa7e91", "Wrong GBase 8c SDK"
         with zipfile.ZipFile(gbase_vendor) as vendor:
             for entry in vendor.namelist():
@@ -120,7 +126,8 @@ with zipfile.ZipFile(artifact) as jar:
     with zipfile.ZipFile(io.BytesIO(sdk)) as private:
         assert struct.unpack(">H", private.read("org/apache/hive/jdbc/HiveDriver.class")[6:8])[0]<=class_major, "Hive driver exceeds Java 21"
     notice_source = "kafka-notice-transport/src/main/java/io/github/rivomesh/kafka/notice/TopicIdTransactions.java"
-    if snapshot_sources is None or notice_source in snapshot_sources:
+    if snapshot_sources is None or any(path == notice_source or path.endswith("/" + notice_source)
+                                       for path in snapshot_sources):
         kafka_clients = {
             "org/apache/kafka/": ("kafka/kafka-version.properties", "3.9.2"),
             namespace + "kafka/notice/internal/": ("rivomesh-kafka-notice/kafka-version.properties", "4.1.2"),

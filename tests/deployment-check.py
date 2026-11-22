@@ -151,6 +151,10 @@ def manifests():
     assert 'oidc:' in rendered and 'clientSecret: "${RIVOMESH_OIDC_CLIENT_SECRET}"' in rendered
     assert 'name: RIVOMESH_OIDC_CLIENT_SECRET' in rendered and 'name: "fixture-oidc"' in rendered
     assert 'key: "client-secret"' in rendered
+    assert 'backChannelLogout: false' in rendered
+    logout = command('helm', 'template', 'rivomesh-oidc', chart, '-f', chart + '/values-controller.yaml',
+                     '--set', oidc + ',oidc.backChannelLogout=true')
+    assert 'backChannelLogout: true' in logout
     for role, invalid in (('agent', ''), ('controller', ',sessions.secureCookie=false'),
                           ('controller', ',sessions.publicOrigin=http://sync.example.test')):
         flags = ['-f', chart + '/values-' + role + '.yaml', '--set', oidc + invalid]

@@ -81,9 +81,9 @@ python3 tools/audit-export.py --verify /private/rivomesh-audit-later.jsonl \
 
 ### Retain signed checkpoints in S3 Object Lock
 
-Run `tools/audit-retain-s3.py` from the custodian's scheduled job after signing the verified export head. The job needs Python 3, OpenSSL, and AWS CLI v2 that supports `put-object --if-none-match` and `head-object --checksum-mode`. Configure the enrolled AWS Region, bucket name, 12-digit bucket owner account, audit `storeId`, and PEM verification key independently of the export. Use a general-purpose AWS S3 bucket with Object Lock enabled and an IAM workload identity. The tool ignores configured custom endpoints. [AWS S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html)
+Use a dedicated MinIO bucket with Object Lock enabled and versioning active. Run `tools/audit-retain-s3.py` from the custodian's scheduled job after signing the verified export head. Enroll the MinIO HTTPS endpoint, signing region, bucket, audit `storeId` and PEM verification key independently of the export. The job needs Python 3, OpenSSL and AWS CLI v2 with `put-object --if-none-match` and `head-object --checksum-mode` support. The CLI uses the MinIO identity and the explicit endpoint from the command. Set S3 path-style addressing in the CLI profile and install the private CA in the client's trust store or configure `AWS_CA_BUNDLE`.
 
-Scope the job identity to its archive prefix with `s3:PutObject`, `s3:PutObjectRetention`, `s3:GetObject`, `s3:GetObjectVersion`, and `s3:GetObjectRetention`. With SSE-KMS, authorize the job's required KMS operations separately. Apply a bucket policy that requires `If-None-Match` on archive writes. Restrict deletion, governance bypass, and bucket administration to identities outside the scheduled job. Keep the signing key and AWS credentials outside job arguments, the checkpoint, and the receipt. [Conditional-write bucket policies](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
+Grant the job identity permission to write objects with retention and read specific versions and their retention metadata under the archive prefix. Delegate deletion, retention administration and bucket administration separately. Supply MinIO credentials through the job's secret configuration and keep the signing key and credentials out of the command, checkpoint and receipt.
 
 ```sh
 python3 tools/audit-retain-s3.py \
@@ -91,18 +91,18 @@ python3 tools/audit-retain-s3.py \
   --checkpoint /custodian/checkpoints/rivomesh-head-later.json \
   --signature /custodian/checkpoints/rivomesh-head-later.sig \
   --public-key /trusted/audit-public.pem --store-id your-enrolled-store-id \
-  --region us-east-1 --bucket your-enrolled-audit-bucket --bucket-owner 123456789012 \
+  --endpoint-url https://archive.example.gov:9000 --region us-east-1 --bucket rivomesh-audit \
   --prefix rivomesh/audit --retain-until 2030-01-01T00:00:00Z
 ```
 
-Choose a future UTC retention deadline for each cut and retain that choice with the original signed files for retries. A Linux timer or Kubernetes CronJob can invoke the command for each signed export. The tool checks the export, detached signature, store identity, and exact export head before writing. It uploads one object per store and sequence, with `COMPLIANCE` retention and a SHA-256 checksum. After a write or a lost response, it confirms the exact S3 version's checksum, lock mode, and retention deadline before printing an `AUDIT_CHECKPOINT_RETAINED` JSON receipt. Store the receipt's object key and `versionId` with the independent archive catalog and alert on a nonzero exit. Retries accept the identical retained pair and sufficient retention. A conflicting body or unverifiable version needs review. [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) [S3 version metadata](https://docs.aws.amazon.com/cli/latest/reference/s3api/head-object.html)
+Choose a future UTC retention deadline for each cut and retain that choice with the original signed files for retries. A Linux timer or Kubernetes CronJob can invoke the command for each signed export. The tool checks the export, detached signature, store identity, and exact export head before writing. It uploads one object per store and sequence, with `COMPLIANCE` retention and a SHA-256 checksum. After a write or a lost response, it confirms the exact S3 version's checksum, lock mode, and retention deadline before printing an `AUDIT_CHECKPOINT_RETAINED` JSON receipt. Store the receipt's object key and `versionId` with the independent archive catalog and alert on a nonzero exit. Retries accept the identical retained pair and sufficient retention. A conflicting body or unverifiable version needs review.
 
 For recovery, set `RIVOMESH_ARCHIVE_KEY` and `RIVOMESH_ARCHIVE_VERSION` to the receipt's `key` and `versionId` and retrieve that version.
 
 ```sh
 umask 077
-aws s3api get-object --region us-east-1 --bucket your-enrolled-audit-bucket \
-  --expected-bucket-owner 123456789012 --key "$RIVOMESH_ARCHIVE_KEY" \
+aws s3api get-object --endpoint-url https://archive.example.gov:9000 --region us-east-1 --bucket rivomesh-audit \
+  --key "$RIVOMESH_ARCHIVE_KEY" \
   --version-id "$RIVOMESH_ARCHIVE_VERSION" --checksum-mode ENABLED /private/retained-audit.json
 ```
 
@@ -114,7 +114,7 @@ Add `--retain-events` to the same retention command to archive the original JSON
 
 For the first archive, the export must include the initial audit boundary at sequence zero. For later cuts, add `--previous-checkpoint /custodian/checkpoints/previous.json --previous-signature /custodian/checkpoints/previous.sig`, using the signed head from the last independently accepted full archive. The prior sequence must appear as an event or as the boundary just before the first event. If the export starts after that point, the tool returns `AUDIT_ANCHOR_OUTSIDE_EXPORT_WINDOW` before uploading. Recover an intermediate archived window or an earlier database copy to prove the missing interval. For retries, reuse the exact export and signing artifacts.
 
-The first line of the retained object contains the signed checkpoint pair. The remaining bytes are the original JSONL export, including the first boundary and completion marker. Each command spools a private local copy before verifying it and uses bounded memory. The single S3 PUT accepts up to 5 GB per archive and allows ten minutes for the upload. Provision temporary space for the entire object, and choose an export cadence that fits the available disk, uplink and local audit retention. [S3 single-upload integrity](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html)
+The first line of the retained object contains the signed checkpoint pair. The remaining bytes are the original JSONL export, including the first boundary and completion marker. Each command spools a private local copy before verifying it and uses bounded memory. The single S3 PUT accepts up to 5 GB per archive and allows ten minutes for the upload. Provision temporary space for the entire object, and choose an export cadence that fits the available disk, uplink and local audit retention.
 
 Recover the cataloged object version with the same `get-object` command above, saving it as `/private/retained-events.jsonl`. Use the independently configured key and store ID for offline verification. Supply the preceding checkpoint and signature for a rolling window.
 
@@ -123,7 +123,7 @@ python3 tools/audit-retain-s3.py --verify-event-archive /private/retained-events
   --public-key /trusted/audit-public.pem --store-id your-enrolled-store-id
 ```
 
-Compare the printed `checksumSHA256`, `fromExclusive`, `sequence` and `checkpointHash` with the independent receipt. `AUDIT_EVENT_ARCHIVE_VERIFIED` confirms that the embedded signed head and each event chain link are valid. MinIO acceptance verifies exact version recovery, retention, retry, continuity and tamper detection. Validate the enrolled AWS identity and bucket policies in the deployment.
+Compare the printed `checksumSHA256`, `fromExclusive`, `sequence` and `checkpointHash` with the independent receipt. `AUDIT_EVENT_ARCHIVE_VERIFIED` confirms that the embedded signed head and each event chain link are valid. MinIO acceptance verifies exact version recovery, retention, retry, continuity and tamper detection.
 
 ## API
 

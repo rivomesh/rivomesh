@@ -42,11 +42,15 @@ public record PostgresRelationEvidence(String checkpointSha256, String transacti
     }
 
     static boolean binds(PostgresRelationEvidence evidence, SourcePosition checkpoint) {
-        if (evidence == null || checkpoint == null || !"POSTGRESQL".equals(checkpoint.getSourceType())) return false;
+        return evidence != null && bindsCheckpoint(evidence.checkpointSha256, evidence.transactionFinalLsn, checkpoint);
+    }
+
+    static boolean bindsCheckpoint(String checkpointHash, String finalLsn, SourcePosition checkpoint) {
+        if (checkpoint == null || !"POSTGRESQL".equals(checkpoint.getSourceType())) return false;
         String priorLsn = checkpoint.getPayload().get("lsn");
         return validLsn(priorLsn)
-                && Long.compareUnsigned(parse(evidence.transactionFinalLsn), parse(priorLsn)) > 0
-                && evidence.checkpointSha256.equals(Codec.sha256(Codec.encode(checkpoint)));
+                && Long.compareUnsigned(parse(finalLsn), parse(priorLsn)) > 0
+                && checkpointHash.equals(Codec.sha256(Codec.encode(checkpoint)));
     }
 
     private static long parse(String lsn) {
@@ -55,15 +59,15 @@ public record PostgresRelationEvidence(String checkpointSha256, String transacti
                 | Long.parseLong(lsn, separator + 1, lsn.length(), 16);
     }
 
-    private static boolean validLsn(String value) {
+    static boolean validLsn(String value) {
         return value != null && LSN.matcher(value).matches();
     }
 
-    private static boolean hash(String value) {
+    static boolean hash(String value) {
         return value != null && SHA256.matcher(value).matches();
     }
 
-    private static boolean identifier(String value) {
+    static boolean identifier(String value) {
         return value != null && !value.isEmpty() && value.length() <= 255 && value.indexOf('\0') < 0;
     }
 

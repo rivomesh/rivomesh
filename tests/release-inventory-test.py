@@ -74,6 +74,49 @@ class ReleaseInventoryTest(unittest.TestCase):
                                  for component in components},
         }))
 
+    def test_upstream_documents_are_indexed_without_assigning_review(self):
+        cache = self.home / 'maven'
+        directory = cache / 'example/outer/1.0'
+        directory.mkdir(parents=True)
+        license_text = b'upstream component license for review'
+        (directory / 'outer-1.0.jar').write_bytes(jar({'META-INF/LICENSE': license_text}))
+        (directory / 'outer-1.0.pom').write_text(
+            '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+            '<licenses><license><name>Fixture terms</name><url>https://example.invalid/license</url>'
+            '</license></licenses></project>')
+        result, report = self.scan({'META-INF/rivomesh-licenses/matching.txt': license_text},
+                                   '--upstream-cache', str(cache))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('NOT_RECORDED', report['asfDistributionReview']['status'])
+        material = report['upstreamComponentMaterials']['example:outer:1.0']
+        self.assertEqual('UPSTREAM_MATERIALS_FOUND', material['status'])
+        self.assertEqual('Fixture terms', material['pom']['declaredLicenses'][0]['name'])
+        self.assertEqual([{'entry': 'META-INF/LICENSE', 'sha256': sha256(license_text).hexdigest(),
+                           'packagedMatches': [{'location': 'JAR', 'entry': 'META-INF/rivomesh-licenses/matching.txt'}]}],
+                         material['jar']['licenseAndNoticeFiles'])
+        self.write_synthetic_review(report, [])
+        result, checked = self.run_scan('--upstream-cache', str(cache), '--asf-review', str(self.review))
+        self.assertEqual(1, result.returncode)
+        self.assertIn('MISSING_COMPONENT_REVIEW: example:outer:1.0', checked['asfDistributionReview']['recordErrors'])
+
+    def test_parent_declarations_keep_their_pinned_origin(self):
+        repository = self.home / 'maven'
+        child = repository / 'example/outer/1.0'
+        parent = repository / 'example/shared/2.0'
+        child.mkdir(parents=True)
+        parent.mkdir(parents=True)
+        (child / 'outer-1.0.pom').write_text(
+            '<project><parent><groupId>example</groupId><artifactId>shared</artifactId>'
+            '<version>2.0</version></parent></project>')
+        parent_pom = b'<project><licenses><license><name>Fixture parent terms</name></license></licenses></project>'
+        (parent / 'shared-2.0.pom').write_bytes(parent_pom)
+        result, report = self.scan({}, '--upstream-cache', str(repository))
+        self.assertEqual(0, result.returncode, result.stderr)
+        material = report['upstreamComponentMaterials']['example:outer:1.0']
+        self.assertEqual([], material['pom']['declaredLicenses'])
+        self.assertEqual('example:shared:2.0', material['parentPomDeclarations'][0]['coordinate'])
+        self.assertEqual(sha256(parent_pom).hexdigest(), material['parentPomDeclarations'][0]['sha256'])
+
     def test_nested_artifact_review_and_driver_detection(self):
         driver = jar({'META-INF/services/java.sql.Driver': 'com.mysql.cj.jdbc.Driver\n'})
         sdk = jar({
@@ -129,6 +172,41 @@ class ReleaseInventoryTest(unittest.TestCase):
         self.assertEqual('BLOCKED', review['status'])
         self.assertEqual([], review['blockingFindings'])
         self.assertEqual(['MISSING_COMPONENT_REVIEW: example:nested:2.0'], review['recordErrors'])
+
+    def test_review_template_binds_the_exact_inventory_and_requires_review(self):
+        result, report = self.scan({'sdk.jar': jar(maven_properties('example', 'nested', '2.0'))},
+                                   '--review-template', str(self.review))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('NOT_RECORDED', report['asfDistributionReview']['status'])
+        draft = self.review.read_bytes()
+        form = json.loads(draft)
+        self.assertEqual(report['artifactSha256'], form['artifactSha256'])
+        self.assertEqual(report['mavenBomSha256'], form['mavenBomSha256'])
+        self.assertEqual(set(report['requiredComponentReviews']), set(form['componentReviews']))
+        self.assertEqual(set(inventory.PACKAGE_LICENSE_FILES), set(form['packageLicenseFiles']))
+
+        result, checked = self.run_scan('--asf-review', str(self.review))
+        self.assertEqual(1, result.returncode)
+        review = checked['asfDistributionReview']
+        self.assertEqual('BLOCKED', review['status'])
+        self.assertIn('MISSING_REVIEW_EVIDENCE: sourceRightsEvidence', review['recordErrors'])
+        self.assertIn('MISSING_COMPONENT_REVIEW: example:nested:2.0', review['recordErrors'])
+
+        result, _ = self.run_scan('--review-template', str(self.review))
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(draft, self.review.read_bytes())
+
+    def test_draft_package_documents_block_a_complete_manual_record(self):
+        result, report = self.scan({inventory.DRAFT_PACKAGE_DOCUMENTS: 'review draft'})
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(report['draftPackageDocuments'])
+        self.write_synthetic_review(report, report['requiredComponentReviews'])
+        result, checked = self.run_scan('--asf-review', str(self.review))
+        review = checked['asfDistributionReview']
+        self.assertEqual(1, result.returncode)
+        self.assertEqual('BLOCKED', review['status'])
+        self.assertEqual([], review['recordErrors'])
+        self.assertEqual(['DRAFT_PACKAGE_DOCUMENTS'], review['blockingFindings'])
 
     def test_review_blocks_unidentified_nested_jar_with_location_and_hash(self):
         unknown = jar({'example/Unknown.class': 'synthetic bytecode'})

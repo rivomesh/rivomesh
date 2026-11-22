@@ -128,6 +128,7 @@ class PlatformTest {
             assertEquals(200,response.status);
             JsonNode catalog=Model.JSON.readTree(response.text);
             Set<String> supported=new TreeSet<>();
+            Set<String> verifiedBrokers=new TreeSet<>();
             for(JsonNode row:catalog){
                 if("SOURCE".equals(row.path("role").asText())){
                     assertFalse(row.has("transactionSkip"));assertFalse(row.has("rebuildMode"));
@@ -139,8 +140,15 @@ class PlatformTest {
                 assertEquals(reviewedSql?"REVIEWED_BEFORE_IMAGES":"UNAVAILABLE",row.path("transactionCompensation").asText(),product);
                 assertEquals("PLANNED".equals(row.path("status").asText())?"UNAVAILABLE":"MANUAL_NEW_BASELINE",row.path("rebuildMode").asText(),product);
                 if(reviewedSql)supported.add(product);
+                if(row.has("verificationScope")){
+                    assertEquals("VERIFIED",row.path("status").asText(),product);
+                    assertEquals("LOCAL_MULTI_CONTAINER",row.path("verificationScope").asText(),product);
+                    verifiedBrokers.add(product);
+                }
             }
             assertEquals(Set.of("MYSQL","POSTGRESQL"),supported);
+            assertEquals(Set.of("KAFKA","PULSAR","RABBITMQ","ROCKETMQ","ACTIVEMQ_CLASSIC","ACTIVEMQ_ARTEMIS",
+                    "REDIS_STREAMS","NATS_JETSTREAM"),verifiedBrokers);
         }
     }
     @Test void httpRolesProtectEveryMutationBeforeItReachesTheTaskService()throws Exception{

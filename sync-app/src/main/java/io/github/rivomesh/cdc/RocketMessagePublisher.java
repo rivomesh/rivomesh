@@ -29,6 +29,9 @@ public final class RocketMessagePublisher implements ConfirmedPublisher {
             throw translated(failure);
         }
     }
+    @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
+        verifyPrecedingCommit(progress,identityHash,event);
+    }
     @Override public void prepare(Set<String> destinations)throws Exception{try{transport.prepare(target.messaging.autoCreate);}catch(Exception failure){throw translated(failure);}}
     @Override public void require(Set<String> destinations)throws Exception{try{transport.prepare(false);}catch(Exception failure){throw translated(failure);}}
     @Override public void publish(List<Message> messages)throws Exception{

@@ -5,6 +5,7 @@ import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.Delivery;
+import com.rabbitmq.client.ShutdownSignalException;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.SyncFailure;
 
@@ -85,7 +86,7 @@ final class RabbitReceiptStream {
         return get(path, true);
     }
 
-    private void checkStream(JsonNode metadata) {
+    private void checkStream(JsonNode metadata) throws SyncFailure {
         if (metadata == null) throw refused("RABBIT_RECEIPT_STREAM_MISSING_REQUIRES_PLAN");
         JsonNode arguments = metadata.path("arguments");
         if (!stream.equals(metadata.path("name").asText()) || !vhost.equals(metadata.path("vhost").asText())
@@ -94,6 +95,11 @@ final class RabbitReceiptStream {
                 || arguments.path("x-max-length-bytes").asLong() != LIMIT
                 || arguments.path("x-stream-max-segment-size-bytes").asLong() != SEGMENT)
             throw refused("RABBIT_RECEIPT_STREAM_POLICY_CHANGED");
+        JsonNode members = metadata.path("members");
+        JsonNode online = metadata.path("online");
+        if (members.isArray() && !members.isEmpty() && online.isArray()
+                && (online.size() <= members.size() / 2 || metadata.path("leader").asText().isBlank()))
+            throw streamUnavailable(null);
     }
 
     private JsonNode get(String path, boolean missingAllowed) throws Exception {
@@ -128,6 +134,11 @@ final class RabbitReceiptStream {
                 "RabbitMQ management evidence is temporarily unavailable", cause, null, 0, null);
     }
 
+    private static SyncFailure streamUnavailable(Exception cause) {
+        return new SyncFailure("RABBIT_RECEIPT_STREAM_UNAVAILABLE", "MESSAGE_PUBLICATION", true,
+                "RabbitMQ receipt stream replicas are temporarily unavailable", cause, null, 0, null);
+    }
+
     private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
         private final HttpResponse.BodySubscriber<byte[]> delegate=HttpResponse.BodySubscribers.ofByteArray();
         private Flow.Subscription subscription;
@@ -152,7 +163,8 @@ final class RabbitReceiptStream {
 
     static boolean terminal(ConfirmedPublisher.Message message) {
         String kind = message.headers.get("rivomesh_kind");
-        return "COMMIT".equals(kind) || "SNAPSHOT_END".equals(kind);
+        return "COMMIT".equals(kind) || "SNAPSHOT_END".equals(kind) || DestinationGapNotice.KIND.equals(kind)
+                || DestinationGapNotice.SKIPPED_KIND.equals(kind);
     }
 
     String retain(Connection connection, Channel sender, ConfirmedPublisher.Message message, int confirmTimeout) throws Exception {
@@ -176,7 +188,7 @@ final class RabbitReceiptStream {
         return progress.split(":", 3);
     }
 
-    void verify(Connection connection, String progress, String identityHash, String expectedEvent) throws Exception {
+    void verify(Connection connection, String progress, String identityHash, String expectedEvent,String expectedKind) throws Exception {
         String[] token = parseProgress(progress);
         String before = identityFor(connection);
         if (!Codec.sha256(before).equals(identityHash)) throw uncertain();
@@ -184,9 +196,22 @@ final class RabbitReceiptStream {
         long expectedOffset = Long.parseLong(token[1]);
         Delivery record = read(connection, expectedOffset, expectedEvent, token[2]);
         if (offset(record) != expectedOffset || !new String(record.getBody(), StandardCharsets.UTF_8)
-                .startsWith(prefix(expectedEvent, "COMMIT"))) throw uncertain();
+                .startsWith(prefix(expectedEvent, expectedKind))) throw uncertain();
         checkStream(streamMetadata());
         if (!before.equals(identityFor(connection))) throw uncertain();
+    }
+
+    void requireRecorded(Connection connection,String progress)throws Exception {
+        String[] token=parseProgress(progress);
+        try{
+            checkStream(streamMetadata());
+            long position=Long.parseLong(token[1]);
+            Delivery record=read(connection,position,null,token[2]);
+            if(offset(record)!=position)throw uncertain();
+        }catch(IllegalStateException missing){
+            throw new SyncFailure("RABBIT_PRECEDING_RECEIPT_LOST","MESSAGE_PUBLICATION",false,
+                    "RabbitMQ cannot verify the preceding retained receipt",missing,null,0,null);
+        }
     }
 
     private static long offset(Delivery message) {
@@ -204,14 +229,30 @@ final class RabbitReceiptStream {
             reader.basicConsume(stream, false, Map.of("x-stream-offset", start), (tag, record) -> {
                 try {
                     if (start instanceof Long expected && offset(record) != expected) throw uncertain();
-                    if (event.equals(record.getProperties().getMessageId()) && record.getBody().length <= 512
+                    if ((event==null||event.equals(record.getProperties().getMessageId())) && record.getBody().length <= 512
                             && Codec.sha256(record.getBody()).equals(digest)) match.complete(record);
                     else if (start instanceof Long) throw uncertain();
                 } catch (IllegalStateException changed) { match.completeExceptionally(changed); }
-            }, tag -> match.completeExceptionally(uncertain()));
+            }, tag -> match.completeExceptionally(streamUnavailable(null)));
             return match.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (ExecutionException | TimeoutException missing) {
+        } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof SyncFailure unavailable) throw unavailable;
             throw uncertain();
+        } catch (TimeoutException expired) {
+            if (!(start instanceof Long)) throw streamUnavailable(expired);
+            checkStream(streamMetadata());
+            throw uncertain();
+        } catch (IOException | ShutdownSignalException failed) {
+            // AMQP stream consumers must connect to a node with a running local replica.
+            // During an election the management view can update before that replica starts.
+            for (Throwable cause = failed; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ShutdownSignalException closed
+                        && closed.getReason() instanceof AMQP.Channel.Close channel
+                        && channel.getReplyCode() == 406
+                        && channel.getReplyText().endsWith("does not have a running replica on the local node"))
+                    throw streamUnavailable(failed);
+            }
+            throw failed;
         } finally {
             try{reader.abort();}catch(IOException ignored){/* The probe cannot retain a delivery or mutate its offset. */}
         }

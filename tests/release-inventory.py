@@ -6,10 +6,12 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 PACKAGE_LICENSE_FILES = ('META-INF/LICENSE', 'META-INF/NOTICE')
 OUTER_PACKAGE_DOCUMENTS = (*PACKAGE_LICENSE_FILES, 'LICENSE', 'NOTICE')
+DRAFT_PACKAGE_DOCUMENTS = 'META-INF/rivomesh-release-documents-draft'
 VENDOR_DRIVERS = {
     'gsjdbc4:gsjdbc4:1.1': (
         'io/github/rivomesh/gaussdb/jdbc/Driver.class',
@@ -117,6 +119,7 @@ def embedded_metadata(artifact):
     with ZipFile(artifact) as archive:
         scan_archive(archive, 'JAR', None, contents, jdbc_locations)
         names = set(archive.namelist())
+    contents['JAR']['draftPackageDocuments'] = DRAFT_PACKAGE_DOCUMENTS in names
     notices = contents['JAR']['notices']
     vendors = [{'component': component, 'embeddedClass': marker, 'requiredLicenseEntry': license_entry,
                 'licenseMatchesUpstream': notices.get(license_entry) == license_digest}
@@ -213,6 +216,109 @@ def declared_terms(component):
     return sorted(terms)
 
 
+def upstream_component_materials(components, repositories, embedded_documents):
+    """Collect upstream declarations and exact document references for the packaged coordinates."""
+    def item(relative):
+        for repository in repositories:
+            candidate = (repository / relative).resolve()
+            if candidate.is_relative_to(repository) and candidate.is_file():
+                return candidate
+        return None
+
+    def pom_material(path):
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError("Upstream POM is too large")
+        raw = path.read_bytes()
+        root = ElementTree.fromstring(raw)
+        # Maven POMs use a default namespace; some older components omit it.
+        namespace = root.tag.partition('}')[0] + '}' if root.tag.startswith('{') else ''
+        declared = []
+        for license_node in root.findall(f'{namespace}licenses/{namespace}license'):
+            attributes = {key: (license_node.findtext(namespace + key) or '').strip()
+                          for key in ('name', 'url', 'distribution')}
+            if any(attributes.values()):
+                declared.append(attributes)
+        parent = root.find(namespace + 'parent')
+        upstream_parent = [((parent.findtext(namespace + key) or '').strip() if parent is not None else '')
+                           for key in ('groupId', 'artifactId', 'version')]
+        return {'sha256': sha256(raw).hexdigest(), 'declaredLicenses': declared,
+                'parentCoordinate': ':'.join(upstream_parent) if all(upstream_parent) else None}
+
+    def gav_file(identifier, extension):
+        parts = identifier.split(':')
+        if len(parts) != 3:
+            return None
+        group, artifact, version = parts
+        safe_parts = (*group.split('.'), artifact, version)
+        if any(not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', name) for name in safe_parts):
+            return None
+        return Path(*safe_parts, f'{artifact}-{version}.{extension}')
+
+    def declarations_from_parents(identifier, parent):
+        seen = {identifier}
+        evidence = []
+        while parent and parent not in seen and len(seen) < 9:
+            seen.add(parent)
+            relative = gav_file(parent, 'pom')
+            match = item(relative) if relative else None
+            if not match:
+                break
+            try:
+                metadata = pom_material(match)
+            except (ElementTree.ParseError, OSError, ValueError):
+                break
+            evidence.append({'coordinate': parent, **metadata})
+            if metadata['declaredLicenses']:
+                break
+            parent = metadata['parentCoordinate']
+        return evidence
+
+    material = {}
+    for identifier in components:
+        relative = gav_file(identifier, 'pom')
+        if relative is None:
+            material[identifier] = {'status': 'VENDOR_EVIDENCE_REQUIRED'}
+            continue
+        pom_path = item(relative)
+        jar_path = item(relative.with_suffix('.jar'))
+        record = {'status': 'UPSTREAM_RETRIEVAL_REQUIRED'}
+        if pom_path:
+            try:
+                record['pom'] = pom_material(pom_path)
+                if not record['pom']['declaredLicenses']:
+                    record['parentPomDeclarations'] = declarations_from_parents(identifier, record['pom']['parentCoordinate'])
+            except (ElementTree.ParseError, OSError, ValueError):
+                record['pomProblem'] = 'MAVEN_POM_UNREADABLE'
+        if jar_path:
+            try:
+                docs = []
+                with ZipFile(jar_path) as archive:
+                    if len(archive.namelist()) != len(set(archive.namelist())):
+                        raise ValueError('JAR has duplicate entries')
+                    for member in archive.infolist():
+                        if member.is_dir() or not is_license_notice(member.filename):
+                            continue
+                        if member.file_size > 2 * 1024 * 1024:
+                            raise ValueError('Upstream document is too large')
+                        with archive.open(member) as source:
+                            checksum = stream_digest(source)
+                        docs.append({'entry': member.filename, 'sha256': checksum,
+                                     'packagedMatches': embedded_documents.get(checksum, [])})
+                record['jar'] = {'sha256': digest(jar_path),
+                                 'licenseAndNoticeFiles': sorted(docs, key=lambda doc: doc['entry'])}
+            except (BadZipFile, OSError, ValueError):
+                record['jarProblem'] = 'MAVEN_JAR_UNREADABLE'
+        has_attribution = bool(record.get('pom', {}).get('declaredLicenses')
+                               or record.get('jar', {}).get('licenseAndNoticeFiles')
+                               or any(parent['declaredLicenses'] for parent in record.get('parentPomDeclarations', [])))
+        if has_attribution:
+            record['status'] = 'UPSTREAM_MATERIALS_FOUND'
+        elif 'pom' in record or 'jar' in record:
+            record['status'] = 'UPSTREAM_LICENSE_TEXT_REQUIRED'
+        material[identifier] = record
+    return material
+
+
 def package_dependency_documents(notices):
     matches = []
     for entry in OUTER_PACKAGE_DOCUMENTS:
@@ -273,18 +379,31 @@ def main():
     parser.add_argument('--artifact', required=True, type=Path)
     parser.add_argument('--maven-bom', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--asf-review', type=Path, help='Require an exact-JAR manual ASF distribution review record')
+    review_mode = parser.add_mutually_exclusive_group()
+    review_mode.add_argument('--asf-review', type=Path, help='Require an exact-JAR manual ASF distribution review record')
+    review_mode.add_argument('--review-template', type=Path,
+                             help='Write a new unsigned distribution review form for this exact JAR and BOM')
+    parser.add_argument('--upstream-cache', type=Path, action='append', default=[],
+                        help='Index locally available upstream Maven POM and JAR attribution for exact packaged components')
     parser.add_argument('--expect-external-mysql', action='store_true',
                         help='Fail if the JAR or any nested JAR contains Connector/J')
     parser.add_argument('--expect-external-vendor-jdbc', action='store_true',
                         help='Require MySQL, GaussDB, GBase8c, Kingbase and Dameng JDBC components to be external')
     args = parser.parse_args()
+    repositories = [path.resolve() for path in args.upstream_cache]
+    if any(not repository.is_dir() for repository in repositories):
+        parser.error('Provide existing Maven repository directories for --upstream-cache')
     inputs = [args.artifact, args.maven_bom]
     if args.asf_review:
         inputs.append(args.asf_review)
     if any(args.output.resolve() == source.resolve()
            or (args.output.exists() and args.output.samefile(source)) for source in inputs):
         parser.error('The inventory output must differ from all inputs')
+    if args.review_template:
+        if args.review_template.exists() or args.review_template.is_symlink():
+            parser.error('The review template must use a new path')
+        if args.review_template.resolve() in {args.output.resolve(), *(source.resolve() for source in inputs)}:
+            parser.error('The review template must differ from the inventory and all inputs')
     bom_data = args.maven_bom.read_bytes()
     bom = json.loads(bom_data)
     product = bom['metadata']['component']
@@ -332,6 +451,10 @@ def main():
             reviews.setdefault(component, declared_terms(dependencies.get(tuple(component.split(':')), {})))
     unidentified_nested_jars = [item for item in nested_jars if not item['componentCoordinates']]
     package_documents = package_dependency_documents(notices)
+    draft_documents = contents['JAR']['draftPackageDocuments']
+    blockers = asf_review_blockers(notices, vendors, mysql_locations, unidentified_nested_jars, package_documents)
+    if draft_documents:
+        blockers.append('DRAFT_PACKAGE_DOCUMENTS')
     report = {
         'artifactSha256': artifact_sha256,
         'mavenBomSha256': sha256(bom_data).hexdigest(),
@@ -351,16 +474,23 @@ def main():
         'vendoredBinaryMarkers': vendors,
         'embeddedLicenseAndNoticeFiles': [{'entry': name, 'sha256': value} for name, value in notices.items()],
         'outerPackageDocumentDependencyMatches': package_documents,
+        'draftPackageDocuments': draft_documents,
         'embeddedBinaryFiles': [{'entry': name, 'sha256': value} for name, value in binaries.items()],
         'mysqlConnectorJLocations': mysql_locations,
         'vendorJdbcLocations': jdbc_locations,
         'requiredComponentReviews': reviews,
         'asfDistributionReview': {
             'status': 'NOT_RECORDED',
-            'blockingFindings': asf_review_blockers(notices, vendors, mysql_locations, unidentified_nested_jars,
-                                                 package_documents),
+            'blockingFindings': blockers,
         },
     }
+    if repositories:
+        embedded_documents = {}
+        for location, archive in contents.items():
+            for entry, checksum in archive['notices'].items():
+                embedded_documents.setdefault(checksum, []).append({'location': location, 'entry': entry})
+        report['upstreamComponentMaterials'] = upstream_component_materials(reviews, repositories, embedded_documents)
+
     review_status = report['asfDistributionReview']
     if args.asf_review:
         approval_data = args.asf_review.read_bytes()
@@ -374,6 +504,24 @@ def main():
                                    else 'RECORDED')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    if args.review_template:
+        template = {
+            'formatVersion': 1,
+            'artifactSha256': report['artifactSha256'],
+            'mavenBomSha256': report['mavenBomSha256'],
+            'sourceRightsEvidence': '',
+            'packagedContentsEvidence': '',
+            'packageLicenseFiles': {entry: notices[entry] for entry in PACKAGE_LICENSE_FILES if entry in notices},
+            'componentReviews': {component: {'license': '', 'evidence': ''} for component in reviews},
+        }
+        args.review_template.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with args.review_template.open('x', encoding='utf-8') as stream:
+                json.dump(template, stream, indent=2)
+                stream.write('\n')
+        except FileExistsError:
+            parser.error('The review template must use a new path')
+        print('UNSIGNED_DISTRIBUTION_REVIEW_TEMPLATE_GENERATED')
     print(f'INVENTORY_GENERATED {len(dependencies)} Maven components, {len(embedded)} outer Maven coordinates, '
           f'{len(packaged)} packaged coordinates, {len(packaged.keys() - dependencies.keys())} outside the BOM, '
           f'{len(nested_jars)} nested JARs, {len(vendors)} vendor markers, {len(notices)} outer notice/license files')

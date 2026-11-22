@@ -18,6 +18,9 @@ public interface ConfirmedPublisher extends AutoCloseable {
     default void resumeProgress(String progress)throws Exception{if(progress!=null)throw new IllegalStateException("PUBLICATION_TRANSPORT_PROGRESS_UNSUPPORTED");}
     default boolean requiresProgress(){return false;}
     default String confirmedProgress()throws Exception{return null;}
+    default void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
+        throw new IllegalStateException("PUBLICATION_RETAINED_RECEIPT_UNSUPPORTED");
+    }
     void publish(List<Message> messages)throws Exception;
     @Override void close()throws Exception;
 }

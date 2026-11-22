@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.cdc.JdbcMysqlSchemaMigration;
+import io.github.rivomesh.cdc.JdbcOracleColumnMigration;
+import io.github.rivomesh.cdc.PostgresTruncateRecovery;
 import io.github.rivomesh.*;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.KafkaNoticePlanning;
@@ -55,6 +58,8 @@ public final class TaskService implements AutoCloseable {
         public String failureActorRevision;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String captureBoundaryHash;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String mysqlDdlPlanHash,postgresTruncatePlanHash,oracleColumnPlanHash;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public CaptureExclusionRequest captureExclusion;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -435,6 +440,9 @@ public final class TaskService implements AutoCloseable {
                 if(old!=null&&Objects.equals(old.status,operation.status))continue;
                 AuditStore.Event event=new AuditStore.Event();event.kind="OPERATION_COMMITTED";event.taskId=task.getKey();event.action=operation.action;event.status=operation.status;event.code=operation.code;event.actorId=operation.actorId;event.actorRole=operation.actorRole;event.operationHash=AuditStore.hash(operation.id);event.clientRequestHash=event.operationHash;next.auditOutbox.add(event);
                 if(operation.captureExclusion!=null){event.subjectId=operation.id;event.operationHash=operation.captureExclusion.planHash;}
+                else if(operation.mysqlDdlPlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.mysqlDdlPlanHash;}
+                else if(operation.postgresTruncatePlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.postgresTruncatePlanHash;}
+                else if(operation.oracleColumnPlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.oracleColumnPlanHash;}
                 else if(operation.validation!=null)event.subjectId=operation.validation.reportId;
                 else if(operation.validationRetention!=null)event.subjectId=operation.validationRetention.reportId();
                 else if(operation.validationArchive!=null){
@@ -543,7 +551,7 @@ public final class TaskService implements AutoCloseable {
         Receipt value=new Receipt(task,signature);if(actor!=null){value.actorId=actor.id;value.actorRole=actor.role.name();}next.requests.put(request,value);
         Iterator<String> requests=next.requests.keySet().iterator();while(next.requests.size()>500&&requests.hasNext()){String id=requests.next();if(!ownerRequests.contains(id))requests.remove();}
     }
-    private static String actionSignature(String id,String action,String revision,long errorCount,String subscription,ValidationRequest validation,RepairRequest repair,CommitRequest commit,SkipRequest skip,GapVerificationRequest gap,CompensationRequest compensation,CorrectionRequest correction,String captureBoundaryHash,CaptureExclusionRequest captureExclusion)throws Exception{
+    private static String actionSignature(String id,String action,String revision,long errorCount,String subscription,ValidationRequest validation,RepairRequest repair,CommitRequest commit,SkipRequest skip,GapVerificationRequest gap,CompensationRequest compensation,CorrectionRequest correction,String captureDigest,CaptureExclusionRequest captureExclusion)throws Exception{
         // Jackson may restore Set fields as HashSet; receipt inspection must match command admission's sorted sets.
         if(validation!=null){validation=Model.JSON.readValue(Model.JSON.writeValueAsBytes(validation),ValidationRequest.class);validation.validate("VALIDATE_RETRY".equals(action));}
         if(repair!=null){repair=Model.JSON.readValue(Model.JSON.writeValueAsBytes(repair),RepairRequest.class);repair.validate("REPAIR_EXECUTE".equals(action));}
@@ -552,7 +560,7 @@ public final class TaskService implements AutoCloseable {
         if(compensation!=null)compensation.validate(action);
         if(correction!=null)correction.validate(false,true);
         if(gap!=null)gap.validate("GAP_VERIFY_EXECUTE".equals(action));
-        return digest(id+"\n"+action+"\n"+revision+"\n"+errorCount+(subscription==null?"":"\n"+subscription)+(validation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(validation))+(repair==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(repair))+(commit==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(commit))+(skip==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(skip))+(gap==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(gap))+(compensation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(compensation))+(correction==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(correction))+(captureBoundaryHash==null?"":"\n"+captureBoundaryHash)+(captureExclusion==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(captureExclusion)));
+        return digest(id+"\n"+action+"\n"+revision+"\n"+errorCount+(subscription==null?"":"\n"+subscription)+(validation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(validation))+(repair==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(repair))+(commit==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(commit))+(skip==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(skip))+(gap==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(gap))+(compensation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(compensation))+(correction==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(correction))+(captureDigest==null?"":"\n"+captureDigest)+(captureExclusion==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(captureExclusion)));
     }
     private static String configurationSignature(String id,String revision,com.fasterxml.jackson.databind.JsonNode document)throws Exception{return digest("EDIT_CONFIG\n"+id+"\n"+revision+"\n"+Model.JSON.writeValueAsString(document));}
     private static String restoreSignature(String id,String revision,String reference)throws Exception{return digest("RESTORE_CONFIG\n"+id+"\n"+revision+"\n"+reference);}
@@ -589,7 +597,7 @@ public final class TaskService implements AutoCloseable {
             case ACTION->{
                 if(request.recoveryCancel())yield recoveryCancelSignature(request);
                 if(request.validationMaintenance())yield validationMaintenanceSignature(request);
-                yield actionSignature(request.taskId,request.action,request.revision,request.errorCount,request.subscriptionId,request.validation,request.repair,request.commit,request.skip,request.gap,request.compensation,request.correction,request.captureRetention()?request.reference:null,request.captureExclusion);
+                yield actionSignature(request.taskId,request.action,request.revision,request.errorCount,request.subscriptionId,request.validation,request.repair,request.commit,request.skip,request.gap,request.compensation,request.correction,request.captureDigest(),request.captureExclusion);
             }
             default->throw new IllegalArgumentException("OWNER_MUTATION_REQUIRED");
         };
@@ -742,7 +750,7 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String,Object> command(String id,String action,String revision,String request,long errorCount,String subscription,
                                             AccessControl.Principal actor,ValidationRequest validation,RepairRequest repair,CommitRequest commit,
                                             SkipRequest skip,GapVerificationRequest gap,CompensationRequest compensation,CorrectionRequest correction,
-                                            String captureBoundaryHash,CaptureExclusionRequest captureExclusion) throws Exception {
+                                            String captureDigest,CaptureExclusionRequest captureExclusion) throws Exception {
         currentActor(actor);
         ensureOpen();requestId(request);
         boolean correcting="CORRECTION_EXECUTE".equals(action);
@@ -767,8 +775,19 @@ public final class TaskService implements AutoCloseable {
         boolean retaining="CAPTURE_RETAIN".equals(action);
         if(retaining){
             if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");
-            if(errorCount<0||subscription!=null||captureBoundaryHash==null||!captureBoundaryHash.matches("[0-9a-f]{64}"))
+            if(errorCount<0||subscription!=null||captureDigest==null||!captureDigest.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("CAPTURE_EVIDENCE_REQUEST_INVALID");
+        }
+        boolean mysqlDdl=TaskRequest.MYSQL_DDL_APPLY.equals(action);
+        boolean postgresTruncate=TaskRequest.POSTGRES_TRUNCATE_APPROVE.equals(action);
+        boolean oracleColumn=TaskRequest.ORACLE_COLUMN_APPLY.equals(action);
+        if(mysqlDdl||postgresTruncate||oracleColumn){
+            if(actor==null||!actor.administers()||!actor.task(id)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
+            if(errorCount<0||subscription!=null)throw new IllegalArgumentException(
+                    mysqlDdl?"MYSQL_DDL_REQUEST_INVALID":oracleColumn?"ORACLE_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
+            if(mysqlDdl)JdbcMysqlSchemaMigration.validateApproval(captureDigest,request);
+            else if(oracleColumn)JdbcOracleColumnMigration.validateApproval(captureDigest,request);
+            else PostgresTruncateRecovery.validateApproval(captureDigest,request);
         }
         boolean excluding="CAPTURE_EXCLUDE".equals(action);
         if(excluding){
@@ -797,11 +816,11 @@ public final class TaskService implements AutoCloseable {
         if(repairing){if(repair==null)throw new IllegalArgumentException("REPAIR_OPTIONS_REQUIRED");repair=Model.JSON.readValue(Model.JSON.writeValueAsBytes(repair),RepairRequest.class);repair.validate("REPAIR_EXECUTE".equals(action));}
         else if(repair!=null)throw new IllegalArgumentException("REPAIR_ACTION_REQUIRED");
         boolean validating=Arrays.asList("VALIDATE","VALIDATE_RETRY").contains(action);
-        if(!correcting&&!compensating&&!kafkaReview&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        if(!correcting&&!compensating&&!kafkaReview&&!mysqlDdl&&!postgresTruncate&&!oracleColumn&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
         if("VALIDATE_CANCEL".equals(action)&&(actor==null||!actor.administers()||!actor.task(id)))throw new SecurityException("FORBIDDEN");
         if(validating){if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");if(validation==null)throw new IllegalArgumentException("VALIDATION_OPTIONS_REQUIRED");validation=Model.JSON.readValue(Model.JSON.writeValueAsBytes(validation),ValidationRequest.class);validation.validate("VALIDATE_RETRY".equals(action));}
         else if(validation!=null)throw new IllegalArgumentException("VALIDATION_ACTION_REQUIRED");
-        String signature=actionSignature(id,action,revision,errorCount,subscription,validation,repair,commit,skip,gap,compensation,correction,captureBoundaryHash,captureExclusion);
+        String signature=actionSignature(id,action,revision,errorCount,subscription,validation,repair,commit,skip,gap,compensation,correction,captureDigest,captureExclusion);
         if(replay(request,signature,actor)!=null)return view(id);
         Entry e=require(id);Control current=registry.tasks.get(id);
         if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");
@@ -843,7 +862,25 @@ public final class TaskService implements AutoCloseable {
         Operation op=new Operation();op.id=request;op.action=action;op.errorCount=errorCount;op.subscriptionId=subscription;op.validation=validation;op.repair=repair;op.commit=commit;op.skip=skip;op.gap=gap;op.compensation=compensation;op.correction=correction;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);
         if(retaining||excluding){
             if(e.config.pipeline==null||!"MYSQL".equals(e.config.pipeline.effectiveSourceType()))throw new Conflict("MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE");
-            op.captureBoundaryHash=captureBoundaryHash;op.captureExclusion=captureExclusion;op.failureActorRevision=accounts().revision;
+            op.captureBoundaryHash=captureDigest;op.captureExclusion=captureExclusion;op.failureActorRevision=accounts().revision;
+        }
+        if(mysqlDdl){
+            if(e.config.pipeline==null||!JdbcMysqlSchemaMigration.supported(e.config.pipeline))
+                throw new Conflict("MYSQL_DDL_SHARED_POSTGRESQL_REQUIRED");
+            op.mysqlDdlPlanHash=captureDigest;
+            op.failureActorRevision=accounts().revision;
+        }
+        if(postgresTruncate){
+            if(e.config.pipeline==null||!PostgresTruncateRecovery.supports(e.config.pipeline))
+                throw new Conflict("POSTGRESQL_TRUNCATE_SHARED_POSTGRESQL_REQUIRED");
+            op.postgresTruncatePlanHash=captureDigest;
+            op.failureActorRevision=accounts().revision;
+        }
+        if(oracleColumn){
+            if(e.config.pipeline==null||!JdbcOracleColumnMigration.supports(e.config.pipeline))
+                throw new Conflict("ORACLE_DDL_SHARED_POSTGRESQL_REQUIRED");
+            op.oracleColumnPlanHash=captureDigest;
+            op.failureActorRevision=accounts().revision;
         }
         if(reviewing){op.failureEvidenceId=UUID.randomUUID().toString();op.failureActorRevision=accounts().revision;op.result.put("configurationRevision",revision);}
         if(kafkaReview)op.failureActorRevision=accounts().revision;
@@ -864,7 +901,7 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){if(closed)return;try{flushAudit();}catch(AuditStore.Unavailable ignored){}tasks=new ArrayList<>(entries.entrySet());}
         for(Map.Entry<String,Entry> task:tasks)if(task.getValue().busy.compareAndSet(false,true)) {
             try {
-                boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.KAFKA_REVIEW_ACTION).contains(o.action));}
+                boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MYSQL_DDL_APPLY,TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.KAFKA_REVIEW_ACTION).contains(o.action));}
                 (validation?validations:controls).execute(() -> {
                 try { reconcile(task.getKey(),task.getValue()); }
                 catch(Exception e){task.getValue().problem=safeCode(e);}
@@ -907,6 +944,21 @@ public final class TaskService implements AutoCloseable {
                         result=CaptureRecoveryReview.retain(entry.config.pipeline,captureEvidenceDirectory(id),
                                 pending.errorCount,pending.captureBoundaryHash,captureReceiptOwner(id),()->authorizeCapture(pending));
                         code="CAPTURE_EVIDENCE_RETAINED";break;
+                    case TaskRequest.MYSQL_DDL_APPLY:
+                        stop(entry);
+                        result=JdbcMysqlSchemaMigration.applyNative(entry.config.pipeline,pending.errorCount,
+                                pending.mysqlDdlPlanHash,pending.id,()->authorizeCapture(pending));
+                        code="MYSQL_DDL_MIGRATION_APPLIED";break;
+                    case TaskRequest.POSTGRES_TRUNCATE_APPROVE:
+                        authorizeCapture(pending);
+                        result=PostgresTruncateRecovery.approve(entry.config.pipeline,pending.errorCount,
+                                pending.postgresTruncatePlanHash,pending.id,()->authorizeCapture(pending));
+                        code="POSTGRESQL_TRUNCATE_APPROVED";break;
+                    case TaskRequest.ORACLE_COLUMN_APPLY:
+                        authorizeCapture(pending);
+                        result=JdbcOracleColumnMigration.apply(entry.config.pipeline,pending.errorCount,
+                                pending.oracleColumnPlanHash,pending.id,()->authorizeCapture(pending));
+                        code="ORACLE_DDL_MIGRATION_APPLIED";break;
                     case "CAPTURE_EXCLUDE":
                         if(entry.config.pipeline==null||pending.actorId==null||pending.captureExclusion==null)
                             throw new Conflict("CAPTURE_EXCLUSION_APPROVAL_REQUIRED");
@@ -1014,7 +1066,7 @@ public final class TaskService implements AutoCloseable {
                     if(failure==null)try{authorizeKafkaReview(id,pending);}
                     catch(Conflict changed){failure=changed;code=changed.getMessage();}
                 }
-                if(closed&&failure!=null&&(cancellableRecovery||Arrays.asList("CAPTURE_RETAIN","CAPTURE_EXCLUDE",
+                if(closed&&failure!=null&&(cancellableRecovery||Arrays.asList("CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MYSQL_DDL_APPLY,TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,
                         ValidationRetention.ACTION,ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM).contains(pending.action)))return;
                 Registry next=copy();
                 Control state=next.tasks.get(id);
@@ -1039,7 +1091,7 @@ public final class TaskService implements AutoCloseable {
                     }
                 }else if(op.cancelRequested){op.status="FAILED";op.code=op.gap!=null?"GAP_VERIFICATION_CANCELLED_CHECK_RECEIPT":op.repair==null?"VALIDATION_CANCELLED":"REPAIR_CANCELLED";}
                 if(Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_EXECUTE").contains(op.action))state.desired="PAUSED";
-                if(failure==null&&"CAPTURE_EXCLUDE".equals(op.action))state.desired="PAUSED";
+                if(failure==null&&(TaskRequest.MYSQL_DDL_APPLY.equals(op.action)||TaskRequest.POSTGRES_TRUNCATE_APPROVE.equals(op.action)||TaskRequest.ORACLE_COLUMN_APPLY.equals(op.action)||"CAPTURE_EXCLUDE".equals(op.action)))state.desired="PAUSED";
                 if(failure==null&&Arrays.asList("START","RESUME").contains(op.action))state.desired="RUNNING";
                 if(failure==null&&"RESUME_TARGET".equals(op.action)&&"RUNNING".equals(result.get("pipelineState"))&&!"PAUSED".equals(state.desired))state.desired="RUNNING";
                 persist(next);desired=state.desired;
@@ -1308,7 +1360,7 @@ public final class TaskService implements AutoCloseable {
                         if(Files.exists(configurationFile(request.taskId+".yml"),LinkOption.NOFOLLOW_LINKS))
                             throw new Conflict("CONFIG_FILE_EXISTS");
                     }
-                },request.handoffRawStaging);
+                });
         synchronized(this){
             requireCandidateHandoffScope(request,actor);
             AuditStore.Event event=new AuditStore.Event();event.kind="MANAGED_HANDOFF_CANDIDATE_READY";
@@ -1333,7 +1385,7 @@ public final class TaskService implements AutoCloseable {
                 throw new Conflict("HANDOFF_CONFIGURATION_CHANGED");
         }
         var signed=new HandoffCandidateAdmission.Ready(admission.preparation(),admission.binding(),admission.desired(),
-                admission.configurationSha256(),admission.stagingSha256(),admission.rawCapture(),admission.failureRecords());
+                admission.configurationSha256(),admission.stagingSha256(),admission.rawCapture());
         var staged=HandoffCandidateAdmission.verifyPrepared(statePath.getParent(),plan,guard,signed);
         synchronized(this){
             requireCandidateHandoffScope(request,actor);
@@ -1541,6 +1593,41 @@ public final class TaskService implements AutoCloseable {
         return result;
     }
 
+    Map<String,Object> reviewNativeDdl(TaskRequest request,AccessControl.Principal actor)throws Exception{
+        boolean mysql=request.kind==TaskRequest.Kind.MYSQL_DDL_REVIEW;
+        boolean oracle=request.kind==TaskRequest.Kind.ORACLE_COLUMN_REVIEW;
+        TaskDefinition definition;
+        synchronized(this){
+            ensureOpen();currentActor(actor);
+            if(!actor.administers())throw new SecurityException("FORBIDDEN");
+            if(!actor.task(request.taskId)||!nodeAllowed(actor))throw new NoSuchElementException("TASK_NOT_FOUND");
+            definition=require(request.taskId).config;
+            requireDdlRevision(request);
+        }
+        if(definition.pipeline==null)throw new Conflict(mysql?"MYSQL_DDL_SHARED_POSTGRESQL_REQUIRED"
+                :oracle?"ORACLE_DDL_SHARED_POSTGRESQL_REQUIRED":"POSTGRESQL_TRUNCATE_SHARED_POSTGRESQL_REQUIRED");
+        Map<String,Object> reviewed;
+        try{reviewed=mysql?JdbcMysqlSchemaMigration.reviewNative(definition.pipeline,request.errorCount)
+                :oracle?JdbcOracleColumnMigration.review(definition.pipeline,request.errorCount)
+                :PostgresTruncateRecovery.review(definition.pipeline,request.errorCount);}
+        catch(IllegalStateException rejected){
+            if(rejected.getMessage()!=null&&rejected.getMessage().matches("(?:MYSQL_DDL|ORACLE_DDL|POSTGRESQL_TRUNCATE)_[A-Z0-9_]+"))
+                throw new Conflict(rejected.getMessage());
+            throw rejected;
+        }
+        synchronized(this){
+            ensureOpen();currentActor(actor);
+            requireDdlRevision(request);
+            if(definition!=require(request.taskId).config)throw new Conflict("REVISION_CHANGED");
+        }
+        return reviewed;
+    }
+
+    private void requireDdlRevision(TaskRequest request){
+        if(!Objects.equals(registry.tasks.get(request.taskId).revision,request.revision))
+            throw new Conflict("REVISION_CHANGED");
+    }
+
     Map<String,Object> captureRecovery(String id,AccessControl.Principal actor)throws Exception{
         TaskDefinition definition;String revision;
         synchronized(this){
@@ -1731,7 +1818,13 @@ public final class TaskService implements AutoCloseable {
                     notice.controlTopic,notice.clusterSha256,notice.topicId);
         }
         KafkaNoticePlanning.Prepared plan;
-        try{plan=backend.planKafkaNotice(definition,predecessor.task(),predecessor.administrator(),predecessor.receipt(),reservation);}
+        try{
+            if(request.kafkaSkipReason==null)
+                plan=backend.planKafkaNotice(definition,predecessor.task(),predecessor.administrator(),predecessor.receipt(),reservation);
+            else
+                plan=KafkaNoticePlanning.inspect(definition.pipeline,predecessor.task(),predecessor.administrator(),
+                        predecessor.receipt(),reservation,request.kafkaSkipReason);
+        }
         catch(IllegalArgumentException|IllegalStateException failed){
             String code=failed.getMessage();
             if(code!=null&&code.matches("(?:KAFKA_NOTICE|KAFKA_RECOVERY)_[A-Z0-9_]{1,90}"))
@@ -1766,9 +1859,7 @@ public final class TaskService implements AutoCloseable {
         TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,plan.task().taskId());
         request.revision=plan.task().revision();request.reference=plan.predecessorRequestId();
         request.kafkaNoticePredecessor=retained.predecessor();
-        var current=planKafkaNotice(request,actor);
-        if(!plan.equals(current.get("plan"))||!approved.writer().equals(current.get("writerEntitlement")))
-            throw new Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
+        request.kafkaSkipReason=plan.skipReason();
         PlatformConfig.KafkaNoticeWriter writer=config.kafkaNoticeWriters.stream()
                 .filter(item->request.taskId.equals(item.taskId)&&plan.failure().targetId().equals(item.targetId))
                 .findFirst().orElseThrow(()->new Conflict("KAFKA_NOTICE_WRITER_NOT_CONFIGURED"));
@@ -1777,6 +1868,11 @@ public final class TaskService implements AutoCloseable {
             Entry entry=kafkaNoticeTask(request,actor);
             pipeline=parseTask(entry.config.workerYaml,entry.path.getParent()).pipeline;
         }
+        var completed=KafkaNoticePlanning.completedTerminal(pipeline,plan,fence);
+        if(completed!=null)return completed;
+        var current=planKafkaNotice(request,actor);
+        if(!plan.equals(current.get("plan"))||!approved.writer().equals(current.get("writerEntitlement")))
+            throw new Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
         return KafkaNoticePlanning.dispatch(pipeline,plan,writer.bootstrapServers,writer.username,writer.password,fence);
     }
 
@@ -2072,7 +2168,7 @@ public final class TaskService implements AutoCloseable {
     public static String safeCode(Throwable error) {
         if(error instanceof Conflict)return error.getMessage();
         if(error instanceof SyncFailure)return ((SyncFailure)error).code;
-        if((error instanceof IllegalStateException||error instanceof IllegalArgumentException)&&error.getMessage()!=null&&error.getMessage().matches("(?:VALIDATION|REPAIR|FAILURE|SKIP|SINK|GAP|COMPENSATION|CORRECTION|KAFKA_RECOVERY|KAFKA_HISTORY_ORIGIN)_[A-Z0-9_]+"))return error.getMessage();
+        if((error instanceof IllegalStateException||error instanceof IllegalArgumentException)&&error.getMessage()!=null&&error.getMessage().matches("(?:VALIDATION|REPAIR|FAILURE|SKIP|SINK|GAP|COMPENSATION|CORRECTION|KAFKA_RECOVERY|KAFKA_HISTORY_ORIGIN|MYSQL_DDL|ORACLE_DDL|POSTGRESQL_TRUNCATE)_[A-Z0-9_]+"))return error.getMessage();
         if(error instanceof IllegalStateException&&"POSTGRESQL_PUBLICATION_TRUNCATE_REQUIRED".equals(error.getMessage()))
             return error.getMessage();
         if("ERROR_GENERATION_CHANGED".equals(error.getMessage()))return "ERROR_GENERATION_CHANGED";

@@ -11,7 +11,7 @@ cleanup() {
     "${compose[@]}" down -v --remove-orphans
 }
 trap cleanup EXIT
-"${compose[@]}" run --rm -T tests bash tests/classic-transport-in-container.sh &
+"${compose[@]}" run --rm -T -e RIVOMESH_TEST_ARTIFACT tests bash tests/classic-transport-in-container.sh &
 test_pid=$!
 while kill -0 "$test_pid" 2>/dev/null; do
     if [ -f "$marker_dir/restart.request" ] && [ ! -f "$marker_dir/restart.done" ]; then

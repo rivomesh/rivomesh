@@ -1,4 +1,7 @@
 services:
+  store:
+    volumes:
+      - hive-postgres-catalog:/catalog
   hive:
     volumes:
       - ${RIVOMESH_HIVE_META_CONF:?}:/opt/hive/conf/hive-site.xml:ro
@@ -32,7 +35,7 @@ services:
       - |
         chown hive:hive /opt/hive/data/warehouse
         su hive -s /bin/bash -c 'schematool -dbType postgres -initSchema'
-  metastore:
+  metastore: &metastore
     image: apache/hive:4.0.1
     environment:
       SERVICE_NAME: metastore
@@ -52,5 +55,8 @@ services:
       timeout: 5s
       retries: 45
     stop_grace_period: 30s
+  metastore-secondary:
+    <<: *metastore
+    profiles: [metastore-failover]
 volumes:
   hive-postgres-catalog:

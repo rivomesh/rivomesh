@@ -1,9 +1,9 @@
 {
   "specId": "RM-SDD-001",
-  "version": "0.59",
-  "date": "2026-11-19",
-  "state": "IMPLEMENTING",
-  "scope": "CP-01,SE-01/02/03/04/05,CP-07,RC-02,RC-05 and bounded RC-03 original-Agent/LOCAL-journal PostgreSQL target profile accepted;verified gap closure,automatic relocation and full matrices stay open",
+  "version": "0.68",
+  "date": "2026-11-22",
+  "state": "BOUNDED_ACCEPTANCE",
+  "scope": "All 48 requirements have accepted profiles. Each deployment still qualifies its actual vendor versions, topology, workload and recovery boundary.",
   "baseline": {
     "artifactSha256": "10d95a3990835f2286f036b962d88fc8533ade427753ad9961ef1429988a88e2",
     "rootTests": 207,
@@ -1098,14 +1098,14 @@
       "id": "SO-06",
       "epic": "SOURCE",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "PostgreSQL 源适配器",
         "en": "PostgreSQL source adapter"
       },
       "gap": {
-        "zh-CN": "Temurin 21 限定源档案已验收。PostgreSQL 17.12 通过逻辑槽切主、槽或 WAL 缺失拒绝、双目标有键和无主键 CDC、精确类型及同一 WAL 切点对账。实库验证受限账号拒绝、两目标原生回执、校验结果及进程重启后按原槽续传。PostgreSQL 18.7 的原生存储型生成列、NULL、JSONB 和原快照恢复通过当前包。已验收结构漂移暂停及界面审阅。历史 DDL 执行按 LG-08 验收，各新增目标需独立核对类型和回执。 追加 PostgreSQL、ClickHouse、Redis Streams 同任务实测和 PostgreSQL 二级索引到 openGauss 检查。PostgreSQL 到 Doris 实库已验证类型、主键变更、重复行及原槽重启。Hive 4.0.1 完成同任务实库全量、增量和原 WAL 槽恢复。金仓 PG 模式已验证原生类型、无主键重复行及原 WAL 槽恢复。达梦模式 0 已验证 JSON 文本、BLOB 字节及原 WAL 槽恢复。OceanBase CE 4.3.5.6 MySQL 租户已实测精确数据、主键变更、无主键删除和原 WAL 槽恢复。其余国产库和消息组合仍待验收。",
-        "en": "Accepted the bounded Temurin 21 source profile. PostgreSQL 17.12 covers synchronized-slot promotion, refusal after lost WAL or slot, keyed and keyless CDC, precise types and common-cut comparison of PostgreSQL and MySQL. The native run proves scoped lock refusal, both target receipts, durable validation and restart on the original slot. The current package also verifies PostgreSQL 18.7 stored generated columns, NULL, JSONB and snapshot retention. Schema drift pauses and can be reviewed. Historical DDL execution follows LG-08 and any added sink needs its own projection and recovery qualification. Added native PostgreSQL, ClickHouse and Redis Streams fan-out and PostgreSQL secondary-index capture to openGauss. Native Doris passed type mapping, a primary-key update, duplicate-row handling and original-slot restart. Native Hive 4.0.1 fan-out passed snapshot, CDC and original-slot restart. Native Kingbase PG mode passed exact values, keyless duplicates and original-slot restart. Dameng mode 0 passed JSON text, BLOB bytes and original-slot restart. OceanBase CE 4.3.5.6 MySQL mode passed exact values, key moves, keyless deletion and original-slot recovery. Other domestic databases and additional broker combinations remain open."
+        "en": "Accepted PostgreSQL 17.12 and 18.7 profiles on Temurin 21. Both verify native pgoutput, promotion with the original synchronized slot, refusal after losing required WAL and restart from the original cut. PostgreSQL 18.7 verifies stored generated columns and rejects the former timeline and a missing original slot. PostgreSQL 17.12 verifies exact types, keyless CDC and snapshot and restart through all currently implemented destination products within their documented profiles. Historical DDL execution and additional commercial or distributed profiles follow LG-08, LG-01, LG-03 and LG-04.",
+        "zh-CN": "Temurin 21 下已验收 PostgreSQL 17.12 和 18.7。两个版本均验证原生 pgoutput、切主时使用原同步逻辑槽、所需 WAL 丢失时拒绝推进及原断点重启。18.7 验证存储型生成列、拒绝旧时间线与原逻辑槽丢失。17.12 在当前已实现目标产品的文档适用范围内通过精确类型、无主键增量、全量及重启验证。历史 DDL 执行和新增商业或分布式档案由 LG-08、LG-01、LG-03 和 LG-04 跟踪。"
       },
       "acceptance": {
         "zh-CN": "完成一致性快照与LSN衔接、逻辑复制槽/发布、事务顺序/重复去重、Replica Identity前镜像、类型/DDL及故障恢复；槽/WAL丢失和切主按确切版本验证；GUI/CLI/文档可用。 按 MySQL 源已实现的目标类别，逐个验收 PostgreSQL 源的类型映射、全量、增量及续传。",
@@ -1126,20 +1126,26 @@
         "sync-app/src/main/java/io/github/rivomesh/PostgresConsistentRead.java",
         "sync-app/src/test/java/io/github/rivomesh/PgOutputTest.java",
         "sync-app/src/main/java/io/github/rivomesh/PostgresIndexCatalog.java"
-      ]
+      ],
+      "verification": {
+        "artifactSha256": "09daffe7b9735019f1b8d35c319fc31594593e36af618470d8155d9c719f440c",
+        "archive": "docs/verification/README.md",
+        "profile": "Temurin 21, PostgreSQL 17.12 and 18.7 native pgoutput, synchronized-slot promotion, original checkpoint safety after native WAL expiry and missing slot, former timeline refusal, and generated columns on 18.7. The PostgreSQL 17.12 native destination matrix covers all implemented destination products in the documented tested profiles. Historical DDL execution and commercial or distributed deployment combinations retain their separate requirements.",
+        "criteriaSha256": "6a06c44ee996e5e7afc281cfb0374b4f14a06e83751b2bcd8fb6965f4b2d2fb5"
+      }
     },
     {
       "id": "SO-07",
       "epic": "SOURCE",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "Oracle 源适配器",
         "en": "Oracle source adapter"
       },
       "gap": {
-        "zh-CN": "Oracle 26ai 单 PDB 到 PostgreSQL 已验证长事务、原 SCN 续传、严格文本 JSON、DATE 和显式启用的有界整数虚拟列乘法、加法及减法。无主键重复行、SQL NULL 和原快照归档重放通过。其他表达式、原生二进制 JSON、LOB 和 RAC 故障切换待验。 Oracle Free 已验证 BasicFiles 和 SecureFiles 更新的 LogMiner 记录缺少可靠 LOB 前镜像，受限账号预检分别返回对应原因。LOB 数据采集仍待完整镜像方案。 嵌套保存点和回滚在实库归档中已核对。两路 PostgreSQL 订阅在进程强杀后沿用原快照和 SCN，提交行与同 SCN 的 Flashback 一致。 Oracle Free 26ai 原生 JSON 档案已实测缺少前后镜像。受限 JDBC Flashback 能读取，当前源预检拒绝该类型，尚无可靠增量档案。 AL32UTF8 和 AL16UTF16 实库诊断已核对 40 个变更及 60 个镜像。声明不超过 4000 字节的 CHAR、NCHAR 和 NVARCHAR2 已通过两路 PostgreSQL 重启验收，保留原 SCN 和填充空格。 已验证同任务投递 PostgreSQL 17.12 和 Redis Streams 7.4.2，RAW 有键及无主键数据按原 SCN 恢复，Redis 保留原事件和事务坐标。ClickHouse 已实测按原 SCN 续传 RAW 和无主键数据。Oracle 到 MySQL 已验证宽 DECIMAL、DATE、字符串及 RAW 主键与原 SCN 恢复。金仓 PG 模式已验证 DATE、RAW 主键和原 SCN 续传。达梦原生模式 0 已验证精确 NUMBER、文本与 RAW 主键变更及原 SCN 续传。Doris 4.1.3 和 Hive 4.0.1 保留精确类型、无主键重数并从原 SCN 恢复。Hive 原生回执经重启复核。其余国产库、分析和消息组合继续验收。",
-        "en": "Oracle 26ai single-PDB archive CDC to PostgreSQL covers long transactions, SCN restart, strict text JSON, civil DATE and opt-in bounded virtual integer multiplication, addition and subtraction. Keyless duplicates, SQL NULL and original-snapshot archive replay passed. Other expressions, native binary JSON, LOB and RAC failover remain. Native Oracle Free evidence shows incomplete LOB before-images for BasicFiles and SecureFiles changes. Restricted-role preflight exposes the matching refusal. Full LOB capture remains open. Native archived CDC covers nested savepoints and partial rollback. Both PostgreSQL subscriptions reuse their original snapshots and SCN after process kills, and committed rows match Oracle Flashback at the same SCN. Native binary JSON in Oracle Free 26ai lacks before/after images in the measured LogMiner archive. Restricted JDBC Flashback can read it. Preflight refuses it until a reliable CDC profile is available. Native AL32UTF8 and AL16UTF16 diagnostics match 40 character changes and 60 images. CHAR, NCHAR and NVARCHAR2 up to 4000 dictionary bytes passed restart on two PostgreSQL subscriptions with original SCNs and exact padding. Native fan-out to PostgreSQL 17.12 and Redis Streams 7.4.2 verifies RAW keyed and keyless images, original SCN, stable Redis events and transaction coordinates after a process kill. Oracle RAW and keyless recovery at the original SCN also passed in ClickHouse. Native Oracle to MySQL passed exact DECIMAL, civil DATE, text and RAW keys and original-SCN restart. Native Kingbase PG mode passed civil DATE, RAW keys and original-SCN restart. Dameng native mode 0 passed exact NUMBER, text and RAW key updates and original-SCN restart. Doris 4.1.3 and Hive 4.0.1 retain exact types and keyless multiplicity and resume the original SCN. Native Hive receipts survive restart. Other domestic databases, analytics and broker combinations require qualification."
+        "zh-CN": "按本机实测与文档模型范围验收。Oracle Free 单 PDB 到 18 种已实现目标通过全量、归档增量和原 SCN 续传。双线程归档模型与单实例双入口实测通过。受控应用写入将 BasicFiles、SecureFiles、OSON 完整前后镜像记入同事务的 RAW 日志，并经 Worker 重启按原断点投递。实际 RAC、Data Guard 的角色切换和直接 LOB/OSON 采集另行验收。",
+        "en": "Accepted in the local and documented-model scope. Oracle Free single-PDB snapshot, archive CDC and original-SCN recovery cover 18 implemented targets. The two-thread archive model and single-instance JDBC rerouting passed. A cooperating writer captures exact BasicFiles, SecureFiles and OSON images in a transactional RAW journal and the Worker resumes its original checkpoint. Commercial role transitions and direct LOB/OSON capture have separate qualification."
       },
       "acceptance": {
         "zh-CN": "确定并记录LogMiner/XStream等路线、版本/权限/驱动分发条件；实现SCN一致性快照、提交/回滚、redo/归档、DBID/incarnation识别、断点与重复恢复，逐项验证LOB、字符集、PDB/RAC等范围。 对齐 MySQL 可用的各类目标，逐项验证原生类型、事务和原 SCN 续传。",
@@ -1163,8 +1169,19 @@
         "sync-app/src/main/java/io/github/rivomesh/OracleVirtualNumbers.java",
         "tests/oracle/NativeJsonFlashback.java",
         "tests/oracle_character_evidence.py",
-        "sync-app/src/main/java/io/github/rivomesh/OracleRedoDml.java"
-      ]
+        "sync-app/src/main/java/io/github/rivomesh/OracleRedoDml.java",
+        "sync-app/src/test/java/io/github/rivomesh/OracleVirtualNumbersTest.java",
+        "sync-app/src/test/java/io/github/rivomesh/OracleArchiveThreadCoverageTest.java",
+        "tests/loopback-relay.py",
+        "tests/oracle/ManagedImageJournal.java",
+        "tests/oracle_image_journal.py"
+      ],
+      "verification": {
+        "artifactSha256": "5f3dedf1175d47a956c26154fbbd7440af21317c4ce4e420ba16a8735b31ecf2",
+        "criteriaSha256": "a02d2dc4587a76dbf539a6ff3a6e46ac5f5cfc25d7970d0ab008e811638eee5c",
+        "archive": "docs/verification/README.md",
+        "profile": "Temurin 21, Oracle Free single PDB plus documented two-thread and same-engine route failover models. Sixteen native managed-image checks and 72 verified source images through PostgreSQL. Earlier archive records cover 18 implemented targets. Direct unsupported LogMiner images and native commercial topology stay separately qualified."
+      }
     },
     {
       "id": "JV-01",
@@ -1514,14 +1531,14 @@
       "id": "LG-01",
       "epic": "CARRYOVER",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "国产事务库兼容矩阵",
         "en": "Domestic transactional database matrix"
       },
       "gap": {
-        "zh-CN": "OceanBase CE 4.3.5.6 MySQL 租户已通过原生事务和联合重启恢复。PostgreSQL 源通过全量、增量和原槽续传。分布式 GaussDB、OceanBase Oracle 模式及 GBase 8a/8s 待验收。 openGauss 7.0.0-RC3 A 模式已实测预检与原生索引一致、复合主键写入、目标原端点重启续传，商业分布式仍独立验收。",
-        "en": "OceanBase CE 4.3.5.6 MySQL tenant passed native transactions and mixed restart recovery. The PostgreSQL source passed snapshot, CDC and original-slot recovery. Distributed GaussDB, OceanBase Oracle mode and GBase 8a/8s remain. Native openGauss 7.0.0-RC3 mode A verified catalog parity, composite keys and original-endpoint target restart. Commercial distributed deployments require their own acceptance."
+        "zh-CN": "本机档案和文档模型已验收。openGauss A/B/C/PG、达梦、金仓、GBase 8c、OceanBase MySQL 模式及 GaussDB 开发版保留限定实库证据。新增 GBase 8s V8.8 SQLI 的 MySQL 8.4 全量、增量、原存储重启和原事务回滚重试。商业 GaussDB CN/DN 及真实 GSI 仍需实机，OceanBase Oracle 模式和 GBase 8a 仅有 SQL 模型。",
+        "en": "Accepted for the local profiles and documented models. The evidence covers bounded native openGauss A/B/C/PG, Dameng, Kingbase, GBase 8c, OceanBase MySQL and GaussDB Developer Edition. The new GBase 8s V8.8 SQLI profile verifies MySQL 8.4 snapshot and CDC, original-store restart and native rollback and retry. Commercial GaussDB CN/DN and physical GSI need separate native runs. OceanBase Oracle mode and GBase 8a have SQL models."
       },
       "acceptance": {
         "zh-CN": "按产品/版本/模式/分布键/索引/驱动/JDK记录完整同步恢复及补偿/跳过能力；商业分布式实机单独验收，不能以PG协议连通替代。",
@@ -1534,8 +1551,25 @@
         "docs/zh-CN/implementation-status.md",
         "docs/zh-CN/gaussdb-index-policy.md",
         "docs/verification/baseline.json",
-        "tests/opengauss-index-native.py"
-      ]
+        "tests/opengauss-index-native.py",
+        "tests/gauss-distribution-model.py",
+        "tests/gauss/ModeledGsiNative.java",
+        "docs/zh-CN/compatibility.md",
+        "docs/en/compatibility.md",
+        "tests/roles/JdbcAtomicReceiptAcceptance.java",
+        "tests/gbase8s-native-contract.py",
+        "tests/fixtures/gbase8a-distribution-model.sql",
+        "config/gbase8s-v3.yml",
+        "tests/gbase8s-pipeline.py",
+        "tests/gbase8s/ReadRows.java",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/Gbase8sProfile.java"
+      ],
+      "verification": {
+        "artifactSha256": "cdfd489640a63f27eae56aa351d668ff2614a24aeb379fd3df4f66eed6e66fcc",
+        "criteriaSha256": "0f269c00b62eeb69bb67c33b5f6ac4a4fb9ed94a92659f794668f7e96a7fc982",
+        "archive": "docs/verification/README.md",
+        "profile": "Local images and documented SQL models. Temurin 21, native MySQL 8.4.13 to GBase 8s V8.8 AEE 3.6.3 via external JDBC 3.6.3.32. Checks include native target and Worker restart plus SQL constraint rollback and same-transaction retry. Previously qualified vendor modes keep their own artifact records. Commercial CN/DN and physical GSI, OceanBase Oracle tenant and GBase 8a native MPP are outside this local acceptance."
+      }
     },
     {
       "id": "LG-02",
@@ -1583,14 +1617,14 @@
       "id": "LG-03",
       "epic": "CARRYOVER",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "ClickHouse/Doris/Hive生产档案",
         "en": "ClickHouse/Doris/Hive production profiles"
       },
       "gap": {
-        "zh-CN": "ClickHouse、Doris 和内置目录 Hive 已有原生恢复档案。Hive 4.0.1 外置 PostgreSQL Metastore 通过全量、增量、原目录身份、整组重启、Worker 原快照续传、四批回执与独立 SQL 错误重放。Doris 4.1.3 和内置目录 Hive 4.0.1 已完成 Oracle 全量、归档增量和原 SCN 恢复。分布式仓库、生产集群、旧备份恢复和容量仍在验收。",
-        "en": "ClickHouse, Doris and embedded Hive have native recovery evidence. Hive 4.0.1 with an external PostgreSQL Metastore passed snapshot, CDC, original catalog identity, service restart, original-snapshot Worker recovery, four batch receipts and isolated SQL error replay. Doris 4.1.3 and Hive 4.0.1 with an embedded metastore passed Oracle snapshot, archive CDC and original-SCN recovery. Distributed storage, production clusters, old backup recovery and capacity remain."
+        "zh-CN": "已验收三个固定版本的原生首版档案。逐项核对查询可见结果和去重、原卷重启、非空旧备份拒绝、原生多成员故障恢复及精确 COMMIT 回执缺失保护。原生集群运行于同一物理宿主机。更广的生产拓扑、独立宿主机容量和内部加密组合仍需按部署验收。",
+        "en": "PASS for the documented first-release profiles. Each product verifies native visible results and deduplication, original-volume restart, refusal of a nonempty older backup, multi-member cluster recovery and exact COMMIT receipt loss. Cluster members run on one physical host. Distributed-host capacity and additional internal encryption profiles retain separate deployment qualification."
       },
       "acceptance": {
         "zh-CN": "各产品按真实可见水位、去重/批次回执验证重启、旧备份、集群故障和缺口；不能承诺普通SQL跨表事务语义。",
@@ -1605,21 +1639,37 @@
         "docs/zh-CN/hive-v3.md",
         "docs/verification/baseline.json",
         "tests/hive/HivePipelineAcceptance.java",
-        "tests/hive-postgres-metastore-compose.yml"
-      ]
+        "tests/hive-postgres-metastore-compose.yml",
+        "tests/clickhouse_keeper_fixture.py",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/ClickHouseHttpClient.java",
+        "tests/hive-pipeline-run.sh",
+        "tests/hive/postgres-metastore.sh",
+        "tests/hive/postgres-catalog-ha.sh",
+        "tests/hive-postgres-catalog-ha-compose.yml",
+        "tests/hive/hdfs-ha-site.xml",
+        "tests/hive-hdfs-ha-compose.yml",
+        "tests/materialized-recovery-run.sh",
+        "tests/analytics/MaterializedRecoveryAcceptance.java"
+      ],
+      "verification": {
+        "artifactSha256": "a0c6681b67433e2e914baa04a47a6952dce5626f6f5ebf07b10c53e6383dc5cf",
+        "criteriaSha256": "51819fc6d77e009881f41b8b004a0db9d4da1e7b91303ca71aca419fa52f9c44",
+        "archive": "docs/verification/README.md",
+        "profile": "Temurin 21 with ClickHouse 25.8.33.6, Doris 4.1.3 and Hive 4.0.1. Exact preceding/incorrect/missing native receipt and visibility tests, combined with separately archived restart, old backup refusal, and the Keeper, Doris FE/BE and Hive catalog/HDFS member recovery profiles. Native cluster fixtures share a physical host. Operator-side independent failure domains and more extensive capacity remain outside the verified environment."
+      }
     },
     {
       "id": "LG-04",
       "epic": "CARRYOVER",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "全部消息目标的集群与恢复协议",
         "en": "Queue cluster and recovery profiles"
       },
       "gap": {
-        "zh-CN": "NATS TLS、RabbitMQ 多数派、Kafka KRaft 和 Redis Streams 外部提升及消费恢复已有原生档案。Pulsar 4.0.14 已验证单 Broker 私有 CA/Token，以及双 Broker、三 BookKeeper 下的原 Topic 恢复、确认不足时暂停确认和同事件重试。双 Broker 私有 CA/Token 与三节点 ZooKeeper 主节点故障后的元数据写入也已通过。跨主机存储故障域、内部链路加密、负载容量和其他消息目标档案待验。 Artemis 2.57.0 主进程强杀后由共享卷备进程接管。相同入口复用原生回执及队列身份并确认同一重试。 ActiveMQ Classic 5.19.12 已实测同一 KahaDB 卷的主备切换。固定 OpenWire 和 Jolokia 入口切换后，发行包发布器核验原归属和回执，确认同一重试事件。旧主重启保持备用。 RocketMQ 5.5.0 Broker 原生验收已验证三副本提升、旧物理位点和内容保留。首次演练发现 Topic 配置可能落后于 CommitLog，复验分别核对两个条件。可选 Rivomesh 发布器档案已通过三副本主备切换、原回执续传和两副本下限保护。真实 MySQL 8.4 CDC Worker 在 Broker 提升、进程强杀和同步副本不足后保留原快照和回执，原备用节点返回后自动投递积压事务。由三个 Controller 组成的集群在主节点强杀后选出新主，Worker 保持 Broker 和日志任期并继续写入。仅原 Controller 主节点可达时，源日志继续捕获，两个 Broker 原生回执与队列保持原断点。使用原卷恢复多数派后自动补发。原生消费者从旧位点重读相同事件并完成业务去重。两个在线 Broker 的 Topic 丢失后，重启 Worker 保留原回执并继续采集。跨主机安全档案待验。",
-        "en": "Native NATS TLS, RabbitMQ quorum, Kafka KRaft and Redis Streams external promotion and consumer recovery passed. Pulsar 4.0.14 covers single-broker TLS and Token and a two-broker, three-bookie profile with original topic recovery, withheld confirmations below quorum and stable-event retry. Two-broker private TLS and Token, and new metadata after loss of a leader in the three-node ZooKeeper quorum, also passed. Cross-host storage failure domains, internal network cryptography, capacity and other queue profiles remain. The Artemis 2.57.0 shared-store backup activated after primary SIGKILL. The same ingress reused the native receipt and queue identity and confirmed the same retry. ActiveMQ Classic 5.19.12 passed shared KahaDB failover. The packaged publisher uses stable OpenWire and Jolokia entries to verify the original ownership and receipt and confirm the exact retry. The restarted former primary stays passive. RocketMQ 5.5.0 broker promotion preserves the native offset and bytes after verifying topic metadata separately on synchronized members. The opt-in Rivomesh publisher resumes the original receipt after a three-replica promotion and refuses publication below two live synchronized replicas. The packaged MySQL 8.4 CDC Worker preserves the snapshot and receipt through broker promotion, process loss and insufficient replicas. It delivers the retained transaction after the original follower returns. Three Controllers elect a successor after leader SIGKILL, then the Worker verifies the existing broker route and publishes with the same writer epoch. With the elected Controller alone, capture retains the next transaction while both broker queues and native receipts remain unchanged. Restoring the majority on the original volume resumes publication. A new native consumer reopens the original group offset and deduplicates redelivery after business commit. Topic loss on both live brokers preserves the old receipt while capture restarts. Cross-host security remains."
+        "zh-CN": "按用户选定的本机多容器集群验收通过。Kafka、Pulsar、RabbitMQ、RocketMQ、ActiveMQ Classic、Artemis、Redis Streams 和 NATS JetStream 均有原生选主或主备提升、确认中断、回执、资源丢失、消费确认和缺口跳过档案。RabbitMQ 三节点回执流修复后从原位自动续传，仍拒绝缺失或同名替换回执；Classic 原生复验保留清空及旧备份拒绝。跨物理主机、独立存储、其他 TLS 配置和持续容量按实际站点验收。",
+        "en": "Accepted on the user-selected local multi-container profile. Kafka, Pulsar, RabbitMQ, RocketMQ, ActiveMQ Classic, Artemis, Redis Streams and NATS JetStream have recorded native election or promotion, interrupted confirmation, retained receipts, resource loss, consumer settlement and transaction-gap checks. The fixed RabbitMQ three-member receipt stream resumes from its original cut and still refuses missing or replaced receipts. Classic refuses purge and older backups. Independent hosts and storage, further TLS profiles and sustained capacity remain deployment-specific qualifications."
       },
       "acceptance": {
         "zh-CN": "每个目标验证确认丢失、Broker选主、持久回执、资源丢失、消费者去重/积压以及新跳过缺口协议，明确至少一次及消费完成边界。",
@@ -1638,8 +1688,27 @@
         "tests/pulsar-quorum-run.py",
         "tests/artemis-shared-store-run.py",
         "tests/classic-shared-store-run.py",
-        "tests/rocketmq-controller-promotion.py"
-      ]
+        "tests/rocketmq-controller-promotion.py",
+        "tests/redis/ReplicatedRedisAcceptance.java",
+        "tests/redis-tls-run.py",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/RedisMessagePublisher.java",
+        "tests/postgres-source-run.py",
+        "tests/analytics/MaterializedRecoveryAcceptance.java",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/RabbitReceiptStream.java",
+        "tests/message-skip-managed.py",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/KafkaTerminalSkip.java",
+        "tests/kafka/KafkaManagedPhysicalReceiptAcceptance.java",
+        "docs/en/messaging-v3.md",
+        "docs/verification/README.md",
+        "tests/rabbit/receipt-management-proxy.py",
+        "tests/classic-transport-run.sh"
+      ],
+      "verification": {
+        "artifactSha256": "0facd1e5170512dc20d5004765184377451b491bff1039832c6bc60e4067a56c",
+        "criteriaSha256": "5b2b5e41ebd8e6f5578f87c13c300043e51bc2df0636e83c7dbc2b4c5f1451b2",
+        "archive": "docs/verification/README.md",
+        "profile": "Temurin 21. Local multi-container acceptance for eight native message targets with per-product evidence. The external JDBC candidate repeats RabbitMQ 4.1.4 three-member business quorum and receipt-stream failover on PostgreSQL 17.12, missing or empty same-name stream refusal and approved native transaction skip. It also verifies ActiveMQ Classic 5.19.12 purged ownership and old KahaDB backup refusal. Other broker evidence is tied to its recorded artifact, topology and configuration."
+      }
     },
     {
       "id": "LG-05",
@@ -1761,14 +1830,14 @@
       "id": "LG-08",
       "epic": "CARRYOVER",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "历史DDL、类型、索引与状态迁移",
         "en": "Historical DDL,types,indexes and state migration"
       },
       "gap": {
-        "zh-CN": "MySQL 与 PostgreSQL 已有历史结构审阅。当前包在 PostgreSQL 17.12 源预检拒绝无 TRUNCATE 覆盖的发布。多表清表包含插入时，原 LSN、MySQL 与 PostgreSQL 双目标回执和快照在重启后完整。另复验原切点关系结构审阅、当前 LOCAL 加原 PostgreSQL 目标协调恢复，以及 openGauss 7.0.0-RC3 A 档案的无主键 JSON 重数、原断点续传和普通索引/行身份约束。商业分布式 GaussDB 多 CN/DN 和已审阅历史 DDL 执行仍待验。 PostgreSQL 实库已将触发暂停的原始 Relation、事务 LSN、类型 OID 和修饰符存入日志库，实库已核对原始 Relation 与当前发布目录，区分列变化、改名、移出发布和同名替换，目录不可用与进程重启均保留原消息和原位点。目标执行、事务化结构状态迁移及多产品审批仍待完成。",
-        "en": "Native MySQL and PostgreSQL schema review is available. The current PostgreSQL 17.12 preflight requires TRUNCATE publication coverage. A multi-table truncate mixed with inserts preserves the original LSN, both SQL target receipts and snapshots after restart. The same package rechecks Pg relation drift review, coordinated LOCAL/PostgreSQL restore and openGauss 7.0.0-RC3 A-mode keyless JSON multiplicity, original checkpoint replay and safe index conversion. Commercial distributed GaussDB with multiple CNs and DNs and approved historical DDL execution remain. Native PostgreSQL capture now retains the original blocked Relation with transaction LSN, type OIDs and modifiers in the journal. Native catalog review compares the recorded Relation with the publication and identifies changed columns, renaming, removal and same-name replacement. Unavailable discovery and restart preserve the original message and cut. Approved target execution and transactional schema-state migration across products remain open."
+        "zh-CN": "已验收。保留 MySQL 原 binlog、PostgreSQL 原关系和 WAL、Oracle 原归档及版本化结构。实库验证支持范围内的 DDL 审批、原快照续传、完整回滚、同切点状态恢复和损坏拒绝。Gauss 业务唯一索引降级及身份键保护通过已记录的原生与模拟档案。商用分布式实机归 LG-01。其他 DDL 保持暂停，按产品文档处理。",
+        "en": "Accepted. Preserves original MySQL binlog, PostgreSQL relations and WAL, Oracle archives and versioned schemas. Native tests verify supported DDL approval, original-snapshot continuation, atomic rollback, same-cut state restoration and corruption refusal. Recorded native and modeled Gauss profiles verify business index downgrade and identity-key protection. Commercial distributed acceptance remains under LG-01. Other DDL stays paused for product-specific review."
       },
       "acceptance": {
         "zh-CN": "对象变化保留源schema历史和审阅计划，身份键不降级；首版状态结构直接创建，不兼容旧开发候选；验证当前状态的备份恢复、损坏拒绝及各产品限制。",
@@ -1793,8 +1862,24 @@
         "tests/postgres-source-run.py",
         "docs/zh-CN/postgresql-source.md",
         "docs/en/postgresql-source.md",
-        "sync-app/src/main/java/io/github/rivomesh/cdc/PostgresRelationEvidence.java"
-      ]
+        "sync-app/src/main/java/io/github/rivomesh/cdc/PostgresRelationEvidence.java",
+        "docs/zh-CN/capture-recovery.md",
+        "docs/en/capture-recovery.md",
+        "tests/mysql-schema-migration-run.py",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/JdbcMysqlSchemaMigration.java",
+        "tests/global-control-pipeline.py",
+        "tests/ui/browser-native-ddl.mjs",
+        "sync-app/src/main/java/io/github/rivomesh/cdc/JdbcOracleColumnMigration.java",
+        "sync-app/src/main/java/io/github/rivomesh/OracleArchiveRead.java",
+        "sync-app/src/main/java/io/github/rivomesh/OracleCdcSource.java",
+        "docs/verification/README.md"
+      ],
+      "verification": {
+        "artifactSha256": "91fe2d5605ecbd1d2b5fd3062f8d05d00c61b6fdff65a4f8ff581ca1284d9986",
+        "archive": "docs/verification/README.md",
+        "profile": "Temurin 21, Oracle Free 26ai historical DATE and online RAW additions to two PostgreSQL targets, matched Oracle NUMBER history and MySQL/PostgreSQL native DDL acceptance, MySQL 8.4 to PostgreSQL 17.12 coordinated LOCAL restore, openGauss native catalog profiles and Huawei documented PostgreSQL distribution model.",
+        "criteriaSha256": "59f3ebeabe1ad4689c6687a820af59ec444842b2db6727aab437b5c16730dbe9"
+      }
     },
     {
       "id": "LG-09",
@@ -1841,14 +1926,14 @@
       "id": "LG-10",
       "epic": "CARRYOVER",
       "priority": "P2",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "外部身份、不可变审计与Apache准备",
         "en": "External identity,immutable audit and Apache preparation"
       },
       "gap": {
-        "zh-CN": "本地 MinIO 已验收签名检查点、完整审计事件、Object Lock COMPLIANCE、精确版本及跨批次恢复。已核对五路外置 JDBC、SBOM 和发行包嵌套依赖。Keycloak 26.7.4、真实 Chrome、共享 PostgreSQL 控制库及双 Controller HTTPS 入口通过登录、本地账号权限和撤销。真实 AWS、生产入口、提供方主动撤销、项目授权和最终 LICENSE/NOTICE 待完成。",
-        "en": "Native MinIO covers signed checkpoints, complete audit events, Object Lock COMPLIANCE, exact versions and continuity. Five external JDBC drivers, the SBOM and nested package review have evidence. Real Keycloak 26.7.4 and Chrome passed OIDC login, local account grants and revocation over two Controller HTTPS routes with shared PostgreSQL. Real AWS, production ingress, provider-initiated revocation, source rights and final LICENSE/NOTICE remain."
+        "zh-CN": "MinIO 显式端点通过完整审计事件、签名检查点、Object Lock COMPLIANCE、精确版本和跨批次恢复。Keycloak 26.7.4、Chrome 和两个使用 PostgreSQL 或 MySQL 共享控制库的 HTTPS Controller 通过登录、本地授权、账号绑定撤销及提供方主动退出。源码许可证和 NOTICE、五路外置 JDBC、SBOM 与嵌套依赖清单已有证据。实际生产入口、项目授权和正式发行包许可证审阅待完成。 重新生成 CycloneDX 清单并按摘要核对两种制品。外置驱动档案中四个嵌套 JAR 均可识别，未发现厂商驱动标记。 Apache APISIX 3.19.0、Keycloak 26.7.4 和 Chrome 已通过共享 PostgreSQL 或 MySQL 控制库的双 Controller HTTPS 验收。各部署的生产入口仍需环境验收。 当前外置厂商 JDBC 候选包通过制品和 25 份配置检查。精确清单确认排除五个 JDBC 驱动，包级 NOTICE 与分发权属待审。 刷新后的外置厂商驱动候选包通过制品、25 份配置和五个驱动排除检查，正式分发文档和权属仍待审。 已为包内 145 个第三方组件汇集上游署名和许可材料，保留原生 JAR、父 POM 来源和摘要，供正式发行审阅。 含管理端 PostgreSQL DDL 审批的外置厂商驱动包通过 25 份配置、五个驱动排除及 145 个上游材料的核验。 刷新后的外置厂商驱动包通过 25 个配置样例、五个驱动排除及 145 个上游组件材料核验。两个 NOTICE 与依赖文件冲突，需使用审阅后的发行包文档。 最新外置 JDBC 候选包通过 25 个配置样例，生成 145 项与制品和 BOM 哈希绑定的审阅表。生产入口、源码权属和正式分发审核仍待完成。 已按用户选定的本机范围验收。当前候选草稿在实际 APISIX、Keycloak 和 Chrome 中通过双 Controller 登录、授权、撤销和主动退出。PostgreSQL 与外置 MySQL JDBC 的共享控制库均通过。回环 MinIO 验证完整审计、版本锁和离线验签。发行打包保留依赖原声明，草稿由分发门禁拒绝。正式发布仍独立审核源码权属、包级声明及依赖分发条件。",
+        "en": "The explicit MinIO endpoint passed full audit event retention, signed checkpoints, Object Lock COMPLIANCE, exact versions and continuity. Keycloak 26.7.4, Chrome and two HTTPS Controllers on shared PostgreSQL or MySQL passed login, local grants, binding revocation and provider-initiated sign-out. Source license and NOTICE, five external JDBC drivers, SBOM and nested dependencies have evidence. Production ingress, source rights and formal distribution review remain. A fresh CycloneDX BOM binds both exact packages. The external JDBC profile identifies all four nested JARs and finds zero bundled vendor-driver markers. Apache APISIX 3.19.0 with Keycloak 26.7.4 and Chrome passed the native dual-Controller HTTPS profile on PostgreSQL and MySQL control stores. Verify each deployment’s production ingress separately. The external-vendor JDBC candidate passes the artifact gate and 25 configuration checks. Its exact inventory excludes five JDBC drivers. Package NOTICE and distribution rights await review. The refreshed external-vendor candidate passes the archive and 25 configuration checks and excludes five JDBC drivers. Formal package documents and source rights remain pending. Upstream artifact and POM collection identifies attribution research materials for all 145 packaged third-party coordinates. The draft materials preserve explicit parent and JAR origins for the release review. The packaged managed PostgreSQL DDL candidate passes 25 configuration checks, five vendor driver exclusions and upstream material collection for all 145 components. The refreshed external-vendor archive passes 25 configuration examples, five driver exclusions and 145 upstream component checks. Two dependency NOTICE collisions still require reviewed package documents. The current external JDBC candidate passes 25 examples and has a 145-component review form bound to the artifact and BOM. Production ingress, source rights and formal distribution review remain. Accepted within the selected local scope. The exact candidate passed two-Controller login, authorization, revocation and logout through APISIX and Keycloak in Chromium, with PostgreSQL and an external MySQL JDBC driver. Loopback MinIO passed signed audit retention and exact version checks. Archive preparation preserves upstream documents, and the distribution gate refuses the draft. Formal publication retains its separate source rights, package document and dependency review."
       },
       "acceptance": {
         "zh-CN": "核验外部身份映射/撤销、外部审计留存和依赖分发条件，补齐许可证NOTICE/SBOM/贡献文档；Rivomesh不自称已获Apache身份或商标权。",
@@ -1862,6 +1947,10 @@
         "docs/zh-CN/account-management.md",
         "docs/zh-CN/security-audit.md",
         "CONTRIBUTING.md",
+        "docs/en/repository-layout.md",
+        "docs/zh-CN/repository-layout.md",
+        "LICENSE",
+        "NOTICE",
         "docs/en/release-inventory.md",
         "docs/zh-CN/release-inventory.md",
         "tests/release-inventory.py",
@@ -1874,8 +1963,16 @@
         "docs/en/oidc-login.md",
         "docs/zh-CN/oidc-login.md",
         "sync-app/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java",
-        "tests/keycloak-oidc/keycloak-oidc.py"
-      ]
+        "tests/keycloak-oidc/keycloak-oidc.py",
+        "tests/release-evidence-gate.py",
+        "docs/verification/README.md"
+      ],
+      "verification": {
+        "artifactSha256": "5d20ca68d3f1cc7e26df21dc2d45d607770cf8ee087f6d43e1013777c0b0387f",
+        "archive": "docs/verification/README.md",
+        "profile": "User-selected local Temurin 21 acceptance. Current exact draft through APISIX 3.19.0, Keycloak 26.7.4 and Chromium on PostgreSQL 17.12 and MySQL 8.4.13 with separate Connector/J. Loopback MinIO Object Lock and reviewed-package tooling. Public distribution approval remains external to this acceptance.",
+        "criteriaSha256": "22763310a9277a58eb586b468b78c70f25ba5772f9db60d1897ffd809efb29aa"
+      }
     }
   ],
   "candidateVerification": {
@@ -1893,6 +1990,27 @@
     },
     "businessChecksPerControlProduct": 26,
     "scope": "Bounded RC03;initial full reactor has one30s fixture lease expiry during678s setup;focused51 retry and final JAR-first51 pass with unchanged production fences/fixture lease. Native34 per product and CDC26 per control store pass. Not a single clean full-reactor run;no full JDK/vendor/TLS/liveK8s claim.",
-    "evidence": "docs/verification/README.md"
+    "evidence": "docs/verification/README.md",
+    "currentExternalVendorRelease": {
+      "artifactSha256": "482950de4ebe4453cfd09ecc4c7b2272ba1f61e23151c5b27f95bc1cb4e3a526",
+      "functionalityGate": "PASS",
+      "chromeChecks": 14,
+      "nativeMysqlCdcChecks": 8,
+      "helmCsiChecks": 4,
+      "nativeKubernetesCsiChecks": 4,
+      "configurationExamples": 25,
+      "confirmedRedisLossFanoutChecks": 5,
+      "distributionReview": "NOT_RECORDED",
+      "evidence": "docs/verification/baseline.json"
+    },
+    "subsequentMysqlDecimalDevelopment": {
+      "artifactSha256": "1779aba07e428c6672e1a04e88015cd1d3a72bab24074283ed795337c52b73ec",
+      "focusedJavaTests": 99,
+      "nativeChecks": {
+        "5.7": 11,
+        "8.4": 11
+      },
+      "evidence": "docs/verification/baseline.json"
+    }
   }
 }

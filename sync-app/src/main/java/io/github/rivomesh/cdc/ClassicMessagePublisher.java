@@ -28,5 +28,8 @@ public final class ClassicMessagePublisher implements ConfirmedPublisher {
             throw translated(failure);
         }
     }
+    @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
+        verifyPrecedingCommit(progress,identityHash,event);
+    }
     @Override public void close(){transport.close();}
 }

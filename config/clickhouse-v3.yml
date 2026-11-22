@@ -27,6 +27,7 @@ targets:
       sales: sales_copy
     clickhouse:
       secondaryIndexes: DATA_SKIPPING
+      # keeperReplicas: 3  # Requires precreated Replicated databases on the same shard.
       autoCreate: true
       connectTimeoutMillis: 5000
       requestTimeoutMillis: 30000

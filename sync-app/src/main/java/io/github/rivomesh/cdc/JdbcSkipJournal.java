@@ -105,11 +105,12 @@ final class JdbcSkipJournal {
             p.setString(1,j.settings.pipelineId);if(subscription!=null)p.setString(2,subscription);try(ResultSet r=p.executeQuery()){if(r.next())throw new IllegalStateException("SKIP_RECOVERY_PENDING");}
         }catch(SQLException missing){if(missing(missing))throw new IllegalStateException("SKIP_METADATA_LOST");throw missing;}
     }
-    static void verifyCheckpoint(JdbcJournal j,Connection c,Map<String,Object> job,String subscription,SinkAdapter.Checkpoint checkpoint)throws Exception{
+    static SkipReceipt verifyCheckpoint(JdbcJournal j,Connection c,Map<String,Object> job,String subscription,SinkAdapter.Checkpoint checkpoint)throws Exception{
         Journal.Subscription sub=j.subscription(c,subscription,true);
         if(!JdbcJournal.hasTargetGaps((int)job.get("format"))||checkpoint.sequence!=sub.acknowledged)throw new IllegalStateException("SKIP_CHECKPOINT_GAP_MISMATCH");
         Stored stored=load(j,c,checkpoint.skipOperation);
         if(stored==null||!"COMPLETED".equals(stored.state)||!stored.plan.subscriptionId.equals(subscription)||stored.plan.sequence!=checkpoint.sequence||!stored.plan.generation.equals(job.get("generation"))||!stored.plan.transactionId.equals(checkpoint.transactionId)||!stored.plan.projectedHash.equals(checkpoint.transactionHash)||!stored.receipt.hash().equals(checkpoint.skipHash))throw new IllegalStateException("SKIP_CHECKPOINT_GAP_MISMATCH");
+        return stored.receipt;
     }
     static Map<String,Object> summary(JdbcJournal j,Connection c)throws Exception{
         Map<String,Object> result=new LinkedHashMap<>();Map<String,Integer> counts=new TreeMap<>();int total=0,open=0,verified=0;

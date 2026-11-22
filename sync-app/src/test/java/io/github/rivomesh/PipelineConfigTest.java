@@ -63,6 +63,35 @@ class PipelineConfigTest {
         t.mappings.put("orders","orders");t.product=TargetProduct.RABBITMQ;t.url="amqp://broker:5672/";t.messaging.endpoints.clear();assertThrows(IllegalArgumentException.class,c::validate);t.username="publisher";c.validate();
     }
 
+    @Test void destinationGapNoticePreservesTheBusinessIdentityAndRequiresNativeReceipts(){
+        PipelineConfig c=config();
+        PipelineConfig.Target target=c.targets.getFirst();
+        target.product=TargetProduct.NATS_JETSTREAM;
+        target.url="nats://broker:4222";
+        target.messaging=new PipelineConfig.Messaging();
+        target.messaging.stream="ORDERS";
+        c.validate();
+        String businessIdentity=c.fingerprint();
+        target.messaging.gapNotice=true;
+        c.validate();
+        assertEquals(businessIdentity,c.fingerprint());
+
+        target.product=TargetProduct.RABBITMQ;
+        target.url="amqp://broker:5672";
+        assertEquals("DESTINATION_GAP_TARGET_UNSUPPORTED",
+                assertThrows(IllegalArgumentException.class,c::validate).getMessage());
+        target.password="fixture";
+        target.messaging.rabbitReceiptStream=true;
+        target.messaging.adminUrl="http://broker:15672";
+        c.validate();
+
+        target.product=TargetProduct.KAFKA;
+        target.url="kafka://broker:9092";
+        target.messaging.topic="business";
+        assertEquals("DESTINATION_GAP_TARGET_UNSUPPORTED",
+                assertThrows(IllegalArgumentException.class,c::validate).getMessage());
+    }
+
     @Test void jetStreamFailoverRequiresMatchingTransportSecurity(){
         PipelineConfig c=config();PipelineConfig.Target target=c.targets.get(0);
         target.product=TargetProduct.NATS_JETSTREAM;target.url="tls://primary:4222";

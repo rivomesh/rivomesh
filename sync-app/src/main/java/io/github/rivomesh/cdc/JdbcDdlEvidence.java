@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.MysqlQueryEvidence;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.sql.Connection;
@@ -15,12 +16,18 @@ import java.util.function.BiPredicate;
 final class JdbcDdlEvidence<T> {
     private static final List<String> MISSING_TABLE = List.of("42P01", "42S02", "42102", "42104");
 
+    static final JdbcDdlEvidence<MysqlQueryEvidence> MYSQL = new JdbcDdlEvidence<>(
+            "mysql_query_failure", "MYSQL_QUERY_EVIDENCE", MysqlQueryEvidence.class, 4096,
+            "protocol", "MYSQL_BINLOG_QUERY_V1", MysqlQueryEvidence::binds);
     static final JdbcDdlEvidence<OracleDdlEvidence> ORACLE = new JdbcDdlEvidence<>(
             "oracle_ddl_failure", "ORACLE_DDL_EVIDENCE", OracleDdlEvidence.class, 2048,
             "dictionaryMode", "ONLINE_CATALOG", OracleDdlEvidence::binds);
     static final JdbcDdlEvidence<PostgresRelationEvidence> POSTGRESQL = new JdbcDdlEvidence<>(
             "postgres_relation_failure", "POSTGRESQL_RELATION_EVIDENCE", PostgresRelationEvidence.class,
             2 * 1024 * 1024, "protocol", "PGOUTPUT_V1_RELATION", PostgresRelationEvidence::binds);
+    static final JdbcDdlEvidence<PostgresTruncateEvidence> POSTGRESQL_TRUNCATE = new JdbcDdlEvidence<>(
+            "postgres_truncate_failure", "POSTGRESQL_TRUNCATE_EVIDENCE", PostgresTruncateEvidence.class,
+            2 * 1024 * 1024, "protocol", "PGOUTPUT_V1_TRUNCATE", PostgresTruncateEvidence::binds);
 
     private final String name, errorCode, modeKey, mode;
     private final Class<T> type;

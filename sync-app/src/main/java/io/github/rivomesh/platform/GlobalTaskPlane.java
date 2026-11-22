@@ -109,7 +109,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
                 if(request.kind==TaskRequest.Kind.RESTORE_PREVIEW)return preview(request.taskId,document(selected.yaml),request.revision,actor);
                 commands.update(request.taskId,selected.yaml,request,actor);return get(request.taskId,actor);
             }
-            case VALIDATION_REPORTS:case VALIDATION_REPORT:case VALIDATION_DIFFERENCES:case VALIDATION_STORAGE:case REPAIR_PLAN:case CAPTURE_RECOVERY:case CAPTURE_EXCLUSIONS:case DIAGNOSTICS:
+            case VALIDATION_REPORTS:case VALIDATION_REPORT:case VALIDATION_DIFFERENCES:case VALIDATION_STORAGE:case REPAIR_PLAN:case CAPTURE_RECOVERY:case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:case CAPTURE_EXCLUSIONS:case DIAGNOSTICS:
             case FAILURE_EVIDENCE_SUMMARY:case FAILURE_EVIDENCE_EVENTS:case SKIP_PLAN:case SKIP_PLANS:case GAPS:case GAP_VERIFICATION:case CORRECTION_SCHEMA:case CORRECTION_PREVIEW:return queries.await(queries.submit(request,actor),actor);
             default:throw new TaskService.Conflict("GLOBAL_CONFIGURATION_WORKFLOW_PENDING");
         }
@@ -163,9 +163,11 @@ final class GlobalTaskPlane implements TaskControlPlane {
         var predecessor=retained.predecessor();
         TaskRequest check=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,request.taskId);
         check.revision=request.revision;check.reference=predecessor.receipt().requestId();check.kafkaNoticePredecessor=predecessor;
+        check.kafkaSkipReason=retained.approval().plan().skipReason();
         if(!retained.approval().equals(kafkaNoticePlan(check,actor).approval()))
             throw new TaskService.Conflict("KAFKA_NOTICE_PREFLIGHT_REVIEW_CHANGED");
         check.kind=TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT;
+        check.kafkaSkipReason=null;
         var physical=kafkaPhysicalReceipt(check,actor);
         if(!retained.equals(commands.kafkaNoticePreflight(request,actor)))
             throw new TaskService.Conflict("KAFKA_NOTICE_PREFLIGHT_REVIEW_CHANGED");
@@ -187,6 +189,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
         if(retained!=null)return retained;
         TaskRequest review=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,request.taskId);
         review.revision=request.revision;review.reference=request.reference;
+        review.kafkaSkipReason=request.kafkaSkipReason;
         review.kafkaNoticePredecessor=commands.kafkaNoticePredecessor(request.taskId,request.reference,request.revision,actor);
         KafkaNoticeApproval.Scope approval=kafkaNoticePlan(review,actor).approval();
         if(approval==null)throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CATALOG_UNVERIFIED");
@@ -200,6 +203,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
         var predecessor=request.kafkaNoticePredecessor;
         if(plan==null||!predecessor.task().equals(plan.task())||!predecessor.administrator().equals(plan.administrator())
                 ||!predecessor.receipt().requestId().equals(plan.predecessorRequestId())
+                ||!Objects.equals(request.kafkaSkipReason,plan.skipReason())
                 ||!Codec.sha256(Codec.encode(predecessor.receipt())).equals(plan.predecessorReceiptSha256())
                 ||!plan.approvalSha256().equals(response.get("approvalSha256"))
                 ||!Boolean.FALSE.equals(response.get("executionAuthorized")))

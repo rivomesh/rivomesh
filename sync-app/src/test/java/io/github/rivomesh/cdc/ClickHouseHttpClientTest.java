@@ -38,4 +38,34 @@ class ClickHouseHttpClientTest {
         AtomicInteger requests=new AtomicInteger();
         server(exchange->{requests.incrementAndGet();byte[] buffer=new byte[256];while(exchange.getRequestBody().read(buffer)!=-1){/* receive the entire write, then lose its response */}},ignored->{try(ClickHouseHttpClient c=client()){SyncFailure f=assertThrows(SyncFailure.class,()->c.execute("INSERT INTO t VALUES (1)"));assertEquals("CLICKHOUSE_CONNECTION_RETRY",f.code);assertTrue(f.retryable);assertEquals(1,requests.get(),"HTTP transport replayed an ambiguous write");}});
     }
+
+    @Test void keeperModeRequestsASequentialMajorityAndLeavesUnrelatedErrorsPermanent() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        server(exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            assertTrue(query.contains("insert_quorum=2"));
+            assertTrue(query.contains("insert_quorum_parallel=0"));
+            assertTrue(query.contains("select_sequential_consistency=1"));
+            exchange.getResponseHeaders().set("X-ClickHouse-Exception-Code",
+                    attempts.incrementAndGet() == 1 ? "289" : "241");
+            reply(exchange, 500, "untrusted native error details");
+        }, ignored -> {
+            var settings = new ClickHouseHttpClient.Settings();
+            settings.url = current;
+            settings.username = "sync";
+            settings.password = "fixture";
+            settings.keeperReplicas = 3;
+            try (var client = new ClickHouseHttpClient(settings)) {
+                var lag = assertThrows(SyncFailure.class, () -> client.query("SELECT 1"));
+                assertEquals("CLICKHOUSE_SERVER_289", lag.code);
+                assertTrue(lag.retryable);
+                var permanent = assertThrows(SyncFailure.class, () -> client.execute("INSERT INTO t VALUES (1)"));
+                assertEquals("CLICKHOUSE_SERVER_241", permanent.code);
+                assertFalse(permanent.retryable);
+                assertEquals(2, attempts.get());
+            }
+            settings.keeperReplicas = 2;
+            assertThrows(IllegalArgumentException.class, () -> new ClickHouseHttpClient(settings));
+        });
+    }
 }

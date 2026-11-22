@@ -1,16 +1,18 @@
 # Console, multiple tasks, and deployment
 
-Updated: 2026-11-18. 中文：[控制台与部署](../zh-CN/console-and-deployment.md). This page describes implemented behavior; see [platform design](platform-design.md) for the full roadmap.
+Updated: 2026-11-22. 中文：[控制台与部署](../zh-CN/console-and-deployment.md). This page describes implemented behavior; see [platform design](platform-design.md) for the full roadmap.
 
 ## Runtime scope
 
 Load independent MySQL task configurations into isolated JVMs with bounded heap/concurrency. V3 supports explicit databases/mappings, SQL/message fan-out, keyless/JSON/supported generated columns and LOCAL/EXTERNAL journals. The wizard supports Gauss/PostgreSQL/MySQL, the eight implemented message products plus ClickHouse and Doris; v2 single-target tasks remain supported. See the [V3 manual](pipeline-v3.md) and [messaging contract](messaging-v3.md). Capability entries distinguish remaining adapters.
 
-The bilingual workbench provides creation, connection/source-object checks, start/stop, shared pause/resume, progress/backlog, and operation history. Independent VIEWER/OPERATOR/ADMIN tokens enforce access. ADMIN can edit configuration, rotate credentials and restore revisions. Row validation and reviewed repairs at a common paused cut are available; failed-transaction patches/skips, mapping migration and business cutover remain open. See [validation](managed-validation.md) and [repair](managed-repair.md).
+The bilingual workbench provides creation, connection/source-object checks, start/stop, shared pause/resume, progress/backlog, and operation history. Independent VIEWER/OPERATOR/ADMIN tokens enforce access. ADMIN can edit configuration, rotate credentials and restore revisions. Row validation and reviewed repairs at a common paused cut are available; Correction, transaction skip and cutover are available for specific target profiles. See [validation](managed-validation.md) and [repair](managed-repair.md).
 
 Local task control is the default. Opt in with `cluster.sharedAccess=true` and `cluster.sharedTasks=true` for fixed-owner global tasks. Any entry manages authorized remote tasks while distinguishing durable admission, actual outcomes and uncertainty. See [global control](global-control.md) for private directories/keys, upgrade refusal, Helm and native two-node deployment. Automatic execution takeover remains open.
 
 ## Local startup
+
+See [local development and logs](local-development.md) for the source build, IDE startup, foreground tasks and logging flags.
 
 Use Eclipse Temurin 21 LTS for Maven, the Controller, the Agent and each Worker.
 
@@ -79,36 +81,125 @@ Use Authorization: Bearer. Writes require JSON and X-Request-ID; actions carry e
 
 ## Docker
 
-```bash
+```sh
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs --tail=100 -f rivomesh
 ```
 
-Compose exposes loopback port 8080, persists control/configuration data, and allows 90 seconds to stop. The image runs nonroot; MAVEN_IMAGE/JAVA_IMAGE build arguments support prepared internal bases. Images are not publicly published; build/import them. Review bundled driver distribution terms before external release.
+Open http://127.0.0.1:8080 from the host. Compose publishes the port on loopback, runs as UID 10001 and allows 90 seconds to stop. Container task configurations are under `/app/data/tasks`. Control state, managed Worker logs and LOCAL journals are under `/app/data/controller`. Use database addresses reachable from inside the container.
+
+```sh
+task_id=sales-fanout
+docker compose -f deploy/docker-compose.yml exec rivomesh \
+  tail -n 100 "/app/data/controller/logs/${task_id}.log"
+```
+
+`docker compose -f deploy/docker-compose.yml stop` retains the data volume. Keep that volume and the task identity during upgrades. The `MAVEN_IMAGE` and `JAVA_IMAGE` build arguments can point to internal Temurin 21 images. For extra JDBC drivers, add the approved JARs to the internal deployment image and use `java -cp /app/rivomesh.jar:/app/jdbc/* io.github.rivomesh.Main` as the Java entry point with the existing application arguments. Review driver distribution terms before public distribution. [Compose configuration](../../deploy/docker-compose.yml) · [Release inventory](release-inventory.md)
 
 ## Linux service
 
-Install the JAR at /opt/rivomesh/rivomesh.jar and create a rivomesh account. Copy deploy/linux/platform.yml to /etc/rivomesh/platform.yml and place the token in administrator-readable /etc/rivomesh/platform.env. Install deploy/linux/rivomesh.service, allow the service account to write /var/lib/rivomesh, adjust the Java path, then run systemctl daemon-reload and systemctl enable --now rivomesh.
+### First manual installation
+
+Prepare Eclipse Temurin 21 and the built JAR for the server architecture. Run the following from the repository root containing the deployment samples. Install the app in `/opt/rivomesh`, configuration in `/etc/rivomesh` and state in `/var/lib/rivomesh`.
+
+```sh
+/usr/bin/java -version
+getent passwd rivomesh >/dev/null || sudo useradd --system --user-group \
+  --home-dir /var/lib/rivomesh --shell /usr/sbin/nologin rivomesh
+sudo install -d -m 0755 /opt/rivomesh
+sudo install -d -m 0750 -o root -g rivomesh /etc/rivomesh
+sudo install -d -m 0700 -o rivomesh -g rivomesh \
+  /var/lib/rivomesh /var/lib/rivomesh/tasks /var/lib/rivomesh/controller
+sudo install -m 0644 sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
+sudo install -m 0640 -o root -g rivomesh deploy/linux/platform.yml /etc/rivomesh/platform.yml
+sudo install -m 0644 deploy/linux/rivomesh.service /etc/systemd/system/rivomesh.service
+sudo touch /etc/rivomesh/platform.env
+sudo chmod 0600 /etc/rivomesh/platform.env
+sudoedit /etc/rivomesh/platform.env
+```
+
+Use one `NAME=value` per line in the environment file, including `RIVOMESH_TOKEN` and any variables referenced by the task YAML, such as `MYSQL_PASSWORD` and `POSTGRES_PASSWORD`. The sample unit uses `/usr/bin/java`. For another Temurin 21 path, reset `ExecStart=` in a systemd drop-in, then supply the full command with the absolute Java path. For external JDBC drivers, replace the `-jar` argument and its JAR with `-cp '/opt/rivomesh/rivomesh.jar:/opt/rivomesh/jdbc/*' io.github.rivomesh.Main` and keep `serve /etc/rivomesh/platform.yml`. Grant the service account read access to the drivers.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now rivomesh
+systemctl status rivomesh --no-pager
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
+sudo journalctl -u rivomesh -n 100 -f
+```
+
+Loopback is the default listener. Connect from an administrator workstation with `ssh -N -L 8080:127.0.0.1:8080 operator@server`, or use an HTTPS proxy with `sessions.secureCookie: true` and a matching `sessions.publicOrigin`. Import task YAML through the console, or install a private file owned by the service account under `/var/lib/rivomesh/tasks` and restart to discover it. Maintain console-created tasks through the console.
+
+### Logs, upgrades and recovery
+
+- Use `sudo journalctl -u rivomesh --since '30 minutes ago'` for Controller output. Read the Worker with `sudo tail -n 100 /var/lib/rivomesh/controller/logs/<task-id>.log` and check `.log.1` for earlier output. Substitute the actual task ID before running the command.
+- Before an upgrade, record the candidate checksum, intended task state and source coordinate. Back up the control directory, journals and destination receipts at a coordinated point. Run `sudo systemctl stop rivomesh`, install the new JAR and start the service. Run `daemon-reload` after unit changes. The process reloads platform settings and environment variables when restarted.
+- Check `readyz`, then confirm the original task, snapshot IDs and receipts and watch the backlog drain. Before restoring a backup, reconcile the journal and business destination at the shared cut. [Recovery scenarios](reconciliation-workflow.md)
 
 ## Kubernetes: Helm and native manifests
 
-Build and push/import an accessible image first. Prepare a private, untracked .env file containing token=your-private-token:
+Check the target cluster context, image registry and architecture, namespace and available StorageClass. Controller and Workers share the Pod memory budget. Defaults allow a 512 MiB Controller heap and two 256 MiB Worker heaps with a 2 GiB container limit. State under `/app/data` keeps task files, control state and LOCAL journals on the PVC.
 
-```bash
+Build and push to a registry reachable by the cluster.
+
+```sh
+image=registry.example/rivomesh:0.1.0-candidate
+docker build -t "$image" .
+docker push "$image"
+```
+
+For the first install, prepare a private `/private/rivomesh-token.env` file with one line, `token=your-private-token`. Reuse the same-named Secret if already provisioned.
+
+```sh
+kubectl config current-context
 kubectl apply -f deploy/kubernetes/namespace.yaml
-kubectl -n rivomesh create secret generic rivomesh-auth --from-env-file=/private/rivomesh-token.env
-# Option 1: Helm; adjust the image repository/tag
-helm upgrade --install rivomesh deploy/helm/rivomesh -n rivomesh --set image.repository=registry.example/rivomesh
-# Option 2: no Helm required; edit image/PVC settings first
-kubectl -n rivomesh apply -f deploy/kubernetes/rivomesh.yaml
+kubectl -n rivomesh create secret generic rivomesh-auth \
+  --from-env-file=/private/rivomesh-token.env
+```
+
+### Option 1: Helm
+
+The example uses an HTTPS entry point. Substitute the site registry, tag and browser origin. Set `persistence.storageClass` for a dedicated class or `persistence.existingClaim` for an existing claim.
+
+```sh
+helm upgrade --install rivomesh deploy/helm/rivomesh -n rivomesh \
+  --set image.repository=registry.example/rivomesh \
+  --set-string image.tag=0.1.0-candidate \
+  --set-string sessions.publicOrigin=https://sync.example.com \
+  --wait --timeout 5m
+```
+
+### Option 2: Apply YAML with kubectl
+
+Copy the [native manifest](../../deploy/kubernetes/rivomesh.yaml) to a site file, shown below as `/private/rivomesh-site.yaml`. Change the Deployment's image and set the PVC's `storageClassName`, size or existing claim according to site storage. If using an existing PVC, omit the resource that creates a new claim. Set the ConfigMap's `sessions.publicOrigin` to the actual HTTPS entry point and inject the token from the same namespace's Secret. Use kubectl as the sole manager of these resources for this option.
+
+```sh
+kubectl -n rivomesh apply -f /private/rivomesh-site.yaml
+kubectl -n rivomesh rollout status deployment/rivomesh --timeout=5m
+```
+
+### Access, logs and rollout checks
+
+```sh
+kubectl -n rivomesh get pods,pvc,svc
+kubectl -n rivomesh logs deployment/rivomesh --tail=100
 kubectl -n rivomesh port-forward service/rivomesh 8080:8080
 ```
 
-Choose one manager for these resources, not both. Native YAML is rendered from the same Chart defaults. Helm supports existing Secrets/PVCs, storage class, resources, and concurrency, with schema/template validation. Regenerate native manifests using helm template rivomesh deploy/helm/rivomesh --namespace rivomesh.
+Check `http://127.0.0.1:8080/healthz` and `/readyz` in another terminal. For an isolated test over plain HTTP, set `sessions.secureCookie=false` for that deployment (`secureCookie: false` in native YAML) and clear the HTTPS `publicOrigin`. Keep Secure Cookies at the HTTPS entry point. Import a task YAML through the console after deployment. File-backed tasks use `/app/data/tasks` on the writable data PVC. Use database addresses the Pod can reach. For task YAML password references, inject the matching variables into the execution Pod with Deployment `secretKeyRef` entries. For Helm, keep additional environment entries in a reusable rendered patch or site chart. When an Agent uses `workerSecretReferences`, grant each task its matching references.
 
-The control plane currently uses one replica, Recreate updates, and persistent PVC. Scaling replicas does not provide controller HA. Existing per-task database lease recovery remains; coordinated multi-controller scheduling is future work. Source outages/paused tasks do not fail process probes. Restart after Secret/native ConfigMap changes under an operational plan while preserving task identity.
+```sh
+task_id=sales-fanout
+kubectl -n rivomesh exec deployment/rivomesh -- \
+  tail -n 100 "/app/data/controller/logs/${task_id}.log"
+```
 
-Manifests include persistence, restricted privileges, read-only root filesystem, temporary storage, graceful shutdown, and probes. Validate actual clusters, CSI, architectures, and OS dependencies separately; rendering is not live Kubernetes acceptance.
+If the Pod fails to start, inspect scheduling, image, Secret, PVC and probe events with `kubectl -n rivomesh describe pod <pod-name>`. If a container restarted inside the current Pod, use `kubectl -n rivomesh logs <pod-name> --previous`. Read managed Worker files on the execution Pod's persistent mount.
+
+The standalone template uses one replica, Recreate and an RWO PVC. Retain the claim, task identity and external control or journal stores during upgrades. After changing a native ConfigMap or Secret, run `kubectl -n rivomesh rollout restart deployment/rivomesh`, wait for rollout and confirm the source coordinate advances. A Helm platform configuration change updates the configuration checksum on the Pod template. Multi-node deployments use separate releases, PVCs and `nodeId` values with the shared control store. Both Helm and native YAML have two-node Kubernetes v1.31.0 acceptance evidence. [Chart values](../../deploy/helm/rivomesh/values.yaml) · [Global control](global-control.md) · [Two-node acceptance](#two-node-live-verification)
 
 ## FAQ
 

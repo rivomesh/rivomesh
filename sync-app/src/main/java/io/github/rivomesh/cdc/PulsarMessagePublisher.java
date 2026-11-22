@@ -28,8 +28,11 @@ public final class PulsarMessagePublisher implements ConfirmedPublisher {
         try{transport.resumeProgress(progress);}catch(Exception failure){throw translated(failure);}
     }
     void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
+        verifyRetained(progress,identityHash,event,"COMMIT");
+    }
+    @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         try{
-            if(!Codec.sha256(transport.verifyPrecedingCommit(progress,event)).equals(identityHash))
+            if(!Codec.sha256(transport.verifyRetained(progress,event,kind)).equals(identityHash))
                 throw new IllegalStateException("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
         }catch(Exception failure){throw translated(failure);}
     }

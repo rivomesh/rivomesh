@@ -2,7 +2,9 @@
 
 [English](../en/postgresql-source.md)
 
-实验档案以一个 PostgreSQL 17 或 18 可写主库为源，通过原生 `pgoutput` 读取已提交事务。一个任务配置一个 PostgreSQL 数据库，`databases` 选择其中的 schema。目标映射仍通过 `targets[].mappings` 显式声明。
+PostgreSQL 17.12 和 18.7 的源端档案已通过实库验收。两个版本均验证同步逻辑槽切主及所需 WAL 缺失保护，17.12 覆盖当前 18 种已实现目标。 [验收记录](../sdd/001-control-recovery-compatibility/acceptance.md)
+
+以一个 PostgreSQL 可写主库为源，通过原生 `pgoutput` 读取已提交事务。一个任务配置一个 PostgreSQL 数据库，`databases` 选择其中的 schema。目标映射通过 `targets[].mappings` 显式声明。
 
 ## 配置与运行
 
@@ -34,6 +36,16 @@ PostgreSQL 17.12 同时写入 PostgreSQL、ClickHouse 25.8.33.6 和 Redis Stream
 
 `--doris` 实库夹具验证 PostgreSQL 17.12 同时写入单节点 Doris 4.1.3 和 PostgreSQL。Doris 保留 DECIMAL 与 JSON 数值精度，字节以 Base64 存储。实测主键变更、只删除一条重复行，并在强制重启后核对目标回执、原 WAL 槽和 PostgreSQL 快照。 [Doris 目标配置](../../config/doris-v3.yml)
 
+`--kafka` 实库夹具验证 PostgreSQL 17.12 同时写入 Kafka 4.1.2 和 PostgreSQL。消息保留 JSON 大整数、精确 DECIMAL、BYTEA 和无主键重复行的独立身份。跨两个命名空间的同一事务保留原 LSN 和事务标识。Worker 强制重启后沿用原 WAL 槽、快照和 Kafka 消息位置。Kafka 停机期间 SQL 订阅继续同步，Broker 恢复后 Kafka 从保留的日志追平。 [实库验收](../verification/README.md#postgresql-to-native-kafka)
+
+`--jetstream` 实库夹具验证 PostgreSQL 17.12 同时同步到三节点 NATS 2.11.8 文件流和 PostgreSQL。实测精确值、无主键重复行身份，以及 Worker 强制重启后的原 WAL 槽、快照和流序号。强杀流主节点后重新选主。仅剩一个节点时，JetStream 停在最后确认的事务，SQL 订阅继续。恢复一个原节点及其原卷后，JetStream 补齐待投递事务。 [实库验收](../verification/README.md#postgresql-to-native-jetstream)
+
+PostgreSQL 17.12 也已通过同一任务投递 SQL 目标和 RabbitMQ 4.1.4 三副本 Quorum 队列的验收。失去多数派后 RabbitMQ 保留原回执，SQL 目标继续同步。Worker 重启保留原逻辑槽和两侧快照，原副本恢复后确认积压的 WAL 事务。消费者在手动确认前核对 AMQP 原始字节。[实库验收](../verification/README.md#postgresql-to-native-rabbitmq)
+
+ActiveMQ Classic 5.19.12 和 Pulsar 4.0.14 分别通过 PostgreSQL 17.12 同时投递单节点持久化 Broker 和 PostgreSQL 的实测。Worker 重启保留原逻辑槽、快照、双 schema 事务 LSN 和无主键重复行的独立身份。Broker 停机期间 SQL 订阅继续，使用原存储重启后消息订阅补发积压，原 JMS ID 或 ledger/entry ID 与消息字节摘要保持一致。[ActiveMQ Classic 实库验收](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic) · [Pulsar 实库验收](../verification/README.md#postgresql-to-native-pulsar)
+
+PostgreSQL 17.12 也分别通过 Artemis 2.57.0 Core 和 RocketMQ 5.5.0 与 PostgreSQL 并行订阅的实测。Broker 停机时 SQL 继续同步。原存储恢复后补发积压，并核对原 Core 消息 ID 或 RocketMQ 队列和 CommitLog 偏移、消息字节及源 LSN。[实库验收](../verification/README.md#postgresql-to-native-artemis-and-rocketmq)
+
 `--doris-hive` 夹具增加 Hive 4.0.1 ACID ORC 目标，使用本地 Derby Metastore 并关闭查询结果缓存。Hive 保留 DECIMAL、JSON 数值和 Base64 字节，正确处理主键变更及无主键单条删除。按原 WAL 槽重启后，与 PostgreSQL、Doris 一起确认停机期间的写入。启动前需评审 Hive 的索引省略策略，并配置正确的事务管理器。 [Hive 档案](hive-v3.md)
 
 `--kingbase` 夹具验证金仓 V009R001C001B0025 的 PG 模式、UTF8 和单可写实例。实库核对 DECIMAL、JSON 大整数、bytea 及无主键重复行，验证跨 Schema 的主键更新，并在强制重启后沿用原 WAL 槽和两端快照。 [金仓目标档案](kingbase-v3.md)
@@ -41,6 +53,8 @@ PostgreSQL 17.12 同时写入 PostgreSQL、ClickHouse 25.8.33.6 和 Redis Stream
 `--dm` 夹具覆盖 PostgreSQL 17.12 到达梦 8.1.4.80 原生模式 0、UTF8 和 `BLANK_PAD_MODE=1`。评审 JSON 转 CLOB 的计划后，显式启用 `dm.acknowledgeTextConversions`。实库验证精确 DECIMAL、JSON 大整数、bytea 写入 BLOB 及无主键重复行，重启后沿用原 WAL 槽。 [达梦目标档案](dm-v3.md)
 
 `--oceanbase` 夹具验证 PostgreSQL 17.12 到 OceanBase CE 4.3.5.6 MySQL 模式租户与 PostgreSQL 的双目标同步。实库核对精确 DECIMAL、JSON 大整数、BYTEA、主键变更和无主键重复行单次删除。强制重启后两个目标保留原快照，从原 WAL 槽追平。 [OceanBase 目标档案](oceanbase-v3.md) · [验收记录](../verification/README.md#postgresql-to-native-oceanbase)
+
+`--gbase8c` 实库夹具将 PostgreSQL 17.12 的两个 schema 同步到 GBase 8c V6 S1.3.0B19 PG/UTF8 模式和 PostgreSQL。实测 JSON 大整数、精确 DECIMAL、BYTEA、无主键重复行，以及强制重启后的原 WAL 槽和原快照续传。 [GBase 8c 目标档案](gbase8c-v3.md) · [验收记录](../verification/README.md#postgresql-to-native-gbase-8c)
 
 创建任务时可启用 `source.postgresql.captureSecondaryIndexes: true`，将 PostgreSQL 二级索引纳入冻结结构，并在导出的快照下复核目录。该选项属于任务身份。已有任务若需开启，要先按计划建立新的基线。
 
@@ -82,6 +96,10 @@ PostgreSQL `REAL` 和 `DOUBLE PRECISION` 分别映射成 PostgreSQL 目标的同
 
 PostgreSQL 18.7 到 PostgreSQL 17.12 在 Temurin 21 下通过八项实库检查，覆盖有主键和无主键更新后的存储型生成列、目标普通列，以及发布遗漏生成列的拒绝行为。复现时追加 `--source-image postgres:18 --generated`。[生成列发布](https://www.postgresql.org/docs/18/logical-replication-gencols.html)
 
+PostgreSQL 18.7 还验证了主库强杀后，经原写入口切换到备库，从原同步逻辑槽自动续传并保留含生成列的快照。删除原逻辑槽会在最后持久 LSN 停止。复现参数为 `--source-image postgres:18 --generated --failover`。[实库验收](../verification/README.md#postgresql-18-generated-columns-and-slot-promotion)
+
+PostgreSQL 17.12 和 18.7 已验证原逻辑槽仍可见、所需 WAL 已回收的情况。槽状态为 `lost / wal_removed` 时，采集给出 WAL 缺失诊断，保留最后持久 LSN、目标回执及快照。隔离夹具使用 `--failover --lose-wal`。[实库验收](../verification/README.md#postgresql-source-milestone-and-native-wal-loss-boundaries)
+
 ## 在同一 WAL 切点对账 PostgreSQL 和 MySQL
 
 设置 `source.postgresql.commonCutValidation: true`，再使用新配置重启 Worker。除原有复制和读权限外，源账号还需对发布表取得 `SHARE` 锁的权限。PostgreSQL 17 和 18 可仅对显式发布的表授予 `MAINTAIN`。该账号也需要执行 `pg_logical_emit_message(boolean,text,text,boolean)`。 [PostgreSQL 表锁](https://www.postgresql.org/docs/17/sql-lock.html) · [WAL 逻辑消息](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-REPLICATION)
@@ -110,9 +128,13 @@ PostgreSQL 17.12 在 Temurin 21 下实测强杀原主、原生备库提升、复
 
 发布必须包含 `TRUNCATE`，采集才能在 WAL 中看到清表事件。显式配置发布操作时，使用 `publish='insert,update,delete,truncate'`。遗漏时，**检查** 返回 `POSTGRESQL_PUBLICATION_TRUNCATE_REQUIRED`。先暂停任务，再调整发布。原发布曾省略 TRUNCATE 时，先核对现有目标数据，再从保留的切点恢复。 [PostgreSQL 发布配置](https://www.postgresql.org/docs/17/sql-createpublication.html)
 
-发布范围内的事务包含清表时，Rivomesh 记录 `POSTGRESQL_TRUNCATE_REQUIRES_PLAN` 并保留原 LSN。整笔事务保留在源端日志，包括清表前后执行的插入或更新。在 **审阅采集恢复** 中保留 WAL，并审阅新基线方案后再恢复投递。表结构未发生变化时，结构对比可能没有差异。重启后仍可查看两目标的原回执和快照。
+发布范围内的事务包含清表时，Rivomesh 记录 `POSTGRESQL_TRUNCATE_REQUIRES_PLAN` 并保留原 LSN。整笔事务保留在源端日志，包括清表前后执行的插入或更新。在 **审阅采集恢复** 中保留原 WAL。符合条件的清表可以走审批重放流程，其他场景需要另行审阅恢复方案。表结构未发生变化时，结构对比可能没有差异。重启后仍可查看两目标的原回执和快照。
 
-使用[实库夹具](../../tests/postgres-source-run.py)和 `--source-image postgres:17.12 --truncate-review`，可复验发布检查、发布外清表、已提交的多表清表，以及 PostgreSQL 和 MySQL 的原断点保留。
+被阻断事务中收到完整的 pgoutput Truncate 消息时，采集恢复页显示 **PostgreSQL 原始 TRUNCATE 消息**。API 的 `blockedTruncateEvent` 保留事务最终 LSN、按消息顺序排列的关系 OID、日志中已记录的表名，以及 `CASCADE` 和 `RESTART IDENTITY` 标志。证据绑定故障代次与前一个持久化断点，范围为该发布消息中的关系。同一事务还可能包含其他语句。证据缺失或校验失败时，页面显示对应诊断，仍可核对原故障和持久化断点。 [PostgreSQL 消息格式](https://www.postgresql.org/docs/17/protocol-logicalrep-message-formats.html#PROTOCOL-LOGICALREP-MESSAGE-FORMATS-TRUNCATE)
+
+**当前发布目录**列表核对实时目录中的对象身份，对应 API 的 `blockedTruncateCatalog` 字段。列表会指出原 OID 是否已改名、同名表是否已替换，以及关系是否已移出发布。原消息只有 OID 时，页面标明表名来自当前目录。当前目录无法读取时，可继续查看保留的原消息及诊断码。
+
+使用[实库夹具](../../tests/postgres-source-run.py)和 `--source-image postgres:17.12 --truncate-review`，可复验发布检查、发布外清表、已提交的多表清表，以及 PostgreSQL 和 MySQL 的原断点保留。夹具还会重启 Worker、在隔离日志库里损坏证据摘要，再恢复停机保存的 LOCAL 日志备份，逐次核对原断点与目标回执。 [验收记录](../verification/README.md#postgresql-original-truncate-evidence-and-local-journal-restore)
 
 ## 审阅导致采集暂停的结构变化
 
@@ -123,3 +145,25 @@ PostgreSQL 17.12 在 Temurin 21 下实测强杀原主、原生备库提升、复
 **PostgreSQL 原始发布结构**区块显示与当前发布目录的核对结果（API 字段 `blockedRelationCatalog`）。`MATCH` 表示表 OID、带 schema 的表名、复制标识，以及发布列的名称、顺序、类型 OID 和修饰符一致。`COLUMN_LAYOUT_CHANGED` 表示同一张表的列结构发生变化。`REPLICA_IDENTITY_CHANGED` 表示原始复制标识与表当前的 `FULL` 设置不同。`RELATION_RENAMED` 表示原 OID 对应的表已改名或移动到其他 schema。`RELATION_REPLACED` 表示同名表已有不同的 OID，API 在 `currentRelationOid` 返回新值。`RELATION_NOT_PUBLISHED` 表示当前任务发布里找不到原 OID 或同名表。`UNAVAILABLE` 会附上诊断码，仍可查看原始 Relation。历史索引、默认值及执行审批需另行核验。
 
 执行 `python3 tests/postgres-source-run.py --ddl-review --source-image postgres:17.12 --artifact <release jar> --output target/pg-ddl-review` 可复现。
+
+### 审批并重放已保留的 TRUNCATE
+
+管理界面和命令行均支持审批一条保留的原生 pgoutput Truncate 消息，可覆盖一张或多张已发布的有主键表。源使用 PostgreSQL 17 或 18。所有 PostgreSQL 订阅和外部日志库使用同一目标 JDBC URL 与账号。计划将每个关系 OID 绑定到原结构、原快照和相关目标断点。原事务可以在清表前后包含普通增量写入。每个订阅针对审批过的表执行一条显式 `TRUNCATE ... CONTINUE IDENTITY RESTRICT`。源端 `CASCADE` 的范围来自保留的 WAL 消息。外键两端都列在同一个订阅的审批清单时，目标可在同一条语句中清理关联表。
+
+若要保留目标 PostgreSQL 外键，从创建任务起给对应目标配置 `postgresExistingForeignKeys: true`。原始快照完成后，可在维护窗口添加已审阅的外键。写入器只接受该订阅拥有的表之间的 `NO ACTION` 或 `RESTRICT` 外键。外部引用或已审阅外键的物理身份变化会阻断原审批。源端 `RESTART IDENTITY` 后生成的值按普通列同步。目标附属序列、无主键表、触发器或同一个 WAL 事务内有多条 Truncate 消息的场景需要另行恢复计划。
+
+管理员打开 **审阅采集恢复**，选择 **审阅 PostgreSQL TRUNCATE 计划**。逐表核对源表、WAL 位点和相应目标列表，勾选确认后选择 **批准重放事务**。等候任务操作显示审批成功，再选择 **恢复**。
+
+独立运行的任务可使用命令行。
+
+```sh
+java -jar rivomesh.jar plan-postgres-truncate pipeline.yml FAILURE_GENERATION
+java -jar rivomesh.jar approve-postgres-truncate pipeline.yml FAILURE_GENERATION APPROVAL_SHA256 REQUEST_UUID
+java -jar rivomesh.jar resume-pipeline pipeline.yml RESUME_GENERATION
+```
+
+等待完整 DDL 故障记录以及前序投递清空。计划绑定原生表 OID、WAL 边界、原快照和各映射目标的当前原生切点。确认范围后使用返回的 SHA-256 审批。批准回执提交后任务保持暂停。使用返回的恢复代次续传原 WAL。相同请求 UUID 和计划摘要会返回原审批回执。
+
+每个目标在同一数据库事务内执行清表、前后的原始写入以及检查点更新。目标 SQL 出错会回滚该目标的整笔事务。修正原因后可重试失败订阅。日志和原逻辑槽保留完整事务，原快照 ID 保持一致。各 PostgreSQL 订阅独立提交。
+
+实库夹具覆盖 PostgreSQL 17.12 和 18.7、单订阅和双订阅、清表后的 SQL 报错，以及 Worker 重启续传。[实库验收](../verification/README.md#postgresql-approved-native-truncate)

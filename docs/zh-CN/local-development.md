@@ -1,0 +1,75 @@
+# 本地开发与日志
+
+[English](../en/local-development.md) · [部署手册](console-and-deployment.md) · [版本兼容矩阵](compatibility.md)
+
+## 从源码启动控制台
+
+在仓库根目录操作。Maven 和应用都使用 Eclipse Temurin 21 LTS。控制台的 HTML、CSS 和 JavaScript 随应用 JAR 打包，启动时只需要 Java。Node.js 用于运行控制台测试。
+
+```sh
+java -version
+mvn -version
+mvn -B -s build/settings.xml -pl sync-app -am -DskipTests package
+
+app="$PWD/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar"
+export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
+java -Xmx512m -jar "$app" serve config/platform.yml
+```
+
+打开 http://127.0.0.1:8080，使用当前终端生成的令牌登录。控制台和健康检查可以在没有数据库连接时启动。若端口已被占用，在本地平台配置中改 `port` 后重启。默认任务目录为 `config/tasks/`，平台数据目录为 `data/platform/`。配置中的相对路径以该配置文件所在目录为准。[登录与会话](browser-sessions.md)
+
+新建任务时，选择源版本与目标档案，填写实际连接、凭据和逐库映射。也可以导入 [MySQL 多库配置](../../config/pipeline-v3.yml)，只保留本地可连接的库和目标。这个模板使用 `MYSQL_PASSWORD`、`POSTGRES_PASSWORD`、`GAUSS_PASSWORD` 和 `RIVOMESH_NODE_ID` 等引用，运行前提供仍在配置中使用的变量。先执行“检查连接与对象”，再启动任务。检查读取源表结构和目标连接，启动时才验证写入权限和目标现状。
+
+在 IDE 中可以从根 `pom.xml` 导入 Maven 工程。主类为 `io.github.rivomesh.Main`，模块选 `sync-app`，工作目录选仓库根目录，程序参数填 `serve config/platform.yml`。要在断点中调试采集和写入，请直接运行下面的单任务入口。控制台会为每个已启动任务创建独立的 Worker JVM。替换应用代码或静态资源后，重新打包并重启进程。
+
+## 前台运行单任务
+
+用已填好地址、映射和独立日志路径的 V3 配置，下面假定文件为 `config/dev-pipeline.yml`。使用与控制台不同的任务身份、目标命名空间和日志路径，或者先让控制台中的同一任务停止。
+
+```sh
+task="$PWD/config/dev-pipeline.yml"
+java -jar "$app" check "$task"
+java -jar "$app" run "$task"
+```
+
+`run` 在前台持续运行，按 Ctrl+C 触发关闭。在另一终端使用相同 JAR、配置和所需环境变量运行 `java -jar "$app" status "$task"`，读取已有日志库的源位点、订阅回执与错误代次。首次启动前先用 `check`。重新执行 `run` 时保留原配置身份、日志和目标回执，以便沿原断点续传。[V3 命令和恢复](pipeline-v3.md)
+
+Oracle 源和 GBase 8s 目标需要自备 JDBC JAR。使用 `java -cp "$app:/path/to/driver.jar" io.github.rivomesh.Main check "$task"` 验证驱动，再用同一 classpath 执行 `run` 或 `serve`。外置厂商驱动构建还需要补齐该任务依赖的驱动，例如 MySQL Connector/J。[外置驱动构建及入口类](release-inventory.md)
+
+## 日志打印与定位
+
+| 场景 | 日志出口 |
+|---|---|
+| 前台 `serve` 或 `agent` | 控制进程的标准输出和标准错误，例如启动时打印监听地址。 |
+| 前台 `run` | 单任务的标准输出和标准错误直接显示在终端。 |
+| 控制台托管 Worker | 标准输出和标准错误合并，写到 `dataDirectory/logs/<任务ID>.log`，轮转时旧段是 `<任务ID>.log.1`。两段分别最多约 8 MiB。 |
+| 控制台诊断 | 任务详情显示采集与目标的阶段事件、重试和暂停原因。原始文件通过执行节点的文件权限访问。 |
+
+默认配置下可以用 `tail -n 100 data/platform/logs/<任务ID>.log` 看近期输出。日志会轮转，查看故障的前文时一并核对 `.log.1`。终端、Compose 或 Kubernetes 的进程日志只包含控制进程输出，托管 Worker 的日志请到执行节点读取。
+
+在 Bash 或 Zsh 中可以边打印边保留本地排障日志。JVM 的 `-D` 参数放在 `-jar` 前。以下设置显示 SLF4J Simple 的时间、级别和线程，`run` 的直接诊断行继续按原格式输出。
+
+```sh
+set -o pipefail
+umask 077
+mkdir -p target/dev-logs
+java -Dorg.slf4j.simpleLogger.defaultLogLevel=debug \
+  -Dorg.slf4j.simpleLogger.showDateTime=true \
+  -Dorg.slf4j.simpleLogger.dateTimeFormat="yyyy-MM-dd HH:mm:ss.SSS" \
+  -jar "$app" run "$task" 2>&1 | tee -a target/dev-logs/worker.log
+```
+
+使用 JUL 的库由 `-Djava.util.logging.config.file=...` 配置。仓库内的 [logging.properties](../../tests/logging.properties) 是仅打印 WARNING 及以上的测试示例。控制台创建的 Worker 单独配置堆大小，父 JVM 的 `-D` 参数或 `JAVA_TOOL_OPTIONS` 默认不会传给它。调试 Worker 的库日志时使用上面的前台入口。
+
+看到 `PIPELINE_DIAGNOSTIC` 时先看采集阶段和错误码。看到 `TARGET_RETRYING` 或 `TARGET_PAUSED` 时按目标 ID 核对目标连接、SQLState 和厂商错误码。看到 `JOURNAL_BACKPRESSURE` 时核对日志容量、磁盘可用空间及各订阅积压。日志级别与进度分开，核对采集或投递位点时使用状态命令或任务界面。分享诊断前去除连接凭据、SQL 值和业务数据。
+
+## 本地验证
+
+```sh
+mvn -B -s build/settings.xml -pl sync-app -am test
+python3 tests/sdd-check.py
+npm --prefix tests/ui ci
+npm --prefix tests/ui test
+```
+
+打包命令跳过测试。完整验证、物理临时目录配置、实库夹具和浏览器实测入口见[贡献指南](../../CONTRIBUTING.md)和[测试手册](../../tests/README.md)。

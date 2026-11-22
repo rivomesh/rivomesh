@@ -46,6 +46,7 @@ class OidcBrowserLoginTest {
     private static final String ORIGIN="https://console.example.test";
     private static final String CLIENT="rivomesh-fixture", SUBJECT="provider-user:viewer";
     private static final String SECRET="local-oidc-fixture:+_secret";
+    private static final String FIRST_SID="provider-session-one", SECOND_SID="provider-session-two";
     private static final String SIGNING_KEY_ID="fixture-rsa";
     private static final String ACCOUNT="/api/accounts/local-viewer/external-identity";
     private static final String VIEWER_TOKEN="oidc-viewer-local-token-fixture-only";
@@ -55,7 +56,7 @@ class OidcBrowserLoginTest {
 
     private enum Claim {VALID, BAD_NONCE, BAD_ISSUER, BAD_SIGNATURE, WRONG_SUBJECT, WRONG_AUDIENCE, EXPIRED}
     private record BrowserAttempt(String cookie,String query,Instant expiresAt,String code){}
-    private record Grant(String nonce,String challenge,Claim claim,Instant expiresAt){}
+    private record Grant(String nonce,String challenge,Claim claim,Instant expiresAt,String sid){}
 
     @Test void crossControllerLoginRejectsReplayAndForeignClaimsAndSharesLocalRevocation()throws Exception{
         try(Provider provider=new Provider(directory)){
@@ -193,6 +194,71 @@ class OidcBrowserLoginTest {
         }
     }
 
+    @Test void signedProviderLogoutRevokesOnlyItsSessionAcrossEntriesAndFencesDelayedLogin()throws Exception{
+        try(Provider provider=new Provider(directory)){
+            GlobalControlHttpTest cluster=new GlobalControlHttpTest();
+            cluster.directory=directory;
+            PlatformConfig a=configure(cluster.config("a"),provider),b=configure(cluster.config("b"),provider);
+            a.oidc.backChannelLogout=true;
+            b.oidc.backChannelLogout=true;
+            try(TaskService first=new TaskService(a,new PlatformTest.Backend(),new PlatformTest.Workers());
+                TaskService second=new TaskService(b,new PlatformTest.Backend(),new PlatformTest.Workers());
+                ConsoleServer one=new ConsoleServer(a,first,null,provider.client);
+                ConsoleServer two=new ConsoleServer(b,second,null,provider.client)){
+                one.start();two.start();
+                String left=cluster.base(one),right=cluster.base(two);
+                ObjectNode create=Model.JSON.createObjectNode().put("expectedRevision",revision(provider.client,left))
+                        .put("id","local-viewer").put("role","VIEWER").put("enabled",true).put("token",VIEWER_TOKEN);
+                json(send(provider.client,left+"/api/accounts","POST",admin("logout_fixture_create"),create),201);
+                ObjectNode bind=Model.JSON.createObjectNode().put("expectedRevision",revision(provider.client,left))
+                        .put("issuer",provider.issuer).put("subject",SUBJECT);
+                json(send(provider.client,right+ACCOUNT,"PUT",admin("logout_fixture_bind"),bind),200);
+                String local=cookie(send(provider.client,right+"/api/session","POST",
+                        Map.of("Authorization","Bearer "+VIEWER_TOKEN),null),"__Host-rivomesh-session");
+                String revoked=cookie(provider.finish(provider.begin(left,Claim.VALID,Map.of()),right),
+                        "__Host-rivomesh-session");
+                String sameSid=cookie(provider.finish(provider.begin(right,Claim.VALID,Map.of()),left),
+                        "__Host-rivomesh-session");
+                var delayed=provider.begin(left,Claim.VALID,Map.of());
+                provider.sid.set(SECOND_SID);
+                String independent=cookie(provider.finish(provider.begin(right,Claim.VALID,Map.of()),left),
+                        "__Host-rivomesh-session");
+
+                ObjectNode logout=provider.logoutClaims(FIRST_SID);
+                for(String claim:new String[]{"sid","exp","events","jti"}){
+                    ObjectNode absent=logout.deepCopy();
+                    absent.remove(claim);
+                    assertCode(provider.sendLogout(right,provider.sign(absent,false)),400,"OIDC_LOGOUT_DENIED");
+                }
+                assertCode(provider.sendLogout(left,provider.sign(logout.deepCopy().put("nonce","prohibited"),false)),
+                        400,"OIDC_LOGOUT_DENIED");
+                assertCode(provider.sendLogout(left,provider.sign(logout.deepCopy().put("aud","other-client"),false)),
+                        400,"OIDC_LOGOUT_DENIED");
+                assertCode(provider.sendLogout(left,provider.sign(logout,true)),400,"OIDC_LOGOUT_DENIED");
+                json(send(provider.client,left+"/api/session","GET",Map.of("Cookie",revoked),null),200);
+
+                String valid=provider.sign(logout,false);
+                json(provider.sendLogout(right,valid),200);
+                json(provider.sendLogout(left,valid),200);
+                assertCode(provider.finish(delayed,right),409,"OIDC_PROVIDER_SESSION_REVOKED");
+                for(String entry:new String[]{left,right}){
+                    for(String expired:new String[]{revoked,sameSid}){
+                        assertCode(send(provider.client,entry+"/api/session","GET",Map.of("Cookie",expired),null),
+                                401,"UNAUTHORIZED");
+                    }
+                    for(String active:new String[]{independent,local}){
+                        json(send(provider.client,entry+"/api/session","GET",Map.of("Cookie",active),null),200);
+                    }
+                }
+                String audit=json(send(provider.client,left+"/api/audit/export?limit=1000","GET",admin(null),null),200)
+                        .toString();
+                assertTrue(audit.contains("POST_OIDC_BACKCHANNEL_LOGOUT"));
+                assertFalse(audit.contains(valid));
+                assertFalse(audit.contains(FIRST_SID));
+            }
+        }
+    }
+
     private static PlatformConfig configure(PlatformConfig config,Provider provider){
         config.sessions.publicOrigin=ORIGIN;
         config.sessions.secureCookie=true;
@@ -247,6 +313,7 @@ class OidcBrowserLoginTest {
         private final PrivateKey signingKey;
         private final Map<String,Grant> grants=new ConcurrentHashMap<>();
         private final AtomicReference<Claim> next=new AtomicReference<>(Claim.VALID);
+        private final AtomicReference<String> sid=new AtomicReference<>(FIRST_SID);
         private final AtomicInteger exchanges=new AtomicInteger();
 
         Provider(Path directory)throws Exception{
@@ -314,7 +381,7 @@ class OidcBrowserLoginTest {
                 String code=UUID.randomUUID().toString();
                 Claim claim=next.getAndSet(Claim.VALID);
                 Instant expiry=Instant.ofEpochSecond(Instant.now().getEpochSecond()+(claim==Claim.EXPIRED?-5:120));
-                grants.put(code,new Grant(query.get("nonce"),query.get("code_challenge"),claim,expiry));
+                grants.put(code,new Grant(query.get("nonce"),query.get("code_challenge"),claim,expiry,sid.get()));
                 request.getResponseHeaders().set("Location",query.get("redirect_uri")+"?code="+code+"&state="+query.get("state")+"&iss="+encoded(issuer));
                 request.sendResponseHeaders(302,-1);
             }catch(Exception unexpected){throw new IllegalStateException(unexpected);}
@@ -338,20 +405,36 @@ class OidcBrowserLoginTest {
             }catch(Exception unexpected){throw new IllegalStateException(unexpected);}
         }
         private String signedToken(Grant grant)throws Exception{
-            String header=URL64.encodeToString(Model.JSON.writeValueAsBytes(Map.of("alg","RS256","kid",SIGNING_KEY_ID)));
             ObjectNode claims=Model.JSON.createObjectNode().put("iss",grant.claim==Claim.BAD_ISSUER?"https://foreign.example":issuer)
                     .put("sub",grant.claim==Claim.WRONG_SUBJECT?"another-user":SUBJECT)
                     .put("aud",grant.claim==Claim.WRONG_AUDIENCE?"another-client":CLIENT)
                     .put("nonce",grant.claim==Claim.BAD_NONCE?"incorrect":grant.nonce)
                     .put("iat",Instant.now().getEpochSecond()-10).put("exp",grant.expiresAt.getEpochSecond())
-                    .put("role","ADMIN").put("email","legacy-admin@example.test");
+                    .put("role","ADMIN").put("email","legacy-admin@example.test").put("sid",grant.sid());
             claims.putArray("groups").add("ADMIN");
+            return sign(claims,grant.claim==Claim.BAD_SIGNATURE);
+        }
+        ObjectNode logoutClaims(String sid){
+            long now=Instant.now().getEpochSecond();
+            ObjectNode claims=Model.JSON.createObjectNode().put("iss",issuer).put("aud",CLIENT).put("sid",sid)
+                    .put("iat",now).put("exp",now+120).put("jti",UUID.randomUUID().toString());
+            claims.putObject("events").putObject("http://schemas.openid.net/event/backchannel-logout");
+            return claims;
+        }
+        HttpResponse<String> sendLogout(String entry,String token)throws Exception{
+            HttpRequest request=HttpRequest.newBuilder(URI.create(entry+OidcBrowserLogin.BACK_CHANNEL_LOGOUT))
+                    .header("Content-Type","application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString("logout_token="+encoded(token))).build();
+            return client.send(request,HttpResponse.BodyHandlers.ofString());
+        }
+        String sign(ObjectNode claims,boolean badSignature)throws Exception{
+            String header=URL64.encodeToString(Model.JSON.writeValueAsBytes(Map.of("alg","RS256","kid",SIGNING_KEY_ID)));
             String content=header+"."+URL64.encodeToString(Model.JSON.writeValueAsBytes(claims));
             Signature signer=Signature.getInstance("SHA256withRSA");
             signer.initSign(signingKey);
             signer.update(content.getBytes(StandardCharsets.US_ASCII));
             byte[] signature=signer.sign();
-            if(grant.claim==Claim.BAD_SIGNATURE)signature[0]^=1;
+            if(badSignature)signature[0]^=1;
             return content+"."+URL64.encodeToString(signature);
         }
         @Override public void close(){server.stop(0);}

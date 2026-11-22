@@ -38,7 +38,8 @@ def value(name):
     return options[options.index(name) + 1]
 
 assert value("--bucket") == "rivomesh-worm-fixture"
-assert value("--expected-bucket-owner") == "012345678901"
+assert value("--endpoint-url") == "https://archive.example.invalid:9000"
+assert "--expected-bucket-owner" not in options
 assert value("--region") == "us-east-1"
 assert value("--key") == os.environ["FIXTURE_KEY"]
 behavior = os.environ["FIXTURE_BEHAVIOR"]
@@ -131,7 +132,7 @@ class RetentionTest(unittest.TestCase):
                         str(self.checkpoint)], check=True, capture_output=True)
 
     def run_retention(self, behavior="ok", store_id="scope-1", deadline=None, *,
-                      events=False, previous=None, after=0, through=2):
+                      events=False, previous=None, after=0, through=2, endpoint="https://archive.example.invalid:9000"):
         prefix = "retention/audit"
         key = f"{prefix}/scope-1/"
         key += f"events/{after:020d}-{through:020d}.jsonl" if events else f"{through:020d}.json"
@@ -144,7 +145,7 @@ class RetentionTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", str(RETENTION), "--export", str(self.export), "--checkpoint", str(self.checkpoint),
              "--signature", str(self.signature), "--public-key", str(self.public_key), "--store-id", store_id,
-             "--bucket", "rivomesh-worm-fixture", "--bucket-owner", "012345678901", "--region", "us-east-1",
+             "--endpoint-url", endpoint, "--bucket", "rivomesh-worm-fixture", "--region", "us-east-1",
              "--prefix", prefix, "--retain-until", deadline or self.deadline, *flags],
             env=environment, text=True, capture_output=True, timeout=45,
         )
@@ -213,6 +214,11 @@ class RetentionTest(unittest.TestCase):
                     metadata.unlink()
 
     def test_invalid_inputs_fail_before_contacting_s3(self):
+        for endpoint in ("http://archive.example.invalid", "https://user:password@archive.example.invalid",
+                         "https://archive.example.invalid/path", "https://archive.example.invalid?redirect=1",
+                         "https://archive.example.invalid:99999", "https://archive.example.invalid:0"):
+            with self.subTest(endpoint=endpoint):
+                self.assert_rejected(self.run_retention(endpoint=endpoint), "AUDIT_RETENTION_DESTINATION_INVALID")
         self.assert_rejected(self.run_retention(store_id="scope-2"), "AUDIT_ANCHOR_STORE_CHANGED")
         self.assert_rejected(self.run_retention(deadline="2020-01-01T00:00:00Z"), "AUDIT_RETENTION_DEADLINE_INVALID")
         export_window(self.export, 3)

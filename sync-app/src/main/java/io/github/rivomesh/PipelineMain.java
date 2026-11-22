@@ -36,10 +36,36 @@ final class PipelineMain {
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(CaptureRecoveryReview.inspect(config,args.length==3,null)));
         else if(args.length==4&&args[0].equals("review-source")&&args[2].equals("--retain-contents"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(CaptureRecoveryReview.inspect(config,true,Paths.get(args[3]))));
+        else if(args.length==4&&args[0].equals("plan-mysql-ddl"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    ("--binlog".equals(args[2])?JdbcMysqlSchemaMigration.reviewNative(config,Long.parseLong(args[3]))
+                            :JdbcMysqlSchemaMigration.review(config,Paths.get(args[2]),Long.parseLong(args[3])))));
+        else if(args.length==6&&args[0].equals("apply-mysql-ddl"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    ("--binlog".equals(args[2])?JdbcMysqlSchemaMigration.applyNative(config,Long.parseLong(args[3]),args[4],args[5],()->{})
+                            :JdbcMysqlSchemaMigration.apply(config,Paths.get(args[2]),Long.parseLong(args[3]),args[4],args[5]))));
+        else if(args.length==3&&args[0].equals("plan-postgres-truncate"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    PostgresTruncateRecovery.review(config,Long.parseLong(args[2]))));
+        else if(args.length==5&&args[0].equals("approve-postgres-truncate"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    PostgresTruncateRecovery.approve(config,Long.parseLong(args[2]),args[3],args[4])));
+        else if(args.length==3&&args[0].equals("plan-oracle-column"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    JdbcOracleColumnMigration.review(config,Long.parseLong(args[2]))));
+        else if(args.length==5&&args[0].equals("apply-oracle-column"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    JdbcOracleColumnMigration.apply(config,Long.parseLong(args[2]),args[3],args[4],()->{})));
         else if(args.length==4&&args[0].equals("review-clickhouse-recovery"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(ClickHouseRecoveryReview.inspect(config,args[2],Long.parseLong(args[3]))));
         else if(args.length==4&&(args[0].equals("review-destination-receipt")||args[0].equals("review-materialized-recovery")))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(DestinationReceiptReview.inspect(config,args[2],Long.parseLong(args[3]))));
+        else if(args.length==4&&args[0].equals("plan-destination-gap"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    DestinationGapNotice.review(config,args[2],Long.parseLong(args[3]))));
+        else if(args.length==5&&args[0].equals("dispatch-destination-gap"))
+            System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    DestinationGapNotice.dispatch(config,args[2],Long.parseLong(args[3]),args[4],()->{})));
         else if(args.length==4&&args[0].equals("review-kafka-recovery"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(KafkaRecoveryReview.inspect(config,args[2],Long.parseLong(args[3]))));
         else if(args.length==2&&args[0].equals("pause"))System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(PipelineControls.pause(config)));
@@ -89,6 +115,6 @@ final class PipelineMain {
         else if(args.length==11&&args[0].equals("restore-unique"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(PipelineUniqueRestoration.execute(
                     config,Paths.get(args[2]),args[3],args[4],args[5],args[6],args[7],args[8],args[9],args[10].equals("--acknowledge-exclusive-freeze"))));
-        else throw new IllegalArgumentException("V3_USAGE: run|check|status|pause|init-writer config.yml; transfer-writer candidate.yml previousAssignment journalGeneration expectedEpoch; review-source config.yml [--verify-contents | --retain-contents privateDirectory]; resume config.yml subscriptionId expectedErrorGeneration; resume-pipeline config.yml expectedErrorGeneration; validate-data|validate-stage config.yml privateReportsDirectory target1,target2; validate-compare|validation-report config.yml privateReportsDirectory reportId; repair-plan config.yml reports reportId target/tableId,... actor; repair-execute config.yml reports reportId planId approvedHash actor requestUUID; preview-adoption config.yml targetId; plan-adoption config.yml targetId [--expect-sha256 digest]; adopt-existing config.yml targetId tableName digest requestUUID actor --acknowledge-exclusive-freeze; restore-adopted-unique config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor restoreRequest actor --acknowledge-exclusive-freeze; prepare-target-writer config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor writerRole reviewRequest reviewActor --acknowledge-exclusive-freeze; activate-target-writer|failback-target-writer config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor readinessReceiptSha256 requestUUID actor --acknowledge-exclusive-freeze; review-unique config.yml privateReportsDirectory reportId targetId; plan-unique-restore config.yml privateReportsDirectory reportId targetId tableId sourceIndex [--expect-sha256 digest]; restore-unique config.yml privateReportsDirectory reportId targetId tableId sourceIndex approvedDigest requestUUID actor --acknowledge-exclusive-freeze");
+        else throw new IllegalArgumentException("V3_USAGE: run|check|status|pause|init-writer config.yml; transfer-writer candidate.yml previousAssignment journalGeneration expectedEpoch; plan-mysql-ddl config.yml originalQueryFile|--binlog failureGeneration; apply-mysql-ddl config.yml originalQueryFile|--binlog failureGeneration approvedSha256 requestUUID; plan-postgres-truncate config.yml failureGeneration; approve-postgres-truncate config.yml failureGeneration approvedSha256 requestUUID; plan-destination-gap config.yml subscriptionId errorGeneration; dispatch-destination-gap config.yml subscriptionId errorGeneration sha256; review-source config.yml [--verify-contents | --retain-contents privateDirectory]; resume config.yml subscriptionId expectedErrorGeneration; resume-pipeline config.yml expectedErrorGeneration; validate-data|validate-stage config.yml privateReportsDirectory target1,target2; validate-compare|validation-report config.yml privateReportsDirectory reportId; repair-plan config.yml reports reportId target/tableId,... actor; repair-execute config.yml reports reportId planId approvedHash actor requestUUID; preview-adoption config.yml targetId; plan-adoption config.yml targetId [--expect-sha256 digest]; adopt-existing config.yml targetId tableName digest requestUUID actor --acknowledge-exclusive-freeze; restore-adopted-unique config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor restoreRequest actor --acknowledge-exclusive-freeze; prepare-target-writer config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor writerRole reviewRequest reviewActor --acknowledge-exclusive-freeze; activate-target-writer|failback-target-writer config.yml targetId tableName adoptionDigest adoptionRequest adoptionActor readinessReceiptSha256 requestUUID actor --acknowledge-exclusive-freeze; review-unique config.yml privateReportsDirectory reportId targetId; plan-unique-restore config.yml privateReportsDirectory reportId targetId tableId sourceIndex [--expect-sha256 digest]; restore-unique config.yml privateReportsDirectory reportId targetId tableId sourceIndex approvedDigest requestUUID actor --acknowledge-exclusive-freeze");
     }
 }

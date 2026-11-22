@@ -15,21 +15,32 @@ public final class TransactionSkipRecovery {
     }
     public static Result execute(PipelineConfig config,FailureEvidenceStore store,String evidence,String hash,String operation,String actor,String reason,boolean acceptDataLoss)throws Exception{
         FailureEvidenceStore.Envelope retained=store.load(evidence);if(!Objects.equals(hash,retained.hash))throw new IllegalStateException("FAILURE_EVIDENCE_CONTENT_CHANGED");
+        var message=messageTarget(config,retained.value);
+        if(message!=null)return MessageTransactionSkip.execute(config,message,retained,operation,actor,reason,acceptDataLoss);
         JdbcSink.Settings target=target(config,retained.value);
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){journal.verifyIdentity(config.fingerprint(),config.subscribers());return execute(journal,retained,target,operation,actor,reason,acceptDataLoss);}
     }
     public static Result resolve(PipelineConfig config,FailureEvidenceStore store,String planId,String planHash,String request,String actor,String reason,boolean cancel)throws Exception{
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());JdbcSkipJournal.Stored stored=lookup(journal,planId);if(stored==null)throw new IllegalStateException("SKIP_PLAN_NOT_FOUND");if(!stored.hash.equals(planHash))throw new IllegalStateException("SKIP_PLAN_CHANGED");
-            FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);JdbcSink.Settings settings=target(config,retained.value);
+            if(stored.plan.kafkaTerminal)throw new IllegalStateException("KAFKA_NOTICE_ORIGINAL_DISPATCH_REQUIRED");
+            FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);
+            if(stored.plan.messageSkip)return MessageTransactionSkip.resume(config,messageTarget(config,retained.value),journal,
+                    retained,stored,request,actor,reason,cancel);
+            JdbcSink.Settings settings=target(config,retained.value);
             return resolve(journal,retained,settings,planId,request,actor,reason,cancel);
         }
     }
     public static Result retry(PipelineConfig config,FailureEvidenceStore store,String planId,String planHash,String request,String actor,String reason,boolean acceptDataLoss)throws Exception{
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());JdbcSkipJournal.Stored stored=lookup(journal,planId);if(stored==null)throw new IllegalStateException("SKIP_PLAN_NOT_FOUND");if(!stored.hash.equals(planHash))throw new IllegalStateException("SKIP_PLAN_CHANGED");
+            if(stored.plan.kafkaTerminal)throw new IllegalStateException("KAFKA_NOTICE_ORIGINAL_DISPATCH_REQUIRED");
             FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);return retry(journal,retained,target(config,retained.value),planId,request,actor,reason,acceptDataLoss);
         }
+    }
+    private static PipelineConfig.Target messageTarget(PipelineConfig config,FailureEvidence evidence){
+        return config.targets.stream().filter(t->t.id.equals(evidence.review.subscription.id)
+                &&MessageTransactionSkip.supports(t)).findFirst().orElse(null);
     }
     private static JdbcSink.Settings target(PipelineConfig config,FailureEvidence evidence){
         evidence.validate();if(!config.pipelineId.equals(evidence.review.pipelineId)||!config.fingerprint().equals(evidence.review.fingerprint))throw new IllegalStateException("SKIP_CONFIGURATION_CHANGED");
@@ -40,7 +51,7 @@ public final class TransactionSkipRecovery {
         retained.value.validate();Journal.FailureReview review=retained.value.review;
         if(!Objects.equals(settings.pipelineId,review.pipelineId)||!Objects.equals(settings.id,review.subscription.id)||!Objects.equals(settings.generation,review.generation)||!Objects.equals(settings.fingerprint,review.fingerprint))throw new IllegalStateException("SKIP_TARGET_SCOPE_CHANGED");
     }
-    private static JdbcSkipJournal.Stored lookup(JdbcJournal journal,String operation)throws Exception{
+    static JdbcSkipJournal.Stored lookup(JdbcJournal journal,String operation)throws Exception{
         if(operation==null||!operation.matches("[A-Za-z0-9_-]{8,128}"))throw new IllegalArgumentException("SKIP_REQUEST_INVALID");
         try(Connection c=journal.connect()){c.setAutoCommit(false);Map<String,Object> job=journal.locked(c);JdbcSkipJournal.Stored result=JdbcJournal.hasTargetGaps((int)job.get("format"))?JdbcSkipJournal.load(journal,c,operation):null;c.rollback();return result;}
     }
@@ -102,5 +113,5 @@ public final class TransactionSkipRecovery {
             }
         }
     }
-    private static Result result(JdbcSkipJournal.Stored stored){Result result=new Result();result.planId=stored.plan.id;result.planHash=stored.hash;result.state=stored.state;result.receipt=stored.receipt;result.resolution=stored.resolution;return result;}
+    static Result result(JdbcSkipJournal.Stored stored){Result result=new Result();result.planId=stored.plan.id;result.planHash=stored.hash;result.state=stored.state;result.receipt=stored.receipt;result.resolution=stored.resolution;return result;}
 }

@@ -81,30 +81,53 @@ public final class MessageSink implements SinkAdapter {
     }
     @Override public synchronized void apply(long epoch,long sequence,SourceTransaction tx)throws Exception{
         tx.validate();if(!generation.equals(tx.streamGeneration))throw new IllegalStateException("STREAM_GENERATION_MISMATCH");String hash=Codec.sha256(Codec.encode(tx));Checkpoint cp=store.checkpoint();
-        if(cp.sequence==sequence&&tx.id.equals(cp.transactionId)&&hash.equals(cp.transactionHash)){store.check(epoch);return;}
+        if(cp.sequence==sequence&&tx.id.equals(cp.transactionId)&&hash.equals(cp.transactionHash)){
+            if(cp.skipOperation!=null)throw new IllegalStateException("SINK_TRANSACTION_WAS_SKIPPED");
+            store.check(epoch);return;
+        }
         if(sequence!=cp.sequence+1)throw new IllegalStateException("PUBLICATION_SEQUENCE_GAP");
         Set<String> namespaces=new TreeSet<>(mappings.values());
-        // Validate the whole transaction before publishing any BEGIN or row record.
-        int validatedOrdinal=0;Set<String> checkedTables=new HashSet<>();
-        for(Change change:tx.changes){if(change.operation!=Change.Operation.BARRIER){
-            if(change.operation==Change.Operation.DDL)throw new IllegalStateException("DDL_PLAN_REQUIRED");
-            TableSchema table=schemas.get(change.tableId);if(table==null||table.version!=change.schemaVersion)throw new IllegalStateException("PUBLICATION_SCHEMA_NOT_PREPARED");if(checkedTables.add(table.id)){SnapshotCheckpoint snapshot=store.snapshot(table.id);if(snapshot==null||!"COMPLETE".equals(snapshot.state))throw new IllegalStateException("PUBLICATION_SNAPSHOT_INCOMPLETE");}
-            rowMessage(epoch,sequence,tx,change,validatedOrdinal);
-        }validatedOrdinal++;}
+        try{
+            validatePublication(epoch,sequence,tx,hash,namespaces);
+        }catch(IllegalStateException rejected){
+            if("MESSAGE_TOO_LARGE".equals(rejected.getMessage())&&store instanceof JdbcPublicationStore jdbc)
+                jdbc.recordAttempt(epoch,sequence,hash,JdbcPublicationAttempt.State.REJECTED_BEFORE_SEND);
+            throw rejected;
+        }
+        if(store instanceof JdbcPublicationStore jdbc)
+            jdbc.recordAttempt(epoch,sequence,hash,JdbcPublicationAttempt.State.SEND_ATTEMPTED);
         KafkaPhysicalPublisher observation=beginPhysicalObservation(namespaces);
-        for(String namespace:namespaces){MessageEvent begin=transactionEvent("BEGIN",namespace,tx,sequence);send(epoch,Collections.singletonList(message(begin,namespace+".__transactions",tx.id,epoch)));}
+        for(String namespace:namespaces)send(epoch,List.of(transactionMessage("BEGIN",namespace,tx,sequence,epoch,null)));
         List<ConfirmedPublisher.Message> batch=new ArrayList<>();int ordinal=0;
         for(Change change:tx.changes){
             if(change.operation==Change.Operation.BARRIER){ordinal++;continue;}
             batch.add(rowMessage(epoch,sequence,tx,change,ordinal++));if(batch.size()==100){send(epoch,batch);batch=new ArrayList<>();}
         }if(!batch.isEmpty())send(epoch,batch);
-        for(String namespace:namespaces){MessageEvent commit=transactionEvent("COMMIT",namespace,tx,sequence);commit.contentHash=hash;send(epoch,Collections.singletonList(message(commit,namespace+".__transactions",tx.id,epoch)));}
+        for(String namespace:namespaces)send(epoch,List.of(transactionMessage("COMMIT",namespace,tx,sequence,epoch,hash)));
         KafkaPhysicalReceipt.Observation proof=observation==null?null:observation.finishPhysicalObservation();
         if(proof==null)store.committed(epoch,sequence,tx.id,hash);
         else{
             var receipt=ownershipGrant.sign(id,generation,epoch,sequence,hash,proof);
             ((JdbcPublicationStore)store).committed(epoch,sequence,tx.id,hash,receipt);
         }
+    }
+    private void validatePublication(long epoch,long sequence,SourceTransaction tx,String hash,Set<String> namespaces)throws Exception{
+        int validatedOrdinal=0;Set<String> checkedTables=new HashSet<>();
+        for(Change change:tx.changes){if(change.operation!=Change.Operation.BARRIER){
+            if(change.operation==Change.Operation.DDL)throw new IllegalStateException("DDL_PLAN_REQUIRED");
+            TableSchema table=schemas.get(change.tableId);if(table==null||table.version!=change.schemaVersion)throw new IllegalStateException("PUBLICATION_SCHEMA_NOT_PREPARED");if(checkedTables.add(table.id)){SnapshotCheckpoint snapshot=store.snapshot(table.id);if(snapshot==null||!"COMPLETE".equals(snapshot.state))throw new IllegalStateException("PUBLICATION_SNAPSHOT_INCOMPLETE");}
+            rowMessage(epoch,sequence,tx,change,validatedOrdinal);
+        }validatedOrdinal++;}
+        for(String namespace:namespaces){
+            transactionMessage("BEGIN",namespace,tx,sequence,epoch,null);
+            transactionMessage("COMMIT",namespace,tx,sequence,epoch,hash);
+        }
+    }
+    private ConfirmedPublisher.Message transactionMessage(String kind,String namespace,SourceTransaction tx,
+                                                          long sequence,long epoch,String contentHash){
+        MessageEvent event=transactionEvent(kind,namespace,tx,sequence);
+        event.contentHash=contentHash;
+        return message(event,namespace+".__transactions",tx.id,epoch);
     }
     private KafkaPhysicalPublisher beginPhysicalObservation(Set<String> namespaces)throws Exception{
         if(ownershipGrant==null||namespaces.size()>KafkaPhysicalReceipt.MAX_WIRE)return null;

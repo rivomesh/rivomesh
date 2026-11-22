@@ -30,11 +30,13 @@ Independent configurations capture separately by default. Explicit capture shari
 
 ## 3. Modules and contracts
 
+The repository guide maps these contracts to Java classes and Maven modules. [Repository layout](repository-layout.md)
+
 ```mermaid
 flowchart LR
     U[Web / API / CLI / configuration] --> C[Control: tasks, plans, permissions, diagnostics]
     C --> W[Isolated workers and state machines]
-    S[Source SPI: MySQL; future PG / Oracle] --> W
+    S[MySQL, PostgreSQL and Oracle source adapters] --> W
     W --> J[Journal SPI: local / target / external]
     J --> R[Relational sinks]
     J --> A[Analytics and Hive sinks]
@@ -54,7 +56,7 @@ Event envelopes carry logical sourceId, streamGeneration, transaction identity/o
 
 Positions are versioned typed payloads: MySQL GTID/dependencies, PostgreSQL LSN/slot/database/instance lineage, Oracle SCN/transaction/redo context, interpreted by their adapters. Do not compare them lexically or retain only the maximum observed SCN/LSN while losing open long transactions. Snapshot fragments also require stable IDs, completeness markers, and checkpoints.
 
-Future PostgreSQL capture must handle exported snapshots, slot/WAL retention, REPLICA IDENTITY, unchanged TOAST fields, and failover-slot readiness. Oracle requires supplemental logging, redo/archive coverage, long transactions, RAC/CDB/PDB, LOBs, and lineage. Official references describe readiness requirements for PG slots and supplemental logging for Oracle CDC. [PostgreSQL](https://www.postgresql.org/docs/current/logical-replication-failover.html), [Oracle CDC reference](https://debezium.io/documentation/reference/stable/connectors/oracle.html). Review driver/capture distribution terms separately; future connectors are not existing failback channels.
+The PostgreSQL source guide documents exported snapshots, slot and WAL retention, replica identity, TOAST and synchronized-slot promotion. The Oracle source guide covers supplemental logging, archived redo, long transactions and CDB/PDB lineage, with separate acceptance for RAC and LOB capture. Review the distribution terms for each driver and capture method. [PostgreSQL source](postgresql-source.md) · [Oracle source](oracle-source.md) · [Release inventory](release-inventory.md)
 
 ## 4. Target capabilities and consistency
 

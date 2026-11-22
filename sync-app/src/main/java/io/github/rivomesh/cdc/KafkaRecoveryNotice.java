@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.recovery.FailureEvidence;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -7,40 +8,48 @@ import java.util.Map;
 import java.util.Objects;
 import org.apache.kafka.common.Uuid;
 
-/** Internal notice protocol. A notice describes a reviewed failure while delivery remains unresolved. */
-final class KafkaRecoveryNotice {
+/** Wire format for advisory notices and approved transaction gaps. */
+public final class KafkaRecoveryNotice {
     static final String KIND="RIVOMESH_KAFKA_FAILURE_OBSERVED_V1";
+    static final String SKIP_KIND="RIVOMESH_KAFKA_TRANSACTION_SKIPPED_V1";
 
-    record Topic(String name,String clusterSha256,String topicId) {
-        Topic {
+    public record Topic(String name,String clusterSha256,String topicId) {
+        public Topic {
             if(name==null||!name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,248}")||!FailureEvidence.hash(clusterSha256)
                     ||topicId==null||!topicId.matches("[A-Za-z0-9_-]{22}")||Uuid.ZERO_UUID.equals(Uuid.fromString(topicId)))
                 throw new IllegalArgumentException("KAFKA_NOTICE_TOPIC_INVALID");
         }
     }
 
-    record Failure(String pipeline,String target,String generation,long epoch,long errorGeneration,long sequence,String contentSha256) {
-        Failure {
+    public record Failure(String pipeline,String target,String generation,long epoch,long errorGeneration,long sequence,String contentSha256) {
+        public Failure {
             if(!validId(pipeline)||!validId(target)||generation==null||generation.isBlank()||generation.length()>128
                     ||epoch<0||errorGeneration<1||sequence<1||!FailureEvidence.hash(contentSha256))
                 throw new IllegalArgumentException("KAFKA_NOTICE_FAILURE_INVALID");
         }
     }
 
-    record Plan(Failure failure,Topic topic,String precedingReceiptSha256) {
-        Plan {
+    public record Plan(Failure failure,Topic topic,String precedingReceiptSha256,
+                @JsonInclude(JsonInclude.Include.NON_NULL) String terminalApprovalSha256) {
+        Plan(Failure failure,Topic topic,String precedingReceiptSha256){
+            this(failure,topic,precedingReceiptSha256,null);
+        }
+        public Plan {
             Objects.requireNonNull(failure);
             Objects.requireNonNull(topic);
             if(!FailureEvidence.hash(precedingReceiptSha256))throw new IllegalArgumentException("KAFKA_NOTICE_PRIOR_RECEIPT_REQUIRED");
+            if(terminalApprovalSha256!=null&&!FailureEvidence.hash(terminalApprovalSha256))
+                throw new IllegalArgumentException("KAFKA_NOTICE_TERMINAL_APPROVAL_INVALID");
         }
 
+        String kind(){return terminalApprovalSha256==null?KIND:SKIP_KIND;}
         String id(){
-            return Codec.sha256(Codec.encode(List.of(KIND,failure.pipeline(),failure.generation(),failure.target(),failure.sequence())));
+            return Codec.sha256(Codec.encode(List.of(kind(),failure.pipeline(),failure.generation(),failure.target(),failure.sequence())));
         }
         String hash(){return Codec.sha256(Codec.encode(this));}
         String transactionalId(){return "rivomesh-kafka-notice-"+id();}
         byte[] payload(){
-            return Codec.encode(Map.of("kind",KIND,"noticeId",id(),"approvalScopeSha256",hash(),
+            return Codec.encode(Map.of("kind",kind(),"noticeId",id(),"approvalScopeSha256",hash(),
                     "failedSequence",Long.toString(failure.sequence()))).getBytes(StandardCharsets.UTF_8);
         }
         String payloadSha256(){return Codec.sha256(payload());}

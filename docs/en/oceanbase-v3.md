@@ -8,6 +8,10 @@ V3 configuration, CLI, fan-out workers and the bilingual wizard support OceanBas
 
 `product: OCEANBASE` uses MySQL Connector/J 8.4.0 and `jdbc:mysql://`, normally port 2881. Connect to a **MySQL-mode user tenant**, usually with `rivomesh@business`, rather than `root@sys`. Every new connection verifies OceanBase identity, mode and a non-system tenant, then forces `ob_read_consistency=STRONG`. A MySQL wire version is not the OceanBase product version. Oracle mode, seekdb and other compatible products are outside this verified profile.
 
+## Oracle-mode SQL model
+
+The Standalone trial installer is an option for native Oracle tenant qualification. The local model uses Oracle Free 26ai and tests business and receipt writes within the same transaction. It preserves `NUMBER(38,5)` and `RAW` exactly and reads empty `VARCHAR2` as SQL NULL. A duplicate receipt rolls back the business update. `CREATE INDEX` commits earlier DML, so a writer needs to complete DDL before the business transaction. Reproduce with `tests/oracle-source-probe.py --oceanbase-oracle-sql-model`. The native OceanBase tenant must still verify JDBC, strong reads, null handling and failover. [Trial deployment](https://www.oceanbase.com/docs/common-oceanbase-database-standalone-1000000003577351) · [Model evidence](../verification/README.md#local-vendor-images-and-sql-models)
+
 ## Start and recover
 
 Fill in source candidates, the user tenant and explicit database mappings, then supply `MYSQL_PASSWORD` and `OCEANBASE_PASSWORD`. Source GTID/ROW/FULL and privileges are documented in the [V3 manual](pipeline-v3.md); UI steps are in the [console manual](console-and-deployment.md).
@@ -20,6 +24,8 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v
 In another terminal use `status config/oceanbase-v3.yml`. After repairing a deterministic failure, resume the affected target in the UI, or use `resume config/oceanbase-v3.yml oceanbase-business 7` with the same `java -jar ...` prefix. Replace 7 with the current `errorGeneration` from status; never guess it. Resume retries the original transaction. OceanBase is V3-only; select it in the wizard and provide a user-tenant identity. Extra destinations can select PostgreSQL or other products independently.
 
 ## Data, transactions and indexes
+
+The CE 4.3.5.6 MySQL-mode user tenant passed full copy, CDC and process restart from MySQL, PostgreSQL and Oracle sources on Temurin 21. Oracle projects `RAW(n)` to `VARBINARY(n)` and requires `utf8mb4_0900_bin` for text keys to retain trailing spaces. With lowercase physical table names, restart resolves the stored names through the target catalog and reuses the original snapshots. [Oracle source configuration](oracle-source.md#oceanbase-mysql-mode-destination) · [Verification](../verification/README.md#oracle-to-native-oceanbase)
 
 Explicit mappings send each source database to a destination database in the same tenant. A configuration can fan out to OceanBase, PostgreSQL and other targets with independent acknowledgements and pauses. Rivomesh can create mapped databases/tables; it does not provision clusters, pools, tenants or users.
 

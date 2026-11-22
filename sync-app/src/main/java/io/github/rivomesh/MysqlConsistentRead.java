@@ -40,7 +40,12 @@ final class MysqlConsistentRead implements SourceAdapter.ConsistentRead {
             check();
             List<TableSchema> actual=source.discover();
             if(actual.size()!=tables.size())throw failure("SOURCE_SCHEMA_CHANGED_BEFORE_VALIDATION");
-            for(TableSchema table:actual)if(!Codec.encode(table).equals(Codec.encode(tables.get(table.id))))throw failure("SOURCE_SCHEMA_CHANGED_BEFORE_VALIDATION");
+            for(TableSchema table:actual){
+                TableSchema expectedTable=tables.get(table.id);
+                if(expectedTable==null)throw failure("SOURCE_SCHEMA_CHANGED_BEFORE_VALIDATION");
+                table.version=expectedTable.version;
+                if(!Codec.encode(table).equals(Codec.encode(expectedTable)))throw failure("SOURCE_SCHEMA_CHANGED_BEFORE_VALIDATION");
+            }
             read=source.readConnection();sessionTimeout(read,readMillis);read.setAutoCommit(false);
             markSession(read,readSession);
             try(Statement sql=read.createStatement()){

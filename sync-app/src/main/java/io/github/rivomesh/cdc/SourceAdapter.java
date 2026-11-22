@@ -6,6 +6,8 @@ import java.util.*;
 public interface SourceAdapter extends AutoCloseable {
     interface Receiver {
         void committed(SourceTransaction transaction)throws Exception;
+        /** Allow queued old-schema transactions to drain before the source reports a schema boundary. */
+        default void awaitAcknowledged(SourcePosition position)throws Exception{}
         /** Notify before waiting for a blocked delivery callback when closing a stream. */
         default void cancelled(){}
     }

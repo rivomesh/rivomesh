@@ -1,6 +1,6 @@
 # GBase 8c 目标
 
-当前提供 `GBASE_8C` 实验适配，使用真实厂商驱动 `com.gbase8c.Driver` 和 `jdbc:gbase8c://`。GBase **8a、8c、8s 是不同产品族**，不能把 PostgreSQL 协议连通当作三者均支持。8a、8s 仍待分别实现。首批针对 V6 S1.3.0B19、ARM64、PG/UTF8；首批真实 MySQL＋PostgreSQL 联合全量/增量、TIME、无主键/文本主键、停机追平、强杀续传、SQL 修复和缺表隔离已通过。此结果限于该配置，不能作为完整生产矩阵承诺。
+当前提供 `GBASE_8C` 实验适配，使用真实厂商驱动 `com.gbase8c.Driver` 和 `jdbc:gbase8c://`。GBase **8a、8c、8s 是不同产品族**，不能把 PostgreSQL 协议连通当作三者均支持。8a 有独立 SQL 模型。8s 使用独立的 SQLI JDBC 适配器。[GBase 兼容矩阵](compatibility.md#本机镜像和文档模型)首批针对 V6 S1.3.0B19、ARM64、PG/UTF8；首批真实 MySQL＋PostgreSQL 联合全量/增量、TIME、无主键/文本主键、停机追平、强杀续传、SQL 修复和缺表隔离已通过。此结果限于该配置，不能作为完整生产矩阵承诺。
 
 配置示例：[config/gbase8c-v3.yml](../../config/gbase8c-v3.yml)。CLI `check/run/status/resume` 和 Web v3 向导均使用相同适配。目标实例需提前创建 PG 兼容数据库、UTF8 编码和具有建 schema/表/索引及业务 DML 权限的同步用户；服务不改变全局兼容模式、不执行主库提升。
 
@@ -57,3 +57,7 @@ Installer SHA-256: `6946abaa7666cbfadea3957682020262a102e52c6f7b4632d1f93fee9d34
 ## Temurin 21 原生链路
 
 Temurin 21.0.12.1 制品 `78e0b53d154c53b1d3cb5e1e06e9258f1a502590fc2ce34f4546b7a957dfe36b` 通过真实 MySQL 8.4.13 到该目标及 PostgreSQL 17.12 的全量与增量。验收覆盖 JSON、无主键重复行、原快照、目标中断与重启、Worker 强制终止恢复和独立 SQL 修复。 [验收证据](../verification/baseline.json)
+
+PostgreSQL 17.12 源已通过 B19 PG/UTF8 实库验收。逐个映射源 schema，使用厂商 JDBC 驱动并运行 **检查**。两路订阅均保留精确 DECIMAL、JSON 大整数、BYTEA、无主键记录重数和原快照，强制重启后沿用原 WAL 槽。使用 `--gbase8c --source-image postgres:17.12` 复验。 [PostgreSQL 源指南](postgresql-source.md) · [验收记录](../verification/README.md#postgresql-to-native-gbase-8c)
+
+Oracle Free 23.26.4.0.0 到 B19 PG/UTF8 也已通过实库验收。DATE 原时分秒、精确 NUMBER、SQL NULL、RAW 和不同尾空格的文本主键均保持一致。强制重启后保留原快照，从原 SCN 应用归档增量。准备厂商夹具后使用 `--logminer --pipeline --raw-values --gbase8c-target` 复验。 [Oracle 源指南](oracle-source.md) · [验收记录](../verification/README.md#oracle-to-native-gbase-8c)

@@ -50,6 +50,8 @@ def main():
         parser.error('Run without Python optimization so evidence checks remain active')
     parser.add_argument('--artifact', required=True, type=Path)
     parser.add_argument('--java-home', type=Path)
+    parser.add_argument('--jdbc-profile', choices=('bundled', 'external-mysql-jdbc', 'external-vendor-jdbc'),
+                        default='bundled')
     parser.add_argument('--examples-only', action='store_true', help='Check examples and artifact structure without accepting release evidence')
     parser.add_argument('--browser', type=Path)
     parser.add_argument('--kubernetes', type=Path)
@@ -63,7 +65,8 @@ def main():
     if not options.examples_only and not all(proofs):
         parser.error('Candidate evidence requires browser, Kubernetes and native CDC manifests')
     run(sys.executable, str(ROOT / 'tests/sdd-check.py'))
-    run(sys.executable, str(ROOT / 'tests/verify-artifact.py'), str(artifact))
+    run(sys.executable, str(ROOT / 'tests/verify-artifact.py'), str(artifact),
+        '--jdbc-profile', options.jdbc_profile)
     checked = check_examples(artifact, options.java_home)
     print(f'CONFIG_EXAMPLES_PASSED {checked}', flush=True)
     if options.examples_only:

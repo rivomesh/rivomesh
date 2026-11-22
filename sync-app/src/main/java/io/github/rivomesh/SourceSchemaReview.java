@@ -2,6 +2,7 @@ package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
+import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.TableSchema;
 
 import java.util.ArrayList;
@@ -103,6 +104,41 @@ final class SourceSchemaReview {
 
     private static boolean sameRelationName(PostgresRelationEvidence event, TableSchema table) {
         return event.namespace().equals(table.database) && event.relation().equals(table.name);
+    }
+
+    static Map<String, Object> compareBlockedPostgresTruncate(PostgresTruncateEvidence event,
+                                                               Map<Integer, TableSchema> publication) {
+        var names = new TreeMap<String, Map.Entry<Integer, TableSchema>>();
+        for (var entry : publication.entrySet()) {
+            TableSchema table = entry.getValue();
+            names.put(table.database + "\u0000" + table.name, entry);
+        }
+        var relations = new ArrayList<Map<String, Object>>(event.relations().size());
+        for (var recorded : event.relations()) {
+            int oid = (int) recorded.relationOid();
+            TableSchema current = publication.get(oid);
+            boolean nameKnown = recorded.recordedNamespace() != null;
+            if (current != null) {
+                String state = !nameKnown ? "OID_MATCH_WITHOUT_RECORDED_NAME" :
+                        recorded.recordedNamespace().equals(current.database)
+                                && recorded.recordedRelation().equals(current.name) ? "MATCH" : "RELATION_RENAMED";
+                relations.add(truncateRelation(state, recorded.relationOid(), oid, current));
+                continue;
+            }
+            var replacement = nameKnown ? names.get(recorded.recordedNamespace() + "\u0000" + recorded.recordedRelation()) : null;
+            if (replacement != null) {
+                relations.add(truncateRelation("RELATION_REPLACED", recorded.relationOid(),
+                        replacement.getKey(), replacement.getValue()));
+            } else {
+                relations.add(Map.of("state", "RELATION_NOT_PUBLISHED", "relationOid", recorded.relationOid()));
+            }
+        }
+        return Map.of("state", "CHECKED", "scope", "CURRENT_POSTGRESQL_PUBLICATION", "relations", relations);
+    }
+
+    private static Map<String, Object> truncateRelation(String state, long recordedOid, int currentOid, TableSchema table) {
+        return Map.of("state", state, "relationOid", recordedOid, "currentRelationOid", Integer.toUnsignedLong(currentOid),
+                "currentNamespace", table.database, "currentRelation", table.name);
     }
 
     private static ColumnChanges columns(TableSchema before, TableSchema now) {

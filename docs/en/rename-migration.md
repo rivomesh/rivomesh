@@ -17,7 +17,7 @@ This change migrates project identity/build references without changing replicat
 | Maven groupId / Java base package | `io.github.rivomesh` |
 | Executable artifactId / entry point | `rivomesh-app` / `io.github.rivomesh.Main` |
 | Relocated driver artifactId / JDBC class | `rivomesh-gaussdb-driver` / `io.github.rivomesh.gaussdb.jdbc.Driver` |
-| Source module directories | Retain `sync-app` and `gaussdb-driver`; directory names need not equal artifactIds |
+| Source module directories | The app is in `sync-app` and the relocated driver is in `connectors/jdbc/gaussdb-driver`. See the [repository layout](repository-layout.md). |
 
 Technical naming does not establish domain/trademark ownership or Apache acceptance; review separately before public release.
 

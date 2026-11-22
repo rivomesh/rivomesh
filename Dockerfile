@@ -2,16 +2,9 @@ ARG MAVEN_IMAGE=maven:3.9-eclipse-temurin-21
 ARG JAVA_IMAGE=eclipse-temurin:21-jre-jammy
 FROM ${MAVEN_IMAGE} AS build
 WORKDIR /src
-COPY pom.xml ./
+COPY pom.xml LICENSE NOTICE ./
 COPY build/ ./build/
-COPY gaussdb-driver/ ./gaussdb-driver/
-COPY gbase8c-driver/ ./gbase8c-driver/
-COPY pulsar-transport/ ./pulsar-transport/
-COPY rocketmq-transport/ ./rocketmq-transport/
-COPY artemis-transport/ ./artemis-transport/
-COPY classic-transport/ ./classic-transport/
-COPY hive-transport/ ./hive-transport/
-COPY kafka-notice-transport/ ./kafka-notice-transport/
+COPY connectors/ ./connectors/
 COPY sync-app/ ./sync-app/
 RUN mvn -B -s build/settings.xml -DskipTests package
 

@@ -2,6 +2,7 @@ package io.github.rivomesh.platform;
 
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.KafkaNoticePlanning;
 import io.github.rivomesh.cdc.KafkaNoticePlanning.Prepared;
 import io.github.rivomesh.cdc.KafkaNoticeWriterReview.Result;
 import io.github.rivomesh.recovery.FailureEvidence;
@@ -16,6 +17,11 @@ final class KafkaNoticeApproval {
     static final String RECORDED="KAFKA_NOTICE_APPROVAL_RECORDED_BLOCKED";
     static final String READY="KAFKA_NOTICE_APPROVAL_RECORDED";
     static final String DISPATCHED="KAFKA_NOTICE_NATIVE_RECEIPT_VERIFIED";
+    static final String SKIPPED="KAFKA_NOTICE_TRANSACTION_SKIPPED";
+
+    static String dispatchCode(KafkaNoticePlanning.DispatchReceipt receipt){
+        return receipt.skippedSequence()==null?DISPATCHED:SKIPPED;
+    }
     static final String HISTORY="KAFKA_NOTICE_HISTORICAL_OWNERSHIP_UNVERIFIED";
     static final String TOPIC_ID_PRODUCE="KAFKA_NOTICE_TOPIC_ID_PRODUCE_REQUIRED";
     private static final Set<String> VERIFIED_CATALOG=Set.of("VERIFIED_SINGLETON","VERIFIED_AT_REVIEW");

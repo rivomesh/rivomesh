@@ -43,7 +43,8 @@ class Ingress(BaseHTTPRequestHandler):
         if forced not in ('', 'a', 'b'):
             self.reply(400, b'')
             return
-        stage = {'/auth/oidc/start': 'start', '/auth/oidc/callback': 'callback'}.get(route.path)
+        stage = {'/auth/oidc/start': 'start', '/auth/oidc/callback': 'callback',
+                 '/auth/oidc/backchannel-logout': 'logout'}.get(route.path)
         entry = 'b' if stage == 'callback' else 'a' if stage == 'start' else forced or 'a'
         try:
             length = int(self.headers.get('Content-Length', '0'))

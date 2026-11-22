@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble externally reviewed LICENSE and NOTICE bytes into a separate shaded JAR."""
+"""Assemble digest-pinned LICENSE and NOTICE bytes into an isolated draft or reviewed JAR."""
 
 import argparse
 from copy import copy
@@ -59,7 +59,7 @@ def write_document(archive, entry, content):
     archive.writestr(member, content)
 
 
-def assemble_archive(source, output, documents, input_digest):
+def assemble_archive(source, output, documents, input_digest, draft):
     entries = source.namelist()
     names = set(entries)
     if len(entries) != len(names):
@@ -68,7 +68,7 @@ def assemble_archive(source, output, documents, input_digest):
         raise PreparationError('RELEASE_INPUT_SIGNED_JAR')
     if not {'META-INF/MANIFEST.MF', 'io/github/rivomesh/Main.class'}.issubset(names):
         raise PreparationError('RELEASE_INPUT_NOT_SHADED_APPLICATION')
-    if PROVENANCE_ENTRY in names:
+    if {PROVENANCE_ENTRY, inventory.DRAFT_PACKAGE_DOCUMENTS} & names:
         raise PreparationError('RELEASE_INPUT_ALREADY_CONTAINS_PREPARATION_METADATA')
 
     provenance = {'formatVersion': 1, 'sourceArtifactSha256': input_digest,
@@ -101,6 +101,9 @@ def assemble_archive(source, output, documents, input_digest):
                 provenance['preservedOuterDocuments'].append({'entry': location, **preserved})
             write_document(candidate, entry, document)
             provenance['projectDocuments'].append({'entry': entry, 'sha256': sha256(document).hexdigest()})
+        if draft:
+            write_document(candidate, inventory.DRAFT_PACKAGE_DOCUMENTS,
+                           'Draft package documents for local review.\n')
         write_document(candidate, PROVENANCE_ENTRY, json.dumps(provenance, indent=2) + '\n')
 
     output.seek(0)
@@ -138,23 +141,24 @@ def prepare(args):
                 staging = os.open(staging_name, flags, dir_fd=directory)
                 try:
                     provenance, digest = prepare_candidate(input_stream, args.artifact_sha256, documents,
-                                                           staging, directory, args.output.name)
+                                                           staging, directory, args.output.name, args.draft)
                 finally:
                     os.close(staging)
             finally:
                 os.rmdir(staging_name, dir_fd=directory)
         finally:
             os.close(directory)
-    return {'status': 'RELEASE_DOCUMENTS_PREPARED', 'artifactSha256': digest, **provenance}
+    status = 'DRAFT_RELEASE_DOCUMENTS_PREPARED' if args.draft else 'RELEASE_DOCUMENTS_PREPARED'
+    return {'status': status, 'artifactSha256': digest, **provenance}
 
 
-def prepare_candidate(input_stream, input_digest, documents, staging, directory, name):
+def prepare_candidate(input_stream, input_digest, documents, staging, directory, name, draft):
     temporary_name = 'candidate.jar'
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     temporary = os.open(temporary_name, flags, 0o600, dir_fd=staging)
     try:
         with os.fdopen(temporary, 'w+b') as output, ZipFile(input_stream) as source:
-            provenance = assemble_archive(source, output, documents, input_digest)
+            provenance = assemble_archive(source, output, documents, input_digest, draft)
             input_stream.seek(0)
             if inventory.stream_digest(input_stream) != input_digest:
                 raise PreparationError('RELEASE_INPUT_ARTIFACT_CHANGED')
@@ -182,6 +186,8 @@ def main():
         parser.add_argument('--' + name, required=True, type=Path)
     for name in ('artifact', 'license', 'notice'):
         parser.add_argument('--' + name + '-sha256', required=True, type=checksum)
+    parser.add_argument('--draft', action='store_true',
+                        help='Mark the new JAR as a review draft blocked from the distribution gate')
     try:
         result = prepare(parser.parse_args())
     except PreparationError as error:

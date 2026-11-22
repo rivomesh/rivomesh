@@ -24,7 +24,7 @@ This topic covers openGauss/distributed GaussDB. Other adapters may also relax i
 
 ## Review the index plan before starting
 
-In the v3 console, run **Check connections & objects**, then expand **Check results and operation details** for that operation. The v3 CLI `check` command returns the same `gaussIndexReview` section. It reads source index metadata for the MySQL databases mapped to each Gauss target. PostgreSQL and Oracle currently report `SOURCE_INDEX_METADATA_UNAVAILABLE` because their source discovery does not supply secondary index definitions.
+In the v3 console, run **Check connections & objects**, then expand **Check results and operation details** for that operation. The v3 CLI `check` command returns the same `gaussIndexReview` section. It reads MySQL and PostgreSQL source index metadata for mapped Gauss targets. Oracle source discovery reports `SOURCE_INDEX_METADATA_UNAVAILABLE` for secondary indexes.
 
 | Action | Expected outcome |
 |---|---|
@@ -50,6 +50,14 @@ python3 tests/opengauss-index-native.py --artifact /path/to/rivomesh.jar \
 ```
 
 The fixture uses local Docker images and records their IDs, the database versions and the bundled JDBC driver. Commercial distributed GaussDB and physical GSI require separate acceptance.
+
+An additional PostgreSQL 17.12 source fixture uses openGauss 7.0.0-RC3 with `DBCOMPATIBILITY 'PG'`. It verifies ordinary secondary indexes, business UNIQUE downgrade and retained primary keys. The original slot and snapshots survive Worker SIGKILL. The pending empty-string update stays non-NULL. [Native verification](../verification/README.md#postgresql-to-opengauss-pg-compatibility-mode)
+
+The same source fixture passes mode C with bounded nonempty values, two mapped schemas, ordinary indexes and the original logical slot after restart. [Native verification](../verification/README.md#postgresql-to-opengauss-c-compatibility-mode)
+
+The PostgreSQL 17.12 fixture also passes with openGauss 7.0.0-RC3 B mode in a UTF-8 database. It verifies exact JSONB integers, binary and decimal values, native index column order, primary keys and original-slot restart. Adding an unreviewed target UNIQUE stops the B-mode subscription at the original receipt while the PostgreSQL sibling continues. [Native verification](../verification/README.md#postgresql-to-opengauss-b-compatibility-mode)
+
+For B mode, configure a dedicated writer role. Read its effective `dolphin.sql_mode` settings, keep the existing values and append `ansi_quotes,pipes_as_concat`. Set `dolphin.b_compatibility_mode` to `off` for that role and reconnect. The fixture uses this combination for quoted identifiers and existing expression semantics. Apply changes only to the dedicated role. [Dolphin session settings](https://docs.opengauss.org/en/docs/latest/extension_reference/dolphin_guc_parameters.html)
 
 ## What UNIQUE(email) means
 
@@ -163,6 +171,31 @@ After application writes begin, the original one-way sync service cannot safely 
 
 **Is constraint restoration guaranteed to succeed?** No. Actual validation and constraint creation gate takeover. Incompatible distribution/constraints or inconsistent data must block it.
 
+## Local simulation based on Huawei's documentation
+
+Use an isolated GaussDB Developer Edition installation for native SQL and the actual Rivomesh JDBC driver. The developer edition is standalone. Its two local TCP relays model two configured CN addresses and share one backend. The endpoint test uses the deployed driver's ordered host list. Repeat with the exact driver and `autoBalance` settings on a distributed instance when that environment is available. [Huawei Developer Edition](https://www.huaweicloud.com/intl/zh-cn/product/gaussdb/download.html) · [Huawei distributed JDBC parameters](https://support.huaweicloud.com/intl/en-us/distributed-devg-v10-gaussdb/gaussdb-12-0086.html)
+
+To run the native fixture, use a locally available developer image configured for a disposable database. The entrypoint reads a fresh password file at `/run/secrets/db-password`, stores data at `/data`, and makes the local `omm` account and `/opt/gauss/bin/gsql` available. The fixture creates its own writer and B-mode database. It publishes only loopback ports and removes its named volume at completion. Obtain the developer binaries separately under Huawei's terms. [Huawei Developer Edition terms](https://www.huaweicloud.com/intl/zh-cn/declaration/gaussdb-developer.html)
+
+```sh
+python3 tests/opengauss-index-native.py --artifact ./rivomesh.jar \
+  --gauss-image "$GAUSS_DEVELOPER_IMAGE" --huawei-developer \
+  --output target/gauss-simulation/native
+```
+
+Huawei GaussDB Developer Edition 507.0.T1 in mode B passes twelve native checks. It creates schemas and recognizes local UB-tree indexes. Target restart and loss of one of two TCP endpoints preserve the original cut. The modeled business GSI creates an ordinary native index. Both modeled identity GSIs stop before business DDL. [Verification record](../verification/README.md#huawei-developer-edition-native-recovery-and-modeled-gsi)
+
+The developer edition then passed 13 native checks, including joint commit and rollback of business rows and receipts through separate JDBC connections. The distribution model also verifies a committed and rolled-back email change with the original composite key. The ordinary index accepts an unmanaged duplicate email in a transaction that the fixture rolls back. [Additional verification](../verification/README.md#gaussdb-native-receipt-atomicity-and-distribution-model-updates)
+
+Run the distribution model on a disposable PostgreSQL container. It models a base table distributed by tenant, an ordinary index on email and an independently distributed email lookup. The lookup table only exists in the fixture. Rivomesh does not create a lookup table in deployed targets.
+
+```sh
+python3 tests/gauss-distribution-model.py --output target/gauss-simulation/distribution.json
+```
+
+The local PostgreSQL 17.12 run placed 34 rows across two hash partitions and preserved the composite primary key. A unique index on email without the distribution column failed with `0A000`. The ordinary email index was valid and nonunique. Probing it visited both partitions. A tenant-key lookup and an independently partitioned email lookup each visited one. The JSON report includes the native query plans and the rows returned. Commercial DN routing, global index maintenance, CN catalog discovery, GTM, and clustered storage recovery require a distributed instance. [Huawei distributed table design](https://support.huaweicloud.com/bestpractice-gaussdb/gaussdb-22-0158.html) · [Huawei GSI execution plans](https://support.huaweicloud.com/intl/zh-cn/distributed-tngg-v10-gaussdb/gaussdb-24-0125.html)
+
+
 ## Acceptance checklist
 
 - Single/composite UNIQUE becomes nonunique with traceable ordering, nullability, and conversion manifests; PK/internal uniqueness remains intact.
@@ -174,7 +207,7 @@ After application writes begin, the original one-way sync service cannot safely 
 
 For commercial acceptance, record the distributed GaussDB build, compatibility mode, GTM mode, CN/DN topology and JDBC driver. In a disposable database, run the real sink against a plain business `UNIQUE(email)`, a modeled business GSI, a GSI on reordered composite identity columns and an explicitly global primary index. Use JDBC catalog metadata to verify that both business plans create nonunique ordinary indexes with the planned names and column order. Verify that both identity GSI cases stop before table creation. Capture `EXPLAIN` for representative lookups on the declared distribution. Then disconnect and replay, and check primary-key enforcement and the sink checkpoint together. [GaussDB CREATE GLOBAL INDEX](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v8-gaussdb/gaussdb-12-0546.html) · [GaussDB GSI query-plan example](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v8-gaussdb/gaussdb-12-1729.html)
 
-The current [validation record](validation.md) excludes these new capabilities. It must not be used to claim index conversion or commercial distributed GaussDB acceptance.
+The [verification record](../verification/README.md#local-gaussdb-distribution-model) lists the local evidence. Use the commercial checklist for production qualification.
 
 
 Doris business UNIQUE/GSI conversion uses nonunique inverted indexes; its internal UNIQUE KEY protects source row identity only. This is not GaussDB B-tree equivalence and does not preserve business uniqueness, collation or global routing. See the [Doris handbook](doris-v3.md).
