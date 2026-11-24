@@ -156,6 +156,19 @@ public final class JournalWriterAssignment {
     /** Checks the exact durable cut through existing metadata, with no placement or data writes. */
     public static CutProof verifyExistingCut(PipelineConfig candidate,ExpectedCut expected,
                                              SourceConnection sources)throws Exception{
+        Objects.requireNonNull(expected);
+        return inspectCut(candidate, expected, sources);
+    }
+
+    /** Reads the current drained cut from the journal and verifies every native destination. */
+    public static CutProof inspectManagedCut(PipelineConfig candidate, SourceConnection sources) throws Exception {
+        if (!candidate.journal.managedWriter) {
+            throw new IllegalArgumentException("HANDOFF_MANAGED_CONTROL_CUT_INVALID");
+        }
+        return inspectCut(candidate, null, sources);
+    }
+
+    private static CutProof inspectCut(PipelineConfig candidate, ExpectedCut expected, SourceConnection sources) throws Exception {
         candidate.validate();
         if(!"EXTERNAL".equals(candidate.journal.mode)||candidate.journal.product!=TargetProduct.POSTGRESQL
                 ||!"MYSQL".equals(candidate.effectiveSourceType())||candidate.targets.size()>8
@@ -165,12 +178,14 @@ public final class JournalWriterAssignment {
             RepairConnectionGuard deadline=new RepairConnectionGuard(c,20000)){
             c.setAutoCommit(false);
             Map<String,Object> job=j.assignmentLock(c);
-            if(!candidate.fingerprint().equals(job.get("fingerprint"))||expected.epoch()!=(long)job.get("epoch"))
+            long epoch = (long) job.get("epoch");
+            if (!candidate.fingerprint().equals(job.get("fingerprint"))
+                    || expected != null && expected.epoch() != epoch)
                 throw new IllegalStateException("HANDOFF_ORIGINAL_CUT_CHANGED");
             long sequence=requireReadyCut(candidate,j,c,job);
             String captured=(String)job.get("captured");
             String observed=checkpointDigest(captured);
-            if(expected.sequence()!=sequence||!expected.checkpointSha256().equals(observed))
+            if (expected != null && (expected.sequence() != sequence || !expected.checkpointSha256().equals(observed)))
                 throw new IllegalStateException("HANDOFF_ORIGINAL_CUT_CHANGED");
             String generation=(String)job.get("generation");
             String nativeEvidence=verifyOriginalCut(candidate,j,c,job,generation,sequence,captured,sources);
@@ -180,7 +195,7 @@ public final class JournalWriterAssignment {
             if(candidate.journal.managedWriter||JdbcJournal.managedWriter(format)){
                 requireConfigured(j,c,job);
                 Placement original=current(j,c);
-                managed=new ManagedCut(original.node(),Codec.sha256(original.assignment()),expected.epoch(),sequence,observed);
+                managed=new ManagedCut(original.node(),Codec.sha256(original.assignment()),epoch,sequence,observed);
             }
             c.rollback();
             return new CutProof(Codec.sha256(generation),nativeEvidence,candidate.subscribers().stream().sorted().toList(),

@@ -89,7 +89,7 @@ def main():
         composefile = fixture/'docker-compose.json'
         composefile.write_text(json.dumps(dict(services=services)))
         pg_url = 'jdbc:postgresql://pg:5432/ddl_test?connectTimeout=3&socketTimeout=15'
-        config = dict(formatVersion=3,pipelineId='approved_ddl',nodeId='ddl-fixture',databases=['sales'],
+        config = dict(formatVersion=1,pipelineId='approved_ddl',nodeId='ddl-fixture',databases=['sales'],
                       source=dict(type='MYSQL',clusterId='mysql-ddl',host='mysql',port=3306,
                                   username='root',password='${MYSQL_ROOT_PASSWORD}',topology='ASYNC',expectedVersion=args.mysql_version),
                       journal=dict(mode='EXTERNAL',product='POSTGRESQL',url=pg_url,username='postgres',

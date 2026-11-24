@@ -1,0 +1,783 @@
+{
+  "specId": "RM-SDD-003",
+  "baseCommit": "ff82b84",
+  "verifiedOn": "2026-11-23",
+  "artifactSha256": "67b54205baa24b08d7defb0060028e04daa8d72c6caff0e1e3250fb0387419b2",
+  "versions": {
+    "java": "Temurin 21.0.13+9",
+    "ratis": "3.3.1",
+    "h2": "2.2.224"
+  },
+  "checks": [
+    {
+      "environment": "Darwin ARM64, with separate Raft directories and loopback gRPC",
+      "command": "mvn -B -pl sync-app -am -Dtest=RatisControlStoreTest,RatisNodeDirectoryTest,PlatformTest,GlobalControlHttpTest -Dsurefire.failIfNoSpecifiedTests=false package",
+      "passed": 34,
+      "verified": [
+        "Raft-order compare-and-set, atomic multi-key revisions and stable request receipts",
+        "Projection rebuild from committed logs or a validated H2 snapshot",
+        "Stale and corrupt snapshot refusal, and rejection of a mismatched local peer or group",
+        "Snapshot installation by a lagging voter and recovery after deletion of its rebuildable H2 file",
+        "Three initialized voters elect a replacement leader and preserve confirmed metadata",
+        "A minority rejects confirmation of reads and writes, and retrying the same request resumes after quorum returns",
+        "Two authenticated console endpoints share one paginated node directory",
+        "Persisted registration epochs and refusal of requests from an old incarnation",
+        "Targeted standalone and JDBC-backed control regression tests"
+      ]
+    },
+    {
+      "environment": "Docker Linux ARM64, one isolated container, three independent JVM processes, 3 vCPU and 1 GiB memory limit",
+      "passed": 3,
+      "verified": [
+        "The packaged application returns the same three nodes from all three authenticated HTTP endpoints",
+        "A forced leader exit leaves the registry readable from a survivor and the stopped process becomes stale",
+        "The former leader reopens its original directory and is registered under a higher epoch"
+      ]
+    },
+    {
+      "environment": "Console DOM",
+      "command": "npm --prefix tests/ui test",
+      "passed": 187
+    }
+  ],
+  "accepted": {
+    "RT-01": "Verified",
+    "RT-02": "Verified on the fixed-membership loopback profile, including reviewed native SQL handoff and refusal of the former owner."
+  },
+  "outstanding": [
+    "Authenticated cross-host membership and majority placement across independent failure domains",
+    "Shared task execution, account and session authority, and startup bootstrap",
+    "StatefulSet and resize validation, backups and 72-hour stability qualification"
+  ],
+  "followUp": {
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "091ff6d68e31194eac1d187f42f2c45375ad368230d85db55c06ded42eb711ed",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64",
+        "passed": 41,
+        "classes": [
+          "RatisNodeDirectoryTest",
+          "RatisControlStoreTest",
+          "OwnerRuntimeTest",
+          "GlobalControlHttpTest",
+          "PlatformTest"
+        ],
+        "verified": [
+          "A Ratis minority starts the HTTP process and defers task execution",
+          "A delayed old Worker prevents local restart after quorum returns",
+          "A controller directory with a Ratis identity rejects startup without the Ratis configuration"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, two Ratis processes sharing loopback, MySQL 8.4.13 source, PostgreSQL 17.12 target",
+        "command": "python3 tests/ratis-worker-recovery.py",
+        "verified": [
+          "No Worker or snapshot starts before a majority is available",
+          "A forced second-voter exit stops the actual Worker after the confirmed lease expires",
+          "A source transaction written in the minority interval remains unapplied in the target until the original owner resumes",
+          "After majority recovery a new Worker on the original node reuses the existing H2 journal and applies the missed transaction"
+        ]
+      },
+      {
+        "environment": "PostgreSQL 17 native journal with existing JDBC control backend",
+        "passed": 3,
+        "class": "ManagedWriterTransactionTest",
+        "verified": [
+          "Native assignment transaction rollback and replay",
+          "External journal commit remains bound to the reviewed parked writer cut"
+        ]
+      }
+    ]
+  },
+  "taskOwnership": {
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "e6448f0a041190043688ffabb96170be398e6e85428aa1039e6feb594c3bd072",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64",
+        "passed": 42,
+        "classes": [
+          "RatisControlStoreTest",
+          "RatisNodeDirectoryTest",
+          "OwnerRuntimeTest",
+          "GlobalControlHttpTest",
+          "PlatformTest"
+        ],
+        "verified": [
+          "Concurrent console starts admit one Worker for the same task ID",
+          "Stopping the original Worker preserves ownership",
+          "An obsolete registration and a replacement directory under the same node ID are refused"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, two Ratis processes on loopback, MySQL 8.4.13 source and PostgreSQL 17.12 target",
+        "command": "python3 tests/ratis-worker-recovery.py",
+        "verified": [
+          "The second controller reports RATIS_TASK_OWNER_MISMATCH and has no Worker before and after restarting its process",
+          "The PostgreSQL checkpoint stays unchanged during the minority interval and after the non-owner retry",
+          "The original journal generation is preserved and PostgreSQL advances exactly one stream position as the original owner resumes"
+        ]
+      },
+      {
+        "environment": "Console DOM",
+        "command": "npm --prefix tests/ui test",
+        "passed": 187
+      }
+    ]
+  },
+  "routedTaskCommands": {
+    "requirement": "RT-03",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "5ca62bafacea461f0a32b9947a13c8d87cc79aae1bdb5dc326ec8cb0ab5d7a4d",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64, three loopback Ratis peers for the routed HTTP scenario",
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisRoutedCommandsTest,RatisNodeDirectoryTest,RatisControlStoreTest,OwnerRuntimeTest,GlobalControlHttpTest,PlatformTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "passed": 45,
+        "verified": [
+          "Encrypted requests, including a segmented configuration update, retain the original receipt across endpoints and owner restart",
+          "Offline STOP takes precedence over Worker startup, stale revisions are refused, and a modified request cannot reuse a request ID",
+          "The latest receipt can be recovered by task ID. Registered task pagination omits staged copies and enforces caller scope.",
+          "Missing or mismatched command keys keep the node unready and the old Worker stopped",
+          "Cross-node MySQL server ID and business namespace conflicts are refused before Worker startup. A full 20,000-claim plan commits and checks its final claim.",
+          "Task ownership and resource reservations are atomic and survive restoration from a Raft snapshot"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, three voting processes on loopback, MySQL 8.4.13 source and PostgreSQL 17.12 target",
+        "command": "python3 tests/ratis-worker-recovery.py --routed",
+        "verified": [
+          "A second task cannot start with the same target business namespace",
+          "The surviving entries show the same offline task owner and retain the STOP command",
+          "Restart processes STOP before Worker startup and leaves the original PostgreSQL checkpoint unchanged",
+          "A surviving entry reads the redacted configuration and submits an edit. START resumes the original CDC stream at its next position."
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, three voting processes and two PostgreSQL targets",
+        "command": "python3 tests/ratis-worker-recovery.py --handoff",
+        "verified": [
+          "The native handoff survives partial destination fencing and restart, refuses the original writer and resumes both targets at the retained checkpoint"
+        ]
+      },
+      {
+        "environment": "Console DOM",
+        "command": "npm --prefix tests/ui test",
+        "passed": 191,
+        "verified": [
+          "Paginate registered tasks, show stale observations, submit commands with browser CSRF protection, recover a receipt after refresh, and distinguish a queued configuration from an applied change"
+        ]
+      },
+      {
+        "command": "python3 tests/kafka-notice-writer-run.py <jar> --ratis-notice-dispatch",
+        "artifactSha256": "c5779ad6755863adad0a99eab3486e93d661296054cb04514a43ce4cfe276c81",
+        "environment": "Three Ratis control peers and three native Kafka 4.1.2 Docker brokers using TLS/SCRAM on one host",
+        "verified": [
+          "A task in a different owner directory cannot reserve the same broker topic UUID through an endpoint alias",
+          "Two entries read the same approval, exact preceding physical ACK and replayed native notice receipt",
+          "After Kafka commits and the local journal rolls back, the original command recovers after owner restart. The failed subscription advances once and the next business transaction publishes in order",
+          "Replacing the dedicated topic under the same name refuses dispatch and preserves prior receipts"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "environment": "Console DOM",
+        "passed": 196
+      }
+    ],
+    "outstanding": [
+      "Initial placement from another endpoint",
+      "Owner-side preflight and configuration history through every endpoint",
+      "Shared recovery evidence and migration of the complete audit chain"
+    ]
+  },
+  "clusterTaskWorkflow": {
+    "requirement": "RT-03",
+    "status": "PARTIAL",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "1859e61cefa52c4bd9d84191857152af6f21341a749c63d2cc772d487754fa23",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64",
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisRoutedCommandsTest,RatisNodeDirectoryTest,RatisControlStoreTest,OwnerRuntimeTest,GlobalControlHttpTest,GlobalResourcesTest,PlatformTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "passed": 52,
+        "verified": [
+          "A different entry can preflight a segmented configuration edit, page through history and review a restore with the owner's credentials and revision",
+          "Creation accepts one assignment and retains the request receipt. Rejected placement frees the task ID for a corrected request.",
+          "The operator catalog and task detail show the authoritative owner, including when the submitting node has no local configuration",
+          "A retried request has one audit admission. Its result and actor are readable across endpoints. The next exported page verifies the same fixed hash-chain boundary.",
+          "Existing JDBC-backed resource collision and control tests still pass"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, three voting processes on loopback, MySQL 8.4.13 source and PostgreSQL 17.12 target",
+        "command": "python3 tests/ratis-worker-recovery.py --routed",
+        "verified": [
+          "An assigned node dies after the creation request is committed and before it can import. It recovers the task from the shared queue and leaves it stopped.",
+          "Cross-node namespace conflict, offline STOP and continuation from the retained checkpoint",
+          "The owner answers configuration preflight, history and restore review through other nodes. The shared audit pages agree for a fixed command window.",
+          "A PostgreSQL constraint rejects one transaction. After a full pipeline pause, separate endpoints review, approve skipping the complete transaction, and resume the target and pipeline. The subsequent transaction arrives.",
+          "After killing the task owner, both surviving entries return the same encrypted, committed failure summary"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, three voting processes and two PostgreSQL 17.12 targets",
+        "command": "python3 tests/ratis-worker-recovery.py --handoff",
+        "verified": [
+          "A partial second-target fence is recovered after restart and the retired writer remains excluded"
+        ]
+      },
+      {
+        "environment": "Console DOM",
+        "command": "npm --prefix tests/ui test",
+        "passed": 193,
+        "verified": [
+          "Select an owner during import, retrieve a creation receipt, open the owner's task detail and switch between shared command audit and local security audit"
+        ]
+      }
+    ],
+    "outstanding": [
+      "Remaining shared recovery profiles, including Kafka-specific receipts",
+      "Original evidence availability after losing or replacing the owner's volume",
+      "Shared account authority and complete security event migration"
+    ]
+  },
+  "sharedRecoveryAndSecurity": {
+    "requirement": "RT-03",
+    "status": "PARTIAL",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "07c3b9cc2eff281aa98eb54a57ebb8822c148919c01cff2713ca81341a961f8c",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64",
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisRoutedCommandsTest,GlobalControlHttpTest,ManagedFailureReviewTest,KafkaNoticePlanningTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "passed": 21,
+        "verified": [
+          "Routed recovery receipts enforce role, task and owner scope",
+          "Two Ratis entries expose security audit under the same committed hash chain and redact credentials",
+          "An active validation can be cancelled through a second endpoint with two separate, terminal receipts"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64; three Ratis processes on loopback; MySQL 8.4.13; PostgreSQL 17.12; separate original and replacement named volumes",
+        "command": "python3 tests/ratis-worker-recovery.py --routed",
+        "verified": [
+          "Review and full-transaction skip succeed through different entries. Both surviving peers return the same scoped recovery receipts after the owner goes offline.",
+          "A login denial recorded while the audit origin is in the minority survives restart and is mirrored exactly once after quorum recovers.",
+          "Restore the stopped state from its retained backup to a separate volume. Retrieve the same raw failure rows through a third endpoint."
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64; Kafka KRaft 3.9.2 with four brokers and three controller voters; three Ratis management processes in one JVM",
+        "command": "python3 tests/kafka-cluster-run.py --artifact <jar> --output <output> --only-ratis-recovery-review",
+        "harnessSha256": "ed919735e29c27f8c7d56ba448fff603b8a273ff8fc21aefce050c51fd1f8d9b",
+        "acceptanceSourceSha256": "a5b7a0b01fbc35028d55db5d5d712eb0c79110eb75ceeaefc2442c213f660cc8",
+        "verified": [
+          "Two packaged management entries verify both preceding native COMMIT receipts with stable replay and owner-offline lookup",
+          "A native partial BEGIN refuses recovery proof and preserves the original failed payload and checkpoints",
+          "Both management entries return one identical read-only notice plan, with publication blocked and the dedicated topic untouched"
+        ]
+      },
+      {
+        "command": "python3 tests/kafka-notice-writer-run.py <jar> --ratis-physical-receipt",
+        "artifactSha256": "5257da73b95fff9d3ece982e96125f1c63a1480c280cd859541d5d821e2b6afc",
+        "environment": "Three Ratis control peers and a native Kafka 3.9.2 Docker broker with TLS and SCRAM",
+        "verified": [
+          "Two management entries verify the same signed native predecessor for a specific Worker grant",
+          "Replacing the broker topic under the same name invalidates old proof",
+          "Wrong role, stale task revision and changed local failure cut are refused without changing topic or journal checkpoints"
+        ]
+      },
+      {
+        "command": "python3 tests/kafka-notice-writer-run.py <jar> --ratis-first-send",
+        "artifactSha256": "8a72c7b77bd20588bfc8893b41c2117c9a3bdeede13673f85237e9be7fa56419",
+        "environment": "Three Ratis control peers and a native Kafka 4.1.2 Docker broker with TLS and SCRAM",
+        "verified": [
+          "Enroll a new journal before launch and write through the UUID-addressed Kafka producer",
+          "Stop and restart the owner, resume the paused pipeline and retain the same signed origin, initial configuration, journal generation and business receipt"
+        ]
+      },
+      {
+        "environment": "Console DOM",
+        "command": "npm --prefix tests/ui test",
+        "passed": 193
+      }
+    ],
+    "outstanding": [
+      "Kafka notice approval and dispatch under the Ratis authority",
+      "Permanent original volume loss without a recoverable backup or external task journal (RT-08 and optional RT-10)"
+    ]
+  },
+  "sharedBrowserSessions": {
+    "requirement": "RT-04",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "5ac6f9a50d80846614319c2316d213b6a0fa5533b6e812d172a7a7cc0b3b1d20",
+    "checks": [
+      {
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisRoutedCommandsTest,RatisControlStoreTest,GlobalControlHttpTest,ManagedFailureReviewTest,KafkaNoticePlanningTest,PlatformTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "passed": 47,
+        "verified": [
+          "A viewer login retains account scope and CSRF through two Ratis endpoints",
+          "Logout revokes the session at both entries"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --routed",
+        "environment": "Docker Linux ARM64, three fixed Ratis peers on loopback",
+        "verified": [
+          "A minority node refuses browser authentication",
+          "A browser session remains usable after a forced restart and quorum recovery",
+          "Logout through a different controller revokes the same persisted cookie at the original entry"
+        ]
+      },
+      {
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisManagedAccessTest,OidcBrowserLoginTest,RatisRoutedCommandsTest,PlatformTest,GlobalControlHttpTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "artifactSha256": "abd540096874b8baa4fb6247566b50bf6685a961242b14f80cbfff2cd4c70639",
+        "environment": "JDK 21, multiple live Raft peers and a separate TLS OIDC provider fixture",
+        "passed": 30,
+        "verified": [
+          "Only one concurrent claim succeeds; password credentials, account scopes, rate limits and session revocation are shared",
+          "Offline local recovery requires the controller directory lock and confirmed quorum; it consumes its code, revokes old credentials and records a shared audit event",
+          "OIDC applied revision is visible across peers; callback replay and stale client secrets are refused; back-channel logout revokes only the corresponding provider session"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-network.py --artifact <jar> --managed-access",
+        "artifactSha256": "abd540096874b8baa4fb6247566b50bf6685a961242b14f80cbfff2cd4c70639",
+        "environment": "Three Docker Linux ARM64 containers using mutual TLS on one host",
+        "verified": [
+          "A claimed administrator signs in across controllers using the original password",
+          "Changes through another entry revoke the old session and the original administrator remains available after a peer restart"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "environment": "Console DOM",
+        "passed": 195
+      },
+      {
+        "command": "helm lint deploy/helm/rivomesh",
+        "verified": [
+          "Default and managed-access chart profiles"
+        ]
+      }
+    ]
+  },
+  "authenticatedNetworkPeers": {
+    "requirement": "RT-05",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "89345d0809e43bd4b08063a665811c19766dd26e13309008e48f2620a6e88465",
+    "checks": [
+      {
+        "command": "mvn -B -pl sync-app -am -Dtest=RatisRoutedCommandsTest,RatisNodeDirectoryTest,RatisControlStoreTest -Dsurefire.failIfNoSpecifiedTests=false package",
+        "passed": 17
+      },
+      {
+        "command": "python3 tests/ratis-network.py --artifact <jar>",
+        "environment": "Docker Linux ARM64, three separate containers and DNS addresses on one Docker host",
+        "verified": [
+          "three TLS-only peers share one control quorum on distinct container addresses",
+          "each entry reports the same three registered nodes",
+          "matching peer certificates connect and unauthenticated TLS is refused",
+          "the remaining two containers keep quorum",
+          "the restarted container rejoins using its original local state"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-network.py --artifact <jar> --managed-access --pin-peer-certificates",
+        "artifactSha256": "28d389e6232d1c39186cadb38cc86a419d1f515d7801925dacf704ad1d301f0b",
+        "verified": [
+          "A CA-signed certificate with an unregistered fingerprint cannot use the Raft admin endpoint"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-dynamic.py --artifact <jar>",
+        "artifactSha256": "1c0e3817c6e5024b92a5e640e607e6adc0bbbab46b316d430b4392b34667c078",
+        "environment": "Five Docker Linux ARM64 containers on one host with independent member directories and pinned mutual TLS",
+        "verified": [
+          "1→2→3→4→5→4→3 membership, with real catch-up before promotion",
+          "Unclaimed candidate is unready, declines an incorrect pairing credential and consumes one approved request",
+          "Across endpoints the original request replays after several later changes",
+          "Removed members lose their lease. Their still CA-signed peer certificates are refused by the remaining Raft API",
+          "A three-member group retains quorum with one peer offline and the original peer restores its membership after restart"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "environment": "Console DOM",
+        "passed": 197
+      }
+    ]
+  },
+  "kubernetesFixedMembers": {
+    "requirement": "RT-06",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "89345d0809e43bd4b08063a665811c19766dd26e13309008e48f2620a6e88465",
+    "checks": [
+      {
+        "command": "python3 tests/ratis-kubernetes.py --kubeconfig <isolated-kind-kubeconfig> --artifact-sha <jar-sha256>",
+        "environment": "kind 0.33.0, Kubernetes v1.37.0, Docker Linux ARM64 and Helm 3.8.1",
+        "hardware": "Apple M1 Pro, Docker 10 vCPU and 16745824256 bytes RAM",
+        "verified": [
+          "Native manifest starts three peers with separate claims and retains the ownership identity after recreating a Pod",
+          "Helm starts 1, 2, 3 and 4 voters and checks independent claims and appropriate quorum disruption budgets",
+          "Helm applies a configuration update by recreating the three Pods sequentially, retaining each private volume and identity",
+          "All running containers use the pinned application artifact"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-kubernetes-dynamic.py --kubeconfig <isolated-kind-kubeconfig> --image <new-image> --artifact-sha <new-sha> --version 0.1.0-qa.2 --previous-image <old-image> --previous-artifact-sha <old-sha> --previous-version 0.1.0-SNAPSHOT",
+        "environment": "One dedicated local kind Linux ARM64 node, separate member PVCs, pinned mutual TLS, Helm and kubectl apply",
+        "previousArtifactSha256": "1c0e3817c6e5024b92a5e640e607e6adc0bbbab46b316d430b4392b34667c078",
+        "artifactSha256": "20da594fa11a003a941512bbe68877c91f996459418409613215fd861b3bbd93",
+        "verified": [
+          "On both deployment paths an unready candidate catches up before voting. Membership grows from one to two to three and then shrinks to two",
+          "The assignment guard rejects removing a node with an assigned task. Remove the highest voter from Raft before Kubernetes scale-down",
+          "Remaining volumes retain their original PVC and execution directory IDs. The removed claim remains available for retention",
+          "Recreate each of three prior-version Pods individually while reading the original command receipt from a surviving member. Verify distinct build hashes, new versions and unchanged PVC identities"
+        ]
+      }
+    ],
+    "environmentBoundary": "A single physical test host with per-member persistent claims. Independent physical failure domains belong to RT-09."
+  },
+  "faultSoakSmoke": {
+    "requirement": "RT-09",
+    "status": "PARTIAL",
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "b7f481e6a8b5ed397250e0d1d5c098b078c2274d143bf39c3cc729c6e8af9a32",
+    "checks": [
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --soak-seconds 45 --soak-report <new-jsonl>",
+        "profile": "One short fault cycle on an Apple M1 Pro single Docker host",
+        "hardware": "cpus=10 memoryBytes=16745824256 architecture=aarch64",
+        "verified": [
+          "One voter down keeps CDC running",
+          "After quorum loss the target remains unchanged",
+          "Restored quorum reads the original receipt and delivers both batches in the original journal generation"
+        ],
+        "elapsedSeconds": 84.45,
+        "cycles": 1,
+        "rows": 41,
+        "controlRecoveryMillis": 10563.71,
+        "dataRecoveryMillis": 16945.68,
+        "quorumBatchMillis": 26158.82
+      }
+    ],
+    "longRunAttempts": [
+      {
+        "verifiedCycles": 71,
+        "status": "INTERRUPTED",
+        "reason": "An unclassified HTTP 409 on a cross-endpoint task read stopped the strict harness."
+      },
+      {
+        "verifiedCycles": 102,
+        "status": "INTERRUPTED",
+        "artifactSha256": "bf5b868dadb3617015761d18cb544d4916f0b5da6a3ce0b2656d43f417e00e0c",
+        "reason": "Restoring the original command receipt timed out in the 103rd cycle with repeated HTTP 503.",
+        "observedRuntimeMemory": "970.5 MiB of a 1 GiB fixture limit at the last complete sample"
+      },
+      {
+        "status": "INTERRUPTED",
+        "verifiedCycles": 1,
+        "reason": "Delivery did not recover with two voters in cycle 2. The log recorded repeated Raft leader changes and peer response delay above the 300 ms election window.",
+        "startedOn": "2026-11-23T06:31:45Z",
+        "artifactSha256": "c5779ad6755863adad0a99eab3486e93d661296054cb04514a43ce4cfe276c81",
+        "runtimeMemory": "2 GiB",
+        "runtimeProcessorsPerController": 2,
+        "command": "python3 tests/ratis-worker-recovery.py --artifact <jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 2g --runtime-processors 2"
+      },
+      {
+        "status": "INTERRUPTED",
+        "startedOn": "2026-11-23T06:47:42Z",
+        "artifactSha256": "20da594fa11a003a941512bbe68877c91f996459418409613215fd861b3bbd93",
+        "runtimeMemory": "2 GiB",
+        "runtimeProcessorsPerController": 4,
+        "command": "python3 tests/ratis-worker-recovery.py --artifact <jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 2g --runtime-processors 4",
+        "verifiedCycles": 40,
+        "reason": "Cycle 41 recovered the original committed control receipt. While catching up the task journal entered JOURNAL_STORAGE error with eight pending transactions. The test stopped on the unsent batch. Logs also recorded a 1.079 s full-thread GC pause and a Raft peer response over the 1500 ms election window."
+      },
+      {
+        "status": "INTERRUPTED",
+        "startedOn": "2026-11-23T07:30:14Z",
+        "verifiedCycles": 4,
+        "artifactSha256": "ce1d667a019263d08dc378c0e6cea18913f1227616d1db952bc9ae47e96ed5bc",
+        "reason": "Cycle 5 timed out on delivery with one voter offline. The capture position included the inserted transactions, and one transaction remained pending. The task did not enter the permanent journal error seen on the previous run.",
+        "runtimeMemory": "2 GiB",
+        "runtimeProcessorsPerController": 3
+      },
+      {
+        "status": "INTERRUPTED",
+        "startedOn": "2026-11-23T08:16:16.420914+00:00",
+        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
+        "runtimeMemory": "4 GiB",
+        "runtimeProcessorsPerController": 4,
+        "controllerHeapMiB": 384,
+        "workerHeapMiB": 256,
+        "endedOn": "2026-11-23T10:22:10.592735+00:00",
+        "verifiedCycles": 177,
+        "lastVerifiedSequence": 7080,
+        "lastVerifiedRows": 7081,
+        "controlRecoveryP95MillisForCompletedCycles": 15716.89,
+        "dataRecoveryP95MillisForCompletedCycles": 22186.66,
+        "reason": "Cycle 178 recovered the control receipt. The Worker stopped on H2 SQLSTATE 23505 during the durable event insert. The task status recorded GAP_PROGRESS_CHECKPOINT_INVALID, and the target did not reach the expected offset after restart.",
+        "faultProfile": "Repeated majority and minority failures while MySQL 8.4 to PostgreSQL 17 continues from its durable offsets",
+        "command": "python3 tests/ratis-worker-recovery.py --artifact <pinned-jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 4g --runtime-processors 4 --controller-heap 384 --worker-heap 256"
+      },
+      {
+        "status": "INTERRUPTED",
+        "verifiedCycles": 23,
+        "lastVerifiedSequence": 920,
+        "lastVerifiedRows": 921,
+        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
+        "reason": "Cycle 24 failed before fault injection because the entry point returned CONTROL_STORE_UNAVAILABLE. Controller logs recorded a GC pause above five seconds. The H2 sequence collision from cycle 178 was not reproduced."
+      },
+      {
+        "status": "INTERRUPTED",
+        "verifiedCycles": 1,
+        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
+        "reason": "Cycle 2 compared the complete target checkpoint with an earlier sample taken while a quorum was still online. The local journal and target receipt both ended at sequence 60, the precise last quorum sequence. The test now samples the cutoff after the Worker has stopped and checks that the minority inserts do not change that checkpoint."
+      }
+    ],
+    "outstanding": [
+      "A full 72-hour fault run with P95 recovery and continuous offsets",
+      "Peak resource use during the full fault run",
+      "Qualification with independent physical failure domains"
+    ],
+    "capacitySamples": [
+      {
+        "artifactSha256": "dcb63e5487a65376ae9aa995ac1ccd5a5fca570fce77d78338cdbe6cb3e785c8",
+        "hardware": "cpus=10 memoryBytes=16745824256 architecture=aarch64",
+        "runtimeMemory": "2g",
+        "processorsPerController": 2,
+        "controllerHeapMiB": 256,
+        "workerHeapMiB": 128,
+        "transactions": 150,
+        "voters": 3,
+        "transactionsPerSecond": [
+          7.21,
+          13.19,
+          16.68
+        ],
+        "medianTransactionsPerSecond": 13.19,
+        "endToEndMillis": [
+          6938.8,
+          3790.2,
+          2998.35
+        ],
+        "runtimeMemorySamples": [
+          "721.5MiB / 2GiB",
+          "741.7MiB / 2GiB",
+          "762MiB / 2GiB"
+        ],
+        "measurementBoundary": "Single local Docker host, one MySQL 8.4 source and one PostgreSQL 17 target, three batches of 50 serial single-row commits."
+      },
+      {
+        "artifactSha256": "dcb63e5487a65376ae9aa995ac1ccd5a5fca570fce77d78338cdbe6cb3e785c8",
+        "hardware": "cpus=10 memoryBytes=16745824256 architecture=aarch64",
+        "runtimeMemory": "4g",
+        "processorsPerController": 4,
+        "controllerHeapMiB": 384,
+        "workerHeapMiB": 256,
+        "transactions": 150,
+        "voters": 3,
+        "transactionsPerSecond": [
+          5.99,
+          15.6,
+          25.97
+        ],
+        "medianTransactionsPerSecond": 15.6,
+        "endToEndMillis": [
+          8341.29,
+          3205.32,
+          1925.56
+        ],
+        "runtimeMemorySamples": [
+          "880.2MiB / 4GiB",
+          "906.3MiB / 4GiB",
+          "919MiB / 4GiB"
+        ],
+        "measurementBoundary": "Single local Docker host, one MySQL 8.4 source and one PostgreSQL 17 target, three batches of 50 serial single-row commits."
+      }
+    ]
+  },
+  "persistentVolumeRecovery": {
+    "requirement": "RT-08",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "checks": [
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --routed",
+        "artifactSha256": "07c3b9cc2eff281aa98eb54a57ebb8822c148919c01cff2713ca81341a961f8c",
+        "verified": [
+          "Stopped three-peer state restored from a retained Docker volume to an independent replacement volume",
+          "Original directory identity, task ownership and raw failure data retained"
+        ]
+      },
+      {
+        "suite": "RatisControlStoreTest",
+        "verified": [
+          "A truncated snapshot and its missing required successor are refused. The state machine preserves its required snapshot boundary."
+        ]
+      },
+      {
+        "artifactSha256": "e259f5dd29d448a726c1f073732292ff1a47d6eb448a6c7249fa3b6280275bfd",
+        "suite": "RatisRoutedCommandsTest, GlobalControlHttpTest and PlatformTest",
+        "passed": 25,
+        "verified": [
+          "Download from one entry, preview at another, restore through the durable configuration queue and retain the original task credential and checkpoint identity",
+          "Refuse a viewer export and an archive presented with the wrong key",
+          "Verify download, encrypted preview and queued restore in the console DOM suite (194 tests)",
+          "Export and preview the running MySQL to PostgreSQL task in Docker, and reject a deliberately wrong key"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --routed --runtime-memory 2g --runtime-processors 4",
+        "artifactSha256": "4a8772e3195eb91df5f14e1652fc57163c22a5f2187a1ee39a9fbf5a93c28163",
+        "environment": "Three Ratis controller JVMs in a Docker Linux ARM64 runtime with MySQL 8.4.13 and PostgreSQL 17.12",
+        "verified": [
+          "Export the execution node from a second entry and preview at the third. Verify the current volume UUID and the name of the approved Worker secret",
+          "Refuse an unauthenticated export, wrong decryption key, and recovery against another member volume",
+          "Use the terminal-only CLI with an independent archive key, recover owner-only files, start from a replacement volume without the original Worker password in its container environment",
+          "Preserve raw failure rows, the original journal generation and continue delivering new MySQL transactions to PostgreSQL"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "environment": "Console DOM",
+        "passed": 198,
+        "verified": [
+          "Download and preview from the node directory, show fields as text, clear the independent key and open recovery steps for an unavailable owner"
+        ]
+      }
+    ]
+  },
+  "managedHandoff": {
+    "verifiedOn": "2026-11-23",
+    "artifactSha256": "09e11fec5f9daaa9d59a58a40ba1d4f8a40d481ae9af8b95b492165e91c82d45",
+    "checks": [
+      {
+        "environment": "Temurin 21 on Darwin ARM64",
+        "passed": 42,
+        "classes": [
+          "RatisNodeDirectoryTest",
+          "RatisControlStoreTest",
+          "OwnerRuntimeTest",
+          "GlobalControlHttpTest",
+          "PlatformTest"
+        ]
+      },
+      {
+        "environment": "Console DOM",
+        "passed": 188,
+        "verified": [
+          "Reopen an approved handoff and retry using the original request ID and browser CSRF protection"
+        ]
+      },
+      {
+        "environment": "Docker Linux ARM64, three voting processes on loopback, MySQL 8.4.13 source, external PostgreSQL 17.12 journal and two separate PostgreSQL 17.12 target containers",
+        "command": "python3 tests/ratis-worker-recovery.py --handoff",
+        "verified": [
+          "A new owner can inspect the drained native cut after the original controller and Worker are killed",
+          "The second target refuses its fence while the first retains its committed epoch. The journal stays parked and the approved request remains visible to the recipient.",
+          "The recipient restarts and replays the same request; a different request ID is rejected",
+          "The original node is refused by Ratis and the directly launched old Worker is fenced by the original journal",
+          "Both targets retain the original journal generation and resume the next transaction after the recipient starts."
+        ]
+      }
+    ]
+  },
+  "runtimeSettingsConsole": {
+    "requirement": "RT-07",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "checks": [
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --node-settings --runtime-memory 2g --runtime-processors 2",
+        "artifactSha256": "7674871b46888bc6f8704e05f3ff36d10ce64ca37278719953bf431680dc5b31",
+        "verified": [
+          "Preview and publish per-node runtime limits across entries",
+          "Reject stale revisions and unauthenticated access",
+          "Stage on the original volume, restart the intended member and report the actual runtime capacity",
+          "Read the same replay receipt and shared audit entry across controllers"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "passed": 200,
+        "verified": [
+          "Preview gates per-node setting publication",
+          "Show applied or restart-required revision without editing configuration files",
+          "Import existing-task YAML with a revision-bound preview and send the identical payload"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-dynamic.py --credentials-only --artifact <candidate-jar>",
+        "environment": "One pinned mutual-TLS Docker voter",
+        "verified": [
+          "Report live command key and certificate fingerprints",
+          "Validate certificate validity, issuer, SAN and private key against the loaded profile",
+          "Reject a different key, private key mismatch, wrong SAN, unauthorized operator and archive after changing the mounted certificate"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --node-settings --runtime-memory 4g --runtime-processors 2 --controller-heap 384 --worker-heap 256",
+        "artifactSha256": "dcb63e5487a65376ae9aa995ac1ccd5a5fca570fce77d78338cdbe6cb3e785c8",
+        "verified": [
+          "Reject a deployment file for another Ratis cluster",
+          "Compare against active and previously published revisions, and publish the reviewed YAML or JSON fingerprint from another entry",
+          "Refresh on another member and observe waiting until the specific reviewed startup file loads",
+          "Verify the applied digest, configured archive directory, actor and cluster audit after restarting the specific member"
+        ]
+      },
+      {
+        "command": "npm --prefix tests/ui test",
+        "passed": 201,
+        "verified": [
+          "Deployment file preview binds active and previously published digests. Publish sends the exact reviewed profile, with no credentials shown in the summary."
+        ]
+      }
+    ]
+  },
+  "embeddedDataArchive": {
+    "requirement": "RT-10",
+    "status": "DONE",
+    "verifiedOn": "2026-11-23",
+    "checks": [
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --data-archives --runtime-memory 4g --runtime-processors 2 --controller-heap 384 --worker-heap 256",
+        "artifactSha256": "b42fa6c2adfe7764491798ff85494ff1841840a13291d1671726051079fc2a21",
+        "environment": "Independent three-voter data and control groups on one Docker Linux ARM64 host, native MySQL 8.4.13 and PostgreSQL 17.12",
+        "verified": [
+          "Export a consistent H2 archive only after the original execution lease expires",
+          "Publish an encrypted image through the independent data majority with the control group stopped",
+          "Replay a publication idempotently, reject a wrong key and recover the exact journal from two of three data voters",
+          "Replace the local journal and continue native CDC from its original generation and position with one new committed transaction"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --data-durability --runtime-memory 4g --runtime-processors 2 --controller-heap 384 --worker-heap 256",
+        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
+        "verified": [
+          "Publish a consistent online archive while the source and target run",
+          "Stop two data voters, keep target generation and sequence stable while a new MySQL row is committed, recover a data majority and verify the retained row and exact original journal progress"
+        ]
+      },
+      {
+        "command": "python3 tests/ratis-worker-recovery.py --data-failover --runtime-memory 4g --runtime-processors 2 --controller-heap 384 --worker-heap 256",
+        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
+        "verified": [
+          "Start two supervisors with different local paths and only one native writer",
+          "Kill the active writer, move its original journal out of its runtime path and commit a new source transaction",
+          "The standby claims, restores the original generation at its private path, and delivers exactly once with a higher native target fence",
+          "Reintroduce the old node without its volume and verify the new writer retains its target epoch and continuous sequence"
+        ]
+      }
+    ],
+    "environmentBoundary": "Single Docker host with an independent three-member data group. The automatic profile uses dedicated executors and a bounded H2 image for transactional destinations. Native evidence is MySQL 8.4.13 to PostgreSQL 17.12."
+  }
+}

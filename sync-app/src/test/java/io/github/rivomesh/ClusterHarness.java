@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ClusterHarness implements AutoCloseable {
     static final String PASSWORD = "Sync@Test123";
     final Config config;
-    final StateStore store;
     final Map<String, Process> processes = new LinkedHashMap<>();
     final Map<String, Path> logs = new LinkedHashMap<>();
     String cleanupHost = "mysql";
@@ -30,7 +29,7 @@ final class ClusterHarness implements AutoCloseable {
         return c;
     }
     ClusterHarness(Config config) throws Exception {
-        this.config = config; store = new StateStore(config);
+        this.config = config;
         sql("mysql", "CREATE DATABASE " + Sql.mysql(config.source.database));
         sql("mysql", "CREATE TABLE " + sourceTable() + " (id int PRIMARY KEY,amount int NOT NULL,label varchar(80)) ENGINE=InnoDB");
         for (int i = 1; i <= 40; i++) sql("mysql", "INSERT INTO " + sourceTable() + " VALUES (" + i + ",100,'initial')");
@@ -46,10 +45,6 @@ final class ClusterHarness implements AutoCloseable {
     static String scalar(String host, String sql) throws SQLException {
         try (Connection c = mysql(host); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) { rs.next(); return rs.getString(1); }
     }
-    void start(String node) throws Exception {
-        Config copy = Model.JSON.readValue(Model.JSON.writeValueAsString(config), Config.class); copy.nodeId = node;
-        startConfiguration(node,copy);
-    }
     void startPipeline(String node,PipelineConfig pipeline)throws Exception{
         PipelineConfig copy=Model.JSON.readValue(Model.JSON.writeValueAsString(pipeline),PipelineConfig.class);copy.nodeId=node;startConfiguration(node,copy);
     }
@@ -62,9 +57,11 @@ final class ClusterHarness implements AutoCloseable {
         processes.put(node, p);
     }
     void kill(String node) throws Exception { Process p = processes.get(node); p.destroyForcibly(); assertTrue(p.waitFor(10, TimeUnit.SECONDS)); }
-    String owner() throws Exception { return (String) store.status().get("node_id"); }
+    Connection connectTarget() throws SQLException {
+        return JdbcConnections.open(config.target.driver, config.target.url, config.target.username, config.target.password);
+    }
     int count(String where) throws SQLException {
-        try (Connection c = store.connect(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + targetTable() + " WHERE " + where)) { rs.next(); return rs.getInt(1); }
+        try (Connection c = connectTarget(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + targetTable() + " WHERE " + where)) { rs.next(); return rs.getInt(1); }
     }
     void await(Condition check, int seconds) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds); Throwable last = null;
@@ -77,7 +74,6 @@ final class ClusterHarness implements AutoCloseable {
             Thread.sleep(100);
         }
         StringBuilder context = new StringBuilder("Timeout: " + last);
-        try { context.append("\nShared status: ").append(Model.JSON.writeValueAsString(store.status())); } catch(Exception unavailable) { context.append("\nStatus unavailable: ").append(unavailable.getClass().getSimpleName()); }
         for (Path log : logs.values()) {
             List<String> lines = Files.readAllLines(log); context.append('\n').append(log).append('\n').append(String.join("\n", lines.subList(Math.max(0,lines.size()-25), lines.size())));
         }
@@ -85,7 +81,7 @@ final class ClusterHarness implements AutoCloseable {
     }
     @Override public void close() throws Exception {
         for (Process p : processes.values()) if (p.isAlive()) { p.destroyForcibly(); p.waitFor(10, TimeUnit.SECONDS); }
-        try (Connection c = store.connect()) {
+        try (Connection c = connectTarget()) {
             Sql.execute(c, "DROP SCHEMA IF EXISTS " + Sql.pg(config.target.schema) + " CASCADE");
             Sql.execute(c, "DROP SCHEMA IF EXISTS " + Sql.pg(config.target.metadataSchema) + " CASCADE");
         }

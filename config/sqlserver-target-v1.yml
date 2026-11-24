@@ -1,0 +1,22 @@
+formatVersion: 1
+pipelineId: sales-to-sqlserver
+nodeId: sales-worker
+source:
+  type: MYSQL
+  clusterId: sales-mysql
+  host: mysql-source
+  username: rivomesh_reader
+  password: ${RIVOMESH_MYSQL_PASSWORD}
+  serverId: 910105
+databases: [sales]
+journal:
+  mode: LOCAL
+  path: ../data/sales-to-sqlserver
+targets:
+  - id: sqlserver
+    product: SQLSERVER
+    url: "jdbc:sqlserver://sqlserver-target:1433;databaseName=warehouse;encrypt=true"
+    username: rivomesh_writer
+    password: ${RIVOMESH_SQLSERVER_TARGET_PASSWORD}
+    metadataSchema: rivomesh_sales
+    mappings: {sales: sales_replica}

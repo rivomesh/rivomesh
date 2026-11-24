@@ -2271,7 +2271,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                     assert compose('exec', '-T', node, 'id', '-u').stdout.strip() == '10001'
                 manifest['runtimeImage'] = args.runtime_image
                 passed('Every controller and Agent runs as UID10001 with independent named data volumes')
-        document = {'formatVersion': 3, 'pipelineId': 'global_cdc', 'nodeId': 'cdc-worker',
+        document = {'formatVersion': 1, 'pipelineId': 'global_cdc', 'nodeId': 'cdc-worker',
                     'source': {'clusterId': 'global-cdc-source', 'host': 'mysql', 'username': 'root', 'password': env['RM_GC_DATA'], 'database': 'sales', 'serverId': 992201},
                     'databases': ['sales', 'billing'], 'chunkSize': 1, 'pollIntervalMillis': 100, 'retryDelayMillis': 200, 'leaseMillis': 5000, 'heartbeatMillis': 300,
                     'journal': {'mode': 'LOCAL'}, 'targets': []}

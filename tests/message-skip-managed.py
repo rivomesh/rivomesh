@@ -69,7 +69,7 @@ def main():
             autoStart=True,pollMillis=200,workerHeapMiB=192)))
         postgres_url = 'jdbc:postgresql://postgres:5432/fixture?connectTimeout=3'
         postgres_auth = dict(username='postgres',password='${RM_SKIP_PASSWORD}')
-        pipeline = dict(formatVersion=3,pipelineId='redis_skip',nodeId='fixture',databases=['sales'],
+        pipeline = dict(formatVersion=1,pipelineId='redis_skip',nodeId='fixture',databases=['sales'],
             source=dict(type='MYSQL',clusterId='fixture-mysql',host='source',port=3306,username='root',
                         password='${RM_SKIP_PASSWORD}',serverId=28708),
             journal=dict(mode='EXTERNAL',product='POSTGRESQL',url=postgres_url,namespace='receipt_log',**postgres_auth),

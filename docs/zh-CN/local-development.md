@@ -2,6 +2,14 @@
 
 [English](../en/local-development.md) · [部署手册](console-and-deployment.md) · [版本兼容矩阵](compatibility.md)
 
+## Docker 开发验收
+
+运行 `deploy/development/refresh.sh`，从当前工作区构建开发镜像并更新固定容器 `rivomesh-dev-rivomesh-1`。打开 http://127.0.0.1:8080，使用 `deploy/development/.env` 中的访问令牌。每次刷新沿用 Compose 数据卷以及现有令牌。脚本核对就绪状态、登录、会话和适配器清单，并将当前镜像和 JAR 的标识写入 `target/rivomesh-dev/smoke.json`。启动或冒烟检查失败时恢复上一镜像。
+
+把外置 JDBC JAR 放到 `deploy/development/drivers/`，刷新后控制台和 Worker 都会加载。新特性先在此镜像上验收，连接独立测试源或目标，记录厂商版本、结果和部署 JAR 的 SHA-256。需要原生 x86-64 或厂商引擎的用例可连接对应环境，沿用同一份部署制品。 [刷新脚本](../../deploy/development/refresh.sh)
+
+已用 JDK 21 打包时，使用 `deploy/development/refresh.sh --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar` 直接部署该制品。
+
 ## 从源码启动控制台
 
 在仓库根目录操作。Maven 和应用都使用 Eclipse Temurin 21 LTS。控制台的 HTML、CSS 和 JavaScript 随应用 JAR 打包，启动时只需要 Java。Node.js 用于运行控制台测试。
@@ -18,13 +26,13 @@ java -Xmx512m -jar "$app" serve config/platform.yml
 
 打开 http://127.0.0.1:8080，使用当前终端生成的令牌登录。控制台和健康检查可以在没有数据库连接时启动。若端口已被占用，在本地平台配置中改 `port` 后重启。默认任务目录为 `config/tasks/`，平台数据目录为 `data/platform/`。配置中的相对路径以该配置文件所在目录为准。[登录与会话](browser-sessions.md)
 
-新建任务时，选择源版本与目标档案，填写实际连接、凭据和逐库映射。也可以导入 [MySQL 多库配置](../../config/pipeline-v3.yml)，只保留本地可连接的库和目标。这个模板使用 `MYSQL_PASSWORD`、`POSTGRES_PASSWORD`、`GAUSS_PASSWORD` 和 `RIVOMESH_NODE_ID` 等引用，运行前提供仍在配置中使用的变量。先执行“检查连接与对象”，再启动任务。检查读取源表结构和目标连接，启动时才验证写入权限和目标现状。
+新建任务时，选择源版本与目标档案，填写实际连接、凭据和逐库映射。也可以导入 [MySQL 多库配置](../../config/pipeline-v1.yml)，只保留本地可连接的库和目标。这个模板使用 `MYSQL_PASSWORD`、`POSTGRES_PASSWORD`、`GAUSS_PASSWORD` 和 `RIVOMESH_NODE_ID` 等引用，运行前提供仍在配置中使用的变量。先执行“检查连接与对象”，再启动任务。检查读取源表结构和目标连接，启动时才验证写入权限和目标现状。
 
 在 IDE 中可以从根 `pom.xml` 导入 Maven 工程。主类为 `io.github.rivomesh.Main`，模块选 `sync-app`，工作目录选仓库根目录，程序参数填 `serve config/platform.yml`。要在断点中调试采集和写入，请直接运行下面的单任务入口。控制台会为每个已启动任务创建独立的 Worker JVM。替换应用代码或静态资源后，重新打包并重启进程。
 
 ## 前台运行单任务
 
-用已填好地址、映射和独立日志路径的 V3 配置，下面假定文件为 `config/dev-pipeline.yml`。使用与控制台不同的任务身份、目标命名空间和日志路径，或者先让控制台中的同一任务停止。
+用已填好地址、映射和独立日志路径的 任务配置，下面假定文件为 `config/dev-pipeline.yml`。使用与控制台不同的任务身份、目标命名空间和日志路径，或者先让控制台中的同一任务停止。
 
 ```sh
 task="$PWD/config/dev-pipeline.yml"
@@ -32,7 +40,7 @@ java -jar "$app" check "$task"
 java -jar "$app" run "$task"
 ```
 
-`run` 在前台持续运行，按 Ctrl+C 触发关闭。在另一终端使用相同 JAR、配置和所需环境变量运行 `java -jar "$app" status "$task"`，读取已有日志库的源位点、订阅回执与错误代次。首次启动前先用 `check`。重新执行 `run` 时保留原配置身份、日志和目标回执，以便沿原断点续传。[V3 命令和恢复](pipeline-v3.md)
+`run` 在前台持续运行，按 Ctrl+C 触发关闭。在另一终端使用相同 JAR、配置和所需环境变量运行 `java -jar "$app" status "$task"`，读取已有日志库的源位点、订阅回执与错误代次。首次启动前先用 `check`。重新执行 `run` 时保留原配置身份、日志和目标回执，以便沿原断点续传。[命令和恢复](pipeline.md)
 
 Oracle 源和 GBase 8s 目标需要自备 JDBC JAR。使用 `java -cp "$app:/path/to/driver.jar" io.github.rivomesh.Main check "$task"` 验证驱动，再用同一 classpath 执行 `run` 或 `serve`。外置厂商驱动构建还需要补齐该任务依赖的驱动，例如 MySQL Connector/J。[外置驱动构建及入口类](release-inventory.md)
 

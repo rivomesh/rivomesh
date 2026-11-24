@@ -46,4 +46,4 @@ python3 tests/local-state-restore-native.py --artifact rivomesh.jar \
   --java "$JAVA_HOME/bin/java" --output target/local-state-restore-native
 ```
 
-V2/V3双执行链还在单独合并中。以[当前状态](implementation-status.md)与[SDD](../sdd/001-control-recovery-compatibility/spec.md)为准，不把清理标成其他未完成功能的完成。
+任务配置和控制台向导统一使用 `formatVersion: 1`。 [首版连接器任务清单](../sdd/002-first-release-connectors/tasks.md)

@@ -4,7 +4,7 @@ The first managed workflow passed real HTTP/Worker/database acceptance across LO
 
 ## Workflow
 
-1. Complete V3 row validation, keep the task paused and open its differing report.
+1. Complete row validation, keep the task paused and open its differing report.
 2. Explicitly select differing destination/table pairs and create a plan. Initial profiles are MySQL/PostgreSQL,with a200table selection ceiling. Nothing is selected by default.
 3. Open Review repair plan. Check destinations,tables,missing/extra/changed counts,creator and budgets. Explicitly check confirmation and execute. The browser sends the exact server-read plan hash rather than constructing business changes.
 4. Inspect job results/target commit receipts. After failure/cancellation,review and retry the same plan;committed tables resolve from receipts without repeating DML.

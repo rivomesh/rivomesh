@@ -76,7 +76,7 @@ class OidcBrowserLoginTest {
                 assertFalse(directoryPage.toString().contains(provider.publicKey));
                 cluster.create(left,"allowed","b");
                 PlatformTest.await(()->cluster.completed(left,"allowed","global_create_allowed"));
-                io.github.rivomesh.Config outside=PlatformTest.task("outside");
+                io.github.rivomesh.PipelineConfig outside=PlatformTest.task("outside");
                 outside.source.serverId=910002;
                 ObjectNode outsideRequest=Model.JSON.createObjectNode().put("ownerNodeId","a");
                 outsideRequest.set("config",Model.JSON.valueToTree(outside));
@@ -259,6 +259,116 @@ class OidcBrowserLoginTest {
         }
     }
 
+    @Test void ratisPublishesOidcSettingsRotatesTheSecretAndRevokesProviderSessions() throws Exception {
+        Map<String,Integer> peers;
+        try (var first = new java.net.ServerSocket(0); var second = new java.net.ServerSocket(0)) {
+            peers = Map.of("a",first.getLocalPort(),"b",second.getLocalPort());
+        }
+        var first = ratis("a",peers);
+        var second = ratis("b",peers);
+        try (var provider = new Provider(directory);
+             var firstTasks = new TaskService(first,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var secondTasks = new TaskService(second,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var one = new ConsoleServer(first,firstTasks,null,provider.client);
+             var two = new ConsoleServer(second,secondTasks,null,provider.client)) {
+            one.start(); two.start();
+            String left = "http://127.0.0.1:" + one.port();
+            String right = "http://127.0.0.1:" + two.port();
+            PlatformTest.await(() -> send(provider.client,left+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(provider.client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+
+            String adminPassword = "claim-oidc-admin-password";
+            var claim = Model.JSON.createObjectNode().put("code","S".repeat(43)).put("id","initial-admin").put("password",adminPassword);
+            json(send(provider.client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
+            var loggedIn = send(provider.client,right+"/api/session/password","POST",Map.of("Origin",ORIGIN),
+                    Model.JSON.createObjectNode().put("id","initial-admin").put("password",adminPassword));
+            String initialCookie = cookie(loggedIn,"__Host-rivomesh-session");
+            String csrf = json(loggedIn,200).path("csrfToken").textValue();
+            var account = json(send(provider.client,left+"/api/accounts","GET",Map.of("Cookie",initialCookie),null),200);
+            var delegate = Model.JSON.createObjectNode().put("id","automation").put("role","ADMIN").put("enabled",true)
+                    .put("token",PlatformTest.TOKEN).put("expectedRevision",account.path("revision").textValue());
+            json(send(provider.client,right+"/api/accounts","POST",Map.of("Origin",ORIGIN,"Cookie",initialCookie,
+                    "X-CSRF-Token",csrf,"X-Request-ID","ratis_oidc_delegate"),delegate),201);
+
+            var proposed = Model.JSON.createObjectNode().putNull("expectedRevision").put("enabled",true)
+                    .put("issuer",provider.issuer).put("authorizationEndpoint",provider.issuer+"/authorize")
+                    .put("tokenEndpoint",provider.issuer+"/token").put("clientId",CLIENT).put("clientSecret",SECRET)
+                    .put("rsaPublicKey",provider.publicKey).put("keyId",SIGNING_KEY_ID).put("backChannelLogout",true);
+            JsonNode configured = json(send(provider.client,left+"/api/oidc/settings","PUT",admin("ratis_oidc_configure"),proposed),200);
+            assertFalse(configured.toString().contains(SECRET));
+            assertEquals("APPLIED",configured.path("status").asText());
+            assertEquals(ORIGIN+OidcBrowserLogin.CALLBACK,configured.path("callbackUrl").asText());
+            assertEquals(configured,json(send(provider.client,right+"/api/oidc/settings","GET",admin(null),null),200));
+
+            var viewer = Model.JSON.createObjectNode().put("id","local-viewer").put("role","VIEWER").put("enabled",true)
+                    .put("token",VIEWER_TOKEN).put("expectedRevision",revision(provider.client,right));
+            json(send(provider.client,right+"/api/accounts","POST",admin("ratis_oidc_viewer"),viewer),201);
+            var bind = Model.JSON.createObjectNode().put("expectedRevision",revision(provider.client,left))
+                    .put("issuer",provider.issuer).put("subject",SUBJECT);
+            json(send(provider.client,left+ACCOUNT,"PUT",admin("ratis_oidc_bind"),bind),200);
+
+            var originalAttempt = provider.begin(left,Claim.VALID,Map.of());
+            String originalCookie = cookie(provider.finish(originalAttempt,right),"__Host-rivomesh-session");
+            assertEquals("local-viewer",json(send(provider.client,left+"/api/session","GET",
+                    Map.of("Cookie",originalCookie),null),200).path("id").textValue());
+            assertCode(provider.finish(originalAttempt,left),401,"OIDC_LOGIN_DENIED");
+            var waiting = provider.begin(right,Claim.VALID,Map.of());
+            String newSecret = "rotated-oidc-client-fixture-secret";
+            var replacement = proposed.deepCopy().put("expectedRevision",configured.path("revision").textValue()).put("clientSecret",newSecret);
+            var rotated = json(send(provider.client,right+"/api/oidc/settings","PUT",admin("ratis_oidc_rotate"),replacement),200);
+            assertNotEquals(configured.path("revision"),rotated.path("revision"));
+            assertFalse(rotated.toString().contains(newSecret));
+            assertCode(send(provider.client,left+"/api/oidc/settings","PUT",admin("ratis_oidc_stale"),proposed),
+                    409,"OIDC_PROFILE_REVISION_CHANGED");
+            assertCode(provider.finish(waiting,left),401,"OIDC_LOGIN_DENIED");
+            assertEquals(1,provider.exchanges.get());
+            assertCode(send(provider.client,left+"/api/session","GET",Map.of("Cookie",originalCookie),null),401,"UNAUTHORIZED");
+
+            provider.clientSecret.set(newSecret);
+            var firstSid = provider.begin(left,Claim.VALID,Map.of());
+            String linked = cookie(provider.finish(firstSid,right),"__Host-rivomesh-session");
+            var delayed = provider.begin(left,Claim.VALID,Map.of());
+            provider.sid.set(SECOND_SID);
+            String independent = cookie(provider.finish(provider.begin(right,Claim.VALID,Map.of()),left),
+                    "__Host-rivomesh-session");
+            String signed = provider.sign(provider.logoutClaims(FIRST_SID),false);
+            json(provider.sendLogout(left,signed),200);
+            assertCode(send(provider.client,right+"/api/session","GET",Map.of("Cookie",linked),null),401,"UNAUTHORIZED");
+            assertCode(provider.finish(delayed,right),409,"OIDC_PROVIDER_SESSION_REVOKED");
+            json(send(provider.client,right+"/api/session","GET",Map.of("Cookie",independent),null),200);
+
+            var disable = Model.JSON.createObjectNode().put("expectedRevision",rotated.path("revision").textValue()).put("enabled",false);
+            json(send(provider.client,left+"/api/oidc/settings","PUT",admin("ratis_oidc_disable"),disable),200);
+            assertFalse(json(send(provider.client,right+"/auth/oidc/available","GET",Map.of(),null),200).path("enabled").asBoolean());
+            assertCode(send(provider.client,right+"/api/session","GET",Map.of("Cookie",independent),null),401,"UNAUTHORIZED");
+            String audit = json(send(provider.client,left+"/api/cluster/audit","GET",admin(null),null),200).toString();
+            assertTrue(audit.contains("ACCOUNT_OIDC_PROFILE"));
+            assertFalse(audit.contains(SECRET));
+            assertFalse(audit.contains(newSecret));
+        }
+    }
+
+    private PlatformConfig ratis(String member, Map<String,Integer> peers) {
+        var config = new PlatformConfig();
+        config.port = 0;
+        config.tasksDirectory = directory.resolve(member).resolve("tasks").toString();
+        config.dataDirectory = directory.resolve(member).resolve("control").toString();
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        config.sessions.publicOrigin = ORIGIN;
+        config.sessions.rememberBrowser = true;
+        config.cluster = new ClusterConfig();
+        config.cluster.id = "oidc-ratis-fixture";
+        config.cluster.nodeId = member;
+        config.cluster.heartbeatMillis = 250;
+        config.cluster.leaseMillis = 3500;
+        config.cluster.ratis = new ClusterConfig.Ratis();
+        config.cluster.ratis.peers = peers;
+        config.cluster.ratis.commandKey = Base64.getEncoder().encodeToString(new byte[32]);
+        config.cluster.ratis.managedAccess = true;
+        config.cluster.ratis.bootstrapCodeSha256 = AccountDirectory.hash("S".repeat(43));
+        return config;
+    }
+
     private static PlatformConfig configure(PlatformConfig config,Provider provider){
         config.sessions.publicOrigin=ORIGIN;
         config.sessions.secureCookie=true;
@@ -314,6 +424,7 @@ class OidcBrowserLoginTest {
         private final Map<String,Grant> grants=new ConcurrentHashMap<>();
         private final AtomicReference<Claim> next=new AtomicReference<>(Claim.VALID);
         private final AtomicReference<String> sid=new AtomicReference<>(FIRST_SID);
+        private final AtomicReference<String> clientSecret=new AtomicReference<>(SECRET);
         private final AtomicInteger exchanges=new AtomicInteger();
 
         Provider(Path directory)throws Exception{
@@ -391,7 +502,7 @@ class OidcBrowserLoginTest {
                 exchanges.incrementAndGet();
                 Map<String,String> fields=form(new String(request.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
                 Grant grant=grants.remove(fields.get("code"));
-                String authorization="Basic "+Base64.getEncoder().encodeToString((encoded(CLIENT)+":"+encoded(SECRET)).getBytes(StandardCharsets.US_ASCII));
+                String authorization="Basic "+Base64.getEncoder().encodeToString((encoded(CLIENT)+":"+encoded(clientSecret.get())).getBytes(StandardCharsets.US_ASCII));
                 String verifier=fields.get("code_verifier");
                 if(!"POST".equals(request.getRequestMethod())||grant==null||!authorization.equals(request.getRequestHeaders().getFirst("Authorization"))
                         ||!"authorization_code".equals(fields.get("grant_type"))||!(ORIGIN+OidcBrowserLogin.CALLBACK).equals(fields.get("redirect_uri"))

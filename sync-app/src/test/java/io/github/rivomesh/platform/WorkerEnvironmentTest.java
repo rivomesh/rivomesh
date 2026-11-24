@@ -36,7 +36,7 @@ class WorkerEnvironmentTest {
         for(String task:List.of("one","two")){
             String name=task.equals("one")?"TASK_PASSWORD":"OTHER_TASK";
             Path config=directory.resolve(task+".yml");
-            Files.writeString(config,"jobId: "+task+"\n# ${CONTROLLER_SECRET}\nsource:\n  password: ${"+name+"}\n");
+            Files.writeString(config,"formatVersion: 1\npipelineId: "+task+"\n# ${CONTROLLER_SECRET}\nsource:\n  password: ${"+name+"}\n");
             TaskWorker worker=new TaskWorker.Jvm(config,directory.resolve(task+".log"),128,protectedNames,grants,parent,Probe.class.getName());
             try{
                 long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
@@ -52,7 +52,7 @@ class WorkerEnvironmentTest {
         }
     }
     @Test void oracleSourcePasswordReferencesUseTaskGrants()throws Exception{
-        String config="formatVersion: 3\npipelineId: oracle\nsource:\n  type: ORACLE\n  oracle:\n"
+        String config="formatVersion: 1\npipelineId: oracle\nsource:\n  type: ORACLE\n  oracle:\n"
                 +"    root:\n      password: ${ROOT_PASSWORD}\n    pdb:\n      password: ${PDB_PASSWORD}";
         Set<String> names=Set.of("ROOT_PASSWORD","PDB_PASSWORD");
         assertEquals(names,WorkerSecretReferences.permitted(config,Map.of("oracle",List.copyOf(names))));
@@ -64,13 +64,13 @@ class WorkerEnvironmentTest {
     }
     @Test void taskIdentityAndAnotherTaskReferenceCannotUseGrantedValues()throws Exception{
         Map<String,List<String>> grants=Map.of("job",List.of("ALLOWED"),"other",List.of("OTHER"));
-        for(String document:List.of("jobId: job\nsource:\n  password: ${OTHER}",
-                "jobId: job\nnodeId: ${ALLOWED}",
-                "formatVersion: 3\npipelineId: job\ntargets:\n - id: ${ALLOWED}")){
+        for(String document:List.of("formatVersion: 1\npipelineId: job\nsource:\n  password: ${OTHER}",
+                "formatVersion: 1\npipelineId: job\nnodeId: ${ALLOWED}",
+                "formatVersion: 1\npipelineId: job\ntargets:\n - id: ${ALLOWED}")){
             assertEquals("WORKER_SECRET_REFERENCE_DENIED",assertThrows(IllegalArgumentException.class,
                     ()->TaskWorker.Jvm.environment(Map.of("ALLOWED","value","OTHER","private"),document,Set.of(),grants)).getMessage());
         }
         assertEquals("WORKER_SECRET_REFERENCE_UNSET",assertThrows(IllegalArgumentException.class,
-                ()->TaskWorker.Jvm.environment(Map.of(),"jobId: job\ntarget:\n  password: ${ALLOWED}",Set.of(),grants)).getMessage());
+                ()->TaskWorker.Jvm.environment(Map.of(),"formatVersion: 1\npipelineId: job\ntargets:\n - password: ${ALLOWED}",Set.of(),grants)).getMessage());
     }
 }

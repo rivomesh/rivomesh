@@ -1,0 +1,194 @@
+---
+# Source: rivomesh/templates/raft-disruption-budget.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rivomesh-raft-quorum
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rivomesh-raft
+---
+# Source: rivomesh/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rivomesh-raft-config
+data:
+  platform.yml: |
+    bind: 0.0.0.0
+    port: 8080
+    accessMode: CONFIG
+    authToken: ${RIVOMESH_TOKEN}
+    tasksDirectory: /app/data/tasks
+    dataDirectory: /app/data/controller
+    maxTasks: 20
+    maxRunningTasks: 2
+    workerHeapMiB: 256
+    controlThreads: 4
+    pollMillis: 3000
+    autoStart: false
+    auditMaxEvents: 1000000
+    sessions:
+      enabled: true
+      secureCookie: true
+      rememberBrowser: false
+      idleSeconds: 1800
+      absoluteSeconds: 28800
+      maximum: 1000
+    cluster:
+      id: "rivomesh"
+      nodeId: ${RIVOMESH_NODE_ID}
+      ratis:
+        commandKey: ${RIVOMESH_RATIS_COMMAND_KEY}
+        peerAddresses:
+          "rivomesh-raft-0": "rivomesh-raft-0.rivomesh-raft-peers.rivomesh.svc.cluster.local:19111"
+          "rivomesh-raft-1": "rivomesh-raft-1.rivomesh-raft-peers.rivomesh.svc.cluster.local:19111"
+          "rivomesh-raft-2": "rivomesh-raft-2.rivomesh-raft-peers.rivomesh.svc.cluster.local:19111"
+        tls:
+          certificate: /run/rivomesh/peer.pem
+          privateKey: /run/rivomesh/peer.key
+          caCertificate: /run/rivomesh/ca.pem
+---
+# Source: rivomesh/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rivomesh-raft
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rivomesh-raft
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Source: rivomesh/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rivomesh-raft-peers
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: rivomesh-raft
+  ports:
+    - name: raft
+      port: 19111
+      targetPort: raft
+---
+# Source: rivomesh/templates/deployment.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rivomesh-raft
+spec:
+  replicas: 3
+  serviceName: rivomesh-raft-peers
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: OnDelete
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rivomesh-raft
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rivomesh-raft
+      annotations:
+        checksum/config: 26a1c66ea44c8fad57ede30a478540a2adb042b89f7e1c0f643a767f107164d1
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: rivomesh-raft
+                topologyKey: kubernetes.io/hostname
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: rivomesh
+          image: "rivomesh:0.1.0-SNAPSHOT"
+          imagePullPolicy: IfNotPresent
+          args: [serve, /app/config/platform.yml]
+          env:
+            - name: RIVOMESH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: rivomesh-auth
+                  key: token
+            - name: RIVOMESH_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: RIVOMESH_RATIS_COMMAND_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: "rivomesh-ratis-control"
+                  key: "command-key"
+            - name: JAVA_TOOL_OPTIONS
+              value: -Xmx512m
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: raft
+              containerPort: 19111
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: data, mountPath: /app/data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: raft-tls, mountPath: /run/rivomesh/ca.pem, subPath: ca.pem, readOnly: true}
+            - {name: raft-tls, mountPath: /run/rivomesh/peer.pem, subPathExpr: "$(RIVOMESH_NODE_ID).pem", readOnly: true}
+            - {name: raft-tls, mountPath: /run/rivomesh/peer.key, subPathExpr: "$(RIVOMESH_NODE_ID).key", readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: rivomesh-raft-config
+        - name: raft-tls
+          secret:
+            secretName: "rivomesh-ratis-tls"
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: "10Gi"

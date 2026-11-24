@@ -4,11 +4,17 @@
 
 ## 运行边界
 
-平台可以加载多份独立 MySQL 任务配置，每份任务运行在独立 JVM 中，限制堆大小和同时运行数量。V3 已接通多库显式映射、SQL/消息多目标、无主键/JSON/受支持生成列及可选日志；向导提供 Gauss/PostgreSQL/MySQL、已实现的八种消息目标、ClickHouse 和 Doris。V2 单库任务继续保留，剩余连接器在能力页单独标记。详见 [V3 手册](pipeline-v3.md) 和[消息投递协议](messaging-v3.md)。
+每份任务在独立 Worker JVM 中运行，可限制堆大小和并发数。任务 YAML 使用 `formatVersion: 1`。向导展示控制器已开放的源和目标。 [运行手册](pipeline.md) · [版本矩阵](compatibility.md)
 
 Web 工作台支持中英文切换、创建向导、连接/源对象检查、启停、共享暂停/恢复、运行/全量/积压状态及操作记录。已提供独立 VIEWER/OPERATOR/ADMIN 令牌身份；ADMIN 可编辑配置、轮换凭据及恢复版本。已提供逐行校验和共同暂停点的审阅修复；失败事务的补录、跳过和接管按具体目标档案启用。详见[校验](managed-validation.md)、[修复](managed-repair.md)。
 
 默认控制范围为本机；可选 `cluster.sharedAccess=true`、`cluster.sharedTasks=true` 启用固定owner全局任务控制。任一入口可管理授权的远程任务，并区分持久接受、实际结果和未知状态。启用、独立目录/密钥、升级拒绝及Helm/原生双节点配置见[全局控制手册](global-control.md)。自动跨节点执行接管仍未完成。
+
+### 固定成员 Ratis 档案
+
+Ratis 控制面可使用每节点独立状态目录与内嵌 H2。Linux 和 Docker 可用 `cluster.ratis.peers` 在同一网络命名空间内配置回环端口。使用独立主机或容器地址时，配置 `cluster.ratis.peerAddresses` 与双向 TLS。每个节点用该集群专用 CA 签发的独立证书，证书 SAN 包含对应的通告主机名。日志与恢复操作见 [Ratis 实施及运维手册](../sdd/003-ratis-control/plan.md)。
+
+Helm 使用 `ratis.enabled=true`，原生 Kubernetes 使用 [rivomesh-ratis.yaml](../../deploy/kubernetes/rivomesh-ratis.yaml)。两种方式均使用 StatefulSet、每节点独立 PVC 和用于 Raft 的无头服务。首次创建时选择副本数。保留域名、节点名与 PVC 身份，受控变更成员名单的流程在 T-RT-05 验收。
 
 ## 本机启动
 
@@ -54,13 +60,19 @@ Worker 意外退出按退避重启，连续五次退出后显示 CRASH_LOOP，�
 失败不会删除队列或修改 GTID。UI 可以执行恢复，源端复制 SQL 错误仍需要数据库管理员修复。状态查询失败时显示上次成功时间和故障提示，不把缓存结果当作实时健康。
 工作台每任务最多展示前 100 张表的进度并显示总表数，其他表继续正常同步；全表状态仍可通过 CLI 获取，后续补充分页检索。
 
-V3 任务分别显示 Worker 进程与采集租约。采集租约按日志库时钟判断，`captureLeaseState` 可为已持有、已过期或未持有。无法取得最新日志状态时，界面显示租约未知。进程仍在而采集停滞时，可同时查看源端失败阶段和最后断点。
+任务详情分别显示 Worker 进程与采集租约。采集租约按日志库时钟判断，`captureLeaseState` 可为已持有、已过期或未持有。无法取得最新日志状态时，界面显示租约未知。进程仍在而采集停滞时，可同时查看源端失败阶段和最后断点。
 
-管理员可以从任一管理入口打开 V3 任务的**采集诊断记录**。执行节点返回带时间的采集启动、失败阶段、重试和日志背压事件。最多读取两个 64 KiB 分段，每页上限 25 条，分页使用不透明游标。`GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` 沿用现有授权和远端查询限额。执行节点失联时返回暂不可用，游标过期时重新打开第一页。阶段事件仅含类型和阶段，原始 Worker 日志保存在私有目录。
+管理员可以从任一管理入口打开 任务的**采集诊断记录**。执行节点返回带时间的采集启动、失败阶段、重试和日志背压事件。最多读取两个 64 KiB 分段，每页上限 25 条，分页使用不透明游标。`GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` 沿用现有授权和远端查询限额。执行节点失联时返回暂不可用，游标过期时重新打开第一页。阶段事件仅含类型和阶段，原始 Worker 日志保存在私有目录。
+
+在**诊断记录**中选择采集端或具体目标，按采集故障阶段、目标事件及起始时间筛选。界面显示执行节点和日志读取时间。API 在分页前应用 `category` 与 `since`。有 `subscriptionId` 时，`category` 为目标事件类型。采集端用故障阶段。起始时间使用 UTC 的 ISO 8601 时间，界面会转换浏览器的本地时间。
+
+任务详情的**数据流**依次显示源采集、持久日志和各个目标。相邻观测能够证明位点推进时，界面短暂标出相应路径。首次观测、已追平和观测失效时保持静态。每个目标分别显示数据库提交、Broker 确认或物化可见回执。有数据缺口、重试或阻塞时显示对应文字。系统开启减少动态效果后，进度和状态仍可读取。
+
+长弹窗把标题和关闭按钮固定在内容区上方。创建任务、配置修订和接管等操作的主按钮保留在底部。键盘可在弹窗内操作，通过 Escape 关闭后回到打开按钮。
 
 ## 持久文件与 API
 
-tasksDirectory 保存任务配置；dataDirectory/controller.json 保存启停意图、版本和操作记录，使用原子替换；同目录通过文件锁只允许一个控制进程。控制文件损坏时拒绝重置启动。v2 的权威断点在目标管理表。v3 的源日志/全量工件/订阅确认在 LOCAL 或 EXTERNAL 日志中，事务目标保留业务原子断点，消息目标使用确认后发布回执。LOCAL 目录为 dataDirectory/journals/pipelineId，跨主机 HA 使用 EXTERNAL；不能丢弃日志后沿用目标断点。
+tasksDirectory 保存任务配置；dataDirectory/controller.json 保存启停意图、版本和操作记录，使用原子替换；同目录通过文件锁只允许一个控制进程。控制文件损坏时拒绝重置启动。任务的源日志/全量工件/订阅确认在 LOCAL 或 EXTERNAL 日志中，事务目标保留业务原子断点，消息目标使用确认后发布回执。LOCAL 目录为 dataDirectory/journals/pipelineId，跨主机 HA 使用 EXTERNAL；不能丢弃日志后沿用目标断点。
 dataDirectory/worker-configs 保存启动时选定的任务配置快照，包含同等敏感的连接信息，需要与任务文件一并保护。
 
 任务配置可能包含密码，写入文件权限为 0600；任务状态 API 不返回密码、原始 JDBC URL、行载荷或扫描主键值。ADMIN 配置 API 返回可编辑文档，凭据及含凭据的 URL 使用不透明引用，普通无凭据 URL 可见。普通请求不打印凭据。目录和备份同样需保护。日志每任务保留两个最多约 8 MiB 文件，不通过 Web 暴露原始日志。
@@ -199,6 +211,18 @@ kubectl -n rivomesh exec deployment/rivomesh -- \
 
 Pod 反复重启时，先查看 `kubectl -n rivomesh describe pod <Pod名>` 的调度、镜像、Secret、PVC 及探针事件。当前 Pod 内的容器曾重启时，用 `kubectl -n rivomesh logs <Pod名> --previous` 查看上一实例。托管 Worker 原始日志从执行 Pod 的持久目录读取。
 
+Ratis StatefulSet 上先在任务详情确认执行节点，再读取该节点对应 Pod 的日志。例如，原生 Ratis 清单中任务由 `rivomesh-raft-1` 执行时，可分别查看控制进程、Worker 现用日志和上次轮转日志。
+
+```sh
+pod=rivomesh-raft-1
+task_id=sales-fanout
+kubectl -n rivomesh logs "$pod" --tail=100
+kubectl -n rivomesh exec "$pod" -- tail -n 100 "/app/data/controller/logs/${task_id}.log"
+kubectl -n rivomesh exec "$pod" -- tail -n 100 "/app/data/controller/logs/${task_id}.log.1"
+```
+
+`.log.1` 首次轮转后才出现。任务发生接管时，按故障时间分别查看原节点和当前执行节点。保存排障日志前按[本地日志说明](local-development.md#日志打印与定位)处理凭据和业务数据。
+
 单实例模板使用一个副本、Recreate 和 RWO PVC。更新时保留 claim、任务身份及外置控制库或日志库。原生 ConfigMap 或 Secret 更新后执行 `kubectl -n rivomesh rollout restart deployment/rivomesh`，然后等待 rollout 和源位点推进。Helm 更新平台配置会更新 Pod 规格中的配置摘要。多节点部署使用每节点独立发布、PVC 和 `nodeId`，按全局控制手册配置共享控制库。Helm 和原生清单均有 Kubernetes v1.31.0 双节点的实测记录。[Chart 参数](../../deploy/helm/rivomesh/values.yaml) · [全局控制](global-control.md) · [双节点复验](#双节点-k8s-实库复验)
 
 ## FAQ
@@ -215,7 +239,7 @@ Pod 反复重启时，先查看 `kubectl -n rivomesh describe pod <Pod名>` 的�
 
 ## 开发验证
 
-Maven verify 运行单元和 API 测试。在 Eclipse Temurin 21 LTS 上，`tests/matrix.sh` 默认测试 MySQL 5.7.44、8.0.46、8.2.0 和 8.4.13 的 V3 单机、GTID 主从切换和组复制档案。
+Maven verify 运行单元和 API 测试。在 Eclipse Temurin 21 LTS 上，`tests/matrix.sh` 默认测试 MySQL 5.7.44、8.0.46、8.2.0 和 8.4.13 的单机、GTID 主从切换和组复制档案。
 可选 npm ci --prefix tests/ui --ignore-scripts 后执行 npm test --prefix tests/ui，验证实际 HTML/JavaScript 的 DOM 交互；仅开发测试需要相应 Node 版本，服务运行不需要 Node。
 构建镜像后执行 python3 tests/deployment-check.py --image rivomesh:0.1.0-SNAPSHOT，检查 Helm/原生清单一致性及非 root 镜像、鉴权、配置权限、重复请求和卷恢复。脚本只删除自己创建的测试容器与卷，不部署到用户 K8s 集群。
 原生 Chrome 测试打开实际控制台，验证键盘登录、刷新续登、诊断弹窗的可访问名称与移动端布局。更多操作和浏览器另行验收。[浏览器记录](../verification/README.md#worker-diagnostic-events-and-chrome-smoke)
@@ -249,14 +273,14 @@ Secret 环境值在进程启动时读取。仅修改 Kubernetes Secret 不会轮
 这是有界操作历史：每任务保留 40 次操作、管理注册表保留 500 个请求回执，界面显示最近八次。独立全局审计已记录API拒绝/安全事件和异步操作结果，支持链校验、保留、ADMIN界面和导出，见[安全审计](security-audit.md)。它仍不等于外部不可变审计。
 
 
-ClickHouse V3 目标使用原生版本物化和 FINAL 查询视图，事务内各行可能分批可见。
+ClickHouse 目标使用原生版本物化和 FINAL 查询视图，事务内各行可能分批可见。
 向导默认把支持的次级索引转换为非唯一跳数索引。点击“检查”后，在任务操作记录中
 展开“检查结果与操作详情”，查看 `clickhouseIndexPlans` 中的不支持项及唯一性、排序、
 全局路由的差异。早期仅同步数据的任务省略新字段时保留 NONE，也可通过 YAML 导入显式指定
-`clickhouse.secondaryIndexes: NONE`。切换模式前请阅读 [ClickHouse 手册](clickhouse-v3.md)。
+`clickhouse.secondaryIndexes: NONE`。切换模式前请阅读 [ClickHouse 手册](clickhouse.md)。
 
 
-Doris向导分别配置SQL和Stream Load HTTP入口、重定向白名单、副本/分桶及索引策略。默认3副本，单BE测试显式选1；展开检查结果的 `dorisIndexPlans` 查看索引差异。暂停显示物化在途未确认，不能作为业务切换屏障。首批身份检查需Doris ADMIN账号，完整范围见[Doris手册](doris-v3.md)。
+Doris向导分别配置SQL和Stream Load HTTP入口、重定向白名单、副本/分桶及索引策略。默认3副本，单BE测试显式选1；展开检查结果的 `dorisIndexPlans` 查看索引差异。暂停显示物化在途未确认，不能作为业务切换屏障。首批身份检查需Doris ADMIN账号，完整范围见[Doris手册](doris.md)。
 
 上述引导 Secret/环境重启说明适用于 CONFIG 或托管前的初始身份。启用托管后使用账号界面/API轮换；若移除引导凭据，请使用 accessMode: MANAGED 并保留匹配的控制/审计持久卷，见[账号管理](account-management.md)。
 

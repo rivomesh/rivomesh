@@ -17,7 +17,7 @@ class ManagedRepairTest {
     static final String HASH=Codec.sha256("reviewed plan");
     static class Backend implements TaskBackend {
         final AtomicInteger calls=new AtomicInteger(),reads=new AtomicInteger(),checks=new AtomicInteger();final CountDownLatch entered=new CountDownLatch(1);volatile boolean block;volatile RepairRequest last;volatile String actor;
-        public Map<String,Object> status(Config c){return Collections.singletonMap("run_state","PAUSED");}public Map<String,Object> status(TaskDefinition t){return status(t.pipeline.legacy());}public void pause(Config c){}public Map<String,Object> pause(TaskDefinition t){return Collections.emptyMap();}public void resume(Config c,long g){}public Map<String,Object> check(Config c){checks.incrementAndGet();return Collections.emptyMap();}public Map<String,Object> check(TaskDefinition c){return check(c.pipeline.legacy());}
+        public Map<String,Object> status(TaskDefinition t){return Collections.singletonMap("run_state","PAUSED");}public Map<String,Object> pause(TaskDefinition t){return Collections.emptyMap();}public void resume(TaskDefinition c,long g){}public Map<String,Object> check(TaskDefinition c){checks.incrementAndGet();return Collections.emptyMap();}
         public Map<String,Object> repair(TaskDefinition t,Path reports,RepairRequest request,boolean execute,String actor,String operation,String createdAt)throws Exception{
             calls.incrementAndGet();last=request;this.actor=actor;entered.countDown();if(block)new CountDownLatch(1).await();Map<String,Object> result=new LinkedHashMap<>();result.put("code",execute?"REPAIR_COMPLETED":"REPAIR_PLAN_READY");result.put("id",request.planId);result.put("hash",HASH);return result;
         }

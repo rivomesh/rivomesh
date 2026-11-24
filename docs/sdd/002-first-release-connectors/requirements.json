@@ -1,0 +1,101 @@
+{
+  "specId": "RM-SDD-002",
+  "version": "0.1",
+  "baseCommit": "ff82b84",
+  "requirements": [
+    {
+      "id": "EX-01",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "首版单一任务格式与清理",
+        "en": "Single first-release task format and cleanup"
+      },
+      "acceptance": {
+        "zh-CN": "CLI、导入、API、Worker 和向导统一使用显式 formatVersion: 1。旧 YAML 在任何写入前拒绝。删除仅旧执行路径可达的代码和夹具。保留现行内部位点、日志和回执契约的独立版本。",
+        "en": "The CLI, import, API, Worker and wizard use explicit formatVersion: 1. Reject superseded task files before writes. Remove legacy-only code and fixtures and preserve independently versioned position, journal and receipt contracts."
+      },
+      "dependsOn": [],
+      "verification": "docs/verification/first-release-connectors.json"
+    },
+    {
+      "id": "EX-02",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Oracle 多版本源",
+        "en": "Multi-version Oracle source"
+      },
+      "acceptance": {
+        "zh-CN": "分别验收 19c、21c XE 和 26ai Free 的 CDB/PDB 身份、同 SCN 快照、归档事务、原断点恢复和归档丢失。不同产品或版本使用对应的真实数据库。",
+        "en": "Qualify CDB/PDB identity, same-SCN snapshots, committed archived changes, original-position restart and archive loss separately on Oracle 19c, 21c XE and 26ai Free."
+      },
+      "dependsOn": [
+        "EX-01"
+      ],
+      "verification": "docs/verification/first-release-connectors.json"
+    },
+    {
+      "id": "EX-03",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Oracle 关系型目标",
+        "en": "Oracle relational destination"
+      },
+      "acceptance": {
+        "zh-CN": "单 PDB 的预建目标用户和回执用户。验证自动建表、精确数值与字符语义、业务写入和回执原子提交、失败回滚、进程重启与原事务重试。",
+        "en": "Use provisioned destination and receipt users on one PDB. Verify table creation, exact numeric and text semantics, atomic data and receipts, rollback, restart and exact retry."
+      },
+      "dependsOn": [
+        "EX-01"
+      ],
+      "verification": "docs/verification/first-release-connectors.json"
+    },
+    {
+      "id": "EX-04",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "GBase 8a 分析目标",
+        "en": "GBase 8a analytical destination"
+      },
+      "acceptance": {
+        "zh-CN": "验证 MPP 分布键变化、版本化写入、按提交标记可见、重复批次一致和原存储恢复。使用 8a 原生驱动和引擎核对故障语义。",
+        "en": "Verify MPP distribution-key changes, versioned writes, visibility at commit markers, safe duplicate batches and original-store recovery with the native engine and driver."
+      },
+      "dependsOn": [
+        "EX-01"
+      ],
+      "verification": "docs/verification/first-release-connectors.json"
+    },
+    {
+      "id": "EX-05",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "SQL Server CDC 源",
+        "en": "SQL Server CDC source"
+      },
+      "acceptance": {
+        "zh-CN": "分别在 SQL Server 2017、2019、2022、2025 验收快照与 CDC LSN 交接、跨表提交顺序、更新前后镜像、断点重启和清理越界拒绝。",
+        "en": "Qualify snapshot and CDC LSN handoff, cross-table commit order, update images, restart and cleanup-gap refusal separately on SQL Server 2017, 2019, 2022 and 2025."
+      },
+      "dependsOn": [
+        "EX-01"
+      ],
+      "verification": "docs/verification/first-release-connectors.json"
+    },
+    {
+      "id": "EX-06",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "SQL Server 关系型目标",
+        "en": "SQL Server relational destination"
+      },
+      "acceptance": {
+        "zh-CN": "分别在 SQL Server 2017、2019、2022、2025 验收建 schema 和表、精确映射、主键更新、多表事务及回执原子性、中断后的原事务恢复。",
+        "en": "Qualify schema and table creation, exact mappings, key changes, atomic cross-table writes and receipts, and original-transaction recovery separately on SQL Server 2017, 2019, 2022 and 2025."
+      },
+      "dependsOn": [
+        "EX-01"
+      ],
+      "verification": "docs/verification/first-release-connectors.json"
+    }
+  ]
+}

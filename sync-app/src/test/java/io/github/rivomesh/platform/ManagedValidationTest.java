@@ -14,11 +14,11 @@ class ManagedValidationTest {
     @TempDir Path directory;
     static final class Backend implements TaskBackend {
         final AtomicInteger scans=new AtomicInteger(),checks=new AtomicInteger(),details=new AtomicInteger();final CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);volatile boolean blocked=true;String id;
-        public Map<String,Object> status(Config config){return Collections.singletonMap("run_state","RUNNING");}
-        public Map<String,Object> status(TaskDefinition config){return status(config.pipeline.legacy());}
-        public void pause(Config config){}public void resume(Config config,long generation){}
-        public Map<String,Object> check(Config config){checks.incrementAndGet();return Collections.emptyMap();}
-        public Map<String,Object> check(TaskDefinition config){return check(config.pipeline.legacy());}
+
+        public Map<String,Object> status(TaskDefinition config){return Map.of("run_state","RUNNING");}
+        public Map<String,Object> pause(TaskDefinition config){return Collections.emptyMap();}public void resume(TaskDefinition config,long generation){}
+
+        public Map<String,Object> check(TaskDefinition config){checks.incrementAndGet();return Map.of();}
         public Map<String,Object> validateRows(TaskDefinition config,Path reports,ValidationRequest request,boolean retry)throws Exception{
             scans.incrementAndGet();id=request.reportId;Files.createDirectories(reports.resolve(id));entered.countDown();if(blocked)release.await();return summary(id);
         }

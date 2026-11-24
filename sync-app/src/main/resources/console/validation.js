@@ -70,7 +70,7 @@ window.RivomeshValidation=(()=>{
   message.setAttribute('role','alert');
   cancel.type='button';cancel.onclick=closeDialog;submit.type='submit';
   dialog.addEventListener('cancel',event=>{event.preventDefault();closeDialog();});
-  field.append(text('span',catalogLabel('id')),input);actions.append(cancel,submit);form.append(field,message,actions);
+  field.append(text('span',catalogLabel('id')),input);actions.append(submit);
   form.onsubmit=async event=>{
    event.preventDefault();
    if(submit.disabled)return;
@@ -92,7 +92,8 @@ window.RivomeshValidation=(()=>{
     if(reportDialog===dialog){message.textContent=error.message;submit.disabled=false;}
    }
   };
-  dialog.append(heading,form);document.body.append(dialog);dialog.showModal();input.focus();
+  bridge.layoutDialog(dialog,heading,cancel,[field,message],actions,form);
+  document.body.append(dialog);bridge.showManagedDialog(dialog);input.focus();
  }
  async function inspectStorage(task,id){
   if(!can('TASK_CONFIG'))return;
@@ -104,7 +105,7 @@ window.RivomeshValidation=(()=>{
   close.type='button';close.onclick=closeDialog;
   dialog.addEventListener('cancel',event=>{event.preventDefault();closeDialog();});
   body.setAttribute('role','status');body.dataset.validationStorageResult='';
-  dialog.append(heading,close,body);document.body.append(dialog);dialog.showModal();
+  bridge.layoutDialog(dialog,heading,close,[body]);document.body.append(dialog);bridge.showManagedDialog(dialog);
   const current=()=>reportDialog===dialog&&can('TASK_CONFIG')&&!!bridge.task(task.id);
   try{
    const path='/tasks/'+encodeURIComponent(task.id)+'/validations/'+encodeURIComponent(id);
@@ -251,8 +252,8 @@ window.RivomeshValidation=(()=>{
  }
  const words={zh:{title:'数据校验',help:'校验会短时阻塞 MySQL 写入，并暂停同步。完成后需检查结果，再显式恢复。当前首批真实验收目标为 MySQL/PostgreSQL；其他 SQL 目标须单独验收。',targets:'选择事务型目标',gate:'源写锁上限（秒）',read:'源扫描上限（秒）',targetRead:'目标表扫描上限（秒）',row:'单行预算（MiB）',quota:'暂存逻辑预算（MiB）',start:'开始逐行校验',cancel:'取消校验',view:'查看报告',retry:'继续目标比对',report:'校验报告',source:'源行数',target:'目标行数',missing:'缺失',extra:'多余',changed:'内容变更',table:'表',destination:'目标',previous:'上一页',next:'下一页',empty:'暂无校验记录',pending:'作业已保存，正在等待或执行。取消不恢复同步。',MATCH:'数据匹配',DIFF:'发现差异',scope:'至少选择一个事务型 SQL 目标。',invalid:'请输入有效的时间和资源预算。',differences:'查看差异',raw:'查看原始值（敏感数据）',expected:'源校验点的值',actual:'目标校验点的值',rowId:'内部行身份',noRow:'不存在该行',nullValue:'SQL NULL',column:'字段',kind:'差异类型',historical:'这是指定历史校验点的结果，不表示当前数据仍一致，也不执行修复或业务切换。'},en:{title:'Data validation',help:'Validation briefly blocks MySQL writes and pauses replication. Review results, then resume explicitly. First native profiles cover MySQL/PostgreSQL; other SQL destinations require separate acceptance.',targets:'Select transactional destinations',gate:'Source write gate (seconds)',read:'Source scan limit (seconds)',targetRead:'Target table scan limit (seconds)',row:'Per-row budget (MiB)',quota:'Logical staging budget (MiB)',start:'Compare rows',cancel:'Cancel validation',view:'View report',retry:'Retry target comparison',report:'Validation report',source:'Source rows',target:'Target rows',missing:'Missing',extra:'Extra',changed:'Changed',table:'Table',destination:'Destination',previous:'Previous',next:'Next',empty:'No validation jobs yet',pending:'Job saved; queued or executing. Cancellation does not resume replication.',MATCH:'Data matches',DIFF:'Differences found',scope:'Select at least one transactional SQL destination.',invalid:'Enter valid time and resource limits.',differences:'View differences',raw:'Reveal raw values (sensitive)',expected:'Source cut value',actual:'Target cut value',rowId:'Internal row identity',noRow:'Row absent',nullValue:'SQL NULL',column:'Column',kind:'Difference kind',historical:'This result describes a historical cut, not current equality, repair or permission to cut over.'}};
  const label=key=>words[document.documentElement.lang.startsWith('zh')?'zh':'en'][key]||key;
- const translationZh={validate:'数据校验',validate_retry:'继续目标比对',validate_cancel:'取消校验',VALIDATION_MATCH:'校验数据匹配',VALIDATION_DIFFERENCES:'校验发现差异',VALIDATION_CANCELLED:'校验已取消，请检查任务暂停状态',VALIDATION_CANCEL_REQUESTED:'已请求取消校验',VALIDATION_REPORT_BUSY:'校验正在使用报告，请稍后查看。',VALIDATION_REPORT_NOT_CREATED:'尚未建立报告。请查看操作记录中的失败原因。',VALIDATION_WORKER_REQUIRED:'请先启动当前 Worker，完成全量并进入增量后再校验。',VALIDATION_NEW_SOURCE_VIEW_REQUIRED:'源扫描未完成且原视图已丢失。检查并恢复任务后，重新开始校验。',VALIDATION_BARRIER_MOVED:'任务状态或断点已变化，需要新的校验。',VALIDATION_V3_REQUIRED:'数据校验仅支持 V3 任务。',VALIDATION_DETAIL_TOO_LARGE:'原始行超过界面显示预算（1MiB），请保留私有报告并使用受控离线工具处理。',VALIDATION_DIFFERENCE_NOT_FOUND:'该身份没有对应的差异记录。',VALIDATION_DIFF_CORRUPT:'差异内容校验失败，未返回原始值。'};
- const translationEn={validate:'Validate data',validate_retry:'Retry target comparison',validate_cancel:'Cancel validation',VALIDATION_MATCH:'Validation matched',VALIDATION_DIFFERENCES:'Validation found differences',VALIDATION_CANCELLED:'Validation cancelled; inspect the task pause state',VALIDATION_CANCEL_REQUESTED:'Validation cancellation requested',VALIDATION_REPORT_BUSY:'Validation is using this report; retry later.',VALIDATION_REPORT_NOT_CREATED:'No report was created yet. Inspect the operation failure.',VALIDATION_WORKER_REQUIRED:'Start this worker, complete snapshots and enter CDC before validation.',VALIDATION_NEW_SOURCE_VIEW_REQUIRED:'Incomplete source view was lost. Inspect/resume the task, then start a new validation.',VALIDATION_BARRIER_MOVED:'Task state or checkpoints changed; establish a new validation.',VALIDATION_V3_REQUIRED:'Data validation requires a V3 pipeline.',VALIDATION_DETAIL_TOO_LARGE:'Raw rows exceed the console display budget (1MiB). Retain the private report and use controlled offline tooling.',VALIDATION_DIFFERENCE_NOT_FOUND:'No difference exists for this identity.',VALIDATION_DIFF_CORRUPT:'Difference integrity check failed; raw values were withheld.'};
+ const translationZh={validate:'数据校验',validate_retry:'继续目标比对',validate_cancel:'取消校验',VALIDATION_MATCH:'校验数据匹配',VALIDATION_DIFFERENCES:'校验发现差异',VALIDATION_CANCELLED:'校验已取消，请检查任务暂停状态',VALIDATION_CANCEL_REQUESTED:'已请求取消校验',VALIDATION_REPORT_BUSY:'校验正在使用报告，请稍后查看。',VALIDATION_REPORT_NOT_CREATED:'尚未建立报告。请查看操作记录中的失败原因。',VALIDATION_WORKER_REQUIRED:'请先启动当前 Worker，完成全量并进入增量后再校验。',VALIDATION_NEW_SOURCE_VIEW_REQUIRED:'源扫描未完成且原视图已丢失。检查并恢复任务后，重新开始校验。',VALIDATION_BARRIER_MOVED:'任务状态或断点已变化，需要新的校验。',VALIDATION_V3_REQUIRED:'数据校验仅支持当前任务配置格式。',VALIDATION_DETAIL_TOO_LARGE:'原始行超过界面显示预算（1MiB），请保留私有报告并使用受控离线工具处理。',VALIDATION_DIFFERENCE_NOT_FOUND:'该身份没有对应的差异记录。',VALIDATION_DIFF_CORRUPT:'差异内容校验失败，未返回原始值。'};
+ const translationEn={validate:'Validate data',validate_retry:'Retry target comparison',validate_cancel:'Cancel validation',VALIDATION_MATCH:'Validation matched',VALIDATION_DIFFERENCES:'Validation found differences',VALIDATION_CANCELLED:'Validation cancelled; inspect the task pause state',VALIDATION_CANCEL_REQUESTED:'Validation cancellation requested',VALIDATION_REPORT_BUSY:'Validation is using this report; retry later.',VALIDATION_REPORT_NOT_CREATED:'No report was created yet. Inspect the operation failure.',VALIDATION_WORKER_REQUIRED:'Start this worker, complete snapshots and enter CDC before validation.',VALIDATION_NEW_SOURCE_VIEW_REQUIRED:'Incomplete source view was lost. Inspect/resume the task, then start a new validation.',VALIDATION_BARRIER_MOVED:'Task state or checkpoints changed; establish a new validation.',VALIDATION_V3_REQUIRED:'Data validation requires the current task configuration format.',VALIDATION_DETAIL_TOO_LARGE:'Raw rows exceed the console display budget (1MiB). Retain the private report and use controlled offline tooling.',VALIDATION_DIFFERENCE_NOT_FOUND:'No difference exists for this identity.',VALIDATION_DIFF_CORRUPT:'Difference integrity check failed; raw values were withheld.'};
  bridge.register(translationZh,translationEn);
  bridge.register({
   validation_archive_copy:'创建报告恢复副本',validation_archive_restore:'恢复报告',
@@ -321,7 +322,7 @@ window.RivomeshValidation=(()=>{
   }root.append(section);
  }
  function render(root,task,pending){
-  if(task.formatVersion!==3)return;
+  if(task.formatVersion!==1)return;
   const section=text('section','','validation-panel'),heading=text('h2',label('title'));
   section.dataset.validationTask=task.id;section.append(heading,text('p',label('help'),'callout'));
   const choices=(task.destinations||[]).filter(target=>target.consistency==='TRANSACTIONAL');

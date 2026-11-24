@@ -47,7 +47,7 @@ public final class ValidationBarrierAcceptance {
     static boolean operation(JsonNode task,String request,String code){for(JsonNode op:task.path("operations"))if(op.path("id").asText().equals(request)){String actual=op.path("code").asText();if(actual.equals(code))return true;if(Arrays.asList("FAILED","SUCCEEDED").contains(op.path("status").asText()))throw new AssertionError("Operation "+request+" finished "+actual+"; expected "+code);}return false;}
     static final class TracingBackend implements TaskBackend {
         final TaskBackend.Database database=new TaskBackend.Database();
-        public Map<String,Object> status(Config c)throws Exception{return database.status(c);}public void pause(Config c)throws Exception{database.pause(c);}public void resume(Config c,long g)throws Exception{database.resume(c,g);}public Map<String,Object> check(Config c)throws Exception{return database.check(c);}
+        public Map<String,Object> status(TaskDefinition c)throws Exception{return database.status(c);}public Map<String,Object> pause(TaskDefinition c)throws Exception{return database.pause(c);}public void resume(TaskDefinition c,long g)throws Exception{database.resume(c,g);}public Map<String,Object> check(TaskDefinition c)throws Exception{return database.check(c);}
         public Map<String,Object> repair(TaskDefinition task,Path reports,RepairRequest request,boolean execute,String actor,String operation,String createdAt)throws Exception{
             try{return TaskBackend.super.repair(task,reports,request,execute,actor,operation,createdAt);}catch(Exception failure){if("CONTROL_FAILED".equals(TaskService.safeCode(failure))){System.err.println("NATIVE_UNEXPECTED_REPAIR_FAILURE");failure.printStackTrace();}throw failure;}
         }

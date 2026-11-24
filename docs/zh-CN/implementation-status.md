@@ -26,7 +26,7 @@
 | LG-07 | 硬件容量矩阵、256 个数据库映射、大事务和共享日志背压续传已实测。 |
 | SO-02 | MySQL 5.7.44 在 Temurin 21 已通过单机、异步 GTID 主备、三节点单主组复制，以及主从 SQL 线程错误、binlog 缺失拒绝。 |
 | SO-03 | MySQL 8.0.46 在 Temurin 21 已通过单机、异步 GTID 主备及三节点单主组复制。另有跨入口人工恢复档案。 |
-| SO-05 | MySQL 8.4.13 的 V3 三种拓扑、日志准入和会话级不支持事件的处理 |
+| SO-05 | MySQL 8.4.13 的三种拓扑、日志准入和会话级不支持事件的处理 |
 | SO-04 | MySQL 8.2.0 在 Temurin 21 已通过单机、异步 GTID 主备及三节点单主组复制。 |
 
 [单一验证基线](../verification/README.md)保存验收范围和可追溯摘要，不再维护开发迭代的逐次副本。清理后的最新回归与旧验收记录分开标记。
@@ -46,7 +46,7 @@
 | 事务补偿 | PostgreSQL 和 MySQL 的管理员预览、确认、目标原子凭据和原事务重放。见[操作说明](transaction-compensation.md) |
 | 关系目标 | MySQL、PostgreSQL、openGauss 有实库档案。达梦、金仓、GBase 8c、OceanBase MySQL 模式通过限定事务和中断恢复。GBase 8s 8.8 的本机档案覆盖 MySQL 8.4 全量、增量和原存储续传。分布式 GaussDB 和其他厂商模式待验收。 |
 | 分析目标 | ClickHouse 25.8.33.6、Doris 4.1.3 和 Hive 4.0.1 的生产档案已验收，覆盖原生回执、旧备份、重启、指定拓扑的副本故障和 TLS。各部署须按现场拓扑和容量复验。 |
-| 消息目标 | 八种 Broker 已有确认式至少一次投递档案。实库包含 Kafka 签名回执查询、ActiveMQ Classic 和 Artemis 共享存储主备、NATS TLS 和多数派、RabbitMQ 多数派及 Redis Streams 外部提升。 RocketMQ 5.5.0 的可选发布器以三个数据副本、至少两个同步副本完成主备实测。 [消息目标](messaging-v3.md) |
+| 消息目标 | 八种 Broker 已有确认式至少一次投递档案。实库包含 Kafka 签名回执查询、ActiveMQ Classic 和 Artemis 共享存储主备、NATS TLS 和多数派、RabbitMQ 多数派及 Redis Streams 外部提升。 RocketMQ 5.5.0 的可选发布器以三个数据副本、至少两个同步副本完成主备实测。 [消息目标](messaging.md) |
 | 部署 | Linux、Docker、Helm、原生 Kubernetes。双节点实测 RWO 重挂、配置更新、Secret 轮换、外部日志和旧 Worker 写入隔离。Helm 和原生 YAML 均通过应用镜像替换及跨节点挂载原 CSI 卷后的自动续传。 |
 | Java | Eclipse Temurin 21 LTS 是唯一支持的构建与运行时。连接器、部署和安全协议使用实际 Java 21 候选包验收。 |
 
@@ -63,7 +63,7 @@
 | CP-04、LG-05 | 计划交接支持独立 PostgreSQL 控制库和日志库。正常工作要求保留候选私有目录，核对源与目标切点，再分别审批归属、目标隔离和 Worker 启动。突发丢盘的处理取决于事先保管的目录身份、归档和原生切点。 |
 | LG-04 | 扩展消息目标在更广的 Broker 集群故障域下的恢复验收。RC-10 已通过原生回执、Kafka 缺口通知和日志保护档案。 |
 | SO-06、SO-07、LG-08 | 完成审批式 DDL 与共同水位验证，扩展 Oracle LOB/RAC、复杂类型与协调备份恢复。 |
-| JV-02、JV-03、LG-01、LG-03 | 按 Temurin 21 档案验证部署使用的驱动、TLS、存储和集群。商业分布式 GaussDB 需要多 CN/DN。OceanBase Oracle 模式和 GBase 8a 现有 SQL 模型证据。 |
+| JV-02、JV-03、LG-01、LG-03 | 按 Temurin 21 档案验证部署使用的驱动、TLS、存储和集群。商业分布式 GaussDB 需要多 CN/DN。OceanBase Oracle 模式有 SQL 模型证据，GBase 8a 已通过限定双节点 MPP 验收。 |
 | LG-10 | 核验实际外部身份入口、撤销与审计留存，并取得权属、LICENSE 及 NOTICE 审核结果。 |
 
 [完整任务清单](../sdd/001-control-recovery-compatibility/tasks.md)

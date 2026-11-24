@@ -9,16 +9,26 @@ import io.github.rivomesh.validation.ValidationArchive;
 import io.github.rivomesh.validation.ValidationRetention;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Objects;
 
 /** Fixed business operations shared by HTTP and durable owner dispatch. Never reflect method names. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder(alphabetic=true)
 final class TaskRequest {
-    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,MYSQL_DDL_REVIEW,POSTGRES_TRUNCATE_REVIEW,ORACLE_COLUMN_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,KAFKA_NOTICE_PLAN,KAFKA_NOTICE_APPROVAL,KAFKA_NOTICE_PREFLIGHT,KAFKA_NOTICE_DISPATCH,KAFKA_CATALOG_PROBE,KAFKA_PHYSICAL_RECEIPT,ACTION }
+    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_BACKUP,NODE_RECOVERY_BUNDLE,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,MYSQL_DDL_REVIEW,POSTGRES_TRUNCATE_REVIEW,ORACLE_COLUMN_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,KAFKA_NOTICE_PLAN,KAFKA_NOTICE_APPROVAL,KAFKA_NOTICE_PREFLIGHT,KAFKA_NOTICE_DISPATCH,KAFKA_CATALOG_PROBE,KAFKA_PHYSICAL_RECEIPT,ACTION }
+    static final String ARCHIVE_TASK = "ARCHIVE_TASK";
+    static final String RESTORE_ARCHIVED_TASK = "RESTORE_ARCHIVED_TASK";
+    static final String DELETE_ARCHIVED_TASK = "DELETE_ARCHIVED_TASK";
+
+    static boolean archivalAction(String action) {
+        return ARCHIVE_TASK.equals(action) || RESTORE_ARCHIVED_TASK.equals(action) || DELETE_ARCHIVED_TASK.equals(action);
+    }
+
     public int version=1;
     public Kind kind;
     public String taskId,requestId,revision,yaml,reference,cursor,reportId,planId,target,tableId,after,identityHash,action,subscriptionId,ownerNodeId;
     public String placement;
+    public String diagnosticCategory,diagnosticSince;
     public JsonNode document;
     public long errorCount=-1;
     public int limit=50;
@@ -45,6 +55,10 @@ final class TaskRequest {
     public DurableCommands.KafkaNoticePredecessor kafkaNoticePredecessor;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String kafkaSkipReason;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public String backupKey;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public String nodeRecoveryRecipient;
     public HandoffPreparations.Plan handoffPreparation;
     public HandoffEvidenceAdoption.Receipt adoptedEvidence;
     TaskRequest(){}
@@ -151,7 +165,26 @@ final class TaskRequest {
                     ||!reference.equals(kafkaNoticePredecessor.receipt().requestId())))
                 throw new IllegalArgumentException(invalid);
         }else if(kafkaNoticePredecessor!=null)throw new IllegalArgumentException("KAFKA_NOTICE_REQUEST_INVALID");
-        if(kind==Kind.DIAGNOSTICS)WorkerDiagnostics.validatePage(cursor,limit,subscriptionId);
+        if (kind == Kind.CONFIG_BACKUP) {
+            if (backupKey == null || !backupKey.matches("[A-Za-z0-9+/]{43}=") || revision == null
+                    || !revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
+                throw new IllegalArgumentException("CONFIG_BACKUP_REQUEST_INVALID");
+            }
+        } else if (kind == Kind.NODE_RECOVERY_BUNDLE) {
+            if (!taskId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+                    || (backupKey == null) == (nodeRecoveryRecipient == null)
+                    || backupKey != null && !backupKey.matches("[A-Za-z0-9+/]{43}=")
+                    || nodeRecoveryRecipient != null && !nodeRecoveryRecipient.matches("[A-Za-z0-9+/=]{200,800}")) {
+                throw new IllegalArgumentException("RATIS_RECOVERY_REQUEST_INVALID");
+            }
+        } else if (backupKey != null) {
+            throw new IllegalArgumentException("CONFIG_BACKUP_REQUEST_INVALID");
+        }
+        if (nodeRecoveryRecipient != null && kind != Kind.NODE_RECOVERY_BUNDLE) {
+            throw new IllegalArgumentException("RATIS_RECOVERY_REQUEST_INVALID");
+        }
+        if(kind==Kind.DIAGNOSTICS)WorkerDiagnostics.validatePage(cursor,limit,subscriptionId,diagnosticCategory,diagnosticSince);
+        else if(diagnosticCategory!=null||diagnosticSince!=null)throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
         if(kind==Kind.CAPTURE_EXCLUSIONS&&(cursor==null||!cursor.isEmpty()&&!cursor.matches("[A-Za-z0-9_-]{8,128}")
                 ||limit<1||limit>25))throw new IllegalArgumentException("CAPTURE_EXCLUSION_PAGE_INVALID");
         if(ddlReview()||ddlApproval()){
@@ -197,7 +230,9 @@ final class TaskRequest {
         if(recoveryCancel()&&(reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")||reference.equals(requestId)))
             throw new IllegalArgumentException("RECOVERY_CANCEL_REQUEST_INVALID");
         if(kafkaReview())validateKafkaScope(revision,subscriptionId,errorCount);
-        if(kind==Kind.ACTION&&!validationMaintenance()&&!captureRetention()&&!ddlApproval()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!kafkaReview()&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        if (kind == Kind.ACTION && DELETE_ARCHIVED_TASK.equals(action) && !Objects.equals(taskId, reference))
+            throw new IllegalArgumentException("TASK_DELETE_CONFIRMATION_REQUIRED");
+        if(kind==Kind.ACTION&&!archivalAction(action)&&!validationMaintenance()&&!captureRetention()&&!ddlApproval()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!kafkaReview()&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
     }
     static final String KAFKA_REVIEW_ACTION="REVIEW_KAFKA_RECEIPTS";
     static void validateKafkaScope(String revision,String subscription,long generation){
@@ -222,7 +257,7 @@ final class TaskRequest {
     boolean preparedHandoffRpc(){return kind==Kind.HANDOFF_STAGING_RPC||kind==Kind.HANDOFF_READINESS_RPC;}
     boolean readsAdoptedEvidence(){return kind==Kind.VALIDATION_REPORTS||kind==Kind.VALIDATION_REPORT
             ||kind==Kind.VALIDATION_STORAGE||kind==Kind.VALIDATION_DIFFERENCES||kind==Kind.RECOVERY_RECEIPT||kind==Kind.HANDOFF_RAW_HISTORY||kind==Kind.HANDOFF_FAILURE_HISTORY;}
-    boolean readAtRevision(){return ddlReview()||kind==Kind.CONFIG_PREVIEW||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_CATALOG_PROBE
+    boolean readAtRevision(){return ddlReview()||kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_BACKUP||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_CATALOG_PROBE
             ||kind==Kind.KAFKA_PHYSICAL_RECEIPT||correctionRead()||handoffRpc();}
     boolean compensationAction(){return kind==Kind.ACTION&&CompensationRequest.handles(action);}
     boolean gapAction(){return kind==Kind.ACTION&&Arrays.asList("GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE").contains(action);}

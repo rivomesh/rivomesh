@@ -31,7 +31,7 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.
 
 ## 适配器与控制面接口
 
-运维入口包括 CLI、带版本的 YAML 任务配置和控制台 HTTP API。下表中的 Java 契约用于仓库内的适配器开发。[任务配置](pipeline-v3.md) · [HTTP API 与控制台](console-and-deployment.md) · [V3 示例](../../config/pipeline-v3.yml)
+运维入口包括 CLI、带版本的 YAML 任务配置和控制台 HTTP API。下表中的 Java 契约用于仓库内的适配器开发。[任务配置](pipeline.md) · [HTTP API 与控制台](console-and-deployment.md) · [示例](../../config/pipeline-v1.yml)
 
 | 要修改的能力 | 代码入口 |
 | --- | --- |

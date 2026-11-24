@@ -124,6 +124,7 @@ def main():
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument('--only-recovery-review',action='store_true')
     recovery.add_argument('--only-managed-recovery-review',action='store_true')
+    recovery.add_argument('--only-ratis-recovery-review',action='store_true')
     recovery.add_argument('--only-managed-notice-plan',action='store_true')
     recovery.add_argument('--only-notice-recovery',action='store_true')
     args = parser.parse_args()
@@ -154,7 +155,10 @@ def main():
             return run(*command,*docker_args,**options)
 
         def phase(name,active):
-            result = compose('run','--rm','-T','--no-deps','runner',name,','.join(map(str,sorted(active))),'/fixture')
+            result = compose('run','--rm','-T','--no-deps','runner',name,','.join(map(str,sorted(active))),'/fixture',check=False)
+            if result.returncode:
+                (output/(name+'-failure.log')).write_text(result.stderr)
+                result.check_returncode()
             observed = json.loads(result.stdout)
             (output/(name+'-phase.json')).write_text(json.dumps(observed,indent=2)+'\n')
             consumer = home/(name+'-consumer.json')
@@ -187,8 +191,9 @@ def main():
                 assert sha256(artifact)==report['artifactSha256']
                 report['status'] = 'PASS'
                 return
-            if args.only_recovery_review or args.only_managed_recovery_review or args.only_managed_notice_plan:
+            if args.only_recovery_review or args.only_managed_recovery_review or args.only_managed_notice_plan or args.only_ratis_recovery_review:
                 mode = ('managed-notice-plan' if args.only_managed_notice_plan else
+                        'ratis-recovery-review' if args.only_ratis_recovery_review else
                         'managed-recovery-review' if args.only_managed_recovery_review else 'recovery-review')
                 review = phase(mode,set(BROKERS))
                 assert review['review']['status']=='PRECEDING_KAFKA_RECEIPTS_VERIFIED'
@@ -196,7 +201,7 @@ def main():
                 assert len(review['review']['nativeReceipts'])==2
                 assert review['brokerEndBefore']==review['brokerEndAfterReview']
                 assert review['consumerOffsetBefore']==review['consumerOffsetAfterReview']
-                if args.only_managed_recovery_review or args.only_managed_notice_plan:
+                if args.only_managed_recovery_review or args.only_managed_notice_plan or args.only_ratis_recovery_review:
                     assert review['managedOwner']=='owner' and review['managedActor']=='legacy-admin'
                     assert review['managedReplayedAcrossEntries'] and review['managedHistoricalOwnerOffline']
                     passed('Two packaged management entries verify both preceding native COMMIT receipts with stable replay and owner-offline lookup')
@@ -206,9 +211,13 @@ def main():
                 assert review['journalAcknowledged']==review['publicationAcknowledged']==1
                 assert review['peerAcknowledged']==2 and review['peerEndBefore']==review['peerEndAfter']
                 passed('A native partial BEGIN refuses recovery proof and preserves the original failed payload and checkpoints')
-                if args.only_managed_notice_plan:
+                if args.only_managed_notice_plan or args.only_ratis_recovery_review:
                     assert not review['noticePlan']['executionAuthorized']
                     assert review['noticePlan']['publicationBlockCode']=='KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED'
+                    assert review['noticePlanPartialRefusal']=='KAFKA_RECOVERY_PUBLICATION_UNCERTAIN'
+                    assert review['noticeControlEnd']==0
+                    passed('Both management entries return one identical read-only notice plan, with publication blocked and the dedicated topic untouched')
+                if args.only_managed_notice_plan:
                     catalog=review['catalogRecovery']
                     assert catalog['retainedVersions']==3 and catalog['routes']==4
                     assert catalog['missing']=='KAFKA_NOTICE_CATALOG_MANAGED_TARGETS_MISSING'
@@ -218,9 +227,6 @@ def main():
                     assert review['noticeApprovalOwnerOffline']
                     assert review['approvalReplayAfterAuthorizationChange']=='AUTHORIZATION_CHANGED'
                     passed('Both management entries replay the durable blocked approval and reject a replaced authorization revision')
-                    assert review['noticePlanPartialRefusal']=='KAFKA_RECOVERY_PUBLICATION_UNCERTAIN'
-                    assert review['noticeControlEnd']==0
-                    passed('Both management entries return one identical read-only notice plan, with publication blocked and the dedicated topic untouched')
                 assert sha256(artifact)==report['artifactSha256']
                 report['status'] = 'PASS'
                 return

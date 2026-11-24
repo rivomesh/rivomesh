@@ -16,7 +16,7 @@ export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
 java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
 ```
 
-默认管理地址为`http://127.0.0.1:8080`。认证令牌由配置提供；配置生产HTTPS/Cookie/Origin后再开放访问。创建同步任务可用向导或导入[当前多库多目标配置](config/pipeline-v3.yml)。
+默认管理地址为`http://127.0.0.1:8080`。认证令牌由配置提供；配置生产HTTPS/Cookie/Origin后再开放访问。创建同步任务可用向导或导入[当前多库多目标配置](config/pipeline-v1.yml)。
 
 ## 仓库目录
 
@@ -44,7 +44,7 @@ tools/                  审计导出和留存工具
 | PostgreSQL 17.12 / 18.7 源 | [配置与恢复](docs/zh-CN/postgresql-source.md) | [Configuration and recovery](docs/en/postgresql-source.md) |
 | Oracle Free 26ai 单 PDB 归档源 | [SCN 快照、增量和恢复](docs/zh-CN/oracle-source.md) | [SCN snapshot, archive CDC and recovery](docs/en/oracle-source.md) |
 | 源库版本、目标版本与能力标记 | [兼容矩阵](docs/zh-CN/compatibility.md) | [Compatibility](docs/en/compatibility.md) |
-| 同步、映射、索引与恢复 | [同步手册](docs/zh-CN/pipeline-v3.md) | [Pipelines](docs/en/pipeline-v3.md) |
+| 同步、映射、索引与恢复 | [同步手册](docs/zh-CN/pipeline.md) | [Pipelines](docs/en/pipeline.md) |
 | 多节点与持久命令 | [全局控制](docs/zh-CN/global-control.md) | [Global control](docs/en/global-control.md) |
 | 事务证据与提交确认 | [审阅](docs/zh-CN/failure-review.md)、[确认](docs/zh-CN/commit-acknowledgement.md) | [Review](docs/en/failure-review.md),[confirmation](docs/en/commit-acknowledgement.md) |
 | 完整事务跳过与缺口 | [跳过](docs/zh-CN/transaction-skip.md) | [Skipping](docs/en/transaction-skip.md) |
@@ -69,7 +69,7 @@ mvn -s build/settings.xml -pl '!sync-app' -DskipTests install
 mvn -s build/settings.xml -f sync-app/pom.xml test
 ```
 
-连接器源码或依赖变化后重新安装对应模块。实库测试的临时服务由 `tests/` 中的夹具管理。V2/V3 双执行链和旧向导的交叉引用将单独整理。[贡献指南](CONTRIBUTING.md)
+连接器源码或依赖变化后重新安装对应模块。实库测试的临时服务由 `tests/` 中的夹具管理。任务 YAML 和控制台向导统一使用 `formatVersion: 1`。[贡献指南](CONTRIBUTING.md)
 
 ## 许可
 

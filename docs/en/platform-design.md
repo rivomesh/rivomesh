@@ -2,7 +2,7 @@
 
 Updated: 2026-11-15. 中文：[完整方案](../zh-CN/platform-design.md). See [requirements](requirements-and-decisions.md) for decisions and status.
 
-**This is the full design, not a claim that every feature is complete.** V3 now supports multiple explicitly mapped databases within one logical MySQL source, fan-out, multiple configurations with isolated workers, optional durable journals and Web management. The v2 single-database/single-target mode remains compatible. See [implementation status](implementation-status.md) and [validation](validation.md) for each adapter's accepted scope, and the [console manual](console-and-deployment.md) for operations. Remaining capabilities follow the phases below.
+**This is the full design, not a claim that every feature is complete.** RivoMesh supports multiple explicitly mapped databases within one logical MySQL source, fan-out, multiple configurations with isolated workers, optional durable journals and Web management. The v2 single-database/single-target mode remains compatible. See [implementation status](implementation-status.md) and [validation](validation.md) for each adapter's accepted scope, and the [console manual](console-and-deployment.md) for operations. Remaining capabilities follow the phases below.
 
 ## 1. Product and scope
 

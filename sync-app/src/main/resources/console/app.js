@@ -6,15 +6,19 @@ en:{workspace:'WORKSPACE',tasks:'Pipelines',adapters:'Adapter capabilities',loca
 Object.assign(messages.zh,{OK:'检查通过',RUNNING:'运行中',STOPPED:'已停止',PAUSED:'已暂停',READY:'等待执行',PENDING:'进行中',SUCCEEDED:'成功',FAILED:'失败',SNAPSHOT:'全量同步',CATCHUP:'增量追平',STREAMING:'持续增量',RETRYING:'正在重试',WAITING_SOURCE:'等待源恢复',CRASH_LOOP:'反复退出',BACKOFF:'等待重启',QUEUED:'等待资源',AVAILABLE:'可用',VERIFIED:'已验证',PARTIALLY_VERIFIED:'部分验证',PLANNED:'规划中',SOURCE:'源端',SINK:'目标端',OPERATOR_PAUSED:'操作员已暂停',CONTROL_FAILED:'操作失败，请检查部署日志',STORAGE_ERROR:'持久目录读写失败，请检查磁盘和权限'});
 Object.assign(messages.en,{OK:'Check passed',RUNNING:'Running',STOPPED:'Stopped',PAUSED:'Paused',READY:'Ready',PENDING:'Pending',SUCCEEDED:'Succeeded',FAILED:'Failed',SNAPSHOT:'Snapshot',CATCHUP:'Catch-up',STREAMING:'Streaming',RETRYING:'Retrying',WAITING_SOURCE:'Waiting for source',CRASH_LOOP:'Crash loop',BACKOFF:'Restart backoff',QUEUED:'Waiting for capacity',AVAILABLE:'Available',VERIFIED:'Verified',PARTIALLY_VERIFIED:'Partially verified',PLANNED:'Planned',SOURCE:'Source',SINK:'Target',OPERATOR_PAUSED:'Paused by operator',CONTROL_FAILED:'Operation failed; inspect deployment logs',STORAGE_ERROR:'Cannot write persistent storage; check disk and permissions'});
 messages.zh.importTask='导入 YAML';messages.en.importTask='Import YAML';messages.zh.tablePreview='当前显示表数（其余表仍正常同步）：';messages.en.tablePreview='Tables shown (other tables continue syncing): ';
-Object.assign(messages.zh,{nodeScope:'限定节点数',nodesVersion:'版本',nodesJvm:'JVM / CPU',nodesHeap:'堆容量',nodes:'节点目录',nodesReload:'刷新目录',nodesNext:'下一页节点',nodesHelp:'所有入口查询同一共享节点目录。当前任务操作仍在本机；节点观察不代表已实现远端控制或故障接管。',nodesStandalone:'单机模式：仅当前节点',nodesShared:'共享节点目录',nodesLocal:'当前入口',nodesObserved:'数据库观察时间',nodesHeartbeat:'最近心跳',nodesExpires:'租约到期',nodesEpoch:'注册代次',nodesCapacity:'任务 / 运行容量',nodesTasks:'本节点任务观察',nodesNoTasks:'暂无任务观察',nodesNoLease:'不适用（单机）',nodesUnknown:'未知',nodesRole:'控制器与 Worker',HEALTHY:'心跳有效',STALE:'心跳过期',CONTROL_STORE_UNAVAILABLE:'共享控制库不可达，无法确认节点状态。',NODE_REGISTRATION_FENCED:'当前节点注册已被其他进程替代，请检查重复 nodeId。'});
-Object.assign(messages.en,{nodeScope:'Granted nodes',nodesVersion:'Version',nodesJvm:'JVM / CPU',nodesHeap:'Heap',nodes:'Node registry',nodesReload:'Refresh registry',nodesNext:'Next nodes',nodesHelp:'Every endpoint reads the shared registry. Task actions still run locally; observations do not provide remote control or failover.',nodesStandalone:'Standalone: current node only',nodesShared:'Shared node registry',nodesLocal:'Current endpoint',nodesObserved:'Database observation time',nodesHeartbeat:'Last heartbeat',nodesExpires:'Lease expiry',nodesEpoch:'Registration epoch',nodesCapacity:'Task / running capacity',nodesTasks:'Local task observations',nodesNoTasks:'No task observations',nodesNoLease:'Not applicable (standalone)',nodesUnknown:'Unknown',nodesRole:'Controller and Worker',HEALTHY:'Heartbeat valid',STALE:'Heartbeat expired',CONTROL_STORE_UNAVAILABLE:'The shared control store is unavailable; node health cannot be confirmed.',NODE_REGISTRATION_FENCED:'This registration was replaced. Check duplicate nodeId settings.'});
+Object.assign(messages.zh,{nodeScope:'限定节点数',nodesVersion:'版本',nodesJvm:'JVM / CPU',nodesHeap:'堆容量',nodes:'节点目录',nodesReload:'刷新目录',nodesNext:'下一页节点',nodesHelp:'所有入口查询同一共享节点目录。当前任务操作仍在本机；节点观察不代表已实现远端控制或故障接管。',nodesStandalone:'单机模式：仅当前节点',nodesShared:'共享节点目录',nodesLocal:'当前入口',nodesObserved:'数据库观察时间',nodesObservedRatis:'目录观察时间',nodesVoters:'已提交投票节点',nodesQuorum:'写入所需多数派',nodesTransportTls:'双向 TLS',nodesCertificatesPinned:'已绑定节点证书',nodesTransportLocal:'回环网络',nodesHeartbeat:'最近心跳',nodesExpires:'租约到期',nodesEpoch:'注册代次',nodesCapacity:'任务 / 运行容量',nodesTasks:'本节点任务观察',nodesNoTasks:'暂无任务观察',nodesNoLease:'不适用（单机）',nodesUnknown:'未知',nodesRole:'控制器与 Worker',HEALTHY:'心跳有效',STALE:'心跳过期',CONTROL_STORE_UNAVAILABLE:'共享控制库不可达，无法确认节点状态。',NODE_REGISTRATION_FENCED:'当前节点注册已被其他进程替代，请检查重复 nodeId。'});
+Object.assign(messages.en,{nodeScope:'Granted nodes',nodesVersion:'Version',nodesJvm:'JVM / CPU',nodesHeap:'Heap',nodes:'Node registry',nodesReload:'Refresh registry',nodesNext:'Next nodes',nodesHelp:'Every endpoint reads the shared registry. Task actions still run locally; observations do not provide remote control or failover.',nodesStandalone:'Standalone: current node only',nodesShared:'Shared node registry',nodesLocal:'Current endpoint',nodesObserved:'Database observation time',nodesObservedRatis:'Registry observation time',nodesVoters:'Committed voters',nodesQuorum:'Quorum required for writes',nodesTransportTls:'Mutual TLS',nodesCertificatesPinned:'Pinned peer certificates',nodesTransportLocal:'Loopback',nodesHeartbeat:'Last heartbeat',nodesExpires:'Lease expiry',nodesEpoch:'Registration epoch',nodesCapacity:'Task / running capacity',nodesTasks:'Local task observations',nodesNoTasks:'No task observations',nodesNoLease:'Not applicable (standalone)',nodesUnknown:'Unknown',nodesRole:'Controller and Worker',HEALTHY:'Heartbeat valid',STALE:'Heartbeat expired',CONTROL_STORE_UNAVAILABLE:'The shared control store is unavailable; node health cannot be confirmed.',NODE_REGISTRATION_FENCED:'This registration was replaced. Check duplicate nodeId settings.'});
+messages.zh.RATIS_TASK_OWNER_MISMATCH='此任务已归属另一节点或原数据目录。请在原节点使用原数据目录运行。';
+messages.en.RATIS_TASK_OWNER_MISMATCH='This task already belongs to another node or its original data directory. Run it on the owner with the original directory.';
 let nodePage=null,nodeAfter='',nodeLoading=false,nodeTicket=0;
+let clusterTaskPage=null,clusterTaskLoading=false,clusterTaskTicket=0;
 Object.assign(messages.zh,{OBSERVATION_STALE:'观察已过期',REGISTERING:'正在完成登记',UNOBSERVED:'等待首次观察',TASK_CONFIGURATION_NOT_APPLIED:'配置尚未在所属节点应用，请先处理创建或配置操作的错误。',OWNER_WAITING_LOCAL_OPERATION:'所属节点正在处理其他操作，稍后自动继续。',configurationActive:'当前有效',configurationDesired:'目标版本'});
 Object.assign(messages.en,{OBSERVATION_STALE:'Observation expired',REGISTERING:'Admission in progress',UNOBSERVED:'Awaiting first observation',TASK_CONFIGURATION_NOT_APPLIED:'Configuration is not active on the owner; resolve the creation/configuration error first.',OWNER_WAITING_LOCAL_OPERATION:'Waiting for another local operation; retry continues automatically.',configurationActive:'Currently active',configurationDesired:'Desired version'});
 Object.assign(messages.zh,{globalControl:'全局任务控制',ownerNode:'执行节点',ownerHelp:'新建和导入任务将交给所选节点。可选择建议节点或输入已登记的节点ID；离线节点的命令会等待。',ownerRequired:'请选择有效的执行节点。',tasksFirst:'首页',tasksNext:'下一页任务',taskPage:'当前页 / 可见任务总数',pageRunning:'当前页运行中的 Worker',pageAttention:'当前页需要关注',pagePending:'当前页待应用事务',globalTotal:'可见任务总数',globalScope:'操作交给所属节点执行；离线命令等待，未知结果需要核对。自动跨节点迁移尚未提供。',ownerObserved:'节点观察发布于',configurationPending:'目标配置尚未成为有效配置，请查看操作结果；拒绝提案会保留旧有效版本。',configurationAccepted:'配置提案已接受，等待所属节点应用。',globalNodesHelp:'所有入口读取同一任务权威并控制所属节点。节点失联显示未知；节点心跳不等于已经完成执行接管。',globalStop:'停止所属节点 Worker',globalWorker:'所属节点 Worker',DISPATCHED:'正在交付节点',ACCEPTED:'节点已持久接受',REJECTED:'已拒绝',CANCELLED:'已取消',OWNER_QUERY_UNAVAILABLE:'所属节点不在线或尚未完成注册，请稍后重试。',AGENT_NOT_REGISTERED:'执行节点尚未登记，请先启动该节点。',AGENT_DIRECTORY_CHANGED:'节点的数据目录身份不符，请恢复原目录并检查部署。',GLOBAL_TASK_IMPORT_REQUIRED:'已有本机任务需要先完成导入方案，不能直接切换全局模式。',GLOBAL_TASK_QUIESCENCE_REQUIRED:'切换全局协议前需正常停止旧成员，失联或心跳过期不能替代正常停止。',CONTROL_KEY_MISMATCH:'共享任务密钥不匹配，请检查各节点配置。',OWNER_COMMAND_EVIDENCE_REQUIRED:'本机操作回执缺失，需核对原状态后恢复。'});
 Object.assign(messages.en,{globalControl:'Global task control',ownerNode:'Execution node',ownerHelp:'New/imported tasks run on the selected node. Choose a suggestion or enter a registered node ID; offline commands wait.',ownerRequired:'Choose a valid execution node.',tasksFirst:'First page',tasksNext:'Next tasks',taskPage:'This page / visible total',pageRunning:'Running workers on this page',pageAttention:'Attention on this page',pagePending:'Pending transactions on this page',globalTotal:'Visible task total',globalScope:'Actions execute on the owner. Offline commands wait; unknown results need reconciliation. Automatic node relocation is not available.',ownerObserved:'Owner observation published',configurationPending:'The proposed configuration is not active. Check the operation outcome; rejected proposals retain the previous active version.',configurationAccepted:'Configuration proposal accepted; waiting for the owner to apply it.',globalNodesHelp:'Every entry reads the same task authority and controls the owner. Offline state is unknown; heartbeats do not establish execution takeover.',globalStop:'Stop owner worker',globalWorker:'Owner worker',DISPATCHED:'Dispatching to owner',ACCEPTED:'Durably accepted by owner',REJECTED:'Rejected',CANCELLED:'Cancelled',OWNER_QUERY_UNAVAILABLE:'The owner is offline or not admitted yet; retry later.',AGENT_NOT_REGISTERED:'Start/register the execution node first.',AGENT_DIRECTORY_CHANGED:'The node directory identity differs; restore the original directory and review deployment.',GLOBAL_TASK_IMPORT_REQUIRED:'Existing local tasks need a reviewed import before enabling global mode.',GLOBAL_TASK_QUIESCENCE_REQUIRED:'Stop old members normally before upgrading; expiry/offline state is insufficient.',CONTROL_KEY_MISMATCH:'The shared task key differs; check member configuration.',OWNER_COMMAND_EVIDENCE_REQUIRED:'A local operation receipt is missing; reconcile original state before recovery.'});
 let taskAfter='',taskHistory=[],taskTicket=0,taskLoading=false,ownerChoices=[],ownerNext=null,ownerLoaded=false,ownerLoading=false,ownerTicket=0;
 let taskFilters={},selectedDestination='';
+let remoteTask=null;
 Object.assign(messages.zh,{filterTaskId:'任务 ID',filterOwner:'执行节点 ID',applyTaskFilter:'筛选任务',clearTaskFilter:'清除筛选',filteredTotal:'匹配的任务',noTaskMatch:'未找到匹配的任务',noTaskMatchHelp:'修改任务 ID 或执行节点再查询。',allTargets:'全部目标',targetBacklog:'待目标确认的日志事务'});
 Object.assign(messages.en,{filterTaskId:'Task ID',filterOwner:'Execution node ID',applyTaskFilter:'Filter tasks',clearTaskFilter:'Clear filters',filteredTotal:'Matching tasks',noTaskMatch:'No matching tasks',noTaskMatchHelp:'Change the task ID or execution node and search again.',allTargets:'All destinations',targetBacklog:'Journal transactions awaiting destination acknowledgment'});
 
@@ -23,6 +27,7 @@ Object.assign(messages.en,{nodeController:'Management entry',nodeAgent:'Executio
 Object.assign(messages.zh,{automaticPlacement:'自动分配执行 Agent',AGENT_PLACEMENT_UNAVAILABLE:'没有符合任务条件的在线 Agent。请检查任务槽、Worker 运行环境和日志库连通。',TASK_PLACEMENT_INVALID:'请选择自动分配或指定节点。'});
 Object.assign(messages.en,{automaticPlacement:'Assign an Agent automatically',AGENT_PLACEMENT_UNAVAILABLE:'No online Agent qualified for this task. Check task capacity, the Worker runtime, and journal access.',TASK_PLACEMENT_INVALID:'Choose automatic assignment or select a node.'});
 function globalTasks(){return session?.taskControlScope==='GLOBAL';}
+function taskPlacementEnabled(){return globalTasks()||Boolean(session?.ratisTaskCommands);}
 function clearTaskPages(){taskTicket++;taskAfter='';taskHistory=[];taskLoading=false;}
 function clearTaskFilters(){taskFilters={};selectedDestination='';$('task-filter').reset();}
 function filteredTasks(){return Boolean(taskFilters.taskId||taskFilters.ownerNodeId);}
@@ -34,12 +39,14 @@ function clearOwners(){
  $('owner-options').replaceChildren();
 }
 function renderOwners(){
- const enabled=globalTasks()&&can('TASK_CREATE');
+ const enabled=taskPlacementEnabled()&&can('TASK_CREATE'),automatic=enabled&&globalTasks();
  $('task-owner-control').classList.toggle('hidden',!enabled);
  $('create-owner-row').classList.toggle('hidden',!enabled);
- $('create-placement-row').classList.toggle('hidden',!enabled);
+ $('create-placement-row').classList.toggle('hidden',!automatic);
  const globalOption=$('task-auto-placement'),wizardOption=$('create-auto-placement');
- globalOption.disabled=!enabled;wizardOption.disabled=!enabled;
+ globalOption.closest('label').classList.toggle('hidden',!automatic);
+ globalOption.disabled=!automatic;wizardOption.disabled=!automatic;
+ if(!automatic){globalOption.checked=false;wizardOption.checked=false;}
  const globalInput=$('task-owner'),wizardInput=$('create-owner');
  globalInput.disabled=!enabled||globalOption.checked;wizardInput.disabled=!enabled||wizardOption.checked;
  wizardInput.required=enabled&&!wizardOption.checked;
@@ -62,13 +69,13 @@ function renderOwners(){
  }
 }
 async function loadOwners(after='',hops=0){
- if(!globalTasks()||!can('TASK_CREATE')||ownerLoading)return;const ticket=++ownerTicket;ownerLoading=true;renderOwners();
+ if(!taskPlacementEnabled()||!can('TASK_CREATE')||ownerLoading)return;const ticket=++ownerTicket;ownerLoading=true;renderOwners();
  try{const page=await api('/nodes?limit=20'+(after?'&after='+encodeURIComponent(after):''));if(ticket!==ownerTicket)return;const nodes=after?[...ownerChoices]:[];for(const node of page.nodes||[])if((!node.role||['CONTROLLER_WORKER','AGENT'].includes(node.role))&&!nodes.some(value=>value.id===node.id))nodes.push(node);ownerChoices=nodes;ownerNext=page.next;ownerLoaded=true;}
  catch(error){if(ticket===ownerTicket)notify(error.message);}finally{if(ticket===ownerTicket){ownerLoading=false;renderOwners();}}
  if(ticket===ownerTicket&&!ownerChoices.length&&ownerNext&&ownerNext!==after&&hops<500)await loadOwners(ownerNext,hops+1);
 }
 function ownerSelection(){
- if(!globalTasks())return{};
+ if(!taskPlacementEnabled())return{};
  const wizard=$('create-dialog').open;
  if($(wizard?'create-auto-placement':'task-auto-placement').checked)return{placement:'AUTO'};
  const id=$(wizard?'create-owner':'task-owner').value.trim();
@@ -83,7 +90,21 @@ async function loadTaskPage(after=taskAfter,filters=taskFilters){
  try{
   const page=await api('/tasks'+(globalTasks()?'?'+query:''));
   if(ticket!==taskTicket)return false;
-  taskAfter=after;taskFilters=filters;latest={...page,tasks:page.tasks||[],invalidConfigs:page.invalidConfigs||[]};return true;
+  let visible=page.tasks||[];
+  const remote=remoteTask;
+  if(remote){
+   try{
+    const snapshot=await api('/tasks/'+encodeURIComponent(remote.id));
+    if(ticket!==taskTicket||remote!==remoteTask)return false;
+    remote.snapshot={...snapshot,ownerNodeId:snapshot.ownerNodeId||remote.ownerNodeId,ratisRemote:true};
+   }catch(error){
+    if(ticket!==taskTicket||remote!==remoteTask)return false;
+    if(!remote.snapshot)throw error;
+    remote.snapshot={...remote.snapshot,workerState:'UNKNOWN',statusAvailable:false,problem:error.code||'OWNER_QUERY_UNAVAILABLE'};
+   }
+   visible=[...visible.filter(task=>task.id!==remote.id),remote.snapshot];
+  }
+  taskAfter=after;taskFilters=filters;latest={...page,tasks:visible,invalidConfigs:page.invalidConfigs||[]};return true;
  }finally{if(ticket===taskTicket){taskLoading=false;render();}}
 }
 async function applyTaskFilters(filters){
@@ -97,12 +118,36 @@ let activeView='tasks';
 Object.assign(messages.zh,{skipToContent:'跳到主要内容',darkTheme:'深色外观',loginOidc:'使用组织账号登录'});
 Object.assign(messages.en,{skipToContent:'Skip to main content',darkTheme:'Dark theme',loginOidc:'Sign in with your organization'});
 let lang=localStorage.getItem('rivomesh-language')||(navigator.language.startsWith('zh')?'zh':'en'),selected='',latest={tasks:[],invalidConfigs:[]},capabilities=[],session=null,sessionGeneration=0,busy=null,step=0;
-let failureDialog=null,failureTicket=0;
+let failureDialog=null,failureTicket=0,taskDeleteDialog=null;
 const $=id=>document.getElementById(id),t=key=>messages[lang][key]||key;
 const can=permission=>Boolean(session?.permissions?.includes(permission));
-function forgetSession(){clearTaskFilters();closeFailureEvidence();closeCaptureRecovery();closeWorkerDiagnostics();window.RivomeshRecovery?.close();window.RivomeshHandoff?.close();window.RivomeshValidation?.close();window.RivomeshAccounts?.close();window.RivomeshEditor?.close();window.RivomeshAudit?.close();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function forgetSession(){remoteTask=null;clearTaskFilters();taskDeleteDialog?.close();closeFailureEvidence();closeCaptureRecovery();closeWorkerDiagnostics();window.RivomeshRecovery?.close();window.RivomeshHandoff?.close();window.RivomeshValidation?.close();window.RivomeshAccounts?.close();window.RivomeshEditor?.close();window.RivomeshAudit?.close();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
-function translate(){if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=t(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();}
+function layoutDialog(dialog,heading,close,content,actions,frame=text('div')){
+ const header=text('div','','dialog-heading'),body=text('div','','dialog-content');
+ close.type='button';
+ header.append(heading,close);
+ body.append(...content);
+ frame.classList.add('dialog-frame');
+ frame.append(header,body);
+ if(actions){
+  actions.classList.add('dialog-actions','dialog-footer');
+  frame.append(actions);
+ }
+ dialog.classList.add('managed-dialog');
+ dialog.append(frame);
+}
+function showManagedDialog(dialog){
+ const opener=document.activeElement;
+ dialog.addEventListener('close',()=>{
+  const active=document.activeElement;
+  if(opener?.isConnected||document.querySelector('dialog[open]')||active!==document.body&&!dialog.contains(active))return;
+  const replacement=(opener?.id&&$(opener.id))||document.querySelector('#task-list .task-card.selected')||$('tasks-nav');
+  replacement.focus();
+ },{once:true});
+ dialog.showModal();
+}
+function translate(){if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=t(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();}
 Object.assign(messages.zh,{
  JDBC_DRIVER_UNAVAILABLE:'驱动无法加载。检查执行节点的驱动文件和 classpath。',
  JDBC_DRIVER_JAVA_VERSION_UNSUPPORTED:'驱动要求更新的 Java。请提供与 Temurin 21 兼容的驱动。',
@@ -138,7 +183,7 @@ async function api(path,options={}){
  const generation=sessionGeneration;
  const r=await fetch('/api'+path,{...options,credentials:'same-origin',headers:{...(options.method&&options.method!=='GET'&&session?.csrfToken?{'X-CSRF-Token':session.csrfToken}:{}),...options.headers}});
  const data=await r.json();if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
- if(!r.ok){const e=new Error(explain(data.code));e.code=data.code;e.status=r.status;if(r.status===401){forgetSession();if(!$('login-dialog').open)$('login-dialog').showModal();}throw e;}return data;
+ if(!r.ok){const e=new Error(explain(data.code));e.code=data.code;e.status=r.status;if(r.status===401){forgetSession();showLogin();}throw e;}return data;
 }
 async function refresh(sessionVerified=false){
  let generation=sessionGeneration;
@@ -157,7 +202,7 @@ async function refresh(sessionVerified=false){
   await loadTaskPage();
   if(generation!==sessionGeneration)return;
   if(!capabilities.length)capabilities=await api('/capabilities');
-  if(globalTasks()&&can('TASK_CREATE')&&!ownerLoaded)await loadOwners();
+  if(taskPlacementEnabled()&&can('TASK_CREATE')&&!ownerLoaded)await loadOwners();
   if(generation!==sessionGeneration)return;
   render();renderAdapters();
   if(activeView==='nodes')await loadNodes();
@@ -172,7 +217,48 @@ let authQueue=Promise.resolve();
 let restoringSession=false;
 const sessionChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('rivomesh-session'):null;
 function queueAuth(work){const result=authQueue.then(work);authQueue=result.catch(()=>{});return result;}
-function showLogin(){if(!$('login-dialog').open)$('login-dialog').showModal();}
+Object.assign(messages.zh,{
+ loginAccountId:'账号',loginNewPassword:'新密码',loginSetupCode:'一次性认领码',
+ loginClaim:'创建初始管理员',loginClaimHelp:'输入部署时生成的认领码，并为管理员设置至少 15 个字符的密码。',
+ loginClaimed:'管理员已创建，请登录。',loginWithPassword:'改用密码登录',loginWithToken:'改用访问令牌登录',
+ RATIS_SETUP_ALREADY_CLAIMED:'初始管理员已经创建，请登录。',
+ ACCOUNT_PASSWORD_INVALID:'密码需至少 15 个字符。',
+ ACCOUNT_PASSWORD_RATE_LIMITED:'尝试过多，请稍后再试。',
+ RATIS_SETUP_REQUEST_INVALID:'请填写完整的认领或登录信息。'
+});
+Object.assign(messages.en,{
+ loginAccountId:'Account',loginNewPassword:'New password',loginSetupCode:'One-time setup code',
+ loginClaim:'Create initial administrator',loginClaimHelp:'Enter the setup code generated at deployment and choose a password of at least 15 characters.',
+ loginClaimed:'Administrator created. Sign in to continue.',loginWithPassword:'Sign in with a password',loginWithToken:'Sign in with an access token',
+ RATIS_SETUP_ALREADY_CLAIMED:'The initial administrator has already been created. Sign in to continue.',
+ ACCOUNT_PASSWORD_INVALID:'Use at least 15 characters for the password.',
+ ACCOUNT_PASSWORD_RATE_LIMITED:'Too many attempts. Try again later.',
+ RATIS_SETUP_REQUEST_INVALID:'Fill in all setup or sign-in fields.'
+});
+let accessSetup=null,accessSetupLoading=false,passwordLogin=true;
+function renderAccessSetup(){
+ const managed=accessSetup?.managed===true,claim=managed&&accessSetup.required===true;
+ $('login-form').classList.toggle('hidden',claim||managed&&passwordLogin);
+ $('login-password-form').classList.toggle('hidden',claim||!managed||!passwordLogin);
+ $('login-claim-form').classList.toggle('hidden',!claim);
+ $('login-method-toggle').classList.toggle('hidden',!managed||claim);
+ $('login-method-toggle').textContent=t(passwordLogin?'loginWithToken':'loginWithPassword');
+}
+async function loadAccessSetup(){
+ if(accessSetupLoading)return;
+ accessSetupLoading=true;
+ try{
+  const response=await fetch('/api/setup',{credentials:'same-origin'});
+  if(!response.ok)return;
+  const profile=await response.json();
+  if(typeof profile?.managed!=='boolean'||typeof profile.required!=='boolean')return;
+  accessSetup=profile;renderAccessSetup();
+ }catch{}finally{accessSetupLoading=false;}
+}
+function showLogin(){
+ if(!$('login-dialog').open)$('login-dialog').showModal();
+ loadAccessSetup();loadOrganizationLogin();
+}
 if(sessionChannel)sessionChannel.onmessage=e=>{if(e.data?.type==='signed-out'){forgetSession();showLogin();queueAuth(revokeBrowserSession).catch(error=>notify(error.message));}};
 function restoreSession(){
  if(restoringSession)return;
@@ -193,6 +279,7 @@ function pollConsole(){
  if(document.hidden)return;
  if(session)refresh();
  else if(!$('login-dialog').open)restoreSession();
+ else if(!accessSetup)loadAccessSetup();
 }
 async function revokeBrowserSession(){
  // Serialize behind an outstanding login: a delayed Set-Cookie must also be revoked.
@@ -204,16 +291,155 @@ async function revokeBrowserSession(){
  if(!revoked.ok&&revoked.status!==401)throw new Error(t('SESSION_LOGOUT_FAILED'));
 }
 
-function clearNodes(){nodeTicket++;nodePage=null;nodeAfter='';nodeLoading=false;$('nodes-list').replaceChildren();$('nodes-state').textContent='';$('nodes-error').textContent='';$('nodes-next').classList.add('hidden');}
+Object.assign(messages.zh,{
+ ratisNodeCommands:'在节点目录可以向已登记的任务提交启动或停止命令。任务所属节点离线时，命令等待节点恢复。',
+ ratisNodeCommandReceipt:'查询命令回执',
+ RATIS_COMMAND_QUEUED:'命令已提交，等待任务所属节点处理。',
+ RATIS_COMMAND_RECEIPT_NOT_FOUND:'暂无共享命令回执。',
+ RATIS_COMMAND_AUTHORITY_MOVED:'任务归属已切换，原节点的操作结果无法核实。',
+ RATIS_TASK_COMMANDS_REQUIRED:'当前节点没有启用 Ratis 任务命令。',
+ RATIS_COMMAND_KEY_REQUIRED:'节点缺少集群任务密钥。请恢复同一密钥后重启节点。',
+ RATIS_COMMAND_POLICY_MISMATCH:'节点的任务密钥或命令队列容量与集群记录不符。',
+ OWNER_QUERY_CAPACITY:'当前入口或任务正在处理查询，请稍后重试。',
+ OWNER_QUERY_TIMEOUT:'任务所属节点未能及时返回查询，请稍后重试。',
+ ratisOpenTask:'查看任务',ratisTaskScope:'操作在任务所属节点执行。节点离线时可查询共享回执。',
+ ratisTaskCatalog:'已登记的集群任务',ratisTaskReload:'刷新任务目录',ratisTaskEmpty:'本页暂无可见任务。',
+ ratisPlacementPending:'等待执行节点导入配置',TASK_CREATED:'已创建任务，可以检查连接或启动。',
+ HANDOFF_TASK_OWNER_REQUIRED:'任务尚未登记归属，请先在任务所在节点启动一次。'
+});
+Object.assign(messages.en,{
+ ratisNodeCommands:'Send start or stop commands for registered tasks from the node registry. Commands wait while the task owner is offline.',
+ ratisNodeCommandReceipt:'Check command receipt',
+ RATIS_COMMAND_QUEUED:'The command is committed and waiting for the task owner.',
+ RATIS_COMMAND_RECEIPT_NOT_FOUND:'There is no shared command receipt yet.',
+ RATIS_COMMAND_AUTHORITY_MOVED:'Task ownership moved and the old command outcome is unconfirmed.',
+ RATIS_TASK_COMMANDS_REQUIRED:'Ratis task commands are disabled on this node.',
+ RATIS_COMMAND_KEY_REQUIRED:'The node is missing the cluster task key. Restore the shared key and restart the node.',
+ RATIS_COMMAND_POLICY_MISMATCH:'The node task key or command queue capacity differs from the committed cluster policy.',
+ OWNER_QUERY_CAPACITY:'An entry or task is already handling a query. Retry shortly.',
+ OWNER_QUERY_TIMEOUT:'The task owner did not return the result in time. Retry shortly.',
+ ratisOpenTask:'View pipeline',ratisTaskScope:'Actions run on the execution node. Shared receipts are available while the owner is offline.',
+ ratisTaskCatalog:'Registered cluster tasks',ratisTaskReload:'Refresh task catalog',ratisTaskEmpty:'No visible tasks on this page.',
+ ratisPlacementPending:'Waiting for the execution node to import the configuration',TASK_CREATED:'Pipeline created. Check connections or start it.',
+ HANDOFF_TASK_OWNER_REQUIRED:'Start the task on its own node to register ownership first.'
+});
+
+const nodeCommandReceipts=new Map();
+function nodeTaskControls(row,node,task){
+ if(!nodePage.ratisTaskCommands||!can('TASK_CONTROL'))return;
+ const key=node.id+'/'+task.id, saved=nodeCommandReceipts.get(key);
+ if(task.revision&&!task.placementPending&&task.desired!=='ARCHIVED'){
+ const action=task.desired==='RUNNING'?'STOP':'START';
+ const button=text('button',t(action.toLowerCase()),'quiet');
+ button.type='button';button.dataset.ratisNodeCommand=action;
+ button.disabled=Boolean(saved&&(!saved.ownerNodeId||saved.ownerNodeId===node.id)&&['QUEUED','ACCEPTED'].includes(saved.phase));
+ button.onclick=async()=>{
+  button.disabled=true;
+  const id=requestId(),endpoint='/tasks/'+encodeURIComponent(task.id)+'/actions';
+  try{
+   const receipt=await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':id},
+    body:JSON.stringify({action,expectedRevision:task.revision,expectedOwnerNodeId:node.id})});
+   nodeCommandReceipts.set(key,receipt);
+   if(nodeCommandReceipts.size>50)nodeCommandReceipts.delete(nodeCommandReceipts.keys().next().value);
+   renderNodes();
+  }catch(error){notify(error.message);button.disabled=false;}
+ };
+ row.append(' ',button);
+ }
+ const receipt=text('button',t('ratisNodeCommandReceipt'),'quiet');
+ receipt.type='button';receipt.dataset.ratisNodeReceipt='';
+ receipt.onclick=async()=>{
+  try{
+   const latest=await api('/tasks/'+encodeURIComponent(task.id)+'/control-commands/'+encodeURIComponent(saved?.requestId||'latest'));
+   nodeCommandReceipts.set(key,latest);renderNodes();
+  }catch(error){notify(error.message);}
+ };
+ row.append(' ',receipt);
+ if(saved)row.append(text('span',explain(saved.code),'subtle'));
+}
+
+function renderClusterTasks(){
+ const catalog=$('cluster-task-catalog'),root=$('cluster-task-list');
+ catalog.classList.toggle('hidden',!nodePage?.ratisTaskCommands);
+ root.replaceChildren();$('cluster-task-refresh').disabled=clusterTaskLoading;
+ $('cluster-task-next').disabled=clusterTaskLoading;$('cluster-task-next').classList.toggle('hidden',!clusterTaskPage?.next);
+ if(!nodePage?.ratisTaskCommands||!clusterTaskPage)return;
+ if(!clusterTaskPage.tasks.length)root.append(text('li',t('ratisTaskEmpty'),'subtle'));
+ for(const task of clusterTaskPage.tasks){
+  const row=text('li',task.id+' · '+task.ownerNodeId+' · ');
+  row.append(badge(task.ownerState));
+  if(task.placementPending)row.append(text('span',' · '+t('ratisPlacementPending')));
+  else if(task.ownerState==='HEALTHY')row.append(text('span',' · '+t(task.workerState)));
+  if(task.ownerState!=='HEALTHY'&&task.revision&&!task.placementPending&&can('ACCOUNT_ADMIN')){
+   const recovery=text('button',t('nodeRecoverySteps'),'quiet');
+   recovery.type='button';recovery.onclick=()=>window.RivomeshNodeRecovery?.open(task);
+   row.append(' ',recovery);
+  }
+  if(!task.handoffPending){
+   nodeTaskControls(row,{id:task.ownerNodeId},task);
+   if(task.revision&&task.ownerState==='HEALTHY'){
+    const details=text('button',t('ratisOpenTask'),'quiet');
+    details.type='button';details.onclick=()=>openRatisTask(task);
+    row.append(' ',details);
+   }
+   if(task.revision&&!task.placementPending&&can('TASK_CONFIG')){
+    const configuration=text('button',t('configuration'),'quiet');
+    configuration.type='button';configuration.onclick=()=>window.RivomeshEditor?.open({...task,ratisCatalog:true});
+    row.append(' ',configuration);
+   }
+  }
+  root.append(row);
+ }
+}
+async function openRatisTask(task){
+ const previous=remoteTask,selection={id:task.id,ownerNodeId:task.ownerNodeId,snapshot:null};
+ remoteTask=selection;
+ try{
+  if(!await loadTaskPage()||remoteTask!==selection)return;
+  selected=selection.id;selectedDestination='';view('tasks');render();
+ }catch(error){if(remoteTask===selection){remoteTask=previous;notify(error.message);}}
+}
+async function loadClusterTasks(after=''){
+ if(!nodePage?.ratisTaskCommands||!can('ACCOUNT_ADMIN')||clusterTaskLoading)return;
+ const ticket=++clusterTaskTicket;clusterTaskLoading=true;renderClusterTasks();
+ try{
+  const page=await api('/cluster/tasks?limit=20'+(after?'&after='+encodeURIComponent(after):''));
+  if(ticket!==clusterTaskTicket)return;
+  clusterTaskPage=page;$('cluster-task-error').textContent='';
+ }catch(error){if(ticket===clusterTaskTicket){clusterTaskPage=null;$('cluster-task-error').textContent=error.message;}}
+ finally{if(ticket===clusterTaskTicket){clusterTaskLoading=false;renderClusterTasks();}}
+}
+function clearNodes(){window.RivomeshNodeSettings?.close();window.RivomeshVoters?.reset();window.RivomeshNodeRecovery?.reset();nodeCommandReceipts.clear();nodeTicket++;nodePage=null;nodeAfter='';nodeLoading=false;$('nodes-list').replaceChildren();$('nodes-state').textContent='';$('nodes-error').textContent='';$('nodes-next').classList.add('hidden');clusterTaskTicket++;clusterTaskPage=null;clusterTaskLoading=false;$('cluster-task-error').textContent='';$('cluster-task-catalog').open=false;renderClusterTasks();}
 function renderNodes(){
+ window.RivomeshVoters?.render();
+ window.RivomeshNodeRecovery?.render(nodePage);
  const root=$('nodes-list');root.replaceChildren();$('nodes-reload').disabled=nodeLoading||!can('ACCOUNT_ADMIN');$('nodes-next').disabled=nodeLoading;
+ renderClusterTasks();
  $('nodes-next').classList.toggle('hidden',!nodePage?.next);if(!nodePage)return;
- $('nodes-state').textContent=t(nodePage.mode==='STANDALONE'?'nodesStandalone':'nodesShared')+(nodePage.clusterId?' · '+nodePage.clusterId:'')+' · '+t('nodesObserved')+': '+nodePage.observedAt;
+ document.querySelector('[data-i18n=nodesHelp]').textContent=t(nodePage.ratisTaskCommands?'ratisNodeCommands':globalTasks()?'globalNodesHelp':'nodesHelp');
+ const ratis=nodePage.controlBackend==='RATIS',raft=nodePage.raft;
+ const members=nodePage.voterConfiguration;
+ const state=[t(nodePage.mode==='STANDALONE'?'nodesStandalone':'nodesShared')];
+ if(nodePage.clusterId)state.push(nodePage.clusterId);
+ if(ratis)state.push('Apache Ratis');
+ if(ratis&&Number.isInteger(raft?.voters)&&Number.isInteger(raft?.requiredQuorum)){
+  state.push(t('nodesVoters')+' '+raft.voters,t('nodesQuorum')+' '+raft.requiredQuorum);
+  if(raft.transport==='MTLS'||raft.transport==='LOOPBACK')state.push(t(raft.transport==='MTLS'?'nodesTransportTls':'nodesTransportLocal'));
+  if(Array.isArray(members?.members)&&members.members.length===raft.voters)state.push(members.members.join(', '));
+  if(members?.certificatePins===true)state.push(t('nodesCertificatesPinned'));
+ }
+ state.push(t(ratis?'nodesObservedRatis':'nodesObserved')+': '+nodePage.observedAt);
+ $('nodes-state').textContent=state.join(' · ');
  for(const node of nodePage.nodes||[]){
   const card=text('article','','node-card'),heading=text('div','','panel-heading');heading.append(text('strong',node.id),badge(node.state));card.append(heading,text('p',t(node.role==='CONTROLLER'?'nodeController':node.role==='AGENT'?'nodeAgent':'nodesRole')+(node.id===nodePage.localNodeId&&(!nodePage.localNodeEpoch||node.epoch===nodePage.localNodeEpoch)?' · '+t('nodesLocal'):''),'subtle'));
+  if(nodePage.ratisTaskCommands&&node.state==='HEALTHY'){
+   const settings=text('button',t('nodeSettingsTitle'),'quiet');
+   settings.type='button';settings.dataset.settingsNode=node.id;settings.onclick=()=>window.RivomeshNodeSettings?.open(node.id);
+   heading.append(settings);
+  }
   const details=document.createElement('dl');for(const [label,value]of [[t('nodesVersion'),node.version],[t('nodesJvm'),node.jvm+' / '+node.architecture+' / '+node.processors],[t('nodesHeap'),Math.round(Number(node.heapBytes)/1048576)+' MiB'],[t('nodesCapacity'),node.taskCapacity+' / '+node.runningCapacity],[t('nodesEpoch'),node.epoch],[t('nodesHeartbeat'),node.lastHeartbeat],[t('nodesExpires'),node.leaseExpiresAt||t('nodesNoLease')],['SHA256',node.artifactSha256||t('nodesUnknown')]]){details.append(text('dt',label),text('dd',value??t('nodesUnknown')));}card.append(details,text('h3',t('nodesTasks')));
   if(!node.tasks?.length)card.append(text('p',t('nodesNoTasks'),'subtle'));
-  else{const list=document.createElement('ul');for(const task of node.tasks){list.append(text('li',task.id+' · '+t(task.workerState||'UNKNOWN')+' · '+(task.observedAt||t('nodesUnknown'))));}card.append(list);}root.append(card);
+  else{const list=document.createElement('ul');for(const task of node.tasks){const row=text('li',task.id+' · '+t(task.workerState||'UNKNOWN')+' · '+(task.observedAt||t('nodesUnknown')));nodeTaskControls(row,node,task);list.append(row);}card.append(list);}root.append(card);
  }
  if(nodePage.localProblem)$('nodes-error').textContent=explain(nodePage.localProblem);
 }
@@ -223,19 +449,25 @@ async function loadNodes(after=nodeAfter){
  catch(error){if(ticket!==nodeTicket)return;nodePage=null;$('nodes-state').textContent='';$('nodes-error').textContent=error.message;}
  finally{if(ticket===nodeTicket){nodeLoading=false;renderNodes();}}
 }
-function status(task){if(task.workerState!=='RUNNING')return task.workerState;if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='PAUSED'))return 'PARTIAL_FAILURE';if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='RUNNING'&&s.errorCode))return 'RETRYING';return task.status.run_state||task.workerState;}
+function status(task){if(task.desired==='ARCHIVED')return 'ARCHIVED';if(task.workerState!=='RUNNING')return task.workerState;if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='PAUSED'))return 'PARTIAL_FAILURE';if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='RUNNING'&&s.errorCode))return 'RETRYING';return task.status.run_state||task.workerState;}
 function badge(value){return text('span',t(value),'badge '+(['RUNNING','STREAMING','SUCCEEDED','AVAILABLE','VERIFIED','HEALTHY'].includes(value)?'good':['PAUSED','CRASH_LOOP','FAILED','ERROR','PARTIAL_FAILURE','STALE'].includes(value)?'bad':['PENDING','BACKOFF','WAITING_SOURCE','RETRYING','PARTIALLY_VERIFIED'].includes(value)?'warn':''));}
 function render(){
  window.RivomeshAudit?.render();window.RivomeshAccounts?.render();
- renderOwners();const global=globalTasks();document.querySelector('[data-i18n=localControl]').textContent=t(global?'globalControl':'localControl');document.querySelector('[data-i18n=nodesHelp]').textContent=t(global?'globalNodesHelp':'nodesHelp');
+ renderOwners();const global=globalTasks();document.querySelector('[data-i18n=localControl]').textContent=t(global?'globalControl':'localControl');document.querySelector('[data-i18n=nodesHelp]').textContent=t(nodePage?.ratisTaskCommands?'ratisNodeCommands':global?'globalNodesHelp':'nodesHelp');
  $('task-filter').classList.toggle('hidden',!global);
  for(const [key,paged]of [['totalTasks',filteredTasks()?'filteredTotal':'globalTotal'],['running','pageRunning'],['attention','pageAttention'],['pendingTransactions','pagePending']])document.querySelector('[data-i18n='+key+']').textContent=t(global?paged:key);
  $('task-pagination').classList.toggle('hidden',!global);$('tasks-first').disabled=taskLoading||!taskHistory.length;$('tasks-previous').disabled=taskLoading||!taskHistory.length;$('tasks-next').disabled=taskLoading||!latest.next;$('task-page-status').textContent=t('taskPage')+': '+latest.tasks.length+' / '+(latest.total??latest.tasks.length);
  $('nodes-nav').disabled=!can('ACCOUNT_ADMIN');$('new-task').disabled=!can('TASK_CREATE');$('import-task').disabled=!can('TASK_CREATE');$('session-info').textContent=session?session.id+' · '+t('ROLE_'+session.role)+(Array.isArray(session.taskScope)?' · '+t('taskScope')+' '+session.taskScope.length:'')+(Array.isArray(session.nodeScope)?' · '+t('nodeScope')+' '+session.nodeScope.length:''):'';$('session-info').title=[Array.isArray(session?.taskScope)?session.taskScope.join(', '):'',Array.isArray(session?.nodeScope)?t('nodeScope')+': '+session.nodeScope.join(', '):''].filter(Boolean).join(' | ');
  $('total-count').textContent=global?(latest.total??latest.tasks.length):latest.tasks.length;$('running-count').textContent=latest.tasks.filter(x=>x.workerState==='RUNNING').length;$('attention-count').textContent=latest.tasks.filter(x=>['PAUSED','CRASH_LOOP','RETRYING','WAITING_SOURCE','ERROR','PARTIAL_FAILURE'].includes(status(x))||(x.problem&&x.problem!=='NOT_INITIALIZED')).length;$('pending-count').textContent=latest.tasks.reduce((n,x)=>n+(Number(x.status.pending_transactions)||0),0).toLocaleString();
- const list=$('task-list');list.replaceChildren();if(!latest.tasks.length){const empty=text('div','','empty');empty.append(text('span','⇄','empty-icon'),text('h2',t(filteredTasks()?'noTaskMatch':(Array.isArray(session?.taskScope)||Array.isArray(session?.nodeScope))?'noGrantedTasks':'emptyTitle')),text('p',t(filteredTasks()?'noTaskMatchHelp':(Array.isArray(session?.taskScope)||Array.isArray(session?.nodeScope))?'noGrantedTasksHelp':'emptyHelp')));const button=text('button',t('newTask'),'primary');button.disabled=!can('TASK_CREATE');button.onclick=openCreate;empty.append(button);list.append(empty);}
+ const list=$('task-list');
+ const focusedCard=list.contains(document.activeElement)?document.activeElement.dataset.taskId:null;
+ list.replaceChildren();if(!latest.tasks.length){const empty=text('div','','empty');empty.append(text('span','⇄','empty-icon'),text('h2',t(filteredTasks()?'noTaskMatch':(Array.isArray(session?.taskScope)||Array.isArray(session?.nodeScope))?'noGrantedTasks':'emptyTitle')),text('p',t(filteredTasks()?'noTaskMatchHelp':(Array.isArray(session?.taskScope)||Array.isArray(session?.nodeScope))?'noGrantedTasksHelp':'emptyHelp')));const button=text('button',t('newTask'),'primary');button.disabled=!can('TASK_CREATE');button.onclick=openCreate;empty.append(button);list.append(empty);}
  if(!latest.tasks.some(x=>x.id===selected)){selected=latest.tasks[0]?.id||'';selectedDestination='';}
- latest.tasks.forEach(task=>{const card=text('button','','task-card'+(task.id===selected?' selected':'')),title=text('div','','card-title');title.append(text('span',task.id),badge(status(task)));card.append(title,text('div',task.sourceDatabase+' → '+(task.targetCount?t('targetInstances')+' '+task.targetCount:task.targetSchema),'route'));if(task.ownerNodeId)card.append(text('div',t('ownerNode')+': '+task.ownerNodeId,'subtle'));card.onclick=()=>{if(selected!==task.id)selectedDestination='';selected=task.id;render();};list.append(card);});
+ latest.tasks.forEach(task=>{const card=text('button','','task-card'+(task.id===selected?' selected':'')),title=text('div','','card-title');card.dataset.taskId=task.id;title.append(text('span',task.id),badge(status(task)));card.append(title,text('div',task.sourceDatabase+' → '+(task.targetCount?t('targetInstances')+' '+task.targetCount:task.targetSchema),'route'));const state=[];
+ if(task.desired&&task.desired!==status(task))state.push(t('desiredTaskState')+' · '+t(task.desired));
+ if(task.statusAvailable===false&&task.observedAt)state.push(t('staleTaskObservation'));
+ if(task.ownerNodeId)state.push(t('ownerNode')+' · '+task.ownerNodeId);
+ if(state.length)card.append(text('div',state.join(' / '),'subtle'));card.onclick=()=>{if(selected!==task.id)selectedDestination='';if(remoteTask&&remoteTask.id!==task.id)remoteTask=null;selected=task.id;render();};list.append(card);if(focusedCard===task.id)card.focus({preventScroll:true});});
  const task=latest.tasks.find(x=>x.id===selected),detail=$('task-detail');
  const restoreFocus=window.RivomeshValidation?.rememberFocus?.(detail,task?.id)
   ||window.RivomeshHandoff?.rememberFocus(detail,task?.id)
@@ -282,7 +514,9 @@ const pipelineFaultStages=new Set(['SOURCE_CONNECT','SOURCE_DISCOVERY','SOURCE_R
  'SOURCE_SNAPSHOT','DDL','NORMALIZE','JOURNAL_STORAGE','JOURNAL_ACK']);
 let captureRecoveryDialog;
 function closeCaptureRecovery(){
- if(captureRecoveryDialog){captureRecoveryDialog.remove();captureRecoveryDialog=null;}
+ if(!captureRecoveryDialog)return;
+ const dialog=captureRecoveryDialog;captureRecoveryDialog=null;
+ dialog.close();dialog.remove();
 }
 Object.assign(messages.zh,{decodeBoundary:'原生 binlog 事务边界',decodeBoundaryScope:'仅核对到提交标记及受影响表，仍需原始事件内容才能审阅跳过。',retainCapture:'留存原始事务',capture_retain:'留存源证据',CAPTURE_EVIDENCE_RETAINED:'已留存原始源事务',MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE:'原始事务内容暂时无法读取。请核对原 binlog 和采集租约。'});
 Object.assign(messages.en,{decodeBoundary:'Native binlog transaction boundary',decodeBoundaryScope:'The commit marker and affected tables are available. Reviewing a skip still requires the original event contents.',retainCapture:'Retain original transaction',capture_retain:'Retain source evidence',CAPTURE_EVIDENCE_RETAINED:'Original source transaction retained',MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE:'The original transaction is unavailable. Check the source binlog and capture lease.'});
@@ -601,9 +835,9 @@ async function openCaptureRecovery(task){
  const dialog=text('dialog','','failure-review-dialog'),content=text('section'),close=text('button',t('closeFailureEvidence'));
  captureRecoveryDialog=dialog;dialog.setAttribute('aria-label',t('reviewSource'));
  close.onclick=()=>closeCaptureRecovery();
- dialog.addEventListener('cancel',()=>closeCaptureRecovery());
- dialog.append(text('h2',t('reviewSource')),content,close);
- content.append(text('p',t('pending')));document.body.append(dialog);dialog.showModal();
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeCaptureRecovery();});
+ layoutDialog(dialog,text('h2',t('reviewSource')),close,[content]);
+ content.append(text('p',t('pending')));document.body.append(dialog);showManagedDialog(dialog);
  try{
   const report=await api('/tasks/'+encodeURIComponent(task.id)+'/capture-recovery');
   const steps=text('ul');
@@ -657,7 +891,7 @@ function openCaptureExclusion(task,plan){
  const update=()=>{submit.disabled=!agreement.checked||reason.value.trim().length<8;};
  reason.oninput=update;agreement.onchange=update;update();
  close.onclick=()=>closeCaptureRecovery();
- dialog.addEventListener('cancel',()=>closeCaptureRecovery());
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeCaptureRecovery();});
  submit.onclick=async()=>{
   submit.disabled=true;
   try{
@@ -668,9 +902,10 @@ function openCaptureExclusion(task,plan){
    closeCaptureRecovery();notify(t('accepted'));await refresh();
   }catch(error){notify(error.message);update();}
  };
- dialog.append(text('h2',t('reviewCaptureExclusion')),text('p',plan.transactionId),
-  text('p',t('captureExclusionImpact')),impact,reasonLabel,agreementLabel,submit,close);
- document.body.append(dialog);dialog.showModal();
+ const actions=text('div');actions.append(submit);
+ layoutDialog(dialog,text('h2',t('reviewCaptureExclusion')),close,
+  [text('p',plan.transactionId),text('p',t('captureExclusionImpact')),impact,reasonLabel,agreementLabel],actions);
+ document.body.append(dialog);showManagedDialog(dialog);
 }
 async function openCaptureExclusions(task){
  closeCaptureRecovery();
@@ -678,9 +913,9 @@ async function openCaptureExclusions(task){
  const close=text('button',t('closeFailureEvidence'),'quiet');
  captureRecoveryDialog=dialog;dialog.setAttribute('aria-label',t('viewCaptureExclusions'));
  close.onclick=()=>closeCaptureRecovery();
- dialog.addEventListener('cancel',()=>closeCaptureRecovery());
- dialog.append(text('h2',t('viewCaptureExclusions')),content,close);
- document.body.append(dialog);dialog.showModal();
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeCaptureRecovery();});
+ layoutDialog(dialog,text('h2',t('viewCaptureExclusions')),close,[content]);
+ document.body.append(dialog);showManagedDialog(dialog);
  async function load(after=''){
   content.replaceChildren(text('p',t('pending')));
   try{
@@ -704,6 +939,8 @@ async function openCaptureExclusions(task){
 }
 Object.assign(messages.zh,{
  workerDiagnostics:'诊断记录',diagnosticsCapture:'采集端',diagnosticsScope:'查看范围',
+ diagnosticsPhaseFilter:'采集故障阶段',diagnosticsEventFilter:'目标事件',diagnosticsAll:'全部',
+ diagnosticsSince:'起始时间',diagnosticsObservedAt:'日志读取时间',
  diagnosticsEmpty:'暂无诊断记录',diagnosticsOlder:'查看更早记录',
  DIAGNOSTICS_CURSOR_EXPIRED:'这页记录已轮换，请重新打开诊断。',
  DIAGNOSTICS_RATE_LIMITED:'该 Agent 的诊断读取繁忙，请等一秒再试。',
@@ -715,6 +952,8 @@ Object.assign(messages.zh,{
 });
 Object.assign(messages.en,{
  workerDiagnostics:'Diagnostics',diagnosticsCapture:'Source capture',diagnosticsScope:'View events for',
+ diagnosticsPhaseFilter:'Capture failure phase',diagnosticsEventFilter:'Target event',diagnosticsAll:'All',
+ diagnosticsSince:'Starting at',diagnosticsObservedAt:'Log read time',
  diagnosticsEmpty:'No diagnostics recorded',diagnosticsOlder:'Older events',
  DIAGNOSTICS_CURSOR_EXPIRED:'This page has rotated. Reopen diagnostics.',
  DIAGNOSTICS_RATE_LIMITED:'This Agent is busy serving diagnostics. Try again in one second.',
@@ -725,7 +964,11 @@ Object.assign(messages.en,{
  diagnostic_TARGET_RETRY_CLEARED:'Destination retry cleared'
 });
 let workerDiagnosticsDialog;
-function closeWorkerDiagnostics(){workerDiagnosticsDialog?.remove();workerDiagnosticsDialog=null;}
+function closeWorkerDiagnostics(){
+ if(!workerDiagnosticsDialog)return;
+ const dialog=workerDiagnosticsDialog;workerDiagnosticsDialog=null;
+ dialog.close();dialog.remove();
+}
 function openWorkerDiagnostics(task){
  closeWorkerDiagnostics();
  const dialog=text('dialog','','failure-review-dialog worker-diagnostics'),content=text('section'),close=text('button',t('closeFailureEvidence'));
@@ -738,20 +981,41 @@ function openWorkerDiagnostics(task){
  workerDiagnosticsDialog=dialog;
  dialog.setAttribute('aria-label',t('workerDiagnostics'));
  close.onclick=closeWorkerDiagnostics;
- dialog.addEventListener('cancel',closeWorkerDiagnostics);
- dialog.append(text('h2',t('workerDiagnostics')));
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeWorkerDiagnostics();});
+ const filters=text('div','','form-grid');
  if(scope.options.length>1){
-  const label=text('label');label.append(text('span',t('diagnosticsScope')),scope);dialog.append(label);
+  const label=text('label');label.append(text('span',t('diagnosticsScope')),scope);filters.append(label);
  }
- scope.onchange=()=>load();
- dialog.append(content,close);
- document.body.append(dialog);dialog.showModal();
+ const category=text('select'),categoryCaption=text('span'),categoryLabel=text('label'),
+  since=text('input'),sinceLabel=text('label');
+ category.dataset.diagnosticCategory='';since.dataset.diagnosticSince='';since.type='datetime-local';
+ categoryLabel.append(categoryCaption,category);
+ sinceLabel.append(text('span',t('diagnosticsSince')),since);
+ filters.append(categoryLabel,sinceLabel);
+ function updateCategories(){
+  const target=Boolean(scope.value);
+  categoryCaption.textContent=t(target?'diagnosticsEventFilter':'diagnosticsPhaseFilter');
+  const all=text('option',t('diagnosticsAll'));all.value='';category.replaceChildren(all);
+  const categories=target?['TARGET_PAUSED','TARGET_RETRYING','TARGET_RETRY_CLEARED']:pipelineFaultStages;
+  for(const value of categories){
+   const option=text('option',t((target?'diagnostic_':'fault_')+value));
+   option.value=value;category.append(option);
+  }
+ }
+ scope.onchange=()=>{updateCategories();load();};
+ category.onchange=()=>load();since.onchange=()=>load();
+ updateCategories();
+ layoutDialog(dialog,text('h2',t('workerDiagnostics')),close,[filters,content]);
+ document.body.append(dialog);showManagedDialog(dialog);
  async function load(cursor=''){
   const sequence=++requestSequence,target=scope.value;
   content.replaceChildren(text('p',t('pending')));
   try{
    const page=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?limit=20'
-    +(target?'&subscriptionId='+encodeURIComponent(target):'')+(cursor?'&after='+encodeURIComponent(cursor):''));
+    +(target?'&subscriptionId='+encodeURIComponent(target):'')
+    +(category.value?'&category='+encodeURIComponent(category.value):'')
+    +(since.value?'&since='+encodeURIComponent(new Date(since.value).toISOString()):'')
+    +(cursor?'&after='+encodeURIComponent(cursor):''));
    if(workerDiagnosticsDialog!==dialog||sequence!==requestSequence)return;
    const list=text('ul');
    for(const item of page.events){
@@ -759,6 +1023,7 @@ function openWorkerDiagnostics(task){
     list.append(text('li',new Date(item.at).toLocaleString()+' · '+label));
    }
    content.replaceChildren(page.events.length?list:text('p',t('diagnosticsEmpty')));
+   if(page.observedAt)content.prepend(text('p',t('diagnosticsObservedAt')+' · '+new Date(page.observedAt).toLocaleString(),'subtle'));
    if(page.ownerNodeId)content.prepend(text('p',t('ownerNode')+' · '+page.ownerNodeId,'subtle'));
    if(page.nextCursor){
     const more=text('button',t('diagnosticsOlder'),'quiet');
@@ -769,7 +1034,7 @@ function openWorkerDiagnostics(task){
  load();
 }
 function renderPipelineFault(root,task){
- if(task.formatVersion!==3)return;
+ if(task.formatVersion!==1)return;
  const status=task.status||{};
  const stage=task.workerErrorStage||status.error_stage||status.worker_error_stage;
  if(!pipelineFaultStages.has(stage))return;
@@ -822,14 +1087,226 @@ Object.assign(messages.en,{
  fault_JOURNAL_STORAGE:'Journal storage',faultHelp_JOURNAL_STORAGE:'Check log storage connectivity, capacity and metadata. Verify the latest captured position.',
  fault_JOURNAL_ACK:'Persist delivery acknowledgment',faultHelp_JOURNAL_ACK:'Compare the destination commit receipt with the journal acknowledgment. Restore journal writes and resume reconciliation.'
 });
+Object.assign(messages.zh,{
+ desiredTaskState:'期望状态',captureSequence:'已采集事务序号',executionObservation:'观测状态',
+ currentObservation:'当前可用',staleTaskObservation:'观测已过期',noTaskObservation:'暂无观测'
+});
+Object.assign(messages.en,{
+ desiredTaskState:'Desired state',captureSequence:'Captured transaction sequence',executionObservation:'Observation status',
+ currentObservation:'Current',staleTaskObservation:'Stale',noTaskObservation:'Unavailable'
+});
+Object.assign(messages.zh,{
+ taskFlow:'数据流',flowCapture:'源采集',flowJournal:'持久日志',flowTargets:'同步目标',
+ flowMoving:'进度推进',flowWaiting:'等待进度',flowCaughtUp:'已追平已采集位置',flowBacklog:'有待投递数据',
+ flowBlocked:'阻塞',flowRetries:'重试中',flowUnobserved:'暂无最新观测',flowPaused:'已暂停',
+ flowStopped:'已停止',flowGaps:'存在数据缺口',flowSequence:'事务序号',
+ flowSqlReceipt:'数据库提交',flowBrokerReceipt:'Broker 确认',flowMaterializedReceipt:'物化可见回执',
+ flowSnapshot:'全量进度'
+});
+Object.assign(messages.en,{
+ taskFlow:'Data flow',flowCapture:'Source capture',flowJournal:'Durable journal',flowTargets:'Destinations',
+ flowMoving:'Progress observed',flowWaiting:'Waiting for progress',flowCaughtUp:'Caught up to capture',flowBacklog:'Delivery backlog',
+ flowBlocked:'Blocked',flowRetries:'Retrying',flowUnobserved:'No current observation',flowPaused:'Paused',
+ flowStopped:'Stopped',flowGaps:'Data gaps remain',flowSequence:'Transaction sequence',
+ flowSqlReceipt:'Database commit',flowBrokerReceipt:'Broker acknowledgment',flowMaterializedReceipt:'Materialization visibility receipt',
+ flowSnapshot:'Snapshot progress'
+});
+let flowObservation=null;
+
+function flowCount(value){
+ if(Number.isSafeInteger(value)&&value>=0)return BigInt(value);
+ return typeof value==='string'&&/^(0|[1-9][0-9]{0,18})$/.test(value)?BigInt(value):null;
+}
+function flowAdvanced(current,previous){
+ return current.some((value,index)=>value!=null&&previous?.[index]!=null&&value>previous[index]);
+}
+function flowStage(title,state,receipt,counters,snapshotLabel){
+ const stage=text('div','','flow-stage');
+ stage.dataset.flowState=state;
+ stage.append(text('strong',title),text('span',t(state),'flow-state'));
+ if(counters[0]!=null)stage.append(text('span',t(receipt)+' · '+counters[0],'flow-position'));
+ if(snapshotLabel&&counters[1]!=null)stage.append(text('span',t('flowSnapshot')+' · '+snapshotLabel,'flow-position'));
+ return stage;
+}
+function renderTaskFlow(body,task){
+ const status=task.status,observed=task.statusAvailable===true;
+ const identity=JSON.stringify([task.id,status.epoch??null,task.configurationVersion??null]);
+ const prior=observed&&flowObservation?.identity===identity?flowObservation:null;
+ const capture=[flowCount(status.captured_sequence??status.lastSequence),null];
+ const snapshotActive=['SNAPSHOT','TARGET_SNAPSHOT'].includes(status.phase);
+ if(snapshotActive&&status.tables?.length)
+  capture[1]=status.tables.reduce((total,table)=>total+(flowCount(table.copiedRows)??0n),0n);
+ const journal=[flowCount(status.normalized_sequence)??capture[0],flowCount(status.completed_tables)];
+ const subscriptions=new Map((status.subscriptions||[]).map(sub=>[sub.id,sub]));
+ const destinations=task.destinations?.length?task.destinations:[...subscriptions.keys()].map(id=>({id}));
+ const positions=new Map();
+ let common='flowWaiting';
+ if(!observed)common='flowUnobserved';
+ else if(task.desired==='ARCHIVED')common='flowStopped';
+ else if(status.run_state==='ERROR'||['ERROR','CRASH_LOOP'].includes(task.workerState))common='flowBlocked';
+ else if(task.desired==='PAUSED'||status.run_state==='PAUSED')common='flowPaused';
+ else if(task.workerState!=='RUNNING')common='flowStopped';
+ const captureState=common==='flowWaiting'&&flowAdvanced(capture,prior?.capture)?'flowMoving':common;
+ const journalState=common==='flowWaiting'&&flowAdvanced(journal,prior?.journal)?'flowMoving':common;
+ const flow=text('section','','task-flow'),heading=text('h2',t('taskFlow')),grid=text('div','','flow-grid');
+ heading.id='task-flow-title';flow.setAttribute('aria-labelledby',heading.id);
+ const source=flowStage(t('flowCapture'),captureState,'flowSequence',capture,capture[1]?.toString());
+ source.dataset.flowSource='';
+ const log=flowStage(t('flowJournal'),journalState,'flowSequence',journal,snapshotActive?journal[1]?.toString():null);
+ log.dataset.flowJournal='';log.classList.add('flow-edge');
+ const targets=text('div','','flow-targets');
+ const expectedSnapshots=flowCount(status.table_count);
+ for(const target of destinations){
+  const sub=subscriptions.get(target.id);
+  const acknowledged=flowCount(sub?.acknowledged);
+  const safe=flowCount(sub?.contiguousDeliveredSequence)??acknowledged;
+  const snapshots=snapshotActive&&sub?flowCount(status.snapshotAcknowledgments?.[target.id]??0):null;
+  const counters=[acknowledged,snapshots];
+  positions.set(target.id,[safe,snapshots]);
+  let state=common;
+  if(common==='flowWaiting'&&sub?.state==='PAUSED')state=sub.errorCode?'flowBlocked':'flowPaused';
+  else if(common==='flowWaiting'&&sub?.state==='RUNNING'){
+   const gaps=flowCount(status.gapsBySubscription?.[target.id]);
+   const incomplete=snapshotActive&&(expectedSnapshots==null||snapshots==null||snapshots<expectedSnapshots);
+   if(sub.errorCode)state='flowRetries';
+   else if(gaps>0n)state='flowGaps';
+   else if(flowAdvanced([safe,snapshots],prior?.positions.get(target.id)))state='flowMoving';
+   else if(incomplete||acknowledged!=null&&capture[0]!=null&&acknowledged<capture[0])state='flowBacklog';
+   else if(status.phase==='STREAMING'&&acknowledged!=null&&capture[0]!=null&&acknowledged>=capture[0])state='flowCaughtUp';
+  }
+  const receipt=target.consistency==='AT_LEAST_ONCE_EVENTS'?'flowBrokerReceipt'
+   :target.consistency==='VERSIONED_MATERIALIZATION'?'flowMaterializedReceipt':'flowSqlReceipt';
+  const stage=flowStage(target.id,state,receipt,counters,snapshotActive&&expectedSnapshots!=null
+   &&snapshots!=null?snapshots+' / '+expectedSnapshots:null);
+  stage.classList.add('flow-edge');stage.dataset.flowTarget=target.id;targets.append(stage);
+ }
+ flowObservation=observed?{identity,capture,journal,positions}:null;
+ if(!targets.children.length)targets.append(flowStage(t('flowTargets'),common,'flowSqlReceipt',[null,null]));
+ grid.append(source,log,targets);flow.append(heading,grid);body.append(flow);
+}
+Object.assign(messages.zh,{
+ indexPreview:'预检索引转换',indexPreviewLimited:'结果已截断。按更小范围预检可查看其余对象。',
+ indexPreviewSourceUnavailable:'当前源档案未提供高斯目标索引预检所需的索引目录。',
+ indexPlan_CREATE_UNIQUE:'保留唯一索引',indexPlan_CREATE:'创建普通索引',indexPlan_DOWNGRADE_UNIQUE:'转成普通索引',
+ indexPlan_REPLACE_GSI:'全局索引转成普通索引',indexPlan_REQUIRES_PLAN:'需要人工处理'
+});
+Object.assign(messages.en,{
+ indexPreview:'Index conversion preview',indexPreviewLimited:'The preview is truncated. Check a smaller scope to review the remaining objects.',
+ indexPreviewSourceUnavailable:'The source profile does not provide the catalog needed to review Gauss indexes.',
+ indexPlan_CREATE_UNIQUE:'Preserve unique index',indexPlan_CREATE:'Create ordinary index',indexPlan_DOWNGRADE_UNIQUE:'Convert to ordinary index',
+ indexPlan_REPLACE_GSI:'Convert global index to ordinary index',indexPlan_REQUIRES_PLAN:'Manual plan required'
+});
+function renderIndexPreview(result){
+ const gauss=result?.gaussIndexReview;
+ const plans=Array.isArray(result?.indexPlans)?result.indexPlans:[];
+ const gaussPlans=Array.isArray(gauss?.entries)?gauss.entries:[];
+ const sourceUnavailable=gauss?.state==='SOURCE_INDEX_METADATA_UNAVAILABLE';
+ if(!plans.length&&!gaussPlans.length&&!sourceUnavailable)return null;
+ const details=text('details'),list=text('ul');
+ details.append(text('summary',t('indexPreview')));
+ for(const plan of [...plans,...gaussPlans]){
+  const action=plan.action==='CREATE'&&(plan.unique||plan.targetUnique)?'CREATE_UNIQUE':plan.action;
+  const table=plan.table||[plan.sourceDatabase,plan.sourceSchema,plan.sourceTable].filter(Boolean).join('.');
+  list.append(text('li',[plan.target||plan.targetId,table,plan.sourceIndex,t('indexPlan_'+action)].join(' · ')));
+ }
+ if(list.children.length)details.append(list);
+ if(sourceUnavailable)details.append(text('p',t('indexPreviewSourceUnavailable'),'subtle'));
+ if(result.indexPlansTruncated||gauss?.omittedEntries>0)details.append(text('p',t('indexPreviewLimited'),'subtle'));
+ return details;
+}
+function renderTaskStatus(body,task){
+ const status=task.status,global=globalTasks(),grid=text('div','','status-grid');
+ const rows=[
+  ['desiredTaskState',task.desired],['phase',status.phase],['sharedState',status.run_state],
+  [global||task.ratisRemote?'globalWorker':'worker',task.workerState],
+  ['captureSequence',status.captured_sequence??status.lastSequence],
+  ['pendingTransactions',status.pending_transactions],
+  ['executionObservation',task.statusAvailable?'currentObservation':task.observedAt?'staleTaskObservation':'noTaskObservation'],
+  ['observed',task.observedAt?new Date(task.observedAt).toLocaleString():'—']
+ ];
+ if(global&&task.ownerControlState)rows.push(['ownerControlLease',task.ownerControlState]);
+ if(!task.ownerNodeId&&session?.nodeId)rows.push(['ownerNode',session.nodeId]);
+ if(task.formatVersion===1||global&&task.captureLeaseState)rows.push(['captureLease','lease_'+(task.captureLeaseState||'UNKNOWN')]);
+ if(status.capture_lsn)rows.push(['captureLsn',status.capture_lsn]);
+ if(status.capture_scn)rows.push(['captureScn',status.capture_scn]);
+ for(const [key,value] of rows){
+  const item=text('div');item.dataset.taskStatus=key;
+  item.append(text('span',t(key)),text('strong',value==null?'—':t(String(value))));
+  grid.append(item);
+ }
+ body.append(grid);
+}
+Object.assign(messages.zh,{
+ ARCHIVED:'已归档',archive_task:'归档任务',restore_archived_task:'恢复归档任务',archivedAt:'归档时间',archivedBy:'归档人',
+ TASK_ARCHIVED:'任务已归档，原配置和断点已保留。',TASK_ARCHIVE_RESTORED:'已恢复为停止状态，可从原断点启动。',
+ TASK_ARCHIVE_STOP_REQUIRED:'停止任务并等待执行进程退出后，再归档。',TASK_NOT_ARCHIVED:'任务当前处于活动列表。',
+ delete_archived_task:'删除归档任务',taskDeleteConfirmation:'输入任务 ID 确认',taskDeleteHelp:'任务将从列表移除。目标数据、日志和审计记录将保留，任务 ID 不可再次使用。',
+ TASK_DELETE_CONFIRMATION_REQUIRED:'请输入一致的任务 ID。',TASK_DELETED:'归档任务已删除。'
+});
+Object.assign(messages.en,{
+ ARCHIVED:'Archived',archive_task:'Archive task',restore_archived_task:'Restore archived task',archivedAt:'Archived at',archivedBy:'Archived by',
+ TASK_ARCHIVED:'The task is archived. Its configuration and checkpoints are retained.',
+ TASK_ARCHIVE_RESTORED:'The task is stopped and can start from its existing checkpoint.',
+ TASK_ARCHIVE_STOP_REQUIRED:'Stop the task and wait for its Worker to exit before archiving.',
+ TASK_NOT_ARCHIVED:'The task is currently in the active task list.',
+ delete_archived_task:'Delete archived task',taskDeleteConfirmation:'Enter the task ID to confirm',taskDeleteHelp:'The task leaves the list. Target data, journals and audit records are retained, and the task ID is reserved.',
+ TASK_DELETE_CONFIRMATION_REQUIRED:'Enter the matching task ID.',TASK_DELETED:'The archived task was deleted.'
+});
+function renderTaskArchival(actions,task,pending){
+ if(globalTasks()||!can('TASK_CONFIG')||!task.revision||!['STOPPED','ARCHIVED'].includes(task.desired))return;
+ const action=task.desired==='ARCHIVED'?'RESTORE_ARCHIVED_TASK':'ARCHIVE_TASK';
+ const button=text('button',t(action.toLowerCase()),'quiet');
+ button.dataset.taskArchival=action;
+ button.disabled=pending||task.workerState!=='STOPPED';
+ button.onclick=()=>command(task,action);
+ actions.append(button);
+ if(action==='RESTORE_ARCHIVED_TASK'){
+  const remove=text('button',t('delete_archived_task'),'quiet');
+  remove.dataset.taskArchival='DELETE_ARCHIVED_TASK';remove.disabled=button.disabled;
+  remove.onclick=()=>openTaskDelete(task);
+  actions.append(remove);
+ }
+}
+function openTaskDelete(task){
+ taskDeleteDialog?.close();
+ const operationId=requestId();
+ const dialog=text('dialog'),form=text('form'),title=text('h2',t('delete_archived_task')),close=text('button',t('close'),'quiet');
+ const label=text('label'),input=text('input'),id=text('code',task.id),message=text('p','','error');
+ const footer=text('div'),submit=text('button',t('delete_archived_task'));
+ submit.type='submit';submit.disabled=true;
+ input.autocomplete='off';input.spellcheck=false;input.required=true;
+ input.oninput=()=>{submit.disabled=input.value!==task.id;};
+ label.append(text('span',t('taskDeleteConfirmation')),input);
+ footer.append(submit);
+ title.id='delete-task-heading';dialog.setAttribute('aria-labelledby',title.id);
+ close.onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{dialog.remove();if(taskDeleteDialog===dialog)taskDeleteDialog=null;},{once:true});
+ layoutDialog(dialog,title,close,[text('p',t('taskDeleteHelp')),id,label,message],footer,form);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(submit.disabled||input.value!==task.id)return;
+  submit.disabled=true;input.disabled=true;message.textContent='';
+  try{
+   const result=await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Request-ID':operationId},
+    body:JSON.stringify({action:'DELETE_ARCHIVED_TASK',expectedRevision:task.revision,confirmedTaskId:input.value,
+     ...(task.ownerNodeId?{expectedOwnerNodeId:task.ownerNodeId}:{})})});
+   dialog.close();notify(t(result.desired==='DELETED'?'TASK_DELETED':'accepted'));await refresh();
+  }catch(error){if(dialog.open){message.textContent=error.message;input.disabled=false;submit.disabled=false;}}
+ };
+ document.body.append(dialog);taskDeleteDialog=dialog;showManagedDialog(dialog);input.focus();
+}
 function renderDetail(task){const root=$('task-detail');root.replaceChildren();if(!task){root.append(text('div',t('selectTask'),'empty'));return;}const body=text('div','','detail-body'),title=text('div','','detail-title'),heading=text('div');heading.append(text('span',(task.sourceType||'MYSQL')+' → '+(task.targetType||'GAUSS'),'eyebrow'),text('h3',task.id),text('p',task.sourceCluster,'subtle'));if(task.createdBy)heading.append(text('p',t('createdBy')+': '+task.createdBy+' ('+t('ROLE_'+task.createdRole)+')','subtle'));title.append(heading,badge(status(task)));body.append(title);const actions=text('div','','detail-actions'),pending=task.operations.some(x=>x.status==='PENDING');
- ['CHECK','START','STOP','PAUSE','RESUME'].forEach(action=>{const button=text('button',t(globalTasks()&&action==='STOP'?'globalStop':action.toLowerCase()),action==='START'?'primary':'');button.disabled=!can('TASK_CONTROL')||pending||(action==='RESUME'&&!['PAUSED','ERROR'].includes(task.status.run_state));button.onclick=()=>command(task,action);actions.append(button);});const configure=text('button',t('configuration'),'quiet');configure.disabled=!can('TASK_CONFIG')||!window.RivomeshEditor;configure.onclick=()=>window.RivomeshEditor.open(task);actions.append(configure);const handoff=window.RivomeshHandoff?.button(task);if(handoff)actions.append(handoff);body.append(actions,text('div',t(globalTasks()?'globalScope':'scope'),'callout'));if(task.ownerNodeId)body.append(text('p',t('ownerNode')+': '+task.ownerNodeId+' · '+t(task.ownerState||'UNKNOWN'),'callout'));if(task.ownerObservedAt)body.append(text('p',t('ownerObserved')+': '+new Date(task.ownerObservedAt).toLocaleString(),'subtle'));if(task.configurationPending)body.append(text('p',t('configurationPending'),'callout warning'));if(task.configurationProjectionPending)body.append(text('p',t('CONFIG_PROJECTION_PENDING'),'callout warning'));
- if(task.formatVersion===3&&can('TASK_CONFIG')){
+ const archived=task.desired==='ARCHIVED';
+ if(archived&&task.archivedAt)body.append(text('p',t('archivedAt')+' · '+new Date(task.archivedAt).toLocaleString()+'  '+t('archivedBy')+' · '+task.archivedBy,'subtle'));
+ renderTaskArchival(actions,task,pending);
+ if(!archived)['CHECK','START','STOP','PAUSE','RESUME'].forEach(action=>{const button=text('button',t((globalTasks()||task.ratisRemote)&&action==='STOP'?'globalStop':action.toLowerCase()),action==='START'?'primary':'');button.disabled=!can('TASK_CONTROL')||pending||(action==='RESUME'&&!['PAUSED','ERROR'].includes(task.status.run_state));button.onclick=()=>command(task,action);actions.append(button);});const configure=text('button',t('configuration'),'quiet');configure.disabled=!can('TASK_CONFIG')||!window.RivomeshEditor;configure.onclick=()=>window.RivomeshEditor.open(task);actions.append(configure);const handoff=archived?null:window.RivomeshHandoff?.button(task);if(handoff)actions.append(handoff);body.append(actions,text('div',t(task.ratisRemote?'ratisTaskScope':globalTasks()?'globalScope':'scope'),'callout'));if(task.ownerNodeId)body.append(text('p',t('ownerNode')+': '+task.ownerNodeId+' · '+t(task.ownerState||'UNKNOWN'),'callout'));if(task.ownerObservedAt)body.append(text('p',t('ownerObserved')+': '+new Date(task.ownerObservedAt).toLocaleString(),'subtle'));if(task.configurationPending)body.append(text('p',t('configurationPending'),'callout warning'));if(task.configurationProjectionPending)body.append(text('p',t('CONFIG_PROJECTION_PENDING'),'callout warning'));
+ if(task.formatVersion===1&&can('TASK_CONFIG')){
   const diagnostics=text('button',t('workerDiagnostics'),'quiet');
   diagnostics.dataset.workerDiagnostics='';diagnostics.onclick=()=>openWorkerDiagnostics(task);
   body.append(diagnostics);
  }
- renderPipelineFault(body,task);
+ if(!archived)renderPipelineFault(body,task);
  if(task.status.hasSourceExclusions){
   const gap=text('section','','callout warning');
   gap.append(text('p',t('sourceExclusionOpen')));
@@ -841,14 +1318,15 @@ function renderDetail(task){const root=$('task-detail');root.replaceChildren();i
   body.append(gap);
  }
  if(task.problem)body.append(text('div',task.problem==='NOT_INITIALIZED'?t('uninitialized'):(task.statusAvailable?'':t('stale')+' ')+explain(task.problem),'callout warning'));
- const grid=text('div','','status-grid');[['phase',task.status.phase],['sharedState',task.status.run_state],[globalTasks()?'globalWorker':'worker',task.workerState],...(globalTasks()&&task.ownerControlState?[['ownerControlLease',task.ownerControlState]]:[]),...(task.formatVersion===3||globalTasks()&&task.captureLeaseState?[['captureLease','lease_'+(task.captureLeaseState||'UNKNOWN')]]:[]),['pendingTransactions',task.status.pending_transactions],...(task.status.capture_lsn?[['captureLsn',task.status.capture_lsn]]:[]),...(task.status.capture_scn?[['captureScn',task.status.capture_scn]]:[]),['observed',task.observedAt?new Date(task.observedAt).toLocaleTimeString():'—']].forEach(([key,value])=>{const item=text('div');item.append(text('span',t(key)),text('strong',value==null?'—':t(String(value))));grid.append(item);});body.append(grid);if(task.formatVersion===3&&task.status.maxBytes){const used=Number(task.status.pendingBytes||0)+Number(task.status.snapshotBytes||0)+Number(task.status.identityBytes||0),quota=Number(task.status.maxBytes),storage=text('section','','callout'+(used/quota>.8?' warning':'')),progress=document.createElement('progress');progress.max=quota;progress.value=used;progress.setAttribute('aria-label',t('journal'));storage.append(text('strong',t('journal')+': '+(used/1048576).toFixed(1)+' / '+(quota/1048576).toFixed(0)+' MiB'),progress,text('p',t('journalUsageHelp')));body.append(storage);}
- if(task.status.tables?.length){const table=text('table'),head=text('tr');['table',task.formatVersion===3?'sourceSnapshotRows':'copied','snapshot'].forEach(x=>head.append(text('th',t(x))));table.append(head);task.status.tables.forEach(row=>{const tr=text('tr');tr.append(text('td',row.table),text('td',Number(row.copiedRows).toLocaleString()),text('td',t(row.done?'complete':'pending')));table.append(tr);});if(task.formatVersion===3)body.append(text('p',t('sourceSnapshotHelp'),'subtle'));body.append(table);if(Number(task.status.table_count)>task.status.tables.length)body.append(text('p',t('tablePreview')+task.status.tables.length+' / '+task.status.table_count,'subtle'));}
- renderSubscriptions(body,task,pending);const details=text('details'),summary=text('summary',t('position'));details.append(summary,text('pre',JSON.stringify(task.status,null,2)));body.append(details,text('h2',t('history')));const history=text('div','','history');task.operations.slice(-8).reverse().forEach(op=>{const row=text('div'),left=text('span',t(op.action.toLowerCase())+' · '+(op.code?explain(op.code):op.status)+(op.actorId?' · '+op.actorId+' ('+t('ROLE_'+op.actorRole)+')':''));row.append(left,badge(op.status));if(op.deliveryStatus&&op.deliveryStatus!==op.status)row.append(badge(op.deliveryStatus));const receipt=window.RivomeshRecovery?.receiptAction?.(task,op);if(receipt)row.append(receipt);if(op.result&&Object.keys(op.result).length){const details=text('details');details.append(text('summary',t('operationDetails')),text('pre',JSON.stringify(maskPlan(op.result),null,2)));row.append(details);}const plan=op.result?.exclusionPlan;if(plan&&op.action==='CAPTURE_RETAIN'&&op.status==='SUCCEEDED'&&task.statusAvailable&&task.status.run_state==='ERROR'&&task.status.error_count===plan.errorGeneration&&!pending&&can('TASK_CONFIG')){const review=text('button',t('reviewCaptureExclusion'),'quiet');review.onclick=()=>openCaptureExclusion(task,plan);row.append(review);}if(op.failureEvidenceId&&op.status==='SUCCEEDED'&&session?.recoveryReview&&can('TASK_CONFIG')){const review=text('button',t('viewFailureEvidence'),'quiet');review.onclick=()=>openFailureEvidence(task,op.failureEvidenceId);row.append(review);}history.append(row);});body.append(history);window.RivomeshValidation?.render(body,task,pending);window.RivomeshRecovery?.render(body,task);root.append(body);}
+ renderTaskStatus(body,task);if(task.formatVersion===1)renderTaskFlow(body,task);if(task.formatVersion===1&&task.status.maxBytes){const used=Number(task.status.pendingBytes||0)+Number(task.status.snapshotBytes||0)+Number(task.status.identityBytes||0),quota=Number(task.status.maxBytes),storage=text('section','','callout'+(used/quota>.8?' warning':'')),progress=document.createElement('progress');progress.max=quota;progress.value=used;progress.setAttribute('aria-label',t('journal'));storage.append(text('strong',t('journal')+': '+(used/1048576).toFixed(1)+' / '+(quota/1048576).toFixed(0)+' MiB'),progress,text('p',t('journalUsageHelp')));body.append(storage);}
+ if(task.status.tables?.length){const table=text('table'),head=text('tr');['table',task.formatVersion===1?'sourceSnapshotRows':'copied','snapshot'].forEach(x=>head.append(text('th',t(x))));table.append(head);task.status.tables.forEach(row=>{const tr=text('tr');tr.append(text('td',row.table),text('td',Number(row.copiedRows).toLocaleString()),text('td',t(row.done?'complete':'pending')));table.append(tr);});if(task.formatVersion===1)body.append(text('p',t('sourceSnapshotHelp'),'subtle'));body.append(table);if(Number(task.status.table_count)>task.status.tables.length)body.append(text('p',t('tablePreview')+task.status.tables.length+' / '+task.status.table_count,'subtle'));}
+ renderSubscriptions(body,task,pending||archived);const details=text('details'),summary=text('summary',t('position'));details.append(summary,text('pre',JSON.stringify(task.status,null,2)));body.append(details,text('h2',t('history')));const history=text('div','','history');task.operations.slice(-8).reverse().forEach(op=>{const row=text('div'),left=text('span',t(op.action.toLowerCase())+' · '+(op.code?explain(op.code):op.status)+(op.actorId?' · '+op.actorId+' ('+t('ROLE_'+op.actorRole)+')':''));row.append(left,badge(op.status));if(op.deliveryStatus&&op.deliveryStatus!==op.status)row.append(badge(op.deliveryStatus));const receipt=window.RivomeshRecovery?.receiptAction?.(task,op);if(receipt)row.append(receipt);const indexPreview=renderIndexPreview(op.result);if(indexPreview)row.append(indexPreview);if(op.result&&Object.keys(op.result).length){const details=text('details');details.append(text('summary',t('operationDetails')),text('pre',JSON.stringify(maskPlan(op.result),null,2)));row.append(details);}const plan=op.result?.exclusionPlan;if(plan&&op.action==='CAPTURE_RETAIN'&&op.status==='SUCCEEDED'&&task.statusAvailable&&task.status.run_state==='ERROR'&&task.status.error_count===plan.errorGeneration&&!pending&&can('TASK_CONFIG')){const review=text('button',t('reviewCaptureExclusion'),'quiet');review.onclick=()=>openCaptureExclusion(task,plan);row.append(review);}if(op.failureEvidenceId&&op.status==='SUCCEEDED'&&session?.recoveryReview&&can('TASK_CONFIG')){const review=text('button',t('viewFailureEvidence'),'quiet');review.onclick=()=>openFailureEvidence(task,op.failureEvidenceId);row.append(review);}history.append(row);});body.append(history);if(!archived){window.RivomeshValidation?.render(body,task,pending);window.RivomeshRecovery?.render(body,task);}root.append(body);}
 async function command(task,action,subscription){try{await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({action,expectedRevision:task.revision,errorCount:subscription?subscription.errorGeneration:(task.status.error_count??-1),...(subscription?{subscriptionId:subscription.id}:{})})});notify(t('accepted'));await refresh();}catch(e){notify(e.message);await refresh();}}
 Object.assign(messages.zh,{adapterRecoverySkip:'跳过事务',adapterRecoveryCompensation:'前镜像补偿',adapterRecoveryRebuild:'重建',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'需审阅的本地事务',adapterRecovery_REVIEWED_BEFORE_IMAGES:'使用已审阅的前镜像',adapterRecovery_MANUAL_NEW_BASELINE:'人工规划新基线',adapterRecovery_UNAVAILABLE:'不可用'});
 Object.assign(messages.en,{adapterRecoverySkip:'Skip transaction',adapterRecoveryCompensation:'Compensation',adapterRecoveryRebuild:'Rebuild',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'Reviewed local transaction',adapterRecovery_REVIEWED_BEFORE_IMAGES:'Reviewed before-images',adapterRecovery_MANUAL_NEW_BASELINE:'Plan a new baseline manually',adapterRecovery_UNAVAILABLE:'Unavailable'});
 Object.assign(messages.zh,{
  adapterVerification_LOCAL_MULTI_CONTAINER:'本机多容器验收。使用原持久化数据恢复后，积压消息补发并可消费。',
+ adapterVerification_LOCAL_DOCKER_AMD64:'首版功能已通过本机 Docker linux/amd64 验收。宿主机为 ARM64，容器以模拟方式运行。',
  adapterRecoveryReceipt:'故障回执',adapterRecoveryNotice:'缺口通知',
  adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT:'Kafka 原生前序 COMMIT',
  adapterRecovery_NATIVE_MATERIALIZED_PRECEDING_COMMIT:'分析目标原生前序 COMMIT',
@@ -864,6 +1342,7 @@ Object.assign(messages.zh,{
 });
 Object.assign(messages.en,{
  adapterVerification_LOCAL_MULTI_CONTAINER:'Local multi-container verification. After recovery with the original data, consumers receive the retained backlog.',
+ adapterVerification_LOCAL_DOCKER_AMD64:'First-release functional verification in local Docker. The ARM64 host ran linux/amd64 containers under emulation.',
  adapterRecoveryReceipt:'Failure receipt',adapterRecoveryNotice:'Gap notice',
  adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT:'Native Kafka preceding COMMIT',
  adapterRecovery_NATIVE_MATERIALIZED_PRECEDING_COMMIT:'Native analytical preceding COMMIT',
@@ -893,7 +1372,7 @@ function renderAdapters(){
   root.append(box);
  }
 }
-function openCreate(){if(!can('TASK_CREATE'))return;step=0;$('create-form').reset();$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;$('create-error').textContent='';const id=crypto.getRandomValues(new Uint32Array(1))[0]||910001;$('create-form').elements.serverId.value=id;wizardMode();showStep();$('create-dialog').showModal();}
+function openCreate(){if(!can('TASK_CREATE'))return;step=0;$('create-form').reset();$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;$('create-error').textContent='';const id=crypto.getRandomValues(new Uint32Array(1))[0]||910001;$('create-form').elements.serverId.value=id;wizardMode();showStep();showManagedDialog($('create-dialog'));}
 function sourceConfiguration(f){
  const type=wizardSource(),source={clusterId:f.clusterId.value.trim()};
  let version;
@@ -909,10 +1388,13 @@ function sourceConfiguration(f){
    tables:oracleTables()}});
   if(f.oracleVirtualNumeric.checked)source.oracle.allowVirtualNumericColumns=true;
   version=f.oracleVersion.value.trim();
+ }else if(type==='SQLSERVER'){
+  Object.assign(source,{type,database:f.sqlServerDatabase.value.trim(),topology:'SINGLE',username:f.sqlServerUsername.value.trim(),password:f.sqlServerPassword.value,
+   sqlserver:{url:f.sqlServerUrl.value.trim(),tables:sqlServerTables(),fenceTable:f.sqlServerFence.value.trim()}});
+  version=f.sqlServerVersion.value.trim();
  }else{
   Object.assign(source,{host:f.sourceHost.value.trim(),port:Number(f.sourcePort.value),username:f.sourceUsername.value,password:f.sourcePassword.value,serverId:Number(f.serverId.value)});
-  if(v3())source.type=type;
-  else source.database=f.sourceDatabase.value.trim();
+  source.type=type;
   version=f.sourceExpectedVersion.value.trim();
  }
  if(version)source.expectedVersion=version;
@@ -920,28 +1402,72 @@ function sourceConfiguration(f){
 }
 function configFromForm(){const f=$('create-form').elements,source=sourceConfiguration(f);
  const target={type:f.targetType.value,url:f.targetUrl.value.trim(),username:f.targetUsername.value,password:f.targetPassword.value,schema:f.targetSchema.value.trim(),metadataSchema:f.metadataSchema.value.trim()};
- if(!v3())return {jobId:f.jobId.value.trim(),nodeId:'console-worker',source,target};
  const dbs=sourceDatabases(),mappings={};if(dbs.length)mappings[dbs[0]]=target.schema;$('first-extra-mappings').querySelectorAll('input').forEach(input=>mappings[input.dataset.database]=input.value.trim());
- const targets=[{id:f.targetId.value.trim(),product:target.type,url:target.url,username:target.username,password:target.password,metadataSchema:target.metadataSchema,mappings,uniquePolicy:'DOWNGRADE_BUSINESS'}];
- document.querySelectorAll('#extra-targets .target-settings').forEach(card=>{const value=field=>card.querySelector('[data-field="'+field+'"]').value,rows={};card.querySelectorAll('.mapping-fields input').forEach(input=>rows[input.dataset.database]=input.value.trim());targets.push({id:value('id').trim(),product:value('product'),url:value('url').trim(),username:value('username'),password:value('password'),metadataSchema:value('metadataSchema').trim(),mappings:rows,uniquePolicy:'DOWNGRADE_BUSINESS'});});
+ const targets=[{id:f.targetId.value.trim(),product:target.type,url:target.url,username:target.username,password:target.password,metadataSchema:target.metadataSchema,mappings,uniquePolicy:f.uniquePolicy.value}];
+ document.querySelectorAll('#extra-targets .target-settings').forEach(card=>{const value=field=>card.querySelector('[data-field="'+field+'"]').value,rows={};card.querySelectorAll('.mapping-fields input').forEach(input=>rows[input.dataset.database]=input.value.trim());targets.push({id:value('id').trim(),product:value('product'),url:value('url').trim(),username:value('username'),password:value('password'),metadataSchema:value('metadataSchema').trim(),mappings:rows,uniquePolicy:value('uniquePolicy')});});
  targets.forEach((target,index)=>{if(target.product==='GBASE_8S')target.metadataSchema=Object.values(target.mappings)[0];if(target.product==='DM'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.dm={acknowledgeTextConversions:root.querySelector('[data-field=dmAcknowledgement]').checked};}if(target.product==='HIVE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.hive={acknowledgeIndexOmission:root.querySelector('[data-field=hiveAcknowledgement]').checked,queryTimeoutSeconds:Number(root.querySelector('[data-field=hiveTimeout]').value),maxMessageBytes:Number(root.querySelector('[data-field=maxKiB]').value)*1024};}if(target.product==='CLICKHOUSE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],keeperReplicas=Number(root.querySelector('[data-field=keeperReplicas]').value);target.clickhouse={secondaryIndexes:'DATA_SKIPPING'};if(keeperReplicas)target.clickhouse.keeperReplicas=keeperReplicas;}if(target.product==='DORIS'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],value=field=>root.querySelector('[data-field='+field+']').value;target.doris={loadUrl:value('dorisLoadUrl').trim(),redirectOrigins:value('dorisRedirectOrigins').split(',').map(s=>s.trim()).filter(Boolean),replicas:Number(value('dorisReplicas')),buckets:Number(value('dorisBuckets')),secondaryIndexes:value('dorisIndexes'),maxMessageBytes:Number(value('maxKiB'))*1024};}if(messagingProduct(target.product))target.messaging=messageSettings(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.product);});
  const journal={mode:f.journalMode.value,maxBytes:Number(f.journalMaxMiB.value)*1024*1024};if(journal.mode==='EXTERNAL')Object.assign(journal,{product:f.journalProduct.value,url:f.journalUrl.value.trim(),username:f.journalUsername.value,password:f.journalPassword.value,namespace:f.journalNamespace.value.trim()});
- return {formatVersion:3,pipelineId:f.jobId.value.trim(),nodeId:'console-worker',source,databases:dbs,targets,journal};}
-function showStep(){[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1&&v3())mappingFields();if(step===2){const plan=maskPlan(configFromForm());$('plan-preview').textContent=JSON.stringify(globalTasks()?{...ownerSelection(),config:plan}:plan,null,2);}}
+ return {formatVersion:1,pipelineId:f.jobId.value.trim(),nodeId:'console-worker',source,databases:dbs,targets,journal};}
+function showStep(){$('create-dialog-body').scrollTop=0;[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1)mappingFields();if(step===2){const plan=maskPlan(configFromForm());$('plan-preview').textContent=JSON.stringify(taskPlacementEnabled()?{...ownerSelection(),config:plan}:plan,null,2);}}
+function notifyPlacement(task){
+ if(task.action!=='CREATE'||!task.requestId){notify(t(globalTasks()?'accepted':'created'));return;}
+ const message=$('notice'),receipt=text('button',t('ratisNodeCommandReceipt'),'quiet');
+ receipt.type='button';
+ receipt.onclick=async()=>{
+  try{
+   const latest=await api('/tasks/'+encodeURIComponent(task.taskId)+'/control-commands/'+encodeURIComponent(task.requestId));
+   notifyPlacement(latest);
+  }catch(error){notify(error.message);}
+ };
+ notify(explain(task.code));message.append(' ',receipt);
+}
 $('next-step').onclick=()=>{if(!validateStep(step))return;step++;showStep();};$('previous-step').onclick=()=>{step=Math.max(0,step-1);showStep();};$('new-task').onclick=openCreate;$('close-create').onclick=()=>{$('create-dialog').close();clearDraft();};
-$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();return;}const button=$('save-task');button.disabled=true;try{const task=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({config:configFromForm(),...ownerSelection()})});selected=task.id;$('create-dialog').close();clearDraft();clearTaskPages();notify(t(globalTasks()?'accepted':'created'));await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
-function signIn(credential){
+$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();return;}const button=$('save-task');button.disabled=true;try{const task=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({config:configFromForm(),...ownerSelection()})});selected=task.id||task.taskId;$('create-dialog').close();clearDraft();clearTaskPages();notifyPlacement(task);await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
+function establishSession(path,options){
  forgetSession();const generation=sessionGeneration;
  return queueAuth(async()=>{if(generation!==sessionGeneration)return;try{
-  session=await api('/session',{method:'POST',headers:{Authorization:'Bearer '+credential}});
+  session=await api(path,options);
   $('login-dialog').close();$('login-error').textContent='';
   await refresh(true);
  }catch(error){if(generation===sessionGeneration||error.code==='UNAUTHORIZED')$('login-error').textContent=error.message;showLogin();throw error;}});
 }
+function signIn(credential){
+ return establishSession('/session',{method:'POST',headers:{Authorization:'Bearer '+credential}});
+}
+function signInPassword(id,password){
+ return establishSession('/session/password',loginOptions({id,password}));
+}
+function loginOptions(body){
+ return {method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)};
+}
+$('login-method-toggle').onclick=()=>{passwordLogin=!passwordLogin;$('login-error').textContent='';renderAccessSetup();};
+$('login-password-form').onsubmit=event=>{
+ event.preventDefault();
+ const password=$('login-password').value;
+ $('login-password').value='';
+ signInPassword($('login-account').value,password).catch(()=>{});
+};
+$('login-claim-form').onsubmit=async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button');
+ if(button.disabled)return;
+ const body={id:$('login-claim-id').value,password:$('login-claim-password').value,code:$('login-claim-code').value};
+ $('login-claim-code').value='';$('login-claim-password').value='';
+ button.disabled=true;$('login-error').textContent='';
+ try{
+  await queueAuth(()=>api('/setup',loginOptions(body)));
+  accessSetup={managed:true,required:false};passwordLogin=true;
+  $('login-account').value=body.id;renderAccessSetup();
+  $('login-error').textContent=t('loginClaimed');$('login-password').focus();
+ }catch(error){
+  $('login-error').textContent=error.message;
+  if(error.code==='RATIS_SETUP_ALREADY_CLAIMED')loadAccessSetup();
+ }finally{button.disabled=false;}
+};
 $('login-form').addEventListener('submit',e=>{
  e.preventDefault();const credential=$('token').value;$('token').value='';signIn(credential).catch(()=>{});
 });
-$('login-dialog').addEventListener('cancel',e=>e.preventDefault());$('logout').onclick=()=>{forgetSession();showLogin();sessionChannel?.postMessage({type:'signed-out'});queueAuth(revokeBrowserSession).catch(error=>notify(error.message));};$('language').onclick=()=>{lang=lang==='zh'?'en':'zh';localStorage.setItem('rivomesh-language',lang);translate();};
+$('login-dialog').addEventListener('cancel',e=>e.preventDefault());$('logout').onclick=()=>{forgetSession();showLogin();sessionChannel?.postMessage({type:'signed-out'});queueAuth(revokeBrowserSession).catch(error=>notify(error.message));};$('language').onclick=()=>{lang=lang==='zh'?'en':'zh';localStorage.setItem('rivomesh-language',lang);translate();renderAccessSetup();};
 function view(name){
  activeView=name;
  for(const item of ['tasks','adapters','nodes']){
@@ -952,15 +1478,19 @@ function view(name){
   else navigation.removeAttribute('aria-current');
  }
  $('page-title').textContent=t(name);
+ window.RivomeshVoters?.setVisible(name==='nodes');
 }
 
-Object.assign(messages.zh,{runtime:'运行核心',targetId:'目标标识',addTarget:'+ 添加目标实例',removeTarget:'移除此目标',journal:'持久日志',journalMode:'日志方式',journalLocal:'本机持久卷（无需独立数据库）',journalExternal:'外部事务数据库（多节点共享）',journalHelp:'本机日志由控制台放在私有目录；跨主机接管请选择外部日志。配额包含快照和无主键身份负载，数据库物理空间需另留余量。',journalQuota:'逻辑负载配额（MiB）',subscriptions:'目标投递状态',acknowledged:'已确认事务序号',resume_target:'恢复此目标',TARGET_RESUME_REQUESTED:'已允许该目标重试原事务。',PARTIAL_FAILURE:'部分目标暂停',ERROR:'源端已阻断',DISCOVERY:'发现对象',PAUSE_PENDING_TARGET_FENCE:'共享暂停已保存，部分目标的隔离尚未确认。',LOCAL_JOURNAL_MIGRATION_REQUIRED:'本机日志只能使用控制台托管目录。导入旧 CLI 日志需要迁移计划；新建任务请删除 journal.path，外部日志不受此限制。',databaseListInvalid:'请使用逗号分隔不同的 database；每项不能为空。',targetIdDuplicate:'每个目标需要不同的标识。',v3SourceRequirements:'V3 支持有主键和无主键 InnoDB、JSON、受支持的存储/虚拟生成列。仍需 GTID、ROW/FULL 和全量短锁权限。',sourceDatabase:'源 database（V3 可用逗号分隔多个）',targetHelp:'逐库填写目标 schema/database；可添加多个目标实例。当前支持 Gauss、PostgreSQL、MySQL，先检查再启动。',currentLimit:'V3 的每个目标独立投递和恢复；已有表首次要求为空。业务 UNIQUE 会转换为普通索引，接管前需要校验和恢复约束。V2 保留原单库单目标行为。',step1:'02 · 目标与日志',previewScope:'MySQL → 多种事务目标'});
-Object.assign(messages.en,{runtime:'Runtime',targetId:'Target ID',addTarget:'+ Add target instance',removeTarget:'Remove target',journal:'Durable journal',journalMode:'Journal mode',journalLocal:'Local persistent volume',journalExternal:'External transactional database',journalHelp:'Local journals use a private managed directory. Choose external storage for cross-host takeover. Logical quota includes snapshots/keyless identities; allow additional physical database space.',journalQuota:'Logical payload quota (MiB)',subscriptions:'Target deliveries',acknowledged:'Acknowledged transaction sequence',resume_target:'Resume this target',TARGET_RESUME_REQUESTED:'This target may retry its original transaction.',PARTIAL_FAILURE:'Target paused',ERROR:'Source blocked',DISCOVERY:'Discovering objects',PAUSE_PENDING_TARGET_FENCE:'Shared pause saved; some target fences remain unconfirmed.',LOCAL_JOURNAL_MIGRATION_REQUIRED:'Local journals must use the console-managed directory. Existing CLI journals need a migration plan; omit journal.path for new tasks. External journals are unaffected.',databaseListInvalid:'Use comma-separated, distinct, nonempty database names.',targetIdDuplicate:'Each target needs a distinct ID.',v3SourceRequirements:'V3 supports keyed/keyless InnoDB, JSON and supported stored/virtual generated columns. GTID, ROW/FULL and short snapshot-lock privileges are required.',sourceDatabase:'Source databases (comma-separated in V3)',targetHelp:'Map each database explicitly and add target instances. Current products are Gauss, PostgreSQL and MySQL. Check before starting.',currentLimit:'V3 targets deliver and recover independently. Initial existing tables must be empty. Business UNIQUE becomes ordinary indexes; validate/restore constraints before takeover. V2 retains its single-database core.',step1:'02 · Targets & journal',previewScope:'MySQL → Transactional targets'});
+Object.assign(messages.zh,{runtime:'运行核心',targetId:'目标标识',addTarget:'+ 添加目标实例',removeTarget:'移除此目标',journal:'持久日志',journalMode:'同步日志存储',journalLocal:'本地持久卷（默认，内嵌 H2）',journalExternal:'外部数据库（可选）',journalHelp:'任务日志保存快照和增量事件。Ratis 控制集群使用独立存储。本地模式从原持久卷续传。需要在原卷丢失后续传时，可为已配置数据组的事务型任务导入内置日志复制配置，也可选择外部数据库。',journalQuota:'逻辑负载配额（MiB）',subscriptions:'目标投递状态',acknowledged:'已确认事务序号',resume_target:'恢复此目标',TARGET_RESUME_REQUESTED:'已允许该目标重试原事务。',PARTIAL_FAILURE:'部分目标暂停',ERROR:'源端已阻断',DISCOVERY:'发现对象',PAUSE_PENDING_TARGET_FENCE:'共享暂停已保存，部分目标的隔离尚未确认。',LOCAL_JOURNAL_MIGRATION_REQUIRED:'本机日志只能使用控制台托管目录。导入旧 CLI 日志需要迁移计划；新建任务请删除 journal.path，外部日志不受此限制。',databaseListInvalid:'请使用逗号分隔不同的 database；每项不能为空。',targetIdDuplicate:'每个目标需要不同的标识。',mysqlSourceRequirements:'支持有主键和无主键 InnoDB 表、JSON 和受支持的生成列。请启用 GTID 和 ROW/FULL，并为全量快照授予短时读锁权限。',sourceDatabase:'源数据库（多个用逗号分隔）',targetHelp:'逐库填写目标命名空间。可以添加多个目标，保存后先检查连接与对象。',currentLimit:'各目标独立投递和恢复。使用已有目标表前，请检查结构和空表要求。业务唯一索引按目标策略处理，接管前请校验并恢复所需约束。',step1:'02 · 目标与日志',previewScope:'MySQL → 多种事务目标'});
+Object.assign(messages.en,{runtime:'Runtime',targetId:'Target ID',addTarget:'+ Add target instance',removeTarget:'Remove target',journal:'Durable journal',journalMode:'Synchronization journal storage',journalLocal:'Local persistent volume (default, embedded H2)',journalExternal:'External database (optional)',journalHelp:'The task journal stores snapshots and change events. The Ratis control cluster uses separate storage. Local journals resume from the original volume. To recover after volume loss, import a built-in journal replication profile for a transactional task on a configured data group, or choose an external database.',journalQuota:'Logical payload quota (MiB)',subscriptions:'Target deliveries',acknowledged:'Acknowledged transaction sequence',resume_target:'Resume this target',TARGET_RESUME_REQUESTED:'This target may retry its original transaction.',PARTIAL_FAILURE:'Target paused',ERROR:'Source blocked',DISCOVERY:'Discovering objects',PAUSE_PENDING_TARGET_FENCE:'Shared pause saved; some target fences remain unconfirmed.',LOCAL_JOURNAL_MIGRATION_REQUIRED:'Local journals must use the console-managed directory. Existing CLI journals need a migration plan; omit journal.path for new tasks. External journals are unaffected.',databaseListInvalid:'Use comma-separated, distinct, nonempty database names.',targetIdDuplicate:'Each target needs a distinct ID.',mysqlSourceRequirements:'Keyed and keyless InnoDB tables, JSON and supported generated columns are accepted. Enable GTID and ROW/FULL, and grant short snapshot-lock privileges.',sourceDatabase:'Source databases (comma-separated)',targetHelp:'Map each database to a target namespace. You can add more targets. Check connections and objects after saving.',currentLimit:'Targets deliver and recover independently. Check structure and empty-table requirements before using existing tables. Review business indexes and restore required constraints before takeover.',step1:'02 · Targets & journal',previewScope:'MySQL → Transactional targets'});
 let extraTargetCounter=1;
-function v3(){return $('create-form').elements.formatVersion.value==='3';}
 Object.assign(messages.zh,{
  sourceEngine:'源数据库类型',sourceJdbc:'源 JDBC URL',pgDatabase:'PostgreSQL 数据库',pgSchemas:'源 Schema（逗号分隔）',pgPublication:'逻辑发布名称',pgSlotPrefix:'逻辑槽前缀',pgFailoverSlot:'使用可切换逻辑槽',pgSecondaryIndexes:'采集 PostgreSQL 二级索引供目标审核',
  pgSourceRequirements:'PostgreSQL 17.12 和 18.7 已验证，17.12 覆盖当前 18 种已实现目标。填写可写主库的地址、数据库及发布名称。切主续传需使用稳定写入入口和已同步逻辑槽。创建后先执行检查。',
+ sqlServerSourceRequirements:'2017、2019、2022 和 2025 已通过本机功能验收。请在执行节点安装 SQL Server JDBC 驱动，并为选定表和快照标记表启用 CDC。',
+ uniqueIndexPolicy:'业务唯一索引策略',uniquePolicy_DOWNGRADE_BUSINESS:'转成普通索引（默认）',uniquePolicy_PRESERVE:'按目标能力保留唯一约束',
+ targetReceiptSchema:'回执 schema',targetReceiptDatabase:'回执数据库',journalNamespaceLabel:'日志命名空间',
+ sqlServerTables:'源表（schema.table，每行一张）',sqlServerFence:'CDC 快照标记表',sqlServerTableListInvalid:'填写 1–200 张互不重复的源表，标记表必须独立。',
  oraclePdb:'可写 PDB 名称',oracleRootService:'CDB 根服务（归档读取）',oraclePdbService:'PDB 服务（读取快照）',oracleTables:'源表（大写 OWNER.TABLE，每行一张）',
  oracleSourceRequirements:'实验性档案。Agent 需安装 Oracle JDBC 驱动。填写 CDB 根和可写 PDB 两个服务，并配置归档模式与全列补充日志。OceanBase 目标使用 MySQL 模式业务租户。Gauss 目标使用 openGauss A 模式。创建后先执行检查。',
  OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED:'Oracle 源需要能区分大小写和尾部空格的 utf8mb4_0900_bin。请核对 OceanBase 版本和租户。',
@@ -971,6 +1501,10 @@ Object.assign(messages.zh,{
 Object.assign(messages.en,{
  sourceEngine:'Source database engine',sourceJdbc:'Source JDBC URL',pgDatabase:'PostgreSQL database',pgSchemas:'Source schemas (comma-separated)',pgPublication:'Logical publication',pgSlotPrefix:'Logical slot prefix',pgFailoverSlot:'Use a failover logical slot',pgSecondaryIndexes:'Capture PostgreSQL secondary indexes for target review',
  pgSourceRequirements:'Verified on PostgreSQL 17.12 and 18.7. PostgreSQL 17.12 covers all 18 implemented destinations. Provide the writable primary address, database and publication. Failover needs a stable writer endpoint and a synchronized logical slot. Run Check after creating the task.',
+ sqlServerSourceRequirements:'Local functional tests cover 2017, 2019, 2022 and 2025. Install Microsoft JDBC on the execution node and enable CDC on the selected tables and snapshot fence table.',
+ uniqueIndexPolicy:'Business unique index policy',uniquePolicy_DOWNGRADE_BUSINESS:'Convert to ordinary indexes (default)',uniquePolicy_PRESERVE:'Preserve supported unique constraints',
+ targetReceiptSchema:'Receipt schema',targetReceiptDatabase:'Receipt database',journalNamespaceLabel:'Journal namespace',
+ sqlServerTables:'Source tables (schema.table, one per line)',sqlServerFence:'CDC snapshot fence table',sqlServerTableListInvalid:'Enter 1–200 distinct source tables and a separate snapshot fence.',
  oraclePdb:'Writable PDB name',oracleRootService:'CDB root service (archive capture)',oraclePdbService:'PDB service (snapshot reads)',oracleTables:'Source tables (uppercase OWNER.TABLE, one per line)',
  oracleSourceRequirements:'Experimental. Install Oracle JDBC on the Agent. Supply the CDB root and writable PDB services with archive mode and all-column supplemental logging. Use a MySQL-mode user tenant for OceanBase and an openGauss A-mode database for Gauss. Run Check after creating the task.',
  OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED:'Oracle sources require utf8mb4_0900_bin with distinct case and trailing spaces. Check the OceanBase version and tenant.',
@@ -978,18 +1512,19 @@ Object.assign(messages.en,{
  OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN:'Existing target text keys need VARCHAR with C collation. Review and migrate the target table first.',
  oracleVirtualNumeric:'Sync supported numeric virtual columns',oracleTableListInvalid:'Enter 1–200 distinct tables using uppercase OWNER.TABLE.',sourceJdbcInvalid:'Enter a JDBC URL for this source engine.'
 });
-function wizardSource(){return v3()?$('create-form').elements.sourceType.value:'MYSQL';}
+function wizardSource(){return $('create-form').elements.sourceType.value;}
 function oracleTables(){return $('create-form').elements.oracleTables.value.split(/[,\n]/).map(name=>name.trim()).filter(Boolean);}
+function sqlServerTables(){return $('create-form').elements.sqlServerTables.value.split(/[,\n]/).map(name=>name.trim()).filter(Boolean);}
 function sourceDatabases(){
  const f=$('create-form').elements,type=wizardSource();
- if(type==='ORACLE')return [...new Set(oracleTables().map(table=>table.split('.')[0]))];
+ if(type==='ORACLE'||type==='SQLSERVER')return [...new Set((type==='ORACLE'?oracleTables():sqlServerTables()).map(table=>table.split('.')[0]))];
  return (type==='POSTGRESQL'?f.pgSchemas:f.sourceDatabase).value.split(',').map(name=>name.trim()).filter(Boolean);
 }
 function clearDraft(){$('create-form').reset();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();}
 function sourceMode(){
  const f=$('create-form').elements;
  for(const option of f.sourceType.options){
-  option.disabled=option.value!=='MYSQL'&&(!v3()||!capabilities.some(entry=>entry.role==='SOURCE'&&entry.id===option.value&&['AVAILABLE','VERIFIED','EXPERIMENTAL','PARTIALLY_VERIFIED'].includes(entry.status)));
+  option.disabled=option.value!=='MYSQL'&&!capabilities.some(entry=>entry.role==='SOURCE'&&entry.id===option.value&&['AVAILABLE','VERIFIED','EXPERIMENTAL','PARTIALLY_VERIFIED'].includes(entry.status));
  }
  if(!f.sourceType.value||f.sourceType.selectedOptions[0]?.disabled)f.sourceType.value='MYSQL';
  const type=wizardSource();
@@ -1001,26 +1536,21 @@ function sourceMode(){
   section.querySelectorAll('input,textarea').forEach(input=>input.disabled=!active);
  });
  const requirements=$('source-requirements');
- requirements.dataset.i18n=type==='POSTGRESQL'?'pgSourceRequirements':type==='ORACLE'?'oracleSourceRequirements':v3()?'v3SourceRequirements':'sourceRequirements';
+ requirements.dataset.i18n=type==='POSTGRESQL'?'pgSourceRequirements':type==='ORACLE'?'oracleSourceRequirements':type==='SQLSERVER'?'sqlServerSourceRequirements':'mysqlSourceRequirements';
  requirements.textContent=t(requirements.dataset.i18n);
 }
 function wizardMode(){
- const modern=v3();
- document.querySelectorAll('.v3-field').forEach(section=>{
-  section.classList.toggle('hidden',!modern);
-  section.querySelectorAll('input,select').forEach(input=>input.disabled=!modern);
- });
  sourceMode();
  targetMode();
  document.querySelectorAll('#extra-targets .target-settings').forEach(card=>targetMode(card));
  journalMode();
 }
-function journalMode(){const f=$('create-form').elements,external=v3()&&f.journalMode.value==='EXTERNAL';$('external-journal').classList.toggle('hidden',!external);$('external-journal').querySelectorAll('input,select').forEach(input=>input.disabled=!external);}
+function journalMode(){const f=$('create-form').elements,external=f.journalMode.value==='EXTERNAL';$('external-journal').classList.toggle('hidden',!external);$('external-journal').querySelectorAll('input,select').forEach(input=>input.disabled=!external);}
 function makeInput(label,field,value,type='text'){const box=text('label'),span=text('span',t(label));span.dataset.i18n=label;const input=document.createElement('input');input.dataset.field=field;input.value=value||'';input.type=type;input.required=type!=='password';if(type==='password')input.autocomplete='new-password';box.append(span,input);return box;}
 function mappingRows(root,databases){const values=new Map([...root.querySelectorAll('input')].map(input=>[input.dataset.database,input.value]));root.replaceChildren();databases.forEach(database=>{const box=text('label'),input=document.createElement('input');box.append(text('span',database+' → schema / database / namespace'));input.required=true;input.dataset.database=database;input.value=values.get(database)||'';box.append(input);root.append(box);});}
 function mappingFields(){const dbs=sourceDatabases();$('primary-map-source').textContent=dbs.length?dbs[0]+' → schema / database / namespace':'';mappingRows($('first-extra-mappings'),dbs.slice(1));document.querySelectorAll('#extra-targets .mapping-fields').forEach(root=>mappingRows(root,dbs));}
-function defaultUrl(product){if(product==='GBASE_8S')return 'jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y';if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
-function addTarget(){const card=text('section','','target-settings'),header=text('header'),remove=text('button',t('removeTarget'),'quiet');remove.type='button';remove.dataset.i18n='removeTarget';header.append(text('h3',t('targetId')),remove);remove.onclick=()=>card.remove();card.append(header,makeInput('targetId','id','target-'+(++extraTargetCounter)));const typeLabel=text('label'),typeSpan=text('span',t('targetType')),select=document.createElement('select');typeSpan.dataset.i18n='targetType';select.dataset.field='product';['POSTGRESQL','GAUSS','MYSQL','OCEANBASE','GBASE_8C','GBASE_8S','KINGBASE','DM','RABBITMQ','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','CLICKHOUSE','DORIS','HIVE'].forEach(product=>{const option=text('option',product);option.value=product;select.append(option);});typeLabel.append(typeSpan,select);card.append(typeLabel,makeInput('jdbcUrl','url',defaultUrl('POSTGRESQL')));select.onchange=()=>{card.querySelector('[data-field=url]').value=defaultUrl(select.value);targetMode(card);};const fields=text('div','','form-grid');fields.append(makeInput('username','username',''),makeInput('password','password','','password'),makeInput('metadataSchema','metadataSchema','rivomesh_v3'));card.append(fields);const messaging=text('div','','messaging-settings hidden');card.append(messaging);const mappings=text('div','','form-grid mapping-fields');mappingRows(mappings,sourceDatabases());card.append(mappings);$('extra-targets').append(card);targetMode(card);}
+function defaultUrl(product){if(product==='GBASE_8A')return 'jdbc:gbase://127.0.0.1:5258/warehouse';if(product==='ORACLE')return 'jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1';if(product==='SQLSERVER')return 'jdbc:sqlserver://127.0.0.1:1433;databaseName=warehouse;encrypt=true';if(product==='GBASE_8S')return 'jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y';if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
+function addTarget(){const card=text('section','','target-settings'),header=text('header'),remove=text('button',t('removeTarget'),'quiet');remove.type='button';remove.dataset.i18n='removeTarget';header.append(text('h3',t('targetId')),remove);remove.onclick=()=>card.remove();card.append(header,makeInput('targetId','id','target-'+(++extraTargetCounter)));const typeLabel=text('label'),typeSpan=text('span',t('targetType')),select=document.createElement('select');typeSpan.dataset.i18n='targetType';select.dataset.field='product';['POSTGRESQL','GAUSS','MYSQL','ORACLE','SQLSERVER','OCEANBASE','GBASE_8A','GBASE_8C','GBASE_8S','KINGBASE','DM','RABBITMQ','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','CLICKHOUSE','DORIS','HIVE'].forEach(product=>{const option=text('option',product);option.value=product;select.append(option);});typeLabel.append(typeSpan,select);card.append(typeLabel,makeInput('jdbcUrl','url',defaultUrl('POSTGRESQL')));select.onchange=()=>{card.querySelector('[data-field=url]').value=defaultUrl(select.value);targetMode(card);};const fields=text('div','','form-grid');fields.append(makeInput('username','username',''),makeInput('password','password','','password'),makeInput('metadataSchema','metadataSchema','rivomesh_v3'),makeSelect('uniqueIndexPolicy','uniquePolicy',['DOWNGRADE_BUSINESS','PRESERVE']));card.append(fields);const messaging=text('div','','messaging-settings hidden');card.append(messaging);const mappings=text('div','','form-grid mapping-fields');mappingRows(mappings,sourceDatabases());card.append(mappings);$('extra-targets').append(card);targetMode(card);}
 Object.assign(messages.zh,{targetSchema:'目标 schema / database / 消息命名空间',jdbcUrl:'连接地址 / JDBC URL',kafkaSecurity:'Kafka 连接认证',kafkaMechanism:'Kafka SASL 机制',messageTopic:'Kafka 专用 Topic',messageStream:'持久 Stream 名称',messageToken:'NATS 访问令牌（可选）',messageReplicas:'Broker 副本数',messageMaxKiB:'单条消息上限（KiB）',messageHelp:'消息目标使用确认后至少一次投递。消费者必须按事件 ID 去重，按事务边界与计数重组；暂停不能撤回在途消息。',targetHelp:'逐库填写目标 schema/database 或消息命名空间，可添加多个目标。支持 Gauss、PostgreSQL、MySQL、RabbitMQ、NATS JetStream、Kafka、Redis Streams、Pulsar。高级 TLS 和多地址可导入 YAML。',previewScope:'数据库迁移与同步',RABBIT_UNROUTABLE:'RabbitMQ 未找到路由队列，投递已暂停。检查队列后恢复此目标。',BROKER_AUTHENTICATION_REJECTED:'Broker 拒绝认证，请检查凭据。',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream 所有权、持久化或保留策略不符，需要调整配置。'});
 Object.assign(messages.en,{targetSchema:'Target schema / database / message namespace',jdbcUrl:'Connection / JDBC URL',kafkaSecurity:'Kafka security protocol',kafkaMechanism:'Kafka SASL mechanism',messageTopic:'Dedicated Kafka topic',messageStream:'Durable stream name',messageToken:'NATS token (optional)',messageReplicas:'Broker replicas',messageMaxKiB:'Maximum message size (KiB)',messageHelp:'Confirmed at-least-once events. Consumers must deduplicate event IDs and assemble transaction boundaries/counts. Pause cannot retract in-flight messages.',targetHelp:'Map each database to a schema/database or message namespace and add destinations. Gauss, PostgreSQL, MySQL, RabbitMQ, NATS JetStream, Kafka, Redis Streams and Pulsar are implemented. Import YAML for advanced TLS/multiple endpoints.',previewScope:'Database migration and synchronization',RABBIT_UNROUTABLE:'RabbitMQ returned an unroutable publication. Repair the queue and resume this target.',BROKER_AUTHENTICATION_REJECTED:'Broker authentication was rejected. Check credentials.',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream ownership, persistence or retention differs; review its configuration.'});
 function makeSelect(label,field,values){const box=text('label'),span=text('span',t(label)),select=document.createElement('select');span.dataset.i18n=label;select.dataset.field=field;values.forEach(value=>{const option=text('option',value);option.value=value;select.append(option);});box.append(span,select);return box;}
@@ -1052,9 +1582,9 @@ function messageSettings(root,product){const value=name=>root.querySelector('[da
 
 function targetMode(card){
  const f=$('create-form').elements,select=card?card.querySelector('[data-field=product]'):f.targetType;
- const type=wizardSource(),allowed=!v3()?['POSTGRESQL','GAUSS']:['POSTGRESQL','ORACLE'].includes(type)?['POSTGRESQL','MYSQL','OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','KINGBASE','DM','GBASE_8C']:null;
+ const type=wizardSource(),allowed=['POSTGRESQL','ORACLE'].includes(type)?['POSTGRESQL','MYSQL','OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','KINGBASE','DM','GBASE_8C']:null;
  for(const option of select.options){
-  const sharedMessaging=v3()&&messagingProduct(option.value);
+  const sharedMessaging=messagingProduct(option.value);
   option.disabled=Boolean(allowed&&!allowed.includes(option.value)&&!sharedMessaging);
  }
  if(!select.value||select.selectedOptions[0]?.disabled){
@@ -1062,7 +1592,7 @@ function targetMode(card){
   const url=card?card.querySelector('[data-field=url]'):f.targetUrl;
   url.value=defaultUrl(select.value);
  }
- const product=select.value,messaging=v3()&&messagingProduct(product),doris=v3()&&product==='DORIS',hive=v3()&&product==='HIVE',dm=v3()&&product==='DM',clickhouse=v3()&&product==='CLICKHOUSE',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
+ const product=select.value,messaging=messagingProduct(product),doris=product==='DORIS',hive=product==='HIVE',dm=product==='DM',clickhouse=product==='CLICKHOUSE',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
  if(!root.children.length){root.append(text('p',t('messageHelp'),'callout'),makeInput('messageStream','stream','RIVOMESH'),makeInput('messageTopic','topic','rivomesh.events'),makeInput('rabbitReceiptStream','rabbitReceiptStream','','checkbox'),makeInput('pulsarAdmin','adminUrl','http://127.0.0.1:8080'),makeInput('pulsarCluster','cluster','standalone'),makeInput('rocketBroker','broker','broker-a'),makeInput('rocketRetention','minimumRetentionHours','87600','number'),makeInput('rocketControllerEndpoints','rocketmqControllerEndpoints',''),makeSelect('kafkaSecurity','securityProtocol',['PLAINTEXT','SSL','SASL_PLAINTEXT','SASL_SSL']),makeSelect('kafkaMechanism','saslMechanism',['PLAIN','SCRAM-SHA-256','SCRAM-SHA-512']),makeInput('messageToken','token','','password'),makeInput('messageReplicas','replicas','1','number'),makeInput('messageMaxKiB','maxKiB','1024','number'),makeSelect('clickHouseKeeperReplicas','keeperReplicas',['0','3','4','5','6','7','8','9']),makeInput('dorisLoadUrl','dorisLoadUrl','http://127.0.0.1:8040'),makeInput('dorisRedirectOrigins','dorisRedirectOrigins',''),makeInput('dorisReplicas','dorisReplicas','3','number'),makeInput('dorisBuckets','dorisBuckets','4','number'),makeSelect('dorisIndexes','dorisIndexes',['INVERTED','NONE']),makeInput('dmAcknowledgement','dmAcknowledgement','','checkbox'),makeInput('hiveAcknowledgement','hiveAcknowledgement','','checkbox'),makeInput('hiveTimeout','hiveTimeout','300','number'));root.querySelector('[data-field=hiveTimeout]').min=1;root.querySelector('[data-field=hiveTimeout]').max=1800;root.querySelector('[data-field=dorisRedirectOrigins]').required=false;root.querySelector('[data-field=dorisReplicas]').min=1;root.querySelector('[data-field=dorisReplicas]').max=5;root.querySelector('[data-field=dorisBuckets]').min=1;root.querySelector('[data-field=dorisBuckets]').max=64;root.querySelector('[data-field=minimumRetentionHours]').min=1;root.querySelector('[data-field=minimumRetentionHours]').max=2147483647;root.querySelector('[data-field=replicas]').min=1;root.querySelector('[data-field=replicas]').max=5;root.querySelector('[data-field=rocketmqControllerEndpoints]').required=false;root.querySelector('[data-field=maxKiB]').min=1;root.querySelector('[data-field=maxKiB]').max=16384;}
  const standalone=root.querySelector('[data-field=keeperReplicas] option[value="0"]');
  standalone.dataset.i18n='clickHouseSingleServer';standalone.textContent=t('clickHouseSingleServer');
@@ -1090,10 +1620,23 @@ function targetMode(card){
  });
  const sasl=product==='KAFKA'&&root.querySelector('[data-field=securityProtocol]').value.startsWith('SASL_');username.required=!['NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ'].includes(product)||sasl;password.required=sasl||product==='RABBITMQ'&&root.querySelector('[data-field=rabbitReceiptStream]').checked;
  for(const credential of [username,password]){credential.disabled=['PULSAR','ROCKETMQ'].includes(product);credential.parentElement.classList.toggle('hidden',['PULSAR','ROCKETMQ'].includes(product));if(['PULSAR','ROCKETMQ'].includes(product))credential.value='';}
- root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging||product==='GBASE_8S';metadata.parentElement.classList.toggle('hidden',metadata.disabled);
+ root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging||product==='GBASE_8S';
+ metadata.parentElement.classList.toggle('hidden',metadata.disabled);
+ const caption=metadata.previousElementSibling;
+ caption.dataset.i18n=['MYSQL','OCEANBASE','CLICKHOUSE','DORIS','HIVE','GBASE_8A'].includes(product)
+  ?'targetReceiptDatabase':'targetReceiptSchema';
+ caption.textContent=t(caption.dataset.i18n);
+ const uniquePolicy=card?card.querySelector('[data-field=uniquePolicy]'):f.uniquePolicy;
+ const fixed=messaging||['GBASE_8A','CLICKHOUSE','DORIS','HIVE'].includes(product);
+ for(const option of uniquePolicy.options){
+  option.dataset.i18n='uniquePolicy_'+option.value;option.textContent=t(option.dataset.i18n);
+  option.disabled=fixed&&option.value==='PRESERVE';
+ }
+ if(fixed)uniquePolicy.value='DOWNGRADE_BUSINESS';
+ uniquePolicy.disabled=messaging;uniquePolicy.parentElement.classList.toggle('hidden',messaging);
 }
 
-function maskPlan(value){if(Array.isArray(value))return value.map(maskPlan);if(value&&typeof value==='object'){const result={};Object.entries(value).forEach(([key,item])=>result[key]=/password|token|secret/i.test(key)?'••••':/url$/i.test(key)&&typeof item==='string'?item.replace(/\/\/[^/@]+@/,'//••••@').replace(/([?&](?:password|sslpassword|token|access_token|secret)=)[^&]*/ig,'$1••••'):maskPlan(item));return result;}return value;}
+function maskPlan(value){if(Array.isArray(value))return value.map(maskPlan);if(value&&typeof value==='object'){const result={};Object.entries(value).forEach(([key,item])=>result[key]=/password|token|secret/i.test(key)?'••••':/url$/i.test(key)&&typeof item==='string'?item.replace(/\/\/[^/@]+@/,'//••••@').replace(/([?&;](?:password|sslpassword|token|access_token|secret)=)[^&]*/ig,'$1••••'):maskPlan(item));return result;}return value;}
 function validateStep(index){const f=$('create-form').elements;
  if(index===0){
   const type=wizardSource();
@@ -1101,9 +1644,15 @@ function validateStep(index){const f=$('create-form').elements;
    const tables=oracleTables(),valid=tables.length>0&&tables.length<=200&&new Set(tables).size===tables.length&&tables.every(name=>/^[A-Z][A-Z0-9_]{0,127}\.[A-Z][A-Z0-9_]{0,127}$/.test(name));
    f.oracleTables.setCustomValidity(valid?'':t('oracleTableListInvalid'));
    for(const field of [f.oracleRootUrl,f.oraclePdbUrl])field.setCustomValidity(field.value.trim().startsWith('jdbc:oracle:thin:@//')?'':t('sourceJdbcInvalid'));
+  }else if(type==='SQLSERVER'){
+   const tables=sqlServerTables(),fence=f.sqlServerFence.value.trim(),validName=/^[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+   const names=[fence,...tables].map(name=>name.toLowerCase());
+   f.sqlServerTables.setCustomValidity(tables.length>0&&tables.length<=200&&new Set(names).size===names.length&&tables.every(name=>validName.test(name))?'':t('sqlServerTableListInvalid'));
+   f.sqlServerFence.setCustomValidity(validName.test(fence)?'':t('sqlServerTableListInvalid'));
+   f.sqlServerUrl.setCustomValidity(f.sqlServerUrl.value.trim().startsWith('jdbc:sqlserver://')?'':t('sourceJdbcInvalid'));
   }else{
    const names=type==='POSTGRESQL'?f.pgSchemas:f.sourceDatabase,parts=names.value.split(',').map(name=>name.trim());
-   names.setCustomValidity(parts.some(name=>!name)||new Set(parts).size!==parts.length||!v3()&&parts.length!==1?t('databaseListInvalid'):'');
+   names.setCustomValidity(parts.some(name=>!name)||new Set(parts).size!==parts.length?t('databaseListInvalid'):'');
    if(type==='POSTGRESQL')f.pgUrl.setCustomValidity(f.pgUrl.value.trim().startsWith('jdbc:postgresql://')?'':t('sourceJdbcInvalid'));
   }
  }
@@ -1112,7 +1661,7 @@ function validateStep(index){const f=$('create-form').elements;
    input.setCustomValidity(input.value==='GBASE_8S'&&sourceDatabases().length!==1?t('GBASE8S_ONE_LOGGED_DATABASE_REQUIRED'):'');
   }
   for(const input of $('step-1').querySelectorAll('[data-field=rocketmqControllerEndpoints]:enabled'))refreshRocketControllers(input.closest('.messaging-settings'));
-  const ids=[f.targetId,...document.querySelectorAll('#extra-targets [data-field=id]')];ids.forEach(input=>input.setCustomValidity(''));if(v3()){const seen=new Set();ids.forEach(input=>{const value=input.value.trim();if(seen.has(value))input.setCustomValidity(t('targetIdDuplicate'));seen.add(value);});}}
+  const ids=[f.targetId,...document.querySelectorAll('#extra-targets [data-field=id]')];ids.forEach(input=>input.setCustomValidity(''));const seen=new Set();ids.forEach(input=>{const value=input.value.trim();if(seen.has(value))input.setCustomValidity(t('targetIdDuplicate'));seen.add(value);});}
  for(const field of $('step-'+index).querySelectorAll('input,select,textarea'))if(!field.reportValidity())return false;return true;}
 function renderFailureDiagnostic(card,sub){
  const phases=['TARGET_ACTIVATE','TARGET_PREPARE','TARGET_SNAPSHOT','JOURNAL_READ','NORMALIZE','PROJECT','RECONCILE','TARGET_APPLY','JOURNAL_ACK'],phase=phases.includes(sub.failurePhase)?sub.failurePhase:'UNKNOWN';
@@ -1151,7 +1700,7 @@ function renderDeliveryTiming(card,task,sub){
 function appendMaterializedReceipt(card,task,sub,destination,pending){
  const supported=['CLICKHOUSE','DORIS','HIVE','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','ROCKETMQ','REDIS_STREAMS','NATS_JETSTREAM','PULSAR'].includes(destination?.product)
   ||destination?.product==='RABBITMQ'&&destination.rabbitReceiptReviewAvailable===true;
- if(!supported||task.formatVersion!==3||task.statusAvailable===false
+ if(!supported||task.formatVersion!==1||task.statusAvailable===false
   ||task.desired!=='PAUSED'||task.status?.run_state!=='PAUSED'||sub.failurePhase!=='TARGET_APPLY'
   ||!session?.recoveryReview||!can('TASK_CONFIG')||!Number.isSafeInteger(sub.errorGeneration)||sub.errorGeneration<1)return;
  const check=text('button',t('reviewMaterializedReceipt'),'quiet'),result=text('div');
@@ -1219,9 +1768,9 @@ function renderSubscriptions(root,task,pending){
   if(sub.errorCode)card.append(text('p',explain(sub.errorCode),sub.state==='PAUSED'?'error':'subtle'));
   if(sub.state==='PAUSED'){
    renderFailureDiagnostic(card,sub);renderFailureActions(card,task,sub,pending);
-   if(destination?.product==='KAFKA'&&task.formatVersion===3&&task.statusAvailable
+   if(destination?.product==='KAFKA'&&task.formatVersion===1&&task.statusAvailable
     &&task.desired==='PAUSED'&&task.status.run_state==='PAUSED'&&sub.failurePhase==='TARGET_APPLY'
-    &&session?.taskControlScope==='GLOBAL'&&session.recoveryReview&&can('TASK_CONFIG')
+    &&(session?.taskControlScope==='GLOBAL'||session?.ratisTaskCommands)&&session.recoveryReview&&can('TASK_CONFIG')
     &&Number.isSafeInteger(sub.errorGeneration)&&sub.errorGeneration>=0){
     const review=text('button',t('review_kafka_receipts'),'quiet');
     review.dataset.kafkaReceiptReview=sub.id;review.disabled=pending;
@@ -1236,10 +1785,10 @@ function renderSubscriptions(root,task,pending){
  });
  root.append(list);
 }
-$('create-form').elements.formatVersion.onchange=wizardMode;$('create-form').elements.journalMode.onchange=journalMode;$('add-target').onclick=addTarget;
+$('create-form').elements.journalMode.onchange=journalMode;$('add-target').onclick=addTarget;
 $('create-form').elements.targetType.onchange=()=>{$('create-form').elements.targetUrl.value=defaultUrl($('create-form').elements.targetType.value);targetMode();};
 $('create-form').elements.sourceType.onchange=wizardMode;
-for(const name of ['sourceDatabase','pgSchemas','pgUrl','oracleTables','oracleRootUrl','oraclePdbUrl'])
+for(const name of ['sourceDatabase','pgSchemas','pgUrl','oracleTables','oracleRootUrl','oraclePdbUrl','sqlServerTables','sqlServerFence','sqlServerUrl'])
  $('create-form').elements[name].oninput=e=>e.target.setCustomValidity('');
 
 
@@ -1256,19 +1805,23 @@ $('clear-task-filter').onclick=()=>{
  if(taskLoading)return;
  $('task-filter').reset();applyTaskFilters({});
 };
-$('nodes-nav').onclick=()=>{if(!can('ACCOUNT_ADMIN'))return;view('nodes');loadNodes();};$('nodes-reload').onclick=()=>loadNodes('');$('nodes-next').onclick=()=>{if(nodePage?.next)loadNodes(nodePage.next);};$('tasks-nav').onclick=()=>view('tasks');$('adapters-nav').onclick=()=>view('adapters');
+$('nodes-nav').onclick=()=>{if(!can('ACCOUNT_ADMIN'))return;view('nodes');loadNodes();};$('nodes-reload').onclick=()=>{loadNodes('');window.RivomeshVoters?.load();};$('nodes-next').onclick=()=>{if(nodePage?.next)loadNodes(nodePage.next);};$('tasks-nav').onclick=()=>view('tasks');$('adapters-nav').onclick=()=>view('adapters');
+$('cluster-task-catalog').addEventListener('toggle',()=>{if($('cluster-task-catalog').open&&!clusterTaskPage)loadClusterTasks();});
+$('cluster-task-refresh').onclick=()=>loadClusterTasks();
+$('cluster-task-next').onclick=()=>{if(clusterTaskPage?.next)loadClusterTasks(clusterTaskPage.next);};
 translate();
 restoreSession();
-const oidcEntry=$('login-oidc');
-if(oidcEntry)fetch('/auth/oidc/available',{credentials:'omit'})
- .then(response=>response.ok?response.json():null)
- .then(profile=>oidcEntry.classList.toggle('hidden',profile?.enabled!==true))
- .catch(()=>{});
+function loadOrganizationLogin(){
+ return fetch('/auth/oidc/available',{credentials:'omit'})
+  .then(response=>response.ok?response.json():null)
+  .then(profile=>$('login-oidc').classList.toggle('hidden',profile?.enabled!==true))
+  .catch(()=>{});
+}
 setInterval(pollConsole,3000);
 document.addEventListener('visibilitychange',pollConsole);
 
 $('import-task').onclick=()=>{if(can('TASK_CREATE'))$('import-file').click();};
-$('import-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file||!can('TASK_CREATE'))return;const generation=sessionGeneration;try{if(file.size>512*1024)throw new Error(lang==='zh'?'配置文件不能超过 512 KiB':'Configuration exceeds 512 KiB');const placement=ownerSelection(),yaml=await file.text();if(generation!==sessionGeneration||!can('TASK_CREATE'))return;const task=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({yaml,...placement})});selected=task.id;clearTaskPages();notify(t(globalTasks()?'accepted':'created'));await refresh();}catch(error){if(generation===sessionGeneration)notify(error.message);}finally{e.target.value='';}});
+$('import-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file||!can('TASK_CREATE'))return;const generation=sessionGeneration;try{if(file.size>512*1024)throw new Error(lang==='zh'?'配置文件不能超过 512 KiB':'Configuration exceeds 512 KiB');const placement=ownerSelection(),yaml=await file.text();if(generation!==sessionGeneration||!can('TASK_CREATE'))return;const task=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({yaml,...placement})});selected=task.id||task.taskId;clearTaskPages();notifyPlacement(task);await refresh();}catch(error){if(generation===sessionGeneration)notify(error.message);}finally{e.target.value='';}});
 for(const [source,target] of [['task-auto-placement','create-auto-placement'],['create-auto-placement','task-auto-placement']]){
  $(source).onchange=()=>{$(target).checked=$(source).checked;renderOwners();};
 }
@@ -1340,7 +1893,7 @@ Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization'
 Object.assign(messages.zh,{targetHelp:'选择目标产品并逐库显式映射，可添加多个目标实例。版本和验收范围见能力目录；高级连接设置可导入 YAML。',classicBroker:'Classic Broker 名称',classicAdmin:'Classic Jolokia 管理地址',classicHelp:"Classic 使用持久队列和独立保留回执。消费者必须使用选择器 rivomesh_record_type = 'EVENT'，按事件ID去重并按事务重组；禁止消费或清理 OWNER/回执。首次接入仅支持固定单Broker及KahaDB同步刷盘。",CLASSIC_CONSUMER_SELECTOR_REQUIRED:'消费者未使用规定的 EVENT 选择器，或正在消费回执队列；请修复后恢复此目标。',CLASSIC_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'Classic 已确认回执缺失，可能回退了旧备份；需核验并制定重建计划。',CLASSIC_PUBLICATION_MANIFEST_MISSING_OR_CHANGED:'Classic 控制消息缺失或改变，不能沿旧断点创建空队列继续。'});
 Object.assign(messages.en,{targetHelp:'Select products and explicitly map each database; add independent destinations. See the capability catalog for versions and acceptance scope. Import YAML for advanced connection settings.',classicBroker:'Classic broker name',classicAdmin:'Classic Jolokia URL',classicHelp:"Classic uses persistent event queues and separate retained receipts. Consumers must use selector rivomesh_record_type = 'EVENT', deduplicate event IDs and assemble transactions. Do not consume/clear OWNER or receipts. Initial profile: one fixed broker and synchronously flushed KahaDB.",CLASSIC_CONSUMER_SELECTOR_REQUIRED:'A consumer lacks the required EVENT selector or consumes receipts. Repair it before resuming this target.',CLASSIC_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED:'A confirmed Classic receipt is missing, possibly after restoring an older backup. Verify history and create a rebuild plan.',CLASSIC_PUBLICATION_MANIFEST_MISSING_OR_CHANGED:'Classic ownership records are missing/changed. Empty queues cannot reuse old checkpoints.'});
 
-window.RivomeshConfiguration={api,can,t,explain,notify,refresh,requestId,render,session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
+window.RivomeshConfiguration={api,can,t,explain,notify,refresh,requestId,render,layoutDialog,showManagedDialog,session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
 
 Object.assign(messages.zh,{taskScope:"限定任务数",TASK_NOT_FOUND:"任务不存在或当前账号无权访问。"});
 Object.assign(messages.en,{taskScope:"Granted tasks",TASK_NOT_FOUND:"Task unavailable or not granted to this account."});
@@ -1384,15 +1937,16 @@ Object.assign(messages.en,{failurePhase:'Failure phase',failedSequence:'Failed t
 Object.assign(messages.zh,{failurePhase_TARGET_PREPARE:'目标表结构准备',failurePhase_TARGET_SNAPSHOT:'目标全量快照投递',recoveryHint_TARGET_PREPARE:'检查目标建表权限、既有表结构和索引。修复后恢复会继续准备，不会跳过增量事务。',recoveryHint_TARGET_SNAPSHOT:'检查快照写入约束和目标状态。修复后恢复会核对快照分块断点，不会直接推进增量位点。'});
 Object.assign(messages.en,{failurePhase_TARGET_PREPARE:'Destination schema preparation',failurePhase_TARGET_SNAPSHOT:'Destination snapshot delivery',recoveryHint_TARGET_PREPARE:'Check DDL permissions,existing schemas and indexes. Resume retries preparation; it does not skip incremental transactions.',recoveryHint_TARGET_SNAPSHOT:'Check snapshot write constraints and destination state. Resume reconciles snapshot part checkpoints; it does not advance incremental positions.'});
 
-function closeFailureEvidence(){failureTicket++;if(failureDialog){const events=failureDialog.querySelector('.failure-event-list');if(events){events._failureEvents=null;events.replaceChildren();}failureDialog.replaceChildren();failureDialog.remove();failureDialog=null;}}
+function closeFailureEvidence(){failureTicket++;if(failureDialog){const events=failureDialog.querySelector('.failure-event-list');if(events){events._failureEvents=null;events.replaceChildren();}failureDialog.close();failureDialog.replaceChildren();failureDialog.remove();failureDialog=null;}}
 function failureLabel(tag,key){const element=text(tag,t(key));element.dataset.failureLabel=key;return element;}
 function renderFailureActions(card,task,sub,pending){
  if(!can('TASK_CONFIG'))return;
+ window.RivomeshRecovery?.renderSkipHint(card,task,sub);
  if(!session?.recoveryReview){card.append(text('p',t('failureReviewUnavailable'),'subtle'));return;}
  const review=text('button',t('createFailureEvidence'),'quiet');review.disabled=pending||['TARGET_PREPARE','TARGET_SNAPSHOT'].includes(sub.failurePhase);review.onclick=()=>command(task,'FAILURE_REVIEW',sub);card.append(review);
 }
 async function openFailureEvidence(task,id){
- closeFailureEvidence();const ticket=++failureTicket,dialog=document.createElement('dialog');failureDialog=dialog;dialog.className='failure-review-dialog';dialog.setAttribute('aria-label',t('viewFailureEvidence'));const heading=failureLabel('h2','viewFailureEvidence'),close=failureLabel('button','closeFailureEvidence'),content=text('div',t('loading'));close.onclick=closeFailureEvidence;dialog.addEventListener('cancel',event=>{event.preventDefault();closeFailureEvidence();});dialog.append(heading,close,content);document.body.append(dialog);dialog.showModal();
+ closeFailureEvidence();const ticket=++failureTicket,dialog=document.createElement('dialog');failureDialog=dialog;dialog.className='failure-review-dialog';dialog.setAttribute('aria-label',t('viewFailureEvidence'));const heading=failureLabel('h2','viewFailureEvidence'),close=failureLabel('button','closeFailureEvidence'),content=text('div',t('loading'));close.onclick=closeFailureEvidence;dialog.addEventListener('cancel',event=>{event.preventDefault();closeFailureEvidence();});layoutDialog(dialog,heading,close,[content]);document.body.append(dialog);showManagedDialog(dialog);
  const current=()=>ticket===failureTicket&&dialog.isConnected;
  try{
   const base='/tasks/'+encodeURIComponent(task.id)+'/failure-evidence/'+encodeURIComponent(id),summary=await api(base);if(!current())return;
@@ -1416,7 +1970,11 @@ function renderFailureCheckpoint(root,task,id,hash,summary){
  if(observation){
   if(observation.evidenceId!==id||observation.evidenceHash!==hash||!['CHECKPOINT_NOT_ADVANCED','COMMITTED_UNACKNOWLEDGED'].includes(observation.verdict)){section.append(failureLabel('p','FAILURE_EVIDENCE_CONTENT_CHANGED'));}
   else{section.append(failureLabel('p','checkpoint_'+observation.verdict),text('pre',JSON.stringify(observation,null,2)));if(observation.targetFenceRequired)section.append(failureLabel('p','failureCheckpointNeedsFence'));renderCommitConfirmation(section,task,observation);window.RivomeshRecovery?.renderSkipApproval(section,task,id,hash,summary,observation,closeFailureEvidence);window.RivomeshRecovery?.renderCompensationPreview(section,task,id,hash,summary,observation,closeFailureEvidence);window.RivomeshRecovery?.renderCorrection(section,task,id,hash,summary,observation,closeFailureEvidence);}
- }else{section.append(failureLabel('p','failureCheckpointUnavailable'));if(result?.checkpointProblem)section.append(text('code',String(result.checkpointProblem)));}
+ }else{
+  section.append(failureLabel('p','failureCheckpointUnavailable'));
+  if(result?.checkpointProblem)section.append(text('code',String(result.checkpointProblem)));
+  window.RivomeshRecovery?.renderSkipApproval(section,task,id,hash,summary,undefined,closeFailureEvidence);
+ }
  root.append(section);
 }
 Object.assign(messages.zh,{failureCheckpointTitle:'目标断点核对',failureCheckpointHistorical:'以下为保存事务证据时的观察，不代表当前状态，也不是跳过或补偿授权。重新保存事务证据可重新核对。',checkpoint_CHECKPOINT_NOT_ADVANCED:'目标原生断点未前进。此结果不能证明业务数据不存在。',checkpoint_COMMITTED_UNACKNOWLEDGED:'目标已提交该事务，日志尚未确认。应先恢复确认，不能当作未应用事务跳过或再次补偿。',failureCheckpointNeedsFence:'目标 epoch 落后，后续写操作前必须先完成围栏。',failureCheckpointUnavailable:'本次没有可用的断点核对结果。目标可能不支持核对、日志已经变化，或执行节点版本较旧。'});

@@ -1,0 +1,22 @@
+formatVersion: 1
+pipelineId: sales-to-oracle
+nodeId: sales-worker
+source:
+  type: MYSQL
+  clusterId: sales-mysql
+  host: mysql-source
+  username: rivomesh_reader
+  password: ${RIVOMESH_MYSQL_PASSWORD}
+  serverId: 910106
+databases: [sales]
+journal:
+  mode: LOCAL
+  path: ../data/sales-to-oracle
+targets:
+  - id: oracle
+    product: ORACLE
+    url: jdbc:oracle:thin:@//oracle-target:1521/FREEPDB1
+    username: RIVO_WRITER
+    password: ${RIVOMESH_ORACLE_TARGET_PASSWORD}
+    metadataSchema: RIVO_RECEIPTS
+    mappings: {sales: RIVO_WRITER}

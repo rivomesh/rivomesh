@@ -885,7 +885,7 @@
       ],
       "evidence": [
         "sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java",
-        "docs/zh-CN/messaging-v3.md",
+        "docs/zh-CN/messaging.md",
         "tests/skip-recovery-native.py",
         "sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java",
         "sync-app/src/main/java/io/github/rivomesh/cdc/ClickHouseRecoveryReview.java",
@@ -943,7 +943,7 @@
         "sync-app/src/main/java/io/github/rivomesh/PipelineSources.java",
         "sync-app/src/main/java/io/github/rivomesh/PipelineConfig.java",
         "docs/verification/README.md",
-        "config/oracle-source-v3.yml",
+        "config/oracle-source-v1.yml",
         "sync-app/src/main/java/io/github/rivomesh/OracleCdcSource.java",
         "tests/ui/browser-smoke.mjs",
         "tests/ui/console.test.mjs"
@@ -1047,11 +1047,11 @@
       "evidence": [
         "sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java",
         "tests/matrix.sh",
-        "tests/v3-ha-run.sh",
-        "tests/v3-group-run.sh",
+        "tests/pipeline-ha.sh",
+        "tests/pipeline-group-replication.sh",
         "docs/verification/README.md",
-        "docs/zh-CN/pipeline-v3.md",
-        "docs/en/pipeline-v3.md"
+        "docs/zh-CN/pipeline.md",
+        "docs/en/pipeline.md"
       ],
       "verification": {
         "artifactSha256": "cce6a099cd6edc00fa0713689aa20a80a1b67a6443dfd756fa23186a340b6829",
@@ -1082,7 +1082,7 @@
       ],
       "evidence": [
         "docs/validation.md",
-        "docs/zh-CN/pipeline-v3.md",
+        "docs/zh-CN/pipeline.md",
         "tests/mysql84-profile-run.sh",
         "sync-app/src/test/java/io/github/rivomesh/Mysql84ProfileTest.java",
         "docs/verification/README.md"
@@ -1163,7 +1163,7 @@
         "docs/verification/baseline.json",
         "sync-app/src/main/java/io/github/rivomesh/OracleArchiveWindow.java",
         "sync-app/src/main/java/io/github/rivomesh/OracleArchiveRead.java",
-        "config/oracle-source-v3.yml",
+        "config/oracle-source-v1.yml",
         "sync-app/src/main/java/io/github/rivomesh/OracleCdcSource.java",
         "sync-app/src/main/java/io/github/rivomesh/OracleDate.java",
         "sync-app/src/main/java/io/github/rivomesh/OracleVirtualNumbers.java",
@@ -1476,7 +1476,7 @@
         "CP-03"
       ],
       "evidence": [
-        "docs/zh-CN/pipeline-v3.md",
+        "docs/zh-CN/pipeline.md",
         "docs/en/validation.md",
         "docs/en/compatibility.md",
         "docs/zh-CN/compatibility.md",
@@ -1559,7 +1559,7 @@
         "tests/roles/JdbcAtomicReceiptAcceptance.java",
         "tests/gbase8s-native-contract.py",
         "tests/fixtures/gbase8a-distribution-model.sql",
-        "config/gbase8s-v3.yml",
+        "config/gbase8s-v1.yml",
         "tests/gbase8s-pipeline.py",
         "tests/gbase8s/ReadRows.java",
         "sync-app/src/main/java/io/github/rivomesh/cdc/Gbase8sProfile.java"
@@ -1634,9 +1634,9 @@
         "JV-01"
       ],
       "evidence": [
-        "docs/zh-CN/clickhouse-v3.md",
-        "docs/zh-CN/doris-v3.md",
-        "docs/zh-CN/hive-v3.md",
+        "docs/zh-CN/clickhouse.md",
+        "docs/zh-CN/doris.md",
+        "docs/zh-CN/hive.md",
         "docs/verification/baseline.json",
         "tests/hive/HivePipelineAcceptance.java",
         "tests/hive-postgres-metastore-compose.yml",
@@ -1679,8 +1679,8 @@
         "JV-01"
       ],
       "evidence": [
-        "docs/zh-CN/messaging-v3.md",
-        "docs/zh-CN/classic-v3.md",
+        "docs/zh-CN/messaging.md",
+        "docs/zh-CN/classic.md",
         "tests/nats-cluster-run.py",
         "tests/rabbit-quorum-run.py",
         "tests/kafka-cluster-run.py",
@@ -1698,7 +1698,7 @@
         "tests/message-skip-managed.py",
         "sync-app/src/main/java/io/github/rivomesh/cdc/KafkaTerminalSkip.java",
         "tests/kafka/KafkaManagedPhysicalReceiptAcceptance.java",
-        "docs/en/messaging-v3.md",
+        "docs/en/messaging.md",
         "docs/verification/README.md",
         "tests/rabbit/receipt-management-proxy.py",
         "tests/classic-transport-run.sh"
@@ -1731,7 +1731,7 @@
         "CP-02"
       ],
       "evidence": [
-        "docs/zh-CN/pipeline-v3.md",
+        "docs/zh-CN/pipeline.md",
         "sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java",
         "sync-app/src/main/java/io/github/rivomesh/platform/SharedHandoffEvidence.java",
         "sync-app/src/main/java/io/github/rivomesh/CaptureArchiveReceipt.java",
@@ -1847,7 +1847,7 @@
         "SO-01"
       ],
       "evidence": [
-        "docs/zh-CN/pipeline-v3.md",
+        "docs/zh-CN/pipeline.md",
         "docs/zh-CN/rename-migration.md",
         "docs/zh-CN/first-release.md",
         "tests/local-state-restore.py",

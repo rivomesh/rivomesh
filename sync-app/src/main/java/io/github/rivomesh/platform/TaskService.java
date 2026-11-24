@@ -71,6 +71,10 @@ public final class TaskService implements AutoCloseable {
     public static final class Control {
         public String revision=UUID.randomUUID().toString(), desired="STOPPED", fingerprint;
         public String createdBy,createdRole,createdAt;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String archivedAt, archivedBy;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String deletedAt;
         public String configurationVersion,configurationHash,configurationFile;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public ManagedRecipientImport.Receipt recipientImport;
@@ -107,6 +111,7 @@ public final class TaskService implements AutoCloseable {
         volatile int exits; volatile long retryAt;
         long recoveryReceiptRetryAt;
         boolean permit;
+        boolean ratisHandoff;
         Entry(Path path,Path configurationFile,TaskDefinition config) { this.path=path;this.configurationFile=configurationFile; this.config=config; }
     }
     private final PlatformConfig config;
@@ -114,8 +119,10 @@ public final class TaskService implements AutoCloseable {
     private final ConfigurationVersions versions;
     private AuditStore audit;
     private SharedAccessStore sharedAccess;
+    private volatile RatisManagedAccess ratisAccess;
+    private boolean ratisAccessPinned;
     private String auditProblem;
-    private final ConfigurationDocuments documents=new ConfigurationDocuments();
+    private final ConfigurationDocuments documents;
     private final WorkerDiagnostics.ReadBudget diagnosticReads=new WorkerDiagnostics.ReadBudget();
     private final TaskWorker.Factory workers;
     private final Map<String,Entry> entries=new LinkedHashMap<>();
@@ -124,6 +131,11 @@ public final class TaskService implements AutoCloseable {
     private final Set<String> ownerRequests=new HashSet<>();
     private final Set<String> ownerStartBlocks=new HashSet<>(),retiredOwners=new HashSet<>();
     private volatile OwnerWorkerLease ownerWorkerLease;
+    @FunctionalInterface interface RatisTaskAdmission {
+        void require(TaskDefinition task, ControlStore.Lease lease);
+    }
+    private volatile RatisTaskAdmission ratisTaskAdmission;
+    private java.util.function.Predicate<String> ratisWorkerStartAllowed;
     @FunctionalInterface interface KafkaGrantIssuer {KafkaPhysicalReceipt.Grant issue(String task,String projection)throws Exception;}
     private volatile KafkaGrantIssuer kafkaGrantIssuer;
     private final List<Map<String,String>> invalid=new ArrayList<>();
@@ -147,6 +159,15 @@ public final class TaskService implements AutoCloseable {
     }
     private TaskService(PlatformConfig c,TaskBackend backend,TaskWorker.Factory workers,boolean online) throws Exception {
         c.validate();configuredAccounts=AccountDirectory.configured(c); this.config=c; this.backend=backend; this.workers=workers;slots=new Semaphore(c.maxRunningTasks);
+        if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.commandKey != null) {
+            var referenceCipher = new ControlCipher(c.cluster.ratis.commandKey, c.cluster.id, "ratis-task-configuration");
+            var referenceKey = Base64.getUrlDecoder().decode(referenceCipher.signature(c.cluster.nodeId));
+            documents = new ConfigurationDocuments(referenceKey);
+            Arrays.fill(referenceKey, (byte) 0);
+        } else {
+            documents = new ConfigurationDocuments();
+        }
+
         Path data=Paths.get(c.dataDirectory).toAbsolutePath().normalize();
         PrivateFiles.directory(data); PrivateFiles.directory(Paths.get(c.tasksDirectory));
         logDirectory=data.resolve("logs"); PrivateFiles.directory(logDirectory);
@@ -160,6 +181,18 @@ public final class TaskService implements AutoCloseable {
         if (acquired==null) { lockChannel.close(); throw new Conflict("CONTROLLER_ALREADY_RUNNING"); }
         lock=acquired;
         try {
+            if ((c.cluster == null || c.cluster.ratis == null)
+                    && Files.exists(data.resolve("ratis-control/identity"), LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("RATIS_CONTROL_REQUIRED");
+            }
+            Path accessMarker = data.resolve("ratis-managed-access");
+            if (Files.isSymbolicLink(accessMarker)) throw new IOException("RATIS_ACCESS_MARKER_INVALID");
+            if (Files.exists(accessMarker)) {
+                if (!c.ratisManagedAccess() || !c.cluster.id.equals(new String(PrivateFiles.read(accessMarker, 256), StandardCharsets.UTF_8))) {
+                    throw new IOException("RATIS_MANAGED_ACCESS_REQUIRED");
+                }
+                ratisAccessPinned = true;
+            }
             audit=new AuditStore(data,c.auditMaxEvents);
             if (Files.isSymbolicLink(statePath)) throw new IOException("SYMLINK_STATE");
             registry=Files.exists(statePath)?Model.JSON.readValue(Files.readAllBytes(statePath),Registry.class):new Registry();
@@ -180,8 +213,9 @@ public final class TaskService implements AutoCloseable {
             if(registry.version==4&&(c.cluster==null||!c.cluster.sharedTasks||!Objects.equals(c.cluster.nodeId,registry.globalNodeId)||!uuid(registry.globalTaskIdentity)||!uuid(registry.ownerDirectoryIdentity)))throw new IOException("GLOBAL_TASK_AUTHORITY_REQUIRED");
             if(registry.version!=4&&(registry.globalTaskIdentity!=null||registry.globalNodeId!=null||registry.ownerDirectoryIdentity!=null))throw new IOException("CONTROL_STATE_INVALID");
             if(registry.accounts==null&&((Number)audit.accessAnchor().get("version")).longValue()>0)throw new IOException("ACCOUNT_STATE_REQUIRED");
+            if (c.ratisManagedAccess() && registry.accounts != null) throw new Conflict("RATIS_ACCESS_MIGRATION_REQUIRED");
             if(registry.accounts!=null)AccountDirectory.validate(registry.accounts);
-            else if(c.accessMode==PlatformConfig.AccessMode.MANAGED&&(c.cluster==null||!c.cluster.sharedAccess)){
+            else if(!c.ratisManagedAccess()&&c.accessMode==PlatformConfig.AccessMode.MANAGED&&(c.cluster==null||!c.cluster.sharedAccess)){
                 if(((Number)audit.accessAnchor().get("version")).longValue()>0)throw new IOException("ACCOUNT_STATE_REQUIRED");
                 AccountDirectory.State initial=Model.JSON.readValue(Model.JSON.writeValueAsBytes(configuredAccounts),AccountDirectory.State.class);initial.managed=true;initial.identity=UUID.randomUUID().toString();initial.revision=UUID.randomUUID().toString();initial.version=1;AccountDirectory.validate(initial);registry.version=2;registry.accounts=initial;registry.auditOutbox.add(AccountDirectory.event(initial,"ACTIVATE",null,null));
             }
@@ -200,14 +234,83 @@ public final class TaskService implements AutoCloseable {
         controls=Executors.newFixedThreadPool(c.controlThreads,daemon("rivomesh-control"));
         validations=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(c.maxTasks),daemon("rivomesh-validation"),new ThreadPoolExecutor.AbortPolicy());
         scheduler=Executors.newSingleThreadScheduledExecutor(daemon("rivomesh-scheduler"));
-        if(online&&(c.cluster==null||!c.cluster.sharedTasks))beginOwnerScheduling();
+        if(online&&(c.cluster==null||!c.cluster.sharedTasks&&c.cluster.ratis==null))beginOwnerScheduling();
     }
     static TaskService deferredOwner(PlatformConfig config,TaskBackend backend,TaskWorker.Factory workers)throws Exception{
         if(config.cluster==null||!config.cluster.sharedAccess)throw new IllegalArgumentException("OWNER_SHARED_STORE_REQUIRED");return new TaskService(config,backend,workers,false);
     }
-    synchronized void beginOwnerScheduling(){ensureOpen();if(config.cluster!=null&&!config.cluster.executes())throw new Conflict("OWNER_ROLE_REQUIRED");if(!schedulingStarted){scheduler.scheduleWithFixedDelay(this::schedule,0,config.pollMillis,TimeUnit.MILLISECONDS);schedulingStarted=true;}}
+    synchronized void beginOwnerScheduling() {
+        ensureOpen();
+        if (config.cluster != null && !config.cluster.executes()) throw new Conflict("OWNER_ROLE_REQUIRED");
+        if (config.cluster != null && config.cluster.ratis != null && ratisTaskAdmission == null) {
+            throw new Conflict("OWNER_WORKER_LEASE_REQUIRED");
+        }
+        if (!schedulingStarted) {
+            scheduler.scheduleWithFixedDelay(this::schedule, 0, config.pollMillis, TimeUnit.MILLISECONDS);
+            schedulingStarted = true;
+        }
+    }
     void bindOwnerWorkerLease(OwnerWorkerLease lease){ownerWorkerLease=Objects.requireNonNull(lease);}
+    void bindRatisWorkerLease(OwnerWorkerLease lease, RatisTaskAdmission admission,
+                              java.util.function.Predicate<String> startAllowed) {
+        bindOwnerWorkerLease(lease);
+        ratisWorkerStartAllowed = Objects.requireNonNull(startAllowed);
+        ratisTaskAdmission = Objects.requireNonNull(admission);
+    }
+
+    private boolean confirmRatisTask(Entry entry) {
+        RatisTaskAdmission admission = ratisTaskAdmission;
+        if (admission == null) return true;
+        var lease = ownerWorkerLease.launchGeneration();
+        if (lease != null) {
+            try {
+                admission.require(entry.config, lease);
+                if (ownerWorkerLease.permitsStart(lease)) return true;
+            } catch (ControlStore.Fenced | ControlStore.Expired | ControlStore.Unavailable unavailable) {
+                // Keep unstarted work pending until the node can confirm a new admission.
+            }
+        }
+        entry.problem = "CONTROL_STORE_UNAVAILABLE";
+        return false;
+    }
+
     void bindKafkaGrantIssuer(KafkaGrantIssuer issuer){kafkaGrantIssuer=Objects.requireNonNull(issuer);}
+
+    record KafkaGrantInput(String version, PipelineConfig pipeline) {}
+    record KafkaHistoryInitial(String version, String requestId, Map<String, KafkaHistoryEnrollments.FixedRoute> routes) {}
+
+    synchronized KafkaGrantInput kafkaGrantInput(String task, String projection) {
+        var entry = require(task);
+        var current = registry.tasks.get(task);
+        if (current.configurationVersion == null) {
+            throw new Conflict("KAFKA_PHYSICAL_CONFIGURATION_NOT_ACTIVE");
+        }
+        if (!entry.config.workerYaml.equals(projection)) {
+            throw new Conflict("KAFKA_PHYSICAL_WORKER_PROJECTION_CHANGED");
+        }
+        return new KafkaGrantInput(current.configurationVersion, entry.config.pipeline);
+    }
+
+    synchronized KafkaHistoryInitial kafkaHistoryInitial(String task) throws Exception {
+        var current = registry.tasks.get(task);
+        String version = current.configurationVersion, hash = current.configurationHash;
+        var activeRoutes = KafkaHistoryEnrollments.fixedRoutes(require(task).config.workerYaml);
+        Set<String> seen = new HashSet<>();
+        while (version != null && seen.add(version)) {
+            var stored = versions.read(task, version, hash);
+            if (!KafkaHistoryEnrollments.requested(stored.yaml)
+                    || !activeRoutes.equals(KafkaHistoryEnrollments.fixedRoutes(stored.yaml))) {
+                throw new Conflict("KAFKA_HISTORY_ORIGIN_AUTHORITY_CHANGED");
+            }
+            var metadata = stored.version;
+            if (metadata.parent == null && "CREATE".equals(metadata.action) && metadata.requestId != null) {
+                return new KafkaHistoryInitial(metadata.id, metadata.requestId, activeRoutes);
+            }
+            version = metadata.parent;
+            hash = metadata.parentHash;
+        }
+        throw new Conflict("KAFKA_HISTORY_ORIGIN_CREATE_REQUIRED");
+    }
 
     private KafkaPhysicalReceipt.Grant kafkaGrant(Entry entry)throws Exception{
         KafkaGrantIssuer issuer=kafkaGrantIssuer;
@@ -222,6 +325,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private OwnerWorkerLease managedWorkerLease(Entry entry){
+        if (config.cluster != null && config.cluster.ratis != null) return ownerWorkerLease;
         PipelineConfig pipeline=entry.config.pipeline;
         return pipeline!=null&&(pipeline.journal.managedWriter||pipeline.kafkaHistoryFromFirstSend)?ownerWorkerLease:null;
     }
@@ -361,7 +465,7 @@ public final class TaskService implements AutoCloseable {
     private static boolean uuid(String value){try{return value!=null&&UUID.fromString(value).toString().equals(value);}catch(IllegalArgumentException invalid){return false;}}
     SharedAccessStore sharedAccess(){if(sharedAccess==null)throw new Conflict("SHARED_ACCESS_REQUIRED");return sharedAccess;}
     synchronized String globalTaskIdentity(){return registry.globalTaskIdentity;}
-    synchronized String ownerDirectoryIdentity()throws Exception{
+    synchronized String ownerDirectoryIdentity()throws IOException{
         Path file=statePath.getParent().resolve("owner-directory-id");if(Files.isSymbolicLink(file))throw new IOException("OWNER_DIRECTORY_INVALID");String id;
         if(Files.exists(file))id=new String(PrivateFiles.read(file,64),StandardCharsets.US_ASCII).trim();
         else{if(registry.version==4)throw new IOException("OWNER_DIRECTORY_REQUIRED");id=UUID.randomUUID().toString();PrivateFiles.write(file,id.getBytes(StandardCharsets.US_ASCII));}
@@ -372,9 +476,95 @@ public final class TaskService implements AutoCloseable {
         if(registry.version==4&&(!identity.equals(registry.globalTaskIdentity)||!directory.equals(registry.ownerDirectoryIdentity)))throw new Conflict("GLOBAL_TASK_IDENTITY_CHANGED");
         if(registry.version<4&&!entries.isEmpty())throw new Conflict("GLOBAL_TASK_IMPORT_REQUIRED");Registry next=copy();next.version=4;next.globalTaskIdentity=identity;next.globalNodeId=config.cluster.nodeId;next.ownerDirectoryIdentity=directory;writeRegistry(next);
     }
+    @FunctionalInterface
+    interface StoppedTaskOperation<T> {
+        T apply(TaskDefinition definition) throws Exception;
+    }
+
+    <T> T withStoppedRatisTask(String id, AccessControl.Principal actor, StoppedTaskOperation<T> operation)
+            throws Exception {
+        Entry entry;
+        synchronized (this) {
+            requireRatisHandoffActor(id, actor);
+            entry = require(id);
+            Control state = registry.tasks.get(id);
+            if (!"STOPPED".equals(state.desired) || entry.worker != null
+                    || state.operations.stream().anyMatch(op -> "PENDING".equals(op.status))) {
+                throw new Conflict("HANDOFF_RECIPIENT_MUST_BE_STOPPED");
+            }
+            if (!entry.busy.compareAndSet(false, true)) throw new Conflict("TASK_BUSY");
+            entry.ratisHandoff = true;
+        }
+        try {
+            return operation.apply(entry.config);
+        } finally {
+            synchronized (this) {
+                entry.ratisHandoff = false;
+                entry.busy.set(false);
+            }
+        }
+    }
+
+    synchronized void requireRatisHandoffActor(String id, AccessControl.Principal actor) {
+        ensureOpen();
+        if (config.cluster == null || config.cluster.ratis == null) {
+            throw new NoSuchElementException("TASK_NOT_FOUND");
+        }
+        currentActor(actor);
+        if (actor == null || !actor.administers() || !actor.task(id) || !nodeAllowed(actor)) {
+            throw new SecurityException("FORBIDDEN");
+        }
+        require(id);
+    }
+
     boolean accessReady(){return sharedAccess==null||sharedAccess.ready();}
-    void checkAccessAuthority(){if(sharedAccess!=null)sharedAccess.accounts();}
+
+    void checkAccessAuthority() {
+        if (sharedAccess != null) sharedAccess.accounts();
+        if (ratisAccess != null) {
+            ratisAccess.accounts();
+            if (!ratisAccessPinned) {
+                try {
+                    PrivateFiles.write(statePath.getParent().resolve("ratis-managed-access"),
+                            config.cluster.id.getBytes(StandardCharsets.UTF_8));
+                    ratisAccessPinned = true;
+                } catch (IOException failure) {
+                    throw new ControlStore.Unavailable(failure);
+                }
+            }
+        }
+    }
+
+    void bindRatisManagedAccess(RatisManagedAccess authority) {
+        ratisAccess = Objects.requireNonNull(authority);
+    }
+
+    boolean ratisSetupRequired() {
+        return ratisAccess != null && ratisAccess.accounts() == null;
+    }
+
+    boolean ratisManagedAccess() {
+        return config.ratisManagedAccess();
+    }
+
+    void claimRatisAccess(String code, String id, String password) throws Exception {
+        ratisAccess.claim(code, id, password);
+    }
+
+    AccessControl.Principal authenticatePassword(String id, String password) {
+        return ratisAccess.authenticatePassword(id, password);
+    }
     private static ThreadFactory daemon(String name) { return r -> { Thread t=new Thread(r,name);t.setDaemon(true);return t; }; }
+    private static boolean validTaskLifecycle(Control state) {
+        if ("DELETED".equals(state.desired)) {
+            return state.archivedAt != null && state.archivedBy != null && state.deletedAt != null;
+        }
+        if (state.deletedAt != null) return false;
+        if ("ARCHIVED".equals(state.desired)) return state.archivedAt != null && state.archivedBy != null;
+        return state.desired != null && Set.of("STOPPED", "RUNNING", "PAUSED").contains(state.desired)
+                && state.archivedAt == null && state.archivedBy == null;
+    }
+
     private void load(Path path) {
         try {
             if (Files.isSymbolicLink(path) || !Files.isRegularFile(path)) throw new Conflict("CONFIG_NOT_REGULAR");
@@ -384,7 +574,7 @@ public final class TaskService implements AutoCloseable {
             Control state=registry.tasks.get(task.jobId);
             if (state==null) { state=new Control();state.desired=config.autoStart?"RUNNING":"STOPPED";registry.tasks.put(task.jobId,state); }
             if (state.fingerprint!=null && !state.fingerprint.equals(task.fingerprint())) throw new Conflict("CONFIG_IDENTITY_CHANGED");
-            if (!Arrays.asList("STOPPED","RUNNING","PAUSED").contains(state.desired) || state.operations==null || state.revision==null)
+            if (!validTaskLifecycle(state) || state.operations==null || state.revision==null)
                 throw new Conflict("CONTROL_STATE_INVALID");
             state.fingerprint=task.fingerprint();Path snapshot=workerDirectory.resolve(task.jobId+".yml");
             PrivateFiles.write(snapshot,task.workerYaml.getBytes(StandardCharsets.UTF_8));entries.put(task.jobId,new Entry(snapshot,path.toAbsolutePath().normalize(),task));
@@ -397,29 +587,47 @@ public final class TaskService implements AutoCloseable {
     }
     private void project(Entry entry){try{byte[] bytes=entry.config.workerYaml.getBytes(StandardCharsets.UTF_8);PrivateFiles.write(entry.configurationFile,bytes);Path snapshot=workerDirectory.resolve(entry.config.jobId+".yml");if(!snapshot.equals(entry.path))PrivateFiles.write(snapshot,bytes);entry.projectionPending=false;}catch(IOException failure){entry.projectionPending=true;}}
     private void loadManaged(String id,Control state,Path file){
-        try{if(state.configurationHash==null||!state.configurationHash.matches("[a-f0-9]{64}"))throw new IOException("CONFIG_VERSION_CORRUPT");ConfigurationVersions.Stored stored=versions.read(id,state.configurationVersion,state.configurationHash);TaskDefinition task=parseTask(stored.yaml);if(!id.equals(task.jobId)||state.fingerprint==null||!state.fingerprint.equals(task.fingerprint()))throw new Conflict("CONFIG_IDENTITY_CHANGED");if(!Arrays.asList("STOPPED","RUNNING","PAUSED").contains(state.desired)||state.operations==null||state.revision==null)throw new Conflict("CONTROL_STATE_INVALID");validateTask(task,null);Entry entry=new Entry(stored.document,file,task);entries.put(id,entry);project(entry);}catch(Exception failure){Map<String,String> row=new LinkedHashMap<>();row.put("file",file.getFileName().toString());row.put("code",safeCode(failure));invalid.add(row);}
+        try{if(state.configurationHash==null||!state.configurationHash.matches("[a-f0-9]{64}"))throw new IOException("CONFIG_VERSION_CORRUPT");ConfigurationVersions.Stored stored=versions.read(id,state.configurationVersion,state.configurationHash);TaskDefinition task=parseTask(stored.yaml);if(!id.equals(task.jobId)||state.fingerprint==null||!state.fingerprint.equals(task.fingerprint()))throw new Conflict("CONFIG_IDENTITY_CHANGED");if(!validTaskLifecycle(state)||state.operations==null||state.revision==null)throw new Conflict("CONTROL_STATE_INVALID");validateTask(task,null);Entry entry=new Entry(stored.document,file,task);entries.put(id,entry);project(entry);}catch(Exception failure){Map<String,String> row=new LinkedHashMap<>();row.put("file",file.getFileName().toString());row.put("code",safeCode(failure));invalid.add(row);}
     }
     private TaskDefinition parseTask(String yaml)throws Exception{
         return parseTask(yaml,Paths.get(config.tasksDirectory));
     }
     private TaskDefinition parseTask(String yaml,Path directory)throws Exception{
-        String expected=config.cluster!=null&&config.cluster.sharedTasks&&config.cluster.executes()?config.cluster.nodeId:null;
+        String expected=config.cluster != null && config.cluster.executes()
+                && (config.cluster.sharedTasks || config.cluster.ratis != null) ? config.cluster.nodeId : null;
         return parseTask(yaml,directory,expected);
     }
     private TaskDefinition parseTask(String yaml,Path directory,String expectedOwner)throws Exception{
-        try{TaskWorker.Jvm.environment(System.getenv(),yaml,config.protectedEnvironment,config.workerSecretReferences);}
+        try{TaskWorker.Jvm.environment(config.workerEnvironment(),yaml,config.protectedEnvironment,config.workerSecretReferences);}
         catch(IllegalArgumentException denied){
             String code=denied.getMessage();
             throw new Conflict(code!=null&&code.matches("WORKER_SECRET_[A-Z_]{1,50}")?code:"WORKER_ENVIRONMENT_DENIED");
         }
-        return TaskDefinition.parse(yaml,directory,Paths.get(config.dataDirectory),expectedOwner);
+        return TaskDefinition.parse(yaml,directory,Paths.get(config.dataDirectory),expectedOwner,config.workerEnvironment()::get);
     }
+    private boolean strictRatisKafka() {
+        return config.cluster != null && config.cluster.ratis != null && config.cluster.ratis.fixedKafkaRoutes;
+    }
+
     private void validateTask(TaskDefinition task,String replacing) throws Exception {
         task.validate();
-        if(task.pipeline!=null&&task.pipeline.kafkaHistoryFromFirstSend&&(config.cluster==null||!config.cluster.sharedTasks))
+        if (task.pipeline.journal.replicateLocalJournal && config.dataReplicaWorker == null) {
+            throw new Conflict("DATA_REPLICA_PROFILE_REQUIRED");
+        }
+        boolean ratisKafkaAuthority = config.cluster != null && config.cluster.ratis != null
+                && config.cluster.ratis.commandKey != null && config.kafkaPhysicalOwnershipEvidence;
+        if(task.pipeline!=null&&task.pipeline.kafkaHistoryFromFirstSend
+                && (config.cluster==null || !config.cluster.sharedTasks && !ratisKafkaAuthority))
             throw new Conflict("KAFKA_HISTORY_ORIGIN_MANAGED_GRANT_REQUIRED");
+        if (strictRatisKafka() && task.pipeline.targets.stream()
+                .anyMatch(target -> target.product == TargetProduct.KAFKA
+                        && (!task.pipeline.kafkaHistoryFromFirstSend || target.messaging.physicalTopic == null))) {
+            throw new Conflict("RATIS_FIXED_KAFKA_PROFILE_REQUIRED");
+        }
         if (!task.jobId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) throw new Conflict("TASK_ID_INVALID");
-        if (entries.size()>=config.maxTasks && replacing==null) throw new Conflict("TASK_LIMIT");
+        if (replacing == null && !deleted(task.jobId)
+                && entries.keySet().stream().filter(id -> !deleted(id)).count() >= config.maxTasks)
+            throw new Conflict("TASK_LIMIT");
         for (Entry entry:entries.values()) {
             TaskDefinition other=entry.config;
             if (other.jobId.equals(replacing)) continue;
@@ -478,7 +686,17 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{
         flushAudit();Map<String,Object> page=sharedAccess==null?audit.page(after,through,limit):sharedAccess.auditPage(after,through,limit);page.put("pendingOperations",registry.auditOutbox.size());page.put("problem",auditProblem);return page;
     }
-    private AccountDirectory.State accounts(){return sharedAccess!=null?sharedAccess.accounts():registry.accounts==null?configuredAccounts:registry.accounts;}
+    Map<String, Object> localAuditPage(long after, int limit) throws AuditStore.Unavailable {
+        return audit.page(after, 0, limit);
+    }
+    private AccountDirectory.State accounts() {
+        if (config.ratisManagedAccess()) {
+            if (ratisAccess == null) throw new ControlStore.Unavailable();
+            var current = ratisAccess.accounts();
+            return current == null ? configuredAccounts : current;
+        }
+        return sharedAccess != null ? sharedAccess.accounts() : registry.accounts == null ? configuredAccounts : registry.accounts;
+    }
     private void verifyAccessAnchor()throws Exception{
         Map<String,Object> anchor=audit.accessAnchor();AccountDirectory.State state=registry.accounts;long version=((Number)anchor.get("version")).longValue();
         if(state==null){if(version!=0)throw new IOException("ACCOUNT_STATE_REQUIRED");}
@@ -497,25 +715,89 @@ public final class TaskService implements AutoCloseable {
         AccountDirectory.current(state,actor);
         if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");
         Map<String,Object> view=AccountDirectory.view(state);
-        view.put("authority",sharedAccess==null?"LOCAL":"SHARED");
+        view.put("authority",sharedAccess==null&&ratisAccess==null?"LOCAL":"SHARED");
         return accountProfile(view);
     }
     private Map<String,Object> accountProfile(Map<String,Object> view){
-        if(config.oidc!=null)view.put("externalIdentityIssuer",config.oidc.issuer);
+        if (ratisAccess != null) {
+            view.put("passwordManagement",true);
+            view.put("oidcConfiguration",config.sessions.secureCookie && config.sessions.publicOrigin != null);
+        }
+        String issuer = externalIdentityIssuer();
+        if (issuer != null) view.put("externalIdentityIssuer",issuer);
         return view;
     }
+
+    RatisManagedAccess.Provider ratisProvider() {
+        return ratisAccess == null ? null : ratisAccess.provider();
+    }
+
+    Map<String,Object> configureRatisProvider(com.fasterxml.jackson.databind.JsonNode body,String request,
+                                              AccessControl.Principal actor) throws Exception {
+        if (ratisAccess == null) throw new Conflict("RATIS_MANAGED_ACCESS_REQUIRED");
+        return withOidcRoutes(ratisAccess.configureProvider(body,request,actor,config.sessions));
+    }
+
+    Map<String,Object> ratisProviderView() {
+        return withOidcRoutes(RatisManagedAccess.providerView(ratisProvider()));
+    }
+
+    private Map<String,Object> withOidcRoutes(Map<String,Object> view) {
+        if (config.sessions.publicOrigin != null) {
+            view.put("callbackUrl",config.sessions.publicOrigin + OidcBrowserLogin.CALLBACK);
+            view.put("backChannelLogoutUrl",config.sessions.publicOrigin + OidcBrowserLogin.BACK_CHANNEL_LOGOUT);
+        }
+        return view;
+    }
+
+    private String externalIdentityIssuer() {
+        if (config.oidc != null) return config.oidc.issuer;
+        var provider = ratisProvider();
+        return provider != null && provider.enabled() ? provider.settings().issuer : null;
+    }
+
     synchronized Map<String,Object> mutateAccounts(String action,String id,com.fasterxml.jackson.databind.JsonNode body,String request,AccessControl.Principal actor)throws Exception{
-        if(("EXTERNAL_BIND".equals(action)||"EXTERNAL_REVOKE".equals(action))&&sharedAccess==null)
+        if(("EXTERNAL_BIND".equals(action)||"EXTERNAL_REVOKE".equals(action))&&sharedAccess==null&&ratisAccess==null)
             throw new Conflict("SHARED_ACCESS_REQUIRED");
-        if("EXTERNAL_BIND".equals(action)&&(config.oidc==null||!config.oidc.issuer.equals(body.path("issuer").textValue())))
-            throw new IllegalArgumentException("ACCOUNT_EXTERNAL_ISSUER_UNTRUSTED");
-        flushAudit();if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor);
+        if ("EXTERNAL_BIND".equals(action)) {
+            String issuer = externalIdentityIssuer();
+            if (issuer == null || !issuer.equals(body.path("issuer").textValue())) {
+                throw new IllegalArgumentException("ACCOUNT_EXTERNAL_ISSUER_UNTRUSTED");
+            }
+        }
+        flushAudit();
+        if (ratisAccess != null) return accountProfile(ratisAccess.mutate(action,id,body,request,actor));
+        if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor);
         if(!change.replayed){Registry next=copy();next.version=2;next.accounts=change.state;next.auditOutbox.add(change.audit);persist(next);flushAudit();verifyAccessAnchor();}
         Map<String,Object> result=AccountDirectory.view(accounts());result.put("replayed",change.replayed);result.put("subjectId",change.userId);return result;
     }
     public static void recoverAccess(PlatformConfig config,String id)throws Exception{
+        if (config.ratisManagedAccess()) throw new Conflict("RATIS_SHARED_ACCOUNT_RECOVERY_REQUIRED");
         try(TaskService service=new TaskService(config,new TaskBackend.Database(),TaskWorker.Jvm::new,false)){service.recoverAccount(id);}
     }
+    public static void recoverRatisAccess(PlatformConfig config, String id, String code, String password) throws Exception {
+        if (!config.ratisManagedAccess() || config.cluster.ratis.recoveryCodeSha256 == null
+                || !Files.isRegularFile(Path.of(config.dataDirectory).resolve("ratis-managed-access"), LinkOption.NOFOLLOW_LINKS)) {
+            throw new Conflict("RATIS_SHARED_ACCOUNT_RECOVERY_REQUIRED");
+        }
+        try (TaskService local = new TaskService(config,new TaskBackend.Database(),TaskWorker.Jvm::new,false);
+             RatisNodeDirectory nodes = new RatisNodeDirectory(config.cluster, Path.of(config.dataDirectory));
+             RatisTaskCommands commands = new RatisTaskCommands(local, nodes, () -> { throw new ControlStore.Fenced(); },
+                     config.cluster, local.ownerDirectoryIdentity())) {
+            var authority = new RatisManagedAccess(nodes.controlStore(), commands, config.cluster);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (true) {
+                try {
+                    authority.recover(code,id,password);
+                    return;
+                } catch (ControlStore.Unavailable unavailable) {
+                    if (System.nanoTime() >= deadline) throw unavailable;
+                    Thread.sleep(150);
+                }
+            }
+        }
+    }
+
     private synchronized void recoverAccount(String id)throws Exception{
         AccountDirectory.User seed=configuredAccounts.users.get(id);if(seed==null||seed.role!=PlatformConfig.Role.ADMIN)throw new IllegalArgumentException("ACCOUNT_RECOVERY_ADMIN_REQUIRED");
         if(sharedAccess!=null){sharedAccess.recover(id,seed);return;}
@@ -586,7 +868,7 @@ public final class TaskService implements AutoCloseable {
         ensureOpen();TaskRequest request=supplied.snapshot();Receipt receipt=registry.requests.get(request.requestId);if(receipt==null)return null;
         String signature=ownerReceiptSignature(request);
         if(!Objects.equals(signature,receipt.signature)||!Objects.equals(request.taskId,receipt.taskId)||!Objects.equals(actorId,receipt.actorId)||!Objects.equals(actorRole,receipt.actorRole))throw new Conflict("OWNER_RECEIPT_MISMATCH");
-        require(request.taskId);
+        if (!TaskRequest.DELETE_ARCHIVED_TASK.equals(request.action) || !deleted(request.taskId)) require(request.taskId);
         return ownerOutcome(request.taskId,request.requestId,request.kind);
     }
     static String ownerReceiptSignature(TaskRequest request)throws Exception{
@@ -610,18 +892,44 @@ public final class TaskService implements AutoCloseable {
                 operation.code==null?"LOCAL_OPERATION_ACCEPTED":operation.code,operation.kafkaReview);
         return new OwnerReceipt("UNKNOWN","OWNER_OPERATION_EVIDENCE_REQUIRED");
     }
+
+    synchronized Map<String, Object> ownerFailureSummary(String task, String request) {
+        require(task);
+        for (var operation : registry.tasks.get(task).operations) {
+            if (!request.equals(operation.id) || !"FAILURE_REVIEW".equals(operation.action)
+                    || !"SUCCEEDED".equals(operation.status)) continue;
+            var summary = new LinkedHashMap<>(operation.result);
+            summary.remove("code");
+            summary.remove("checkpointObservation");
+            summary.remove("checkpointProblem");
+            if (operation.failureEvidenceId != null && operation.failureEvidenceId.equals(summary.get("id"))
+                    && task.equals(summary.get("taskId")) && summary.get("hash") instanceof String hash
+                    && hash.matches("[a-f0-9]{64}")) return summary;
+        }
+        throw new Conflict("FAILURE_EVIDENCE_NOT_FOUND");
+    }
     public synchronized Map<String,Object> create(String yaml,String request) throws Exception {
         return create(yaml,request,null);
     }
     synchronized Map<String,Object> create(String yaml,String request,AccessControl.Principal actor) throws Exception {
+        return createWithReservation(yaml, request, actor, null);
+    }
+    synchronized Map<String,Object> createWithReservation(String yaml, String request, AccessControl.Principal actor,
+                                                           java.util.function.Consumer<TaskDefinition> reserve) throws Exception {
         if(config.cluster!=null&&!config.cluster.executes())throw new Conflict("OWNER_ROLE_REQUIRED");
         currentActor(actor);
         ensureOpen();requestId(request);
         String signature=digest("CREATE\n"+yaml);Receipt previous=replay(request,signature,actor);
         if(previous!=null&&entries.containsKey(previous.taskId))return view(previous.taskId);
-        TaskDefinition task=parseTask(yaml);validateTask(task,null);
+        TaskDefinition task=parseTask(yaml);
+        if (deleted(task.jobId)) throw new Conflict("TASK_EXISTS");
+        validateTask(task,null);
         Path path=Paths.get(config.tasksDirectory).resolve(task.jobId+".yml").toAbsolutePath();
         if(Files.exists(path))throw new Conflict("CONFIG_FILE_EXISTS");
+        if (reserve != null) {
+            if (task.workerYaml.getBytes(StandardCharsets.UTF_8).length > 1024 * 1024) throw new IllegalArgumentException("CONFIG_TOO_LARGE");
+            reserve.accept(task);
+        }
         Control state=new Control();state.fingerprint=task.fingerprint();if(actor!=null){state.createdBy=actor.id;state.createdRole=actor.role.name();state.createdAt=Instant.now().toString();}
         Registry next=copy();next.tasks.put(task.jobId,state);receipt(next,request,task.jobId,signature,actor);
         ConfigurationVersions.Stored stored=versions.create(task.jobId,task.workerYaml,"CREATE",request,actor,null,null);state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=path.getFileName().toString();
@@ -643,12 +951,47 @@ public final class TaskService implements AutoCloseable {
                 throw new Conflict("PLACEMENT_LOCAL_CONFIGURATION_PRESENT");
         }
         AutomaticPlacement.requireWorker(candidate.pipeline,TaskWorker.Jvm.environment(
-                System.getenv(),request.yaml,config.protectedEnvironment,config.workerSecretReferences));
+                config.workerEnvironment(),request.yaml,config.protectedEnvironment,config.workerSecretReferences));
         AutomaticPlacement.probeJournal(candidate.pipeline);
         return AutomaticPlacement.receipt(request);
     }
     private com.fasterxml.jackson.databind.JsonNode document(TaskDefinition task)throws Exception{return new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).readTree(task.workerYaml);}
     synchronized Map<String,Object> configuration(String id)throws Exception{Entry entry=require(id);Control state=registry.tasks.get(id);Map<String,Object> result=new LinkedHashMap<>();result.put("revision",state.revision);result.put("configurationVersion",state.configurationVersion);result.put("config",documents.redact(document(entry.config),id,state.revision));return result;}
+    Map<String, Object> backupRatisNode(String directory, long appliedIndex, TaskRequest request) throws IOException {
+        return request.nodeRecoveryRecipient == null
+                ? RatisNodeRecoveryBundle.create(config, directory, appliedIndex, request.backupKey)
+                : RatisNodeRecoveryBundle.createForRecipient(config, directory, appliedIndex, request.nodeRecoveryRecipient);
+    }
+
+    Map<String, String> workerEnvironment() {
+        return config.workerEnvironment();
+    }
+
+    void requireIndependentBackupKey(String backupKey) {
+        if (backupKey.equals(config.cluster.ratis.commandKey)) {
+            throw new IllegalArgumentException("RATIS_RECOVERY_BACKUP_KEY_REUSED");
+        }
+    }
+
+    synchronized Map<String, Object> backupConfiguration(String id, String revision, String key,
+                                                         AccessControl.Principal actor) throws Exception {
+        ensureOpen();
+        currentActor(actor);
+        if (!actor.administers() || !actor.task(id)) throw new SecurityException("FORBIDDEN");
+        Entry entry = require(id);
+        if (!registry.tasks.get(id).revision.equals(revision)) throw new Conflict("REVISION_CHANGED");
+        var backup = TaskConfigurationBackup.create(id, entry.config.workerYaml, key);
+        var event = new AuditStore.Event();
+        event.kind = "CONFIGURATION_BACKUP";
+        event.action = "EXPORT_TASK_CONFIGURATION";
+        event.taskId = id;
+        event.actorId = actor.id;
+        event.actorRole = actor.role.name();
+        event.status = "RESPONSE_PREPARED";
+        appendAudit(event);
+        return backup;
+    }
+
     private TaskDefinition candidate(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision)throws Exception{
         Entry entry=require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");com.fasterxml.jackson.databind.JsonNode restored=documents.restore(supplied,document(entry.config),id,revision);String yaml=new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).writeValueAsString(restored);TaskDefinition candidate=parseTask(yaml);if(!id.equals(candidate.jobId))throw new Conflict("CONFIG_TASK_ID_CHANGED");validateTask(candidate,id);return candidate;
     }
@@ -660,10 +1003,28 @@ public final class TaskService implements AutoCloseable {
     }
     private Map<String,Object> commitConfiguration(String id,TaskDefinition candidate,String revision,String request,String signature,AccessControl.Principal actor,String action)throws Exception{
         Entry entry=require(id);Control current=registry.tasks.get(id);if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");if(current.operations.stream().anyMatch(o->"PENDING".equals(o.status)))throw new Conflict("OPERATION_PENDING");if("RUNNING".equals(current.desired)||entry.worker!=null&&entry.worker.alive())throw new Conflict("CONFIG_STOP_REQUIRED");Map<String,Object> differences=comparison(entry,candidate);if(Boolean.TRUE.equals(differences.get("migrationRequired")))throw new Conflict("CONFIG_MIGRATION_REQUIRED");if(!entry.busy.compareAndSet(false,true))throw new Conflict("TASK_BUSY");
-        try{if(current.configurationVersion!=null)versions.read(id,current.configurationVersion,current.configurationHash);stop(entry);entry.config.closeLocalJournal();String parent=current.configurationVersion,parentHash=current.configurationHash;if(parent==null){ConfigurationVersions.Stored baseline=versions.create(id,entry.config.workerYaml,"IMPORT_BASELINE",null,null,null,null);parent=baseline.version.id;parentHash=baseline.hash;}
+        try{
+            if (strictRatisKafka()) {
+                KafkaHistoryEnrollments.requireUnchangedRoutes(entry.config.workerYaml, candidate.workerYaml);
+                if (!noticeReservations(entry.config).equals(noticeReservations(candidate))) {
+                    throw new Conflict("KAFKA_NOTICE_RESERVATION_CREATE_ONLY");
+                }
+            }
+            if(current.configurationVersion!=null)versions.read(id,current.configurationVersion,current.configurationHash);stop(entry);entry.config.closeLocalJournal();String parent=current.configurationVersion,parentHash=current.configurationHash;if(parent==null){ConfigurationVersions.Stored baseline=versions.create(id,entry.config.workerYaml,"IMPORT_BASELINE",null,null,null,null);parent=baseline.version.id;parentHash=baseline.hash;}
             ConfigurationVersions.Stored stored=versions.create(id,candidate.workerYaml,action,request,actor,parent,parentHash);Registry next=copy();Control state=next.tasks.get(id);state.revision=UUID.randomUUID().toString();state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=entry.configurationFile.getFileName().toString();Operation op=new Operation();op.id=request;op.action=action;op.status="SUCCEEDED";op.code="CONFIG_UPDATED";op.finishedAt=Instant.now().toString();op.result=differences;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);while(state.operations.size()>40)state.operations.remove(0);receipt(next,request,id,signature,actor);persist(next);Entry replacement=new Entry(stored.document,entry.configurationFile,candidate);replacement.database=entry.database;replacement.observedAt=entry.observedAt;replacement.statusAvailable=entry.statusAvailable;replacement.problem=entry.problem;entries.put(id,replacement);project(replacement);return view(id);
         }finally{if(entries.get(id)==entry)entry.busy.set(false);}
     }
+    private static Map<String, KafkaNoticePlanning.TopicReservation> noticeReservations(TaskDefinition task) {
+        Map<String, KafkaNoticePlanning.TopicReservation> reservations = new TreeMap<>();
+        for (var target : task.pipeline.targets) {
+            if (target.product != TargetProduct.KAFKA || target.messaging.recoveryNotice == null) continue;
+            var notice = target.messaging.recoveryNotice;
+            reservations.put(target.id, new KafkaNoticePlanning.TopicReservation(notice.reservationId, task.jobId,
+                    target.id, notice.controlTopic, notice.clusterSha256, notice.topicId));
+        }
+        return reservations;
+    }
+
     private String reference(String id,Control state,ConfigurationVersions.Stored stored){return stored.version.id+"."+documents.signature("history\n"+id+"\n"+state.configurationVersion+"\n"+stored.version.id+"\n"+stored.hash);}
     private ConfigurationVersions.Stored resolveReference(String id,Control state,String reference)throws Exception{
         if(reference==null||reference.length()!=101||reference.charAt(36)!='.')throw new Conflict("CONFIG_HISTORY_CHANGED");ConfigurationVersions.Stored stored=versions.read(id,reference.substring(0,36),null);String expected=reference(id,state,stored);if(!MessageDigest.isEqual(reference.getBytes(StandardCharsets.US_ASCII),expected.getBytes(StandardCharsets.US_ASCII)))throw new Conflict("CONFIG_HISTORY_CHANGED");return stored;
@@ -800,7 +1161,9 @@ public final class TaskService implements AutoCloseable {
         boolean kafkaReview=TaskRequest.KAFKA_REVIEW_ACTION.equals(action);
         if(kafkaReview){
             if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");
-            if(config.cluster==null||!config.cluster.sharedTasks)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
+            boolean routedByRatis = config.cluster != null && config.cluster.ratis != null
+                    && config.cluster.ratis.commandKey != null && ownerRequests.contains(request);
+            if(config.cluster==null||!config.cluster.sharedTasks&&!routedByRatis)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
             if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");
             TaskRequest.validateKafkaScope(revision,subscription,errorCount);
         }
@@ -816,14 +1179,23 @@ public final class TaskService implements AutoCloseable {
         if(repairing){if(repair==null)throw new IllegalArgumentException("REPAIR_OPTIONS_REQUIRED");repair=Model.JSON.readValue(Model.JSON.writeValueAsBytes(repair),RepairRequest.class);repair.validate("REPAIR_EXECUTE".equals(action));}
         else if(repair!=null)throw new IllegalArgumentException("REPAIR_ACTION_REQUIRED");
         boolean validating=Arrays.asList("VALIDATE","VALIDATE_RETRY").contains(action);
-        if(!correcting&&!compensating&&!kafkaReview&&!mysqlDdl&&!postgresTruncate&&!oracleColumn&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        if(!TaskRequest.archivalAction(action)&&!correcting&&!compensating&&!kafkaReview&&!mysqlDdl&&!postgresTruncate&&!oracleColumn&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
         if("VALIDATE_CANCEL".equals(action)&&(actor==null||!actor.administers()||!actor.task(id)))throw new SecurityException("FORBIDDEN");
         if(validating){if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");if(validation==null)throw new IllegalArgumentException("VALIDATION_OPTIONS_REQUIRED");validation=Model.JSON.readValue(Model.JSON.writeValueAsBytes(validation),ValidationRequest.class);validation.validate("VALIDATE_RETRY".equals(action));}
         else if(validation!=null)throw new IllegalArgumentException("VALIDATION_ACTION_REQUIRED");
         String signature=actionSignature(id,action,revision,errorCount,subscription,validation,repair,commit,skip,gap,compensation,correction,captureDigest,captureExclusion);
-        if(replay(request,signature,actor)!=null)return view(id);
-        Entry e=require(id);Control current=registry.tasks.get(id);
+        if (replay(request, signature, actor) != null) {
+            if (TaskRequest.DELETE_ARCHIVED_TASK.equals(action) && deleted(id)) return deletedTaskView(id);
+            return view(id);
+        }
+        Entry e=require(id);
+        if (e.ratisHandoff) throw new Conflict("TASK_BUSY");
+        Control current=registry.tasks.get(id);
         if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");
+        if (TaskRequest.archivalAction(action)) {
+            return updateArchival(id, action, request, signature, actor, e, current);
+        }
+        if ("ARCHIVED".equals(current.desired)) throw new Conflict("TASK_ARCHIVED");
         if("GAP_VERIFY_CANCEL".equals(action)){
             Registry next=copy();Control state=next.tasks.get(id);Operation pending=state.operations.stream().filter(o->"PENDING".equals(o.status)&&o.gap!=null).findFirst().orElseThrow(()->new Conflict("GAP_VERIFICATION_NOT_RUNNING"));if(pending.cancelRequested)throw new Conflict("GAP_VERIFICATION_CANCEL_ALREADY_REQUESTED");pending.cancelRequested=true;state.revision=UUID.randomUUID().toString();
             Operation cancel=new Operation();cancel.id=request;cancel.action=action;cancel.status="SUCCEEDED";cancel.code="GAP_VERIFICATION_CANCEL_REQUESTED";cancel.finishedAt=Instant.now().toString();cancel.actorId=actor.id;cancel.actorRole=actor.role.name();cancel.result.put("subjectId",pending.gapPlanId);state.operations.add(cancel);receipt(next,request,id,signature,actor);persist(next);Thread thread=operationThreads.get(id);if(thread!=null)thread.interrupt();return view(id);
@@ -896,9 +1268,70 @@ public final class TaskService implements AutoCloseable {
         if(Arrays.asList("START","RESUME","RESUME_TARGET").contains(action)){e.exits=0;e.retryAt=0;}
         return view(id);
     }
+    private Map<String,Object> updateArchival(String id, String action, String request, String signature,
+                                              AccessControl.Principal actor, Entry entry, Control current) throws Exception {
+        if (actor == null || !actor.administers() || !actor.task(id) || !nodeAllowed(actor)) {
+            throw new SecurityException("FORBIDDEN");
+        }
+        boolean archive = TaskRequest.ARCHIVE_TASK.equals(action);
+        boolean delete = TaskRequest.DELETE_ARCHIVED_TASK.equals(action);
+        if (archive && (!"STOPPED".equals(current.desired) || entry.worker != null)) {
+            throw new Conflict("TASK_ARCHIVE_STOP_REQUIRED");
+        }
+        if (!archive && !"ARCHIVED".equals(current.desired)) throw new Conflict("TASK_NOT_ARCHIVED");
+        if (current.operations.stream().anyMatch(op -> "PENDING".equals(op.status))) {
+            throw new Conflict("OPERATION_PENDING");
+        }
+
+        Registry next = copy();
+        Control state = next.tasks.get(id);
+        String time = Instant.now().toString();
+        state.revision = UUID.randomUUID().toString();
+        if (archive) {
+            state.desired = "ARCHIVED";
+            state.archivedAt = time;
+            state.archivedBy = actor.id;
+        } else if (delete) {
+            state.desired = "DELETED";
+            state.deletedAt = time;
+        } else {
+            state.desired = "STOPPED";
+            state.archivedAt = null;
+            state.archivedBy = null;
+        }
+
+        Operation op = new Operation();
+        op.id = request;
+        op.action = action;
+        op.status = "SUCCEEDED";
+        op.code = switch (action) {
+            case TaskRequest.ARCHIVE_TASK -> "TASK_ARCHIVED";
+            case TaskRequest.DELETE_ARCHIVED_TASK -> "TASK_DELETED";
+            default -> "TASK_ARCHIVE_RESTORED";
+        };
+        op.finishedAt = time;
+        op.actorId = actor.id;
+        op.actorRole = actor.role.name();
+        state.operations.add(op);
+        while (state.operations.size() > 40) state.operations.remove(0);
+        receipt(next, request, id, signature, actor);
+        persist(next);
+        return delete ? deletedTaskView(id) : view(id);
+    }
+
+    private boolean deleted(String id) {
+        Control state = registry.tasks.get(id);
+        return state != null && "DELETED".equals(state.desired);
+    }
+
+    private Map<String,Object> deletedTaskView(String id) {
+        Control state = registry.tasks.get(id);
+        return Map.of("id", id, "revision", state.revision, "desired", state.desired, "deletedAt", state.deletedAt);
+    }
+
     private void schedule() {
         List<Map.Entry<String,Entry>> tasks;
-        synchronized(this){if(closed)return;try{flushAudit();}catch(AuditStore.Unavailable ignored){}tasks=new ArrayList<>(entries.entrySet());}
+        synchronized(this){if(closed)return;try{flushAudit();}catch(AuditStore.Unavailable ignored){}tasks=entries.entrySet().stream().filter(task->!deleted(task.getKey())).toList();}
         for(Map.Entry<String,Entry> task:tasks)if(task.getValue().busy.compareAndSet(false,true)) {
             try {
                 boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MYSQL_DDL_APPLY,TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.KAFKA_REVIEW_ACTION).contains(o.action));}
@@ -911,7 +1344,7 @@ public final class TaskService implements AutoCloseable {
     }
     private void reconcile(String id,Entry entry) throws Exception {
         // Paused/status/CLI access must not repeatedly replace H2 AUTO_SERVER endpoints.
-        synchronized(this){if(closed)return;}
+        synchronized(this){if(closed||deleted(id))return;}
         entry.config.holdExistingLocalJournal();
         if(entry.projectionPending)project(entry);
         Operation pending;String desired;
@@ -922,16 +1355,20 @@ public final class TaskService implements AutoCloseable {
             boolean cancellableRecovery=TaskRequest.cancellableRecovery(pending.action);
             boolean recoveryCancelled=false;
             AtomicBoolean cancellation=new AtomicBoolean();
-            if(cancellableRecovery){
-                synchronized(this){
-                    if(closed)return;
-                    recoveryCancelled=registry.tasks.get(id).operations.stream()
-                            .anyMatch(op->pending.id.equals(op.id)&&op.cancelRequested);
-                    if(recoveryCancelled&&System.currentTimeMillis()<entry.recoveryReceiptRetryAt)return;
-                    recoveryCancellations.put(id,cancellation);
-                }
-            }
             try {
+                if (!"STOP".equals(pending.action) && ratisTaskAdmission != null) {
+                    if (!ownerWorkerLease.permitsStart()) return;
+                    if (!"CHECK".equals(pending.action) && !confirmRatisTask(entry)) return;
+                }
+                if(cancellableRecovery){
+                    synchronized(this){
+                        if(closed)return;
+                        recoveryCancelled=registry.tasks.get(id).operations.stream()
+                                .anyMatch(op->pending.id.equals(op.id)&&op.cancelRequested);
+                        if(recoveryCancelled&&System.currentTimeMillis()<entry.recoveryReceiptRetryAt)return;
+                        recoveryCancellations.put(id,cancellation);
+                    }
+                }
                 if(recoveryCancelled){
                     result="COMPENSATION_PLAN".equals(pending.action)?null:backend.recoveryReceipt(entry.config,
                             failureEvidenceDirectory(id),failureEvidenceScope(id),pending);
@@ -1109,6 +1546,23 @@ public final class TaskService implements AutoCloseable {
             }}
             if(entry.worker==null&&entry.exits<5&&System.currentTimeMillis()>=entry.retryAt
                     &&(workerLease==null||workerLease.permitsStart())) {
+                if (ratisTaskAdmission != null) {
+                    try {
+                        if (!confirmRatisTask(entry) || !ratisWorkerStartAllowed.test(id)) {
+                            entry.workerState = "QUEUED";
+                            return;
+                        }
+                    } catch (ControlStore.Unavailable unavailable) {
+                        entry.workerState = "QUEUED";
+                        entry.problem = unavailable.getMessage();
+                        return;
+                    } catch (Conflict denied) {
+                        entry.workerState = "QUEUED";
+                        entry.problem = denied.getMessage();
+                        entry.retryAt = System.currentTimeMillis() + 5000;
+                        return;
+                    }
+                }
                 try {synchronized(this){if(!closed&&!ownerStartBlocks.contains(id)&&!retiredOwners.contains(id)&&(registry.tasks.get(id).recipientImport==null||registry.tasks.get(id).recipientStart!=null)&&"RUNNING".equals(registry.tasks.get(id).desired))synchronized(entry){
                     if(slots.tryAcquire()){
                         entry.permit=true;
@@ -1129,6 +1583,7 @@ public final class TaskService implements AutoCloseable {
                 }}}
                 catch(Exception e){entry.exits++;entry.retryAt=System.currentTimeMillis()+5000;entry.problem=safeCode(e);}
             }
+            if (entry.worker == null && "RATIS_TASK_OWNER_MISMATCH".equals(entry.problem)) return;
             if(entry.worker==null){synchronized(this){entry.workerState=ownerStartBlocks.contains(id)?"OWNER_COMMAND_PENDING":entry.exits>=5?"CRASH_LOOP":System.currentTimeMillis()<entry.retryAt?"BACKOFF":"QUEUED";}}
         }
         try {
@@ -1183,6 +1638,14 @@ public final class TaskService implements AutoCloseable {
                 for(String key:Arrays.asList("table","copiedRows","done"))safe.put(key,row.get(key));rows.add(safe);
             }out.put("tables",rows);
         }
+        if(config.pipeline!=null&&db.get("snapshotAcknowledgments") instanceof Map<?,?> observed){
+            Map<String,Long> counts=new LinkedHashMap<>();
+            for(io.github.rivomesh.PipelineConfig.Target target:config.pipeline.targets){
+                Object count=observed.get(target.id);
+                if(count instanceof Long value&&value>=0)counts.put(target.id,value);
+            }
+            out.put("snapshotAcknowledgments",counts);
+        }
         if(db.containsKey("subscriptions"))out.put("subscriptions",Model.JSON.valueToTree(db.get("subscriptions")));
         if(!db.isEmpty()&&!out.containsKey("sourcePosition")) {
             Map<String,String> payload=new LinkedHashMap<>();
@@ -1193,24 +1656,32 @@ public final class TaskService implements AutoCloseable {
     synchronized List<ControlStore.Task> nodeObservations(){
         List<ControlStore.Task> result=new ArrayList<>();
         for(Map.Entry<String,Entry> item:entries.entrySet()){
+            if(deleted(item.getKey()))continue;
             Control control=registry.tasks.get(item.getKey());ControlStore.Task task=new ControlStore.Task();task.id=item.getKey();task.revision=control.revision;task.desired=control.desired;task.workerState=item.getValue().workerState;task.observedAt=item.getValue().observedAt;result.add(task);
         }return result;
     }
     public synchronized Map<String,Object> list() {return list(null);}
     synchronized Map<String,Object> list(AccessControl.Principal actor) {
         Map<String,Object> result=new LinkedHashMap<>();List<Map<String,Object>> tasks=new ArrayList<>();
-        for(String id:entries.keySet())if(nodeAllowed(actor)&&(actor==null||actor.task(id)))tasks.add(view(id));result.put("tasks",tasks);result.put("invalidConfigs",actor!=null&&(actor.scoped()||!nodeAllowed(actor))?Collections.emptyList():new ArrayList<>(invalid));return result;
+        for(String id:entries.keySet())if(!deleted(id)&&nodeAllowed(actor)&&(actor==null||actor.task(id)))tasks.add(view(id));result.put("tasks",tasks);result.put("invalidConfigs",actor!=null&&(actor.scoped()||!nodeAllowed(actor))?Collections.emptyList():new ArrayList<>(invalid));return result;
     }
     public synchronized Map<String,Object> view(String id) {
         Entry e=require(id);Control c=registry.tasks.get(id);Map<String,Object> row=new LinkedHashMap<>();
         row.put("id",id);row.put("revision",c.revision);row.put("configurationVersion",c.configurationVersion);row.put("configurationProjectionPending",e.projectionPending);row.put("desired",c.desired);row.put("workerState",e.workerState);
         if(c.createdBy!=null){row.put("createdBy",c.createdBy);row.put("createdRole",c.createdRole);row.put("createdAt",c.createdAt);}
-        row.put("sourceDatabase",e.config.databases());row.put("sourceCluster",e.config.source.clusterId);row.put("formatVersion",e.config.pipeline==null?2:3);
+        if (c.archivedAt != null) {
+            row.put("archivedAt", c.archivedAt);
+            row.put("archivedBy", c.archivedBy);
+        }
+        row.put("sourceDatabase",e.config.databases());row.put("sourceCluster",e.config.source.clusterId);row.put("formatVersion",PipelineConfig.FORMAT_VERSION);
         row.put("targetSchema",e.config.target.schema);row.put("targetType",e.config.target.type);row.put("status",e.database);row.put("observedAt",e.observedAt);row.put("problem",e.problem);
         if(e.config.pipeline!=null){row.put("targetCount",e.config.pipeline.targets.size());row.put("destinations",e.config.destinations((String)e.database.get("generation")));}
         row.put("statusAvailable",e.statusAvailable);
         if(e.config.pipeline!=null)
             row.put("captureLeaseState",e.statusAvailable?e.database.getOrDefault("captureLeaseState","UNKNOWN"):"UNKNOWN");
+        if (ratisTaskAdmission != null && e.config.pipeline.journal.splitStoreHandoff) {
+            row.put("ratisHandoff", true);
+        }
         row.put("sourceType",e.config.sourceType());
         // Copy operation views: serialization must never race a later request mutating controller state.
         com.fasterxml.jackson.databind.node.ArrayNode operations=Model.JSON.valueToTree(c.operations);
@@ -1223,7 +1694,7 @@ public final class TaskService implements AutoCloseable {
         }
         row.put("operations",operations);return row;
     }
-    private Entry require(String id){Entry e=entries.get(id);if(e==null)throw new NoSuchElementException("TASK_NOT_FOUND");return e;}
+    private Entry require(String id){Entry e=entries.get(id);if(e==null||deleted(id))throw new NoSuchElementException("TASK_NOT_FOUND");return e;}
     Map<String,Object> handoffProbe(TaskRequest request,AccessControl.Principal actor)throws Exception{
         Map<String,Object> originalEvidence=null;
         SharedHandoffEvidence.ReceiptPlan closedReceipts=null;
@@ -1578,7 +2049,8 @@ public final class TaskService implements AutoCloseable {
         if(Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS))return "PRESENT";
         return Files.notExists(directory,LinkOption.NOFOLLOW_LINKS)?"ABSENT":"UNKNOWN";
     }
-    synchronized Map<String,Object> workerDiagnostics(String id,String cursor,int limit,String subscription,AccessControl.Principal actor)throws Exception{
+    synchronized Map<String,Object> workerDiagnostics(TaskRequest request,AccessControl.Principal actor)throws Exception{
+        String id=request.taskId,subscription=request.subscriptionId;
         ensureOpen();
         currentActor(actor);
         if(!actor.administers())throw new SecurityException("FORBIDDEN");
@@ -1588,7 +2060,8 @@ public final class TaskService implements AutoCloseable {
                 ||entry.config.pipeline.targets.stream().noneMatch(target->subscription.equals(target.id))))
             throw new Conflict("DIAGNOSTICS_TARGET_UNKNOWN");
         if(!diagnosticReads.take(System.nanoTime()))throw new Conflict("DIAGNOSTICS_RATE_LIMITED");
-        Map<String,Object> result=WorkerDiagnostics.page(logDirectory.resolve(id+".log"),cursor,limit,subscription);
+        Map<String,Object> result=WorkerDiagnostics.page(logDirectory.resolve(id+".log"),request.cursor,
+                request.limit,subscription,request.diagnosticCategory,request.diagnosticSince);
         result.put("ownerNodeId",nodeId());
         return result;
     }
@@ -1927,19 +2400,31 @@ public final class TaskService implements AutoCloseable {
         return result;
     }
 
-    private Entry kafkaNoticeTask(TaskRequest request,AccessControl.Principal actor){
+    synchronized TaskDefinition kafkaNoticeConfiguration(TaskRequest request, AccessControl.Principal actor) throws IOException {
+        return kafkaNoticeTask(request, actor).config;
+    }
+
+    private Entry kafkaNoticeTask(TaskRequest request,AccessControl.Principal actor)throws IOException{
         ensureOpen();currentActor(actor);
         if(actor==null||!actor.administers()||!actor.task(request.taskId)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
-        if(config.cluster==null||!config.cluster.sharedTasks)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
+        boolean ratisPreview=(request.kind==TaskRequest.Kind.KAFKA_NOTICE_PLAN
+                ||request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)&&config.cluster!=null
+                &&config.cluster.ratis!=null&&config.cluster.ratis.commandKey!=null;
+        if(config.cluster==null||!config.cluster.sharedTasks&&!ratisPreview)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
         if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");
         DurableCommands.KafkaNoticePredecessor predecessor=request.kafkaNoticePredecessor;
         if(predecessor==null||!Objects.equals(nodeId(),predecessor.task().ownerNodeId())
-                ||!Objects.equals(registry.ownerDirectoryIdentity,predecessor.task().ownerDirectoryId()))
+                ||!Objects.equals(ownerDirectoryIdentity(),predecessor.task().ownerDirectoryId()))
             throw new Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
         if(!actor.id.equals(predecessor.administrator().actorId())
                 ||!Objects.equals(actor.authorizationRevision,predecessor.administrator().authorizationRevision()))
             throw new SecurityException("FORBIDDEN");
         Entry entry=require(request.taskId);Control control=registry.tasks.get(request.taskId);
+        if(ratisPreview){
+            if(!request.revision.equals(control.revision))throw new Conflict("REVISION_CHANGED");
+            if(!predecessor.task().configurationVersion().equals(control.configurationVersion))
+                throw new Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
+        }
         if(entry.config.pipeline==null)throw new Conflict("KAFKA_NOTICE_TARGET_UNSUPPORTED");
         if(!"PAUSED".equals(control.desired))throw new Conflict("KAFKA_NOTICE_REQUIRES_PIPELINE_PAUSED");
         if(control.operations.stream().anyMatch(op->"PENDING".equals(op.status)))throw new Conflict("OPERATION_PENDING");

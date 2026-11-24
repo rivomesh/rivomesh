@@ -34,7 +34,7 @@ def main():
     env = dict(os.environ, MYSQL_ROOT_PASSWORD=password, USERPASS=password)
     url = (f'jdbc:gbasedbt-sqli://{target}:9088/rivosync:GBASEDBTSERVER=gbase01;'
            'DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y')
-    config = dict(formatVersion=3, pipelineId='sales8s', nodeId='local-fixture', databases=['sales'],
+    config = dict(formatVersion=1, pipelineId='sales8s', nodeId='local-fixture', databases=['sales'],
                   source=dict(type='MYSQL', clusterId='mysql8s-fixture', host=source, port=3306,
                               username='root', password='${MYSQL_ROOT_PASSWORD}', serverId=51203, expectedVersion='8.4'),
                   journal=dict(mode='LOCAL', path='/state/journal'),

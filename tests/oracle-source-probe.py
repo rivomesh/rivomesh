@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Oracle 26ai source identity and SCN flashback with a disposable Free database."""
+"""Verify Oracle source identity and SCN flashback with a disposable Oracle CDB/PDB."""
 
 import argparse
 import base64
@@ -1041,6 +1041,10 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         env['TZ'] = 'America/New_York'
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     platform = None
+    dev = options.dev_container
+    work = '/tmp/' + oracle
+    secrets_args = ('-e', 'RM_ORACLE_TEST_TOKEN', '-e', 'RIVOMESH_ORACLE_PROBE_PASSWORD', '-e', 'POSTGRES_PASSWORD')
+    dev_exec = ('docker', 'exec', *secrets_args, dev) if dev else None
     long_transaction = None
     output = options.output
     program = (options.java, '-cp', str(options.artifact.resolve()) + os.pathsep
@@ -1186,21 +1190,43 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         if platform is None:
             return
         if platform.poll() is None:
-            os.killpg(platform.pid,signal.SIGKILL if force else signal.SIGTERM)
+            def terminate(kind):
+                if dev:
+                    execute('docker', 'exec', dev, 'bash', '-c',
+                            'test -s "$1" && kill -s "$2" -- "-$(cat "$1")"', 'stop',
+                            work + '/platform.pid', kind.name, checked=False)
+                else:
+                    os.killpg(platform.pid, kind)
+            terminate(signal.SIGKILL if force else signal.SIGTERM)
             try:
                 platform.wait(timeout=30)
             except subprocess.TimeoutExpired:
-                os.killpg(platform.pid,signal.SIGKILL)
+                terminate(signal.SIGKILL)
                 platform.wait(timeout=10)
         platform = None
 
     def start_platform(config, filename):
         nonlocal platform
+        if dev:
+            command = (*dev_exec, 'setsid', '--wait', 'sh', '-c',
+                       'echo $$ > "$1"; shift; exec "$@"', 'start', work + '/platform.pid',
+                       'java', '-cp', '/app/rivomesh.jar:' + work + '/ojdbc.jar', 'io.github.rivomesh.Main',
+                       'serve', work + '/' + config.name)
+        else:
+            command = (*program, 'serve', str(config))
         with (output/filename).open('w') as logs:
-            platform = subprocess.Popen((*program,'serve',str(config)),env=env,stdout=logs,
-                                        stderr=subprocess.STDOUT,start_new_session=True)
+            platform = subprocess.Popen(command, env=env, stdout=logs, stderr=subprocess.STDOUT,
+                                        start_new_session=True)
 
     def api(path, payload=None):
+        if dev:
+            flags = ('-H', 'Content-Type: application/json', '-H', 'X-Request-ID: oracle_' + secrets.token_hex(12),
+                     '--data-binary', '@-') if payload is not None else ()
+            result = execute('docker', 'exec', '-i', '-e', 'RM_ORACLE_TEST_TOKEN', dev, 'sh', '-c',
+                             'exec curl -fsS --max-time 8 -H "Authorization: Bearer $RM_ORACLE_TEST_TOKEN" "$@"',
+                             'curl', *flags, base + path, env=env, checked=False, timeout=15,
+                             stdin=json.dumps(payload) if payload is not None else None)
+            return json.loads(result.stdout) if result.returncode == 0 else {}
         headers = {'Authorization':'Bearer '+env['RM_ORACLE_TEST_TOKEN']}
         if payload is not None:
             headers.update({'Content-Type':'application/json','X-Request-ID':'oracle_'+secrets.token_hex(12)})
@@ -1459,7 +1485,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             ALTER TABLE rivo_app.rivo_json_rows ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;
             ALTER TABLE rivo_app.rivo_json_keyless ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;""")
         for invalid in ('{unquoted:1}', '{"same":1,"same":2}'):
-            duplicate=sql("ALTER SESSION SET CONTAINER=FREEPDB1;\n"
+            duplicate=sql(f"ALTER SESSION SET CONTAINER={options.pdb};\n"
                           f"INSERT INTO rivo_app.rivo_json_rows VALUES (99,'{invalid}',NULL);",checked=False)
             assert duplicate.returncode and 'ORA-02290' in duplicate.stdout
         observed('The active Oracle text constraint rejects lax syntax and duplicate object keys')
@@ -1869,7 +1895,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     rocket_fixture.IMAGE,'sh','mqbroker','-c',rocket_fixture.CONFIG)
             started_rocket=True
             required(lambda:rocket_inspect().returncode==0,'RocketMQ synchronous broker ready',120)
-        execute('docker','run','--rm','-d','--name',target,
+        network = ('--network', 'rivomesh-dev_default') if dev else ()
+        execute('docker','run','--rm','-d','--name',target,*network,
                 '--label','io.github.rivomesh.test=oracle-source-target','-p','127.0.0.1::5432',
                 '-e','POSTGRES_PASSWORD','-e','POSTGRES_DB=sync_test','postgres:17.12',env=env)
         started=True
@@ -1886,9 +1913,9 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 return {'url':url,'username':'C##RIVO_PROBE','password':'${RIVOMESH_ORACLE_PROBE_PASSWORD}'}
 
             pipeline={
-                'formatVersion':3,'pipelineId':'oracle_native','nodeId':'oracle-agent','databases':['RIVO_APP'],
-                'source':{'type':'ORACLE','clusterId':'oracle-native','database':'FREEPDB1',
-                          'expectedVersion':'23.26','topology':'SINGLE',
+                'formatVersion':1,'pipelineId':'oracle_native','nodeId':'oracle-agent','databases':['RIVO_APP'],
+                'source':{'type':'ORACLE','clusterId':'oracle-native','database':options.pdb,
+                          'expectedVersion':options.expected_version,'topology':'SINGLE',
                           'oracle':{'root':endpoint(root_service),'pdb':endpoint(pdb_service),
                                     'tables':source_tables,
                                     'archivePollMillis':500}},
@@ -2049,11 +2076,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 observed('Preflight requires explicit virtual column admission and refuses function expressions')
 
             # Keep DML started before the snapshot open through the first archive rotation.
-            long_transaction=subprocess.Popen(('docker','exec','-i',oracle,'sqlplus','-L','-s','/','as','sysdba'),
+            sid_args = ('-e', 'ORACLE_SID=' + options.oracle_sid) if options.oracle_sid else ()
+            long_transaction=subprocess.Popen(('docker','exec','-i',*sid_args,oracle,'sqlplus','-L','-s','/','as','sysdba'),
                                               stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                               stderr=subprocess.STDOUT,text=True)
             long_transaction.stdin.write("WHENEVER SQLERROR EXIT FAILURE ROLLBACK\n"
-                                         "ALTER SESSION SET CONTAINER=FREEPDB1;\n"
+                                         f"ALTER SESSION SET CONTAINER={options.pdb};\n"
                                          "EXEC DBMS_APPLICATION_INFO.SET_MODULE('RIVOMESH_FIXTURE_LONG',NULL);\n"
                                          "UPDATE rivo_app.rivo_orders SET note='long transaction' WHERE id=1;\n")
             long_transaction.stdin.flush()
@@ -2078,6 +2106,19 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 platform_settings['users']=[{'id':'fixture-viewer','role':'VIEWER','token':'${RM_ORACLE_TEST_VIEWER}'}]
             config.write_text(json.dumps(platform_settings))
             try:
+                if dev:
+                    digest = execute('docker', 'exec', dev, 'sha256sum', '/app/rivomesh.jar').stdout.split()[0]
+                    assert digest == hashlib.sha256(options.artifact.read_bytes()).hexdigest()
+                    execute('docker', 'exec', dev, 'mkdir', '-p', work + '/tasks')
+                    execute('docker', 'cp', str(options.jdbc_driver), dev + ':' + work + '/ojdbc.jar')
+                    pipeline['source']['oracle']['root']['url'] = f'jdbc:oracle:thin:@//{oracle}:1521/{options.root_service}'
+                    pipeline['source']['oracle']['pdb']['url'] = f'jdbc:oracle:thin:@//{oracle}:1521/{options.pdb}'
+                    pipeline['targets'][0]['url'] = f'jdbc:postgresql://{target}:5432/sync_test?connectTimeout=3'
+                    execute('docker', 'exec', '-i', dev, 'sh', '-c', 'cat > "$1"', 'copy',
+                            work + '/tasks/' + task_file.name, stdin=json.dumps(pipeline))
+                    platform_settings.update(tasksDirectory='tasks', dataDirectory='state')
+                    execute('docker', 'exec', '-i', dev, 'sh', '-c', 'cat > "$1"', 'copy',
+                            work + '/' + config.name, stdin=json.dumps(platform_settings))
                 start_platform(config,'worker-platform.log')
                 required(lambda:row_note()=='after' and progress().get('capture_scn'),'native Oracle snapshot',90)
                 if options.text_json:
@@ -2702,6 +2743,64 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     else:
                         observed('The Oracle task automatically resumes at the stable listener with the original DBID, incarnation, SCN lineage and snapshots')
 
+                if options.archive_file_loss:
+                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job'
+                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'
+
+                    def confirmed_cut():
+                        status=progress()
+                        receipt=target_sql(receipt_sql)
+                        if status.get('capture_scn') and receipt.startswith(str(status.get('captured_sequence','-'))+'|'):
+                            return status,receipt
+                        return None
+
+                    original, receipt=required(confirmed_cut,'target acknowledges the original SCN',60)
+                    snapshots=target_sql(snapshot_sql)
+                    old_note=row_note()
+                    stop_platform(force=True)
+                    rotate()
+                    thread,sequence=sql("SELECT thread#||' '||sequence# FROM v$log WHERE status='CURRENT';").stdout.split()
+                    assert thread.isdecimal() and sequence.isdecimal()
+                    sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+                        UPDATE rivo_app.rivo_orders SET note='archive-file-restored' WHERE id=1;
+                        COMMIT;""")
+                    rotate()
+                    archived=sql(f"""SELECT DISTINCT name FROM v$archived_log
+                        WHERE thread#={thread} AND sequence#={sequence} AND name IS NOT NULL
+                          AND status='A' AND deleted='NO'
+                          AND resetlogs_change#=(SELECT resetlogs_change# FROM v$database);""").stdout.strip()
+                    assert archived.startswith('/') and len(archived.splitlines())==1, archived
+                    held=archived+'.rivo-file-loss'
+                    execute('docker','exec',oracle,'mv','--',archived,held)
+                    try:
+                        start_platform(config,'worker-archive-file-loss.log')
+
+                        def read_failure():
+                            status=progress()
+                            return status if status.get('error_stage')=='SOURCE_READ' else None
+
+                        failed=required(read_failure,'LogMiner detects the missing physical archive file',75)
+                        assert failed['capture_scn']==original['capture_scn']
+                        assert target_sql(receipt_sql)==receipt and target_sql(snapshot_sql)==snapshots and row_note()==old_note
+                        observed('A cataloged archive with no physical file leaves the durable SCN, rows and receipts unchanged')
+                    finally:
+                        stop_platform(force=True)
+                        execute('docker','exec',oracle,'mv','--',held,archived)
+                    start_platform(config,'worker-archive-file-restored.log')
+                    route='/api/tasks/oracle_native'
+                    def paused_capture():
+                        task=api(route)
+                        return task if task.get('status',{}).get('run_state')=='ERROR' else None
+
+                    paused=required(paused_capture,'Controller reads the paused capture',60)
+                    assert api(route+'/actions',{'action':'RESUME','expectedRevision':paused['revision'],
+                                                'errorCount':int(paused['status']['error_count'])})
+                    required(lambda:row_note()=='archive-file-restored','replay of the restored archive',90)
+                    resumed,new_receipt=required(confirmed_cut,'target acknowledges the restored archive',60)
+                    assert int(resumed['capture_scn'])>int(original['capture_scn']) and new_receipt!=receipt
+                    assert target_sql(snapshot_sql)==snapshots
+                    observed('Restoring the same archive file and restarting replays the original commit with the same snapshots')
+
                 if options.ddl_review:
                     def ddl_cut():
                         return (
@@ -3013,7 +3112,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     rotate()
                     probe=folder/'date-boundary.json'
                     probe.write_text(json.dumps({
-                        'sourceId':'oracle-date-boundary','pdbName':'FREEPDB1','root':endpoint(root_service),
+                        'sourceId':'oracle-date-boundary','pdbName':options.pdb,'root':endpoint(root_service),
                         'pdb':endpoint(pdb_service),'tables':['RIVO_APP.RIVO_DATE_ROWS'],
                         'archiveWindow':{'startScn':start,'endScnExclusive':end,'decodeCommitted':True},
                     }))
@@ -3022,6 +3121,10 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     observed('A BCE Oracle DATE is refused in a closed native archive without losing its sign')
             finally:
                 stop_platform()
+                if dev:
+                    (folder/'state').mkdir(exist_ok=True)
+                    execute('docker', 'cp', dev + ':' + work + '/state/logs', str(folder/'state'), checked=False)
+                    execute('docker', 'exec', dev, 'rm', '-rf', '--', work)
                 for path in (folder/'state'/'logs').glob('*.log'):
                     log=path.read_text(errors='replace')
                     for name in ('RIVOMESH_ORACLE_PROBE_PASSWORD','POSTGRES_PASSWORD',
@@ -3091,6 +3194,8 @@ def main():
     parser.add_argument('--artifact', required=True, type=Path)
     parser.add_argument('--jdbc-driver', required=True, type=Path)
     parser.add_argument('--java', default='java')
+    parser.add_argument('--dev-container', help='Run the baseline Oracle-to-PostgreSQL Controller and Worker in the deployed Docker container')
+    parser.add_argument('--oracle-memory', help='Override the disposable Oracle container memory limit, for example 6g')
     parser.add_argument('--oradata-root', type=Path,
                         help='Create a disposable Oracle data directory on this Docker-shared filesystem')
     parser.add_argument('--oradata-tmpfs', action='store_true',
@@ -3099,6 +3204,13 @@ def main():
                         help='Seconds to wait for the disposable Oracle image to become healthy')
     parser.add_argument('--image', default='container-registry.oracle.com/database/free@sha256:'
                         'f5a1791bf5628fd1a97e07584ff5ac5537da5021c23e70f5083f48c8fcd6476e')
+    parser.add_argument('--oracle-platform', help='Platform for the selected Oracle image')
+    parser.add_argument('--init-archivelog', action='store_true',
+                        help='Use the initdb hook provided by the gvenzl XE image to enable ARCHIVELOG')
+    parser.add_argument('--root-service', default='FREE')
+    parser.add_argument('--oracle-sid', help='Oracle instance SID for local SQL*Plus administration')
+    parser.add_argument('--pdb', default='FREEPDB1')
+    parser.add_argument('--expected-version', default='23.26')
     parser.add_argument('--logminer', action='store_true', help='Also verify archive redo and committed-only row images')
     parser.add_argument('--hive-target', action='store_true', help='Verify the Oracle source through native Hive')
     parser.add_argument('--doris-target', action='store_true', help='Verify the Oracle source through native Doris')
@@ -3127,6 +3239,8 @@ def main():
                               help='Abort and restart the Oracle instance at its original listener and archive position')
     source_fault.add_argument('--source-endpoint-failover', action='store_true',
                               help='Simulate endpoint loss and reconnect to the same Oracle Free instance')
+    source_fault.add_argument('--archive-file-loss', action='store_true',
+                              help='Remove and restore one physical archive in the disposable Oracle instance')
     parser.add_argument('--text-json', action='store_true', help='Also verify constrained VARCHAR2 to PostgreSQL JSONB')
     parser.add_argument('--date-values', action='store_true', help='Also verify Oracle DATE to PostgreSQL TIMESTAMP')
     parser.add_argument('--virtual-columns', action='store_true',
@@ -3165,6 +3279,25 @@ def main():
                         help='Verify archived savepoints and SIGKILL restart through two PostgreSQL subscriptions')
     parser.add_argument('--output', required=True, type=Path)
     options = parser.parse_args()
+    if options.oracle_sid and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,29}', options.oracle_sid):
+        parser.error('--oracle-sid expects a local Oracle instance identifier')
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,29}", options.pdb):
+        parser.error('--pdb expects an unquoted uppercase Oracle identifier')
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", options.root_service):
+        parser.error('--root-service expects an Oracle service name')
+    if not re.fullmatch(r"(?:19|21)(?:[.][0-9]+){4}|23[.]26(?:[.][0-9]+){3}|19|21|23[.]26",
+                        options.expected_version):
+        parser.error('--expected-version expects 19, 21, 23.26 or an exact release')
+    if options.oracle_memory and not re.fullmatch(r'[1-9][0-9]*[mg]', options.oracle_memory):
+        parser.error('--oracle-memory expects a positive Docker memory limit such as 6g')
+    if options.dev_container and (not options.pipeline or any((
+            options.source_endpoint_failover, options.ddl_apply_column, options.redis, options.kafka, options.jetstream,
+            options.rabbitmq, options.classic, options.pulsar, options.artemis, options.rocketmq, options.clickhouse,
+            options.mysql_target, options.oceanbase_target, options.kingbase_target, options.gauss_target,
+            options.gbase8c_target, options.dm_target, options.doris_target, options.hive_target))):
+        parser.error('--dev-container requires the Oracle-to-PostgreSQL pipeline without extra targets or listener profiles')
+    if options.source_endpoint_failover and (options.root_service, options.pdb) != ('FREE', 'FREEPDB1'):
+        parser.error('the dual-listener fixture requires the Free service names')
     if options.startup_timeout<1:
         parser.error('--startup-timeout must be positive')
     if options.oradata_tmpfs and (options.oradata_root is not None or options.source_restart):
@@ -3205,7 +3338,7 @@ def main():
         parser.error('Messaging destinations use the baseline Oracle --pipeline profile')
     if options.raw_evidence and not options.logminer:
         parser.error('--raw-evidence requires --logminer')
-    if (options.source_restart or options.source_endpoint_failover) and (
+    if (options.source_restart or options.source_endpoint_failover or options.archive_file_loss) and (
             not options.pipeline or options.character_pipeline or options.savepoint_pipeline):
         parser.error('source recovery faults require the baseline Oracle --pipeline profile')
     if options.pipeline and not options.logminer:
@@ -3242,12 +3375,14 @@ def main():
         parser.error('--savepoint-pipeline requires --pipeline')
     options.output.mkdir(parents=True, exist_ok=True)
     name = 'rivomesh-oracle-source-' + secrets.token_hex(5)
-    password = 'Rm9x' + secrets.token_hex(20)
-    environment = dict(os.environ, ORACLE_PWD='Rm9s' + secrets.token_hex(20),
+    password = 'Rm9x' + secrets.token_hex(12)
+    environment = dict(os.environ, ORACLE_PWD='Rm9s' + secrets.token_hex(12),
                        RIVOMESH_ORACLE_PROBE_PASSWORD=password)
+    environment['ORACLE_PASSWORD'] = environment['ORACLE_PWD']
     report = {'artifactSha256': hashlib.sha256(options.artifact.read_bytes()).hexdigest(),
               'driverSha256': hashlib.sha256(options.jdbc_driver.read_bytes()).hexdigest(),
-              'image': options.image, 'runtimeVersion': execute(options.java,'-version').stderr.splitlines()[0],
+              'image': options.image, 'expectedVersion': options.expected_version, 'pdb': options.pdb,
+              'runtimeVersion': execute(options.java,'-version').stderr.splitlines()[0],
               'textJson': options.text_json, 'dateValues': options.date_values,
               'virtualEvidence': options.virtual_evidence, 'virtualColumns':options.virtual_columns,
               'lobEvidence':options.lob_evidence, 'lobPreflight':options.lob_preflight,
@@ -3261,6 +3396,9 @@ def main():
               'ddlColumnType':options.ddl_column_type,
               'savepointEvidence':options.savepoint_evidence, 'savepointPipeline':options.savepoint_pipeline,
               'startupTimeoutSeconds':options.startup_timeout, 'sourceRestart':options.source_restart,
+              'devContainer':options.dev_container,
+              'oracleMemory':options.oracle_memory or ('7g' if options.oradata_tmpfs else '3g'),
+              'archiveFileLoss':options.archive_file_loss,
               'sourceRestartKind':'SQLPLUS_SHUTDOWN_ABORT_AND_STARTUP' if options.source_restart else None,
               'sourceEndpointFailoverModel':options.source_endpoint_failover,
               'oceanbaseOracleSqlModel':options.oceanbase_oracle_sql_model,
@@ -3281,9 +3419,11 @@ def main():
               'checks': [], 'status': 'FAIL'}
 
     def sql(statement, checked=True):
+        statement = statement.replace('FREEPDB1', options.pdb)
         script = ('SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 VERIFY OFF\n'
                   'WHENEVER SQLERROR EXIT FAILURE ROLLBACK\n' + statement + '\nEXIT\n')
-        return execute('docker', 'exec', '-i', name, 'sqlplus', '-L', '-s', '/', 'as', 'sysdba',
+        sid_args = ('-e', 'ORACLE_SID=' + options.oracle_sid) if options.oracle_sid else ()
+        return execute('docker', 'exec', '-i', *sid_args, name, 'sqlplus', '-L', '-s', '/', 'as', 'sysdba',
                        stdin=script, checked=checked)
 
     def observed(message):
@@ -3292,6 +3432,7 @@ def main():
 
     started = False
     oracle_data = None
+    init_archive = None
     try:
         mount = []
         if options.oradata_root is not None:
@@ -3305,28 +3446,42 @@ def main():
                      '--tmpfs','/tmp:rw,size=256m,mode=1777']
         if options.oradata_tmpfs:
             mount=['--tmpfs','/opt/oracle/oradata:rw,size=5500m,mode=0755,uid=54321,gid=54321']
+        if options.init_archivelog:
+            init_archive = tempfile.TemporaryDirectory(prefix='rivomesh-oracle-init-')
+            hook = Path(init_archive.name) / 'enable-archive.sql'
+            hook.write_text("WHENEVER SQLERROR EXIT FAILURE\nSHUTDOWN IMMEDIATE\nSTARTUP MOUNT\n"
+                            "ALTER DATABASE ARCHIVELOG;\nALTER DATABASE OPEN;\nALTER PLUGGABLE DATABASE ALL OPEN;\n")
+            hook.chmod(0o644)
+            mount += ['-v', str(hook) + ':/container-entrypoint-initdb.d/10-enable-archive.sql:ro']
         binding='127.0.0.1::1521'
         if options.source_restart:
             with socket.socket() as reserved:
                 reserved.bind(('127.0.0.1',0))
                 binding=f'127.0.0.1:{reserved.getsockname()[1]}:1521'
-        execute('docker', 'run', '-d', '--name', name, *mount,
-                '--label', 'io.github.rivomesh.test=oracle-source', '--cpus=2',
-                '--memory=7g' if options.oradata_tmpfs else '--memory=3g',
-                '--shm-size=1g', '-p', binding, '-e', 'ORACLE_PWD',
+        platform = ('--platform', options.oracle_platform) if options.oracle_platform else ()
+        network = ('--network', 'rivomesh-dev_default') if options.dev_container else ()
+        sid_args = ('-e', 'ORACLE_SID=' + options.oracle_sid) if options.oracle_sid else ()
+        execute('docker', 'run', '-d', '--name', name, *platform, *mount, *network, *sid_args,
+                '--label', 'io.github.rivomesh.test=oracle-source', '--cpus=2', '--memory=' + report['oracleMemory'],
+                '--shm-size=1g', '-p', binding, '-e', 'ORACLE_PWD', '-e', 'ORACLE_PASSWORD',
                 '-e', 'ENABLE_ARCHIVELOG=true', '-e', 'ENABLE_FORCE_LOGGING=true',
                 options.image, env=environment, timeout=240)
         started = True
         def oracle_ready():
-            state, health = execute('docker','inspect','-f',
-                                    '{{.State.Status}} {{.State.Health.Status}}',name).stdout.split()
-            if state in ('exited','dead'):
+            state = json.loads(execute('docker','inspect','-f','{{json .State}}',name).stdout)
+            if state['Status'] in ('exited','dead'):
                 raise RuntimeError('The isolated Oracle fixture stopped before becoming healthy')
-            return health == 'healthy'
+            if 'Health' in state:
+                return state['Health']['Status'] == 'healthy'
+            archive = " AND (SELECT log_mode FROM v$database)='ARCHIVELOG'" if options.init_archivelog else ""
+            trial = sql(f"SELECT COUNT(*) FROM v$pdbs WHERE name='{options.pdb}' AND open_mode='READ WRITE'{archive};", checked=False)
+            return trial.returncode == 0 and trial.stdout.strip() == '1'
 
         required(oracle_ready, 'Oracle database health', options.startup_timeout)
         port = execute('docker', 'port', name, '1521/tcp').stdout.strip().rsplit(':', 1)[1]
         report['sourceVersion'] = sql('SELECT version_full FROM v$instance;').stdout.strip()
+        if report['sourceVersion'] != options.expected_version and not report['sourceVersion'].startswith(options.expected_version + '.'):
+            raise AssertionError(f"Expected {options.expected_version}, got {report['sourceVersion']}")
         if sql("SELECT log_mode FROM v$database;").stdout.strip() != 'ARCHIVELOG':
             sql('SHUTDOWN IMMEDIATE\nSTARTUP MOUNT\nALTER DATABASE ARCHIVELOG;\n'
                 'ALTER DATABASE OPEN;\nALTER PLUGGABLE DATABASE ALL OPEN;')
@@ -3369,10 +3524,10 @@ def main():
         if options.character_evidence or options.character_pipeline:
             import oracle_character_evidence
             oracle_character_evidence.seed(sql)
-        root_service = f'jdbc:oracle:thin:@//127.0.0.1:{port}/FREE'
-        pdb_service = f'jdbc:oracle:thin:@//127.0.0.1:{port}/FREEPDB1'
+        root_service = f'jdbc:oracle:thin:@//127.0.0.1:{port}/{options.root_service}'
+        pdb_service = f'jdbc:oracle:thin:@//127.0.0.1:{port}/{options.pdb}'
         document = {
-            'sourceId': 'oracle-fixture', 'pdbName': 'FREEPDB1',
+            'sourceId': 'oracle-fixture', 'pdbName': options.pdb,
             'root': {'url': root_service, 'username': 'C##RIVO_PROBE',
                      'password': '${RIVOMESH_ORACLE_PROBE_PASSWORD}'},
             'pdb': {'url': pdb_service, 'username': 'C##RIVO_PROBE',
@@ -3582,6 +3737,8 @@ def main():
             report['remainingContainers'] = len(execute('docker','ps','-aq','--filter','name='+name).stdout.splitlines())
             if cleanup.returncode or report['remainingContainers']:
                 report['status'] = 'FAIL'
+        if init_archive is not None:
+            init_archive.cleanup()
         if oracle_data is not None:
             oracle_data.cleanup()
             report['remainingOracleDataDirectories'] = int(Path(oracle_data.name).exists())

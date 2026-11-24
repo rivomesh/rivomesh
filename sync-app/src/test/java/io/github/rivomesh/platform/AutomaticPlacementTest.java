@@ -47,7 +47,7 @@ class AutomaticPlacementTest {
         var input=TaskRequest.of(TaskRequest.Kind.CREATE,"orders");
         input.placement="AUTO";input.requestId="automatic_placement_01";
         input.yaml="POSTGRESQL".equals(source)?"""
-                formatVersion: 3
+                formatVersion: 1
                 pipelineId: orders
                 source:
                   type: POSTGRESQL
@@ -80,7 +80,7 @@ class AutomaticPlacementTest {
                   username: destination_writer
                   mappings: {sales: warehouse_sales}
                 """:"""
-                formatVersion: 3
+                formatVersion: 1
                 pipelineId: orders
                 source:
                   type: MYSQL

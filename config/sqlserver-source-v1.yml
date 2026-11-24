@@ -1,0 +1,28 @@
+formatVersion: 1
+pipelineId: sales-sqlserver
+nodeId: sales-worker
+source:
+  type: SQLSERVER
+  clusterId: sales_sqlserver
+  database: sales
+  expectedVersion: "16" # 14, 15, 16, 17, or a specific build
+  topology: SINGLE
+  username: rivomesh_capture
+  password: ${RIVOMESH_SQLSERVER_SOURCE_PASSWORD}
+  sqlserver:
+    url: "jdbc:sqlserver://sqlserver-source:1433;databaseName=sales;encrypt=true"
+    tables: [dbo.orders, dbo.order_items]
+    fenceTable: dbo.rivomesh_cdc_fence
+    snapshotTimeoutMillis: 60000
+databases: [dbo]
+journal:
+  mode: LOCAL
+  path: ../data/sales-sqlserver
+targets:
+  - id: postgres
+    product: POSTGRESQL
+    url: jdbc:postgresql://postgres-target:5432/warehouse
+    username: rivomesh_writer
+    password: ${RIVOMESH_TARGET_PASSWORD}
+    metadataSchema: rivomesh_sqlserver
+    mappings: {dbo: sales_replica}

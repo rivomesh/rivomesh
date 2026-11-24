@@ -104,9 +104,9 @@ java -cp "$classpath:$classes" io.github.rivomesh.ExternalVendorJdbcAcceptance \
   "$mysql_driver" "$gauss_driver" "$gbase_driver" "$kingbase_driver" "$dameng_driver"
 ```
 
-The native Dameng profile uses this same candidate with only the external Connector/J and Dameng driver files on the operator classpath. It verified actual authentication and driver origins, missing-driver refusal, Dameng error handling and reconnect after a database restart. [Dameng native reproduction](dm-v3.md#native-dameng-connection-with-an-external-java-21-driver)
+The native Dameng profile uses this same candidate with only the external Connector/J and Dameng driver files on the operator classpath. It verified actual authentication and driver origins, missing-driver refusal, Dameng error handling and reconnect after a database restart. [Dameng native reproduction](dm.md#native-dameng-connection-with-an-external-java-21-driver)
 
-The native Kingbase target profile runs the candidate with only its external Kingbase JDBC JAR. It exercises actual authentication and class origin, then verifies native transaction receipts and replay through the same endpoint after an outage. [Kingbase native reproduction](kingbase-v3.md#native-kingbase-connection-with-an-external-java-21-driver)
+The native Kingbase target profile runs the candidate with only its external Kingbase JDBC JAR. It exercises actual authentication and class origin, then verifies native transaction receipts and replay through the same endpoint after an outage. [Kingbase native reproduction](kingbase.md#native-kingbase-connection-with-an-external-java-21-driver)
 
 ### Contents review of the external vendor candidate
 

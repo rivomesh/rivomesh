@@ -8,7 +8,7 @@ import java.time.Instant;
 import java.util.*;
 
 /** SQL identity/session authority. No plaintext API token or cookie ID is durable. */
-final class SharedAccessStore {
+final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     private final PlatformConfig config;
     private final JdbcControlStore db;
     private final SharedAudit audit;
@@ -127,7 +127,7 @@ final class SharedAccessStore {
     }
     void append(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);}
     Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{return audit.page(after,through,limit);}
-    void beginOidc(String stateHash,long lifetimeMillis){
+    @Override public void beginOidc(String stateHash,long lifetimeMillis){
         try(Connection c=db.connect()){
             c.setAutoCommit(false);
             root(c,true,identity);
@@ -143,7 +143,7 @@ final class SharedAccessStore {
         }catch(TaskService.Conflict conflict){throw conflict;}
         catch(Exception failure){throw new ControlStore.Unavailable();}
     }
-    boolean consumeOidc(String stateHash){
+    @Override public boolean consumeOidc(String stateHash){
         try(Connection c=db.connect()){
             c.setAutoCommit(false);
             root(c,true,identity);

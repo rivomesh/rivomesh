@@ -46,7 +46,7 @@ def setup(home, artifact, source_type, distribution_flags=None, receipt_stream=F
     tasks.mkdir()
     connection = dict(url='jdbc:postgresql://postgres:5432/fixture?connectTimeout=3',
                       username='postgres', password='${RM_RABBIT_DB_PASSWORD}')
-    pipeline = dict(formatVersion=3, pipelineId=PIPELINE, nodeId='rabbit_worker', databases=['sales'],
+    pipeline = dict(formatVersion=1, pipelineId=PIPELINE, nodeId='rabbit_worker', databases=['sales'],
                     source=dict(type='MYSQL', clusterId='quorum_fixture', topology='AUTO',
                                 host='mysql', port=3306, username='root',
                                 password='${RM_RABBIT_DB_PASSWORD}', serverId=450001),

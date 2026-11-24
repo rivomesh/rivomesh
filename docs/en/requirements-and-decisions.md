@@ -11,17 +11,17 @@ New/clarified scope and gaps use [SDD baseline RM-SDD-001](../sdd/001-control-re
 | ID | Decision | Current implementation |
 |---|---|---|
 | D01 | Each independent task configuration binds one logical source, initially MySQL; the platform may manage multiple configurations/independent sources, with standalone task deployment retained | Web/CLI support v2/v3, multi-database/target wizard, independent recovery and journal selection |
-| D02 | Select multiple databases per topology with explicit target instance/database/schema mappings | Web/CLI v3 implement `databases` and per-target `mappings`; see V3 manual |
+| D02 | Select multiple databases per topology with explicit target instance/database/schema mappings | Web/CLI v3 implement `databases` and per-target `mappings`; see the pipeline guide |
 | D03 | Fan out one source to multiple targets/products | Web/CLI v3 implement independent target ACKs, fault isolation and recovery |
 | D04 | Validate MySQL 5.7, 8.0, 8.2 and 8.4 as standalone, asynchronous GTID and single-primary MGR sources | All four versions have archived native topology profiles. Java 21 verification expands by connector and recovery case |
-| D05 | Cover MySQL, PostgreSQL, openGauss, distributed GaussDB, DM, Kingbase, OceanBase and GBase | OceanBase CE in MySQL mode passed outage and SQL recovery. GBase 8s passed a bounded local profile. Commercial distributed GaussDB needs its native topology. OceanBase Oracle mode and GBase 8a have SQL models |
-| D06 | Relax Gauss business secondary UNIQUE to ordinary indexes, avoiding GSI solely for those indexes; permit relaxation for compatibility issues on other targets | V3 ordinary secondary indexes/business UNIQUE downgrade implemented; GSI has model plans; distributed hardware acceptance pending |
+| D05 | Cover MySQL, PostgreSQL, openGauss, distributed GaussDB, DM, Kingbase, OceanBase and GBase | OceanBase CE in MySQL mode passed outage and SQL recovery. GBase 8s passed a bounded local profile. Commercial distributed GaussDB needs its native topology. OceanBase Oracle mode has a SQL model. GBase 8a has a two-data-node MPP record |
+| D06 | Relax Gauss business secondary UNIQUE to ordinary indexes, avoiding GSI solely for those indexes; permit relaxation for compatibility issues on other targets | Ordinary secondary indexes/business UNIQUE downgrade implemented; GSI has model plans; distributed hardware acceptance pending |
 | D07 | Only the synchronization service writes subscribed target tables; validate and restore required constraints before takeover | Exclusive writes currently required; takeover workflow planned |
 | D08 | Automatically retry from the original checkpoint. Manual skip and compensation require evidence and a durable gap. Database HA performs primary promotion | Native MySQL promotion and resume, destination skip, bounded source exclusion, compensation and typed correction are verified |
 | D09 | Ship Linux, Docker, Helm and native Kubernetes instructions with bilingual manuals and FAQ | Both Kubernetes formats passed two-node image replacement, same-volume remount and CDC continuation. External-journal stale Worker fencing passed |
 | D10 | Final name Rivomesh, directory `rivomesh`, Java package/Maven groupId `io.github.rivomesh` | Renamed in this change; no claim of domain/trademark clearance or Apache status |
-| D11 | Include no-PK tables, JSON, and STORED/VIRTUAL generated columns in first-release scope | V3 keyless multisets, JSON, STORED and whitelisted VIRTUAL materialization implemented/tested |
-| D12 | Optional independent log storage; deployment with or without it | V3 H2 local and PostgreSQL/openGauss/MySQL external journals with independent ACKs/safe reclamation implemented |
+| D11 | Include no-PK tables, JSON, and STORED/VIRTUAL generated columns in first-release scope | Keyless multisets, JSON, STORED and whitelisted VIRTUAL materialization implemented/tested |
+| D12 | Optional independent log storage; deployment with or without it | H2 local and PostgreSQL/openGauss/MySQL external journals with independent ACKs/safe reclamation implemented |
 | D13 | Broad support for existing nonempty targets, object differences, and takeover | Initial targets must be empty;COMMON_CUT repair exists while nonempty adoption/merge remains pending |
 | D14 | Publish reproducible hardware/workload/performance standards instead of universal TPS promises | Benchmark tooling and small SQL/JDK smoke evidence exist;representative capacity standards and soak remain |
 | D15 | Provide a bilingual console, wizards, diagnostics and guided recovery | Cross-entry control, cookie reload, three source forms, reviews, skips and correction are available. Nonempty adoption and automatic Agent placement are open |
@@ -41,7 +41,7 @@ The platform boundary is **one source per task, multiple tasks per platform**. N
 
 ## Multiple databases and targets
 
-This example expresses product intent. For runnable configuration see the [V3 manual](pipeline-v3.md) and `config/pipeline-v3.yml`:
+This example expresses product intent. For runnable configuration see the [manual](pipeline.md) and `config/pipeline-v1.yml`:
 
 | Task | MySQL database | Target instance | Target namespace |
 |---|---|---|---|

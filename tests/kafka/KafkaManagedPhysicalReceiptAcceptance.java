@@ -64,15 +64,21 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     public static void main(String[] args)throws Exception{
         String secret=System.getenv("RIVOMESH_KAFKA_FIXTURE_SECRET");
         if(secret==null||!secret.matches("[a-f0-9]{48}"))throw new IllegalArgumentException("Fixture credentials are required");
-        boolean dispatch=args.length==3&&"--notice-dispatch".equals(args[2]);
+        boolean firstSend=args.length==3&&"--ratis-first-send".equals(args[2]);
+        boolean ratisDispatch=args.length==3&&"--ratis-notice-dispatch".equals(args[2]);
+        boolean ratis=ratisDispatch||firstSend||args.length==3&&"--ratis-physical-receipt".equals(args[2]);
+        boolean dispatch=ratisDispatch||args.length==3&&"--notice-dispatch".equals(args[2]);
         boolean notice=dispatch||args.length==3&&"--notice-preflight".equals(args[2]);
         Path home=Path.of(args[1]);
         if("--control-preflight".equals(args[0])){
             String endpoint="127.0.0.1:1";
             var business=target(endpoint,secret,TOPIC);
+            String fixtureCluster=Codec.sha256("fixture cluster");
             var profile=notice?configureNotice(business,peerTarget(endpoint,secret),List.of(endpoint),secret,
-                    Codec.sha256("fixture control cluster"),Uuid.randomUuid()):null;
-            runManagement(home,secret,business,null,profile);
+                    fixtureCluster,Uuid.randomUuid()):null;
+            if(firstSend||ratisDispatch) pinTopic(business,fixtureCluster,Uuid.randomUuid());
+            if(ratisDispatch) pinTopic(profile.peer(),fixtureCluster,Uuid.randomUuid());
+            runManagement(home,secret,business,null,profile,ratis);
             return;
         }
         List<String> bootstrap=List.of(args[0].split(","));
@@ -108,11 +114,20 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                         acl(ResourceType.TOPIC,PEER_TOPIC,DESCRIBE_CONFIGS),acl(ResourceType.TOPIC,CONTROL,READ),
                         acl(ResourceType.TOPIC,CONTROL,DESCRIBE_CONFIGS),writerAcl(CONTROL,WRITE),writerAcl(TOPIC,DESCRIBE)));
             }
+            if(firstSend){
+                String cluster=broker.describeCluster().clusterId().get(10,TimeUnit.SECONDS);
+                pinTopic(destination,Codec.sha256("KAFKA:"+cluster),topicId(broker));
+                acls.add(acl(ResourceType.CLUSTER,Resource.CLUSTER_NAME,DESCRIBE));
+            }
             broker.createAcls(acls).all().get(15,TimeUnit.SECONDS);
             awaitBusinessAccess(destination);
             if(profile!=null)awaitBusinessAccess(profile.peer());
-            runManagement(home,secret,destination,broker,profile);
+            runManagement(home,secret,destination,broker,profile,ratis);
         }
+    }
+
+    private static void pinTopic(PipelineConfig.Target target,String cluster,Uuid topic){
+        target.messaging.physicalTopic=new KafkaPhysicalReceipt.Topic(cluster,topic.toString());
     }
 
     private record NoticeProfile(PipelineConfig.Target peer,PlatformConfig.KafkaNoticeWriter writer){}
@@ -131,14 +146,26 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     }
 
     private static void runManagement(Path home,String secret,PipelineConfig.Target destination,Admin broker,
-                                      NoticeProfile notice)throws Exception{
+                                      NoticeProfile notice,boolean ratis)throws Exception{
         String token=secret+"-controller",operator=secret+"-operator",store="jdbc:h2:mem:managed-"+secret+";DB_CLOSE_DELAY=-1";
         byte[] controlSecret=new byte[32];new SecureRandom().nextBytes(controlSecret);
         String key=Base64.getEncoder().encodeToString(controlSecret);
-        var a=management(home,"controller-a",ClusterConfig.Role.CONTROLLER,store,key,token);
-        var b=management(home,"controller-b",ClusterConfig.Role.CONTROLLER,store,key,token);
-        var owner=management(home,OWNER,ClusterConfig.Role.AGENT,store,key,token);
+        Map<String,Integer> peers=null;
+        if(ratis){
+            try(var a=new java.net.ServerSocket(0);var b=new java.net.ServerSocket(0);var owner=new java.net.ServerSocket(0)){
+                peers=Map.of("controller-a",a.getLocalPort(),"controller-b",b.getLocalPort(),OWNER,owner.getLocalPort());
+            }
+        }
+        var a=management(home,"controller-a",ClusterConfig.Role.CONTROLLER,store,key,token,operator,peers);
+        var b=management(home,"controller-b",ClusterConfig.Role.CONTROLLER,store,key,token,operator,peers);
+        var owner=management(home,OWNER,ClusterConfig.Role.AGENT,store,key,token,operator,peers);
         owner.kafkaPhysicalOwnershipEvidence=true;
+        if(ratis&&notice!=null){
+            for(var member:List.of(a,b,owner)){
+                member.cluster.ratis.fixedKafkaRoutes=true;
+                member.kafkaPhysicalOwnershipEvidence=true;
+            }
+        }
         if(notice!=null)owner.kafkaNoticeWriters=List.of(notice.writer());
         var worker=new SyntheticWorkerFactory();
         try(TaskService aService=new TaskService(a);TaskService bService=new TaskService(b);
@@ -146,16 +173,23 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
             ConsoleServer one=new ConsoleServer(a,aService);ConsoleServer two=new ConsoleServer(b,bService);
             ConsoleServer agent=new ConsoleServer(owner,agentService)){
             one.start();two.start();agent.start();
-            var first=new Management(one,token);var second=new Management(two,token);
-            require("CONTROLLER".equals(first.read("/api/session").path("nodeRole").asText())
-                    &&"CONTROLLER".equals(second.read("/api/session").path("nodeRole").asText()),"Controllers must use separate execution");
-            new Management(agent,token).exchange("GET","/api/tasks",null,null,404);
-            first.createOperator(operator);
-            first.create(notice==null?List.of(destination):List.of(destination,notice.peer()));
+            var first=new Management(one,token,ratis);var second=new Management(two,token,ratis);
+            if(ratis){
+                for(var endpoint:List.of(first,second,new Management(agent,token))){
+                    await(()->endpoint.ready(),Boolean::booleanValue);
+                }
+            }else{
+                require("CONTROLLER".equals(first.read("/api/session").path("nodeRole").asText())
+                        &&"CONTROLLER".equals(second.read("/api/session").path("nodeRole").asText()),"Controllers must use separate execution");
+                new Management(agent,token).exchange("GET","/api/tasks",null,null,404);
+                first.createOperator(operator);
+            }
+            first.create(notice==null?List.of(destination):List.of(destination,notice.peer()),ratis);
+            if(ratis&&notice!=null)first.rejectKafkaAlias(destination);
             first.action("START","start_physical_fixture");
             var launched=worker.worker.poll(12,TimeUnit.SECONDS);
             require(launched!=null&&OWNER.equals(launched.grant().member().member().node()),"Agent did not issue its real member grant");
-            require(first.task().path("activeConfigurationVersion").asText().equals(launched.grant().scope().configurationVersion()),
+            require(first.task().path(ratis?"configurationVersion":"activeConfigurationVersion").asText().equals(launched.grant().scope().configurationVersion()),
                     "Worker grant used a different active configuration");
             if(broker==null){
                 if(notice!=null){
@@ -165,7 +199,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                             "Exact application does not expose the durable approval preflight");
                 }
                 first.action("STOP","stop_control_preflight");
-                System.out.println("PASS actual Controller/Controller/Agent HTTP routes, shared authority and Worker grant before broker startup.");
+                System.out.println("PASS three management entries share authority and issue a bound Worker grant before broker startup.");
                 return;
             }
 
@@ -178,7 +212,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 require(physical.receipt().observation().topic().topicId().equals(topic.toString()),"Retained receipt does not identify the business Topic");
                 first.action("PAUSE","pause_physical_fixture");
                 var previous=first.review();
-                if(fixed){
+                if(fixed&&notice!=null){
                     require("REJECTED_BEFORE_SEND".equals(previous.path("kafkaReview").path("deliveryAttempt").asText()),
                             "Original Kafka failure does not carry durable pre-send evidence");
                     require(previous.equals(second.read(RECEIPTS+REVIEW)),"Controllers disagree on Kafka send evidence");
@@ -214,6 +248,32 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                     return;
                 }
 
+                if(ratis&&fixed){
+                    String generation=launched.grant().historyOrigin().generation();
+                    require(launched.grant().historyOrigin().initialConfiguration().equals(launched.grant().scope().configurationVersion()),
+                            "First-send enrollment does not bind the CREATE configuration");
+                    first.action("STOP","ratis_first_send_stop");
+                    agent.close();
+                    agentService.close();
+                    try(var replacementTasks=new TaskService(owner,new TaskBackend.Database(),worker);
+                        var replacement=new ConsoleServer(owner,replacementTasks)){
+                        replacement.start();
+                        await(()->new Management(replacement,token).ready(),Boolean::booleanValue);
+                        String resumeId="ratis_first_send_restart";
+                        var resume=second.actionBody("RESUME").put("errorCount",((Number)journal.status().get("errorGeneration")).longValue());
+                        second.exchange("POST",TASK_ROUTE+"/actions",resumeId,resume,202);
+                        second.operation(resumeId);
+                        var restored=worker.worker.poll(15,TimeUnit.SECONDS);
+                        require(restored!=null&&launched.grant().historyOrigin().equals(restored.grant().historyOrigin()),
+                                "Restart did not preserve first-send enrollment");
+                        require(offset(broker)==before&&physical.equals(new JdbcPublicationStore(journal,SUBSCRIPTION,null)
+                                .kafkaPhysicalReceipt(generation,restored.grant())),"Restart adapted the Kafka proof or wrote another event");
+                        second.action("STOP","ratis_first_send_done");
+                    }
+                    System.out.println("PASS Ratis first-send retained its native topic, initial configuration, original journal generation and signed receipt after owner restart.");
+                    return;
+                }
+
                 broker.deleteTopics(List.of(TOPIC)).all().get(15,TimeUnit.SECONDS);
                 await(()->broker.listTopics().names().get(5,TimeUnit.SECONDS),topics->!topics.contains(TOPIC));
                 createTopic(broker);
@@ -236,7 +296,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 require("REVISION_CHANGED".equals(first.lookup(lookup,409).path("code").asText()),"The old task revision was accepted");
                 require(offset(broker)==0&&broker.listConsumerGroups().all().get(10,TimeUnit.SECONDS).isEmpty()
                         &&journal.subscriptions().getFirst().acknowledged==1,"Recovery query moved data after Topic replacement");
-                System.out.println("PASS two Controllers and one Agent verified the exact TLS/SCRAM receipt; replay, changed Topic, stale failure/revision and RBAC passed.");
+                System.out.println("PASS "+(ratis?"Ratis":"JDBC")+" entries verified the exact TLS/SCRAM receipt; replay, changed Topic, stale failure/revision and RBAC passed.");
             }
         }
     }
@@ -522,10 +582,23 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 &&acknowledgments.equals(Map.of(SUBSCRIPTION,1L,PEER,2L)),"A preflight read advanced a Kafka or journal position");
     }
 
-    private static PlatformConfig management(Path base,String id,ClusterConfig.Role role,String store,String key,String token){
+    private static PlatformConfig management(Path base,String id,ClusterConfig.Role role,String store,String key,String token,
+                                             String operator,Map<String,Integer> peers){
         var config=new PlatformConfig();config.port=0;config.pollMillis=100;config.authToken=token;
         config.tasksDirectory=base.resolve(id).resolve("tasks").toString();config.dataDirectory=base.resolve(id).resolve("data").toString();
         var cluster=new ClusterConfig();cluster.id="kafka-physical-query";cluster.nodeId=id;cluster.driver="org.h2.Driver";cluster.url=store;
+        if(peers!=null){
+            cluster.url=null;cluster.driver=null;
+            cluster.ratis=new ClusterConfig.Ratis();
+            cluster.ratis.peers=peers;cluster.ratis.commandKey=key;
+            cluster.heartbeatMillis=250;cluster.leaseMillis=10000;
+            var delegated=new PlatformConfig.User();
+            delegated.id="fixture-reader";delegated.role=PlatformConfig.Role.OPERATOR;delegated.token=operator;
+            delegated.taskIds=List.of(TASK);
+            config.users=List.of(delegated);
+            config.cluster=cluster;
+            return config;
+        }
         cluster.username="sa";cluster.password="";cluster.taskKey=key;cluster.sharedAccess=true;cluster.sharedTasks=true;
         cluster.recoveryReview=true;cluster.separateExecution=true;cluster.role=role;cluster.heartbeatMillis=250;cluster.leaseMillis=10000;
         config.cluster=cluster;return config;
@@ -551,7 +624,11 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     private static final class Management {
         private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         private final String url,token;
-        Management(ConsoleServer console,String token){url="http://127.0.0.1:"+console.port();this.token=token;}
+        private final boolean ratis;
+        Management(ConsoleServer console,String token){this(console,token,false);}
+        Management(ConsoleServer console,String token,boolean ratis){
+            url="http://127.0.0.1:"+console.port();this.token=token;this.ratis=ratis;
+        }
         JsonNode exchange(String method,String route,String id,JsonNode body,int status)throws Exception{
             var builder=HttpRequest.newBuilder(URI.create(url+route)).timeout(Duration.ofSeconds(35)).header("Authorization","Bearer "+token);
             if(id!=null)builder.header("X-Request-ID",id);
@@ -564,13 +641,34 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         }
         JsonNode read(String route)throws Exception{return exchange("GET",route,null,null,200);}
         JsonNode task()throws Exception{return read(TASK_ROUTE);}
+        boolean ready()throws Exception{
+            var request=HttpRequest.newBuilder(URI.create(url+"/readyz")).timeout(Duration.ofSeconds(6)).build();
+            return client.send(request,HttpResponse.BodyHandlers.discarding()).statusCode()==200;
+        }
         void createOperator(String operator)throws Exception{
             var body=Codec.JSON.createObjectNode().put("id","fixture-reader").put("role","OPERATOR").put("enabled",true)
                     .put("token",operator).put("expectedRevision",read("/api/accounts").path("revision").asText());
             body.putArray("taskIds").add(TASK);body.putArray("nodeIds").add(OWNER);
             exchange("POST","/api/accounts","create_fixture_operator",body,201);
         }
-        void create(List<PipelineConfig.Target> targets)throws Exception{
+        void rejectKafkaAlias(PipelineConfig.Target existing)throws Exception{
+            String id="alias-reuses-physical-id", request="managed_physical_alias_create";
+            var clone=Codec.JSON.convertValue(existing,PipelineConfig.Target.class);
+            clone.url=clone.url.replace("127.0.0.1","localhost");
+            clone.messaging.recoveryNotice=null;
+            clone.messaging.retainPublicationAttempts=false;
+            var config=new PipelineConfig();
+            config.pipelineId=id;config.source.username="fixture-source";config.source.serverId++;
+            config.databases=List.of("sales");config.targets.add(clone);config.kafkaHistoryFromFirstSend=true;
+            ObjectNode document=Codec.JSON.valueToTree(config);((ObjectNode)document.path("journal")).remove("path");
+            ObjectNode body=Codec.JSON.createObjectNode().put("ownerNodeId","controller-b");body.set("config",document);
+            exchange("POST","/api/tasks",request,body,202);
+            var receipt=await(()->read("/api/tasks/"+id+"/control-commands/"+request),
+                    row->Set.of("SUCCEEDED","REJECTED","FAILED","UNKNOWN").contains(row.path("phase").asText()));
+            require("REJECTED".equals(receipt.path("phase").asText())
+                    &&"DESTINATION_OVERLAP".equals(receipt.path("code").asText()),"A broker alias reused an assigned topic ID");
+        }
+        void create(List<PipelineConfig.Target> targets,boolean ratis)throws Exception{
             var config=new PipelineConfig();config.pipelineId=TASK;config.source.username="fixture-source";config.databases=List.of("sales");
             config.targets.addAll(targets);
             config.kafkaHistoryFromFirstSend=targets.getFirst().messaging.physicalTopic!=null;
@@ -578,7 +676,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
             ObjectNode body=Codec.JSON.createObjectNode().put("ownerNodeId",OWNER);body.set("config",document);
             exchange("POST","/api/tasks","create_physical_fixture",body,202);
             operation("create_physical_fixture");
-            require(OWNER.equals(task().path("ownerNodeId").asText())&&!task().path("configurationPending").asBoolean(true),"Agent configuration was not applied");
+            require(OWNER.equals(task().path("ownerNodeId").asText())&&(ratis||!task().path("configurationPending").asBoolean(true)),"Owner configuration was not applied");
         }
         void changeConfiguration()throws Exception{
             String route=TASK_ROUTE+"/configuration",request="rotate_preflight_config";
@@ -607,6 +705,13 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         }
         JsonNode lookup(JsonNode body,int status)throws Exception{return exchange("POST",PHYSICAL,null,body,status);}
         private void operation(String id)throws Exception{
+            if(ratis){
+                var operation=await(()->read(TASK_ROUTE+"/control-commands/"+id),
+                        item->Set.of("SUCCEEDED","FAILED","REJECTED","UNKNOWN").contains(item.path("phase").asText()));
+                require("SUCCEEDED".equals(operation.path("phase").asText()),
+                        "Fixture operation failed "+id+" code "+operation.path("code").asText());
+                return;
+            }
             JsonNode operation=await(()->{
                 for(JsonNode item:task().path("operations"))if(id.equals(item.path("id").asText()))return item;
                 return Codec.JSON.createObjectNode();

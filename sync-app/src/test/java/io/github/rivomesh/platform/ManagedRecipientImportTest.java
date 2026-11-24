@@ -228,11 +228,11 @@ class ManagedRecipientImportTest {
     }
     private static TaskBackend backend(){
         return new TaskBackend(){
-            public Map<String,Object> status(Config config){return Map.of("run_state","RUNNING");}
-            public Map<String,Object> status(TaskDefinition task){return status(task.legacy);}
-            public Map<String,Object> check(Config config){return Map.of();}
-            public void pause(Config config){}
-            public void resume(Config config,long generation){}
+
+            public Map<String,Object> status(TaskDefinition task){return Map.of();}
+            public Map<String,Object> check(TaskDefinition config){return Map.of();}
+            public Map<String,Object> pause(TaskDefinition config){return Collections.emptyMap();}
+            public void resume(TaskDefinition config,long generation){}
         };
     }
 }

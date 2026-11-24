@@ -50,25 +50,37 @@ public interface TaskWorker {
         }
         Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
             Map<String,String> parent,String main)throws Exception{
-            this(config,log,heapMiB,protectedNames,grants,parent,main,null);
+            this(config,log,heapMiB,protectedNames,grants,parent,main,null,null);
         }
         static Factory factory(PlatformConfig deployment){
             return new Factory(){
                 @Override public TaskWorker start(Path config,Path log,int heapMiB)throws Exception{return start(config,log,heapMiB,null);}
                 @Override public TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
                     return new Jvm(config,log,heapMiB,deployment.protectedEnvironment,deployment.workerSecretReferences,
-                            System.getenv(),"io.github.rivomesh.Main",grant);
+                            deployment.workerEnvironment(),"io.github.rivomesh.Main",grant,deployment.dataReplicaWorker);
                 }
             };
         }
         static Path javaExecutable(){return Paths.get(System.getProperty("java.home"),"bin","java");}
         private Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
-                    Map<String,String> parent,String main,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
+                    Map<String,String> parent,String main,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
+                    RatisDataArchiveCommand.WorkerProfile replica)throws Exception{
             String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-            ProcessBuilder builder=new ProcessBuilder(javaExecutable().toString(),"-Xmx"+heapMiB+"m","-cp",cp,main,"run",config.toAbsolutePath().toString()).redirectErrorStream(true);
             byte[] projection=PrivateFiles.read(config,1024*1024);
             String definition=new String(projection,StandardCharsets.UTF_8);
             Map<String,String> environment=environment(parent,definition,protectedNames,grants);
+            var command = new ArrayList<>(List.of(javaExecutable().toString(), "-Xmx" + heapMiB + "m",
+                    "-XX:ActiveProcessorCount=" + Runtime.getRuntime().availableProcessors(), "-cp", cp, main));
+            boolean replicated = replica != null && io.github.rivomesh.Model.JSON.readTree(projection)
+                    .path("journal").path("replicateLocalJournal").asBoolean();
+            if (replicated) {
+                environment.put(replica.keyVariable(), replica.encodedKey());
+                command.addAll(List.of("ratis-data-run", replica.path()));
+            } else {
+                command.add("run");
+            }
+            command.add(config.toAbsolutePath().toString());
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
             if(grant!=null){
                 if(!io.github.rivomesh.cdc.Codec.sha256(projection).equals(grant.scope().workerProjectionSha256()))
                     throw new IllegalStateException("KAFKA_PHYSICAL_WORKER_PROJECTION_CHANGED");

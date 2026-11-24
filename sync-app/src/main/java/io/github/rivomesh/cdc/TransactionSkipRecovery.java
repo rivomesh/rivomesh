@@ -38,6 +38,14 @@ public final class TransactionSkipRecovery {
             FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);return retry(journal,retained,target(config,retained.value),planId,request,actor,reason,acceptDataLoss);
         }
     }
+    public static boolean supports(PipelineConfig.Target target) {
+        return jdbcTarget(target) || MessageTransactionSkip.supports(target);
+    }
+
+    private static boolean jdbcTarget(PipelineConfig.Target target) {
+        return target.product == TargetProduct.POSTGRESQL || target.product == TargetProduct.MYSQL;
+    }
+
     private static PipelineConfig.Target messageTarget(PipelineConfig config,FailureEvidence evidence){
         return config.targets.stream().filter(t->t.id.equals(evidence.review.subscription.id)
                 &&MessageTransactionSkip.supports(t)).findFirst().orElse(null);
@@ -45,7 +53,7 @@ public final class TransactionSkipRecovery {
     private static JdbcSink.Settings target(PipelineConfig config,FailureEvidence evidence){
         evidence.validate();if(!config.pipelineId.equals(evidence.review.pipelineId)||!config.fingerprint().equals(evidence.review.fingerprint))throw new IllegalStateException("SKIP_CONFIGURATION_CHANGED");
         PipelineConfig.Target target=config.targets.stream().filter(t->t.id.equals(evidence.review.subscription.id)).findFirst().orElseThrow(()->new IllegalStateException("SKIP_TARGET_SCOPE_CHANGED"));
-        if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)throw new IllegalStateException("SKIP_TARGET_UNSUPPORTED");return config.targetSettings(target,evidence.review.generation);
+        if(!jdbcTarget(target))throw new IllegalStateException("SKIP_TARGET_UNSUPPORTED");return config.targetSettings(target,evidence.review.generation);
     }
     private static void scope(FailureEvidenceStore.Envelope retained,JdbcSink.Settings settings){
         retained.value.validate();Journal.FailureReview review=retained.value.review;

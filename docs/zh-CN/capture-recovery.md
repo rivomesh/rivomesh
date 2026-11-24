@@ -2,7 +2,7 @@
 
 [English](../en/capture-recovery.md)
 
-当 V3 任务进入 `ERROR` 且失败阶段位于源连接、读日志、解码、快照、发现、DDL 或转换时，管理员可以在故障卡片打开 **检查采集恢复**。固定 Agent 部署可从任一管理入口发起检查，实际读取由任务所属 Agent 执行。检查报告列出可能受影响的订阅、原断点摘要、源准入结果及后续步骤。
+当 任务进入 `ERROR` 且失败阶段位于源连接、读日志、解码、快照、发现、DDL 或转换时，管理员可以在故障卡片打开 **检查采集恢复**。固定 Agent 部署可从任一管理入口发起检查，实际读取由任务所属 Agent 执行。检查报告列出可能受影响的订阅、原断点摘要、源准入结果及后续步骤。
 
 ```sh
 java -jar rivomesh.jar review-source /etc/rivomesh/tasks/pipeline.yml

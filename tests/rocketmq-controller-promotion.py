@@ -109,7 +109,7 @@ def render(home, args):
                         "--log-replica-updates=ON", "--binlog-transaction-compression=OFF"],
         }
         (home / "markers" / "worker.json").write_text(json.dumps({
-            "formatVersion": 3, "pipelineId": "rocket_worker", "nodeId": "worker", "databases": ["sales"],
+            "formatVersion": 1, "pipelineId": "rocket_worker", "nodeId": "worker", "databases": ["sales"],
             "source": {"type": "MYSQL", "clusterId": "rocket-worker-source", "host": "mysql-source",
                        "username": "root", "password": "${RM_ROCKET_MYSQL_PASSWORD}", "serverId": 363,
                        "jdbcOptions": "connectTimeout=3000&sslMode=DISABLED&allowPublicKeyRetrieval=true"},

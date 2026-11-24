@@ -21,7 +21,7 @@ window.RivomeshRecovery=(()=>{
   heading.id='recovery-dialog-title';d.setAttribute('aria-labelledby',heading.id);
   const exit=label('button','recoveryClose');exit.onclick=close;
   d.addEventListener('cancel',event=>{event.preventDefault();close();});
-  const body=text('div');d.append(heading,exit,body);document.body.append(d);d.showModal();
+  const body=text('div');bridge.layoutDialog(d,heading,exit,[body]);document.body.append(d);bridge.showManagedDialog(d);
   return{d,body,current:()=>generation===ticket&&dialog===d&&d.isConnected&&permitted()};
  }
  const receiptId=/^[A-Za-z0-9_-]{8,128}$/;
@@ -29,11 +29,14 @@ window.RivomeshRecovery=(()=>{
   'VALIDATE','VALIDATE_RETRY','VALIDATE_CANCEL','REPAIR_PLAN','REPAIR_EXECUTE','REPAIR_CANCEL',
   'FAILURE_REVIEW','REVIEW_KAFKA_RECEIPTS','KAFKA_NOTICE_DISPATCH','CONFIRM_COMMIT','SKIP_TRANSACTION','SKIP_RETRY','SKIP_RECOVER','SKIP_CANCEL',
   'GAP_VERIFY_PLAN','GAP_VERIFY_EXECUTE','GAP_VERIFY_CANCEL','COMPENSATION_PLAN','COMPENSATION_EXECUTE',
-  'CORRECTION_EXECUTE','RECOVERY_CANCEL','CAPTURE_RETAIN','CAPTURE_EXCLUDE','VALIDATION_RETENTION_REVIEW',
+  'CORRECTION_EXECUTE','RECOVERY_CANCEL','CAPTURE_RETAIN','CAPTURE_EXCLUDE','MYSQL_DDL_APPLY','POSTGRES_TRUNCATE_APPROVE','ORACLE_COLUMN_APPLY','VALIDATION_RETENTION_REVIEW',
   'VALIDATION_ARCHIVE_COPY','VALIDATION_ARCHIVE_RESTORE','VALIDATION_ARCHIVE_RECLAIM'
  ]);
- const receiptAllowed=task=>!!task&&(task.formatVersion===3||task.formatVersion==null&&!!task.ownerNodeId)
-  &&bridge.session()?.taskControlScope==='GLOBAL'&&can('TASK_CONFIG');
+ const receiptAllowed=task=>!!task&&(task.formatVersion===1||task.formatVersion==null&&!!task.ownerNodeId)
+  &&(bridge.session()?.taskControlScope==='GLOBAL'||bridge.session()?.ratisTaskCommands)&&can('TASK_CONFIG');
+ const kafkaConfiguration=task=>task?.activeConfigurationVersion
+  ??(bridge.session()?.ratisTaskCommands?task?.configurationVersion:null);
+ const kafkaRecoveryAllowed=task=>receiptAllowed(task)&&(bridge.session()?.taskControlScope==='GLOBAL'||bridge.session()?.ratisKafkaNotices);
  const receiptFields={reportId:'receiptReport',repairPlanId:'receiptRepairPlan',failureEvidenceId:'receiptEvidence',
   skipPlanId:'receiptSkipPlan',gapPlanId:'receiptGapPlan',archiveId:'receiptArchive'};
  const sequence=/^(0|[1-9][0-9]{0,18})$/,digest=/^[0-9a-f]{64}$/;
@@ -62,7 +65,7 @@ window.RivomeshRecovery=(()=>{
  function kafkaPhysicalReceipt(task,receipt,current){
   const scope=()=>bridge.task(task.id),proof=receipt.kafkaReview;
   const eligible=latest=>receiptAllowed(latest)&&paused(latest)&&bridge.session()?.recoveryReview
-   &&typeof latest.activeConfigurationVersion==='string'
+   &&typeof kafkaConfiguration(latest)==='string'
    &&latest.destinations?.some(item=>item.id===receipt.subscriptionId&&item.product==='KAFKA');
   if(!proof?.originalFailure||!eligible(scope()))return null;
   const section=text('section'),button=label('button','kafkaPhysicalCheck'),result=text('div');
@@ -70,9 +73,9 @@ window.RivomeshRecovery=(()=>{
   button.onclick=async()=>{
    const previous=scope();
    if(!current()||!eligible(previous)||button.disabled)return;
-   const revision=previous.revision,version=previous.activeConfigurationVersion;
+   const revision=previous.revision,version=kafkaConfiguration(previous);
    const responseCurrent=()=>current()&&section.isConnected&&eligible(scope())
-    &&scope().revision===revision&&scope().activeConfigurationVersion===version;
+    &&scope().revision===revision&&kafkaConfiguration(scope())===version;
    button.disabled=true;result.replaceChildren();
    try{
     const data=await api(base(task)+'/kafka-physical-receipt',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
@@ -109,7 +112,7 @@ window.RivomeshRecovery=(()=>{
    const revision=plan.task.revision;
    const eligible=()=>{
     const latest=bridge.task(task.id);
-    return current()&&section.isConnected&&receiptAllowed(latest)&&paused(latest)&&bridge.session()?.recoveryReview
+    return current()&&section.isConnected&&kafkaRecoveryAllowed(latest)&&paused(latest)&&bridge.session()?.recoveryReview
      &&typeof revision==='string'&&latest.revision===revision;
    };
    if(!eligible()||button.disabled)return;
@@ -172,7 +175,7 @@ window.RivomeshRecovery=(()=>{
   if(!proof?.originalFailure||!eligible(scope()))return null;
   const section=text('section'),button=label('button','kafkaNoticePreview'),result=text('div');
   section.dataset.kafkaNoticePreview='';result.setAttribute('aria-live','polite');
-  const skipAllowed=proof.deliveryAttempt==='REJECTED_BEFORE_SEND'
+  const skipAllowed=kafkaRecoveryAllowed(scope())&&proof.deliveryAttempt==='REJECTED_BEFORE_SEND'
    &&scope()?.destinations?.some(item=>item.id===receipt.subscriptionId&&item.kafkaSkipAvailable===true);
   const skip=text('details'),skipForm=text('form'),reason=text('input'),skipButton=label('button','kafkaSkipPreview');
   const reasonLabel=text('label');
@@ -191,7 +194,7 @@ window.RivomeshRecovery=(()=>{
     if(!current()||!section.isConnected||!eligible(scope())||scope().revision!==activeTask.revision)return;
     const plan=data?.plan,topic=plan?.controlTopic,failure=plan?.failure;
     if(data?.status!=='KAFKA_NOTICE_PLAN_REVIEWED'||data?.executionAuthorized!==false
-     ||!['KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED','KAFKA_NOTICE_APPROVAL_REQUIRED'].includes(data?.publicationBlockCode)
+     ||!['KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED','KAFKA_NOTICE_APPROVAL_REQUIRED','KAFKA_NOTICE_WRITER_UNVERIFIED'].includes(data?.publicationBlockCode)
      ||plan?.task?.taskId!==task.id||plan?.predecessorRequestId!==receipt.id||(plan?.terminal?.reason??null)!==skipReason
      ||topic?.targetId!==receipt.subscriptionId||failure?.failedSequence!==proof.failedSequence
      ||!digest.test(data.approvalSha256||'')||!digest.test(plan.payloadSha256||'')
@@ -207,6 +210,7 @@ window.RivomeshRecovery=(()=>{
     const coverageCodes={
      KAFKA_NOTICE_CATALOG_SINGLE_TASK_VERIFIED:'VERIFIED_SINGLETON',
      KAFKA_NOTICE_CATALOG_RESTORABLE_ROUTES_VERIFIED:'VERIFIED_AT_REVIEW',
+     KAFKA_NOTICE_CATALOG_FIXED_ROUTES_VERIFIED:'VERIFIED_AT_REVIEW',
      KAFKA_NOTICE_CATALOG_PHYSICAL_TOPIC_COLLISION:'CONFLICT',
      KAFKA_NOTICE_CATALOG_NATIVE_IDENTITY_MISSING:'INCOMPLETE',
      KAFKA_NOTICE_CATALOG_RETAINED_REVISION_MISSING:'INCOMPLETE',
@@ -342,10 +346,60 @@ window.RivomeshRecovery=(()=>{
   const update=()=>button.disabled=pending||!active()||reason.value.trim().length<8||Boolean(accepted&&!accepted.checked);reason.oninput=update;if(accepted)accepted.onchange=update;
   button.onclick=async()=>{if(button.disabled)return;pending=true;update();try{await submit(task,options.action,options.target,options.errorGeneration,{...options.scope,reason:reason.value,acceptDataLoss:Boolean(accepted?.checked)},options.current,options.onAccepted);}catch(error){if(options.current())message.textContent=error.message;}finally{pending=false;if(options.current())update();}};
  }
+ function skipBlocker(task,sub,phase,observation){
+  const target=task.destinations?.find(output=>output.id===sub?.id);
+  if(target?.kafkaSkipAvailable)return 'recoverySkipKafkaWorkflow';
+  if(target?.transactionSkipAvailable===false)return 'recoverySkipUnsupported';
+  if(!active())return 'recoverySkipDisabled';
+  if(phase&&phase!=='TARGET_APPLY')return 'recoverySkipWrongPhase';
+  if(observation?.verdict==='COMMITTED_UNACKNOWLEDGED')return 'recoverySkipCommitted';
+  if(observation?.targetFenceRequired)return 'recoverySkipFence';
+  if(!paused(task)||sub?.state!=='PAUSED')return 'recoverySkipPause';
+  if(observation?.verdict!=='CHECKPOINT_NOT_ADVANCED')return 'recoverySkipEvidenceNeeded';
+  if(task.status.epoch!==observation.journalEpoch
+    ||sub.errorGeneration!==observation.errorGeneration||sub.acknowledged!==observation.acknowledged)
+   return 'recoveryPauseFresh';
+  return null;
+ }
+ bridge.register({
+  recoverySkipKafkaWorkflow:'此目标使用 Kafka 专用的回执审阅与缺口通知流程。',
+  recoverySkipUnsupported:'此目标的当前配置不支持跳过。请检查故障原因，修复后重试。',
+  recoverySkipDisabled:'此部署未启用事务跳过。管理员可检查共享恢复配置。',
+  recoverySkipWrongPhase:'跳过仅适用于目标应用阶段失败的完整事务。请按当前故障阶段处理。',
+  recoverySkipCommitted:'目标已经提交该事务。请执行提交确认以补齐日志回执。',
+  recoverySkipFence:'目标写入围栏尚未确认。请确认已隔离旧写入者，再重新保存事务证据。',
+  recoverySkipPause:'请暂停整个任务，等待目标暂停，再保存事务审阅证据。',
+  recoverySkipEvidenceNeeded:'需要核对当前事务的目标回执。请保存新证据并打开审阅。',
+  recoverySkipReview:'审阅证据并检查是否可跳过'
+ },{
+  recoverySkipKafkaWorkflow:'Use the Kafka receipt review and gap notice workflow for this destination.',
+  recoverySkipUnsupported:'The current destination configuration cannot skip transactions. Check the failure, repair it and retry.',
+  recoverySkipDisabled:'Transaction skip is disabled for this deployment. An administrator can check the shared recovery settings.',
+  recoverySkipWrongPhase:'Skip applies to complete transactions that fail during target apply. Follow the guidance for the current phase.',
+  recoverySkipCommitted:'The destination committed this transaction. Confirm the commit to reconcile the journal acknowledgment.',
+  recoverySkipFence:'The destination write fence is unconfirmed. Fence the previous writer and retain fresh transaction evidence.',
+  recoverySkipPause:'Pause the entire task, wait for the destination to pause and retain transaction evidence.',
+  recoverySkipEvidenceNeeded:'A current destination receipt comparison is required. Retain fresh evidence and open the review.',
+  recoverySkipReview:'Review evidence and check skip eligibility'
+ });
+ function renderSkipHint(root,task,sub){
+  if(!can('TASK_CONFIG'))return;
+  const operation=(task.operations||[]).findLast(op=>op.status==='SUCCEEDED'&&op.failureEvidenceId
+   &&op.result?.checkpointObservation?.subscriptionId===sub.id);
+  const blocker=skipBlocker(task,sub,sub.failurePhase,operation?.result.checkpointObservation);
+  if(blocker){root.append(label('p',blocker));return;}
+  const review=label('button','recoverySkipReview');
+  review.type='button';review.className='quiet';
+  review.onclick=()=>bridge.reviewEvidence(currentTask(task),operation.failureEvidenceId);
+  root.append(review);
+ }
  function renderSkipApproval(root,task,id,hash,summary,observation,onAccepted){
-  if(!active()||observation?.verdict!=='CHECKPOINT_NOT_ADVANCED'||summary.failurePhase!=='TARGET_APPLY')return;
-  const sub=task.status?.subscriptions?.find(s=>s.id===observation.subscriptionId);
-  if(!paused(task)||task.status.epoch!==observation.journalEpoch||sub?.state!=='PAUSED'||sub?.errorGeneration!==observation.errorGeneration||sub?.acknowledged!==observation.acknowledged||observation.targetFenceRequired){root.append(label('p','recoveryPauseFresh'));return;}
+  if(!can('TASK_CONFIG'))return;
+  const subscriptionId=observation?.subscriptionId??summary.subscriptionId;
+  const sub=task.status?.subscriptions?.find(s=>s.id===subscriptionId);
+  const blocker=skipBlocker(task,sub,summary.failurePhase,observation);
+  if(blocker){root.append(label('p',blocker));return;}
+  if(summary.failurePhase!=='TARGET_APPLY')return;
   const section=text('section','','recovery-skip-approval');section.append(label('h3','recoverySkipTitle'),label('p','recoverySkipWarning'));
   approval(section,task,{action:'SKIP_TRANSACTION',button:'recoveryExecuteSkip',loss:true,target:observation.subscriptionId,errorGeneration:observation.errorGeneration,scope:{evidenceId:id,evidenceHash:hash},current:()=>section.isConnected&&active(),onAccepted});root.append(section);
  }
@@ -646,7 +700,7 @@ window.RivomeshRecovery=(()=>{
    lookup.dataset.recoveryReceiptTask=task.id;
    lookup.onclick=()=>openReceipt(task);root.append(lookup);
   }
-  if(task.formatVersion!==3)return;
+  if(task.formatVersion!==1)return;
   if(task.status?.hasGaps){const verified=task.status.hasOpenGaps===false;const warning=text('section','','callout '+(verified?'info':'warning')+' data-gap-warning');warning.append(label('strong',verified?'gapVerifiedHistory':'recoverySkipped'),label('p',verified?'gapVerificationHistorical':'recoveryGapWarning'));if(task.status.openGapCount!=null)warning.append(text('p',t('gapOpen')+': '+task.status.openGapCount+' · '+t('gapVerifiedAtCut')+': '+task.status.verifiedGapCount+(task.status.gapCountLimited?' +':'')));root.append(warning);}
   if(!active())return;const section=text('section','','recovery-ledger');section.append(label('h2','recoveryLedgerTitle'),label('p','recoveryLedgerHelp'));
   for(const op of (task.operations||[]).slice(-8).reverse()){
@@ -712,6 +766,8 @@ window.RivomeshRecovery=(()=>{
   kafkaSkipWarning:'审批并执行后，当前 Kafka 目标会跳过这笔事务并记录一个数据缺口。该操作会推进此订阅的断点。',
   kafkaSkipSequence:'已跳过的事务序号',
   kafkaSkipCompleted:'缺口已登记，订阅断点已推进。',
+  KAFKA_NOTICE_CATALOG_FIXED_ROUTES_VERIFIED:'已核对固定 Kafka 主题 ID 和从首次发送起的记录',
+  KAFKA_NOTICE_WRITER_UNVERIFIED:'尚未验证通知发送账号和事务能力',
   kafkaNoticePayloadSha:'通知内容摘要',kafkaNoticePlanSha:'计划摘要',
   KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED:'发布受阻。专用 Topic 的全局归属尚未确认。',
   kafkaNoticeWriterVerified:'已核对独立 Kafka 写入身份在这两个 Topic 上的有效权限。',
@@ -756,6 +812,8 @@ window.RivomeshRecovery=(()=>{
   kafkaSkipWarning:'Approving and executing the skip records a data gap and advances the checkpoint for this Kafka subscription.',
   kafkaSkipSequence:'Skipped transaction sequence',
   kafkaSkipCompleted:'The gap is recorded and the subscription checkpoint has advanced.',
+  KAFKA_NOTICE_CATALOG_FIXED_ROUTES_VERIFIED:'Verified pinned Kafka topic IDs and records from the first send',
+  KAFKA_NOTICE_WRITER_UNVERIFIED:'Notice writer permissions or transaction support are unverified',
   kafkaNoticePayloadSha:'Notice payload digest',kafkaNoticePlanSha:'Plan digest',
   KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED:'Publication is blocked until dedicated topic ownership is verified globally.',
   kafkaNoticeWriterVerified:'Verified the effective permissions of the dedicated Kafka writer on these two topics.',
@@ -783,6 +841,6 @@ window.RivomeshRecovery=(()=>{
   KAFKA_RECOVERY_REQUIRES_PIPELINE_PAUSED:'Pause the entire pipeline first.',
   RECOVERY_RECEIPT_NOT_FOUND:'No corresponding recovery operation receipt exists for this task.'
  });
- return{render,renderSkipApproval,renderCompensationPreview,renderCorrection,openPlan,openVerificationPlan,openVerificationScope,
+ return{render,renderSkipHint,renderSkipApproval,renderCompensationPreview,renderCorrection,openPlan,openVerificationPlan,openVerificationScope,
   renderVerificationFromReport,receiptAction,rememberReceiptFocus,close,translate};
 })();

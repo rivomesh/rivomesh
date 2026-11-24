@@ -22,7 +22,7 @@ class ManagedHandoffTest {
     private String revision;
     private final String candidateDirectory=UUID.randomUUID().toString();
     private static final String YAML="""
-            formatVersion: 3
+            formatVersion: 1
             pipelineId: orders
             source:
               password: private-source-password

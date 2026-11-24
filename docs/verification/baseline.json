@@ -1032,7 +1032,7 @@
     "asyncArtifactTestsPassed": 1,
     "groupArtifactTestsPassed": 1,
     "haArtifactSha256": "cce6a099cd6edc00fa0713689aa20a80a1b67a6443dfd756fa23186a340b6829",
-    "runner": "tests/matrix.sh --v3 8.2.0"
+    "runner": "tests/matrix.sh 8.2.0"
   },
   "fiveJdkProcesses": {
     "artifactSha256": "c5a11f6ec7a52f94bd9b305708a1d0c08c8b2ce6387ced762ec8ecfac05bb9a3",
@@ -1440,7 +1440,7 @@
       "ha": 1,
       "group": 1
     },
-    "reproduce": "tests/matrix.sh --v3 5.7.44"
+    "reproduce": "tests/matrix.sh 5.7.44"
   },
   "captureRecoveryReview": {
     "artifactSha256": "ff8208b7758f335a103202e21e1370c44505fb488a926a7502b032cb071ccb66",
@@ -14120,7 +14120,7 @@
       "After real primary shutdown and external promotion, the same pipeline applies the new primary changes and retains its original snapshot",
       "Purging the uncaptured range blocks capture and preserves the exact prior checkpoint and sequence"
     ],
-    "reproduce": "RIVOMESH_TEST_PREBUILT=1 SYNC_V3_HA_POSTGRES_ONLY=1 SYNC_MYSQL_IMAGE=mysql:8.2.0 bash tests/v3-ha-run.sh"
+    "reproduce": "RIVOMESH_TEST_PREBUILT=1 SYNC_PIPELINE_HA_POSTGRES_ONLY=1 SYNC_MYSQL_IMAGE=mysql:8.2.0 bash tests/pipeline-ha.sh"
   },
   "oracleArchivedDdlReadOnly": {
     "status": "PASS",
@@ -14674,7 +14674,7 @@
     ],
     "nativeScenariosPassed": 4,
     "fixtureSha256": {
-      "tests/v3-group-run.sh": "f62b1b71d61074e1d6a3c9675c3ac5d9e88a7647ec77bf45debe51a38a54d448",
+      "tests/pipeline-group-replication.sh": "f62b1b71d61074e1d6a3c9675c3ac5d9e88a7647ec77bf45debe51a38a54d448",
       "tests/compose.yml": "ab5c7c1c63be7653b398e721a384866171b4cea3805e33035046971f08789bba",
       "tests/group-compose.yml": "f7283af657afa94d6ef97ca06805bd54c55c7873f881a8795356c790c449e97d",
       "tests/mysql57-group-compose.yml": "8a7b4a7a18889ff37e180653ab6633e663ca4ae7ba70e61f7e9b6b5b3f7aaebb",
@@ -14692,7 +14692,7 @@
     "fixtureContainersRemaining": 0,
     "fixtureNetworksRemaining": 0,
     "fixtureVolumesRemaining": 0,
-    "reproduce": "RIVOMESH_TEST_PREBUILT=1 SYNC_V3_GROUP_SQL_TARGETS=1 SYNC_MYSQL_IMAGE=mysql:8.2.0 SYNC_MYSQL_TARGET_IMAGE=mysql:8.4 SYNC_POSTGRES_IMAGE=postgres:17.12 bash tests/v3-group-run.sh",
+    "reproduce": "RIVOMESH_TEST_PREBUILT=1 SYNC_PIPELINE_GROUP_SQL_TARGETS=1 SYNC_MYSQL_IMAGE=mysql:8.2.0 SYNC_MYSQL_TARGET_IMAGE=mysql:8.4 SYNC_POSTGRES_IMAGE=postgres:17.12 bash tests/pipeline-group-replication.sh",
     "mysql57Env": "SYNC_MYSQL57=1 SYNC_MYSQL57_IMAGE=mysql:5.7",
     "scopeLimit": "Source graceful shutdown with three members and two SQL targets. MySQL 8.4.13 SIGKILL, stale primary restart and retained completed snapshots have a separate native proof."
   },
@@ -14770,7 +14770,7 @@
   "temurin21FullAfterPostgresqlAutomaticPlacement": {
     "sourceCommit": "9f72f23f37cc9065641508ec48b9bba2c02cb579",
     "additionalTestPaths": {
-      "tests/v3-group-run.sh": "f62b1b71d61074e1d6a3c9675c3ac5d9e88a7647ec77bf45debe51a38a54d448",
+      "tests/pipeline-group-replication.sh": "f62b1b71d61074e1d6a3c9675c3ac5d9e88a7647ec77bf45debe51a38a54d448",
       "sync-app/src/test/java/io/github/rivomesh/PipelineClusterIntegrationTest.java": "9b140914788d292877a6594961a7b4d1787bb6dc46174145f60092aa31c8a47c",
       "sync-app/src/test/java/io/github/rivomesh/PipelineGroupIntegrationTest.java": "fa6cf5033d2c5c8f0bf2f1a74a1622c3b2ac043c21e8a6fc82de5e80dae936dd"
     },

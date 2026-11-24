@@ -6,22 +6,17 @@ import io.github.rivomesh.cdc.KafkaPhysicalReceipt;
 import io.github.rivomesh.cdc.KafkaPhysicalReceiptReview;
 import io.github.rivomesh.cdc.KafkaRecoveryReview;
 import io.github.rivomesh.cdc.DestinationReceiptReview;
-import java.sql.*;
 import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /** Database controls share the existing transactional lease/fencing protocol. */
 public interface TaskBackend {
-    Map<String,Object> status(Config config) throws Exception;
-    void pause(Config config) throws Exception;
-    void resume(Config config, long errorGeneration) throws Exception;
-    Map<String,Object> check(Config config) throws Exception;
-    default Map<String,Object> status(TaskDefinition task)throws Exception{return task.pipeline==null?status(task.legacy):PipelineBackend.status(task.pipeline);}
-    default Map<String,Object> pause(TaskDefinition task)throws Exception{if(task.pipeline==null){pause(task.legacy);return Collections.emptyMap();}return PipelineBackend.pause(task.pipeline);}
-    default void resume(TaskDefinition task,long generation)throws Exception{if(task.pipeline==null)resume(task.legacy,generation);else PipelineBackend.resume(task.pipeline,generation);}
-    default Map<String,Object> check(TaskDefinition task)throws Exception{return task.pipeline==null?check(task.legacy):PipelineEngine.check(task.pipeline);}
-    default void subscription(TaskDefinition task,String id,String action,long generation)throws Exception{if(task.pipeline==null)throw new IllegalArgumentException("SUBSCRIPTION_ACTION_INVALID");PipelineBackend.subscription(task.pipeline,id,action,generation);}
+    default Map<String,Object> status(TaskDefinition task)throws Exception{return PipelineBackend.status(task.pipeline);}
+    default Map<String,Object> pause(TaskDefinition task)throws Exception{return PipelineBackend.pause(task.pipeline);}
+    default void resume(TaskDefinition task,long generation)throws Exception{PipelineBackend.resume(task.pipeline,generation);}
+    default Map<String,Object> check(TaskDefinition task)throws Exception{return PipelineEngine.check(task.pipeline);}
+    default void subscription(TaskDefinition task,String id,String action,long generation)throws Exception{PipelineBackend.subscription(task.pipeline,id,action,generation);}
     default Map<String,Object> reviewDestinationReceipt(TaskDefinition task,String subscription,long errorGeneration)throws Exception{
         return DestinationReceiptReview.inspect(task.pipeline,subscription,errorGeneration);
     }
@@ -38,7 +33,7 @@ public interface TaskBackend {
         return KafkaNoticePlanning.inspect(task.pipeline,scope,administrator,predecessor,topic);
     }
     default Map<String,Object> reviewFailure(TaskDefinition task,java.nio.file.Path directory,io.github.rivomesh.recovery.FailureEvidence.Scope scope,String evidence,String request,String revision,String actor,String subscription,long generation)throws Exception{
-        if(task.pipeline==null)throw new IllegalArgumentException("FAILURE_REVIEW_V3_REQUIRED");
+
         io.github.rivomesh.recovery.FailureEvidenceStore store=new io.github.rivomesh.recovery.FailureEvidenceStore(directory,scope,new io.github.rivomesh.recovery.FailureEvidenceStore.Limits());
         try{io.github.rivomesh.recovery.FailureEvidenceCapture.existing(store,scope,evidence,request,revision,actor,subscription,generation);}
         catch(IllegalStateException missing){
@@ -57,7 +52,7 @@ public interface TaskBackend {
         return result;
     }
     default Map<String,Object> confirmCommit(TaskDefinition task,java.nio.file.Path directory,io.github.rivomesh.recovery.FailureEvidence.Scope scope,CommitRequest request,String operation,String actor,String subscription,long generation)throws Exception{
-        request.validate();if(task.pipeline==null)throw new IllegalArgumentException("FAILURE_REVIEW_V3_REQUIRED");
+        request.validate();
         if(!java.nio.file.Files.isDirectory(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS)||!java.nio.file.Files.exists(directory.resolve("authority.json"),java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("FAILURE_EVIDENCE_NOT_FOUND");
         io.github.rivomesh.recovery.FailureEvidenceStore store=new io.github.rivomesh.recovery.FailureEvidenceStore(directory,scope,new io.github.rivomesh.recovery.FailureEvidenceStore.Limits());
         io.github.rivomesh.recovery.FailureEvidenceStore.Envelope retained=store.load(request.evidenceId);io.github.rivomesh.recovery.FailureEvidence value=retained.value;
@@ -71,7 +66,7 @@ public interface TaskBackend {
             io.github.rivomesh.recovery.FailureEvidence.Scope scope,CorrectionRequest request,boolean schema,
             String operation,String actor,String subscription,long generation,BooleanSupplier cancelled)throws Exception {
         request.validate(schema,operation!=null);
-        if(task.pipeline==null)throw new IllegalArgumentException("CORRECTION_V3_REQUIRED");
+
         io.github.rivomesh.recovery.FailureEvidenceStore.Envelope retained=reviewedRecoveryEvidence(
                 directory,scope,request.evidenceId,request.evidenceHash,subscription,generation,"CORRECTION_EVIDENCE_SCOPE_CHANGED");
         if(schema)return io.github.rivomesh.cdc.TransactionCompensation.correctionTables(task.pipeline,retained);
@@ -113,7 +108,7 @@ public interface TaskBackend {
         return retained;
     }
     default Map<String,Object> skip(TaskDefinition task,java.nio.file.Path directory,io.github.rivomesh.recovery.FailureEvidence.Scope scope,String action,SkipRequest request,String operation,String actor,String subscription,long generation)throws Exception{
-        request.validate(action);if(task.pipeline==null)throw new IllegalArgumentException("SKIP_V3_REQUIRED");
+        request.validate(action);
         if(!java.nio.file.Files.isDirectory(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS)||!java.nio.file.Files.exists(directory.resolve("authority.json"),java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("FAILURE_EVIDENCE_NOT_FOUND");
         io.github.rivomesh.recovery.FailureEvidenceStore store=new io.github.rivomesh.recovery.FailureEvidenceStore(directory,scope,new io.github.rivomesh.recovery.FailureEvidenceStore.Limits());
         io.github.rivomesh.cdc.TransactionSkipRecovery.Result completed;
@@ -127,10 +122,10 @@ public interface TaskBackend {
         }
         Map<String,Object> result=new LinkedHashMap<>();result.put("planId",completed.planId);result.put("planHash",completed.planHash);result.put("state",completed.state);result.put("receipt",completed.receipt);result.put("resolution",completed.resolution);result.put("hash",io.github.rivomesh.cdc.Codec.sha256(io.github.rivomesh.cdc.Codec.encode(completed)));result.put("code","SKIP_CANCEL".equals(action)?"SKIP_CANCELLED":"SKIP_RECOVER".equals(action)?"SKIP_RECOVERED":"SKIP_COMPLETED");return result;
     }
-    default Map<String,Object> skipPlan(TaskDefinition task,String plan,boolean nativeProof)throws Exception{if(task.pipeline==null)throw new IllegalArgumentException("SKIP_V3_REQUIRED");return io.github.rivomesh.cdc.RecoveryLedger.plan(task.pipeline,plan,nativeProof);}
-    default Map<String,Object> recoveryPage(TaskDefinition task,String subscription,String cursor,int limit,boolean gaps)throws Exception{if(task.pipeline==null)throw new IllegalArgumentException("SKIP_V3_REQUIRED");return gaps?io.github.rivomesh.cdc.RecoveryLedger.gaps(task.pipeline,subscription,cursor,limit):io.github.rivomesh.cdc.RecoveryLedger.plans(task.pipeline,subscription,cursor,limit);}
+    default Map<String,Object> skipPlan(TaskDefinition task,String plan,boolean nativeProof)throws Exception{return io.github.rivomesh.cdc.RecoveryLedger.plan(task.pipeline,plan,nativeProof);}
+    default Map<String,Object> recoveryPage(TaskDefinition task,String subscription,String cursor,int limit,boolean gaps)throws Exception{return gaps?io.github.rivomesh.cdc.RecoveryLedger.gaps(task.pipeline,subscription,cursor,limit):io.github.rivomesh.cdc.RecoveryLedger.plans(task.pipeline,subscription,cursor,limit);}
     default Map<String,Object> gapVerification(TaskDefinition task,java.nio.file.Path reports,GapVerificationRequest request,boolean execute,String operation,String actor,String createdAt,String subscription,long generation)throws Exception{
-        request.validate(execute);if(task.pipeline==null)throw new IllegalArgumentException("GAP_VERIFICATION_V3_REQUIRED");
+        request.validate(execute);
         if(!execute){
             io.github.rivomesh.recovery.GapVerificationPlan plan=io.github.rivomesh.cdc.GapVerification.prepare(task.pipeline,reports,request.reportId,subscription,request.gaps,operation,actor,request.reason,createdAt,request.maximumMillis,generation);
             Map<String,Object> result=new LinkedHashMap<>();result.put("code","GAP_VERIFICATION_PLAN_READY");result.put("id",plan.id);result.put("hash",plan.hash());return result;
@@ -139,7 +134,7 @@ public interface TaskBackend {
         Map<String,Object> result=new LinkedHashMap<>();result.put("code","GAP_VERIFICATION_COMPLETED");result.put("id",request.planId);result.put("hash",receipt.hash());result.put("receipt",io.github.rivomesh.cdc.GapVerification.receiptView(receipt));return result;
     }
     default Map<String,Object> gapVerificationPlan(TaskDefinition task,String id)throws Exception{
-        if(task.pipeline==null)throw new IllegalArgumentException("GAP_VERIFICATION_V3_REQUIRED");return io.github.rivomesh.cdc.GapVerification.read(task.pipeline,id);
+        return io.github.rivomesh.cdc.GapVerification.read(task.pipeline,id);
     }
     default Map<String,Object> failureEvidence(java.nio.file.Path directory,io.github.rivomesh.recovery.FailureEvidence.Scope scope,String id,String view,int from,int limit)throws Exception{
         if(!java.nio.file.Files.isDirectory(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("FAILURE_EVIDENCE_NOT_FOUND");
@@ -148,7 +143,7 @@ public interface TaskBackend {
         return view==null?store.summary(id):store.events(id,"NORMALIZED".equals(view),from,limit,256*1024);
     }
     default Map<String,Object> validateRows(TaskDefinition task,java.nio.file.Path reports,ValidationRequest request,boolean retry)throws Exception{
-        if(task.pipeline==null)throw new IllegalArgumentException("VALIDATION_V3_REQUIRED");
+
         if(!retry&&!java.nio.file.Files.exists(reports.resolve(request.reportId)))PipelineReconciliation.stage(task.pipeline,request.targets,reports,request.limits,request.gateMillis,request.sourceMillis,request.reportId);
         return PipelineReconciliation.compare(task.pipeline,reports,request.reportId,request.targetMillis);
     }
@@ -174,44 +169,17 @@ public interface TaskBackend {
     }
 
     default Map<String,Object> repair(TaskDefinition task,java.nio.file.Path reports,RepairRequest request,boolean execute,String actor,String operation,String createdAt)throws Exception{
-        if(task.pipeline==null)throw new IllegalArgumentException("REPAIR_V3_REQUIRED");
+
         if(!execute)return repairProjection(PipelineRepair.plan(task.pipeline,reports,request.reportId,request.scope,actor,request.planId,createdAt));
         Map<String,Object> result=new LinkedHashMap<>();result.put("reportId",request.reportId);result.put("planId",request.planId);result.put("approvedHash",request.approvedHash);
         result.put("receipts",PipelineRepair.execute(task.pipeline,reports,request.reportId,request.planId,request.approvedHash,actor,UUID.nameUUIDFromBytes((task.jobId+"/"+operation).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString()));result.put("code","REPAIR_COMPLETED");return result;
     }
     default Map<String,Object> repairPlan(TaskDefinition task,java.nio.file.Path reports,String report,String id)throws Exception{
-        if(task.pipeline==null)throw new IllegalArgumentException("REPAIR_V3_REQUIRED");Map<String,Object> result=repairProjection(PipelineRepair.readPlan(task.pipeline,reports,report,id));try(io.github.rivomesh.validation.ValidationStore store=io.github.rivomesh.validation.ValidationStore.open(reports,report)){Map<String,String> names=new TreeMap<>();for(io.github.rivomesh.cdc.TableSchema table:store.manifest().schemas.values())names.put(table.id,table.database+"."+table.name);result.put("tableNames",names);}return result;
+        Map<String,Object> result=repairProjection(PipelineRepair.readPlan(task.pipeline,reports,report,id));try(io.github.rivomesh.validation.ValidationStore store=io.github.rivomesh.validation.ValidationStore.open(reports,report)){Map<String,String> names=new TreeMap<>();for(io.github.rivomesh.cdc.TableSchema table:store.manifest().schemas.values())names.put(table.id,table.database+"."+table.name);result.put("tableNames",names);}return result;
     }
     static Map<String,Object> repairProjection(io.github.rivomesh.repair.RepairPlan plan){
         Map<String,Object> result=new LinkedHashMap<>();result.put("code","REPAIR_PLAN_READY");result.put("id",plan.id);result.put("reportId",plan.reportId);result.put("hash",plan.hash);result.put("createdBy",plan.createdBy);result.put("createdAt",plan.createdAt);result.put("tables",plan.tables);result.put("maximumMillis",plan.maximumMillis);result.put("maximumAffectedRows",plan.maximumAffectedRows);result.put("maximumProbeBytes",plan.maximumProbeBytes);result.put("maximumRowBytes",plan.maximumRowBytes);return result;
     }
 
-    final class Database implements TaskBackend {
-        public Map<String,Object> status(Config c) throws Exception {
-            try {
-                StateStore store = new StateStore(c);
-                // openGauss uses product-specific missing-schema SQLStates. Discover without DDL.
-                try(Connection connection=store.connect();PreparedStatement p=connection.prepareStatement("SELECT 1 FROM information_schema.tables WHERE table_schema=? AND table_name='sync_job_v2'")){
-                    p.setString(1,c.target.metadataSchema);
-                    try(ResultSet rs=p.executeQuery()){if(!rs.next())return Collections.emptyMap();}
-                }
-                if (!store.exists()) return Collections.emptyMap();
-                store.validateConfig(); return store.status(100);
-            } catch (SQLException e) {
-                if (Arrays.asList("42P01","3F000","3F001").contains(e.getSQLState())) return Collections.emptyMap();
-                throw e;
-            }
-        }
-        public void pause(Config c) throws Exception { new StateStore(c).pause(); }
-        public void resume(Config c, long generation) throws Exception { new StateStore(c).resume(generation); }
-        public Map<String,Object> check(Config c) throws Exception {
-            MysqlSource source = new SourceSelector(c).select(null, "");
-            source.validateAndIdentity(); int tables = source.discover().size();
-            Map<String,Object> result = new LinkedHashMap<>();
-            try (Connection target = new StateStore(c).connect()) {
-                result.put("tables", tables); result.put("targetProduct", target.getMetaData().getDatabaseProductName());
-            }
-            return result;
-        }
-    }
+    final class Database implements TaskBackend {}
 }

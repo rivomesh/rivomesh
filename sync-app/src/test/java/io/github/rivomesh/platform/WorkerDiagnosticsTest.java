@@ -77,6 +77,27 @@ class WorkerDiagnosticsTest {
         assertThrows(IllegalArgumentException.class,()->WorkerDiagnostics.page(log,"",1,"../pg"));
     }
 
+    @Test void dateAndCategoryFiltersApplyBeforeSelectingAPage() throws Exception {
+        Path log=directory.resolve("job.log");
+        Files.writeString(log.resolveSibling("job.log.events"),"""
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1a 2026-11-18T00:00:00Z CAPTURE_FAILURE SOURCE_DECODE
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1b 2026-11-18T01:00:00Z CAPTURE_FAILURE SOURCE_DECODE
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1c 2026-11-18T02:00:00Z CAPTURE_FAILURE SOURCE_READ
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1d 2026-11-18T03:00:00Z CAPTURE_FAILURE SOURCE_DECODE
+                """);
+        String since="2026-11-18T01:00:00Z";
+        var first=WorkerDiagnostics.page(log,"",1,null,"SOURCE_DECODE",since);
+        assertEquals("2026-11-18T03:00:00Z",event(first).get("at"));
+        var second=WorkerDiagnostics.page(log,(String)first.get("nextCursor"),1,null,"SOURCE_DECODE",since);
+        assertEquals(since,event(second).get("at"));
+        assertNull(second.get("nextCursor"));
+        WorkerDiagnostics.observeTarget(log,"TARGET_PAUSED pg TARGET_WRITE_FAILED");
+        WorkerDiagnostics.observeTarget(log,"TARGET_RETRY_CLEARED pg");
+        assertEquals("TARGET_PAUSED",event(WorkerDiagnostics.page(log,"",1,"pg","TARGET_PAUSED",since)).get("event"));
+        assertThrows(IllegalArgumentException.class,()->WorkerDiagnostics.page(log,"",1,"pg","SOURCE_DECODE",since));
+        assertThrows(IllegalArgumentException.class,()->WorkerDiagnostics.page(log,"",1,null,null,"bad-time"));
+    }
+
     private static Map<?,?> event(Map<String,Object> page){
         return (Map<?,?>)((List<?>)page.get("events")).get(0);
     }

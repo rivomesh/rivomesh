@@ -27,19 +27,24 @@ class PlatformTest {
         PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=TOKEN;c.pollMillis=100;
         c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;
     }
-    static Config task(String id) {
-        Config c=new Config();c.jobId=id;c.source.host="mysql";c.source.database=id;c.source.username="source-user";c.source.password="source-secret";
-        c.target.url="jdbc:postgresql://gaussdb:5432/test?password=url-secret";c.target.username="target-user";c.target.password="target-secret";
-        c.target.schema=id;c.target.metadataSchema="sync_meta";c.source.serverId=910001;return c;
+    static PipelineConfig task(String id) {
+        PipelineConfig c=new PipelineConfig();c.pipelineId=id;c.source.host="mysql";c.source.database=id;
+        c.source.username="source-user";c.source.password="source-secret";c.source.serverId=910001;c.databases.add(id);
+        c.journal.mode="EXTERNAL";c.journal.url="jdbc:postgresql://journal/test";c.journal.username="journal-user";
+        c.journal.namespace="journal_"+id;
+        PipelineConfig.Target target=new PipelineConfig.Target();target.id="pg";target.product=TargetProduct.POSTGRESQL;
+        target.url="jdbc:postgresql://gaussdb:5432/test?password=url-secret";
+        target.username="target-user";target.password="target-secret";target.mappings.put(id,id);
+        target.metadataSchema="sync_meta";c.targets.add(target);return c;
     }
     static final class Backend implements TaskBackend {
         final Map<String,Map<String,Object>> states=new ConcurrentHashMap<>();
         final AtomicInteger pauses=new AtomicInteger(),resumes=new AtomicInteger();
         synchronized void initialize(String id){Map<String,Object> state=new LinkedHashMap<>();state.put("run_state","RUNNING");state.put("error_count",0L);state.put("capture_gtid","uuid:1");state.put("required_gtid","uuid:1");states.put(id,state);}
-        public synchronized Map<String,Object> status(Config c){return new LinkedHashMap<>(states.getOrDefault(c.jobId,Collections.emptyMap()));}
-        public synchronized void pause(Config c){Map<String,Object> s=states.get(c.jobId);if(!"PAUSED".equals(s.get("run_state"))){s.put("run_state","PAUSED");s.put("error_count",((Number)s.get("error_count")).longValue()+1);pauses.incrementAndGet();}}
-        public synchronized void resume(Config c,long generation){Map<String,Object>s=states.get(c.jobId);if(((Number)s.get("error_count")).longValue()!=generation)throw new IllegalStateException("ERROR_GENERATION_CHANGED");s.put("run_state","READY");resumes.incrementAndGet();}
-        public Map<String,Object> check(Config c){return Collections.singletonMap("tables",3);}
+        public synchronized Map<String,Object> status(TaskDefinition c){return new LinkedHashMap<>(states.getOrDefault(c.jobId,Collections.emptyMap()));}
+        public synchronized Map<String,Object> pause(TaskDefinition c){Map<String,Object> s=states.get(c.jobId);if(!"PAUSED".equals(s.get("run_state"))){s.put("run_state","PAUSED");s.put("error_count",((Number)s.get("error_count")).longValue()+1);pauses.incrementAndGet();}return Collections.emptyMap();}
+        public synchronized void resume(TaskDefinition c,long generation){Map<String,Object>s=states.get(c.jobId);if(((Number)s.get("error_count")).longValue()!=generation)throw new IllegalStateException("ERROR_GENERATION_CHANGED");s.put("run_state","READY");resumes.incrementAndGet();}
+        public Map<String,Object> check(TaskDefinition c){return Collections.singletonMap("tables",3);}
     }
     static final class Workers implements TaskWorker.Factory {
         final AtomicInteger starts=new AtomicInteger(),active=new AtomicInteger();
@@ -76,10 +81,10 @@ class PlatformTest {
     @Test void collisionChecksAndCorruptStateDoNotStartUnsafeTasks()throws Exception{
         PlatformConfig c=config();Backend backend=new Backend();Workers workers=new Workers();
         try(TaskService service=new TaskService(c,backend,workers)){
-            Config a=task("one");service.create(Model.JSON.writeValueAsString(a),"create_one");
-            Config b=task("two");b.source.serverId++ ;b.target.schema="one";
+            PipelineConfig a=task("one");service.create(Model.JSON.writeValueAsString(a),"create_one");
+            PipelineConfig b=task("two");b.source.serverId++ ;b.targets.getFirst().mappings.put(b.pipelineId,"one");
             assertEquals("DESTINATION_OVERLAP",assertThrows(TaskService.Conflict.class,()->service.create(Model.JSON.writeValueAsString(b),"create_two")).getMessage());
-            b.target.schema="two";b.source.serverId=a.source.serverId;
+            b.targets.getFirst().mappings.put(b.pipelineId,"two");b.source.serverId=a.source.serverId;
             assertEquals("REPLICATION_SERVER_ID_COLLISION",assertThrows(TaskService.Conflict.class,()->service.create(Model.JSON.writeValueAsString(b),"create_two")).getMessage());
             assertThrows(TaskService.Conflict.class,()->new TaskService(c,backend,workers));
         }
@@ -89,7 +94,7 @@ class PlatformTest {
     @Test void workerCapacityQueuesTasksWithoutExceedingTheConfiguredBudget()throws Exception{
         PlatformConfig c=config();c.maxRunningTasks=1;Backend backend=new Backend();Workers workers=new Workers();
         try(TaskService service=new TaskService(c,backend,workers)){
-            Config a=task("first"),b=task("second");b.source.serverId++;
+            PipelineConfig a=task("first"),b=task("second");b.source.serverId++;
             service.create(Model.JSON.writeValueAsString(a),"create_first");service.create(Model.JSON.writeValueAsString(b),"create_second");
             service.command("first","START",revision(service,"first"),"start_first",-1);
             await(()->workers.active.get()==1);
@@ -102,14 +107,14 @@ class PlatformTest {
     }
     @Test void fileEditsCannotChangeTheConfigurationOfAnAlreadyLoadedWorker()throws Exception{
         PlatformConfig c=config();c.autoStart=true;Backend backend=new Backend();Workers workers=new Workers();
-        java.util.concurrent.atomic.AtomicReference<Config> launched=new java.util.concurrent.atomic.AtomicReference<>();
-        try(TaskService service=new TaskService(c,backend,(path,log,heap)->{launched.set(Config.load(path));return workers.start(path,log,heap);})){ 
+        java.util.concurrent.atomic.AtomicReference<PipelineConfig> launched=new java.util.concurrent.atomic.AtomicReference<>();
+        try(TaskService service=new TaskService(c,backend,(path,log,heap)->{launched.set(PipelineConfig.load(path));return workers.start(path,log,heap);})){
             service.create(Model.JSON.writeValueAsString(task("original")),"create_original");
             Thread.sleep(150);assertEquals(0,workers.starts.get(),"UI/API creation never inherits file autoStart");
             Files.write(Paths.get(c.tasksDirectory,"original.yml"),Model.JSON.writeValueAsBytes(task("edited")));
             service.command("original","START",revision(service,"original"),"start_original",-1);
             await(()->launched.get()!=null);
-            assertEquals("original",launched.get().jobId);assertEquals("original",launched.get().target.schema);
+            assertEquals("original",launched.get().pipelineId);assertEquals("original",launched.get().targets.getFirst().mappings.get("original"));
         }
     }
     @Test void oneInvalidFileDoesNotPreventOtherIndependentConfigurations()throws Exception{
@@ -129,23 +134,35 @@ class PlatformTest {
             JsonNode catalog=Model.JSON.readTree(response.text);
             Set<String> supported=new TreeSet<>();
             Set<String> verifiedBrokers=new TreeSet<>();
+            Set<String> verifiedSqlServerRoles=new TreeSet<>();
             for(JsonNode row:catalog){
-                if("SOURCE".equals(row.path("role").asText())){
+                String product=row.path("id").asText();
+                String role=row.path("role").asText();
+                String scope=row.path("verificationScope").asText();
+                if("SQLSERVER".equals(product)){
+                    assertEquals("VERIFIED",row.path("status").asText(),role);
+                    assertEquals("LOCAL_DOCKER_AMD64",scope,role);
+                    verifiedSqlServerRoles.add(role);
+                }
+                if("SOURCE".equals(role)){
                     assertFalse(row.has("transactionSkip"));assertFalse(row.has("rebuildMode"));
                     continue;
                 }
-                String product=row.path("id").asText();
                 boolean reviewedSql=Set.of("MYSQL","POSTGRESQL").contains(product);
                 assertEquals(reviewedSql?"REVIEWED_LOCAL_TRANSACTION":"UNAVAILABLE",row.path("transactionSkip").asText(),product);
                 assertEquals(reviewedSql?"REVIEWED_BEFORE_IMAGES":"UNAVAILABLE",row.path("transactionCompensation").asText(),product);
                 assertEquals("PLANNED".equals(row.path("status").asText())?"UNAVAILABLE":"MANUAL_NEW_BASELINE",row.path("rebuildMode").asText(),product);
                 if(reviewedSql)supported.add(product);
-                if(row.has("verificationScope")){
-                    assertEquals("VERIFIED",row.path("status").asText(),product);
-                    assertEquals("LOCAL_MULTI_CONTAINER",row.path("verificationScope").asText(),product);
-                    verifiedBrokers.add(product);
+                if("LOCAL_MULTI_CONTAINER".equals(scope)){
+                    if("GBASE_8A".equals(product)){
+                        assertEquals("PARTIALLY_VERIFIED",row.path("status").asText(),product);
+                    }else{
+                        assertEquals("VERIFIED",row.path("status").asText(),product);
+                        verifiedBrokers.add(product);
+                    }
                 }
             }
+            assertEquals(Set.of("SOURCE","SINK"),verifiedSqlServerRoles);
             assertEquals(Set.of("MYSQL","POSTGRESQL"),supported);
             assertEquals(Set.of("KAFKA","PULSAR","RABBITMQ","ROCKETMQ","ACTIVEMQ_CLASSIC","ACTIVEMQ_ARTEMIS",
                     "REDIS_STREAMS","NATS_JETSTREAM"),verifiedBrokers);
@@ -201,16 +218,16 @@ class PlatformTest {
         PipelineConfig p=new PipelineConfig();p.pipelineId=id;p.source.username="reader";p.source.password="source-secret";p.source.serverId=910099;p.databases=Arrays.asList("orders","inventory");
         PipelineConfig.Target t=new PipelineConfig.Target();t.id="pg";t.product=TargetProduct.POSTGRESQL;t.url="jdbc:postgresql://target/db";t.username="writer";t.password="target-secret";t.mappings.put("orders",id+"_orders");t.mappings.put("inventory",id+"_inventory");p.targets.add(t);return p;
     }
-    @Test void v3ImportsKeepOneManagedJournalAcrossWorkerSnapshotsAndControllerRestart()throws Exception{
+    @Test void importsKeepOneManagedJournalAcrossWorkerSnapshotsAndControllerRestart()throws Exception{
         PlatformConfig c=config();Workers workers=new Workers();PipelineConfig p=pipeline("fanout");p.source.password="${PATH}";
         com.fasterxml.jackson.databind.node.ObjectNode tree=Model.JSON.valueToTree(p);((com.fasterxml.jackson.databind.node.ObjectNode)tree.get("journal")).remove("path");String yaml=tree.toString();
         try(TaskService service=new TaskService(c,new Backend(),workers)){
-            Map<String,Object> view=service.create(yaml,"create_fanout");assertEquals(3,view.get("formatVersion"));assertEquals("orders, inventory",view.get("sourceDatabase"));
+            Map<String,Object> view=service.create(yaml,"create_fanout");assertEquals(PipelineConfig.FORMAT_VERSION,view.get("formatVersion"));assertEquals("orders, inventory",view.get("sourceDatabase"));
             service.command("fanout","START",revision(service,"fanout"),"start_fanout",-1);await(()->workers.starts.get()==1);
             Path file=directory.resolve("data/worker-configs/fanout.yml");PipelineConfig actual=PipelineConfig.load(file);assertEquals(directory.resolve("data/journals/fanout"),actual.localDirectory());
             assertTrue(new String(Files.readAllBytes(file),StandardCharsets.UTF_8).contains("${PATH}"),"Do not expand a credential reference twice through a worker snapshot");assertFalse(Model.JSON.writeValueAsString(service.view("fanout")).contains("target-secret"));
         }
-        try(TaskService service=new TaskService(c,new Backend(),workers)){await(()->workers.starts.get()==2);assertEquals(3,service.view("fanout").get("formatVersion"));assertTrue(((List<?>)service.list().get("invalidConfigs")).isEmpty());}
+        try(TaskService service=new TaskService(c,new Backend(),workers)){await(()->workers.starts.get()==2);assertEquals(PipelineConfig.FORMAT_VERSION,service.view("fanout").get("formatVersion"));assertTrue(((List<?>)service.list().get("invalidConfigs")).isEmpty());}
     }
     @Test void preparingSourceSnapshotsDoesNotDeclareUninitializedTargetsStreaming()throws Exception{
         PipelineConfig p=pipeline("snapshot-status");p.journal.path=directory.resolve("status-journal").toString();p.prepareLocalDirectory();try(io.github.rivomesh.cdc.JdbcJournal journal=new io.github.rivomesh.cdc.JdbcJournal(p.journalSettings())){
@@ -238,11 +255,11 @@ class PlatformTest {
             @SuppressWarnings("unchecked")Map<String,String> mappings=(Map<String,String>)destination.get("mappings");mappings.put("orders","modified-view");assertFalse(Model.JSON.writeValueAsString(service.view(p.pipelineId)).contains("modified-view"));
         }
     }
-    @Test void v3LocalJournalImportsCannotSelectOtherPathsAndMappingsCannotOverlapV2()throws Exception{
+    @Test void localJournalImportsCannotSelectOtherPathsAndTargetMappingsCannotOverlap()throws Exception{
         PlatformConfig c=config();try(TaskService service=new TaskService(c,new Backend(),new Workers())){
             PipelineConfig p=pipeline("unsafe");p.journal.path="../../other-application";
             String unsafe=Model.JSON.writeValueAsString(p);assertEquals("LOCAL_JOURNAL_MIGRATION_REQUIRED",assertThrows(TaskService.Conflict.class,()->service.create(unsafe,"create_unsafe")).getMessage());
-            Config old=task("old");old.source.host="different-source";old.target.url="jdbc:postgresql://target/db";old.target.schema="overlap_orders";service.create(Model.JSON.writeValueAsString(old),"create_legacy");
+            PipelineConfig old=task("old");old.source.host="different-source";old.targets.getFirst().url="jdbc:postgresql://target/db";old.targets.getFirst().mappings.put(old.pipelineId,"overlap_orders");service.create(Model.JSON.writeValueAsString(old),"create_first_mapping");
             p=pipeline("overlap");p.journal.mode="EXTERNAL";p.journal.url="jdbc:postgresql://journal/db";p.journal.username="journal";String value=Model.JSON.writeValueAsString(p);
             assertEquals("DESTINATION_OVERLAP",assertThrows(TaskService.Conflict.class,()->service.create(value,"create_overlap")).getMessage());
         }

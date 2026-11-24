@@ -109,7 +109,7 @@ def main():
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / "task.yml"
             path.write_text(json.dumps({
-                "formatVersion": 3, "pipelineId": "local-restore-native", "nodeId": "local-restore-fixture",
+                "formatVersion": 1, "pipelineId": "local-restore-native", "nodeId": "local-restore-fixture",
                 "databases": ["sales"], "chunkSize": 1, "leaseMillis": 5000, "heartbeatMillis": 500,
                 "pollIntervalMillis": 200, "retryDelayMillis": 200,
                 "source": {"type": "MYSQL", "expectedVersion": "8.4", "clusterId": "local-restore-source",

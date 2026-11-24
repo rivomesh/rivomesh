@@ -254,7 +254,7 @@ with (tempfile.TemporaryDirectory(prefix='pg-source-',dir=ROOT/'target') as temp
     home=Path(temporary)
     tasks=home/'tasks'
     tasks.mkdir()
-    pipeline=dict(formatVersion=3,pipelineId='postgres_source',nodeId='pg-worker',databases=['sales','billing'],
+    pipeline=dict(formatVersion=1,pipelineId='postgres_source',nodeId='pg-worker',databases=['sales','billing'],
                   source=dict(type='POSTGRESQL',clusterId='pg-example',topology='SINGLE',database='sync_test',
                               username='postgres',password='${RM_PG_PASSWORD}',expectedVersion=version_major,
                               postgresql=dict(url='jdbc:postgresql://source:5432/sync_test?connectTimeout=3&socketTimeout=15',

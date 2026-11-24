@@ -6,7 +6,7 @@
 java -jar rivomesh.jar preview-adoption config/task.yml postgres
 ```
 
-最后一个参数是 V3 配置中的目标 ID。目标需要指向 PostgreSQL 主库。给目标账号授予映射 schema 的 USAGE 权限、映射表及已有 Rivomesh 归属和任务表的 SELECT 权限。MySQL 账号需要[共同校验点](reconciliation-workflow.md)文档列出的读取和全局短锁权限。预检使用 PostgreSQL READ ONLY 事务，不打开同步日志库，也不写归属、业务数据或断点。
+最后一个参数是 任务配置中的目标 ID。目标需要指向 PostgreSQL 主库。给目标账号授予映射 schema 的 USAGE 权限、映射表及已有 Rivomesh 归属和任务表的 SELECT 权限。MySQL 账号需要[共同校验点](reconciliation-workflow.md)文档列出的读取和全局短锁权限。预检使用 PostgreSQL READ ONLY 事务，不打开同步日志库，也不写归属、业务数据或断点。
 
 在维护窗口运行预检。它最多持有 MySQL 写入短锁 15 秒，用于建立源快照、锁定目标表并取得 PostgreSQL REPEATABLE READ 快照。开始扫描前释放写入短锁。读取期间的表锁可能延迟 DDL。预检要求保持原有的 MySQL 锁会话和快照会话。连接中断或驱动重连会使比较失效。报告对应已记录的两个快照，之后提交的数据可能改变比较结果。[PostgreSQL 事务隔离](https://www.postgresql.org/docs/17/sql-set-transaction.html)
 

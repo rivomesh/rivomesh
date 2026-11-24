@@ -4,7 +4,7 @@ Start with the [repository layout and adapter contracts](docs/en/repository-layo
 
 Rivomesh uses the Apache License 2.0 for its project source. When including third-party material, record its origin and retain its applicable license and attribution notices. [Project license](LICENSE) · [NOTICE](NOTICE)
 
-Use the [SDD requirement list](docs/sdd/001-control-recovery-compatibility/requirements.json) to identify the scope of a change. Keep the English and Chinese specifications, task list and acceptance records aligned when behavior changes.
+Use the [SDD index](docs/sdd/README.md) to find the baseline for a change. Keep the English and Chinese specifications, task lists and acceptance records aligned when behavior changes.
 
 Build and verify with Eclipse Temurin 21 LTS. Check `mvn -version` before packaging. The [current status](docs/en/implementation-status.md) lists the tested JDK, source, target and deployment profiles.
 

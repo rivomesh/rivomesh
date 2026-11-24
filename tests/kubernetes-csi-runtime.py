@@ -175,7 +175,7 @@ def profile(options, mode, record):
         ready()
 
     document = {
-        'formatVersion': 3, 'pipelineId': 'csi_test', 'nodeId': 'kube-worker',
+        'formatVersion': 1, 'pipelineId': 'csi_test', 'nodeId': 'kube-worker',
         'source': {'type': 'POSTGRESQL', 'clusterId': 'kube-fixture', 'database': 'postgres',
                    'topology': 'SINGLE', 'expectedVersion': '17', 'username': 'postgres',
                    'password': password, 'postgresql': {
@@ -453,7 +453,7 @@ def external_fence(options, record):
 
     def launch(pod_name,node):
         worker_config={
-            'formatVersion':3,'pipelineId':'external-fence','nodeId':pod_name,'databases':['sales'],
+            'formatVersion':1,'pipelineId':'external-fence','nodeId':pod_name,'databases':['sales'],
             'source':{'type':'POSTGRESQL','clusterId':'external-fence-pg','database':'postgres','topology':'SINGLE',
                       'expectedVersion':'17','username':'postgres','password':'${PG_FIXTURE_PASSWORD}',
                       'postgresql':{'url':'jdbc:postgresql://pg-fence:5432/postgres?connectTimeout=5',

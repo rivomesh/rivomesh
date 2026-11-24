@@ -5,7 +5,7 @@ export function registerRecoveryTests({setup,flush,login}){
  function fixture({role='ADMIN',enabled=true,nativeState='ABSENT',phase='TARGET_APPLY',stale=false}={}){
   const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),planId='original_skip_1234',planHash='b'.repeat(64);
   const observation={evidenceId:id,evidenceHash:hash,verdict:'CHECKPOINT_NOT_ADVANCED',journalEpoch:4,errorGeneration:2,acknowledged:1,subscriptionId:'pg',targetFenceRequired:false};
-  const task={id:'skip-job',revision:'paused-revision',formatVersion:3,desired:'PAUSED',status:{run_state:'PAUSED',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:stale?3:2,acknowledged:1}]},destinations:[{id:'pg',product:'POSTGRESQL'}],operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}},{id:'failed-skip',action:'SKIP_TRANSACTION',status:'FAILED',skipPlanId:planId}]};
+  const task={id:'skip-job',revision:'paused-revision',formatVersion:1,desired:'PAUSED',status:{run_state:'PAUSED',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:stale?3:2,acknowledged:1}]},destinations:[{id:'pg',product:'POSTGRESQL'}],operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}},{id:'failed-skip',action:'SKIP_TRANSACTION',status:'FAILED',skipPlanId:planId}]};
   const ui=setup([task],role,{authenticated:false,recoveryReview:true,recoveryCommit:true,recoverySkip:enabled}),fallback=ui.w.fetch;
   ui.w.fetch=async(path,options={})=>{
    let data;if(path.includes('/failure-evidence/'))data={id,hash,failurePhase:phase,subscriptionId:'pg',errorGeneration:2,rawEvents:1};
@@ -40,8 +40,52 @@ export function registerRecoveryTests({setup,flush,login}){
    const actions=ui.calls.filter(c=>c.path.endsWith('/actions'));assert.equal(actions.length,1);assert.deepEqual(JSON.parse(actions[0].body),{action:'SKIP_TRANSACTION',expectedRevision:'latest-paused-revision',subscriptionId:'pg',errorCount:2,skip:{evidenceId:ui.id,evidenceHash:ui.hash,reason:'Reviewed transaction and destination',acceptDataLoss:true}});assert.ok(actions[0].headers['X-Request-ID']);assert.equal(ui.d.querySelector('.failure-review-dialog'),null);
   }finally{ui.dom.window.close();}
  });
- test('skip approval is hidden for disabled capabilities,snapshot faults and stale failure generations',async()=>{
-  for(const options of [{enabled:false},{phase:'TARGET_SNAPSHOT'},{stale:true}]){const ui=fixture(options);try{await openReview(ui);assert.equal(ui.d.querySelector('[data-recovery-action="SKIP_TRANSACTION"]'),null);assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);}finally{ui.dom.window.close();}}
+ test('skip review explains disabled capabilities, snapshot faults and stale evidence',async()=>{
+  const cases=[
+   [{enabled:false},'recoverySkipDisabled'],
+   [{phase:'TARGET_SNAPSHOT'},'recoverySkipWrongPhase'],
+   [{stale:true},'recoveryPauseFresh']
+  ];
+  for(const [options,label] of cases){
+   const ui=fixture(options);
+   try{
+    await openReview(ui);
+    assert.ok(ui.d.querySelector(`.failure-review-dialog [data-recovery-label="${label}"]`));
+    assert.equal(ui.d.querySelector('[data-recovery-action="SKIP_TRANSACTION"]'),null);
+    assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
+   }finally{ui.dom.window.close();}
+  }
+ });
+ test('failed-target skip hints reflect support, commit evidence and permissions',async()=>{
+  const cases=[
+   ['unsupported','recoverySkipUnsupported'],
+   ['fence','recoverySkipFence'],
+   ['committed','recoverySkipCommitted'],
+   ['unknown','recoverySkipEvidenceNeeded'],
+   ['viewer',null],
+   ['ready','recoverySkipReview']
+  ];
+  for(const [condition,hint] of cases){
+   const ui=fixture({role:condition==='viewer'?'VIEWER':'ADMIN'});
+   try{
+    const review=ui.task.operations[0].result;
+    if(condition==='unsupported')ui.task.destinations[0].transactionSkipAvailable=false;
+    if(condition==='fence')review.checkpointObservation.targetFenceRequired=true;
+    if(condition==='committed')review.checkpointObservation.verdict='COMMITTED_UNACKNOWLEDGED';
+    if(condition==='unknown')delete review.checkpointObservation;
+    await login(ui);
+    const card=ui.d.querySelector('.subscription-card');
+    assert.ok(card);
+    const item=hint?card.querySelector(`[data-recovery-label="${hint}"]`):card.querySelector('[data-recovery-label]');
+    assert.equal(Boolean(item),Boolean(hint));
+    if(condition==='ready'){
+     item.click();
+     await flush();
+     assert.ok(ui.d.querySelector('.recovery-skip-approval'));
+    }
+    assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
+   }finally{ui.dom.window.close();}
+  }
  });
  test('opening a pending plan never probes or mutates the destination automatically;committed proof offers only recovery',async()=>{
   const ui=fixture({nativeState:'COMMITTED'});try{

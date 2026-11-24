@@ -46,7 +46,7 @@ RC-07 手工修正候选包 `33a1d4dca6a381664855c0ae96100fa9da004a61070155b0ed7
 
 Java 8 的 V3 反应堆测试通过 56 项，包括多库全量与增量、无主键、JSON、生成列、LOCAL 和外部日志及原事务恢复。冻结包 `cce6a099cd6edc00fa0713689aa20a80a1b67a6443dfd756fa23186a340b6829` 另通过两项原生 HA 检查。GTID 主从提升后从已有断点继续，单主组复制在全量中途选主后只重取未完成快照。验证源为 ARM64 的 `mysql:8.2.0`，启用 GTID、ROW binlog 和 FULL 行镜像。
 
-The Java 8 reactor passed 56 V3 tests. The frozen package passed one native async promotion scenario and one native single-primary group election scenario. The HA profiles used PostgreSQL and openGauss targets. Reproduce all three source profiles with `tests/matrix.sh --v3 8.2.0`. JV-02 tracks the other JDK combinations.
+The Java 8 reactor passed 56 V3 tests. The frozen package passed one native async promotion scenario and one native single-primary group election scenario. The HA profiles used PostgreSQL and openGauss targets. Reproduce all three source profiles with `tests/matrix.sh 8.2.0`. JV-02 tracks the other JDK combinations.
 
 ### RC-09 · 跨节点恢复作业 / Distributed recovery jobs
 
@@ -70,7 +70,7 @@ Source connection loss is observed from both management entries and CDC resumes 
 
 Java 8 候选包 `f7b7dfb7c88785a8622077edbed3ec2f6d800f8c9a035ea1a4e73217322f90a3` 通过 5 项 V3 单机实库测试、GTID 主从提升和单主组复制选主各 1 项，以及 14 项跨入口恢复检查。恢复测试覆盖 PostgreSQL 目标与 MySQL 健康对照、全量转增量、前镜像补偿、类型化修正、取消及强杀后原请求恢复。
 
-The source was MySQL 8.0.46 with GTID, ROW and FULL enabled. Run the three topology profiles with `tests/matrix.sh --v3 8.0.46`. Pass `--source-image` to the global CDC recovery runner to select the same MySQL patch version.
+The source was MySQL 8.0.46 with GTID, ROW and FULL enabled. Run the three topology profiles with `tests/matrix.sh 8.0.46`. Pass `--source-image` to the global CDC recovery runner to select the same MySQL patch version.
 
 ### SO-01 · 源配置与适配入口 / Source configuration
 
@@ -82,7 +82,7 @@ Capture, preflight and common-cut validation share the source adapter entry poin
 
 候选包 `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` 通过 41 项 Java 检查、109 项界面检查、6 项 V3 单机实库检查和两项真实选主检查。独立日志档案验证了非 FULL、匿名模式、部分 JSON、压缩事务和带标签历史的拒绝。部分 JSON 与压缩事务也通过了采集中的原生事件拒绝测试。该包在五个 JDK 复跑 Controller、Agent 和 Worker 启动、全量与增量。
 
-Native MySQL version was 8.4.13. Reproduce the profile with `tests/mysql84-profile-run.sh` and `tests/matrix.sh --v3 8.4`.
+Native MySQL version was 8.4.13. Reproduce the profile with `tests/mysql84-profile-run.sh` and `tests/matrix.sh 8.4`.
 
 ## SO-06 PostgreSQL 17 source pilot
 
@@ -90,13 +90,13 @@ Candidate `ff8208b7758f335a103202e21e1370c44505fb488a926a7502b032cb071ccb66` pas
 
 ## SO-02 MySQL 5.7 V3
 
-Artifact `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` passed six standalone tests, one asynchronous GTID promotion test and one single-primary MGR test on Java 8. The asynchronous fixture reproduces replica SQL error 1032, recovers and promotes, then removes a binlog containing an uncaptured transaction. Rivomesh refuses restart with `SOURCE_LOG_GAP`, preserves the original journal position and sequence, and leaves the missing row unapplied. The container is MySQL 5.7.44 linux/amd64. Reproduce with `tests/matrix.sh --v3 5.7.44`.
+Artifact `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` passed six standalone tests, one asynchronous GTID promotion test and one single-primary MGR test on Java 8. The asynchronous fixture reproduces replica SQL error 1032, recovers and promotes, then removes a binlog containing an uncaptured transaction. Rivomesh refuses restart with `SOURCE_LOG_GAP`, preserves the original journal position and sequence, and leaves the missing row unapplied. The container is MySQL 5.7.44 linux/amd64. Reproduce with `tests/matrix.sh 5.7.44`.
 
 ## RC-04 capture review
 
 Candidate `ff8208b7758f335a103202e21e1370c44505fb488a926a7502b032cb071ccb66` passed six native MySQL 8.4 checks with two controllers and an independent Agent. Both entries returned the same read-only review after a decode fault and Agent restart, with every affected subscription listed and the original error generation and GTID retained. PostgreSQL missing-slot review kept the original LSN and left the slot absent. A later candidate verified bounded MySQL source-range proof and approved exclusion. See the [operator guide](../en/capture-recovery.md).
 
-The same candidate also passed the MySQL 5.7.44 PostgreSQL-only asynchronous promotion fixture. After a real uncollected binlog was purged, the review returned `SOURCE_LOG_GAP`, the affected subscription and the original captured sequence. Reproduce with `SYNC_MYSQL57=1 SYNC_MYSQL57_IMAGE=mysql:5.7.44 SYNC_V3_HA_POSTGRES_ONLY=1 tests/v3-ha-run.sh`.
+The same candidate also passed the MySQL 5.7.44 PostgreSQL-only asynchronous promotion fixture. After a real uncollected binlog was purged, the review returned `SOURCE_LOG_GAP`, the affected subscription and the original captured sequence. Reproduce with `SYNC_MYSQL57=1 SYNC_MYSQL57_IMAGE=mysql:5.7.44 SYNC_PIPELINE_HA_POSTGRES_ONLY=1 tests/pipeline-ha.sh`.
 
 ## LG-06 live Kubernetes RWO CSI
 
@@ -168,7 +168,7 @@ Artifact `3355bdc100775f7ce813a61309a1306ab6a03cd4a7078d6a68ba1784065777d9` pass
 
 ## OceanBase MySQL tenant recovery
 
-Artifact `58cc370518c0f92271f39fafab02b8c508beb59bf736bdb797eb3a8add050ff4` passed 501 Java tests with 32 optional cases skipped. The actual OceanBase CE 4.3.5.6 ARM64 fixture passed native transactional/checkpoint rollback, epoch and reopen checks with Java 8. In mixed MySQL 8.4.13 to PostgreSQL 17.12 and OceanBase delivery, it passed snapshot and CDC including generated and keyless rows, target restart and catch-up, Worker SIGKILL, independent SQL constraint recovery, persistent failure generation and missing-target-table isolation. The fixture cleaned up its own containers and volumes. [Reproduction](../en/oceanbase-v3.md) · [Manifest](baseline.json)
+Artifact `58cc370518c0f92271f39fafab02b8c508beb59bf736bdb797eb3a8add050ff4` passed 501 Java tests with 32 optional cases skipped. The actual OceanBase CE 4.3.5.6 ARM64 fixture passed native transactional/checkpoint rollback, epoch and reopen checks with Java 8. In mixed MySQL 8.4.13 to PostgreSQL 17.12 and OceanBase delivery, it passed snapshot and CDC including generated and keyless rows, target restart and catch-up, Worker SIGKILL, independent SQL constraint recovery, persistent failure generation and missing-target-table isolation. The fixture cleaned up its own containers and volumes. [Reproduction](../en/oceanbase.md) · [Manifest](baseline.json)
 
 ## Oracle typed commit ordering
 
@@ -266,7 +266,7 @@ Candidate `886a29b36957c8a964029eef5848d34bd3b8f598dc41e8578f6ae3cdfbc5ea05` pas
 
 ### Verified standalone writer handoff and read-only adoption
 
-Candidate `109361ade9b29a7caacb7da04cbd7b09e13c2f87b2893998290f41975b3bab8e` passed five native handoff cases and 55 focused Java tests. A PostgreSQL journal stored a single new writer assignment and its proof for two independently mapped SQL destinations. The fixture refused a live lease, wrong journal generation, substituted snapshot, newer target epoch and earlier binary. Retrying the transfer returned its original receipt. A suspended old Worker was fenced after thaw and the replacement resumed an actual cross-database transaction with the original snapshots. [Standalone handoff](../en/pipeline-v3.md#verified-standalone-writer-handoff) · [Manifests](baseline.json)
+Candidate `109361ade9b29a7caacb7da04cbd7b09e13c2f87b2893998290f41975b3bab8e` passed five native handoff cases and 55 focused Java tests. A PostgreSQL journal stored a single new writer assignment and its proof for two independently mapped SQL destinations. The fixture refused a live lease, wrong journal generation, substituted snapshot, newer target epoch and earlier binary. Retrying the transfer returned its original receipt. A suspended old Worker was fenced after thaw and the replacement resumed an actual cross-database transaction with the original snapshots. [Standalone handoff](../en/pipeline.md#verified-standalone-writer-handoff) · [Manifests](baseline.json)
 
 Candidate `f49f52d6ce34862664c70bbed9f8815517d1bf115bec6d7b6adb95689c535488` passed nine MySQL 8.4 to PostgreSQL read-only adoption preview checks. Matching, changed, missing and extra rows were counted without opening destination ownership or journal state. PostgreSQL connected with read-only privileges. Losing the physical MySQL snapshot session during destination pinning stopped the comparison despite reconnect being enabled. The fixture also covered empty tables, row security, constraints, existing ownership and checkpoint, and unsupported target products. [Read-only adoption preview](../en/nonempty-target-preview.md) · [Manifests](baseline.json)
 
@@ -304,7 +304,7 @@ The same Temurin 21 candidate passed five native MySQL 8.4.13 to PostgreSQL 17.1
 
 ### RabbitMQ three-member quorum recovery
 
-Candidate `5726e5c369f06bc6abcf622f7bf6672440b0e5eafaa1a142331bc1c015cb5c40` passed six native RabbitMQ 4.1.4 cases with a PostgreSQL sibling target. After the connected leader was killed, original event IDs redelivered with identical serialized bytes. A lone surviving replica could not advance the publication receipt. The SQL target continued through both the minority outage and Worker restart. Restoring the original RabbitMQ members in sequence recovered quorum. Manual acknowledgment drained 19 deliveries with 18 distinct IDs, and four complete transaction envelopes matched the retained native source receipts. [Messaging operations](../en/messaging-v3.md) · [Manifests](baseline.json)
+Candidate `5726e5c369f06bc6abcf622f7bf6672440b0e5eafaa1a142331bc1c015cb5c40` passed six native RabbitMQ 4.1.4 cases with a PostgreSQL sibling target. After the connected leader was killed, original event IDs redelivered with identical serialized bytes. A lone surviving replica could not advance the publication receipt. The SQL target continued through both the minority outage and Worker restart. Restoring the original RabbitMQ members in sequence recovered quorum. Manual acknowledgment drained 19 deliveries with 18 distinct IDs, and four complete transaction envelopes matched the retained native source receipts. [Messaging operations](../en/messaging.md) · [Manifests](baseline.json)
 
 ### Global task and configuration authority
 
@@ -326,7 +326,7 @@ Candidate `4edb16a83fb1a004dc466712dae89e180d1df40f13e7b1c776fc21e8237f15ab` pas
 
 ### Replicated Kafka publication and offsets
 
-Artifact `5726e5c369f06bc6abcf622f7bf6672440b0e5eafaa1a142331bc1c015cb5c40` passed five native Kafka 3.9.2 KRaft checks with three controllers and one broker-only node. Killing the partition leader elected a surviving replica. At one in-sync replica, two live controllers still committed fresh metadata while the publisher and journal acknowledgment held at sequence 2. Restoring a replica delivered the retained transaction at sequence 3 with its original ID and bytes. The consumer resumed at its committed offset 7. After processing six records and committing offset 13, a reopened consumer found no pending records and all 13 original records retained their bytes. The source fixture uses deterministic transactions in the packaged JDBC journal. Live CDC, broker TLS and control majority loss are separate profiles. [Messaging operations](../en/messaging-v3.md) · [Manifests](baseline.json)
+Artifact `5726e5c369f06bc6abcf622f7bf6672440b0e5eafaa1a142331bc1c015cb5c40` passed five native Kafka 3.9.2 KRaft checks with three controllers and one broker-only node. Killing the partition leader elected a surviving replica. At one in-sync replica, two live controllers still committed fresh metadata while the publisher and journal acknowledgment held at sequence 2. Restoring a replica delivered the retained transaction at sequence 3 with its original ID and bytes. The consumer resumed at its committed offset 7. After processing six records and committing offset 13, a reopened consumer found no pending records and all 13 original records retained their bytes. The source fixture uses deterministic transactions in the packaged JDBC journal. Live CDC, broker TLS and control majority loss are separate profiles. [Messaging operations](../en/messaging.md) · [Manifests](baseline.json)
 
 ### Frozen-source PostgreSQL UNIQUE restoration plan
 
@@ -338,7 +338,7 @@ Artifact `ef74695d3da6e8b50edb03edfa01e85a7d777b73073d8a38a60544d6332288aa` pass
 
 ### MySQL 8.4 native asynchronous source failover on Java 21
 
-Artifact `4edb16a83fb1a004dc466712dae89e180d1df40f13e7b1c776fc21e8237f15ab` passed eight real checks with MySQL 8.4.13 and Temurin 21.0.13. The topology uses an external PostgreSQL journal, separate Controllers and Agent, and independent PostgreSQL and MySQL targets. A least-privilege capture account could not promote the replica. After primary SIGKILL, the replica stayed read-only and both Controllers observed the native receiver fault. The journal and each target held sequence 1. An external database promotion let Rivomesh automatically acknowledge sequence 2 in the original generation, with both target receipts bound to the same promoted GTID. Exact keyed, keyless, JSON and generated data matched. The task revision, configuration and all three source and per-target snapshots were preserved. [Source failover runbook](../en/pipeline-v3.md#automatic-continuation-after-mysql-84-primary-failure) · [Manifests](baseline.json)
+Artifact `4edb16a83fb1a004dc466712dae89e180d1df40f13e7b1c776fc21e8237f15ab` passed eight real checks with MySQL 8.4.13 and Temurin 21.0.13. The topology uses an external PostgreSQL journal, separate Controllers and Agent, and independent PostgreSQL and MySQL targets. A least-privilege capture account could not promote the replica. After primary SIGKILL, the replica stayed read-only and both Controllers observed the native receiver fault. The journal and each target held sequence 1. An external database promotion let Rivomesh automatically acknowledge sequence 2 in the original generation, with both target receipts bound to the same promoted GTID. Exact keyed, keyless, JSON and generated data matched. The task revision, configuration and all three source and per-target snapshots were preserved. [Source failover runbook](../en/pipeline.md#automatic-continuation-after-mysql-84-primary-failure) · [Manifests](baseline.json)
 
 ### Historical operation receipts after Agent loss
 
@@ -346,7 +346,7 @@ Candidate `f4e283959eba1d3ef6b022ef6a82155a7c53a10b64a12c74404b3da3186af207` pas
 
 ### Redis Streams promotion and pending-entry recovery
 
-Artifact `93740e78e05df5d83d821bd4f6c3583f9a21d1ae2c85c5d62538fdc84d2ff01a` passed six real Redis 7.4.2 checks. After the old primary was fenced and stopped, the configured endpoint refused the read-only replica until an operator promoted its original AOF. While the new primary lacked a replica fsync, the original journal receipt stayed at sequence 1 with one ambiguous BEGIN. A new replica restored fsync and the original transaction advanced the receipt to sequence 2, with 11 stream entries for ten event IDs and exact bytes for the repeated entry. Previously confirmed consumer acknowledgements stayed effective. The replacement consumer claimed three original pending records. Cold restart of the promoted server restored the exact stream IDs, group cursor and empty pending-entry list from its AOF. [Redis operations](../en/messaging-v3.md) · [Manifests](baseline.json)
+Artifact `93740e78e05df5d83d821bd4f6c3583f9a21d1ae2c85c5d62538fdc84d2ff01a` passed six real Redis 7.4.2 checks. After the old primary was fenced and stopped, the configured endpoint refused the read-only replica until an operator promoted its original AOF. While the new primary lacked a replica fsync, the original journal receipt stayed at sequence 1 with one ambiguous BEGIN. A new replica restored fsync and the original transaction advanced the receipt to sequence 2, with 11 stream entries for ten event IDs and exact bytes for the repeated entry. Previously confirmed consumer acknowledgements stayed effective. The replacement consumer claimed three original pending records. Cold restart of the promoted server restored the exact stream IDs, group cursor and empty pending-entry list from its AOF. [Redis operations](../en/messaging.md) · [Manifests](baseline.json)
 
 ### Cross-entry authorization, audit correlation and Agent secret references
 
@@ -388,7 +388,7 @@ Oracle Free 23.26.4.0.0 and PostgreSQL 17.12 passed 22 native cases on JAR `99d2
 
 ### MySQL TLS 1.3 binlog and destination reconnect
 
-The complete staged build `c28a871f409b5f46936f063093a245b9b802003d414885d0d63117f1afc371df` passed 41 Java tests and four native MySQL 8.4.13 cases, with one optional MySQL profile skipped by the local Java test command. The fixture confirmed that a mismatched DNS name was refused and that the original address and trust succeeded. MySQL native views showed TLS 1.3 for the actual binlog stream and JDBC target session. Verified TLS copied exact JSON and generated values, then continued from the original GTID and snapshot after Worker SIGKILL. The capture client negotiates the JDK protocols for its CA and identity-verified modes. [MySQL TLS operations](../en/pipeline-v3.md#verified-tls-for-mysql-capture-and-delivery) · [Manifests](baseline.json)
+The complete staged build `c28a871f409b5f46936f063093a245b9b802003d414885d0d63117f1afc371df` passed 41 Java tests and four native MySQL 8.4.13 cases, with one optional MySQL profile skipped by the local Java test command. The fixture confirmed that a mismatched DNS name was refused and that the original address and trust succeeded. MySQL native views showed TLS 1.3 for the actual binlog stream and JDBC target session. Verified TLS copied exact JSON and generated values, then continued from the original GTID and snapshot after Worker SIGKILL. The capture client negotiates the JDK protocols for its CA and identity-verified modes. [MySQL TLS operations](../en/pipeline.md#verified-tls-for-mysql-capture-and-delivery) · [Manifests](baseline.json)
 
 ### Sealed validation archive and exact restore
 
@@ -396,7 +396,7 @@ Artifact `507a42969f4dbaf9cd321f871ad82454b53b04a13d33afcf77b04a5aa6a18624` pass
 
 ### Explicit per-target recovery modes and ClickHouse native receipt review
 
-The integrated artifact `1d484dc78701059e93ac7b2815b65fa2100bbad3ac1395614bc894704d83dcb4` passed 72 Java, 136 DOM and 14 real Chrome checks, with two external-profile cases gated in the Java command. The adapter API and bilingual console distinguish reviewed SQL skip/compensation from products that require original transaction recovery and a separately planned baseline. ClickHouse candidate `cb301b3c403e4c634656b4a9e7fbfa750827cc6116418a7a25365c22dbf6cc7c` passed a 36-case run with native MySQL source and ClickHouse/PostgreSQL targets. The read-only command verified the exact preceding ClickHouse commit receipt. It refused a changed native receipt or a target with evidence of a later partial batch. The SQL sibling continued and both targets retained their acknowledged positions during review. [ClickHouse recovery](../en/clickhouse-v3.md) · [Manifests](baseline.json)
+The integrated artifact `1d484dc78701059e93ac7b2815b65fa2100bbad3ac1395614bc894704d83dcb4` passed 72 Java, 136 DOM and 14 real Chrome checks, with two external-profile cases gated in the Java command. The adapter API and bilingual console distinguish reviewed SQL skip/compensation from products that require original transaction recovery and a separately planned baseline. ClickHouse candidate `cb301b3c403e4c634656b4a9e7fbfa750827cc6116418a7a25365c22dbf6cc7c` passed a 36-case run with native MySQL source and ClickHouse/PostgreSQL targets. The read-only command verified the exact preceding ClickHouse commit receipt. It refused a changed native receipt or a target with evidence of a later partial batch. The SQL sibling continued and both targets retained their acknowledged positions during review. [ClickHouse recovery](../en/clickhouse.md) · [Manifests](baseline.json)
 
 ### LG-09 audited validation report reclamation and restore
 
@@ -416,7 +416,7 @@ Artifact `d27ebc75279169bed072345c768b2dfc9b513a0722d332b999ef1586693f95c2` pass
 
 ### Doris 4.1.3 Java 21 live recovery and native receipts
 
-The exact artifact `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` passed the native Doris pipeline and receipt acceptance on Temurin `Temurin 21.0.12.1+1` with a MySQL 8.4.13 source and PostgreSQL 17.12 sibling target. Snapshot and CDC preserved the bounded typed values and keyless multiplicity. PostgreSQL progressed during the Doris outage, and Doris caught up at the saved receipt. A Worker SIGKILL resumed with the original native marker. The fixture checked the four native receipt tokens against their original Doris metadata tablets and confirmed that the SQL sibling's error replay did not alter the latest Doris receipt. The disposable fixture has one FE and one BE. [Doris operations](../en/doris-v3.md) · [Manifests](baseline.json)
+The exact artifact `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` passed the native Doris pipeline and receipt acceptance on Temurin `Temurin 21.0.12.1+1` with a MySQL 8.4.13 source and PostgreSQL 17.12 sibling target. Snapshot and CDC preserved the bounded typed values and keyless multiplicity. PostgreSQL progressed during the Doris outage, and Doris caught up at the saved receipt. A Worker SIGKILL resumed with the original native marker. The fixture checked the four native receipt tokens against their original Doris metadata tablets and confirmed that the SQL sibling's error replay did not alter the latest Doris receipt. The disposable fixture has one FE and one BE. [Doris operations](../en/doris.md) · [Manifests](baseline.json)
 
 ### Authenticated historical failure evidence custody
 
@@ -440,15 +440,15 @@ Artifact `ce7af9356aed6cd316bf803bd0e38c9babd75c0ab52e9ea2f0ee69ac20ae2976` pass
 
 ### MySQL 8.4 single-primary group election and automatic continuation
 
-Temurin 21 artifact `b4dd675432e35dccd84cb47db6ed039d91310085625eff432c39dcbadd6f277f` passed six native MySQL 8.4.13 and PostgreSQL 17.12 cases. After SIGKILL of the original group primary, a surviving majority elected a different writable member. The same Worker advanced the durable sequence, journal ACK and destination receipts from 1 to 2 to 3, with exact GTIDs and row checks across two mapped databases. The journal generation and both original snapshots stayed stable. MySQL refused writes on the restarted former primary. The package refused its configured source endpoint. A separate fixed-endpoint repeat passed six checks on the same JAR. The real packaged JDBC driver reached the original host address after restart and confirmed the former primary UUID and both read-only flags. The packaged preflight then returned `SOURCE_NO_PRIMARY`. The former primary rejoined and caught up as a read-only secondary while the Worker continued on the elected primary. [Group recovery operations](../en/pipeline-v3.md#mysql-84-single-primary-group-replication-recovery) · [Manifests](baseline.json)
+Temurin 21 artifact `b4dd675432e35dccd84cb47db6ed039d91310085625eff432c39dcbadd6f277f` passed six native MySQL 8.4.13 and PostgreSQL 17.12 cases. After SIGKILL of the original group primary, a surviving majority elected a different writable member. The same Worker advanced the durable sequence, journal ACK and destination receipts from 1 to 2 to 3, with exact GTIDs and row checks across two mapped databases. The journal generation and both original snapshots stayed stable. MySQL refused writes on the restarted former primary. The package refused its configured source endpoint. A separate fixed-endpoint repeat passed six checks on the same JAR. The real packaged JDBC driver reached the original host address after restart and confirmed the former primary UUID and both read-only flags. The packaged preflight then returned `SOURCE_NO_PRIMARY`. The former primary rejoined and caught up as a read-only secondary while the Worker continued on the elected primary. [Group recovery operations](../en/pipeline.md#mysql-84-single-primary-group-replication-recovery) · [Manifests](baseline.json)
 
 ### Hive 4.0.1 recovery with original native receipt identity
 
-Artifact `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` passed six native markers on Temurin 21 with MySQL 8.4.13, Hive 4.0.1 and PostgreSQL 17.12. PostgreSQL continued while Hive was stopped. Hive and Worker restart preserved the original snapshot and four exact batch receipts, including their Metastore owner, resource and warehouse location. The SQL sibling's separate failure and replay kept the Hive receipts intact. Removing the Hive business view left an explicit fence. The profile uses one HiveServer2, embedded Derby and a local warehouse. [Hive operations](../en/hive-v3.md) · [Manifests](baseline.json)
+Artifact `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` passed six native markers on Temurin 21 with MySQL 8.4.13, Hive 4.0.1 and PostgreSQL 17.12. PostgreSQL continued while Hive was stopped. Hive and Worker restart preserved the original snapshot and four exact batch receipts, including their Metastore owner, resource and warehouse location. The SQL sibling's separate failure and replay kept the Hive receipts intact. Removing the Hive business view left an explicit fence. The profile uses one HiveServer2, embedded Derby and a local warehouse. [Hive operations](../en/hive.md) · [Manifests](baseline.json)
 
 ### Kafka native review of preceding COMMIT receipts
 
-Artifact `f30a038dd9dee55de64de300e5e62a079af53a8837427f62c9cfb3f1a297327e` passed two native review checks and 45 Java tests. Four Kafka 3.9.2 KRaft brokers preserved both namespace COMMIT offsets and hashes in repeated read-only reviews. A later partial BEGIN produced an uncertain-publication refusal. Failed target ACK remained 1, healthy peer ACK remained 2, and no consumer offset moved. The integrated artifact `62f4a8cd9ce2488812e3732d888e837503bbe769b37558b78cbc31791e587ff7` passed 49 Java tests. [Kafka receipt review](../en/messaging-v3.md) · [Manifests](baseline.json)
+Artifact `f30a038dd9dee55de64de300e5e62a079af53a8837427f62c9cfb3f1a297327e` passed two native review checks and 45 Java tests. Four Kafka 3.9.2 KRaft brokers preserved both namespace COMMIT offsets and hashes in repeated read-only reviews. A later partial BEGIN produced an uncertain-publication refusal. Failed target ACK remained 1, healthy peer ACK remained 2, and no consumer offset moved. The integrated artifact `62f4a8cd9ce2488812e3732d888e837503bbe769b37558b78cbc31791e587ff7` passed 49 Java tests. [Kafka receipt review](../en/messaging.md) · [Manifests](baseline.json)
 
 ### Managed writer enrollment and same-PostgreSQL handoff preparation
 
@@ -456,7 +456,7 @@ Artifact `495a11d365b1492f8e2bb29c0924e4a4888c3492b0cce0ad3af293cc5c85b0f9` pass
 
 ### External Dameng JDBC on a native Java 21 pipeline
 
-External packaging artifact `520aecc1fff7de42aaf4c51ea45b61d56a2a333675a88008bae56a3b0f3807ce` passed 12 native cases with MySQL 8.4.13, Dameng 8.1.4.80 and PostgreSQL 17.12. The real Java 21 process loaded Connector/J 8.4.0 and DM JDBC 8.1.3.140 from separate operator-supplied JARs. The driver-absent check refused promptly. Real Dameng missing-table error -2106 used the vendor diagnostic. Typed copy and CDC preserved DECIMAL(65,30), UINT64, JSON, binary, TIME and keyless multiplicity. Target restart recovered at the identical localhost endpoint. Worker SIGKILL and independent transactional repairs retained native checkpoints. [Dameng operations](../en/dm-v3.md) · [Manifests](baseline.json)
+External packaging artifact `520aecc1fff7de42aaf4c51ea45b61d56a2a333675a88008bae56a3b0f3807ce` passed 12 native cases with MySQL 8.4.13, Dameng 8.1.4.80 and PostgreSQL 17.12. The real Java 21 process loaded Connector/J 8.4.0 and DM JDBC 8.1.3.140 from separate operator-supplied JARs. The driver-absent check refused promptly. Real Dameng missing-table error -2106 used the vendor diagnostic. Typed copy and CDC preserved DECIMAL(65,30), UINT64, JSON, binary, TIME and keyless multiplicity. Target restart recovered at the identical localhost endpoint. Worker SIGKILL and independent transactional repairs retained native checkpoints. [Dameng operations](../en/dm.md) · [Manifests](baseline.json)
 
 ### Candidate Agent authentication of native MySQL binlog evidence
 
@@ -480,7 +480,7 @@ Artifact `58298164f4ab3a05ad8fc7e54161a3e0541703f073b8cf9fa331fc82bd18d186` pass
 
 ### Two-entry Kafka native receipt review
 
-Artifact `6bbdfed85c59d6b4b142144f397df163693e56fdb15ed44518cd9a674ab75d1a` passed two native Kafka KRaft cases and 42 focused Java. The authenticated management action stores a reviewed receipt. The second entry replayed the same operation and could query the protected result after the Agent went offline. Native broker offsets and both subscription acknowledgements stayed stable. A later partial BEGIN refused proof. The combined package `d7a0775b9220ea26d18abe76e697a5e97dc9e83f9c97c740082d40c0e1a837b3` passed artifact checks, 72 focused Java cases and 141 DOM tests. Its optional PostgreSQL-native contract was run independently. [Kafka operations](../en/messaging-v3.md) · [Manifests](baseline.json)
+Artifact `6bbdfed85c59d6b4b142144f397df163693e56fdb15ed44518cd9a674ab75d1a` passed two native Kafka KRaft cases and 42 focused Java. The authenticated management action stores a reviewed receipt. The second entry replayed the same operation and could query the protected result after the Agent went offline. Native broker offsets and both subscription acknowledgements stayed stable. A later partial BEGIN refused proof. The combined package `d7a0775b9220ea26d18abe76e697a5e97dc9e83f9c97c740082d40c0e1a837b3` passed artifact checks, 72 focused Java cases and 141 DOM tests. Its optional PostgreSQL-native contract was run independently. [Kafka operations](../en/messaging.md) · [Manifests](baseline.json)
 
 ### Actual PostgreSQL business writer grants and pre-write failback
 
@@ -494,7 +494,7 @@ The earlier exact `18d7a77` application passed a full Temurin 21 packaging react
 
 ### Hive external PostgreSQL Metastore, partial native profile
 
-The Hive 4.0.1 fixture uses stock catalog schema 4.0.0 on a dedicated PostgreSQL 17.12 server and a separate PostgreSQL business destination. It passed stock initialization and validation, native snapshot/CDC and coordinated service outage recovery. Catalog bytes and physical PostgreSQL, Hive table, owner, resource and warehouse identity remained identical after the catalog server restarted. The SQL destination advanced during the outage, and Hive caught up when the services returned. Host power logs recorded Clamshell Sleep during Worker restart, after which the test timed out. All named fixtures and private test configurations were cleaned. Worker continuation and subsequent native SQL recovery remain open for this external profile. [Hive external Metastore](../en/hive-v3.md) · [Manifests](baseline.json)
+The Hive 4.0.1 fixture uses stock catalog schema 4.0.0 on a dedicated PostgreSQL 17.12 server and a separate PostgreSQL business destination. It passed stock initialization and validation, native snapshot/CDC and coordinated service outage recovery. Catalog bytes and physical PostgreSQL, Hive table, owner, resource and warehouse identity remained identical after the catalog server restarted. The SQL destination advanced during the outage, and Hive caught up when the services returned. Host power logs recorded Clamshell Sleep during Worker restart, after which the test timed out. All named fixtures and private test configurations were cleaned. Worker continuation and subsequent native SQL recovery remain open for this external profile. [Hive external Metastore](../en/hive.md) · [Manifests](baseline.json)
 
 ### MySQL DDL comparison in both management entries
 
@@ -518,7 +518,7 @@ The exact `bbe4fc8` application passed a normal Temurin 21 packaging run with 57
 
 ### Hive external PostgreSQL Metastore full restart and recovery
 
-The same `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` artifact and published fixture `065f5e9` passed seven native markers and stock Hive catalog initialization and validation. Four batch receipts, including the receipt observed while the separate PostgreSQL subscription was paused, matched the original physical PostgreSQL catalog, table, owner, resource and warehouse. HiveServer2, Metastore and catalog restart retained the original volumes. Worker SIGKILL resumed the original snapshot. The PostgreSQL constraint repair and replay preserved the Hive receipt. The prior interrupted run remains archived. [Hive external Metastore](../en/hive-v3.md#external-postgresql-metastore-fixture) · [Manifests](baseline.json)
+The same `08e755568ee40d57d8e4ccf776a3974bd02c9d6130a686843e428c10734a9e34` artifact and published fixture `065f5e9` passed seven native markers and stock Hive catalog initialization and validation. Four batch receipts, including the receipt observed while the separate PostgreSQL subscription was paused, matched the original physical PostgreSQL catalog, table, owner, resource and warehouse. HiveServer2, Metastore and catalog restart retained the original volumes. Worker SIGKILL resumed the original snapshot. The PostgreSQL constraint repair and replay preserved the Hive receipt. The prior interrupted run remains archived. [Hive external Metastore](../en/hive.md#external-postgresql-metastore-fixture) · [Manifests](baseline.json)
 
 ### Hive external Metastore older backup refusal
 
@@ -530,11 +530,11 @@ Temurin 21 package `09daffe7b9735019f1b8d35c319fc31594593e36af618470d8155d9c719f
 
 ### Hive HDFS warehouse replica recovery
 
-The same `09daffe7b9735019f1b8d35c319fc31594593e36af618470d8155d9c719f440c` package passed eight checks with Hive 4.0.1, its external PostgreSQL 17.12 Metastore, and one Hadoop 3.3.6 NameNode and two DataNodes. SIGKILL of a DataNode preserves all 44 original blocks on one live replica. Hive and PostgreSQL catch up after the Hive stack restarts and the Worker resumes its original snapshot. Exact Hive batch receipts remain under the same catalog identity. Returning the original DataNode restores both copies of all 70 warehouse blocks. The corrected fixture checks each block before approving replica recovery. It removed its containers, network and volumes. [HDFS profile](../en/hive-v3.md#hdfs-warehouse-replica-recovery) · [Manifest](baseline.json)
+The same `09daffe7b9735019f1b8d35c319fc31594593e36af618470d8155d9c719f440c` package passed eight checks with Hive 4.0.1, its external PostgreSQL 17.12 Metastore, and one Hadoop 3.3.6 NameNode and two DataNodes. SIGKILL of a DataNode preserves all 44 original blocks on one live replica. Hive and PostgreSQL catch up after the Hive stack restarts and the Worker resumes its original snapshot. Exact Hive batch receipts remain under the same catalog identity. Returning the original DataNode restores both copies of all 70 warehouse blocks. The corrected fixture checks each block before approving replica recovery. It removed its containers, network and volumes. [HDFS profile](../en/hive.md#hdfs-warehouse-replica-recovery) · [Manifest](baseline.json)
 
 ### External Kingbase JDBC on Java 21
 
-The external vendor package `520aecc1fff7de42aaf4c51ea45b61d56a2a333675a88008bae56a3b0f3807ce` passed five native target checks with the independently supplied Kingbase JDBC JAR and a disposable KingbaseES V009R001C001B0025 ARM64 instance in PG/UTF8 mode. The fixture used synthetic row transactions through the packaged JDBC sink. It verified the exact class origin, missing-provider diagnostic, native authentication and SQLSTATE `28P01`, UINT64, DECIMAL(65,30), JSON and atomic duplicate-key rollback. After the target restarted at the original endpoint, the previous epoch was fenced, the same snapshot and first receipt were retained, and the next transaction advanced the native checkpoint once. [Kingbase operations](../en/kingbase-v3.md) · [Manifests](baseline.json)
+The external vendor package `520aecc1fff7de42aaf4c51ea45b61d56a2a333675a88008bae56a3b0f3807ce` passed five native target checks with the independently supplied Kingbase JDBC JAR and a disposable KingbaseES V009R001C001B0025 ARM64 instance in PG/UTF8 mode. The fixture used synthetic row transactions through the packaged JDBC sink. It verified the exact class origin, missing-provider diagnostic, native authentication and SQLSTATE `28P01`, UINT64, DECIMAL(65,30), JSON and atomic duplicate-key rollback. After the target restarted at the original endpoint, the previous epoch was fenced, the same snapshot and first receipt were retained, and the next transaction advanced the native checkpoint once. [Kingbase operations](../en/kingbase.md) · [Manifests](baseline.json)
 
 ### Nonempty PostgreSQL adoption with UNIQUE(email)
 
@@ -546,7 +546,7 @@ The `93b7860597bfd0ab93e2de2a708a00c2aaa0ffba57a8bb8f7ea44bf876db80cf` Java 21 p
 
 ### Read-only Kafka gap notice plan through two management entries
 
-The `675b34ac8ec1df9536986888db039558f3307bac33d177cd2a3ff241707e769a` package passed 67 focused Java and three native checks on four Kafka 3.9.2 KRaft brokers. The two entries returned the same plan bound to original failure and physical Topic identity. A subsequent partial BEGIN blocked planning. The dedicated control topic stayed empty, and the source evidence, business positions, consumer offset and journal receipts stayed intact. The current integrated package passed 46 Java and 146 DOM tests. Global Topic ownership evidence and approved dispatch remain separate. [Kafka operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `675b34ac8ec1df9536986888db039558f3307bac33d177cd2a3ff241707e769a` package passed 67 focused Java and three native checks on four Kafka 3.9.2 KRaft brokers. The two entries returned the same plan bound to original failure and physical Topic identity. A subsequent partial BEGIN blocked planning. The dedicated control topic stayed empty, and the source evidence, business positions, consumer offset and journal receipts stayed intact. The current integrated package passed 46 Java and 146 DOM tests. Global Topic ownership evidence and approved dispatch remain separate. [Kafka operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### Offline signed audit checkpoints
 
@@ -568,7 +568,7 @@ The `45bcb211eb41891d4b3b9142b639e2e6f8c274c2e49b6217ab688cdce5a2dc06` package p
 
 ### Native physical Kafka Topic evidence for managed notice preview
 
-The `7658bc7f0c73af18f3627f0d4036b7efca89bf40dd87c3868469b5a68ef13275` package passed 55 Java tests, 150 DOM tests and three native Kafka checks. Both Controllers returned the same signed notice plan with the observed business and control Topic identity digests. Two configured Kafka destinations returned the explicit missing-evidence result. The dedicated Topic stayed at offset zero while business, healthy peer and consumer positions remained unchanged during review. [Operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `7658bc7f0c73af18f3627f0d4036b7efca89bf40dd87c3868469b5a68ef13275` package passed 55 Java tests, 150 DOM tests and three native Kafka checks. Both Controllers returned the same signed notice plan with the observed business and control Topic identity digests. Two configured Kafka destinations returned the explicit missing-evidence result. The dedicated Topic stayed at offset zero while business, healthy peer and consumer positions remained unchanged during review. [Operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### Approved native fencing of a parked Agent’s SQL targets
 
@@ -596,11 +596,11 @@ The `05d34f775a4e30c522070a3379b3c0bfe2c626112ec3b1a7bba78a9f9f5f4d4d` package p
 
 ### Pulsar private CA and Token restart
 
-The `1a352fe2ac8f2a318dad914104a2425a6a6fe50888d6504c26699171ecc51706` package passed three native Pulsar 4.0.14 TLS scenarios, 54 Java tests and 156 DOM tests. Both the administrative connection and the publisher verified the CA and broker hostname. Invalid certificates and absent credentials failed before provisioning. After the authenticated broker restarted, the original topic returned both confirmed messages in order. [Messaging configuration](../en/messaging-v3.md#pulsar) · [Manifest](baseline.json)
+The `1a352fe2ac8f2a318dad914104a2425a6a6fe50888d6504c26699171ecc51706` package passed three native Pulsar 4.0.14 TLS scenarios, 54 Java tests and 156 DOM tests. Both the administrative connection and the publisher verified the CA and broker hostname. Invalid certificates and absent credentials failed before provisioning. After the authenticated broker restarted, the original topic returned both confirmed messages in order. [Messaging configuration](../en/messaging.md#pulsar) · [Manifest](baseline.json)
 
 ### Managed Kafka notice writer permissions
 
-The `fb7fd290fbccabc7dcf7a565a89fac3dbaad77262b2aa14f4c896590aedff72a` package passed 12 focused Java tests and 156 DOM tests. Its product classes matched the package used in six native Kafka 3.9.2 KRaft cases with TLS and separate SCRAM credentials. The read-only preview checked both topic identities and the broker's actual permissions. It rejected extra write permissions, failures to see the business topic and invalid credentials. Both topics stayed at offset zero and no consumer group was created. [Operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `fb7fd290fbccabc7dcf7a565a89fac3dbaad77262b2aa14f4c896590aedff72a` package passed 12 focused Java tests and 156 DOM tests. Its product classes matched the package used in six native Kafka 3.9.2 KRaft cases with TLS and separate SCRAM credentials. The read-only preview checked both topic identities and the broker's actual permissions. It rejected extra write permissions, failures to see the business topic and invalid credentials. Both topics stayed at offset zero and no consumer group was created. [Operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### External Object Lock for signed audit checkpoints
 
@@ -636,11 +636,11 @@ The `aec70219d6d0a3806a7abc660293c6d08265fad95046a05c7460508fb057b427` candidate
 
 ### Kafka notice routing across active and restorable configurations
 
-The `e72df0b232ba5c8fa271b69c3e92ab18df8ac64bdbd6ac405b8489ac3f8b3cbc` candidate passed three native checks across four Kafka 3.9.2 brokers and two Controllers. The catalog checked four Kafka routes under three retained configuration versions. Missing topics produce incomplete evidence. A different DNS alias for the same physical control Topic produces a conflict. Revoked and protected historical references made zero broker connections in the sentinel tests. The control Topic remained empty, and the business Topic and consumer offsets remained at the original positions. The integrated `501be13e9296e6f8368a06ea977345a84422663a9b5c9bd13d345522563811a0` package passed 56 Java and 157 DOM tests. [Operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `e72df0b232ba5c8fa271b69c3e92ab18df8ac64bdbd6ac405b8489ac3f8b3cbc` candidate passed three native checks across four Kafka 3.9.2 brokers and two Controllers. The catalog checked four Kafka routes under three retained configuration versions. Missing topics produce incomplete evidence. A different DNS alias for the same physical control Topic produces a conflict. Revoked and protected historical references made zero broker connections in the sentinel tests. The control Topic remained empty, and the business Topic and consumer offsets remained at the original positions. The integrated `501be13e9296e6f8368a06ea977345a84422663a9b5c9bd13d345522563811a0` package passed 56 Java and 157 DOM tests. [Operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### Pulsar dual-broker and BookKeeper quorum recovery
 
-The `cef5e54f077c2e4fa8c13d04d103211ae36256cd93030262ffa57934cb232726` package passed four native checks on Pulsar 4.0.14 with two brokers, three bookies and one ZooKeeper node. A surviving broker reowned the original topic after SIGKILL. The transport reopened after a stale producer timed out and confirmed at the original binding. With fewer than two bookie acknowledgements, the pending publication remained unconfirmed. After the original bookies restarted, confirmed messages and the stable retry ID matched. Twelve message-sink and fan-out tests on the same package source verified retry and receipt behavior. The fixture ran on an isolated plaintext network. [Pulsar operations](../en/messaging-v3.md#pulsar) · [Manifest](baseline.json)
+The `cef5e54f077c2e4fa8c13d04d103211ae36256cd93030262ffa57934cb232726` package passed four native checks on Pulsar 4.0.14 with two brokers, three bookies and one ZooKeeper node. A surviving broker reowned the original topic after SIGKILL. The transport reopened after a stale producer timed out and confirmed at the original binding. With fewer than two bookie acknowledgements, the pending publication remained unconfirmed. After the original bookies restarted, confirmed messages and the stable retry ID matched. Twelve message-sink and fan-out tests on the same package source verified retry and receipt behavior. The fixture ran on an isolated plaintext network. [Pulsar operations](../en/messaging.md#pulsar) · [Manifest](baseline.json)
 
 ### Approved handoff of original signed failure history
 
@@ -648,7 +648,7 @@ The combined `da2c299b84b4daa73f4e2df0c8be624d3c05d0e5aac9993a27c9370c8c5e4314` 
 
 ### Pulsar TLS and ZooKeeper quorum recovery
 
-The `81888b8f09d266cc45f3a7bfbff435667f25351f77ed8c2cb0f08a775513522c` package passed six native checks on Pulsar 4.0.14. The two broker endpoints used separate private CA certificates and Token authentication. Missing credentials and a mismatched hostname were refused. The same topic survived a broker kill and a BookKeeper quorum outage, with the original histories retained. After the elected ZooKeeper leader was killed, the surviving quorum chose another leader. The transport committed new topic metadata and confirmed its first event while the original topic remained accessible. This fixture keeps BookKeeper and ZooKeeper peer traffic in an isolated local network. [Pulsar cluster operations](../en/messaging-v3.md#pulsar) · [Manifest](baseline.json)
+The `81888b8f09d266cc45f3a7bfbff435667f25351f77ed8c2cb0f08a775513522c` package passed six native checks on Pulsar 4.0.14. The two broker endpoints used separate private CA certificates and Token authentication. Missing credentials and a mismatched hostname were refused. The same topic survived a broker kill and a BookKeeper quorum outage, with the original histories retained. After the elected ZooKeeper leader was killed, the surviving quorum chose another leader. The transport committed new topic metadata and confirmed its first event while the original topic remained accessible. This fixture keeps BookKeeper and ZooKeeper peer traffic in an isolated local network. [Pulsar cluster operations](../en/messaging.md#pulsar) · [Manifest](baseline.json)
 
 ### Managed Worker isolation during a control-path partition
 
@@ -676,7 +676,7 @@ Corretto 17.0.19 packaged the `5a4a26bb861e33217050a22555ae4d449470b089fff864553
 
 ### Durable conditional Kafka notice approval
 
-The `b29d9a8a50dc31d2208ccc7ae013f54014183b36bc9cdd383a3d80754f0dac7c` candidate passed four checks on Kafka 3.9.2 with four brokers and two packaged Controllers. An exact blocked approval replayed from both entries and survived owner loss. A replaced authorization revision was refused. The dedicated control topic stayed empty. The business topic end offset and committed consumer offset remained 9 and 1. The native profile retains the missing writer and historic ownership blockers. The exact package passed 106 Java and 157 DOM checks. The combined Java 17 package passed 51 focused Java and 157 DOM tests. [Operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `b29d9a8a50dc31d2208ccc7ae013f54014183b36bc9cdd383a3d80754f0dac7c` candidate passed four checks on Kafka 3.9.2 with four brokers and two packaged Controllers. An exact blocked approval replayed from both entries and survived owner loss. A replaced authorization revision was refused. The dedicated control topic stayed empty. The business topic end offset and committed consumer offset remained 9 and 1. The native profile retains the missing writer and historic ownership blockers. The exact package passed 106 Java and 157 DOM checks. The combined Java 17 package passed 51 focused Java and 157 DOM tests. [Operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### Native openGauss index catalog and restart
 
@@ -692,7 +692,7 @@ The scanner verified the external-driver candidate `02906330f9cc73efa8e4516ef383
 
 ### Artemis shared-store primary and backup
 
-The `b7d06077949d02659d27a4798d99d920162d2da17565022fd4aafa214426f2d3` package passed four native Artemis 2.57.0 checks. The passive backup opened its Core listener after the primary was killed. The publisher kept its existing receipt when its stable loopback ingress was isolated. After the ingress routed to the active backup, the publisher verified the original native receipt, identity and bytes, then confirmed the same pending event. The first fixture failed at JVM initialization. Both test projects were cleaned up. [Operations](../en/messaging-v3.md#shared-store-primary-and-backup) · [Manifest](baseline.json)
+The `b7d06077949d02659d27a4798d99d920162d2da17565022fd4aafa214426f2d3` package passed four native Artemis 2.57.0 checks. The passive backup opened its Core listener after the primary was killed. The publisher kept its existing receipt when its stable loopback ingress was isolated. After the ingress routed to the active backup, the publisher verified the original native receipt, identity and bytes, then confirmed the same pending event. The first fixture failed at JVM initialization. Both test projects were cleaned up. [Operations](../en/messaging.md#shared-store-primary-and-backup) · [Manifest](baseline.json)
 
 ### Native in-flight target rollback during Agent network isolation
 
@@ -712,7 +712,7 @@ The `cd0a765bc3bb84a811d41a39b316f0dbb0ab402455698399e4d0ec38ff7c6e52` package p
 
 ### First signed Kafka business COMMIT receipt
 
-The `31cd403ccdf60664533d0a4b3e5a837445af7eb18ae4a23f2acb300f77c37af3` Java 21 package passed 121 focused tests and native Kafka 3.9.2 with TLS and SCRAM-SHA-512. The first eligible COMMIT receipt verified the actual Topic UUID, offset, Agent membership lease and same-journal UTC observations. A WRITE-only principal published and acknowledged the transaction while its receipt remained unverified. Restricted PostgreSQL 17.12 and MySQL 8.4.13 journals passed admission and ACK. PostgreSQL UNLOGGED and MyISAM were rejected before publication. The initial MySQL fixture selected the wrong default database, and the same artifact passed after the fixture selected its authorized schema. The combined `529e323460aa3247a0d0749bd0e97a4b3e95830531a8a9b426ef7424c4de2c21` package passed 91 focused tests and the Java 21 gate. Its portable SQL fixture compiled without starting Docker. [Operations](../en/messaging-v3.md#capture-physical-ownership-for-new-business-publications) · [SQL fixture](../../tests/kafka-journal-durability-run.py) · [Manifest](baseline.json)
+The `31cd403ccdf60664533d0a4b3e5a837445af7eb18ae4a23f2acb300f77c37af3` Java 21 package passed 121 focused tests and native Kafka 3.9.2 with TLS and SCRAM-SHA-512. The first eligible COMMIT receipt verified the actual Topic UUID, offset, Agent membership lease and same-journal UTC observations. A WRITE-only principal published and acknowledged the transaction while its receipt remained unverified. Restricted PostgreSQL 17.12 and MySQL 8.4.13 journals passed admission and ACK. PostgreSQL UNLOGGED and MyISAM were rejected before publication. The initial MySQL fixture selected the wrong default database, and the same artifact passed after the fixture selected its authorized schema. The combined `529e323460aa3247a0d0749bd0e97a4b3e95830531a8a9b426ef7424c4de2c21` package passed 91 focused tests and the Java 21 gate. Its portable SQL fixture compiled without starting Docker. [Operations](../en/messaging.md#capture-physical-ownership-for-new-business-publications) · [SQL fixture](../../tests/kafka-journal-durability-run.py) · [Manifest](baseline.json)
 
 ### Integrated Temurin 21 release checks
 
@@ -720,7 +720,7 @@ The `f31cb970e9f64b522a8546bd0e741f81aa9a0412c3dd27bce81dbb39f4ed6a44` package o
 
 ### ActiveMQ Classic shared KahaDB failover
 
-The `0af9fa942a901e4dbd696ce03382648d7d8bfc587aa285ad31f1626c184508eb` package passed five native checks with two ActiveMQ Classic 5.19.12 brokers on ARM64 and Eclipse Temurin 21. The primary holds KahaDB's exclusive lock and the passive standby does not accept OpenWire. Killing the primary and isolating both stable entries preserves the old confirmation. After both entries route to the standby, the publisher verifies the original ownership and native receipt, then confirms the exact retry. The former primary returns as standby. Both fixtures were cleaned up, including the first run that exposed incorrect test-volume permissions. [Operations](../en/classic-v3.md) · [Manifest](baseline.json)
+The `0af9fa942a901e4dbd696ce03382648d7d8bfc587aa285ad31f1626c184508eb` package passed five native checks with two ActiveMQ Classic 5.19.12 brokers on ARM64 and Eclipse Temurin 21. The primary holds KahaDB's exclusive lock and the passive standby does not accept OpenWire. Killing the primary and isolating both stable entries preserves the old confirmation. After both entries route to the standby, the publisher verifies the original ownership and native receipt, then confirms the exact retry. The former primary returns as standby. Both fixtures were cleaned up, including the first run that exposed incorrect test-volume permissions. [Operations](../en/classic.md) · [Manifest](baseline.json)
 
 ### Oracle nested savepoints and same-SCN recovery
 
@@ -728,11 +728,11 @@ The `0dcb0afcc7c6766b2283a11349fb345d21baf87cba2ce18d0b1b559a53922efb` Temurin 2
 
 ### PostgreSQL schema comparison and managed Kafka receipt readback
 
-The `fbc17326c8ee8fedb9d22710f175b6fbd9540e58e7ab7f1554e26745d13a12f5` Temurin 21 package passed 158 focused Java tests, 162 DOM cases and 14 real Chrome checks. Eight native PostgreSQL 17.12 checks proved the current catalog distinguishes `TIMESTAMP` from `TIMESTAMP(6)` at a retained DDL failure. The read leaves the capture LSN, original snapshots and target rows unchanged. For Kafka, two Controller HTTP entries route an administrator's read to the owner Agent. It verifies the active configuration and exact preceding ACK, checks signed membership and returns only its digest and journal observations. Test readback uses controlled Broker metadata. Real Kafka publication has independent native evidence. [PostgreSQL](../en/postgresql-source.md) · [Kafka](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `fbc17326c8ee8fedb9d22710f175b6fbd9540e58e7ab7f1554e26745d13a12f5` Temurin 21 package passed 158 focused Java tests, 162 DOM cases and 14 real Chrome checks. Eight native PostgreSQL 17.12 checks proved the current catalog distinguishes `TIMESTAMP` from `TIMESTAMP(6)` at a retained DDL failure. The read leaves the capture LSN, original snapshots and target rows unchanged. For Kafka, two Controller HTTP entries route an administrator's read to the owner Agent. It verifies the active configuration and exact preceding ACK, checks signed membership and returns only its digest and journal observations. Test readback uses controlled Broker metadata. Real Kafka publication has independent native evidence. [PostgreSQL](../en/postgresql-source.md) · [Kafka](../en/messaging.md) · [Manifest](baseline.json)
 
 ### Managed signed receipt queries with a native Kafka Broker
 
-The `fbc17326c8ee8fedb9d22710f175b6fbd9540e58e7ab7f1554e26745d13a12f5` Temurin 21 package passed six native readback checks against Kafka 3.9.2. Two independent Controller HTTP entries use the same owning Agent and shared H2 store. The real Agent issued a scoped Worker grant for a synthetic source transaction. Later queries checked the saved receipt through TLS/SCRAM-SHA-512, refused a scoped operator and stale state, and returned missing evidence for a same-name Topic with a new UUID. Readback retained the original Kafka offsets, group set, receipt and journal ACK. The disposable broker was removed. [Operations](../en/messaging-v3.md) · [Manifest](baseline.json)
+The `fbc17326c8ee8fedb9d22710f175b6fbd9540e58e7ab7f1554e26745d13a12f5` Temurin 21 package passed six native readback checks against Kafka 3.9.2. Two independent Controller HTTP entries use the same owning Agent and shared H2 store. The real Agent issued a scoped Worker grant for a synthetic source transaction. Later queries checked the saved receipt through TLS/SCRAM-SHA-512, refused a scoped operator and stale state, and returned missing evidence for a same-name Topic with a new UUID. Readback retained the original Kafka offsets, group set, receipt and journal ACK. The disposable broker was removed. [Operations](../en/messaging.md) · [Manifest](baseline.json)
 
 ### PostgreSQL target commit with an interrupted journal ACK
 
@@ -777,7 +777,7 @@ The `56b3bc67f2250b98057be8a8dbd2ccf44e2a772481bb9ebf6c0bf8d015e249cf` package a
 
 ### Opt-in RocketMQ publisher promotion
 
-The `60dc0e19ba2402e776e8739e56348a27753d3427c0fa0bfa503297e244bf3470` Temurin 21 package passed RocketMQ 5.5.0 native opt-in publisher failover. Three independent broker stores agree on the generation-bound topic before writing. The original publisher verifies the same queue and CommitLog receipt after master SIGKILL and synchronously publishes through the promoted route. A fresh publisher verifies the next receipt. With only one live synchronized replica, the publisher refuses new writes and retains both the last receipt and broker queue end. The default single-broker profile fingerprints and physical identities remain stable. [Operations](../en/messaging-v3.md) · [Native fixture](../../tests/rocketmq/controller-promotion.md) · [Manifest](baseline.json)
+The `60dc0e19ba2402e776e8739e56348a27753d3427c0fa0bfa503297e244bf3470` Temurin 21 package passed RocketMQ 5.5.0 native opt-in publisher failover. Three independent broker stores agree on the generation-bound topic before writing. The original publisher verifies the same queue and CommitLog receipt after master SIGKILL and synchronously publishes through the promoted route. A fresh publisher verifies the next receipt. With only one live synchronized replica, the publisher refuses new writes and retains both the last receipt and broker queue end. The default single-broker profile fingerprints and physical identities remain stable. [Operations](../en/messaging.md) · [Native fixture](../../tests/rocketmq/controller-promotion.md) · [Manifest](baseline.json)
 
 ### Packaged MySQL CDC Worker with RocketMQ Controller broker recovery
 
@@ -917,7 +917,7 @@ The Temurin 21 package `fd4d55b8beff44137a1d23e0ea1e83b3d866c4006af59e6526f11131
 
 ## PostgreSQL to native GBase 8c
 
-Temurin 21 package `caf20baad162d3bb851d418f6b8049712b28c75642d3831b57d7836f0857006c` passed four native checks with PostgreSQL 17.12, GBase 8c V6 S1.3.0B19 PG/UTF8 and a PostgreSQL subscription. The fixture maps two schemas and checks JSON numbers, exact DECIMAL, BYTEA and keyless duplicates. A committed transaction changes a primary key and deletes one duplicate. After SIGKILL both subscriptions retain their original snapshots and continue from the original PostgreSQL slot. Compose reports zero fixture containers, networks and volumes. Prepare the vendor fixture and run `tests/postgres-source-run.py --source-image postgres:17.12 --gbase8c` with the artifact and output arguments. [Vendor fixture preparation](../en/gbase8c-v3.md#native-fixture-reproduction--原生夹具复现)
+Temurin 21 package `caf20baad162d3bb851d418f6b8049712b28c75642d3831b57d7836f0857006c` passed four native checks with PostgreSQL 17.12, GBase 8c V6 S1.3.0B19 PG/UTF8 and a PostgreSQL subscription. The fixture maps two schemas and checks JSON numbers, exact DECIMAL, BYTEA and keyless duplicates. A committed transaction changes a primary key and deletes one duplicate. After SIGKILL both subscriptions retain their original snapshots and continue from the original PostgreSQL slot. Compose reports zero fixture containers, networks and volumes. Prepare the vendor fixture and run `tests/postgres-source-run.py --source-image postgres:17.12 --gbase8c` with the artifact and output arguments. [Vendor fixture preparation](../en/gbase8c.md#native-fixture-reproduction--原生夹具复现)
 
 ## Oracle to native GBase 8c
 
@@ -1130,7 +1130,7 @@ Temurin 21 artifact `42ceff3366d9a89d979896d465e47e8ab439f0b85e83ba7e8d95ef21183
 
 ## Native non-Kafka destination gap notices
 
-Temurin 21 artifact `eb22bd86afd7f6e58ea5559108610df3ded98526a192b07f7cc76faba58e5686` verifies exact predecessor review, approval-digest mismatch, dedicated notice publication and a successful repeat using the same SQL receipt across all seven non-Kafka products. The fixture checks both business subscriptions and the source cut after review, publication and retry. Redis simulates loss of the journal commit after native confirmation, then a fresh consumer group reads two exact copies with the same incident ID and acknowledges both. JetStream independently reads the retained native message. RabbitMQ independently consumes the dedicated notice after the business COMMIT has been consumed. The Redis CLI verifies the same approved cut and durable repeat receipt with H2, PostgreSQL 17.12 and MySQL 8.4 journals. The checks use local brokers and deterministic source transactions. Artemis and RocketMQ used temporary test volumes for this run. [Operational workflow](../en/messaging-v3.md#publish-an-observed-destination-gap)
+Temurin 21 artifact `eb22bd86afd7f6e58ea5559108610df3ded98526a192b07f7cc76faba58e5686` verifies exact predecessor review, approval-digest mismatch, dedicated notice publication and a successful repeat using the same SQL receipt across all seven non-Kafka products. The fixture checks both business subscriptions and the source cut after review, publication and retry. Redis simulates loss of the journal commit after native confirmation, then a fresh consumer group reads two exact copies with the same incident ID and acknowledges both. JetStream independently reads the retained native message. RabbitMQ independently consumes the dedicated notice after the business COMMIT has been consumed. The Redis CLI verifies the same approved cut and durable repeat receipt with H2, PostgreSQL 17.12 and MySQL 8.4 journals. The checks use local brokers and deterministic source transactions. Artemis and RocketMQ used temporary test volumes for this run. [Operational workflow](../en/messaging.md#publish-an-observed-destination-gap)
 
 ## MySQL reviewed unsigned BIGINT addition
 
@@ -1154,7 +1154,7 @@ Temurin 21 artifact `5cfd49f6af010496fc2e50747ff78ce774225fe09c51c2784994086a5b3
 
 ## Native consumer recovery of broker gap notices
 
-Temurin 21 artifact `22c38f15192cf7344898d2447ba7bd59f7e9f16ea1d52eafffdf91629a973de5` passes all seven non-Kafka profiles after the native broker succeeds and the journal commit is interrupted. Native consumers verify the exact body and stable ID. RabbitMQ requeues then manually acknowledges the backlog. Classic commits a JMS transaction. Pulsar reopens the durable subscription at the settled position. JetStream deduplicates the immediate retry and records the consumer ACK floor. Redis acknowledges the two identical notice IDs. Artemis independently verifies the two durable records by browse, and RocketMQ reads both original queue offsets without a consumer group commit. [Gap notice workflow](../en/messaging-v3.md#publish-an-observed-destination-gap)
+Temurin 21 artifact `22c38f15192cf7344898d2447ba7bd59f7e9f16ea1d52eafffdf91629a973de5` passes all seven non-Kafka profiles after the native broker succeeds and the journal commit is interrupted. Native consumers verify the exact body and stable ID. RabbitMQ requeues then manually acknowledges the backlog. Classic commits a JMS transaction. Pulsar reopens the durable subscription at the settled position. JetStream deduplicates the immediate retry and records the consumer ACK floor. Redis acknowledges the two identical notice IDs. Artemis independently verifies the two durable records by browse, and RocketMQ reads both original queue offsets without a consumer group commit. [Gap notice workflow](../en/messaging.md#publish-an-observed-destination-gap)
 
 ## Exact upstream distribution review materials
 
@@ -1162,7 +1162,7 @@ Temurin 21 external-vendor artifact `a42a634ab0f5d7af630a2bb13e7c66d4a29e2db81c8
 
 ## Native Metastore Thrift TLS failover
 
-Temurin 21 artifact `22c38f15192cf7344898d2447ba7bd59f7e9f16ea1d52eafffdf91629a973de5` verifies Hive 4.0.1 with two TLS-protected Thrift Metastore endpoints and an external PostgreSQL 17.12 catalog. Direct JSSE checks reject an untrusted certificate and a hostname mismatch. During the native MySQL pipeline run, the first Metastore is killed while HiveServer2 and the PostgreSQL catalog keep running. The same Worker resumes through the second trusted endpoint. The original table, warehouse location and exact batch receipts survive the switch and the subsequent Worker restart. [Native fixture](../en/hive-v3.md#metastore-thrift-tls-with-two-endpoints)
+Temurin 21 artifact `22c38f15192cf7344898d2447ba7bd59f7e9f16ea1d52eafffdf91629a973de5` verifies Hive 4.0.1 with two TLS-protected Thrift Metastore endpoints and an external PostgreSQL 17.12 catalog. Direct JSSE checks reject an untrusted certificate and a hostname mismatch. During the native MySQL pipeline run, the first Metastore is killed while HiveServer2 and the PostgreSQL catalog keep running. The same Worker resumes through the second trusted endpoint. The original table, warehouse location and exact batch receipts survive the switch and the subsequent Worker restart. [Native fixture](../en/hive.md#metastore-thrift-tls-with-two-endpoints)
 
 ## External JDBC candidate with PostgreSQL TRUNCATE approval
 
@@ -1183,7 +1183,7 @@ python3 tests/postgres-truncate-recovery.py --managed \
 
 ## ClickHouse Keeper and part transfer TLS
 
-Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes 11 native checks on ClickHouse 25.8.33.6. An independent TLS 1.3 probe validates CA and hostname on all nine Keeper client, Keeper Raft and replica part-transfer endpoints. The ClickHouse internal client pins the private CA. The previous clear-text Keeper and replica part listeners reject connections. Replica restart and loss of either majority preserve the original native table UUID and preceding receipts. The fixture uses one Docker host. [Operator notes](../en/clickhouse-v3.md#worker-to-replica-https).
+Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes 11 native checks on ClickHouse 25.8.33.6. An independent TLS 1.3 probe validates CA and hostname on all nine Keeper client, Keeper Raft and replica part-transfer endpoints. The ClickHouse internal client pins the private CA. The previous clear-text Keeper and replica part listeners reject connections. Replica restart and loss of either majority preserve the original native table UUID and preceding receipts. The fixture uses one Docker host. [Operator notes](../en/clickhouse.md#worker-to-replica-https).
 
 ```sh
 python3 tests/postgres-source-run.py --source-image postgres:17.12 \
@@ -1193,7 +1193,7 @@ python3 tests/postgres-source-run.py --source-image postgres:17.12 \
 
 ## Doris Stream Load through a TLS gateway
 
-Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes six native checks through Apache APISIX 3.19.0 to Doris 4.1.3. The gateway sees successful TLS Stream Load calls for native snapshot and CDC data. Wrong CA and hostname are rejected before destination creation. A Worker SIGKILL preserves the WAL slot and original snapshots. The fixture uses HTTP between the gateway and BE. [Operator notes](../en/doris-v3.md#stream-load-https-entry).
+Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes six native checks through Apache APISIX 3.19.0 to Doris 4.1.3. The gateway sees successful TLS Stream Load calls for native snapshot and CDC data. Wrong CA and hostname are rejected before destination creation. A Worker SIGKILL preserves the WAL slot and original snapshots. The fixture uses HTTP between the gateway and BE. [Operator notes](../en/doris.md#stream-load-https-entry).
 
 ```sh
 python3 tests/postgres-source-run.py --source-image postgres:17.12 --doris --doris-https \
@@ -1202,7 +1202,7 @@ python3 tests/postgres-source-run.py --source-image postgres:17.12 --doris --dor
 
 ## Artemis and RocketMQ native gap consumer settlement
 
-Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes four native cases per target. Artemis acknowledges the exact duplicate attempts and a fresh non-destructive cursor rereads them by the same notice ID. RocketMQ verifies both notice offsets and reopens at the committed consumer group offset. The test uses tmpfs on those fixture brokers and keeps the original business checkpoints. [Notice procedure](../en/messaging-v3.md#publish-an-observed-destination-gap).
+Artifact `7bc285bf214028b6dced4cd80d76d5a76d28bf143a7b2ef09454b8800ea75759` passes four native cases per target. Artemis acknowledges the exact duplicate attempts and a fresh non-destructive cursor rereads them by the same notice ID. RocketMQ verifies both notice offsets and reopens at the committed consumer group offset. The test uses tmpfs on those fixture brokers and keeps the original business checkpoints. [Notice procedure](../en/messaging.md#publish-an-observed-destination-gap).
 
 ## Managed DDL external-driver candidate
 
@@ -1331,7 +1331,7 @@ The same draft runs directly on loopback with built-in H2 and token authenticati
 
 ### LG-04 local message cluster acceptance
 
-The eight message targets pass the selected local multi-container profile on Temurin 21. Cluster, native receipt and consumer checks apply to the individual artifact and topology recorded in each profile. The Kafka profile uses replicated publication and consumer offsets, a separate transactional gap Topic and UUID fencing. Every non-Kafka profile verifies a native confirmed gap notice, same-ID retry after journal failure and the approved transaction skip. The consumer evidence covers stable IDs and bytes, durable deduplication and the native acknowledgement or committed offset. A broker confirmation advances the publisher checkpoint. A consumer business checkpoint advances only after its own durable commit. [Chinese profiles](../zh-CN/messaging-v3.md#本机多容器集群恢复档案) · [English profiles](../en/messaging-v3.md#local-multi-container-recovery-profiles) · [Gap notices](#native-non-kafka-destination-gap-notices) · [Transaction skip](#native-message-transaction-skip)
+The eight message targets pass the selected local multi-container profile on Temurin 21. Cluster, native receipt and consumer checks apply to the individual artifact and topology recorded in each profile. The Kafka profile uses replicated publication and consumer offsets, a separate transactional gap Topic and UUID fencing. Every non-Kafka profile verifies a native confirmed gap notice, same-ID retry after journal failure and the approved transaction skip. The consumer evidence covers stable IDs and bytes, durable deduplication and the native acknowledgement or committed offset. A broker confirmation advances the publisher checkpoint. A consumer business checkpoint advances only after its own durable commit. [Chinese profiles](../zh-CN/messaging.md#本机多容器集群恢复档案) · [English profiles](../en/messaging.md#local-multi-container-recovery-profiles) · [Gap notices](#native-non-kafka-destination-gap-notices) · [Transaction skip](#native-message-transaction-skip)
 
 External-vendor candidate `0facd1e5170512dc20d5004765184377451b491bff1039832c6bc60e4067a56c` passes nine native checks with PostgreSQL 17.12 and three RabbitMQ 4.1.4 brokers. The test uses quorum business queues, the optional replicated receipt stream and Erlang distribution mutual TLS. The pre-fix cluster test held at the old cut because RabbitMQ returned AMQP 406 while the local stream replica was restarting. After the fix, losing the leader preserves the receipt stream and progresses the native offset from 1 to 2. With one replica left, `RABBIT_RECEIPT_STREAM_UNAVAILABLE` is retryable. SQL continues on the original logical slot while RabbitMQ freezes its receipt. Restoring the original volumes after Controller and Worker SIGKILL advances the native offset to 4. The consumer durably stages and acknowledges 18 exact envelopes. The Worker refuses a missing initialized business queue and preserves the last receipt while SQL advances.
 
@@ -1339,7 +1339,7 @@ The exact candidate also passes six single-broker RabbitMQ checks, including ref
 
 The capability catalog in artifact `94e4d1e3141781d7d66fe2f1c9dd8d46b9c96df4353d2667820a54847b06dabf` returns `VERIFIED` with `LOCAL_MULTI_CONTAINER` for all eight message destinations over authenticated HTTP. The packaged console serves both translations. Sixteen platform checks and 185 console DOM checks passed. The broker fault evidence remains tied to each profile above. [Manifest](baseline.json)
 
-The accepted profile uses one Docker host. CPU-quota samples show RabbitMQ catch-up for a fixed backlog on that host. The bilingual site checklist specifies fault injections, checkpoints, throughput and tail-latency measurements for independent physical hosts, storage failure domains and sustained workloads. [Site acceptance](../en/messaging-v3.md#site-acceptance) · [站点部署验收](../zh-CN/messaging-v3.md#站点部署验收) · [CPU quota samples](#rabbitmq-recovery-under-cpu-quotas)
+The accepted profile uses one Docker host. CPU-quota samples show RabbitMQ catch-up for a fixed backlog on that host. The bilingual site checklist specifies fault injections, checkpoints, throughput and tail-latency measurements for independent physical hosts, storage failure domains and sustained workloads. [Site acceptance](../en/messaging.md#site-acceptance) · [站点部署验收](../zh-CN/messaging.md#站点部署验收) · [CPU quota samples](#rabbitmq-recovery-under-cpu-quotas)
 
 ### Oracle exact decimal virtual columns
 

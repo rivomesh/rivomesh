@@ -23,7 +23,9 @@ public final class KafkaNoticePlanning {
 
     public record Administrator(String actorId,String authorizationRevision) {
         public Administrator {
-            if(!id(actorId)||!uuid(authorizationRevision))throw rejected("KAFKA_NOTICE_ADMINISTRATOR_INVALID");
+            if(!id(actorId)||!uuid(authorizationRevision)
+                    &&(authorizationRevision==null||!authorizationRevision.matches("[a-f0-9]{64}")))
+                throw rejected("KAFKA_NOTICE_ADMINISTRATOR_INVALID");
         }
     }
 

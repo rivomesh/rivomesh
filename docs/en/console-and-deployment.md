@@ -4,11 +4,17 @@ Updated: 2026-11-22. 中文：[控制台与部署](../zh-CN/console-and-deployme
 
 ## Runtime scope
 
-Load independent MySQL task configurations into isolated JVMs with bounded heap/concurrency. V3 supports explicit databases/mappings, SQL/message fan-out, keyless/JSON/supported generated columns and LOCAL/EXTERNAL journals. The wizard supports Gauss/PostgreSQL/MySQL, the eight implemented message products plus ClickHouse and Doris; v2 single-target tasks remain supported. See the [V3 manual](pipeline-v3.md) and [messaging contract](messaging-v3.md). Capability entries distinguish remaining adapters.
+Load independent task configurations into isolated JVMs with bounded heap and concurrency. The V1 YAML supports explicit mappings, SQL and message fan-out, keyless rows, JSON, supported generated columns and local or external journals. The wizard lists the source and destination profiles reported by the capability catalog. [Task manual](pipeline.md) · [Messaging contract](messaging.md)
 
 The bilingual workbench provides creation, connection/source-object checks, start/stop, shared pause/resume, progress/backlog, and operation history. Independent VIEWER/OPERATOR/ADMIN tokens enforce access. ADMIN can edit configuration, rotate credentials and restore revisions. Row validation and reviewed repairs at a common paused cut are available; Correction, transaction skip and cutover are available for specific target profiles. See [validation](managed-validation.md) and [repair](managed-repair.md).
 
 Local task control is the default. Opt in with `cluster.sharedAccess=true` and `cluster.sharedTasks=true` for fixed-owner global tasks. Any entry manages authorized remote tasks while distinguishing durable admission, actual outcomes and uncertainty. See [global control](global-control.md) for private directories/keys, upgrade refusal, Helm and native two-node deployment. Automatic execution takeover remains open.
+
+### Fixed-member Ratis profile
+
+Ratis uses private state directories with embedded H2. On Linux and Docker, use `cluster.ratis.peers` for loopback ports in one network namespace. Use `cluster.ratis.peerAddresses` with mutual TLS for separate hosts or container addresses. Give each peer its own certificate from a dedicated cluster CA, with the advertised hostname in the certificate SAN. See the [Ratis setup and operations guide](../sdd/003-ratis-control/plan.en.md) for logs and recovery.
+
+Set `ratis.enabled=true` in Helm or apply the [native Kubernetes manifest](../../deploy/kubernetes/rivomesh-ratis.yaml). Both deploy a StatefulSet, a private PVC per member and a headless service for Raft. Choose the replica count on first deployment. Retain hostnames, member IDs and PVC identity. Controlled membership changes are tracked under T-RT-05.
 
 ## Local startup
 
@@ -54,13 +60,19 @@ Unexpected exits restart with backoff; after five exits CRASH_LOOP requires repa
 No queues are deleted or GTIDs changed. Database administrators still repair source replication errors. Failed status reads show the last successful time and an explicit stale-data indication.
 The workbench shows at most 100 tables/task with the total count; other tables continue syncing. Full table status remains available through CLI; paginated search will follow.
 
-V3 task details show the Worker process and capture lease separately. `captureLeaseState` is `CLAIMED`, `EXPIRED`, or `UNCLAIMED` as observed using the journal's clock. The console shows an unknown lease when it cannot read fresh journal state. Consult the source failure stage and checkpoint to diagnose a Worker that is running while capture is stalled.
+Task details show the Worker process and capture lease separately. `captureLeaseState` is `CLAIMED`, `EXPIRED`, or `UNCLAIMED` as observed using the journal's clock. The console shows an unknown lease when it cannot read fresh journal state. Consult the source failure stage and checkpoint to diagnose a Worker that is running while capture is stalled.
 
-An administrator can open **Capture diagnostics** in a V3 task from either management entry. The owner supplies timestamped capture-start, phase-failure, retry and journal backpressure events. It scans at most two 64 KiB segments and returns up to 25 records per page using opaque cursors. Endpoint `GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` uses the existing authorization and owner-query limits. A lost owner returns an unavailable query. An expired cursor requires reopening the first page. Phase events omit driver messages, SQL, row values and credentials. The raw Worker logs remain private.
+An administrator can open **Capture diagnostics** for a task from either management entry. The owner supplies timestamped capture-start, phase-failure, retry and journal backpressure events. It scans at most two 64 KiB segments and returns up to 25 records per page using opaque cursors. Endpoint `GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` uses the existing authorization and owner-query limits. A lost owner returns an unavailable query. An expired cursor requires reopening the first page. Phase events omit driver messages, SQL, row values and credentials. The raw Worker logs remain private.
+
+In **Diagnostics**, choose source capture or a specific target. Filter by capture failure phase, target event and starting time. The view shows the execution node and log read time. The API applies `category` and `since` before paging. When `subscriptionId` is present, `category` is a target event type. Capture uses a failure phase. The browser converts the local start time to an ISO 8601 UTC instant.
+
+The task **Data flow** shows source capture, the durable journal and each destination. The console briefly highlights a path when consecutive observations prove progress. Initial, caught-up and stale observations use a static display. Each destination labels its database commit, broker acknowledgment or materialization visibility receipt. The view identifies gaps, retries and blocked targets. Progress and state remain readable with reduced motion enabled.
+
+Long dialogs keep their title and close control above the scrolling content. Primary actions for task creation, configuration revision and handoff stay in the footer. Keyboard navigation stays in the dialog, and Escape returns focus to its opener.
 
 ## Durable files and APIs
 
-tasksDirectory stores configurations; dataDirectory/controller.json stores intent, revisions, and operation history using atomic replacement. A file lock permits one controller per directory; corrupt state is not silently reset. V2 checkpoints remain in target metadata. V3 stores capture/snapshot artifacts/subscriber ACKs in LOCAL or EXTERNAL journals, transactional checkpoints with target business data, and confirmed message receipts in the journal. LOCAL uses dataDirectory/journals/pipelineId; use EXTERNAL for cross-host HA. Never delete a journal and continue from old target checkpoints.
+tasksDirectory stores configurations; dataDirectory/controller.json stores intent, revisions, and operation history using atomic replacement. A file lock permits one controller per directory; corrupt state is not silently reset. The runtime stores capture/snapshot artifacts/subscriber ACKs in LOCAL or EXTERNAL journals, transactional checkpoints with target business data, and confirmed message receipts in the journal. LOCAL uses dataDirectory/journals/pipelineId; use EXTERNAL for cross-host HA. Never delete a journal and continue from old target checkpoints.
 dataDirectory/worker-configs holds the selected startup configurations and must receive the same credential protection as task files.
 
 Configuration files may contain credentials and are written with mode 0600. Task status APIs omit passwords, raw JDBC URLs, row payloads and snapshot key values. ADMIN configuration APIs return editable documents with opaque references for credentials and credential-bearing URLs; ordinary credential-free URLs are visible. Protect directories/backups too. Worker logs rotate between two approximately 8 MiB files and are not served by the Web API.
@@ -199,6 +211,18 @@ kubectl -n rivomesh exec deployment/rivomesh -- \
 
 If the Pod fails to start, inspect scheduling, image, Secret, PVC and probe events with `kubectl -n rivomesh describe pod <pod-name>`. If a container restarted inside the current Pod, use `kubectl -n rivomesh logs <pod-name> --previous`. Read managed Worker files on the execution Pod's persistent mount.
 
+For Ratis StatefulSets, check the task details for the execution node and read its Pod's logs. If the task runs on `rivomesh-raft-1` from the plain Kubernetes Ratis manifest, use these commands for Controller output, the active Worker log and the previous rotated segment.
+
+```sh
+pod=rivomesh-raft-1
+task_id=sales-fanout
+kubectl -n rivomesh logs "$pod" --tail=100
+kubectl -n rivomesh exec "$pod" -- tail -n 100 "/app/data/controller/logs/${task_id}.log"
+kubectl -n rivomesh exec "$pod" -- tail -n 100 "/app/data/controller/logs/${task_id}.log.1"
+```
+
+`.log.1` appears after the first rotation. After a task changes owners, check both Pods for the time of the incident. See [local logging](local-development.md#read-and-configure-logs) for handling credentials and business data when saving diagnostics.
+
 The standalone template uses one replica, Recreate and an RWO PVC. Retain the claim, task identity and external control or journal stores during upgrades. After changing a native ConfigMap or Secret, run `kubectl -n rivomesh rollout restart deployment/rivomesh`, wait for rollout and confirm the source coordinate advances. A Helm platform configuration change updates the configuration checksum on the Pod template. Multi-node deployments use separate releases, PVCs and `nodeId` values with the shared control store. Both Helm and native YAML have two-node Kubernetes v1.31.0 acceptance evidence. [Chart values](../../deploy/helm/rivomesh/values.yaml) · [Global control](global-control.md) · [Two-node acceptance](#two-node-live-verification)
 
 ## FAQ
@@ -215,7 +239,7 @@ The standalone template uses one replica, Recreate and an RWO PVC. Retain the cl
 
 ## Development verification
 
-Maven verify runs unit and API tests. With Eclipse Temurin 21 LTS, `tests/matrix.sh` defaults to the V3 standalone, asynchronous GTID failover and Group Replication profiles for MySQL 5.7.44, 8.0.46, 8.2.0 and 8.4.13.
+Maven verify runs unit and API tests. With Eclipse Temurin 21 LTS, `tests/matrix.sh` defaults to the standalone, asynchronous GTID failover and Group Replication profiles for MySQL 5.7.44, 8.0.46, 8.2.0 and 8.4.13.
 Optionally run npm ci --prefix tests/ui --ignore-scripts and npm test --prefix tests/ui for the actual HTML/JavaScript DOM interactions. Node is a development-test dependency only, not a service requirement.
 After building, python3 tests/deployment-check.py --image rivomesh:0.1.0-SNAPSHOT checks Helm/native parity, nonroot image, authentication, file permissions, request replay, and volume recovery. It removes only its own containers/volumes and never deploys into user Kubernetes clusters.
 A Chrome smoke test opens the real console, signs in with the keyboard, verifies session restoration after reload and checks the accessible diagnostics dialog and mobile viewport. Broader workflows and browsers have separate acceptance. [Browser record](../verification/README.md#worker-diagnostic-events-and-chrome-smoke)
@@ -249,16 +273,16 @@ New configurations created through HTTP record `createdBy`, `createdRole`, `crea
 This is bounded operational history: 40 operations per task and 500 request receipts in the controller registry; the UI displays the most recent eight operations. The independent global store records denied API/security events and asynchronous outcomes, with integrity checks, retention, export and an audit screen; see the [security audit handbook](security-audit.md). External immutable anchors remain unfinished.
 
 
-ClickHouse V3 targets use native versioned materialization and FINAL query views;
+ClickHouse targets use native versioned materialization and FINAL query views;
 transactions can become visible in separate row batches. The wizard defaults to
 non-unique skipping-index conversion. After **Check**, expand **Check results and
 operation details** in task history to review `clickhouseIndexPlans`, including
 unsupported indexes and lost uniqueness/order/global-routing guarantees. YAML
 import supports explicit `clickhouse.secondaryIndexes: NONE` for earlier data-only
-tasks; omitting the new field retains NONE automatically. See the [ClickHouse handbook](clickhouse-v3.md) before changing profiles.
+tasks; omitting the new field retains NONE automatically. See the [ClickHouse handbook](clickhouse.md) before changing profiles.
 
 
-The Doris wizard configures SQL/Stream Load HTTP origins, redirect allowlist, replicas/buckets and index policy. Default3 replicas; one-BE tests explicitly select1. Expand `dorisIndexPlans` in check results. Pause leaves materialization in flight unconfirmed, not a cutover barrier. Initial identity checks require a Doris ADMIN account; see the [Doris handbook](doris-v3.md).
+The Doris wizard configures SQL/Stream Load HTTP origins, redirect allowlist, replicas/buckets and index policy. Default3 replicas; one-BE tests explicitly select1. Expand `dorisIndexPlans` in check results. Pause leaves materialization in flight unconfirmed, not a cutover barrier. Initial identity checks require a Doris ADMIN account; see the [Doris handbook](doris.md).
 
 Optional protocol5 adds administrator evidence creation,raw/normalized pages and typed image review. See [review operations](failure-review.md) for activation/upgrade and deployment profiles. Default legacy profiles do not upgrade automatically;manual skip,compensation and gaps remain open.
 

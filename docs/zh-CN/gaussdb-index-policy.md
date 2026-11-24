@@ -2,7 +2,7 @@
 
 更新日期：2026-11-14。English: [Gauss index policy](../en/gaussdb-index-policy.md)。范围及待确认事项见[需求与决策](requirements-and-decisions.md)。
 
-**状态：v3 已实现普通次级索引及业务 UNIQUE 降级，v2 仍仅建字段/主键。** `IndexPolicy` 生成明确转换动作，`JdbcSink` 在新建表时执行支持的普通索引；表达式/前缀/倒序/特殊方法及既有 UNIQUE/GSI 要求单独计划，不自动 DROP。业务 GSI 模型可转普通索引，身份 GSI 不降级；商业分布式 GaussDB 仍待实机验收。操作与边界见 [V3 手册](pipeline-v3.md)。
+**状态：v3 已实现普通次级索引及业务 UNIQUE 降级，v2 仍仅建字段/主键。** `IndexPolicy` 生成明确转换动作，`JdbcSink` 在新建表时执行支持的普通索引；表达式/前缀/倒序/特殊方法及既有 UNIQUE/GSI 要求单独计划，不自动 DROP。业务 GSI 模型可转普通索引，身份 GSI 不降级；商业分布式 GaussDB 仍待实机验收。操作与边界见 [手册](pipeline.md)。
 
 ## 已确认的同步策略
 
@@ -209,4 +209,4 @@ PostgreSQL 17.12 本地实测在两个哈希分区写入 34 行，保留复合�
 本地结果已汇总至 [验证记录](../verification/README.md#local-gaussdb-distribution-model)。生产资格按商用检查项核验。
 
 
-Doris目标的业务UNIQUE/GSI转换为非唯一倒排索引，内部UNIQUE KEY只保护源行身份；不等于GaussDB普通B树，也不保留业务唯一性、排序规则或全局路由。类型、布局和接管限制见[Doris手册](doris-v3.md)。
+Doris目标的业务UNIQUE/GSI转换为非唯一倒排索引，内部UNIQUE KEY只保护源行身份；不等于GaussDB普通B树，也不保留业务唯一性、排序规则或全局路由。类型、布局和接管限制见[Doris手册](doris.md)。

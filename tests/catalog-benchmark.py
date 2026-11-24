@@ -28,7 +28,7 @@ def run_profile(args, directory, report):
     compose = ["docker", "compose", "--env-file", os.devnull, "-p", "rivomesh-catalog-" + uuid.uuid4().hex[:12],
                "-f", str(ROOT / "tests/benchmark-compose.yml")]
     config = {
-        "formatVersion": 3, "pipelineId": "catalog", "nodeId": "catalog-worker",
+        "formatVersion": 1, "pipelineId": "catalog", "nodeId": "catalog-worker",
         "source": {"clusterId": "catalog-source", "host": "mysql", "port": 3306,
                    "username": "root", "password": "Bench@Test123", "serverId": 911310,
                    "topology": "AUTO", "expectedVersion": "8.4"},

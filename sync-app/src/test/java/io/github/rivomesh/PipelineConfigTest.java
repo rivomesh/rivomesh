@@ -6,6 +6,45 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PipelineConfigTest {
+    @Test void onlyExplicitNumericVersionOneCanLoadTaskYaml()throws Exception {
+        var document = (com.fasterxml.jackson.databind.node.ObjectNode) Model.JSON.valueToTree(config());
+        var path = java.nio.file.Path.of(".");
+        assertEquals(1, PipelineConfig.parse(document.toString(), path).formatVersion);
+        for (int invalid : List.of(2, 3, -1)) {
+            document.put("formatVersion", invalid);
+            assertEquals("PIPELINE_FORMAT_UNSUPPORTED",
+                    assertThrows(IllegalArgumentException.class, () -> PipelineConfig.parse(document.toString(), path)).getMessage());
+        }
+        document.put("formatVersion", "1");
+        assertThrows(IllegalArgumentException.class, () -> PipelineConfig.parse(document.toString(), path));
+        document.remove("formatVersion");
+        assertThrows(IllegalArgumentException.class, () -> PipelineConfig.parse(document.toString(), path));
+    }
+
+    @Test void sqlServerVersionsAndFenceArePartOfExplicitSourceAdmission() {
+        PipelineConfig c = config();
+        c.source.type = "SQLSERVER";
+        c.source.topology = "SINGLE";
+        c.source.database = "sales";
+        c.source.sqlserver = new Config.SqlServerSource();
+        c.source.sqlserver.url = "jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true";
+        c.source.sqlserver.tables = List.of("orders.items", "inventory.items");
+        c.targets.getFirst().product = TargetProduct.SQLSERVER;
+        c.targets.getFirst().url = "jdbc:sqlserver://target:1433;databaseName=warehouse;encrypt=true";
+        for (String version : List.of("14", "15", "16", "17", "17.0.1000.7")) {
+            c.source.expectedVersion = version;
+            assertDoesNotThrow(c::validate);
+        }
+        String fingerprint = c.fingerprint();
+        c.source.expectedVersion = "13";
+        assertEquals("SQLSERVER_EXPECTED_VERSION_INVALID", assertThrows(IllegalStateException.class, c::validate).getMessage());
+        c.source.expectedVersion = "16";
+        c.source.sqlserver.fenceTable = "orders.fence";
+        assertNotEquals(fingerprint, c.fingerprint());
+        c.source.sqlserver.fenceTable = "orders.ITEMS";
+        assertEquals("SQLSERVER_SOURCE_DUPLICATE_TABLE", assertThrows(IllegalStateException.class, c::validate).getMessage());
+    }
+
     @Test void gbase8cHasAnExplicitVendorFamilyAndDoesNotEnableItsJournal(){
         PipelineConfig c=config();PipelineConfig.Target target=c.targets.get(0);target.product=TargetProduct.GBASE_8C;target.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=10";c.validate();
         assertEquals("com.gbase8c.Driver",c.targetSettings(target,"generation").driver);String fingerprint=c.fingerprint();target.password="rotated";assertEquals(fingerprint,c.fingerprint());

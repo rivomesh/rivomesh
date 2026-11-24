@@ -16,16 +16,26 @@ public final class JdbcConnections {
         try{
             Driver instance=Class.forName(driver).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
             Properties properties=new Properties();if(username!=null)properties.setProperty("user",username);if(password!=null)properties.setProperty("password",password);
+            if (io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)) {
+                properties.setProperty("loginTimeout", "5");
+                properties.setProperty("socketTimeout", "30000");
+            }
             Connection c;
             long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
             while(true)try{c=instance.connect(url,properties);break;}
             catch(SQLException e){
+                if (e.getErrorCode() == 18456 && io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)
+                        && sqlServerDatabaseRetry(instance, url, properties))
+                    throw new SQLTransientConnectionException("SQLSERVER_DATABASE_CONNECTION_RETRY", "08006", e);
                 if(!localAutomaticServer(driver,url)||!automaticServerTransition(e)||System.nanoTime()-deadline>=0)throw e;
                 try{Thread.sleep(150);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new SQLTransientConnectionException("JDBC_CONNECT_INTERRUPTED","08001",interrupted);}
             }
             if(c==null)throw new SQLException("DRIVER_URL_MISMATCH","08001");
             if(driver.equals("org.postgresql.Driver")||driver.equals("io.github.rivomesh.gaussdb.jdbc.Driver"))try{postgresSession(c);}catch(SQLException e){c.close();throw e;}return c;
         }catch(SQLException e){
+            if (io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)
+                    && (e.getErrorCode() == 4060 || e.getErrorCode() == 927 || e.getErrorCode() == 942 || e.getErrorCode() == 945))
+                throw new SQLTransientConnectionException("SQLSERVER_DATABASE_CONNECTION_RETRY", "08006", e);
             // GBase 8s rejects SQL connections while restart passes through quiescent mode.
             if ("com.gbasedbt.jdbc.Driver".equals(driver) && e.getErrorCode() == -27002)
                 throw new SQLTransientConnectionException("GBASE8S_QUIESCENT_RETRY","08006",e);
@@ -38,6 +48,57 @@ public final class JdbcConnections {
         }catch(Exception e){
             throw new DriverFailure("JDBC_DRIVER_UNAVAILABLE",e);
         }
+    }
+
+    public static boolean maskedSqlServerLogin(String driver,Throwable failure) {
+        if (!io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)) return false;
+        SQLException databaseError = Sql.sqlCause(failure);
+        return databaseError != null && databaseError.getErrorCode() == 18456;
+    }
+
+    public static boolean retrySqlServerDatabase(String driver,String url,String username,String password) {
+        try {
+            Driver instance = Class.forName(driver).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
+            Properties credentials = new Properties();
+            if (username != null) credentials.setProperty("user", username);
+            if (password != null) credentials.setProperty("password", password);
+            credentials.setProperty("loginTimeout", "5");
+            credentials.setProperty("socketTimeout", "5000");
+            return sqlServerDatabaseRetry(instance, url, credentials);
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean sqlServerDatabaseRetry(Driver instance,String url,Properties credentials) {
+        // The login error can hide the underlying state. Confirm an outage or a recovered
+        // database using the same login on master before converting it to a retryable error.
+        try {
+            for (DriverPropertyInfo property : instance.getPropertyInfo(url, credentials)) {
+                if (!"databaseName".equalsIgnoreCase(property.name) || property.value == null
+                        || property.value.isBlank() || "master".equalsIgnoreCase(property.value)) continue;
+                Properties probe = new Properties();
+                probe.putAll(credentials);
+                probe.setProperty("databaseName", "master");
+                try (Connection c = instance.connect(url, probe); PreparedStatement check = c.prepareStatement("""
+                        SELECT CONVERT(varchar(24),DATABASEPROPERTYEX(?,'Status')),HAS_DBACCESS(?)
+                        WHERE DB_NAME()='master'
+                        """)) {
+                    check.setQueryTimeout(5);
+                    check.setNString(1, property.value);
+                    check.setNString(2, property.value);
+                    try (ResultSet result = check.executeQuery()) {
+                        if (!result.next()) return false;
+                        String state = result.getString(1);
+                        return "OFFLINE".equals(state) || "RESTORING".equals(state) || "RECOVERING".equals(state)
+                                || "RECOVERY_PENDING".equals(state) || "ONLINE".equals(state) && result.getInt(2) == 1;
+                    }
+                }
+            }
+        } catch (SQLException unavailable) {
+            // Preserve the original authentication error when the diagnostic connection cannot authenticate.
+        }
+        return false;
     }
 
     private static DriverFailure incompatibleDriver(LinkageError failure){

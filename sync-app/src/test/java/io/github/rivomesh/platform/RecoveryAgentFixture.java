@@ -31,10 +31,10 @@ public final class RecoveryAgentFixture {
 
         Backend(Path halt){this.halt=halt;}
 
-        @Override public Map<String,Object> status(Config config)throws Exception{return database.status(config);}
-        @Override public void pause(Config config)throws Exception{database.pause(config);}
-        @Override public void resume(Config config,long generation)throws Exception{database.resume(config,generation);}
-        @Override public Map<String,Object> check(Config config)throws Exception{return database.check(config);}
+        @Override public Map<String,Object> status(TaskDefinition config)throws Exception{return database.status(config);}
+        @Override public Map<String,Object> pause(TaskDefinition config)throws Exception{return database.pause(config);}
+        @Override public void resume(TaskDefinition config,long generation)throws Exception{database.resume(config,generation);}
+        @Override public Map<String,Object> check(TaskDefinition config)throws Exception{return database.check(config);}
 
         private Map<String,Object> afterCommit(Map<String,Object> result,String operation)throws Exception{
             if(Files.isRegularFile(halt)&&Files.readAllLines(halt).contains(operation)&&Files.deleteIfExists(halt))

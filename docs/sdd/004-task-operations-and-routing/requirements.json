@@ -1,0 +1,266 @@
+{
+  "specId": "RM-SDD-004",
+  "version": "0.1",
+  "baseCommit": "ff82b84",
+  "requirements": [
+    {
+      "id": "UX-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "首版配置文案与公开手册",
+        "en": "First-release terminology and manuals"
+      },
+      "acceptance": {
+        "zh-CN": "中英文界面与当前手册统一使用任务配置 V1，移除历史向导和错误提示中的版本表述，核对示例链接与导入格式。",
+        "en": "Use task configuration V1 consistently in both console languages and current manuals. Remove old version wording from the wizard and errors, and verify example links and import format."
+      },
+      "dependsOn": [],
+      "verification": "tests/sdd-check.py"
+    },
+    {
+      "id": "UX-02",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "清理持久化对象的旧版本命名",
+        "en": "Version-neutral persisted object names"
+      },
+      "acceptance": {
+        "zh-CN": "新建目标回执、日志及其他持久化对象使用无版本名称。遗留开发数据显式选择重建或迁移，验证原断点续传和内部格式状态机。",
+        "en": "Give newly created receipts, journals and other persisted objects version-neutral names. Explicitly rebuild or migrate pre-release data and verify checkpoint recovery and state format transitions."
+      },
+      "dependsOn": [
+        "UX-01"
+      ]
+    },
+    {
+      "id": "UX-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "源和目标版本兼容矩阵",
+        "en": "Source and sink compatibility matrix"
+      },
+      "acceptance": {
+        "zh-CN": "中英文矩阵以方向、实测引擎版本、兼容模式、驱动和拓扑标注所有连接器，分别关联真实、模拟及未完成的实测范围。",
+        "en": "List all connectors by direction, tested engine version, compatibility mode, driver and topology in both languages. Link native, simulated and outstanding coverage separately."
+      },
+      "dependsOn": [],
+      "verification": "docs/zh-CN/compatibility.md"
+    },
+    {
+      "id": "UX-04",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "本地开发、部署与日志文档",
+        "en": "Local development, deployment and logging"
+      },
+      "acceptance": {
+        "zh-CN": "中英文文档提供 JDK 21、本地启动、Linux 手动、Docker、Helm 与原生 Kubernetes 路径，能够从控制进程和执行节点定位日志、轮转、权限及常见故障。",
+        "en": "Document JDK 21, local startup, manual Linux, Docker, Helm and plain Kubernetes in both languages. Trace common faults through controller and worker logs, rotation and permissions."
+      },
+      "dependsOn": [],
+      "verification": "docs/zh-CN/console-and-deployment.md"
+    },
+    {
+      "id": "UX-05",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "同步日志和任务、目标状态",
+        "en": "Synchronization events and task and sink status"
+      },
+      "acceptance": {
+        "zh-CN": "列表和详情显示期望状态与实际状态、执行节点、采集和目标确认位点、积压、最后进展与阻塞原因。同步事件可按任务、目标、阶段和时间筛选，标明观测时间。",
+        "en": "Show desired and observed state, execution node, capture and acknowledgment positions, backlog, recent progress and blocking reason. Filter synchronization events by task, sink, phase and time and display observation timestamps."
+      },
+      "dependsOn": [],
+      "verification": "docs/zh-CN/console-and-deployment.md"
+    },
+    {
+      "id": "UX-06",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "跳过事务和补数据入口",
+        "en": "Transaction skip and repair guidance"
+      },
+      "acceptance": {
+        "zh-CN": "已授权用户能看到每个目标是否支持跳过及当前阻塞原因。有效执行保留暂停、围栏、证据、确认和权限检查，并连接缺口、补数据、核验和恢复。",
+        "en": "Show authorized users eligibility and blocking reasons per sink. Keep pause, fencing, evidence, confirmation and permission checks and link gaps, data repair, verification and resume."
+      },
+      "dependsOn": [
+        "UX-05"
+      ],
+      "verification": "docs/zh-CN/transaction-skip.md"
+    },
+    {
+      "id": "UX-07",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "回执管理命名空间与高级选项",
+        "en": "Receipt namespaces and advanced options"
+      },
+      "acceptance": {
+        "zh-CN": "保留目标端管理 schema 或管理数据库。按产品名称、角色和权限展示，只向适用的目标显示。交代业务唯一索引策略及可选值、索引预检和其他隐藏默认值。",
+        "en": "Keep receipt schemas or databases on database sinks. Label the setting by product and explain its role and privileges. Document available uniqueness policies, index preflight and other hidden defaults."
+      },
+      "dependsOn": [
+        "UX-03"
+      ],
+      "verification": "docs/zh-CN/pipeline.md"
+    },
+    {
+      "id": "UX-08",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "全页面交互和长弹窗",
+        "en": "Console and long dialog interactions"
+      },
+      "acceptance": {
+        "zh-CN": "按项目设计语言逐页验收，长弹窗固定标题、关闭和底部操作区，支持内容滚动、窄屏、键盘导航、焦点恢复和操作状态。",
+        "en": "Review every page against the project design language. Keep dialog titles, close controls and footer actions visible and verify scrolling, narrow screens, keyboard navigation, restored focus and operation states."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
+    },
+    {
+      "id": "UX-09",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务配置导出",
+        "en": "Task configuration export"
+      },
+      "acceptance": {
+        "zh-CN": "有权限的用户从任务详情导出可重新导入的 V1 YAML。凭据以环境引用表达，原始密钥、内部凭据引用和运行位点不进入可移植文件。验证跨入口权限和导入往返。",
+        "en": "Let authorized users export reimportable V1 YAML from task details. Use environment references for credentials. Exclude raw secrets, internal secret references and runtime positions. Verify cross-endpoint authorization and round-trip import."
+      },
+      "dependsOn": [
+        "UX-01"
+      ],
+      "verification": "docs/zh-CN/configuration-editor.md"
+    },
+    {
+      "id": "UX-10",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务编辑、归档、恢复与删除",
+        "en": "Task editing, archival, restoration and deletion"
+      },
+      "acceptance": {
+        "zh-CN": "在任务入口提供编辑、归档和恢复，保留修订、归属、审计和断点。删除有明确权限和确认条件，业务对象与外部数据清理是独立操作。",
+        "en": "Expose editing, archival and restoration from task pages. Preserve revisions, ownership, audit and checkpoints. Require explicit authorization and confirmation for deletion, with separate cleanup of external data and business objects."
+      },
+      "dependsOn": [
+        "UX-05"
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
+    },
+    {
+      "id": "UX-11",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "按目标配置同步模式与起点",
+        "en": "Per-sink synchronization mode and start position"
+      },
+      "acceptance": {
+        "zh-CN": "支持只全量、只增量、全量加增量。新消息目标默认只增量，新数据库与分析库默认全量加增量。验证事务边界、历史保留、重启、切源及新增目标对现有订阅的隔离。",
+        "en": "Support snapshot-only, CDC-only and snapshot followed by CDC. Default new messaging sinks to CDC-only and data stores to snapshot plus CDC. Verify transaction boundaries, retention, restart, source failover and isolation from existing subscriptions."
+      },
+      "dependsOn": [
+        "UX-02",
+        "UX-05",
+        "UX-10"
+      ]
+    },
+    {
+      "id": "UX-12",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "只读源和目标结构浏览",
+        "en": "Read-only source and sink schema browser"
+      },
+      "acceptance": {
+        "zh-CN": "支持按库、schema、表查看实际列、约束及索引，区分计划结构与现状，支持分页、刷新、读取时间和执行节点权限。",
+        "en": "Browse actual catalogs, schemas, tables, columns, constraints and indexes. Distinguish planned and installed structures with pagination, refresh, observation time and execution-node authorization."
+      },
+      "dependsOn": [
+        "UX-03"
+      ]
+    },
+    {
+      "id": "UX-13",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "基于进度的数据流动效",
+        "en": "Data flow visualization driven by progress"
+      },
+      "acceptance": {
+        "zh-CN": "采集、持久日志与各目标按实际可观测进度表现流动、追平、暂停、重试和阻塞。区分数据库提交、Broker 确认与分析库可见进度，支持减少动态效果。",
+        "en": "Visualize capture, journal and per-sink progress, catch-up, pause, retries and blockage. Distinguish database commits, broker acknowledgments and analytical visibility. Respect reduced-motion settings."
+      },
+      "dependsOn": [
+        "UX-05",
+        "UX-08"
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
+    },
+    {
+      "id": "UX-14",
+      "priority": "P2",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "表级路由与跨库映射",
+        "en": "Table routes and cross-database mappings"
+      },
+      "acceptance": {
+        "zh-CN": "配置并预览表名改写、跨 schema 和跨数据库映射。验证快照与增量使用相同路由、目标归属、冲突，以及受支持的 DDL 和重启。",
+        "en": "Configure and preview table renaming, cross-schema and cross-database mappings. Verify route consistency across snapshots and CDC, ownership, collision detection, supported DDL and restart."
+      },
+      "dependsOn": [
+        "UX-11",
+        "UX-12"
+      ]
+    },
+    {
+      "id": "UX-15",
+      "priority": "P2",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "按行分表与分库",
+        "en": "Row-based table and database sharding"
+      },
+      "acceptance": {
+        "zh-CN": "通过确定性分片规则路由，测试分片键变化、局部提交、可重放性、身份冲突与无主键对象的能力边界。",
+        "en": "Route with deterministic shard rules and test key changes, partial commits, replay, identity conflicts and the boundaries for keyless tables."
+      },
+      "dependsOn": [
+        "UX-14"
+      ]
+    },
+    {
+      "id": "UX-16",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "分析库分表合并文档",
+        "en": "Analytical shard consolidation guide"
+      },
+      "acceptance": {
+        "zh-CN": "文档说明多个任务的目标归属冲突，提供每分片独立命名空间的汇总示例，说明键冲突、类型和可见性限制，以及物理合表的单一写入约束。",
+        "en": "Document writer ownership conflicts and give a consolidation example using isolated shard namespaces. Explain identity collisions, types, visibility and a single writer for a physical aggregate."
+      },
+      "dependsOn": [],
+      "verification": "docs/zh-CN/pipeline.md"
+    }
+  ]
+}

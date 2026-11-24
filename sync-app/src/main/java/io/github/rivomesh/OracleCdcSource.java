@@ -5,6 +5,7 @@ import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.OracleDdlEvidence;
+import io.github.rivomesh.cdc.OracleSinkProfile;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceTransaction;
@@ -47,7 +48,7 @@ final class OracleCdcSource implements SourceAdapter {
             throw new IllegalArgumentException("ORACLE_SOURCE_CONFIG_INVALID");
         if(source.nodes==null||!source.nodes.isEmpty()||!Arrays.asList("AUTO","SINGLE").contains(source.topology))
             throw new IllegalArgumentException("ORACLE_SINGLE_PRIMARY_REQUIRED");
-        if(source.expectedVersion!=null&&!source.expectedVersion.matches("23\\.26(?:\\.[0-9]+\\.[0-9]+\\.[0-9]+)?"))
+        if(!OracleSourceVersions.validExpectation(source.expectedVersion))
             throw new IllegalArgumentException("SOURCE_VERSION_PROFILE_INVALID");
         if(options.archiveDictionaryStartScn!=null&&!options.archiveDictionaryStartScn.matches("[1-9][0-9]{0,19}"))
             throw new IllegalArgumentException("ORACLE_ARCHIVE_DICTIONARY_SCN_INVALID");
@@ -60,7 +61,7 @@ final class OracleCdcSource implements SourceAdapter {
             if(product!=TargetProduct.POSTGRESQL&&product!=TargetProduct.MYSQL&&product!=TargetProduct.OCEANBASE
                     &&product!=TargetProduct.CLICKHOUSE&&product!=TargetProduct.KINGBASE&&product!=TargetProduct.GAUSS
                     &&product!=TargetProduct.DM&&product!=TargetProduct.DORIS&&product!=TargetProduct.GBASE_8C
-                    &&product!=TargetProduct.HIVE&&!product.messaging())
+                    &&product!=TargetProduct.HIVE&&product!=TargetProduct.ORACLE&&product!=TargetProduct.SQLSERVER&&!product.messaging())
                 throw new IllegalArgumentException("ORACLE_SOURCE_TARGET_PROFILE_UNAVAILABLE");
         }
     }
@@ -83,8 +84,8 @@ final class OracleCdcSource implements SourceAdapter {
             pdbIncarnation=pdbIncarnation(root,authority.containerId);
             if(dictionaryStart!=null&&dictionaryStart.compareTo(OracleArchiveWindow.scn(authority.resetlogsScn))<0)
                 throw invalid("ORACLE_ARCHIVE_DICTIONARY_INCARNATION_CHANGED");
-            if(config.expectedVersion!=null&&!config.expectedVersion.equals("23.26")
-                    &&!config.expectedVersion.equals(authority.version))throw invalid("ORACLE_SOURCE_VERSION_UNSUPPORTED");
+            if(!OracleSourceVersions.matches(config.expectedVersion,authority.version))
+                throw invalid("ORACLE_SOURCE_VERSION_UNSUPPORTED");
             OracleArchiveWindow.latestEnd(root,authority.resetlogsScn);
         }
     }
@@ -481,8 +482,12 @@ final class OracleCdcSource implements SourceAdapter {
         }
     }
 
-    @Override public void requireSeparateDatabase(String driver,String url,String username,String password){
-        // The SQL targets and both journal engines use different database protocols from the Oracle source.
+    @Override public void requireSeparateDatabase(String driver,String url,String username,String password)throws Exception{
+        if(!OracleSinkProfile.DRIVER.equals(driver))return;
+        try(Connection from=options.pdb.connect();Connection to=JdbcConnections.open(driver,url,username,password)){
+            if(OracleSinkProfile.identity(from).equals(OracleSinkProfile.identity(to)))
+                throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+        }
     }
 
     @Override public void close(){}

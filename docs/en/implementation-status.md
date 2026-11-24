@@ -26,7 +26,7 @@ The SDD contains the current totals and requirements. The verification archive d
 | LG-07 | Verified capacity matrix, 256 database mappings, large transactions and shared-journal backpressure with resume. |
 | SO-02 | Temurin 21 passes standalone, async GTID promotion, three-member single-primary Group Replication, replica SQL failure and binlog-loss refusal on MySQL 5.7.44. |
 | SO-03 | Temurin 21 passes standalone, async GTID promotion and three-member single-primary Group Replication on MySQL 8.0.46. Cross-entry manual recovery has a separate profile. |
-| SO-05 | MySQL 8.4.13 V3 topologies, log profile admission and unsupported live events |
+| SO-05 | MySQL 8.4.13 source topologies, log profile admission and unsupported live events |
 | SO-04 | Temurin 21 passes standalone, async GTID promotion and three-member single-primary Group Replication on MySQL 8.2.0. |
 
 The [single verification baseline](../verification/README.md) retains scoped provenance rather than repeated development snapshots. Cleanup validation is distinguished from earlier acceptance.
@@ -46,7 +46,7 @@ The [single verification baseline](../verification/README.md) retains scoped pro
 | Transaction compensation | Administrator review and approval for PostgreSQL and MySQL with atomic target receipts and original transaction replay. See the [operator guide](transaction-compensation.md) |
 | Relational targets | MySQL, PostgreSQL and openGauss have native profiles. DM, Kingbase, GBase 8c and OceanBase MySQL mode have bounded native transaction and restart profiles. A local GBase 8s 8.8 profile covers MySQL 8.4 snapshots, CDC and original-store recovery. Distributed GaussDB and other vendor modes remain open. |
 | Analytical targets | The production profiles for ClickHouse 25.8.33.6, Doris 4.1.3 and Hive 4.0.1 are accepted. They cover native receipts, stale backups, restart, and replica failure and TLS on documented topologies. Each deployment verifies its own topology and capacity. |
-| Messaging | Eight broker profiles use confirmed at-least-once delivery. Native profiles include Kafka signed receipt readback, ActiveMQ Classic and Artemis shared-store failover, NATS TLS/quorum, RabbitMQ quorum and externally promoted Redis Streams. RocketMQ 5.5.0 opt-in publisher failover passed with three data replicas and a minimum of two synchronized replicas. [Messaging guide](messaging-v3.md) |
+| Messaging | Eight broker profiles use confirmed at-least-once delivery. Native profiles include Kafka signed receipt readback, ActiveMQ Classic and Artemis shared-store failover, NATS TLS/quorum, RabbitMQ quorum and externally promoted Redis Streams. RocketMQ 5.5.0 opt-in publisher failover passed with three data replicas and a minimum of two synchronized replicas. [Messaging guide](messaging.md) |
 | Deployment | Linux, Docker, Helm and native Kubernetes. Two live nodes verified same-volume remount, image replacement, configuration rollout, Secret rotation, cross-node automatic CDC and stale Worker fencing with an external journal. |
 | Java | Eclipse Temurin 21 LTS is the sole supported build and runtime. Connector, deployment and security protocol acceptance uses the exact Java 21 candidate. |
 
@@ -63,7 +63,7 @@ The first-release runbooks describe the current artifact and state formats. Use 
 | CP-04, LG-05 | Planned transfer supports separate PostgreSQL control and journal databases. Preserve the candidate directory, verify the cut and separately approve ownership, SQL target fencing and Worker start. Recovery from sudden disk loss depends on retained directory identity, archives and the recovered native cut. |
 | LG-04 | Extend message recovery to broader broker-cluster failure domains. RC-10 native receipt, Kafka notice and journal protection profiles are accepted. |
 | SO-06, SO-07, LG-08 | Complete reviewed schema changes and common-cut verification. Extend Oracle LOB/RAC, complex types and coordinated restore profiles. |
-| JV-02, JV-03, LG-01, LG-03 | Use the bounded Temurin 21 profiles and qualify the site’s driver, TLS, storage and cluster. Commercial distributed GaussDB requires multiple CNs and DNs. OceanBase Oracle mode and GBase 8a remain SQL models. |
+| JV-02, JV-03, LG-01, LG-03 | Use the bounded Temurin 21 profiles and qualify the site’s driver, TLS, storage and cluster. Commercial distributed GaussDB requires multiple CNs and DNs. OceanBase Oracle mode has SQL model evidence. GBase 8a passed a bounded two-data-node MPP profile. |
 | LG-10 | Verify production external identity, revocation and audit retention. Confirm distribution rights, LICENSE and NOTICE. |
 
 [Complete task list](../sdd/001-control-recovery-compatibility/tasks.en.md)

@@ -8,7 +8,7 @@ MySQL8.4/PostgreSQL17 的首批修复场景已通过四种真实日志模式验�
 
 ## 生成和确认计划
 
-先通过管理界面或 CLI 完成逐行校验。使用该任务实际生效的 V3 配置及私有报告目录：
+先通过管理界面或 CLI 完成逐行校验。使用该任务实际生效的 任务配置及私有报告目录：
 
 ```sh
 java -jar rivomesh.jar repair-plan config.yml /private/reports REPORT_UUID targetA/TABLE_ID,targetB/TABLE_ID operator-id

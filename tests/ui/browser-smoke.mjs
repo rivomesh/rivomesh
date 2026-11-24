@@ -51,7 +51,7 @@ try{
   await waitFor(async()=>(await fetch(url+'/healthz')).ok,'actual console server');
   await accept(await fetch(url+'/api/tasks',{method:'POST',headers:{Authorization:'Bearer '+auth,
     'Content-Type':'application/json','X-Request-ID':'browser_smoke_create'},body:JSON.stringify({config:{
-      formatVersion:3,pipelineId:'browser-smoke',nodeId:'browser-smoke',databases:['demo'],
+      formatVersion:1,pipelineId:'browser-smoke',nodeId:'browser-smoke',databases:['demo'],
       source:{type:'MYSQL',clusterId:'browser-source',username:'fixture',serverId:910099},
       targets:[{id:'warehouse',product:'POSTGRESQL',url:'jdbc:postgresql://fixture.invalid/warehouse',
                 username:'fixture',mappings:{demo:'browser_copy'}}]}})}));

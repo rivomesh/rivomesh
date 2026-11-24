@@ -16,6 +16,20 @@ Skipping performs no business DML for that transaction. It records a native SKIP
 
 ## UI workflow
 
+Messaging sinks have separate reviewed profiles. A sink with gap notices and retained send attempts needs complete pre-send rejection evidence. Kafka uses its own approval and notice workflow. The target card reflects the task configuration. [Message transaction skip](messaging.md)
+
+If a sink shows that transaction skip is unavailable, check its profile and then open the task failure and retained transaction evidence.
+
+| Finding | Next action |
+| --- | --- |
+| The sink lacks reviewed local transaction skip | Follow the sink profile to repair and retry. Kafka has a [separate transaction review and notice workflow](messaging.md). |
+| The shared task has no skip authorization | Ask an administrator to check `recoveryReview`, `recoveryCommit`, `recoverySkip` and task permissions. |
+| Capture, decoding, DDL or snapshot failed | Identify the [failure phase](failed-transactions.md), keep the original position and resume the affected phase after repair. |
+| The task is still running, its fence is unconfirmed or evidence predates the current error | Pause the task, wait for the target fence and retain fresh transaction evidence. |
+| The sink committed and its acknowledgment is pending | Use [commit acknowledgment](commit-acknowledgement.md). |
+| The sink's commit outcome is uncertain | Keep the task paused, restore connectivity and inspect the sink receipt. |
+| An earlier skip left a gap | Use [transaction compensation](transaction-compensation.md) and [gap verification](gap-verification.md) to choose repair and verification actions. |
+
 1. Pause the whole task and wait for destination fencing. A paused subscriber alone is insufficient.
 2. Retain fresh transaction evidence for the failed destination;review the complete raw/normalized events, source position and scope. Historical observations do not authorize execution.
 3. The observation must show CHECKPOINT_NOT_ADVANCED and TARGET_APPLY, with current epoch, error generation and ACK. If no skip form appears, check capability, state and evidence;do not edit metadata to bypass guards.
@@ -50,7 +64,7 @@ cluster:
 
 Use the[first-release baseline](first-release.md)for Linux,Docker,Helm and manual Kubernetes. Control mode is fixed at creation;development-candidate automatic migration is unsupported.
 
-The first PREPARED plan atomically upgrades journal data format 3 to 4. The task configuration still uses `formatVersion: 3`. The format3-to4 transition is part of the current journal lifecycle,not compatibility for old development programs. Pending plans block normal resume. Missing format 4 plan/gap tables are not recreated as empty history;restore the consistent recovery unit.
+The first PREPARED plan atomically upgrades journal data format 3 to 4. The task configuration still uses `formatVersion: 1`. The format3-to4 transition is part of the current journal lifecycle,not compatibility for old development programs. Pending plans block normal resume. Missing format 4 plan/gap tables are not recreated as empty history;restore the consistent recovery unit.
 
 When preparing the first skip, the journal connection needs permission to create the recovery metadata tables and their collection indexes. Routine restart and status reads use the existing tables. Preserve the indexes with the journal schema when backing it up.
 

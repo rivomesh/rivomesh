@@ -1,13 +1,8 @@
 package io.github.rivomesh;
 
 import java.sql.Connection;
+import java.util.function.Function;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,6 +28,8 @@ public final class Config {
         public PostgresqlSource postgresql;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public OracleSource oracle;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public SqlServerSource sqlserver;
         public String host = "127.0.0.1";
         public int port = 3306;
         public String database;
@@ -58,6 +55,13 @@ public final class Config {
         public boolean commonCutValidation;
     }
 
+    public static final class SqlServerSource {
+        public String url;
+        public java.util.List<String> tables = new java.util.ArrayList<>();
+        public String fenceTable = "dbo.rivomesh_cdc_fence";
+        public long snapshotTimeoutMillis = 60000;
+    }
+
     public static final class OracleSource {
         public OracleEndpoint root,pdb;
         public java.util.List<String> tables=new java.util.ArrayList<>();
@@ -69,13 +73,16 @@ public final class Config {
 
     public static final class OracleEndpoint {
         public String url,username,password;
+        private transient Function<String,String> environment=System::getenv;
+
+        void environment(Function<String,String> lookup) { environment=lookup; }
 
         Connection connect()throws Exception{
-            String endpoint=env(url),user=env(username);
+            String endpoint=env(url,environment),user=env(username,environment);
             if(endpoint==null||!endpoint.startsWith("jdbc:oracle:thin:@//"))
                 throw new IllegalArgumentException("ORACLE_THIN_SERVICE_URL_REQUIRED");
             if(user==null||user.trim().isEmpty())throw new IllegalArgumentException("ORACLE_USER_REQUIRED");
-            return JdbcConnections.open("oracle.jdbc.OracleDriver",endpoint,user,env(password));
+            return JdbcConnections.open("oracle.jdbc.OracleDriver",endpoint,user,env(password,environment));
         }
     }
 
@@ -102,27 +109,12 @@ public final class Config {
         public String effectiveDriver(){return "POSTGRESQL".equals(type)&&"io.github.rivomesh.gaussdb.jdbc.Driver".equals(driver)?"org.postgresql.Driver":driver;}
     }
 
-    public static Config load(Path path) throws Exception {
-        return parse(new String(Files.readAllBytes(path), StandardCharsets.UTF_8));
-    }
-
-    public static Config parse(String yaml) throws Exception {
-        // Substitute in parsed strings so passwords containing YAML syntax cannot change configuration.
-        Config config = new ObjectMapper(new YAMLFactory()).readValue(yaml, Config.class);
-        if (config == null || config.source == null || config.target == null) throw new IllegalArgumentException("源和目标配置不能为空");
-        config.source.password = env(config.source.password);
-        config.target.password = env(config.target.password);
-        config.nodeId = env(config.nodeId);
-        config.validate();
-        return config;
-    }
-
-    static String env(String value) {
+    static String env(String value, Function<String,String> environment) {
         if (value == null) return null;
         Matcher matcher = Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)}").matcher(value);
         StringBuffer result = new StringBuffer();
         while (matcher.find()) {
-            String replacement = System.getenv(matcher.group(1));
+            String replacement = environment.apply(matcher.group(1));
             if (replacement == null) throw new IllegalArgumentException("未设置环境变量: " + matcher.group(1));
             matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
         }
@@ -169,16 +161,4 @@ public final class Config {
         if (s == null || s.trim().isEmpty()) throw new IllegalArgumentException("缺少配置: " + name);
     }
 
-    public String fingerprint() throws Exception {
-        String identity="v2\n" + source.clusterId + "\n" + source.topology + "\n" + source.database + "\n" + source.jdbcOptions + "\n" + target.url
-                + "\n" + target.schema + "\n" + target.metadataSchema;
-        return hash(identity+("GAUSS".equals(target.type)?"":"\n"+target.type));
-    }
-
-    static String hash(String text) throws Exception {
-        byte[] bytes = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-        StringBuilder result = new StringBuilder();
-        for (byte b : bytes) result.append(String.format("%02x", b & 255));
-        return result.toString();
-    }
 }

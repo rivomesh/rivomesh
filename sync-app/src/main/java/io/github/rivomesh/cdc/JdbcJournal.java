@@ -57,6 +57,13 @@ public final class JdbcJournal implements NormalizedJournal {
     String table(String name){return q(settings.namespace)+"."+q("rm3_"+name);}
     String text(){return dialect==Dialect.MYSQL?"LONGTEXT":dialect==Dialect.H2?"CLOB":"TEXT";}
     boolean localH2(){return dialect==Dialect.H2;}
+    public void backupLocal(java.nio.file.Path archive) throws SQLException {
+        if (!localH2()) throw new IllegalArgumentException("DATA_REPLICA_LOCAL_JOURNAL_REQUIRED");
+        try (var connection = connect(); var backup = connection.prepareStatement("BACKUP TO ?")) {
+            backup.setString(1, archive.toAbsolutePath().toString());
+            backup.execute();
+        }
+    }
     void requirePhysicalEvidenceTable(Connection c,String name)throws SQLException{
         String sql=switch(dialect){
             case MYSQL -> "SELECT ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_bin' FROM information_schema.TABLES "

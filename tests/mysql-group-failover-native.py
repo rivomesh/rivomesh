@@ -264,7 +264,7 @@ def main():
             url = f"jdbc:postgresql://127.0.0.1:{target_endpoint['port']}/sync_test?connectTimeout=4&socketTimeout=15"
             source_endpoints = [endpoint(member, 3306) for member in MEMBERS]
             config = {
-                "formatVersion": 3, "pipelineId": "mgr_failover", "nodeId": "mgr-fixture",
+                "formatVersion": 1, "pipelineId": "mgr_failover", "nodeId": "mgr-fixture",
                 "databases": ["sales", "billing"], "chunkSize": 1, "leaseMillis": 5000, "heartbeatMillis": 500,
                 "pollIntervalMillis": 200, "retryDelayMillis": 200,
                 "source": {"type": "MYSQL", "expectedVersion": mysql_version, "topology": "GROUP_REPLICATION",

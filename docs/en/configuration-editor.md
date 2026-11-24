@@ -20,9 +20,9 @@ and running workers block updates. Preview reports changed paths and whether
 migration is required, without old/new secret values. The task ID, synchronization
 fingerprint and physical journal binding must remain unchanged for this workflow.
 Changing mappings, products, semantic profiles, databases or journal location
-requires a separate migration plan. A v2 URL containing embedded credentials is
-part of its legacy fingerprint: use dedicated password fields for ordinary
-rotation; this editor does not rewrite legacy checkpoint identity. Save preserves
+requires a separate migration plan. The connection URL is part of the
+synchronization fingerprint. Use dedicated password fields for rotation to
+preserve the checkpoint identity. Save preserves
 STOPPED/PAUSED intent. Check connections, then explicitly start/resume; shared
 pause/error generation is never bypassed by a configuration update.
 
@@ -65,6 +65,30 @@ anchors and account management remain unfinished.
 5. Select a committed revision, preview restore, then save the restore as a new revision. Check connections again: old credentials can fail after a database password change.
 
 Closing the editor or signing out clears drafts. Sensitive historical revisions remain in private storage. Load more after each 20 records; the separate 40-operation limit does not truncate configuration history.
+
+## Export and reimport V1 YAML
+
+An administrator can download the saved definition from **Configuration & history → Export V1 YAML** while the task is running. Save a draft as a revision before exporting it. The file uses task-scoped environment variable references for passwords and tokens. Before importing, configure those variables and their Worker grants on the receiving deployment. Review node names, addresses, namespaces, destination ownership and replication client IDs.
+
+The export omits the local journal path so the receiving console can select its own persistent directory. Use the file to reuse a task definition. Resuming the original positions also requires the persisted journal and destination receipts. If a JDBC URL, connection option or message endpoint contains inline credentials, the console prompts you to use dedicated password or token fields before exporting.
+
+## Archive, restore and delete tasks
+
+On a standalone or Ratis console, sign in as an administrator, stop the task
+and wait for its Worker and pending operations to finish. Select **Archive
+task**. The archived status retains the configuration revision, journal,
+destination receipts and write ownership. **Restore archived task** returns
+it to the stopped state. Check connectivity and upstream retention before
+starting it. For a long archive, confirm that the source still retains the
+binlog, WAL or redo required at the task checkpoint.
+
+Select **Delete archived task** and enter the exact task ID to confirm.
+Deletion removes the task from the list and reserves its ID. Target data,
+journals, destination ownership and audit records are retained. Plan target
+object and external journal cleanup separately. Ratis accepts the command
+through any available entry point and commits a receipt after the execution
+node persists the change. An offline execution node leaves the request queued.
+Deployments with a shared JDBC control store need Ratis for these actions.
 
 ## FAQ
 

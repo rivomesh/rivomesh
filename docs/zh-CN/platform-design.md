@@ -2,7 +2,7 @@
 
 更新日期：2026-11-15。English: [Platform design](../en/platform-design.md)。决策状态见[需求记录](requirements-and-decisions.md)。
 
-**本文是完整需求与设计，不是全部功能完成声明。** V3 已支持每任务一个逻辑 MySQL 源下的多 database 显式映射、同源多目标、多配置独立 Worker、可选持久日志及 Web 管理。v2 单 database/单目标仍保留兼容。各适配器的实际验收范围以[实施状态](implementation-status.md)和[验证记录](../validation.md)为准，操作见[控制台手册](console-and-deployment.md)；其余能力按下文继续实施。
+**本文是完整需求与设计，不是全部功能完成声明。** RivoMesh 已支持每任务一个逻辑 MySQL 源下的多 database 显式映射、同源多目标、多配置独立 Worker、可选持久日志及 Web 管理。v2 单 database/单目标仍保留兼容。各适配器的实际验收范围以[实施状态](implementation-status.md)和[验证记录](../validation.md)为准，操作见[控制台手册](console-and-deployment.md)；其余能力按下文继续实施。
 
 ## 1. 产品定位与范围
 

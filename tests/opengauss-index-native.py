@@ -119,7 +119,7 @@ def compose_services(options, source_port, target_port, directory):
 def pipeline_configuration(source_port, target_ports, database, schema):
     addresses = ','.join(f'127.0.0.1:{port}' for port in target_ports)
     return {
-        'formatVersion': 3, 'pipelineId': f'gauss-index-{database}', 'nodeId': 'native-worker',
+        'formatVersion': 1, 'pipelineId': f'gauss-index-{database}', 'nodeId': 'native-worker',
         'databases': [database],
         'source': {'type': 'MYSQL', 'clusterId': 'native-index-source', 'host': '127.0.0.1',
                    'port': source_port, 'username': 'root', 'password': '${RM_INDEX_SOURCE_PASSWORD}',

@@ -35,6 +35,8 @@ import org.apache.kafka.common.errors.RetriableException;
 
 import java.io.FileOutputStream;
 import java.net.URI;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -98,7 +100,8 @@ public final class ReplicatedKafkaAcceptance {
         Path home = Path.of(args[2]);
         Map<String, Object> report = new LinkedHashMap<>();
         boolean noticePlan = "managed-notice-plan".equals(phase);
-        boolean review = noticePlan || Set.of("recovery-review","managed-recovery-review").contains(phase);
+        boolean ratis = "ratis-recovery-review".equals(phase);
+        boolean review = noticePlan || ratis || Set.of("recovery-review","managed-recovery-review").contains(phase);
         PipelineConfig.KafkaNotice control = null;
 
         try (Admin admin = Admin.create(client())) {
@@ -109,9 +112,9 @@ public final class ReplicatedKafkaAcceptance {
                     && active.contains(value.leader) && value.metadataLeader <= 3
                     && active.contains(value.metadataLeader));
             report.put("cluster", state);
-            if (noticePlan) {
+            if (noticePlan || ratis) {
                 createTopic(admin, CONTROL_TOPIC, 32768);
-                createTopic(admin, CATALOG_TOPIC, 32768);
+                if (noticePlan) createTopic(admin, CATALOG_TOPIC, 32768);
                 var topic = await(() -> get(admin.describeTopics(List.of(CONTROL_TOPIC)).allTopicNames()).get(CONTROL_TOPIC),
                         observed -> observed != null && observed.partitions().size()==1
                                 && ids(observed.partitions().getFirst().isr()).equals(expectedIsr));
@@ -135,8 +138,8 @@ public final class ReplicatedKafkaAcceptance {
             case "elected" -> publish(home, phase, 2, report);
             case "below-isr", "restored" -> publish(home, phase, 3, report);
             case "offsets" -> { }
-            case "recovery-review", "managed-recovery-review", "managed-notice-plan" ->
-                reviewPredecessor(home,report,!"recovery-review".equals(phase),control);
+            case "recovery-review", "managed-recovery-review", "managed-notice-plan", "ratis-recovery-review" ->
+                reviewPredecessor(home,report,!"recovery-review".equals(phase),ratis,control);
             default -> throw new IllegalArgumentException("Unknown fixture phase");
         }
         if (!"below-isr".equals(phase) && !review) consume(home, phase, report);
@@ -335,13 +338,20 @@ public final class ReplicatedKafkaAcceptance {
         } finally { if (cli.isAlive()) cli.destroyForcibly(); }
     }
 
-    private static PlatformConfig management(Path home,String node){
+    private static PlatformConfig management(Path home,String node,Map<String,Integer> peers){
         PlatformConfig config=new PlatformConfig();
         config.port=0;config.pollMillis=100;config.authToken=FIXTURE_ADMIN;
         config.tasksDirectory=home.resolve(node).resolve("tasks").toString();
         config.dataDirectory=home.resolve(node).resolve("data").toString();
         ClusterConfig cluster=new ClusterConfig();
         cluster.id="kafka-native-commands";cluster.nodeId=node;cluster.heartbeatMillis=250;cluster.leaseMillis=5000;
+        if (peers != null) {
+            cluster.ratis = new ClusterConfig.Ratis();
+            cluster.ratis.peers = peers;
+            cluster.ratis.commandKey = Base64.getEncoder().encodeToString(new byte[32]);
+            config.cluster = cluster;
+            return config;
+        }
         cluster.driver="org.h2.Driver";cluster.url="jdbc:h2:mem:kafka-native-command;DB_CLOSE_DELAY=-1";
         cluster.username="sa";cluster.password="";
         cluster.sharedAccess=true;cluster.sharedTasks=true;cluster.recoveryReview=true;
@@ -353,8 +363,11 @@ public final class ReplicatedKafkaAcceptance {
     private static final class ManagedReview {
         private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         private final ConsoleServer entry,owner;
+        private final boolean ratis;
 
-        ManagedReview(ConsoleServer entry,ConsoleServer owner){this.entry=entry;this.owner=owner;}
+        ManagedReview(ConsoleServer entry,ConsoleServer owner,boolean ratis){
+            this.entry=entry;this.owner=owner;this.ratis=ratis;
+        }
 
         JsonNode request(ConsoleServer server,String route,String id,JsonNode data)throws Exception{
             return request(server,route,id,data,data==null?200:202);
@@ -366,6 +379,8 @@ public final class ReplicatedKafkaAcceptance {
             if(data!=null)request.header("X-Request-ID",id).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(data.toString()));
             HttpResponse<String> reply=http.send(request.build(),HttpResponse.BodyHandlers.ofString());
+            if (ratis && data==null && reply.statusCode()==503)
+                throw new TimeoutException("Ratis control store is recovering");
             require(reply.statusCode()==expectedStatus,"Managed HTTP "+route+" "+reply.statusCode()+": "+reply.body());
             return Codec.JSON.readTree(reply.body());
         }
@@ -387,8 +402,15 @@ public final class ReplicatedKafkaAcceptance {
             create.set("config",document);
             String id="managed_create_kafka";
             request(entry,"/api/tasks",id,create);
-            JsonNode task=awaitOperation(id);
-            require("owner".equals(task.path("ownerNodeId").asText())&&!task.path("configurationPending").asBoolean(true),
+            JsonNode task;
+            if (ratis) {
+                await(() -> request(entry,TASK_ROUTE+"/control-commands/"+id,null,null),
+                        receipt -> "SUCCEEDED".equals(receipt.path("phase").asText()));
+                task=task();
+            } else {
+                task=awaitOperation(id);
+            }
+            require("owner".equals(task.path("ownerNodeId").asText())&&!task.path("configurationPending").asBoolean(!ratis),
                     "Managed Kafka configuration did not reach the assigned owner");
         }
 
@@ -513,7 +535,15 @@ public final class ReplicatedKafkaAcceptance {
         }
     }
 
-    private static void reviewPredecessor(Path home,Map<String,Object> report,boolean managed,PipelineConfig.KafkaNotice control)throws Exception {
+    private static Map<String,Integer> ratisPeers() throws Exception {
+        InetAddress address=InetAddress.getByName("127.0.0.1");
+        try(var entry=new ServerSocket(0,10,address);var owner=new ServerSocket(0,10,address);
+            var voter=new ServerSocket(0,10,address)){
+            return Map.of("entry",entry.getLocalPort(),"owner",owner.getLocalPort(),"voter",voter.getLocalPort());
+        }
+    }
+
+    private static void reviewPredecessor(Path home,Map<String,Object> report,boolean managed,boolean ratis,PipelineConfig.KafkaNotice control)throws Exception {
         PipelineConfig config = new PipelineConfig();
         config.pipelineId = PIPELINE;
         config.source.username = "fixture";
@@ -532,11 +562,25 @@ public final class ReplicatedKafkaAcceptance {
         Path configuration = home.resolve("review.json");
         Files.writeString(configuration, Codec.encode(config));
         if(managed){
-            PlatformConfig entryConfig=management(home,"entry"),ownerConfig=management(home,"owner");
+            Map<String,Integer> peers=ratis?ratisPeers():null;
+            PlatformConfig entryConfig=management(home,"entry",peers),ownerConfig=management(home,"owner",peers);
+            PlatformConfig voterConfig=ratis?management(home,"voter",peers):null;
             try(TaskService entryTasks=new TaskService(entryConfig);TaskService ownerTasks=new TaskService(ownerConfig);
-                ConsoleServer entry=new ConsoleServer(entryConfig,entryTasks);ConsoleServer owner=new ConsoleServer(ownerConfig,ownerTasks)){
+                TaskService voterTasks=ratis?new TaskService(voterConfig):null;
+                ConsoleServer entry=new ConsoleServer(entryConfig,entryTasks);ConsoleServer owner=new ConsoleServer(ownerConfig,ownerTasks);
+                ConsoleServer voter=ratis?new ConsoleServer(voterConfig,voterTasks):null){
                 entry.start();owner.start();
-                ManagedReview management=new ManagedReview(entry,owner);
+                ManagedReview management=new ManagedReview(entry,owner,ratis);
+                if (voter!=null) {
+                    voter.start();
+                    await(() -> management.request(entry,"/api/nodes",null,null), directory -> {
+                        int healthy = 0;
+                        for (JsonNode node : directory.path("nodes")) {
+                            if ("HEALTHY".equals(node.path("state").asText())) healthy++;
+                        }
+                        return healthy == peers.size();
+                    });
+                }
                 management.create(config);
                 String receiptId="managed_verified_kafka";
                 reviewPredecessor(home,configuration,config,management,receiptId,report);
@@ -546,7 +590,7 @@ public final class ReplicatedKafkaAcceptance {
                 require(historical.path("kafkaReview").equals(report.get("review")),
                         "Historical native proof disappeared when the execution owner went offline");
                 report.put("managedHistoricalOwnerOffline",true);
-                if(control!=null){
+                if(control!=null&&!ratis){
                     JsonNode approval=management.request(entry,RECEIPT_ROUTE+APPROVAL_ID,null,null);
                     require(approval.equals(report.get("noticeApproval")),"Durable approval disappeared with the former owner offline");
                     report.put("noticeApprovalOwnerOffline",true);
@@ -673,17 +717,24 @@ public final class ReplicatedKafkaAcceptance {
                             &&proof.path("originalFailure").path("contentSha256").asText().equals(failedTransaction.path("contentSha256").asText())
                             &&plan.path("payloadSha256").asText().matches("[0-9a-f]{64}")
                             &&planned.path("approvalSha256").asText().matches("[0-9a-f]{64}"),"Native notice authorization or failure scope changed");
-                    JsonNode coverage=planned.path("catalogCoverage");
-                    require("VERIFIED_AT_REVIEW".equals(coverage.path("status").asText())&&coverage.path("kafkaRoutes").asInt()==2,
-                            "The active second Kafka destination must contribute its observed native identity");
+                    if (managed.ratis) {
+                        require(!planned.has("approvalScopeSha256")&&!planned.has("catalogCoverage"),
+                                "Ratis preview falsely certified catalog ownership");
+                    } else {
+                        JsonNode coverage=planned.path("catalogCoverage");
+                        require("VERIFIED_AT_REVIEW".equals(coverage.path("status").asText())&&coverage.path("kafkaRoutes").asInt()==2,
+                                "The active second Kafka destination must contribute its observed native identity");
+                    }
                     require(plan.path("catalogIdentity").path("businessTopicSha256").asText()
                             .equals(proof.path("observedTopicIdentitySha256").asText())
                             && plan.path("catalogIdentity").path("controlTopicSha256").asText()
                                     .equals(Codec.sha256(((State)report.get("cluster")).clusterId()+"/"+control.topicId)),
                             "Managed Topic identity is not bound to the exact observed native UUIDs");
                     report.put("noticePlan",planned);
-                    report.put("noticeApproval",managed.approvalRoundtrip(planned,receiptId,report));
-                    report.put("catalogRecovery",managed.verifyCatalog(receiptId));
+                    if (!managed.ratis) {
+                        report.put("noticeApproval",managed.approvalRoundtrip(planned,receiptId,report));
+                        report.put("catalogRecovery",managed.verifyCatalog(receiptId));
+                    }
                 }
                 report.put("brokerEndAfterReview",consumer.endOffsets(PARTITIONS,API_TIMEOUT).get(PARTITION));
                 report.put("consumerOffsetAfterReview",consumer.committed(PARTITIONS,API_TIMEOUT).get(PARTITION).offset());

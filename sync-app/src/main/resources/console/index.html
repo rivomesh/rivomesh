@@ -14,6 +14,9 @@
   <script src="/validation.js" defer></script>
   <script src="/recovery.js" defer></script>
   <script src="/handoff.js" defer></script>
+  <script src="/voters.js" defer></script>
+  <script src="/node-recovery.js" defer></script>
+  <script src="/node-settings.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content" data-i18n="skipToContent"></a>
@@ -60,24 +63,132 @@
 <div class="task-page-actions"><button type="submit" data-i18n="applyTaskFilter"></button><button id="clear-task-filter" type="button" data-i18n="clearTaskFilter"></button></div>
 </form><div id="task-list"></div><div id="task-pagination" class="hidden"><p id="task-page-status" class="subtle" role="status"></p><div class="task-page-actions"><button id="tasks-first" type="button" data-i18n="tasksFirst"></button><button id="tasks-previous" type="button" data-i18n="previous"></button><button id="tasks-next" type="button" data-i18n="tasksNext"></button></div></div></section><section class="panel detail-panel"><div id="task-detail"></div></section></div><section id="invalid-configs" class="panel hidden"></section></section>
 <section id="adapters-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="adapters"></h2></div><p class="subtle" data-i18n="adapterHelp"></p><div id="adapter-list" class="adapter-grid"></div></section>
-<section id="nodes-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="nodes"></h2><button id="nodes-reload" type="button" data-i18n="nodesReload"></button></div><p class="subtle" data-i18n="nodesHelp"></p><p id="nodes-state" class="callout" role="status"></p><p id="nodes-error" class="error" role="alert"></p><div id="nodes-list" class="node-grid"></div><button id="nodes-next" type="button" class="hidden" data-i18n="nodesNext"></button></section>
-<footer><span id="last-refresh"></span></footer></main>
-<dialog id="login-dialog" aria-labelledby="login-title" aria-describedby="login-help">
-  <form id="login-form">
-    <div class="brand login-brand" aria-hidden="true">
-      <img class="brand-day" src="/brand/wordmark.svg" width="304" height="64" alt="">
-      <img class="brand-night" src="/brand/wordmark-light.svg" width="304" height="64" alt="">
+<section id="nodes-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="nodes"></h2><button id="nodes-reload" type="button" data-i18n="nodesReload"></button></div><p class="subtle" data-i18n="nodesHelp"></p><p id="nodes-state" class="callout" role="status"></p><p id="nodes-error" class="error" role="alert"></p>
+  <section id="voters-panel" class="hidden">
+    <h3 data-i18n="votersTitle"></h3>
+    <ul id="voters-list"></ul>
+    <p id="voters-status" class="callout" role="status"></p>
+    <p id="voters-progress" class="subtle"></p>
+    <p id="voters-retired" class="subtle"></p>
+    <p id="voters-error" class="error" role="alert"></p>
+    <details>
+      <summary data-i18n="votersJoin"></summary>
+      <form id="voters-form">
+        <label><span data-i18n="votersNodeId"></span><input id="voters-node" required maxlength="64" autocomplete="off"></label>
+        <label><span data-i18n="votersAddress"></span><input id="voters-address" required maxlength="260" autocomplete="off"></label>
+        <label><span data-i18n="votersCertificate"></span><input id="voters-certificate" required minlength="64" maxlength="64" autocomplete="off"></label>
+        <label><span data-i18n="votersPairingCode"></span><input id="voters-code" type="password" required minlength="43" maxlength="43" autocomplete="one-time-code"></label>
+        <button id="voters-submit" type="submit" class="primary" data-i18n="votersJoin"></button>
+      </form>
+    </details>
+  </section>
+  <details id="node-recovery" class="hidden">
+    <summary data-i18n="nodeRecoveryTitle"></summary>
+    <p id="node-recovery-owner" class="callout" role="status"></p>
+    <p data-i18n="nodeRecoveryVolumeHelp" class="subtle"></p>
+    <p data-i18n="nodeRecoveryHandoffHelp" class="subtle"></p>
+    <div class="form-grid">
+      <label><span data-i18n="nodeRecoveryId"></span><input id="node-recovery-id" list="node-recovery-live" autocomplete="off" maxlength="64"></label>
+      <datalist id="node-recovery-live"></datalist>
+      <label><span data-i18n="nodeRecoveryKey"></span><input id="node-recovery-key" type="password" autocomplete="off" maxlength="44"></label>
+      <label><span data-i18n="nodeRecoveryArchive"></span><input id="node-recovery-file" type="file" accept=".json,application/json"></label>
     </div>
-    <h2 id="login-title" data-i18n="loginTitle"></h2>
-    <p id="login-help" class="subtle" data-i18n="loginHelp"></p>
-    <label><span data-i18n="accessToken"></span><input id="token" type="password" autocomplete="off" required minlength="24" autofocus></label>
-    <p id="login-error" class="error" role="alert"></p>
-    <button class="primary" type="submit" data-i18n="connect"></button>
-    <a id="login-oidc" class="hidden" href="/auth/oidc/start" data-i18n="loginOidc"></a>
+    <div class="task-page-actions">
+      <button id="node-recovery-export" type="button" data-i18n="nodeRecoveryExport"></button>
+      <button id="node-recovery-preview" type="button" data-i18n="nodeRecoveryPreview"></button>
+    </div>
+    <p id="node-recovery-status" class="subtle" role="status"></p>
+    <dl id="node-recovery-summary"></dl>
+    <p id="node-recovery-error" class="error" role="alert"></p>
+  </details>
+  <details id="cluster-task-catalog" class="hidden">
+    <summary data-i18n="ratisTaskCatalog"></summary>
+    <p id="cluster-task-error" class="error" role="alert"></p>
+    <ul id="cluster-task-list"></ul>
+    <button id="cluster-task-refresh" type="button" data-i18n="ratisTaskReload"></button>
+    <button id="cluster-task-next" type="button" class="hidden" data-i18n="tasksNext"></button>
+  </details>
+  <div id="nodes-list" class="node-grid"></div><button id="nodes-next" type="button" class="hidden" data-i18n="nodesNext"></button>
+</section>
+<footer><span id="last-refresh"></span></footer></main>
+<dialog id="node-settings-dialog" aria-labelledby="node-settings-title" class="managed-dialog"><div class="dialog-frame">
+  <div class="dialog-heading">
+    <h2 id="node-settings-title"></h2>
+    <button id="node-settings-close" class="quiet" type="button" data-i18n="close"></button>
+  </div><div class="dialog-content">
+  <p data-i18n="nodeSettingsHelp" class="subtle"></p>
+  <p id="node-settings-phase" class="callout" role="status"></p>
+  <form id="node-settings-form">
+    <div class="form-grid" id="node-settings-fields"></div>
+    <p id="node-settings-error" class="error" role="alert"></p>
+    <p id="node-settings-preview" role="status"></p>
+
   </form>
+  <details id="node-deployment">
+    <summary data-i18n="nodeDeploymentTitle"></summary>
+    <p data-i18n="nodeDeploymentHelp" class="subtle"></p>
+    <p id="node-deployment-state" class="callout" role="status"></p>
+    <form id="node-deployment-form">
+      <label><span data-i18n="nodeDeploymentFile"></span><input id="node-deployment-file" type="file" accept=".yml,.yaml,.json"></label>
+      <div class="detail-actions">
+        <button id="node-deployment-preview" type="button" data-i18n="nodeSettingsValidate"></button>
+        <button id="node-deployment-publish" type="submit" class="primary" data-i18n="nodeSettingsPublish" disabled></button>
+      </div>
+      <p id="node-deployment-review" role="status"></p>
+      <p id="node-deployment-error" class="error" role="alert"></p>
+    </form>
+  </details>
+  <details id="node-credentials">
+    <summary data-i18n="nodeCredentialsTitle"></summary>
+    <p data-i18n="nodeCredentialsHelp" class="subtle"></p>
+    <dl id="node-credentials-active"></dl>
+    <form id="node-credentials-form">
+      <div class="form-grid">
+        <label><span data-i18n="nodeCredentialsKey"></span><input id="node-credentials-command" type="password" maxlength="44" autocomplete="off"></label>
+        <label><span data-i18n="nodeCredentialsHost"></span><input id="node-credentials-host" maxlength="253" autocomplete="off"></label>
+        <label><span data-i18n="nodeCredentialsCertificate"></span><input id="node-credentials-certificate" type="file" accept=".pem,.crt"></label>
+        <label><span data-i18n="nodeCredentialsCa"></span><input id="node-credentials-ca" type="file" accept=".pem,.crt"></label>
+        <label><span data-i18n="nodeCredentialsPrivate"></span><input id="node-credentials-private" type="file" accept=".pem,.key"></label>
+      </div>
+      <button id="node-credentials-check" type="submit" data-i18n="nodeSettingsValidate" disabled></button>
+      <dl id="node-credentials-result" role="status"></dl>
+      <p id="node-credentials-error" class="error" role="alert"></p>
+    </form>
+  </details>
+</div><div class="dialog-actions dialog-footer">
+      <button id="node-settings-reload" type="button" data-i18n="nodesReload"></button>
+      <button id="node-settings-check" type="button" data-i18n="nodeSettingsValidate" disabled></button>
+      <button id="node-settings-publish" form="node-settings-form" class="primary" type="submit" data-i18n="nodeSettingsPublish" disabled></button>
+    </div></div></dialog>
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <div class="brand login-brand" aria-hidden="true">
+    <img class="brand-day" src="/brand/wordmark.svg" width="304" height="64" alt="">
+    <img class="brand-night" src="/brand/wordmark-light.svg" width="304" height="64" alt="">
+  </div>
+  <h2 id="login-title" data-i18n="loginTitle"></h2>
+  <form id="login-form" aria-describedby="login-help">
+    <p id="login-help" class="subtle" data-i18n="loginHelp"></p>
+    <label><span data-i18n="accessToken"></span><input id="token" type="password" autocomplete="off" required minlength="24"></label>
+    <button class="primary" type="submit" data-i18n="connect"></button>
+  </form>
+  <form id="login-password-form" class="hidden">
+    <label><span data-i18n="loginAccountId"></span><input id="login-account" autocomplete="username" maxlength="64" required></label>
+    <label><span data-i18n="password"></span><input id="login-password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+    <button class="primary" type="submit" data-i18n="connect"></button>
+  </form>
+  <form id="login-claim-form" class="hidden">
+    <p class="subtle" data-i18n="loginClaimHelp"></p>
+    <label><span data-i18n="loginSetupCode"></span><input id="login-claim-code" type="password" autocomplete="off" maxlength="43" required></label>
+    <label><span data-i18n="loginAccountId"></span><input id="login-claim-id" autocomplete="username" maxlength="64" required></label>
+    <label><span data-i18n="loginNewPassword"></span><input id="login-claim-password" type="password" autocomplete="new-password" minlength="15" maxlength="1024" required></label>
+    <button class="primary" type="submit" data-i18n="loginClaim"></button>
+  </form>
+  <p id="login-error" class="error" role="alert"></p>
+  <button id="login-method-toggle" type="button" class="quiet hidden"></button>
+  <a id="login-oidc" class="hidden" href="/auth/oidc/start" data-i18n="loginOidc"></a>
 </dialog>
-<dialog id="create-dialog"><form id="create-form" novalidate><div class="dialog-heading"><div><h2 data-i18n="createTitle"></h2></div><button type="button" id="close-create" class="quiet" aria-label="Close">×</button></div><div class="steps"><span id="step-label-0"></span><span id="step-label-1"></span><span id="step-label-2"></span></div>
-<section class="form-step" id="step-0"><label id="create-owner-row" class="hidden"><span data-i18n="ownerNode"></span><input id="create-owner" name="ownerNodeId" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><label id="create-placement-row" class="placement-option hidden"><input id="create-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><label><span data-i18n="runtime"></span><select name="formatVersion"><option value="3">V3 · Multi-database / fan-out</option><option value="2">V2 · Legacy single target</option></select></label><label class="v3-field"><span data-i18n="sourceEngine"></span><select name="sourceType"><option value="MYSQL">MySQL</option><option value="POSTGRESQL">PostgreSQL</option><option value="ORACLE">Oracle</option></select></label><div class="form-grid"><label><span data-i18n="taskId"></span><input name="jobId" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="sales-migration"></label><label><span data-i18n="sourceCluster"></span><input name="clusterId" required maxlength="128" placeholder="sales-source"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceHost"></span><input name="sourceHost" required value="127.0.0.1"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceExpectedVersion"></span><input name="sourceExpectedVersion" pattern="[1-9][0-9]{0,2}[.](0|[1-9][0-9]{0,2})([.](0|[1-9][0-9]{0,3}))?" placeholder="8.4"></label><label data-wizard-source="MYSQL"><span data-i18n="port"></span><input name="sourcePort" type="number" required min="1" max="65535" value="3306"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceDatabase"></span><input name="sourceDatabase" required placeholder="business"></label><label data-wizard-source="MYSQL"><span data-i18n="replicationId"></span><input name="serverId" type="number" required min="1" max="4294967295" value="910001"></label><label data-wizard-source="MYSQL"><span data-i18n="username"></span><input name="sourceUsername" required autocomplete="off"></label><label data-wizard-source="MYSQL"><span data-i18n="password"></span><input name="sourcePassword" type="password" autocomplete="new-password"></label></div><div class="form-grid hidden" data-wizard-source="POSTGRESQL">
+<dialog id="create-dialog" aria-labelledby="create-title" class="managed-dialog"><form class="dialog-frame" id="create-form" novalidate><div class="dialog-heading"><h2 id="create-title" data-i18n="createTitle"></h2><button type="button" id="close-create" class="quiet" aria-label="Close">×</button></div><div id="create-dialog-body" class="dialog-content"><div class="steps"><span id="step-label-0"></span><span id="step-label-1"></span><span id="step-label-2"></span></div>
+<section class="form-step" id="step-0"><label id="create-owner-row" class="hidden"><span data-i18n="ownerNode"></span><input id="create-owner" name="ownerNodeId" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><label id="create-placement-row" class="placement-option hidden"><input id="create-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><label class="v3-field"><span data-i18n="sourceEngine"></span><select name="sourceType"><option value="MYSQL">MySQL</option><option value="POSTGRESQL">PostgreSQL</option><option value="ORACLE">Oracle</option><option value="SQLSERVER">SQL Server</option></select></label><div class="form-grid"><label><span data-i18n="taskId"></span><input name="jobId" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="sales-migration"></label><label><span data-i18n="sourceCluster"></span><input name="clusterId" required maxlength="128" placeholder="sales-source"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceHost"></span><input name="sourceHost" required value="127.0.0.1"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceExpectedVersion"></span><input name="sourceExpectedVersion" pattern="[1-9][0-9]{0,2}[.](0|[1-9][0-9]{0,2})([.](0|[1-9][0-9]{0,3}))?" placeholder="8.4"></label><label data-wizard-source="MYSQL"><span data-i18n="port"></span><input name="sourcePort" type="number" required min="1" max="65535" value="3306"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceDatabase"></span><input name="sourceDatabase" required placeholder="business"></label><label data-wizard-source="MYSQL"><span data-i18n="replicationId"></span><input name="serverId" type="number" required min="1" max="4294967295" value="910001"></label><label data-wizard-source="MYSQL"><span data-i18n="username"></span><input name="sourceUsername" required autocomplete="off"></label><label data-wizard-source="MYSQL"><span data-i18n="password"></span><input name="sourcePassword" type="password" autocomplete="new-password"></label></div><div class="form-grid hidden" data-wizard-source="POSTGRESQL">
 <label><span data-i18n="sourceJdbc"></span><input name="pgUrl" required disabled placeholder="jdbc:postgresql://source:5432/business"></label>
 <label><span data-i18n="pgDatabase"></span><input name="pgDatabase" required disabled placeholder="business"></label>
 <label><span data-i18n="pgSchemas"></span><input name="pgSchemas" required disabled placeholder="sales, billing"></label>
@@ -92,7 +203,7 @@
 <div class="hidden" data-wizard-source="ORACLE">
 <div class="form-grid">
 <label><span data-i18n="oraclePdb"></span><input name="oraclePdb" required disabled pattern="[A-Z][A-Z0-9_]{0,127}" placeholder="FREEPDB1"></label>
-<label><span data-i18n="sourceExpectedVersion"></span><input name="oracleVersion" disabled pattern="23[.]26([.][0-9]+[.][0-9]+[.][0-9]+)?" placeholder="23.26"></label>
+<label><span data-i18n="sourceExpectedVersion"></span><input name="oracleVersion" disabled pattern="(?:(?:19|21)(?:[.][0-9]+){4}|23[.]26(?:[.][0-9]+){3}|19|21|23[.]26)" placeholder="23.26"></label>
 </div>
 <fieldset><legend data-i18n="oracleRootService"></legend><div class="form-grid">
 <label><span data-i18n="sourceJdbc"></span><input name="oracleRootUrl" required disabled placeholder="jdbc:oracle:thin:@//source:1521/FREE"></label>
@@ -107,24 +218,69 @@
 <label><span data-i18n="oracleTables"></span><textarea name="oracleTables" required disabled rows="3" placeholder="APP.ORDERS&#10;APP.ORDER_ITEMS"></textarea></label>
 <label><input type="checkbox" name="oracleVirtualNumeric" disabled> <span data-i18n="oracleVirtualNumeric"></span></label>
 </div>
-<p class="subtle" id="source-requirements" data-i18n="sourceRequirements"></p></section>
-<section class="form-step hidden" id="step-1"><p class="subtle" data-i18n="targetHelp"></p><label class="v3-field"><span data-i18n="targetId"></span><input name="targetId" required value="target-1" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}"></label><label><span data-i18n="targetType"></span><select name="targetType"><option value="GAUSS">openGauss / GaussDB</option><option value="POSTGRESQL">PostgreSQL</option><option value="MYSQL">MySQL</option><option value="OCEANBASE">OceanBase (MySQL)</option><option value="GBASE_8C">GBase 8c (PG)</option><option value="GBASE_8S">GBase 8s (SQLI)</option><option value="KINGBASE">KingbaseES (PG)</option><option value="DM">DM8 / 达梦</option><option value="RABBITMQ">RabbitMQ</option><option value="NATS_JETSTREAM">NATS JetStream</option><option value="KAFKA">Kafka</option><option value="REDIS_STREAMS">Redis Streams</option><option value="PULSAR">Pulsar</option><option value="ROCKETMQ">RocketMQ</option><option value="ACTIVEMQ_CLASSIC">ActiveMQ Classic</option><option value="ACTIVEMQ_ARTEMIS">Artemis</option><option value="CLICKHOUSE">ClickHouse</option><option value="DORIS">Apache Doris</option><option value="HIVE">Apache Hive</option></select></label><label><span data-i18n="jdbcUrl"></span><input name="targetUrl" required value="jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&amp;connectTimeout=10&amp;socketTimeout=30"></label><div class="form-grid"><label><span data-i18n="targetSchema"></span><span id="primary-map-source" class="subtle"></span><input name="targetSchema" required placeholder="business"></label><label><span data-i18n="metadataSchema"></span><input name="metadataSchema" required value="sync_meta"></label><label><span data-i18n="username"></span><input name="targetUsername" required autocomplete="off"></label><label><span data-i18n="password"></span><input name="targetPassword" type="password" autocomplete="new-password"></label></div><div id="primary-messaging" class="messaging-settings hidden"></div><div id="first-extra-mappings" class="form-grid v3-field"></div><div id="extra-targets" class="v3-field"></div><button type="button" id="add-target" class="quiet v3-field" data-i18n="addTarget"></button><section class="v3-field journal-settings"><h3 data-i18n="journal"></h3><label><span data-i18n="journalMode"></span><select name="journalMode"><option value="LOCAL" data-i18n="journalLocal"></option><option value="EXTERNAL" data-i18n="journalExternal"></option></select></label><p class="subtle" data-i18n="journalHelp"></p><label><span data-i18n="journalQuota"></span><input name="journalMaxMiB" type="number" min="16" max="1073741824" value="1024" required></label><div id="external-journal" class="hidden"><label><span data-i18n="targetType"></span><select name="journalProduct"><option value="POSTGRESQL">PostgreSQL</option><option value="GAUSS">openGauss / GaussDB</option><option value="MYSQL">MySQL</option></select></label><label>JDBC URL<input name="journalUrl" placeholder="jdbc:postgresql://journal:5432/rivomesh" required disabled></label><div class="form-grid"><label><span data-i18n="username"></span><input name="journalUsername" required disabled autocomplete="off"></label><label><span data-i18n="password"></span><input name="journalPassword" type="password" disabled autocomplete="new-password"></label><label><span data-i18n="metadataSchema"></span><input name="journalNamespace" value="rivomesh_journal" required disabled></label></div></div></section><p class="subtle" data-i18n="passwordHelp"></p></section>
-<section class="form-step hidden" id="step-2"><p class="subtle" data-i18n="planHelp"></p><pre id="plan-preview"></pre><div class="callout" data-i18n="currentLimit"></div></section><p id="create-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" id="previous-step" class="quiet" data-i18n="previous"></button><button type="button" id="next-step" class="primary" data-i18n="next"></button><button type="submit" id="save-task" class="primary hidden" data-i18n="saveTask"></button></div></form></dialog>
+<div class="hidden form-grid" data-wizard-source="SQLSERVER">
+<label><span data-i18n="sourceJdbc"></span><input name="sqlServerUrl" required disabled placeholder="jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true"></label>
+<label><span data-i18n="pgDatabase"></span><input name="sqlServerDatabase" required disabled placeholder="sales"></label>
+<label><span data-i18n="sourceExpectedVersion"></span><input name="sqlServerVersion" disabled pattern="(14|15|16|17)([.][0-9]+){0,3}" placeholder="16"></label>
+<label><span data-i18n="username"></span><input name="sqlServerUsername" required disabled autocomplete="off"></label>
+<label><span data-i18n="password"></span><input name="sqlServerPassword" type="password" disabled autocomplete="new-password"></label>
+<label><span data-i18n="sqlServerTables"></span><textarea name="sqlServerTables" required disabled rows="3" placeholder="dbo.orders&#10;dbo.order_items"></textarea></label>
+<label><span data-i18n="sqlServerFence"></span><input name="sqlServerFence" required disabled value="dbo.rivomesh_cdc_fence"></label>
+</div>
+<p class="subtle" id="source-requirements" data-i18n="mysqlSourceRequirements"></p></section>
+<section class="form-step hidden" id="step-1"><p class="subtle" data-i18n="targetHelp"></p><label class="v3-field"><span data-i18n="targetId"></span><input name="targetId" required value="target-1" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}"></label><label><span data-i18n="targetType"></span><select name="targetType"><option value="ORACLE">Oracle</option><option value="SQLSERVER">SQL Server</option><option value="GAUSS" selected>openGauss / GaussDB</option><option value="POSTGRESQL">PostgreSQL</option><option value="MYSQL">MySQL</option><option value="OCEANBASE">OceanBase (MySQL)</option><option value="GBASE_8A">GBase 8a (MPP)</option><option value="GBASE_8C">GBase 8c (PG)</option><option value="GBASE_8S">GBase 8s (SQLI)</option><option value="KINGBASE">KingbaseES (PG)</option><option value="DM">DM8 / 达梦</option><option value="RABBITMQ">RabbitMQ</option><option value="NATS_JETSTREAM">NATS JetStream</option><option value="KAFKA">Kafka</option><option value="REDIS_STREAMS">Redis Streams</option><option value="PULSAR">Pulsar</option><option value="ROCKETMQ">RocketMQ</option><option value="ACTIVEMQ_CLASSIC">ActiveMQ Classic</option><option value="ACTIVEMQ_ARTEMIS">Artemis</option><option value="CLICKHOUSE">ClickHouse</option><option value="DORIS">Apache Doris</option><option value="HIVE">Apache Hive</option></select></label><label><span data-i18n="jdbcUrl"></span><input name="targetUrl" required value="jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&amp;connectTimeout=10&amp;socketTimeout=30"></label><div class="form-grid"><label><span data-i18n="targetSchema"></span><span id="primary-map-source" class="subtle"></span><input name="targetSchema" required placeholder="business"></label><label><span data-i18n="metadataSchema"></span><input name="metadataSchema" required value="sync_meta"></label><label><span data-i18n="uniqueIndexPolicy"></span><select name="uniquePolicy"><option value="DOWNGRADE_BUSINESS" data-i18n="uniquePolicy_DOWNGRADE_BUSINESS"></option><option value="PRESERVE" data-i18n="uniquePolicy_PRESERVE"></option></select></label><label><span data-i18n="username"></span><input name="targetUsername" required autocomplete="off"></label><label><span data-i18n="password"></span><input name="targetPassword" type="password" autocomplete="new-password"></label></div><div id="primary-messaging" class="messaging-settings hidden"></div><div id="first-extra-mappings" class="form-grid v3-field"></div><div id="extra-targets" class="v3-field"></div><button type="button" id="add-target" class="quiet v3-field" data-i18n="addTarget"></button><section class="v3-field journal-settings"><h3 data-i18n="journal"></h3><label><span data-i18n="journalMode"></span><select name="journalMode"><option value="LOCAL" data-i18n="journalLocal"></option><option value="EXTERNAL" data-i18n="journalExternal"></option></select></label><p class="subtle" data-i18n="journalHelp"></p><label><span data-i18n="journalQuota"></span><input name="journalMaxMiB" type="number" min="16" max="1073741824" value="1024" required></label><div id="external-journal" class="hidden"><label><span data-i18n="targetType"></span><select name="journalProduct"><option value="POSTGRESQL">PostgreSQL</option><option value="GAUSS">openGauss / GaussDB</option><option value="MYSQL">MySQL</option></select></label><label>JDBC URL<input name="journalUrl" placeholder="jdbc:postgresql://journal:5432/rivomesh" required disabled></label><div class="form-grid"><label><span data-i18n="username"></span><input name="journalUsername" required disabled autocomplete="off"></label><label><span data-i18n="password"></span><input name="journalPassword" type="password" disabled autocomplete="new-password"></label><label><span data-i18n="journalNamespaceLabel"></span><input name="journalNamespace" value="rivomesh_journal" required disabled></label></div></div></section><p class="subtle" data-i18n="passwordHelp"></p></section>
+<section class="form-step hidden" id="step-2"><p class="subtle" data-i18n="planHelp"></p><pre id="plan-preview"></pre><div class="callout" data-i18n="currentLimit"></div></section><p id="create-error" class="error" role="alert"></p></div><div class="dialog-actions dialog-footer"><button type="button" id="previous-step" class="quiet" data-i18n="previous"></button><button type="button" id="next-step" class="primary" data-i18n="next"></button><button type="submit" id="save-task" class="primary hidden" data-i18n="saveTask"></button></div></form></dialog>
 
-<dialog id="configuration-dialog"><form id="configuration-form">
-<div class="dialog-heading"><div><span class="eyebrow">CONFIGURATION REVISIONS</span><h2 id="configuration-title"></h2></div><button type="button" id="configuration-close" class="quiet" aria-label="Close configuration">×</button></div>
+<dialog id="configuration-dialog" aria-labelledby="configuration-title" class="managed-dialog"><form id="configuration-form" class="dialog-frame">
+<div class="dialog-heading"><div><span class="eyebrow">CONFIGURATION REVISIONS</span><h2 id="configuration-title"></h2></div><button type="button" id="configuration-close" class="quiet" aria-label="Close configuration">×</button></div><div class="dialog-content">
 <p class="subtle" data-config-i18n="configurationHelp"></p><p id="configuration-state" class="callout"></p><fieldset id="configuration-controls">
-<div id="configuration-fields" class="form-grid"></div><details id="configuration-advanced"><summary data-config-i18n="advancedConfiguration"></summary><p class="subtle" data-config-i18n="advancedConfigurationHelp"></p><textarea id="configuration-document" rows="16" spellcheck="false" aria-label="Configuration JSON"></textarea></details>
+<div id="configuration-fields" class="form-grid"></div><details id="configuration-advanced"><summary data-config-i18n="advancedConfiguration"></summary><p class="subtle" data-config-i18n="advancedConfigurationHelp"></p><textarea id="configuration-document" rows="16" spellcheck="false" aria-label="Configuration JSON"></textarea>
+<label><span data-config-i18n="configurationImportFile"></span><input id="configuration-import-file" type="file" accept=".yml,.yaml,.json"></label>
+<button type="button" id="configuration-import-preview" data-config-i18n="configurationImportPreview"></button></details>
+<div class="detail-actions"><button type="button" id="configuration-export" data-config-i18n="configurationExport"></button></div>
+<p class="subtle" data-config-i18n="configurationExportHelp"></p>
+<details id="configuration-backup">
+ <summary data-config-i18n="configurationBackup"></summary>
+ <p class="subtle" data-config-i18n="configurationBackupHelp"></p>
+ <label><span data-config-i18n="configurationBackupKey"></span><input type="password" id="configuration-backup-key" maxlength="44" autocomplete="new-password"></label>
+ <label><span data-config-i18n="configurationBackupFile"></span><input type="file" id="configuration-backup-file" accept=".json,application/json"></label>
+ <div class="detail-actions">
+  <button type="button" id="configuration-backup-export" data-config-i18n="configurationBackupExport"></button>
+  <button type="button" id="configuration-backup-check" data-config-i18n="configurationBackupCheck"></button>
+ </div>
+</details>
 <p id="configuration-error" class="error" role="alert"></p><div id="configuration-preview" class="callout hidden" role="status"></div>
-<div class="detail-actions"><button type="button" id="configuration-reload" class="quiet" data-config-i18n="reloadConfiguration"></button><button type="button" id="configuration-check" data-config-i18n="previewConfiguration"></button><button type="submit" id="configuration-save" class="primary" disabled data-config-i18n="saveConfiguration"></button></div>
+
 <h3 data-config-i18n="configurationHistory"></h3><div id="configuration-history"></div><button type="button" id="configuration-more" class="quiet hidden" data-config-i18n="moreVersions"></button></fieldset>
-</form></dialog>
-<dialog id="audit-dialog"><div class="dialog-heading"><div><span class="eyebrow">SECURITY EVENTS</span><h2 data-audit-i18n="auditTitle"></h2></div><button type="button" id="audit-close" class="quiet" aria-label="Close audit">×</button></div><p class="subtle" data-audit-i18n="auditHelp"></p><p id="audit-window" class="callout"></p><p id="audit-error" class="error" role="alert"></p><div class="detail-actions"><button id="audit-reload" type="button" data-audit-i18n="auditReload"></button><button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button><button id="audit-next" type="button" data-audit-i18n="auditNext" disabled></button></div><div id="audit-events" class="audit-events"></div><details><summary data-audit-i18n="auditProof"></summary><pre id="audit-proof"></pre></details></dialog>
-<dialog id="accounts-dialog">
-<div class="dialog-heading"><div><span class="eyebrow">IDENTITY DIRECTORY</span><h2 data-accounts-i18n="accountsTitle"></h2></div><button type="button" id="accounts-close" class="quiet" aria-label="Close accounts">×</button></div>
+</div><div class="dialog-actions dialog-footer"><button type="button" id="configuration-reload" class="quiet" data-config-i18n="reloadConfiguration"></button><button type="button" id="configuration-check" data-config-i18n="previewConfiguration"></button><button type="submit" id="configuration-save" class="primary" disabled data-config-i18n="saveConfiguration"></button></div></form></dialog>
+<dialog id="audit-dialog" aria-labelledby="audit-title" class="managed-dialog"><div class="dialog-frame"><div class="dialog-heading"><div><span class="eyebrow">SECURITY EVENTS</span><h2 id="audit-title" data-audit-i18n="auditTitle"></h2></div><button type="button" id="audit-close" class="quiet" aria-label="Close audit">×</button></div><div class="dialog-content"><p class="subtle" data-audit-i18n="auditHelp"></p><label id="audit-scope-row" class="hidden"><span data-audit-i18n="auditScope"></span><select id="audit-scope"><option value="cluster" data-audit-i18n="auditCluster"></option><option value="local" data-audit-i18n="auditLocal"></option></select></label><p id="audit-window" class="callout"></p><p id="audit-error" class="error" role="alert"></p><div id="audit-events" class="audit-events"></div><details><summary data-audit-i18n="auditProof"></summary><pre id="audit-proof"></pre></details></div><div class="dialog-actions dialog-footer"><button id="audit-reload" type="button" data-audit-i18n="auditReload"></button><button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button><button id="audit-next" type="button" data-audit-i18n="auditNext" disabled></button></div></div></dialog>
+<dialog id="accounts-dialog" aria-labelledby="accounts-title" class="managed-dialog"><div class="dialog-frame">
+<div class="dialog-heading"><div><span class="eyebrow">IDENTITY DIRECTORY</span><h2 id="accounts-title" data-accounts-i18n="accountsTitle"></h2></div><button type="button" id="accounts-close" class="quiet" aria-label="Close accounts">×</button></div><div class="dialog-content">
 <p class="subtle" data-accounts-i18n="accountsHelp"></p><p id="accounts-mode" class="callout"></p>
 <div class="detail-actions"><button id="accounts-reload" type="button" data-accounts-i18n="accountsReload"></button><button id="accounts-new" type="button" data-accounts-i18n="accountsNew"></button></div>
 <section id="accounts-activation" class="hidden"><label><input id="accounts-activation-ack" type="checkbox"><span data-accounts-i18n="accountsActivateAck"></span></label><button id="accounts-activate" type="button" data-accounts-i18n="accountsActivate"></button></section>
+<details id="accounts-oidc" class="hidden">
+ <summary data-accounts-i18n="oidcSettings"></summary>
+ <p id="accounts-oidc-status" class="callout" role="status"></p>
+ <p id="accounts-oidc-routes" class="subtle"></p>
+ <form id="accounts-oidc-form">
+  <fieldset id="accounts-oidc-fields">
+   <label><input name="enabled" type="checkbox"><span data-accounts-i18n="oidcEnabled"></span></label>
+   <div id="accounts-oidc-provider" class="form-grid">
+    <label><span data-accounts-i18n="accountExternalIssuer"></span><input name="issuer" type="url" required></label>
+    <label><span data-accounts-i18n="oidcAuthorizationEndpoint"></span><input name="authorizationEndpoint" type="url" required></label>
+    <label><span data-accounts-i18n="oidcTokenEndpoint"></span><input name="tokenEndpoint" type="url" required></label>
+    <label><span data-accounts-i18n="oidcClient"></span><input name="clientId" required maxlength="128"></label>
+    <label><span data-accounts-i18n="oidcClientSecret"></span><input name="clientSecret" type="password" maxlength="2048" autocomplete="new-password"></label>
+    <label><span data-accounts-i18n="oidcSigningId"></span><input name="keyId" required maxlength="128"></label>
+    <label><span data-accounts-i18n="oidcSigningKey"></span><textarea name="rsaPublicKey" required maxlength="1024"></textarea></label>
+    <label><input name="backChannelLogout" type="checkbox"><span data-accounts-i18n="oidcBackChannelLogout"></span></label>
+   </div>
+   <button type="submit" data-accounts-i18n="oidcApply"></button>
+  </fieldset>
+ </form>
+ <p id="accounts-oidc-error" class="error" role="alert"></p>
+</details>
 <div id="accounts-list"></div><p id="accounts-error" class="error" role="alert"></p>
 <form id="account-form" class="hidden" novalidate><fieldset id="account-fields">
 <h3 id="account-edit-title"></h3><div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountRole"></span><select id="account-role"><option value="VIEWER">VIEWER</option><option value="OPERATOR">OPERATOR</option><option value="ADMIN">ADMIN</option></select></label></div>
@@ -132,6 +288,9 @@
 <section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options" class="account-grants"></div><label id="account-extra-label"><span data-accounts-i18n="accountExtraTasks"></span><textarea id="account-extra-tasks" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
 <section id="account-node-grants" class="hidden"><label><span data-accounts-i18n="accountNodeScope"></span><select id="account-node-scope"><option value="SELECTED" data-accounts-i18n="accountSelectedNodes"></option><option value="ALL" data-accounts-i18n="accountAllNodes"></option></select></label><label id="account-node-list-label"><span data-accounts-i18n="accountNodeIds"></span><textarea id="account-node-ids" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountNodeHelp"></p></section>
 <section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096"></label><div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
+<section id="account-password-section" class="hidden">
+<label><span data-accounts-i18n="accountNewPassword"></span><input id="account-password" type="password" minlength="15" maxlength="1024" autocomplete="new-password"></label>
+</section>
 <section id="account-external-bind" class="hidden">
 <label><span data-accounts-i18n="accountExternalIssuer"></span><input id="account-external-issuer" readonly></label>
 <label><span data-accounts-i18n="accountExternalSubject"></span><input id="account-external-subject" type="password" autocomplete="off" maxlength="255" aria-describedby="account-external-bind-help"></label>
@@ -139,5 +298,5 @@
 </section>
 <p id="account-external-revoke" class="callout hidden" data-accounts-i18n="accountExternalRevokeHelp"></p>
 <p id="account-delete-help" class="callout hidden" data-accounts-i18n="accountDeleteHelp"></p><pre id="account-preview"></pre><p id="account-error" class="error" role="alert"></p><div class="detail-actions"><button id="account-cancel" type="button" data-accounts-i18n="accountCancel"></button><button id="account-save" type="submit" class="primary" data-accounts-i18n="accountSave"></button></div>
-</fieldset></form></dialog>
+</fieldset></form></div></div></dialog>
 </body></html>

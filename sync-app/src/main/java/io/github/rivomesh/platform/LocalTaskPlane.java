@@ -41,6 +41,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case LIST:return tasks.list(actor);
             case VIEW:return tasks.view(r.taskId);
             case DESTINATION_RECEIPT:return tasks.reviewDestinationReceipt(r,actor);
+            case CONFIG_BACKUP:return tasks.backupConfiguration(r.taskId,r.revision,r.backupKey,actor);
             case RECOVERY_RECEIPT:case KAFKA_NOTICE_PLAN:case KAFKA_NOTICE_APPROVAL:case KAFKA_NOTICE_PREFLIGHT:case KAFKA_NOTICE_DISPATCH:case KAFKA_PHYSICAL_RECEIPT:
                 throw new TaskService.Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
             case HANDOFF_ASSESS:case HANDOFF_LATEST:case HANDOFF_PROBE:case HANDOFF_FAILURE_HISTORY:
@@ -60,7 +61,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case CAPTURE_RECOVERY:return tasks.captureRecovery(r.taskId,actor);
             case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:return tasks.reviewNativeDdl(r,actor);
             case CAPTURE_EXCLUSIONS:return tasks.captureExclusions(r.taskId,r.cursor,r.limit,actor);
-            case DIAGNOSTICS:return tasks.workerDiagnostics(r.taskId,r.cursor,r.limit,r.subscriptionId,actor);
+            case DIAGNOSTICS:return tasks.workerDiagnostics(r,actor);
             case FAILURE_EVIDENCE_SUMMARY:return tasks.failureEvidence(r.taskId,r.reference,null,0,1,actor);
             case FAILURE_EVIDENCE_EVENTS:return tasks.failureEvidence(r.taskId,r.reference,r.action,Integer.parseInt(r.cursor),r.limit,actor);
             case SKIP_PLAN:return tasks.skipPlan(r.taskId,r.reference,"NATIVE".equals(r.action),actor);

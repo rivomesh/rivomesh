@@ -12,6 +12,8 @@ final class AccountDirectory {
     static final int MAX_USERS=200,MAX_RECEIPTS=500;
     public static final class User {
         public String id,tokenHash,updatedAt;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String passwordVerifier;
         public PlatformConfig.Role role;
         public boolean enabled=true,deleted;
         public List<String> taskIds;
@@ -57,9 +59,26 @@ final class AccountDirectory {
     static AccessControl.Principal authenticate(State s,String header){
         if(header==null||!header.startsWith("Bearer ")||header.length()>4103)return null;
         byte[] requested=hash(header.substring(7)).getBytes(StandardCharsets.US_ASCII);AccessControl.Principal found=null;
-        for(User u:s.users.values())if(MessageDigest.isEqual(u.tokenHash.getBytes(StandardCharsets.US_ASCII),requested)&&u.enabled&&!u.deleted)found=new AccessControl.Principal(u.id,u.role,u.taskIds,s.revision,u.nodeIds);
+        for(User u:s.users.values())if(u.tokenHash!=null&&MessageDigest.isEqual(u.tokenHash.getBytes(StandardCharsets.US_ASCII),requested)&&u.enabled&&!u.deleted)found=new AccessControl.Principal(u.id,u.role,u.taskIds,s.revision,u.nodeIds);
         return found;
     }
+    static State initialPasswordAdmin(String id, String password) {
+        if (!id(id)) throw new IllegalArgumentException("ACCOUNT_ID_INVALID");
+        State state = new State();
+        state.managed = true;
+        state.identity = UUID.randomUUID().toString();
+        state.revision = UUID.randomUUID().toString();
+        state.version = 1;
+        User admin = new User();
+        admin.id = id;
+        admin.role = PlatformConfig.Role.ADMIN;
+        admin.passwordVerifier = PasswordCredential.create(password);
+        admin.updatedAt = Instant.now().toString();
+        state.users.put(id, admin);
+        validate(state);
+        return state;
+    }
+
     static AccessControl.Principal externalPrincipal(State state,ExternalIdentity identity){
         if(!state.managed)return null;
         for(User user:state.users.values()){
@@ -75,13 +94,15 @@ final class AccountDirectory {
         if(state==null||state.formatVersion!=1||!state.managed||state.identity==null||!state.identity.matches("[a-f0-9-]{36}")||state.revision==null||!state.revision.matches("[a-f0-9-]{36}")||state.version<1||state.users==null||state.users.size()>MAX_USERS||state.requests==null||state.requests.size()>MAX_RECEIPTS)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
         Set<String> hashes=new HashSet<>();Set<ExternalIdentity> bindings=new HashSet<>();boolean admin=false;
         for(Map.Entry<String,User> entry:state.users.entrySet()){
-            User u=entry.getValue();if(u==null||!entry.getKey().equals(u.id)||!id(u.id)||u.role==null||u.tokenHash==null||!u.tokenHash.matches("[a-f0-9]{64}")||!hashes.add(u.tokenHash)||u.deleted&&u.enabled)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
+            User u=entry.getValue();if(u==null||!entry.getKey().equals(u.id)||!id(u.id)||u.role==null||u.tokenHash==null&&u.passwordVerifier==null
+                    ||u.tokenHash!=null&&(!u.tokenHash.matches("[a-f0-9]{64}")||!hashes.add(u.tokenHash))
+                    ||u.passwordVerifier!=null&&!PasswordCredential.valid(u.passwordVerifier)||u.deleted&&u.enabled)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
             if(u.externalIdentity!=null&&(u.deleted||!bindings.add(u.externalIdentity)))
                 throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
             scope(u.role,u.taskIds);nodeScope(u.role,u.nodeIds);if(u.enabled&&!u.deleted&&u.role==PlatformConfig.Role.ADMIN)admin=true;
         }
         if(!admin)throw new TaskService.Conflict("ACCOUNT_LAST_ADMIN");
-        for(Map.Entry<String,Receipt> entry:state.requests.entrySet()){Receipt r=entry.getValue();if(!requestId(entry.getKey())||r==null||r.signature==null||!r.signature.matches("[a-f0-9]{64}")||!id(r.actorId)||r.userId!=null&&!id(r.userId)||!Arrays.asList("ACTIVATE","CREATE","UPDATE","TOKEN","DELETE","EXTERNAL_BIND","EXTERNAL_REVOKE").contains(r.action))throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");}
+        for(Map.Entry<String,Receipt> entry:state.requests.entrySet()){Receipt r=entry.getValue();if(!requestId(entry.getKey())||r==null||r.signature==null||!r.signature.matches("[a-f0-9]{64}")||!id(r.actorId)||r.userId!=null&&!id(r.userId)||!Arrays.asList("ACTIVATE","CREATE","UPDATE","TOKEN","PASSWORD","DELETE","EXTERNAL_BIND","EXTERNAL_REVOKE").contains(r.action))throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");}
     }
     private static boolean id(String id){return id!=null&&id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");}
     private static boolean requestId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{8,128}");}
@@ -98,14 +119,20 @@ final class AccountDirectory {
         JsonNode tasks=body.get("taskIds");if(tasks!=null&&!tasks.isNull()){if(!tasks.isArray())throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");u.taskIds=new ArrayList<>();for(JsonNode task:tasks){if(!task.isTextual())throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");u.taskIds.add(task.asText());}scope(u.role,u.taskIds);Collections.sort(u.taskIds);}
         JsonNode nodes=body.get("nodeIds");if(nodes==null){u.nodeIds=u.role==PlatformConfig.Role.ADMIN||previous==null||previous.nodeIds==null?null:new ArrayList<>(previous.nodeIds);}
         else if(!nodes.isNull()){if(!nodes.isArray())throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_INVALID");u.nodeIds=new ArrayList<>();for(JsonNode node:nodes){if(!node.isTextual())throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_INVALID");u.nodeIds.add(node.asText());}nodeScope(u.role,u.nodeIds);Collections.sort(u.nodeIds);}
-        if(previous==null){if(!body.path("token").isTextual())throw new IllegalArgumentException("ACCOUNT_TOKEN_INVALID");u.tokenHash=tokenHash(body.path("token").asText(),true);}else{if(body.has("token"))throw new IllegalArgumentException("ACCOUNT_TOKEN_ROUTE_REQUIRED");u.tokenHash=previous.tokenHash;u.externalIdentity=previous.externalIdentity;}
+        if(previous==null){if(!body.path("token").isTextual())throw new IllegalArgumentException("ACCOUNT_TOKEN_INVALID");u.tokenHash=tokenHash(body.path("token").asText(),true);}else{if(body.has("token"))throw new IllegalArgumentException("ACCOUNT_TOKEN_ROUTE_REQUIRED");u.tokenHash=previous.tokenHash;u.passwordVerifier=previous.passwordVerifier;u.externalIdentity=previous.externalIdentity;}
         u.updatedAt=Instant.now().toString();return u;
     }
     static Change mutate(State current,String action,String pathId,JsonNode body,String request,AccessControl.Principal actor)throws Exception{
+        return mutate(current,action,pathId,body,request,actor,null);
+    }
+    static Change mutate(State current,String action,String pathId,JsonNode body,String request,AccessControl.Principal actor,
+                         java.util.function.UnaryOperator<String> keyedFingerprint)throws Exception{
         if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");current(current,actor);
         if(!requestId(request)||body==null||!body.isObject())throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
-        Set<String> allowed=new HashSet<>(Arrays.asList("expectedRevision"));if(action.equals("CREATE"))allowed.addAll(Arrays.asList("id","role","enabled","taskIds","nodeIds","token"));if(action.equals("UPDATE"))allowed.addAll(Arrays.asList("role","enabled","taskIds","nodeIds"));if(action.equals("TOKEN"))allowed.add("token");if(action.equals("EXTERNAL_BIND"))allowed.addAll(List.of("issuer","subject"));Iterator<String> names=body.fieldNames();while(names.hasNext())if(!allowed.contains(names.next()))throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
-        String signature=hash(actor.id+":"+actor.role+":"+action+":"+pathId+":"+encode(body));Receipt old=current.requests.get(request);
+        Set<String> allowed=new HashSet<>(Arrays.asList("expectedRevision"));if(action.equals("CREATE"))allowed.addAll(Arrays.asList("id","role","enabled","taskIds","nodeIds","token"));if(action.equals("UPDATE"))allowed.addAll(Arrays.asList("role","enabled","taskIds","nodeIds"));if(action.equals("TOKEN"))allowed.add("token");if(action.equals("PASSWORD")&&keyedFingerprint!=null)allowed.add("password");if(action.equals("EXTERNAL_BIND"))allowed.addAll(List.of("issuer","subject"));Iterator<String> names=body.fieldNames();while(names.hasNext())if(!allowed.contains(names.next()))throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
+        String serialized=actor.id+":"+actor.role+":"+action+":"+pathId+":"+encode(body);
+        String signature=keyedFingerprint==null?hash(serialized):keyedFingerprint.apply(serialized);
+        Receipt old=current.requests.get(request);
         if(old!=null){if(!actor.id.equals(old.actorId)||!signature.equals(old.signature))throw new TaskService.Conflict("REQUEST_ID_REUSED");Change result=new Change();result.state=current;result.userId=old.userId;result.replayed=true;return result;}
         if(!body.path("expectedRevision").isTextual()||!Objects.equals(body.path("expectedRevision").asText(),current.revision))throw new TaskService.Conflict("ACCOUNTS_REVISION_CHANGED");
         if(!action.equals("ACTIVATE")&&!current.managed)throw new TaskService.Conflict("ACCOUNT_MANAGEMENT_NOT_ENABLED");
@@ -118,6 +145,10 @@ final class AccountDirectory {
             User previous=next.users.get(subject);if(previous==null)throw new NoSuchElementException("ACCOUNT_NOT_FOUND");if(previous.deleted)throw new TaskService.Conflict("ACCOUNT_DELETED");
             if(action.equals("UPDATE"))next.users.put(subject,user(subject,body,previous));
             else if(action.equals("TOKEN")){if(!body.path("token").isTextual())throw new IllegalArgumentException("ACCOUNT_TOKEN_INVALID");previous.tokenHash=tokenHash(body.path("token").asText(),true);previous.updatedAt=Instant.now().toString();}
+            else if(action.equals("PASSWORD")&&keyedFingerprint!=null){
+                previous.passwordVerifier=PasswordCredential.create(body.path("password").textValue());
+                previous.updatedAt=Instant.now().toString();
+            }
             else if(action.equals("DELETE")){
                 previous.enabled=false;previous.deleted=true;previous.externalIdentity=null;previous.updatedAt=Instant.now().toString();
             }else if(action.equals("EXTERNAL_BIND")){
@@ -130,7 +161,7 @@ final class AccountDirectory {
             }
             else throw new IllegalArgumentException("ACCOUNT_ACTION_INVALID");
         }
-        if(subject!=null){User changed=next.users.get(subject);if(changed!=null)for(User other:next.users.values())if(!other.id.equals(subject)&&other.tokenHash.equals(changed.tokenHash))throw new TaskService.Conflict("ACCOUNT_TOKEN_COLLISION");}
+        if(subject!=null){User changed=next.users.get(subject);if(changed!=null&&changed.tokenHash!=null)for(User other:next.users.values())if(!other.id.equals(subject)&&Objects.equals(other.tokenHash,changed.tokenHash))throw new TaskService.Conflict("ACCOUNT_TOKEN_COLLISION");}
         next.version=current.version+1;next.revision=UUID.randomUUID().toString();Receipt receipt=new Receipt();receipt.actorId=actor.id;receipt.signature=signature;receipt.userId=subject;receipt.action=action;next.requests.put(request,receipt);while(next.requests.size()>MAX_RECEIPTS)next.requests.remove(next.requests.keySet().iterator().next());validate(next);
         AuditStore.Event event=event(next,action,subject,actor);event.clientRequestHash=hash(request);event.operationHash=signature;
         Change result=new Change();result.state=next;result.audit=event;result.userId=subject;return result;

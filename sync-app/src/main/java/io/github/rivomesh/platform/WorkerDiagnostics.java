@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -59,10 +60,19 @@ final class WorkerDiagnostics {
 
     private WorkerDiagnostics(){}
 
-    static void validatePage(String cursor,int limit,String subscription){
+    static Instant validatePage(String cursor,int limit,String subscription,String category,String since){
         if(cursor==null||(!cursor.isEmpty()&&!cursor.matches(EVENT_ID))||limit<1||limit>25
                 ||subscription!=null&&!subscription.matches(SUBSCRIPTION_ID))
             throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        try {
+            if(category!=null) {
+                if(subscription==null)Phase.valueOf(category);
+                else if(!Event.valueOf(category).target())throw new IllegalArgumentException();
+            }
+            return since==null?null:Instant.parse(since);
+        } catch(IllegalArgumentException|DateTimeParseException invalid) {
+            throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        }
     }
 
     static synchronized void append(Path rawLog,Event event,Phase phase)throws IOException{
@@ -89,7 +99,12 @@ final class WorkerDiagnostics {
     }
 
     static synchronized Map<String,Object> page(Path rawLog,String cursor,int limit,String subscription)throws IOException{
-        validatePage(cursor,limit,subscription);
+        return page(rawLog,cursor,limit,subscription,null,null);
+    }
+
+    static synchronized Map<String,Object> page(Path rawLog,String cursor,int limit,String subscription,
+                                               String category,String since)throws IOException{
+        Instant earliest=validatePage(cursor,limit,subscription,category,since);
         List<Map<String,String>> events=new ArrayList<>();
         read(segment(rawLog,subscription!=null,true),subscription,events);
         read(segment(rawLog,subscription!=null,false),subscription,events);
@@ -100,10 +115,15 @@ final class WorkerDiagnostics {
             if(start==events.size())throw new TaskService.Conflict("DIAGNOSTICS_CURSOR_EXPIRED");
             start++;
         }
-        int end=Math.min(start+limit,events.size());
+        String categoryField=subscription==null?"phase":"event";
+        List<Map<String,String>> matches=events.stream().skip(start)
+                .filter(event->category==null||category.equals(event.get(categoryField)))
+                .filter(event->earliest==null||!Instant.parse(event.get("at")).isBefore(earliest))
+                .limit(limit+1L).toList();
+        int end=Math.min(limit,matches.size());
         Map<String,Object> result=new LinkedHashMap<>();
-        result.put("events",new ArrayList<>(events.subList(start,end)));
-        result.put("nextCursor",end<events.size()?events.get(end-1).get("id"):null);
+        result.put("events",new ArrayList<>(matches.subList(0,end)));
+        result.put("nextCursor",end<matches.size()?matches.get(end-1).get("id"):null);
         result.put("observedAt",Instant.now().toString());
         if(subscription!=null)result.put("subscriptionId",subscription);
         return result;

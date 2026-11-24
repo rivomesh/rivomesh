@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export function registerGapVerificationTests({setup,flush,login}){
  function fixture({role='ADMIN',enabled=true,verified=false}={}){
   const reportId='11111111-1111-1111-1111-111111111111',id='gap_plan_12345678',hash='b'.repeat(64),table='c'.repeat(64),gap='original_skip_1234';
-  const task={id:'gap-job',revision:'paused-revision',formatVersion:3,desired:'PAUSED',status:{run_state:'PAUSED',epoch:5,errorGeneration:4,hasGaps:true,hasOpenGaps:!verified,openGapCount:verified?0:1,verifiedGapCount:verified?1:0,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:2}]},destinations:[{id:'pg',product:'POSTGRESQL'}],operations:[]};
+  const task={id:'gap-job',revision:'paused-revision',formatVersion:1,desired:'PAUSED',status:{run_state:'PAUSED',epoch:5,errorGeneration:4,hasGaps:true,hasOpenGaps:!verified,openGapCount:verified?0:1,verifiedGapCount:verified?1:0,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:2}]},destinations:[{id:'pg',product:'POSTGRESQL'}],operations:[]};
   const ui=setup([task],role,{authenticated:false,recoverySkip:enabled}),fallback=ui.w.fetch,report={id:reportId,state:'COMPLETE',code:'VALIDATION_MATCH',results:{['pg/'+table]:{target:'pg',tableId:table}}};
   const response={id,hash,state:verified?'VERIFIED_AT_COMMON_CUT':'PREPARED',sequence:'9007199254740993',plan:{id,subscriptionId:'pg',reportId,epoch:5,sequence:1,errorGeneration:4,createdBy:'planner',reason:'<svg onload=alert(1)>',maximumMillis:300000,gaps:{[gap]:{}},tables:{[table]:{database:'sales',name:'<img src=x>',rows:10,sourceRoot:'d'.repeat(64)}}},receipt:verified?{outcome:'VERIFIED_AT_COMMON_CUT',verifiedAt:'2026-11-17T14:00:00Z',executedBy:'approver'}:null};
   ui.w.fetch=async(path,options={})=>{

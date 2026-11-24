@@ -38,7 +38,7 @@ class ManagedWriterTransactionTest {
             new GlobalTaskViews(config.cluster,store,new AgentDirectory(config.cluster,access,store),15000);
             seedJournal();
             String active="""
-                    formatVersion: 3
+                    formatVersion: 1
                     pipelineId: %s
                     nodeId: %s
                     journal:
@@ -175,7 +175,7 @@ class ManagedWriterTransactionTest {
             var access=new SharedAccessStore(config,AccountDirectory.configured(config),null,Map.of());
             var actor=AccountDirectory.authenticate(access.accounts(),"Bearer "+config.authToken);
             var store=new GlobalTaskStore(config.cluster,access,config.cluster.taskKey,null,32);
-            var original=store.create(TASK,OWNER,firstDirectory,"formatVersion: 3\n",
+            var original=store.create(TASK,OWNER,firstDirectory,"formatVersion: 1\n",
                     "handoff_transaction_original",actor);
             String checkpoint=AuditStore.hash(Model.JSON.writeValueAsString(position));
             var cut=new JournalWriterAssignment.CutProof(Codec.sha256(generation),"a".repeat(64),List.of("pg"),true,

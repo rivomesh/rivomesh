@@ -232,21 +232,31 @@ def docker(image):
             raise AssertionError("API accepted unauthenticated access")
         except urllib.error.HTTPError as error:
             assert error.code == 401
-        assert "Rivomesh" in request("/", authorized=False)[1]
-        assert request("/app.js", authorized=False)[1] == (ROOT / "sync-app/src/main/resources/console/app.js").read_text(), "Image has stale UI resources"
-        config = {"jobId": "smoke", "source": {"database": "unused", "username": "unused", "password": "smoke-source-private"},
-                  "target": {"url": "jdbc:postgresql://127.0.0.1:1/unused?connectTimeout=1&socketTimeout=1", "schema": "smoke",
-                             "username": "unused", "password": "smoke-target-private"}}
+        assert "<title>RivoMesh</title>" in request("/", authorized=False)[1]
+        console = ROOT / "sync-app/src/main/resources/console"
+        for resource in ("app.js", "app.css", "validation.js", "recovery.js", "configuration-editor.js",
+                         "handoff.js", "node-settings.js", "accounts.js", "audit.js"):
+            assert request("/" + resource, authorized=False)[1] == (console / resource).read_text(), (
+                "Image has a stale console resource: " + resource)
+        config = {"formatVersion": 1, "pipelineId": "smoke", "databases": ["unused"],
+                  "source": {"database": "unused", "username": "unused", "password": "smoke-source-private",
+                             "clusterId": "smoke-source", "host": "unreachable", "serverId": 919201},
+                  "targets": [{"id": "pg", "product": "POSTGRESQL", "url": "jdbc:postgresql://unreachable/test",
+                               "username": "unused", "password": "smoke-target-private", "mappings": {"unused": "smoke"}}]}
         for _ in range(2):
             status, body = request("/api/tasks", {"config": config})
             assert status == 201 and json.loads(body)["desired"] == "STOPPED"
             assert "smoke-source-private" not in body and "smoke-target-private" not in body
+        export = json.loads(request("/api/tasks/smoke/configuration/export")[1])["yaml"]
+        assert "formatVersion: 1" in export and export.count("${RIVOMESH_TASK_") == 2
+        assert all(value not in export for value in ("smoke-source-private", "smoke-target-private",
+                "$rivomeshSecret", "/app/data/controller/journals"))
         assert command("docker", "exec", name, "stat", "-c", "%a", "/app/data/tasks/smoke.yml") == "600"
         command("docker", "restart", "--timeout", "90", name)
         ready()
         tasks = json.loads(request("/api/tasks")[1])["tasks"]
         assert len(tasks) == 1 and tasks[0]["desired"] == "STOPPED"
-        print("PASS nonroot Docker/health/auth/UI/config permissions/idempotency/volume restart")
+        print("PASS nonroot Docker/health/auth/UI/portable YAML/config permissions/idempotency/volume restart")
     finally:
         if created:
             command("docker", "rm", "-f", name)

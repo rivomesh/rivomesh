@@ -37,7 +37,7 @@ try{
  }
  function taskConfig(id,owner,index){
   return {
-   formatVersion:3,pipelineId:id,nodeId:owner,databases:['source_fixture'],
+   formatVersion:1,pipelineId:id,nodeId:owner,databases:['source_fixture'],
    source:{type:'MYSQL',clusterId:'unused-'+index,host:'source-'+index+'.invalid',username:'fixture',serverId:910000+index},
    targets:[{id:'pg',product:'POSTGRESQL',url:'jdbc:postgresql://target-'+index+'.invalid/fixture',
     username:'fixture',metadataSchema:'fixture_meta_'+index,mappings:{source_fixture:'copy_fixture_'+index}}]

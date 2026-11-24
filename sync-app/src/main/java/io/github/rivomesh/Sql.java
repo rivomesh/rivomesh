@@ -33,7 +33,7 @@ public final class Sql {
     }
     public static boolean retryable(Throwable error) {
         if (error instanceof SyncFailure) return ((SyncFailure) error).retryable;
-        if (error instanceof StateStore.JobBusyException || error instanceof StateStore.LeaseLostException || error instanceof java.util.concurrent.TimeoutException) return true;
+        if (error instanceof java.util.concurrent.TimeoutException) return true;
         if (error instanceof IllegalStateException || error instanceof IllegalArgumentException) return false;
         for (Throwable e = error; e != null; e = e.getCause()) {
             if(e instanceof JdbcConnections.DriverFailure)return false;

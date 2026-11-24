@@ -6,7 +6,6 @@ import java.util.*;
 
 /** Conservative logical reservations. Native target ownership remains the physical alias guard. */
 final class GlobalResources {
-    private static final int BUSINESS=1,METADATA=2,SOURCE=4;
     private final GlobalTaskStore tasks;
     private final SharedAccessStore access;
     private final JdbcControlStore db;
@@ -43,26 +42,14 @@ final class GlobalResources {
         }
     }
     private String rowHash(String task,String key,int kind){return cipher.signature("resource\n"+tasks.identity+"\n"+task+"\n"+key+"\n"+kind);}
-    private void add(Map<String,Integer> claims,String purpose,int kind){String key=cipher.signature(purpose);claims.put(key,claims.getOrDefault(key,0)|kind);}
-    private Map<String,Integer> plan(TaskDefinition task){
-        Map<String,Integer> claims=new TreeMap<>();namespaces(claims,task.spaces(false),BUSINESS);namespaces(claims,task.metadataSpaces(),METADATA);
-        // Explicit logical cluster identities also catch failover endpoints that do not overlap.
-        if("MYSQL".equals(task.sourceType())){
-            if(!"default".equals(task.source.clusterId))add(claims,"mysql-source\ncluster/"+task.source.clusterId+"\n"+task.source.serverId,SOURCE);
-            for(io.github.rivomesh.Config.Endpoint endpoint:task.endpoints())add(claims,"mysql-source\nendpoint/"+endpoint.host.toLowerCase(Locale.ROOT)+":"+endpoint.port+"\n"+task.source.serverId,SOURCE);
-        }
-        if(claims.size()>20000)throw new IllegalArgumentException("RESOURCE_PLAN_LIMIT");return claims;
-    }
-    private void namespaces(Map<String,Integer> claims,Map<String,Set<String>> destinations,int kind){for(Map.Entry<String,Set<String>> destination:destinations.entrySet())for(String namespace:destination.getValue()){if(namespace==null)throw new IllegalArgumentException("RESOURCE_NAMESPACE_REQUIRED");add(claims,"target\n"+destination.getKey()+"\n"+namespace.toLowerCase(Locale.ROOT),kind);}}
-    private static boolean collision(int mine,int other){return (mine&SOURCE)!=0&&(other&SOURCE)!=0||(mine&BUSINESS)!=0&&(other&(BUSINESS|METADATA))!=0||(mine&METADATA)!=0&&(other&BUSINESS)!=0;}
     void reserve(Connection c,GlobalTaskStore.Record task,TaskDefinition definition)throws Exception{
-        if(!task.id.equals(definition.jobId))throw new TaskService.Conflict("COMMAND_TASK_ID_CHANGED");Map<String,Integer> wanted=plan(definition);long count=root(c);if(count!=count(c))throw new TaskService.Conflict("RESOURCE_CATALOG_INCOMPLETE");Map<String,Integer> existing=new HashMap<>();List<String> keys=new ArrayList<>(wanted.keySet());
+        if(!task.id.equals(definition.jobId))throw new TaskService.Conflict("COMMAND_TASK_ID_CHANGED");Map<String,Integer> wanted=TaskResourceClaims.plan(definition,cipher::signature);long count=root(c);if(count!=count(c))throw new TaskService.Conflict("RESOURCE_CATALOG_INCOMPLETE");Map<String,Integer> existing=new HashMap<>();List<String> keys=new ArrayList<>(wanted.keySet());
         for(int from=0;from<keys.size();from+=200){
             List<String> page=keys.subList(from,Math.min(keys.size(),from+200));List<Object> parameters=new ArrayList<>();parameters.add(cluster);parameters.addAll(page);
             try(PreparedStatement p=db.prepare(c,"SELECT task_id,resource_key,resource_kind,record_hash FROM "+db.table("task_resource")+" WHERE cluster_id=? AND resource_key IN ("+String.join(",",Collections.nCopies(page.size(),"?"))+")",parameters.toArray());ResultSet r=p.executeQuery()){
                 while(r.next()){
                     String owner=r.getString(1),key=r.getString(2);int kind=r.getInt(3);if(kind<1||kind>7||!rowHash(owner,key,kind).equals(r.getString(4)))throw new TaskService.Conflict("RESOURCE_RECORD_INVALID");
-                    if(owner.equals(task.id))existing.put(key,kind);else if(collision(wanted.get(key),kind))throw new TaskService.Conflict((wanted.get(key)&SOURCE)!=0?"REPLICATION_SERVER_ID_COLLISION":"DESTINATION_OVERLAP");
+                    if(owner.equals(task.id))existing.put(key,kind);else{var conflict=TaskResourceClaims.conflict(wanted.get(key),kind);if(conflict!=null)throw new TaskService.Conflict(conflict.code);}
                 }
             }
         }

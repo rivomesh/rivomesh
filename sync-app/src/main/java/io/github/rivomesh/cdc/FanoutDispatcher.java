@@ -12,6 +12,7 @@ public final class FanoutDispatcher {
     private final List<SinkAdapter> sinks;
     private final Map<String,TableSchema> schemas;
     private final Transformer transformer;
+    private final Map<String,Long> maskedLoginSince=new HashMap<>();
     private final Map<String,Long> retryAfter=new HashMap<>();
     private final Map<String,String> states=new LinkedHashMap<>();
     public FanoutDispatcher(Journal journal,Journal.Lease lease,List<SinkAdapter> sinks,Map<String,TableSchema> schemas,Transformer transformer){
@@ -61,7 +62,7 @@ public final class FanoutDispatcher {
                     retrying(sink.id(),null);
                     FailureDiagnostics.targetRetryCleared(sink.id());
                 }
-                states.put(sink.id(),"RUNNING");retryAfter.remove(sink.id());
+                states.put(sink.id(),"RUNNING");retryAfter.remove(sink.id());maskedLoginSince.remove(sink.id());
             }catch(JdbcJournal.Fenced failure){throw failure;}
             catch(InterruptedException stopped){throw stopped;}
             catch(Exception failure){
@@ -69,7 +70,7 @@ public final class FanoutDispatcher {
                 // Transformer failures are tagged below and must never be mistaken for a target SQL failure.
                 if(failure instanceof NormalizationFailure||failure instanceof JournalFailure)throw failure;
                 String code=errorCode(failure);
-                if(retryable(failure)){
+                if(retryable(failure,sink)){
                     if(code.equals("TARGET_APPLY_ERROR"))code="TARGET_CONNECTION_RETRY";
                     retrying(sink.id(),code);
                     if(!"RETRYING".equals(states.get(sink.id()))||!Objects.equals(sub.errorCode,code))
@@ -106,8 +107,16 @@ public final class FanoutDispatcher {
         catch(Exception failure){throw new JournalFailure(PipelineFailure.Phase.JOURNAL_ACK,failure);}
     }
     private void retrying(String subscription,String code)throws Exception{try{journal.retrying(lease,subscription,code);}catch(JdbcJournal.Fenced failure){throw failure;}catch(Exception failure){throw new JournalFailure(PipelineFailure.Phase.JOURNAL_STORAGE,failure);}}
-    public static Transformer sourceTransformer(Transformer transformer){return record->{try{return transformer.normalize(record);}catch(Exception failure){if(failure instanceof JdbcJournal.Fenced)throw failure;throw new NormalizationFailure(failure);}};}
-    private static boolean retryable(Exception failure){return io.github.rivomesh.Sql.retryable(failure);}
+    public static Transformer sourceTransformer(Transformer transformer){return record->{try{return transformer.normalize(record);}catch(Exception failure){if(failure instanceof JdbcJournal.Fenced||failure instanceof JournalFailure)throw failure;throw new NormalizationFailure(failure);}};}
+    private boolean retryable(Exception failure,SinkAdapter sink){
+        if(io.github.rivomesh.Sql.retryable(failure))return true;
+        if(!(sink instanceof JdbcSink jdbc)||!jdbc.maskedLogin(failure))return false;
+        // During a database transition the login error can arrive before its state becomes visible.
+        // The existing sink was already authenticated. Allow a bounded recheck before requiring proof.
+        long now=System.nanoTime();
+        long since=maskedLoginSince.computeIfAbsent(sink.id(),ignored->now);
+        return now-since<java.util.concurrent.TimeUnit.SECONDS.toNanos(15) || jdbc.databaseRetry();
+    }
     private static String errorCode(Exception failure){if(failure instanceof io.github.rivomesh.SyncFailure)return ((io.github.rivomesh.SyncFailure)failure).code;if(failure instanceof SQLException)return io.github.rivomesh.Sql.targetErrorCode((SQLException)failure);String message=failure.getMessage();return message!=null&&message.matches("[A-Z][A-Z0-9_]{1,120}")?message:"TARGET_APPLY_ERROR";}
     public Map<String,String> states(){return new LinkedHashMap<>(states);}
 }

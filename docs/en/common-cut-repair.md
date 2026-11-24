@@ -8,7 +8,7 @@ A destination blocked on an earlier failed transaction cannot necessarily reach 
 
 ## Review and execution
 
-Use the effective V3 task configuration and private report directory:
+Use the effective task configuration and private report directory:
 
 ```sh
 java -jar rivomesh.jar repair-plan config.yml /private/reports REPORT_UUID targetA/TABLE_ID,targetB/TABLE_ID operator-id

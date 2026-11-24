@@ -1,0 +1,408 @@
+{
+  "specId": "RM-SDD-002",
+  "oracleTarget": {
+    "status": "PASS",
+    "checks": [
+      "Oracle automatic tables and numeric, Unicode and JSON values plus keyless multiplicity",
+      "A source transaction moves a numeric key and removes one keyless occurrence",
+      "Worker restart preserves snapshot IDs and continues from the existing receipt",
+      "A native SQL error rolls back business and receipts, then replays after repair"
+    ],
+    "artifactSha256": "e9b3d94cd301e42ecd00dd215abf9823523a52a82e2230d91f899ff25e933c72",
+    "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+    "image": "container-registry.oracle.com/database/free:latest",
+    "sourceVersion": "8.4.13",
+    "targetVersion": "23.26.4.0.0",
+    "fixtureRemoved": true
+  },
+  "gbase8a": {
+    "fixture": "deploy/development/verify-gbase8a.sh",
+    "nativeQualification": {
+      "status": "PASS",
+      "engine": "GBase 8a MPP Cluster FREE 9.5.3.28.12",
+      "engineVersion": "9.5.3.28.12509af27",
+      "engineArchiveSha256": "38642082bae7e3716fb9b9dc83455c50606eea5e58e5fcb6c621d011be48207c",
+      "driverVersion": "gbase-connector-java-9.5.0.7-build1",
+      "driverSha256": "1ffeab3c7798367eb354abf25f83c80e898c992ca068aab0dc2cca4157c17642",
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+      "topology": {
+        "coordinators": 2,
+        "dataNodes": 2,
+        "gcwareNodes": 1,
+        "primarySegments": 2,
+        "replicasPerSegment": 1
+      },
+      "executionMode": "LINUX_AMD64_EMULATED_ON_ARM64",
+      "fixtureSetup": "The vendor installer ran in disposable containers with only global host kernel parameter checks omitted. The native database binaries were unchanged.",
+      "checks": [
+        "Staged snapshots and distribution-key moves stay invisible until their completion markers",
+        "An incomplete batch or a missing physical stage row prevents publication",
+        "Retry and original-store reconnect preserve confirmation and exact decimal and Unicode values",
+        "A two-namespace commit with a lost confirmation replays exactly once from the original JDBC journal"
+      ],
+      "vendorMedia": "https://cdn.gbase.cn/products/30/ZV8pWQwtmxjVIXrMRR7wW/GBase8a_MPP_Cluster-NoLicense-FREE-9.5.3.28.12-redhat7-x86_64.tar.bz2",
+      "vendorDriver": "https://cdn.gbase.cn/products/30/p5CiVwXBKQYIUGN8ecHvk/gbase-connector-java-9.5.0.7-build1-bin.jar",
+      "pipeline": {
+        "status": "PASS",
+        "sourceVersion": "8.4.13",
+        "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+        "checks": [
+          "MySQL delivers an exact decimal, Unicode text and two keyless duplicates through the normal Worker",
+          "The same Worker retries at the original checkpoint while the GBase coordinator is offline",
+          "After the same coordinator restarts, the key move and one keyless deletion reach the MPP business views"
+        ]
+      },
+      "fixtureRemoved": true
+    },
+    "status": "NATIVE_MPP_PASS",
+    "model": {
+      "status": "DOCKER_MODEL_PASS",
+      "engine": "PostgreSQL 17.12",
+      "checks": [
+        "Deployed writer creates append tables and the committed business view",
+        "Snapshot and key-move stages stay invisible before their completion markers",
+        "Same-event retry and original storage reconnect preserve confirmation",
+        "Incomplete counts or a missing physical row block the marker until replay",
+        "Committed key move preserves decimal scale and Unicode",
+        "A two-namespace commit survives lost confirmation and original JDBC journal replay without changing the target rows",
+        "The PostgreSQL model is force-stopped and restarted on its original Docker volume before journal replay"
+      ],
+      "artifactSha256": "16ba7e9068f8251ecac51f6b9f5fbf5462b8f51c0ed73e3e4971266f0447d619",
+      "image": "sha256:cc123e717c54b2adc9a4f030de218cc58ef4a9d5df1bf8ab5bc41f9c1903c93d",
+      "driverVersion": "42.7.14"
+    }
+  },
+  "sqlServer": {
+    "status": "LOCAL_DOCKER_FUNCTIONAL_PASS",
+    "releases": [
+      2017,
+      2019,
+      2022,
+      2025
+    ],
+    "fixture": "tests/sqlserver-native-run.py",
+    "hostArchitecture": "arm64",
+    "functionalQualification": {
+      "status": "PASS",
+      "acceptedOn": "2026-11-22",
+      "imagePlatform": "linux/amd64",
+      "dockerPlatform": "linux/aarch64",
+      "executionMode": "AMD64_EMULATION",
+      "scope": "First-release functional qualification on Microsoft SQL Server Developer containers",
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112"
+    },
+    "2017": {
+      "status": "PASS",
+      "release": 2017,
+      "image": "mcr.microsoft.com/mssql/server:2017-latest",
+      "checks": [
+        "Separate restricted CDC and JDBC writer logins bootstrap and publish business rows",
+        "CDC fence, distinct schemas, exact decimal, Unicode, and keyless duplicate snapshots",
+        "Cross-table commit, primary key move and one keyless deletion",
+        "Worker restarts from the original LSN and snapshot receipts",
+        "PostgreSQL receives the transaction while its SQL Server peer remains offline",
+        "Target database returns and the original journal delivers the pending transaction",
+        "PostgreSQL commits both changes while its SQL Server peer rolls back and pauses",
+        "Target SQL error rolls back business changes and retries the original transaction",
+        "CDC cleanup overtakes the durable checkpoint and stops capture without moving the target"
+      ],
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+      "driverSha256": "2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5",
+      "executionMode": "AMD64_EMULATION",
+      "hostArchitecture": "arm64",
+      "dockerPlatform": "linux/aarch64",
+      "scopedLogins": true,
+      "postgresFanout": true,
+      "imageId": "sha256:bb32344d856e315a884b111d2959c8d6498807fa5b853ffed5f2bcf1e529abd4",
+      "devContainer": "rivomesh-dev-rivomesh-1",
+      "version": "14.0.3570.2",
+      "edition": "Developer Edition (64-bit)",
+      "postgresVersion": "17.12",
+      "fixtureRemoved": true,
+      "imageManifestDigest": "sha256:5f6fd78f8752390dbd3584b91dee463f1f4b2b30beef9af3fd35753d32940c52"
+    },
+    "2019": {
+      "status": "PASS",
+      "release": 2019,
+      "image": "mcr.microsoft.com/mssql/server:2019-latest",
+      "checks": [
+        "Separate restricted CDC and JDBC writer logins bootstrap and publish business rows",
+        "CDC fence, distinct schemas, exact decimal, Unicode, and keyless duplicate snapshots",
+        "Cross-table commit, primary key move and one keyless deletion",
+        "Worker restarts from the original LSN and snapshot receipts",
+        "PostgreSQL receives the transaction while its SQL Server peer remains offline",
+        "Target database returns and the original journal delivers the pending transaction",
+        "PostgreSQL commits both changes while its SQL Server peer rolls back and pauses",
+        "Target SQL error rolls back business changes and retries the original transaction",
+        "CDC cleanup overtakes the durable checkpoint and stops capture without moving the target"
+      ],
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+      "driverSha256": "2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5",
+      "executionMode": "AMD64_EMULATION",
+      "hostArchitecture": "arm64",
+      "dockerPlatform": "linux/aarch64",
+      "scopedLogins": true,
+      "postgresFanout": true,
+      "imageId": "sha256:a00b0cea4b0b484653287b393e37eca0fb7f33216b0c7d8019858c4ceee74f0c",
+      "devContainer": "rivomesh-dev-rivomesh-1",
+      "version": "15.0.4510.2",
+      "edition": "Developer Edition (64-bit)",
+      "postgresVersion": "17.12",
+      "fixtureRemoved": true,
+      "imageManifestDigest": "sha256:debdc21628cddd1a4433371c601c8dee9bad3533ae8b18fe9dc8c5596368b10d"
+    },
+    "2022": {
+      "status": "PASS",
+      "release": 2022,
+      "image": "mcr.microsoft.com/mssql/server:2022-latest",
+      "checks": [
+        "Separate restricted CDC and JDBC writer logins bootstrap and publish business rows",
+        "CDC fence, distinct schemas, exact decimal, Unicode, and keyless duplicate snapshots",
+        "Cross-table commit, primary key move and one keyless deletion",
+        "Worker restarts from the original LSN and snapshot receipts",
+        "PostgreSQL receives the transaction while its SQL Server peer remains offline",
+        "Target database returns and the original journal delivers the pending transaction",
+        "PostgreSQL commits both changes while its SQL Server peer rolls back and pauses",
+        "Target SQL error rolls back business changes and retries the original transaction",
+        "CDC cleanup overtakes the durable checkpoint and stops capture without moving the target"
+      ],
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+      "driverSha256": "2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5",
+      "executionMode": "AMD64_EMULATION",
+      "hostArchitecture": "arm64",
+      "dockerPlatform": "linux/aarch64",
+      "scopedLogins": true,
+      "postgresFanout": true,
+      "imageId": "sha256:548ecf4a83632020d95dfc744bac431f91e31458c2a785b61275941abae7c2bf",
+      "devContainer": "rivomesh-dev-rivomesh-1",
+      "version": "16.0.4325.4",
+      "edition": "Developer Edition (64-bit)",
+      "postgresVersion": "17.12",
+      "fixtureRemoved": true
+    },
+    "2025": {
+      "status": "PASS",
+      "release": 2025,
+      "image": "mcr.microsoft.com/mssql/server:2025-latest",
+      "checks": [
+        "Separate restricted CDC and JDBC writer logins bootstrap and publish business rows",
+        "CDC fence, distinct schemas, exact decimal, Unicode, and keyless duplicate snapshots",
+        "Cross-table commit, primary key move and one keyless deletion",
+        "Worker restarts from the original LSN and snapshot receipts",
+        "PostgreSQL receives the transaction while its SQL Server peer remains offline",
+        "Target database returns and the original journal delivers the pending transaction",
+        "PostgreSQL commits both changes while its SQL Server peer rolls back and pauses",
+        "Target SQL error rolls back business changes and retries the original transaction",
+        "CDC cleanup overtakes the durable checkpoint and stops capture without moving the target"
+      ],
+      "artifactSha256": "a1db1961ed3fa202c2847c47caa80cb8490b38707b259c379ea70af517340112",
+      "driverSha256": "2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5",
+      "executionMode": "AMD64_EMULATION",
+      "hostArchitecture": "arm64",
+      "dockerPlatform": "linux/aarch64",
+      "scopedLogins": true,
+      "postgresFanout": true,
+      "imageId": "sha256:3223804284a41012588f40a2078f0b996e19a0541a661b4e2926d665b24adfca",
+      "devContainer": "rivomesh-dev-rivomesh-1",
+      "version": "17.0.5065.9",
+      "edition": "Enterprise Developer Edition (64-bit)",
+      "postgresVersion": "17.12",
+      "fixtureRemoved": true,
+      "imageManifestDigest": "sha256:05644dad1266ca3d445d1e8f6d2ebb9a6a03df9a39376e0f7b48917356dca9d9"
+    }
+  },
+  "taskFormat": {
+    "status": "PASS",
+    "supportedDocumentVersion": 1,
+    "testSuite": {
+      "javaTestsPassed": 726,
+      "nativeProfilesSkippedByDefault": 26,
+      "uiTestsPassed": 187
+    },
+    "checks": [
+      "Explicit numeric formatVersion 1 in current task YAML and wizard",
+      "Legacy CLI runner and detached legacy database integration fixtures removed",
+      "Full Java suite and focused platform regressions",
+      "Helm and native YAML parity",
+      "Top-level checked-in task YAML examples loaded"
+    ]
+  },
+  "oracleSource": {
+    "verifiedRelease": "23.26.4.0.0",
+    "status": "PASS",
+    "pendingReleases": [],
+    "artifactSha256": "2812e82b89d367cbd13b07553d05cb0396342883bb91dff36ba12ec958996fd4",
+    "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+    "image": "container-registry.oracle.com/database/free@sha256:f5a1791bf5628fd1a97e07584ff5ac5537da5021c23e70f5083f48c8fcd6476e",
+    "checks": [
+      "Oracle root and PDB identity produce a typed DBID, incarnation, PDB GUID and SCN anchor",
+      "The restricted read role can flash back keyed and keyless source tables at the same SCN",
+      "Historical SCN keeps the original row and duplicate multiplicity after source changes",
+      "A root connection substituted for the PDB is refused before flashback",
+      "LogMiner reads archived before/after and keyless undo with one XID and excludes the rolled-back insert",
+      "One Oracle redo thread has continuous catalog coverage for the retained SCN window",
+      "The Java probe decodes one committed Oracle transaction and repeats the same typed content hash",
+      "An unarchived part of the requested SCN window is refused",
+      "After archive rotation, a second complete commit has a distinct typed SCN and XID",
+      "Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor",
+      "Oracle LogMiner delivers an earlier-started transaction only after its archive contains the commit",
+      "Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots",
+      "Unreviewed Oracle DDL stops at the preserved SCN and exposes the DDL phase"
+    ],
+    "fixture": "tests/oracle-source-probe.py",
+    "oracle21Xe": {
+      "sourceVersion": "21.3.0.0.0",
+      "status": "PASS",
+      "artifactSha256": "8c9838e47637da6fcfafb36cfd63284201b89e29b99f9d1714baadd68f10308d",
+      "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+      "image": "gvenzl/oracle-xe:21-slim-faststart",
+      "checks": [
+        "Oracle root and PDB identity produce a typed DBID, incarnation, PDB GUID and SCN anchor",
+        "The restricted read role can flash back keyed and keyless source tables at the same SCN",
+        "Historical SCN keeps the original row and duplicate multiplicity after source changes",
+        "A root connection substituted for the PDB is refused before flashback",
+        "LogMiner reads archived before/after and keyless undo with one XID and excludes the rolled-back insert",
+        "One Oracle redo thread has continuous catalog coverage for the retained SCN window",
+        "The Java probe decodes one committed Oracle transaction and repeats the same typed content hash",
+        "An unarchived part of the requested SCN window is refused",
+        "After archive rotation, a second complete commit has a distinct typed SCN and XID",
+        "Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor",
+        "Oracle LogMiner delivers an earlier-started transaction only after its archive contains the commit",
+        "Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots",
+        "A cataloged archive with no physical file leaves the durable SCN, rows and receipts unchanged",
+        "Restoring the same archive file and restarting replays the original commit with the same snapshots",
+        "Unreviewed Oracle DDL stops at the preserved SCN and exposes the DDL phase"
+      ],
+      "executionMode": "AMD64_EMULATION",
+      "imageDigest": "sha256:f82bccdf6020d27373fdf0e93046b63eb3f777a0289e329d9839feebaf4555de",
+      "archiveFileLoss": true,
+      "runtimeVersion": "openjdk version \"21.0.13\" 2026-10-20 LTS",
+      "harnessSha256": "141af54df56b7e7d4eda08e88ecc78b8c1a41906abf2911c9110d33125e30bdd",
+      "imageId": "sha256:c3406edbfaa13e8cae189cfaf67c8967420a64fb3630cc1f62a3034ca2c6a8ed",
+      "target": "PostgreSQL 17.12",
+      "case": "tests/oracle-source-probe.py --init-archivelog --logminer --pipeline --archive-file-loss",
+      "fixtureRemoved": true
+    },
+    "oracle19c": {
+      "sourceVersion": "19.3.0.0.0",
+      "status": "PASS",
+      "artifactSha256": "8c9838e47637da6fcfafb36cfd63284201b89e29b99f9d1714baadd68f10308d",
+      "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+      "checks": [
+        "Oracle root and PDB identity produce a typed DBID, incarnation, PDB GUID and SCN anchor",
+        "The restricted read role can flash back keyed and keyless source tables at the same SCN",
+        "Historical SCN keeps the original row and duplicate multiplicity after source changes",
+        "A root connection substituted for the PDB is refused before flashback",
+        "LogMiner reads archived before/after and keyless undo with one XID and excludes the rolled-back insert",
+        "One Oracle redo thread has continuous catalog coverage for the retained SCN window",
+        "The Java probe decodes one committed Oracle transaction and repeats the same typed content hash",
+        "An unarchived part of the requested SCN window is refused",
+        "After archive rotation, a second complete commit has a distinct typed SCN and XID",
+        "Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor",
+        "Oracle LogMiner delivers an earlier-started transaction only after its archive contains the commit",
+        "Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots",
+        "A cataloged archive with no physical file leaves the durable SCN, rows and receipts unchanged",
+        "Restoring the same archive file and restarting replays the original commit with the same snapshots",
+        "Unreviewed Oracle DDL stops at the preserved SCN and exposes the DDL phase"
+      ],
+      "archiveFileLoss": true,
+      "runtimeVersion": "openjdk version \"21.0.13\" 2026-10-20 LTS",
+      "devContainer": "rivomesh-dev-rivomesh-1",
+      "oracleMemory": "9g",
+      "harnessSha256": "9cf24481d51aa7cebee010398cb3a32297b7f62bed27b17b0264fb389cb67211",
+      "image": "es9w/oracle19c:latest",
+      "imageManifestDigest": "sha256:4371f977484f2c7cdea98490a1127fd618471c7c2cdbff7211ec3752a7fefe94",
+      "imageId": "sha256:8f5ef8cc020e1d64ed080be2c3421db5f6a6ba326738e4a68ea78d7d0f2227e4",
+      "fixtureImageId": "sha256:523be88be619fbbed75e9cdd4ad314bd7bd328a68acca0fa6aec24806e3dce1e",
+      "platform": "linux/amd64",
+      "executionMode": "AMD64_EMULATION",
+      "dockerPlatform": "linux/aarch64",
+      "rootService": "ORCLCDB",
+      "pdbService": "ORCLPDB1",
+      "target": "PostgreSQL 17.12",
+      "fixtureSetup": "The local test image kept the original Oracle binaries and set INIT_SGA_SIZE=1024, INIT_PGA_SIZE=384, AUTO_MEM_CALCULATION=false, and the DBCA ConfigurationParams Java option for initialization. The disposable database used 9 GiB, host-mounted data, and up to four vCPUs. The harness resumed the same disposable container during initialization with ORACLE_SID=ORCLCDB. The end-to-end Controller and Worker ran in the existing RivoMesh development container.",
+      "fixtureRemoved": true,
+      "officialMediaProbe": {
+        "image": "container-registry.oracle.com/database/enterprise:19.19.0.0",
+        "platform": "linux/arm64",
+        "registryProbe": "Unauthorized (HTTP 401)",
+        "installerProbe": "The Oracle ARM64 ZIP, x86-64 ZIP and x86-64 RPM download URLs redirect to Oracle Software Delivery. The vendor download page requires license acceptance and account sign-in.",
+        "installerSha256": "44e9fa1b5ca84781bb496fe200b9bd648438819f053b4227b74e5622d959f125",
+        "installerPage": "https://www.oracle.com/database/technologies/oracle19c-linux-arm64-downloads.html"
+      },
+      "alternativeImageProbe": {
+        "image": "container-registry.oracle.com/database/adb-free:26.9.4.2",
+        "manifestDigest": "sha256:d5ca7827715090a5269a4d02af3656d998615e0c19c75323a4e7a3b2a3220512",
+        "platform": "linux/amd64",
+        "result": "The verified Oracle Autonomous AI Database Free image became healthy. A local SYSDBA connection to the running CDB returned ORA-01017. Oracle documents application PDB services for this image. The CDB-root archived LogMiner, checkpoint and archive-file-loss acceptance cases remain pending.",
+        "imageId": "sha256:75a5db29040dc2786e64f8604580f4543e1fdb46007bcb7464764372dea993ad",
+        "engineVersion": "19.33.0.1.0",
+        "executionMode": "AMD64_EMULATION",
+        "fixtureRemoved": true
+      }
+    },
+    "oracle26PhysicalArchiveRecovery": {
+      "status": "PASS",
+      "sourceVersion": "23.26.4.0.0",
+      "image": "container-registry.oracle.com/database/free:latest",
+      "artifactSha256": "16ba7e9068f8251ecac51f6b9f5fbf5462b8f51c0ed73e3e4971266f0447d619",
+      "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+      "checks": [
+        "Oracle root and PDB identity produce a typed DBID, incarnation, PDB GUID and SCN anchor",
+        "The restricted read role can flash back keyed and keyless source tables at the same SCN",
+        "Historical SCN keeps the original row and duplicate multiplicity after source changes",
+        "A root connection substituted for the PDB is refused before flashback",
+        "LogMiner reads archived before/after and keyless undo with one XID and excludes the rolled-back insert",
+        "One Oracle redo thread has continuous catalog coverage for the retained SCN window",
+        "The Java probe decodes one committed Oracle transaction and repeats the same typed content hash",
+        "An unarchived part of the requested SCN window is refused",
+        "After archive rotation, a second complete commit has a distinct typed SCN and XID",
+        "Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor",
+        "Oracle LogMiner delivers an earlier-started transaction only after its archive contains the commit",
+        "Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots",
+        "A cataloged archive with no physical file leaves the durable SCN, rows and receipts unchanged",
+        "Restoring the same archive file and restarting replays the original commit with the same snapshots",
+        "Unreviewed Oracle DDL stops at the preserved SCN and exposes the DDL phase"
+      ],
+      "fixture": "tests/oracle-source-probe.py --logminer --pipeline --archive-file-loss"
+    }
+  },
+  "dockerDevelopment": {
+    "project": "rivomesh-dev",
+    "image": "sha256:573a84c8a5dd78767415b8d3f34f263824f32943a1b9461e45a4ccff885051d8",
+    "artifactSha256": "8c9838e47637da6fcfafb36cfd63284201b89e29b99f9d1714baadd68f10308d",
+    "checks": [
+      "readiness",
+      "console",
+      "login",
+      "session refresh",
+      "adapter catalog",
+      "SQL Server source and destination both verified for local Docker linux/amd64",
+      "Oracle 19c recovery with an isolated Controller and Worker in the running development container"
+    ],
+    "consoleFlow": {
+      "status": "PASS",
+      "sourceVersion": "17.0.5065.9",
+      "destinationVersion": "17.0.5065.9",
+      "workerState": "RUNNING",
+      "capturePhase": "STREAMING",
+      "destinationState": "RUNNING",
+      "snapshotRows": 2,
+      "incrementalRows": 1,
+      "browser": "Chrome",
+      "browserChecks": [
+        "login",
+        "data flows entry",
+        "snapshot table in task detail",
+        "session after reload"
+      ],
+      "browserChecksAfterUpdate": [
+        "login",
+        "data flows entry",
+        "snapshot table in task detail",
+        "session after reload",
+        "SQL Server verified source and destination cards"
+      ]
+    }
+  }
+}

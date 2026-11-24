@@ -75,7 +75,7 @@ final class PostgresqlCdcSource implements SourceAdapter {
                     && product != TargetProduct.OCEANBASE
                     && !product.materialized() && product != TargetProduct.GAUSS
                     && product != TargetProduct.KINGBASE && product != TargetProduct.DM
-                    && product != TargetProduct.GBASE_8C && !product.messaging()) {
+                    && product != TargetProduct.GBASE_8C && product != TargetProduct.ORACLE && product != TargetProduct.SQLSERVER && !product.messaging()) {
                 throw invalid("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             }
         }

@@ -21,18 +21,36 @@ bridge.register({
  ACCOUNT_EXTERNAL_IDENTITY_CONFLICT:'This organization identity is already bound to another account.',ACCOUNT_EXTERNAL_ISSUER_UNTRUSTED:'This entry’s configured issuer changed. Reload the directory and review the binding.',
  ACCOUNT_EXTERNAL_IDENTITY_INVALID:'Invalid organization identity format.'
 });
+bridge.register({accountSetPassword:'设置密码',accountNewPassword:'新密码'},
+ {accountSetPassword:'Set password',accountNewPassword:'New password'});
+bridge.register({
+ oidcSettings:'组织登录设置',oidcEnabled:'允许组织登录',oidcAuthorizationEndpoint:'授权端点',oidcTokenEndpoint:'令牌端点',
+ oidcClient:'客户端 ID',oidcClientSecret:'客户端密钥',oidcKeepSecret:'留空保留原密钥',oidcSigningId:'签名密钥 ID',
+ oidcSigningKey:'RSA 公钥（DER Base64）',oidcBackChannelLogout:'接收组织身份提供方的退出通知',
+ oidcApply:'应用组织登录设置',oidcApplied:'组织登录设置已应用，请重新登录。',oidcActive:'已应用',oidcOff:'已关闭',
+ OIDC_CONFIG_INVALID:'请核对 HTTPS 签发方、端点、客户端和 RSA 公钥。',OIDC_PROFILE_REVISION_CHANGED:'组织登录配置已变化，请重新打开设置。'
+},{
+ oidcSettings:'Organization sign-in settings',oidcEnabled:'Enable organization sign-in',oidcAuthorizationEndpoint:'Authorization endpoint',
+ oidcTokenEndpoint:'Token endpoint',oidcClient:'Client ID',oidcClientSecret:'Client secret',oidcKeepSecret:'Leave blank to retain the secret',
+ oidcSigningId:'Signing key ID',oidcSigningKey:'RSA public key (DER Base64)',oidcBackChannelLogout:'Accept identity provider logout notifications',
+ oidcApply:'Apply organization sign-in settings',oidcApplied:'Organization sign-in settings applied. Sign in again.',
+ oidcActive:'Applied',oidcOff:'Disabled',OIDC_CONFIG_INVALID:'Check the HTTPS issuer, endpoints, client and RSA public key.',
+ OIDC_PROFILE_REVISION_CHANGED:'Organization sign-in settings changed. Reopen the settings.'
+});
 let state=null,generation=0;
 function node(tag,value){const element=document.createElement(tag);element.textContent=value==null?'':String(value);return element;}
 function current(ticket){return state&&state.ticket===ticket&&bridge.can('ACCOUNT_ADMIN');}
-function erase(){const input=$('account-token');input.value='';input.type='password';$('account-token-saved').checked=false;$('account-external-subject').value='';$('account-external-issuer').value='';}
+function erase(){const input=$('account-token');input.value='';input.type='password';$('account-token-saved').checked=false;$('account-password').value='';$('account-external-subject').value='';$('account-external-issuer').value='';}
 function cancel(){if(state)state.draft=null;erase();$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-error').textContent='';}
-function close(){generation++;state=null;erase();$('accounts-list').replaceChildren();$('accounts-error').textContent='';$('accounts-mode').textContent='';$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-task-options').replaceChildren();$('account-extra-tasks').value='';$('account-node-ids').value='';$('account-id').value='';$('account-error').textContent='';$('accounts-activation-ack').checked=false;$('accounts-dialog').close();}
+function close(){generation++;state=null;erase();$('accounts-oidc').open=false;$('accounts-oidc-form').reset();$('accounts-oidc-error').textContent='';$('accounts-list').replaceChildren();$('accounts-error').textContent='';$('accounts-mode').textContent='';$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-task-options').replaceChildren();$('account-extra-tasks').value='';$('account-node-ids').value='';$('account-id').value='';$('account-error').textContent='';$('accounts-activation-ack').checked=false;$('accounts-dialog').close();}
 function button(label,handler){const b=node('button',t(label));b.type='button';b.disabled=state.busy;b.onclick=handler;return b;}
 function render(){
  $('accounts-nav').textContent=t('accountsTitle');$('accounts-nav').disabled=!bridge.can('ACCOUNT_ADMIN');if(!bridge.can('ACCOUNT_ADMIN')&&state){close();return;}
  document.querySelectorAll('[data-accounts-i18n]').forEach(e=>e.textContent=t(e.dataset.accountsI18n));if(!state)return;
  const managed=state.page?.mode==='MANAGED',busy=state.busy;$('accounts-mode').textContent=t(state.page?.authority==='SHARED'?'accountsSharedMode':managed?'accountsManagedMode':'accountsConfigMode');$('accounts-reload').disabled=busy;$('accounts-new').disabled=busy||!managed;$('accounts-activation').classList.toggle('hidden',managed||!state.page);$('accounts-activate').disabled=busy||!$('accounts-activation-ack').checked;$('accounts-activation-ack').disabled=busy;$('account-fields').disabled=busy;
  const root=$('accounts-list');root.replaceChildren();
+ $('accounts-oidc').classList.toggle('hidden',state.page?.oidcConfiguration!==true);
+ if(state.provider)$('accounts-oidc-status').textContent=t(state.provider.enabled?'oidcActive':'oidcOff');
  const shared=state.page?.authority==='SHARED';
  for(const user of state.page?.users||[]){
   const card=node('section','');
@@ -50,6 +68,7 @@ function render(){
    const actions=node('div','');
    actions.className='detail-actions';
    actions.append(button('accountEdit',()=>edit('UPDATE',user)),button('accountRotate',()=>edit('TOKEN',user)),button('accountDelete',()=>edit('DELETE',user)));
+   if(state.page.passwordManagement)actions.append(button('accountSetPassword',()=>edit('PASSWORD',user)));
    if(shared&&state.page.externalIdentityIssuer)actions.append(button(binding?'accountExternalReplace':'accountExternalBind',()=>edit('EXTERNAL_BIND',user)));
    if(binding)actions.append(button('accountExternalRevoke',()=>edit('EXTERNAL_REVOKE',user)));
    card.append(actions);
@@ -64,6 +83,7 @@ function body(){
  if(d.action==='CREATE'||d.action==='UPDATE'){result.role=$('account-role').value;result.enabled=$('account-enabled').checked;result.taskIds=result.role==='ADMIN'||$('account-scope').value==='ALL'?null:[...new Set([...$('account-task-options').querySelectorAll('input:checked')].map(input=>input.value).concat($('account-extra-tasks').value.split(/\r?\n/).map(id=>id.trim()).filter(Boolean)))].sort();}
  if((d.action==='CREATE'||d.action==='UPDATE')&&state.page.authority==='SHARED')result.nodeIds=result.role==='ADMIN'||$('account-node-scope').value==='ALL'?null:[...new Set($('account-node-ids').value.split(/\r?\n/).map(id=>id.trim()).filter(Boolean))].sort();
  if(d.action==='CREATE'||d.action==='TOKEN')result.token=$('account-token').value;
+ if(d.action==='PASSWORD')result.password=$('account-password').value;
  if(d.action==='EXTERNAL_BIND'){
   result.issuer=state.page.externalIdentityIssuer;
   result.subject=$('account-external-subject').value;
@@ -74,13 +94,14 @@ function preview(){
  if(!state?.draft)return;
  const safe=body();
  if('token' in safe){safe.tokenChanged=Boolean(safe.token);delete safe.token;}
+ if('password' in safe){safe.passwordChanged=Boolean(safe.password);delete safe.password;}
  if('subject' in safe){safe.subjectProvided=Boolean(safe.subject);delete safe.subject;}
  $('account-preview').textContent=JSON.stringify({action:state.draft.action,account:state.draft.id||safe.id,...safe},null,2);
 }
 function edit(action,user){
  if(state.busy)return;
  cancel();
- const titles={CREATE:'accountsNew',UPDATE:'accountEdit',TOKEN:'accountRotate',DELETE:'accountDelete',
+ const titles={CREATE:'accountsNew',UPDATE:'accountEdit',TOKEN:'accountRotate',PASSWORD:'accountSetPassword',DELETE:'accountDelete',
                EXTERNAL_BIND:user?.externalIdentity?'accountExternalReplace':'accountExternalBind',EXTERNAL_REVOKE:'accountExternalRevoke'};
  state.draft={action,title:titles[action],id:user?.id,revision:state.page.revision,pending:null};
  $('account-external-bind').classList.toggle('hidden',action!=='EXTERNAL_BIND');
@@ -89,26 +110,73 @@ function edit(action,user){
  $('account-id').value=user?.id||'';$('account-id').disabled=action!=='CREATE';$('account-role').value=user?.role||'VIEWER';$('account-enabled').checked=user?user.enabled:true;$('account-scope').value=user?.taskIds===null?'ALL':'SELECTED';
  $('account-node-scope').value=user?Array.isArray(user.nodeIds)?'SELECTED':'ALL':'SELECTED';$('account-node-ids').value=Array.isArray(user?.nodeIds)?user.nodeIds.join('\n'):!user?(bridge.session()?.nodeId||''):'';
  const known=bridge.tasks(),selected=new Set(user?.taskIds||[]),root=$('account-task-options');root.replaceChildren();for(const id of known){const label=node('label',''),input=node('input','');input.type='checkbox';input.value=id;input.checked=selected.has(id);input.onchange=preview;label.append(input,node('span',id));root.append(label);}$('account-extra-tasks').value=[...selected].filter(id=>!known.includes(id)).join('\n');
- $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-delete-help').classList.toggle('hidden',action!=='DELETE');$('account-form').classList.remove('hidden');grants();render();
+ $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-password-section').classList.toggle('hidden',action!=='PASSWORD');$('account-delete-help').classList.toggle('hidden',action!=='DELETE');$('account-form').classList.remove('hidden');grants();render();
 }
 async function load(){if(!state||state.busy)return;const ticket=state.ticket;state.busy=true;cancel();render();try{const page=await bridge.api('/accounts');if(!current(ticket))return;state.page=page;$('accounts-error').textContent='';}catch(e){if(current(ticket))$('accounts-error').textContent=e.message;}finally{if(current(ticket)){state.busy=false;render();}}}
 async function submit(event){
  event.preventDefault();if(!state?.draft||state.busy)return;const ticket=state.ticket,draft=state.draft,payload=body(),secret=payload.token,self=draft.id===bridge.session()?.id;
+ if('password'in payload&&Array.from(payload.password.normalize('NFC')).length<15){$('account-error').textContent=t('ACCOUNT_PASSWORD_INVALID');return;}
  if('token'in payload&&!$('account-token-saved').checked){$('account-error').textContent=t('accountSaveTokenFirst');return;}
  if('subject' in payload&&!/^[!-~]{1,255}$/.test(payload.subject)){$('account-error').textContent=t('accountExternalSubjectInvalid');return;}
  if(payload.id&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(payload.id)||payload.token!==undefined&&(payload.token.length<32||payload.token.length>4096||!/^[!-~]+$/.test(payload.token))||payload.taskIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id))||payload.nodeIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id))){$('account-error').textContent=t('accountInvalid');return;}
  const json=JSON.stringify(payload);if(!draft.pending||draft.pending.json!==json)draft.pending={json,key:bridge.requestId()};state.busy=true;$('account-error').textContent='';render();
  const external=draft.action==='EXTERNAL_BIND'||draft.action==='EXTERNAL_REVOKE';
- const method=draft.action==='CREATE'||draft.action==='TOKEN'?'POST':draft.action==='UPDATE'||draft.action==='EXTERNAL_BIND'?'PUT':'DELETE';
- const suffix=external?'/external-identity':draft.action==='TOKEN'?'/token':'';
+ const method=['CREATE','TOKEN','PASSWORD'].includes(draft.action)?'POST':draft.action==='UPDATE'||draft.action==='EXTERNAL_BIND'?'PUT':'DELETE';
+ const suffix=external?'/external-identity':draft.action==='TOKEN'?'/token':draft.action==='PASSWORD'?'/password':'';
  const path=draft.action==='CREATE'?'/accounts':'/accounts/'+encodeURIComponent(draft.id)+suffix;
- try{const page=await bridge.api(path,{method,headers:{'Content-Type':'application/json','X-Request-ID':draft.pending.key},body:json});if(!current(ticket))return;state.page=page;cancel();bridge.notify(t('accountSaved'));if(self&&secret)await bridge.credential(secret);else await bridge.refresh();}
+ try{const page=await bridge.api(path,{method,headers:{'Content-Type':'application/json','X-Request-ID':draft.pending.key},body:json});if(!current(ticket))return;state.page=page;cancel();bridge.notify(t('accountSaved'));if(self&&secret)await bridge.credential(secret);else if(self&&payload.password)await bridge.passwordCredential(draft.id,payload.password);else await bridge.refresh();}
  catch(e){if(current(ticket))$('account-error').textContent=e.code?e.message:t(external?'accountExternalLostResponse':'accountLostResponse');}
  finally{if(current(ticket)){state.busy=false;render();}}
 }
+const providerFields=['issuer','authorizationEndpoint','tokenEndpoint','clientId','keyId','rsaPublicKey'];
+function providerInputs(){
+ const fields=$('accounts-oidc-form').elements;
+ for(const input of $('accounts-oidc-provider').querySelectorAll('input,textarea')) input.disabled=!fields.enabled.checked;
+ $('accounts-oidc-provider').classList.toggle('hidden',!fields.enabled.checked);
+}
+$('accounts-oidc').addEventListener('toggle',async()=>{
+ if(!$('accounts-oidc').open||state?.page?.oidcConfiguration!==true||state.providerLoading)return;
+ const ticket=state.ticket;
+ state.providerLoading=true;state.provider=null;$('accounts-oidc-fields').disabled=true;
+ try{
+  const profile=await bridge.api('/oidc/settings');
+  if(!current(ticket))return;
+  state.provider=profile;state.providerRequest=null;
+  const fields=$('accounts-oidc-form').elements;
+  fields.enabled.checked=profile.enabled;fields.backChannelLogout.checked=profile.backChannelLogout===true;
+  for(const field of providerFields)fields[field].value=profile[field]||'';
+  fields.clientSecret.value='';fields.clientSecret.placeholder=profile.secretConfigured?t('oidcKeepSecret'):'';
+  $('accounts-oidc-routes').textContent=[profile.callbackUrl,profile.backChannelLogoutUrl].filter(Boolean).join(' · ');
+  $('accounts-oidc-error').textContent='';providerInputs();render();
+ }catch(error){if(current(ticket))$('accounts-oidc-error').textContent=error.message;}
+ finally{if(current(ticket)){state.providerLoading=false;$('accounts-oidc-fields').disabled=!state.provider;}}
+});
+$('accounts-oidc-form').elements.enabled.onchange=providerInputs;
+$('accounts-oidc-form').onsubmit=async event=>{
+ event.preventDefault();
+ if(!state?.provider||state.providerLoading)return;
+ const ticket=state.ticket,fields=event.currentTarget.elements;
+ const payload={enabled:fields.enabled.checked,expectedRevision:state.provider.revision};
+ if(payload.enabled){
+  for(const field of providerFields)payload[field]=fields[field].value.trim();
+  payload.backChannelLogout=fields.backChannelLogout.checked;
+  if(fields.clientSecret.value)payload.clientSecret=fields.clientSecret.value;
+ }
+ const body=JSON.stringify(payload);
+ if(state.providerRequest?.body!==body)state.providerRequest={body,id:bridge.requestId()};
+ state.providerLoading=true;$('accounts-oidc-fields').disabled=true;
+ try{
+  const profile=await bridge.api('/oidc/settings',{method:'PUT',
+   headers:{'Content-Type':'application/json','X-Request-ID':state.providerRequest.id},body});
+  if(!current(ticket))return;
+  state.provider=profile;state.providerRequest=null;fields.clientSecret.value='';
+  bridge.notify(t('oidcApplied'));await bridge.refresh();
+ }catch(error){if(current(ticket))$('accounts-oidc-error').textContent=error.message;}
+ finally{if(current(ticket)){state.providerLoading=false;$('accounts-oidc-fields').disabled=false;}}
+};
 async function activate(){if(!state||state.busy||!$('accounts-activation-ack').checked)return;const ticket=state.ticket,payload=JSON.stringify({expectedRevision:state.page.revision});if(!state.activation||state.activation.body!==payload)state.activation={body:payload,key:bridge.requestId()};state.busy=true;render();try{const page=await bridge.api('/accounts/activate',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':state.activation.key},body:payload});if(current(ticket)){state.page=page;state.activation=null;}}catch(e){if(current(ticket))$('accounts-error').textContent=e.message;}finally{if(current(ticket)){state.busy=false;render();}}}
-async function open(){if(!bridge.can('ACCOUNT_ADMIN'))return;state={ticket:++generation,page:null,draft:null,busy:false};$('accounts-dialog').showModal();await load();}
+async function open(){if(!bridge.can('ACCOUNT_ADMIN'))return;state={ticket:++generation,page:null,draft:null,busy:false};bridge.showManagedDialog($('accounts-dialog'));await load();}
 $('accounts-nav').onclick=open;$('accounts-close').onclick=close;$('accounts-dialog').addEventListener('cancel',event=>{event.preventDefault();close();});$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;$('account-cancel').onclick=cancel;
-$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};$('account-node-scope').onchange=()=>{grants();preview();};$('account-node-ids').addEventListener('input',preview);for(const id of ['account-id','account-enabled','account-token','account-extra-tasks','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
+$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};$('account-node-scope').onchange=()=>{grants();preview();};$('account-node-ids').addEventListener('input',preview);for(const id of ['account-id','account-enabled','account-token','account-password','account-extra-tasks','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
 window.RivomeshAccounts={close,render,translate:render};render();
 })();

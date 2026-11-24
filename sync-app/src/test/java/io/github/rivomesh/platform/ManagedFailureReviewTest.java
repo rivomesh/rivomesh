@@ -17,7 +17,7 @@ class ManagedFailureReviewTest {
     @TempDir Path directory;
     static class Backend implements TaskBackend {
         final AtomicInteger captures=new AtomicInteger(),reads=new AtomicInteger();final CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);volatile boolean blocked;volatile String evidence;
-        public Map<String,Object> status(Config c){return Collections.singletonMap("run_state","RUNNING");}public Map<String,Object> status(TaskDefinition t){return status(t.pipeline.legacy());}public void pause(Config c){}public void resume(Config c,long g){}public Map<String,Object> check(Config c){return Collections.emptyMap();}
+        public Map<String,Object> status(TaskDefinition t){return Collections.singletonMap("run_state","RUNNING");}public Map<String,Object> pause(TaskDefinition c){return Collections.emptyMap();}public void resume(TaskDefinition c,long g){}public Map<String,Object> check(TaskDefinition c){return Collections.emptyMap();}
         public Map<String,Object> reviewFailure(TaskDefinition task,Path root,FailureEvidence.Scope scope,String id,String request,String revision,String actor,String subscription,long generation)throws Exception{
             captures.incrementAndGet();evidence=id;entered.countDown();if(blocked)release.await();Map<String,Object> summary=new LinkedHashMap<>();summary.put("id",id);summary.put("hash",Codec.sha256("evidence"));summary.put("configurationRevision",revision);summary.put("rawEvents",2);summary.put("code","FAILURE_EVIDENCE_READY");return summary;
         }

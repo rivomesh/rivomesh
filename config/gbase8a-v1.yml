@@ -1,0 +1,24 @@
+formatVersion: 1
+pipelineId: sales-to-gbase8a
+nodeId: sales-worker
+source:
+  type: MYSQL
+  clusterId: sales-mysql
+  host: mysql-source
+  username: rivomesh_reader
+  password: ${RIVOMESH_MYSQL_PASSWORD}
+  serverId: 910108
+databases: [sales]
+journal:
+  mode: LOCAL
+  path: ../data/sales-to-gbase8a
+targets:
+  - id: gbase8a
+    product: GBASE_8A
+    url: jdbc:gbase://gbase-coordinator:5258/warehouse
+    username: rivomesh_writer
+    password: ${RIVOMESH_GBASE8A_PASSWORD}
+    metadataSchema: rivomesh_history
+    mappings: {sales: sales_analytics}
+    gbase8a:
+      expectedVersion: "9.5.3"

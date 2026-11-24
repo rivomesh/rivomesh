@@ -24,16 +24,57 @@ Set `archiveWindow.decodeCommitted: true` to read the registered archive files w
 
 The decoded output includes the last typed commit coordinate with commit SCN and XID. Replay groups complete transactions with per-transaction event ordinals. It refuses an ambiguous sequence if different XIDs share a commit SCN. The native fixture also rotates an initially unarchived suffix and verifies a second distinct commit coordinate.
 
-## Oracle V3 pipeline
 
-Use [the V3 example](../../config/oracle-source-v3.yml) with `source.type: ORACLE`. The first experimental profile uses Oracle 26ai Free 23.26.4.0.0 on ARM64 and PostgreSQL 17.12. Declare uppercase source owners and tables, owner-to-destination schemas and one writable PDB. The root account additionally needs read access to `V_$TRANSACTION` and `V_$PDB_INCARNATION`, plus the archive and LogMiner permissions above. Use all-column supplemental logging for each selected table. The PDB account reads the selected tables, their metadata and the common Flashback SCN.
+For Oracle 19c and 21c, set `source.expectedVersion` to `"19"`, `"21"` or the exact database release. Oracle 26ai uses the existing `"23.26"` profile. Native Flashback, an archived LogMiner cut and retention-gap recovery are tracked separately for each family. [Oracle 19c LogMiner documentation](https://docs.oracle.com/en/database/oracle/oracle-database/19/sutil/oracle-logminer-utility.html)
+
+Oracle 19c 19.3.0.0.0 and Oracle 21c XE 21.3.0.0.0 passed snapshot, archive capture and original-SCN restart under amd64 emulation in local Docker. The 19c test pinned the third-party `es9w/oracle19c` image and used 9 GiB and a DBCA initialization option. The end-to-end pipeline ran inside the existing development container. [Recorded version evidence](../verification/first-release-connectors.json)
+
+Oracle Autonomous AI Database Free 19c tag `26.9.4.2` started successfully with engine build `19.33.0.1.0` in local Docker. The local SYSDBA connection to the running CDB returned `ORA-01017`. The image documents application PDB services. The Autonomous trial covered container startup. The standalone 19.3 profile above covers archived LogMiner, checkpoint recovery and archive-file loss. [Autonomous Free image guide](https://github.com/oracle/adb-free/blob/main/container_registry_readme.md)
+
+The authorized Oracle 19.19 ARM64 image can run the disposable CDB/PDB fixture. It exercises Flashback, archived capture and restart at the original SCN, then removes the test container. Pull the image first and provide JDK 21, the application JAR and the Oracle JDBC driver. [Oracle ARM64 image](https://docs.oracle.com/en/learn/ol-db-arm/)
 
 ```sh
-java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main check config/oracle-source-v3.yml
-java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-source-v3.yml
+python3 tests/oracle-source-probe.py \
+  --image container-registry.oracle.com/database/enterprise:19.19.0.0 \
+  --oracle-platform linux/arm64 --root-service ORCLCDB --oracle-sid ORCLCDB --pdb ORCLPDB1 \
+  --expected-version 19 --logminer --pipeline --archive-file-loss --startup-timeout 900 \
+  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --jdbc-driver /path/to/ojdbc11.jar --output target/oracle-source-19c
 ```
 
-For the UI, launch the runtime that owns the Worker (`serve` in combined mode or `agent` in a separated cluster) with the same classpath. In New task choose **V3 → Oracle** or import the V3 task. Enter the CDB root and PDB services separately, the PDB name and uppercase `OWNER.TABLE` selections. Map each source owner to a destination schema or message namespace and run **Check** on the assigned Agent before starting. The supervised Worker inherits the separately supplied Oracle JDBC driver from the owner’s classpath. The profile supports bounded `NUMBER(p,s)`, `VARCHAR2`, `DATE` and `RAW` in keyed and keyless rows. The snapshot uses one SCN per capture start. An interrupted unfinished snapshot can restart from a new Flashback view while completed snapshots remain reusable.
+To run the Oracle-to-PostgreSQL recovery fixture in the current development service, add `--dev-container rivomesh-dev-rivomesh-1`. The fixture checks the JAR checksum and uses a separate Controller port, Worker, task directory and journal in the same container. Database fixtures join the development Docker network.
+
+You can also build the image on an ARM64 Docker host using the official scripts and an authorized Oracle 19.19 installer. Save the ZIP under the test workspace and verify the published checksum before building. To use the image built below, pass `--image rivomesh-test/oracle19c:19.19-arm64` to the same fixture. [Oracle ARM downloads](https://www.oracle.com/database/technologies/oracle19c-linux-arm64-downloads.html) · [Official image build guide](https://github.com/oracle/docker-images/blob/main/OracleDatabase/SingleInstance/README.md)
+
+```sh
+(
+  set -e
+  work=target/rivomesh-dev/oracle19-standalone
+  installer="$work/LINUX.ARM64_1919000_db_home.zip"
+  printf '%s  %s\n' '44e9fa1b5ca84781bb496fe200b9bd648438819f053b4227b74e5622d959f125' "$installer" | shasum -a 256 -c -
+  if [ ! -d "$work/docker-images/.git" ]; then
+    git clone --depth 1 --filter=blob:none --sparse https://github.com/oracle/docker-images.git "$work/docker-images"
+  fi
+  git -C "$work/docker-images" sparse-checkout set OracleDatabase/SingleInstance/dockerfiles
+  dockerfiles="$work/docker-images/OracleDatabase/SingleInstance/dockerfiles"
+  cp "$installer" "$dockerfiles/19.3.0/"
+  cd "$dockerfiles"
+  ./buildContainerImage.sh -v 19.3.0 -e -t rivomesh-test/oracle19c:19.19-arm64
+)
+```
+
+Oracle 19c 19.3.0.0.0, Oracle 21c XE 21.3.0.0.0 and Oracle 26ai Free 23.26.4.0.0 passed physical archive loss and recovery. When a registered archive file is absent, capture holds the original SCN, target rows and receipts. Restore the same file and select **Resume after repair** in the console. The task replays the pending transaction from the original cut and preserves its snapshots. Reproduce with `--logminer --pipeline --archive-file-loss`. For the 21c XE fixture also pass `--init-archivelog --root-service XE --pdb XEPDB1`.
+
+## Oracle pipeline
+
+Use [the V1 example](../../config/oracle-source-v1.yml) with `source.type: ORACLE`. The first experimental profile uses Oracle 26ai Free 23.26.4.0.0 on ARM64 and PostgreSQL 17.12. Declare uppercase source owners and tables, owner-to-destination schemas and one writable PDB. The root account additionally needs read access to `V_$TRANSACTION` and `V_$PDB_INCARNATION`, plus the archive and LogMiner permissions above. Use all-column supplemental logging for each selected table. The PDB account reads the selected tables, their metadata and the common Flashback SCN.
+
+```sh
+java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main check config/oracle-source-v1.yml
+java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-source-v1.yml
+```
+
+For the UI, launch the runtime that owns the Worker (`serve` in combined mode or `agent` in a separated cluster) with the same classpath. In New task choose **Oracle** or import the V1 task. Enter the CDB root and PDB services separately, the PDB name and uppercase `OWNER.TABLE` selections. Map each source owner to a destination schema or message namespace and run **Check** on the assigned Agent before starting. The supervised Worker inherits the separately supplied Oracle JDBC driver from the owner’s classpath. The profile supports bounded `NUMBER(p,s)`, `VARCHAR2`, `DATE` and `RAW` in keyed and keyless rows. The snapshot uses one SCN per capture start. An interrupted unfinished snapshot can restart from a new Flashback view while completed snapshots remain reusable.
 
 Capture polls closed archive segments. The durable coordinate binds CDB DBID and resetlogs, PDB GUID, UID and incarnation, captured SCN and the retained archive floor. A transaction already open at the snapshot can hold that floor back. When its commit lands in a closed archive, the complete transaction enters the journal. The floor advances only after coverage passes the SCN of a later active-transaction sample. Retain archives starting from the reported floor. Verify archive rotation and retention under the real workload.
 
@@ -61,7 +102,7 @@ This profile requires the application to route related DML and piecewise `DBMS_L
 
 ### RAW and Redis Streams
 
-Oracle Free 23.26.4.0.0 can deliver PostgreSQL and Redis Streams in the same V3 task. Add a `REDIS_STREAMS` target with the source owner-to-namespace mapping and a dedicated persistent stream. PostgreSQL stores supported `RAW(1..2000)` as `bytea`. Redis schema events describe the column as `BYTES` with its declared maximum length, and row events use Base64 for the bytes. SQL `NULL` stays separate. Capture reads the Flashback snapshot through JDBC and parses the archived `HEXTORAW` literals in matching redo and undo images. A LogMiner continuation record still stops the task at its previous SCN. [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
+Oracle Free 23.26.4.0.0 can deliver PostgreSQL and Redis Streams in the same V1 task. Add a `REDIS_STREAMS` target with the source owner-to-namespace mapping and a dedicated persistent stream. PostgreSQL stores supported `RAW(1..2000)` as `bytea`. Redis schema events describe the column as `BYTES` with its declared maximum length, and row events use Base64 for the bytes. SQL `NULL` stays separate. Capture reads the Flashback snapshot through JDBC and parses the archived `HEXTORAW` literals in matching redo and undo images. A LogMiner continuation record still stops the task at its previous SCN. [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
 
 Run the disposable native fixture with `--logminer --pipeline --redis --raw-values` and the packaged JDK 21 JAR and Oracle JDBC driver. It verifies nulls and duplicate keyless rows, the exact binary rows and messages, and resumption at the original SCN after stopping both Worker and Controller. The Redis stream retains the original IDs and snapshots and records the native transaction SCN and XID. Other broker topologies and Oracle-to-target combinations require their own operational qualification. [Native fixture](../../tests/oracle-source-probe.py) · [Evidence](../verification/README.md#oracle-raw-and-redis-streams)
 
@@ -83,7 +124,7 @@ Use **Check** before starting. A source NUMBER scale above 30 returns `ORACLE_MY
 
 ### OceanBase MySQL-mode destination
 
-In the V3 wizard select **Oracle** as the source and **OceanBase** as the target. Map each selected Oracle owner to a destination database in one MySQL-mode user tenant. Connect with `jdbc:mysql://` and a tenant account such as `rivomesh@business`. Oracle `DATE` maps to `DATETIME(6)` and `RAW(n)` maps to `VARBINARY(n)`. The current NUMBER projection supports scales up to 30. [OceanBase configuration](oceanbase-v3.md)
+In the V1 wizard select **Oracle** as the source and **OceanBase** as the target. Map each selected Oracle owner to a destination database in one MySQL-mode user tenant. Connect with `jdbc:mysql://` and a tenant account such as `rivomesh@business`. Oracle `DATE` maps to `DATETIME(6)` and `RAW(n)` maps to `VARBINARY(n)`. The current NUMBER projection supports scales up to 30. [OceanBase configuration](oceanbase.md)
 
 Run **Check** before starting. The tenant must provide `utf8mb4_0900_bin` and distinguish case, trailing spaces and distinct Unicode encodings. A failed collation check returns `OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED`. Existing text primary keys need VARCHAR columns with that collation. Use `--logminer --pipeline --raw-values --oceanbase-target` to reproduce Flashback, archived CDC and original-SCN restart. [Native fixture](../../tests/oracle-source-probe.py)
 
@@ -91,7 +132,7 @@ Oracle Free 23.26.4.0.0 and OceanBase CE 4.3.5.6 passed exact `NUMBER(38,12)`, c
 
 ### openGauss A-mode destination
 
-In the V3 wizard select **Oracle** and **Gauss**. Map the Oracle owners explicitly to openGauss schemas. Use `product: GAUSS`, a `jdbc:postgresql://` URL and the bundled Gauss JDBC driver. Check requires an openGauss A-mode database. Commercial distributed GaussDB needs separate native multi-CN/DN acceptance for Oracle sources. [Gauss index policy](gaussdb-index-policy.md)
+In the V1 wizard select **Oracle** and **Gauss**. Map the Oracle owners explicitly to openGauss schemas. Use `product: GAUSS`, a `jdbc:postgresql://` URL and the bundled Gauss JDBC driver. Check requires an openGauss A-mode database. Commercial distributed GaussDB needs separate native multi-CN/DN acceptance for Oracle sources. [Gauss index policy](gaussdb-index-policy.md)
 
 Oracle `DATE` maps to `TIMESTAMP(6)` without a time zone, `RAW(n)` maps to `BYTEA`, and NUMBER retains precision and scale. New text primary keys use `VARCHAR COLLATE pg_catalog."C"` to retain trailing spaces and case distinctions. Existing text keys need the same declaration. The Worker reports `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN` on a mismatch. This profile verifies primary keys and keyless row identity. Review Oracle secondary indexes separately.
 
@@ -99,35 +140,35 @@ Oracle Free 23.26.4.0.0 to openGauss 7.0.0-RC3 A mode passed Flashback, archived
 
 ### GBase 8c destination
 
-The native GBase 8c V6 S1.3.0B19 PG/UTF8 profile maps Oracle owners to GBase schemas. Select **GBase 8c** in the V3 wizard and run **Check** with the vendor JDBC driver. Oracle `DATE` maps to a timestamp without a time zone, `RAW(n)` maps to `BYTEA`, and `NUMBER(38,12)` remains exact. Text keys retain trailing spaces. The fixture verifies text and RAW primary-key changes, deletion of one keyless duplicate and original-SCN recovery after forced restart. [GBase 8c target profile](gbase8c-v3.md) · [Verification](../verification/README.md#oracle-to-native-gbase-8c)
+The native GBase 8c V6 S1.3.0B19 PG/UTF8 profile maps Oracle owners to GBase schemas. Select **GBase 8c** in the V1 wizard and run **Check** with the vendor JDBC driver. Oracle `DATE` maps to a timestamp without a time zone, `RAW(n)` maps to `BYTEA`, and `NUMBER(38,12)` remains exact. Text keys retain trailing spaces. The fixture verifies text and RAW primary-key changes, deletion of one keyless duplicate and original-SCN recovery after forced restart. [GBase 8c target profile](gbase8c.md) · [Verification](../verification/README.md#oracle-to-native-gbase-8c)
 
 ### Kingbase destination
 
-Oracle Free 23.26.4.0.0 to KingbaseES V009R001C001B0025 in PG/UTF8 mode passed the `--kingbase-target --raw-values` fixture. The target stores Oracle civil DATE as a timestamp without time zone and RAW as bytea. Text and RAW key changes, exact NUMBER and SQL NULL survive the original-SCN restart alongside the PostgreSQL subscription. [Kingbase target profile](kingbase-v3.md)
+Oracle Free 23.26.4.0.0 to KingbaseES V009R001C001B0025 in PG/UTF8 mode passed the `--kingbase-target --raw-values` fixture. The target stores Oracle civil DATE as a timestamp without time zone and RAW as bytea. Text and RAW key changes, exact NUMBER and SQL NULL survive the original-SCN restart alongside the PostgreSQL subscription. [Kingbase target profile](kingbase.md)
 
 ### Dameng destination
 
-Oracle Free 23.26.4.0.0 to Dameng 8.1.4.80 passed Flashback, archived CDC and original-SCN restart in native mode 0 with UTF-8, case sensitivity and `BLANK_PAD_MODE=1`. The fixture checks civil DATE including the time of day, exact `NUMBER(38,12)`, SQL NULL and distinct text and RAW keys. Oracle `RAW(n)` in the source profile fits the Dameng VARBINARY projection. A key change captured in the archives and a later offline commit reach Dameng and PostgreSQL with their original snapshots. [Dameng target profile](dm-v3.md)
+Oracle Free 23.26.4.0.0 to Dameng 8.1.4.80 passed Flashback, archived CDC and original-SCN restart in native mode 0 with UTF-8, case sensitivity and `BLANK_PAD_MODE=1`. The fixture checks civil DATE including the time of day, exact `NUMBER(38,12)`, SQL NULL and distinct text and RAW keys. Oracle `RAW(n)` in the source profile fits the Dameng VARBINARY projection. A key change captured in the archives and a later offline commit reach Dameng and PostgreSQL with their original snapshots. [Dameng target profile](dm.md)
 
-In the V3 task wizard select **Oracle** and **DM**, map each selected owner to a Dameng schema, and run **Check**. Supply the Oracle and Dameng JDBC drivers on the Worker host. To rerun the fixture, add `--logminer --pipeline --dm-target --raw-values` to the Oracle probe command above. [Native fixture](../../tests/oracle-source-probe.py) · [Evidence](../verification/README.md#oracle-to-native-dameng)
+In the V1 task wizard select **Oracle** and **DM**, map each selected owner to a Dameng schema, and run **Check**. Supply the Oracle and Dameng JDBC drivers on the Worker host. To rerun the fixture, add `--logminer --pipeline --dm-target --raw-values` to the Oracle probe command above. [Native fixture](../../tests/oracle-source-probe.py) · [Evidence](../verification/README.md#oracle-to-native-dameng)
 
 ### Doris destination
 
-Oracle Free 23.26.4.0.0 passed Flashback, archived CDC and original-SCN Worker restart with the Doris 4.1.3 all-in-one target and a PostgreSQL subscription. Doris preserves the Oracle civil DATE as text and RAW as Base64. The fixture checks exact `NUMBER(38,12)`, SQL NULL, trailing spaces in text keys, changes to text and RAW keys, and duplicate keyless rows. Use `--logminer --pipeline --doris-target --raw-values` with the native Oracle fixture. [Doris target profile](doris-v3.md) · [Evidence](../verification/README.md#oracle-to-native-doris)
+Oracle Free 23.26.4.0.0 passed Flashback, archived CDC and original-SCN Worker restart with the Doris 4.1.3 all-in-one target and a PostgreSQL subscription. Doris preserves the Oracle civil DATE as text and RAW as Base64. The fixture checks exact `NUMBER(38,12)`, SQL NULL, trailing spaces in text keys, changes to text and RAW keys, and duplicate keyless rows. Use `--logminer --pipeline --doris-target --raw-values` with the native Oracle fixture. [Doris target profile](doris.md) · [Evidence](../verification/README.md#oracle-to-native-doris)
 
 ### Hive destination
 
-Oracle Free 23.26.4.0.0 to Hive 4.0.1 with the embedded Derby metastore passed Flashback, archived CDC and Worker restart at the original SCN. The ACID view retains exact `NUMBER(38,12)`, Oracle civil DATE as text, Base64 RAW and SQL NULL. Both text and RAW key changes are visible, and deleting one duplicate leaves one original keyless occurrence. The fixture compares Hive’s native receipts across restart and verifies the offline commit. Use `--logminer --pipeline --hive-target --raw-values` with the native Oracle fixture. [Hive target profile](hive-v3.md) · [Evidence](../verification/README.md#oracle-to-native-hive)
+Oracle Free 23.26.4.0.0 to Hive 4.0.1 with the embedded Derby metastore passed Flashback, archived CDC and Worker restart at the original SCN. The ACID view retains exact `NUMBER(38,12)`, Oracle civil DATE as text, Base64 RAW and SQL NULL. Both text and RAW key changes are visible, and deleting one duplicate leaves one original keyless occurrence. The fixture compares Hive’s native receipts across restart and verifies the offline commit. Use `--logminer --pipeline --hive-target --raw-values` with the native Oracle fixture. [Hive target profile](hive.md) · [Evidence](../verification/README.md#oracle-to-native-hive)
 
 ### Kafka and Redis Streams destinations
 
 The native single-PDB fixture sends Oracle Flashback snapshots and archived transactions to Kafka 4.1.2 and Redis Streams 7.4.2 alongside PostgreSQL. Events retain Oracle schema metadata, the commit SCN and XID, and exact RAW row images. After Controller and Worker SIGKILL, both brokers retain the original snapshot identifiers and previously published positions. The offline transaction appends at the original Oracle cut. Consumer applications track their own processing and deduplicate stable event IDs.
 
-In the V3 wizard choose **Oracle** and the broker as a destination. Map each selected owner to its event namespace. Reproduce with `--logminer --pipeline --raw-values --kafka --redis`. [Messaging configuration](messaging-v3.md) · [Verification](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
+In the V1 wizard choose **Oracle** and the broker as a destination. Map each selected owner to its event namespace. Reproduce with `--logminer --pipeline --raw-values --kafka --redis`. [Messaging configuration](messaging.md) · [Verification](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
 
 ### NATS JetStream destination
 
-The native `--logminer --pipeline --raw-values --jetstream` fixture sends Oracle Free 23.26.4.0.0 to a single NATS 2.11.8 file-backed stream and PostgreSQL. Events retain the Oracle SCN, XID and RAW row images. The fixture restarts the broker on its original volume while the Controller and Worker are stopped, verifies the original stream sequences and payloads, then applies archived transactions from the original SCN without replacing snapshot identifiers. [Messaging configuration](messaging-v3.md#nats-jetstream) · [Verification](../verification/README.md#oracle-to-native-jetstream)
+The native `--logminer --pipeline --raw-values --jetstream` fixture sends Oracle Free 23.26.4.0.0 to a single NATS 2.11.8 file-backed stream and PostgreSQL. Events retain the Oracle SCN, XID and RAW row images. The fixture restarts the broker on its original volume while the Controller and Worker are stopped, verifies the original stream sequences and payloads, then applies archived transactions from the original SCN without replacing snapshot identifiers. [Messaging configuration](messaging.md#nats-jetstream) · [Verification](../verification/README.md#oracle-to-native-jetstream)
 
 ### Restart the same Oracle instance
 
@@ -233,7 +274,7 @@ Run `tests/oracle-source-probe.py --logminer --pipeline` with the frozen JAR and
 
 ## Exact numeric virtual columns
 
-For Oracle 26ai, select **Sync supported numeric virtual columns** in the Oracle source form or set `source.oracle.allowVirtualNumericColumns: true` in the V3 YAML. Check the task before starting.
+For Oracle 26ai, select **Sync supported numeric virtual columns** in the Oracle source form or set `source.oracle.allowVirtualNumericColumns: true` in the V1 YAML. Check the task before starting.
 
 The profile accepts multiplication of one physical numeric column by an integer constant, addition, subtraction or multiplication of two physical numeric columns, and a parenthesized sum or difference multiplied by an integer constant. A constant multiplier must be between 1 and 999. Specify a precision of 1 through 38 and a scale between zero and the declared precision for all operands and the output. The output must represent the complete declared operand ranges exactly. Sums and differences need at least the larger operand scale, and products need the sum of the scales. A `NUMBER(15,5)` result can hold the product of `NUMBER(8,2)` and `NUMBER(7,3)`. Preflight refuses a definition that requires rounding. Virtual primary keys, arbitrary functions, division and negative scales require separate support. [Oracle column expressions](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
 

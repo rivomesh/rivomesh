@@ -50,7 +50,7 @@ def main():
         home = Path(scratch)
         secret = "${RIVOMESH_WRITER_PASSWORD}"
         assignment_a, assignment_b, unrelated = (str(uuid.uuid4()) for _ in range(3))
-        raw = dict(formatVersion=3, pipelineId="pipeline_writer", databases=["sales", "billing"],
+        raw = dict(formatVersion=1, pipelineId="pipeline_writer", databases=["sales", "billing"],
                    source=dict(clusterId="writer-source", host="source", username="root", password=secret,
                                serverId=294223, topology="AUTO"),
                    journal=dict(mode="EXTERNAL", product="POSTGRESQL", namespace="writer_journal",

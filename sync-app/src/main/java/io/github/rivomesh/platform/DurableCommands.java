@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PipelineConfig;
+
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.KafkaNoticePlanning;
@@ -164,7 +166,7 @@ final class DurableCommands {
     private static com.fasterxml.jackson.databind.JsonNode definition(String id,String yaml)throws Exception{
         com.fasterxml.jackson.databind.ObjectMapper mapper=new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         com.fasterxml.jackson.databind.JsonNode document=mapper.readTree(yaml);
-        if(document==null||!document.isObject()||!id.equals(document.path(document.path("formatVersion").asInt()==3?"pipelineId":"jobId").asText()))throw new TaskService.Conflict("COMMAND_TASK_ID_CHANGED");ConfigurationDocuments.validate(document);
+        if(!PipelineConfig.hasCurrentFormat(document)||!id.equals(document.path("pipelineId").asText()))throw new TaskService.Conflict("COMMAND_TASK_ID_CHANGED");ConfigurationDocuments.validate(document);
         return document;
     }
     private void write(Connection c,Stored command)throws Exception{

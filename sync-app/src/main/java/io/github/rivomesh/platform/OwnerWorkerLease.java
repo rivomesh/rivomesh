@@ -32,6 +32,10 @@ final class OwnerWorkerLease {
         return same(admitted,live());
     }
 
+    synchronized boolean permitsStart(ControlStore.Lease lease) {
+        return same(admitted, lease) && permitsStart();
+    }
+
     @FunctionalInterface interface PreparedStart<T>{TaskWorker start(T prepared)throws Exception;}
 
     <T> TaskWorker prepareAndLaunch(Callable<T> prepare,PreparedStart<T> start)throws Exception{
@@ -42,7 +46,7 @@ final class OwnerWorkerLease {
         return launch(generation,()->start.start(prepared));
     }
 
-    private synchronized ControlStore.Lease launchGeneration(){
+    synchronized ControlStore.Lease launchGeneration(){
         return permitsStart()?admitted:null;
     }
 

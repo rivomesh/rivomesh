@@ -81,11 +81,6 @@ final class JdbcControlStore implements ControlStore {
             if(format!=required)throw new TaskService.Conflict("CONTROL_STORE_PROTOCOL_MISMATCH");
         }
     }
-    private void validate(Node node,List<Task> tasks){
-        if(node==null||!Objects.equals(node.id,config.nodeId)||node.incarnation==null||!node.incarnation.matches("[a-f0-9-]{36}")||tasks==null||tasks.size()>200)throw new IllegalArgumentException("NODE_OBSERVATION_INVALID");
-        if(!Objects.equals(node.role,config.separateExecution?config.roleName():null)||!config.executes()&&(!tasks.isEmpty()||node.taskCapacity!=0||node.runningCapacity!=0))throw new IllegalArgumentException("NODE_ROLE_INVALID");
-        Set<String> ids=new HashSet<>();for(Task task:tasks)if(task==null||task.id==null||!task.id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||!ids.add(task.id))throw new IllegalArgumentException("NODE_OBSERVATION_INVALID");
-    }
     private void publish(Connection c,Lease lease,Node node,List<Task> tasks,long now)throws Exception{
         update(c,"UPDATE "+table("node")+" SET seen_at=?,lease_until=?,lifecycle='RUNNING',metadata=? WHERE cluster_id=? AND node_id=? AND incarnation=? AND epoch=?",now,now+config.leaseMillis,Model.JSON.writeValueAsString(node),config.id,lease.nodeId,lease.incarnation,lease.epoch);
         update(c,"DELETE FROM "+table("node_task")+" WHERE cluster_id=? AND node_id=?",config.id,lease.nodeId);
@@ -94,7 +89,7 @@ final class JdbcControlStore implements ControlStore {
         }
     }
     public Lease register(Node node,List<Task> tasks)throws Exception{
-        validate(node,tasks);
+        ControlStore.validateObservations(config,node,tasks);
         try(Connection c=connect()){
             c.setAutoCommit(false);cluster(c);long now=now(c),epoch=1;boolean existing=false;
             try(PreparedStatement p=prepare(c,"SELECT incarnation,epoch,lease_until,lifecycle FROM "+table("node")+" WHERE cluster_id=? AND node_id=? FOR UPDATE",config.id,node.id);ResultSet rs=p.executeQuery()){
@@ -134,7 +129,7 @@ final class JdbcControlStore implements ControlStore {
         }
     }
     public void heartbeat(Lease lease,Node node,List<Task> tasks)throws Exception{
-        validate(node,tasks);if(!node.id.equals(lease.nodeId)||!node.incarnation.equals(lease.incarnation))throw new Fenced();
+        ControlStore.validateObservations(config,node,tasks);if(!node.id.equals(lease.nodeId)||!node.incarnation.equals(lease.incarnation))throw new Fenced();
         try(Connection c=connect()){c.setAutoCommit(false);fence(c,lease,true);publish(c,lease,node,tasks,now(c));c.commit();}catch(SQLException failure){throw new Unavailable();}
     }
     public void stopped(Lease lease)throws Exception{

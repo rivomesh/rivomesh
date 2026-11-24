@@ -2,7 +2,7 @@
 
 Updated: 2026-11-14. 中文：[Gauss 索引策略](../zh-CN/gaussdb-index-policy.md). See [requirements and decisions](requirements-and-decisions.md) for scope and open questions.
 
-**Status: v3 implements ordinary secondary indexes and business UNIQUE downgrade; v2 still creates columns/PK only.** `IndexPolicy` produces explicit actions and `JdbcSink` executes supported indexes on new tables. Expressions/prefixes/descending/special methods and existing UNIQUE/GSI require separate plans, never blind DROP. Business GSI model entries may become ordinary indexes; identity GSIs are not downgraded. Commercial distributed GaussDB still needs hardware acceptance. See the [V3 manual](pipeline-v3.md).
+**Status: v3 implements ordinary secondary indexes and business UNIQUE downgrade; v2 still creates columns/PK only.** `IndexPolicy` produces explicit actions and `JdbcSink` executes supported indexes on new tables. Expressions/prefixes/descending/special methods and existing UNIQUE/GSI require separate plans, never blind DROP. Business GSI model entries may become ordinary indexes; identity GSIs are not downgraded. Commercial distributed GaussDB still needs hardware acceptance. See the [manual](pipeline.md).
 
 ## Accepted synchronization policy
 
@@ -210,4 +210,4 @@ For commercial acceptance, record the distributed GaussDB build, compatibility m
 The [verification record](../verification/README.md#local-gaussdb-distribution-model) lists the local evidence. Use the commercial checklist for production qualification.
 
 
-Doris business UNIQUE/GSI conversion uses nonunique inverted indexes; its internal UNIQUE KEY protects source row identity only. This is not GaussDB B-tree equivalence and does not preserve business uniqueness, collation or global routing. See the [Doris handbook](doris-v3.md).
+Doris business UNIQUE/GSI conversion uses nonunique inverted indexes; its internal UNIQUE KEY protects source row identity only. This is not GaussDB B-tree equivalence and does not preserve business uniqueness, collation or global routing. See the [Doris handbook](doris.md).

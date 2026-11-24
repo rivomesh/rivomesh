@@ -21,7 +21,7 @@ class HandoffCandidateAdmissionTest {
     private final SharedHandoffEvidence.Scope scope=new SharedHandoffEvidence.Scope("cluster","orders","assessed_01",
             "revision_001","configuration_001",original.directory(),candidate.directory());
     private final String originalYaml="""
-            formatVersion: 3
+            formatVersion: 1
             pipelineId: orders
             nodeId: original
             journal:

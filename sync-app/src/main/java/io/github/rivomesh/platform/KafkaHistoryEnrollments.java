@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PipelineConfig;
+
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,7 +33,7 @@ final class KafkaHistoryEnrollments {
 
     static boolean requested(String yaml)throws Exception {
         JsonNode config=YAML.readTree(yaml);
-        if(config==null||config.path("formatVersion").asInt()!=3)return false;
+        if(!PipelineConfig.hasCurrentFormat(config))return false;
         JsonNode option=config.path("kafkaHistoryFromFirstSend");
         if(option.isMissingNode())return false;
         if(!option.isBoolean())throw new TaskService.Conflict("KAFKA_HISTORY_ORIGIN_CONFIG_INVALID");

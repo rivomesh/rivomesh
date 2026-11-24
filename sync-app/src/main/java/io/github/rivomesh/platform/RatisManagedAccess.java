@@ -1,0 +1,310 @@
+package io.github.rivomesh.platform;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.Model;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.UUID;
+
+import static io.github.rivomesh.platform.RatisControlStore.Change;
+import static io.github.rivomesh.platform.RatisControlStore.Mutation;
+import static io.github.rivomesh.platform.RatisControlStore.Status;
+import static io.github.rivomesh.platform.RatisControlStore.Value;
+
+/** Cluster-owned account directory. A change and its audit entry become visible together. */
+final class RatisManagedAccess {
+    private static final String DIRECTORY = "security/account-directory";
+    private static final String RECOVERY = "security/recovery-code-consumed";
+    private static final String OIDC = "security/oidc/profile";
+    private static final int RETRIES = 8;
+    private static final int PASSWORD_TRIES = 5;
+    private static final long WINDOW_MILLIS = 60_000;
+
+    record Envelope(String signature, String sealed) {}
+    record Provider(String revision, boolean enabled, PlatformConfig.Oidc settings, String requestId, String fingerprint) {}
+    private record Cached(long revision, AccountDirectory.State state) {}
+    record Attempts(long window, int count) {}
+
+    private final RatisControlStore store;
+    private final RatisTaskCommands commands;
+    private final RatisCommandAudit audit;
+    private final String bootstrapCodeSha256, recoveryCodeSha256;
+    private volatile Cached cache;
+
+    RatisManagedAccess(RatisControlStore store, RatisTaskCommands commands, ClusterConfig config) {
+        this.store = store;
+        this.commands = commands;
+        audit = new RatisCommandAudit(store, config.id);
+        bootstrapCodeSha256 = config.ratis.bootstrapCodeSha256;
+        recoveryCodeSha256 = config.ratis.recoveryCodeSha256;
+    }
+
+    AccountDirectory.State accounts() {
+        try {
+            commands.confirmPolicy();
+            return read(store.value(DIRECTORY));
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    void claim(String code, String administrator, String password) throws Exception {
+        try {
+            commands.confirmPolicy();
+            var before = store.value(DIRECTORY);
+            if (before.revision() != 0) throw new TaskService.Conflict("RATIS_SETUP_ALREADY_CLAIMED");
+            if (!matchesCode(code, bootstrapCodeSha256)) {
+                throw new SecurityException("RATIS_SETUP_CODE_INVALID");
+            }
+            var initial = AccountDirectory.initialPasswordAdmin(administrator, password);
+            var event = AccountDirectory.event(initial, "CLAIM", administrator, null);
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                if (commit(before, initial, event)) return;
+                before = store.value(DIRECTORY);
+                if (before.revision() != 0) throw new TaskService.Conflict("RATIS_SETUP_ALREADY_CLAIMED");
+            }
+            throw new ControlStore.Unavailable();
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    void recover(String code, String id, String password) throws Exception {
+        if (!matchesCode(code, recoveryCodeSha256)) throw new SecurityException("RATIS_RECOVERY_CODE_INVALID");
+        try {
+            commands.confirmPolicy();
+            String verifier = null;
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                var consumed = store.value(RECOVERY);
+                if (consumed.revision() != 0) throw new TaskService.Conflict("RATIS_RECOVERY_CODE_CONSUMED");
+                var before = store.value(DIRECTORY);
+                var state = read(before);
+                var user = state == null ? null : state.users.get(id);
+                if (user == null || !user.enabled || user.deleted || user.role != PlatformConfig.Role.ADMIN) {
+                    throw new TaskService.Conflict("RATIS_RECOVERY_ADMIN_REQUIRED");
+                }
+                if (verifier == null) verifier = PasswordCredential.create(password);
+                var next = Model.JSON.readValue(Model.JSON.writeValueAsBytes(state), AccountDirectory.State.class);
+                next.users.get(id).passwordVerifier = verifier;
+                next.users.get(id).updatedAt = java.time.Instant.now().toString();
+                next.version++;
+                next.revision = UUID.randomUUID().toString();
+                AccountDirectory.validate(next);
+                var event = AccountDirectory.event(next, "RECOVER_PASSWORD", id, null);
+                event.actorId = "offline-recovery";
+                String attempts = passwordAttemptKey(id);
+                if (commit(before, next, event, new Change(RECOVERY, 0, "used"),
+                        new Change(attempts, store.value(attempts).revision(), ""))) return;
+            }
+            throw new ControlStore.Unavailable();
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    private static boolean matchesCode(String code, String digest) {
+        return digest != null && code != null && code.matches("[A-Za-z0-9_-]{43}")
+                && MessageDigest.isEqual(digest.getBytes(StandardCharsets.US_ASCII),
+                        AccountDirectory.hash(code).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    Map<String, Object> mutate(String action, String id, JsonNode body, String request,
+                               AccessControl.Principal actor) throws Exception {
+        try {
+            commands.confirmPolicy();
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                var before = store.value(DIRECTORY);
+                var state = read(before);
+                if (state == null) throw new TaskService.Conflict("RATIS_SETUP_REQUIRED");
+                var change = AccountDirectory.mutate(state, action, id, body, request, actor,
+                        payload -> AccountDirectory.hash(commands.payloadSignature("account-change\n" + payload)));
+                if (change.replayed || commit(before, change.state, change.audit)) {
+                    var response = AccountDirectory.view(change.state);
+                    response.put("authority", "SHARED");
+                    response.put("subjectId", change.userId);
+                    response.put("replayed", change.replayed);
+                    return response;
+                }
+            }
+            throw new ControlStore.Unavailable();
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    AccessControl.Principal authenticatePassword(String id, String password) {
+        var state = accounts();
+        if (state == null) return null;
+        var user = id == null ? null : state.users.get(id);
+        String verifier = user == null || !user.enabled || user.deleted ? null : user.passwordVerifier;
+        String key = passwordAttemptKey(verifier == null ? null : id);
+        try {
+            long reservation = reserveAttempt(key);
+            if (!PasswordCredential.matches(password, verifier)) return null;
+            // A success resets its own window only if no subsequent attempt has been recorded.
+            store.mutate(new Mutation(UUID.randomUUID(), key, reservation, ""));
+            return new AccessControl.Principal(user.id, user.role, user.taskIds, state.revision, user.nodeIds);
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    private static String passwordAttemptKey(String id) {
+        return "security/password-attempts/" + (id == null ? "unknown" : AccountDirectory.hash(id));
+    }
+
+    private long reserveAttempt(String key) throws IOException {
+        for (int attempt = 0; attempt < RETRIES; attempt++) {
+            var before = store.value(key);
+            long now = System.currentTimeMillis();
+            var current = before.revision() == 0 || before.value().isEmpty()
+                    ? new Attempts(now, 0) : Model.JSON.readValue(before.value(), Attempts.class);
+            if (now - current.window() >= WINDOW_MILLIS) current = new Attempts(now, 0);
+            if (current.count() >= PASSWORD_TRIES) throw new TaskService.Conflict("ACCOUNT_PASSWORD_RATE_LIMITED");
+            var next = new Attempts(current.window(), current.count() + 1);
+            var result = store.mutate(new Mutation(UUID.randomUUID(), key, before.revision(), Model.JSON.writeValueAsString(next)));
+            if (result.status() == Status.APPLIED) return result.revision();
+        }
+        throw new ControlStore.Unavailable();
+    }
+
+    private AccountDirectory.State read(Value value) throws IOException {
+        if (value.revision() == 0) return null;
+        var known = cache;
+        if (known != null && known.revision() == value.revision()) return known.state();
+        var envelope = Model.JSON.readValue(value.value(), Envelope.class);
+        String contents = commands.readVerifiedPayload(DIRECTORY, envelope.signature(), envelope.sealed());
+        var state = Model.JSON.readValue(contents, AccountDirectory.State.class);
+        AccountDirectory.validate(state);
+        cache = new Cached(value.revision(), state);
+        return state;
+    }
+
+    Provider provider() {
+        try {
+            commands.confirmPolicy();
+            return readProvider(store.value(OIDC));
+        } catch (IOException failure) {
+            throw new ControlStore.Unavailable(failure);
+        }
+    }
+
+    Map<String, Object> configureProvider(JsonNode body, String requestId, AccessControl.Principal actor,
+                                          PlatformConfig.Sessions sessions) throws Exception {
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")
+                || !body.has("expectedRevision") || !body.path("enabled").isBoolean()) {
+            throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        }
+        if (!body.get("expectedRevision").isNull() && !body.path("expectedRevision").isTextual()) {
+            throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        }
+        String signature = commands.payloadSignature("oidc-profile\n" + actor.id + "\n" + Model.JSON.writeValueAsString(body));
+        try {
+            commands.confirmPolicy();
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                var accountRoot = store.value(DIRECTORY);
+                var directory = read(accountRoot);
+                if (directory == null) throw new TaskService.Conflict("RATIS_SETUP_REQUIRED");
+                AccountDirectory.current(directory, actor);
+                var previous = store.value(OIDC);
+                var active = readProvider(previous);
+                if (active != null && requestId.equals(active.requestId())) {
+                    if (!signature.equals(active.fingerprint())) throw new TaskService.Conflict("REQUEST_ID_REUSED");
+                    return providerView(active);
+                }
+                if (!java.util.Objects.equals(active == null ? null : active.revision(), body.path("expectedRevision").textValue())) {
+                    throw new TaskService.Conflict("OIDC_PROFILE_REVISION_CHANGED");
+                }
+                boolean enabled = body.get("enabled").booleanValue();
+                PlatformConfig.Oidc settings = enabled ? providerSettings(body, active == null ? null : active.settings(), sessions)
+                        : active == null ? null : active.settings();
+                if (!enabled && body.size() != 2) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+                var next = new Provider(UUID.randomUUID().toString(), enabled, settings, requestId, signature);
+                var nextDirectory = Model.JSON.readValue(Model.JSON.writeValueAsBytes(directory), AccountDirectory.State.class);
+                nextDirectory.version++;
+                nextDirectory.revision = UUID.randomUUID().toString();
+                var event = AccountDirectory.event(nextDirectory, "OIDC_PROFILE", null, actor);
+                event.clientRequestHash = AccountDirectory.hash(requestId);
+                event.operationHash = AccountDirectory.hash(signature);
+                String json = Model.JSON.writeValueAsString(next);
+                String digest = commands.payloadSignature(json);
+                var sealed = new Envelope(digest, commands.stagePayload(OIDC,digest,json));
+                if (commit(accountRoot, nextDirectory, event,
+                        new Change(OIDC,previous.revision(),Model.JSON.writeValueAsString(sealed)))) {
+                    return providerView(next);
+                }
+            }
+            throw new ControlStore.Unavailable();
+        } catch (IOException failure) {
+            throw new ControlStore.Unavailable(failure);
+        }
+    }
+
+    static Map<String, Object> providerView(Provider profile) {
+        var result = new java.util.LinkedHashMap<String, Object>();
+        result.put("revision", profile == null ? null : profile.revision());
+        result.put("enabled", profile != null && profile.enabled());
+        result.put("status", profile != null && profile.enabled() ? "APPLIED" : "DISABLED");
+        var settings = profile == null ? null : profile.settings();
+        result.put("secretConfigured", settings != null && settings.clientSecret != null);
+        if (settings != null) {
+            result.put("issuer", settings.issuer);
+            result.put("authorizationEndpoint", settings.authorizationEndpoint);
+            result.put("tokenEndpoint", settings.tokenEndpoint);
+            result.put("clientId", settings.clientId);
+            result.put("keyId", settings.keyId);
+            result.put("rsaPublicKey", settings.rsaPublicKey);
+            result.put("backChannelLogout", settings.backChannelLogout);
+        }
+        return result;
+    }
+
+    private Provider readProvider(Value value) throws IOException {
+        if (value.revision() == 0) return null;
+        var envelope = Model.JSON.readValue(value.value(), Envelope.class);
+        return Model.JSON.readValue(commands.readVerifiedPayload(OIDC,envelope.signature(),envelope.sealed()), Provider.class);
+    }
+
+    private static PlatformConfig.Oidc providerSettings(JsonNode body, PlatformConfig.Oidc prior, PlatformConfig.Sessions sessions) {
+        var fields = java.util.Set.of("expectedRevision","enabled","issuer","authorizationEndpoint","tokenEndpoint",
+                "clientId","keyId","rsaPublicKey","clientSecret","backChannelLogout");
+        for (var names = body.fieldNames(); names.hasNext();) {
+            if (!fields.contains(names.next())) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        }
+        if (!body.path("backChannelLogout").isBoolean()) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        var settings = new PlatformConfig.Oidc();
+        settings.issuer = body.path("issuer").textValue();
+        settings.authorizationEndpoint = body.path("authorizationEndpoint").textValue();
+        settings.tokenEndpoint = body.path("tokenEndpoint").textValue();
+        settings.clientId = body.path("clientId").textValue();
+        settings.keyId = body.path("keyId").textValue();
+        settings.rsaPublicKey = body.path("rsaPublicKey").textValue();
+        settings.backChannelLogout = body.path("backChannelLogout").booleanValue();
+        settings.clientSecret = body.path("clientSecret").textValue();
+        if (!body.has("clientSecret") && prior != null && prior.issuer.equals(settings.issuer)
+                && prior.clientId.equals(settings.clientId) && prior.tokenEndpoint.equals(settings.tokenEndpoint)) {
+            settings.clientSecret = prior.clientSecret;
+        }
+        OidcBrowserLogin.validateSettings(sessions, settings);
+        return settings;
+    }
+
+    private boolean commit(Value before, AccountDirectory.State state, AuditStore.Event event, Change... related) throws IOException {
+        String contents = Model.JSON.writeValueAsString(state);
+        String signature = commands.payloadSignature(contents);
+        var envelope = new Envelope(signature, commands.stagePayload(DIRECTORY, signature, contents));
+        var changes = new ArrayList<Change>();
+        changes.add(new Change(DIRECTORY, before.revision(), Model.JSON.writeValueAsString(envelope)));
+        changes.addAll(java.util.List.of(related));
+        changes.addAll(audit.append(event));
+        var result = store.mutate(new Mutation(UUID.randomUUID(), changes));
+        if (result.status() != Status.APPLIED) return false;
+        cache = new Cached(result.revision(), state);
+        return true;
+    }
+}

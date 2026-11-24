@@ -55,7 +55,12 @@ final class OidcBrowserLogin {
     record Logout(String providerSessionHash,long expiresAt) {}
 
     private final PlatformConfig.Oidc settings;
-    private final SharedAccessStore store;
+    interface AttemptStore {
+        void beginOidc(String stateHash, long lifetimeMillis);
+        boolean consumeOidc(String stateHash);
+    }
+
+    private final AttemptStore store;
     private final ControlCipher cipher;
     private final String redirect,scope;
     private final RSAPublicKey signingKey;
@@ -63,25 +68,37 @@ final class OidcBrowserLogin {
     private final Clock clock;
     private final SecureRandom random=new SecureRandom();
 
-    OidcBrowserLogin(PlatformConfig config,SharedAccessStore store,HttpClient transport,Clock clock){
+    OidcBrowserLogin(PlatformConfig config, SharedAccessStore store, HttpClient transport, Clock clock) {
+        this(config.oidc, config.sessions, store,
+                new ControlCipher(config.cluster.taskKey, config.cluster.id, store.identity), "", transport, clock);
         validate(config);
-        this.settings=config.oidc;
+    }
+
+    OidcBrowserLogin(PlatformConfig.Oidc settings, PlatformConfig.Sessions sessions, AttemptStore store,
+                     ControlCipher cipher, String revision, HttpClient transport, Clock clock) {
+        validateSettings(sessions, settings);
+        this.settings=settings;
         this.store=store;
         this.clock=clock;
-        this.cipher=new ControlCipher(config.cluster.taskKey,config.cluster.id,store.identity);
-        this.redirect=config.sessions.publicOrigin+CALLBACK;
+        this.cipher=cipher;
+        this.redirect=sessions.publicOrigin+CALLBACK;
         this.signingKey=key(settings.rsaPublicKey);
         this.http=transport==null?HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4))
                 .followRedirects(HttpClient.Redirect.NEVER).build():transport;
         this.scope="oidc-browser/"+AccountDirectory.hash(String.join("\n", settings.issuer,settings.authorizationEndpoint,
-                settings.tokenEndpoint,settings.clientId,settings.keyId,settings.rsaPublicKey,redirect));
+                settings.tokenEndpoint,settings.clientId,settings.keyId,settings.rsaPublicKey,redirect))
+                + (revision.isEmpty() ? "" : "/" + revision);
     }
 
     static void validate(PlatformConfig config){
-        PlatformConfig.Oidc p=config.oidc;
         if(config.cluster==null||!config.cluster.sharedAccess||!config.cluster.sharedTasks
-                ||config.cluster.role==ClusterConfig.Role.AGENT||!config.sessions.enabled||!config.sessions.secureCookie
-                ||!validIssuer(config.sessions.publicOrigin)||!validIssuer(p.issuer)||!identifier(p.clientId,128)
+                ||config.cluster.role==ClusterConfig.Role.AGENT) throw configuration();
+        validateSettings(config.sessions,config.oidc);
+    }
+
+    static void validateSettings(PlatformConfig.Sessions sessions, PlatformConfig.Oidc p) {
+        if(!sessions.enabled||!sessions.secureCookie||!validIssuer(sessions.publicOrigin)||p==null
+                ||!validIssuer(p.issuer)||!identifier(p.clientId,128)
                 ||!identifier(p.keyId,128)||!visible(p.clientSecret,2048)||p.clientSecret.contains("${"))
             throw configuration();
         URI issuer=URI.create(p.issuer);

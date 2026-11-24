@@ -199,6 +199,9 @@ def main():
     mode = options.add_mutually_exclusive_group()
     mode.add_argument('--physical-ownership', action='store_true')
     mode.add_argument('--managed-physical-receipt', action='store_true')
+    mode.add_argument('--ratis-notice-dispatch', action='store_true', help='Verify Kafka 4.1.2 RF3 dispatch through Ratis')
+    mode.add_argument('--ratis-first-send', action='store_true', help='Verify Ratis enrollment of a new Kafka journal generation')
+    mode.add_argument('--ratis-physical-receipt', action='store_true', help='Verify native ownership proof through a three-peer Ratis control plane')
     mode.add_argument('--managed-first-send', action='store_true', help='Exercise the ordinary Worker with native MySQL and Kafka')
     mode.add_argument('--managed-notice-preflight', action='store_true', help='Use a three-broker TLS/SCRAM control Topic')
     mode.add_argument('--managed-topic-id-ledger', action='store_true', help='Verify the packaged UUID sender with Kafka 4.1.2 RF3')
@@ -208,7 +211,7 @@ def main():
     options.add_argument('--java-home', type=Path, default=os.environ.get('JAVA_HOME'), help='Eclipse Temurin 21 JDK')
     options.add_argument('--preflight', action='store_true', help='Compile the fixture without starting Docker')
     args = options.parse_args()
-    if args.internal_mtls and not args.managed_notice_dispatch:
+    if args.internal_mtls and not (args.managed_notice_dispatch or args.ratis_notice_dispatch):
         options.error('--internal-mtls requires --managed-notice-dispatch')
     artifact = args.artifact.resolve(strict=True)
     root = Path(__file__).resolve().parent
@@ -228,7 +231,8 @@ def main():
     fixtures = ['KafkaNoticeWriterAcceptance']
     if args.physical_ownership:
         fixtures = ['KafkaPhysicalOwnershipAcceptance']
-    managed = args.managed_physical_receipt or args.managed_notice_preflight or args.managed_notice_dispatch
+    managed = (args.managed_physical_receipt or args.ratis_physical_receipt or args.ratis_first_send
+               or args.managed_notice_preflight or args.managed_notice_dispatch or args.ratis_notice_dispatch)
     if managed:
         fixtures = ['KafkaManagedPhysicalReceiptAcceptance', 'KafkaPhysicalOwnershipAcceptance']
     if args.managed_first_send:
@@ -236,7 +240,8 @@ def main():
     if args.managed_topic_id_ledger:
         fixtures = ['KafkaTopicIdLedgerAcceptance', 'KafkaRecoveryNoticeAcceptance', 'KafkaPhysicalOwnershipAcceptance']
     name = f'rivomesh-kafka-writer-{secrets.token_hex(6)}'
-    replicated = args.managed_notice_preflight or args.managed_topic_id_ledger or args.managed_notice_dispatch
+    replicated = (args.managed_notice_preflight or args.managed_topic_id_ledger or args.managed_notice_dispatch
+                  or args.ratis_notice_dispatch)
     names = [f'{name}-{node}' for node in (1,2,3)] if replicated else [name]
     network = name+'-net' if replicated else None
     mysqls = [name+'-mysql-source', name+'-mysql-control'] if args.managed_first_send else []
@@ -254,7 +259,10 @@ def main():
             if managed:
                 run(str(java_home / 'java'), '-Xmx384m', '-cp', classpath,
                     f'io.github.rivomesh.cdc.{fixtures[0]}', '--control-preflight', str(home),
-                    *(['--notice-preflight'] if args.managed_notice_preflight else []), env=environment, timeout=65)
+                    *(['--notice-preflight'] if args.managed_notice_preflight else []),
+                    *(['--ratis-physical-receipt'] if args.ratis_physical_receipt else []),
+                    *(['--ratis-first-send'] if args.ratis_first_send else []),
+                    *(['--ratis-notice-dispatch'] if args.ratis_notice_dispatch else []), env=environment, timeout=65)
             if args.managed_first_send:
                 run(str(java_home / 'java'), '-Xmx256m', '-cp', classpath,
                     'io.github.rivomesh.cdc.KafkaFirstSendAcceptance', '--control-preflight', '3306', '3307', str(home),
@@ -278,7 +286,7 @@ def main():
                 run('docker', 'network', 'create', network, capture_output=True, timeout=15)
                 voters = ','.join(f'{node}@{broker}:9093' for node, broker in enumerate(names, 1))
                 for node, (broker, port) in enumerate(zip(names, ports), 1):
-                    broker_image = 'apache/kafka:4.1.2' if args.managed_topic_id_ledger or args.managed_notice_dispatch else 'apache/kafka:3.9.2'
+                    broker_image = 'apache/kafka:4.1.2' if args.managed_topic_id_ledger or args.managed_notice_dispatch or args.ratis_notice_dispatch else 'apache/kafka:3.9.2'
                     mounted = broker_home
                     if mtls_brokers:
                         mounted = broker_home / f'{broker}-private'
@@ -292,7 +300,8 @@ def main():
                           fast_abort_reaper=args.managed_topic_id_ledger,mtls_brokers=mtls_brokers)
                 run('docker', 'start', *names, capture_output=True, timeout=35)
             else:
-                start(broker_home, ports[0], password, name, cluster)
+                broker_image = 'apache/kafka:4.1.2' if args.ratis_first_send else 'apache/kafka:3.9.2'
+                start(broker_home, ports[0], password, name, cluster, image=broker_image)
             provision_users(names[0], secret, args.internal_mtls)
             if mysqls:
                 with ThreadPoolExecutor(max_workers=2) as pool:
@@ -314,6 +323,12 @@ def main():
             fixture_arguments = [','.join(f'127.0.0.1:{port}' for port in ports)]
             if managed or args.managed_topic_id_ledger:
                 fixture_arguments.append(str(home))
+            if args.ratis_notice_dispatch:
+                fixture_arguments.append('--ratis-notice-dispatch')
+            if args.ratis_first_send:
+                fixture_arguments.append('--ratis-first-send')
+            if args.ratis_physical_receipt:
+                fixture_arguments.append('--ratis-physical-receipt')
             if args.managed_notice_preflight:
                 fixture_arguments.append('--notice-preflight')
             if args.managed_notice_dispatch:

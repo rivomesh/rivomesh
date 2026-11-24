@@ -26,6 +26,10 @@ final class AuditStore implements AutoCloseable {
         public Map<String,Object> migrationAnchor;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public long accessVersion;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String originNodeId, originStoreId, originHash;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public long originSequence;
     }
     private final Connection connection;
     private final int retention;
@@ -59,7 +63,7 @@ final class AuditStore implements AutoCloseable {
             if(identity==null||!identity.matches("[a-f0-9-]{36}")||anchor<0||last<anchor||!anchorHash.matches("[a-f0-9]{64}")||!lastHash.matches("[a-f0-9]{64}"))throw new IOException("AUDIT_CHAIN_INVALID");
         }
     }
-    private static String chain(long sequence,String previous,String payload){return hash(sequence+"\n"+previous+"\n"+payload);}
+    static String chain(long sequence,String previous,String payload){return hash(sequence+"\n"+previous+"\n"+payload);}
     private Event event(ResultSet row,long expected,String previous)throws Exception{
         long sequence=row.getLong("event_seq");String payload=row.getString("payload"),rowHash=row.getString("event_hash");
         if(sequence!=expected||!previous.equals(row.getString("previous_hash"))||!chain(sequence,previous,payload).equals(rowHash))throw new IOException("AUDIT_CHAIN_INVALID");

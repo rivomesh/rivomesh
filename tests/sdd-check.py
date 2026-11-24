@@ -81,6 +81,32 @@ for item in requirements:
         assert archive.is_file() and evidence['artifactSha256'] in archive.read_text(), 'Unlinked completion evidence'
         criteria = json.dumps(item['acceptance'], sort_keys=True, ensure_ascii=False, separators=(',', ':'))
         assert sha256(criteria.encode()).hexdigest() == evidence['criteriaSha256'], 'Accepted criteria changed: ' + identity
+def verify_extension(package_name):
+    extension = ROOT / 'docs/sdd' / package_name
+    spec = json.loads((extension / 'requirements.json').read_text())
+    items = {row['id']: row for row in spec['requirements']}
+    assert len(items) == len(spec['requirements']), 'Duplicate requirement in ' + package_name
+    for suffix, locale in (('', 'zh-CN'), ('.en', 'en')):
+        accepted = (extension / ('acceptance' + suffix + '.md')).read_text()
+        tasks = (extension / ('tasks' + suffix + '.md')).read_text()
+        summary = (extension / ('spec' + suffix + '.md')).read_text()
+        for key, item in items.items():
+            status = item['status']
+            assert status in states and set(item['dependsOn']) <= items.keys()
+            marker = 'x' if status == 'DONE' else ' '
+            assert f'- [{marker}] T-{key} ' in tasks
+            assert item['acceptance'][locale] in summary
+            assert f"| AC-{key} | {item['acceptance'][locale]} | {status} |" in accepted
+            if status == 'DONE':
+                evidence = item['verification']
+                assert (ROOT / evidence).is_file(), 'Missing completion evidence in ' + package_name
+                assert all(items[parent]['status'] == 'DONE' for parent in item['dependsOn'])
+    print('SDD_TRACKED', spec['specId'], 'v' + spec['version'], dict(Counter(item['status'] for item in items.values())))
+
+
+verify_extension('002-first-release-connectors')
+verify_extension('003-ratis-control')
+verify_extension('004-task-operations-and-routing')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]
@@ -89,11 +115,24 @@ for path in manuals:
         if '://' not in target and not target.startswith('#'):
             assert (path.parent / target.split('#')[0]).exists(), str(path.relative_to(ROOT)) + ': broken link ' + target
 
+legacy_task_version = re.compile(r'(?<![A-Za-z0-9_])V[23](?![A-Za-z0-9_])')
+public_copy = [ROOT / 'README.md']
+for locale in ('en', 'zh-CN'):
+    public_copy.extend((ROOT / 'docs' / locale).glob('*.md'))
+console = ROOT / 'sync-app/src/main/resources/console'
+public_copy.extend(console.glob('*.html'))
+public_copy.extend(console.glob('*.js'))
+for path in public_copy:
+    assert not legacy_task_version.search(path.read_text()), (
+        'Obsolete task format wording in ' + str(path.relative_to(ROOT)))
+
 catalog = (ROOT / 'sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java').read_text()
-products = set(re.findall(r'add\(rows,"([A-Z0-9_]+)","(?:SOURCE|SINK)"', catalog))
-products.update(re.findall(r'addVerifiedBroker\(rows,"([A-Z0-9_]+)"', catalog))
-products.discard('GAUSS_POSTGRESQL')
-products.update(('GAUSS', 'GBASE_8A', 'GBASE_8S'))
+sources = set(re.findall(r'add\(rows,"([A-Z0-9_]+)","SOURCE"', catalog))
+sinks = set(re.findall(r'add\(rows,"([A-Z0-9_]+)","SINK"', catalog))
+sinks.update(re.findall(r'addVerifiedBroker\(rows,"([A-Z0-9_]+)"', catalog))
+sinks.discard('GAUSS_POSTGRESQL')
+sinks.update(('GAUSS', 'GBASE_8A', 'GBASE_8S'))
+products = sources | sinks
 profiles = ('5.7.44', '8.0.46', '8.2.0', '8.4.13', '17.12', '23.26.4.0.0',
             'fiveJdkProcesses', 'postgresqlSourceRuntimeMatrix', 'X-Request-ID', 'expectedRevision',
             '/api/capabilities', '/api/session/logout', '/api/tasks/{id}/capture-recovery',
@@ -103,5 +142,17 @@ for locale in ('en', 'zh-CN'):
     manual = (ROOT / 'docs' / locale / 'compatibility.md').read_text()
     for token in sorted(products) + list(profiles):
         assert token in manual, 'Missing compatibility profile or route: ' + locale + ' ' + token
+    source_start, source_end, sink_start, sink_end = (
+        ('## Sources and coordinates', '## Targets and consistency',
+         '### Target evidence on Temurin 21', '### Domestic transactional recovery by mode')
+        if locale == 'en' else
+        ('## 源版本和坐标', '## 目标产品和一致性',
+         '### Temurin 21 目标产品实测档案', '### 国产事务库按模式恢复'))
+    source_matrix = manual.split(source_start, 1)[1].split(source_end, 1)[0]
+    sink_matrix = manual.split(sink_start, 1)[1].split(sink_end, 1)[0]
+    for product in sorted(sources):
+        assert re.search(r'^\| `' + product + r'`', source_matrix, re.M), 'Missing source table row: ' + locale + ' ' + product
+    for product in sorted(sinks):
+        assert re.search(r'^\| `' + product + r'`', sink_matrix, re.M), 'Missing sink table row: ' + locale + ' ' + product
 print('SDD_ACCEPTED', data['specId'], 'v' + data['version'], len(ids), 'requirements;', dict(counts))
 print('DOCS_CHECKED', len(manuals), 'Markdown files and', len(products), 'connector IDs in both languages')

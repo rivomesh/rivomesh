@@ -63,7 +63,7 @@ def main():
         directory = Path(temporary)
         environment = dict(os.environ, RM_ADOPTION_PASSWORD=password)
         case = {
-            'formatVersion': 3, 'pipelineId': 'adoption-review', 'nodeId': 'preview',
+            'formatVersion': 1, 'pipelineId': 'adoption-review', 'nodeId': 'preview',
             'databases': ['sales'], 'source': {'type': 'MYSQL', 'clusterId': 'preview-source',
                                              'host': 'source', 'username': 'root',
                                              'password': '${RM_ADOPTION_PASSWORD}', 'serverId': 891201},

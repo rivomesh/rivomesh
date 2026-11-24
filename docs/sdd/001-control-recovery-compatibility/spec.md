@@ -114,7 +114,7 @@ RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 | RC-07 | [manual-correction.md](../../../docs/zh-CN/manual-correction.md) / [CorrectionBatch.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/CorrectionBatch.java) |
 | RC-08 | [gap-verification.md](../../../docs/zh-CN/gap-verification.md) / [README.md](../../../docs/verification/README.md) |
 | RC-09 | [TaskService.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/TaskService.java) / [README.md](../../../docs/verification/README.md) |
-| RC-10 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [messaging-v3.md](../../../docs/zh-CN/messaging-v3.md) |
+| RC-10 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [messaging.md](../../../docs/zh-CN/messaging.md) |
 | SO-01 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) |
 | SO-02 | [validation.md](../../../docs/validation.md) / [matrix.sh](../../../tests/matrix.sh) |
 | SO-03 | P1 / DONE | MySQL 8.0 当前V3能力补验 | MySQL 8.0.46 的当前 V3 单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
@@ -129,15 +129,15 @@ RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 | DO-01 | [requirements-and-decisions.md](../../../docs/zh-CN/requirements-and-decisions.md) / [implementation-status.md](../../../docs/zh-CN/implementation-status.md) |
 | DO-02 | [rivomesh](../../../deploy/helm/rivomesh) / [kubernetes](../../../deploy/kubernetes) / [console-and-deployment.md](../../../docs/zh-CN/console-and-deployment.md) |
 | DO-03 | [managed-repair.md](../../../docs/zh-CN/managed-repair.md) / [recovery.md](../../../docs/recovery.md) |
-| DO-04 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [validation.md](../../../docs/en/validation.md) |
+| DO-04 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [validation.md](../../../docs/en/validation.md) |
 | DO-05 | [release-evidence-gate.py](../../../tests/release-evidence-gate.py) / [README.md](../../../docs/verification/README.md) |
 | LG-01 | [implementation-status.md](../../../docs/zh-CN/implementation-status.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) OceanBase MySQL 租户也已通过 Oracle 全量、归档增量和原 SCN 续传，包含默认小写存表名的档案。 openGauss A 模式的 Oracle 源全量、归档增量及强制重启保留了原快照。 GBase 8c V6 S1.3.0B19 PG/UTF8 已验收 PostgreSQL 源全量、增量和原快照恢复。 GBase 8c B19 PG/UTF8 也已验收 Oracle 全量、归档增量及原快照续传。 |
 | LG-02 | [platform-design.md](../../../docs/zh-CN/platform-design.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) |
-| LG-03 | [clickhouse-v3.md](../../../docs/zh-CN/clickhouse-v3.md) / [doris-v3.md](../../../docs/zh-CN/doris-v3.md) / [hive-v3.md](../../../docs/zh-CN/hive-v3.md) ClickHouse 25.8.33.6 同机实测 Keeper 客户端、Raft 和副本部件传输 TLS，九个端点通过独立探针。Doris 4.1.3 通过 APISIX HTTPS 写入、证书拒绝和原快照重启。三款分析库的两档容量各完成三轮。 |
-| LG-04 | [消息目标档案](../../zh-CN/messaging-v3.md) · [验收记录](../../verification/README.md#lg-04-local-message-cluster-acceptance) |
-| LG-05 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) |
+| LG-03 | [clickhouse.md](../../../docs/zh-CN/clickhouse.md) / [doris.md](../../../docs/zh-CN/doris.md) / [hive.md](../../../docs/zh-CN/hive.md) ClickHouse 25.8.33.6 同机实测 Keeper 客户端、Raft 和副本部件传输 TLS，九个端点通过独立探针。Doris 4.1.3 通过 APISIX HTTPS 写入、证书拒绝和原快照重启。三款分析库的两档容量各完成三轮。 |
+| LG-04 | [消息目标档案](../../zh-CN/messaging.md) · [验收记录](../../verification/README.md#lg-04-local-message-cluster-acceptance) |
+| LG-05 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) |
 | LG-06 | [rivomesh](../../../deploy/helm/rivomesh) / [kubernetes](../../../deploy/kubernetes) |
 | LG-07 | [performance.md](../../../docs/zh-CN/performance.md) / [benchmark.py](../../../tests/benchmark.py) |
-| LG-08 | [pipeline-v3.md](../../../docs/zh-CN/pipeline-v3.md) / [rename-migration.md](../../../docs/zh-CN/rename-migration.md) PostgreSQL 原始 TRUNCATE 消息的表 OID、清表选项和事务 LSN 已持久化并通过控制台展示。实库验证证据损坏时原源断点和双目标回执维持，停机 LOCAL 日志备份恢复后可核对同一证据。 PostgreSQL 17.12 和 18.7 管理界面可审阅并审批保留的单表 TRUNCATE，按原 WAL 重放，两订阅独立提交。实库 API 校验 Viewer 拒绝、审批幂等、显式恢复及写入失败整笔回滚。 Oracle Free 26ai 实测旧 DML 在可空列新增后用当前字典解码返回状态 2。变更前写入归档的字典和 DDL 跟踪可重复解码两种表结构。 |
+| LG-08 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [rename-migration.md](../../../docs/zh-CN/rename-migration.md) PostgreSQL 原始 TRUNCATE 消息的表 OID、清表选项和事务 LSN 已持久化并通过控制台展示。实库验证证据损坏时原源断点和双目标回执维持，停机 LOCAL 日志备份恢复后可核对同一证据。 PostgreSQL 17.12 和 18.7 管理界面可审阅并审批保留的单表 TRUNCATE，按原 WAL 重放，两订阅独立提交。实库 API 校验 Viewer 拒绝、审批幂等、显式恢复及写入失败整笔回滚。 Oracle Free 26ai 实测旧 DML 在可空列新增后用当前字典解码返回状态 2。变更前写入归档的字典和 DDL 跟踪可重复解码两种表结构。 |
 | LG-09 | [README.md](../../../docs/verification/README.md) / [managed-validation.md](../../../docs/zh-CN/managed-validation.md) |
 | LG-10 | [account-management.md](../../../docs/zh-CN/account-management.md) / [security-audit.md](../../../docs/zh-CN/security-audit.md) 含管理端 PostgreSQL DDL 审批的外置厂商驱动包通过 25 份配置、五个驱动排除及 145 个上游材料的核验。 刷新后的外置厂商驱动包通过 25 个配置样例、五个驱动排除及 145 个上游组件材料核验。两个 NOTICE 与依赖文件冲突，需使用审阅后的发行包文档。 |

@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PipelineConfig;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -998,7 +1000,7 @@ final class ManagedHandoff {
     private static boolean supported(String yaml)throws Exception{
         JsonNode doc=YAML.readTree(yaml);
         JsonNode journal=doc.path("journal"),targets=doc.path("targets");
-        if(doc.path("formatVersion").asInt()!=3||!"EXTERNAL".equals(journal.path("mode").asText())
+        if(!PipelineConfig.hasCurrentFormat(doc)||!"EXTERNAL".equals(journal.path("mode").asText())
                 ||!"POSTGRESQL".equals(journal.path("product").asText("POSTGRESQL"))
                 ||!"MYSQL".equals(doc.path("source").path("type").asText(doc.path("sourceType").asText("MYSQL")))
                 ||!targets.isArray()||targets.size()<1||targets.size()>8)return false;

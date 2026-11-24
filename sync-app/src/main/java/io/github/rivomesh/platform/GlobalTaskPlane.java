@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PipelineConfig;
+
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.Model;
@@ -31,7 +33,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
             case LIST:{Map<String,Object> page=tasks.page(request.cursor==null?"":request.cursor,request.limit,request.ownerNodeId,request.taskId,actor,this::view);page.put("invalidConfigs",Collections.emptyList());return page;}
             case VIEW:return get(request.taskId,actor);
             case RECOVERY_RECEIPT:return recoveryReceipt(request,actor);
-            case DESTINATION_RECEIPT:return queries.await(queries.submit(request,actor),actor);
+            case CONFIG_BACKUP:case DESTINATION_RECEIPT:return queries.await(queries.submit(request,actor),actor);
             case HANDOFF_RAW_HISTORY:case HANDOFF_FAILURE_HISTORY:
                 try{return queries.await(queries.submit(request,actor),actor);}
                 catch(TaskService.Conflict rejected){
@@ -81,9 +83,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
                     default->handoff.latestPreparation(request.taskId,actor);
                 };
             case CREATE:{
-                ObjectMapper yaml=new ObjectMapper(new YAMLFactory()).enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);JsonNode document=yaml.readTree(request.yaml);ConfigurationDocuments.validate(document);
-                if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");String id=document.path(document.path("formatVersion").asInt()==3?"pipelineId":"jobId").asText();
-                if(!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw new IllegalArgumentException("TASK_REQUEST_ID_INVALID");
+                String id=TaskDefinition.yamlTaskId(request.yaml);
                 if("AUTO".equals(request.placement)){
                     commands.allocate(id,request,actor,agents,queries);
                     return get(id,actor);
@@ -92,6 +92,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
                 if(!actor.node(owner)||!actor.task(id))throw new SecurityException("FORBIDDEN");AgentDirectory.Binding binding=agents.owner(owner);commands.create(id,owner,binding.directory,request,actor);return get(id,actor);
             }
             case ACTION:
+                if (TaskRequest.archivalAction(request.action)) throw new TaskService.Conflict("TASK_LIFECYCLE_CONTROL_PROFILE_UNSUPPORTED");
                 if(tasks.get(request.taskId,actor).activeConfigurationVersion==null&&!"STOP".equals(request.action))throw new TaskService.Conflict("TASK_CONFIGURATION_NOT_APPLIED");commands.enqueue(request,actor);return get(request.taskId,actor);
             case CONFIGURATION:{
                 GlobalTaskStore.Record record=tasks.get(request.taskId,actor);Map<String,Object> result=new LinkedHashMap<>();result.put("revision",record.revision);result.put("configurationVersion",record.configurationVersion);result.put("activeConfigurationVersion",record.activeConfigurationVersion);result.put("config",documents.redact(document(record.yaml),record.id,record.revision));return result;
@@ -239,7 +240,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
 
     private static void verifyKafkaNoticeReservation(String yaml,KafkaNoticePlanning.TopicReservation reservation)throws Exception{
         JsonNode config=document(yaml),targets=config.path("targets");
-        if(config.path("formatVersion").asInt()!=3||!reservation.taskId().equals(config.path("pipelineId").asText())||!targets.isArray())
+        if(!PipelineConfig.hasCurrentFormat(config)||!reservation.taskId().equals(config.path("pipelineId").asText())||!targets.isArray())
             throw new TaskService.Conflict("KAFKA_NOTICE_CATALOG_IDENTITY_CHANGED");
         boolean declared=false;
         for(JsonNode target:targets){

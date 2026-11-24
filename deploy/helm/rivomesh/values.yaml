@@ -24,7 +24,7 @@ platform:
   pollMillis: 3000
   autoStart: false
   auditMaxEvents: 1000000
-  kafkaPhysicalOwnershipEvidence: false # Opt in on a shared-task member that runs Workers.
+  kafkaPhysicalOwnershipEvidence: false # Opt in on a Ratis member or JDBC shared-task Worker.
   validationRetentionMinimumDays: 0
   validationArchiveDirectory: ""
   validationArchiveReclaim: false
@@ -73,6 +73,24 @@ cluster:
   heartbeatMillis: 2000
   leaseMillis: 15000
   maximumNodes: 1000
+# Fixed, authenticated Ratis group. Change membership only through a supported migration.
+ratis:
+  enabled: false
+  replicas: 3
+  clusterId: rivomesh
+  dynamicVoters: false
+  bootstrapReplicas: 1 # Voters present at first startup in dynamic mode.
+  joiningNodes: {} # Candidate ordinal -> codeSha256 and seedOrdinals.
+  managedAccess: false
+  fixedKafkaRoutes: false # Require broker-assigned topic IDs for all Kafka business routes.
+  bootstrapCodeSha256: ""
+  recoveryCodeSha256: ""
+  peerPort: 19111
+  clusterDomain: cluster.local
+  peerCertificateSha256: {} # Optional SHA-256 of each Pod certificate in DER form.
+  existingTlsSecret: rivomesh-ratis-tls
+  existingCommandSecret: rivomesh-ratis-control
+  commandKey: command-key
 resources:
   requests:
     cpu: 500m

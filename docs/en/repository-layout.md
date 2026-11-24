@@ -31,7 +31,7 @@ The [root POM](../../pom.xml) declares the modules. Select a moved connector by 
 
 ## Adapter and control contracts
 
-Operators use the CLI, versioned YAML task configuration and the Console HTTP API. The Java contracts below describe extension points inside the repository. [Pipeline configuration](pipeline-v3.md) · [HTTP API and console](console-and-deployment.md) · [V3 example](../../config/pipeline-v3.yml)
+Operators use the CLI, versioned YAML task configuration and the Console HTTP API. The Java contracts below describe extension points inside the repository. [Pipeline configuration](pipeline.md) · [HTTP API and console](console-and-deployment.md) · [example](../../config/pipeline-v1.yml)
 
 | Change | Code entry point |
 | --- | --- |

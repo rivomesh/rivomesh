@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
     destination = 'jdbc:postgresql://target:5432/fixture?connectTimeout=3&socketTimeout=10'
     source = 'jdbc:postgresql://source:5432/fixture?connectTimeout=3&socketTimeout=10'
     account = dict(username='postgres', password='${RM_FIXTURE_PG_PASSWORD}')
-    pipeline = dict(formatVersion=3,pipelineId='pg_truncate',nodeId='fixture',databases=['sales'],
+    pipeline = dict(formatVersion=1,pipelineId='pg_truncate',nodeId='fixture',databases=['sales'],
                     source=dict(type='POSTGRESQL',clusterId='original-pg',topology='SINGLE',database='fixture',**account,
                                 postgresql=dict(url=source,publication='fixture_capture',slotPrefix='fixture')),
                     targets=[dict(id=target,product='POSTGRESQL',url=destination,**account,

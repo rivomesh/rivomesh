@@ -139,7 +139,7 @@ def main():
         compose_file = home/'compose.json'
         compose_file.write_text(json.dumps({'services': {'source': source, 'target': target, 'worker': worker}}))
         pipeline = {
-            'formatVersion': 3, 'pipelineId': 'mysql_tls', 'nodeId': 'tls-worker', 'databases': ['sales'],
+            'formatVersion': 1, 'pipelineId': 'mysql_tls', 'nodeId': 'tls-worker', 'databases': ['sales'],
             'source': {'type': 'MYSQL', 'clusterId': 'mysql-tls', 'host': 'source', 'username': 'root',
                        'password': '${RM_TLS_PASSWORD}', 'serverId': 313, 'expectedVersion': '8.4',
                        'jdbcOptions': JDBC, 'sslMode': 'VERIFY_IDENTITY'},

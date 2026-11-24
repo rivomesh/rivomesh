@@ -33,7 +33,7 @@ export function registerHandoffTests({setup,flush,login}){
  }
  function fixture({role='ADMIN',scope=['original-agent','target-agent','offline-agent'],mode='GLOBAL',
   read,submit,probe,readPreparation,prepare,release,stage,fence,start,commit,offlineCommit,taskState}={}){
-  const task={id:'handoff-task',revision,ownerNodeId:'original-agent',formatVersion:3,
+  const task={id:'handoff-task',revision,ownerNodeId:'original-agent',formatVersion:1,
    workerState:'STOPPED',desired:'STOPPED',status:{},operations:[],destinations:[],...taskState};
   const ui=setup([task],role,{authenticated:false,taskControlScope:mode,nodeRole:'CONTROLLER',nodeIds:scope}),fallback=ui.w.fetch;
   const requests=[],reserves=[],releases=[],probes=[],stages=[],fences=[],starts=[],commits=[],offlineCommits=[];
@@ -106,6 +106,41 @@ export function registerHandoffTests({setup,flush,login}){
  function choose(ui,id='target-agent'){const select=field(ui);select.value=id;select.dispatchEvent(new ui.w.Event('change'));}
  async function post(ui){dialog(ui).querySelector('form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 
+ test('Ratis handoff restores the approved request and retries the same ID after reopening',async()=>{
+  const task={id:'handoff-task',revision,ratisHandoff:true,formatVersion:1,
+   workerState:'STOPPED',desired:'STOPPED',status:{},operations:[],destinations:[]};
+  const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'LOCAL',nodeRole:'CONTROLLER'});
+  const fallback=ui.w.fetch,endpoint='/api/tasks/handoff-task/ratis-handoff';
+  const previousAssignment='a1234567-aaaa-4abc-8abc-0123456789ab';
+  const plan={originalNode:'a',recipientNode:'b',epoch:'9',sequence:'25',approval:digest,targets:['pg']};
+  const submitted=[];
+  ui.w.fetch=async(path,options={})=>{
+   if(path===endpoint)return reply({state:'RESERVED',requestId:'resume_same_ratis',previousAssignment,plan});
+   if(path===endpoint+'/execute'){
+    submitted.push(options);
+    if(submitted.length===1)return error('CONTROL_STORE_UNAVAILABLE',503);
+    return reply({state:'COMPLETED',ownerNodeId:'b',epoch:'10',fencedTargets:['pg']});
+   }
+   return fallback(path,options);
+  };
+  try{
+   await open(ui);
+   assert.match(dialog(ui).textContent,/a → b/);
+   assert.equal(dialog(ui).querySelector('input').readOnly,true);
+   const execute=()=>dialog(ui).querySelector('[data-ratis-handoff-execute]');
+   execute().click();await flush();
+   assert.equal(execute().disabled,false);
+   execute().click();await flush();
+   assert.equal(submitted.length,2);
+   for(const options of submitted){
+    assert.equal(options.headers['X-Request-ID'],'resume_same_ratis');
+    assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
+    assert.deepEqual(JSON.parse(options.body),{originalNode:'a',previousAssignment,approval:digest});
+   }
+   assert.equal(execute().disabled,true);
+   assert.match(dialog(ui).textContent,/任务归属已切换/);
+  }finally{ui.w.close();}
+ });
  test('handoff assessment offers authorized candidates and retries an uncertain submission with the same latest revision request',async()=>{
   let attempts=0;
   const ui=fixture({submit:options=>{

@@ -14,7 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
 
-@EnabledIfSystemProperty(named="sync.v3.integration",matches="true")
+@EnabledIfSystemProperty(named="sync.pipeline.integration",matches="true")
 class PipelineIntegrationTest {
     @TempDir Path directory;
     Process worker;Path log;

@@ -11,10 +11,10 @@ public final class OwnerControlAcceptance {
     static String env(String name){String value=System.getenv(name);if(value==null)throw new IllegalArgumentException("FIXTURE_ENV_REQUIRED");return value;}
     static final class Backend implements TaskBackend {
         final AtomicInteger checks=new AtomicInteger();
-        public Map<String,Object> status(Config c){return Collections.emptyMap();}
-        public void pause(Config c){}
-        public void resume(Config c,long generation){}
-        public Map<String,Object> check(Config c){checks.incrementAndGet();return Collections.singletonMap("tables",1);}
+        public Map<String,Object> status(TaskDefinition c){return Collections.emptyMap();}
+        public Map<String,Object> pause(TaskDefinition c){return Collections.emptyMap();}
+        public void resume(TaskDefinition c,long generation){}
+        public Map<String,Object> check(TaskDefinition c){checks.incrementAndGet();return Collections.singletonMap("tables",1);}
     }
     static final class Workers implements TaskWorker.Factory {
         final AtomicInteger starts=new AtomicInteger(),active=new AtomicInteger();

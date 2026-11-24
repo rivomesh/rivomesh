@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.core.JsonParser;
+import io.github.rivomesh.PipelineConfig;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,14 +17,17 @@ final class WorkerSecretReferences {
     private static final Pattern NAME=Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern REFERENCE=Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)}");
     private static final Set<String> JVM_OPTIONS=Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","_JAVA_OPTIONS","CLASSPATH");
-    private static final Set<String> LEGACY=Set.of("/source/password","/target/password");
-    private static final Set<String> V3=Set.of("/source/password","/journal/password","/targets/*/password",
+    private static final Set<String> CREDENTIAL_PATHS=Set.of("/source/password","/journal/password","/targets/*/password",
             "/targets/*/messaging/token","/source/oracle/root/password","/source/oracle/pdb/password");
     private static final ObjectMapper YAML=new ObjectMapper(new YAMLFactory())
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private WorkerSecretReferences(){}
+
+    static boolean credentialPath(String path) {
+        return CREDENTIAL_PATHS.contains(path);
+    }
 
     static void validate(Map<String,List<String>> grants,Set<String> protectedNames){
         if(grants==null)return;
@@ -57,11 +61,10 @@ final class WorkerSecretReferences {
         try{document=YAML.readTree(yaml);}
         catch(IOException malformed){throw new IllegalArgumentException("WORKER_SECRET_DOCUMENT_INVALID");}
         ConfigurationDocuments.validate(document);
-        if(!document.isObject())throw new IllegalArgumentException("WORKER_SECRET_DOCUMENT_INVALID");
-        boolean pipeline=document.path("formatVersion").asInt()==3;
-        String task=document.path(pipeline?"pipelineId":"jobId").textValue();
+        if(!PipelineConfig.hasCurrentFormat(document))throw new IllegalArgumentException("WORKER_SECRET_DOCUMENT_INVALID");
+        String task=document.path("pipelineId").textValue();
         if(task==null||!TASK.matcher(task).matches())throw new IllegalArgumentException("WORKER_SECRET_DOCUMENT_INVALID");
-        visit(document,"",pipeline?V3:LEGACY,new HashSet<>(grants.getOrDefault(task,List.of())),references);
+        visit(document,"",CREDENTIAL_PATHS,new HashSet<>(grants.getOrDefault(task,List.of())),references);
         return references;
     }
 

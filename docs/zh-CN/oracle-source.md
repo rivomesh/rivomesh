@@ -24,16 +24,57 @@ java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main probe-oracle config/o
 
 解码输出包含最后一笔事务的有类型提交坐标，包括提交 SCN 和 XID。解析器按完整事务分组，并在事务内编号事件。不同 XID 共用提交 SCN、顺序无法证明时会拒绝。实库还验证归档轮换后第二笔事务有独立提交坐标。
 
-## Oracle V3 同步任务
 
-按 [V3 样例](../../config/oracle-source-v3.yml) 设置 `source.type: ORACLE`。首批实验档案为 ARM64 Oracle 26ai Free 23.26.4.0.0 到 PostgreSQL 17.12。显式列出大写源 OWNER 和表、目标 schema 映射及单一可写 PDB。CDB 根账号除上文归档和 LogMiner 权限外，还需读取 `V_$TRANSACTION`、`V_$PDB_INCARNATION`。每张源表启用全列补充日志。PDB 账号读取表、元数据和共同 Flashback SCN。
+Oracle 19c 和 21c 可显式填写 `source.expectedVersion` 为 `"19"`、`"21"` 或实际补丁版本。Oracle 26ai 使用现有 `"23.26"` 档案。Flashback 快照、归档 LogMiner 和原断点恢复按实际版本验收。 [Oracle 19c LogMiner 手册](https://docs.oracle.com/en/database/oracle/oracle-database/19/sutil/oracle-logminer-utility.html)
+
+Oracle 19c 19.3.0.0.0 和 Oracle 21c XE 21.3.0.0.0 均在本机 Docker 的 amd64 模拟环境中通过快照、归档采集和原 SCN 续传。19c 使用固定摘要的第三方镜像 `es9w/oracle19c`，本机初始化使用 9 GiB 内存和 DBCA 参数。端到端测试在现有 RivoMesh 开发容器内运行。 [逐版本证据](../verification/first-release-connectors.json)
+
+Oracle Autonomous AI Database Free 19c 镜像 `26.9.4.2` 已在本机 Docker 启动，实际引擎版本为 `19.33.0.1.0`。引擎就绪后，本地 SYSDBA 连接 CDB 返回 `ORA-01017`。镜像文档提供的是应用 PDB 服务。该次探测覆盖容器启动。归档 LogMiner、原断点续传和归档文件丢失已在上述 19.3 单实例档案实测。 [Autonomous Free 镜像说明](https://github.com/oracle/adb-free/blob/main/container_registry_readme.md)
+
+在已获授权的本地 Docker 中，可使用 Oracle 发布的 19.19 ARM64 镜像补验。以下夹具启动独立的 CDB/PDB，执行 Flashback、归档采集和原 SCN 重启，并在结束时删除测试容器。预先拉取镜像并提供 JDK 21、应用包及 Oracle JDBC JAR。 [Oracle ARM64 镜像](https://docs.oracle.com/en/learn/ol-db-arm/)
 
 ```sh
-java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main check config/oracle-source-v3.yml
-java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-source-v3.yml
+python3 tests/oracle-source-probe.py \
+  --image container-registry.oracle.com/database/enterprise:19.19.0.0 \
+  --oracle-platform linux/arm64 --root-service ORCLCDB --oracle-sid ORCLCDB --pdb ORCLPDB1 \
+  --expected-version 19 --logminer --pipeline --archive-file-loss --startup-timeout 900 \
+  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --jdbc-driver /path/to/ojdbc11.jar --output target/oracle-source-19c
 ```
 
-使用相同类路径启动拥有 Worker 的进程（组合模式使用 `serve`，分离模式使用 `agent`）。可在界面导入 V3 配置，或在新建任务选择 **V3 → Oracle**，分别填 CDB 根和 PDB 连接、PDB 名称及大写 `OWNER.TABLE` 表名。每个源 owner 显式映射到目标 Schema 或消息命名空间，启动前在选定 Agent 上执行 **检查**。受监督的 Worker 继承所属进程类路径中的外置 Oracle 驱动。此档案支持有明确精度的 `NUMBER(p,s)`、`VARCHAR2`、`DATE` 和 `RAW`，覆盖有主键及无主键表。每次开始采集使用共同快照 SCN。未完成的快照可以重取 Flashback 视图，完成的快照可复用。
+如需在当前开发容器内验证 Oracle 到 PostgreSQL 的恢复，添加 `--dev-container rivomesh-dev-rivomesh-1`。夹具校验应用包散列，并在同一容器内使用独立的 Controller 端口、Worker、任务目录和日志。测试数据库加入开发用 Docker 网络。
+
+也可在 ARM64 Docker 宿主机上，用 Oracle 官方脚本和已授权的 19.19 安装包构建镜像。先将 ZIP 放入测试目录并校验官方散列值。使用下方构建的镜像时，将同一夹具的镜像参数改为 `--image rivomesh-test/oracle19c:19.19-arm64`。 [Oracle ARM 安装包](https://www.oracle.com/database/technologies/oracle19c-linux-arm64-downloads.html) · [官方镜像构建指南](https://github.com/oracle/docker-images/blob/main/OracleDatabase/SingleInstance/README.md)
+
+```sh
+(
+  set -e
+  work=target/rivomesh-dev/oracle19-standalone
+  installer="$work/LINUX.ARM64_1919000_db_home.zip"
+  printf '%s  %s\n' '44e9fa1b5ca84781bb496fe200b9bd648438819f053b4227b74e5622d959f125' "$installer" | shasum -a 256 -c -
+  if [ ! -d "$work/docker-images/.git" ]; then
+    git clone --depth 1 --filter=blob:none --sparse https://github.com/oracle/docker-images.git "$work/docker-images"
+  fi
+  git -C "$work/docker-images" sparse-checkout set OracleDatabase/SingleInstance/dockerfiles
+  dockerfiles="$work/docker-images/OracleDatabase/SingleInstance/dockerfiles"
+  cp "$installer" "$dockerfiles/19.3.0/"
+  cd "$dockerfiles"
+  ./buildContainerImage.sh -v 19.3.0 -e -t rivomesh-test/oracle19c:19.19-arm64
+)
+```
+
+Oracle 19c 19.3.0.0.0、Oracle 21c XE 21.3.0.0.0 和 Oracle 26ai Free 23.26.4.0.0 均通过物理归档文件丢失和恢复用例。仍登记在目录中的归档文件被移走时，源 SCN、目标行与回执保持原样。还原原文件后，在控制台选择 **修复后恢复**，任务从原 SCN 应用积压事务并保留快照。可用 `--logminer --pipeline --archive-file-loss` 复验。21c XE 夹具另需传入 `--init-archivelog --root-service XE --pdb XEPDB1`。
+
+## Oracle 同步任务
+
+按 [V1 样例](../../config/oracle-source-v1.yml) 设置 `source.type: ORACLE`。首批实验档案为 ARM64 Oracle 26ai Free 23.26.4.0.0 到 PostgreSQL 17.12。显式列出大写源 OWNER 和表、目标 schema 映射及单一可写 PDB。CDB 根账号除上文归档和 LogMiner 权限外，还需读取 `V_$TRANSACTION`、`V_$PDB_INCARNATION`。每张源表启用全列补充日志。PDB 账号读取表、元数据和共同 Flashback SCN。
+
+```sh
+java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main check config/oracle-source-v1.yml
+java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-source-v1.yml
+```
+
+使用相同类路径启动拥有 Worker 的进程（组合模式使用 `serve`，分离模式使用 `agent`）。可在界面导入 V1 配置，或在新建任务选择 **Oracle**，分别填 CDB 根和 PDB 连接、PDB 名称及大写 `OWNER.TABLE` 表名。每个源 owner 显式映射到目标 Schema 或消息命名空间，启动前在选定 Agent 上执行 **检查**。受监督的 Worker 继承所属进程类路径中的外置 Oracle 驱动。此档案支持有明确精度的 `NUMBER(p,s)`、`VARCHAR2`、`DATE` 和 `RAW`，覆盖有主键及无主键表。每次开始采集使用共同快照 SCN。未完成的快照可以重取 Flashback 视图，完成的快照可复用。
 
 采集轮询已关闭的归档段。断点绑定 CDB DBID 与 resetlogs、PDB GUID、UID 和世代、已采集 SCN 及最早所需归档 SCN。快照时仍打开的事务可使最早归档位置保留在较早处，直到归档包含该事务提交后才会投递整笔。只有归档覆盖后续活跃事务采样的 SCN，才会释放更老的保留范围。按任务显示的最早 SCN 保留源归档，并按实际负载验证轮换与保留策略。
 
@@ -61,7 +102,7 @@ Oracle 官方发布 `container-registry.oracle.com/database/rac:latest` 和 Orac
 
 ### RAW 和 Redis Streams
 
-Oracle Free 23.26.4.0.0 可在同一个 V3 任务投递到 PostgreSQL 和 Redis Streams。添加 `REDIS_STREAMS` 目标，配置源 owner 到命名空间的映射和专用持久化 stream。PostgreSQL 把支持的 `RAW(1..2000)` 存为 `bytea`。Redis 的结构事件记录类型 `BYTES` 和声明的长度上限，行事件以 Base64 传递字节，SQL `NULL` 单独表示。快照通过 JDBC 读取 Flashback 字节，增量解析归档前后镜像中的 `HEXTORAW`。如果 LogMiner 将镜像拆成续行记录，任务会在原 SCN 暂停。 [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
+Oracle Free 23.26.4.0.0 可在同一个 V1 任务投递到 PostgreSQL 和 Redis Streams。添加 `REDIS_STREAMS` 目标，配置源 owner 到命名空间的映射和专用持久化 stream。PostgreSQL 把支持的 `RAW(1..2000)` 存为 `bytea`。Redis 的结构事件记录类型 `BYTES` 和声明的长度上限，行事件以 Base64 传递字节，SQL `NULL` 单独表示。快照通过 JDBC 读取 Flashback 字节，增量解析归档前后镜像中的 `HEXTORAW`。如果 LogMiner 将镜像拆成续行记录，任务会在原 SCN 暂停。 [Oracle HEXTORAW](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/HEXTORAW.html)
 
 用 JDK 21 发布包、外置 Oracle JDBC 驱动和临时实库夹具执行 `--logminer --pipeline --redis --raw-values`。夹具检查空值、无主键重复行、实际字节及消息，并验证强制停止 Worker 和 Controller 后按原 SCN 续传。Redis 保留原消息 ID 和快照，并携带源事务的 SCN 与 XID。其他消息产品部署和 Oracle 目标组合继续按实库验收。 [实库夹具](../../tests/oracle-source-probe.py) · [验收证据](../verification/README.md#oracle-raw-and-redis-streams)
 
@@ -83,7 +124,7 @@ Oracle Free 23.26.4.0.0 的单 PDB 档案已覆盖当前 18 种已实现目标�
 
 ### OceanBase MySQL 模式目标
 
-在 V3 向导选择 **Oracle** 源和 **OceanBase** 目标，将每个所选 Oracle owner 映射到同一个 MySQL 模式业务租户中的目标库。目标使用 `jdbc:mysql://` 和租户账号，例如 `rivomesh@business`。Oracle `DATE` 写入 `DATETIME(6)`，`RAW(n)` 写入 `VARBINARY(n)`。当前档案的 NUMBER 小数位上限为 30。 [OceanBase 配置](oceanbase-v3.md)
+在 V1 向导选择 **Oracle** 源和 **OceanBase** 目标，将每个所选 Oracle owner 映射到同一个 MySQL 模式业务租户中的目标库。目标使用 `jdbc:mysql://` 和租户账号，例如 `rivomesh@business`。Oracle `DATE` 写入 `DATETIME(6)`，`RAW(n)` 写入 `VARBINARY(n)`。当前档案的 NUMBER 小数位上限为 30。 [OceanBase 配置](oceanbase.md)
 
 启动前运行 **检查**。OceanBase 必须提供 `utf8mb4_0900_bin`，且能区别大小写、尾部空格和不同的 Unicode 编码。检查失败时返回 `OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED`。已有目标的文本主键须为采用该排序规则的 VARCHAR。使用 `--logminer --pipeline --raw-values --oceanbase-target` 复验 Flashback、归档增量和原 SCN 续传。 [实库夹具](../../tests/oracle-source-probe.py)
 
@@ -91,7 +132,7 @@ Oracle Free 23.26.4.0.0 和 OceanBase CE 4.3.5.6 实测保留精确 `NUMBER(38,1
 
 ### openGauss A 模式目标
 
-在 V3 向导选择 **Oracle** 源和 **Gauss** 目标，将 Oracle owner 显式映射为 openGauss schema。目标配置使用 `product: GAUSS`、`jdbc:postgresql://` 和随包的 Gauss JDBC 驱动。检查要求目标为 openGauss A 模式数据库。商用分布式 GaussDB 的 Oracle 源接入需要多 CN/DN 实机验收。 [高斯索引策略](gaussdb-index-policy.md)
+在 V1 向导选择 **Oracle** 源和 **Gauss** 目标，将 Oracle owner 显式映射为 openGauss schema。目标配置使用 `product: GAUSS`、`jdbc:postgresql://` 和随包的 Gauss JDBC 驱动。检查要求目标为 openGauss A 模式数据库。商用分布式 GaussDB 的 Oracle 源接入需要多 CN/DN 实机验收。 [高斯索引策略](gaussdb-index-policy.md)
 
 Oracle `DATE` 写入无时区 `TIMESTAMP(6)`，`RAW(n)` 写入 `BYTEA`，精确 NUMBER 保留声明精度和小数位。新建表的文本主键使用 `VARCHAR COLLATE pg_catalog."C"`，区分尾部空格和大小写。已有表的文本主键需符合相同声明，否则返回 `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN`。本档案实测了主键和无主键行身份，Oracle 二级索引仍需人工评审。
 
@@ -99,35 +140,35 @@ Oracle Free 23.26.4.0.0 到 openGauss 7.0.0-RC3 A 模式已验证 Flashback、�
 
 ### 南大通用 GBase 8c 目标
 
-实库档案使用 GBase 8c V6 S1.3.0B19 的 PG/UTF8 模式。逐个映射 Oracle owner 到目标 schema，在 V3 向导选择 **GBase 8c**，使用厂商 JDBC 驱动运行 **检查**。Oracle `DATE` 写为无时区时间戳，`RAW(n)` 写为 `BYTEA`，`NUMBER(38,12)` 保留精度，文本主键保留尾部空格。已核对文本和 RAW 主键变更、只删除一条无主键重复记录及强制重启后的原 SCN 续传。 [GBase 8c 目标档案](gbase8c-v3.md) · [验收记录](../verification/README.md#oracle-to-native-gbase-8c)
+实库档案使用 GBase 8c V6 S1.3.0B19 的 PG/UTF8 模式。逐个映射 Oracle owner 到目标 schema，在 V1 向导选择 **GBase 8c**，使用厂商 JDBC 驱动运行 **检查**。Oracle `DATE` 写为无时区时间戳，`RAW(n)` 写为 `BYTEA`，`NUMBER(38,12)` 保留精度，文本主键保留尾部空格。已核对文本和 RAW 主键变更、只删除一条无主键重复记录及强制重启后的原 SCN 续传。 [GBase 8c 目标档案](gbase8c.md) · [验收记录](../verification/README.md#oracle-to-native-gbase-8c)
 
 ### 金仓目标
 
-Oracle Free 23.26.4.0.0 到金仓 V009R001C001B0025 的 PG/UTF8 模式通过 `--kingbase-target --raw-values` 实库夹具。Oracle DATE 按原时分秒写入无时区时间戳，RAW 写入 bytea。实库核对了文本及 RAW 主键变更、精确 NUMBER、SQL NULL 和原 SCN 续传，PostgreSQL 目标也保留原快照。 [金仓目标档案](kingbase-v3.md)
+Oracle Free 23.26.4.0.0 到金仓 V009R001C001B0025 的 PG/UTF8 模式通过 `--kingbase-target --raw-values` 实库夹具。Oracle DATE 按原时分秒写入无时区时间戳，RAW 写入 bytea。实库核对了文本及 RAW 主键变更、精确 NUMBER、SQL NULL 和原 SCN 续传，PostgreSQL 目标也保留原快照。 [金仓目标档案](kingbase.md)
 
 ### 达梦目标
 
-Oracle Free 23.26.4.0.0 到达梦 8.1.4.80 通过了 Flashback 全量、归档增量和原 SCN 续传。目标使用原生兼容模式 0、UTF-8、大小写敏感和 `BLANK_PAD_MODE=1`。实库核对保留时分秒的 DATE、精确 `NUMBER(38,12)`、SQL NULL 及可区分的文本和 RAW 主键。源档案内的 `RAW(n)` 映射为达梦 VARBINARY。归档中的主键变更和停机期间提交的事务均投递到达梦与 PostgreSQL，两端沿用原快照。 [达梦目标档案](dm-v3.md)
+Oracle Free 23.26.4.0.0 到达梦 8.1.4.80 通过了 Flashback 全量、归档增量和原 SCN 续传。目标使用原生兼容模式 0、UTF-8、大小写敏感和 `BLANK_PAD_MODE=1`。实库核对保留时分秒的 DATE、精确 `NUMBER(38,12)`、SQL NULL 及可区分的文本和 RAW 主键。源档案内的 `RAW(n)` 映射为达梦 VARBINARY。归档中的主键变更和停机期间提交的事务均投递到达梦与 PostgreSQL，两端沿用原快照。 [达梦目标档案](dm.md)
 
-在 V3 向导中选 **Oracle** 源和 **DM** 目标，逐个映射所选 owner，然后运行 **检查**。在 Worker 所在主机提供 Oracle 和达梦 JDBC 驱动。在上述 Oracle 预检命令中加入 `--logminer --pipeline --dm-target --raw-values` 可复验。 [实库夹具](../../tests/oracle-source-probe.py) · [验收记录](../verification/README.md#oracle-to-native-dameng)
+在 V1 向导中选 **Oracle** 源和 **DM** 目标，逐个映射所选 owner，然后运行 **检查**。在 Worker 所在主机提供 Oracle 和达梦 JDBC 驱动。在上述 Oracle 预检命令中加入 `--logminer --pipeline --dm-target --raw-values` 可复验。 [实库夹具](../../tests/oracle-source-probe.py) · [验收记录](../verification/README.md#oracle-to-native-dameng)
 
 ### Doris 目标
 
-Oracle Free 23.26.4.0.0 到 Doris 4.1.3 单机目标与 PostgreSQL 的分发通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。Doris 将 Oracle DATE 保留为本地日期时间文本，RAW 保存为 Base64。实库核对了精确 `NUMBER(38,12)`、SQL NULL、文本主键尾空格、文本与 RAW 主键变更及无主键重复行。在 Oracle 实库夹具中加入 `--logminer --pipeline --doris-target --raw-values` 可复验。 [Doris 目标档案](doris-v3.md) · [验收记录](../verification/README.md#oracle-to-native-doris)
+Oracle Free 23.26.4.0.0 到 Doris 4.1.3 单机目标与 PostgreSQL 的分发通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。Doris 将 Oracle DATE 保留为本地日期时间文本，RAW 保存为 Base64。实库核对了精确 `NUMBER(38,12)`、SQL NULL、文本主键尾空格、文本与 RAW 主键变更及无主键重复行。在 Oracle 实库夹具中加入 `--logminer --pipeline --doris-target --raw-values` 可复验。 [Doris 目标档案](doris.md) · [验收记录](../verification/README.md#oracle-to-native-doris)
 
 ### Hive 目标
 
-Oracle Free 23.26.4.0.0 到 Hive 4.0.1 内置 Derby Metastore 档案通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。ACID 视图保留精确 `NUMBER(38,12)`、Oracle DATE 本地日期时间文本、Base64 RAW 和 SQL NULL。文本与 RAW 主键变更已核对，无主键重复行删除一次后保留一行。夹具检查了重启前后的 Hive 原生回执与停机期间提交的事务。在 Oracle 实库夹具中加入 `--logminer --pipeline --hive-target --raw-values` 可复验。 [Hive 目标档案](hive-v3.md) · [验收记录](../verification/README.md#oracle-to-native-hive)
+Oracle Free 23.26.4.0.0 到 Hive 4.0.1 内置 Derby Metastore 档案通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。ACID 视图保留精确 `NUMBER(38,12)`、Oracle DATE 本地日期时间文本、Base64 RAW 和 SQL NULL。文本与 RAW 主键变更已核对，无主键重复行删除一次后保留一行。夹具检查了重启前后的 Hive 原生回执与停机期间提交的事务。在 Oracle 实库夹具中加入 `--logminer --pipeline --hive-target --raw-values` 可复验。 [Hive 目标档案](hive.md) · [验收记录](../verification/README.md#oracle-to-native-hive)
 
 ### Kafka 和 Redis Streams 目标
 
 单 PDB 实库夹具将 Oracle Flashback 全量和归档事务同时投递到 Kafka 4.1.2、Redis Streams 7.4.2 和 PostgreSQL。事件保留 Oracle 表结构、提交 SCN、XID 及精确 RAW 行镜像。Controller 和 Worker 强制终止后，两种 broker 保留原快照标识和已有消息位置，并从原切点补发停机期间提交的事务。消费者独立维护业务处理进度，并按稳定事件 ID 去重。
 
-在 V3 向导中选择 **Oracle** 源和相应 broker 目标，逐个映射所选 owner 的事件命名空间。使用 `--logminer --pipeline --raw-values --kafka --redis` 复验。 [消息目标配置](messaging-v3.md) · [验收记录](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
+在 V1 向导中选择 **Oracle** 源和相应 broker 目标，逐个映射所选 owner 的事件命名空间。使用 `--logminer --pipeline --raw-values --kafka --redis` 复验。 [消息目标配置](messaging.md) · [验收记录](../verification/README.md#oracle-to-native-kafka-and-redis-streams)
 
 ### NATS JetStream 目标
 
-`--logminer --pipeline --raw-values --jetstream` 实库夹具将 Oracle Free 23.26.4.0.0 同时同步到单节点 NATS 2.11.8 文件流和 PostgreSQL。事件保留 Oracle SCN、XID 和 RAW 行镜像。Controller 与 Worker 停止期间，Broker 在原卷重启，原消息序号和内容保持一致。Worker 启动后沿用原 SCN 和快照标识补发归档事务。 [消息目标配置](messaging-v3.md#nats-jetstream) · [验收记录](../verification/README.md#oracle-to-native-jetstream)
+`--logminer --pipeline --raw-values --jetstream` 实库夹具将 Oracle Free 23.26.4.0.0 同时同步到单节点 NATS 2.11.8 文件流和 PostgreSQL。事件保留 Oracle SCN、XID 和 RAW 行镜像。Controller 与 Worker 停止期间，Broker 在原卷重启，原消息序号和内容保持一致。Worker 启动后沿用原 SCN 和快照标识补发归档事务。 [消息目标配置](messaging.md#nats-jetstream) · [验收记录](../verification/README.md#oracle-to-native-jetstream)
 
 ### 原 Oracle 实例故障恢复
 
@@ -230,7 +271,7 @@ Oracle `DATE` 映射为 PostgreSQL `timestamp(6) without time zone`，保留年�
 
 ## 定点数虚拟列
 
-Oracle 26ai 任务可在向导选中 **同步受支持的数值虚拟列**，或在 V3 YAML 设置 `source.oracle.allowVirtualNumericColumns: true`。启动前先执行检查。
+Oracle 26ai 任务可在向导选中 **同步受支持的数值虚拟列**，或在 V1 YAML 设置 `source.oracle.allowVirtualNumericColumns: true`。启动前先执行检查。
 
 虚拟 `NUMBER(p,s)` 支持物理数值列乘常量、两个物理数值列相加、相减或相乘，以及先在括号内求和或求差再乘常量。乘数须为 1 至 999 的整数。输入和结果须明确声明精度 `1 ≤ p ≤ 38` 和小数位数 `0 ≤ s ≤ p`。结果须能精确表示输入声明的完整取值范围。加减保留两列中较大的小数位数，两列相乘需要两列小数位数之和。可用 `NUMBER(15,5)` 保存 `NUMBER(8,2)` 和 `NUMBER(7,3)` 的积。需要舍入的声明在预检中被拒绝。虚拟主键、任意函数、除法和负小数位数需独立适配。 [Oracle 列表达式](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Column-Expressions.html)
 

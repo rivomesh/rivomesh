@@ -17,12 +17,10 @@ final class ConfigurationExamples {
             JsonNode document=yaml.readTree(path.toFile());
             if(leaf.startsWith("platform")){
                 PlatformConfig.load(path);
-            }else if(document.path("formatVersion").asInt()==3){
-                PipelineConfig.load(path);
             }else if(leaf.equals("oracle-source-probe.yml")){
                 verifyOracleProbe(document);
             }else{
-                Config.load(path);
+                PipelineConfig.load(path);
             }
             System.out.println("CONFIG_EXAMPLE "+filename);
         }

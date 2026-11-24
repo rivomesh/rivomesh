@@ -1,0 +1,10 @@
+services:
+  rivomesh:
+    image: rivomesh:dev-latest
+    entrypoint: ["java", "-cp", "/app/rivomesh.jar:/app/drivers/*", "io.github.rivomesh.Main"]
+    command: ["serve", "/app/config/platform.yml"]
+    volumes:
+      - ./development/drivers:/app/drivers:ro
+    healthcheck:
+      interval: 5s
+      start_period: 10s

@@ -13,7 +13,7 @@ class TaskAuthorizationTest {
     static final String OPERATOR="scoped-operator-private-token-at-least24",VIEWER="scoped-viewer-private-token-at-least24",EMPTY="empty-grants-private-token-at-least24";
     PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
     static PlatformConfig.User scoped(String id,PlatformConfig.Role role,String token,List<String> tasks){PlatformConfig.User user=PlatformTest.user(id,role,token);user.taskIds=tasks;return user;}
-    static Config task(String id,long serverId){Config c=PlatformTest.task(id);c.target.metadataSchema="meta_"+id;c.source.serverId=serverId;return c;}
+    static PipelineConfig task(String id,long serverId){PipelineConfig c=PlatformTest.task(id);c.targets.getFirst().metadataSchema="meta_"+id;c.source.serverId=serverId;return c;}
     @Test void listsAndAllTaskRoutesEnforceExactGrantsBeforeReadingBodies()throws Exception{
         PlatformConfig c=config();c.users.add(scoped("operator",PlatformConfig.Role.OPERATOR,OPERATOR,Arrays.asList("allowed")));c.users.add(scoped("viewer",PlatformConfig.Role.VIEWER,VIEWER,Arrays.asList("allowed")));c.users.add(scoped("empty",PlatformConfig.Role.OPERATOR,EMPTY,Collections.emptyList()));Files.createDirectories(Paths.get(c.tasksDirectory));Files.write(Paths.get(c.tasksDirectory,"private-invalid.yml"),"invalid: [".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         PlatformTest.Workers workers=new PlatformTest.Workers();

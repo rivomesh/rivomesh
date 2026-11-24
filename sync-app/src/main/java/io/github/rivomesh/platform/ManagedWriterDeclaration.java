@@ -18,7 +18,7 @@ record ManagedWriterDeclaration(String assignment,String node,String journalUrl,
 
     static ManagedWriterDeclaration read(String yaml)throws Exception{
         JsonNode document=YAML.readTree(yaml);
-        if(document==null||document.path("formatVersion").asInt()!=3)return null;
+        if(!PipelineConfig.hasCurrentFormat(document))return null;
         JsonNode journal=document.path("journal"),mode=journal.path("managedWriter"),assignment=journal.path("writerAssignment");
         JsonNode split=journal.path("splitStoreHandoff");
         if(!mode.isMissingNode()&&!mode.isBoolean()||!split.isMissingNode()&&!split.isBoolean())
@@ -42,8 +42,13 @@ record ManagedWriterDeclaration(String assignment,String node,String journalUrl,
     interface JournalOperation<T> { T apply(Connection journal)throws Exception; }
 
     <T> T journalTransaction(String yaml,JournalOperation<T> operation)throws Exception{
+        return journalTransaction(yaml, System::getenv, operation);
+    }
+
+    <T> T journalTransaction(String yaml, java.util.function.Function<String,String> environment,
+                             JournalOperation<T> operation) throws Exception {
         if(!splitStoreHandoff||!equals(read(yaml)))throw new TaskService.Conflict("HANDOFF_SPLIT_PROFILE_INVALID");
-        var settings=PipelineConfig.readExternalHandoffJournal(yaml);
+        var settings=PipelineConfig.readExternalHandoffJournal(yaml, environment);
         String bounded=AutomaticPlacement.journalProbeUrl(journalUrl,TargetProduct.POSTGRESQL);
         try(Connection journal=JdbcConnections.open("org.postgresql.Driver",bounded,settings.username,settings.password)){
             journal.setAutoCommit(false);

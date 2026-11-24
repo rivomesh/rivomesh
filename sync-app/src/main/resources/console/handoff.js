@@ -285,7 +285,7 @@ window.RivomeshHandoff=(()=>{
  }
  function eligible(task){
   const session=bridge.session();
-  const visibleTask=task?.formatVersion===3||task?.formatVersion==null&&task?.statusAvailable===false;
+  const visibleTask=task?.formatVersion===1||task?.formatVersion==null&&task?.statusAvailable===false;
   return visibleTask&&session?.taskControlScope==='GLOBAL'&&session.role==='ADMIN'
    &&can('TASK_CONFIG')&&nodeGrant(task.ownerNodeId);
  }
@@ -327,7 +327,7 @@ window.RivomeshHandoff=(()=>{
    &&preparation.committedConfigurationVersion===task?.configurationVersion;
  }
  function readOnly(v){
-  return bridge.task(v.taskId)?.formatVersion!==3||transferred(v.preparation)
+  return bridge.task(v.taskId)?.formatVersion!==1||transferred(v.preparation)
    ||v.preparation?.state==='ORIGINAL_FROZEN'||v.unverifiedTransfer;
  }
  function offlineReadback(v){
@@ -1008,22 +1008,127 @@ window.RivomeshHandoff=(()=>{
   release.onclick=()=>mutatePreparation(v,true);
   stageButton.onclick=()=>stageEvidence(v);
   fence.dataset.handoffFence='';fence.onclick=()=>submitHandoffAction(v);
-  actions.append(exit,more,reload,submitButton);
-  form.append(field,candidateMessage,actions);
+  form.id='handoff-candidate-form';
+  submitButton.setAttribute('form',form.id);
+  actions.append(more,reload,submitButton);
+  form.append(field,candidateMessage);
   stagePanel.append(node('p',t('handoffStageHelp'),'subtle'),stageButton,stageStatus);
   offlineConfirmation.type='checkbox';offlineConfirmation.dataset.handoffOfflineConfirm='';
   offlineConfirmation.onchange=()=>update(v);
   offlineConfirmField.append(offlineConfirmation,offlineConfirmationText);
   fencePanel.append(actionHelp,offlineConfirmField,fence);
   preparationPanel.append(preparationResult,stagePanel,reserve,release,fencePanel);
-  dialog.append(heading,node('p',task.id,'subtle'),help,original,form,feedback,
-   result,probeButton,preparationPanel);
-  document.body.append(dialog);update(v);dialog.showModal();
+  bridge.layoutDialog(dialog,heading,exit,[node('p',task.id,'subtle'),help,original,form,feedback,
+   result,probeButton,preparationPanel],actions);
+  document.body.append(dialog);update(v);bridge.showManagedDialog(dialog);
   refreshDialog(v);
  }
+ bridge.register({
+  ratisHandoffTitle:'Ratis 任务接管',ratisHandoffPreviousAssignment:'原写入者 UUID',
+  ratisHandoffReview:'核对接管位点',ratisHandoffSequence:'事务序号',ratisHandoffExecute:'确认接管',ratisHandoffRetry:'继续已批准的接管',
+  ratisHandoffHelp:'请在接收节点打开已停止的任务。原 Worker 停止后，系统会核对日志和目标端位点。',
+  ratisHandoffDone:'任务归属已切换。请在当前节点启动任务。',
+  HANDOFF_RECIPIENT_MUST_BE_STOPPED:'请先停止接收节点上的任务。',HANDOFF_ORIGINAL_WRITER_ACTIVE:'原 Worker 的日志租约仍有效，请待它结束后重试。',
+  HANDOFF_IN_PROGRESS:'此任务的接管正在进行。请在接收节点继续原请求。'
+ },{
+  ratisHandoffTitle:'Ratis task handoff',ratisHandoffPreviousAssignment:'Original writer UUID',
+  ratisHandoffReview:'Review checkpoint',ratisHandoffSequence:'Transaction sequence',ratisHandoffExecute:'Confirm handoff',ratisHandoffRetry:'Continue approved handoff',
+  ratisHandoffHelp:'Open the stopped task on the recipient. After the original Worker stops, the service verifies the journal and destination checkpoints.',
+  ratisHandoffDone:'Ownership has moved. Start the task on this node.',
+  HANDOFF_RECIPIENT_MUST_BE_STOPPED:'Stop the task on the recipient first.',
+  HANDOFF_ORIGINAL_WRITER_ACTIVE:'The original journal lease is active. Retry after it ends.',
+  HANDOFF_IN_PROGRESS:'This task has a handoff in progress. Resume the original request on the recipient.'
+ });
+
+ function openRatis(task){
+  const route='/tasks/'+encodeURIComponent(task.id)+'/ratis-handoff';
+  const dialog=node('dialog','','handoff-dialog'),form=node('form');
+  const original=node('input'),assignment=node('input');
+  dialog.setAttribute('aria-labelledby','ratis-handoff-title');
+  original.required=assignment.required=true;
+  original.maxLength=64;assignment.maxLength=36;
+  const originalField=node('label',t('handoffOriginal')),assignmentField=node('label',t('ratisHandoffPreviousAssignment'));
+  originalField.append(original);assignmentField.append(assignment);
+  const output=node('div','','subtle'),feedback=node('p'),actions=node('div','','task-page-actions');
+  const review=node('button',t('ratisHandoffReview')),execute=node('button',t('ratisHandoffExecute'),'primary');
+  const exit=node('button',t('handoffClose'),'quiet');
+  execute.type=exit.type='button';
+  execute.dataset.ratisHandoffExecute='';exit.dataset.ratisHandoffClose='';
+  execute.disabled=true;
+  feedback.setAttribute('role','status');
+  let approval=null,request=null,inFlight=true,completed=false;
+  function update(){
+   original.readOnly=assignment.readOnly=Boolean(request);
+   review.disabled=inFlight||Boolean(request)||completed;
+   execute.disabled=inFlight||!approval||completed;
+   exit.disabled=inFlight;
+  }
+  function showPlan(plan){
+   output.textContent=[plan.originalNode+' → '+plan.recipientNode,
+    t('nodesEpoch')+' '+plan.epoch,t('ratisHandoffSequence')+' '+plan.sequence,plan.targets.join(', ')].join(' · ');
+   approval=plan.approval;
+  }
+  function showCompletion(result){
+   output.textContent=result.ownerNodeId+' · '+t('nodesEpoch')+' '+result.epoch;
+   feedback.textContent=t('ratisHandoffDone');
+   completed=true;
+  }
+  function body(){
+   return {originalNode:original.value.trim(),previousAssignment:assignment.value.trim()};
+  }
+  function post(action, payload, id){
+   return api(route+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':id},body:JSON.stringify(payload)});
+  }
+  async function load(){
+   try{
+    const status=await api(route);
+    if(status.state==='COMPLETED')showCompletion(status);
+    else if(status.requestId){
+     original.value=status.plan.originalNode;assignment.value=status.previousAssignment;request=status.requestId;
+     showPlan(status.plan);execute.textContent=t('ratisHandoffRetry');
+    } else if(status.ownerNodeId)original.value=status.ownerNodeId;
+   }catch(error){feedback.textContent=error.message;}
+   finally{inFlight=false;update();}
+  }
+  form.oninput=()=>{approval=null;output.textContent='';update();};
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(review.disabled)return;
+   inFlight=true;feedback.textContent='';update();
+   try{showPlan(await post('plan',body(),requestId()));}
+   catch(error){approval=null;output.textContent='';feedback.textContent=error.message;}
+   finally{inFlight=false;update();}
+  };
+  execute.onclick=async()=>{
+   if(execute.disabled)return;
+   request ||= requestId();inFlight=true;update();feedback.textContent='';
+   try{showCompletion(await post('execute',{...body(),approval},request));}
+   catch(error){
+    feedback.textContent=error.message;
+    execute.textContent=t('ratisHandoffRetry');
+    if(error.code==='HANDOFF_REVIEWED_CUT_CHANGED'){approval=null;request=null;}
+   }finally{inFlight=false;update();}
+  };
+  exit.onclick=()=>dialog.close();
+  dialog.addEventListener('cancel',event=>{if(inFlight)event.preventDefault();});
+  dialog.addEventListener('close',()=>dialog.remove());
+  form.id='ratis-handoff-form';
+  review.type='submit';review.setAttribute('form',form.id);
+  actions.append(review,execute);
+  form.append(originalField,assignmentField,output,feedback);
+  const title=node('h2',t('ratisHandoffTitle'));title.id='ratis-handoff-title';
+  bridge.layoutDialog(dialog,title,exit,[node('p',task.id),node('p',t('ratisHandoffHelp'),'subtle'),form],actions);
+  document.body.append(dialog);bridge.showManagedDialog(dialog);update();load();
+ }
  function button(task){
+  if(task.ratisHandoff&&can('ACCOUNT_ADMIN')){
+   const control=node('button',t('ratisHandoffTitle'),'quiet');
+   control.dataset.handoffTask=task.id;
+   control.onclick=()=>openRatis(task);
+   return control;
+  }
   if(!eligible(task))return null;
-  const control=node('button',t(task.formatVersion===3?'handoffTitle':'handoffProgress'),'quiet');control.dataset.handoffTask=task.id;
+  const control=node('button',t(task.formatVersion===1?'handoffTitle':'handoffProgress'),'quiet');control.dataset.handoffTask=task.id;
   control.onclick=()=>open(bridge.task(task.id));return control;
  }
  function rememberFocus(root,taskId){

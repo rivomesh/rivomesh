@@ -21,7 +21,7 @@ final class AutomaticPlacement {
     private AutomaticPlacement(){}
 
     static boolean applies(JsonNode definition){
-        if(definition.path("formatVersion").asInt()!=3)return false;
+        if(!PipelineConfig.hasCurrentFormat(definition))return false;
         JsonNode journal=definition.path("journal"),targets=definition.path("targets");
         String source=definition.path("source").path("type").asText(definition.path("sourceType").asText("MYSQL"));
         if(!SQL_PRODUCTS.contains(source)||!"EXTERNAL".equals(journal.path("mode").asText())

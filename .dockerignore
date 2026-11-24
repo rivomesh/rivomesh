@@ -7,3 +7,5 @@ config/local.yml
 config/tasks
 *.log
 **/node_modules
+deploy/development/.env
+deploy/development/drivers

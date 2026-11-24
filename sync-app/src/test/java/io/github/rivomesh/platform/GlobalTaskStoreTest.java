@@ -96,7 +96,7 @@ class GlobalTaskStoreTest {
     }
     @Test void kafkaCatalogProbeBindsTheActivePointerAndEveryRetainedConfiguration()throws Exception{
         String original="""
-                formatVersion: 3
+                formatVersion: 1
                 pipelineId: task
                 targets:
                   - id: destination
@@ -136,7 +136,7 @@ class GlobalTaskStoreTest {
     @Test void journalPlacementBindsToExplicitOwnerAndCannotChangeThroughConfiguration()throws Exception{
         String assignment=UUID.randomUUID().toString();
         String yaml="""
-                formatVersion: 3
+                formatVersion: 1
                 pipelineId: orders
                 nodeId: a
                 journal:
@@ -154,7 +154,7 @@ class GlobalTaskStoreTest {
     private void verifyManagedConfiguration(GlobalTaskStore.Record original,String yaml,String assignment)throws Exception{
         for(String changed:List.of(yaml.replace(assignment,UUID.randomUUID().toString()),
                 yaml.replace("journal/shared","journal/other"),yaml.replace("nodeId: a","nodeId: b"),
-                "formatVersion: 3\npipelineId: orders\n")){
+                "formatVersion: 1\npipelineId: orders\n")){
             assertEquals("MANAGED_WRITER_PLACEMENT_IMMUTABLE",assertThrows(TaskService.Conflict.class,()->
                     b.update("orders",original.revision,changed,"managed_modified_placement",admin)).getMessage());
             assertEquals(original.revision,b.get("orders",admin).revision);

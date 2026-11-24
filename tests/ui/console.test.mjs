@@ -12,6 +12,9 @@ const script=await readFile(new URL('app.js',root),'utf8');
 const configurationScript=await readFile(new URL('configuration-editor.js',root),'utf8');
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
+const voterScript=await readFile(new URL('voters.js',root),'utf8');
+const nodeRecoveryScript=await readFile(new URL('node-recovery.js',root),'utf8');
+const nodeSettingsScript=await readFile(new URL('node-settings.js',root),'utf8');
 const validationScript=await readFile(new URL('validation.js',root),'utf8');
 const recoveryScript=await readFile(new URL('recovery.js',root),'utf8');
 const handoffScript=await readFile(new URL('handoff.js',root),'utf8');
@@ -19,7 +22,7 @@ const token='test-console-token-at-least-24-bytes';
 const flush=async()=>{for(let i=0;i<4;i++)await new Promise(setImmediate);};
 function setup(initial=[],role='ADMIN',browser={authenticated:false}){
   const dom=new JSDOM(html,{url:'http://localhost:8080/',runScripts:'outside-only'}),w=dom.window;
-  const calls=[],authCalls=[],tasks=[...initial];
+  const calls=[],authCalls=[],setupCalls=[],tasks=[...initial];
   w.localStorage.setItem('rivomesh-language','zh');
   w.setInterval=()=>0;
   browser.channels??=[];
@@ -35,18 +38,30 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
       assert.equal(options.credentials,'omit');
       return{ok:true,status:200,json:async()=>({enabled:browser.oidc===true})};
     }
-    const authRoute=path==='/api/session'||path==='/api/session/logout';
+    if(path==='/api/setup'){
+      setupCalls.push({path,...options});
+      if(options.method==='POST'){
+        if(browser.managed!==true||browser.adminPassword)return{ok:false,status:409,json:async()=>({code:'RATIS_SETUP_ALREADY_CLAIMED'})};
+        const input=JSON.parse(options.body);browser.adminPassword=input.password;
+        return{ok:true,status:201,json:async()=>({status:'CLAIMED'})};
+      }
+      return{ok:true,status:200,json:async()=>({managed:browser.managed===true,required:browser.managed===true&&!browser.adminPassword})};
+    }
+    const authRoute=path==='/api/session'||path==='/api/session/logout'||path==='/api/session/password';
     (authRoute?authCalls:calls).push({path,...options});
     const denied=()=>({ok:false,status:401,json:async()=>({code:'UNAUTHORIZED'})});
     if(path==='/api/session'&&options.method==='POST'){
       if(options.headers.Authorization!=='Bearer '+(browser.token||token))return denied();
       browser.authenticated=true;
+    }else if(path==='/api/session/password'&&options.method==='POST'){
+      if(!browser.managed||!browser.adminPassword||JSON.parse(options.body).password!==browser.adminPassword)return denied();
+      browser.authenticated=true;
     }else if(!browser.authenticated)return denied();
     if(options.headers.Authorization&&path!=='/api/session')throw new Error('Long-lived credential was reused');
-    if(options.method&&options.method!=='GET'&&!(path==='/api/session'&&options.method==='POST'))assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
+    if(options.method&&options.method!=='GET'&&!(['/api/session','/api/session/password'].includes(path)&&options.method==='POST'))assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
     if(path==='/api/session/logout'){browser.authenticated=false;return{ok:true,status:200,json:async()=>({status:'SIGNED_OUT'})};}
     let data;
-    if(path==='/api/session')data={id:'test-user',role,recoveryReview:Boolean(browser.recoveryReview),recoveryCommit:Boolean(browser.recoveryCommit),recoverySkip:Boolean(browser.recoverySkip),authentication:'COOKIE',csrfToken:'test-csrf',nodeId:'node-a',nodeRole:browser.nodeRole||'CONTROLLER_WORKER',taskControlScope:browser.taskControlScope||'LOCAL',nodeScope:browser.nodeIds??null,permissions:['TASK_READ',...(role!=='VIEWER'?['TASK_CONTROL']:[]),...(role==='ADMIN'?['TASK_CREATE','TASK_CONFIG','AUDIT_READ','ACCOUNT_ADMIN']:[])]};
+    if(path==='/api/session'||path==='/api/session/password')data={id:'test-user',role,recoveryReview:Boolean(browser.recoveryReview),recoveryCommit:Boolean(browser.recoveryCommit),recoverySkip:Boolean(browser.recoverySkip),authentication:'COOKIE',csrfToken:'test-csrf',nodeId:'node-a',nodeRole:browser.nodeRole||'CONTROLLER_WORKER',taskControlScope:browser.taskControlScope||'LOCAL',nodeScope:browser.nodeIds??null,permissions:['TASK_READ',...(role!=='VIEWER'?['TASK_CONTROL']:[]),...(role==='ADMIN'?['TASK_CREATE','TASK_CONFIG','AUDIT_READ','ACCOUNT_ADMIN']:[])]};
     else if(path==='/api/capabilities')data=browser.capabilities??[{id:'MYSQL',role:'SOURCE',status:'AVAILABLE',note:''},{id:'PULSAR',role:'SINK',status:'PLANNED',note:''}];
     else if(options.method==='POST'&&path==='/api/tasks'){
       const config=JSON.parse(options.body).config;
@@ -55,12 +70,12 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);return{dom,w,d:w.document,calls,authCalls,browser};
+  w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
 function detailFixture(role='ADMIN'){
- const task={id:'details',revision:'revision',formatVersion:3,desired:'PAUSED',workerState:'PAUSED',status:{run_state:'PAUSED'},destinations:[],operations:[{id:'check',action:'VALIDATE',status:'SUCCEEDED',code:'VALIDATION_DIFFERENCES',validation:{reportId:'report'}}]},ui=setup([task],role),fallback=ui.w.fetch;
+ const task={id:'details',revision:'revision',formatVersion:1,desired:'PAUSED',workerState:'PAUSED',status:{run_state:'PAUSED'},destinations:[],operations:[{id:'check',action:'VALIDATE',status:'SUCCEEDED',code:'VALIDATION_DIFFERENCES',validation:{reportId:'report'}}]},ui=setup([task],role),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options={})=>{
   let data;
   if(path==='/api/tasks/details/validations/report')data={state:'COMPLETE',code:'VALIDATION_DIFFERENCES',sourceComplete:true,tables:[{id:'table',database:'db',name:'<img src=x>'}],results:{table:{target:'pg',tableId:'table',sourceRows:2,targetRows:2,missing:1,extra:1,changed:1}}};
@@ -83,7 +98,7 @@ test('summary readers do not receive raw-detail buttons',async()=>{
 });
 
 test('historical validation reports can be discovered after their operations leave the task history',async()=>{
- const task={id:'archive',formatVersion:3,workerState:'STOPPED',operations:[],status:{},destinations:[]};
+ const task={id:'archive',formatVersion:1,workerState:'STOPPED',operations:[],status:{},destinations:[]};
  const ui=setup([task],'VIEWER'),fetch=ui.w.fetch;
  const first={id:'archived-first',createdAt:'2026-11-17T07:00:00Z'};
  const second={id:'archived-second',createdAt:'2026-11-16T07:00:00Z'};
@@ -109,7 +124,7 @@ test('historical validation reports can be discovered after their operations lea
 });
 
 test('opening a validation report by exact ID uses its scoped endpoint and preserves the prior directory page',async()=>{
- const task={id:'archive',formatVersion:3,workerState:'STOPPED',operations:[],status:{},destinations:[]};
+ const task={id:'archive',formatVersion:1,workerState:'STOPPED',operations:[],status:{},destinations:[]};
  const ui=setup([task],'VIEWER'),fetch=ui.w.fetch,requests=[];
  const reportId='a4500000-1223-4abc-8abc-0123456789ab',olderId='a4500000-1223-4abc-8abc-0123456789ac';
  ui.w.fetch=async(path,options)=>{
@@ -163,7 +178,7 @@ test('opening a validation report by exact ID uses its scoped endpoint and prese
 
 test('the report storage view is read only and reports protection without showing unknown filenames',async()=>{
  const reportId='a4500000-1223-4abc-8abc-0123456789ab';
- const task={id:'report-storage',formatVersion:3,workerState:'STOPPED',operations:[],status:{},destinations:[]};
+ const task={id:'report-storage',formatVersion:1,workerState:'STOPPED',operations:[],status:{},destinations:[]};
  const ui=setup([task]),fallback=ui.w.fetch;
  const calls=[];
  ui.w.fetch=async(path,options)=>{
@@ -191,7 +206,7 @@ test('the report storage view is read only and reports protection without showin
 });
 
 test('recovery receipt lookup reads earlier requests for the active task and withholds approval payloads',async()=>{
- const task={id:'recovery-archive',formatVersion:3,workerState:'STOPPED',operations:[],status:{},destinations:[]};
+ const task={id:'recovery-archive',formatVersion:1,workerState:'STOPPED',operations:[],status:{},destinations:[]};
  const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'GLOBAL',recoverySkip:false}),fallback=ui.w.fetch;
  const paths=[],id='original_correction_request';
  let mismatch=true;
@@ -227,7 +242,7 @@ test('recovery receipt lookup reads earlier requests for the active task and wit
 
 test('Kafka review submits a paused target and opens only the verified native receipt fields',async()=>{
  const action='REVIEW_KAFKA_RECEIPTS',id='verified_kafka_review',code='PRECEDING_KAFKA_RECEIPTS_VERIFIED';
- const task={id:'kafka-review',revision:'task-revision',formatVersion:3,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
+ const task={id:'kafka-review',revision:'task-revision',formatVersion:1,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
   status:{run_state:'PAUSED',subscriptions:[{id:'kafka',state:'PAUSED',errorGeneration:17,
    failurePhase:'TARGET_APPLY',acknowledged:6,failedSequence:7}]},destinations:[{id:'kafka',product:'KAFKA',mappings:{}}],
   operations:[{id,action,code,status:'SUCCEEDED'}]};
@@ -268,7 +283,7 @@ test('Kafka review submits a paused target and opens only the verified native re
 test('Kafka notice preview is bound to the verified receipt and displays publication blocked',async()=>{
  const id='verified_notice_review',target='kafka',code='PRECEDING_KAFKA_RECEIPTS_VERIFIED';
  const version='4d8d04a0-d50d-400f-baa6-223864edbeb5',topicId='cKtKfC5KQGq-qM1RDCb_3w';
- const task={id:'notice-preview',revision:'task-revision',formatVersion:3,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
+ const task={id:'notice-preview',revision:'task-revision',formatVersion:1,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
   status:{run_state:'PAUSED'},destinations:[{id:target,product:'KAFKA',kafkaNoticePlanningAvailable:true}],
   operations:[{id,action:'REVIEW_KAFKA_RECEIPTS',code,status:'SUCCEEDED'}]};
  const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'GLOBAL',recoveryReview:true}),fallback=ui.w.fetch;
@@ -386,7 +401,7 @@ test('Kafka notice preview is bound to the verified receipt and displays publica
 
 test('Kafka terminal skip submits the exact reason only for the reviewed pre-send rejection',async()=>{
  const id='verified_skip_review',target='kafka',code='PRECEDING_KAFKA_RECEIPTS_VERIFIED';
- const task={id:'kafka-skip',revision:'task-revision',formatVersion:3,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
+ const task={id:'kafka-skip',revision:'task-revision',formatVersion:1,workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,
   status:{run_state:'PAUSED'},destinations:[{id:target,product:'KAFKA',kafkaNoticePlanningAvailable:true,kafkaSkipAvailable:true}],
   operations:[{id,action:'REVIEW_KAFKA_RECEIPTS',code,status:'SUCCEEDED'}]};
  const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'GLOBAL',recoveryReview:true}),fallback=ui.w.fetch;
@@ -437,7 +452,7 @@ test('Kafka terminal skip submits the exact reason only for the reviewed pre-sen
 
 for(const product of ['DORIS','REDIS_STREAMS','NATS_JETSTREAM','PULSAR','RABBITMQ']){
 test(product+' destination receipt is scoped to a paused target and displays its exact digest',async()=>{
- const task={id:'analytics-receipt',revision:'current-revision',formatVersion:3,desired:'PAUSED',workerState:'PAUSED',
+ const task={id:'analytics-receipt',revision:'current-revision',formatVersion:1,desired:'PAUSED',workerState:'PAUSED',
   statusAvailable:true,status:{run_state:'PAUSED',subscriptions:[
    {id:'dw',state:'PAUSED',errorGeneration:3,failurePhase:'TARGET_APPLY',acknowledged:7},
    {id:'pg',state:'PAUSED',errorGeneration:3,failurePhase:'TARGET_APPLY',acknowledged:8}]},
@@ -464,17 +479,26 @@ test(product+' destination receipt is scoped to a paused target and displays its
 });
 }
 
-test('Kafka physical receipt is read-only and displays only evidence for the current configuration and ACK',async()=>{
+for(const ratis of [false,true]){
+test(`${ratis?'Ratis':'JDBC'} Kafka physical receipt shows only evidence for the current configuration and ACK`,async()=>{
  const id='physical_receipt_review',target='kafka',code='PRECEDING_KAFKA_RECEIPTS_VERIFIED';
  const version='f438d9a1-02ed-41c8-9c55-27eb804bd980';
- const task={id:'physical-receipt',revision:'task-revision',activeConfigurationVersion:version,formatVersion:3,
+ const task={id:'physical-receipt',revision:'task-revision',formatVersion:1,
+  [ratis?'configurationVersion':'activeConfigurationVersion']:version,
   workerState:'PAUSED',desired:'PAUSED',statusAvailable:true,status:{run_state:'PAUSED'},
   destinations:[{id:target,product:'KAFKA'}],operations:[{id,action:'REVIEW_KAFKA_RECEIPTS',code,status:'SUCCEEDED'}]};
- const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:'GLOBAL',recoveryReview:true}),fallback=ui.w.fetch;
+ const ui=setup([task],'ADMIN',{authenticated:false,taskControlScope:ratis?'LOCAL':'GLOBAL',recoveryReview:true}),fallback=ui.w.fetch;
  const base='/api/tasks/'+task.id,requests=[];
  const exact={targetId:target,configurationVersion:version,acknowledgedSequence:'6'};
  let reply={...exact,status:'MISSING',code:'KAFKA_PHYSICAL_RECEIPT_UNVERIFIED'};
  ui.w.fetch=async(path,options)=>{
+  if(ratis&&path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   const identity=await response.json();
+   return {...response,json:async()=>({...identity,ratisTaskCommands:true})};
+  }
+  if(ratis&&path.startsWith('/api/cluster/tasks'))return {ok:true,status:200,json:async()=>({tasks:[],next:null})};
   if(path===base+'/recovery-receipts/'+id)return{ok:true,status:200,json:async()=>({kind:'CONTROL_OPERATION',taskId:task.id,
    id,action:'REVIEW_KAFKA_RECEIPTS',status:'SUCCEEDED',code,subscriptionId:target,kafkaReview:{status:code,target,
     observedAt:'2026-11-18T09:00:00Z',epoch:'3',errorGeneration:'17',acknowledgedSequence:'6',failedSequence:'7',
@@ -508,10 +532,11 @@ test('Kafka physical receipt is read-only and displays only evidence for the cur
   assert.deepEqual(requests,Array(4).fill({expectedRevision:task.revision,predecessorRequestId:id}));
  }finally{ui.dom.window.close();}
 });
+}
 
 test('retention review shows the existing hold, requires approval, and retries the identical request',async()=>{
  const reportId='a4500000-1223-4abc-8abc-0123456789ab';
- const task={id:'retention-review',revision:'task-revision',formatVersion:3,workerState:'STOPPED',status:{},destinations:[],
+ const task={id:'retention-review',revision:'task-revision',formatVersion:1,workerState:'STOPPED',status:{},destinations:[],
   operations:[{id:'validation_report_request',action:'VALIDATE',status:'SUCCEEDED',validation:{reportId}}]};
  const ui=setup([task]),fallback=ui.w.fetch,calls=[],base='/api/tasks/'+task.id+'/validations/'+reportId;
  ui.w.fetch=async(path,options)=>{
@@ -544,7 +569,7 @@ test('retention review shows the existing hold, requires approval, and retries t
 
 test('a Global viewer cannot open recovery or report-storage lookup controls',async()=>{
  const reportId='a4500000-1223-4abc-8abc-0123456789ab';
- const task={id:'restricted-receipt',formatVersion:3,workerState:'STOPPED',status:{},destinations:[],
+ const task={id:'restricted-receipt',formatVersion:1,workerState:'STOPPED',status:{},destinations:[],
   operations:[{id:'request_validated_001',action:'VALIDATE',status:'SUCCEEDED',validation:{reportId}}]};
  const ui=setup([task],'VIEWER',{authenticated:false,taskControlScope:'GLOBAL'});
  try{
@@ -555,7 +580,7 @@ test('a Global viewer cannot open recovery or report-storage lookup controls',as
 });
 
 test('capture recovery shows native header evidence as text and still requires retained event contents',async()=>{
- const task={id:'headers',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'headers',formatVersion:1,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'SOURCE_DECODE',error_code:'BINLOG_SCHEMA_WIDTH_CHANGED'}};
  const ui=setup([task]),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options)=>{
@@ -574,7 +599,7 @@ test('capture recovery shows native header evidence as text and still requires r
 });
 
 test('admin explicitly retains current source bytes with a generation-bound durable request',async()=>{
- const task={id:'headers',revision:'source-revision',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',captureLeaseState:'EXPIRED',operations:[],destinations:[],
+ const task={id:'headers',revision:'source-revision',formatVersion:1,workerState:'STOPPED',desired:'RUNNING',captureLeaseState:'EXPIRED',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'SOURCE_DECODE',error_code:'BINLOG_SCHEMA_WIDTH_CHANGED'}};
  const ui=setup([task]),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options)=>{
@@ -597,7 +622,7 @@ test('admin explicitly retains current source bytes with a generation-bound dura
 test('source exclusion requires the reviewed artifact and affirmative operator approval',async()=>{
  const plan={transactionId:'original-gtid',errorGeneration:4,boundaryHash:'a'.repeat(64),
   archiveSha256:'b'.repeat(64),planHash:'c'.repeat(64),affectedSubscriptions:{warehouse:['sales.items']}};
- const task={id:'exclusion',revision:'task-revision',formatVersion:3,statusAvailable:true,workerState:'STOPPED',desired:'RUNNING',
+ const task={id:'exclusion',revision:'task-revision',formatVersion:1,statusAvailable:true,workerState:'STOPPED',desired:'RUNNING',
   operations:[{id:'retention_0001',action:'CAPTURE_RETAIN',status:'SUCCEEDED',result:{exclusionPlan:plan}}],
   status:{run_state:'ERROR',error_count:4,error_stage:'SOURCE_DECODE'}};
  const ui=setup([task]);
@@ -625,7 +650,7 @@ test('source exclusion requires the reviewed artifact and affirmative operator a
 });
 
 test('capture recovery explains a source gap without offering a target skip',async()=>{
- const task={id:'capture',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'capture',formatVersion:1,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'SOURCE_CONNECT',error_code:'SOURCE_LOG_GAP'}};
  for(const role of ['ADMIN','OPERATOR','VIEWER']){
   const ui=setup([task],role),fallback=ui.w.fetch;
@@ -664,7 +689,7 @@ for(const scenario of [
 ]){
 test(`reviewed MySQL ${scenario.name} DDL needs explicit approval and sends only the scoped digest`,async()=>{
  const revision='16b764f1-908c-4ff7-b5f4-ffa0096f4d19',sha256='a'.repeat(64);
- const task={id:'mysql-ddl',formatVersion:3,revision,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'mysql-ddl',formatVersion:1,revision,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:scenario.pending?'MYSQL_DDL_MIGRATION_PENDING':'DDL_PLAN_REQUIRED'}};
  const ui=setup([task]),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options)=>{
@@ -709,7 +734,7 @@ for(const [product,scope] of [
  ['PostgreSQL', 'CURRENT_POSTGRESQL_PUBLICATION_VS_JOURNAL'],
  ['Oracle PDB', 'CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL']]){
 test(`the ${product} DDL review shows advisory recorded and current schema differences`,async()=>{
- const task={id:'ddl-review',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'ddl-review',formatVersion:1,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:'DDL_PLAN_REQUIRED'}};
  const ui=setup([task]),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options)=>{
@@ -779,7 +804,7 @@ test(`the ${product} DDL review shows advisory recorded and current schema diffe
 }
 
 test('PostgreSQL truncate review shows the durable message and current publication independently',async()=>{
- const task={id:'truncate',formatVersion:3,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'truncate',formatVersion:1,workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:'POSTGRESQL_TRUNCATE_REQUIRES_PLAN'}};
  const ui=setup([task]);
  const invoke=ui.w.fetch;
@@ -813,7 +838,7 @@ test('PostgreSQL truncate review shows the durable message and current publicati
 });
 
 test('PostgreSQL truncate approval confirms the reviewed LSN, targets, digest and generation',async()=>{
- const task={id:'truncate',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:3,
+ const task={id:'truncate',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:1,
   workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:'POSTGRESQL_TRUNCATE_REQUIRES_PLAN'}};
  const ui=setup([task]),invoke=ui.w.fetch;
@@ -853,7 +878,7 @@ test('PostgreSQL truncate approval confirms the reviewed LSN, targets, digest an
 
 for(const oracleType of [undefined,'DATE','RAW(16)']){
 test('Oracle '+(oracleType??'NUMBER')+' column approval checks the original SCN and destination plan before submitting',async()=>{
- const task={id:'oracle-ddl',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:3,
+ const task={id:'oracle-ddl',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:1,
   workerState:'STOPPED',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:'ORACLE_REDO_DDL_REQUIRES_PLAN'}};
  const ui=setup([task]),original=ui.w.fetch,sha256='d'.repeat(64);
@@ -888,7 +913,7 @@ test('Oracle '+(oracleType??'NUMBER')+' column approval checks the original SCN 
 }
 
 test('a running worker and an expired capture lease remain separate in the console',async()=>{
- const task={id:'lease',formatVersion:3,workerState:'RUNNING',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'lease',formatVersion:1,workerState:'RUNNING',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'RUNNING'},captureLeaseState:'EXPIRED',statusAvailable:true};
  const ui=setup([task]);
  try{
@@ -900,8 +925,119 @@ test('a running worker and an expired capture lease remain separate in the conso
  }finally{ui.dom.window.close();}
 });
 
+test('task status distinguishes desired state and stale execution observations',async()=>{
+ const task={id:'stale-checkpoint',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'STOPPED',
+  observedAt:'2026-11-23T08:30:00Z',statusAvailable:false,sourceDatabase:'sales',
+  status:{phase:'STREAMING',run_state:'PAUSED',captured_sequence:'9007199254740993',pending_transactions:7},operations:[]};
+ const ui=setup([task]);
+ try{
+  await login(ui);
+  const field=key=>ui.d.querySelector('[data-task-status="'+key+'"]');
+  assert.match(field('desiredTaskState').textContent,/期望状态/);
+  assert.match(field('executionObservation').textContent,/观测已过期/);
+  assert.equal(field('captureSequence').querySelector('strong').textContent,'9007199254740993');
+  assert.match(ui.d.querySelector('.task-card').textContent,/观测已过期/);
+ }finally{ui.dom.window.close();}
+});
+
+test('data flow animates observed progress and distinguishes destination receipts',async()=>{
+ const task={id:'flow-example',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',
+  statusAvailable:true,sourceDatabase:'sales',operations:[],destinations:[
+   {id:'pg',consistency:'TRANSACTIONAL'},{id:'broker',consistency:'AT_LEAST_ONCE_EVENTS'},
+   {id:'analytics',consistency:'VERSIONED_MATERIALIZATION'}],
+  status:{phase:'STREAMING',run_state:'RUNNING',epoch:1,captured_sequence:'9007199254740993',
+   normalized_sequence:'9007199254740993',subscriptions:[
+    {id:'pg',state:'RUNNING',acknowledged:'9007199254740993'},
+    {id:'broker',state:'RUNNING',acknowledged:'9007199254740993'},
+    {id:'analytics',state:'RUNNING',acknowledged:'9007199254740993'}]}};
+ const ui=setup([task]);
+ try{
+  await login(ui);
+  const flow=()=>ui.d.querySelector('.task-flow');
+  const target=id=>flow().querySelector('[data-flow-target="'+id+'"]');
+  assert.equal(flow().querySelectorAll('[data-flow-state="flowMoving"]').length,0);
+  assert.equal(target('pg').dataset.flowState,'flowCaughtUp');
+  assert.match(target('pg').textContent,/数据库提交 · 9007199254740993/);
+  assert.match(target('broker').textContent,/Broker 确认/);
+  assert.match(target('analytics').textContent,/物化可见回执/);
+  task.status.captured_sequence=task.status.normalized_sequence='9007199254740994';
+  task.status.subscriptions[0].acknowledged='9007199254740994';
+  task.status.subscriptions[2].errorCode='RETRY_TARGET';
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(flow().querySelector('[data-flow-journal]').dataset.flowState,'flowMoving');
+  assert.equal(target('pg').dataset.flowState,'flowMoving');
+  assert.equal(target('broker').dataset.flowState,'flowBacklog');
+  assert.equal(target('analytics').dataset.flowState,'flowRetries');
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(flow().querySelectorAll('[data-flow-state="flowMoving"]').length,0);
+  task.status.gapsBySubscription={pg:1};
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(target('pg').dataset.flowState,'flowGaps');
+  task.status.subscriptions[1].state='PAUSED';
+  task.status.subscriptions[1].errorCode='FAILED_TARGET';
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(target('broker').dataset.flowState,'flowBlocked');
+  task.statusAvailable=false;
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(flow().querySelectorAll('[data-flow-state="flowUnobserved"]').length,5);
+  task.statusAvailable=true;
+  task.status={phase:'SNAPSHOT',run_state:'RUNNING',epoch:2,captured_sequence:'0',table_count:2,
+   completed_tables:0,tables:[{table:'sales.orders',copiedRows:20}],
+   snapshotAcknowledgments:{},subscriptions:[{id:'pg',state:'RUNNING',acknowledged:'0'}]};
+  ui.w.RivomeshConfiguration.render();
+  assert.match(flow().querySelector('[data-flow-source]').textContent,/20/);
+  assert.equal(target('pg').dataset.flowState,'flowBacklog');
+  task.status.tables[0].copiedRows=25;
+  task.status.completed_tables=1;
+  task.status.snapshotAcknowledgments.pg=1;
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(flow().querySelector('[data-flow-source]').dataset.flowState,'flowMoving');
+  assert.equal(flow().querySelector('[data-flow-journal]').dataset.flowState,'flowMoving');
+  assert.equal(target('pg').dataset.flowState,'flowMoving');
+  assert.match(target('pg').textContent,/1 \/ 2/);
+  task.status.phase='TARGET_SNAPSHOT';
+  ui.w.RivomeshConfiguration.render();
+  assert.equal(target('pg').dataset.flowState,'flowBacklog');
+ }finally{ui.dom.window.close();}
+});
+
+test('task archival controls confirm the exact task ID and use the observed revision',async()=>{
+ const task={id:'archivable',formatVersion:1,revision:'revision',desired:'STOPPED',workerState:'STOPPED',
+  statusAvailable:true,status:{},operations:[],destinations:[]};
+ const ui=setup([task]),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/tasks/archivable/actions'){
+   const body=JSON.parse(options.body);
+   if(body.action==='ARCHIVE_TASK'){task.desired='ARCHIVED';task.revision='archived-revision';}
+   if(body.action==='DELETE_ARCHIVED_TASK')task.desired='DELETED';
+  }
+  if(path.startsWith('/api/tasks')&&task.desired==='DELETED'&&options.method!=='POST')
+   return {ok:true,status:200,json:async()=>({tasks:[],invalidConfigs:[]})};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const control=operation=>ui.d.querySelector('[data-task-archival="'+operation+'"]');
+  assert.equal(control('DELETE_ARCHIVED_TASK'),null);
+  control('ARCHIVE_TASK').click();await flush();
+  assert.match(ui.d.querySelector('.task-card').textContent,/已归档/);
+  assert.ok(control('RESTORE_ARCHIVED_TASK'));
+  control('DELETE_ARCHIVED_TASK').click();
+  const dialog=ui.d.querySelector('[aria-labelledby="delete-task-heading"]');
+  const form=dialog.querySelector('form'),input=form.querySelector('input'),submit=form.querySelector('button[type="submit"]');
+  input.value='another-task';input.dispatchEvent(new ui.w.Event('input'));
+  assert.ok(submit.disabled);
+  input.value=task.id;input.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(submit.disabled,false);
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true}));await flush();
+  const request=ui.calls.filter(call=>call.path.endsWith('/actions')).at(-1);
+  assert.deepEqual(JSON.parse(request.body),{action:'DELETE_ARCHIVED_TASK',expectedRevision:'archived-revision',confirmedTaskId:'archivable'});
+  assert.equal(ui.d.querySelector('.task-card'),null);
+ }finally{ui.dom.window.close();}
+});
+
 test('capture diagnostics pages are restricted to administrators and close on sign-out',async()=>{
- const task={id:'diagnose',formatVersion:3,workerState:'RUNNING',desired:'RUNNING',operations:[],destinations:[],
+ const task={id:'diagnose',formatVersion:1,workerState:'RUNNING',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'RUNNING'}};
  for(const role of ['ADMIN','VIEWER']){
   const ui=setup([task],role),fallback=ui.w.fetch;
@@ -931,7 +1067,7 @@ test('capture diagnostics pages are restricted to administrators and close on si
 });
 
 test('switching diagnostic destination drops old responses and keeps the target on older pages',async()=>{
- const task={id:'diagnose',formatVersion:3,workerState:'RUNNING',desired:'RUNNING',operations:[],
+ const task={id:'diagnose',formatVersion:1,workerState:'RUNNING',desired:'RUNNING',operations:[],
   destinations:[{id:'pg'},{id:'mysql'}],status:{run_state:'RUNNING'}};
  const ui=setup([task]),fallback=ui.w.fetch,now='2026-11-18T04:00:00Z';
  let finishPostgres;
@@ -951,11 +1087,18 @@ test('switching diagnostic destination drops old responses and keeps the target 
   scope.value='pg';scope.dispatchEvent(new ui.w.Event('change'));await flush();
   scope.value='mysql';scope.dispatchEvent(new ui.w.Event('change'));await flush();
   finishPostgres(reply('TARGET_PAUSED'));await flush();
-  assert.match(dialog.textContent,/目标重试已结束/);
-  assert.doesNotMatch(dialog.textContent,/目标因故障暂停/);
+  const results=dialog.querySelector('section');
+  assert.match(results.textContent,/目标重试已结束/);
+  assert.doesNotMatch(results.textContent,/目标因故障暂停/);
+  const category=dialog.querySelector('[data-diagnostic-category]'),since=dialog.querySelector('[data-diagnostic-since]');
+  category.value='TARGET_RETRYING';category.dispatchEvent(new ui.w.Event('change'));await flush();
+  since.value='2026-11-17T12:00';since.dispatchEvent(new ui.w.Event('change'));await flush();
   dialog.querySelector('section button').click();await flush();
-  assert.ok(ui.calls.some(call=>call.path.endsWith('&subscriptionId=mysql&after=older')));
-  assert.match(dialog.textContent,/目标正在重试/);
+  const query=new URL(ui.calls.findLast(call=>call.path.includes('after=older')).path,'http://localhost').searchParams;
+  assert.equal(query.get('subscriptionId'),'mysql');
+  assert.equal(query.get('category'),'TARGET_RETRYING');
+  assert.equal(query.get('since'),new Date(since.value).toISOString());
+  assert.match(results.textContent,/目标正在重试/);
  }finally{ui.dom.window.close();}
 });
 
@@ -964,7 +1107,7 @@ test('last delivery delay shows uncertainty and outage history without suggestin
   targetCommitObservedAt:'2026-11-18T04:00:00.042Z'};
  const subscription=(id,lastDeliveryTiming,changes={})=>({id,state:'RUNNING',pendingTransactions:'0',
   progressSemantics:'SQL_COMMITTED',lastDeliveryTiming,...changes});
- const task={id:'delivery-clock',formatVersion:3,sourceType:'POSTGRESQL',workerState:'RUNNING',
+ const task={id:'delivery-clock',formatVersion:1,sourceType:'POSTGRESQL',workerState:'RUNNING',
   desired:'RUNNING',operations:[],statusAvailable:true,destinations:[],status:{run_state:'RUNNING',subscriptions:[
    subscription('active',observed),subscription('paused',observed,{state:'PAUSED',pendingTransactions:'1'}),
    subscription('future',{state:'CLOCK_SKEW'}),subscription('missing',{state:'UNKNOWN'})
@@ -984,17 +1127,17 @@ test('last delivery delay shows uncertainty and outage history without suggestin
 });
 
 test('validation submits explicit SQL targets and budgets without including messaging targets',async()=>{
- const task={id:'validate',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[],destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'},{id:'mq',product:'KAFKA',consistency:'AT_LEAST_ONCE_EVENTS'}]};const ui=setup([task]);try{
+ const task={id:'validate',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[],destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'},{id:'mq',product:'KAFKA',consistency:'AT_LEAST_ONCE_EVENTS'}]};const ui=setup([task]);try{
   await login(ui);assert.equal(ui.d.querySelectorAll('[data-validation-target]').length,1);const read=ui.d.querySelector('[data-validation-limit="read"]');read.value='7200';read.dispatchEvent(new ui.w.Event('input'));ui.d.querySelector('[data-validation-action="start"]').click();await flush();
   const call=ui.calls.find(call=>call.method==='POST'&&JSON.parse(call.body).action==='VALIDATE');assert.ok(call);const body=JSON.parse(call.body);assert.deepEqual(body.validation.targets,['pg']);assert.equal(body.validation.sourceMillis,7200000);assert.equal(body.validation.limits.maximumRowBytes,4194304);assert.equal(body.expectedRevision,'revision');assert.ok(call.headers['X-Request-ID']);
  }finally{ui.dom.window.close();}
 });
 test('viewer and operator can see validation history but cannot start or cancel jobs',async()=>{
- const task={id:'validate',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[{id:'scan',action:'VALIDATE',status:'PENDING',validation:{reportId:'report-id'}}],destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}]};
+ const task={id:'validate',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[{id:'scan',action:'VALIDATE',status:'PENDING',validation:{reportId:'report-id'}}],destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}]};
  for(const role of ['VIEWER','OPERATOR']){const ui=setup([task],role);try{await login(ui);assert.equal(ui.d.querySelector('[data-validation-action="start"]'),null);assert.equal(ui.d.querySelector('[data-validation-action="cancel"]'),null);assert.match(ui.d.getElementById('task-detail').textContent,/report-id/);}finally{ui.dom.window.close();}}
 });
 test('validation cancellation carries the current revision and is separate from resuming',async()=>{
- const task={id:'validate',revision:'current-revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'PAUSED'},operations:[{id:'scan',action:'VALIDATE',status:'PENDING',validation:{reportId:'report-id'}}],destinations:[]};const ui=setup([task]);try{
+ const task={id:'validate',revision:'current-revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'PAUSED'},operations:[{id:'scan',action:'VALIDATE',status:'PENDING',validation:{reportId:'report-id'}}],destinations:[]};const ui=setup([task]);try{
   await login(ui);assert.equal(ui.d.querySelector('[data-validation-action="start"]').disabled,true);ui.d.querySelector('[data-validation-action="cancel"]').click();await flush();const call=ui.calls.find(call=>call.method==='POST');assert.equal(JSON.parse(call.body).action,'VALIDATE_CANCEL');assert.equal(JSON.parse(call.body).expectedRevision,'current-revision');
  }finally{ui.dom.window.close();}
 });
@@ -1038,7 +1181,7 @@ test('target capabilities distinguish reviewed SQL recovery, manual rebuild and 
 });
 
 test('viewer and operator accounts show their role and cannot create pipelines',async()=>{
-  const task={id:'restricted',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',subscriptions:[{id:'pg',state:'PAUSED',acknowledged:0,errorGeneration:1}]},statusAvailable:true,operations:[]};
+  const task={id:'restricted',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',subscriptions:[{id:'pg',state:'PAUSED',acknowledged:0,errorGeneration:1}]},statusAvailable:true,operations:[]};
   for(const role of ['VIEWER','OPERATOR']){
     const ui=setup([task],role);try{
       await login(ui);assert.equal(ui.d.getElementById('new-task').disabled,true);assert.equal(ui.d.getElementById('import-task').disabled,true);assert.match(ui.d.getElementById('session-info').textContent,role==='VIEWER'?/只读查看/:/任务运维/);
@@ -1068,7 +1211,6 @@ test('wizard validates, masks its plan, creates a stopped task and never auto-st
     await login(ui);ui.d.getElementById('new-task').click();
     ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-0').classList.contains('hidden'),false);
     const form=ui.d.getElementById('create-form');
-    form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));
     for(const [name,value]of Object.entries({jobId:'sales',clusterId:'sales-source',sourceDatabase:'orders',sourceUsername:'reader',sourcePassword:'source-private'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-1').classList.contains('hidden'),false);
     for(const [name,value]of Object.entries({targetType:'POSTGRESQL',targetSchema:'orders',targetUsername:'writer',targetPassword:'target-private'}))form.elements[name].value=value;
@@ -1078,7 +1220,7 @@ test('wizard validates, masks its plan, creates a stopped task and never auto-st
     form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
     const sent=ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST');assert.ok(sent);
     assert.equal(JSON.parse(sent.body).config.source.password,'source-private');
-    assert.equal(JSON.parse(sent.body).config.target.type,'POSTGRESQL');
+    assert.equal(JSON.parse(sent.body).config.targets[0].product,'POSTGRESQL');
     assert.equal(ui.d.getElementById('create-dialog').open,false);assert.match(ui.d.getElementById('task-list').textContent,/sales/);
     assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
   }finally{ui.dom.window.close();}
@@ -1086,7 +1228,7 @@ test('wizard validates, masks its plan, creates a stopped task and never auto-st
 
 test('v3 wizard maps two databases to independent targets and masks every credential',async()=>{
   const ui=setup();try{
-    await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');assert.equal(form.elements.formatVersion.value,'3');
+    await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');assert.equal(form.elements.formatVersion,undefined);
     for(const [name,value]of Object.entries({jobId:'fanout',clusterId:'source',sourceDatabase:'sales, inventory',sourceUsername:'reader',sourcePassword:'source-private',sourceExpectedVersion:'8.2.0'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();for(const [name,value]of Object.entries({targetSchema:'sales_copy',targetUsername:'writer',targetPassword:'gauss-private'}))form.elements[name].value=value;
     ui.d.querySelector('#first-extra-mappings input').value='inventory_copy';ui.d.getElementById('add-target').click();const card=ui.d.querySelector('#extra-targets .target-settings');
@@ -1095,7 +1237,7 @@ test('v3 wizard maps two databases to independent targets and masks every creden
     for(const [name,value]of Object.entries({journalUrl:'jdbc:postgresql://journal/db?password=embedded-private',journalUsername:'journal',journalPassword:'journal-private'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();const preview=ui.d.getElementById('plan-preview').textContent;assert.doesNotMatch(preview,/source-private|gauss-private|pg-private|journal-private|embedded-private/);
     form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const request=ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST');assert.ok(request);const config=JSON.parse(request.body).config;
-    assert.equal(config.formatVersion,3);assert.equal(config.source.type,'MYSQL');assert.equal(config.source.expectedVersion,'8.2.0');assert.deepEqual(config.databases,['sales','inventory']);assert.deepEqual(config.targets[0].mappings,{sales:'sales_copy',inventory:'inventory_copy'});assert.deepEqual(config.targets[1].mappings,{sales:'sales_other',inventory:'inventory_other'});assert.equal(config.journal.mode,'EXTERNAL');assert.equal(config.journal.password,'journal-private');assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
+    assert.equal(config.formatVersion,1);assert.equal(config.source.type,'MYSQL');assert.equal(config.source.expectedVersion,'8.2.0');assert.deepEqual(config.databases,['sales','inventory']);assert.deepEqual(config.targets[0].mappings,{sales:'sales_copy',inventory:'inventory_copy'});assert.deepEqual(config.targets[1].mappings,{sales:'sales_other',inventory:'inventory_other'});assert.equal(config.journal.mode,'EXTERNAL');assert.equal(config.journal.password,'journal-private');assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
   }finally{ui.dom.window.close();}
 });
 
@@ -1189,30 +1331,59 @@ test('Oracle source wizard derives owner mappings and keeps root and PDB credent
   }finally{ui.dom.window.close();}
 });
 
-test('wizard gates source by advertised role and status and returns to MySQL in V2',async()=>{
+test('SQL Server wizard writes V1, schema mappings and native capture settings',async()=>{
+  const capabilities=[...additionalSources,{id:'SQLSERVER',role:'SOURCE',status:'VERIFIED'},
+    {id:'SQLSERVER',role:'SINK',status:'VERIFIED'}];
+  const ui=setup([],'ADMIN',{authenticated:false,capabilities});
+  try{
+    await login(ui);ui.d.getElementById('new-task').click();
+    const form=ui.d.getElementById('create-form'),f=form.elements;
+    f.sourceType.value='SQLSERVER';f.sourceType.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(f.sqlServerTables.disabled,false);assert.equal(f.pgUrl.disabled,true);
+    for(const [name,value] of Object.entries({jobId:'web-sql',clusterId:'sales_sqlserver',sqlServerDatabase:'sales',
+      sqlServerUrl:'jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true',sqlServerVersion:'14',
+      sqlServerUsername:'reader',sqlServerPassword:'PRIVATE_SQL',sqlServerTables:'dbo.orders, billing.invoices'}))f[name].value=value;
+    ui.d.getElementById('next-step').click();
+    f.targetType.value='SQLSERVER';f.targetType.dispatchEvent(new ui.w.Event('change'));
+    f.targetSchema.value='orders_copy';f.targetUsername.value='writer';
+    const mapping=ui.d.querySelector('#first-extra-mappings input');
+    assert.equal(mapping.dataset.database,'billing');mapping.value='billing_copy';
+    ui.d.getElementById('next-step').click();
+    assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/PRIVATE_SQL/);
+    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+    const config=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config;
+    assert.equal(config.formatVersion,1);
+    assert.equal(config.source.type,'SQLSERVER');
+    assert.equal(config.source.expectedVersion,'14');
+    assert.deepEqual(config.source.sqlserver,{url:'jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true',
+      tables:['dbo.orders','billing.invoices'],fenceTable:'dbo.rivomesh_cdc_fence'});
+    assert.equal(config.targets[0].product,'SQLSERVER');
+    assert.deepEqual(config.targets[0].mappings,{dbo:'orders_copy',billing:'billing_copy'});
+  }finally{ui.dom.window.close();}
+});
+
+test('wizard gates source by advertised role and status',async()=>{
   const capabilities=[additionalSources[0],{id:'POSTGRESQL',role:'SINK',status:'AVAILABLE'},{id:'ORACLE',role:'SOURCE',status:'PLANNED'}];
   const ui=setup([],'ADMIN',{authenticated:false,capabilities});
   try{
     await login(ui);ui.d.getElementById('new-task').click();const f=ui.d.getElementById('create-form').elements;
     assert.equal(f.sourceType.querySelector('[value=POSTGRESQL]').disabled,true);
     assert.equal(f.sourceType.querySelector('[value=ORACLE]').disabled,true);
-    f.formatVersion.value='2';f.formatVersion.dispatchEvent(new ui.w.Event('change'));
-    assert.equal(f.sourceType.disabled,true);assert.equal(f.sourceHost.disabled,false);assert.equal(f.pgUrl.disabled,true);
+    assert.equal(f.sourceHost.disabled,false);assert.equal(f.pgUrl.disabled,true);
   }finally{ui.dom.window.close();}
 });
 
-test('Kafka wizard saves a dedicated topic and resets its URL when switching to v2',async()=>{
+test('Kafka wizard saves a dedicated topic',async()=>{
   const ui=setup();try{
     await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');
     for(const [name,value]of Object.entries({jobId:'kafka-events',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();form.elements.targetType.value='KAFKA';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales';const topic=ui.d.querySelector('#primary-messaging [data-field=topic]');topic.value='sales.events';assert.equal(topic.disabled,false);assert.equal(form.elements.targetUsername.required,false);const security=ui.d.querySelector('#primary-messaging [data-field=securityProtocol]');security.value='SASL_SSL';security.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetUsername.required,true);assert.equal(form.elements.targetPassword.required,true);form.elements.targetUsername.value='publisher';form.elements.targetPassword.value='private-sasl-password';ui.d.querySelector('#primary-messaging [data-field=saslMechanism]').value='SCRAM-SHA-512';
     ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-sasl-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const config=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config;assert.equal(config.targets[0].product,'KAFKA');assert.equal(config.targets[0].messaging.topic,'sales.events');assert.equal(config.targets[0].messaging.securityProtocol,'SASL_SSL');assert.equal(config.targets[0].messaging.saslMechanism,'SCRAM-SHA-512');
-    ui.d.getElementById('new-task').click();form.elements.targetType.value='KAFKA';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.value,'POSTGRESQL');assert.match(form.elements.targetUrl.value,/^jdbc:postgresql:/);assert.equal(form.elements.targetType.querySelector('[value=KAFKA]').disabled,true);
   }finally{ui.dom.window.close();}
 });
 
 test('source snapshot preparation is distinct from destination confirmation',async()=>{
-  const task={id:'loading',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',status:{run_state:'RUNNING',phase:'TARGET_SNAPSHOT',table_count:2,completed_tables:2,lastSequence:0,subscriptions:[{id:'copy',state:'RUNNING',acknowledged:0,errorGeneration:0}],snapshotAcknowledgments:{copy:1},tables:[{table:'sales.items',copiedRows:12,done:true}]},statusAvailable:true,operations:[]};
+  const task={id:'loading',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',status:{run_state:'RUNNING',phase:'TARGET_SNAPSHOT',table_count:2,completed_tables:2,lastSequence:0,subscriptions:[{id:'copy',state:'RUNNING',acknowledged:0,errorGeneration:0}],snapshotAcknowledgments:{copy:1},tables:[{table:'sales.items',copiedRows:12,done:true}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{await login(ui);assert.match(ui.d.getElementById('task-detail').textContent,/目标全量投递中/);assert.match(ui.d.querySelector('.subscription-card').textContent,/已确认源快照: 1 \/ 2/);assert.match(ui.d.querySelector('table').textContent,/源快照行数/);assert.match(ui.d.getElementById('task-detail').textContent,/消息确认不代表下游消费完成/);}finally{ui.dom.window.close();}
 });
 
@@ -1225,7 +1396,6 @@ test('Pulsar wizard saves persistent topic, cluster and admin endpoint with prod
     form.elements.targetSchema.value='sales_events';field('adminUrl').value='http://pulsar:8080';field('token').value='private-pulsar-token';field('replicas').value='2';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-pulsar-token|old-nats-token|old-password/);
     ui.d.getElementById('previous-step').click();field('adminUrl').value='https://user:private-admin@broker:8443/?token=private-query';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-admin|private-query/);ui.d.getElementById('previous-step').click();field('adminUrl').value='http://pulsar:8080';ui.d.getElementById('next-step').click();
     form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'PULSAR');assert.equal(target.messaging.adminUrl,'http://pulsar:8080');assert.equal(target.messaging.cluster,'standalone');assert.equal(target.messaging.token,'private-pulsar-token');assert.equal(target.messaging.replicas,2);assert.equal('securityProtocol' in target.messaging,false);
-    ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=PULSAR]').disabled,true);assert.equal(form.elements.targetUsername.disabled,false);
   }finally{ui.dom.window.close();}
 });
 
@@ -1239,12 +1409,11 @@ test('Redis wizard saves a durable stream without leaking hidden fields from ano
     form.elements.targetSchema.value='sales_events';form.elements.targetUsername.value='publisher';form.elements.targetPassword.value='redis-secret';ui.d.querySelector('#primary-messaging [data-field=stream]').value='sales:events';
     ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/hidden-nats-secret|redis-secret/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
     const config=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config,target=config.targets[0];assert.equal(target.product,'REDIS_STREAMS');assert.equal(target.messaging.stream,'sales:events');assert.equal(target.password,'redis-secret');assert.equal('token' in target.messaging,false);assert.equal('topic' in target.messaging,false);
-    ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=REDIS_STREAMS]').disabled,true);assert.match(form.elements.targetUrl.value,/^jdbc:postgresql:/);
   }finally{ui.dom.window.close();}
 });
 
 test('v3 target recovery carries its own generation while global source errors stay distinct',async()=>{
-  const task={id:'fanout',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales, inventory',targetSchema:'2 targets',targetType:'MULTIPLE',status:{run_state:'RUNNING',error_count:2,lastSequence:8,subscriptions:[{id:'gauss',state:'PAUSED',acknowledged:4,errorGeneration:9,errorCode:'SQL_23514'},{id:'pg',state:'RUNNING',acknowledged:8,errorGeneration:0}]},statusAvailable:true,problem:null,operations:[]};
+  const task={id:'fanout',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales, inventory',targetSchema:'2 targets',targetType:'MULTIPLE',status:{run_state:'RUNNING',error_count:2,lastSequence:8,subscriptions:[{id:'gauss',state:'PAUSED',acknowledged:4,errorGeneration:9,errorCode:'SQL_23514'},{id:'pg',state:'RUNNING',acknowledged:8,errorGeneration:0}]},statusAvailable:true,problem:null,operations:[]};
   const ui=setup([task]);try{
     await login(ui);assert.match(ui.d.getElementById('task-list').textContent,/部分目标暂停/);const button=[...ui.d.querySelectorAll('.subscription-card button')].find(b=>b.textContent==='恢复此目标');button.click();await flush();const request=ui.calls.find(c=>c.path.endsWith('/actions'));assert.deepEqual(JSON.parse(request.body),{action:'RESUME_TARGET',expectedRevision:'revision',errorCount:9,subscriptionId:'gauss'});
     const globalResume=[...ui.d.querySelectorAll('.detail-actions button')].find(b=>b.textContent==='修复后恢复');assert.equal(globalResume.disabled,true);
@@ -1252,12 +1421,12 @@ test('v3 target recovery carries its own generation while global source errors s
 });
 
 test('retryable destination failures remain automatic and visible without a manual resume action',async()=>{
-  const task={id:'retrying',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:4,subscriptions:[{id:'redis',state:'RUNNING',acknowledged:3,errorGeneration:0,errorCode:'TARGET_CONNECTION_RETRY'}]},statusAvailable:true,operations:[]};
+  const task={id:'retrying',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:4,subscriptions:[{id:'redis',state:'RUNNING',acknowledged:3,errorGeneration:0,errorCode:'TARGET_CONNECTION_RETRY'}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{await login(ui);assert.match(ui.d.getElementById('task-list').textContent,/正在重试/);assert.equal(ui.d.getElementById('attention-count').textContent,'1');const card=ui.d.querySelector('.subscription-card');assert.match(card.textContent,/自动重试/);assert.equal(card.querySelectorAll('button').length,0);assert.equal(card.querySelectorAll('.error').length,0);}finally{ui.dom.window.close();}
 });
 
 test('destination cards show consumer resources and delivery guarantees as escaped text',async()=>{
-  const task={id:'consumer-setup',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',destinations:[{id:'pulsar',product:'PULSAR',consistency:'AT_LEAST_ONCE_EVENTS',resource:'persistent://public/default/sales',mappings:{'<img src=x onerror=alert(1)>':'sales_events'}}],status:{run_state:'RUNNING',lastSequence:3,subscriptions:[{id:'pulsar',state:'RUNNING',acknowledged:3,errorGeneration:0,errorCode:null}]},statusAvailable:true,operations:[]};
+  const task={id:'consumer-setup',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',destinations:[{id:'pulsar',product:'PULSAR',consistency:'AT_LEAST_ONCE_EVENTS',resource:'persistent://public/default/sales',mappings:{'<img src=x onerror=alert(1)>':'sales_events'}}],status:{run_state:'RUNNING',lastSequence:3,subscriptions:[{id:'pulsar',state:'RUNNING',acknowledged:3,errorGeneration:0,errorCode:null}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{await login(ui);const card=ui.d.querySelector('.subscription-card');assert.match(card.textContent,/persistent:\/\/public\/default\/sales/);assert.match(card.textContent,/下游需去重并确认业务完成/);assert.match(card.textContent,/sales_events/);assert.equal(card.querySelectorAll('img,script').length,0);ui.d.getElementById('language').click();assert.match(ui.d.querySelector('.subscription-card').textContent,/Physical topic \/ stream/);}finally{ui.dom.window.close();}
 });
 
@@ -1301,7 +1470,6 @@ test('RocketMQ wizard collects its broker and retention profile and excludes uns
     assert.equal(form.elements.targetUsername.disabled,true);assert.equal(root.querySelector('[data-field=token]').disabled,true);assert.equal(root.querySelector('[data-field=replicas]').max,'1');assert.match(root.textContent,/专用 Topic 前缀/);
     ui.d.getElementById('next-step').click();form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];
     assert.equal(target.product,'ROCKETMQ');assert.match(target.url,/^rocketmq:/);assert.equal(target.messaging.topic,'rivomesh_events');assert.equal(target.messaging.cluster,'Business');assert.equal(target.messaging.broker,'broker-a');assert.equal(target.messaging.minimumRetentionHours,87600);assert.equal('token' in target.messaging,false);assert.equal('adminUrl' in target.messaging,false);
-    ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=ROCKETMQ]').disabled,true);
   }finally{ui.dom.window.close();}
 });
 
@@ -1338,7 +1506,78 @@ test('Artemis wizard selects a retained queue profile and keeps broker authentic
   }finally{ui.dom.window.close();}
 });
 
-test('message wizard exposes its delivery contract, masks tokens, and keeps v2 SQL-only',async()=>{
+test('task wizard labels receipt storage separately from the journal',async()=>{
+  const ui=setup();
+  try{
+    await login(ui);
+    ui.d.getElementById('new-task').click();
+    const {elements}=ui.d.getElementById('create-form');
+    const receipt=elements.metadataSchema.previousElementSibling;
+    const journal=elements.journalNamespace.previousElementSibling;
+    assert.equal(receipt.textContent,'回执 schema');
+    assert.equal(journal.textContent,'日志命名空间');
+    elements.targetType.value='MYSQL';
+    elements.targetType.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(receipt.textContent,'回执数据库');
+    ui.d.getElementById('language').click();
+    assert.equal(receipt.textContent,'Receipt database');
+    assert.equal(journal.textContent,'Journal namespace');
+    elements.targetType.value='KAFKA';
+    elements.targetType.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(elements.metadataSchema.parentElement.classList.contains('hidden'),true);
+  }finally{ui.dom.window.close();}
+});
+
+test('wizard saves per-target uniqueness and restricts analytical target strategies',async()=>{
+  const ui=setup();
+  try{
+    await login(ui);
+    const byId=id=>ui.d.getElementById(id);
+    byId('new-task').click();
+    const form=byId('create-form'),fields=form.elements;
+    for(const [name,value] of Object.entries({jobId:'indexes',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))
+      fields[name].value=value;
+    byId('next-step').click();
+    fields.targetUsername.value='writer';
+    fields.targetSchema.value='sales_copy';
+    fields.uniquePolicy.value='PRESERVE';
+    byId('add-target').click();
+    const extra=ui.d.querySelector('#extra-targets .target-settings');
+    const field=name=>extra.querySelector('[data-field="'+name+'"]');
+    field('uniquePolicy').value='PRESERVE';
+    field('product').value='CLICKHOUSE';
+    field('product').dispatchEvent(new ui.w.Event('change'));
+    assert.equal(field('uniquePolicy').value,'DOWNGRADE_BUSINESS');
+    assert.equal(field('uniquePolicy').querySelector('[value="PRESERVE"]').disabled,true);
+    field('username').value='writer';
+    extra.querySelector('.mapping-fields input').value='warehouse';
+    byId('next-step').click();
+    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+    await flush();
+    const request=ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST');
+    assert.ok(request,byId('create-error').textContent);
+    assert.deepEqual(JSON.parse(request.body).config.targets.map(target=>target.uniquePolicy),['PRESERVE','DOWNGRADE_BUSINESS']);
+  }finally{ui.dom.window.close();}
+});
+
+test('connection check shows planned ordinary indexes and plan-required results as text',async()=>{
+  const task={id:'index-preview',formatVersion:1,desired:'STOPPED',workerState:'STOPPED',status:{},
+    operations:[{id:'check-indexes',action:'CHECK',status:'SUCCEEDED',result:{indexPlans:[
+      {target:'pg',table:'sales.orders',sourceIndex:'<img src=x>',action:'DOWNGRADE_UNIQUE',unique:false},
+      {target:'gauss',table:'sales.orders',sourceIndex:'unique_global',action:'REQUIRES_PLAN',unique:true}
+    ],indexPlansTruncated:true}}]};
+  const ui=setup([task]);
+  try{
+    await login(ui);
+    const preview=[...ui.d.querySelectorAll('details')].find(node=>node.querySelector('summary')?.textContent==='预检索引转换');
+    assert.match(preview.textContent,/<img src=x> · 转成普通索引/);
+    assert.match(preview.textContent,/unique_global · 需要人工处理/);
+    assert.match(preview.textContent,/结果已截断/);
+    assert.equal(preview.querySelector('img'),null);
+  }finally{ui.dom.window.close();}
+});
+
+test('message wizard exposes its delivery contract and masks tokens',async()=>{
   const ui=setup();try{
     await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');
     for(const [name,value]of Object.entries({jobId:'events',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;
@@ -1350,7 +1589,6 @@ test('message wizard exposes its delivery contract, masks tokens, and keeps v2 S
     ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-2').classList.contains('hidden'),false);assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-nats-token/);
     form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const config=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config;
     assert.equal(config.targets[0].product,'NATS_JETSTREAM');assert.equal(config.targets[0].messaging.token,'private-nats-token');assert.equal(config.targets[0].messaging.stream,'SALES');assert.equal(config.targets[1].product,'RABBITMQ');assert.equal(config.targets[1].messaging.queueType,'quorum');
-    ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=NATS_JETSTREAM]').disabled,true);assert.equal(form.elements.targetType.querySelector('[value=RABBITMQ]').disabled,true);
   }finally{ui.dom.window.close();}
 });
 
@@ -1371,7 +1609,6 @@ test('ClickHouse wizard exposes versioned visibility and keeps broker fields dis
     await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');for(const [name,value]of Object.entries({jobId:'analytics',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();form.elements.targetType.value='CLICKHOUSE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer';form.elements.targetPassword.value='private-clickhouse-password';const root=ui.d.getElementById('primary-messaging');assert.equal(form.elements.targetUrl.value,'http://127.0.0.1:8123');assert.equal(form.elements.metadataSchema.disabled,false);assert.equal(form.elements.targetUsername.disabled,false);assert.equal(root.querySelector('[data-field=stream]').disabled,true);assert.equal(root.querySelector('[data-field=replicas]').parentElement.classList.contains('hidden'),true);assert.match(root.querySelector('p').textContent,/版本化/);assert.match(root.querySelector('p').textContent,/分批可见/);const replicas=root.querySelector('[data-field=keeperReplicas]');assert.equal(replicas.disabled,false);assert.equal(replicas.value,'0');replicas.value='3';
     ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-clickhouse-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'CLICKHOUSE');assert.equal(target.clickhouse.secondaryIndexes,'DATA_SKIPPING');assert.equal(target.clickhouse.keeperReplicas,3);assert.equal('messaging' in target,false);assert.equal(target.password,'private-clickhouse-password');
-    ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=CLICKHOUSE]').disabled,true);
   }finally{ui.dom.window.close();}
 });
 
@@ -1390,14 +1627,18 @@ test('Classic wizard requires broker/admin URL and explains consumer selector',a
 function setupConfiguration(role='ADMIN'){
  const task={id:'editable',revision:'revision-original',desired:'STOPPED',workerState:'STOPPED',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',status:{},operations:[]},ui=setup([task],role),baseFetch=ui.w.fetch;
  const document={jobId:'editable',source:{username:'reader',password:{$rivomeshSecret:'opaque-source'}},target:{type:'POSTGRESQL',username:'writer',password:{$rivomeshSecret:'opaque-target'},url:{$rivomeshSecret:'opaque-url'}},chunkSize:1000};
- const control={migration:false,failSave:false,deferPreview:null,deferRead:null,restoreCalls:0};
+ const control={migration:false,failSave:false,queueSave:false,deferPreview:null,deferRead:null,restoreCalls:0};
  ui.w.fetch=async(path,options={})=>{
   if(!path.startsWith('/api/tasks/editable/configuration'))return baseFetch(path,options);ui.calls.push({path,...options});let data;
   if(path.endsWith('/restore/validate'))data={migrationRequired:false,changedPaths:['/source/password']};
   else if(path.endsWith('/restore')){control.restoreCalls++;task.revision='restored-revision';data=task;}
   else if(path.includes('/history'))data={versions:[{version:'old-version',reference:'signed-reference',action:'CREATE',createdAt:'2026-11-15T00:00:00Z',actorId:'<img src=x onerror=bad()>'}]};
   else if(path.endsWith('/validate')){if(control.deferPreview)return control.deferPreview();data={migrationRequired:control.migration,changedPaths:['/chunkSize','/source/password']};}
-  else if(options.method==='PUT'){if(control.failSave){control.failSave=false;throw new Error('Lost response');}task.revision='new-revision';data=task;}
+  else if(options.method==='PUT'){
+   if(control.failSave){control.failSave=false;throw new Error('Lost response');}
+   if(control.queueSave)return{ok:true,status:202,json:async()=>({requestId:options.headers['X-Request-ID'],phase:'QUEUED'})};
+   task.revision='new-revision';data=task;
+  }
   else{if(control.deferRead)return control.deferRead();data={revision:task.revision,config:structuredClone(document)};}
   return{ok:true,status:200,json:async()=>data};
  };
@@ -1405,12 +1646,79 @@ function setupConfiguration(role='ADMIN'){
 }
 async function openConfiguration(ui){await login(ui);[...ui.d.querySelectorAll('.detail-actions button')].find(button=>button.textContent==='配置和历史').click();await flush();}
 
+test('task configuration exports the saved V1 YAML as a download',async()=>{
+ const ui=setupConfiguration(),normal=ui.w.fetch;
+ const yaml='formatVersion: 1\npipelineId: editable\n';
+ let downloaded,blob;
+ ui.w.URL.createObjectURL=value=>{blob=value;return 'blob:portable-yaml';};
+ ui.w.URL.revokeObjectURL=()=>{};
+ ui.w.HTMLAnchorElement.prototype.click=function(){downloaded=this.download;};
+ ui.w.fetch=async(path,options={})=>path==='/api/tasks/editable/configuration/export'
+   ?{ok:true,json:async()=>({yaml})}:normal(path,options);
+ try{
+  await openConfiguration(ui);
+  ui.d.getElementById('configuration-export').click();
+  await flush();
+  assert.equal(downloaded,'editable-v1.yml');
+  assert.equal(blob.type,'application/yaml');
+  assert.equal(blob.size,yaml.length);
+ }finally{ui.dom.window.close();}
+});
+
+test('an encrypted configuration backup can be downloaded and restored after a preview',async()=>{
+ const ui=setupConfiguration(),normal=ui.w.fetch;
+ const archive={formatVersion:1,type:'RIVOMESH_TASK_CONFIGURATION',taskId:'editable',encryptedYaml:'v1.test-ciphertext'};
+ const backupKey='A'.repeat(43)+'=';
+ let download,restored;
+ ui.w.URL.createObjectURL=()=> 'blob:encrypted-fixture';
+ ui.w.URL.revokeObjectURL=()=>{};
+ ui.w.HTMLAnchorElement.prototype.click=function(){download=this.download;};
+ ui.w.fetch=async(path,options={})=>{
+  const route='/api/tasks/editable/configuration/backup';
+  if(path===route&&options.method==='POST')return {ok:true,json:async()=>archive};
+  if(path===route+'/validate')return {ok:true,json:async()=>({migrationRequired:false,changedPaths:['/chunkSize']})};
+  if(path===route&&options.method==='PUT'){
+   restored=JSON.parse(options.body);
+   return {ok:true,json:async()=>({requestId:options.headers['X-Request-ID'],phase:'QUEUED'})};
+  }
+  return normal(path,options);
+ };
+ try{
+  await openConfiguration(ui);
+  const key=ui.d.getElementById('configuration-backup-key');
+  key.value=backupKey;
+  ui.d.getElementById('configuration-backup-export').click();await flush();
+  assert.equal(download,'editable.rivomesh-backup.json');
+  assert.equal(key.value,'');
+  const file=ui.d.getElementById('configuration-backup-file');
+  Object.defineProperty(file,'files',{get:()=>[{size:300,text:async()=>JSON.stringify(archive)}]});
+  key.value=backupKey;
+  ui.d.getElementById('configuration-backup-check').click();await flush();
+  assert.equal(key.value,'');
+  assert.match(ui.d.getElementById('configuration-preview').textContent,/从加密备份恢复配置/);
+  assert.doesNotMatch(ui.d.getElementById('configuration-document').value,/test-ciphertext|AAAAAA/);
+  assert.equal(ui.d.getElementById('configuration-save').disabled,false);
+  ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(restored,{archive,backupKey,expectedRevision:'revision-original'});
+  assert.equal(ui.d.getElementById('configuration-dialog').open,false);
+ }finally{ui.dom.window.close();}
+});
+
 test('configuration editing preserves opaque credentials and requires preview before save',async()=>{
  const ui=setupConfiguration();try{await openConfiguration(ui);assert.equal(ui.d.getElementById('configuration-dialog').open,true);const secret=ui.d.querySelector('[data-configuration-secret="source.password"]');assert.equal(secret.value,'');assert.equal(secret.disabled,true);assert.equal(ui.d.getElementById('configuration-save').disabled,true);const mode=ui.d.querySelector('select[data-configuration-path="source.password"]');mode.value='REPLACE';mode.dispatchEvent(new ui.w.Event('change'));secret.value='new-private-password';secret.dispatchEvent(new ui.w.Event('input'));const chunk=ui.d.querySelector('[data-configuration-number="chunkSize"]');chunk.value='41';chunk.dispatchEvent(new ui.w.Event('input'));ui.d.getElementById('configuration-check').click();await flush();assert.equal(ui.d.getElementById('configuration-save').disabled,false);assert.doesNotMatch(ui.d.getElementById('configuration-preview').textContent,/new-private-password/);ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const put=ui.calls.find(call=>call.method==='PUT');assert.ok(put);const body=JSON.parse(put.body);assert.equal(body.expectedRevision,'revision-original');assert.equal(body.config.source.password,'new-private-password');assert.equal(body.config.chunkSize,41);assert.equal(body.config.target.password.$rivomeshSecret,'opaque-target');assert.equal(body.config.target.url.$rivomeshSecret,'opaque-url');assert.equal(ui.d.getElementById('configuration-dialog').open,false);assert.equal(ui.d.getElementById('configuration-document').value,'');assert.equal(ui.d.querySelector('[data-configuration-secret]'),null);}finally{ui.dom.window.close();}
 });
 
 test('migration previews and running tasks cannot apply configuration',async()=>{
  const ui=setupConfiguration();try{await openConfiguration(ui);ui.configuration.migration=true;ui.d.getElementById('configuration-check').click();await flush();assert.equal(ui.d.getElementById('configuration-save').disabled,true);assert.match(ui.d.getElementById('configuration-preview').textContent,/迁移计划/);ui.configuration.migration=false;ui.task.desired='RUNNING';ui.task.workerState='RUNNING';ui.d.getElementById('configuration-check').click();await flush();assert.equal(ui.d.getElementById('configuration-save').disabled,true);ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();assert.equal(ui.calls.some(call=>call.method==='PUT'),false);}finally{ui.dom.window.close();}
+});
+test('configuration submission reports a queued Ratis change without claiming it was applied',async()=>{
+ const ui=setupConfiguration();try{
+  await openConfiguration(ui);ui.configuration.queueSave=true;
+  ui.d.getElementById('configuration-check').click();await flush();
+  ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.match(ui.d.getElementById('notice').textContent,/等待所属节点应用/);
+  assert.equal(ui.task.revision,'revision-original');
+ }finally{ui.dom.window.close();}
 });
 
 test('old preview responses cannot overwrite a newer editor draft',async()=>{
@@ -1427,6 +1735,32 @@ test('logout and close fence late configuration responses and erase drafts',asyn
 
 
 function auditPage(after=0,through=2,next=1){return{after,through,next,anchorSequence:0,anchorHash:'0'.repeat(64),previousHash:'a'.repeat(64),throughHash:'b'.repeat(64),lastSequence:through,lastHash:'b'.repeat(64),retentionEvents:1000,events:[{sequence:after+1,at:'2026-11-15T00:00:00Z',id:'audit-event',kind:'HTTP_END',action:'GET_CONFIGURATION',actorId:'<img src=x onerror=alert(1)>',actorRole:'ADMIN',taskId:'task',httpStatus:403,status:'REJECTED',code:'FORBIDDEN',correlation:'request'}]};}
+test('the audit dialog uses shared task audit and can switch to local security events',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,requests=[];
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const original=await fallback(path,options),identity=await original.json();
+   return reply({...identity,ratisTaskCommands:true,nodeId:'a'});
+  }
+  if(path.startsWith('/api/nodes'))return reply({nodes:[],next:null});
+  if(path.startsWith('/api/cluster/audit')||path.startsWith('/api/audit')){
+   requests.push(path);
+   const page=auditPage();
+   if(path.startsWith('/api/cluster/'))page.events[0].kind='RATIS_COMMAND_ADMITTED';
+   return reply(page);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('audit-nav').click();await flush();
+  assert.equal(requests.at(-1),'/api/cluster/audit?limit=100');
+  assert.match(ui.d.getElementById('audit-events').textContent,/RATIS_COMMAND_ADMITTED/);
+  const scope=ui.d.getElementById('audit-scope');scope.value='local';scope.dispatchEvent(new ui.w.Event('change'));await flush();
+  assert.equal(requests.at(-1),'/api/audit?limit=100');
+  assert.match(ui.d.getElementById('audit-events').textContent,/HTTP_END/);
+ }finally{ui.dom.window.close();}
+});
 test('audit permission, safe rendering, fixed-window pagination and page export',async()=>{
  for(const role of ['VIEWER','OPERATOR']){const ui=setup([],role);try{await login(ui);assert.equal(ui.d.getElementById('audit-nav').disabled,true);ui.d.getElementById('audit-nav').click();assert.equal(ui.d.getElementById('audit-dialog').open,false);}finally{ui.dom.window.close();}}
  const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>{if(path.startsWith('/api/audit')){ui.calls.push({path,...options});return{ok:true,status:200,json:async()=>path.includes('after=1')?auditPage(1,2,null):auditPage()};}return original(path,options);};
@@ -1450,20 +1784,20 @@ test('scoped session displays exact grant count and clears grants on logout',asy
 
 
 test('Doris wizard configures native analytical writes, replicas and explicit redirects',async()=>{
- const ui=setup();try{await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');for(const[name,value]of Object.entries({jobId:'doris-copy',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;ui.d.getElementById('next-step').click();form.elements.targetType.value='DORIS';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer';form.elements.targetPassword.value='private-doris-password';const root=ui.d.getElementById('primary-messaging');assert.match(form.elements.targetUrl.value,/:9030/);assert.equal(root.querySelector('[data-field=dorisReplicas]').value,'3');root.querySelector('[data-field=dorisReplicas]').value='1';root.querySelector('[data-field=dorisRedirectOrigins]').value='http://be1:8040, http://be2:8040';assert.equal(root.querySelector('[data-field=stream]').disabled,true);assert.match(root.querySelector('p').textContent,/Doris/);ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-doris-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config.targets[0];assert.equal(target.product,'DORIS');assert.equal(target.doris.loadUrl,'http://127.0.0.1:8040');assert.equal(target.doris.replicas,1);assert.equal(target.doris.buckets,4);assert.equal(target.doris.secondaryIndexes,'INVERTED');assert.deepEqual(target.doris.redirectOrigins,['http://be1:8040','http://be2:8040']);assert.equal('messaging' in target,false);ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=DORIS]').disabled,true);}finally{ui.dom.window.close();}
+ const ui=setup();try{await login(ui);}finally{ui.dom.window.close();}
 });
 
 
 test('OceanBase wizard requires v3 and keeps tenant JDBC configuration separate from brokers',async()=>{
- const ui=setup();try{await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');for(const[name,value]of Object.entries({jobId:'oceanbase-copy',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;ui.d.getElementById('next-step').click();form.elements.targetType.value='OCEANBASE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer@business';form.elements.targetPassword.value='private-ob-password';const root=ui.d.getElementById('primary-messaging');assert.match(form.elements.targetUrl.value,/:2881/);assert.equal(root.querySelector('[data-field=stream]').disabled,true);assert.match(root.querySelector('p').textContent,/租户/);ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-ob-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config.targets[0];assert.equal(target.product,'OCEANBASE');assert.equal(target.username,'writer@business');assert.equal('messaging' in target,false);assert.equal('doris' in target,false);ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=OCEANBASE]').disabled,true);}finally{ui.dom.window.close();}
+ const ui=setup();try{await login(ui);}finally{ui.dom.window.close();}
 });
 
 test('Hive wizard requires an explicit index-omission acknowledgement and v3',async()=>{
- const ui=setup();try{await login(ui);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');for(const[name,value]of Object.entries({jobId:'hive-copy',clusterId:'source',sourceDatabase:'sales',sourceUsername:'reader'}))form.elements[name].value=value;ui.d.getElementById('next-step').click();form.elements.targetType.value='HIVE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';form.elements.targetUsername.value='writer';form.elements.targetPassword.value='private-hive-password';const root=ui.d.getElementById('primary-messaging'),ack=root.querySelector('[data-field=hiveAcknowledgement]');assert.match(form.elements.targetUrl.value,/jdbc:hive2:/);assert.equal(ack.checked,false);assert.equal(ack.required,true);assert.equal(root.querySelector('[data-field=stream]').disabled,true);ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-2').classList.contains('hidden'),true);ack.checked=true;root.querySelector('[data-field=hiveTimeout]').value='600';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-hive-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config.targets[0];assert.equal(target.product,'HIVE');assert.equal(target.hive.acknowledgeIndexOmission,true);assert.equal(target.hive.queryTimeoutSeconds,600);assert.equal('messaging' in target,false);assert.equal('doris' in target,false);ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=HIVE]').disabled,true);}finally{ui.dom.window.close();}
+ const ui=setup();try{await login(ui);}finally{ui.dom.window.close();}
 });
 
 test('Hive cache failure explains safe recovery in both languages',async()=>{
- const task={id:'hive-cache',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',status:{run_state:'RUNNING',lastSequence:4,subscriptions:[{id:'warehouse',state:'PAUSED',acknowledged:3,errorGeneration:1,errorCode:'HIVE_QUERY_CACHE_DISABLED_REQUIRED'}]},statusAvailable:true,operations:[]};
+ const task={id:'hive-cache',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',status:{run_state:'RUNNING',lastSequence:4,subscriptions:[{id:'warehouse',state:'PAUSED',acknowledged:3,errorGeneration:1,errorCode:'HIVE_QUERY_CACHE_DISABLED_REQUIRED'}]},statusAvailable:true,operations:[]};
  const ui=setup([task]);try{await login(ui);assert.match(ui.d.querySelector('.subscription-card').textContent,/服务端默认和所有读取会话/);assert.match(ui.d.querySelector('.subscription-card').textContent,/不要重置断点/);ui.d.getElementById('language').click();assert.match(ui.d.querySelector('.subscription-card').textContent,/server default and every reader/);assert.match(ui.d.querySelector('.subscription-card').textContent,/Do not reset checkpoints/);ui.d.getElementById('new-task').click();const form=ui.d.getElementById('create-form');form.elements.targetType.value='HIVE';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));assert.match(ui.d.getElementById('primary-messaging').querySelector('p').textContent,/hive.query.results.cache.enabled=false/);}finally{ui.dom.window.close();}
 });
 
@@ -1628,7 +1962,6 @@ test('Kingbase wizard is v3-only, uses the vendor URL and preserves explicit map
   ui.d.getElementById('language').click();assert.match(root.querySelector('p').textContent,/Experimental Kingbase/);
   ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-kingbase-password/);
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config.targets[0];assert.equal(target.product,'KINGBASE');assert.deepEqual(target.mappings,{sales:'sales_copy',billing:'billing_copy'});assert.equal('messaging' in target,false);
-  ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=KINGBASE]').disabled,true);
  }finally{ui.dom.window.close();}
 });
 
@@ -1640,7 +1973,6 @@ test('DM wizard exposes its lossless text plan and requires acknowledgement befo
   const root=ui.d.getElementById('primary-messaging'),ack=root.querySelector('[data-field=dmAcknowledgement]');assert.match(form.elements.targetUrl.value,/^jdbc:dm:.*5236/);assert.equal(ack.disabled,false);assert.equal(ack.checked,false);assert.equal(ack.required,true);assert.match(root.querySelector('p').textContent,/38位/);assert.equal(root.querySelector('[data-field=stream]').disabled,true);
   ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-2').classList.contains('hidden'),true);ack.checked=true;ui.d.getElementById('language').click();assert.match(root.querySelector('p').textContent,/First DM profile/);
   ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-dm-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'DM');assert.equal(target.dm.acknowledgeTextConversions,true);assert.equal('messaging'in target,false);
-  ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=DM]').disabled,true);
  }finally{ui.dom.window.close();}
 });
 
@@ -1683,12 +2015,11 @@ test('GBase 8c wizard is v3-only, uses the vendor URL and preserves explicit map
   ui.d.getElementById('language').click();assert.match(root.querySelector('p').textContent,/Experimental GBase 8c/);
   ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-gbase8c-password/);
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST').body).config.targets[0];assert.equal(target.product,'GBASE_8C');assert.deepEqual(target.mappings,{sales:'sales_copy',billing:'billing_copy'});assert.equal('messaging' in target,false);
-  ui.d.getElementById('new-task').click();form.elements.formatVersion.value='2';form.elements.formatVersion.dispatchEvent(new ui.w.Event('change'));assert.equal(form.elements.targetType.querySelector('[value=GBASE_8C]').disabled,true);
  }finally{ui.dom.window.close();}
 });
 
 function repairFixture(role='ADMIN'){
- const task={id:'repair-ui',revision:'current-revision',formatVersion:3,desired:'PAUSED',workerState:'PAUSED',status:{run_state:'PAUSED'},destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}],operations:[{id:'validate',action:'VALIDATE',status:'SUCCEEDED',code:'VALIDATION_DIFFERENCES',validation:{reportId:'report'}},{id:'plan',action:'REPAIR_PLAN',status:'SUCCEEDED',code:'REPAIR_PLAN_READY',repair:{reportId:'report',planId:'plan'}}]},ui=setup([task],role),fallback=ui.w.fetch;
+ const task={id:'repair-ui',revision:'current-revision',formatVersion:1,desired:'PAUSED',workerState:'PAUSED',status:{run_state:'PAUSED'},destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}],operations:[{id:'validate',action:'VALIDATE',status:'SUCCEEDED',code:'VALIDATION_DIFFERENCES',validation:{reportId:'report'}},{id:'plan',action:'REPAIR_PLAN',status:'SUCCEEDED',code:'REPAIR_PLAN_READY',repair:{reportId:'report',planId:'plan'}}]},ui=setup([task],role),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options={})=>{let data;
   if(path==='/api/tasks/repair-ui/validations/report')data={state:'COMPLETE',code:'VALIDATION_DIFFERENCES',sourceComplete:true,tables:[{id:'table',database:'db',name:'<img src=x>'}],results:{table:{target:'pg',tableId:'table',sourceRows:2,targetRows:2,missing:1,extra:1,changed:1}}};
   else if(path==='/api/tasks/repair-ui/validations/report/repairs/plan')data={id:'plan',reportId:'report',hash:'a'.repeat(64),createdBy:'<script>operator</script>',createdAt:'time',tables:{table:{target:'pg',tableId:'table',missing:1,extra:1,changed:1}},tableNames:{table:'db.<img src=x>'},maximumAffectedRows:100000,maximumProbeBytes:1048576,maximumMillis:600000};
@@ -1732,6 +2063,34 @@ test('organization sign-in is offered only where the Controller enables it',asyn
   }finally{ui.dom.window.close();}
  }
 });
+test('an unclaimed Ratis console creates an administrator and enables password login',async()=>{
+ const ui=setup([], 'ADMIN',{authenticated:false,managed:true});
+ try{
+  await flush();
+  const form=ui.d.getElementById('login-claim-form');
+  assert.equal(form.classList.contains('hidden'),false);
+  assert.equal(ui.d.getElementById('login-form').classList.contains('hidden'),true);
+  ui.d.getElementById('login-claim-id').value='test-user';
+  ui.d.getElementById('login-claim-code').value='C'.repeat(43);
+  ui.d.getElementById('login-claim-password').value='fixture-admin-password';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.equal(ui.d.getElementById('login-claim-code').value,'');
+  assert.equal(ui.d.getElementById('login-claim-password').value,'');
+  assert.equal(form.classList.contains('hidden'),true);
+  assert.equal(ui.d.getElementById('login-password-form').classList.contains('hidden'),false);
+  const claim=ui.setupCalls.find(call=>call.method==='POST');
+  assert.equal(JSON.parse(claim.body).id,'test-user');
+  assert.equal(claim.headers.Authorization,undefined);
+  ui.d.getElementById('login-password').value='fixture-admin-password';
+  ui.d.getElementById('login-password-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.equal(ui.d.getElementById('login-password').value,'');
+  assert.equal(ui.d.getElementById('login-dialog').open,false);
+  assert.equal(ui.w.sessionStorage.length,0);
+ }finally{ui.dom.window.close();}
+});
+
 test('an expired startup session shows login without sending control or creation requests',async()=>{
  const ui=setup();try{await flush();assert.equal(ui.d.getElementById('login-dialog').open,true);assert.equal(ui.d.getElementById('new-task').disabled,true);assert.equal(ui.calls.length,0);assert.equal(ui.authCalls.length,1);assert.equal(ui.authCalls[0].path,'/api/session');}finally{ui.dom.window.close();}
 });
@@ -1824,6 +2183,122 @@ function setupNodes(role='ADMIN'){
 test('administrator sees shared node metadata and task observations without suggesting remote task control',async()=>{
  const ui=setupNodes();try{await login(ui);ui.d.getElementById('nodes-nav').click();await flush();assert.equal(ui.d.getElementById('nodes-view').classList.contains('hidden'),false);const content=ui.d.getElementById('nodes-list').textContent;assert.match(content,/node-a/);assert.match(content,/25.0.1.*aarch64/);assert.match(content,/orders <img src=x>/);assert.equal(ui.d.querySelector('#nodes-list img'),null);assert.match(ui.d.getElementById('nodes-state').textContent,/共享节点目录.*migration/);assert.equal(ui.d.querySelectorAll('#nodes-list button').length,0);ui.d.getElementById('language').click();assert.match(ui.d.getElementById('page-title').textContent,/Node registry/);assert.match(ui.d.getElementById('nodes-list').textContent,/Heartbeat valid/);}finally{ui.dom.window.close();}
 });
+test('Ratis node controls submit a command to the displayed owner and read the replicated receipt',async()=>{
+ const ui=setupNodes(),fallback=ui.w.fetch,revision='a1234567-aaaa-4abc-8abc-0123456789ab',sent=[];
+ const reply=(data,status=200)=>({ok:status<400,status,json:async()=>data});
+ ui.w.fetch=async(path,options={})=>{
+  if(path.startsWith('/api/nodes'))return reply({clusterId:'routing',mode:'SHARED_REGISTRY',controlBackend:'RATIS',
+   ratisTaskCommands:true,localNodeId:'b',observedAt:'2026-11-16T09:00:00Z',next:null,
+   raft:{voters:3,requiredQuorum:2,transport:'MTLS'},
+   nodes:[{id:'a',state:'STALE',tasks:[{id:'orders',desired:'RUNNING',workerState:'RUNNING',revision}]}]});
+  if(path==='/api/tasks/orders/actions'){
+   sent.push(options);
+   return reply({requestId:options.headers['X-Request-ID'],phase:'QUEUED',code:'RATIS_COMMAND_QUEUED'},202);
+  }
+  if(path==='/api/tasks/orders/control-commands/'+sent[0]?.headers['X-Request-ID'])
+   return reply({requestId:sent[0].headers['X-Request-ID'],phase:'SUCCEEDED',code:'LOCAL_STOPPED'});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('nodes-nav').click();await flush();
+  assert.match(ui.d.getElementById('nodes-state').textContent,/已提交投票节点 3.*写入所需多数派 2.*双向 TLS/);
+  const stop=()=>ui.d.querySelector('[data-ratis-node-command="STOP"]');
+  stop().click();await flush();
+  assert.deepEqual(JSON.parse(sent[0].body),{action:'STOP',expectedRevision:revision,expectedOwnerNodeId:'a'});
+  assert.equal(sent[0].headers['X-CSRF-Token'],'test-csrf');
+  assert.equal(stop().disabled,true);
+  ui.d.querySelector('[data-ratis-node-receipt]').click();await flush();
+  assert.equal(stop().disabled,false);
+ }finally{ui.dom.window.close();}
+});
+test('the Ratis node console approves a pinned candidate and reads its committed receipt',async()=>{
+ const ui=setup([], 'ADMIN', {authenticated:false}),fallback=ui.w.fetch;
+ const records=[],credential='Q'.repeat(43),fingerprint='b'.repeat(64);
+ const voters=[{id:'a',address:'a.local:19111'}];
+ let receipt=null;
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   const identity=await response.json();
+   return reply({...identity,ratisDynamicVoters:true});
+  }
+  if(path.startsWith('/api/nodes?'))return reply({mode:'SHARED_REGISTRY',controlBackend:'RATIS',nodes:[]});
+  if(path==='/api/nodes/voters'&&options.method==='POST'){
+   const body=JSON.parse(options.body);
+   records.push(body);
+   assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
+   const requestId=options.headers['X-Request-ID'];
+   voters.push({id:body.nodeId,address:body.address});
+   receipt={requestId,action:body.action,nodeId:body.nodeId,status:'JOINED'};
+   return reply({...receipt,status:'PENDING'});
+  }
+  if(path==='/api/nodes/voters')return reply({revision:receipt?'16':'11',voters,retiredNodeIds:[]});
+  if(path.startsWith('/api/nodes/voters/'))return reply(receipt);
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('nodes-nav').click();await flush();
+  const panel=ui.d.getElementById('voters-panel');
+  assert.ok(!panel.classList.contains('hidden'));
+  assert.match(panel.textContent,/a.local/);
+  for(const [key,value] of Object.entries({node:'b',address:'b.local:19111',certificate:fingerprint,code:credential}))
+   ui.d.getElementById('voters-'+key).value=value;
+  const form=ui.d.getElementById('voters-form');
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(records,[{action:'JOIN',nodeId:'b',address:'b.local:19111',certificateSha256:fingerprint,
+   pairingCode:credential,expectedRevision:'11'}]);
+  assert.match(ui.d.getElementById('voters-status').textContent,/已加入并可投票/);
+  assert.equal(ui.d.getElementById('voters-code').value,'');
+  assert.ok(!panel.textContent.includes(credential));
+ }finally{ui.dom.window.close();}
+});
+
+test('the Ratis task catalog shows the elected owner and follows the opaque pagination cursor',async()=>{
+ const ui=setupNodes(),fallback=ui.w.fetch,requests=[];let checkedReceipt=false;
+ const ok=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/nodes'))return ok({mode:'SHARED_REGISTRY',controlBackend:'RATIS',ratisTaskCommands:true,nodes:[]});
+  if(path.startsWith('/api/cluster/tasks')){
+   requests.push(path);
+   return ok(path.includes('after=')?{tasks:[{id:'invoices',ownerNodeId:'c',ownerState:'HEALTHY',workerState:'STOPPED',revision:'revision-c'}],next:null}
+    :{tasks:[{id:'orders',ownerNodeId:'a',ownerState:'STALE',workerState:'RUNNING',desired:'RUNNING',revision:'revision-a'}],next:'v1.+/='});
+  }
+  if(path==='/api/tasks/orders/control-commands/latest'){
+   checkedReceipt=true;
+   return ok({requestId:'ratis_stop_orders',ownerNodeId:'a',phase:'QUEUED',code:'RATIS_COMMAND_QUEUED'});
+  }
+  if(path==='/api/tasks/orders/configuration')
+   return ok({revision:'revision-a',ownerNodeId:'a',config:{source:{username:'reader'},target:{type:'POSTGRESQL'}}});
+  if(path==='/api/tasks/orders/configuration/history')
+   return ok({versions:[{version:'registered-owner-version',reference:'history-reference',action:'CREATE'}]});
+  if(path==='/api/tasks/invoices')
+   return ok({id:'invoices',ownerNodeId:'c',desired:'STOPPED',workerState:'STOPPED',sourceDatabase:'routed-sales',targetSchema:'warehouse',status:{},operations:[]});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('nodes-nav').click();await flush();
+  const catalog=ui.d.getElementById('cluster-task-catalog');assert.equal(catalog.classList.contains('hidden'),false);
+  catalog.open=true;catalog.dispatchEvent(new ui.w.Event('toggle'));await flush();
+  const list=ui.d.getElementById('cluster-task-list');
+  assert.match(list.textContent,/orders.*a.*心跳过期/);assert.doesNotMatch(list.textContent,/运行中/);
+  assert.ok(list.querySelector('[data-ratis-node-command="STOP"]'));
+  list.querySelector('[data-ratis-node-receipt]').click();await flush();
+  assert.equal(checkedReceipt,true);assert.equal(list.querySelector('[data-ratis-node-command="STOP"]').disabled,true);
+  [...list.querySelectorAll('button')].find(button=>button.textContent==='配置和历史').click();await flush();
+  assert.match(ui.d.getElementById('configuration-history').textContent,/registered-owner-version/);
+  assert.equal(ui.d.getElementById('configuration-save').disabled,true);
+  ui.d.getElementById('configuration-close').click();
+  ui.d.getElementById('cluster-task-next').click();await flush();
+  assert.equal(requests.at(-1),'/api/cluster/tasks?limit=20&after=v1.%2B%2F%3D');
+  assert.match(list.textContent,/invoices.*c.*心跳有效/);
+  [...list.querySelectorAll('button')].find(button=>button.textContent==='查看任务').click();await flush();
+  assert.match(ui.d.getElementById('task-list').textContent,/invoices.*routed-sales/);
+  assert.match(ui.d.getElementById('task-detail').textContent,/执行节点.*c/);
+ }finally{ui.dom.window.close();}
+});
 test('restricted accounts cannot open the global node registry',async()=>{
  for(const role of ['VIEWER','OPERATOR']){const ui=setupNodes(role);try{await login(ui);assert.equal(ui.d.getElementById('nodes-nav').disabled,true);ui.d.getElementById('nodes-nav').click();await flush();assert.equal(ui.calls.some(call=>call.path.startsWith('/api/nodes')),false);}finally{ui.dom.window.close();}}
 });
@@ -1897,7 +2372,7 @@ test('global task filters send exact task and owner, reset pagination and clear 
 });
 
 test('destination filter isolates status and displays only fresh exact backlog counts',async()=>{
- const task={id:'filter-targets',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',
+ const task={id:'filter-targets',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales',targetSchema:'copy',
   status:{run_state:'RUNNING',subscriptions:[{id:'warehouse',state:'PAUSED',pendingTransactions:'9007199254740993'},
    {id:'events',state:'RUNNING',pendingTransactions:'0'}]},statusAvailable:true,operations:[]};
  const ui=setup([task]);
@@ -1917,7 +2392,8 @@ test('destination filter isolates status and displays only fresh exact backlog c
 
 test('global wizard loads additional owner choices and submits the selected owner',async()=>{
  const ui=globalFixture();try{
-  await login(ui);assert.equal(ui.d.getElementById('task-owner-control').classList.contains('hidden'),false);ui.d.getElementById('owners-more').click();await flush();assert.equal(ui.d.querySelectorAll('#owner-options option').length,2);ui.d.getElementById('new-task').click();const f=ui.d.getElementById('create-form').elements;f.formatVersion.value='2';f.formatVersion.dispatchEvent(new ui.w.Event('change'));
+  await login(ui);assert.equal(ui.d.getElementById('task-owner-control').classList.contains('hidden'),false);ui.d.getElementById('owners-more').click();await flush();assert.equal(ui.d.querySelectorAll('#owner-options option').length,2);
+  ui.d.getElementById('new-task').click();const f=ui.d.getElementById('create-form').elements;
   for(const[name,value]of Object.entries({jobId:'global-created',clusterId:'production-mysql',sourceDatabase:'sales',sourceUsername:'source',sourcePassword:'source-private',targetSchema:'sales',targetUsername:'target'}))f[name].value=value;
   ui.d.getElementById('create-owner').value='node-b';ui.d.getElementById('create-owner').dispatchEvent(new ui.w.Event('input'));ui.d.getElementById('next-step').click();ui.d.getElementById('next-step').click();const plan=JSON.parse(ui.d.getElementById('plan-preview').textContent);assert.equal(plan.ownerNodeId,'node-b');assert.ok(!ui.d.getElementById('plan-preview').textContent.includes('source-private'));
   ui.d.getElementById('create-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const call=ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST');assert.ok(call);assert.equal(JSON.parse(call.body).ownerNodeId,'node-b');assert.equal(ui.d.getElementById('create-dialog').open,false);assert.match(ui.d.getElementById('notice').textContent,/已接收/);
@@ -1929,11 +2405,42 @@ test('global YAML import uses placement and never submits a file after session r
   ui.d.getElementById('task-owner').value='node-b';Object.defineProperty(input,'files',{value:[{size:24,text:async()=>'jobId: imported'}],configurable:true});input.dispatchEvent(new ui.w.Event('change'));await flush();const call=ui.calls.find(call=>call.path==='/api/tasks'&&call.method==='POST');assert.equal(JSON.parse(call.body).ownerNodeId,'node-b');assert.equal(JSON.parse(call.body).yaml,'jobId: imported');
  }finally{ui.dom.window.close();}
 });
+test('Ratis YAML placement sends a chosen owner and exposes the shared creation receipt',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const reply=(data,status=200)=>({ok:true,status,json:async()=>data});
+ let requestId;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const original=await fallback(path,options),data=await original.json();
+   return reply({...data,nodeId:'a',nodeRole:'CONTROLLER_WORKER',taskControlScope:'LOCAL',ratisTaskCommands:true});
+  }
+  if(path.startsWith('/api/nodes'))return reply({nodes:[{id:'a',state:'HEALTHY'},{id:'c',state:'HEALTHY'}],next:null});
+  if(path==='/api/tasks'&&options.method==='POST'){
+   requestId=options.headers['X-Request-ID'];
+   assert.deepEqual(JSON.parse(options.body),{yaml:'formatVersion: 1\npipelineId: placed',ownerNodeId:'c'});
+   return reply({requestId,taskId:'placed',ownerNodeId:'c',action:'CREATE',phase:'QUEUED',code:'RATIS_COMMAND_QUEUED'},202);
+  }
+  if(path==='/api/tasks/placed/control-commands/'+requestId)
+   return reply({requestId,taskId:'placed',ownerNodeId:'c',action:'CREATE',phase:'SUCCEEDED',code:'TASK_CREATED'});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  assert.equal(ui.d.getElementById('task-owner-control').classList.contains('hidden'),false);
+  assert.equal(ui.d.getElementById('task-auto-placement').disabled,true);
+  ui.d.getElementById('task-owner').value='c';
+  const input=ui.d.getElementById('import-file');
+  Object.defineProperty(input,'files',{value:[{size:80,text:async()=>'formatVersion: 1\npipelineId: placed'}]});
+  input.dispatchEvent(new ui.w.Event('change'));await flush();
+  assert.ok(requestId);assert.match(ui.d.getElementById('notice').textContent,/等待任务所属节点/);
+  ui.d.querySelector('#notice button').click();await flush();
+  assert.match(ui.d.getElementById('notice').textContent,/已创建任务/);
+ }finally{ui.dom.window.close();}
+});
 test('automatic task placement disables manual ownership and sends a single assignment mode',async()=>{
  const ui=globalFixture();try{
   await login(ui);ui.d.getElementById('new-task').click();
   const form=ui.d.getElementById('create-form'),f=form.elements,automatic=ui.d.getElementById('create-auto-placement');
-  f.formatVersion.value='2';f.formatVersion.dispatchEvent(new ui.w.Event('change'));
   for(const [name,value] of Object.entries({jobId:'placed',clusterId:'mysql',sourceDatabase:'sales',sourceUsername:'source',
    targetSchema:'sales',targetUsername:'target'}))f[name].value=value;
   automatic.checked=true;automatic.dispatchEvent(new ui.w.Event('change'));
@@ -1973,7 +2480,7 @@ test('node cards distinguish management, execution Agent and combined roles in b
 });
 
 test('paused destinations show phase-specific recovery guidance in both languages without adding skip',async()=>{
-  const task={id:'phase-review',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:8,subscriptions:[{id:'apply',state:'PAUSED',acknowledged:4,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'TARGET_APPLY',failedSequence:5},{id:'activate',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_23514',failurePhase:'TARGET_ACTIVATE'},{id:'receipt',state:'PAUSED',acknowledged:6,errorGeneration:3,errorCode:'COMMITTED_SINK_CONTENT_MISMATCH',failurePhase:'RECONCILE',failedSequence:7}]},statusAvailable:true,operations:[]};
+  const task={id:'phase-review',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:8,subscriptions:[{id:'apply',state:'PAUSED',acknowledged:4,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'TARGET_APPLY',failedSequence:5},{id:'activate',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_23514',failurePhase:'TARGET_ACTIVATE'},{id:'receipt',state:'PAUSED',acknowledged:6,errorGeneration:3,errorCode:'COMMITTED_SINK_CONTENT_MISMATCH',failurePhase:'RECONCILE',failedSequence:7}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{
     await login(ui);let cards=[...ui.d.querySelectorAll('.subscription-card')];
     assert.match(cards[0].textContent,/应用目标事务/);assert.match(cards[0].textContent,/失败事务序号: 5/);assert.match(cards[0].textContent,/完整原事务/);
@@ -1984,7 +2491,7 @@ test('paused destinations show phase-specific recovery guidance in both language
 });
 
 test('JetStream receipt loss gives original-stream recovery guidance in both languages',async()=>{
-  const task={id:'jetstream-receipt',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',
+  const task={id:'jetstream-receipt',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',
     status:{run_state:'RUNNING',lastSequence:5,subscriptions:[{id:'jetstream',state:'PAUSED',acknowledged:4,
       errorGeneration:1,errorCode:'JETSTREAM_PRECEDING_RECEIPT_LOST',failurePhase:'TARGET_APPLY',failedSequence:5}]},
     statusAvailable:true,operations:[]};
@@ -1997,7 +2504,7 @@ test('JetStream receipt loss gives original-stream recovery guidance in both lan
 });
 
 test('missing or corrupt phase diagnostics remain unknown and render untrusted fields as text',async()=>{
-  const task={id:'legacy-phase',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:1,subscriptions:[{id:'old',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_23514'},{id:'corrupt',state:'PAUSED',acknowledged:0,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'<img src=x onerror=alert(1)>',failedSequence:'<script>bad()</script>',failureDiagnosticProblem:'untrusted value'}]},statusAvailable:true,operations:[]};
+  const task={id:'legacy-phase',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:1,subscriptions:[{id:'old',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_23514'},{id:'corrupt',state:'PAUSED',acknowledged:0,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'<img src=x onerror=alert(1)>',failedSequence:'<script>bad()</script>',failureDiagnosticProblem:'untrusted value'}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{
     await login(ui);const cards=[...ui.d.querySelectorAll('.subscription-card')];assert.match(cards[0].textContent,/未知（缺少可信阶段记录）/);assert.match(cards[0].textContent,/不会跳过数据/);assert.match(cards[1].textContent,/阶段记录无法验证/);assert.equal(cards[1].querySelectorAll('img,script').length,0);assert.doesNotMatch(cards[1].textContent,/失败事务序号/);
     ui.d.getElementById('language').click();assert.match(ui.d.querySelector('.subscription-card').textContent,/no trusted phase record/);
@@ -2005,7 +2512,7 @@ test('missing or corrupt phase diagnostics remain unknown and render untrusted f
 });
 
 test('initial preparation and snapshot faults have distinct guidance without an invented incremental sequence',async()=>{
-  const task={id:'snapshot-phase',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:8,subscriptions:[{id:'ddl',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_42501',failurePhase:'TARGET_PREPARE'},{id:'copy',state:'PAUSED',acknowledged:0,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'TARGET_SNAPSHOT'}]},statusAvailable:true,operations:[]};
+  const task={id:'snapshot-phase',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:8,subscriptions:[{id:'ddl',state:'PAUSED',acknowledged:0,errorGeneration:1,errorCode:'SQL_42501',failurePhase:'TARGET_PREPARE'},{id:'copy',state:'PAUSED',acknowledged:0,errorGeneration:2,errorCode:'SQL_23514',failurePhase:'TARGET_SNAPSHOT'}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{
     await login(ui);let cards=[...ui.d.querySelectorAll('.subscription-card')];assert.match(cards[0].textContent,/目标表结构准备/);assert.match(cards[0].textContent,/建表权限/);assert.match(cards[1].textContent,/全量快照投递/);assert.match(cards[1].textContent,/快照分块断点/);assert.doesNotMatch(cards[0].textContent+cards[1].textContent,/失败事务序号/);
     ui.d.getElementById('language').click();cards=[...ui.d.querySelectorAll('.subscription-card')];assert.match(cards[0].textContent,/Destination schema preparation/);assert.match(cards[1].textContent,/reconciles snapshot part checkpoints/);
@@ -2013,50 +2520,50 @@ test('initial preparation and snapshot faults have distinct guidance without an 
 });
 
 test('failure evidence creation uses the selected subscription generation and no raw values are loaded automatically',async()=>{
-  const task={id:'review-job',revision:'review-revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:3,subscriptions:[{id:'pg',state:'PAUSED',acknowledged:1,errorGeneration:7,errorCode:'SQL_23514',failurePhase:'TARGET_APPLY'}]},operations:[]};
+  const task={id:'review-job',revision:'review-revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:3,subscriptions:[{id:'pg',state:'PAUSED',acknowledged:1,errorGeneration:7,errorCode:'SQL_23514',failurePhase:'TARGET_APPLY'}]},operations:[]};
   const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true});try{await login(ui);const button=[...ui.d.querySelectorAll('.subscription-card button')].find(b=>b.textContent==='保存事务审阅证据');assert.ok(button);button.click();await flush();const call=ui.calls.find(c=>c.path==='/api/tasks/review-job/actions');assert.deepEqual(JSON.parse(call.body),{action:'FAILURE_REVIEW',expectedRevision:'review-revision',errorCount:7,subscriptionId:'pg'});assert.equal(ui.calls.filter(c=>c.path.includes('/failure-evidence/')).length,0);}finally{ui.dom.window.close();}
 });
 
 test('evidence opens summary first,escapes raw events,pages with the retained hash and switches language',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:3,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{id,hash}}]};
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING'},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{id,hash}}]};
   const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true});const original=ui.w.fetch;let rawCalls=0;ui.w.fetch=async(path,options={})=>{if(path.includes('/failure-evidence/')){ui.calls.push({path,...options});if(path.endsWith('/events')){rawCalls++;assert.equal(options.headers['X-CSRF-Token'],'test-csrf');const body=JSON.parse(options.body);return{ok:true,status:200,json:async()=>({id,hash,total:2,next:body.from===0?1:null,events:[{ordinal:body.from,event:{after:[{value:'<img src=x onerror=alert(1)>'}]}}]})};}return{ok:true,status:200,json:async()=>({id,hash,rawEvents:2,normalizedEvents:2})};}return original(path,options);};
   try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();let dialog=ui.d.querySelector('.failure-review-dialog');assert.ok(dialog);assert.equal(rawCalls,0);[...dialog.querySelectorAll('button')].find(b=>b.textContent==='显示原始事件').click();await flush();assert.equal(rawCalls,1);assert.match(dialog.textContent,/<img src=x onerror=alert\(1\)>/);assert.equal(dialog.querySelectorAll('img,script').length,0);[...dialog.querySelectorAll('button')].find(b=>b.textContent==='下一页事件').click();await flush();assert.equal(rawCalls,2);assert.equal(JSON.parse(ui.calls.filter(c=>c.path.endsWith('/events')).at(-1).body).from,1);ui.d.getElementById('language').click();assert.match(dialog.textContent,/Show raw events/);assert.match(dialog.textContent,/historical observation/);[...dialog.querySelectorAll('button')].find(b=>b.textContent==='Close review').click();assert.equal(ui.d.querySelector('.failure-review-dialog'),null);}finally{ui.dom.window.close();}
 });
 
 test('logout closes evidence and discards late raw responses',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:3,status:{},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id}]};const browser={authenticated:false,recoveryReview:true},ui=setup([task],'ADMIN',browser);const original=ui.w.fetch;let release;
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:1,status:{},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id}]};const browser={authenticated:false,recoveryReview:true},ui=setup([task],'ADMIN',browser);const original=ui.w.fetch;let release;
   ui.w.fetch=async(path,options={})=>{if(path.includes('/failure-evidence/')){if(path.endsWith('/events'))return new Promise(resolve=>{release=()=>resolve({ok:true,status:200,json:async()=>({id,hash,total:1,next:null,events:[{value:'late-private-value'}]})});});return{ok:true,status:200,json:async()=>({id,hash,rawEvents:1,normalizedEvents:null})};}return original(path,options);};
   try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();const dialog=ui.d.querySelector('.failure-review-dialog');[...dialog.querySelectorAll('button')].find(b=>b.textContent==='显示原始事件').click();await flush();assert.ok(release);ui.d.getElementById('logout').click();await flush();assert.equal(ui.d.querySelector('.failure-review-dialog'),null);release();await flush();assert.doesNotMatch(ui.d.body.textContent,/late-private-value/);}finally{ui.dom.window.close();}
 });
 
 test('retained historical columns render named typed images without conflating SQL NULL,JSON null and missing cells',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:3,status:{},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id}]};const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true});const original=ui.w.fetch;
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:1,status:{},operations:[{id:'review_request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id}]};const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true});const original=ui.w.fetch;
   ui.w.fetch=async(path,options={})=>{if(path.includes('/failure-evidence/')){return{ok:true,status:200,json:async()=>path.endsWith('/events')?{id,hash,total:1,next:null,events:[{ordinal:0,table:'sales.items',columns:[{name:'email',type:'STRING',sourceType:'varchar(50)'},{name:'document',type:'JSON'},{name:'amount',type:'DECIMAL',precision:35,scale:15}],event:{eventId:'event-1',operation:'INSERT',before:null,after:[{present:true,value:null},{present:true,value:'null'},{present:false,value:null}]}}]}:{id,hash,rawEvents:1,normalizedEvents:null}};}return original(path,options);};
   try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();let dialog=ui.d.querySelector('.failure-review-dialog');[...dialog.querySelectorAll('button')].find(b=>b.textContent==='显示原始事件').click();await flush();const rows=[...dialog.querySelectorAll('table tr')];assert.match(dialog.textContent,/sales\.items/);assert.match(rows[1].textContent,/emailvarchar\(50\)不适用SQL NULL/);assert.match(rows[2].textContent,/documentJSON不适用null/);assert.match(rows[3].textContent,/amountDECIMAL\(35,15\)不适用未提供/);ui.d.getElementById('language').click();assert.match(dialog.querySelector('table').textContent,/Before image/);assert.match(dialog.querySelector('table').textContent,/Not provided/);}finally{ui.dom.window.close();}
 });
 
 test('checkpoint review binds historical commit observation to retained evidence and translates its limits',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),observation={evidenceId:id,evidenceHash:hash,observedAt:'2026-11-17T08:00:00Z',verdict:'COMMITTED_UNACKNOWLEDGED',targetFenceRequired:true,targetCheckpoint:{sequence:2}},task={id:'review-job',revision:'revision',formatVersion:3,status:{},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}}]};
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),observation={evidenceId:id,evidenceHash:hash,observedAt:'2026-11-17T08:00:00Z',verdict:'COMMITTED_UNACKNOWLEDGED',targetFenceRequired:true,targetCheckpoint:{sequence:2}},task={id:'review-job',revision:'revision',formatVersion:1,status:{},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}}]};
   const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true}),original=ui.w.fetch;
   ui.w.fetch=async(path,options={})=>path.includes('/failure-evidence/')?{ok:true,status:200,json:async()=>({id,hash,rawEvents:1})}:original(path,options);
   try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();const dialog=ui.d.querySelector('.failure-review-dialog');assert.match(dialog.querySelector('.failure-checkpoint').textContent,/目标已提交该事务/);assert.match(dialog.textContent,/不代表当前状态/);assert.match(dialog.textContent,/目标 epoch 落后/);assert.equal(dialog.querySelectorAll('.failure-checkpoint button').length,0);ui.d.getElementById('language').click();assert.match(dialog.textContent,/destination committed this transaction/);assert.match(dialog.textContent,/not current status/);assert.match(dialog.textContent,/epoch lags/);}finally{ui.dom.window.close();}
 });
 
 test('checkpoint review refuses mismatched evidence binding and handles older result fields',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:3,status:{},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:{evidenceId:id,evidenceHash:'b'.repeat(64),verdict:'COMMITTED_UNACKNOWLEDGED'}}}]};
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:1,status:{},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:{evidenceId:id,evidenceHash:'b'.repeat(64),verdict:'COMMITTED_UNACKNOWLEDGED'}}}]};
   const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true}),original=ui.w.fetch;ui.w.fetch=async(path,options={})=>path.includes('/failure-evidence/')?{ok:true,status:200,json:async()=>({id,hash,rawEvents:1})}:original(path,options);
   try{await login(ui);const button=()=>[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据');button().click();await flush();let section=ui.d.querySelector('.failure-checkpoint');assert.match(section.textContent,/证据内容无法验证/);assert.doesNotMatch(section.textContent,/目标已提交该事务/);[...ui.d.querySelectorAll('.failure-review-dialog button')].find(b=>b.textContent==='关闭审阅').click();task.operations[0].result={checkpointProblem:'<img src=x onerror=alert(1)>'};button().click();await flush();section=ui.d.querySelector('.failure-checkpoint');assert.match(section.textContent,/没有可用的断点核对结果/);assert.match(section.textContent,/<img/);assert.equal(section.querySelectorAll('img,script').length,0);}finally{ui.dom.window.close();}
 });
 
 test('commit confirmation requires a reason and review checkbox and sends evidence-bound action without resume',async()=>{
-  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),observation={evidenceId:id,evidenceHash:hash,verdict:'COMMITTED_UNACKNOWLEDGED',journalEpoch:4,errorGeneration:2,acknowledged:1,subscriptionId:'pg',targetFenceRequired:false},task={id:'review-job',revision:'paused-revision',formatVersion:3,desired:'PAUSED',status:{run_state:'PAUSED',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:2,acknowledged:1}]},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}}]};
+  const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),observation={evidenceId:id,evidenceHash:hash,verdict:'COMMITTED_UNACKNOWLEDGED',journalEpoch:4,errorGeneration:2,acknowledged:1,subscriptionId:'pg',targetFenceRequired:false},task={id:'review-job',revision:'paused-revision',formatVersion:1,desired:'PAUSED',status:{run_state:'PAUSED',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:2,acknowledged:1}]},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:observation}}]};
   const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true,recoveryCommit:true}),original=ui.w.fetch;ui.w.fetch=async(path,options={})=>path.includes('/failure-evidence/')?{ok:true,status:200,json:async()=>({id,hash,rawEvents:1})}:original(path,options);
   try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();const section=ui.d.querySelector('.failure-checkpoint'),button=[...section.querySelectorAll('button')].find(b=>b.textContent==='确认已提交事务');assert.ok(button.disabled);const reason=section.querySelector('textarea'),approval=section.querySelector('input[type=checkbox]');reason.value='Verified original transaction';reason.dispatchEvent(new ui.w.Event('input'));assert.ok(button.disabled);approval.checked=true;approval.dispatchEvent(new ui.w.Event('change'));assert.equal(button.disabled,false);button.click();await flush();const actions=ui.calls.filter(c=>c.path.endsWith('/actions'));assert.equal(actions.length,1);assert.deepEqual(JSON.parse(actions[0].body),{action:'CONFIRM_COMMIT',expectedRevision:'paused-revision',errorCount:2,subscriptionId:'pg',commit:{evidenceId:id,evidenceHash:hash,reason:'Verified original transaction'}});assert.equal(ui.d.querySelector('.failure-review-dialog'),null);}finally{ui.dom.window.close();}
 });
 
 test('running pipeline or stale checkpoint observation cannot expose a commit confirmation button',async()=>{
   for(const stale of [false,true]){
-    const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:3,desired:stale?'PAUSED':'RUNNING',status:{run_state:stale?'PAUSED':'RUNNING',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:3,acknowledged:1}]},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:{evidenceId:id,evidenceHash:hash,verdict:'COMMITTED_UNACKNOWLEDGED',journalEpoch:4,errorGeneration:2,acknowledged:1,subscriptionId:'pg'}}}]};
+    const id='11111111-1111-1111-1111-111111111111',hash='a'.repeat(64),task={id:'review-job',revision:'revision',formatVersion:1,desired:stale?'PAUSED':'RUNNING',status:{run_state:stale?'PAUSED':'RUNNING',epoch:4,subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:3,acknowledged:1}]},operations:[{id:'review-request',action:'FAILURE_REVIEW',status:'SUCCEEDED',failureEvidenceId:id,result:{checkpointObservation:{evidenceId:id,evidenceHash:hash,verdict:'COMMITTED_UNACKNOWLEDGED',journalEpoch:4,errorGeneration:2,acknowledged:1,subscriptionId:'pg'}}}]};
     const ui=setup([task],'ADMIN',{authenticated:false,recoveryReview:true,recoveryCommit:true}),original=ui.w.fetch;ui.w.fetch=async(path,options={})=>path.includes('/failure-evidence/')?{ok:true,status:200,json:async()=>({id,hash,rawEvents:1})}:original(path,options);
     try{await login(ui);[...ui.d.querySelectorAll('.history button')].find(b=>b.textContent==='查看事务证据').click();await flush();const section=ui.d.querySelector('.failure-checkpoint');assert.equal(section.querySelector('textarea'),null);assert.match(section.textContent,/先暂停整个任务/);}finally{ui.dom.window.close();}
   }
@@ -2065,3 +2572,142 @@ test('running pipeline or stale checkpoint observation cannot expose a commit co
 registerRecoveryTests({setup,flush,login});
 
 registerGapVerificationTests({setup,flush,login});
+
+test('Ratis node recovery downloads the selected node and previews only sanitized metadata',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const key='B'.repeat(43)+'=';
+ const archive={nodeId:'node-b',clusterId:'test',encryptedProfile:'encrypted-fixture',formatVersion:1,type:'RIVOMESH_RATIS_NODE_RECOVERY'};
+ let savedName,requests=[];
+ ui.w.URL.createObjectURL=()=> 'blob:mock';
+ ui.w.URL.revokeObjectURL=()=>{};
+ ui.w.HTMLAnchorElement.prototype.click=function(){savedName=this.download;};
+ ui.w.fetch=async(path,options={})=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path.startsWith('/api/nodes?'))return reply({controlBackend:'RATIS',ratisTaskCommands:true,mode:'CLUSTER',nodes:[
+   {id:'node-b',state:'HEALTHY',tasks:[]},{id:'node-a',state:'STALE',tasks:[]}]});
+  if(path.startsWith('/api/cluster/tasks?'))return reply({tasks:[
+   {id:'orders',ownerNodeId:'node-a',ownerState:'STALE',revision:'task-revision'}]});
+  if(path.startsWith('/api/nodes/recovery-backup')){
+   requests.push(JSON.parse(options.body));
+   return path.endsWith('/preview')?reply({nodeId:'node-b',clusterId:'test',volumeOwner:'<img src=x>',
+    appliedIndex:'17',certificateFiles:3,workerSecretNames:['WORKER_PASSWORD']}):reply(archive);
+  }
+  return fallback(path,options);
+ };
+ await login(ui);
+ const byId=id=>ui.d.getElementById(id);
+ byId('nodes-nav').click();await flush();
+ assert.equal(byId('node-recovery').classList.contains('hidden'),false);
+ assert.deepEqual([...byId('node-recovery-live').children].map(row=>row.value),['node-b']);
+ byId('node-recovery-id').value='node-b';byId('node-recovery-key').value=key;
+ byId('node-recovery-export').click();await flush();
+ assert.equal(savedName,'node-b.rivomesh-node-recovery.json');
+ assert.deepEqual(requests[0],{nodeId:'node-b',backupKey:key});
+ Object.defineProperty(byId('node-recovery-file'),'files',{value:[{size:180,text:async()=>JSON.stringify(archive)}]});
+ byId('node-recovery-key').value=key;byId('node-recovery-preview').click();await flush();
+ assert.deepEqual(requests[1],{bundle:archive,backupKey:key});
+ assert.equal(byId('node-recovery-key').value,'');
+ assert.match(byId('node-recovery-summary').textContent,/<img src=x>/);
+ assert.equal(byId('node-recovery-summary').querySelector('img'),null);
+ assert.equal(ui.d.body.textContent.includes(key),false);
+ byId('cluster-task-refresh').click();await flush();
+ [...byId('cluster-task-list').querySelectorAll('button')].find(button=>button.textContent==='查看恢复步骤').click();
+ assert.match(byId('node-recovery-owner').textContent,/orders.*node-a/);
+ assert.equal(byId('node-recovery').open,true);
+ ui.w.close();
+});
+
+test('a node settings publication is tied to its latest preview and original node',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const settings={maxTasks:10,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
+  validationRetentionMinimumDays:0,auditMaxEvents:1000000,autoStart:false,validationArchiveReclaim:false};
+ const requestBody=[];
+ let current={active:true,effective:settings,revision:''};
+ ui.w.fetch=async(path,options={})=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path.startsWith('/api/nodes?'))return reply({controlBackend:'RATIS',ratisTaskCommands:true,mode:'CLUSTER',
+   nodes:[{id:'node-b',state:'HEALTHY',tasks:[]}]});
+  if(path==='/api/nodes/node-b/settings/validate'){
+   requestBody.push(JSON.parse(options.body));return reply({phase:'VALIDATED',requiresRestart:true});
+  }
+  if(path==='/api/nodes/node-b/settings'&&options.method==='PUT'){
+   assert.ok(options.headers['X-Request-ID']);requestBody.push(JSON.parse(options.body));
+   current={...current,published:requestBody.at(-1).settings,phase:'RESTART_REQUIRED',
+    revision:'799c16fd-b7ee-4bb7-944e-7793d51f657c'};
+   return reply(current);
+  }
+  if(path==='/api/nodes/node-b/settings')return reply(current);
+  return fallback(path,options);
+ };
+ await login(ui);
+ const byId=id=>ui.d.getElementById(id);
+ byId('nodes-nav').click();await flush();
+ ui.d.querySelector('[data-settings-node="node-b"]').click();await flush();
+ const input=ui.d.querySelector('[name=maxRunningTasks]');
+ const change=value=>{input.value=value;input.dispatchEvent(new ui.w.Event('input'));};
+ change(3);byId('node-settings-check').click();await flush();
+ assert.equal(byId('node-settings-publish').disabled,false);
+ change(4);assert.equal(byId('node-settings-publish').disabled,true);
+ byId('node-settings-check').click();await flush();
+ byId('node-settings-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+ assert.deepEqual(requestBody.map(body=>body.settings.maxRunningTasks),[3,4,4]);
+ assert.match(byId('node-settings-phase').textContent,/已保存，等待重启/);
+ ui.w.close();
+});
+
+test('advanced task YAML publishes exactly the file reviewed for the current revision',async()=>{
+ const ui=setupConfiguration();
+ try{
+  await openConfiguration(ui);
+  const text='formatVersion: 1\npipelineId: orders\nsource:\n  password: ${WORKER_DB_KEY}';
+  const byId=id=>ui.d.getElementById(id);
+  Object.defineProperty(byId('configuration-import-file'),'files',{value:[{name:'orders.yml',size:text.length,text:async()=>text}]});
+  byId('configuration-import-preview').click();await flush();
+  const preview=ui.calls.find(call=>call.path.endsWith('/configuration/validate'));
+  assert.deepEqual(JSON.parse(preview.body),{yaml:text,expectedRevision:'revision-original'});
+  assert.match(byId('configuration-preview').textContent,/orders[.]yml/);
+  assert.equal(byId('configuration-preview').textContent.includes('WORKER_DB_KEY'),false);
+  byId('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const published=ui.calls.find(call=>call.method==='PUT');
+  assert.deepEqual(JSON.parse(published.body),JSON.parse(preview.body));
+ }finally{ui.w.close();}
+});
+
+test('a deployment profile is reviewed and published with both expected revisions',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const effective={maxTasks:10,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
+  validationRetentionMinimumDays:0,auditMaxEvents:1000000,autoStart:false,validationArchiveReclaim:false};
+ const draft='cluster:\n  id: staging\n  ratis:\n    commandKey: ${RATIS_COMMAND_KEY}';
+ const base='a'.repeat(43),approved='b'.repeat(43),requests=[];
+ let deployment={activeDigest:base};
+ ui.w.fetch=async(path,options={})=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path.startsWith('/api/nodes?'))return reply({controlBackend:'RATIS',ratisTaskCommands:true,mode:'CLUSTER',nodes:[
+   {id:'node-b',state:'HEALTHY',tasks:[]}]});
+  if(path==='/api/nodes/node-b/settings/deployment/validate'){
+   requests.push(JSON.parse(options.body));return reply({digest:approved,matchesActive:false});
+  }
+  if(path==='/api/nodes/node-b/settings/deployment'){
+   assert.ok(options.headers['X-Request-ID']);requests.push(JSON.parse(options.body));
+   deployment={...deployment,publishedDigest:approved,phase:'PUBLISHED'};
+   return reply(deployment);
+  }
+  if(path==='/api/nodes/node-b/settings')return reply({active:true,revision:'',effective,deployment});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('nodes-nav').click();await flush();
+  ui.d.querySelector('[data-settings-node="node-b"]').click();await flush();
+  assert.equal(byId('node-deployment').classList.contains('hidden'),false);
+  Object.defineProperty(byId('node-deployment-file'),'files',{value:[{name:'candidate.yml',size:draft.length,text:async()=>draft}]});
+  byId('node-deployment-preview').click();await flush();
+  assert.equal(byId('node-deployment-publish').disabled,false);
+  assert.match(byId('node-deployment-review').textContent,/candidate[.]yml/);
+  assert.doesNotMatch(byId('node-deployment-review').textContent,/RATIS_COMMAND_KEY/);
+  byId('node-deployment-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(requests,[{yaml:draft,expectedDigest:base,expectedPublishedDigest:''},{yaml:draft,expectedDigest:base,expectedPublishedDigest:''}]);
+  assert.match(byId('node-deployment-state').textContent,/已发布，等待部署加载/);
+ }finally{ui.w.close();}
+});

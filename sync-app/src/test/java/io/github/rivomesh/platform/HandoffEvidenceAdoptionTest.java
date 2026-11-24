@@ -237,7 +237,7 @@ class HandoffEvidenceAdoptionTest {
         HandoffStaging.stage(state,shared,binding,cipher());
         String assignment=UUID.randomUUID().toString();
         String yaml="""
-                formatVersion: 3
+                formatVersion: 1
                 pipelineId: orders
                 nodeId: original
                 journal:

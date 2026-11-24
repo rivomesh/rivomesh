@@ -64,7 +64,7 @@ helm upgrade --install rivomesh-agent-a deploy/helm/rivomesh -n rivomesh -f depl
 
 两种 Kubernetes 路径都先建[命名空间](../../deploy/kubernetes/namespace.yaml)，准备 Pod 可访问的控制库，从受保护的文件创建 `rivomesh-auth`（键 `token`）和 `rivomesh-control-store`（键 `username`、`password`、`task-key`）。Linux 和 Docker 用环境变量传入对应配置。同一 HTTPS 入口后的管理服务统一启用 `sessions.secureCookie: true` 并填写 `sessions.publicOrigin`。Agent 探针保留在部署网络内。数据库 TLS 与 CA 按所选 JDBC 档案设置。[会话部署](browser-sessions.md) · [共享凭据](shared-access.md)
 
-缺少独立控制库时采用单实例和私有目录。LOCAL 日志位于原 Agent 的私有目录或 PVC。EXTERNAL 日志把采集事务、快照片段和订阅断点放在独立数据库命名空间。共享任务、账号、会话和命令元数据保存在控制库。Agent 本地校验或修复报告、审计副本、密钥与 Worker 配置也属于恢复范围。[日志配置](pipeline-v3.md) · [共享控制](global-control.md)
+缺少独立控制库时采用单实例和私有目录。LOCAL 日志位于原 Agent 的私有目录或 PVC。EXTERNAL 日志把采集事务、快照片段和订阅断点放在独立数据库命名空间。共享任务、账号、会话和命令元数据保存在控制库。Agent 本地校验或修复报告、审计副本、密钥与 Worker 配置也属于恢复范围。[日志配置](pipeline.md) · [共享控制](global-control.md)
 
 ## 节点注册、维护和恢复
 

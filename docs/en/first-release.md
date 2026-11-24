@@ -46,4 +46,4 @@ python3 tests/local-state-restore-native.py --artifact rivomesh.jar \
   --java "$JAVA_HOME/bin/java" --output target/local-state-restore-native
 ```
 
-V2/V3 execution consolidation is a separate pending batch. See[current status](implementation-status.md)and[SDD](../sdd/001-control-recovery-compatibility/spec.en.md);cleanup does not close unrelated feature gaps.
+Task configuration and the console wizard use `formatVersion: 1`. See the [first-release connector checklist](../sdd/002-first-release-connectors/tasks.en.md).

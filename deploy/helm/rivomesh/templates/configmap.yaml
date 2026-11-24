@@ -1,8 +1,31 @@
+{{- if and .Values.ratis.fixedKafkaRoutes (or (not .Values.ratis.enabled) (not .Values.platform.kafkaPhysicalOwnershipEvidence)) }}{{ fail "ratis.fixedKafkaRoutes requires Ratis and platform.kafkaPhysicalOwnershipEvidence" }}{{ end }}
+{{- if .Values.ratis.dynamicVoters }}
+{{- if or (not .Values.ratis.enabled) (gt (int .Values.ratis.bootstrapReplicas) (int .Values.ratis.replicas)) }}{{ fail "ratis.dynamicVoters requires Ratis and a valid bootstrapReplicas count" }}{{ end }}
+{{- range $ordinal := until (int .Values.ratis.replicas) }}
+{{- $id := printf "%s-%d" $.Release.Name $ordinal }}
+{{- if not (hasKey $.Values.ratis.peerCertificateSha256 $id) }}{{ fail (printf "ratis.peerCertificateSha256 is required for %s" $id) }}{{ end }}
+{{- if ge $ordinal (int $.Values.ratis.bootstrapReplicas) }}
+{{- $join := get $.Values.ratis.joiningNodes (toString $ordinal) }}
+{{- if not $join }}{{ fail (printf "ratis.joiningNodes.%d is required" $ordinal) }}{{ end }}
+{{- range $seed := $join.seedOrdinals }}
+{{- if or (eq (int $seed) $ordinal) (ge (int $seed) (int $.Values.ratis.replicas)) }}{{ fail (printf "invalid Ratis seed ordinal %v for %s" $seed $id) }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- else if .Values.ratis.joiningNodes }}{{ fail "ratis.joiningNodes requires ratis.dynamicVoters" }}{{ end }}
+{{- if .Values.ratis.managedAccess }}
+{{- if not (and .Values.ratis.enabled (eq .Values.auth.mode "MANAGED") (not .Values.auth.legacyTokenEnabled) (empty .Values.auth.users) .Values.sessions.enabled .Values.sessions.secureCookie .Values.ratis.bootstrapCodeSha256) }}{{ fail "ratis managed access requires Ratis, an empty MANAGED account profile, secure browser sessions and a setup-code digest" }}{{ end }}
+{{- if eq .Values.ratis.bootstrapCodeSha256 .Values.ratis.recoveryCodeSha256 }}{{ fail "setup and recovery code digests must differ" }}{{ end }}
+{{- else if or .Values.ratis.bootstrapCodeSha256 .Values.ratis.recoveryCodeSha256 }}{{ fail "setup and recovery code digests require ratis.managedAccess" }}{{ end }}
+{{- if .Values.ratis.enabled }}
+{{- if or .Values.cluster.enabled .Values.persistence.existingClaim }}{{ fail "ratis requires private StatefulSet claims and excludes the JDBC cluster profile" }}{{ end }}
+{{- if eq (int .Values.ratis.peerPort) 8080 }}{{ fail "ratis.peerPort must differ from the management port" }}{{ end }}
+{{- end }}
 {{- if and .Values.cluster.recoveryCommit (not .Values.cluster.recoveryReview) }}{{ fail "cluster.recoveryCommit requires recoveryReview" }}{{ end }}
 {{- if and .Values.cluster.recoverySkip (not .Values.cluster.recoveryCommit) }}{{ fail "cluster.recoverySkip requires recoveryCommit" }}{{ end }}
 {{- if and .Values.cluster.sharedTasks (or (not .Values.cluster.enabled) (not .Values.cluster.sharedAccess)) }}{{ fail "cluster.sharedTasks requires enabled sharedAccess" }}{{ end }}
 {{- if and .Values.cluster.recoveryReview (or (not .Values.cluster.enabled) (not .Values.cluster.sharedTasks)) }}{{ fail "cluster.recoveryReview requires enabled sharedTasks" }}{{ end }}
-{{- if and .Values.platform.kafkaPhysicalOwnershipEvidence (or (not .Values.cluster.enabled) (not .Values.cluster.sharedTasks) (eq .Values.cluster.role "CONTROLLER")) }}{{ fail "platform.kafkaPhysicalOwnershipEvidence requires a shared-task member that runs Workers" }}{{ end }}
+{{- if and .Values.platform.kafkaPhysicalOwnershipEvidence (not .Values.ratis.enabled) (or (not .Values.cluster.enabled) (not .Values.cluster.sharedTasks) (eq .Values.cluster.role "CONTROLLER")) }}{{ fail "platform.kafkaPhysicalOwnershipEvidence requires a shared-task member that runs Workers" }}{{ end }}
 {{- if .Values.cluster.handoffEvidenceClaim }}
 {{- if not (and .Values.cluster.enabled .Values.cluster.sharedTasks .Values.cluster.separateExecution (eq .Values.cluster.role "AGENT")) }}{{ fail "cluster.handoffEvidenceClaim requires a separate shared-task Agent" }}{{ end }}
 {{- if not .Values.persistence.existingClaim }}{{ fail "cluster.handoffEvidenceClaim requires a preprovisioned private persistence.existingClaim" }}{{ end }}
@@ -102,7 +125,55 @@ data:
       backChannelLogout: {{ .Values.oidc.backChannelLogout }}
       clientSecret: "${RIVOMESH_OIDC_CLIENT_SECRET}"
     {{- end }}
-    {{- if .Values.cluster.enabled }}
+    {{- if .Values.ratis.enabled }}
+    cluster:
+      id: {{ .Values.ratis.clusterId | quote }}
+      nodeId: ${RIVOMESH_NODE_ID}
+      ratis:
+        commandKey: ${RIVOMESH_RATIS_COMMAND_KEY}
+        {{- if .Values.ratis.fixedKafkaRoutes }}
+        fixedKafkaRoutes: true
+        {{- end }}
+        {{- if .Values.ratis.managedAccess }}
+        managedAccess: true
+        bootstrapCodeSha256: {{ .Values.ratis.bootstrapCodeSha256 | quote }}
+        {{- if .Values.ratis.recoveryCodeSha256 }}
+        recoveryCodeSha256: {{ .Values.ratis.recoveryCodeSha256 | quote }}
+        {{- end }}
+        {{- end }}
+        peerAddresses:
+          {{- $settings := . }}
+          {{- $seeds := ternary .Values.ratis.bootstrapReplicas .Values.ratis.replicas .Values.ratis.dynamicVoters }}
+          {{- range $index := until (int $seeds) }}
+          {{ printf "%s-%d" $settings.Release.Name $index | quote }}: {{ printf "%s-%d.%s-peers.%s.svc.%s:%d" $settings.Release.Name $index $settings.Release.Name $settings.Release.Namespace $settings.Values.ratis.clusterDomain (int $settings.Values.ratis.peerPort) | quote }}
+          {{- end }}
+        {{- if .Values.ratis.dynamicVoters }}
+        dynamicVoters: true
+        {{- if gt (int .Values.ratis.replicas) (int .Values.ratis.bootstrapReplicas) }}
+        joiningNodes:
+          {{- range $ordinal := untilStep (int .Values.ratis.bootstrapReplicas) (int .Values.ratis.replicas) 1 }}
+          {{- $join := get $.Values.ratis.joiningNodes (toString $ordinal) }}
+          {{ printf "%s-%d" $.Release.Name $ordinal | quote }}:
+            address: {{ printf "%s-%d.%s-peers.%s.svc.%s:%d" $.Release.Name $ordinal $.Release.Name $.Release.Namespace $.Values.ratis.clusterDomain (int $.Values.ratis.peerPort) | quote }}
+            codeSha256: {{ $join.codeSha256 | quote }}
+            seeds:
+              {{- range $seed := $join.seedOrdinals }}
+              {{ printf "%s-%d" $.Release.Name (int $seed) | quote }}: {{ printf "%s-%d.%s-peers.%s.svc.%s:%d" $.Release.Name (int $seed) $.Release.Name $.Release.Namespace $.Values.ratis.clusterDomain (int $.Values.ratis.peerPort) | quote }}
+              {{- end }}
+          {{- end }}
+        {{- else }}
+        joiningNodes: {}
+        {{- end }}
+        {{- end }}
+        tls:
+          certificate: /run/rivomesh/peer.pem
+          privateKey: /run/rivomesh/peer.key
+          caCertificate: /run/rivomesh/ca.pem
+          {{- with .Values.ratis.peerCertificateSha256 }}
+          peerCertificateSha256:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+    {{- else if .Values.cluster.enabled }}
     cluster:
       sharedAccess: {{ .Values.cluster.sharedAccess }}
       {{- if .Values.cluster.separateExecution }}

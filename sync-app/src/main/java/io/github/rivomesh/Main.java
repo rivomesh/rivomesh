@@ -14,7 +14,43 @@ public final class Main {
             return;
         }
         if(args.length==3&&args[0].equals("recover-access")){io.github.rivomesh.platform.TaskService.recoverAccess(io.github.rivomesh.platform.PlatformConfig.load(Paths.get(args[1])),args[2]);System.out.println("ACCESS_RECOVERED_OFFLINE_NO_WORKERS_STARTED");return;}
-        if(args.length>=2&&!args[0].equals("serve")&&!args[0].equals("agent")&&PipelineConfig.isV3(Paths.get(args[1]))){PipelineMain.execute(args);return;}
+        if (args.length == 3 && args[0].equals("recover-ratis-access")) {
+            var terminal = System.console();
+            if (terminal == null) throw new IllegalStateException("RECOVERY_TERMINAL_REQUIRED");
+            char[] code = terminal.readPassword("One-time recovery code: ");
+            char[] password = terminal.readPassword("New admin password: ");
+            char[] confirmation = terminal.readPassword("Repeat new password: ");
+            try {
+                if (code == null || password == null || !java.util.Arrays.equals(password, confirmation)) {
+                    throw new IllegalArgumentException("ACCOUNT_PASSWORD_CONFIRMATION_FAILED");
+                }
+                var platform = io.github.rivomesh.platform.PlatformConfig.load(Paths.get(args[1]));
+                io.github.rivomesh.platform.TaskService.recoverRatisAccess(platform,args[2],new String(code),new String(password));
+                System.out.println("ACCESS_RECOVERED_OFFLINE_NO_WORKERS_STARTED");
+            } finally {
+                for (char[] input : new char[][]{code,password,confirmation}) if (input != null) java.util.Arrays.fill(input,'\0');
+            }
+            return;
+        }
+        if (args.length == 5 && args[0].equals("restore-ratis-node-config")) {
+            var terminal = System.console();
+            if (terminal == null) throw new IllegalStateException("RECOVERY_TERMINAL_REQUIRED");
+            char[] key = terminal.readPassword("Backup encryption key: ");
+            if (key == null) throw new IllegalArgumentException("CONTROL_KEY_INVALID");
+            try {
+                var config = io.github.rivomesh.platform.RatisNodeRecoveryBundle.restore(
+                        Paths.get(args[1]), new String(key), Paths.get(args[2]), Paths.get(args[3]), Paths.get(args[4]));
+                System.out.println("RATIS_NODE_CONFIGURATION_RESTORED " + config);
+            } finally {
+                java.util.Arrays.fill(key, '\0');
+            }
+            return;
+        }
+        if (args.length > 0 && args[0].startsWith("ratis-data-")) {
+            io.github.rivomesh.platform.RatisDataArchiveCommand.execute(args);
+            return;
+        }
+        if(args.length>=2&&!args[0].equals("serve")&&!args[0].equals("agent")){PipelineMain.execute(args);return;}
         if (args.length == 2 && (args[0].equals("serve")||args[0].equals("agent"))) {
             io.github.rivomesh.platform.PlatformConfig platform = io.github.rivomesh.platform.PlatformConfig.load(Paths.get(args[1]));
             if(args[0].equals("agent")&&(platform.cluster==null||platform.cluster.role!=io.github.rivomesh.platform.ClusterConfig.Role.AGENT))throw new IllegalArgumentException("AGENT_ROLE_REQUIRED");
@@ -34,29 +70,7 @@ public final class Main {
             }
             return;
         }
-        if (args.length != 2 || !(args[0].equals("run") || args[0].equals("status") || args[0].equals("check") || args[0].equals("resume"))) {
-            System.err.println("用法: java -jar rivomesh-app.jar <run|status|check|resume> config/local.yml | <serve|agent> config/platform.yml");
-            System.exit(2); return;
-        }
-        Config config = Config.load(Paths.get(args[1]));
-        if (args[0].equals("status")) {
-            System.out.println(Model.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(new StateStore(config).status()));
-        } else if (args[0].equals("resume")) {
-            new StateStore(config).resume(); System.out.println("任务已允许恢复，将重试原失败事务；没有跳过数据或修改 GTID。");
-        } else if (args[0].equals("check")) {
-            MysqlSource source = new SourceSelector(config).select(null, "");
-            String identity = source.validateAndIdentity();
-            int count = source.discover().size();
-            try (java.sql.Connection c = new StateStore(config).connect()) {
-                System.out.println("连接检查通过；源实例 " + identity + "，发现 " + count + " 张表；目标 " + c.getMetaData().getDatabaseProductName());
-            }
-        } else {
-            try (SyncEngine engine = new SyncEngine(config)) {
-                Thread hook = new Thread(engine::close, "sync-shutdown");
-                Runtime.getRuntime().addShutdownHook(hook);
-                try { engine.run(); }
-                finally { try { Runtime.getRuntime().removeShutdownHook(hook); } catch (IllegalStateException ignored) { /* JVM shutdown */ } }
-            }
-        }
+        System.err.println("用法: java -jar rivomesh-app.jar <run|status|check> pipeline.yml | <serve|agent> platform.yml");
+        System.exit(2);
     }
 }

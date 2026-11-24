@@ -189,19 +189,15 @@ final class KafkaNoticeCatalog {
         for(GlobalTaskStore.Version version:tasks.kafkaCatalogVersions(c,task,remaining)){
             if(version.yaml.length()>512*1024)throw new Limit();
             JsonNode config=YAML.readTree(version.yaml);
-            if(config==null||!config.isObject())throw changed();
+            if(!PipelineConfig.hasCurrentFormat(config)||!task.id.equals(config.path("pipelineId").asText())
+                    ||!config.path("targets").isArray())throw changed();
             List<String> targetIds=new ArrayList<>();
-            if(config.path("formatVersion").asInt()==3){
-                if(!task.id.equals(config.path("pipelineId").asText())||!config.path("targets").isArray())throw changed();
-                for(JsonNode target:config.path("targets")){
-                    if(!"KAFKA".equalsIgnoreCase(target.path("product").asText()))continue;
-                    String id=target.path("id").asText();
-                    if(!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||targetIds.contains(id))throw changed();
-                    targetIds.add(id);
-                    if(targetIds.size()>MAX_ROUTES)throw new Limit();
-                }
-            }else if(config.has("formatVersion")||!task.id.equals(config.path("jobId").asText())||config.has("targets")){
-                throw changed();
+            for(JsonNode target:config.path("targets")){
+                if(!"KAFKA".equalsIgnoreCase(target.path("product").asText()))continue;
+                String id=target.path("id").asText();
+                if(!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||targetIds.contains(id))throw changed();
+                targetIds.add(id);
+                if(targetIds.size()>MAX_ROUTES)throw new Limit();
             }
             revisions.add(new Revision(version.id,version.yaml,List.copyOf(targetIds)));
         }

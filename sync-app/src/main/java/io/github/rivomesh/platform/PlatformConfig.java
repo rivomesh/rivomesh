@@ -32,6 +32,12 @@ public final class PlatformConfig {
     @com.fasterxml.jackson.annotation.JsonIgnore
     public final Set<String> protectedEnvironment=new LinkedHashSet<>();
     public Map<String,List<String>> workerSecretReferences;
+    public String workerEnvironmentFile;
+    public String dataReplicaProfile;
+    RatisDataArchiveCommand.WorkerProfile dataReplicaWorker;
+    private Map<String,String> recoveredWorkerEnvironment=Map.of();
+    String ratisSettingsRevision;
+    String deploymentDigest;
     public boolean kafkaPhysicalOwnershipEvidence;
     public List<KafkaNoticeWriter> kafkaNoticeWriters=new ArrayList<>();
     public static final class KafkaNoticeWriter {
@@ -68,11 +74,28 @@ public final class PlatformConfig {
         }
     }
 
+    static PlatformConfig readDraft(byte[] input) throws java.io.IOException {
+        return new ObjectMapper(new YAMLFactory())
+                .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .readValue(input, PlatformConfig.class);
+    }
+
     public static PlatformConfig load(Path path) throws Exception {
-        PlatformConfig c = new ObjectMapper(new YAMLFactory()).readValue(Files.readAllBytes(path), PlatformConfig.class);
+        PlatformConfig c = readDraft(Files.readAllBytes(path));
+        String deployment = c.cluster == null || c.cluster.ratis == null ? null
+                : io.github.rivomesh.Model.JSON.writeValueAsString(c);
         c.protectReference(c.authToken);c.authToken=resolveToken(c.authToken);
         if(c.users!=null)for(User user:c.users)if(user!=null){c.protectReference(user.token);user.token=resolveToken(user.token);}
         if(c.cluster!=null){c.protectReference(c.cluster.url);c.protectReference(c.cluster.username);c.protectReference(c.cluster.password);c.protectReference(c.cluster.taskKey);c.cluster.url=resolveToken(c.cluster.url);c.cluster.nodeId=resolveToken(c.cluster.nodeId);c.cluster.advertiseUrl=resolveToken(c.cluster.advertiseUrl);c.cluster.username=resolveToken(c.cluster.username);c.cluster.password=resolveToken(c.cluster.password);c.cluster.taskKey=resolveToken(c.cluster.taskKey);}
+        if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.commandKey != null) {
+            c.protectReference(c.cluster.ratis.commandKey);
+            c.cluster.ratis.commandKey = resolveToken(c.cluster.ratis.commandKey);
+            c.cluster.ratis.selectLocalPairing(c.cluster.nodeId);
+            if (c.cluster.ratis.commandKey == null) throw new IllegalArgumentException("CONTROL_KEY_INVALID");
+            c.deploymentDigest = new ControlCipher(c.cluster.ratis.commandKey, c.cluster.id, "ratis-deployment-profile")
+                    .signature(deployment);
+        }
         if(c.oidc!=null){
             c.protectReference(c.oidc.clientSecret);
             c.oidc.clientSecret=resolveToken(c.oidc.clientSecret);
@@ -82,12 +105,58 @@ public final class PlatformConfig {
             writer.username=resolveToken(writer.username);writer.password=resolveToken(writer.password);
         }
         Path parent = path.toAbsolutePath().normalize().getParent();
+        if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.tls != null) c.cluster.ratis.tls.resolve(parent);
         c.tasksDirectory = parent.resolve(c.tasksDirectory).normalize().toString();
         c.dataDirectory = parent.resolve(c.dataDirectory).normalize().toString();
         if(c.validationArchiveDirectory!=null&&!c.validationArchiveDirectory.isBlank())
             c.validationArchiveDirectory=parent.resolve(c.validationArchiveDirectory).normalize().toString();
-        c.validate(); return c;
+        RatisNodeSettings.load(c);
+        if (c.dataReplicaProfile != null) {
+            if (c.dataReplicaProfile.isBlank() || c.cluster == null || c.cluster.ratis == null || c.cluster.ratis.commandKey == null) {
+                throw new IllegalArgumentException("DATA_REPLICA_PROFILE_REQUIRED");
+            }
+            c.dataReplicaProfile = parent.resolve(c.dataReplicaProfile).normalize().toString();
+            c.dataReplicaWorker = RatisDataArchiveCommand.WorkerProfile.load(Path.of(c.dataReplicaProfile), c.cluster.ratis.commandKey);
+            WorkerSecretReferences.validate(Map.of("data-replica", List.of(c.dataReplicaWorker.keyVariable())), c.protectedEnvironment);
+            c.protectedEnvironment.add(c.dataReplicaWorker.keyVariable());
+        }
+        c.validate();
+        if (c.workerEnvironmentFile != null) {
+            if (c.workerSecretReferences == null || c.workerEnvironmentFile.isBlank()) {
+                throw new IllegalArgumentException("RATIS_RECOVERY_WORKER_ENVIRONMENT_INVALID");
+            }
+            var values = new ObjectMapper()
+                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(PrivateFiles.read(parent.resolve(c.workerEnvironmentFile).normalize(), 256 * 1024));
+            var allowed = new HashSet<String>();
+            c.workerSecretReferences.values().forEach(allowed::addAll);
+            if (values == null || !values.isObject()) {
+                throw new IllegalArgumentException("RATIS_RECOVERY_WORKER_ENVIRONMENT_INVALID");
+            }
+            var restored = new LinkedHashMap<String,String>();
+            values.fields().forEachRemaining(entry -> {
+                if (!entry.getValue().isTextual() || !allowed.contains(entry.getKey())
+                        || entry.getValue().textValue().indexOf(0) >= 0) {
+                    throw new IllegalArgumentException("RATIS_RECOVERY_WORKER_ENVIRONMENT_INVALID");
+                }
+                restored.put(entry.getKey(), entry.getValue().textValue());
+            });
+            c.recoveredWorkerEnvironment = Map.copyOf(restored);
+        }
+        return c;
     }
+
+    Map<String,String> workerEnvironment() {
+        if (recoveredWorkerEnvironment.isEmpty()) return System.getenv();
+        Map<String,String> combined = new LinkedHashMap<>(recoveredWorkerEnvironment);
+        combined.putAll(System.getenv());
+        return combined;
+    }
+    boolean ratisManagedAccess() {
+        return cluster != null && cluster.ratis != null && cluster.ratis.managedAccess;
+    }
+
     public void validate() throws Exception {
         validateAccess();
         if(validationRetentionMinimumDays<0||validationRetentionMinimumDays>io.github.rivomesh.validation.ValidationRetention.MAXIMUM_DAYS)
@@ -102,9 +171,31 @@ public final class PlatformConfig {
         if (sessions == null) throw new IllegalArgumentException("SESSION_CONFIG_REQUIRED");
         sessions.validate();
         if(cluster!=null)cluster.validate();
+        if (cluster != null && cluster.ratis != null) {
+            var ratis = cluster.ratis;
+            if (ratis.fixedKafkaRoutes && !kafkaPhysicalOwnershipEvidence) {
+                throw new IllegalArgumentException("RATIS_FIXED_KAFKA_PROFILE_REQUIRED");
+            }
+            if (kafkaPhysicalOwnershipEvidence && ratis.commandKey == null) {
+                throw new IllegalArgumentException("RATIS_TASK_COMMANDS_REQUIRED");
+            }
+            if (ratis.managedAccess && (accessMode != AccessMode.MANAGED || authToken != null || !users.isEmpty()
+                    || ratis.commandKey == null || !sessions.enabled
+                    || ratis.bootstrapCodeSha256 == null || !ratis.bootstrapCodeSha256.matches("[a-f0-9]{64}"))) {
+                throw new IllegalArgumentException("RATIS_ACCESS_CONFIG_INVALID");
+            }
+            if (!ratis.managedAccess && (ratis.bootstrapCodeSha256 != null || ratis.recoveryCodeSha256 != null)
+                    || ratis.recoveryCodeSha256 != null && (!ratis.recoveryCodeSha256.matches("[a-f0-9]{64}")
+                    || ratis.recoveryCodeSha256.equals(ratis.bootstrapCodeSha256))) {
+                throw new IllegalArgumentException("RATIS_ACCESS_CONFIG_INVALID");
+            }
+        }
         if(oidc!=null)OidcBrowserLogin.validate(this);
         if (bind == null || bind.isEmpty()) throw new IllegalArgumentException("BIND_REQUIRED");
-        InetAddress.getByName(bind);
+        InetAddress address = InetAddress.getByName(bind);
+        if (ratisManagedAccess() && !sessions.secureCookie && !address.isLoopbackAddress()) {
+            throw new IllegalArgumentException("RATIS_ACCESS_SECURE_ORIGIN_REQUIRED");
+        }
         if (port < 0 || port > 65535 || maxTasks < 1 || maxTasks > 200 || maxRunningTasks < 1 || maxRunningTasks > maxTasks || workerHeapMiB < 64
                 || workerHeapMiB > 65536 || controlThreads < 1 || controlThreads > 32 || pollMillis < 100 || auditMaxEvents < 1000 || auditMaxEvents > 10000000)
             throw new IllegalArgumentException("PLATFORM_LIMITS_INVALID");

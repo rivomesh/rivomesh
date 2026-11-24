@@ -113,7 +113,7 @@ final class OracleSourceProbe {
                 result.resetlogsScn=unsigned(row.getString(3));
                 result.currentScn=unsigned(row.getString(4));
                 result.version=row.getString(5);
-                if(!result.version.matches("23\\.26\\.[0-9]+\\.[0-9]+\\.[0-9]+"))
+                if(!OracleSourceVersions.supported(result.version))
                     throw new IllegalStateException("ORACLE_SOURCE_VERSION_UNSUPPORTED");
                 if(!"ARCHIVELOG".equals(row.getString(6))||!"PRIMARY".equals(row.getString(7))
                         ||!"READ WRITE".equals(row.getString(8)))

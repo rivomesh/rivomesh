@@ -153,7 +153,7 @@ def main():
             time.sleep(0.25)
         raise RuntimeError("TARGET_CATCH_UP_TIMEOUT")
 
-    config = {"formatVersion": 3, "pipelineId": "bench", "nodeId": "bench-node", "sourceType": "MYSQL",
+    config = {"formatVersion": 1, "pipelineId": "bench", "nodeId": "bench-node", "sourceType": "MYSQL",
               "source": {"clusterId": "bench-source", "host": "mysql", "port": 3306,
                          "username": "root", "password": "Bench@Test123", "serverId": 910991,
                          "topology": "AUTO"}, "databases": ["bench"],

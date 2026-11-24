@@ -63,7 +63,7 @@ The first end-to-end native comparison profile uses MySQL8.4 sources and Postgre
 - **Did validation repair rows or rebuild UNIQUE constraints?** Validation reads destinations. Use the [managed repair workflow](managed-repair.md) for reviewed row changes and verify constraints before handover.
 ## Recovery runbook
 
-Record the task ID, configuration revision, capture position, error generation, affected subscriptions and request ID. The V3 capture position covers complete source transactions retained in the journal. Each target's acknowledgment covers its acknowledged prefix. When a skip has opened a gap, compare the open gaps, contiguous applied position and safe covered position. Use the observation time to establish how recent each displayed state is.
+Record the task ID, configuration revision, capture position, error generation, affected subscriptions and request ID. The capture position covers complete source transactions retained in the journal. Each target's acknowledgment covers its acknowledged prefix. When a skip has opened a gap, compare the open gaps, contiguous applied position and safe covered position. Use the observation time to establish how recent each displayed state is.
 
 The console keeps operation history. API writes use `POST /api/tasks/{task}/actions` with `expectedRevision` and `X-Request-ID`. Browser sessions also use CSRF tokens. Use the task or subscription `errorCount` specified by the corresponding workflow. If a response is lost, look up that request or retry with the same ID and body. Inspect command admission and the actual commit separately.
 
