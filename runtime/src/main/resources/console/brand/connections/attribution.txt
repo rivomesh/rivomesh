@@ -119,3 +119,129 @@ sql-server.svg — Microsoft SQL Server
 
 openGauss and GaussDB have separate connector entries and link to their
 respective websites. Existing combined connections show both marks.
+
+Planned connector artwork
+
+The reserved product names and logos identify the corresponding products and
+vendors. Some vendors publish one mark for their websites or product families.
+The catalog notes below identify those cases. PNG copies preserve the official
+artwork proportions and colors.
+
+sap-hana.png — SAP brand mark for SAP HANA
+  Artwork https://www.sap.cn/dam/application/shared/logos/sap-logo-svg.svg
+  Brand guidance https://www.sap.com/design-system/digital/foundations/identity/logo/
+
+oscar.png — Shentong Data corporate wordmark for Oscar
+  Artwork https://shentongdata.com/template/default/index/images/logo_index.png
+
+polardb.png — Alibaba Cloud PolarDB family product icon
+  Artwork https://raw.githubusercontent.com/alibabacloud-howto/database/main/apsaradb-logos/polardb-128.png
+
+ibm-db2.png — IBM Design Language Db2 product pictogram
+  Artwork https://raw.githubusercontent.com/carbon-design-system/carbon/main/packages/pictograms/src/svg/db2.svg
+
+mariadb.png — MariaDB product site icon
+  Artwork https://mariadb.com/favicon-48x48.png
+
+percona-server.png — Percona logomark from the vendor brand resources
+  Artwork https://www.percona.com/wp-content/uploads/2026/08/percona-logomark-one-color-dark.svg
+  Brand guidance https://www.percona.com/brand-resources/
+
+transwarp-kundb.png — Transwarp KunDB product icon
+  Artwork https://www.transwarp.cn/upload/1628734630043_457_logo_kundb.svg
+
+transwarp-inceptor.png — Transwarp Inceptor product icon
+  Artwork https://www.transwarp.cn/product/tdh/product/icon_inceptor.svg
+
+transwarp-argodb.png — Transwarp ArgoDB product icon
+  Artwork https://www.transwarp.cn/upload/1628734697974_879_logo_argodb.svg
+
+hbase.png — Apache HBase light-theme wordmark with the Orca mascot
+  Artwork https://hbase.apache.org/assets/large-logo-CXfkkzJH.svg
+  The HBase project credits the jumping-orca artwork to VectorFree under
+  Creative Commons Attribution 3.0. https://hbase.apache.org/docs/orca/
+  https://creativecommons.org/licenses/by/3.0/
+
+tonglinkq.png — TongTech corporate wordmark, published on the TongLINK/Q page
+  Artwork https://www.tongtech.com/res/dft/images/logo.svg
+
+bes-mq.png — BES corporate wordmark, published in the vendor's middleware catalog
+  Artwork https://www.bessystem.com/resources/image/logo.png
+
+inforsuite-mq.png — InforSuite corporate wordmark, published on the MQ page
+  Artwork https://www.inforbus.com/logo.svg
+
+apsaramq.png — Alibaba Cloud official site icon for the ApsaraMQ family
+  Artwork https://img.alicdn.com/tfs/TB1ugg7M9zqK1RjSZPxXXc4tVXa-32-32.png
+
+huawei-dms.png — Huawei Cloud DMS product icon
+  Artwork https://res-static.hc-cdn.cn/cloudbu-site/public/new-product-icon/Middleware/DMS.png
+
+tencent-tdmq.png — Tencent Cloud official site icon for the TDMQ family
+  Artwork https://cloudcache.tencent-cloud.com/qcloud/favicon.ico
+
+Additional planned connector artwork
+
+The PNG copies retain the published marks' proportions and colors. CSV is a
+file format and has a console text badge linked to its specification.
+
+tidb.png — TiDB red symbol from the official brand kit
+  Brand guidance https://www.pingcap.com/tidb-brand-guidelines/
+  Artwork https://static.pingcap.com/files/2024/09/26051203/TiDB-Logo-Symbol.zip
+
+yashandb.png — YashanDB wordmark from the product homepage
+  Artwork https://cxssboot-stg.oss-cn-hangzhou.aliyuncs.com/2025/07/07/1751870862176-XBzlogo.svg
+
+mongodb.png — MongoDB product site icon
+  Artwork https://www.mongodb.com/favicon.ico
+  Brand guidance https://www.mongodb.com/company/newsroom/brand-resources
+
+starrocks.png — StarRocks mark from its official documentation source
+  Artwork https://raw.githubusercontent.com/StarRocks/starrocks/main/docs/docusaurus/static/img/logo.svg
+
+elasticsearch.png — Elasticsearch product mark from Elastic UI
+  Artwork https://raw.githubusercontent.com/elastic/eui/main/packages/eui/src/components/icon/svgs/logo_elasticsearch.svg
+
+opensearch.png — Official OpenSearch site icon
+  Artwork https://opensearch.org/wp-content/uploads/2024/11/cropped-favicon-192x192.webp
+  Brand policy https://opensearch.org/trademark-brand-policy/
+
+ibm-mq.png — IBM MQ product icon from IBM Design Language
+  Artwork https://raw.githubusercontent.com/carbon-design-system/carbon/main/packages/icons/src/svg/32/ibm--mq.svg
+
+apusic-admq.png — Apusic vendor wordmark from its product catalog
+  Artwork https://www.apusic.com/images/logo-color.png
+
+primeton-mq.png — Primeton vendor wordmark from its company website
+  Artwork https://www.primeton.com/newimages/logo_black.png
+
+iceberg.png — Apache Iceberg project icon
+  Artwork https://iceberg.apache.org/assets/images/favicon-96x96.png
+
+paimon.png — Apache Paimon project icon
+  Artwork https://paimon.apache.org/favicon.svg
+
+highgo.png — HighGo vendor wordmark from its database site
+  Artwork https://www.highgo.com/global/logo.png
+
+tdsql.png — Tencent Cloud site icon shared by the two TDSQL entries
+  Artwork https://cloudcache.tencent-cloud.com/qcloud/favicon.ico
+
+greenplum.png — Greenplum Database wordmark from the official archived project
+  Artwork https://raw.githubusercontent.com/greenplum-db/gpdb-archive/main/logo-greenplum.svg
+
+cloudberry.png — Apache Cloudberry project mark
+  Artwork https://www.apache.org/logos/res/cloudberry/cloudberry-8.png
+  Brand guidance https://cloudberry.apache.org/community/brand/
+
+hologres.png — Alibaba Cloud site icon for Hologres
+  Artwork https://img.alicdn.com/tfs/TB1ugg7M9zqK1RjSZPxXXc4tVXa-32-32.png
+
+emqx.png — EMQX official site icon
+  Artwork https://www.emqx.com/favicon/favicon-96x96.png
+
+parquet.png — Apache Parquet project site icon
+  Artwork https://parquet.apache.org/favicons/apple-touch-icon-180x180.png
+
+minio.png — MinIO official brand icon
+  Artwork https://cdn.prod.website-files.com/681c8426519d8db8f867c1e8/688a35cded1aa356c351871e_minio-logo-webclip.png

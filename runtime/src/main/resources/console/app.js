@@ -2522,6 +2522,53 @@ Object.assign(messages.en,{
  publicationNoAttemptEvidence:'The publication journal has no send stage recorded for this transaction.',
  materializedReceiptSequence:'Acknowledged sequence',materializedReceiptDigest:'Native receipt digest'
 });
+const analyticalAdapters=new Set(['CLICKHOUSE','DORIS','HIVE','GBASE_8A']);
+const messagingAdapters=new Set(['ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','KAFKA','NATS_JETSTREAM','PULSAR','RABBITMQ',
+ 'RABBITMQ_QUEUE','RABBITMQ_STREAM','REDIS_STREAMS','ROCKETMQ']);
+let adapterCategory='ALL';
+function adapterCategoryOf(id){
+ if(analyticalAdapters.has(id))return 'ANALYTICAL';
+ if(messagingAdapters.has(id))return 'MESSAGING';
+ return 'RELATIONAL';
+}
+function roadmapMark(candidate,name){
+ const classes=['connection-mark'];
+ if(candidate.wide)classes.push('connection-mark-wide');
+ if(candidate.onDark)classes.push('adapter-mark-dark');
+ const link=text('a','',classes.join(' '));
+ link.href=candidate.website;link.target='_blank';link.rel='noopener noreferrer';
+ link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
+ if(candidate.icon){
+  const logo=text('img','');
+  logo.src='/brand/connections/'+candidate.icon;logo.alt='';logo.loading='lazy';
+  link.append(logo);
+ }else{
+  const label=text('span',name,'adapter-format-mark');
+  label.setAttribute('aria-hidden','true');
+  link.append(label);
+ }
+ return link;
+}
+$('adapter-category-filter').addEventListener('click',event=>{
+ const filter=event.target.closest('button[data-adapter-filter]');
+ if(!filter||filter.dataset.adapterFilter===adapterCategory)return;
+ adapterCategory=filter.dataset.adapterFilter;
+ for(const button of $('adapter-category-filter').querySelectorAll('button'))
+  button.setAttribute('aria-pressed',String(button===filter));
+ renderAdapters();
+});
+Object.assign(messages.zh,{
+ adapterCategory:'产品分类',adapterCategory_ALL:'全部',adapterCategory_RELATIONAL:'关系数据库',
+ adapterCategory_ANALYTICAL:'分析数据库',adapterCategory_NOSQL:'NoSQL 数据库',adapterCategory_MESSAGING:'消息系统',
+ adapterCategory_SEARCH:'搜索与索引',adapterCategory_LAKEHOUSE:'湖仓与文件',
+ adapterCount:'产品数',adapterCategoryEmpty:'这个分类暂时没有连接器。',adapterRoadmapGuide:'连接器评估说明'
+});
+Object.assign(messages.en,{
+ adapterCategory:'Product category',adapterCategory_ALL:'All',adapterCategory_RELATIONAL:'Relational databases',
+ adapterCategory_ANALYTICAL:'Analytics databases',adapterCategory_NOSQL:'NoSQL databases',adapterCategory_MESSAGING:'Messaging',
+ adapterCategory_SEARCH:'Search and indexing',adapterCategory_LAKEHOUSE:'Lakehouse and files',
+ adapterCount:'Products',adapterCategoryEmpty:'There are no connectors in this category yet.',adapterRoadmapGuide:'Connector evaluation notes'
+});
 function renderAdapters(){
  const root=$('adapter-list');root.replaceChildren();
  const products=new Map();
@@ -2529,13 +2576,31 @@ function renderAdapters(){
   if(!products.has(adapter.id))products.set(adapter.id,[]);
   products.get(adapter.id).push(adapter);
  }
- $('adapter-redis-trademark').classList.toggle('hidden',!products.has('REDIS_STREAMS'));
+ const candidates=new Map((window.RivomeshAdapterRoadmap||[]).map(candidate=>[candidate.id,candidate]));
+ for(const [id,candidate] of candidates){
+  if(products.has(id))continue;
+  products.set(id,['SOURCE','SINK'].map((role,index)=>({
+   role,status:'PLANNED',note:candidate.en[index],noteZh:candidate.zh[index]
+  })));
+ }
+ $('adapter-roadmap-guide').href='/operations/'+(lang==='zh'?'zh-CN':'en')+'/connector-roadmap.md';
+ $('adapter-redis-trademark').classList.toggle('hidden',
+  !products.has('REDIS_STREAMS')||!['ALL','MESSAGING'].includes(adapterCategory));
  for(const [id,roles] of products){
+  const candidate=candidates.get(id),category=candidate?.category||adapterCategoryOf(id);
+  if(adapterCategory!=='ALL'&&adapterCategory!==category)continue;
   const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
-  const mark=window.RivomeshConnections?.brandMark(id);
-  if(mark)box.append(mark);
+  box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;
+  if(candidate)box.dataset.adapterRoadmap='';
   const branded=['REDIS_STREAMS','OPENGAUSS','GAUSSDB'].includes(id);
-  box.append(text('strong',branded?(window.RivomeshConnections?.productLabel(id)||id):id));
+  const name=(lang==='zh'?candidate?.nameZh:null)||candidate?.name||
+   (branded?window.RivomeshConnections?.productLabel(id)||id:id);
+  const mark=candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id);
+  const heading=text('div','','adapter-card-heading'),identity=text('div','');
+  identity.append(text('strong',name),text('span',t('adapterCategory_'+category),'adapter-category-label'));
+  if(mark)heading.append(mark);
+  heading.append(identity);
+  box.append(heading);
   for(const adapter of roles){
    const section=text('section','','adapter-role');
    const note=(lang==='zh'?adapter.noteZh:null)||adapter.note;
@@ -2552,6 +2617,9 @@ function renderAdapters(){
   }
   root.append(box);
  }
+ const visible=root.childElementCount;
+ $('adapter-count').textContent=t('adapterCount')+' · '+visible;
+ if(!visible)root.append(text('p',t('adapterCategoryEmpty'),'subtle'));
  window.RivomeshConnectionReadiness?.render();
 }
 const validOracleStartCut=value=>/^[A-Za-z0-9_-]{1,1800}\.[a-f0-9]{64}$/.test(value);

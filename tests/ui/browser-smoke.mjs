@@ -192,6 +192,29 @@ try{
       && card('CLICKHOUSE').textContent.includes('Plan a new baseline manually')
       && card('ORACLE').textContent.includes('single-PDB Flashback');
   })()`));
+  assert(await evaluate(`(async()=>{
+    const filter=document.querySelector('[data-adapter-filter=NOSQL]');
+    filter.focus();filter.click();
+    const cards=[...document.querySelectorAll('#adapter-list article')];
+    if (cards.map(card=>card.dataset.adapterProduct).join(',')!=='HBASE,MONGODB' || document.activeElement!==filter ||
+        cards.some(card=>[...card.querySelectorAll('.badge')].map(item=>item.textContent).join(',')!=='Planned,Planned')) return false;
+    document.querySelector('[data-adapter-filter=SEARCH]').click();
+    if ([...document.querySelectorAll('#adapter-list article')].map(card=>card.dataset.adapterProduct).join(',')!==
+        'ELASTICSEARCH,OPENSEARCH') return false;
+    document.querySelector('[data-adapter-filter=LAKEHOUSE]').click();
+    if (!document.querySelector('[data-adapter-product=CSV] .adapter-format-mark') ||
+        document.querySelectorAll('#adapter-list article').length!==5) return false;
+    document.querySelector('[data-adapter-filter=ALL]').click();
+    const study=document.querySelector('#adapter-roadmap-guide').getAttribute('href');
+    const roadmap=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap]')];
+    const marks=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap] .connection-mark img')];
+    const assets=await Promise.all(marks.map(mark=>fetch(mark.src)));
+    const products=await fetch('/api/connection-products').then(response=>response.json());
+    const containsCandidates=products.some(product=>roadmap.some(card=>card.dataset.adapterProduct===product.id));
+    return roadmap.length===37 && marks.length===36 && assets.every(asset=>asset.ok&&asset.headers.get('content-type')==='image/png') &&
+      (await fetch(study)).ok && !containsCandidates;
+  })()`));
+  passed('The capability page filters planned connectors, serves local logos and keeps candidates out of connection creation');
   await evaluate('document.querySelector("#tasks-nav").click()');
   passed('The packaged console translates native capability scope and shows SQL and non-SQL recovery gates');
   assert(await evaluate(`(async()=>{

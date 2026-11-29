@@ -8,6 +8,7 @@
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/connection-metrics.css">
+  <script src="/adapter-roadmap.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/configuration-editor.js" defer></script>
   <script src="/connection-batch.js" defer></script>
@@ -135,7 +136,27 @@
     </div>
   </div>
 </section>
-<section id="adapters-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="adapters"></h2></div><p class="subtle" data-i18n="adapterHelp"></p><div id="adapter-list" class="adapter-grid"></div><p class="subtle"><a href="/brand/connections/attribution.txt" target="_blank" rel="noopener noreferrer" data-connections-i18n="connectionBrandCredits"></a></p>
+<section id="adapters-view" class="panel hidden">
+  <div class="panel-heading"><h2 data-i18n="adapters"></h2></div>
+  <p class="subtle" data-i18n="adapterHelp"></p>
+  <div class="adapter-tools">
+    <div id="adapter-category-filter" class="adapter-filters" role="group" aria-labelledby="adapter-category-label">
+      <span id="adapter-category-label" data-i18n="adapterCategory"></span>
+      <button type="button" data-adapter-filter="ALL" data-i18n="adapterCategory_ALL" aria-pressed="true"></button>
+      <button type="button" data-adapter-filter="RELATIONAL" data-i18n="adapterCategory_RELATIONAL" aria-pressed="false"></button>
+      <button type="button" data-adapter-filter="ANALYTICAL" data-i18n="adapterCategory_ANALYTICAL" aria-pressed="false"></button>
+      <button type="button" data-adapter-filter="NOSQL" data-i18n="adapterCategory_NOSQL" aria-pressed="false"></button>
+      <button type="button" data-adapter-filter="MESSAGING" data-i18n="adapterCategory_MESSAGING" aria-pressed="false"></button>
+      <button type="button" data-adapter-filter="SEARCH" data-i18n="adapterCategory_SEARCH" aria-pressed="false"></button>
+      <button type="button" data-adapter-filter="LAKEHOUSE" data-i18n="adapterCategory_LAKEHOUSE" aria-pressed="false"></button>
+    </div>
+    <p id="adapter-count" class="subtle" role="status"></p>
+  </div>
+  <div id="adapter-list" class="adapter-grid"></div>
+  <p class="subtle">
+    <a id="adapter-roadmap-guide" target="_blank" rel="noopener noreferrer" data-i18n="adapterRoadmapGuide"></a>
+    · <a href="/brand/connections/attribution.txt" target="_blank" rel="noopener noreferrer" data-connections-i18n="connectionBrandCredits"></a>
+  </p>
   <p id="adapter-redis-trademark" class="subtle hidden" data-connections-i18n="connectionRedisTrademark"></p>
 </section>
 <section id="nodes-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="nodes"></h2><button id="nodes-reload" type="button" data-i18n="nodesReload"></button></div><p class="subtle" data-i18n="nodesHelp"></p><p id="nodes-state" class="callout" role="status"></p><p id="nodes-error" class="error" role="alert"></p>

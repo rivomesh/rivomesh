@@ -146,7 +146,7 @@ public final class ConsoleServer implements AutoCloseable {
                 if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
+                    case "/app.js","/adapter-roadmap.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-advice.js","/workspace-writes.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
                          "/brand/connections/doris.png", "/brand/connections/hive.svg", "/brand/connections/kafka.png",
@@ -158,11 +158,24 @@ public final class ConsoleServer implements AutoCloseable {
                          "/brand/connections/gbase.png", "/brand/connections/mysql.png",
                          "/brand/connections/oceanbase.png", "/brand/connections/opengauss.png",
                          "/brand/connections/oracle.png", "/brand/connections/postgresql.svg",
-                         "/brand/connections/sql-server.svg" -> path.substring(1);
+                         "/brand/connections/sql-server.svg", "/brand/connections/sap-hana.png",
+                         "/brand/connections/oscar.png", "/brand/connections/polardb.png", "/brand/connections/ibm-db2.png",
+                         "/brand/connections/mariadb.png", "/brand/connections/percona-server.png", "/brand/connections/hbase.png",
+                         "/brand/connections/transwarp-kundb.png", "/brand/connections/transwarp-inceptor.png",
+                         "/brand/connections/transwarp-argodb.png", "/brand/connections/tonglinkq.png",
+                         "/brand/connections/bes-mq.png", "/brand/connections/inforsuite-mq.png", "/brand/connections/apsaramq.png",
+                         "/brand/connections/huawei-dms.png", "/brand/connections/tencent-tdmq.png",
+                         "/brand/connections/tidb.png", "/brand/connections/yashandb.png", "/brand/connections/mongodb.png",
+                         "/brand/connections/starrocks.png", "/brand/connections/elasticsearch.png", "/brand/connections/opensearch.png",
+                         "/brand/connections/ibm-mq.png", "/brand/connections/apusic-admq.png", "/brand/connections/primeton-mq.png",
+                         "/brand/connections/iceberg.png", "/brand/connections/paimon.png", "/brand/connections/highgo.png",
+                         "/brand/connections/tdsql.png", "/brand/connections/greenplum.png", "/brand/connections/cloudberry.png",
+                         "/brand/connections/hologres.png", "/brand/connections/emqx.png", "/brand/connections/parquet.png",
+                         "/brand/connections/minio.png" -> path.substring(1);
                     default -> null;
                 };
                 if (resource == null && path.matches("/operations/(?:en|zh-CN)/"
-                        + "(?:console-and-deployment|configuration-editor|pipeline|dm|clickhouse|doris|hive|security-audit|"
+                        + "(?:console-and-deployment|configuration-editor|connector-roadmap|pipeline|dm|clickhouse|doris|hive|security-audit|"
                         + "capture-recovery|failed-transactions|managed-validation|nonempty-target-preview|release-inventory|messaging|"
                         + "account-management|node-registry|execution-lifecycle)\\.md")) resource = path.substring(1);
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}

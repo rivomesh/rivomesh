@@ -9,6 +9,7 @@ import {JSDOM} from 'jsdom';
 const root=new URL('../../runtime/src/main/resources/console/',import.meta.url);
 const html=await readFile(new URL('index.html',root),'utf8');
 const script=await readFile(new URL('app.js',root),'utf8');
+const adapterRoadmapScript=await readFile(new URL('adapter-roadmap.js',root),'utf8');
 const configurationScript=await readFile(new URL('configuration-editor.js',root),'utf8');
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
@@ -73,7 +74,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(adapterRoadmapScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
@@ -1318,7 +1319,7 @@ test('target capabilities distinguish reviewed SQL recovery, manual rebuild and 
   try{
     await login(ui);ui.d.getElementById('adapters-nav').click();
     const card=id=>[...ui.d.querySelectorAll('#adapter-list article')].find(row=>row.querySelector('strong').textContent===id);
-    assert.equal(ui.d.querySelectorAll('#adapter-list article').length,4);
+    assert.equal(ui.d.querySelectorAll('#adapter-list article:not(.planned)').length,3);
     assert.equal(card('POSTGRESQL').querySelectorAll('.adapter-role').length,2);
     assert.match(card('POSTGRESQL').textContent,/跳过事务 · 需审阅的本地事务.*前镜像补偿 · 使用已审阅的前镜像/);
     assert.equal(card('KAFKA').querySelector('.badge').textContent,'已验证');
@@ -1332,6 +1333,56 @@ test('target capabilities distinguish reviewed SQL recovery, manual rebuild and 
     assert.match(card('KAFKA').textContent,/Skip transaction · Unavailable.*Rebuild · Plan a new baseline manually/);
     assert.equal(ui.d.querySelectorAll('#adapter-list button').length,0);
   }finally{ui.dom.window.close();}
+});
+
+test('filters the capability page by category with display-only plans, localized roles and official logos',async()=>{
+ const ui=setup([],'ADMIN',{capabilities:[
+  {id:'MYSQL',role:'SOURCE',status:'VERIFIED'},{id:'CLICKHOUSE',role:'SINK',status:'VERIFIED'},
+  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'}
+ ]});
+ try{
+  await login(ui);ui.d.getElementById('adapters-nav').click();
+  const filter=category=>ui.d.querySelector('[data-adapter-filter='+category+']');
+  const cards=()=>[...ui.d.querySelectorAll('#adapter-list article')];
+  const products=()=>cards().map(row=>row.dataset.adapterProduct);
+  const planned=cards().filter(row=>row.hasAttribute('data-adapter-roadmap'));
+  assert.equal(planned.length,37);
+  for(const card of planned){
+   assert.deepEqual([...card.querySelectorAll('.badge')].map(badge=>badge.textContent),['规划中','规划中']);
+   const mark=card.querySelector('a.connection-mark');
+   assert.ok(mark.href.startsWith('https://'));
+   if(card.dataset.adapterProduct==='CSV'){
+    assert.equal(mark.querySelector('.adapter-format-mark').textContent,'CSV');
+    continue;
+   }
+   const image=await readFile(new URL(mark.querySelector('img').getAttribute('src').slice(1),root));
+   assert.equal(image.subarray(1,4).toString(),'PNG');
+  }
+  for(const [category,expected] of [
+   ['RELATIONAL',['MYSQL','SAP_HANA','OSCAR','POLARDB','IBM_DB2','MARIADB','PERCONA_SERVER','TRANSWARP_KUNDB',
+    'TIDB','YASHANDB','HIGHGO','TDSQL_MYSQL','TDSQL_POSTGRESQL']],
+   ['ANALYTICAL',['CLICKHOUSE','TRANSWARP_INCEPTOR','TRANSWARP_ARGODB','STARROCKS','GREENPLUM','CLOUDBERRY','HOLOGRES']],
+   ['NOSQL',['HBASE','MONGODB']],
+   ['SEARCH',['ELASTICSEARCH','OPENSEARCH']],
+   ['LAKEHOUSE',['ICEBERG','PAIMON','CSV','PARQUET','MINIO']],
+   ['MESSAGING',['KAFKA','TONGLINK_Q','BES_MQ','INFORSUITE_MQ','APSARAMQ','HUAWEI_DMS','TENCENT_TDMQ',
+    'IBM_MQ','APUSIC_ADMQ','PRIMETON_MQ','EMQX']]
+  ]){
+   filter(category).focus();filter(category).click();
+   assert.deepEqual(products(),expected);
+   assert.equal(ui.d.activeElement,filter(category));
+   assert.equal(filter(category).getAttribute('aria-pressed'),'true');
+  }
+  const guide=ui.d.getElementById('adapter-roadmap-guide');
+  assert.equal(guide.getAttribute('href'),'/operations/zh-CN/connector-roadmap.md');
+  ui.d.getElementById('language').click();
+  assert.equal(filter('MESSAGING').getAttribute('aria-pressed'),'true');
+  assert.match(ui.d.getElementById('adapter-list').textContent,/InforSuite MQ.*Planned.*AMQP/);
+  assert.equal(guide.getAttribute('href'),'/operations/en/connector-roadmap.md');
+  filter('ALL').click();
+  assert.equal(cards().length,40);
+  assert.match(ui.d.getElementById('adapter-count').textContent,/40$/);
+ }finally{ui.dom.window.close();}
 });
 
 test('task controls follow execution scope and the current task state',async()=>{
@@ -3108,7 +3159,7 @@ test('connection and capability cards use local official artwork and category ic
   await verifyMarks('#connection-list article');
   assert.equal(ui.d.getElementById('connection-redis-trademark').classList.contains('hidden'),false);
   ui.d.getElementById('adapters-nav').click();
-  await verifyMarks('#adapter-list article');
+  await verifyMarks('#adapter-list article:not(.planned)');
   const attribution=ui.d.getElementById('adapter-redis-trademark');
   assert.equal(attribution.classList.contains('hidden'),false);
   ui.d.getElementById('language').click();

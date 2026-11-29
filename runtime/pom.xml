@@ -51,6 +51,7 @@
         <targetPath>console/operations</targetPath>
         <includes>
           <include>*/console-and-deployment.md</include>
+          <include>*/connector-roadmap.md</include>
           <include>*/configuration-editor.md</include>
           <include>*/pipeline.md</include>
           <include>*/dm.md</include>

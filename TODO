@@ -26,8 +26,11 @@
 
 ## 新连接器与消息源
 
-- [ ] 评估 SAP HANA、Oscar、PolarDB、IBM Db2、MariaDB、Percona Server，以及星环 KunDB、Inceptor、ArgoDB。分别确认源端快照与增量协议、目标端写入能力、版本、许可和原生验收环境。
-- [ ] 评估东方通 TongLINK/Q 与 TongLINK/Q-CN、宝兰德 BES MQ、中创 InforSuite MQ、阿里云 ApsaraMQ、华为云 DMS、腾讯云 TDMQ、金蝶天燕 Apusic ADMQ 和普元 Primeton MQ。按实际可用协议区分现有客户端可复用的档案和需要新适配的产品。
+- [ ] 分批实现并验收 SAP HANA、Oscar、PolarDB、IBM Db2、MariaDB、Percona Server、Apache HBase，以及星环 KunDB、Inceptor、ArgoDB 的源端和目标端。按[连接器评估](docs/zh-CN/connector-roadmap.md)确认快照、可恢复增量、目标回执及许可。
+- [ ] 按[连接器评估](docs/zh-CN/connector-roadmap.md)验证东方通 TongLINK/Q、宝兰德 BES MQ、中创 InforSuite MQ、阿里云 ApsaraMQ、华为云 DMS、腾讯云 TDMQ 的实际协议、投递确认及恢复。继续评估 TongLINK/Q-CN。按实际可用协议区分现有客户端可复用的档案和需要新适配的产品。
+- [ ] 按[连接器评估](docs/zh-CN/connector-roadmap.md)分批实现并验收 TiDB、YashanDB、瀚高 HGDB、TDSQL MySQL 版与 PostgreSQL 版、MongoDB、StarRocks、Greenplum、Cloudberry、Hologres、Elasticsearch 和 OpenSearch。
+- [ ] 补验 IBM MQ、Apusic ADMQ、Primeton MQ 和 EMQX（MQTT）的协议、确认、重复投递和连接恢复。
+- [ ] 验证 Iceberg 与 Paimon 的提交和增量读取档案、CSV 和 Parquet 批量导入导出、MinIO 对象读写与批次恢复。
 - [ ] 扩展消息源的认证、订阅拓扑和异构目标组合。优先补验各产品尚未覆盖的共享消费组、多分区订阅、Fanout 订阅，以及独立故障域下的 Broker 主节点切换与存储恢复。按新增档案记录顺序、位点、确认、重放和去重语义。
 
 ## 架构与后续方向
