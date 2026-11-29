@@ -1,0 +1,154 @@
+{
+  "specId": "RM-SDD-008",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "CC-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务引用已保存的连接",
+        "en": "Saved task connection references"
+      },
+      "acceptance": {
+        "zh-CN": "受管任务向导从已保存连接选择源、各目标及外部日志。Oracle 分别绑定 CDB 和 PDB，凭证在连接详情维护。已有任务仍能启动，改绑维持同步身份。",
+        "en": "The managed task wizard selects saved source, destination and external journal connections. Oracle binds CDB and PDB separately. Credentials are managed on connections, and existing tasks retain their resume identity."
+      },
+      "dependsOn": [],
+      "related": [
+        "CW-04",
+        "DW-09"
+      ],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "下线数据交换及元数据采集",
+        "en": "Retire data exchange and metadata collections"
+      },
+      "acceptance": {
+        "zh-CN": "单机和 Ratis 不发布采集或交换入口、API 或定时服务。实时目录和同步照常工作，已有功能数据目录无需重写或清除即可升级。",
+        "en": "Standalone and Ratis expose no collection or exchange UI, APIs or scheduled services. Live catalogs and replication stay available, and upgrade leaves existing feature data directories intact."
+      },
+      "dependsOn": [],
+      "related": [
+        "DW-01",
+        "DW-02"
+      ],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接查询身份与实时目录",
+        "en": "Connection query identity and live catalog"
+      },
+      "acceptance": {
+        "zh-CN": "管理员在连接详情维护只读账号和授权。工作区按连接修订解析该身份，目录只显示获授权对象，查询保留超时、取消、脱敏、审计与撤销校验。",
+        "en": "Administrators manage read-only identity and grants on the connection. The workspace resolves the connection revision, shows only authorized catalog objects and retains timeouts, cancellation, redaction, audit and revocation."
+      },
+      "dependsOn": [],
+      "related": [
+        "DW-01",
+        "DW-03"
+      ],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-04",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "只读 SQL 编辑体验",
+        "en": "Read-only SQL editing"
+      },
+      "acceptance": {
+        "zh-CN": "工作区在同一页提供对象树、对象结构、查询生成、对象补全、参数输入和结果。查询语法和功能按已验证的数据库产品开放。",
+        "en": "The workspace combines an object tree, properties, generated queries, object completion, parameters and results. Query syntax and capabilities follow qualified database profiles."
+      },
+      "dependsOn": [
+        "CC-03"
+      ],
+      "related": [
+        "DW-03"
+      ],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "产品选项与跨页面表单",
+        "en": "Product picker and shared forms"
+      },
+      "acceptance": {
+        "zh-CN": "产品列表可搜索并展示每项官方图标和产品能力，支持键盘、双语、浅深主题及窄屏。创建和配置表单使用一致的校验、弹窗操作区和焦点反馈。",
+        "en": "The searchable product picker shows official icons and product capabilities per option and supports keyboard, both languages, both themes and narrow screens. Creation and configuration forms share validation, dialog actions and focus behavior."
+      },
+      "dependsOn": [],
+      "related": [],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "按用户故事验收控制台",
+        "en": "Console acceptance by user story"
+      },
+      "acceptance": {
+        "zh-CN": "以新人、分析人员、运维和审计角色覆盖连接、任务、查询、升级与权限。真实浏览器验证操作流程，原生数据库验证权限和同步行为。",
+        "en": "Use new user, analyst, operator and auditor stories to cover connections, tasks, queries, upgrade and access. Test the workflows in Chrome and verify permissions and replication on native databases."
+      },
+      "dependsOn": [
+        "CC-01",
+        "CC-02",
+        "CC-03",
+        "CC-04",
+        "CC-05"
+      ],
+      "related": [],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-07",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "可读的指标单位",
+        "en": "Readable metric units"
+      },
+      "acceptance": {
+        "zh-CN": "图表和指标明细以可读的容量与时间单位显示，计数保持原始精度。",
+        "en": "Charts and metric details display readable capacity and duration units and preserve exact counts."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    },
+    {
+      "id": "CC-08",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "产品选择与 SQL 页面排版",
+        "en": "Product picker and SQL layout"
+      },
+      "acceptance": {
+        "zh-CN": "任务向导使用分组图标选择器，支持搜索、键盘和窄屏。SQL 工作区文案随语言切换，各面板内边距和控件对齐。",
+        "en": "The wizard uses a grouped icon picker with search, keyboard and narrow-screen support. The SQL workspace translates labels and aligns padded panels and controls."
+      },
+      "dependsOn": [
+        "CC-05"
+      ],
+      "verification": "docs/sdd/008-connection-first-console/acceptance.md"
+    }
+  ]
+}

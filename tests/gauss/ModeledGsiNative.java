@@ -1,4 +1,6 @@
+import io.github.rivomesh.DatabaseStructure;
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.IndexPolicy;
 import io.github.rivomesh.cdc.JdbcSink;
@@ -6,6 +8,7 @@ import io.github.rivomesh.cdc.TableSchema;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.util.List;
+import java.util.Map;
 
 class ModeledGsiNative {
     public static void main(String[] arguments) throws Exception {
@@ -63,6 +66,31 @@ class ModeledGsiNative {
                 require(!rows.next());
             }
         }
+        verifyStructure(settings, decision.targetName);
+    }
+
+    private static void verifyStructure(JdbcSink.Settings settings, String expectedIndex) throws Exception {
+        var config = new PipelineConfig();
+        config.databases.add("allowed");
+        var target = new PipelineConfig.Target();
+        target.product = TargetProduct.GAUSS;
+        target.id = settings.id;
+        target.url = settings.url;
+        target.username = settings.username;
+        target.password = settings.password;
+        target.mappings.put("allowed", "modeled_gsi");
+        config.targets.add(target);
+        var row = DatabaseStructure.read(config,
+                new DatabaseStructure.Selection(target.id, "modeled_gsi", "customers", null));
+        var table = (Map<?, ?>) row.get("table");
+        var keys = (List<?>) table.get("primaryKeys");
+        require(keys.size() == 2 && keys.stream().map(key -> (Map<?, ?>) key)
+                .map(key -> List.of(key.get("column"), key.get("position"))).collect(java.util.stream.Collectors.toSet())
+                .equals(java.util.Set.of(List.of("tenant_id", "1"), List.of("customer_id", "2"))));
+        var indexes = (List<?>) table.get("indexes");
+        require(indexes.stream().map(index -> (Map<?, ?>) index)
+                .anyMatch(index -> expectedIndex.equals(index.get("name")) && "email".equals(index.get("column"))
+                        && Boolean.FALSE.equals(index.get("unique"))));
     }
 
     private static TableSchema table(String database, boolean primary, List<String> indexColumns) {

@@ -14,10 +14,12 @@ English: [Kingbase](../en/kingbase.md)。配置：[kingbase-v1.yml](../../config
 
 先由 DBA 创建金仓数据库、用户及 UTF8 编码，并提供可写入口。每个 MySQL database 用 `mappings` 显式映射为该金仓数据库中的 schema；可并行配置 PostgreSQL、消息等其他目标。服务可创建映射 schema、普通表、索引及自己的管理表，不负责安装数据库或创建数据库账号。
 
+任务的 **检查** 会读取已映射 Schema、业务列和任务回执、快照及归属表的有效授权。缺失 Schema 创建权限或单列权限时可定位到对应范围。存在行级安全时仍需核对实际可读写的数据。已使用 JDK 21 和金仓 V009R001C001B0025 PG/UTF8 实测。 [原生夹具](../../tests/kingbase-permission-review-native.py)
+
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/kingbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/kingbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/kingbase-v1.yml
 ```
 
 密码使用 `MYSQL_PASSWORD`、`KINGBASE_PASSWORD` 环境变量或受保护配置。在界面选择 KingbaseES (PG)，逐库填写映射。Linux/Docker/Helm/原生 K8s 使用同一任务配置，部署清单不安装金仓。目标用户需有相应 schema/表/索引创建、元数据读取及业务/管理表读写权限；连接检查成功不等于全部权限通过。

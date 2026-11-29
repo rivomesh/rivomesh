@@ -109,7 +109,7 @@ Each phase compared all 512 ordered rows from both databases with the generated 
 
 ```bash
 python3 tests/catalog-benchmark.py \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --output target/catalog-256 --schemas 256 --payload-bytes 8192 --cpus 2
 ```
 
@@ -121,7 +121,7 @@ The slow-target profile uses a separate PostgreSQL instance for the external jou
 
 ```bash
 python3 tests/catalog-benchmark.py --slow-target \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --output target/catalog-slow-target --schemas 32 --payload-bytes 8192 --cpus 2
 ```
 
@@ -192,17 +192,17 @@ The earlier process and journal runs retain their tested artifacts, runtimes and
 The benchmark uses Temurin 21. `--journal-mode LOCAL|EXTERNAL` defaults to LOCAL. The EXTERNAL profile uses a separate journal schema on the same PostgreSQL instance as the target, so journal and sink compete for that container's resources. It is not a remote dedicated journal benchmark. For example:
 
 ```bash
-python3 tests/benchmark.py --java 21 --journal-mode EXTERNAL --rows 1000 \
+python3 tests/benchmark.py --journal-mode EXTERNAL --rows 1000 \
   --storage-description 'Document actual storage and shared-host load'
 ```
 
-Selecting a runtime is not a compatibility claim. Inspect a passing raw report and actual JVM version. This SQL profile can establish only MySQL-source/PostgreSQL-target snapshot/CDC coverage on that runtime; messaging/security/failover and other drivers need separate runtime acceptance.
+Inspect the actual Temurin 21 version and the data checks in the raw report. This profile verifies MySQL-to-PostgreSQL snapshot and CDC. Messaging, TLS, failover and other drivers use their own fixtures.
 
 To compare CPU quotas with both journal modes on one Temurin 21 artifact, run independent trials sequentially:
 
 ```bash
 python3 tests/runtime-matrix.py --rows 20000 --cpu-limits 1 2 --repeat 3 \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --storage-description 'Record physical storage, VM limits and shared-host contention'
 ```
 
@@ -214,6 +214,6 @@ Use one release package to start the actual processes on Temurin 21 and verify M
 
 ```bash
 python3 tests/control-runtime.py --suite processes \
-    --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+    --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
     --output target/control-runtime-processes
 ```

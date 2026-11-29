@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import {createHash, randomBytes} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import {join, resolve} from 'node:path';
+import {launchChrome, waitFor} from './chromium.mjs';
+
+const [artifactPath, outputPath, executable]=process.argv.slice(2);
+assert(artifactPath&&outputPath&&executable,
+ 'Usage: node tests/ui/browser-sessions.mjs <artifact> <output> <Chrome executable>');
+const artifact=resolve(artifactPath),output=resolve(outputPath);
+await mkdir(output,{recursive:true});
+const fixture=await mkdtemp(join(output,'session-'));
+const profile=join(fixture,'browser');
+const config=join(fixture,'platform.json');
+const auth=randomBytes(32).toString('hex');
+const reservation=createServer();
+await new Promise((done,reject)=>reservation.once('error',reject).listen(0,'127.0.0.1',done));
+const port=reservation.address().port;
+await new Promise(done=>reservation.close(done));
+const url='http://127.0.0.1:'+port;
+await writeFile(config,JSON.stringify({bind:'127.0.0.1',port,authToken:'${RM_TEST_TOKEN}',tasksDirectory:join(fixture,'tasks'),
+ dataDirectory:join(fixture,'data'),sessions:{secureCookie:false},autoStart:false}),{mode:0o600});
+
+let app,browser;
+const report={status:'FAIL',artifactSha256:createHash('sha256').update(await readFile(artifact)).digest('hex'),checks:[]};
+function accept(description){
+ report.checks.push(description);
+ console.log('PASS '+description);
+}
+async function start(){
+ const java=process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin','java'):'java';
+ app=spawn(java,['-Xmx192m','-jar',artifact,'serve',config],
+  {env:{...process.env,RM_TEST_TOKEN:auth},stdio:'ignore'});
+ await waitFor(async()=>(await fetch(url+'/readyz')).ok,'controller readiness');
+}
+async function stop(){
+ if(app&&app.exitCode===null&&app.signalCode===null){
+  app.kill('SIGTERM');
+  await once(app,'exit');
+ }
+ app=null;
+}
+async function open(){
+ await rm(join(profile,'DevToolsActivePort'),{force:true});
+ browser=await launchChrome(executable,profile);
+ report.browser=browser.version;
+ await browser.cdp('Page.navigate',{url});
+}
+async function close(){
+ if(!browser)return;
+ await browser.closeGracefully();
+ browser=null;
+}
+async function signIn(){
+ await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'sign-in form');
+ await browser.evaluate('document.querySelector("#token").focus()');
+ await browser.cdp('Input.insertText',{text:auth});
+ await browser.key('Enter',13);
+ return waitFor(async()=>browser.evaluate(`(async()=>{
+  if(document.querySelector('#login-dialog')?.open)return null;
+  const response=await fetch('/api/session');
+  return response.ok?(await response.json()).csrfToken:null;
+ })()`),'session after sign-in');
+}
+
+try {
+ await start();
+ await open();
+ await signIn();
+ await waitFor(()=>browser.evaluate('document.querySelector("#accounts-nav")?.disabled === false'),
+  'signed-in management controls');
+ await browser.evaluate('document.querySelector("#accounts-nav").click()');
+ await waitFor(()=>browser.evaluate('!document.querySelector("#accounts-sessions").classList.contains("hidden")'),
+  'admin session settings');
+ await browser.evaluate(`(()=>{
+  document.querySelector('#accounts-sessions').open=true;
+  const form=document.querySelector('#accounts-sessions-form');
+  form.elements.rememberBrowser.checked=true;
+  form.elements.idleSeconds.value='1200';
+  form.elements.absoluteSeconds.value='21600';
+  form.requestSubmit();
+ })()`);
+ await waitFor(()=>browser.evaluate('/已保存|settings saved/.test(document.querySelector("#accounts-sessions-result").textContent)'),
+  'policy saved from the console');
+ accept('Admin changes the browser retention and both time limits through the packaged console');
+ await browser.evaluate('document.querySelector("#accounts-close").click()');
+ await browser.evaluate('document.querySelector("#logout").click()');
+ await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'first logout');
+ await waitFor(()=>browser.evaluate("(async()=> (await fetch('/api/session')).status===401)()"),
+  'first logout revoked the session');
+ const expected=await signIn();
+ const {cookies}=await browser.cdp('Network.getCookies',{urls:[url]});
+ assert(cookies.some(cookie=>cookie.name==='rivomesh-dev-session'&&cookie.httpOnly&&cookie.expires>Date.now()/1000));
+
+ await close();
+ await stop();
+ await start();
+ await open();
+ await waitFor(()=>browser.evaluate(`(async()=>{
+  const response=await fetch('/api/session');
+  if(!response.ok)return false;
+  const session=await response.json();
+  return session.csrfToken===${JSON.stringify(expected)}&&!document.querySelector('#login-dialog')?.open;
+ })()`),'remembered session after reopening Chrome and restarting the controller');
+ accept('Chrome and the standalone controller restart with the same remembered session');
+ await browser.evaluate('document.querySelector("#logout").click()');
+ await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'second logout');
+ await waitFor(async()=>browser.evaluate("(async()=> (await fetch('/api/session')).status===401)()"),
+  'the controller confirms revocation');
+ await close();
+ await stop();
+ await start();
+ await open();
+ await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'revocation after reopening');
+ accept('Logout stays revoked after both restarts');
+ report.status='PASS';
+} finally {
+ await close();
+ await stop();
+ await rm(fixture,{recursive:true,force:true});
+ await writeFile(join(output,'manifest.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
+}

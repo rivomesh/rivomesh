@@ -138,7 +138,7 @@ JOIN "SDS" s ON s."SD_ID" = t."SD_ID"
 JOIN "TABLE_PARAMS" r ON r."TBL_ID" = t."TBL_ID" AND r."PARAM_KEY" = 'rivomesh.resource'
 JOIN "TABLE_PARAMS" o ON o."TBL_ID" = t."TBL_ID" AND o."PARAM_KEY" = 'rivomesh.owner'
 CROSS JOIN pg_control_system() c
-WHERE t."TBL_NAME" ~ '^rm3_hive_[a-f0-9]{48}$'
+WHERE t."TBL_NAME" ~ '^rm_hive_[a-f0-9]{48}$'
 AND d."NAME" ~ '^hive_[a-f0-9]{20}_meta$';
 SQL
     test "$(wc -l < "$marker_dir/catalog-$phase.tsv")" -eq 1

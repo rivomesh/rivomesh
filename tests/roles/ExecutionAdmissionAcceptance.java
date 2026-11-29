@@ -18,7 +18,21 @@ public final class ExecutionAdmissionAcceptance {
         final GlobalTaskStore store;final DurableCommands commands;final TaskService service;
         Authority(PlatformConfig c,TaskService service)throws Exception{this.service=service;store=new GlobalTaskStore(c.cluster,service.sharedAccess(),c.cluster.taskKey,service.globalTaskIdentity(),c.cluster.maximumTasks);commands=new DurableCommands(c.cluster,service.sharedAccess(),store,c.cluster.maximumCommands);}
         void create(String directory,String id)throws Exception{
-            Config c=new Config();c.jobId="job";c.source.host="fixture-mysql";c.source.database="sales";c.source.username="reader";c.source.password="fixture-source-private";c.target.url="jdbc:postgresql://fixture-target:5432/business";c.target.username="writer";c.target.password="fixture-target-private";c.target.schema="sales";c.target.metadataSchema="sync_metadata";
+            PipelineConfig c = new PipelineConfig();
+            c.pipelineId = "job";
+            c.databases.add("sales");
+            c.source.host = "fixture-mysql";
+            c.source.username = "reader";
+            c.source.password = "fixture-source-private";
+            var target = new PipelineConfig.Target();
+            target.id = "destination";
+            target.product = io.github.rivomesh.cdc.TargetProduct.POSTGRESQL;
+            target.url = "jdbc:postgresql://fixture-target:5432/business";
+            target.username = "writer";
+            target.password = "fixture-target-private";
+            target.metadataSchema = "sync_metadata";
+            target.mappings.put("sales", "sales");
+            c.targets.add(target);
             TaskRequest request=TaskRequest.of(TaskRequest.Kind.CREATE,null);request.requestId=id;request.yaml=Model.JSON.writeValueAsString(c);commands.create("job","worker",directory,request,actor(service));
         }
     }

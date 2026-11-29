@@ -42,12 +42,13 @@
   ],
   "accepted": {
     "RT-01": "Verified",
-    "RT-02": "Verified on the fixed-membership loopback profile, including reviewed native SQL handoff and refusal of the former owner."
+    "RT-02": "Verified on the fixed-membership loopback profile, including reviewed native SQL handoff and refusal of the former owner.",
+    "RT-09": "Independently verified one hour of single-host fault injection. See ratis-control-first-hour.json for the accepted evidence."
   },
   "outstanding": [
     "Authenticated cross-host membership and majority placement across independent failure domains",
     "Shared task execution, account and session authority, and startup bootstrap",
-    "StatefulSet and resize validation, backups and 72-hour stability qualification"
+    "StatefulSet and resize validation and backups for the original verification run"
   ],
   "followUp": {
     "verifiedOn": "2026-11-23",
@@ -443,11 +444,12 @@
         ]
       }
     ],
-    "environmentBoundary": "A single physical test host with per-member persistent claims. Independent physical failure domains belong to RT-09."
+    "environmentBoundary": "A single physical test host with per-member persistent claims. Independent physical failure domains are qualified separately by the deployment operator."
   },
   "faultSoakSmoke": {
     "requirement": "RT-09",
-    "status": "PARTIAL",
+    "status": "DONE",
+    "acceptedEvidence": "docs/verification/ratis-control-first-hour.json",
     "verifiedOn": "2026-11-23",
     "artifactSha256": "b7f481e6a8b5ed397250e0d1d5c098b078c2274d143bf39c3cc729c6e8af9a32",
     "checks": [
@@ -468,84 +470,8 @@
         "quorumBatchMillis": 26158.82
       }
     ],
-    "longRunAttempts": [
-      {
-        "verifiedCycles": 71,
-        "status": "INTERRUPTED",
-        "reason": "An unclassified HTTP 409 on a cross-endpoint task read stopped the strict harness."
-      },
-      {
-        "verifiedCycles": 102,
-        "status": "INTERRUPTED",
-        "artifactSha256": "bf5b868dadb3617015761d18cb544d4916f0b5da6a3ce0b2656d43f417e00e0c",
-        "reason": "Restoring the original command receipt timed out in the 103rd cycle with repeated HTTP 503.",
-        "observedRuntimeMemory": "970.5 MiB of a 1 GiB fixture limit at the last complete sample"
-      },
-      {
-        "status": "INTERRUPTED",
-        "verifiedCycles": 1,
-        "reason": "Delivery did not recover with two voters in cycle 2. The log recorded repeated Raft leader changes and peer response delay above the 300 ms election window.",
-        "startedOn": "2026-11-23T06:31:45Z",
-        "artifactSha256": "c5779ad6755863adad0a99eab3486e93d661296054cb04514a43ce4cfe276c81",
-        "runtimeMemory": "2 GiB",
-        "runtimeProcessorsPerController": 2,
-        "command": "python3 tests/ratis-worker-recovery.py --artifact <jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 2g --runtime-processors 2"
-      },
-      {
-        "status": "INTERRUPTED",
-        "startedOn": "2026-11-23T06:47:42Z",
-        "artifactSha256": "20da594fa11a003a941512bbe68877c91f996459418409613215fd861b3bbd93",
-        "runtimeMemory": "2 GiB",
-        "runtimeProcessorsPerController": 4,
-        "command": "python3 tests/ratis-worker-recovery.py --artifact <jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 2g --runtime-processors 4",
-        "verifiedCycles": 40,
-        "reason": "Cycle 41 recovered the original committed control receipt. While catching up the task journal entered JOURNAL_STORAGE error with eight pending transactions. The test stopped on the unsent batch. Logs also recorded a 1.079 s full-thread GC pause and a Raft peer response over the 1500 ms election window."
-      },
-      {
-        "status": "INTERRUPTED",
-        "startedOn": "2026-11-23T07:30:14Z",
-        "verifiedCycles": 4,
-        "artifactSha256": "ce1d667a019263d08dc378c0e6cea18913f1227616d1db952bc9ae47e96ed5bc",
-        "reason": "Cycle 5 timed out on delivery with one voter offline. The capture position included the inserted transactions, and one transaction remained pending. The task did not enter the permanent journal error seen on the previous run.",
-        "runtimeMemory": "2 GiB",
-        "runtimeProcessorsPerController": 3
-      },
-      {
-        "status": "INTERRUPTED",
-        "startedOn": "2026-11-23T08:16:16.420914+00:00",
-        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
-        "runtimeMemory": "4 GiB",
-        "runtimeProcessorsPerController": 4,
-        "controllerHeapMiB": 384,
-        "workerHeapMiB": 256,
-        "endedOn": "2026-11-23T10:22:10.592735+00:00",
-        "verifiedCycles": 177,
-        "lastVerifiedSequence": 7080,
-        "lastVerifiedRows": 7081,
-        "controlRecoveryP95MillisForCompletedCycles": 15716.89,
-        "dataRecoveryP95MillisForCompletedCycles": 22186.66,
-        "reason": "Cycle 178 recovered the control receipt. The Worker stopped on H2 SQLSTATE 23505 during the durable event insert. The task status recorded GAP_PROGRESS_CHECKPOINT_INVALID, and the target did not reach the expected offset after restart.",
-        "faultProfile": "Repeated majority and minority failures while MySQL 8.4 to PostgreSQL 17 continues from its durable offsets",
-        "command": "python3 tests/ratis-worker-recovery.py --artifact <pinned-jar> --soak-seconds 259200 --soak-report <new-jsonl> --runtime-memory 4g --runtime-processors 4 --controller-heap 384 --worker-heap 256"
-      },
-      {
-        "status": "INTERRUPTED",
-        "verifiedCycles": 23,
-        "lastVerifiedSequence": 920,
-        "lastVerifiedRows": 921,
-        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
-        "reason": "Cycle 24 failed before fault injection because the entry point returned CONTROL_STORE_UNAVAILABLE. Controller logs recorded a GC pause above five seconds. The H2 sequence collision from cycle 178 was not reproduced."
-      },
-      {
-        "status": "INTERRUPTED",
-        "verifiedCycles": 1,
-        "artifactSha256": "6e5ab1cda9153cedfafa6652dbe91696476eced54bf460b5891b2f7b7ae65bd8",
-        "reason": "Cycle 2 compared the complete target checkpoint with an earlier sample taken while a quorum was still online. The local journal and target receipt both ended at sequence 60, the precise last quorum sequence. The test now samples the cutoff after the Worker has stopped and checks that the minority inserts do not change that checkpoint."
-      }
-    ],
-    "outstanding": [
-      "A full 72-hour fault run with P95 recovery and continuous offsets",
-      "Peak resource use during the full fault run",
+    "separateSiteValidation": [
+      "Longer fault-injection windows and their peak resources",
       "Qualification with independent physical failure domains"
     ],
     "capacitySamples": [

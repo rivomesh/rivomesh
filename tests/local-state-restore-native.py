@@ -33,6 +33,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-image", default="mysql:8.4")
     parser.add_argument("--target-image", default="postgres:17")
+    parser.add_argument("--use-existing-structure", action="store_true")
+    parser.add_argument("--with-saved-mysql-tls", action="store_true")
     args = parser.parse_args()
     artifact, java = (path.resolve(strict=True) for path in (args.artifact, args.java))
     archive_sha = digest(artifact)
@@ -64,7 +66,10 @@ def main():
         root = Path(temporary)
         classes = root / "classes"
         classes.mkdir()
-        subprocess.run([javac, "--release", "21", "-cp", artifact, "-d", classes, supervisor_source],
+        java_sources = [supervisor_source]
+        if args.with_saved_mysql_tls:
+            java_sources.append(Path(__file__).resolve().parent / "roles/SavedMysqlTls.java")
+        subprocess.run([javac, "--release", "21", "-cp", artifact, "-d", classes, *java_sources],
                        check=True, timeout=40)
         services = {
             "mysql": {
@@ -84,6 +89,14 @@ def main():
                                 "interval": "2s", "timeout": "5s", "retries": 60},
             },
         }
+        if args.with_saved_mysql_tls:
+            services["mysql"]["command"].append("--require-secure-transport=ON")
+        if args.use_existing_structure:
+            services["mysql-target"] = {
+                "image": args.source_image, "ports": ["127.0.0.1::3306"],
+                "environment": services["mysql"]["environment"],
+                "healthcheck": services["mysql"]["healthcheck"],
+            }
         compose_path = root / "compose.json"
         compose_path.write_text(json.dumps({"services": services}))
         base = ["docker", "compose", "-p", project, "--project-directory", str(root), "-f", str(compose_path)]
@@ -92,8 +105,8 @@ def main():
             return subprocess.run([*base, *command], cwd=root, env=environment, input=data, text=text,
                                   capture_output=True, timeout=timeout, check=check)
 
-        def mysql(statement):
-            return compose("exec", "-T", "mysql", "sh", "-ec",
+        def mysql(statement, service="mysql"):
+            return compose("exec", "-T", service, "sh", "-ec",
                            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -NB', data=statement).stdout.strip()
 
         def postgres(statement, database="restore_demo"):
@@ -120,9 +133,16 @@ def main():
                              "url": f"jdbc:postgresql://127.0.0.1:{pg_port}/{database}"
                                     "?ApplicationName=rivomesh-native-restore&connectTimeout=4&socketTimeout=15",
                              "username": "postgres", "password": "${RM_RESTORE_POSTGRES}",
-                             "mappings": {"sales": "replica"}}],
+                             "mappings": {"sales": "replica"},
+                             **({"businessStructurePolicy": "USE_EXISTING"} if args.use_existing_structure else {})}],
             }))
             path.chmod(0o600)
+            if args.with_saved_mysql_tls:
+                executable = [java, "-cp", os.pathsep.join(map(str, (artifact, classes))),
+                              "io.github.rivomesh.platform.SavedMysqlTls"]
+                subprocess.run([*executable, path, root / "registry",
+                                f"jdbc:mysql://127.0.0.1:{mysql_port}/?sslMode=REQUIRED&serverTimezone=UTC"],
+                               check=True, timeout=30)
             return path
 
         java_options = [java, "-Xmx384m", "-Dh2.bindAddress=127.0.0.1"]
@@ -206,12 +226,12 @@ def main():
                 'normalized': j.normalized_seq, 'state': j.run_state, 'errorGeneration': j.error_generation,
                 'acknowledged': sub.acknowledged, 'leaseOwner': j.owner,
                 'schemaHashes': (SELECT JSON_ARRAYAGG(sc.payload_hash ORDER BY sc.table_id,sc.schema_version)
-                    FROM "rivomesh_v3"."rm3_schema" sc WHERE sc.pipeline_id=j.pipeline_id) FORMAT JSON,
+                    FROM "sync_log"."rm_schema" sc WHERE sc.pipeline_id=j.pipeline_id) FORMAT JSON,
                 'snapshots': (SELECT JSON_ARRAYAGG(JSON_OBJECT(
                     'tableId': s.table_id, 'snapshotId': s.snapshot_id, 'rows': s.row_count, 'state': s.run_state)
-                    ORDER BY s.table_id) FROM "rivomesh_v3"."rm3_snapshot" s
+                    ORDER BY s.table_id) FROM "sync_log"."rm_snapshot" s
                     WHERE s.pipeline_id=j.pipeline_id AND s.snapshot_scope='source') FORMAT JSON
-                ) AS VARCHAR) AS proof FROM "rivomesh_v3"."rm3_job" j JOIN "rivomesh_v3"."rm3_subscription" sub
+                ) AS VARCHAR) AS proof FROM "sync_log"."rm_job" j JOIN "sync_log"."rm_subscription" sub
                   ON sub.pipeline_id=j.pipeline_id WHERE j.pipeline_id='local-restore-native' AND sub.subscription_id='pg';'''
             result = subprocess.run([*java_options, "-cp", artifact, "org.h2.tools.Shell", "-url", endpoint,
                                      "-user", "", "-password", ""], input="maxwidth 8192\n" + sql + "\nexit\n",
@@ -233,11 +253,11 @@ def main():
 
         def target_cut(database="restore_demo"):
             generation, epoch, seq, transaction_id, transaction_hash = postgres(
-                "SELECT generation,epoch,stream_seq,transaction_id,transaction_hash FROM restore_meta.rm3_sink_job "
+                "SELECT generation,epoch,stream_seq,transaction_id,transaction_hash FROM restore_meta.rm_sink_job "
                 "WHERE pipeline_id='local-restore-native' AND subscription_id='pg'", database).split("|")
             snapshots = json.loads(postgres(
                 "SELECT jsonb_agg(jsonb_build_object('tableId',table_id,'snapshotId',snapshot_id,"
-                "'rows',row_count,'state',snapshot_state) ORDER BY table_id) FROM restore_meta.rm3_sink_table "
+                "'rows',row_count,'state',snapshot_state) ORDER BY table_id) FROM restore_meta.rm_sink_table "
                 "WHERE pipeline_id='local-restore-native'", database))
             return {"generation": generation, "epoch": int(epoch), "sequence": int(seq), "transactionId": transaction_id,
                     "transactionHash": transaction_hash, "snapshots": snapshots, "rows": target_rows(database)}
@@ -266,6 +286,61 @@ def main():
                     "--no-owner", "--no-privileges", *options, "-U", "postgres", "-d", database,
                     data=backup, text=False)
 
+        def verify_existing_mysql():
+            mysql("CREATE DATABASE mysql_structure_source; "
+                  "CREATE TABLE mysql_structure_source.items(id BIGINT NOT NULL PRIMARY KEY,"
+                  "amount BIGINT, KEY source_amount(amount)); "
+                  "INSERT INTO mysql_structure_source.items VALUES (1, 10);")
+            task = root / "mysql-reuse/task.yml"
+            task.parent.mkdir()
+            target_endpoint = compose("port", "mysql-target", "3306").stdout.strip()
+            assert target_endpoint.startswith("127.0.0.1:")
+            assert mysql("SELECT @@GLOBAL.server_uuid", "mysql-target") != source_uuid
+            def destination(statement):
+                return mysql(statement, "mysql-target")
+
+            document = json.loads(live.read_text())
+            document["pipelineId"] = "mysql-existing-structure"
+            document["databases"] = ["mysql_structure_source"]
+            document["source"]["serverId"] = 811072
+            document["targets"] = [{
+                "id": "mysql", "product": "MYSQL", "metadataSchema": "mysql_structure_meta",
+                "url": f"jdbc:mysql://{target_endpoint}/?sslMode=REQUIRED",
+                "username": "root", "password": "${RM_RESTORE_MYSQL}",
+                "mappings": {"mysql_structure_source": "mysql_structure_target"},
+                "businessStructurePolicy": "USE_EXISTING",
+            }]
+            task.write_text(json.dumps(document))
+            task.chmod(0o600)
+            refused = cli("check", task, check=False)
+            assert refused.returncode and "TARGET_EXISTING_STRUCTURE_REQUIRED" in refused.stderr + refused.stdout
+            destination("CREATE DATABASE mysql_structure_target; "
+                        "CREATE TABLE mysql_structure_target.items(id BIGINT NOT NULL PRIMARY KEY,"
+                        "amount VARCHAR(10), KEY owner_amount(amount)) ENGINE=InnoDB;")
+            incompatible = cli("check", task, check=False)
+            assert incompatible.returncode and "TARGET_COLUMN_TYPE_MISMATCH" in incompatible.stderr + incompatible.stdout
+            destination("ALTER TABLE mysql_structure_target.items MODIFY amount BIGINT")
+            installed = destination("SHOW CREATE TABLE mysql_structure_target.items")
+            cli("check", task)
+            assert destination("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='mysql_structure_meta'") == "0"
+            start(task)
+            wait(lambda: destination("SELECT amount FROM mysql_structure_target.items WHERE id=1") == "10",
+                 "first MySQL-to-MySQL snapshot")
+            stop()
+            before = mysql("SELECT @@GLOBAL.gtid_executed")
+            mysql("INSERT INTO mysql_structure_source.items VALUES (2, 20)")
+            expected_gtid = gtid_after(before)
+            start(task)
+            wait(lambda: destination("SELECT transaction_id FROM mysql_structure_meta.rm_sink_job "
+                               "WHERE pipeline_id='mysql-existing-structure'") == expected_gtid,
+                 "delivering the offline transaction to the same MySQL target")
+            stop()
+            assert destination("SELECT id,amount FROM mysql_structure_target.items ORDER BY id") == "1\t10\n2\t20"
+            assert destination("SHOW CREATE TABLE mysql_structure_target.items") == installed
+            manifest["existingMysqlStructure"] = {"missingRejected": True, "incompatibleRejected": True,
+                                                  "originalDdlPreserved": True, "receiptResumed": True}
+            passed("Native MySQL preserves existing business DDL and resumes with the exact offline GTID receipt")
+
         try:
             compose("up", "--pull", "never", "-d", "--wait", "--wait-timeout", "145", timeout=165)
             mysql_endpoint = compose("port", "mysql", "3306").stdout.strip()
@@ -286,9 +361,30 @@ def main():
                 CREATE TABLE sales.duplicates(value INT,payload JSON);
                 INSERT INTO sales.duplicates VALUES (7,JSON_OBJECT('n',7)),(7,JSON_OBJECT('n',7));""")
             live = config(root / "live")
+            if args.use_existing_structure:
+                mysql("CREATE INDEX source_note ON sales.items(note);")
+                refused = cli("check", live, check=False)
+                assert refused.returncode != 0 and "TARGET_EXISTING_STRUCTURE_REQUIRED" in refused.stderr + refused.stdout
+                assert postgres("SELECT to_regnamespace('replica') IS NULL AND to_regnamespace('restore_meta') IS NULL") == "t"
+                postgres("""CREATE SCHEMA replica;
+                    CREATE TABLE replica.items(id BIGINT PRIMARY KEY,note VARCHAR(50),payload JSONB,derived BIGINT);
+                    CREATE TABLE replica.duplicates(value TEXT,payload JSONB,_rivomesh_row_id VARCHAR(64) PRIMARY KEY);
+                    CREATE INDEX operator_note_idx ON replica.items(note);""")
+                incompatible = cli("check", live, check=False)
+                assert incompatible.returncode != 0 and "TARGET_COLUMN_TYPE_MISMATCH" in incompatible.stderr + incompatible.stdout
+                assert postgres("SELECT pg_catalog.format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid='replica.duplicates'::regclass AND attname='value'") == "text"
+                postgres("ALTER TABLE replica.duplicates ALTER COLUMN value TYPE BIGINT USING value::bigint")
+                cli("check", live)
+                assert postgres("SELECT to_regnamespace('restore_meta') IS NULL") == "t"
+                installed = postgres("SELECT 'replica.items'::regclass::oid || ':' || 'replica.operator_note_idx'::regclass::oid")
             start(live)
             snapshot_rows = source_rows()
             wait(lambda: target_rows() == snapshot_rows, "finishing native snapshots")
+            if args.use_existing_structure:
+                assert postgres("SELECT 'replica.items'::regclass::oid || ':' || 'replica.operator_note_idx'::regclass::oid") == installed
+                assert postgres("SELECT string_agg(indexname,',' ORDER BY indexname) FROM pg_indexes WHERE schemaname='replica' AND tablename='items'") == "items_pkey,operator_note_idx"
+                manifest["existingStructure"] = {"missingRejected": True, "incompatibleRejected": True,
+                                                "originalTableAndIndexPreserved": True, "sourceIndexNotCreated": True}
             before_gtid = mysql("SELECT @@GLOBAL.gtid_executed")
             mysql("""START TRANSACTION;
                 INSERT INTO sales.items(id,note,payload) VALUES (3,'before backup',JSON_OBJECT('n',3));
@@ -324,7 +420,7 @@ def main():
             passed("Closed the production engine and H2 cleanly, then took the matched LOCAL/pg_dump backup")
 
             postgres("UPDATE replica.items SET note='fixture damaged' WHERE id=1; "
-                     "UPDATE restore_meta.rm3_sink_job SET stream_seq=stream_seq+99")
+                     "UPDATE restore_meta.rm_sink_job SET stream_seq=stream_seq+99")
             assert target_cut() != native
             restore_target(database_backup, "restore_demo", clean=True)
             assert target_cut() == native and target_identity() == pg_identity
@@ -378,6 +474,11 @@ def main():
             manifest["restored"] = {"journal": after, "target": delivered, "offlineGtid": offline_gtid,
                                     "postgresIdentity": pg_identity}
             passed("Exact saved MySQL GTID resumes once with original snapshot, generation and PostgreSQL identity")
+            if args.use_existing_structure:
+                verify_existing_mysql()
+            if args.with_saved_mysql_tls:
+                assert mysql("SELECT @@GLOBAL.require_secure_transport") == "1"
+                passed("A stored MySQL TLS profile checkpoints and resumes binlog capture on a server requiring encryption")
             manifest["status"] = "PASS"
         finally:
             try:

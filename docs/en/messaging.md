@@ -211,7 +211,7 @@ This profile supports one skip between confirmed business transactions. A send a
 The one-host, three-broker TLS fixture also enables mutual TLS on Kafka's inter-broker and KRaft controller listeners. Each broker has its own certificate and private key. The internal listener refuses a client that trusts the cluster certificates but presents no client certificate. The external listeners use TLS with SCRAM. Reproduce with `tests/kafka-notice-writer-run.py --managed-notice-dispatch --internal-mtls`. [Verification](../verification/README.md#native-message-transaction-skip)
 
 ```sh
-python3 tests/kafka-cluster-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/kafka-cluster-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/kafka-cluster-proof
 ```
 
@@ -226,13 +226,47 @@ A broker confirmation advances the publication receipt. A consumer should stage 
 Run the isolated profile against a frozen release artifact with Python 3.11 or later and a local Temurin 21 JDK. The fixture uses plain AMQP with loopback host bindings. It checks broker process failures, retained source positions, publication receipts, original consumer bytes and manual ACK on three persistent RabbitMQ nodes. The default profile uses MySQL GTIDs. Add `--source POSTGRESQL` to check native WAL LSNs and the original logical slot. TLS, storage loss, performance and consumer business transactions require separate acceptance. [Native fixture](../../tests/rabbit-quorum-run.py)
 
 ```sh
-python3 tests/rabbit-quorum-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/rabbit-quorum-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/rabbit-quorum-proof
 ```
 
 Add `--inter-node-tls` to the command above to test three RabbitMQ 4.1.4 nodes with TLS for Erlang distribution. The fixture verifies mutual authentication, leader failure, the majority requirement, backlog recovery and lost-queue refusal. Its AMQP client path uses the isolated test network. [RabbitMQ TLS for clustering](https://www.rabbitmq.com/docs/4.1/clustering-ssl) · [Verification](../verification/README.md#oracle-column-recovery-rabbitmq-node-authentication-and-review-template)
 
 The 400-row recovery profile stages one additional PostgreSQL transaction while RabbitMQ has one live replica and verifies the same bytes after a majority returns. Pass `--source POSTGRESQL --inter-node-tls --recovery-load-rows 400 --limited-cpus 1` or set the quota to `2`. These local recovery measurements include broker restart and distinguish broker confirmation from durable consumer staging and ACK. [Measurements](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
+
+#### Read a RabbitMQ Stream source
+
+Use the V1 YAML source type `RABBITMQ_STREAM` with a pre-created stream on one RabbitMQ 4.3 broker. Enable the RabbitMQ Stream plugin and ensure the advertised Stream endpoint matches the host and port configured for the Worker. This profile uses a direct Stream connection on a private network and appends raw messages to PostgreSQL. [RabbitMQ Streams and offset tracking](https://www.rabbitmq.com/docs/streams)
+
+```yaml
+formatVersion: 1
+pipelineId: orders-inbox
+source:
+  type: RABBITMQ_STREAM
+  clusterId: orders-broker
+  username: intake
+  password: ${RM_RABBIT_STREAM_PASSWORD}
+  rabbitStream:
+    host: rabbit.internal
+    port: 5552
+    vhost: /
+    stream: orders
+    consumer: orders-intake
+databases: [rabbitmq]
+targets:
+  - id: inbox
+    product: POSTGRESQL
+    url: jdbc:postgresql://warehouse.internal:5432/inbox
+    username: writer
+    password: ${RM_INBOX_PASSWORD}
+    metadataSchema: sync_meta
+    syncMode: INCREMENTAL_ONLY
+    mappings: {rabbitmq: inbox}
+```
+
+The first run starts at the first available message. The Worker writes each message and its offset to the journal before storing the named offset on the broker. PostgreSQL receives the message bytes, stream name, offset and broker chunk time. Preserve both the journal and original stream storage when restarting. Set retention to keep the last durable message through outages. If the broker's offset runs ahead of the journal or the retained message is missing or different, the Worker refuses to continue. Restore the original log and journal together before resuming. TLS, superstreams and multi-broker failover have separate qualification requirements.
+
+The native fixture uses RabbitMQ 4.3.8, the 1.13.1 Stream client and PostgreSQL 17.12. It verifies the broker's named offset, resumption after broker and controller restart, and refusal of a replacement stream that lacks the retained message. [Native test](../../tests/rabbit-stream-source-native.py)
 
 #### RabbitMQ receipt stream
 
@@ -244,7 +278,68 @@ After confirmed business publication, Rivomesh retains the terminal event digest
 
 The receipt stream is part of a new task's publication identity. Existing ordinary tasks can continue to use consumer evidence or move to a separately reviewed baseline. With three replicas, configure AMQP endpoints on the stream's replica nodes and give the management origin access to the same cluster through broker failover. An election or an unavailable local replica pauses publishing with retryable `RABBIT_RECEIPT_STREAM_UNAVAILABLE`. Publication resumes after the original receipt can be read. Reproduce with `--source POSTGRESQL --inter-node-tls --receipt-stream`. [RabbitMQ stream replicas](https://www.rabbitmq.com/docs/4.1/streams) · [Local cluster acceptance](../verification/README.md#lg-04-local-message-cluster-acceptance)
 
+#### Review a prepared RabbitMQ origin
+
+The standalone review checks one prepared incremental target on a single broker. It reads the candidate file and broker settings, then verifies the native start marker at offset 0 while holding the only AMQP connection allowed during preparation. RabbitMQ offline target addition requires a separate activation protocol before business publication.
+
+Use an incremental-only RabbitMQ target with one direct AMQP endpoint, one replica, `messaging.rabbitReceiptStream: true` and the management API address. Generate a unique 64-character lowercase hexadecimal nonce. Use the stopped original task's journal generation to derive the vhost, receipt-stream name and exact marker for the installer.
+
+```bash
+java -jar rivomesh.jar review-rabbit-offline-origin candidate.yml rabbit JOURNAL_GENERATION ORIGIN_NONCE --describe
+```
+
+The broker operator creates the returned vhost with a connection limit of one, revokes the implicit AMQP grant assigned to its creator and assigns `^amq\.default$` write access only to the publisher. Other vhost accounts may read with `^$` for both configure and write. Start with the built-in authentication backend on the broker and close any prior vhost sessions before review. Use an administrator account separate from the publisher for the permission inventory. Load its credentials through `RIVOMESH_RABBIT_REVIEW_USERNAME` and `RIVOMESH_RABBIT_REVIEW_PASSWORD`. [RabbitMQ permissions](https://www.rabbitmq.com/docs/4.1/access-control) · [Management API](https://www.rabbitmq.com/docs/4.1/http-api-reference)
+
+Create only the stream returned by `--describe`. Use `x-queue-type=stream`, one initial member, `x-max-length-bytes=16777216`, `x-stream-max-segment-size-bytes=1048576` and `x-rivomesh-offline-nonce=ORIGIN_NONCE`. Publish the returned body verbatim as one persistent message with the returned AMQP message ID. Wait for publisher confirmation and close the installer connection before review. Point the candidate AMQP URL at the returned vhost. [RabbitMQ publication confirms](https://www.rabbitmq.com/docs/4.1/confirms)
+
+```bash
+java -jar rivomesh.jar review-rabbit-offline-origin candidate.yml rabbit JOURNAL_GENERATION ORIGIN_NONCE
+```
+
+`MARKER_OBSERVED` reports the retained offset-zero marker. `RABBIT_OFFLINE_ORIGIN_HEAD_UNVERIFIED` records the remaining check. AMQP can show a later retained record but cannot prove the committed head from the first record in its last chunk. The review also refuses unexpected broker topology, additional writers or additional queues. A second AMQP connection is unavailable while the preparation limit is active. [Native fixture](../../tests/rabbit-offline-vhost-native.py)
+
+On the broker, inspect the writer's `offset`, `committed_offset` and `first_offset` with `rabbitmq-streams stream_status --vhost VHOST RECEIPT_STREAM`. For a fresh marker all three positions are zero. Keep this broker-side result with the provisioning record. [RabbitMQ stream status command](https://www.rabbitmq.com/docs/man/rabbitmq-streams.8)
+
+In RabbitMQ 4.1.4, a native test publishes two records in one chunk. AMQP `last` returns offsets 0 and 1. The Stream Java client's `committedChunkId()` returns 0, and the broker-local `stream_status` reports `offset=1` and `committed_offset=0`. Use all three broker counters to establish the fresh origin while holding the sole writer connection. The Stream Java client documents per-message `committedOffset()` for RabbitMQ 4.3 and later. [Native fixture](../../tests/rabbit-offline-vhost-native.py) · [StreamStats API](https://rabbitmq.github.io/rabbitmq-stream-java-client/stable/api/com/rabbitmq/stream/StreamStats.html)
+
+The operator activation test correlates a fresh AMQP challenge with the broker's live connection inventory. While the writer holds the vhost's only connection, it collects the zero-position observation on the broker. A separate operator then raises the vhost limit to admit a read-only consumer and keeps the writer account's limit at one. The consumer receives a business message and its publish and delete requests are refused. Run the extended fixture with `--stream-classpath` pointing to RabbitMQ Stream Java client 1.13.1 and its runtime dependencies. [Native fixture](../../tests/rabbit-offline-vhost-native.py)
+
 The publisher re-reads the exact retained offset and digest before the first send on reconnect and before a new transaction or snapshot begins. A missing or empty replacement stream pauses with `RABBIT_PRECEDING_RECEIPT_LOST` and preserves the previous acknowledgement. This profile requires budgeting for the retained receipt and the additional read. [Native checks](../verification/README.md#rabbitmq-preceding-receipt-loss)
+
+#### Append a prepared RabbitMQ 4.3.8 target
+
+Use this standalone command from the RabbitMQ broker host. The original task must be a stopped, drained MySQL pipeline with its PostgreSQL journal and all existing full-and-incremental targets colocated in the same PostgreSQL database. The candidate preserves the original configuration and adds one incremental-only RabbitMQ target. Use RabbitMQ 4.3.8 with a single broker, internal authentication, the management and Stream plugins, and literal loopback AMQP and management addresses. Keep broker configuration, permissions and policies fixed during the operation. The operator must control the local broker tools and keep existing workers and other administrators out of this maintenance window.
+
+1. Set `messaging.rabbitReceiptStream: true`, `messaging.rabbitOfflineOrigin: ORIGIN_NONCE`, `messaging.autoCreate: false` and `messaging.queueType: classic` on the new target. Use one replica and the dedicated vhost returned by `review-rabbit-offline-origin ... --describe`. Install the exact persistent offset-zero marker as in the previous section. With the installation connection closed, verify the broker restarts and still reports the same marker and all three zero offsets. A broker that lost the stream after provisioning must be reconciled before applying this change.
+2. In the same vhost, preprovision the mapped `namespace.__schema`, `namespace.__transactions` and table queues. Business queues must be durable, empty and use `x-queue-type=classic`, `x-overflow=reject-publish` and `x-rivomesh-offline-nonce=ORIGIN_NONCE`. RivoMesh uses `namespace.table` for simple table names and `namespace._rm_` plus the SHA-256 of the source table identity for names that require encoding. Keep the vhost free of other queues, policies and broker integrations.
+3. Limit the vhost and publisher account to one connection each. Give only the publisher write access to `^amq\.default$`, set its configure permission to `^$` and give it read access to the prepared queues and receipt stream. The publisher needs the `management` tag for scoped queue metadata. Give any other vhost account `^$` for both configure and write, and close its connections. Set the separate operator's management credentials through `RIVOMESH_RABBIT_REVIEW_USERNAME` and `RIVOMESH_RABBIT_REVIEW_PASSWORD` only for the following command.
+
+```bash
+java -jar rivomesh.jar add-prepared-rabbit-target original.yml candidate.yml \
+  --broker-tools /absolute/path/to/rabbitmq/sbin --confirm-offline
+```
+
+The command verifies the live publisher connection, current connection caps and ACL, and the physical stream's first, last and committed offsets again before PostgreSQL commits the new subscription and native receipt. If the result is uncertain, rerun with the same two files. `TARGET_ADDITION_ALREADY_APPLIED` confirms the journal already has the matching cursor. Once applied, start the candidate task and keep the original configuration file for reconciliation. The running task uses the ordinary publisher credentials. To allow consumers, raise the vhost limit while retaining the publisher's one-connection limit and grant consumer access only to its business queues. Publication recovers from the original cut and uses stable event IDs on retries.
+
+This command covers the standalone, broker-host-local profile. [RabbitMQ 4.3 CLI](https://www.rabbitmq.com/docs/4.3/man/rabbitmqctl.8) · [Native fixture](../../tests/rabbit-offline-vhost-native.py)
+
+#### Append a prepared RabbitMQ target from a Ratis console
+
+Use the same RabbitMQ 4.3.8 preparation and PostgreSQL colocation rules. The stopped task's current Ratis executor must run on the broker host and retain its controller data directory. Set `messaging.rabbitOfflineOwnerNode` to that executor's node ID in the added target. Keep the AMQP and management endpoints on literal loopback addresses. The task remains tied to this executor because those addresses identify services on that host.
+
+The owner's deployment environment must provide `RIVOMESH_RABBIT_OFFLINE_BROKER_TOOLS` as the absolute, operator-controlled directory containing `rabbitmqctl` and `rabbitmq-streams`. Also provide the separate management audit credentials using `RIVOMESH_RABBIT_REVIEW_USERNAME` and `RIVOMESH_RABBIT_REVIEW_PASSWORD` and configure local broker CLI authority for that controller. The configuration document contains no executable path or audit credentials. The Worker receives its ordinary publisher credentials through the existing task secret mechanism.
+
+From any Ratis console, open the stopped task configuration, add the prepared target and validate. `TARGET_ADDITION_RABBIT_ORIGIN_VERIFIED` confirms that the owner read the original source cut and native RabbitMQ origin. Use the console's append action while the dedicated vhost is still isolated. Ratis reserves the whole virtual host, including alternate endpoints for that name. The owner rechecks the reservation, its lease and the live broker proof before PostgreSQL commits. After a retryable precommit interruption, restore the original broker and leave the command in place for retry. If PostgreSQL already committed before the owner restarted, the original owner directory can reconcile the command from the saved receipt even while the broker is offline. Start the task once the candidate configuration has appeared and the original broker volume is available.
+
+Keep the original broker data and executor directory when recovering from an outage. [Three-service Ratis fixture](../../tests/rabbit-offline-vhost-native.py)
+
+#### Prepare a target on three RabbitMQ 4.3.8 brokers
+
+Use exactly three members with the internal authentication backend and the usual AMQP, Stream, HTTP management and clustering listeners. The local owner tools must be able to address each member by its native node name with `-n`. Keep the normal prepared target settings and Classic business queues. Set `x-initial-cluster-size=3` when provisioning the receipt Stream, and wait for all three members to commit the original offset-zero marker. The task's `messaging.replicas: 1` describes the business queues.
+
+Before validation, set both `configure` and `write` to `^$` for every user in the vhost, including the future Worker publisher. Retain that publisher's scoped read permission and keep the one-connection limits. Close all existing AMQP and Stream sessions in this vhost on every broker. Stop vhost integrations and leave the topology and permissions fixed until Ratis publishes the accepted result. The controller holds a uniquely named read connection while it checks each broker's membership, permissions, live sessions and stream head. Registration waits if a member is absent or the brokers disagree on the stream leader, epoch or replicated offsets. [RabbitMQ access control](https://www.rabbitmq.com/docs/access-control) · [RabbitMQ 4.3 network partitions](https://www.rabbitmq.com/docs/4.3/partitions) · [Stream management commands](https://www.rabbitmq.com/docs/4.3/man/rabbitmq-streams.8)
+
+After the accepted command and candidate configuration are visible, recover all original queue volumes. Restore `^amq\.default$` write access only for the Worker publisher and then start replication. Keep other accounts read-only. Stream leadership can move while a broker is down. A Classic business queue becomes usable when its owning broker and volume return. The native fixture starts three RabbitMQ brokers and three Ratis controllers on one host and checks receipt recovery and Classic queue delivery separately. [Native fixture `--ratis --rabbit-cluster`](../../tests/rabbit-offline-vhost-native.py)
 
 ### NATS JetStream
 
@@ -278,12 +373,12 @@ Stage the raw event and its stream entry ID before `XACK`. If the consumer must 
 
 The [Redis native fixture](../../tests/redis-promotion-run.py) uses Redis 7.4.2, Temurin 21 and source events seeded into the packaged JDBC journal. It exercises operator-driven promotion, loss and restoration of a replica fsync, immutable retry bytes, consumer acknowledgements and pending-entry recovery, and a cold restart on the promoted primary's original AOF volume. The same fixture with `--replication-tls` uses a private CA, a distinct certificate per Redis member and a publisher certificate. Set `port 0`, `tls-port 6379`, `tls-auth-clients yes` and `tls-replication yes` on each server. The Worker uses `rediss` with its JVM trust store and client key store. Both candidate primaries present a certificate for the stable endpoint. The native run verifies authenticated replication, rejects plaintext and clients without certificates, and preserves AOF receipts and consumer group state through promotion and restart. Sentinel, Redis Cluster, separate host failure domains and loss of all acknowledged stores remain separate acceptance scopes. [Redis TLS configuration](https://redis.io/docs/latest/management/security/encryption/)
 
-A separate Redis 8.0.2 native fixture used Temurin 21, a private CA, hostname verification, a restricted ACL username and password, and DB 2. Untrusted CA, a hostname absent from the certificate and invalid credentials create no keys. An AOF cold restart preserves the original native IDs and snapshot. The publisher resumes to ACK 2. Run `python3 tests/redis-tls-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java-home "$JAVA_HOME" --output target/redis-tls-proof` with local Redis 7.2 or newer and OpenSSL. [TLS acceptance record](../verification/baseline.json)
+A separate Redis 8.0.2 native fixture used Temurin 21, a private CA, hostname verification, a restricted ACL username and password, and DB 2. Untrusted CA, a hostname absent from the certificate and invalid credentials create no keys. An AOF cold restart preserves the original native IDs and snapshot. The publisher resumes to ACK 2. Run `python3 tests/redis-tls-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java-home "$JAVA_HOME" --output target/redis-tls-proof` with local Redis 7.2 or newer and OpenSSL. [TLS acceptance record](../verification/baseline.json)
 
 The six-check native run kept the publication receipt at sequence 1 until the second fsync returned, then delivered the original transaction at sequence 2. It retained 11 stream entries with 10 unique event IDs. The repeated event had identical bytes. Four earlier consumer acknowledgements stayed effective, and the recovered consumer claimed the three pending IDs. After the promoted primary restarted, its original stream IDs, group cursor and empty pending list were intact.
 
 ```sh
-python3 tests/redis-promotion-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/redis-promotion-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/redis-promotion-proof
 ```
 
@@ -292,6 +387,8 @@ python3 tests/redis-promotion-run.py --artifact sync-app/target/rivomesh-app-0.1
 Pulsar uses a dedicated **persistent, non-partitioned topic** for all mapped namespaces. Configure `url: pulsar://host:6650`, `messaging.adminUrl: http://host:8080`, `cluster`, and `topic: persistent://tenant/namespace/topic`. The tenant/namespace must already exist and belong to exactly the configured cluster; geo-replication needs a separate plan. The first profile uses one service endpoint with native broker discovery; extra `endpoints` and username/password authentication are rejected. Token authentication uses `messaging.token`. TLS requires both `pulsar+ssl://` and HTTPS admin access with hostname verification. A single-broker TLS and Token profile verifies the configured CA, hostname, credentials and history after broker restart. The transport also has a two-broker and three-bookie recovery profile. Configure a reachable service and admin endpoint for the surviving cluster, and allow the Worker to reach all broker addresses advertised by discovery.
 
 For a private CA, mount the PEM bundle on the Worker and on any Agent that runs Check. Use its absolute path in `messaging.tlsTrustCertsFilePath`. The transport uses that CA for both broker traffic and HTTPS administration. Broker names advertised by the service must appear in their certificate SANs. The Token needs the cluster, namespace and topic permissions required by the configured provisioning policy. [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [Pulsar Token authentication](https://pulsar.apache.org/docs/4.0.x/security-token-admin/)
+
+If the deployment uses a named advertised listener for binary traffic, enter its name under **Connections → Pulsar → Use as a destination**. The connection API stores this setting in `roles.SINK.listenerName`. The task uses the saved value when it binds to that revision. Clear the field and rebind to use the default discovery behavior. Tasks with manually configured endpoints use `messaging.listenerName`. Configure the admin URL separately. [Pulsar advertised listeners](https://pulsar.apache.org/docs/4.0.x/concepts-multiple-advertised-listeners/)
 
 ```yaml
 url: pulsar+ssl://pulsar.example:6651
@@ -454,9 +551,21 @@ After a successful publication batch, the journal saves a generation-bound nativ
 
 These checks protect the saved confirmed record; they are not an arbitrary-history checksum or consumer business checkpoint. Keep the ownership/retention/storage requirements, consumer count/order verification and archival plan. Do not delete the transport receipt or force a lower offset to bypass failure. A validated recovery/rebuild plan is required when confirmed history has been lost. Receipt rows and other metadata require physical storage headroom beyond the logical event quota.
 
-`target/v3-native-progress-external.log` passed 47 executions, including the native receipt persistence/CAS/lease/reopen contract against actual MySQL, PostgreSQL and openGauss journal storage, plus SQL fan-out and HTTP controls. `target/ui-native-progress.log` passed 16 DOM tests.
-
 ## Artemis Core retained-queue profile
+
+### Read an Artemis CORE queue
+
+In the web console, enable the **Source** capability on an ActiveMQ Artemis
+connection and configure the direct CORE endpoint, Broker name and source
+login. Test the connection, select its saved revision in a task, and enter the
+queue and optional message-size limit. Export keeps the role reference and
+queue settings together.
+
+Use V1 YAML with `source.type: ACTIVEMQ_ARTEMIS`, `databases: [artemis]` and one or more PostgreSQL targets in `INCREMENTAL_ONLY` mode. Configure `source.artemis.url` as `artemis://host:61616`, set `source.artemis.queue` to a pre-created queue, and supply `source.username` and `source.password` through the protected configuration. Map `artemis` to a schema in each target. The destination contains an append-only `messages` table with the source, queue identity, native message ID and bytes.
+
+Provision a durable, destructive, exclusive ANYCAST queue with a single consumer and an address matching its name. Use synchronous broker persistence, unlimited delivery attempts and no expiration or automatic deletion. A single ordered producer should publish durable CORE Bytes messages at normal priority. The source checks the broker node and native queue ID. It commits the broker acknowledgement after the journal records the message and refuses a new physical queue or a lower native message ID. Retain the original broker and journal data directories for recovery. This profile uses a direct connection on a private network. Qualify TLS and alternate HA setup separately.
+
+The native fixture uses Artemis 2.57.0, CORE client 2.19.1 and PostgreSQL 17.12. It verifies transactional acknowledgement with PostgreSQL offline, delivery after the original broker and controller restart, and refusal of a recreated queue without changing the delivered rows. [Native test](../../tests/artemis-ingress-native.py)
 
 `ACTIVEMQ_ARTEMIS` is a separate product from ActiveMQ Classic. Configure `artemis://host:61616`, username/password, explicit database mappings and `messaging.stream` as a 1–48-character queue prefix (letter first, then letters/digits/underscore/hyphen). `messaging.broker` optionally checks the broker name. The first profile accepts one entrance, `replicas: 1` and no token/extra endpoints. The physical queue is `<prefix>.<64-hex pipeline/subscription/generation binding>`; the UI exposes it after generation initialization.
 
@@ -496,6 +605,6 @@ After a full build, a focused fault rerun can reuse the accepted release and com
 RIVOMESH_TEST_PREBUILT=1 bash tests/messaging-run.sh
 ```
 
-The checker refuses changed Java sources, stale tests/assets or an invalid release, and verifies the pinned Java-8-compatible JUnit console checksum. This runs **one pipeline case**, not the full 54-execution Maven suite. Default invocation still builds and runs the wider suite. Failed runs retain full Pulsar logs and bounded other-broker logs under `target/broker-tests/<project>/`; cleanup affects only that test project. Optional `RIVOMESH_TEST_JAVA_OPTIONS` supplies JVM diagnostic flags to the isolated test and worker processes, for example `-Xlog:gc` on Temurin 21. It is a test setting, not a production sizing recommendation.
+The checker verifies the packaged runtime, the compiled inputs, and the pinned JUnit console checksum. This option runs one pipeline case. The default invocation builds and runs the wider suite. Failed runs retain full Pulsar logs and bounded logs for other brokers under `target/broker-tests/<project>/`. Cleanup affects only that test project. `RIVOMESH_TEST_JAVA_OPTIONS` optionally adds diagnostics such as `-Xlog:gc` to the isolated test and Worker on Temurin 21.
 
 Archived focused acceptance `target/messaging-pulsar-gc-diagnostics.log`: **one real pipeline case passed, zero failed/skipped**, on the actual Java 8 release JAR (256 MiB worker heap). PostgreSQL plus Kafka/RabbitMQ/NATS/Redis/Pulsar/RocketMQ/Artemis complete snapshot/CDC, worker kill and three all-message-broker stop/start rounds; SQL continues during broker outage, retry diagnostics persist and clear automatically after catch-up. Finally deleting Artemis's initialized queue pauses only that target while all other subscriptions catch up. Native receipts restore through restart. This took about 590 seconds on the busy shared host, with Java 8 GC diagnostics enabled; no heap/deadline increase was used. It is one focused case, not a fresh pass of the entire 54-execution Maven suite, nor a general capacity/recovery-time promise.

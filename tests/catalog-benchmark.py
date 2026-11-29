@@ -78,17 +78,17 @@ def run_profile(args, directory, report):
         raise RuntimeError(label)
 
     def finished_snapshots():
-        if postgres("SELECT to_regclass('catalog_checkpoints.rm3_sink_table');") == "":
+        if postgres("SELECT to_regclass('catalog_checkpoints.rm_sink_table');") == "":
             return None
-        return postgres("SELECT count(*) FROM catalog_checkpoints.rm3_sink_table "
+        return postgres("SELECT count(*) FROM catalog_checkpoints.rm_sink_table "
                         "WHERE pipeline_id='catalog' AND snapshot_state='COMPLETE' AND row_count=2;") == str(args.schemas)
 
     def snapshot_ids():
-        return postgres("SELECT table_id,snapshot_id FROM catalog_checkpoints.rm3_sink_table "
+        return postgres("SELECT table_id,snapshot_id FROM catalog_checkpoints.rm_sink_table "
                         "WHERE pipeline_id='catalog' ORDER BY table_id;")
 
     def change_sequence():
-        return int(postgres("SELECT stream_seq FROM catalog_checkpoints.rm3_sink_job WHERE pipeline_id='catalog';"))
+        return int(postgres("SELECT stream_seq FROM catalog_checkpoints.rm_sink_job WHERE pipeline_id='catalog';"))
 
     def binlog_position():
         coordinates = mysql("SHOW BINARY LOG STATUS;").split("\t")
@@ -124,7 +124,7 @@ def run_profile(args, directory, report):
                 "'epoch',j.epoch,'generation',j.generation,'state',j.run_state,"
                 "'pending',j.pending_bytes,'snapshots',j.snapshot_bytes,'identity',j.identity_bytes,"
                 "'acknowledged',s.acknowledged) "
-                "FROM catalog_journal.rm3_job j JOIN catalog_journal.rm3_subscription s "
+                "FROM catalog_journal.rm_job j JOIN catalog_journal.rm_subscription s "
                 "ON j.pipeline_id=s.pipeline_id WHERE j.pipeline_id='catalog' AND s.subscription_id='postgres';",
                 "logstore"))
             logical = point["pending"] + point["snapshots"] + point["identity"]

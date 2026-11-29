@@ -54,7 +54,7 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: -Djava.util.logging.config.file=/project/tests/logging.properties
       RIVOMESH_VALIDATION_WAIT_SECONDS: ${RIVOMESH_VALIDATION_WAIT_SECONDS:-90}
-      RIVOMESH_TEST_ARTIFACT: ${RIVOMESH_TEST_ARTIFACT:-sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
+      RIVOMESH_TEST_ARTIFACT: ${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
       RIVOMESH_MANAGED_ONLY: ${RIVOMESH_MANAGED_ONLY:-false}
       RIVOMESH_VALIDATION_DIR: ${RIVOMESH_VALIDATION_DIR:-/project/target/validation-manual}
       RIVOMESH_VALIDATION_JOURNAL: ${RIVOMESH_VALIDATION_JOURNAL:-LOCAL}

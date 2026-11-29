@@ -9,7 +9,7 @@ Use Eclipse Temurin 21 LTS and Maven from the repository root.
 ```sh
 mvn -B -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
+java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 ```
 
 The local console listens on `http://127.0.0.1:8080`. Use the deployment guide for the Controller and Agent roles and production configuration. [Deployment guide](console-and-deployment.md)
@@ -18,7 +18,9 @@ The local console listens on `http://127.0.0.1:8080`. Use the deployment guide f
 
 | Directory | Responsibility |
 | --- | --- |
-| [sync-app/](../../sync-app/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
+| [connector-api/](../../connector-api/) | The source, destination and journal interfaces, shared payloads and protocol tests. Product modules can depend on this artifact without pulling in the executable application or its native drivers. |
+| [runtime/](../../runtime/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
+| [connectors/postgresql/](../../connectors/postgresql/) | PostgreSQL WAL capture, snapshots, native values and destination receipt rules. |
 | [connectors/jdbc/](../../connectors/jdbc/) | GaussDB and GBase 8c JDBC wrapper modules and their vendor packaging rules. |
 | [connectors/transports/](../../connectors/transports/) | Isolated Artemis, ActiveMQ Classic, Hive, Kafka notice, Pulsar and RocketMQ client modules. |
 | [config/](../../config/) | Example task and runtime configuration. |
@@ -35,13 +37,16 @@ Operators use the CLI, versioned YAML task configuration and the Console HTTP AP
 
 | Change | Code entry point |
 | --- | --- |
-| Capture a source protocol | [SourceAdapter](../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java), [PipelineSources](../../sync-app/src/main/java/io/github/rivomesh/PipelineSources.java), [SourcePosition](../../sync-app/src/main/java/io/github/rivomesh/api/SourcePosition.java) |
-| Persist and dispatch a committed transaction | [SourceTransaction](../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceTransaction.java), [Journal](../../sync-app/src/main/java/io/github/rivomesh/cdc/Journal.java), [FanoutDispatcher](../../sync-app/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
-| Write to a destination | [SinkAdapter](../../sync-app/src/main/java/io/github/rivomesh/cdc/SinkAdapter.java), [PipelineSinks](../../sync-app/src/main/java/io/github/rivomesh/PipelineSinks.java) |
-| Configure and expose adapters | [PipelineConfig](../../sync-app/src/main/java/io/github/rivomesh/PipelineConfig.java), [AdapterCatalog](../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
-| Change the CLI or management UI | [Main](../../sync-app/src/main/java/io/github/rivomesh/Main.java), [TaskControlPlane](../../sync-app/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java), [console assets](../../sync-app/src/main/resources/console/) |
+| Capture a source protocol | [SourceAdapter](../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java), [PipelineSources](../../runtime/src/main/java/io/github/rivomesh/PipelineSources.java), [SourcePosition](../../connector-api/src/main/java/io/github/rivomesh/api/SourcePosition.java) |
+| Persist and dispatch a committed transaction | [SourceTransaction](../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceTransaction.java), [Journal](../../connector-api/src/main/java/io/github/rivomesh/cdc/Journal.java), [FanoutDispatcher](../../runtime/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
+| Write to a destination | [SinkAdapter](../../connector-api/src/main/java/io/github/rivomesh/cdc/SinkAdapter.java), [PipelineSinks](../../runtime/src/main/java/io/github/rivomesh/PipelineSinks.java) |
+| Share mapping decisions between preview and execution | [ConversionPlan](../../connector-api/src/main/java/io/github/rivomesh/api/ConversionPlan.java), [TargetConversion](../../runtime/src/main/java/io/github/rivomesh/cdc/TargetConversion.java) |
+| Configure and expose adapters | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java), [AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
+| Change the CLI or management UI | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java), [TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java), [console assets](../../runtime/src/main/resources/console/) |
 
 Use the common replication contracts for snapshots, rows, checkpoints and acknowledgements. Place a client in a separate Maven module when it needs its own dependency isolation or packaging. Check both the core behavior and the relevant native source or destination profile. [Test guide](../../tests/README.md) · [Contributor guide](../../CONTRIBUTING.md)
+
+Run the connector API tests with `mvn -B -pl connector-api -am test`. Runtime capability records identify an adapter by product and role. The HTTP catalog reports the SPI version and the role-specific position or checkpoint contract version. Its `nativeProfiles` summary lists the evidenced server versions, topologies and modes. Instance credentials, native identity, permissions and prerequisites are checked when a task uses the connection. [Protocol design](../sdd/006-connector-architecture-and-console/design.en.md)
 
 ## Apache preparation
 

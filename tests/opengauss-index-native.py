@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the v3 index review on openGauss or isolated Huawei GaussDB Developer Edition."""
+"""Verify the index review on openGauss or isolated Huawei GaussDB Developer Edition."""
 
 import argparse
 from contextlib import ExitStack
@@ -135,8 +135,8 @@ def pipeline_configuration(source_port, target_ports, database, schema):
     }
 
 
-def catalog_rows(gauss):
-    result = gauss("""
+def catalog_rows(gauss, prefix):
+    result = gauss(f"""
         SELECT ns.nspname, tbl.relname, idx.relname, idx.oid, am.amname,
             CASE WHEN i.indisprimary THEN 'Y' ELSE 'N' END,
             CASE WHEN i.indisunique THEN 'Y' ELSE 'N' END,
@@ -150,7 +150,7 @@ def catalog_rows(gauss):
         JOIN pg_catalog.pg_class idx ON idx.oid=i.indexrelid
         JOIN pg_catalog.pg_am am ON am.oid=idx.relam
         WHERE (ns.nspname='replica' AND tbl.relname='customers')
-           OR (ns.nspname='replica_meta' AND tbl.relname IN ('rm3_sink_job','rm3_sink_table'))
+           OR (ns.nspname='replica_meta' AND tbl.relname IN ('{prefix}job','{prefix}table'))
         ORDER BY ns.nspname,tbl.relname,idx.relname;
     """)
     indexes = []
@@ -172,10 +172,16 @@ def main():
     parser.add_argument('--gauss-version', help='Required server version substring')
     parser.add_argument('--huawei-developer', action='store_true',
                         help='Use the Huawei developer binary in a local image accepting /run/secrets/db-password and /data')
+    parser.add_argument('--table-route', action='store_true', help='Verify a renamed table and default route on Huawei Developer B')
     parser.add_argument('--relay-image', default='python:3.13-slim')
     parser.add_argument('--output', type=Path, required=True)
     options = parser.parse_args()
+    if options.table_route and not options.huawei_developer:
+        parser.error('--table-route requires --huawei-developer')
+    if os.sep in options.java:
+        options.java = str(Path(options.java).resolve(strict=True))
     options.gauss_version = options.gauss_version or ('507.0.T1' if options.huawei_developer else '7.0.0-RC3')
+    prefix = 'rm3_sink_' if options.huawei_developer else 'rm_sink_'
     artifact, output = options.artifact.resolve(), options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, RM_INDEX_SOURCE_PASSWORD='Ri9!' + secrets.token_hex(20),
@@ -203,7 +209,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rivomesh-opengauss-index-') as directory:
         directory = Path(directory)
         profile = directory / 'compose.json'
-        source_port, target_port, *relay_ports = loopback_ports(4 if options.huawei_developer else 2)
+        source_port, target_port, *relay_ports = loopback_ports(4 if options.huawei_developer and not options.table_route else 2)
         jdbc_ports = relay_ports or [target_port]
         document = {'services': compose_services(options,source_port,target_port,directory)}
         if options.huawei_developer:
@@ -247,14 +253,14 @@ def main():
             return result.stdout.strip().splitlines() if result.returncode == 0 else None
 
         def snapshot():
-            result = gauss("""SELECT snapshot_id,snapshot_state,next_part,row_count,last_part_hash
-                              FROM replica_meta.rm3_sink_table;""", checked=False)
+            result = gauss(f"""SELECT snapshot_id,snapshot_state,next_part,row_count,last_part_hash
+                              FROM replica_meta.{prefix}table;""", checked=False)
             rows = result.stdout.strip().split('|')
             return rows if result.returncode == 0 and len(rows) == 5 and rows[1] == 'COMPLETE' else None
 
         def receipt():
-            line = gauss("""SELECT epoch,stream_seq,transaction_id,transaction_hash
-                             FROM replica_meta.rm3_sink_job;""").stdout.strip()
+            line = gauss(f"""SELECT epoch,stream_seq,transaction_id,transaction_hash
+                             FROM replica_meta.{prefix}job;""").stdout.strip()
             epoch, sequence, tx, digest = line.split('|')
             return {'epoch': int(epoch), 'sequence': int(sequence), 'transaction': tx, 'digest': digest}
 
@@ -275,6 +281,92 @@ def main():
             except subprocess.TimeoutExpired:
                 worker.kill()
                 worker.wait(timeout=6)
+
+        def verify_table_route():
+            nonlocal worker
+            mysql('''CREATE DATABASE route_source;
+                CREATE TABLE route_source.orders(id INT PRIMARY KEY, email VARCHAR(64) UNIQUE);
+                CREATE TABLE route_source.fallback(id INT PRIMARY KEY, note VARCHAR(30));
+                INSERT INTO route_source.orders VALUES(1,'first@example.test');
+                INSERT INTO route_source.fallback VALUES(1,'initial');''')
+            config = pipeline_configuration(source_port, jdbc_ports, 'route_source', 'route_default')
+            config['source']['expectedVersion'] = report['versions']['source']
+            config['targets'][0]['tableRoutes'] = [{
+                'sourceDatabase': 'route_source', 'sourceTable': 'orders',
+                'targetNamespace': 'route_archive', 'targetTable': 'order_ledger',
+            }]
+            task = directory / 'route.json'
+            task.write_text(json.dumps(config))
+            task.chmod(0o600)
+            review = json.loads(execute(*program, 'check', str(task), env=environment, cwd=directory,
+                                        timeout=40).stdout)['gaussIndexReview']
+            assert review['state'] == 'REVIEWED' and review['tableMappings'] == 2, review
+            email = next(item for item in review['entries'] if item['sourceIndex'] == 'email')
+            assert email['action'] == 'DOWNGRADE_UNIQUE' and email['targetUnique'] is False, email
+
+            def state():
+                data = gauss('''SELECT string_agg(id || ':' || email,',' ORDER BY id) FROM route_archive.order_ledger;
+                    SELECT string_agg(id || ':' || note,',' ORDER BY id) FROM route_default.fallback;
+                    SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                        WHERE n.nspname='route_default' AND c.relname='orders') THEN 'unexpected' ELSE 'unwritten' END;
+                    SELECT generation || '|' || stream_seq || '|' || coalesce(transaction_hash,'')
+                        FROM route_default_meta.rm_sink_job;
+                    SELECT table_id || '|' || snapshot_id || '|' || snapshot_state || '|' || row_count
+                        FROM route_default_meta.rm_sink_table ORDER BY table_id;
+                    SELECT n.nspname || '.' || t.relname || '|' || t.oid || '|' || i.indexrelid || '|'
+                        || CASE WHEN i.indisprimary THEN 't' ELSE 'f' END || '|'
+                        || CASE WHEN i.indisunique THEN 't' ELSE 'f' END || '|'
+                        || CASE WHEN i.indisvalid THEN 't' ELSE 'f' END
+                      FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class t ON t.oid=i.indrelid
+                      JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace
+                     WHERE (n.nspname='route_archive' AND t.relname='order_ledger')
+                        OR (n.nspname='route_default' AND t.relname='fallback') ORDER BY 1;''', checked=False)
+                if data.returncode:
+                    if not re.search(r'does not exist', data.stderr, re.I):
+                        raise AssertionError(data.stderr.strip())
+                    return None
+                lines = data.stdout.strip().splitlines()
+                report['lastObservedRouteProbe'] = lines
+                if len(lines) != 9 or any('|COMPLETE|1' not in entry for entry in lines[4:6]):
+                    return None
+                generation, sequence, digest = lines[3].split('|')
+                return {'rows': lines[:2], 'defaultOriginal': lines[2], 'generation': generation,
+                        'sequence': int(sequence), 'digest': digest, 'snapshots': lines[4:6], 'indexIds': lines[6:]}
+
+            def at(rows, cut):
+                actual = state()
+                return actual if actual and actual['rows'] == rows and actual['sequence'] == cut else None
+
+            worker = start_worker(task, 'route-worker-initial.log')
+            initial = required(lambda: at(['1:first@example.test', '1:initial'], 0), 'Snapshot on explicit and fallback routes', 60)
+            assert initial['defaultOriginal'] == 'unwritten', initial
+            order_indexes = [index for index in initial['indexIds'] if index.startswith('route_archive.order_ledger|')]
+            assert [index.split('|')[-3:] for index in order_indexes].count(['f','f','t']) == 1, order_indexes
+            assert [index.split('|')[-3:] for index in order_indexes].count(['t','t','t']) == 1, order_indexes
+            observed('Explicit cross-schema rename and default route snapshot preserve the key and ordinary email index')
+
+            mysql("START TRANSACTION; UPDATE route_source.orders SET email='second@example.test' WHERE id=1; "
+                  "UPDATE route_source.fallback SET note='mixed' WHERE id=1; COMMIT;")
+            first = required(lambda: at(['1:second@example.test', '1:mixed'], 1), 'Mixed native CDC receipt', 50)
+            assert first['snapshots'] == initial['snapshots'] and first['indexIds'] == initial['indexIds'], first
+            observed('One MySQL transaction writes both physical routes and advances the native receipt once')
+
+            stop_worker(abrupt=True)
+            compose('stop', '-t', '12', 'target')
+            mysql("START TRANSACTION; INSERT INTO route_source.orders VALUES(2,'outage@example.test'); "
+                  "INSERT INTO route_source.fallback VALUES(2,'outage'); COMMIT;")
+            compose('up', '-d', '--no-recreate', '--wait', '--wait-timeout', '90', 'target', timeout=110)
+            assert compose('ps', '-q', 'target').stdout.strip() == native_container and state() == first
+            worker = start_worker(task, 'route-worker-reopened.log')
+            final = required(lambda: at(['1:second@example.test,2:outage@example.test', '1:mixed,2:outage'], 2),
+                             'Worker resumes the original routed receipt after restart', 60)
+            for field in ('generation', 'snapshots', 'indexIds', 'defaultOriginal'):
+                assert initial[field] == final[field], final
+            assert re.fullmatch('[0-9a-f]{64}', final['digest']) and final['digest'] != first['digest'], final
+            evidence('native-table-route', {'initial': initial, 'first': first, 'final': final, 'plannedIndex': email})
+            report.pop('lastObservedRouteProbe', None)
+            observed('Same target data and local journal preserve the generation, snapshots and native OIDs through restart')
 
         try:
             for name in [options.mysql_image, options.gauss_image] + ([options.relay_image] if relay_ports else []):
@@ -297,6 +389,11 @@ def main():
             assert report['versions']['source'].startswith('8.4.')
             assert options.gauss_version in report['versions']['target'], report['versions']
             observed('Exact Gauss server version and SQL compatibility mode recorded')
+            if options.table_route:
+                assert report['versions']['targetMode'] == 'B', report['versions']
+                verify_table_route()
+                report['status'] = 'PASS'
+                return
             gauss("""
                 CREATE TABLE rm3_probe_rows (id INT PRIMARY KEY, probe_token VARCHAR(36) NOT NULL);
                 CREATE TABLE rm3_probe_receipts (id INT PRIMARY KEY, probe_token VARCHAR(36) NOT NULL);
@@ -359,13 +456,13 @@ def main():
             assert supported_indexes['uk_email']['columns'] == ['email']
             assert supported_indexes['ix_rank']['columns'] == ['tier','region']
             assert not gauss("SELECT nspname FROM pg_namespace WHERE nspname='replica';").stdout.strip()
-            observed('Read-only v3 check plans a nonunique email index and ordered two-column secondary index')
+            observed('The read-only check plans a nonunique email index and ordered two-column secondary index')
 
             worker = start_worker(config, 'worker-initial.log')
             original_snapshot = required(snapshot, 'First native snapshot')
             assert original_snapshot[2:4] == ['2','3'] and re.fullmatch(r'[0-9a-f]{64}',original_snapshot[4])
             assert native_rows() == ['1|10|first@example.test|1|2','2|10|<null>|3|4','2|11|<null>|3|5']
-            indexes = catalog_rows(gauss)
+            indexes = catalog_rows(gauss, prefix)
             evidence('native-indexes-initial', indexes)
             methods = {'btree', 'ubtree'} if options.huawei_developer else {'btree'}
             assert len(indexes) == 5 and all(index['ready'] and index['method'] in methods for index in indexes), indexes
@@ -377,8 +474,8 @@ def main():
                 assert not index['primary'] and not index['unique'] and plan['targetUnique'] is False
             keys = {index['table']:index['columns'] for index in indexes if index['primary'] and index['unique']}
             assert keys == {'customers':['tenant_id','customer_id'],
-                            'rm3_sink_job':['pipeline_id','subscription_id'],
-                            'rm3_sink_table':['pipeline_id','subscription_id','table_id']}
+                            f'{prefix}job':['pipeline_id','subscription_id'],
+                            f'{prefix}table':['pipeline_id','subscription_id','table_id']}
             observed('Catalog matches the reviewed nonunique indexes and preserves business and receipt primary keys')
 
             mysql("""START TRANSACTION;
@@ -401,7 +498,7 @@ def main():
             assert compose('ps','-q','target').stdout.strip() == native_container
             assert compose('port','target','5432').stdout.strip() == f'127.0.0.1:{target_port}'
             assert receipt() == first and snapshot() == original_snapshot and native_rows() == first_rows
-            assert catalog_rows(gauss) == indexes
+            assert catalog_rows(gauss, prefix) == indexes
             observed('Original Gauss data keeps the native receipt, completed snapshot and physical index OIDs')
 
             worker = start_worker(config, 'worker-reopen.log')
@@ -410,7 +507,7 @@ def main():
             second = receipt()
             assert second['sequence'] == first['sequence'] + 1 and second['epoch'] > first['epoch']
             assert second['transaction'] != first['transaction'] and second['digest'] != first['digest']
-            assert snapshot() == original_snapshot and catalog_rows(gauss) == indexes
+            assert snapshot() == original_snapshot and catalog_rows(gauss, prefix) == indexes
             evidence('native-resume', {'snapshot':original_snapshot,'first':first,'second':second,'rows':final_rows})
             observed('Worker reopens the original journal and advances exactly one native transaction without creating indexes')
 
@@ -427,7 +524,7 @@ def main():
                 assert worker.poll() is None and relay_b_after > relay_b_before
                 assert after_relay['sequence'] == second['sequence'] + 1 and after_relay['epoch'] == second['epoch']
                 assert after_relay['digest'] != second['digest']
-                assert snapshot() == original_snapshot and catalog_rows(gauss) == indexes
+                assert snapshot() == original_snapshot and catalog_rows(gauss, prefix) == indexes
                 evidence('endpoint-resume', {'model': 'TWO_RELAYS_ONE_STANDALONE_GAUSS',
                                              'before': second, 'after': after_relay, 'rows': final_rows,
                                              'newConnectionsOnSecondEndpoint': relay_b_after-relay_b_before})
@@ -467,7 +564,7 @@ def main():
 
             initial=['7|original|2','8|survivor|1']
             required(lambda:keyless_rows()==initial,'Initial duplicate JSON rows in openGauss')
-            keyless_snapshot=gauss('SELECT snapshot_id FROM keyless_copy_meta.rm3_sink_table').stdout.strip()
+            keyless_snapshot=gauss(f'SELECT snapshot_id FROM keyless_copy_meta.{prefix}table').stdout.strip()
             assert keyless_snapshot
             assert gauss("""SELECT COUNT(*) FROM pg_catalog.pg_index
                             WHERE indrelid='keyless_copy.events'::regclass AND indisprimary AND indisunique""").stdout.strip()=='1'
@@ -477,14 +574,14 @@ def main():
                      WHERE value=7 LIMIT 1;""")
             required(lambda:keyless_rows()==['7|original|1','8|survivor|1','9|changed|1'],
                      'openGauss updates exactly one keyless occurrence')
-            before_restart=gauss('SELECT stream_seq FROM keyless_copy_meta.rm3_sink_job').stdout.strip()
+            before_restart=gauss(f'SELECT stream_seq FROM keyless_copy_meta.{prefix}job').stdout.strip()
             stop_worker(abrupt=True)
             mysql('DELETE FROM keyless_source.events WHERE value=7 LIMIT 1;')
             worker=start_worker(keyless_config,'worker-keyless-reopen.log')
             required(lambda:keyless_rows()==['8|survivor|1','9|changed|1'],
                      'Original keyless journal resumes the pending delete')
-            assert gauss('SELECT snapshot_id FROM keyless_copy_meta.rm3_sink_table').stdout.strip()==keyless_snapshot
-            after_restart=gauss('SELECT stream_seq FROM keyless_copy_meta.rm3_sink_job').stdout.strip()
+            assert gauss(f'SELECT snapshot_id FROM keyless_copy_meta.{prefix}table').stdout.strip()==keyless_snapshot
+            after_restart=gauss(f'SELECT stream_seq FROM keyless_copy_meta.{prefix}job').stdout.strip()
             assert int(after_restart)==int(before_restart)+1
             observed('Gauss target resumes the original keyless JSON snapshot and applies one retained delete')
             if options.huawei_developer:
@@ -494,6 +591,7 @@ def main():
                         env=environment, cwd=directory)
                 report['gsiFixtureSha256'] = hashlib.sha256(fixture.read_bytes()).hexdigest()
                 observed('The sink writes modeled business GSI as a native ordinary index and refuses both identity cases')
+                observed('The structure reader shows the modeled email index as nonunique and preserves composite key order')
             report['status'] = 'PASS'
         except Exception as failure:
             detail = str(failure)

@@ -2,7 +2,9 @@
 
 `GBASE_8C` is an experimental adapter using the vendor's `com.gbase8c.Driver` and `jdbc:gbase8c://`. **8a, 8c and 8s are separate product families**; PostgreSQL wire compatibility does not establish support for all three. 8a has a separate SQL model. 8s uses its own SQLI JDBC adapter. [GBase compatibility](compatibility.md#local-images-and-documented-models) The first profile targets V6 S1.3.0B19 ARM64, PG/UTF8; the first actual MySQL+PostgreSQL mixed snapshot/CDC/TIME/keyless/text-key/outage/catch-up/worker-kill/SQL-repair/missing-table acceptance passed. This applies to that profile and is not a full production matrix claim.
 
-See [config/gbase8c-v1.yml](../../config/gbase8c-v1.yml). CLI and the Web v3 wizard share this adapter. Pre-create a PG-compatible UTF8 database and a synchronization account allowed to create schemas/tables/indexes and execute DML. The service does not change global compatibility settings or promote database nodes.
+See [config/gbase8c-v1.yml](../../config/gbase8c-v1.yml). CLI and the console wizard share this adapter. Pre-create a PG-compatible UTF8 database and a synchronization account allowed to create schemas/tables/indexes and execute DML. The service does not change global compatibility settings or promote database nodes.
+
+For an existing task with `rm3_sink_` receipts and legacy ownership, stop the Worker and follow the offline rename procedure. The procedure preserves its snapshot and acknowledged sequence. [Receipt and ownership migration](pipeline.md#migrate-opengauss-and-kingbasees-target-receipts-and-ownership)
 
 Use a separate login. Native tests confirmed that initialization owner `omm` cannot connect remotely, and `CREATEDB` alone does not authorize schema creation inside `postgres`. An administrator can grant the required database scope:
 
@@ -11,6 +13,8 @@ GRANT CREATE, CONNECT ON DATABASE postgres TO rivomesh_writer;
 ```
 
 Existing schemas/tables need their own permissions or ownership. Synchronization does not require SYSADMIN. The fixture's CREATEDB attribute exists to create a negative compatibility-mode test database; pre-created production databases do not require copying that attribute. See the [vendor permission guide](https://www.gbase.cn/community/post/5726).
+
+The **Check** action uses the vendor catalog to inspect effective column privileges on ordinary persistent row tables in mapped schemas and receipt metadata. A column-store relation or row-security policy is reported as unconfirmed. The reviewed profile is V6 S1.3.0B19 PG/UTF8. [Native fixture](../../tests/kingbase-permission-review-native.py)
 
 ## Session and data contract
 

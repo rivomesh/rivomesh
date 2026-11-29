@@ -12,14 +12,83 @@ RivoMesh 已接入 ClickHouse HTTP/HTTPS 目标，可与事务数据库、消息
 export RIVOMESH_NODE_ID=worker-1
 export MYSQL_PASSWORD='源密码'
 export CLICKHOUSE_PASSWORD='目标密码'
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/clickhouse-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/clickhouse-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/clickhouse-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/clickhouse-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/clickhouse-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/clickhouse-v1.yml
 ```
 
 `check` 读取源/目标能力，检查 UInt128、查询规范化及所需 MergeTree 配置，不创建目标 database/table。`run` 需要创建 database/table/view、INSERT 和 SELECT 权限，以及相关系统目录读取权限。已有非 Atomic database、外部归属业务对象会被拒绝；已初始化对象丢失时，不会沿旧断点悄悄重建空表。
 
 一套部署可配置多个目标实例和多库独立映射。默认 Atomic 档案使用固定服务入口。Keeper 档案使用一个复制分片和稳定 HTTP 入口。Distributed 表、Shared 引擎与 ClickHouse Cloud 仍需独立验收。
+
+### 新建仅增量视图
+
+MySQL 源和单实例 ClickHouse Atomic 目标可在任务向导选择 **仅增量**，或设置 `syncMode: INCREMENTAL_ONLY` 和 `clickhouse.autoCreate: true`。目标映射应使用新表名。Worker 仍读取源快照以确定切点和无主键行标识。新视图从持久化的源切点开始，初始为空。切点后插入或更新的行会出现，删除后相应行不可见。同任务中的全量目标仍执行各自的初始复制。Worker 重启使用原切点和 ClickHouse 回执。Keeper 仅增量仍待独立验收。 [实库夹具](../../tests/local-journal-migration.py)
+
+### 从只读备份表建立已有数据基线
+
+单实例 ClickHouse 25.8.33.6 可从本机 File 备份挂载的 `ENGINE=Backup` 表核对已有数据。DBA 保留原备份文件和 `system.backup_log`，为任务账号配置只读备份表和备份目录的读取权限。在向导选择 **仅增量**，勾选 **使用已准备的只读备份表**，填写备份数据库和表名。在表级路由中仅选择一张源表，并填写新的 Atomic 视图名称。YAML 可使用以下配置。
+
+```yaml
+syncMode: INCREMENTAL_ONLY
+explicitTablesOnly: true
+tableRoutes:
+  - sourceDatabase: sales
+    sourceTable: orders
+    targetNamespace: analytics
+    targetTable: orders_live
+clickhouse:
+  autoCreate: true
+  secondaryIndexes: NONE
+  backupBaseline:
+    database: sales_seed
+    table: orders
+```
+
+此档案支持一个非空有符号 Int64 主键及 Int64/String 字段，最多 8 列、4096 行和 1 MiB 校验数据。Worker 核对原源快照的每行和原生备份身份，再登记视图。应用读取新视图。备份行保持只读，变化和删除写入 Rivomesh 的托管表。保留原文件和身份以便重启续传。已有普通可写表的直接接管使用单独迁移方案。 [实库夹具](../../tests/clickhouse-existing-baseline-native.py)
+
+### 使用已有可写表制备基线
+
+ClickHouse 25.8.33.6 支持让独立操作员捕获 Atomic 数据库中的一张普通
+MergeTree 表，再把该表挂载为只读种子。沿用上文的 `backupBaseline`，
+指定一个未使用的种子库和一个新的查询视图。Worker 与原始 MySQL 快照逐行
+校验通过后，将查询切换到新视图。旧 ClickHouse 表保留原位并继续提供原有服务，
+备份之后写入旧表的数据只保留在旧表。新视图从已确认的 MySQL 切点继续同步。
+[ClickHouse Backup 数据库](https://clickhouse.com/docs/reference/engines/database-engines/backup)
+
+通过本机密钥管理设置 `RIVOMESH_CLICKHOUSE_OPERATOR_USER` 和
+`RIVOMESH_CLICKHOUSE_OPERATOR_PASSWORD`。为独立操作员授予原表的
+`BACKUP` 和 `SHOW TABLES`，新输出库的 `SHOW TABLES`，种子库的
+`CREATE DATABASE` 和 `SHOW TABLES`，`system.tables`、
+`system.databases`、`system.backups` 和 `system.backup_log` 的 SELECT，
+以及全局 `FILE` 和 `CREATE TEMPORARY TABLE`。Worker 使用原有最小权限。
+在持久的私有目录中保存计划和同目录回执。
+
+```bash
+java -jar rivomesh-app.jar plan-clickhouse-backup-baseline flow.yml clickhouse existing orders seed-plan.json
+java -jar rivomesh-app.jar prepare-clickhouse-backup-baseline flow.yml clickhouse seed-plan.json --expect-plan-sha256 已审核的摘要
+```
+
+先确认第一条命令打印的原表 UUID、服务器 UUID、输出视图、种子库和
+`planSha256`，再执行第二条。制备命令按计划的操作 ID 创建一份本地 File
+备份，验证其中的原表 UUID 和定义，把清单摘要保存到 `seed-plan.json.seed.json`，
+再挂载种子。保留两份本地文件、原生备份和备份日志。遇到
+`BACKUP_LOG_PENDING` 时，等待 ClickHouse 刷新日志后按同一已审核的计划重试。
+回执丢失或内容变化时，先核对备份和计划的来源，再处理恢复。部署时为备份副本
+配置可写目录和磁盘配额。制备开始前会检查原表至多 4,096 行及 16 MiB 的存储数据片，
+此后并发写入可能扩大备份大小。Worker 最终逐行核对时仍会执行 1 MiB 的上限。
+[原生备份状态](https://clickhouse.com/docs/concepts/features/backup-restore/overview) · [原生用例](../../tests/clickhouse-existing-baseline-native.py)
+
+### 冻结导出迁移后保留原查询名
+
+原业务表和新查询别名位于同一个 Atomic 数据库时，可以保留原业务名供读者查询。Rivomesh 管理的视图保留独立名称。先确认新视图追到约定切点，再排空旧表写入并核对读权限及对象依赖。为管理视图建一个普通查询视图，然后与原表交换名称。
+
+```sql
+CREATE VIEW existing.orders_previous AS SELECT id, note FROM synchronized.orders;
+EXCHANGE TABLES existing.orders AND existing.orders_previous;
+```
+
+交换后，`existing.orders` 查询 Rivomesh 视图，`existing.orders_previous` 保留旧表。交换前从 `system.tables` 记录两个原生 UUID。若执行响应中断，先核对名称和 UUID 的实际对应关系。已经交换成功时，重复执行会切回原布局。25.8.33.6 真库夹具在进程强制停止和重启后复核两个 UUID，并验证 Rivomesh 管理对象和原回执保持。 [ClickHouse Atomic 数据库](https://clickhouse.com/docs/engines/database-engines/atomic) · [真库夹具](../../tests/clickhouse-existing-baseline-native.py)
 
 ### 使用原存储接管单活动实例
 
@@ -38,8 +107,8 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/clickhou
 在各成员分别执行，第三个参数填写该成员的名称。按同样方法创建各映射库。
 
 ```sql
-CREATE DATABASE rivomesh_v3
-ENGINE = Replicated('/company/cdc/rivomesh_v3', 'main', 'replica-a');
+CREATE DATABASE sync_meta
+ENGINE = Replicated('/company/cdc/sync_meta', 'main', 'replica-a');
 ```
 
 目标配置使用稳定 HTTP 入口，指向单个健康且已追平的同分片副本。故障后由
@@ -54,6 +123,12 @@ Keeper 失去多数派时保留最后确认的日志回执。业务读请求切�
 分析数据按表和批次可见。验收使用单宿主机、六个进程和独立卷。物理主机故障、
 生产 TLS 和容量仍需按环境验收。
 [Replicated 数据库](https://clickhouse.com/docs/reference/engines/database-engines/replicated) · [实库验收](../verification/README.md#clickhouse-keeper-and-data-majority-recovery)
+
+## 按表路由到 ClickHouse 数据库
+
+在任务向导的 ClickHouse 目标中打开 **表级路由**，填写源表、目标数据库和视图名。可启用“仅同步已列出的表”（`explicitTablesOnly`）。对外查询视图使用配置的名字，任务日志和版本化物化仍保留源表身份。Worker 重启后沿原回执继续。
+
+启动前先查看路由预检结果。管理库继续保存物化数据与回执。使用 Keeper 档案时，按该档案创建每个目标的复制数据库。已启动任务变更物理路由时，使用新任务或经审核的迁移流程。
 
 ## 数据与索引
 
@@ -154,3 +229,51 @@ Temurin 21 使用真实 ClickHouse 25.8.33.6 和 LOCAL H2 日志通过了物化�
 ClickHouse 25.8.33.6 实测验证 HTTPS 身份，拒绝不受信的 CA 和错误主机名，并在入口仍指向已停止副本时触发切换。网络中断导致 TLS 握手失败时，Worker 从已核验回执重试。证书校验失败时暂停目标投递。Keeper 与数据多数派在原卷恢复后保留断点并追平。同机档案还为三个 Keeper 客户端监听、三个 Keeper Raft 监听和三个副本数据部件传输监听启用 TLS。独立客户端核验九个端点的 CA 和 DNS 名称，并确认被替换的 Keeper 客户端和数据部件明文端口已关闭。ClickHouse 25.8.33.6 内部客户端固定信任私有 CA。该版本的 Keeper 客户端使用解析后的地址连接，DNS 名称由独立探针核验。跨主机验收仍待完成。[夹具与证据](../verification/README.md#clickhouse-keeper-https-and-failover-retry)
 
 可使用[原生 Keeper 与副本部件传输夹具](../verification/README.md#clickhouse-keeper-and-part-transfer-tls)复验内外链路。[ClickHouse TLS 配置](https://clickhouse.com/docs/concepts/features/security/tls/configuring-tls) · [对应版本 Keeper 客户端](https://github.com/ClickHouse/ClickHouse/blob/v25.8.33.6-lts/src/Common/ZooKeeper/ZooKeeperImpl.cpp)。
+
+## 迁移 Atomic 数据库中的回执表
+
+独立 Atomic 数据库上的新任务使用 `rm_ch_` 回执表。收到 `CLICKHOUSE_RECEIPT_MIGRATION_REQUIRED` 时，停止任务及其自动重启。备份管理数据库和任务日志，先核对运维查询或自建视图是否引用旧回执表名，再用原 V1 任务配置执行迁移。
+
+```sh
+java -jar "$app" migrate-clickhouse-receipts task.yml clickhouse --confirm-offline
+java -jar "$app" migrate-clickhouse-receipts task.yml clickhouse --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+单机 Atomic 任务停止且回执根已采用当前布局时，可运行 `java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline`。此只读预检核对日志位点、原生回执、视图定义与表 UUID，最多检查 24 个已登记对象。结果区分 `CURRENT`、`VIEW_AND_METADATA_PLAN_REQUIRED` 和 `NAME_COLLISION`。保留 `CLICKHOUSE_ATOMIC_DATA_LAYOUT_V1` 报告，在同一位点复检时对照 `planSha256`。摘要变化后重新核对位点、目录对象或登记元数据。核对计划期间保留原物化数据表名称。
+
+对已有误中断交接记录，可使用 `review-clickhouse-data-layout task.yml clickhouse --confirm-offline --recovery-intent intent.json`。该文件来自同一原始位点的单表计划，保存已核对的对象 UUID、旧/新定义摘要和 SCHEMA 哈希。工具识别原始布局、底层表改名、临时视图、已交换视图、元数据更新等待、元数据已更新和临时视图已清理。保留原配置和计划，按当前阶段核对现场。此命令仅检查状态。
+
+在对象仍处于 `ORIGINAL` 时生成单表迁移草稿。用 `--recovery-intent draft.json` 核对内容并取得 `intentSha256`。封存目录须支持同目录硬链接和持久化写入，文件名必须尚未使用。
+
+```sh
+java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline \
+  --draft-recovery-intent > draft.json
+java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline \
+  --seal-recovery-intent draft.json sealed.json --expect-intent-sha256 "$intent_sha256"
+```
+
+命令在重新核对原位点和原布局后写入新文件。将 `sealed.json` 与原任务配置一同归档，后续以 `--recovery-intent sealed.json` 识别现场阶段。封存记录保存经过核对的完整意图和摘要，实际物化表变更另行审核。
+
+仅含一个 Atomic 目标、采用未复制本地 H2 日志的单机任务可预留封存切点。等待 Worker 释放租约、采集和投递都追平后执行。`MAINTENANCE` 状态跨进程保留，阻止重新认领和恢复。解除时需提供同一摘要，并再次核对原布局和回执。
+
+```sh
+java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline \
+  --reserve-recovery-maintenance sealed.json --expect-intent-sha256 "$intent_sha256"
+java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline \
+  --release-recovery-maintenance sealed.json --expect-intent-sha256 "$intent_sha256"
+```
+
+固定的单机 ClickHouse 25.8.33.6 直连 HTTP 档案还可只读核查停写。由 DBA 将专用写入账号设置成 `HOST NONE`，另用能读取恢复对象、账号和行策略、进程、mutation 及指标的核查账号。通过 `RIVOMESH_CLICKHOUSE_OBSERVER_USER` 和 `RIVOMESH_CLICKHOUSE_OBSERVER_PASSWORD` 提供核查账号。检查期间将入口专用于维护，隔离自定义监听、代理和其他特权写入者。
+
+```sh
+java -jar "$app" review-clickhouse-data-layout task.yml clickhouse --confirm-offline \
+  --observe-recovery-quiescence sealed.json --confirm-exclusive-standalone
+```
+
+禁止新登录后，已认证请求仍可能提交。命令两次采样连接数、异步插入和未完成的 mutation。`OBSERVED_CLEAR` 只描述这两次采样，封存切点继续保持预留。物理 DDL 和中断恢复需要独立验收。 [ClickHouse 连接指标](https://clickhouse.com/docs/reference/system-tables/metrics#httpconnection)
+
+命令核对任务租约、日志已确认位点、原表 UUID 及 ClickHouse 中的确认记录，然后对当前订阅的回执表改名。保留输出的 `checkpointSha256`。回退需要相同的确认状态，回退后使用与旧布局匹配的制品。请求超时后可在同一次停机窗口重试，命令会重新验证当前布局。新旧对象同时存在时拒绝切换，应先核对两套对象的归属。业务物化表的物理名称可从管理记录定位。Keeper 档案的名称切换单独验收。 [ClickHouse Atomic 数据库](https://clickhouse.com/docs/reference/engines/database-engines/atomic) · [ClickHouse RENAME](https://clickhouse.com/docs/reference/statements/rename)
+
+Keeper 支持的 Replicated 数据库使用同一条迁移命令。命令检查所有已配置的数据副本在线，数据库 DDL 位点及元数据摘要一致。要求数据库采用明确的 Keeper 路径，并允许读取 `system.zookeeper` 中对应的路径。维护窗口内暂停该库的其他 DDL。若改名时有副本离线，先等待副本恢复并重放 DDL，再重跑迁移核对结果。收到最终回执后再启动 Worker。 [ClickHouse Replicated 数据库](https://clickhouse.com/docs/reference/engines/database-engines/replicated) · [Keeper 目录](https://clickhouse.com/docs/reference/system-tables/zookeeper)
+
+如果启动已暂停该目标，迁移后先用 `status task.yml` 查询该目标的 `errorGeneration`，再执行 `resume task.yml clickhouse <errorGeneration>`。启动 Worker 后核对下一条目标回执。

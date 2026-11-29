@@ -214,7 +214,7 @@ def main():
         start()
         business = """SELECT CONCAT(id,'|',price,'|',UNICODE(LEFT(title,1))) FROM sales_replica.orders ORDER BY id;"""
         tags = 'SELECT COUNT(*) FROM sales_replica.tags;'
-        snapshots = "SELECT snapshot_id FROM rm_meta.rm3_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id;"
+        snapshots = "SELECT snapshot_id FROM rm_meta.rm_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id;"
         first = '1|12345678901234567890.1234567890|20013'
         await_until(lambda: sql(business, 'replica') == first and sql(tags, 'replica') == '2'
                     and len(sql(snapshots, 'replica').splitlines()) == 2, 'Native snapshots, decimal and Unicode')
@@ -252,7 +252,7 @@ def main():
         checked('Target database returns and the original journal delivers the pending transaction')
 
         sql('ALTER TABLE sales_replica.orders ADD CONSTRAINT rm_trial_guard CHECK(id<10);', 'replica')
-        receipt = "SELECT CONCAT(stream_seq,'|',transaction_hash) FROM rm_meta.rm3_sink_job;"
+        receipt = "SELECT CONCAT(stream_seq,'|',transaction_hash) FROM rm_meta.rm_sink_job;"
         original_receipt = sql(receipt, 'replica')
         order_title = "SELECT title FROM sales_replica.orders WHERE id=2;"
         inserted_title = "SELECT title FROM sales_replica.orders WHERE id=11;"

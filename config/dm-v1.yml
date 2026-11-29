@@ -17,13 +17,14 @@ targets:
     url: jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000
     username: rivomesh_writer
     password: ${DM_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     mappings: {business: business_copy}
     uniquePolicy: DOWNGRADE_BUSINESS
     dm:
       acknowledgeTextConversions: true # Review JSON CLOB and decimal precision >38 text storage.
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/dm-journal
   maxBytes: 1073741824
 chunkSize: 1000

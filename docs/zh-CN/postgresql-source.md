@@ -30,6 +30,8 @@ PostgreSQL 源使用 pgJDBC 42.7.14，并关闭驱动自动推进确认位置。
 - 显示 `POSTGRESQL_REQUIRED_WAL_UNAVAILABLE` 时，记录最后采集 LSN 并保留旧日志。评估原槽和所需 WAL 是否可恢复，必要时用新任务和经审阅的目标范围重建基线。
 - PostgreSQL 与 MySQL 目标支持下文的同一切点对账。其他目标需要单独验收源与目标组合。历史 DDL 执行由 LG-08 跟踪。
 
+任务中的 **检查连接与对象** 和映射预览显示所选表的发布范围。对于显式指定的历史复制槽，预检核对槽的库、插件、选项、源时间线、活动状态、WAL 保留及已确认 LSN。运行时自动生成的槽在任务具备日志代次后确定。PostgreSQL 17.12 实测覆盖缺槽、被占用、时间线变化和实际 WAL 丢失。预检读取目录，不创建复制槽或推进位点。 [真库夹具](../../tests/postgresql-permission-review-native.py) · [PostgreSQL 复制槽目录](https://www.postgresql.org/docs/17/view-pg-replication-slots.html)
+
 ### 其他目标及二级索引
 
 PostgreSQL 17.12 同时写入 PostgreSQL、ClickHouse 25.8.33.6 和 Redis Streams 7.4.2 已通过实库验收。全量和增量保留 JSON 大整数、原字节及定点数精度。主键变更、无主键重复行只删除一次、强杀后原 WAL 槽和快照续传均通过。Redis 保留原事件、消息位点及有类型的 PostgreSQL 源坐标。使用夹具的 `--redis-clickhouse` 参数复现。其他消息产品的运行条件分别验收。
@@ -92,7 +94,7 @@ PostgreSQL `REAL` 和 `DOUBLE PRECISION` 分别映射成 PostgreSQL 目标的同
 
 追加 `--source-image postgres:17.12 --clock-values` 可复测两个 SQL 目标的钟点值、两个午夜边界、主键和无主键行、原 LSN 重启，以及 `TIMETZ` 的预检拒绝。
 
-当前构建与夹具统一使用 Temurin 21。早期多版本测试记录按原候选包留档。[验收记录](../verification/README.md#postgresql-source-runtime-matrix)
+构建与验收夹具统一使用 Temurin 21。 [验收记录](../verification/README.md#single-temurin-21-release-baseline)
 
 PostgreSQL 18.7 到 PostgreSQL 17.12 在 Temurin 21 下通过八项实库检查，覆盖有主键和无主键更新后的存储型生成列、目标普通列，以及发布遗漏生成列的拒绝行为。复现时追加 `--source-image postgres:18 --generated`。[生成列发布](https://www.postgresql.org/docs/18/logical-replication-gencols.html)
 
@@ -115,6 +117,8 @@ PostgreSQL 17.12 和 18.7 已验证原逻辑槽仍可见、所需 WAL 已回收�
 分别设置 PostgreSQL 源端和目标端的 JDBC URL。服务器启用支持通道绑定的 SCRAM 时，可在两个 URL 中设置 `sslmode=verify-full&sslrootcert=/run/rivomesh/trust/ca.pem&channelBinding=require`。把公开 CA 证书以只读方式挂载到执行 Agent。URL 使用的 DNS 名称必须与服务端证书匹配，使用数据库高可用服务时也要覆盖稳定写入口的名称。变更证书或挂载后，在执行 Agent 上重新执行 **检查**。[pgJDBC TLS](https://jdbc.postgresql.org/documentation/ssl/) · [pgJDBC 连接参数](https://jdbc.postgresql.org/documentation/use/)
 
 验证 PostgreSQL 17.12 直连源和目标的 TLS 档案时，给实库夹具追加 `--source-image postgres:17.12 --tls`。夹具使用临时 CA 和服务端证书，查询真实 TLS 会话，并验证源域名或目标 CA 不匹配时预检会拒绝连接。[PostgreSQL TLS 统计](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-SSL-VIEW)
+
+使用已保存连接时，在 JDBC 地址中配置 TLS 参数，在源用途和目标用途分别填写对应账号。执行目录查询或权限预检的控制节点和连接 PostgreSQL 的 Worker 都需挂载同一路径的公开 CA。轮换密码后保存新的连接修订，暂停受影响的任务，将任务改绑到新修订后重新启动，从保留的位点继续同步。PostgreSQL 17.12 实库夹具可追加 `--verify-tls` 验证证书与主机名校验、独立轮换用途凭据，以及 Worker 重启后原逻辑复制槽的 LSN 继续推进。[已保存连接实库夹具](../../tests/ratis-connection-binding-native.py)
 
 ## 同步槽与备库提升
 

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Actual MySQL source, PostgreSQL/Gbase8c targets, journal and fat-JAR worker processes. */
 public final class Gbase8cPipelineAcceptance {
-    static final String JAR="/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
+    static final String JAR=System.getenv().getOrDefault("RIVOMESH_TEST_ARTIFACT","runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar");
     final Path directory=Paths.get(System.getenv("RIVOMESH_GBASE8C_DIR"));
     final String id="gb_"+UUID.randomUUID().toString().replace("-","").substring(0,20);
     final PipelineConfig config=new PipelineConfig();
@@ -28,10 +28,15 @@ public final class Gbase8cPipelineAcceptance {
     long pgCount(String table)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.pg(id+"_pg")+"."+Sql.pg(table))){rows.next();return rows.getLong(1);}}
     Connection gbase8c()throws Exception{PipelineConfig.Target target=config.targets.get(0);return JdbcConnections.open("com.gbase8c.Driver",target.url,target.username,target.password);}
     void ob(String statement)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(Connection c=JdbcConnections.open("com.gbase8c.Driver",target.url,target.username,target.password);Statement sql=c.createStatement()){sql.execute(statement);}}
-    long obCount(String table)throws Exception{try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.pg(id+"_copy")+"."+Sql.pg(table))){rows.next();return rows.getLong(1);}}
+    String routedTable(String table){
+        return "items".equals(table)?Sql.pg(id+"_history")+"."+Sql.pg("orders")
+                :Sql.pg(id+"_copy")+"."+Sql.pg(table);
+    }
+    long obCount(String table)throws Exception{try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+routedTable(table))){rows.next();return rows.getLong(1);}}
     Journal.Subscription subscription(JdbcJournal journal,String id)throws Exception{return journal.subscriptions().stream().filter(item->item.id.equals(id)).findFirst().get();}
     void phase(String phase)throws Exception{Files.write(directory.resolve(phase+".request"),new byte[]{1});await(()->Files.exists(directory.resolve(phase+".done")));}
-    void start()throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",JAR,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
+    void start()throws Exception{start(JAR);}
+    void start(String artifact)throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",artifact,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
     void kill()throws Exception{if(worker!=null){worker.destroyForcibly();require(worker.waitFor(20,TimeUnit.SECONDS),"Worker SIGKILL was not confirmed");worker=null;}}
     void command(String... arguments)throws Exception{List<String> args=new ArrayList<>(Arrays.asList("java","-Xmx128m","-jar",JAR));args.addAll(Arrays.asList(arguments));Process operation=new ProcessBuilder(args).redirectErrorStream(true).redirectOutput(directory.resolve("command-"+UUID.randomUUID()+".log").toFile()).start();require(operation.waitFor(45,TimeUnit.SECONDS),"CLI operation did not finish");require(operation.exitValue()==0,"CLI operation failed");}
     void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
@@ -41,14 +46,14 @@ public final class Gbase8cPipelineAcceptance {
     }
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=5000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="gbase8c";ob.product=TargetProduct.GBASE_8C;ob.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=3&socketTimeout=15";ob.username="rivomesh_writer";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");config.targets.add(ob);
+        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="gbase8c";ob.product=TargetProduct.GBASE_8C;ob.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=3&socketTimeout=15";ob.username="rivomesh_writer";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");ob.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));config.targets.add(ob);
         PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     boolean textKeyChanged()throws Exception{
         try(Connection c=gbase8c();PreparedStatement p=c.prepareStatement("SELECT \"value\" FROM "+Sql.pg(id+"_copy")+".\"TextKeys\" WHERE \"id\"=?")){p.setString(1,"a  ");try(ResultSet r=p.executeQuery()){return r.next()&&r.getInt(1)==5&&!r.next();}}
     }
     void verifyTypes()throws Exception{
-        try(Connection connection=gbase8c();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+Sql.pg(id+"_copy")+".items WHERE id=1")){
+        try(Connection connection=gbase8c();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+routedTable("items")+" WHERE id=1")){
             require(rows.next()&&rows.getString(1).equals("18446744073709551615")&&rows.getString(2).equals("12345678901234567890123456789012345.123456789012345678901234567890")&&rows.getString(3).equals("18446744073709551615")&&rows.getString(4).equals("00ff80")&&rows.getLong(5)==14,"Gbase8c exact numeric/JSON/binary/generated values changed");
         }
         try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+Sql.pg(id+"_pg")+".items WHERE id=1")){require(rows.next()&&rows.getString(1).equals("18446744073709551615")&&rows.getString(3).equals("18446744073709551615")&&rows.getString(4).equals("00ff80")&&rows.getLong(5)==14,"PostgreSQL fan-out types changed");}
@@ -68,7 +73,7 @@ public final class Gbase8cPipelineAcceptance {
             require(rows.next()&&"".equals(rows.getString(2))&&"2026-11-15 12:34:56.123456".equals(rows.getString(3))&&new java.math.BigDecimal("-90062.123456").compareTo(rows.getBigDecimal(4))==0&&"2026-11-15".equals(rows.getString(5))&&rows.getString(3).equals(rows.getString(6)),"Empty strings or temporal precision changed");
             require(rows.next()&&"报价'☃".equals(rows.getString(2))&&rows.getObject(3)==null&&rows.getObject(4)==null,"Unicode/quote/NULL changed");
         }
-        try(Connection c=gbase8c();ResultSet indexes=c.getMetaData().getIndexInfo(c.getCatalog(),id+"_copy","items",false,false)){
+        try(Connection c=gbase8c();ResultSet indexes=c.getMetaData().getIndexInfo(c.getCatalog(),id+"_history","orders",false,false)){
             boolean found=false;while(indexes.next())if("base_value".equals(indexes.getString("COLUMN_NAME"))){found=true;require(indexes.getBoolean("NON_UNIQUE"),"Business UNIQUE was not converted");}require(found,"Business secondary index was lost");
         }
         System.out.println("GBASE8C_NATIVE_TYPES_ACCEPTED: exact65digit decimal/uint64/JSON/binary/generated, empty strings, Unicode/quotes, NULL, microseconds, negative duration and ordinary index metadata");
@@ -131,11 +136,81 @@ public final class Gbase8cPipelineAcceptance {
                 System.out.println("GBASE8C_CDC_KEYLESS_ACCEPTED: allTIME precisions including negative fractions, keyless duration identity/delete/update");phase("stop");insert(4);await(()->pgCount("items")==2&&subscription(journal,"postgres").acknowledged>subscription(journal,"gbase8c").acknowledged);phase("start");await(()->obCount("items")==2&&subscription(journal,"gbase8c").acknowledged==subscription(journal,"postgres").acknowledged);
                 System.out.println("GBASE8C_OUTAGE_CATCHUP_ACCEPTED");kill();insert(5);start();await(()->pgCount("items")==3&&obCount("items")==3);require(generation.equals(journal.status().get("generation"))&&snapshot.equals(journal.snapshot("source",TableSchema.identity(id,"","items")).snapshotId),"Worker restart repeated/reset snapshot identity");
                 System.out.println("GBASE8C_WORKER_RESTART_ACCEPTED");pg("ALTER TABLE "+Sql.pg(id+"_pg")+".items ADD CONSTRAINT block_next CHECK(id<6)");insert(6);await(()->"PAUSED".equals(subscription(journal,"postgres").state)&&obCount("items")==4);require(pgCount("items")==3,"Failed SQL transaction was committed");long error=subscription(journal,"postgres").errorGeneration;pg("ALTER TABLE "+Sql.pg(id+"_pg")+".items DROP CONSTRAINT block_next");command("resume",configuration.toString(),"postgres",Long.toString(error));await(()->pgCount("items")==4&&subscription(journal,"postgres").acknowledged==subscription(journal,"gbase8c").acknowledged);
-                System.out.println("GBASE8C_POSTGRES_REPAIR_ACCEPTED");ob("ALTER TABLE "+Sql.pg(id+"_copy")+".items ADD CONSTRAINT block_ob CHECK(id<7)");long acknowledged=subscription(journal,"gbase8c").acknowledged;insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4&&subscription(journal,"gbase8c").acknowledged==acknowledged,"Failed Gbase8c transaction or checkpoint committed");long obError=subscription(journal,"gbase8c").errorGeneration;kill();start();await(()->"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4,"Restart bypassed SQL pause");ob("ALTER TABLE "+Sql.pg(id+"_copy")+".items DROP CONSTRAINT block_ob");command("resume",configuration.toString(),"gbase8c",Long.toString(obError));await(()->obCount("items")==5&&subscription(journal,"gbase8c").acknowledged==subscription(journal,"postgres").acknowledged);
-                System.out.println("GBASE8C_NATIVE_SQL_REPAIR_ACCEPTED");ob("DROP TABLE "+Sql.pg(id+"_copy")+".items");insert(8);await(()->pgCount("items")==6&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(Arrays.asList("TARGET_TABLE_MISSING_REBUILD_REQUIRED","SQL_42P01").contains(subscription(journal,"gbase8c").errorCode),"Missing table did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&"FENCED".equals(fences.get("gbase8c")),"Transactional target fences unconfirmed");
+                System.out.println("GBASE8C_POSTGRES_REPAIR_ACCEPTED");ob("ALTER TABLE "+routedTable("items")+" ADD CONSTRAINT block_ob CHECK(id<7)");long acknowledged=subscription(journal,"gbase8c").acknowledged;insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4&&subscription(journal,"gbase8c").acknowledged==acknowledged,"Failed Gbase8c transaction or checkpoint committed");long obError=subscription(journal,"gbase8c").errorGeneration;kill();start();await(()->"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4,"Restart bypassed SQL pause");ob("ALTER TABLE "+routedTable("items")+" DROP CONSTRAINT block_ob");command("resume",configuration.toString(),"gbase8c",Long.toString(obError));await(()->obCount("items")==5&&subscription(journal,"gbase8c").acknowledged==subscription(journal,"postgres").acknowledged);
+                System.out.println("GBASE8C_NATIVE_SQL_REPAIR_ACCEPTED");ob("DROP TABLE "+routedTable("items"));insert(8);await(()->pgCount("items")==6&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(Arrays.asList("TARGET_TABLE_MISSING_REBUILD_REQUIRED","SQL_42P01").contains(subscription(journal,"gbase8c").errorCode),"Missing table did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&"FENCED".equals(fences.get("gbase8c")),"Transactional target fences unconfirmed");
             }
             System.out.println("GBASE8C_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+Gbase8cV6_S1.3.0B19 PG mode, snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, target outage with independent SQL progress/catchup, worker SIGKILL resume, independent SQL error rollback/repair/retry, persistent pause, missing-table isolation and transactional fences");
         }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
     }
-    public static void main(String[] args)throws Exception{new Gbase8cPipelineAcceptance().run();}
+    String nativeValue(String statement)throws Exception {
+        try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery(statement)){
+            return rows.next()?rows.getString(1):null;
+        }
+    }
+
+    String migration(String command, String failureCode, String... options)throws Exception {
+        Path output=directory.resolve("migration-"+UUID.randomUUID()+".log");
+        Path errors=output.resolveSibling(output.getFileName()+".stderr");
+        List<String> args=new ArrayList<>(List.of("java","-Xmx128m","-jar",JAR,command,configuration.toString()));
+        args.addAll(Arrays.asList(options));
+        Process operation=new ProcessBuilder(args).redirectError(errors.toFile()).redirectOutput(output.toFile()).start();
+        require(operation.waitFor(60,TimeUnit.SECONDS),"Migration command did not exit");
+        String reply=Files.readString(output);
+        if(failureCode!=null){
+            require(operation.exitValue()!=0&&(reply+Files.readString(errors)).contains(failureCode),
+                    "Migration did not return "+failureCode+". "+reply+Files.readString(errors));
+            return null;
+        }
+        require(operation.exitValue()==0,"Migration failed. "+reply+Files.readString(errors));
+        return new ObjectMapper().readTree(reply).path("checkpointSha256").asText();
+    }
+
+    void migrateReceipts(String legacyArtifact)throws Exception {
+        configure();versions();
+        String items=Sql.mysql(id)+".items";
+        try{
+            source("CREATE DATABASE "+Sql.mysql(id));
+            source("CREATE TABLE "+items+"(id BIGINT PRIMARY KEY,note VARCHAR(30))");
+            source("INSERT INTO "+items+" VALUES(1,'snapshot')");
+            try(var journal=new JdbcJournal(config.journalSettings())){
+                start(legacyArtifact);
+                await(()->pgCount("items")==1&&obCount("items")==1);
+                source("INSERT INTO "+items+" VALUES(2,'legacy')");
+                await(()->subscription(journal,"gbase8c").acknowledged==1&&subscription(journal,"postgres").acknowledged==1);
+                String meta=Sql.pg(id+"_meta"), business=id+"_history";
+                String receipts="SELECT oid::text FROM pg_catalog.pg_class WHERE relnamespace=(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='"+id+"_meta') AND relname=";
+                String original=nativeValue(receipts+"'rm3_sink_job'");
+                require(original!=null,"Legacy Worker did not produce native receipts");
+                String snapshot=nativeValue("SELECT snapshot_id FROM "+meta+".rm3_sink_table");
+                migration("check","POSTGRES_TARGET_MIGRATION_REQUIRED");
+                migration("migrate-postgres-target","POSTGRES_TARGET_MIGRATION_STOP_WORKER_REQUIRED","gbase8c","--confirm-offline");
+                worker.destroy();
+                require(worker.waitFor(25,TimeUnit.SECONDS),"Worker did not release its lease");
+                worker=null;
+                await(()->!"CLAIMED".equals(journal.status().get("captureLeaseState")));
+                String proof=migration("migrate-postgres-target",null,"gbase8c","--confirm-offline");
+                require(original.equals(nativeValue(receipts+"'rm_sink_job'")),"Receipt object identity changed");
+                migration("migrate-postgres-target",null,"gbase8c","--confirm-offline","--rollback",proof);
+                require(original.equals(nativeValue(receipts+"'rm3_sink_job'")),"Rollback changed the original object");
+                migration("migrate-postgres-target",null,"gbase8c","--confirm-offline");
+                migration("check","POSTGRES_OWNERSHIP_MIGRATION_REQUIRED");
+                String ownership=migration("migrate-postgres-ownership",null,"gbase8c",business,"--confirm-offline");
+                migration("migrate-postgres-ownership",null,"gbase8c",business,"--confirm-offline","--rollback",ownership);
+                migration("migrate-postgres-ownership",null,"gbase8c",business,"--confirm-offline");
+                command("check",configuration.toString());
+                start();
+                source("INSERT INTO "+items+" VALUES(3,'resumed')");
+                await(()->obCount("items")==3&&subscription(journal,"gbase8c").acknowledged==2);
+                require(snapshot.equals(nativeValue("SELECT snapshot_id FROM "+meta+".rm_sink_table")),"Migration reset the snapshot");
+                require("2".equals(nativeValue("SELECT stream_seq::text FROM "+meta+".rm_sink_job")),"Native receipt did not advance exactly once");
+                System.out.println("GBASE8C_RECEIPT_MIGRATION_ACCEPTED: original OID, rollback and snapshot/CDC continuation");
+            }
+        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
+    }
+
+    public static void main(String[] args)throws Exception{
+        var suite=new Gbase8cPipelineAcceptance();
+        String legacy=System.getenv("RIVOMESH_GBASE8C_LEGACY_ARTIFACT");
+        if(legacy==null||legacy.isBlank())suite.run();else suite.migrateReceipts(legacy);
+    }
 }

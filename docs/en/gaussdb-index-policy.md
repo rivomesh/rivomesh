@@ -2,7 +2,7 @@
 
 Updated: 2026-11-14. 中文：[Gauss 索引策略](../zh-CN/gaussdb-index-policy.md). See [requirements and decisions](requirements-and-decisions.md) for scope and open questions.
 
-**Status: v3 implements ordinary secondary indexes and business UNIQUE downgrade; v2 still creates columns/PK only.** `IndexPolicy` produces explicit actions and `JdbcSink` executes supported indexes on new tables. Expressions/prefixes/descending/special methods and existing UNIQUE/GSI require separate plans, never blind DROP. Business GSI model entries may become ordinary indexes; identity GSIs are not downgraded. Commercial distributed GaussDB still needs hardware acceptance. See the [manual](pipeline.md).
+Rivomesh creates ordinary secondary indexes and can downgrade business UNIQUE to an ordinary index. `IndexPolicy` produces explicit actions and `JdbcSink` executes supported indexes on new tables. Expressions/prefixes/descending/special methods and existing UNIQUE/GSI require separate plans, never blind DROP. Business GSI model entries may become ordinary indexes; identity GSIs are not downgraded. Commercial distributed GaussDB still needs hardware acceptance. See the [manual](pipeline.md).
 
 ## Accepted synchronization policy
 
@@ -24,7 +24,9 @@ This topic covers openGauss/distributed GaussDB. Other adapters may also relax i
 
 ## Review the index plan before starting
 
-In the v3 console, run **Check connections & objects**, then expand **Check results and operation details** for that operation. The v3 CLI `check` command returns the same `gaussIndexReview` section. It reads MySQL and PostgreSQL source index metadata for mapped Gauss targets. Oracle source discovery reports `SOURCE_INDEX_METADATA_UNAVAILABLE` for secondary indexes.
+Use `product: OPENGAUSS` for a new openGauss destination. An existing `GAUSS` definition verifies the actual engine and the original receipt before resuming. In the qualified standalone compatibility profile, new tasks use `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. Retain the original business and management schemas and journal for an existing task. For a rebuild, give the new task a separate namespace and reconcile the source cut. Commercial distributed GaussDB writes and journal migration require qualification on the actual topology.
+
+In the console, run **Check connections & objects**, then expand **Check results and operation details** for that operation. The CLI `check` command returns the same `gaussIndexReview` section. It reads MySQL and PostgreSQL source index metadata for mapped Gauss targets. Oracle source discovery reports `SOURCE_INDEX_METADATA_UNAVAILABLE` for secondary indexes.
 
 | Action | Expected outcome |
 |---|---|
@@ -39,7 +41,7 @@ A successful connection check can still report `REQUIRES_PLAN`. The live writer 
 
 ### Reproduce the openGauss catalog check
 
-The disposable fixture compares the v3 `check` plan to the physical openGauss indexes, including names, column order and uniqueness. It checks that `UNIQUE(email)` becomes an ordinary index on the target while MySQL enforces the original constraint. It verifies the composite business primary key, the native receipt keys and recovery from the same target data and journal. Use the sync Worker as the only writer of the selected target tables until the required constraints have been restored. [openGauss PG_INDEX](https://docs.opengauss.org/en/docs/latest/database_reference/pg_index.html)
+The disposable fixture compares the `check` plan to the physical openGauss indexes, including names, column order and uniqueness. It checks that `UNIQUE(email)` becomes an ordinary index on the target while MySQL enforces the original constraint. It verifies the composite business primary key, the native receipt keys and recovery from the same target data and journal. Use the sync Worker as the only writer of the selected target tables until the required constraints have been restored. [openGauss PG_INDEX](https://docs.opengauss.org/en/docs/latest/database_reference/pg_index.html)
 
 The native run used MySQL 8.4.13, openGauss 7.0.0-RC3 build `f08516a2` in compatibility mode A on ARM64, and Temurin 21 with bundled Gauss JDBC. The target restart and Worker restart retained the original snapshot, receipt and all five index OIDs. The next source transaction advanced the native checkpoint by one. The separate prefix-index case returned `REQUIRES_PLAN` and the writer stopped before creating the mapped schema.
 
@@ -52,6 +54,8 @@ python3 tests/opengauss-index-native.py --artifact /path/to/rivomesh.jar \
 The fixture uses local Docker images and records their IDs, the database versions and the bundled JDBC driver. Commercial distributed GaussDB and physical GSI require separate acceptance.
 
 An additional PostgreSQL 17.12 source fixture uses openGauss 7.0.0-RC3 with `DBCOMPATIBILITY 'PG'`. It verifies ordinary secondary indexes, business UNIQUE downgrade and retained primary keys. The original slot and snapshots survive Worker SIGKILL. The pending empty-string update stays non-NULL. [Native verification](../verification/README.md#postgresql-to-opengauss-pg-compatibility-mode)
+
+Native openGauss 7.0.0-RC3 checks in PG and A modes verify the projected column privileges and distinguish business writes, snapshot load and receipt row locks. Row security and other compatibility modes require their own qualification. [Native fixture](../../tests/gauss/permission-review-native.py)
 
 The same source fixture passes mode C with bounded nonempty values, two mapped schemas, ordinary indexes and the original logical slot after restart. [Native verification](../verification/README.md#postgresql-to-opengauss-c-compatibility-mode)
 
@@ -196,6 +200,36 @@ python3 tests/gauss-distribution-model.py --output target/gauss-simulation/distr
 The local PostgreSQL 17.12 run placed 34 rows across two hash partitions and preserved the composite primary key. A unique index on email without the distribution column failed with `0A000`. The ordinary email index was valid and nonunique. Probing it visited both partitions. A tenant-key lookup and an independently partitioned email lookup each visited one. The JSON report includes the native query plans and the rows returned. Commercial DN routing, global index maintenance, CN catalog discovery, GTM, and clustered storage recovery require a distributed instance. [Huawei distributed table design](https://support.huaweicloud.com/bestpractice-gaussdb/gaussdb-22-0158.html) · [Huawei GSI execution plans](https://support.huaweicloud.com/intl/zh-cn/distributed-tngg-v10-gaussdb/gaussdb-24-0125.html)
 
 
+### Review an existing distributed destination
+
+With the Huawei JDBC driver available, run the read-only review for an explicit `GAUSSDB` destination in a MySQL or PostgreSQL task.
+
+```sh
+java -cp "$app" io.github.rivomesh.GaussDistributionReview task.yml gaussdb
+```
+
+The tool verifies the Huawei coordinator identity and inspects the installed tables resolved by the task's routing rules. It reports HASH distribution columns, coverage by the source row identity, planned index downgrades, observed ordinary and global indexes, index validity and updates that would assign distribution columns. The PostgreSQL 17.12 model used a simulated Huawei catalog and real partition plans. It visited two partitions for an email lookup and one for a tenant lookup. The real openGauss negative check refused the distributed profile before connecting to the source. Write admission remains `GAUSSDB_TARGET_WRITE_UNQUALIFIED`. Native GSI maintenance and recovery require the installed commercial CN/DN topology. [Repeatable model](../../tests/gauss/distributed-catalog-model.py) · [Huawei distribution catalog](https://support.huaweicloud.com/eu/distributed-devg-v3-gaussdb/gaussdb-12-0886.html) · [Huawei index catalog](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0944.html)
+
+Open **Distributed GaussDB destination catalog** in the flow’s **Synchronization mapping preview** or **Check**. The report distinguishes an unavailable coordinator, an engine mismatch and an inaccessible catalog. For visible tables it shows installed distribution columns and index status, schema creation grants and effective writes for the projected columns. The management schema has a separate result. Receipt qualification remains pending on a distributed deployment. The CLI’s `check` command prints the same report and exits nonzero while the write gate is active. Checks leave source logs and target objects intact.
+
+The local PostgreSQL 17.12 model exercises effective column grants, row policies, catalog access denial and actual partition plans. An immediate model process restart rolls back both the uncommitted row and its receipt. Retry commits both. openGauss has separate native acceptance. Production distributed GaussDB writes require transaction, global index and recovery qualification on the installed CN/DN topology. [Huawei privilege query functions](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-2653.html)
+
+### Rehearse adoption and recovery of existing business tables
+
+Run the fixture with PostgreSQL 17.12 and JDK 21. Set `pg_bin` to the directory containing `postgres`, `initdb`, and `pg_ctl`. The fixture uses two loopback endpoints, one PostgreSQL server, and two real hash partitions sharing one WAL to model coordinator addresses and row placement. It removes the temporary server data and credentials. The JSON report includes the artifact digest, the two TCP failure points, the original snapshot IDs, and the acknowledgment after restarting. [Repeatable fixture](../../tests/gauss/distributed-baseline-model.py)
+
+```sh
+python3 tests/gauss/distributed-baseline-model.py \
+  --artifact "$app" --pg-bin "$pg_bin" --psql "$psql" --java "$JAVA_HOME/bin/java" \
+  --output target/gauss-simulation/existing-baseline.json
+```
+
+The business table models `PRIMARY KEY (tenant_id, order_id) DISTRIBUTE BY HASH (tenant_id)`. Job and snapshot receipts use `pipeline_id`, and ownership uses `table_name`. Each key is part of its table's primary key. Use `READ COMMITTED` and acquire locks on the control and selected business tables in a fixed order before comparing the source snapshot. `LOCK TABLE ... IN SHARE ROW EXCLUSIVE MODE NOWAIT` fails on contention and needs the documented table-level `UPDATE` and/or `DELETE` privilege. The distributed reference describes `SERIALIZABLE` as equivalent to `REPEATABLE READ`. [CREATE TABLE syntax](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0567.html) · [Lock syntax and permissions](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-0353.html) · [Transaction isolation](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0806.html)
+
+The rehearsal covers an insert into an empty table, direct writes to a child partition, equal-count content mismatch rolling back every ownership and snapshot receipt, and rejection of a read-only recovery endpoint. The relay drops one `COMMIT` request and a separate server acknowledgment after commit. Reacquire the locks and verify the partition layout on reconnect. An exact prior receipt permits retry. An exact new receipt permits acknowledgment. Missing partitions, missing receipt rows or relations, ownership by another task, and transaction digest changes require operator review. After restarting the crashed PostgreSQL process, the original snapshot IDs, partition layout, and receipt digest persist at acknowledgment 2.
+
+For commercial acceptance, repeat the scenarios on at least two actual CNs and two actual DNs using the deployed driver. Record the build, compatibility mode, GTM mode, relevant settings, cross-CN lock enforcement, atomicity of business and receipt writes during DN failover, and the original cut after node recovery. For GTM-Free, check `enable_twophase_commit` and verify the documented cleanup and wait timeouts for the deployed build. Use ordinary transactions and exact receipts for outcome resolution. Customer-issued `PREPARE TRANSACTION` does not provide application-managed global transactions on distributed GaussDB. Huawei's developer package provides a standalone service. Production writes remain blocked by `GAUSSDB_TARGET_WRITE_UNQUALIFIED`. [Cluster transactions](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0806.html) · [Transaction monitoring](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0813.html) · [PREPARE TRANSACTION limits](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0362.html) · [Developer Edition terms](https://www.huaweicloud.com/declaration/gaussdb-developer.html)
+
 ## Acceptance checklist
 
 - Single/composite UNIQUE becomes nonunique with traceable ordering, nullability, and conversion manifests; PK/internal uniqueness remains intact.
@@ -211,3 +245,5 @@ The [verification record](../verification/README.md#local-gaussdb-distribution-m
 
 
 Doris business UNIQUE/GSI conversion uses nonunique inverted indexes; its internal UNIQUE KEY protects source row identity only. This is not GaussDB B-tree equivalence and does not preserve business uniqueness, collation or global routing. See the [Doris handbook](doris.md).
+
+The wizard previews index conversions against the effective table route. For a PostgreSQL source, select **Capture PostgreSQL secondary indexes for target review**. Distributed GaussDB plans use the source catalog. Qualify distribution keys, global indexes and receipts on the destination.

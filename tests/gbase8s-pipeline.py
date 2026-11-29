@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--artifact', required=True, type=Path)
     parser.add_argument('--jdbc-driver', required=True, type=Path)
     parser.add_argument('--mysql-driver', required=True, type=Path)
+    parser.add_argument('--routed', action='store_true', help='Rename the main table within the logged destination database')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     artifact, driver = args.artifact.resolve(strict=True), args.jdbc_driver.resolve(strict=True)
@@ -41,6 +42,10 @@ def main():
                   targets=[dict(id='gbase8s', product='GBASE_8S', url=url, username='gbasedbt',
                                 password='${USERPASS}', metadataSchema='rivosync', mappings=dict(sales='rivosync'))],
                   leaseMillis=6000, heartbeatMillis=500, chunkSize=1, pollIntervalMillis=100, retryDelayMillis=200)
+    target_table = 'order_history' if args.routed else 'items'
+    if args.routed:
+        config['targets'][0]['tableRoutes'] = [dict(sourceDatabase='sales', sourceTable='items',
+                                                   targetNamespace='rivosync', targetTable=target_table)]
     config_file = output / 'pipeline.yml'
     config_file.write_text(json.dumps(config))
     state = output / 'journal'
@@ -147,17 +152,29 @@ def main():
             raise AssertionError('CLI check did not recognize the native logging contract')
         unlogged = dict(config['targets'][0], url=url.replace('/rivosync:', '/unlogged:'),
                         metadataSchema='unlogged', mappings=dict(sales='unlogged'))
+        if args.routed:
+            unlogged['tableRoutes'] = [dict(config['targets'][0]['tableRoutes'][0], targetNamespace='unlogged')]
         config_file.write_text(json.dumps(dict(config, targets=[unlogged])))
         refused = docker('run', '--rm', *worker_args(), 'check', '/app/pipeline.yml', check=False)
         config_file.write_text(json.dumps(config))
         if refused.returncode == 0 or 'GBASE8S_UNBUFFERED_NON_ANSI_LOG_REQUIRED' not in refused.stderr:
             raise AssertionError('CLI check must refuse an unlogged native database')
         passed('CLI check accepts the logged database and refuses a native unlogged database')
-        probe = ('SELECT id,payload,price,units,doubled FROM items ORDER BY id',
+        if args.routed:
+            if target_table not in check.stdout:
+                raise AssertionError('CLI check omitted the physical routed table')
+            outside = dict(config['targets'][0], tableRoutes=[dict(unlogged['tableRoutes'][0])])
+            config_file.write_text(json.dumps(dict(config, targets=[outside])))
+            refused = docker('run', '--rm', *worker_args(), 'check', '/app/pipeline.yml', check=False)
+            config_file.write_text(json.dumps(config))
+            if refused.returncode == 0 or 'GBASE8S_ONE_LOGGED_DATABASE_REQUIRED' not in refused.stderr:
+                raise AssertionError('CLI check must refuse a route outside the connected database')
+            passed('An explicit route can rename a table, and the CLI rejects routes outside the connected database')
+        probe = (f'SELECT id,payload,price,units,doubled FROM {target_table} ORDER BY id',
                  'SELECT COUNT(*) FROM tags',
                  "SELECT idxtype FROM sysindexes i JOIN systables t ON t.tabid=i.tabid "
-                 "WHERE t.tabname='items' AND i.idxname LIKE 'rm_%'",
-                 "SELECT snapshot_id FROM rm3_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id")
+                 f"WHERE t.tabname='{target_table}' AND i.idxname LIKE 'rm_%'",
+                 "SELECT snapshot_id FROM rm_sink_table WHERE snapshot_state='COMPLETE' ORDER BY table_id")
         start()
         snapshots = []
 
@@ -176,7 +193,7 @@ def main():
         eventual(lambda: inspect(*probe) == expected, 'Primary key move and single duplicate deletion did not commit')
         passed('The MySQL multi-table transaction moves the primary key and removes one duplicate occurrence')
 
-        receipt = "SELECT stream_seq,transaction_id,transaction_hash FROM rm3_sink_job WHERE pipeline_id='sales8s'"
+        receipt = "SELECT stream_seq,transaction_id,transaction_hash FROM rm_sink_job WHERE pipeline_id='sales8s'"
         previous = inspect(receipt)[0]
         docker('stop', '--time', '10', target)
         mysql("INSERT INTO sales.items(id,payload,units) VALUES (6,'during-outage',0);")
@@ -197,7 +214,7 @@ def main():
         passed('Killing the Worker preserves both original snapshot IDs and continues CDC without a duplicate')
 
         before_failure = inspect(receipt)[0]
-        dbaccess('ALTER TABLE items ADD CONSTRAINT CHECK (id < 10) CONSTRAINT rm8s_guard;\n')
+        dbaccess(f'ALTER TABLE {target_table} ADD CONSTRAINT CHECK (id < 10) CONSTRAINT rm8s_guard;\n')
         constraint = "SELECT constrname FROM sysconstraints WHERE constrname='rm8s_guard'"
         if inspect(constraint) != ['rm8s_guard']:
             raise AssertionError('Native CHECK fixture was not installed')
@@ -216,7 +233,7 @@ def main():
         after_failure = inspect(*probe, receipt)
         if after_failure != [*expected, before_failure]:
             raise AssertionError(f'Failed SQL transaction changed native state: expected {[ *expected, before_failure ]!r}, found {after_failure!r}')
-        dbaccess('ALTER TABLE items DROP CONSTRAINT rm8s_guard;\n')
+        dbaccess(f'ALTER TABLE {target_table} DROP CONSTRAINT rm8s_guard;\n')
         if inspect(constraint):
             raise AssertionError('Native CHECK fixture was not removed')
         cli('resume', 'gbase8s', failure_generation[0])

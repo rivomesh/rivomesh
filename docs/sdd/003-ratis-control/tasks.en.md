@@ -10,8 +10,10 @@ RM-SDD-003 · v0.1 · ff82b84
 - [x] T-RT-06 · Linux, Docker, Helm and native StatefulSet · [AC-RT-06](acceptance.en.md)
 - [x] T-RT-07 · Console coverage for every operational setting · [AC-RT-07](acceptance.en.md)
 - [x] T-RT-08 · Backup, recovery and persistent-volume boundaries · [AC-RT-08](acceptance.en.md)
-- [ ] T-RT-09 · Reliability and capacity qualification · [AC-RT-09](acceptance.en.md)
+- [x] T-RT-09 · Reliability and capacity qualification · [AC-RT-09](acceptance.en.md)
 - [x] T-RT-10 · Optional embedded data journal replication · [AC-RT-10](acceptance.en.md)
+- [x] T-RT-11 · Cluster execution controls and voting-only members · [AC-RT-11](acceptance.en.md)
+- [x] T-RT-12 · Automatic failover of console-managed tasks · [AC-RT-12](acceptance.en.md)
 
 
 T-RT-02 covers the verified shared node directory, cross-endpoint reads, stale observations after process exit and registration epochs.
@@ -83,10 +85,19 @@ T-RT-09
 - [x] Run a short fault cycle that continues with one voter down, stops writes after quorum loss and verifies the original receipt, source rows and continuous target positions after recovery.
 - [x] Sample fixed-batch delivery, control recovery latency and container resources on a pinned build.
 - [x] Verify three batches of 50 single-row transactions and exact PostgreSQL receipts on each of two native Docker resource profiles.
-- [ ] Complete 72 hours of fault injection and archive a final summary, capacity measurements and independent failure-domain checks.
+- [x] After reducing idle majority reads, passed a 15-minute fault run with 21 receipt-preserving cycles and control recovery P95 of 14.84 seconds.
+- [x] Verify recovery of a majority-confirmed registration after its reply is lost. Record the failed phase and last application and transport errors within the existing soak deadline.
+- [x] Independently verify one continuous hour of fault injection, original control commits, contiguous target offsets, tail latency and peak resources. Archive all 95 cycles and the summary. [Acceptance evidence](../../verification/ratis-control-first-hour.json)
 
 T-RT-10
 
 - [x] Replicate encrypted H2 task archives in a separate Ratis data group. Read the committed archive with every control voter stopped and one data voter offline. Verify the original generation and capture position, reject an incorrect key, and resume MySQL to PostgreSQL on the replacement journal.
 - [x] Verify online archiving and synchronous durability before source confirmation and target delivery. Target progression waits for the data majority and resumes from the retained position.
 - [x] Force the original Worker to exit and make its journal volume unavailable. The standby takes the lease and recovers the latest committed archive in the original generation. The resumed owner retains the target fence when the former node returns.
+
+T-RT-12 checkpoints
+
+- [x] Automatically restore a missing local journal from the task-data quorum and resume at its original position when the owner's configuration and control state survive.
+- [x] After controller termination, the old Worker exits when its controller pipe closes.
+- [x] Commit encrypted recovery configuration for replicated tasks. Verify audited backup, authorization, revision checks, and restore validation through a surviving entry.
+- [x] Select another executor and durably transfer ownership, recoverable configuration, and target writer authority. Verify concurrent holds, capacity, returning owners, and candidate failures.

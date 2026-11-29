@@ -2,7 +2,7 @@
 set -euo pipefail
 
 tests="$(cd "$(dirname "$0")" && pwd)"
-artifact=${RIVOMESH_TEST_ARTIFACT:-sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
+artifact=${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
 python3 "$tests/verify-artifact.py" "$tests/../$artifact" \
     --jdbc-profile "${RIVOMESH_TEST_JDBC_PROFILE:-bundled}"
 

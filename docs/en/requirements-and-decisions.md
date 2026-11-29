@@ -10,9 +10,9 @@ New/clarified scope and gaps use [SDD baseline RM-SDD-001](../sdd/001-control-re
 
 | ID | Decision | Current implementation |
 |---|---|---|
-| D01 | Each independent task configuration binds one logical source, initially MySQL; the platform may manage multiple configurations/independent sources, with standalone task deployment retained | Web/CLI support v2/v3, multi-database/target wizard, independent recovery and journal selection |
-| D02 | Select multiple databases per topology with explicit target instance/database/schema mappings | Web/CLI v3 implement `databases` and per-target `mappings`; see the pipeline guide |
-| D03 | Fan out one source to multiple targets/products | Web/CLI v3 implement independent target ACKs, fault isolation and recovery |
+| D01 | Each task binds one logical source. The platform manages multiple sources and supports standalone task deployment | The console and CLI use V1 task configuration with multi-database fan-out, independent recovery and journal selection |
+| D02 | Select multiple databases per topology with explicit target instance/database/schema mappings | The console and CLI support `databases` and per-target `mappings`; see the pipeline guide |
+| D03 | Fan out one source to multiple targets/products | The console and CLI support independent target ACKs, fault isolation and recovery |
 | D04 | Validate MySQL 5.7, 8.0, 8.2 and 8.4 as standalone, asynchronous GTID and single-primary MGR sources | All four versions have archived native topology profiles. Java 21 verification expands by connector and recovery case |
 | D05 | Cover MySQL, PostgreSQL, openGauss, distributed GaussDB, DM, Kingbase, OceanBase and GBase | OceanBase CE in MySQL mode passed outage and SQL recovery. GBase 8s passed a bounded local profile. Commercial distributed GaussDB needs its native topology. OceanBase Oracle mode has a SQL model. GBase 8a has a two-data-node MPP record |
 | D06 | Relax Gauss business secondary UNIQUE to ordinary indexes, avoiding GSI solely for those indexes; permit relaxation for compatibility issues on other targets | Ordinary secondary indexes/business UNIQUE downgrade implemented; GSI has model plans; distributed hardware acceptance pending |
@@ -22,9 +22,9 @@ New/clarified scope and gaps use [SDD baseline RM-SDD-001](../sdd/001-control-re
 | D10 | Final name Rivomesh, directory `rivomesh`, Java package/Maven groupId `io.github.rivomesh` | Renamed in this change; no claim of domain/trademark clearance or Apache status |
 | D11 | Include no-PK tables, JSON, and STORED/VIRTUAL generated columns in first-release scope | Keyless multisets, JSON, STORED and whitelisted VIRTUAL materialization implemented/tested |
 | D12 | Optional independent log storage; deployment with or without it | H2 local and PostgreSQL/openGauss/MySQL external journals with independent ACKs/safe reclamation implemented |
-| D13 | Broad support for existing nonempty targets, object differences, and takeover | Initial targets must be empty;COMMON_CUT repair exists while nonempty adoption/merge remains pending |
+| D13 | Broad support for existing nonempty targets, object differences, and takeover | Qualified PostgreSQL and MySQL 8.4 profiles verify preloaded tables before delivering changes. General merging and takeover remain open |
 | D14 | Publish reproducible hardware/workload/performance standards instead of universal TPS promises | Benchmark tooling and small SQL/JDK smoke evidence exist;representative capacity standards and soak remain |
-| D15 | Provide a bilingual console, wizards, diagnostics and guided recovery | Cross-entry control, cookie reload, three source forms, reviews, skips and correction are available. Nonempty adoption and automatic Agent placement are open |
+| D15 | Provide a bilingual console, wizards, diagnostics and guided recovery | Cross-entry control, cookie reload, MySQL, PostgreSQL, Oracle and SQL Server source forms, reviews, skips and correction are available. Nonempty adoption and automatic Agent placement are open |
 | D16 | Government/enterprise domestic-database migration, staged switching, and parallel environments | One-way mirroring is the foundation; ownership/takeover/failback boundaries in platform design |
 | D17 | Support ClickHouse, Doris, Hive and future analytical connectors | Initial materialization and recovery profiles exist for all three. Cluster, TLS, capacity and Java 21 coverage remain |
 | D18 | Kafka,Pulsar,RabbitMQ,RocketMQ,ActiveMQ Classic/Artemis,Redis Streams and NATS JetStream | All have initial transport/recovery evidence;complete cluster/TLS/capacity and new skip/compensation protocols need per-adapter acceptance |
@@ -52,7 +52,7 @@ This example expresses product intent. For runnable configuration see the [manua
 
 Version mappings and check case rules, reserved words, shortened names, and collisions. New subscriptions establish their own baseline rather than reusing another cursor. Independent configurations capture separately by default; sharing requires explicit association and compatible source identity, filters, security, and storage policies.
 
-Within a v3 task, the runner shares ordered logs and routes events with independent snapshot, delivery/application/visibility positions and errors per target. One target's SQL failure should not pause others; shared decoding failures may affect all targets in that task.
+Within each task, the runner shares ordered logs and routes events with independent snapshot, delivery/application/visibility positions and errors per target. One target's SQL failure should not pause others; shared decoding failures may affect all targets in that task.
 
 Apply complete source transactions atomically where the relational target supports that scope. No cross-target XA is introduced. Probe Doris single/multi-table transaction support per version; use dedicated batch/materialization protocols for ClickHouse/Hive. Reject unmet task consistency requirements, or require an explicit weaker mode explained by the UI.
 
@@ -88,7 +88,7 @@ Classify DDL by operation/capability: additions, compatible changes, destructive
 
 Suggested order: rename → capability/task isolation → identity/JSON/generated columns/DDL → optional journals/adapters → UI recovery/validation → takeover → full benchmark/delivery matrix. Deliver UI operations alongside core features rather than waiting for every adapter.
 
-Test task isolation, cross-database transactions, target-specific recovery, journal GC/backpressure, duplicate counts on keyless tables, historical generated expressions, JSON precision, existing-target reconciliation, analytics retry/visibility, source failover, and stale owners. [Validation](validation.md) separately records v2 HA, v3 three-target/two-journal, HTTP/DOM and broker tests. Repeated executions are not summed as distinct cases; remaining scope needs dedicated acceptance.
+Test task isolation, cross-database transactions, target-specific recovery, journal GC/backpressure, duplicate counts on keyless tables, historical generated expressions, JSON precision, existing-target reconciliation, analytics retry/visibility, source failover, and stale owners. [Validation](validation.md) records source failover, three-target fan-out across two journal profiles, HTTP and UI checks, and broker tests. Repeated executions are not summed as distinct cases; remaining scope needs dedicated acceptance.
 
 ## FAQ
 
@@ -98,7 +98,7 @@ Test task isolation, cross-database transactions, target-specific recovery, jour
 
 **Can every target share identical DDL/write SQL?** No. Reuse the event model; adapters own types, indexes, transactions, batch commits, and reading semantics.
 
-**Are all new features available now?** No. Renaming, v3 fan-out, keyless/JSON/supported generated columns, optional journals, Web and Kafka/RabbitMQ/NATS/Redis Streams/Pulsar/RocketMQ are implemented. Complete DDL, remaining adapters, permissions/repair and business switching remain in development. Enable features according to the implementation/validation matrices.
+**Are all new features available now?** No. Multi-database fan-out, keyless/JSON/supported generated columns, optional journals, Web and Kafka/RabbitMQ/NATS/Redis Streams/Pulsar/RocketMQ are implemented. Complete DDL, remaining adapters, permissions/repair and business switching remain in development. Enable features according to the implementation/validation matrices.
 
 ## Specification changes and acceptance
 

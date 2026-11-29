@@ -7,7 +7,7 @@ import {launchChrome,waitFor} from './chromium.mjs';
 
 const [binary]=process.argv.slice(2);
 assert(binary,'Usage: node tests/ui/browser-layout.mjs <Chrome executable>');
-const assets=resolve('sync-app/src/main/resources/console');
+const assets=resolve('runtime/src/main/resources/console');
 const profile=await mkdtemp(join(tmpdir(),'rivomesh-layout-'));
 const session={id:'layout-admin',role:'ADMIN',nodeId:'layout-node',permissions:[
  'TASK_READ','TASK_CONTROL','TASK_CONFIG','TASK_CREATE','AUDIT_READ','ACCOUNT_ADMIN'

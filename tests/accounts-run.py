@@ -28,7 +28,7 @@ def main():
     relative = Path('target/accounts-native') / name
     directory = ROOT / relative
     directory.mkdir(parents=True, mode=0o700)
-    artifact = ROOT / 'sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar'
+    artifact = ROOT / 'runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar'
     original = hashlib.sha256(artifact.read_bytes()).hexdigest()
     command('python3', 'tests/verify-artifact.py')
     for source, target in [(artifact, directory / 'current.jar')]:

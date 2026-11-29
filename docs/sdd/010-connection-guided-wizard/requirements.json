@@ -1,0 +1,170 @@
+{
+  "specId": "RM-SDD-010",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "WG-01",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "目标卡片与稳定标识",
+        "en": "Destination layout and stable identifiers"
+      },
+      "acceptance": {
+        "zh-CN": "先选目标产品再选连接，目标标识自动生成，切换产品仅重置对应目标草稿。",
+        "en": "Select a product before its destination connection, generate stable identifiers and reset only the changed destination draft."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-02",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接版本探测和约束",
+        "en": "Connection version observation and policy"
+      },
+      "acceptance": {
+        "zh-CN": "数据库连接展示探测到的版本，并可配置源版本约束。任务向导复用保存连接的版本。",
+        "en": "Database connections show the observed version and can declare a source version policy. The task wizard reuses the saved version information."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-03",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "对象选择与目标预检",
+        "en": "Object selection and destination preflight"
+      },
+      "acceptance": {
+        "zh-CN": "可搜索并勾选同步范围，按目标目录选择映射并在保存前查看支持的结构检查。",
+        "en": "Search and select the synchronization scope, choose mappings from the destination catalog and review applicable structure checks before saving."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-04",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "消息资源选择与检查",
+        "en": "Messaging resource selection and checks"
+      },
+      "acceptance": {
+        "zh-CN": "按消息产品展示可选择的资源、消费身份、起点及预检结果，并支持手动录入。",
+        "en": "Show supported resource selection, consumer identity, start positions and preflight by messaging product, with manual entry available."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "作用域提示和绑定凭据",
+        "en": "Scope feedback and bound credentials"
+      },
+      "acceptance": {
+        "zh-CN": "源范围错误在对应步骤显示并随修正清除。已绑定的源、目标与消息凭据由连接页面维护。",
+        "en": "Show scope errors at the source step and clear them on correction. Maintain bound source, target and messaging credentials on the Connections page."
+      },
+      "dependsOn": [
+        "WG-01",
+        "WG-03"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "运行参数和检查计划",
+        "en": "Runtime options and review summary"
+      },
+      "acceptance": {
+        "zh-CN": "向导展示目标表结构策略、可选运行参数和可读的检查计划，预览与创建使用同一份配置。",
+        "en": "Show the destination table policy, optional runtime settings and a readable review. Preview and creation use the same configuration."
+      },
+      "dependsOn": [
+        "WG-01"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-07",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "可操作的预检摘要",
+        "en": "Actionable preflight summary"
+      },
+      "acceptance": {
+        "zh-CN": "按源和目标展示已验证、阻断与待验证，保留具体检查依据。",
+        "en": "Show verified, blocked and pending checks by source and destination with evidence."
+      },
+      "dependsOn": [
+        "WG-04"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-08",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "执行节点的预检",
+        "en": "Preflight on the executor"
+      },
+      "acceptance": {
+        "zh-CN": "显式选择 Ratis 执行节点时在该节点预检，结果标明节点，无法运行时反馈原因。",
+        "en": "Run preflight on the selected Ratis executor, identify that executor and report routing failures."
+      },
+      "dependsOn": [
+        "WG-07"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-09",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "存量任务配置回显",
+        "en": "Persisted task configuration summary"
+      },
+      "acceptance": {
+        "zh-CN": "已保存任务按源范围、目标映射、同步方式和起点回显。",
+        "en": "Show persisted source scope, destinations, modes and start positions."
+      },
+      "dependsOn": [
+        "WG-06"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-10",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "连接修订提醒",
+        "en": "Connection revision reminders"
+      },
+      "acceptance": {
+        "zh-CN": "对比任务绑定与当前连接修订，可直接进入受控改绑预览。",
+        "en": "Compare pinned and current connection revisions and provide a direct path to binding review."
+      },
+      "dependsOn": [
+        "WG-05"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    }
+  ]
+}

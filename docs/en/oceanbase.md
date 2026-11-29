@@ -4,7 +4,7 @@
 
 ## Current scope
 
-The task configuration, CLI, fan-out workers and the bilingual wizard support OceanBase. The historical OceanBase CE 4.3.5.6 ARM64 and Java 8 profile passed native transactions and mixed MySQL-to-OceanBase-and-PostgreSQL snapshot, CDC and recovery. The MySQL-mode tenant profile remains EXPERIMENTAL. Oracle mode, OBProxy, multi-node and further Temurin 21 combinations require separate acceptance. [Verification](../verification/README.md#oceanbase-mysql-tenant-recovery)
+OceanBase CE 4.3.5.6 in MySQL mode passed snapshot, CDC and recovery with MySQL 8.4.13 on Temurin 21. The local native fixture covers schema inspection, renamed tables across destination databases, independent progress on a PostgreSQL sibling, and replay from original receipts after an OBD restart. Oracle mode, OBProxy and multi-node deployments require separate acceptance. [Route acceptance](../sdd/004-task-operations-and-routing/acceptance.en.md)
 
 `product: OCEANBASE` uses MySQL Connector/J 8.4.0 and `jdbc:mysql://`, normally port 2881. Connect to a **MySQL-mode user tenant**, usually with `rivomesh@business`, rather than `root@sys`. Every new connection verifies OceanBase identity, mode and a non-system tenant, then forces `ob_read_consistency=STRONG`. A MySQL wire version is not the OceanBase product version. Oracle mode, seekdb and other compatible products are outside this verified profile.
 
@@ -17,11 +17,21 @@ The Standalone trial installer is an option for native Oracle tenant qualificati
 Fill in source candidates, the user tenant and explicit database mappings, then supply `MYSQL_PASSWORD` and `OCEANBASE_PASSWORD`. Source GTID/ROW/FULL and privileges are documented in the [manual](pipeline.md); UI steps are in the [console manual](console-and-deployment.md).
 
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/oceanbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/oceanbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v1.yml
 ```
 
 In another terminal use `status config/oceanbase-v1.yml`. After repairing a deterministic failure, resume the affected target in the UI, or use `resume config/oceanbase-v1.yml oceanbase-business 7` with the same `java -jar ...` prefix. Replace 7 with the current `errorGeneration` from status; never guess it. Resume retries the original transaction. Select OceanBase in the wizard and provide a user-tenant identity. Extra destinations can select PostgreSQL or other products independently.
+
+New tasks use `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. Existing tasks resume from identity-matched original receipts. Retain their journal and business tables together. Give a new task separate management and business destinations when the existing namespaces hold legacy receipts. After a JDBC timeout during initial creation, run **Check** with the original account and verify the installed receipts and ownership before resuming. Keep writes stopped while reconciling a mixed layout.
+
+## Adopt existing tables for changes-only delivery
+
+An OceanBase CE 4.3.5.6 MySQL tenant with one observer supports preloaded tables from a MySQL source. Select **Changes only** or set `syncMode: INCREMENTAL_ONLY`. Use ordinary unpartitioned InnoDB targets with one signed BIGINT primary key. Foreign keys, triggers, generated or automatically updated columns and secondary uniqueness need a separate plan.
+
+Connect directly to the observer with Connector/J, disable automatic reconnect and enable `enable_lock_priority` on the tenant. Grant the task account reads on the global dependency catalog, `LOCK TABLES` and required business writes, and access to the receipt and ownership metadata. Preload the exact source snapshot. The Worker compares rows under native multi-table read locks and commits all ownership before acknowledging adoption. Data differences pause the target even when counts agree. Restore the original snapshot values and resume with the same task journal and receipts.
+
+The fixture observed TxShare throttling at a 2 GiB tenant unit. A 3 GiB unit allowed that DDL and baseline run to complete. Size each deployment for its own tables, metadata and concurrent workload. [Reproduction fixture](../../tests/oceanbase-target-layout-native.py)
 
 ## Data, transactions and indexes
 
@@ -38,6 +48,8 @@ The default `uniquePolicy: DOWNGRADE_BUSINESS` converts business UNIQUE indexes 
 Downgrading assumes exclusive synchronization writes, valid source constraints and complete ordered source transactions. It does not guarantee uniqueness under independent target writes. Existing UNIQUE constraints are never silently dropped. Before takeover, stop incremental writes, reconcile the data and restore required constraints. The complete automated takeover workflow remains pending.
 
 ## Deployment and privileges
+
+The task **Check** action uses a zero-row SELECT and read-only EXPLAIN to review the active login’s privileges on existing routed business tables and management receipts. It checks DML operations independently and reports DDL as unattempted. The verified profile uses OceanBase CE 4.3.5.6 and a MySQL-mode tenant. [Native fixture](../../tests/oceanbase-permission-native.py) · [OceanBase EXPLAIN](https://en.oceanbase.com/docs/common-oceanbase-database-10000000001031774)
 
 Use the same task YAML with Linux, Docker, Helm or native Kubernetes deployment. Rivomesh manifests do not deploy OceanBase itself; database operations manage production clusters, OBProxy, tenant resources and isolation. The target account needs metadata access and appropriate mapped-database/table/index creation and business/metadata read/write privileges. A successful connection check does not prove all DDL/DML privileges. Supply passwords through environment references or protected configuration.
 
@@ -69,7 +81,7 @@ Unit memory is not exclusively business-tenant memory: an actual 2GiB unit probe
 
 ## Reproduce native recovery
 
-Build the current release, then run `tests/oceanbase-pipeline-run.sh`. It checks the tenant and transaction fence, then exercises full load, CDC, outage catch-up, SIGKILL resume, independent SQL failures on both targets, repair and missing-table isolation. It cleans up its own database resources. `RIVOMESH_TEST_ARTIFACT` selects a frozen repository-relative JAR. Earlier 6 GiB-container attempts included OBD memory admission, tenant recovery and administrative DDL timeouts. The passing fixture used the resource settings above and the original transaction checkpoints.
+Build the current release, then run `tests/oceanbase-pipeline-run.sh`. It checks the tenant and transaction fence, then exercises full load, CDC, outage catch-up, SIGKILL resume, independent SQL failures on both targets, repair and missing-table isolation. It cleans up its own database resources. `RIVOMESH_TEST_ARTIFACT` selects a frozen repository-relative JAR. The default fixture stops and starts the observer with OBD in the same container and checks business-tenant readiness. Set `RIVOMESH_OB_RESTART_STYLE=container` to test a full container restart. The passing routed fixture uses the resource settings above. After a restart, transient OceanBase conditions such as 4030 tenant memory pressure retry from the durable receipt. Repeated 4030 errors call for checking tenant and host memory. Constraint and missing-table failures remain paused for repair. [OceanBase OBD commands](https://docs.oceanbase.com/obd/cluster-commands) · [OceanBase 4030](https://www.oceanbase.com/docs/enterprise-oceanbase-database-cn-10000000000372595)
 
 ## Temurin 21 native pipeline
 

@@ -6,13 +6,11 @@ import os
 import sys
 from pathlib import Path
 import runpy
-import struct
 from urllib.request import urlretrieve
 import xml.etree.ElementTree as ET
-import zipfile
 
 root = Path(__file__).resolve().parents[1]
-jar = (root / os.environ.get("RIVOMESH_TEST_ARTIFACT", "sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).resolve()
+jar = (root / os.environ.get("RIVOMESH_TEST_ARTIFACT", "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).resolve()
 jar.relative_to(root)
 arguments=sys.argv
 try:
@@ -41,8 +39,8 @@ else:
         module = entry.text.strip()
         for source in (root / module / "src/main/java").rglob("*.java"):
             assert source.stat().st_mtime <= jar.stat().st_mtime, "Rebuild after changed source: " + str(source)
-    for source in (root / "sync-app/src/test/java").rglob("*.java"):
-        compiled = root / "sync-app/target/test-classes" / source.relative_to(root / "sync-app/src/test/java").with_suffix(".class")
+    for source in (root / "runtime/src/test/java").rglob("*.java"):
+        compiled = root / "runtime/target/test-classes" / source.relative_to(root / "runtime/src/test/java").with_suffix(".class")
         assert compiled.is_file() and compiled.stat().st_mtime >= source.stat().st_mtime, "Compile changed test: " + str(source)
 version = "1.11.0"  # Same JUnit Platform release as the project's Jupiter 5.11.0.
 tools = root / "target/tools"
@@ -57,6 +55,4 @@ if not console.is_file():
     urlretrieve(url, temporary)
     temporary.replace(console)
 assert hashlib.sha512(console.read_bytes()).hexdigest() == checksum.read_text().strip().split()[0], "JUnit checksum differs"
-with zipfile.ZipFile(console) as archive:
-    assert struct.unpack(">H", archive.read("org/junit/platform/console/ConsoleLauncher.class")[6:8])[0] <= 52, "JUnit requires newer Java"
 print("PREBUILT_INPUTS_ACCEPTED: focused pipeline rerun; full Maven regression remains separate")

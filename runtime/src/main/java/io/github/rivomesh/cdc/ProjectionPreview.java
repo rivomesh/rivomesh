@@ -1,0 +1,136 @@
+package io.github.rivomesh.cdc;
+
+import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
+import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.ConversionPlan;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/** Bounded plan of routed business columns and message DTO fields from the runtime mappings. */
+public final class ProjectionPreview {
+    private static final int MAX_BYTES = 24 * 1024;
+    private static final int MAX_TABLES = 64;
+    private static final int MAX_COLUMNS = 64;
+
+    private ProjectionPreview() {}
+
+    public static Map<String, Object> inspect(List<PipelineConfig.Target> targets, List<TableSchema> sourceTables) {
+        var result = new LinkedHashMap<String, Object>();
+        var tables = new ArrayList<Map<String, Object>>();
+        result.put("tables", tables);
+        if (targets.stream().anyMatch(target -> target.product.messaging())) result.put("messageEnvelope", messageEnvelope());
+        result.put("truncated", false);
+        int remaining = MAX_BYTES - bytes(result);
+        boolean truncated = false;
+        targets: for (var target : targets) {
+            TableRouting routing = target.routing();
+            for (TableSchema table : sourceTables) {
+                var destination = routing.resolve(table);
+                if (destination == null) continue;
+                if (tables.size() == MAX_TABLES) {
+                    truncated = true;
+                    break targets;
+                }
+                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination);
+                var columns = new ArrayList<Map<String, Object>>();
+                var row = table(target, table, routing, destination);
+                row.put("sourceSchemaVersion", plan.source().version());
+                row.put("conversionPlanVersion", plan.version());
+                row.put("conversionPlanSha256", plan.digest());
+                row.put("columns", columns);
+                row.put("columnsTruncated", true);
+                int used = bytes(row) + 1;
+                if (used > remaining) {
+                    truncated = true;
+                    break targets;
+                }
+                for (int i = 0; i < table.columns.size() && i < MAX_COLUMNS; i++) {
+                    var planned = column(table.columns.get(i), plan.columns().get(i));
+                    int size = bytes(planned) + 1;
+                    if (size > remaining - used) break;
+                    columns.add(planned);
+                    used += size;
+                }
+                if (columns.size() == table.columns.size()) row.remove("columnsTruncated");
+                else truncated = true;
+                tables.add(row);
+                remaining -= bytes(row) + 1;
+            }
+        }
+        result.put("truncated", truncated);
+        return result;
+    }
+
+    private static Map<String, Object> table(PipelineConfig.Target target, TableSchema source, TableRouting routing,
+                                              TableRouting.Destination destination) {
+        var row = new LinkedHashMap<String, Object>();
+        var product = target.product;
+        row.put("target", target.id);
+        row.put("product", product.name());
+        row.put("sourceDatabase", source.database);
+        row.put("sourceSchema", Objects.toString(source.schema, ""));
+        row.put("sourceTable", source.name);
+        row.put("targetNamespace", destination.namespace());
+        row.put("targetTable", destination.table());
+        if (product.messaging()) {
+            row.put("kind", "MESSAGE_IMAGES");
+            row.put("channel", MessageSink.channel(destination.namespace(), source, destination.table()));
+        } else if (product.materialized()) {
+            row.put("kind", "MATERIALIZED_COLUMNS");
+            if (product == TargetProduct.GBASE_8A) {
+                try {
+                    row.put("targetNamespace", Gbase8aMaterializer.identifier(destination.namespace()));
+                    row.put("targetTable", Gbase8aMaterializer.identifier(destination.table()));
+                } catch (IllegalArgumentException blocked) {
+                    row.put("reason", TargetConversion.reason(blocked));
+                }
+            }
+        } else row.put("kind", "JDBC_COLUMNS");
+
+        var shards = routing.shards(source);
+        var bucket = routing.bucket(source);
+        if (shards != null) {
+            row.put("shardKind", "POSTGRES_HASH_PARTITIONS");
+            row.put("shardKey", shards.key());
+            row.put("shardCount", shards.partitions().size());
+        } else if (bucket != null) {
+            row.put("shardKind", "POSTGRES_HASH_BUCKET");
+            row.put("shardKey", bucket.key());
+            row.put("shardCount", bucket.count());
+            row.put("shardBucket", bucket.bucket());
+        }
+        return row;
+    }
+
+    private static Map<String, Object> column(TableSchema.Column column, ConversionPlan.Column plan) {
+        var row = new LinkedHashMap<String, Object>();
+        row.put("source", column.name);
+        row.put("sourceType", column.sourceType == null || column.sourceType.isBlank() ? column.type.name() : column.sourceType);
+        row.put("target", plan.destination());
+        if (plan.refusal() == null) {
+            row.put("targetType", plan.type());
+            row.put("status", "PLANNED");
+        } else {
+            row.put("status", "UNAVAILABLE");
+            row.put("reason", plan.refusal());
+        }
+        return row;
+    }
+
+    private static Map<String, Object> messageEnvelope() {
+        return Map.of("version", new MessageEvent().version, "eventFields", messageFields(MessageEvent.class),
+                "changeFields", messageFields(Change.class), "cellFields", messageFields(Cell.class));
+    }
+
+    private static List<String> messageFields(Class<?> dto) {
+        return Codec.JSON.getSerializationConfig().introspect(Codec.JSON.constructType(dto)).findProperties().stream()
+                .filter(BeanPropertyDefinition::couldSerialize).map(BeanPropertyDefinition::getName).sorted().toList();
+    }
+
+    private static int bytes(Object value) { return Codec.encode(value).getBytes(StandardCharsets.UTF_8).length; }
+}

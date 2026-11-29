@@ -24,6 +24,7 @@ source:
 databases: [RIVO_APP]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/oracle-finance
 targets:
   - id: postgres

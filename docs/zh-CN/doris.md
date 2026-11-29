@@ -2,6 +2,10 @@
 
 English：[Doris](../en/doris.md)。配置：[doris-v1.yml](../../config/doris-v1.yml)。
 
+## 按表路由到 Doris 数据库
+
+在 **表级路由** 中配置每张源表的目标数据库和公开视图名。未列出的表沿用库级映射，选择“仅同步已列出的表”时只投递指定表。版本化数据和回执由管理库保存，Worker 重启后沿用原路由和原生回执。启动前先查看路由预检。 [任务配置](pipeline.md)
+
 ## 当前范围
 
 已实现原生 MySQL 协议建表/元数据与 HTTP Stream Load 写入，独立原生恢复及真实 MySQL＋PostgreSQL 联合故障链路均已通过，见[归档证据](../verification/README.md)。首批环境为官方 `apache/doris:all-in-one-4.1.3` ARM64 镜像，内部报告 `doris-4.1.3-rc02-7126cf65d96`。这不是全部 Doris 版本、集群或生产性能验收。
@@ -15,6 +19,77 @@ Doris 是分析物化目标。关系库事务目标仍使用自身事务/断点�
 内部身份键来自主键、身份键或标准化无主键行身份；不是业务 UNIQUE(email)。无主键相同值的多条记录拥有不同内部身份，删除一条不会删除所有重复值。源版本号和行序号编码为LARGEINT，较旧请求不能覆盖较新状态。删除保留当前版本的墓碑行，不依赖可被压缩清理的原生删除标记来阻挡旧数据。只查询业务视图，不直接修改内部表或删除墓碑。
 
 同表单次Stream Load具有原生可见性，但源事务可能拆成多个表/行批次，因此**不提供源跨表事务的整体可见性**。全量或积压未追平的视图不可直接作为业务切换一致性边界。目标仅由同步服务写入；此分析布局不能直接当作同构OLTP库接管业务写入。
+
+## 使用 Parquet 校验既有数据并继续增量
+
+已验收档案使用 Doris 4.1.3 测试镜像中的原生构建
+`doris-4.1.3-rc02-7126cf65d96`，部署一个 FE 和一个 BE。源端使用 MySQL，
+显式选择一张表，配置一个新的 Doris 查询视图。已有可写 Doris 表保留原位。
+Worker 将它的 Parquet 导出与原切点保留的 MySQL 快照逐行核对，校验通过后
+把数据一次性写入独立受管表。再次核对受管表内容并写完 Doris 的可见回执后，
+新视图才对外显示完整基线。之后写入旧 Doris 表的数据仍只留在旧表。
+
+由操作员将所选列导出为一个完整的 Parquet 文件。将文件放进指定 BE 的专用只读
+挂载，将该目录配置为 `user_files_secure_path`，并单独使用可写目录执行导出。
+专用目录只存放同一访问范围内的数据。实测版本中，已认证账号可以直接通过
+`LOCAL()` 读取该目录。Worker 仅需专用管理库和输出库的
+`SELECT_PRIV`、`LOAD_PRIV`、`CREATE_PRIV`、`SHOW_VIEW_PRIV`，
+以及默认的系统目录查询权限。Worker 使用原生分区标识确认受管表，
+无需授予读取旧表的权限。
+
+在任务向导中为 Doris 选择**仅增量**，填写 Parquet 文件名和 BE ID，再显式选择一张表。通过 YAML 配置时，使用以下目标选项。
+
+```yaml
+syncMode: INCREMENTAL_ONLY
+explicitTablesOnly: true
+tableRoutes:
+  - sourceDatabase: sales
+    sourceTable: orders
+    targetNamespace: analytics_new
+    targetTable: orders_live
+doris:
+  replicas: 1
+  buckets: 1
+  autoCreate: true
+  secondaryIndexes: NONE
+  parquetBaseline:
+    file: retained.parquet
+    backendId: 10002
+```
+
+首次复制期间在指定 BE 保留同一个只读文件。重启会从已写入的分片继续，
+文件内容变化或切点不一致会拒绝续传。首次复制可见后，可以撤下种子文件。
+后续恢复仍使用原日志、受管 Doris 表和持久回执。比较支持至多 4,096 行、
+1 MiB 规范化数据、八个 Int64 或 String 列及一个非空 Int64 主键。
+多 BE 和原地接管已有可写 Doris 表仍需单独验收。
+[Doris 原生导出](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/data-modification/load-and-export/OUTFILE/) · [原生验收用例](../../tests/doris-parquet-baseline-native.py)
+
+### Doris 4.1.3 保留原业务查询名
+
+已有 OLAP 表可在约定维护窗口内切换为只读入口，查询独立通过校验的 Parquet 基线和后续 CDC 数据。适用版本及数据范围沿用上述基线。RivoMesh 任务始终配置为独立受管视图。本流程适用于使用明确列名查询原表的独立应用。安排维护前，单独盘点有依赖的视图、任务、权限和写入应用。
+
+1. 在维护窗口内暂停其他客户端访问原表及两个切换名称，等待外部写入、DDL 和导入结束。将源写入停在共同切点，等两边数据追到该切点并逐行一致。将确认切点、原表 Tablet ID、空闲归档名和完整视图定义记录在变更单中。
+2. 使用具备原表改名、创建转发视图及查询受管视图权限的数据库操作账号。原 OLAP 表存在且归档名空闲时执行改名。归档表已持有原 Tablet、原名空闲时创建转发视图。替换下例的库表名和列清单。
+
+   ```sql
+   SHOW TABLETS FROM warehouse.orders;
+   ALTER TABLE warehouse.orders RENAME orders_retained;
+   CREATE VIEW warehouse.orders AS SELECT id, note FROM synchronized.orders;
+   SHOW CREATE VIEW warehouse.orders;
+   ```
+
+3. SQL 会话中断后，从 `information_schema.tables` 检查两个名称，再核对归档表 Tablet ID 和已存视图定义。原名仍持有原 Tablet、归档名空闲时，从改名继续。归档名持有原 Tablet、原名空闲时，从创建视图继续。归档表及指定转发视图都存在时，核对结果后恢复访问。其他状态保持暂停，现场对账处理。保留归档表并沿用 RivoMesh 原确认位点。
+4. 使用实际业务查询账号，通过原名核对切点数据和权限，确认归档表访问符合预期。恢复查询和源写入后，再通过原名核对后续 CDC 变更。
+
+改名和创建视图分别提交，中间有查询空档。Doris 4.1.3 的原子换表要求两边都是 OLAP 表，因此需使用上述维护流程。切换后原查询名只用于读取。[Doris 表改名](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/table-and-view/table/ALTER-TABLE-RENAME/) · [Doris 创建视图](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/table-and-view/view/CREATE-VIEW/) · [Doris 原子换表](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/table-and-view/table/ALTER-TABLE-REPLACE/)
+
+使用已打包应用和本地缓存的 `apache/doris:all-in-one-4.1.3` 镜像运行验收。夹具启动隔离的 Doris 实例，使用预置源日志，在两次 DDL 之间重启 Doris，验证原查询名可以读到后续两次 CDC 投递结果。[原生验收用例](../../tests/doris-parquet-baseline-native.py)
+
+```sh
+python3 tests/doris-parquet-baseline-native.py --read-name-cutover \
+  --artifact "$app" --javac "$JAVA_HOME/bin/javac" --java "$JAVA_HOME/bin/java" \
+  --output target/doris-read-name/manifest.json
+```
 
 ## 类型与索引
 
@@ -53,6 +128,17 @@ Stream Load要求零过滤、严格模式、完整输入行数确认。返回Pub
 
 暂停返回Doris `UNCONFIRMED_IN_FLIGHT_MATERIALIZATION`，表示不能撤销已经进入目标的请求；关系库目标可返回FENCED。不能据此宣称Doris已经成为业务接管屏障。确定性结构、数据、权限错误暂停该订阅，修复后按错误代次恢复；不跳过原事务。
 
+## 迁移 Doris 回执表
+
+新订阅使用 `rm_doris_` 回执表。已有订阅收到 `DORIS_RECEIPT_MIGRATION_REQUIRED` 时，停止任务和自动重启，备份任务日志和 Doris 管理库。核对已有查询及视图对管理表名的引用，再使用原 V1 配置和有改名权限的数据库账户执行迁移。
+
+```sh
+java -jar "$app" migrate-doris-receipts task.yml doris --confirm-offline
+java -jar "$app" migrate-doris-receipts task.yml doris --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+迁移检查任务租约、确认位点、原回执与 Tablet 身份，随后执行回执表改名。保留 `checkpointSha256`，位点或身份变化后旧凭证无法回退。命令超时后在同一次停机窗口重试时会重新检查当前布局。若目标此前已暂停，迁移后按当前 `errorGeneration` 恢复该订阅。业务物化表的名称切换另有验收范围。 [Apache Doris 表改名](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/table-and-view/table/ALTER-TABLE-RENAME/)
+
 ## FAQ
 
 **目标UNIQUE和GSI在哪里？** 业务UNIQUE/GSI只做非唯一物理加速，源约束及独占写入保证追平状态；不支持外部应用同时向该布局写入。Doris的内部UNIQUE KEY保护行身份，与业务唯一键不同。
@@ -63,7 +149,7 @@ Stream Load要求零过滤、严格模式、完整输入行数确认。返回Pub
 
 **SQL错误是否影响其他目标？** 确定性错误暂停本目标，其他目标继续。修复后使用界面独立恢复或 `resume config.yml subscriptionId expectedErrorGeneration` 重试原事务；不要修改GTID/已确认序号。
 
-**可否自动接管已有非空目标？** 当前仅创建缺失且可归属的内部对象/视图，拒绝占用其他任务或既有不匹配对象。既有数据接管、布局迁移、动态DDL和业务切换仍需要后续工作流。
+**已有非空表可以保留原查询名吗？** 独立 Parquet 基线通过校验后，可按上文的维护窗口流程切换。原可写表以归档名保留，业务通过原名的转发视图查询后续变更。
 
 **保留空间会自动释放吗？** Source Journal按独立ACK回收；目标回执、墓碑和物理索引不计入Journal逻辑配额，需另外监控。目标回执压缩/清理、长稳与硬件基准尚未完成。
 

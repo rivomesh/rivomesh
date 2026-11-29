@@ -80,6 +80,7 @@ ratis:
   clusterId: rivomesh
   dynamicVoters: false
   bootstrapReplicas: 1 # Voters present at first startup in dynamic mode.
+  voterOnlyOrdinals: [] # Pods that serve the control plane and never run Workers.
   joiningNodes: {} # Candidate ordinal -> codeSha256 and seedOrdinals.
   managedAccess: false
   fixedKafkaRoutes: false # Require broker-assigned topic IDs for all Kafka business routes.

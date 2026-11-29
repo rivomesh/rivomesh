@@ -10,7 +10,7 @@ mvn -B -s build/settings.xml \
   -DoutputFormat=json -DoutputName=rivomesh-cyclonedx \
   -DincludeTestScope=false -Dcyclonedx.skipAttach=true
 python3 tests/release-inventory.py \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --maven-bom target/rivomesh-cyclonedx.json \
   --output target/release-inventory.json
 ```
@@ -34,8 +34,8 @@ The development JAR bundles MySQL Connector/J 8.4.0 Community under GPLv2 with t
 Build the distinct JAR and check its contents against the aggregate Maven BOM.
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-mysql-jdbc -pl sync-app -am -DskipTests package
-candidate=sync-app/target/rivomesh-app-0.1.0-SNAPSHOT-external-mysql-jdbc.jar
+mvn -B -s build/settings.xml -Pexternal-mysql-jdbc -pl :rivomesh-app -am -DskipTests package
+candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-mysql-jdbc.jar
 python3 tests/release-inventory.py \
   --artifact "$candidate" \
   --maven-bom target/rivomesh-cyclonedx.json \
@@ -70,8 +70,8 @@ python3 tests/global-control-pipeline.py --artifact "$candidate" \
 Build the `external-vendor-jdbc` profile on its own. The resulting application JAR keeps the binlog reader, PostgreSQL and H2 drivers. It excludes MySQL Connector/J, the GaussDB and GBase8c wrappers, Kingbase and Dameng JDBC. The separate `external-mysql-jdbc` profile continues to bundle the four target connectors. Maven's build BOM still includes dependencies used to build and test the application, and the reactor may produce driver JARs separately. [Maven Shade artifact selection](https://maven.apache.org/plugins/maven-shade-plugin/examples/includes-excludes.html)
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-vendor-jdbc -pl sync-app -am -DskipTests package
-candidate=sync-app/target/rivomesh-app-0.1.0-SNAPSHOT-external-vendor-jdbc.jar
+mvn -B -s build/settings.xml -Pexternal-vendor-jdbc -pl :rivomesh-app -am -DskipTests package
+candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-vendor-jdbc.jar
 python3 tests/verify-artifact.py "$candidate" --jdbc-profile external-vendor-jdbc
 python3 tests/release-inventory.py --artifact "$candidate" \
   --maven-bom target/rivomesh-cyclonedx.json \

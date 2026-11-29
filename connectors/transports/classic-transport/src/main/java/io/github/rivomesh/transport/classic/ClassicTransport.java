@@ -8,6 +8,7 @@ import java.util.*;
 import javax.jms.*;
 import org.apache.activemq.ActiveMQConnection;
 import org.apache.activemq.ActiveMQConnectionFactory;
+import org.apache.activemq.command.ActiveMQQueue;
 
 /** OpenWire local transactions. Management never consumes the retained owner/receipt records. */
 public final class ClassicTransport implements AutoCloseable {
@@ -23,6 +24,9 @@ public final class ClassicTransport implements AutoCloseable {
         void create(String queue)throws Exception;
         long count(String queue)throws Exception;
         void consumers(String events,String receipts)throws Exception;
+        default void sourceConsumer(String queue, String selector, boolean subscribed) throws Exception {
+            throw reject("CLASSIC_SOURCE_MANAGEMENT_UNAVAILABLE");
+        }
         /** Null means this particular confirmed native message is absent. */
         String text(String queue,String jmsId)throws Exception;
     }
@@ -40,12 +44,19 @@ public final class ClassicTransport implements AutoCloseable {
         if(prefix==null||!prefix.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")||binding==null||!binding.matches("rivomesh:[a-f0-9]{64}"))throw new IllegalArgumentException("CLASSIC_BINDING_INVALID");return prefix+"."+binding.substring(9);
     }
     public ClassicTransport(Settings s,Management management,String binding)throws Exception{
+        this(s,management,binding,false);
+    }
+    private ClassicTransport(Settings s,Management management,String binding,boolean ingress)throws Exception{
         if(s==null||management==null||s.username==null||s.username.isEmpty()||s.password==null||s.connectTimeoutMillis<100||s.requestTimeoutMillis<100||s.maxMessageBytes<1024)throw reject("CLASSIC_CONFIG_INVALID");
         URI uri=new URI(s.url);if(!Arrays.asList("activemq","activemqs").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty())throw reject("CLASSIC_ENDPOINT_INVALID");
         settings=s;this.management=management;this.binding=binding;queue=binding==null?null:physicalQueue(s.queuePrefix,binding);receipts=queue==null?null:queue+".receipts";
         boolean tls=uri.getScheme().equals("activemqs");String host=uri.getHost();if(host.indexOf(':')>=0&&!host.startsWith("["))host="["+host+"]";
         String endpoint=(tls?"ssl":"tcp")+"://"+host+":"+(uri.getPort()<0?(tls?61617:61616):uri.getPort())+"?connectionTimeout="+s.connectTimeoutMillis+"&soTimeout="+s.requestTimeoutMillis+(tls?"&socket.verifyHostName=true":"");
         ActiveMQConnectionFactory factory=new ActiveMQConnectionFactory(endpoint);factory.setWatchTopicAdvisories(false);factory.setUseAsyncSend(false);factory.setAlwaysSyncSend(true);factory.setSendTimeout(s.requestTimeoutMillis);factory.setConnectResponseTimeout(s.connectTimeoutMillis);factory.setCloseTimeout(s.requestTimeoutMillis);factory.setTrustAllPackages(false);factory.setTrustedPackages(Collections.emptyList());factory.getPrefetchPolicy().setQueueBrowserPrefetch(1);
+        if (ingress) {
+            factory.getPrefetchPolicy().setQueuePrefetch(1);
+            factory.getRedeliveryPolicy().setMaximumRedeliveries(-1);
+        }
         ActiveMQConnection opened=null;Session tx=null,read=null;
         try{opened=(ActiveMQConnection)factory.createConnection(s.username,s.password);opened.start();tx=opened.createSession(true,Session.SESSION_TRANSACTED);read=opened.createSession(false,Session.AUTO_ACKNOWLEDGE);connection=opened;writes=tx;browses=read;capabilities();}
         catch(Exception error){if(read!=null)try{read.close();}catch(Exception ignored){}if(tx!=null)try{tx.close();}catch(Exception ignored){}if(opened!=null)try{opened.close();}catch(Exception ignored){}throw classify(error);}
@@ -55,6 +66,89 @@ public final class ClassicTransport implements AutoCloseable {
         if(connection.getBrokerInfo()==null||!Objects.equals(broker.id,connection.getBrokerInfo().getBrokerId().toString())||!Objects.equals(broker.name,connection.getBrokerInfo().getBrokerName()))throw reject("CLASSIC_ADMIN_WIRE_BROKER_MISMATCH");
     }
     public String queue(){return queue;}public String receiptQueue(){return receipts;}
+
+    /** Exclusive OpenWire consumption on one provisioned, monotonically sequenced queue. */
+    public static final class Ingress implements AutoCloseable {
+        public static final String MARKER_PROPERTY = "rivomesh_source_record";
+        public static final String SEQUENCE_PROPERTY = "rivomesh_source_sequence";
+        public static final String MARKER_PREFIX = "RIVOMESH_CLASSIC_SOURCE_V1:";
+        private static final String MARKER_SELECTOR = MARKER_PROPERTY + " = 'OWNER'";
+        private static final String SELECTOR = MARKER_PROPERTY + " IS NULL OR " + MARKER_PROPERTY + " <> 'OWNER'";
+
+        private final ClassicTransport transport;
+        private final String name;
+        private MessageConsumer consumer;
+
+        public Ingress(Settings settings, Management management, String name) throws Exception {
+            this.name = name;
+            transport = new ClassicTransport(settings, management, null, true);
+        }
+
+        public synchronized String identity() throws Exception {
+            try {
+                transport.capabilities();
+                if (!transport.management.exists(name)) throw reject("CLASSIC_SOURCE_QUEUE_ABSENT");
+                QueueBrowser browser = transport.browses.createBrowser(transport.browses.createQueue(name), MARKER_SELECTOR);
+                try {
+                    Enumeration<?> messages = browser.getEnumeration();
+                    if (!messages.hasMoreElements()) throw reject("CLASSIC_SOURCE_MARKER_MISSING");
+                    if (!(messages.nextElement() instanceof TextMessage marker) || messages.hasMoreElements()
+                            || marker.getJMSDeliveryMode() != DeliveryMode.PERSISTENT || marker.getJMSExpiration() != 0
+                            || marker.getText() == null || !marker.getText().matches(MARKER_PREFIX + "[a-f0-9]{32}")
+                            || !validId(marker.getJMSMessageID())) throw reject("CLASSIC_SOURCE_MARKER_INVALID");
+                    String witness = marker.getJMSMessageID() + "\n" + marker.getText();
+                    return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                            .digest(witness.getBytes(StandardCharsets.UTF_8)));
+                } finally { browser.close(); }
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized void subscribe(String expectedIdentity) throws Exception {
+            try {
+                if (!expectedIdentity.equals(identity())) throw reject("CLASSIC_SOURCE_QUEUE_CHANGED");
+                if (consumer != null) throw reject("CLASSIC_SOURCE_CONSUMER_ALREADY_OPEN");
+                transport.management.sourceConsumer(name, SELECTOR, false);
+                consumer = transport.writes.createConsumer(new ActiveMQQueue(name + "?consumer.exclusive=true"), SELECTOR);
+                transport.management.sourceConsumer(name, SELECTOR, true);
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized void verifyConsumer() throws Exception {
+            transport.management.sourceConsumer(name, SELECTOR, consumer != null);
+        }
+
+        public synchronized Received receive() throws Exception {
+            try {
+                if (consumer == null) throw reject("CLASSIC_SOURCE_CONSUMER_REQUIRED");
+                Message incoming = consumer.receive(250);
+                if (incoming == null) return null;
+                if (!(incoming instanceof BytesMessage bytes) || bytes.getJMSDeliveryMode() != DeliveryMode.PERSISTENT
+                        || bytes.getJMSExpiration() != 0 || bytes.getJMSPriority() != 4 || !validId(bytes.getJMSMessageID())
+                        || !(bytes.getObjectProperty(SEQUENCE_PROPERTY) instanceof Long sequence) || sequence < 1
+                        || bytes.getBodyLength() > transport.settings.maxMessageBytes)
+                    throw reject("CLASSIC_SOURCE_MESSAGE_PROFILE_INVALID");
+                byte[] body = new byte[(int) bytes.getBodyLength()];
+                if (body.length > 0 && bytes.readBytes(body) != body.length) throw reject("CLASSIC_SOURCE_MESSAGE_BODY_INVALID");
+                return new Received(sequence, bytes.getJMSMessageID(), body);
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized void acknowledge() throws Exception {
+            try { transport.writes.commit(); }
+            catch (Exception failure) { throw classify(failure); }
+        }
+
+        private static boolean validId(String value) {
+            return value != null && value.startsWith("ID:") && value.length() <= 512 && value.chars().noneMatch(Character::isISOControl);
+        }
+
+        @Override public synchronized void close() {
+            if (consumer != null) try { consumer.close(); } catch (Exception ignored) { /* Session closure rolls back uncommitted delivery. */ }
+            transport.close();
+        }
+    }
+
+    public record Received(long sequence, String jmsId, byte[] body) {}
     public String identity(){return prepared?"CLASSIC_OWNER_V1:"+owner:null;}
     public void resumeProgress(String token)throws Exception{
         if(prepared||receiptId!=null)throw reject("CLASSIC_PROGRESS_ALREADY_ACTIVE");if(token==null)return;
@@ -103,6 +197,26 @@ public final class ClassicTransport implements AutoCloseable {
             throw classify(failure);
         }
     }
+
+    /** First use of an offline subscription may own a new pair or resume writing its ownership markers. */
+    public void prepareOfflineStart()throws Exception{
+        if(prepared||receiptId!=null)throw reject("CLASSIC_PROGRESS_ALREADY_ACTIVE");
+        try{
+            capabilities();
+            boolean eventsExist=management.exists(queue);
+            boolean receiptsExist=management.exists(receipts);
+            long events=eventsExist?management.count(queue):0;
+            long confirmations=receiptsExist?management.count(receipts):0;
+            if((events!=0||confirmations!=0)&&!(events==1&&confirmations==1))
+                throw reject("CLASSIC_OFFLINE_START_REQUIRES_EMPTY_QUEUES");
+            prepare(true);
+            if(management.count(queue)!=1||management.count(receipts)!=1)
+                throw reject("CLASSIC_OFFLINE_START_REQUIRES_EMPTY_QUEUES");
+        }catch(Exception failure){
+            throw classify(failure);
+        }
+    }
+
     public void prepare(boolean create)throws Exception{
         if(prepared)return;if(queue==null)throw reject("CLASSIC_BINDING_REQUIRED");
         try{capabilities();for(String name:Arrays.asList(queue,receipts))if(!management.exists(name)){if(!create||receiptId!=null)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");management.create(name);}

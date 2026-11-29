@@ -10,15 +10,18 @@
     </license>
   </licenses>
   <modules>
+    <module>connector-api</module>
+    <module>connectors/postgresql</module>
     <module>connectors/jdbc/gaussdb-driver</module>
     <module>connectors/jdbc/gbase8c-driver</module>
     <module>connectors/transports/pulsar-transport</module>
+    <module>connectors/transports/rabbitmq-stream-transport</module>
     <module>connectors/transports/rocketmq-transport</module>
     <module>connectors/transports/artemis-transport</module>
     <module>connectors/transports/classic-transport</module>
     <module>connectors/transports/hive-transport</module>
     <module>connectors/transports/kafka-notice-transport</module>
-    <module>sync-app</module>
+    <module>runtime</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>

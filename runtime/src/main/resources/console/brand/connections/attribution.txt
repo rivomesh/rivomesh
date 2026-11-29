@@ -1,0 +1,121 @@
+Connection catalog artwork
+
+Apache, Apache ActiveMQ, Apache Artemis, Apache Doris, Apache Hive, Apache
+Kafka, Apache Pulsar, Apache RocketMQ, and their project logos are trademarks
+or registered trademarks of The Apache Software Foundation.
+
+The Apache Software Foundation publishes its project logo artwork under the
+Apache License, Version 2.0. The RivoMesh distribution includes the license
+text. The foundation permits the logos to serve as links to the official
+project websites. https://www.apache.org/foundation/marks/#guidelines
+
+NATS and the NATS logo are trademarks or registered trademarks of The Linux
+Foundation. CNCF publishes the NATS artwork under The Linux Foundation's
+trademark usage guidelines, which permit using official logo artwork as a
+link to the project homepage. https://github.com/cncf/artwork/blob/main/LICENSE.md
+https://www.linuxfoundation.org/legal/trademark-usage
+
+Redis® is a registered trademark of Redis Ltd. All rights therein are
+reserved to Redis Ltd. The Redis mark links to the Redis Streams documentation.
+https://redis.io/legal/trademark-policy/
+
+RabbitMQ is a trademark of Broadcom, Inc. in the U.S. and other countries.
+https://www.rabbitmq.com/trademark-guidelines
+
+The Kingbase logo is the official Kingbase database wordmark published in the
+vendor's downloadable brand package.
+https://www.kingbase.com.cn/about/about.html?6=
+
+Images link to official product sites or documentation. Display the artwork
+with its original proportions and colors.
+
+Official sources
+
+activemq-classic.png — Apache ActiveMQ Classic
+  Homepage https://activemq.apache.org/
+  Artwork  https://activemq.apache.org/assets/img/favicon.png
+
+artemis.png — Apache Artemis
+  Homepage https://artemis.apache.org/
+  Artwork  https://artemis.apache.org/assets/img/favicon.png
+
+doris.png — Apache Doris
+  Homepage https://doris.apache.org/
+  Artwork  https://doris.apache.org/images/favicon.ico
+
+hive.svg — Apache Hive
+  Homepage https://hive.apache.org/
+  Artwork  https://svn.apache.org/repos/asf/comdev/project-logos/originals/hive.svg
+  Mirrored from the RivoMesh website connector assets.
+
+kafka.png — Apache Kafka
+  Homepage https://kafka.apache.org/
+  Artwork  https://kafka.apache.org/logos/kafka-logo-tall.png
+
+kingbase.png — Kingbase
+  Homepage https://www.kingbase.com.cn/
+  Artwork  https://www.kingbase.com.cn/uploadnew/file/2024/10/29/86eef8cb-6e94-4620-8d6f-d1d9f79ad24c.zip
+  English horizontal variant from the PNG folder, with transparent margins removed.
+
+nats.png — NATS (JetStream)
+  Homepage https://nats.io/
+  Artwork  https://raw.githubusercontent.com/cncf/artwork/main/projects/nats/icon/color/nats-icon-color.png
+
+pulsar.png — Apache Pulsar
+  Homepage https://pulsar.apache.org/
+  Artwork  https://pulsar.apache.org/img/favicon.ico
+
+rabbitmq.svg — RabbitMQ
+  Homepage https://www.rabbitmq.com/
+  Artwork  https://www.rabbitmq.com/assets/files/rabbitmq-logo-e91cacd38fcef5219149bc5cfa10b384.svg
+
+redis.png — Redis Streams
+  Documentation https://redis.io/docs/latest/develop/data-types/streams/
+  Artwork       https://redis.io/favicon.ico
+  The RivoMesh website asset matches the official 96 × 96 favicon frame.
+
+rocketmq.png — Apache RocketMQ
+  Homepage https://rocketmq.apache.org/
+  Artwork  https://rocketmq.apache.org/img/favicon.ico
+
+The Doris, Pulsar and RocketMQ PNGs contain the unchanged pixels of the
+largest frame in each project's published favicon.
+
+Assets mirrored from the RivoMesh website
+
+Source directory: rivomesh.github.io/website/public/brand/connectors
+The source annotations in the website's connector-logos.mjs identify the
+original artwork. The marks remain the property of their respective owners.
+
+clickhouse.svg — ClickHouse
+  Artwork https://clickhouse.com/static/brand-assets/clickhouse-logomark.zip
+
+dameng.png — Dameng database
+  Site icon https://www.dameng.com/
+
+gaussdb.png — Huawei Cloud GaussDB
+  Product icon https://www.huaweicloud.com/intl/en-us/product/database.html
+
+gbase.png — GBase 8a, 8c and 8s
+  Shared product-family icon https://www.gbase.cn/
+
+mysql.png — MySQL
+  Artwork https://www.mysql.com/favicon-48x48.png
+
+oceanbase.png — OceanBase
+  Site icon https://www.oceanbase.com/
+
+opengauss.png — openGauss
+  Community site icon https://opengauss.org/zh/brand/
+
+oracle.png — Oracle Database
+  Site icon https://www.oracle.com/database/
+
+postgresql.svg — PostgreSQL
+  Artwork https://wiki.postgresql.org/wiki/Logo
+
+sql-server.svg — Microsoft SQL Server
+  Product icon https://www.microsoft.com/en-us/sql-server/sql-server-downloads
+
+openGauss and GaussDB have separate connector entries and link to their
+respective websites. Existing combined connections show both marks.

@@ -87,6 +87,27 @@ export function registerRecoveryTests({setup,flush,login}){
    }finally{ui.dom.window.close();}
   }
  });
+ test('recovery history explains unsupported destinations and follows the selected target',async()=>{
+  const ui=fixture();
+  try{
+   ui.task.destinations.push({id:'sqlserver',product:'SQLSERVER',transactionSkipAvailable:false},
+    {id:'kafka',product:'KAFKA',transactionSkipAvailable:false,kafkaSkipAvailable:true});
+   await login(ui);
+   const ledger=ui.d.querySelector('.recovery-ledger'),target=ledger.querySelector('select');
+   const choose=id=>{target.value=id;target.dispatchEvent(new ui.w.Event('change'));};
+   const hint=()=>ledger.querySelector('p[role=status]');
+   assert.equal(hint().textContent,'');
+   choose('sqlserver');
+   assert.match(hint().textContent,/不支持发起事务跳过/);
+   assert.equal(ledger.querySelector('[data-recovery-label=recoveryPlanHistory]').disabled,false);
+   assert.equal(ledger.querySelector('[data-recovery-action=SKIP_TRANSACTION]'),null);
+   choose('kafka');
+   assert.match(hint().textContent,/Kafka 专用/);
+   choose('pg');
+   assert.equal(hint().textContent,'');
+   assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);
+  }finally{ui.dom.window.close();}
+ });
  test('opening a pending plan never probes or mutates the destination automatically;committed proof offers only recovery',async()=>{
   const ui=fixture({nativeState:'COMMITTED'});try{
    await login(ui);await ui.w.RivomeshRecovery.openPlan(ui.task,ui.planId);assert.equal(ui.calls.filter(c=>c.path.endsWith('/inspect')).length,0);assert.equal(ui.d.querySelector('[data-recovery-action]'),null);clickLabel(ui,'recoveryInspect');await flush();const dialog=ui.d.querySelector('.recovery-dialog');assert.equal(dialog.querySelectorAll('[data-recovery-action]').length,1);const button=dialog.querySelector('[data-recovery-action="SKIP_RECOVER"]');assert.ok(button);assert.equal(dialog.querySelector('input[type=checkbox]'),null);enterReason(ui,dialog);button.click();await flush();const body=JSON.parse(ui.calls.find(c=>c.path.endsWith('/actions')).body);assert.equal(body.action,'SKIP_RECOVER');assert.deepEqual(body.skip,{planId:ui.planId,planHash:ui.planHash,reason:'Reviewed transaction and destination',acceptDataLoss:false});

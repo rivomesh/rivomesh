@@ -13,6 +13,7 @@ source:
 databases: [sales, inventory]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/sales-events
   maxBytes: 10737418240
 targets:

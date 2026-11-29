@@ -1,0 +1,37 @@
+# Connector and runtime design
+
+[Specification](spec.en.md) · [Plan](plan.en.md) · [中文](design.md)
+
+## Dependencies and assembly
+
+`connector-api` defines capture, delivery, journals, conversion and capability descriptors. Product modules depend on these public interfaces. `core` orchestrates cross-target retries, journal acknowledgment and common previews. `runtime` registers bundled connectors and assembles the CLI, Controller, Agent, Worker and console. Product modules receive typed data, connection and receipt interfaces. The pilot retains persisted formats, product IDs and synchronization fingerprints.
+
+## Position, acknowledgment and state
+
+| Boundary | Semantics |
+|---|---|
+| Source position | Bind the protocol, logical source identity and native position. The matching adapter compares positions and checks retention. Message sources define individual partition positions and acknowledgment rules. |
+| Journal record | Commit complete transactions, schema references and capture positions atomically. A subscription consumes one journal generation and sequence. Advance subscriptions independently and retain the earliest required replay position. |
+| Destination receipt | Bind the task, subscription, journal generation, physical destination and acknowledged sequence. Document each product profile's guarantees. SQL commit, visible batches and broker publication have distinct proof. |
+| Conversion plan | Bind source schema version, physical destination, routing, type policy and plan digest. Share the plan between preview and apply. Define missing fields, nulls, precision loss, primary-key changes and constraint downgrade explicitly. |
+| Versions | Task YAML uses V1. Events, position encoding, receipts and the SPI record versions independently. Pause with a recognizable error when a persistent format is unknown. |
+
+A lost commit response requires native receipt and journal generation verification before acknowledgment or retry. Cover changed source identity, replacement destinations, expired history and stale writer leases in fault tests. Verify fault domains for control state, journal data and business destinations independently. Document the active-task behavior during control loss per deployment profile.
+
+The `rivomesh-connector-api` artifact retains the original Java class names and V1 payloads. `ConnectorProtocol` names each boundary independently. Capture transactions and the legacy checkpoint DTO have an implicit V1 format. Source positions use `formatVersion` and message envelopes use `version`. The writer validates a native receipt against its stored task, subscription, generation and destination authority before the dispatcher compares sequence, transaction ID and projected content hash. The stored journal layout and each product's native receipt encoding keep their own versions. An unknown source position version blocks capture progress; readers verify message envelope versions before using them for recovery.
+
+The mapping preview and JDBC table preparation compile the same `ConversionPlan`. Its SHA-256 digest binds the source schema revision and digest, destination product, task-scoped target ID, namespace, table, unique-index policy, shard layout and logical-to-physical column decisions. Analytical targets supply the same column-type rules they use in their writers. Message previews describe the event envelope and row channel using the runtime definitions. Use the plan hash to compare mapping decisions across revision changes. Native ownership still requires the destination adapter's physical checks.
+
+## Capabilities and operations
+
+Product capabilities specify role, version, mode, topology, prerequisites and the scope of evidence. Current action eligibility additionally checks the task revision, journal state, destination, grants and executor. Return a stable reason, impact and actionable guidance. The backend revalidates impactful operations at execution, with the preview guiding the operator.
+
+The permission checks, task revisions, action requests and asynchronous results run through the runtime control plane. Adapter declarations describe the evidence across server versions and roles. Each operation reviews the running task and connector prerequisites before creating a receipt. Offline mutations validate the approval again when applied.
+
+Start with saved connections, let the user choose source and destination, and select the data scope independently. Preview type, index, routing and permission changes. Collect current actions, redacted exports and historical receipts in task details. Explain restrictions for the deployed profile and selected destination.
+
+## Acceptance layers
+
+1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.
+2. Test native combinations. Start with MySQL to PostgreSQL, PostgreSQL to Kafka and the H2 journal. The declared profiles determine additional versions, topologies, native types and faults to test.
+3. Register trusted modules in the Maven distribution. Verify binary and persistent-state compatibility with an existing task and original volumes, then verify module paths, release materials and startup entry points.

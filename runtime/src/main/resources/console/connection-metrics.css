@@ -1,0 +1,151 @@
+.connection-metrics {
+  min-width: 0;
+  margin-block: 14px;
+  overflow-wrap: anywhere;
+}
+
+.connection-metrics-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.connection-metrics-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 0 0 12px;
+}
+
+.connection-metrics-summary dt,
+.connection-metrics-note,
+.connection-metrics-scale,
+.connection-metrics-time-axis {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.connection-metrics-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.connection-metrics-summary small {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.connection-metrics-chart {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.connection-metrics-chart figcaption {
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.connection-metrics-chart-frame {
+  --connection-metrics-plot-height: clamp(98px, 18vw, 144px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+.connection-metrics-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: end;
+  height: var(--connection-metrics-plot-height);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-metrics-scale:has(> :only-child) {
+  justify-content: center;
+}
+
+.connection-metrics-plot svg {
+  display: block;
+  width: 100%;
+  height: var(--connection-metrics-plot-height);
+  overflow: visible;
+}
+
+.connection-metrics-gridline {
+  stroke: var(--border);
+  stroke-width: 1px;
+}
+
+.connection-metrics-trace {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.connection-metrics-time-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.connection-metrics-time-axis :last-child {
+  text-align: end;
+}
+
+.connection-metrics-time-axis :only-child {
+  margin-inline: auto;
+}
+
+.connection-metrics-note {
+  margin: 8px 0;
+}
+
+.connection-metrics-table {
+  margin: 10px 0 0;
+}
+
+.connection-metrics-table-scroll {
+  max-height: 24rem;
+  overflow: auto;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+}
+
+.connection-metrics-table-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connection-metrics-table table {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-metrics-table thead th {
+  position: sticky;
+  top: 0;
+}
+
+.connection-metrics-table :is(td, th) {
+  white-space: nowrap;
+}
+
+.connection-metrics-table tbody th {
+  background: var(--canvas);
+  font-weight: 400;
+}
+
+.connection-metrics-missing {
+  color: var(--muted);
+}

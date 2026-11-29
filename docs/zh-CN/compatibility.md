@@ -44,9 +44,18 @@ Rivomesh 处于首版开发阶段。实库验收记录的是具体候选包、�
 | `MYSQL` 5.7.44 | `AVAILABLE` | Temurin 21 单机及三节点单主组复制到 MySQL 与 PostgreSQL。异步 GTID 升主及缺失日志拒绝通过 PostgreSQL 目标验收。 | [同步配置](pipeline.md)、[日志缺失恢复](capture-recovery.md) |
 | `MYSQL` 8.0.46 | `AVAILABLE` | Temurin 21 单机及三节点单主组复制到两个 SQL 目标。异步 GTID 升主通过 PostgreSQL 目标验收。 | [同步配置](pipeline.md)、[恢复手册](reconciliation-workflow.md) |
 | `MYSQL` 8.2.0 | `AVAILABLE` | Temurin 21 单机及三节点单主组复制到两个 SQL 目标。异步 GTID 升主通过 PostgreSQL 目标验收。 | [版本专项命令](pipeline.md) |
-| `MYSQL` 8.4.13 | `AVAILABLE` | Temurin 21 单机、异步 GTID 升主及三节点单主组复制到两个 SQL 目标。binlog 准入及组复制旧主只读返回另有实库验证。 | [8.4 binlog 档案](pipeline.md) |
+| `MYSQL` 8.4.13 | `AVAILABLE` | Temurin 21 单机、异步 GTID 升主及三节点单主组复制到两个 SQL 目标。binlog 准入、旧主只读返回、按历史 GTID 回放到 Redis 后持续切主均有实库验证。 | [8.4 binlog 档案](pipeline.md) |
 | `POSTGRESQL` 17.12 | `VERIFIED` | Temurin 21 已验收档案。同步槽切主后自动续传，误指回旧时间线时拒绝。PostgreSQL 和 MySQL 两个目标通过同一 WAL 切点对账，并从原逻辑槽续传。 | [源指南](postgresql-source.md)、[任务样例](../../config/postgresql-source-v1.yml) |
 | `POSTGRESQL` 18.7 | `VERIFIED` | Temurin 21。PostgreSQL 17.12 目标以普通列保存已发布的存储型生成列。已实测原逻辑槽切主、旧时间线与所需 WAL 丢失时保留原断点。 | [源指南与发布](postgresql-source.md) |
+| `KAFKA` 3.9.2 | `PARTIALLY_VERIFIED` | Temurin 21 原生双分区，Kafka 转发保留原始键、字节、空载荷及有序消息头；PostgreSQL 17.12 原始追加使用原位点恢复。验证日志持久化后提交消费位点，以及 Worker 强制终止、原 Broker 重启和目标中断。 | [原生验收](../../tests/kafka-ingress-run.py) |
+| `REDIS_STREAMS` 7.4.2 | `PARTIALLY_VERIFIED` | 单个持久 Stream 和任务专用消费组，追加写入 PostgreSQL，日志成功后 XACK。已验证原 AOF 重启、待确认列表重放和接管。TLS 连接配置需按部署环境验证。 | [消息源范围](../../docs/sdd/007-data-workspace-and-message-sources/spec.md) |
+| `PULSAR` 4.0.14 | `PARTIALLY_VERIFIED` | 持久非分区主题和独占订阅，追加到 PostgreSQL 17.12。验证日志落盘后单条确认、原始 MessageId 重放、原 Broker/BookKeeper 重启、Worker 接管与主题身份变化拒绝。 | [Pulsar 源指南](pulsar-source.md) |
+| `RABBITMQ_QUEUE` 4.1.4 | `PARTIALLY_VERIFIED` | 专用持久 Quorum 队列到 PostgreSQL 17.12。已验证稳定 Message ID、日志落盘后手动确认、原生退回重投、重复消息复用回执、原队列存储重启和新 Worker 接管。替换队列实例时拒绝续传。 | [RabbitMQ Queue 源](rabbitmq-queue-source.md)、[原生验收](../../tests/rabbit-queue-ingress-run.py) |
+| `RABBITMQ_STREAM` 4.3.8 | `PARTIALLY_VERIFIED` | 使用已创建的单个 Stream 和任务专用具名消费者，把原始消息追加到 PostgreSQL 17.12。验证原生位点持久化、原 Broker 和控制器重启以及拒绝接入同名替换 Stream。 | [RabbitMQ Stream 源](messaging.md#读取-rabbitmq-stream-源) |
+| `ROCKETMQ` 5.5.0 | `PARTIALLY_VERIFIED` | 单 Broker 同步刷盘、单队列、专用 Pull 消费组到 PostgreSQL 17.12。已验证日志落盘后推进原生位点、原 CommitLog 重放、原存储重启、新 Worker 接管与超前位点拒绝。源档案使用无 ACL 的明文直连。 | [RocketMQ 源](rocketmq-source.md)、[原生验收](../../tests/rocketmq-ingress-run.py) |
+| `ACTIVEMQ_CLASSIC` 5.19.12 | `PARTIALLY_VERIFIED` | 单个 KahaDB 持久队列和有序 OpenWire 生产者追加到 PostgreSQL 17.12。验证目标离线时先写日志再确认、Broker 和控制器重启，以及使用原标记文本的同名重建队列被拒绝。 | [Classic 源档案](classic.md#读取-classic-openwire-队列) |
+| `ACTIVEMQ_ARTEMIS` 2.57.0 | `PARTIALLY_VERIFIED` | 单个独占持久 CORE 队列追加到 PostgreSQL 17.12。验证目标离线时先写日志再提交事务确认、Broker 和控制器重启以及拒绝同名替换队列。 | [Artemis 源档案](messaging.md#读取-artemis-core-队列) |
+| `NATS_JETSTREAM` 2.11.8 | `PARTIALLY_VERIFIED` | 文件持久化 Limits Stream 使用专用持久 Pull 消费者，实测同时落库 PostgreSQL 17.12 和转发 Kafka 3.9.2。Kafka 独立增量订阅发送 RivoMesh V1 事件信封，补投可用稳定事件 ID 去重。已验证先落日志再确认、重投、保留期拒绝、两端原数据卷重启和新 Worker 续传。 | [NATS 源指南](nats-jetstream-source.md)、[原生转发验收](../../tests/nats-ingress-run.py) |
 | `ORACLE` 19c 19.3.0.0.0 | `EXPERIMENTAL` | 已实测单 PDB Flashback、归档 LogMiner、进程强制终止后沿原 SCN 重放。 | [单 PDB 验收记录](../verification/first-release-connectors.json) |
 | `ORACLE` 21c XE 21.3.0.0.0 | `EXPERIMENTAL` | 已实测单 PDB Flashback、归档 LogMiner、进程强制终止后沿原 SCN 重放。 | [单 PDB 验收记录](../verification/first-release-connectors.json) |
 | `ORACLE` 26ai Free 23.26.4.0.0 | `EXPERIMENTAL` | Temurin 21，需单独提供 Oracle JDBC 驱动。单 PDB Flashback 和归档增量已实测 PostgreSQL、MySQL、OceanBase MySQL 模式、openGauss A 模式、金仓、达梦、GBase 8c、ClickHouse、Doris、Hive、Kafka、NATS JetStream、RabbitMQ、ActiveMQ Classic、Artemis、Pulsar、RocketMQ 和 Redis Streams。RAC 和源切主待验收。 | [预检权限与恢复](oracle-source.md)、[V1 样例](../../config/oracle-source-v1.yml) |
@@ -66,7 +75,9 @@ MySQL 坐标使用逻辑源集群 ID 与无标签 GTID 集合。PostgreSQL 坐�
 | 目标标识 | 范围与投递语义 | 手册 |
 |---|---|---|
 | `MYSQL`、`POSTGRESQL` | MySQL 8.4 和 PostgreSQL 17.12 事务档案已实测。业务写入和目标断点在同一事务提交。 | [关系型目标](pipeline.md) |
-| `GAUSS` | openGauss 7.0.0-RC3 已通过 Oracle 源的 A 模式及 PostgreSQL 源的 A、PG、C、B 模式档案。B 模式使用专用 Dolphin 写入角色。华为开发版 507.0.T1 B 模式已验证单机恢复、原生 UB-tree 和双入口切换模拟。商用分布式 GaussDB 的部署资格单独验收。 | [高斯索引策略与接管](gaussdb-index-policy.md) |
+| `OPENGAUSS` | 核验原生引擎后使用已有 openGauss 写入档案。openGauss 7.0.0-RC3 已通过 Oracle 源的 A 模式及 PostgreSQL 源的 A、PG、C、B 模式档案。B 模式使用专用 Dolphin 写入角色。 | [高斯索引策略与接管](gaussdb-index-policy.md) |
+| `GAUSSDB` | 华为分布式 GaussDB。连接探测核验华为内核和当前协调节点。保存连接支持只读目录和 PostgreSQL 类型投影，已按文档模型验收。目标写入待商用验收。 | [连接目录范围](console-and-deployment.md#分布式-gaussdb-连接目录) · [GaussDB 节点目录](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-0878.html) |
+| `GAUSS` | 存量任务兼容标识，沿用对应引擎的存储和回执命名。华为开发版 507.0.T1 B 模式已验证单机恢复、原生 UB-tree 和双入口切换模拟。 | [高斯索引策略与接管](gaussdb-index-policy.md) |
 | `DM`、`KINGBASE`、`GBASE_8C` | 首批历史事务档案使用 Java 8。GBase 8c B19 PG/UTF8 已在 Temurin 21 通过 PostgreSQL 和 Oracle 源续传。确切版本、模式、驱动、类型转换和恢复范围见各产品手册。 | [达梦](dm.md)、[金仓](kingbase.md)、[GBase 8c](gbase8c.md) |
 | `GBASE_8S` | 本机限定档案已通过原生验收。 | [首批写入档案](#gbase-8s-首批写入档案) |
 | `SQLSERVER` | `VERIFIED`。2017、2019、2022、2025 的 CDC 源和 JDBC 目标均通过首版本机 Docker 功能验收。部署平台与拓扑范围见 SQL Server 指南。 | [SQL Server 源与目标](sqlserver.md) |
@@ -88,7 +99,7 @@ MySQL、PostgreSQL 和 Oracle 将同一套带类型的表结构、快照和已�
 
 **构建、运行和验收仅支持 Eclipse Temurin 21 LTS。** 发布包使用 Java 21 字节码。Linux、Docker 和 Kubernetes 的 Controller、Agent 和 Worker 都使用 Temurin 21。实库档案记录实际 JVM 版本、架构和包 SHA。新增源、目标、日志和恢复组合按对应的 Temurin 21 用例验收。[复现命令](performance.md)
 
-上述源和目标档案仍对应各自的候选包与实测环境。早期运行时实验和 `fiveJdkProcesses`、`postgresqlSourceRuntimeMatrix`、`postgresqlStoredGenerated` 等档案保留原制品摘要和复现命令。[验收清单](../verification/baseline.json) · [固定历史快照](https://github.com/rivomesh/rivomesh/blob/419945c98f197bd6cc1c6cc3e75e9c6a4bb3188c/docs/verification/baseline.json)
+源和目标的兼容性结果对应各自的制品与实测环境。首版构建和运行统一使用 Temurin 21。 [验收清单](../verification/baseline.json)
 
 
 ### Java 21 外置 JDBC 驱动
@@ -111,21 +122,25 @@ MySQL、PostgreSQL 和 Oracle 将同一套带类型的表结构、快照和已�
 |---|---|---|---|
 | `MYSQL` | `AVAILABLE` | 8.4.13 · Connector/J 8.4.0 | 原生事务、全量与增量、JSON、无主键、GTID 续传及 SQL 修复 |
 | `POSTGRESQL` | `AVAILABLE` | 17.12 · pgJDBC 42.7.14 | 原生事务、JSONB、无主键、证书校验和 SQL 修复 |
-| `GAUSS` | `PARTIALLY_VERIFIED` | openGauss 7.0.0-RC3 A/B/C/PG · gsjdbc4 1.1 | 各模式有独立实库档案。B 模式使用专用 Dolphin 写入角色。 |
+| `OPENGAUSS` | `PARTIALLY_VERIFIED` | openGauss 7.0.0-RC3 A/B/C/PG · gsjdbc4 1.1 | 已有写入档案通过真库验证。单元测试验证独立标识、引擎准入和原指纹、回执布局。 |
+| `GAUSSDB` | `PLANNED` | 华为分布式 GaussDB 协调节点 | 保存连接的只读目录已按华为文档模型验收。商用 CN/DN 目录、全局索引及目标写入仍待原生验收。 |
 | `GAUSS` | `PARTIALLY_VERIFIED` | 华为 GaussDB 开发版 507.0.T1 B · gsjdbc4 1.1 | 单实例双入口、原生 UB-tree 和原存储续传。 |
 | `DM` | `EXPERIMENTAL` | 8.1.4.80 UTF-8 · 8.1.3.140 | 外置驱动、JSON 文本、宽数值、无主键、目标重启、Worker 重启与隔离修复 |
 | `KINGBASE` | `EXPERIMENTAL` | V009R001C001B0025 PG/UTF8 · 9.0.1 | 外置驱动鉴权、原生 JSON、精确数值、原回执和目标重启 |
 | `GBASE_8C` | `EXPERIMENTAL` | V6_S1.3.0B19 PG/UTF8 · 3.0.0B02 | 真实 MySQL 全量与增量、JSON、无主键、精确数值、重启续传和独立 SQL 修复 |
-| `OCEANBASE` | `EXPERIMENTAL` | CE 4.3.5.6 MySQL · Connector/J 8.4.0 | 真实 MySQL 全量与增量、JSON、无主键、精确数值、重启续传和独立 SQL 修复 |
-| `CLICKHOUSE` | `PARTIALLY_VERIFIED` | 25.8.33.6 · HTTP / RowBinary | 原生物化回执、原卷续传、旧备份拒绝，以及三数据副本和三节点 Keeper |
+| `OCEANBASE` | `EXPERIMENTAL` | CE 4.3.5.6 MySQL · Connector/J 8.4.0 | 真实 MySQL 全量、增量、单观察节点预装表接管、JSON、无主键、精确数值、重启续传和独立 SQL 修复 |
+| `CLICKHOUSE` | `PARTIALLY_VERIFIED` | 25.8.33.6 · HTTP / RowBinary | 原生物化回执、原卷续传、旧备份拒绝、单机 Atomic 新建仅增量视图，以及三数据副本和三节点 Keeper |
 | `GBASE_8S` | `EXPERIMENTAL` | V8.8 AEE 3.6.3 · SQLI JDBC 3.6.3.32 | MySQL 8.4 同步到单个带日志的 UTF-8 库。普通索引、快照、增量、原存储重启与重试。 |
 | `DORIS` | `PARTIALLY_VERIFIED` | 4.1.3 · Connector/J 8.4.0 / Stream Load | 原生写入与回执、断点恢复，故障前确切批次核验 |
 | `HIVE` | `PARTIALLY_VERIFIED` | 4.0.1 · Hive JDBC 4.0.1 | 外置 PostgreSQL Metastore、ACID ORC、快照和增量、Worker 原断点重启与原生回执，外置目录旧备份拒绝续写 |
-| `ORACLE` | `PARTIALLY_VERIFIED` | Oracle 26ai Free 23.26.4.0.0 · Oracle JDBC 23.26.4.0.0 | 单可写 AL32UTF8 PDB。实测 MySQL 全量和增量、无主键、SQL 回滚重试；19c 和 21c 的目标档案待实测。[目标指南](oracle-target.md) |
+| `ORACLE` | `PARTIALLY_VERIFIED` | Oracle 26ai Free 23.26.4.0.0 · Oracle JDBC 23.26.4.0.0 | 单可写 AL32UTF8 PDB。实测 MySQL 全量、增量、23 系列 PDB 预装表接管、无主键、SQL 回滚重试；19c 和 21c 的目标档案待实测。[目标指南](oracle-target.md) |
+| `ORACLE` ADB Free ATP | `PARTIALLY_VERIFIED` | 26.9.4.1-26ai · Oracle 23.26.3.3.0 · ARM64 · Oracle JDBC 23.26.4.0.0 | 双向 TLS、限定 Schema 写入、业务数据与回执回滚、独立 JVM 从原回执续传。 [ADB Free 档案](oracle-source.md#autonomous-ai-database-free-验收) |
 | `SQLSERVER` | `VERIFIED` | 2017 14.0.3570.2、2019 15.0.4510.2、2022 16.0.4325.4、2025 17.0.5065.9 · Microsoft JDBC 13.2.1 | 本机 Docker linux/amd64 档案覆盖 DDL、原子回执、目标离线恢复和 SQL 重试。宿主机采用 ARM64 模拟。[逐版本档案](sqlserver.md) |
 | `GBASE_8A` | `PARTIALLY_VERIFIED` | FREE 9.5.3.28.12 · JDBC 9.5.0.7-build1 | 两协调节点、两数据节点原生档案覆盖提交视图、分布键变更和原确认位置续传；PostgreSQL 模拟另列。[原生和模拟范围](gbase8a.md) |
 
 Oracle 19c、21c XE 和 26ai 的源端单 PDB 实测档案使用外置 Oracle JDBC。驱动校验值和原生归档恢复结果见[连接器证据](../verification/first-release-connectors.json)。商用分布式 GaussDB 的多 CN/DN 与真实 GSI 兼容性待商用实例验收。华为开发版实测和 PostgreSQL 分布键模拟各自保留结果。[高斯档案](gaussdb-index-policy.md)
+
+同一 ADB Free ATP 镜像公布的服务属于 `MYATP` PDB。源端归档 CDC 预检拒绝该连接的根库身份与日志条件。普通 Oracle Free、19c、21c 源端档案的结果见各自记录。
 
 ### 消息目标版本
 
@@ -133,14 +148,14 @@ Oracle 19c、21c XE 和 26ai 的源端单 PDB 实测档案使用外置 Oracle JD
 
 | 目标 | 能力标记 | 服务端与客户端 | 原生验收 |
 |---|---|---|---|
-| `KAFKA` | `VERIFIED` | 3.9.2 / 4.1.2 · Kafka clients 3.9.2 / 4.1.2 | 3.9.2 验证 KRaft 选主和原生 ACK。4.1.2 有单独的 TLS 和事务缺口通知档案。 |
-| `PULSAR` | `VERIFIED` | 4.0.14 · Pulsar SDK 4.0.14 | 私有 CA/JWT、多 Broker/BookKeeper、保留原 Ledger 和 Entry |
+| `KAFKA` | `VERIFIED` | 3.9.2 / 4.1.2 · Kafka clients 3.9.2 / 4.1.2 | 3.9.2 验证 KRaft 选主和原生 ACK。4.1.2 通过 TLS、事务缺口通知和三节点 Ratis 固定 Topic 追加。 |
+| `PULSAR` | `VERIFIED` | 4.0.14 · Pulsar SDK 4.0.14 | 私有 CA/JWT、多 Broker/BookKeeper、保留原 Ledger 和 Entry、三节点 Ratis 专用 Topic 追加 |
 | `RABBITMQ` | `VERIFIED` | 4.1.4 · AMQP client 5.36.0 | 多数派选主、PostgreSQL 原 WAL 与 Oracle 原 SCN 续传、队列丢失拒绝续写及消费 ACK 后的可选原生回执流 |
-| `ROCKETMQ` | `VERIFIED` | 5.5.0 · RocketMQ client 5.5.1 | 本地同步刷盘、原生提交日志回执、独立 Controller 副本升主档案 |
+| `ROCKETMQ` | `VERIFIED` | 5.5.0 · RocketMQ client 5.5.1 | 本地同步刷盘、原生提交日志回执、单机和三节点 Ratis 离线追加、独立 Controller 副本升主档案 |
 | `ACTIVEMQ_CLASSIC` | `VERIFIED` | 5.19.12 · OpenWire client 5.16.8 | KahaDB 共享存储主备及原生前序回执 |
 | `ACTIVEMQ_ARTEMIS` | `VERIFIED` | 2.57.0 · Core client 2.19.1 | 主备共享存储、非破坏队列原生前序回执 |
 | `REDIS_STREAMS` | `VERIFIED` | 7.4.2 / 8.0.2 · Jedis 8.0.2 | 7.4.2 有多容器 AOF 和升主档案。8.0.2 单独验收单实例 AOF 和重启。 |
-| `NATS_JETSTREAM` | `VERIFIED` | 2.11.8 · jnats 2.26.4 | 客户端 TLS、路由双向 TLS、三副本多数派与原生序列回执 |
+| `NATS_JETSTREAM` | `VERIFIED` | 2.11.8 · jnats 2.26.4 | 客户端 TLS、路由双向 TLS、三副本多数派、原生序列回执和三节点 Ratis 保留流追加 |
 
 商业分布式 GaussDB 和 OceanBase Oracle 租户需要单独的原生验收。GBase 8s 已有下列本机档案，主备另验。更多存储、安全和生产集群组合由各产品的 SDD 事项跟踪。 [证据清单](../verification/baseline.json) · [验收档案](../sdd/001-control-recovery-compatibility/acceptance.md)
 
@@ -208,13 +223,17 @@ python3 tests/gbase8s-native-contract.py --jdbc-driver "$GBASE8S_JDBC_JAR" \
 
 首批档案支持原生数值、布尔、精度 32 以内的定点数，以及源长度不超过 63 字符的 UTF-8 字符串。支持数值身份键和无主键重复行。支持范围内的生成列以普通列存储其值。启用 `DOWNGRADE_BUSINESS` 后可将业务 UNIQUE 降为普通索引，同步期间由同步服务独占写入，业务接管前恢复约束。空字符串、文本身份键、JSON、LOB 和目标触发器、外键需单独制定处理方案。若遇到空字符串，写入器停在原回执，避免把空字符串改写为 SQL NULL。
 
-重启时保留原日志、业务行及 `rm3_sink_*` 回执。GBase 8s 临时进入静态模式时，Worker 等库恢复在线后自动重连。遇到目标 SQL 约束错误，先核对失败事务并修复原因，再使用原错误代次恢复。事务跳过、托管补偿、非空目标接管、源 DDL 自动执行和厂商主备需要另外验收。
+新任务创建 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。已有任务按原身份核对并沿对应的 `rm3_sink_*` 回执续传。重启时配对保留原日志、业务数据和完整回执。GBase 8s 的多表改名会留下中间状态，遇到新旧布局混用时保持停写，核对原始对象后再恢复。 [实库验收夹具](../../tests/gbase8s-target-layout-native.py)
+
+GBase 8s 临时进入静态模式时，Worker 等库恢复在线后自动重连。遇到目标 SQL 约束错误，先核对失败事务并修复原因，再使用原错误代次恢复。事务跳过、托管补偿、非空目标接管、源 DDL 自动执行和厂商主备需要另外验收。
 
 ```sh
 python3 tests/gbase8s-pipeline.py --artifact "$RIVOMESH_JAR" \
   --jdbc-driver "$GBASE8S_JDBC_JAR" --mysql-driver "$MYSQL_JDBC_JAR" \
   --output target/gbase8s-native-pipeline
 ```
+
+在验收命令中加入 `--routed`，可验证同一日志库内的改名、引擎停启、Worker 重启和故障重放。
 
 [外置 JDBC 启动](release-inventory.md) · [GBase 8s 运行模式](https://www.gbase.cn/news/4073)
 

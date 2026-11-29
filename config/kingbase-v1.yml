@@ -17,11 +17,12 @@ targets:
     url: jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30
     username: rivomesh_writer
     password: ${KINGBASE_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     mappings: {business: business_copy}
     uniquePolicy: DOWNGRADE_BUSINESS
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/kingbase-journal
   maxBytes: 1073741824
 chunkSize: 1000

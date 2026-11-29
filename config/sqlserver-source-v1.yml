@@ -17,6 +17,7 @@ source:
 databases: [dbo]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/sales-sqlserver
 targets:
   - id: postgres

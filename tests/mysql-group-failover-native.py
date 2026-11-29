@@ -39,14 +39,22 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-image", default="mysql:8.4")
     parser.add_argument("--target-image", default="postgres:17")
+    parser.add_argument("--incremental-redis", action="store_true", help="Add a changes-only Redis Streams sink")
+    parser.add_argument("--incremental-postgres", action="store_true", help="Verify a preloaded PostgreSQL baseline before CDC")
+    parser.add_argument("--historical-redis", action="store_true", help="Validate an explicit retained GTID cut and elections")
+    parser.add_argument("--classes", type=Path, help="Overlay candidate classes ahead of the artifact for the historical run")
     args = parser.parse_args()
+    if args.historical_redis and (args.incremental_redis or args.incremental_postgres):
+        parser.error("--historical-redis uses its own isolated Redis and local journal fixture")
+    if args.classes and not args.historical_redis:
+        parser.error("--classes requires --historical-redis")
     jar, java = (path.resolve(strict=True) for path in (args.artifact, args.java))
     runtime = subprocess.run([java, "-version"], capture_output=True, text=True, check=True, timeout=15).stderr
     if not re.search(r'version "21(?:[."]|$)', runtime) or not java.with_name("javac").is_file():
         parser.error("--java must point to a Java 21 JDK")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    project = "rivomesh-v3-group-exact-" + uuid.uuid4().hex[:10]
+    project = "rivomesh-group-exact-" + uuid.uuid4().hex[:10]
     group_uuid = str(uuid.uuid4())
     files = [ROOT / "tests" / name for name in ("compose.yml", "postgres-compose.yml", "group-compose.yml")]
     manifest = {
@@ -54,6 +62,12 @@ def main():
         "runtime": runtime.strip().splitlines(), "sourceGroupUuid": group_uuid,
         "composeFixtureSha256": {path.name: digest(path) for path in files},
     }
+    command = [java, "-Xmx384m", "-jar", jar]
+    if args.classes:
+        classes = args.classes.resolve(strict=True)
+        manifest["classOverlaySha256"] = {path.relative_to(classes).as_posix(): digest(path)
+                                          for path in sorted(classes.rglob("*.class"))}
+        command = [java, "-Xmx384m", "-cp", f"{classes}{os.pathsep}{jar}", "io.github.rivomesh.Main"]
     environment = dict(os.environ, SYNC_MYSQL_IMAGE=args.source_image, SYNC_POSTGRES_IMAGE=args.target_image,
                        RM_GRP_ADMIN=secrets.token_hex(24), RM_GRP_CAPTURE=secrets.token_hex(24),
                        RM_GRP_RECOVERY=secrets.token_hex(16), RM_GRP_TARGET=secrets.token_hex(24))
@@ -74,12 +88,23 @@ def main():
             "healthcheck": {"test": ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" '
                                      'mysql -h127.0.0.1 -uroot -e "SELECT 1" >/dev/null 2>&1']},
         }
-        overlay.write_text(json.dumps({"services": {
+        services = {
             **{member: dict(mysql_service, ports=[f"127.0.0.1:{original_host_port if member == 'mysql' else ''}:3306"])
                for member in MEMBERS},
             "postgres": {"ports": ["127.0.0.1::5432"], "environment": {"POSTGRES_PASSWORD": "${RM_GRP_TARGET}"},
                          "healthcheck": {"test": ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sync_test", "-d", "sync_test"]}},
-        }}))
+        }
+        if args.historical_redis:
+            for member in MEMBERS:
+                services[member].update(mem_limit="896m", cpus=0.75)
+        if args.incremental_redis or args.historical_redis:
+            services["redis"] = {
+                "image": "redis:7.4.2-alpine", "ports": ["127.0.0.1::6379"],
+                "command": ["redis-server", "--appendonly", "yes", "--appendfsync", "always"],
+            }
+            if args.historical_redis:
+                services["redis"].update(mem_limit="128m", cpus=0.25)
+        overlay.write_text(json.dumps({"services": services}))
         base = ["docker", "compose", "--env-file", os.devnull, "--project-directory", str(root), "-p", project]
         for file in (*files, overlay):
             base.extend(("-f", str(file)))
@@ -111,13 +136,37 @@ def main():
             return compose("exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
                            "-U", "sync_test", "-d", "sync_test", data=statement).stdout.strip()
 
-        def wait(check, label, seconds=90):
+        def events(stream="RM_GROUP_MODES"):
+            raw = compose("exec", "-T", "redis", "redis-cli", "--json", "-2", "-n", "2",
+                          "XRANGE", stream, "-", "+").stdout
+            return [json.loads(dict(zip(fields[::2], fields[1::2]))["body"]) for _, fields in json.loads(raw)]
+
+        def messaging_committed(transaction):
+            records=events()
+            assert all(not item["kind"].startswith("SNAPSHOT") for item in records)
+            selected=[item for item in records if item.get("transactionId")==transaction]
+            for kind in ("BEGIN", "COMMIT"):
+                current=[item["namespace"] for item in selected if item["kind"]==kind]
+                assert len(current)<=2 and len(set(current))==len(current)
+                if set(current)!={"sales", "billing"}:
+                    return False
+            return any(item["kind"]=="ROW" for item in selected)
+
+        def messaging_start():
+            return pg("SELECT position_hash FROM mgr_journal.rm_subscription_start "
+                      "WHERE pipeline_id='mgr_failover' AND subscription_id='redis'")
+
+        def worker_diagnostics():
+            log = root / "worker.log"
+            if not log.is_file():
+                return []
+            return re.findall(r"PIPELINE_DIAGNOSTIC ([A-Z_]+ [A-Z0-9_]+)", log.read_text(errors="replace"))[-5:]
+
+        def wait(check, label, seconds=90, allow_exited=False):
             deadline = time.monotonic() + seconds
             while time.monotonic() < deadline:
-                if worker is not None and worker.poll() is not None:
-                    diagnostics = re.findall(r"PIPELINE_DIAGNOSTIC ([A-Z_]+ [A-Z0-9_]+)",
-                                             (root / "worker.log").read_text(errors="replace"))
-                    raise AssertionError(f"Worker exited while {label}: {diagnostics[-5:]}")
+                if worker is not None and worker.poll() is not None and not allow_exited:
+                    raise AssertionError(f"Worker exited while {label}: {worker_diagnostics()}")
                 try:
                     result = check()
                 except subprocess.CalledProcessError:
@@ -125,7 +174,7 @@ def main():
                 if result:
                     return result
                 time.sleep(.35)
-            raise AssertionError("Timed out " + label)
+            raise AssertionError(f"Timed out {label}: {worker_diagnostics()}")
 
         def endpoint(service, container_port):
             address = compose("port", service, str(container_port)).stdout.strip()
@@ -184,11 +233,11 @@ def main():
                 'targetGeneration',t.generation,'targetSequence',t.stream_seq,
                 'targetTransaction',t.transaction_id,'targetHash',t.transaction_hash,
                 'journalSnapshots',(SELECT jsonb_agg(jsonb_build_array(table_id,snapshot_id,row_count,run_state)
-                    ORDER BY table_id) FROM mgr_journal.rm3_snapshot WHERE pipeline_id=j.pipeline_id),
+                    ORDER BY table_id) FROM mgr_journal.rm_snapshot WHERE pipeline_id=j.pipeline_id),
                 'targetSnapshots',(SELECT jsonb_agg(jsonb_build_array(table_id,snapshot_id,row_count,snapshot_state)
-                    ORDER BY table_id) FROM mgr_meta.rm3_sink_table WHERE pipeline_id=j.pipeline_id)
-              ) FROM mgr_journal.rm3_job j JOIN mgr_journal.rm3_subscription a USING (pipeline_id)
-                JOIN mgr_meta.rm3_sink_job t ON t.pipeline_id=j.pipeline_id AND t.subscription_id=a.subscription_id
+                    ORDER BY table_id) FROM mgr_meta.rm_sink_table WHERE pipeline_id=j.pipeline_id)
+              ) FROM mgr_journal.rm_job j JOIN mgr_journal.rm_subscription a USING (pipeline_id)
+                JOIN mgr_meta.rm_sink_job t ON t.pipeline_id=j.pipeline_id AND t.subscription_id=a.subscription_id
               WHERE j.pipeline_id='mgr_failover' AND a.subscription_id='pg'""")
             if not data:
                 return None
@@ -219,26 +268,180 @@ def main():
                                    f"GTID_SUBSET({gtid_sql(new_transaction)},{new_gtids})") == "1\t1"
 
         def stop():
-            if worker is None or worker.poll() is not None:
+            nonlocal worker
+            process, worker = worker, None
+            if process is None or process.poll() is not None:
                 return
-            worker.terminate()
+            process.terminate()
             try:
-                worker.wait(timeout=20)
+                process.wait(timeout=20)
             except subprocess.TimeoutExpired:
-                worker.kill()
-                worker.wait(timeout=10)
+                process.kill()
+                process.wait(timeout=10)
                 raise AssertionError("Worker failed to terminate")
 
+        def run_historical():
+            nonlocal worker
+            source_endpoints = [endpoint(member, 3306) for member in MEMBERS]
+            broker = endpoint("redis", 6379)
+            start_gtid = my("mysql", "SELECT REPLACE(@@global.gtid_executed,CHAR(10),'')")
+
+            def retained(member, gtid):
+                return my(member, f"SELECT WAIT_FOR_EXECUTED_GTID_SET({gtid_sql(gtid)},20)") == "0"
+
+            def fail_primary(member, survivors):
+                my(member, "SET PERSIST_ONLY read_only=ON; SET PERSIST_ONLY super_read_only=ON")
+                compose("kill", "-s", "SIGKILL", member)
+                return wait(lambda: primary(survivors, 2), "electing a surviving primary")
+
+            def insert(member, row):
+                return business_commit(member, f"INSERT INTO sales.items(id,note,payload) "
+                                               f"VALUES({row},'history',JSON_OBJECT('n',{row}))")
+
+            def start(case, gtid, server_id):
+                nonlocal worker
+                target = {"id": "redis", "product": "REDIS_STREAMS", "syncMode": "INCREMENTAL_ONLY",
+                          "url": f"redis://127.0.0.1:{broker['port']}/2", "mappings": {"sales": "sales"},
+                          "messaging": {"stream": case}}
+                config = {"formatVersion": 1, "pipelineId": case, "nodeId": "mgr-history", "databases": ["sales"],
+                          "mysqlStartGtidSet": gtid, "leaseMillis": 5000, "heartbeatMillis": 500,
+                          "pollIntervalMillis": 200, "retryDelayMillis": 200,
+                          "source": {"type": "MYSQL", "expectedVersion": mysql_version, "topology": "GROUP_REPLICATION",
+                                     "clusterId": "mgr-fixture-source", "host": "127.0.0.1", "nodes": source_endpoints,
+                                     "serverId": server_id, "healthCheckMillis": 750,
+                                     "username": "mgr_capture", "password": "${RM_GRP_CAPTURE}"},
+                          "journal": {"mode": "LOCAL", "path": case + "-journal"}, "targets": [target]}
+                path = root / (case + ".json")
+                path.write_text(json.dumps(config))
+                path.chmod(0o600)
+                with (root / "worker.log").open("wb") as log:
+                    worker = subprocess.Popen([*command, "run", path], cwd=root, env=environment,
+                                              stdout=log, stderr=subprocess.STDOUT)
+
+            def check_events(case, tx_ids, row_ids):
+                records = events(case)
+                shape = ["SCHEMA"] + [kind for _ in tx_ids for kind in ("BEGIN", "ROW", "COMMIT")]
+                if len(records) < len(shape):
+                    return False
+                assert [item["kind"] for item in records] == shape
+                assert [item["transactionId"] for item in records[1:]] == [tx for tx in tx_ids for _ in range(3)]
+                assert [item["change"]["after"][0]["value"] for item in records if item["kind"] == "ROW"] == row_ids
+                return True
+
+            def journal(case):
+                endpoint = f"jdbc:h2:file:{root / (case + '-journal/rivomesh')};IFEXISTS=TRUE;ACCESS_MODE_DATA=r"
+                sql = '''SELECT 'RM_CUT=' || CAST(JSON_OBJECT(
+                    'generation': j.generation, 'captured': j.captured FORMAT JSON,
+                    'sequence': j.next_seq-1, 'acknowledged': a.acknowledged,
+                    'start': s.position_json FORMAT JSON, 'startHash': s.position_hash,
+                    'snapshots': (SELECT JSON_ARRAYAGG(JSON_OBJECT('id': x.snapshot_id,
+                        'rows': x.row_count, 'state': x.run_state)) FROM "sync_log"."rm_snapshot" x
+                        WHERE x.snapshot_scope='source') FORMAT JSON) AS VARCHAR)
+                    FROM "sync_log"."rm_job" j LEFT JOIN "sync_log"."rm_subscription" a USING(pipeline_id)
+                    LEFT JOIN "sync_log"."rm_subscription_start" s ON s.pipeline_id=j.pipeline_id;'''
+                result = subprocess.run([java, "-cp", jar, "org.h2.tools.Shell", "-url", endpoint, "-user", "", "-password", ""],
+                                        input="maxwidth 16384\n" + sql + "\nexit\n", cwd=root,
+                                        text=True, capture_output=True, check=True, timeout=20)
+                line = re.search(r"^RM_CUT=(\{.*\})$", result.stdout, re.M)
+                if not line:
+                    raise AssertionError("Could not inspect the stopped historical journal: " + result.stdout[-600:])
+                return json.loads(line[1])
+
+            def refuse(case, requested, expected, server_id):
+                start(case, requested, server_id)
+                wait(lambda: expected in (root / "worker.log").read_text(errors="replace"),
+                     "waiting for " + expected, allow_exited=True)
+                stop()
+                assert not events(case)
+                state = journal(case)
+                assert state["captured"] is None and state["start"] is None and state["snapshots"] is None, state
+                passed(expected + " leaves the stream and journal boundary empty")
+
+            assert all(retained(member, start_gtid) for member in MEMBERS[1:])
+            first = insert("mysql", 41)
+            assert all(retained(member, first) for member in MEMBERS[1:])
+            second_writer = fail_primary("mysql", MEMBERS[1:])
+            second = insert(second_writer, 42)
+            assert first != second
+            head = my(second_writer, "SELECT REPLACE(@@global.gtid_executed,CHAR(10),'')")
+            non_prefix = my(second_writer, f"SELECT GTID_SUBTRACT({gtid_sql(head)},{gtid_sql(first)})")
+            assert my(second_writer, f"SELECT GTID_SUBSET({gtid_sql(second)},{gtid_sql(non_prefix)})") == "1"
+            manifest["historicalWriters"] = [server_ids["mysql"], server_ids[second_writer]]
+            manifest["requestedCut"] = start_gtid
+            refuse("group_non_prefix", non_prefix, "MYSQL_HISTORICAL_GTID_CUT_NOT_PREFIX", 982011)
+
+            positive = "group_history"
+            start(positive, start_gtid, 982012)
+            wait(lambda: check_events(positive, [first, second], ["41", "42"]),
+                 "reading the historical transactions committed on two different primaries")
+            stop()
+            before = journal(positive)
+            assert before["acknowledged"] == before["sequence"] == 2, before
+            assert len(before["snapshots"]) == 1 and before["snapshots"][0]["rows"] == 0, before
+            assert before["snapshots"][0]["state"] == "COMPLETE", before
+            assert before["start"]["payload"]["groupUuid"] == group_uuid
+            assert before["start"]["payload"]["serverUuid"] == "" and len(before["startHash"]) == 64
+            assert before["captured"]["payload"]["serverUuid"] == server_ids[second_writer]
+            passed("Explicit GTID cut replays only the retained transactions committed by two elected primaries")
+
+            compose("start", "mysql")
+            wait(lambda: my("mysql", "SELECT @@global.server_uuid") == server_ids["mysql"], "restarting the first writer")
+            assert endpoint("mysql", 3306) == source_endpoints[0]
+            configure_member("mysql", False)
+            my("mysql", "SET GLOBAL group_replication_member_weight=0; START GROUP_REPLICATION")
+            wait(lambda: primary(MEMBERS, 3) == second_writer, "rejoining the first writer as a secondary")
+            assert retained("mysql", second)
+            third_writer = next(member for member in MEMBERS[1:] if member != second_writer)
+            assert retained(third_writer, second)
+            start(positive, start_gtid, 982012)
+            marker = insert(second_writer, 43)
+            wait(lambda: check_events(positive, [first, second, marker], ["41", "42", "43"]),
+                 "reopening the same journal and draining a restart marker")
+            assert all(retained(member, marker) for member in ("mysql", third_writer))
+            assert fail_primary(second_writer, ("mysql", third_writer)) == third_writer
+            third = insert(third_writer, 44)
+            wait(lambda: check_events(positive, [first, second, marker, third], ["41", "42", "43", "44"]),
+                 "continuing on the third elected writer with the same running JVM")
+            assert worker.poll() is None
+            stop()
+            after = journal(positive)
+            assert after["startHash"] == before["startHash"] and after["start"] == before["start"]
+            assert after["generation"] == before["generation"] and after["snapshots"] == before["snapshots"]
+            assert after["acknowledged"] == after["sequence"] == 4, after
+            assert after["captured"]["payload"]["serverUuid"] == server_ids[third_writer]
+            assert after["captured"]["payload"]["groupUuid"] == group_uuid
+            manifest.update(thirdWriter=server_ids[third_writer], transactions=[first, second, marker, third],
+                            initialJournal=before, finalJournal=after)
+            passed("Worker restart and another primary loss preserve the generation, exact start hash and every Redis event")
+
+            before_ddl = my(third_writer, "SELECT REPLACE(@@global.gtid_executed,CHAR(10),'')")
+            my(third_writer, "ALTER TABLE sales.items ADD COLUMN later INT DEFAULT 7")
+            refuse("group_ddl", before_ddl, "MYSQL_HISTORICAL_DDL_REQUIRES_COMPATIBLE_WINDOW", 982013)
+
+            before_purge = my(third_writer, "SELECT REPLACE(@@global.gtid_executed,CHAR(10),'')")
+            insert(third_writer, 45)
+            my(third_writer, "FLUSH BINARY LOGS")
+            active_file = my(third_writer, "SHOW BINARY LOG STATUS").split("\t")[0]
+            assert re.fullmatch(r"mysql-bin[.]\d+", active_file)
+            my(third_writer, f"PURGE BINARY LOGS TO '{active_file}'")
+            assert my(third_writer, f"SELECT GTID_SUBSET(@@GLOBAL.gtid_purged,{gtid_sql(before_purge)})") == "0"
+            refuse("group_purged", before_purge, "SOURCE_LOG_GAP", 982014)
+
         try:
-            compose("up", "--pull", "never", "-d", "--wait", "--wait-timeout", "150", *MEMBERS, "postgres", timeout=170)
+            auxiliary = (["redis"] if args.historical_redis else
+                         ["postgres", "redis"] if args.incremental_redis else ["postgres"])
+            compose("up", "--pull", "never", "-d", "--wait", "--wait-timeout", "150", *MEMBERS, *auxiliary, timeout=170)
             server_ids = {name: my(name, "SELECT @@global.server_uuid") for name in MEMBERS}
             versions = {name: my(name, "SELECT VERSION()") for name in MEMBERS}
             assert len(set(server_ids.values())) == 3 and len(set(versions.values())) == 1
             mysql_version = versions["mysql"]
             assert mysql_version.startswith("8.4.")
-            pg_version = pg("SHOW server_version")
-            manifest.update(mysqlVersion=mysql_version, postgresVersion=pg_version, serverUuids=server_ids)
-            for name, image in (("mysql", args.source_image), ("postgres", args.target_image)):
+            manifest.update(mysqlVersion=mysql_version, serverUuids=server_ids)
+            if not args.historical_redis:
+                manifest["postgresVersion"] = pg("SHOW server_version")
+            images = {"mysql": args.source_image, "redis": "redis:7.4.2-alpine"} if args.historical_redis else {
+                "mysql": args.source_image, "postgres": args.target_image}
+            for name, image in images.items():
                 manifest[name + "ImageId"] = subprocess.check_output(
                     ["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True, timeout=10).strip()
             for member in MEMBERS:
@@ -260,6 +463,11 @@ def main():
                 CREATE TABLE billing.ledger(id BIGINT PRIMARY KEY,amount DECIMAL(20,4));
                 INSERT INTO billing.ledger VALUES (1,123.4567),(2,234.5678);""")
 
+            if args.historical_redis:
+                run_historical()
+                manifest["status"] = "PASS"
+                return
+
             target_endpoint = endpoint("postgres", 5432)
             url = f"jdbc:postgresql://127.0.0.1:{target_endpoint['port']}/sync_test?connectTimeout=4&socketTimeout=15"
             source_endpoints = [endpoint(member, 3306) for member in MEMBERS]
@@ -277,6 +485,22 @@ def main():
                              "username": "sync_test", "password": "${RM_GRP_TARGET}",
                              "mappings": {"sales": "mgr_sales", "billing": "mgr_billing"}}],
             }
+            if args.incremental_postgres:
+                config["targets"][0]["syncMode"] = "INCREMENTAL_ONLY"
+                config["chunkSize"] = 2
+                pg("""CREATE SCHEMA mgr_sales; CREATE SCHEMA mgr_billing;
+                    CREATE TABLE mgr_sales.items(id BIGINT PRIMARY KEY,note VARCHAR(50),payload JSONB,derived BIGINT);
+                    INSERT INTO mgr_sales.items VALUES (1,'snapshot','{"n":1}',2),(2,'second','{"n":2}',4);
+                    CREATE TABLE mgr_billing.ledger(id BIGINT PRIMARY KEY,amount NUMERIC(20,4));
+                    INSERT INTO mgr_billing.ledger VALUES(1,123.4567),(2,234.5678)""")
+                baseline_xmin = pg("SELECT xmin::text FROM mgr_sales.items WHERE id=1")
+            if args.incremental_redis:
+                broker = endpoint("redis", 6379)
+                config["targets"].append({
+                    "id": "redis", "product": "REDIS_STREAMS", "syncMode": "INCREMENTAL_ONLY",
+                    "url": f"redis://127.0.0.1:{broker['port']}/2",
+                    "mappings": {"sales": "sales", "billing": "billing"}, "messaging": {"stream": "RM_GROUP_MODES"},
+                })
             task = root / "task.yml"
             task.write_text(json.dumps(config))
             task.chmod(0o600)
@@ -286,6 +510,18 @@ def main():
                                           env=environment, stdout=log, stderr=subprocess.STDOUT)
             snapshot_rows = source_rows("mysql")
             wait(lambda: target_rows() == snapshot_rows, "finishing both original SQL snapshots")
+            if args.incremental_postgres:
+                wait(lambda: pg("SELECT COUNT(*) FROM mgr_meta.rm_sink_table WHERE pipeline_id='mgr_failover' "
+                                "AND subscription_id='pg' AND snapshot_state='COMPLETE'") == "2",
+                     "verifying both existing PostgreSQL tables from the original source snapshots")
+                assert pg("SELECT xmin::text FROM mgr_sales.items WHERE id=1") == baseline_xmin
+                passed("Changes-only PostgreSQL accepts the preloaded baseline without rewriting business rows")
+            if args.incremental_redis:
+                wait(lambda: len([event for event in events() if event["kind"]=="SCHEMA"]) == 2,
+                     "preparing the changes-only Redis subscription")
+                assert all(event["kind"]=="SCHEMA" for event in events())
+                manifest["messagingBoundaryHash"] = messaging_start()
+                assert len(manifest["messagingBoundaryHash"])==64
             original_tx = business_commit("mysql", """START TRANSACTION;
                 INSERT INTO sales.items(id,note,payload) VALUES (3,'original primary',JSON_OBJECT('n',3));
                 UPDATE billing.ledger SET amount=345.6789 WHERE id=1;
@@ -294,6 +530,9 @@ def main():
             assert all(my(node, f"SELECT WAIT_FOR_EXECUTED_GTID_SET({gtid_sql(before['capture']['gtidSet'])},20)") == "0"
                        for node in MEMBERS[1:])
             manifest["before"] = before
+            if args.incremental_redis:
+                wait(lambda: messaging_committed(original_tx), "verifying Redis changes at the same GTID")
+                assert messaging_start() == manifest["messagingBoundaryHash"]
             passed("Original group GTID, source and target snapshots, journal ACK and native PostgreSQL rows agree")
 
             my("mysql", "SET PERSIST_ONLY read_only=ON; SET PERSIST_ONLY super_read_only=ON")
@@ -313,6 +552,9 @@ def main():
             after = wait(lambda: cut(new_primary, elected_tx), "resuming from the same journal on the elected server")
             preserves(before, after, elected_tx)
             manifest["afterElection"] = after
+            if args.incremental_redis:
+                wait(lambda: messaging_committed(elected_tx), "verifying Redis changes at the same GTID")
+                assert messaging_start() == manifest["messagingBoundaryHash"]
             passed("Same running Worker automatically delivers the new primary GTID and preserves the original snapshots")
 
             compose("start", "mysql")
@@ -380,7 +622,14 @@ class VerifyGroupAdmission {
             preserves(after, final, final_tx)
             assert worker.poll() is None and digest(task) == config_digest and digest(jar) == manifest["artifactSha256"]
             manifest["afterRejoin"] = final
+            if args.incremental_redis:
+                wait(lambda: messaging_committed(final_tx), "verifying Redis changes at the same GTID")
+                assert messaging_start() == manifest["messagingBoundaryHash"]
             manifest["workerPid"] = worker.pid
+            if args.incremental_redis:
+                passed("Redis preserves the initial boundary and continues change-only delivery through primary election and rejoin")
+            if args.incremental_postgres:
+                passed("PostgreSQL changes-only mode preserves both baseline receipts through primary election and rejoin")
             passed("Old member catches up as read-only secondary and the original Worker continues on the elected primary")
             manifest["status"] = "PASS"
         finally:
@@ -397,6 +646,8 @@ class VerifyGroupAdmission {
                 (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
                 if result.returncode:
                     raise RuntimeError("Fixture cleanup failed")
+                if args.historical_redis and manifest["status"] == "PASS":
+                    print("MYSQL_GROUP_HISTORICAL_NATIVE_ACCEPTED artifact=" + manifest["artifactSha256"], flush=True)
     print("MYSQL_GROUP_FAILOVER_NATIVE_ACCEPTED artifact=" + manifest["artifactSha256"])
 
 

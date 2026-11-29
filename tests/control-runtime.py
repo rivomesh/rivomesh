@@ -9,8 +9,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--artifact', type=Path, default=ROOT / 'sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
-parser.add_argument('--test-classes', type=Path, default=ROOT / 'sync-app/target/test-classes')
+parser.add_argument('--artifact', type=Path, default=ROOT / 'runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
+parser.add_argument('--test-classes', type=Path, default=ROOT / 'runtime/target/test-classes')
 parser.add_argument('--jdk', type=int, choices=(21,), default=21)
 parser.add_argument('--output', type=Path, default=ROOT / 'target/control-runtime')
 parser.add_argument('--suite', choices=('baseline','extended','global','routed','maintenance','execution','processes'), default='baseline')

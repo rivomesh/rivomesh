@@ -83,7 +83,7 @@ CPU 和数据库内存限制分别作用于**每个**数据库容器，CPU 限�
 
 ```bash
 python3 tests/catalog-benchmark.py \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --output target/catalog-256 --schemas 256 --payload-bytes 8192 --cpus 2
 ```
 
@@ -95,7 +95,7 @@ python3 tests/catalog-benchmark.py \
 
 ```bash
 python3 tests/catalog-benchmark.py --slow-target \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --output target/catalog-slow-target --schemas 32 --payload-bytes 8192 --cpus 2
 ```
 
@@ -159,7 +159,7 @@ python3 tests/catalog-benchmark.py --slow-target \
 基准测试使用 Temurin 21。`--journal-mode LOCAL|EXTERNAL` 默认 LOCAL；EXTERNAL 使用目标 PostgreSQL 同一实例上的独立日志 schema，日志与目标争用该容器资源，不代表远程独立日志性能。示例：
 
 ```bash
-python3 tests/benchmark.py --java 21 --journal-mode EXTERNAL --rows 1000 \
+python3 tests/benchmark.py --journal-mode EXTERNAL --rows 1000 \
   --storage-description '填写实际存储及共享宿主机负载'
 ```
 
@@ -169,7 +169,7 @@ python3 tests/benchmark.py --java 21 --journal-mode EXTERNAL --rows 1000 \
 
 ```bash
 python3 tests/runtime-matrix.py --rows 20000 --cpu-limits 1 2 --repeat 3 \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --storage-description '记录物理存储、虚拟机限制及共享宿主机资源竞争'
 ```
 
@@ -181,6 +181,6 @@ python3 tests/runtime-matrix.py --rows 20000 --cpu-limits 1 2 --repeat 3 \
 
 ```bash
 python3 tests/control-runtime.py --suite processes \
-    --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+    --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
     --output target/control-runtime-processes
 ```

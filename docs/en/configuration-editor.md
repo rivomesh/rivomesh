@@ -2,10 +2,9 @@
 
 中文：[配置编辑](../zh-CN/configuration-editor.md).
 
-The console edits configuration, rotates credentials and restores revisions without
-resetting checkpoints. An earlier Java 8 candidate passed a MySQL 8.4 → PostgreSQL 17
-pipeline covering target password rotation, revision restore and controller restart.
-See the [acceptance record](../verification/README.md) for its scope.
+The console edits configuration, rotates credentials and restores revisions.
+Tasks that reference connections can rotate those credentials while retaining their checkpoints.
+See the standalone and cross-entry profiles in [connection workspace acceptance](../sdd/005-connection-workspace/acceptance.en.md).
 
 Only ADMIN can read/edit configuration or its history. GET responses replace
 passwords, tokens and credential-bearing URLs/options with opaque references;
@@ -58,6 +57,8 @@ anchors and account management remain unfinished.
 
 ## Console workflow
 
+If a flow reports a source sign-in failure, open **Diagnostics** for the node and error. An administrator can select **Update source credentials**. When separate Oracle root and PDB connections are configured, the form shows both sets of credential fields. Replace the credential that changed, save, and check connections and objects before starting or resuming.
+
 1. Sign in as ADMIN, select a task and open **Configuration & history**. You can inspect and prepare changes while running; stop the local worker or finish pause before saving.
 2. Edit usernames, snapshot chunk rows, poll/retry intervals. For passwords/tokens, choose **Keep current value**, **Replace** or **Clear**. Saved values stay hidden. Advanced JSON supports other fields; newly typed credentials are visible there.
 3. **Preview changes** and review paths. Migration-required changes cannot overwrite the task. Editing again invalidates the preview.
@@ -71,6 +72,12 @@ Closing the editor or signing out clears drafts. Sensitive historical revisions 
 An administrator can download the saved definition from **Configuration & history → Export V1 YAML** while the task is running. Save a draft as a revision before exporting it. The file uses task-scoped environment variable references for passwords and tokens. Before importing, configure those variables and their Worker grants on the receiving deployment. Review node names, addresses, namespaces, destination ownership and replication client IDs.
 
 The export omits the local journal path so the receiving console can select its own persistent directory. Use the file to reuse a task definition. Resuming the original positions also requires the persisted journal and destination receipts. If a JDBC URL, connection option or message endpoint contains inline credentials, the console prompts you to use dedicated password or token fields before exporting.
+
+### Export tasks that use saved connections
+
+Administrators can use `GET /api/v1/tasks/{id}/configuration/export` to download V1 YAML containing the task settings and its saved connection references. Create a task with `POST /api/v1/tasks` and an `X-Request-ID` header. Send `{ "yaml": "<exported YAML>" }` or send a JSON `config` with `bindings`. The `source` and each `targets.<target-id>` binding must contain the saved connection `id` and `revision`. Oracle requires a separate `oracleRoot` binding. An external JDBC journal requires a `journal` binding to a compatible target-capable connection. Keep database selections, mappings, target initialization policies and starting positions in the task configuration.
+
+The export excludes the connection URLs, login names, passwords and tokens supplied by those references. If a connection revision has changed, stop the task and bind the new revision before exporting. To import into a different deployment, create the saved connections there and update every exported ID and revision. Review the task ID and target objects before creating a second task. The versioned API covers MySQL single-address tasks, PostgreSQL, SQL Server and Oracle sources. Use the existing export workflow for MySQL replication groups and tasks with manually configured endpoints. The controller still resolves credentials into its private Worker configuration.
 
 ## Archive, restore and delete tasks
 
@@ -89,6 +96,10 @@ object and external journal cleanup separately. Ratis accepts the command
 through any available entry point and commits a receipt after the execution
 node persists the change. An offline execution node leaves the request queued.
 Deployments with a shared JDBC control store need Ratis for these actions.
+
+## Move one PostgreSQL table to another database
+
+For an eligible stopped task, **Review a move to another PostgreSQL database** verifies the two tables and the saved cut. The review can also be exported as a plan. When both databases belong to one PostgreSQL 17 system and the review offers **Apply cross-database cutover**, confirm that both databases will remain free of other writers. Follow the submitted request in the task operation history before starting the task. If the operation is interrupted, restart the original owner with its existing controller data directory. [Supported profile and recovery procedure](pipeline.md#apply-a-two-database-route-change-from-the-console)
 
 ## FAQ
 

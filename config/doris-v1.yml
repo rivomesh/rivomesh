@@ -17,7 +17,7 @@ targets:
     url: jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000
     username: rivomesh_loader
     password: ${DORIS_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     mappings: {business: business_copy}
     uniquePolicy: DOWNGRADE_BUSINESS
     doris:
@@ -34,6 +34,7 @@ targets:
       maximumResponseBytes: 1048576
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/doris-journal
   maxBytes: 1073741824
 chunkSize: 1000

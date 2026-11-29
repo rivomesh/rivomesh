@@ -22,6 +22,7 @@ targets:
     uniquePolicy: DOWNGRADE_BUSINESS
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/gbase8s-journal
   maxBytes: 1073741824
 chunkSize: 1000

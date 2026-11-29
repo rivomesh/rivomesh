@@ -4,7 +4,7 @@
 
 The compact [baseline](baseline.json) preserves the exact bounded acceptance provenance. Earlier results are not relabelled as fresh validation of cleanup changes. Current validation status is tracked in baseline.json. No production compatibility or full product matrix is implied.
 
-新增构建、运行和验收仅使用 Eclipse Temurin 21 LTS。其他 JDK 条目保留原制品、范围和复现命令。Reproduce earlier JVM profiles from the source and artifact specified by their records. [固定历史快照 / Fixed historical snapshot](https://github.com/rivomesh/rivomesh/blob/419945c98f197bd6cc1c6cc3e75e9c6a4bb3188c/docs/verification/baseline.json)
+首版构建、运行和复验统一使用 Eclipse Temurin 21 LTS。Current release builds, runtime and verification use Eclipse Temurin 21 LTS.
 
 | SDD | 已验收范围 / Accepted scope | 原验收产物 SHA-256 |
 |---|---|---|
@@ -19,9 +19,9 @@ The compact [baseline](baseline.json) preserves the exact bounded acceptance pro
 | RC-03 | Java8;MySQL8.4 two-database source;original fixed Agent;LOCAL/H2 journal;PostgreSQL17 business skip target;PG17/MySQL8.4 control stores;native PG/MySQL contracts;both pauses retained | `656245c6ed5d8c80c3017ed319e3802d8974f03e69f432a2ec64f0566660ac74` |
 | RC-05 | Java8;MySQL8.4 source;original fixed Agent;LOCAL/H2 journal;PostgreSQL17/MySQL8.4 control stores;public real-CDC PostgreSQL confirmation;native PG/MySQL transaction contracts;whole task paused | `9f97b4d98c103e895c9d1262cd19dcd0946b21b6fc0f72fff2267e59c727de00` |
 
-最新清理前的功能档案：Java8、MySQL8.4双库源、原Agent/LOCAL日志、PostgreSQL业务目标，PG/MySQL控制库各26项真实同步检查，PG/MySQL原生合同各34项、96 DOM及发布包51项专项。34项中含现已删除的开发版兼容探针；清理后的原生恢复回归改为32项，不能将两者相加。首次全量回归的租约过期与51项定向重跑情况在baseline.json中如实保留。
+首版任务配置使用 `formatVersion: 1`。任务断点、配置修订和恢复回执的实测范围分别记录在各验收档案。
 
-The cleaned baseline removes automatic control-mode migration and historical binary tests. Namespace mode remains fixed and mismatches refuse;lease fencing,data integrity and current recovery tests remain. V2/V3 execution consolidation is a separate pending cleanup batch.
+Task YAML uses `formatVersion: 1`. See each profile for its checkpoint, revision and recovery receipt coverage.
 
 当前公开缺口核验构建包：`3404041b03ed0a407777366056b509778f4c93e12dea0a4f14572b01670a63ce`。
 
@@ -44,21 +44,15 @@ RC-07 手工修正候选包 `33a1d4dca6a381664855c0ae96100fa9da004a61070155b0ed7
 
 ### SO-04 · MySQL 8.2.0
 
-Java 8 的 V3 反应堆测试通过 56 项，包括多库全量与增量、无主键、JSON、生成列、LOCAL 和外部日志及原事务恢复。冻结包 `cce6a099cd6edc00fa0713689aa20a80a1b67a6443dfd756fa23186a340b6829` 另通过两项原生 HA 检查。GTID 主从提升后从已有断点继续，单主组复制在全量中途选主后只重取未完成快照。验证源为 ARM64 的 `mysql:8.2.0`，启用 GTID、ROW binlog 和 FULL 行镜像。
+Java 8 的反应堆测试通过 56 项，包括多库全量与增量、无主键、JSON、生成列、LOCAL 和外部日志及原事务恢复。冻结包 `cce6a099cd6edc00fa0713689aa20a80a1b67a6443dfd756fa23186a340b6829` 另通过两项原生 HA 检查。GTID 主从提升后从已有断点继续，单主组复制在全量中途选主后只重取未完成快照。验证源为 ARM64 的 `mysql:8.2.0`，启用 GTID、ROW binlog 和 FULL 行镜像。
 
-The Java 8 reactor passed 56 V3 tests. The frozen package passed one native async promotion scenario and one native single-primary group election scenario. The HA profiles used PostgreSQL and openGauss targets. Reproduce all three source profiles with `tests/matrix.sh 8.2.0`. JV-02 tracks the other JDK combinations.
+The Java 8 reactor passed 56 pipeline tests. The frozen package passed one native async promotion scenario and one native single-primary group election scenario. The HA profiles used PostgreSQL and openGauss targets. Reproduce all three source profiles with `tests/matrix.sh 8.2.0`. JV-02 tracks the other JDK combinations.
 
 ### RC-09 · 跨节点恢复作业 / Distributed recovery jobs
 
 候选包 `c5a11f6ec7a52f94bd9b305708a1d0c08c8b2ce6387ced762ec8ecfac05bb9a3` 通过 42 项 Java 检查、108 项界面检查、4 项 PostgreSQL 原生补偿、4 项 MySQL 原生修正和 14 项真实 CDC 检查。两个控制器以原请求 ID 取消排队和运行中的作业。补偿及手工修正均在等待目标 SQL 锁时强杀 Agent，验证无部分写入，以原请求继续。目标提交后、Agent 写入本地结果前再强杀 Agent，并关闭原管理入口。重启后由仍在线的入口读取同一原生回执，目标保持暂停，日志 ACK 不动。
 
 Real CDC used MySQL 8.4 source and healthy peer, PostgreSQL 17 recovery destination and control storage, Java 8, and the original Agent with a LOCAL/H2 journal. PostgreSQL compensation and MySQL correction separately passed four native checks each. The process fault fixture is test-only.
-
-### JV-01 · 五 JDK 真实进程 / Five-JDK runtime
-
-候选包 `c5a11f6ec7a52f94bd9b305708a1d0c08c8b2ce6387ced762ec8ecfac05bb9a3` 在 ARM64 上实际启动两台 Controller、一台 Agent 和一台 Worker。五个 JVM 版本分别为 1.8.0_512, 11.0.33, 17.0.21, 21.0.13, 25.0.5。每个版本通过 5 项检查，包含 MySQL 8.4 源到 PostgreSQL 17 / MySQL 8.4 的全量与增量、进程版本和夹具清理。
-
-All four running processes used the expected JVM on each JDK. The candidate passes the class-file level 52 and packaged driver checks. JV-02 and JV-03 track the broader database, connector and TLS combinations.
 
 ### RC-01 · 源与目标故障阶段 / Pipeline fault phases
 
@@ -68,7 +62,7 @@ Source connection loss is observed from both management entries and CDC resumes 
 
 ### SO-03 · MySQL 8.0.46
 
-Java 8 候选包 `f7b7dfb7c88785a8622077edbed3ec2f6d800f8c9a035ea1a4e73217322f90a3` 通过 5 项 V3 单机实库测试、GTID 主从提升和单主组复制选主各 1 项，以及 14 项跨入口恢复检查。恢复测试覆盖 PostgreSQL 目标与 MySQL 健康对照、全量转增量、前镜像补偿、类型化修正、取消及强杀后原请求恢复。
+Java 8 候选包 `f7b7dfb7c88785a8622077edbed3ec2f6d800f8c9a035ea1a4e73217322f90a3` 通过 5 项单机实库测试、GTID 主从提升和单主组复制选主各 1 项，以及 14 项跨入口恢复检查。恢复测试覆盖 PostgreSQL 目标与 MySQL 健康对照、全量转增量、前镜像补偿、类型化修正、取消及强杀后原请求恢复。
 
 The source was MySQL 8.0.46 with GTID, ROW and FULL enabled. Run the three topology profiles with `tests/matrix.sh 8.0.46`. Pass `--source-image` to the global CDC recovery runner to select the same MySQL patch version.
 
@@ -80,7 +74,7 @@ Capture, preflight and common-cut validation share the source adapter entry poin
 
 ### SO-05 · MySQL 8.4.13
 
-候选包 `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` 通过 41 项 Java 检查、109 项界面检查、6 项 V3 单机实库检查和两项真实选主检查。独立日志档案验证了非 FULL、匿名模式、部分 JSON、压缩事务和带标签历史的拒绝。部分 JSON 与压缩事务也通过了采集中的原生事件拒绝测试。该包在五个 JDK 复跑 Controller、Agent 和 Worker 启动、全量与增量。
+候选包 `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` 通过 41 项 Java 检查、109 项界面检查、6 项单机实库检查和两项真实选主检查。独立日志档案验证了非 FULL、匿名模式、部分 JSON、压缩事务和带标签历史的拒绝。部分 JSON 与压缩事务也通过了采集中的原生事件拒绝测试。该包在五个 JDK 复跑 Controller、Agent 和 Worker 启动、全量与增量。
 
 Native MySQL version was 8.4.13. Reproduce the profile with `tests/mysql84-profile-run.sh` and `tests/matrix.sh 8.4`.
 
@@ -88,7 +82,7 @@ Native MySQL version was 8.4.13. Reproduce the profile with `tests/mysql84-profi
 
 Candidate `ff8208b7758f335a103202e21e1370c44505fb488a926a7502b032cb071ccb66` passed 42 Java checks, 110 console checks and seven native cases on PostgreSQL 17.12. PostgreSQL uses pgJDBC 42.7.14 with automatic flush advancement disabled. Verified snapshot and CDC across two schemas, JSONB, keyless rows, idle keepalive, SQL recovery, same-slot LSN restart and lost-slot refusal. Promotion, generated columns and common-cut verification remain open. See the [English guide](../en/postgresql-source.md) and [Chinese guide](../zh-CN/postgresql-source.md).
 
-## SO-02 MySQL 5.7 V3
+## SO-02 MySQL 5.7 source profile
 
 Artifact `d7fc2e8bad6f4ddcb4a7a1e4eda248214df6c88976d0c02449e37e4651b543b0` passed six standalone tests, one asynchronous GTID promotion test and one single-primary MGR test on Java 8. The asynchronous fixture reproduces replica SQL error 1032, recovers and promotes, then removes a binlog containing an uncaptured transaction. Rivomesh refuses restart with `SOURCE_LOG_GAP`, preserves the original journal position and sequence, and leaves the missing row unapplied. The container is MySQL 5.7.44 linux/amd64. Reproduce with `tests/matrix.sh 5.7.44`.
 
@@ -114,11 +108,7 @@ Verifier SHA-256 `d2a9fb5e16014825a51fbbd0569e885eeb00d7954ccf57c7724b5bd1fa8aef
 
 Artifact `4e19cc6dd662de282ebc63b3da1ce6dbea6d918ab230de35c1299d56c8f5d27c` passed four Oracle Free 23.26.4.0.0 ARM64 native checks on Java 8. The probe validates root and PDB authority, checks Flashback on keyed and keyless tables and refuses a mismatched service. The fixture observed the original values and duplicate multiplicity after a later update and delete. CDC integration remains open. See the [preflight guide](../en/oracle-source.md).
 
-## PostgreSQL source runtime matrix
-
-Artifact `4e19cc6dd662de282ebc63b3da1ce6dbea6d918ab230de35c1299d56c8f5d27c` ran seven native PostgreSQL 17.12 source cases on each of Java 8, 11, 17, 21 and 25, a total of 35 historical cases. The baseline records their runtime versions and image IDs. The current fixture runs Temurin 21 with `python3 tests/postgres-source-run.py --artifact <candidate jar> --output target/pg-source-proof`.
-
-The same Oracle 26ai image also passed the native `--logminer` archive check. The source exposes redo/undo SQL, a common commit SCN and XID for keyed update and keyless delete, and excludes the rolled-back insert.
+The Oracle 26ai image above also passed the native `--logminer` archive check. The source exposes redo/undo SQL, a common commit SCN and XID for keyed update and keyless delete, and excludes the rolled-back insert.
 
 ## DO-03 bilingual recovery runbook
 
@@ -187,10 +177,6 @@ On the same artifact, the disposable two-node cluster passed three additional ch
 ### NATS JetStream TLS and quorum
 
 Java 8 candidate `411dafb3780dabe7b718458c8e05ddbb99146113d8abbf79e72bb5a9098fab04` passed six native [NATS fixture](../../tests/nats-cluster-run.py) checks with three separate NATS 2.11.8 instances and file-backed replicas. Rivomesh confirmed trusted traffic, rejected an absent CA and an endpoint name missing from the certificate, continued after killing the elected stream leader, and received no confirmation with one replica left. Restoring two members allowed the original event ID to succeed and be retried within the deduplication window while preserving all three message bodies. Scope is the confirmed publisher transport. [Baseline](baseline.json)
-
-### Mixed Java rollout
-
-Candidate `411dafb3780dabe7b718458c8e05ddbb99146113d8abbf79e72bb5a9098fab04` passed eight native checks with MySQL 8.4.13, PostgreSQL and separate Controller/Agent processes. Controllers Java 8 and 21 ran with Agent/Worker Java 11. Replacing Java 8 with Java 25 left the original Worker delivering native CDC while the Java 21 Controller admitted a durable check. Reopening the drained Agent on Java 17 preserved the earlier STOP and GTID. Its Java 17 Worker resumed both SQL targets with all original snapshot IDs. The fixture identifies the actual running JVM executables and image IDs at each phase. [Fixture](../../tests/global-control-pipeline.py) · [Baseline](baseline.json)
 
 ### Source capability wizard
 
@@ -622,13 +608,9 @@ The `61ea0d63cb00acf7b4eb5172f2e3f4b57e075a3551bfbd6b89507e43bc139904` package p
 
 The `9a7200d6942bdd8aeca1645666b3dd01d524ed76dc90065b8df6af7c3d2d5db6` package passed 18 native checks with MySQL 8.4.13, a PostgreSQL control store and two transactional SQL targets. A changed target receipt kept the candidate fenced. After the Controller that accepted the bound request was killed, the candidate rechecked the restored receipts, moved the assignment once and remained stopped at the exact source and target cut. This approved, stopped handoff is distinct from unexpected loss of its original Agent. Raw capture history follows its explicitly approved Controller route. The integrated package `c69e00d9d33d0a5f95bc1b828565c106bda7a471324c6243b156379a62467880` passed 70 Java and 156 DOM tests and the artifact gate. [Design](../sdd/001-control-recovery-compatibility/design-agent-handoff.en.md) · [Manifest](baseline.json)
 
-### Temurin 25 with MySQL GTID failover
-
-The published application package `c69e00d9d33d0a5f95bc1b828565c106bda7a471324c6243b156379a62467880` passed nine native source-promotion checks with Temurin 25.0.5 on ARM64. Both Controller JVMs, the Agent and the Worker ran the observed runtime. The asynchronous replica remained read-only during the primary outage. After external promotion, both SQL targets received the promoted GTID on the original snapshots and configuration. The rolling profile passed 12 checks. Controller replacement preserved management access. The replacement Agent retained the earlier STOP receipt and restarted the Worker at the original GTID and snapshots. The initial failure is retained in the evidence, along with a standalone H2 journal probe. [Compatibility](../en/compatibility.md#release-runtime) · [Manifest](baseline.json)
-
 ### Managed Gauss index review
 
-The `cef5e54f077c2e4fa8c13d04d103211ae36256cd93030262ffa57934cb232726` package passed 43 Java tests, 156 DOM tests and the package gate. The same index policy drives the v3 console or CLI check and the JDBC writer. MySQL mappings expose complete counts and bounded details, with separate budgets for blockers and planned indexes. PostgreSQL and Oracle report when their source discovery lacks index definitions. Commercial multi-CN/DN behavior requires deployment validation. [Gauss index guide](../en/gaussdb-index-policy.md#review-the-index-plan-before-starting) · [Manifest](baseline.json)
+The `cef5e54f077c2e4fa8c13d04d103211ae36256cd93030262ffa57934cb232726` package passed 43 Java tests, 156 DOM tests and the package gate. The same index policy drives the console or CLI check and the JDBC writer. MySQL mappings expose complete counts and bounded details, with separate budgets for blockers and planned indexes. PostgreSQL and Oracle report when their source discovery lacks index definitions. Commercial multi-CN/DN behavior requires deployment validation. [Gauss index guide](../en/gaussdb-index-policy.md#review-the-index-plan-before-starting) · [Manifest](baseline.json)
 
 ### Original Agent outage and same-directory recovery
 
@@ -670,10 +652,6 @@ Eight retention tests and 13 exporter tests validate exact archive bytes, an ind
 
 The `987f005cac585c68b334f506a66897cf227f2d5774901d933987be54f2be9c38` candidate passed 37 Java tests and 11 native checks. PostgreSQL 17.12 `NUMERIC(4,-2)` and `NUMERIC(2,4)` retained their stored values in PostgreSQL 17.12 and MySQL 8.4.13. The same publication had been rejected by the previous binary without creating a logical slot. The candidate preserved 65-digit values, SQL NULL, keys and exact keyless multiplicities across a Worker SIGKILL. A transaction containing NaN kept its entire batch unapplied and preserved the capture LSN and both SQL receipts. [Operations](../en/postgresql-source.md#exact-numeric-values) · [Manifest](baseline.json)
 
-### Archived Java 17 build and native rolling replacement
-
-Corretto 17.0.19 packaged the `5a4a26bb861e33217050a22555ae4d449470b089fff864553e60a0884dd0a8ac` bundle. It passed 627 application tests with 35 optional skips. The package gate checks Java 17 class-file compatibility. Twelve native checks observed both Controllers, the Agent and the Worker on ARM64 Temurin 17.0.21. A MySQL 8.4.13 source fed both PostgreSQL and MySQL, and rolling replacement retained the GTID, snapshots and STOP receipt. This archived bundle used the former Maven profile. Build and run the current release with Eclipse Temurin 21 LTS. [Compatibility](../en/compatibility.md#release-runtime) · [Manifest](baseline.json)
-
 ### Durable conditional Kafka notice approval
 
 The `b29d9a8a50dc31d2208ccc7ae013f54014183b36bc9cdd383a3d80754f0dac7c` candidate passed four checks on Kafka 3.9.2 with four brokers and two packaged Controllers. An exact blocked approval replayed from both entries and survived owner loss. A replaced authorization revision was refused. The dedicated control topic stayed empty. The business topic end offset and committed consumer offset remained 9 and 1. The native profile retains the missing writer and historic ownership blockers. The exact package passed 106 Java and 157 DOM checks. The combined Java 17 package passed 51 focused Java and 157 DOM tests. [Operations](../en/messaging.md) · [Manifest](baseline.json)
@@ -697,10 +675,6 @@ The `b7d06077949d02659d27a4798d99d920162d2da17565022fd4aafa214426f2d3` package p
 ### Native in-flight target rollback during Agent network isolation
 
 The `6f148bba` candidate passed 13 native checks. A PostgreSQL target row lock prevented it from committing while the MySQL target committed and reached journal ACK 2. Cutting the original Agent's control and journal path isolated its Worker. The PostgreSQL blocked transaction rolled back after that Worker exited. The same Agent reconnected and completed queued STOP. Explicit START filled only the missing PostgreSQL delivery. Both target logs recorded exactly one insert and one update, the MySQL receipt and source cut remained unchanged, and both old leases were rejected. The verification manifest records exact hashes and prior fixture failures. [Operations](../en/global-control.md#asymmetric-control-network-partition) · [Manifest](baseline.json)
-
-### Archived Java 17 MySQL asynchronous source promotion
-
-The `393dfd186f2633d2faf45939940881e5547f9e2c63ba75e110dfd00de0a1da24` bundle passed nine native checks on ARM64 Temurin 17.0.21. MySQL 8.4.13 replica and authorization checks kept it read-only during the primary outage. Both management entries reported the source fault and preserved both cuts. External promotion let the Agent consume the promoted GTID once on each SQL target. Original configuration and snapshots stayed in use. [Compatibility](../en/compatibility.md#release-runtime) · [Manifest](baseline.json)
 
 ### Single Temurin 21 release baseline
 
@@ -1355,7 +1329,7 @@ The PostgreSQL 17.12 hash-partition model also verifies a committed and rolled-b
 
 Artifact `5f3dedf1175d47a956c26154fbbd7440af21317c4ce4e420ba16a8735b31ecf2` uses independent thread coverage checks for archive SCN spans and sequence numbers. Three modeled tests cover a lagging thread, a missing span, a missing sequence despite adjacent endpoints, duplicate copies and SCNs larger than a signed 64-bit integer. The native single-thread source uses the same checker and passes 19 Oracle Free to PostgreSQL checks. The running source still admits one redo thread.
 
-The same artifact passes 15 native checks with two loopback JDBC routes to a single Oracle Free instance. Killing the first relay while the second is unavailable holds the original durable SCN, transaction receipt and snapshots. Enabling the second relay resumes the existing task without configuration changes. DBID, resetlogs lineage, PDB GUID, UID and incarnation remain the same. The fixture models connection loss and recovery. Actual role changes and multi-instance ordering have separate acceptance. Twenty-eight focused Java checks pass. [Source fixture](../../tests/oracle-source-probe.py) · [Archive model](../../sync-app/src/test/java/io/github/rivomesh/OracleArchiveThreadCoverageTest.java) · [Manifest](baseline.json)
+The same artifact passes 15 native checks with two loopback JDBC routes to a single Oracle Free instance. Killing the first relay while the second is unavailable holds the original durable SCN, transaction receipt and snapshots. Enabling the second relay resumes the existing task without configuration changes. DBID, resetlogs lineage, PDB GUID, UID and incarnation remain the same. The fixture models connection loss and recovery. Actual role changes and multi-instance ordering have separate acceptance. Twenty-eight focused Java checks pass. [Source fixture](../../tests/oracle-source-probe.py) · [Archive model](../../runtime/src/test/java/io/github/rivomesh/OracleArchiveThreadCoverageTest.java) · [Manifest](baseline.json)
 
 ### Local vendor images and SQL models
 

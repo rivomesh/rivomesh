@@ -802,7 +802,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
                        '/app/ClassicFixtureReader.java','classic','61616','8161',*arguments).stdout.strip()
 
     def classic_events():
-        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        generation=sql('target',"SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='postgres_source'")
         assert re.fullmatch(r'[0-9a-f-]{36}',generation)
         records=[json.loads(line) for line in classic_inspect('postgres_source','classic',generation).splitlines()]
         assert len({record[0][0] for record in records})==len(records)
@@ -825,7 +825,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
                        '/app/ArtemisFixtureReader.java','artemis','61616',*arguments,check=False)
 
     def artemis_events():
-        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        generation=sql('target',"SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='postgres_source'")
         assert re.fullmatch(r'[0-9a-f-]{36}',generation)
         result=artemis_inspect('postgres_source','artemis',generation)
         result.check_returncode()
@@ -839,7 +839,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
                        '/app/RocketFixtureReader.java','rocketnamesrv:9876',*arguments,check=False)
 
     def rocket_events():
-        generation=sql('target',"SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'")
+        generation=sql('target',"SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='postgres_source'")
         assert re.fullmatch(r'[0-9a-f-]{36}',generation)
         result=rocket_inspect('postgres_source','rocketmq',generation)
         result.check_returncode()
@@ -999,7 +999,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
         return postgres('source','billing','sales'),postgres('target','copy_billing','copy_sales'),mysql_rows
 
     def floating_target_cut():
-        receipt='SELECT epoch,stream_seq,transaction_hash FROM copy_meta.rm3_sink_job'
+        receipt='SELECT epoch,stream_seq,transaction_hash FROM copy_meta.rm_sink_job'
         return floating_rows()[1:],sql('target',receipt),mysql(receipt)
 
     def numeric_storage_shape(read):
@@ -1007,7 +1007,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
                     "WHERE table_schema='copy_billing' AND table_name='numeric_key' ORDER BY ordinal_position")
 
     def numeric_target_cut():
-        receipt='SELECT epoch,stream_seq,transaction_hash FROM copy_meta.rm3_sink_job'
+        receipt='SELECT epoch,stream_seq,transaction_hash FROM copy_meta.rm_sink_job'
         return numeric_rows()[1:],sql('target',receipt),mysql(receipt)
 
     def bytea_rows():
@@ -1041,7 +1041,7 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
     def bytea_receipt():
         current=task()['status']
         cut=current['capture_lsn']
-        query=('SELECT generation,stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job '
+        query=('SELECT generation,stream_seq,transaction_id,transaction_hash FROM copy_meta.rm_sink_job '
                "WHERE pipeline_id='postgres_source'")
         postgres=sql('target',query).split('|')
         mysql_receipt=mysql(query).split('\t')
@@ -1583,7 +1583,7 @@ print(json.dumps(versions))
                        "WHERE r.application_name='rivomesh-tls-source' AND s.ssl AND s.version='TLSv1.3'")=='1'
             passed('The native views confirm TLS 1.3 for the packaged logical replication and destination sessions')
         initial=task()['status']
-        snapshot_ids=sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+        snapshot_ids=sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
         assert len(snapshot_ids.splitlines())==table_count
         try:
             http(route+'/capture-recovery')
@@ -1629,7 +1629,7 @@ print(json.dumps(versions))
                          "DELETE FROM sales.duplicates WHERE ctid=(SELECT ctid FROM sales.duplicates ORDER BY ctid LIMIT 1)")
             require(lambda:gauss_item(42) and gauss('SELECT count(*) FROM ga_sales.duplicates')=='1',
                     'openGauss receives the key update and one duplicate deletion')
-            snapshots=gauss('SELECT snapshot_id FROM ga_meta.rm3_sink_table ORDER BY table_id')
+            snapshots=gauss('SELECT snapshot_id FROM ga_meta.rm_sink_table ORDER BY table_id')
             slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             compose('kill','-s','SIGKILL','runner')
             if args.gauss_mode=='PG':
@@ -1645,11 +1645,11 @@ print(json.dumps(versions))
                     'openGauss receives offline WAL work')
             if args.gauss_mode=='PG':
                 passed('openGauss PG mode preserves a non-NULL empty string during original-slot catch-up')
-            assert gauss(catalog_sql)==catalog and gauss('SELECT snapshot_id FROM ga_meta.rm3_sink_table ORDER BY table_id')==snapshots
+            assert gauss(catalog_sql)==catalog and gauss('SELECT snapshot_id FROM ga_meta.rm_sink_table ORDER BY table_id')==snapshots
             assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
             passed('PostgreSQL and openGauss retain the original index definitions and snapshots through Worker restart')
             if args.gauss_mode=='B':
-                checkpoint=gauss('SELECT stream_seq FROM ga_meta.rm3_sink_job')
+                checkpoint=gauss('SELECT stream_seq FROM ga_meta.rm_sink_job')
                 compose('kill','-s','SIGKILL','runner')
                 gauss('CREATE UNIQUE INDEX fixture_manual_unique ON ga_billing.ledger(label)')
                 sql('source',"UPDATE billing.ledger SET label='reject index drift'")
@@ -1663,7 +1663,7 @@ print(json.dumps(versions))
                 require(blocked_unique,'openGauss B mode detects an unreviewed existing UNIQUE after restart')
                 require(lambda:sql('target','SELECT label FROM copy_billing.ledger')=='reject index drift',
                         'PostgreSQL sibling advances during pending openGauss index review')
-                assert gauss('SELECT stream_seq FROM ga_meta.rm3_sink_job')==checkpoint
+                assert gauss('SELECT stream_seq FROM ga_meta.rm_sink_job')==checkpoint
                 assert gauss('SELECT label FROM ga_billing.ledger')==expected_value
                 assert any(line.endswith('|fixture_manual_unique|f|t') for line in gauss(catalog_sql).splitlines())
                 passed('openGauss B mode refuses unreviewed target UNIQUE and preserves the original receipt')
@@ -1697,7 +1697,7 @@ print(json.dumps(versions))
             require(lambda:native_rows(9,'baff',1,'offline') and equal(),'Dameng offline WAL restart')
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=2,'both restarted SQL receipts')
             assert original==dm(snapshot_query)
-            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             passed('Dameng and PostgreSQL keep original snapshots and the WAL slot after SIGKILL')
             report['status']='PASS'
@@ -1731,7 +1731,7 @@ print(json.dumps(versions))
             require(lambda:native_rows(9,'baff',1,'offline') and equal(),'OceanBase offline WAL restart')
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=2,'both restarted SQL receipts')
             assert original==oceanbase(snapshot_query)
-            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             passed('OceanBase and PostgreSQL keep original snapshots and the WAL slot after SIGKILL')
             report['status']='PASS'
@@ -1750,7 +1750,8 @@ print(json.dumps(versions))
                         and query(f'SELECT label FROM {namespace}_billing.ledger')==label)
 
             require(lambda:native_rows(1,'001aff',2,'before'),f'{name} exact snapshot',120)
-            snapshot_query=(f"SELECT snapshot_id FROM {namespace}_meta.rm3_sink_table "
+            receipt_prefix='rm3_sink_' if args.gbase8c else 'rm_sink_'
+            snapshot_query=(f"SELECT snapshot_id FROM {namespace}_meta.{receipt_prefix}table "
                              "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
             original=require(lambda:ids if len((ids:=query(snapshot_query)).splitlines())==3 else None,
                              f'all {name} snapshots complete')
@@ -1768,7 +1769,7 @@ print(json.dumps(versions))
             require(lambda:native_rows(9,'baff',1,'offline') and equal(),f'{name} offline WAL restart')
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=2,'both restarted SQL receipts')
             assert original==query(snapshot_query)
-            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             passed(f'{name} and PostgreSQL keep both original snapshots and the original WAL slot after SIGKILL')
             report['status']='PASS'
@@ -1829,11 +1830,11 @@ print(json.dumps(versions))
                     profile+' catches up the offline WAL after Worker SIGKILL',timeout)
             require(lambda:(status:=latest_fanout_cut(expected)) and int(status['lastSequence'])>=2,
                     'the original fan-out resumes all ACKs',timeout)
-            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
             assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
             passed('PostgreSQL to '+profile+' resumes the original slot and snapshots after forced restart')
             if args.doris_replicated:
-                metadata='doris_meta.rm3_doris_'+hashlib.sha256(b'postgres_source:doris').hexdigest()[:48]
+                metadata='doris_meta.rm_doris_'+hashlib.sha256(b'postgres_source:doris').hexdigest()[:48]
                 receipt_query=f"SELECT DISTINCT id,hash FROM {metadata} WHERE kind='RECEIPT' ORDER BY id"
                 identities=sorted(doris_nodes())
                 initial_receipts=set(doris(receipt_query).splitlines())
@@ -1892,7 +1893,7 @@ print(json.dumps(versions))
                     require(lambda:warehouse_rows([['9','uv8=']],1,'original doris frontend restored')
                             and equal() and latest_fanout_cut(expected), 'both targets advance after the original FE returns',180)
                     assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
-                    assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                    assert snapshot_ids==sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                     passed('The original FE rejoins with its metadata and both targets keep the original snapshots and logical slot')
 
                     previous=latest_fanout_cut(expected)
@@ -1917,7 +1918,7 @@ print(json.dumps(versions))
                     report['status']='PASS'
                     raise SystemExit(0)
                 owned=[table for table in doris('SHOW TABLES FROM doris_meta').splitlines()
-                       if table.startswith(('rm3_doris_','rm3_data_'))]
+                       if table.startswith(('rm_doris_','rm_data_'))]
                 assert len(owned)==4
 
                 def tablets():
@@ -2002,7 +2003,7 @@ print(json.dumps(versions))
                 assert before_fe < set(doris(receipt_query).splitlines())
                 require(lambda:tablets()==original_tablets,'original tablets converge after frontend replacement',180)
                 assert slot==sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report['dorisFrontendMode']='single-active replacement on the original metadata volume'
                 passed('Replacing the stopped Doris frontend on its original metadata retains native receipts and catches up automatically')
 
@@ -2050,8 +2051,8 @@ print(json.dumps(versions))
             sql('source',"BEGIN; UPDATE sales.items SET id=9, data=decode('baff','hex') WHERE id=1; "
                          "DELETE FROM sales.duplicates WHERE ctid=(SELECT ctid FROM sales.duplicates ORDER BY ctid LIMIT 1); "
                          "UPDATE billing.ledger SET label='online' WHERE id=1; COMMIT")
-            require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=1 and equal(),
-                    f'{name} and PostgreSQL acknowledge the mixed-schema transaction')
+            saved_cut=require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=1 and equal() and cut,
+                              f'{name} and PostgreSQL acknowledge the mixed-schema transaction')
             online=observe()
             assert online[:len(before)]==before
             commits=[event for _,event in online[len(before):] if event['kind']=='COMMIT']
@@ -2068,17 +2069,40 @@ print(json.dumps(versions))
 
             slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
             assert slot
+            if args.kafka:
+                saved_generation=sql('target','SELECT generation FROM copy_meta.rm_sink_job')
+                assert saved_generation and all(event['generation']==saved_generation for _,event in online)
             compose('kill','-s','SIGKILL','runner')
             sql('source',"UPDATE billing.ledger SET label='offline' WHERE id=1")
             compose('up','-d','runner')
-            require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=2 and equal(),
-                    'both destinations acknowledge offline WAL after restart')
+            recovered_cut=require(lambda:(cut:=latest_fanout_cut(expected)) and int(cut['lastSequence'])>=2 and equal() and cut,
+                                   'both destinations acknowledge offline WAL after restart')
             recovered=observe()
             assert recovered[:len(online)]==online
-            assert len([event for _,event in recovered[len(online):] if event['kind']=='COMMIT'])==2
+            offline_commits=[event for _,event in recovered[len(online):] if event['kind']=='COMMIT']
+            assert len(offline_commits)==2
             assert {event['snapshotId'] for _,event in recovered if event['kind']=='SNAPSHOT_END'}==snapshots
             assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
+            if args.kafka:
+                assert sql('target','SELECT generation FROM copy_meta.rm_sink_job')==saved_generation
+                assert all(event['generation']==saved_generation for _,event in recovered)
+                assert int(saved_cut['lastSequence'])==1 and int(recovered_cut['lastSequence'])==2
+                prior=commits[0]['position']
+                successor=offline_commits[0]['position']
+                assert all(event['position']==prior for event in commits)
+                assert all(event['position']==successor for event in offline_commits)
+                assert (prior['formatVersion'],prior['sourceType'],prior['sourceId'])==(
+                    successor['formatVersion'],successor['sourceType'],successor['sourceId'])
+                native_system=sql('source','SELECT system_identifier FROM pg_control_system()')
+                for key,value in {'slot':slot,'systemId':native_system,'timeline':prior['payload']['timeline']}.items():
+                    assert prior['payload'][key]==successor['payload'][key]==value
+                saved_lsn,recovered_lsn=prior['payload']['lsn'],successor['payload']['lsn']
+                assert sql('source',f"SELECT '0/0'::pg_lsn < '{saved_lsn}'::pg_lsn "
+                                    f"AND '{saved_lsn}'::pg_lsn < '{recovered_lsn}'::pg_lsn")=='t'
+                report['kafkaRestart']={'generation':saved_generation,'savedPosition':prior,
+                                        'recoveredPosition':successor,'savedOffset':online[-1][0],
+                                        'recoveredOffset':recovered[-1][0],'snapshotIds':sorted(snapshots)}
             passed(f'Offline WAL resumes from the original slot with unchanged {name} positions and snapshot identifiers')
 
             def assert_continuation(prior, observed, expected_label):
@@ -2132,7 +2156,7 @@ print(json.dumps(versions))
                 assert repeated['errorGeneration']==blocked['errorGeneration']
                 assert pulsar_inspect('exists')=='false'
                 assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report['pulsarPreservedAcknowledgement']=durable_ack
                 report['pulsarLostTerminalPosition']=recovered[-1][0]
                 passed('Deleting the initialized Pulsar topic fences its original cut across Worker restart while PostgreSQL keeps applying WAL')
@@ -2184,7 +2208,7 @@ print(json.dumps(versions))
                 assert repeated['errorGeneration']==blocked['errorGeneration']
                 assert int(jetstream_inspect('last-sequence'))==last_sequence
                 assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==slot
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report['jetstreamLostSequence']=last_sequence
                 report['jetstreamPreservedAcknowledgement']=durable_ack
                 passed('JetStream preserves the original cut across deletion of a confirmed message and Worker restart while SQL advances')
@@ -2235,12 +2259,12 @@ print(json.dumps(versions))
             assert {event['snapshotId'] for _,event in recovered if event['kind'] == 'SNAPSHOT_END'} == baseline_ids
             assert len([event for _,event in recovered if event['kind']=='COMMIT']) == 4
             assert sql('source', "SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'") == slot
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id') == snapshot_ids
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id') == snapshot_ids
             assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
             passed('Original WAL slot, Redis stream offsets and SQL snapshots survive an abrupt Worker restart')
             if args.clickhouse_keeper:
                 first, second, third=clickhouse_keeper_fixture.REPLICAS
-                metadata='rm3_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
+                metadata='rm_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
                 uuid_query=f"SELECT toString(uuid) FROM system.tables WHERE database='ch_meta' AND name='{metadata}'"
                 receipt_query=(f"SELECT DISTINCT id,hash FROM ch_meta.{metadata} WHERE kind='RECEIPT' ORDER BY id "
                                "SETTINGS select_sequential_consistency=1")
@@ -2306,13 +2330,13 @@ print(json.dumps(versions))
                 latest_receipts=set(clickhouse(receipt_query).splitlines())
                 require(lambda:same_native_cut(third,latest_receipts),'returning data replica sees all durable receipts',120)
                 assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report['clickhouseMetadataUuid']=original_uuid
                 report['clickhouseOriginalReceiptCount']=len(original_receipts)
                 report['clickhouseFinalReceiptCount']=len(latest_receipts)
                 passed('Losing Keeper majority isolates ClickHouse delivery and original Keeper volumes restore the previous cut')
             if args.clickhouse_shared_store:
-                metadata='rm3_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
+                metadata='rm_ch_'+hashlib.sha256(b'postgres_source:clickhouse').hexdigest()
                 uuid_query=f"SELECT toString(uuid) FROM system.tables WHERE database='ch_meta' AND name='{metadata}'"
                 receipt_query=(f"SELECT DISTINCT id,hash FROM ch_meta.{metadata} WHERE kind='RECEIPT' ORDER BY id")
                 original_uuid=clickhouse(uuid_query)
@@ -2338,7 +2362,7 @@ print(json.dumps(versions))
                 after_takeover=redis_events()
                 assert after_takeover[:len(recovered)]==recovered
                 assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report['clickhouseMetadataUuid']=original_uuid
                 report['clickhouseOriginalReceiptCount']=len(original_receipts)
                 passed('The single-active ClickHouse replacement on original storage preserves UUID, receipts and snapshots and catches up')
@@ -2376,14 +2400,14 @@ print(json.dumps(versions))
                 assert int(restored['acknowledged'])==prior_ack and int(restored['pendingTransactions'])>=2
                 assert redis_events()==remaining
                 assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput'")==slot
-                assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+                assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
                 report.update(redisDeletedPrecedingId=last_id,redisPreservedAcknowledgement=prior_ack,
                               redisPreservedErrorGeneration=paused['errorGeneration'])
                 passed('Redis preserves its acknowledgement, error generation and stream history while PostgreSQL and ClickHouse advance across Worker restart')
             report['status'] = 'PASS'
             raise SystemExit(0)
         if dual_targets:
-            mysql_snapshots=mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            mysql_snapshots=mysql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
             assert len(mysql_snapshots.splitlines())==table_count
             dual_target_slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
         if args.truncate_review:
@@ -2454,8 +2478,8 @@ print(json.dumps(versions))
             assert restored['checkpointHash']==review['checkpointHash']
             assert restored['blockedTruncateEvent']==blocked
             assert bytea_receipt()==predecessor
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
-            assert mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==mysql_snapshots
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
+            assert mysql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==mysql_snapshots
             passed('Worker restart retains the paused DDL evidence and the same snapshot generations')
 
             compose('kill','-s','SIGKILL','runner')
@@ -2464,7 +2488,7 @@ print(json.dumps(versions))
             backup=home/'blocked-journal.backup'
             shutil.copy2(journal,backup)
             jdbc_path='/fixture/'+journal.relative_to(home).as_posix().removesuffix('.mv.db')
-            corrupt="UPDATE \"rivomesh_v3\".\"rm3_postgres_truncate_failure\" SET payload_hash=REPEAT('0',64)"
+            corrupt="UPDATE \"sync_log\".\"rm_postgres_truncate_failure\" SET payload_hash=REPEAT('0',64)"
             changed=compose('run','--rm','--no-deps','--entrypoint','java','runner',
                 '-cp','/app/rivomesh.jar','org.h2.tools.Shell','-url',f'jdbc:h2:file:{jdbc_path};IFEXISTS=TRUE',
                 '-user','','-password','','-sql',corrupt)
@@ -2485,8 +2509,8 @@ print(json.dumps(versions))
             restored=http(route+'/capture-recovery')
             assert restored['blockedTruncateEvent']==blocked and restored['checkpointHash']==review['checkpointHash']
             assert restored['errorGeneration']==review['errorGeneration'] and bytea_receipt()==predecessor
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
-            assert mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==mysql_snapshots
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
+            assert mysql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==mysql_snapshots
             passed('Restoring the stopped LOCAL journal preserves the original TRUNCATE evidence, failure generation and target snapshots')
             assert hashlib.sha256(artifact.read_bytes()).hexdigest()==digest
             report['status']='PASS'
@@ -2526,7 +2550,7 @@ print(json.dumps(versions))
             assert parked['desired']=='PAUSED' and parked['status']['run_state']=='PAUSED'
             captured=parked['status']['capture_lsn']
             assert captured!=previous
-            statement="SELECT transaction_id FROM copy_meta.rm3_sink_job WHERE pipeline_id='postgres_source'"
+            statement="SELECT transaction_id FROM copy_meta.rm_sink_job WHERE pipeline_id='postgres_source'"
             assert sql('target',statement)==mysql(statement)=='pg:'+captured
             passed('The flushed publication marker pins an exact LSN for all source tables and both native target receipts')
             compose('kill','-s','SIGKILL','runner')
@@ -2541,8 +2565,8 @@ print(json.dumps(versions))
             http(route+'/actions',dict(action='RESUME',expectedRevision=parked['revision'],errorCount=parked['status']['error_count']))
             require(lambda:sql('target','SELECT COUNT(*) FROM copy_billing.ledger')==mysql('SELECT COUNT(*) FROM copy_billing.ledger')=='2',
                     'both SQL targets resume the WAL after the original anchored snapshot')
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
-            assert mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==mysql_snapshots
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
+            assert mysql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==mysql_snapshots
             assert sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")==dual_target_slot
             passed('Abrupt restart keeps the validation receipt and both targets resume from the same slot and original snapshots')
             assert hashlib.sha256(artifact.read_bytes()).hexdigest()==digest
@@ -2628,7 +2652,7 @@ print(json.dumps(versions))
 
             timing=require(observed_timing,'target SQL commit observation reaches the journal')
             assert sql('target','SELECT label FROM copy_billing.ledger WHERE id=15')=='delivery observation'
-            assert sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job')==timing['sequence']
+            assert sql('target','SELECT stream_seq FROM copy_meta.rm_sink_job')==timing['sequence']
             assert datetime.fromisoformat(timing['sourceCommittedAt'])==source_time
             confirmed=datetime.fromisoformat(timing['targetCommitObservedAt'])
             assert int(timing['millis'])==(confirmed-source_time)//timedelta(milliseconds=1)>=0
@@ -2842,14 +2866,14 @@ print(json.dumps(versions))
             """)
         compose('up','-d','runner')
         require(lambda:stream_ready() and task()['status']['capture_lsn']!=previous,'exact LSN restart')
-        assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+        assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
         durable=task()['status']['capture_lsn']
         slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
         assert slot.startswith('rivomesh_test_') and len(slot.splitlines())==1
         passed('SIGKILL and restart reuse the original slot and snapshot with continuing LSN')
         if dual_targets:
             assert slot==dual_target_slot
-            assert mysql_snapshots==mysql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+            assert mysql_snapshots==mysql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
         if args.bytea_values:
             expected=bytea_fixture_rows(
                 [(1,'was-null',b''),(2,'was-empty',raw_bytes),(3,'back-online',updated_bytes),
@@ -2923,7 +2947,7 @@ print(json.dumps(versions))
             sql('source',"UPDATE billing.ledger SET label='promoted commit' WHERE id=1; "
                          "INSERT INTO sales.duplicates VALUES(7,'{}')")
             require(lambda:stream_ready() and task()['status']['capture_lsn']!=durable,'automatic promotion continuation')
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
             promoted_system_id,promoted_timeline=source_timeline()
             assert promoted_system_id==system_id and promoted_timeline>original_timeline
             assert sql('source',"SELECT count(*) FROM pg_replication_slots WHERE failover AND slot_name='"+slot+"'")=='1'
@@ -2934,8 +2958,8 @@ print(json.dumps(versions))
 
         if args.ddl_review:
             def target_cut():
-                return (sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job'),
-                        sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'),
+                return (sql('target','SELECT stream_seq FROM copy_meta.rm_sink_job'),
+                        sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id'),
                         sql('target',"SELECT id,label FROM copy_billing.ledger ORDER BY id"),
                         sql('target',"SELECT column_name FROM information_schema.columns WHERE table_schema='copy_billing' "
                                      "AND table_name='ledger' ORDER BY ordinal_position"))
@@ -3113,7 +3137,7 @@ print(json.dumps(versions))
         elif not dual_targets and not args.ddl_review:
             slot_predicate=" FROM pg_replication_slots WHERE slot_name='"+slot+"'"
             require(lambda:sql('source','SELECT active'+slot_predicate)=='f','old slot disconnected')
-            original_receipt=sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job')
+            original_receipt=sql('target','SELECT stream_seq FROM copy_meta.rm_sink_job')
             if args.lose_wal:
                 sql('source',"ALTER SYSTEM SET max_slot_wal_keep_size = '0'")
                 assert sql('source','SELECT pg_reload_conf()')=='t'
@@ -3141,8 +3165,8 @@ print(json.dumps(versions))
 
             refused=require(unavailable_wal,'unavailable WAL fails closed')
             assert refused['capture_lsn']==durable and sql('source',native_slot)==expected_slot
-            assert sql('target','SELECT stream_seq FROM copy_meta.rm3_sink_job')==original_receipt
-            assert sql('target','SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')==snapshot_ids
+            assert sql('target','SELECT stream_seq FROM copy_meta.rm_sink_job')==original_receipt
+            assert sql('target','SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshot_ids
             passed('The lost WAL is refused at the original LSN' if args.lose_wal else
                    'The missing slot is refused and the last durable LSN remains available')
             recovery=http(route+'/capture-recovery')

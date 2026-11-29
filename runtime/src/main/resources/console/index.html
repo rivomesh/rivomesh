@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RivoMesh</title>
+  <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/connection-metrics.css">
+  <script src="/app.js" defer></script>
+  <script src="/configuration-editor.js" defer></script>
+  <script src="/connection-batch.js" defer></script>
+  <script src="/audit.js" defer></script>
+  <script src="/accounts.js" defer></script>
+  <script src="/connections.js" defer></script>
+  <script src="/connection-readiness.js" defer></script>
+  <script src="/sql-workspace.js" defer></script>
+  <script src="/connection-explorer.js" defer></script>
+  <script src="/workspace-advice.js" defer></script>
+  <script src="/workspace-writes.js" defer></script>
+  <script src="/connection-metrics.js" defer></script>
+  <script src="/workspace-metrics.js" defer></script>
+  <script src="/validation.js" defer></script>
+  <script src="/recovery.js" defer></script>
+  <script src="/handoff.js" defer></script>
+  <script src="/voters.js" defer></script>
+  <script src="/node-recovery.js" defer></script>
+  <script src="/node-settings.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main-content" data-i18n="skipToContent"></a>
+<aside class="sidebar">
+  <div class="brand-row">
+    <a class="brand" href="/" aria-label="RivoMesh">
+      <img class="brand-day" src="/brand/wordmark.svg" width="304" height="64" alt="">
+      <img class="brand-night" src="/brand/wordmark-light.svg" width="304" height="64" alt="">
+    </a>
+    <button id="theme-toggle" class="theme-toggle quiet hidden" type="button" aria-pressed="false">
+      <span class="theme-day" aria-hidden="true">☾</span><span class="theme-night" aria-hidden="true">☀</span>
+      <span class="sr-only" data-i18n="darkTheme"></span>
+    </button>
+  </div>
+  <nav class="workspace-nav" aria-label="RivoMesh">
+    <button class="nav active" id="tasks-nav" type="button" aria-current="page" data-i18n="tasks"></button>
+    <button class="nav" id="nodes-nav" type="button" data-i18n="nodes" disabled></button>
+    <button class="nav" id="connections-nav" type="button" data-i18n="connections" disabled></button>
+    <button class="nav hidden" id="query-workspace-nav" type="button" aria-haspopup="dialog" data-i18n="connectionQueryWorkspace"></button>
+    <button class="nav hidden" id="workspace-writes-nav" type="button" aria-haspopup="dialog" data-i18n="workspaceWrites"></button>
+    <button class="nav hidden" id="workspace-advice-nav" type="button" aria-haspopup="dialog" data-i18n="workspaceAdvice"></button>
+    <button class="nav" id="adapters-nav" type="button" data-i18n="adapters"></button>
+    <button class="nav" id="accounts-nav" type="button" aria-haspopup="dialog" data-i18n="accountsTitle" disabled></button>
+    <button class="nav" id="audit-nav" type="button" aria-haspopup="dialog" data-audit-i18n="auditTitle" disabled></button>
+    <button class="nav" id="operations-nav" type="button" aria-haspopup="dialog" data-i18n="operationsGuide" disabled></button>
+  </nav>
+  <div class="sidebar-foot"><span class="dot"></span><span data-i18n="localControl"></span></div>
+</aside>
+<main id="main-content" tabindex="-1">
+<header class="workspace-header">
+  <div>
+    <h1 id="page-title" data-i18n="tasks"></h1>
+    <p id="session-info" class="subtle"></p>
+  </div>
+  <div class="header-actions">
+    <button id="language" class="quiet" type="button">English</button>
+    <button id="logout" class="quiet" type="button" data-i18n="logout"></button>
+    <input id="import-file" class="hidden" type="file" accept=".yml,.yaml,.json">
+    <button id="import-task" type="button" data-i18n="importTask"></button>
+    <button id="new-task" class="primary" type="button" data-i18n="newTask"></button>
+  </div>
+</header>
+<div id="notice" class="notice hidden" role="status"></div>
+<section id="task-owner-control" class="panel hidden"><label><span data-i18n="ownerNode"></span><input id="task-owner" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><datalist id="owner-options"></datalist><label class="placement-option"><input id="task-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><p class="subtle" data-i18n="ownerHelp"></p><button id="owners-reload" type="button" data-i18n="nodesReload"></button><button id="owners-more" type="button" class="hidden" data-i18n="nodesNext"></button></section>
+<section id="tasks-view"><div class="metrics"><article><span data-i18n="totalTasks"></span><strong id="total-count">0</strong></article><article><span data-i18n="running"></span><strong id="running-count">0</strong></article><article><span data-i18n="attention"></span><strong id="attention-count">0</strong></article><article><span data-i18n="pendingTransactions"></span><strong id="pending-count">0</strong></article></div>
+<div class="workspace-grid"><section class="panel task-panel"><div class="panel-heading"><h2 data-i18n="pipelines"></h2><span class="live-label" data-i18n="refresh"></span></div><form id="task-filter" class="task-filter hidden">
+<div class="form-grid"><label><span data-i18n="filterTaskId"></span><input name="taskId" maxlength="128" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}"></label>
+<label><span data-i18n="filterOwner"></span><input name="ownerNodeId" list="owner-options" maxlength="64" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}"></label></div>
+<div class="task-page-actions"><button type="submit" data-i18n="applyTaskFilter"></button><button id="clear-task-filter" type="button" data-i18n="clearTaskFilter"></button></div>
+</form><div id="task-cluster-catalog-slot"></div><div id="task-list"></div><div id="task-pagination" class="hidden"><p id="task-page-status" class="subtle" role="status"></p><div class="task-page-actions"><button id="tasks-first" type="button" data-i18n="tasksFirst"></button><button id="tasks-previous" type="button" data-i18n="previous"></button><button id="tasks-next" type="button" data-i18n="tasksNext"></button></div></div></section><section class="panel detail-panel"><div id="task-detail"></div></section></div><section id="invalid-configs" class="panel hidden"></section></section>
+<section id="connections-view" class="panel hidden">
+  <div class="panel-heading"><h2 data-connections-i18n="connectionOverview"></h2>
+    <div class="detail-actions">
+      <button id="connection-create" class="primary" type="button" data-connections-i18n="connectionCreate"></button>
+      <button id="connection-status-access" class="quiet" type="button" data-connections-i18n="connectionStatusAccess"></button>
+    </div>
+  </div>
+  <div id="connection-probe-executors" class="hidden">
+    <label><span data-connections-i18n="connectionProbeExecutor"></span><select id="connection-probe-executor"></select></label>
+    <div class="detail-actions"><button id="connection-probe-next" type="button" data-connections-i18n="connectionProbeMoreNodes" hidden></button></div>
+    <p id="connection-probe-node-status" class="subtle" role="status"></p>
+  </div>
+  <div id="connection-list" class="adapter-grid"></div>
+  <p id="connection-message" class="subtle" role="status"></p>
+  <div class="detail-actions">
+    <button id="connection-reload" type="button" data-connections-i18n="connectionReload"></button>
+    <button id="connection-next" type="button" data-connections-i18n="connectionNext" disabled></button>
+    <a href="/brand/connections/attribution.txt" target="_blank" rel="noopener noreferrer" data-connections-i18n="connectionBrandCredits"></a>
+  </div>
+  <p id="connection-redis-trademark" class="subtle hidden" data-connections-i18n="connectionRedisTrademark"></p>
+</section>
+<section id="query-workspace-view" class="hidden">
+  <div class="panel sql-workspace-toolbar">
+    <label><span data-sql-i18n="sqlConnection"></span><select id="sql-connection"></select></label>
+    <label><span data-sql-i18n="sqlAccount"></span><select id="sql-role"></select></label>
+    <label><span data-sql-i18n="sqlDatabase"></span><select id="sql-database"></select></label>
+    <button id="sql-reload" type="button" data-sql-i18n="sqlRefresh"></button>
+  </div>
+  <p id="sql-workspace-status" class="subtle" role="status"></p>
+  <div class="sql-workspace-layout">
+    <aside class="panel sql-workspace-sidebar" aria-labelledby="sql-objects-title">
+      <h2 id="sql-objects-title" data-sql-i18n="sqlObjects"></h2>
+      <label><span data-sql-i18n="sqlFilter"></span><input id="sql-object-filter" type="search" autocomplete="off"></label>
+      <div id="sql-object-tree"></div>
+    </aside>
+    <div class="sql-workspace-main">
+      <form class="panel sql-editor" id="sql-workspace-form">
+        <div class="panel-heading"><h2 id="sql-editor-title" data-sql-i18n="sqlEditor"></h2></div>
+        <div class="sql-workspace-body">
+          <textarea id="sql-input" rows="8" maxlength="16384" spellcheck="false" autocomplete="off" aria-labelledby="sql-editor-title"></textarea>
+          <div class="sql-editor-actions">
+            <button id="sql-execute" class="primary" type="submit" data-sql-i18n="sqlRun"></button>
+            <span id="sql-execution-mode" class="subtle"></span>
+          </div>
+          <p id="sql-error" role="alert" class="error"></p>
+        </div>
+      </form>
+      <section id="sql-relation-panel" class="panel" aria-labelledby="sql-relation-title" hidden>
+        <div class="panel-heading"><h2 id="sql-relation-title" data-sql-i18n="sqlStructure"></h2><button id="sql-generate" type="button" data-sql-i18n="sqlGenerate"></button></div>
+        <div id="sql-relation" class="sql-workspace-body"></div>
+      </section>
+      <section class="panel" aria-labelledby="sql-result-title">
+        <div class="panel-heading"><h2 id="sql-result-title" data-sql-i18n="sqlResults"></h2><span id="sql-elapsed" class="subtle"></span></div>
+        <div id="sql-results" class="sql-workspace-body"></div>
+      </section>
+    </div>
+  </div>
+</section>
+<section id="adapters-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="adapters"></h2></div><p class="subtle" data-i18n="adapterHelp"></p><div id="adapter-list" class="adapter-grid"></div><p class="subtle"><a href="/brand/connections/attribution.txt" target="_blank" rel="noopener noreferrer" data-connections-i18n="connectionBrandCredits"></a></p>
+  <p id="adapter-redis-trademark" class="subtle hidden" data-connections-i18n="connectionRedisTrademark"></p>
+</section>
+<section id="nodes-view" class="panel hidden"><div class="panel-heading"><h2 data-i18n="nodes"></h2><button id="nodes-reload" type="button" data-i18n="nodesReload"></button></div><p class="subtle" data-i18n="nodesHelp"></p><p id="nodes-state" class="callout" role="status"></p><p id="nodes-error" class="error" role="alert"></p>
+  <section id="voters-panel" class="hidden">
+    <h3 data-i18n="votersTitle"></h3>
+    <ul id="voters-list"></ul>
+    <p id="voters-status" class="callout" role="status"></p>
+    <p id="voters-progress" class="subtle"></p>
+    <p id="voters-retired" class="subtle"></p>
+    <p id="voters-error" class="error" role="alert"></p>
+    <details>
+      <summary data-i18n="votersJoin"></summary>
+      <form id="voters-form">
+        <label><span data-i18n="votersNodeId"></span><input id="voters-node" required maxlength="64" autocomplete="off"></label>
+        <label><span data-i18n="votersAddress"></span><input id="voters-address" required maxlength="260" autocomplete="off"></label>
+        <label><span data-i18n="votersCertificate"></span><input id="voters-certificate" required minlength="64" maxlength="64" autocomplete="off"></label>
+        <label><span data-i18n="votersPairingCode"></span><input id="voters-code" type="password" required minlength="43" maxlength="43" autocomplete="one-time-code"></label>
+        <button id="voters-submit" type="submit" class="primary" data-i18n="votersJoin"></button>
+      </form>
+    </details>
+  </section>
+  <details id="node-recovery" class="hidden">
+    <summary data-i18n="nodeRecoveryTitle"></summary>
+    <p id="node-recovery-owner" class="callout" role="status"></p>
+    <p data-i18n="nodeRecoveryVolumeHelp" class="subtle"></p>
+    <p data-i18n="nodeRecoveryHandoffHelp" class="subtle"></p>
+    <div class="form-grid">
+      <label><span data-i18n="nodeRecoveryId"></span><input id="node-recovery-id" list="node-recovery-live" autocomplete="off" maxlength="64"></label>
+      <datalist id="node-recovery-live"></datalist>
+      <label><span data-i18n="nodeRecoveryKey"></span><input id="node-recovery-key" type="password" autocomplete="off" maxlength="44"></label>
+      <label><span data-i18n="nodeRecoveryArchive"></span><input id="node-recovery-file" type="file" accept=".json,application/json"></label>
+    </div>
+    <div class="task-page-actions">
+      <button id="node-recovery-export" type="button" data-i18n="nodeRecoveryExport"></button>
+      <button id="node-recovery-preview" type="button" data-i18n="nodeRecoveryPreview"></button>
+    </div>
+    <p id="node-recovery-status" class="subtle" role="status"></p>
+    <dl id="node-recovery-summary"></dl>
+    <p id="node-recovery-error" class="error" role="alert"></p>
+  </details>
+  <div id="node-cluster-catalog-slot">
+    <details id="cluster-task-catalog" class="hidden">
+      <summary data-i18n="ratisTaskCatalog"></summary>
+      <form id="cluster-task-lookup" class="task-filter">
+        <label><span data-i18n="ratisTaskLookupId"></span><input name="taskId" required maxlength="128" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,127}"></label>
+        <button type="submit" data-i18n="ratisOpenTask"></button>
+        <p id="cluster-task-lookup-result" class="subtle" role="status"></p>
+      </form>
+      <p id="cluster-task-error" class="error" role="alert"></p>
+      <ul id="cluster-task-list"></ul>
+      <button id="cluster-task-refresh" type="button" data-i18n="ratisTaskReload"></button>
+      <button id="cluster-task-next" type="button" class="hidden" data-i18n="tasksNext"></button>
+    </details>
+  </div>
+  <div id="nodes-execution-policy"></div>
+  <div id="nodes-list" class="node-grid"></div><button id="nodes-next" type="button" class="hidden" data-i18n="nodesNext"></button>
+</section>
+<footer><span id="last-refresh"></span></footer></main>
+<dialog id="node-settings-dialog" aria-labelledby="node-settings-title" class="managed-dialog"><div class="dialog-frame">
+  <div class="dialog-heading">
+    <h2 id="node-settings-title"></h2>
+    <button id="node-settings-close" class="quiet" type="button" data-i18n="close"></button>
+  </div><div class="dialog-content">
+  <p data-i18n="nodeSettingsHelp" class="subtle"></p>
+  <p id="node-settings-phase" class="callout" role="status"></p>
+  <form id="node-settings-form">
+    <div class="form-grid" id="node-settings-fields"></div>
+    <p id="node-settings-error" class="error" role="alert"></p>
+    <p id="node-settings-preview" role="status"></p>
+
+  </form>
+  <details id="node-deployment">
+    <summary data-i18n="nodeDeploymentTitle"></summary>
+    <p data-i18n="nodeDeploymentHelp" class="subtle"></p>
+    <p id="node-deployment-state" class="callout" role="status"></p>
+    <form id="node-deployment-form">
+      <label><span data-i18n="nodeDeploymentFile"></span><input id="node-deployment-file" type="file" accept=".yml,.yaml,.json"></label>
+      <div class="detail-actions">
+        <button id="node-deployment-preview" type="button" data-i18n="nodeSettingsValidate"></button>
+        <button id="node-deployment-publish" type="submit" class="primary" data-i18n="nodeSettingsPublish" disabled></button>
+      </div>
+      <p id="node-deployment-review" role="status"></p>
+      <p id="node-deployment-error" class="error" role="alert"></p>
+    </form>
+  </details>
+  <details id="node-credentials">
+    <summary data-i18n="nodeCredentialsTitle"></summary>
+    <p data-i18n="nodeCredentialsHelp" class="subtle"></p>
+    <dl id="node-credentials-active"></dl>
+    <form id="node-credentials-form">
+      <div class="form-grid">
+        <label><span data-i18n="nodeCredentialsKey"></span><input id="node-credentials-command" type="password" maxlength="44" autocomplete="off"></label>
+        <label><span data-i18n="nodeCredentialsHost"></span><input id="node-credentials-host" maxlength="253" autocomplete="off"></label>
+        <label><span data-i18n="nodeCredentialsCertificate"></span><input id="node-credentials-certificate" type="file" accept=".pem,.crt"></label>
+        <label><span data-i18n="nodeCredentialsCa"></span><input id="node-credentials-ca" type="file" accept=".pem,.crt"></label>
+        <label><span data-i18n="nodeCredentialsPrivate"></span><input id="node-credentials-private" type="file" accept=".pem,.key"></label>
+      </div>
+      <button id="node-credentials-check" type="submit" data-i18n="nodeSettingsValidate" disabled></button>
+      <dl id="node-credentials-result" role="status"></dl>
+      <p id="node-credentials-error" class="error" role="alert"></p>
+    </form>
+  </details>
+</div><div class="dialog-actions dialog-footer">
+      <button id="node-settings-reload" type="button" data-i18n="nodesReload"></button>
+      <button id="node-settings-check" type="button" data-i18n="nodeSettingsValidate" disabled></button>
+      <button id="node-settings-publish" form="node-settings-form" class="primary" type="submit" data-i18n="nodeSettingsPublish" disabled></button>
+    </div></div></dialog>
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <div class="brand login-brand" aria-hidden="true">
+    <img class="brand-day" src="/brand/wordmark.svg" width="304" height="64" alt="">
+    <img class="brand-night" src="/brand/wordmark-light.svg" width="304" height="64" alt="">
+  </div>
+  <h2 id="login-title" data-i18n="loginTitle"></h2>
+  <form id="login-form" aria-describedby="login-help">
+    <p id="login-help" class="subtle" data-i18n="loginHelp"></p>
+    <label><span data-i18n="accessToken"></span><input id="token" type="password" autocomplete="off" required minlength="24"></label>
+    <button class="primary" type="submit" data-i18n="connect"></button>
+  </form>
+  <form id="login-password-form" class="hidden">
+    <label><span data-i18n="loginAccountId"></span><input id="login-account" autocomplete="username" maxlength="64" required></label>
+    <label><span data-i18n="password"></span><input id="login-password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+    <button class="primary" type="submit" data-i18n="connect"></button>
+  </form>
+  <form id="login-claim-form" class="hidden">
+    <p class="subtle" data-i18n="loginClaimHelp"></p>
+    <label><span data-i18n="loginSetupCode"></span><input id="login-claim-code" type="password" autocomplete="off" maxlength="43" required></label>
+    <label><span data-i18n="loginAccountId"></span><input id="login-claim-id" autocomplete="username" maxlength="64" required></label>
+    <label><span data-i18n="loginNewPassword"></span><input id="login-claim-password" type="password" autocomplete="new-password" minlength="15" maxlength="1024" required></label>
+    <button class="primary" type="submit" data-i18n="loginClaim"></button>
+  </form>
+  <p id="login-error" class="error" role="alert"></p>
+  <button id="login-method-toggle" type="button" class="quiet hidden"></button>
+  <a id="login-oidc" class="hidden" href="/auth/oidc/start" data-i18n="loginOidc"></a>
+</dialog>
+<dialog id="create-dialog" aria-labelledby="create-title" class="managed-dialog"><form class="dialog-frame" id="create-form" novalidate><div class="dialog-heading"><h2 id="create-title" data-i18n="createTitle"></h2><button type="button" id="close-create" class="quiet" aria-label="Close">×</button></div><div id="create-dialog-body" class="dialog-content"><div class="steps"><span id="step-label-0"></span><span id="step-label-1"></span><span id="step-label-2"></span></div>
+<section class="form-step" id="step-0"><label id="create-owner-row" class="hidden"><span data-i18n="ownerNode"></span><input id="create-owner" name="ownerNodeId" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><label id="create-placement-row" class="placement-option hidden"><input id="create-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><label><span data-i18n="sourceEngine"></span><select name="sourceType"><option value="MYSQL">MySQL</option><option value="POSTGRESQL">PostgreSQL</option><option value="ORACLE">Oracle</option><option value="SQLSERVER">SQL Server</option><option value="KAFKA">Kafka</option><option value="REDIS_STREAMS">Redis Streams</option><option value="PULSAR">Pulsar</option><option value="NATS_JETSTREAM">NATS JetStream</option><option value="RABBITMQ_QUEUE">RabbitMQ Queue</option><option value="RABBITMQ_STREAM">RabbitMQ Stream</option><option value="ROCKETMQ">RocketMQ</option><option value="ACTIVEMQ_ARTEMIS">ActiveMQ Artemis</option><option value="ACTIVEMQ_CLASSIC">ActiveMQ Classic</option></select></label><div class="form-grid hidden" id="wizard-source-connections"></div><p id="wizard-source-version" class="subtle" role="status" hidden></p><div id="wizard-source-scope" hidden><label><span data-i18n="wizardScope"></span><select name="sourceScope" aria-describedby="wizard-source-scope-error"><option value="NAMESPACE" data-i18n="wizardScopeNamespace"></option><option value="TABLES" data-i18n="wizardScopeTables"></option></select></label><p id="wizard-source-tables" class="subtle" role="status" hidden></p><p id="wizard-source-scope-error" class="error" role="alert"></p></div><div class="form-grid"><label><span data-i18n="taskId"></span><input name="jobId" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="sales-migration"></label><label><span data-i18n="sourceCluster"></span><input name="clusterId" required maxlength="128" placeholder="sales-source"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceHost"></span><input name="sourceHost" required value="127.0.0.1"></label><label data-wizard-source="MYSQL"><span data-i18n="mysqlTopology"></span><select name="mysqlTopology"><option value="AUTO" data-i18n="mysqlAutomaticTopology"></option><option value="GROUP_REPLICATION" data-i18n="mysqlGroupTopology"></option></select></label><label data-wizard-source="MYSQL" class="hidden"><span data-i18n="mysqlGroupNodes"></span><textarea name="mysqlGroupNodes" rows="3" maxlength="4096" autocomplete="off" spellcheck="false" aria-describedby="mysql-group-nodes-hint" disabled></textarea><small id="mysql-group-nodes-hint" data-i18n="mysqlGroupNodesHint"></small></label><label data-wizard-source="MYSQL"><span data-i18n="mysqlHistoricalStart"></span><textarea name="mysqlStartGtidSet" rows="2" maxlength="262144" autocomplete="off" spellcheck="false" aria-describedby="mysql-historical-hint"></textarea><small id="mysql-historical-hint" data-i18n="mysqlHistoricalHint"></small></label><label data-wizard-source="MYSQL"><span data-i18n="port"></span><input name="sourcePort" type="number" required min="1" max="65535" value="3306"></label><label data-wizard-source="MYSQL"><span data-i18n="sourceDatabase"></span><input name="sourceDatabase" required placeholder="business"></label><label data-wizard-source="MYSQL"><span data-i18n="replicationId"></span><input name="serverId" type="number" required min="1" max="4294967295" value="910001"></label></div><div class="form-grid hidden" data-wizard-source="POSTGRESQL">
+<label><span data-i18n="sourceJdbc"></span><input name="pgUrl" required disabled placeholder="jdbc:postgresql://source:5432/business"></label>
+<label><span data-i18n="pgDatabase"></span><input name="pgDatabase" required disabled placeholder="business"></label>
+<label><span data-i18n="pgSchemas"></span><input name="pgSchemas" required disabled placeholder="sales, billing"></label>
+
+
+
+<label><span data-i18n="pgPublication"></span><input name="pgPublication" required disabled pattern="[a-z_][a-z0-9_]{0,30}" placeholder="rivomesh_sales"></label>
+<label><span data-i18n="pgSlotPrefix"></span><input name="pgSlotPrefix" value="rivomesh" required disabled pattern="[a-z_][a-z0-9_]{0,30}"></label>
+<label class="inline-check"><input name="pgFailoverSlot" type="checkbox" disabled><span data-i18n="pgFailoverSlot"></span></label>
+<label class="inline-check"><input name="pgSecondaryIndexes" type="checkbox" disabled><span data-i18n="pgSecondaryIndexes"></span></label>
+<details class="advanced-source"><summary data-i18n="pgHistoricalStart"></summary><p class="subtle" data-i18n="pgHistoricalHint"></p>
+<label><span data-i18n="pgStartLsn"></span><input name="pgStartLsn" disabled spellcheck="false" placeholder="0/16B6E40"></label>
+<label><span data-i18n="pgStartSlot"></span><input name="pgStartSlot" disabled maxlength="63" spellcheck="false"></label>
+<label><span data-i18n="pgStartSystemId"></span><input name="pgStartSystemId" disabled inputmode="numeric" maxlength="20"></label>
+<label><span data-i18n="pgStartTimeline"></span><input name="pgStartTimeline" disabled inputmode="numeric" maxlength="10"></label>
+</details>
+</div>
+<div class="hidden" data-wizard-source="ORACLE">
+<div class="form-grid">
+<label><span data-i18n="oraclePdb"></span><input name="oraclePdb" required disabled pattern="[A-Z][A-Z0-9_]{0,127}" placeholder="FREEPDB1"></label>
+
+</div>
+<fieldset><legend data-i18n="oracleRootService"></legend><div class="form-grid">
+<label><span data-i18n="sourceJdbc"></span><input name="oracleRootUrl" required disabled placeholder="jdbc:oracle:thin:@//source:1521/FREE"></label>
+
+
+</div></fieldset>
+<fieldset><legend data-i18n="oraclePdbService"></legend><div class="form-grid">
+<label><span data-i18n="sourceJdbc"></span><input name="oraclePdbUrl" required disabled placeholder="jdbc:oracle:thin:@//source:1521/FREEPDB1"></label>
+
+
+</div></fieldset>
+<label><span data-i18n="oracleTables"></span><textarea name="oracleTables" required disabled rows="3" placeholder="APP.ORDERS&#10;APP.ORDER_ITEMS"></textarea></label>
+<label><input type="checkbox" name="oracleVirtualNumeric" disabled> <span data-i18n="oracleVirtualNumeric"></span></label>
+<details class="source-history"><summary data-i18n="oracleHistoricalStart"></summary>
+<p class="subtle" data-i18n="oracleHistoricalHint"></p>
+<label><span data-i18n="oraclePreparedCut"></span><textarea name="oracleStartCut" disabled rows="3" maxlength="1865" spellcheck="false"></textarea></label>
+<label><span data-i18n="oracleRequestedScn"></span><input name="oracleStartScn" disabled inputmode="numeric" maxlength="20"></label>
+</details>
+</div>
+<div class="hidden form-grid" data-wizard-source="SQLSERVER">
+<label><span data-i18n="sourceJdbc"></span><input name="sqlServerUrl" required disabled placeholder="jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true"></label>
+<label><span data-i18n="pgDatabase"></span><input name="sqlServerDatabase" required disabled placeholder="sales"></label>
+
+
+
+<label><span data-i18n="sqlServerTables"></span><textarea name="sqlServerTables" required disabled rows="3" placeholder="dbo.orders&#10;dbo.order_items"></textarea></label>
+<label><span data-i18n="sqlServerFence"></span><input name="sqlServerFence" required disabled value="dbo.rivomesh_cdc_fence"></label>
+<label><span data-i18n="sqlServerStartLsn"></span><input name="sqlServerStartLsn" disabled placeholder="0x00000000000000000000"></label>
+<label><span data-i18n="sqlServerStartDatabaseGuid"></span><input name="sqlServerStartDatabaseGuid" disabled></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="KAFKA">
+<label><span data-i18n="kafkaSourceBootstrap"></span><input name="kafkaSourceBootstrap" required disabled maxlength="4096" placeholder="kafka:9092"></label>
+<label><span data-i18n="messageTopic"></span><input name="kafkaSourceTopic" required disabled maxlength="249" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,248}"></label>
+<label><span data-i18n="kafkaSourceGroup"></span><input name="kafkaSourceGroup" required disabled maxlength="249" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,248}"></label>
+<label><span data-i18n="kafkaSourceStart"></span><select name="kafkaSourceStart" disabled><option value="EARLIEST" data-i18n="kafkaStartEarliest"></option><option value="LATEST" data-i18n="kafkaStartLatest"></option></select></label>
+<label><span data-i18n="kafkaSecurity"></span><select name="kafkaSourceSecurity" disabled><option>PLAINTEXT</option><option>SSL</option><option>SASL_PLAINTEXT</option><option>SASL_SSL</option></select></label>
+<label><span data-i18n="kafkaMechanism"></span><select name="kafkaSourceMechanism" disabled><option>PLAIN</option><option>SCRAM-SHA-256</option><option>SCRAM-SHA-512</option></select></label>
+
+
+<label><span data-i18n="kafkaSourceCa"></span><input name="kafkaSourceCa" disabled maxlength="4096" placeholder="/run/secrets/kafka-ca.pem"></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="REDIS_STREAMS">
+<label><span data-i18n="connectionEndpoint"></span><input name="redisSourceUrl" required disabled maxlength="4096" placeholder="rediss://redis:6379/0"></label>
+<label><span data-i18n="messageStream"></span><input name="redisSourceStream" required disabled maxlength="128" pattern="[A-Za-z][A-Za-z0-9_.:\-]{0,127}"></label>
+<label><span data-i18n="redisSourceGroup"></span><input name="redisSourceGroup" required disabled maxlength="63" pattern="[A-Za-z][A-Za-z0-9_.\-]{0,62}"></label>
+<label><span data-i18n="kafkaSourceStart"></span><select name="redisSourceStart" disabled><option value="EARLIEST" data-i18n="kafkaStartEarliest"></option><option value="LATEST" data-i18n="kafkaStartLatest"></option></select></label>
+
+
+</div>
+<div class="hidden form-grid" data-wizard-source="PULSAR">
+<label><span data-i18n="connectionEndpoint"></span><input name="pulsarSourceUrl" required disabled maxlength="4096" placeholder="pulsar+ssl://broker:6651"></label>
+<label><span data-i18n="pulsarAdmin"></span><input name="pulsarSourceAdmin" required disabled maxlength="4096" placeholder="https://broker:8443"></label>
+<label><span data-i18n="pulsarCluster"></span><input name="pulsarSourceCluster" required disabled maxlength="128" value="standalone"></label>
+<label><span data-i18n="messageTopic"></span><input name="pulsarSourceTopic" required disabled maxlength="384" placeholder="persistent://public/default/orders"></label>
+<label><span data-i18n="pulsarSourceSubscription"></span><input name="pulsarSourceSubscription" required disabled maxlength="63" pattern="[A-Za-z][A-Za-z0-9_.\-]{0,62}"></label>
+<label><span data-i18n="connectionPulsarListener"></span><input name="pulsarSourceListener" disabled maxlength="128"></label>
+<label><span data-i18n="kafkaSourceCa"></span><input name="pulsarSourceCa" disabled maxlength="4096" placeholder="/run/secrets/pulsar-ca.pem"></label>
+
+</div>
+<div class="hidden form-grid" data-wizard-source="NATS_JETSTREAM">
+<label><span data-i18n="connectionEndpoint"></span><input name="natsSourceUrl" required disabled maxlength="4096" placeholder="tls://nats:4222"></label>
+<label><span data-i18n="natsSourceEndpoints"></span><input name="natsSourceExtra" disabled maxlength="4096" placeholder="tls://backup:4222"></label>
+<label><span data-i18n="messageStream"></span><input name="natsSourceStream" required disabled maxlength="63" pattern="[A-Za-z][A-Za-z0-9_\-]{0,62}"></label>
+<label><span data-i18n="natsSourceDurable"></span><input name="natsSourceDurable" required disabled maxlength="63" pattern="[A-Za-z][A-Za-z0-9_\-]{0,62}"></label>
+<label><span data-i18n="kafkaSourceStart"></span><select name="natsSourceStart" disabled><option value="EARLIEST" data-i18n="kafkaStartEarliest"></option><option value="LATEST" data-i18n="kafkaStartLatest"></option></select></label>
+
+
+</div>
+<div class="hidden form-grid" data-wizard-source="RABBITMQ_QUEUE">
+<label><span data-i18n="messageQueue"></span><input name="rabbitQueueSourceQueue" required disabled maxlength="255" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,254}" autocomplete="off"></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="RABBITMQ_STREAM">
+<label><span data-i18n="messageStream"></span><input name="rabbitStreamSourceStream" required disabled maxlength="128" pattern="[A-Za-z][A-Za-z0-9_.:\-]{0,127}" autocomplete="off"></label>
+<label><span data-i18n="rabbitSourceConsumer"></span><input name="rabbitStreamSourceConsumer" required disabled maxlength="63" pattern="[A-Za-z][A-Za-z0-9_.\-]{0,62}" autocomplete="off"></label>
+<label><span data-i18n="brokerSourceLimit"></span><input name="rabbitStreamSourceMaxKiB" type="number" disabled min="1" max="1024" step="1" value="256"></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="ROCKETMQ">
+<label><span data-i18n="messageTopic"></span><input name="rocketSourceTopic" required disabled maxlength="127" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,126}" autocomplete="off"></label>
+<label><span data-i18n="kafkaSourceGroup"></span><input name="rocketSourceGroup" required disabled maxlength="62" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,61}" autocomplete="off"></label>
+<label><span data-i18n="kafkaSourceStart"></span><select name="rocketSourceStart" disabled><option value="EARLIEST" data-i18n="kafkaStartEarliest"></option><option value="LATEST" data-i18n="kafkaStartLatest"></option></select></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="ACTIVEMQ_ARTEMIS">
+<label><span data-i18n="messageQueue"></span><input name="artemisSourceQueue" required disabled maxlength="128" pattern="[A-Za-z][A-Za-z0-9_.\-]{0,127}" autocomplete="off"></label>
+<label><span data-i18n="brokerSourceLimit"></span><input name="artemisSourceMaxKiB" type="number" disabled min="1" max="1024" step="1" value="256"></label>
+</div>
+<div class="hidden form-grid" data-wizard-source="ACTIVEMQ_CLASSIC">
+<label><span data-i18n="messageQueue"></span><input name="classicSourceQueue" required disabled maxlength="128" pattern="[A-Za-z][A-Za-z0-9_.\-]{0,127}" autocomplete="off"></label>
+<label><span data-i18n="brokerSourceLimit"></span><input name="classicSourceMaxKiB" type="number" disabled min="1" max="1024" step="1" value="256"></label>
+</div>
+<p class="subtle" id="source-requirements" data-i18n="mysqlSourceRequirements"></p><p id="wizard-message-review" class="subtle" data-i18n="wizardMessageReview" hidden></p></section>
+<section class="form-step hidden" id="step-1"><input type="hidden" name="targetId" value="target-1"><label><span data-i18n="targetType"></span><select name="targetType"><option value="ORACLE">Oracle</option><option value="SQLSERVER">SQL Server</option><option value="GAUSS" hidden>openGauss / GaussDB</option><option value="OPENGAUSS" selected>openGauss</option><option value="GAUSSDB" disabled data-i18n="gaussDistributedPending"></option><option value="POSTGRESQL">PostgreSQL</option><option value="MYSQL">MySQL</option><option value="OCEANBASE">OceanBase (MySQL)</option><option value="GBASE_8A">GBase 8a (MPP)</option><option value="GBASE_8C">GBase 8c (PG)</option><option value="GBASE_8S">GBase 8s (SQLI)</option><option value="KINGBASE">KingbaseES (PG)</option><option value="DM">DM8 / 达梦</option><option value="RABBITMQ">RabbitMQ</option><option value="NATS_JETSTREAM">NATS JetStream</option><option value="KAFKA">Kafka</option><option value="REDIS_STREAMS">Redis Streams</option><option value="PULSAR">Pulsar</option><option value="ROCKETMQ">RocketMQ</option><option value="ACTIVEMQ_CLASSIC">ActiveMQ Classic</option><option value="ACTIVEMQ_ARTEMIS">Artemis</option><option value="CLICKHOUSE">ClickHouse</option><option value="DORIS">Apache Doris</option><option value="HIVE">Apache Hive</option></select></label><div class="hidden" id="wizard-target-connection"></div><p class="subtle" data-i18n="targetHelp"></p><p id="primary-target-change" class="subtle" role="status" hidden></p><label><span data-i18n="jdbcUrl"></span><input name="targetUrl" required value="jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&amp;connectTimeout=10&amp;socketTimeout=30"></label><div class="form-grid"><label><span data-i18n="targetSchema"></span><span id="primary-map-source" class="subtle"></span><input name="targetSchema" required placeholder="business"></label><label><span data-i18n="metadataSchema"></span><input name="metadataSchema" required value="sync_meta"></label><label><span data-i18n="syncMode"></span><select name="syncMode"><option value="SNAPSHOT_AND_INCREMENTAL" data-i18n="mode_SNAPSHOT_AND_INCREMENTAL"></option><option value="SNAPSHOT_ONLY" data-i18n="mode_SNAPSHOT_ONLY"></option><option value="INCREMENTAL_ONLY" data-i18n="mode_INCREMENTAL_ONLY"></option></select></label><label><span data-i18n="businessStructurePolicy"></span><select name="businessStructurePolicy"><option value="CREATE_IF_MISSING" data-i18n="structurePolicy_CREATE_IF_MISSING"></option><option value="USE_EXISTING" data-i18n="structurePolicy_USE_EXISTING"></option></select></label><label><span data-i18n="uniqueIndexPolicy"></span><select name="uniquePolicy"><option value="DOWNGRADE_BUSINESS" data-i18n="uniquePolicy_DOWNGRADE_BUSINESS"></option><option value="PRESERVE" data-i18n="uniquePolicy_PRESERVE"></option></select></label></div><div id="primary-messaging" class="messaging-settings hidden"></div><div id="first-extra-mappings" class="form-grid"></div><details id="primary-table-routes" class="table-routes hidden"></details><div id="extra-targets"></div><button type="button" id="add-target" class="quiet" data-i18n="addTarget"></button><section class="journal-settings"><h3 data-i18n="journal"></h3><label><span data-i18n="journalMode"></span><select name="journalMode"><option value="LOCAL" data-i18n="journalLocal"></option><option value="EXTERNAL" data-i18n="journalExternal"></option></select></label><p class="subtle" data-i18n="journalHelp"></p><div id="automatic-failover-options" class="hidden"><label><input type="checkbox" name="automaticFailover" disabled><span data-i18n="automaticFailover"></span></label><p class="subtle" data-i18n="automaticFailoverHelp"></p></div><label><span data-i18n="journalQuota"></span><input name="journalMaxMiB" type="number" min="16" max="1073741824" value="1024" required></label><div id="external-journal" class="hidden"><div id="wizard-journal-connection" class="hidden"></div><label><span data-i18n="targetType"></span><select name="journalProduct"><option value="POSTGRESQL">PostgreSQL</option><option value="GAUSS">openGauss / GaussDB</option><option value="MYSQL">MySQL</option></select></label><label>JDBC URL<input name="journalUrl" placeholder="jdbc:postgresql://journal:5432/rivomesh" required disabled></label><div class="form-grid"><label><span data-i18n="journalNamespaceLabel"></span><input name="journalNamespace" value="rivomesh_journal" required disabled></label></div></div></section>
+<details id="wizard-runtime-settings" class="journal-settings"><summary data-i18n="wizardRuntimeSettings"></summary>
+  <p class="subtle" data-i18n="wizardRuntimeSettingsHelp"></p>
+  <div class="form-grid">
+    <label><span data-i18n="configurationChunk"></span><input name="chunkSize" type="number" min="1" max="10000" step="1" value="1000" required></label>
+    <label><span data-i18n="configurationPoll"></span><input name="pollIntervalMillis" type="number" min="10" max="600000" step="1" value="200" required></label>
+    <label><span data-i18n="configurationRetry"></span><input name="retryDelayMillis" type="number" min="10" max="600000" step="1" value="2000" required></label>
+  </div>
+</details>
+<p class="subtle" data-i18n="passwordHelp"></p></section>
+<section class="form-step hidden" id="step-2"><div id="wizard-plan-summary" class="wizard-plan-summary"></div><details id="wizard-plan-json"><summary data-i18n="wizardPlanJson"></summary><p class="subtle" data-i18n="planHelp"></p><pre id="plan-preview"></pre></details><button id="wizard-advice" type="button" class="quiet hidden" data-i18n="workspaceAdvice" aria-haspopup="dialog"></button><button id="preview-wizard-projection" type="button" class="quiet" data-i18n="previewWizardProjection"></button><div id="wizard-projection" role="status" aria-live="polite"></div><div class="callout" data-i18n="currentLimit"></div></section><p id="create-error" class="error" role="alert"></p></div><div class="dialog-actions dialog-footer"><button type="button" id="previous-step" class="quiet" data-i18n="previous"></button><button type="button" id="next-step" class="primary" data-i18n="next"></button><button type="submit" id="save-task" class="primary hidden" data-i18n="saveTask"></button></div></form></dialog>
+
+<dialog id="configuration-dialog" aria-labelledby="configuration-title" class="managed-dialog"><form id="configuration-form" class="dialog-frame">
+<div class="dialog-heading"><h2 id="configuration-title"></h2><button type="button" id="configuration-close" class="quiet" data-i18n="close"></button></div><div class="dialog-content">
+<p class="subtle" data-config-i18n="configurationHelp"></p><p id="configuration-state" class="callout"></p>
+<section id="configuration-addition-guidance" class="callout" hidden>
+ <p data-config-i18n="configurationAdditionInstructions"></p>
+ <p class="subtle" data-config-i18n="configurationAdditionProfiles"></p>
+ <p id="configuration-addition-stop" class="callout warning" data-config-i18n="configurationAdditionStopFirst" hidden></p>
+</section>
+<section id="configuration-route-guidance" class="callout" hidden>
+ <p data-config-i18n="configurationRouteInstructions"></p>
+ <p id="configuration-route-profile-limits" class="subtle" data-config-i18n="configurationRouteProfiles" hidden></p>
+ <a id="configuration-route-manual" target="_blank" rel="noopener" data-config-i18n="configurationRouteManual"></a>
+</section>
+<fieldset id="configuration-controls">
+<section id="configuration-plan" class="wizard-plan-summary" hidden>
+ <h3 data-config-i18n="configurationPlanHeading"></h3>
+ <div id="configuration-plan-summary"></div>
+ <p class="subtle" data-config-i18n="configurationScopeMigration"></p>
+</section>
+<div id="configuration-fields" class="form-grid"></div><details id="configuration-advanced"><summary data-config-i18n="advancedConfiguration"></summary><p class="subtle" data-config-i18n="advancedConfigurationHelp"></p><textarea id="configuration-document" rows="16" spellcheck="false" aria-label="Configuration JSON"></textarea>
+<label><span data-config-i18n="configurationImportFile"></span><input id="configuration-import-file" type="file" accept=".yml,.yaml,.json"></label>
+<button type="button" id="configuration-import-preview" data-config-i18n="configurationImportPreview"></button></details>
+<div class="detail-actions"><button type="button" id="configuration-export" data-config-i18n="configurationExport"></button><button type="button" class="hidden" id="configuration-export-references" data-config-i18n="configurationExportReferences"></button></div>
+<p class="subtle" data-config-i18n="configurationExportHelp"></p>
+<details id="configuration-backup">
+ <summary data-config-i18n="configurationBackup"></summary>
+ <p class="subtle" data-config-i18n="configurationBackupHelp"></p>
+ <label><span data-config-i18n="configurationBackupKey"></span><input type="password" id="configuration-backup-key" maxlength="44" autocomplete="new-password"></label>
+ <label><span data-config-i18n="configurationBackupFile"></span><input type="file" id="configuration-backup-file" accept=".json,application/json"></label>
+ <div class="detail-actions">
+  <button type="button" id="configuration-backup-export" data-config-i18n="configurationBackupExport"></button>
+  <button type="button" id="configuration-backup-check" data-config-i18n="configurationBackupCheck"></button>
+ </div>
+</details>
+<p id="configuration-error" class="error" role="alert"></p><div id="configuration-preview" class="callout hidden" role="status"></div>
+<div class="detail-actions">
+ <button type="button" id="configuration-mapping-check" class="quiet" data-i18n="previewWizardProjection" disabled></button>
+ <button type="button" id="configuration-cross-route-check" class="quiet hidden" data-config-i18n="configurationCrossRouteCheck" disabled></button>
+</div>
+<section id="configuration-mapping-preview" aria-live="polite"></section>
+<p id="configuration-bucket-expansion-help" class="subtle" hidden data-config-i18n="configurationBucketExpansionHelp"></p>
+<section id="configuration-cross-route-preview" aria-live="polite"></section>
+<details id="configuration-rekey" class="hidden">
+ <summary data-config-i18n="configurationRekey"></summary>
+ <p class="subtle" data-config-i18n="configurationRekeyHelp"></p>
+ <div class="form-grid">
+  <label><span data-config-i18n="configurationRekeyNewKey"></span><input id="configuration-rekey-key" maxlength="63"></label>
+  <label><span data-config-i18n="configurationRekeyRole"></span><input id="configuration-rekey-role" maxlength="63"></label>
+  <label><span data-config-i18n="configurationRekeyReference"></span><input id="configuration-rekey-reference" maxlength="128" autocomplete="off"></label>
+  <label><span data-config-i18n="configurationRekeyPrevious"></span><input id="configuration-rekey-previous" maxlength="128" autocomplete="off"></label>
+ </div>
+ <button type="button" id="configuration-rekey-check" class="quiet" data-config-i18n="configurationRekeyCheck"></button>
+ <section id="configuration-rekey-preview" aria-live="polite"></section>
+</details>
+
+<h3 data-config-i18n="configurationHistory"></h3><div id="configuration-history"></div><button type="button" id="configuration-more" class="quiet hidden" data-config-i18n="moreVersions"></button></fieldset>
+</div><div class="dialog-actions dialog-footer"><button type="button" id="configuration-reload" class="quiet" data-config-i18n="reloadConfiguration"></button><button type="button" id="configuration-check" data-config-i18n="previewConfiguration"></button><button type="submit" id="configuration-save" class="primary" disabled data-config-i18n="saveConfiguration"></button></div></form></dialog>
+<dialog id="operations-dialog" aria-labelledby="operations-title" class="managed-dialog">
+ <div class="dialog-frame">
+  <div class="dialog-heading">
+   <h2 id="operations-title" data-i18n="operationsGuide"></h2>
+   <button id="operations-close" type="button" class="quiet" data-i18n="close"></button>
+  </div>
+  <div class="dialog-content">
+   <details id="operations-tasks">
+    <summary data-i18n="operationsTasks"></summary>
+    <p data-i18n="operationsTasksHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="configuration-editor" data-i18n="operationsTaskManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="pipeline" data-i18n="operationsPipelineManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+   <details id="operations-administration">
+    <summary data-i18n="operationsAdministration"></summary>
+    <p data-i18n="operationsAdministrationHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="account-management" data-i18n="operationsAccountsManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="node-registry" data-i18n="operationsNodesManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="execution-lifecycle" data-i18n="operationsExecutionManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+   <details id="operations-recovery">
+    <summary data-i18n="operationsRecovery"></summary>
+    <p data-i18n="operationsRecoveryHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="capture-recovery" data-i18n="operationsRecoveryManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="failed-transactions" data-i18n="operationsFailuresManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="managed-validation" data-i18n="operationsValidationManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+   <details id="operations-deployment">
+    <summary data-i18n="operationsDeployment"></summary>
+    <p data-i18n="operationsDeploymentHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="console-and-deployment" data-i18n="operationsDeploymentManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="release-inventory" data-i18n="operationsReleaseManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+   <details id="operations-migration">
+    <summary data-i18n="operationsMigration"></summary>
+    <p data-i18n="operationsMigrationHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="pipeline" data-i18n="operationsPipelineManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="dm" data-i18n="operationsDamengManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="nonempty-target-preview" data-i18n="operationsAdoptionManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+   <details id="operations-analytical">
+    <summary data-i18n="operationsAnalytical"></summary>
+    <p data-i18n="operationsAnalyticalHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="clickhouse" target="_blank" rel="noopener">ClickHouse</a></li>
+     <li><a data-operator-manual="doris" target="_blank" rel="noopener">Doris</a></li>
+     <li><a data-operator-manual="hive" target="_blank" rel="noopener">Hive</a></li>
+    </ul>
+   </details>
+   <details id="operations-evidence">
+    <summary data-i18n="operationsEvidence"></summary>
+    <p data-i18n="operationsEvidenceHelp"></p>
+    <ul class="operations-manuals">
+     <li><a data-operator-manual="security-audit" data-i18n="operationsAuditManual" target="_blank" rel="noopener"></a></li>
+     <li><a data-operator-manual="messaging" data-i18n="operationsMessagingManual" target="_blank" rel="noopener"></a></li>
+    </ul>
+   </details>
+  </div>
+ </div>
+</dialog>
+<dialog id="audit-dialog" aria-labelledby="audit-title" class="managed-dialog"><div class="dialog-frame"><div class="dialog-heading"><h2 id="audit-title" data-audit-i18n="auditTitle"></h2><button type="button" id="audit-close" class="quiet" data-i18n="close"></button></div><div class="dialog-content"><p class="subtle" data-audit-i18n="auditHelp"></p><label id="audit-scope-row" class="hidden"><span data-audit-i18n="auditScope"></span><select id="audit-scope"><option value="cluster" data-audit-i18n="auditCluster"></option><option value="local" data-audit-i18n="auditLocal"></option></select></label><p id="audit-window" class="callout"></p><p id="audit-error" class="error" role="alert"></p><div id="audit-events" class="audit-events"></div><details><summary data-audit-i18n="auditProof"></summary><pre id="audit-proof"></pre></details></div><div class="dialog-actions dialog-footer"><button id="audit-reload" type="button" data-audit-i18n="auditReload"></button><button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button><button id="audit-next" type="button" data-audit-i18n="auditNext" disabled></button></div></div></dialog>
+<dialog id="connection-dialog" class="managed-dialog" aria-labelledby="connection-title"><div class="dialog-frame">
+  <div class="dialog-heading"><h2 id="connection-title"></h2><button id="connection-close" type="button" class="quiet">×</button></div>
+  <form id="connection-form">
+    <div class="dialog-content form-grid">
+      <label><span data-connections-i18n="connectionId"></span><input name="connectionId" required maxlength="64" pattern="[a-z0-9][a-z0-9._\-]{0,63}"></label>
+      <label><span data-connections-i18n="connectionName"></span><input name="name" required maxlength="120"></label>
+      <label><span data-connections-i18n="connectionProduct"></span><select name="product" required></select></label>
+      <label><span data-connections-i18n="connectionUsername"></span><input name="username" maxlength="256" autocomplete="off"></label>
+      <label><span data-connections-i18n="connectionEndpoint"></span><input name="endpoint" required maxlength="4096" autocomplete="off" spellcheck="false"></label>
+      <label><span data-connections-i18n="connectionCredential"></span><input name="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
+      <p data-connections-i18n="connectionCredentialHelp" class="subtle"></p>
+      <label id="connection-clear-label" class="hidden"><input name="clearCredential" type="checkbox"><span data-connections-i18n="connectionClear"></span></label>
+      <section id="connection-roles" class="connection-roles" aria-labelledby="connection-role-heading">
+        <h3 id="connection-role-heading" data-connections-i18n="connectionUsage"></h3>
+        <p class="subtle" data-connections-i18n="connectionRoleHelp"></p>
+        <fieldset data-connection-role="SOURCE" class="connection-role">
+          <legend data-connections-i18n="connection_SOURCE"></legend>
+          <label><input type="checkbox" data-role-enabled><span data-connections-i18n="connectionEnableSource"></span></label>
+          <div class="form-grid" data-role-fields>
+            <label><span data-connections-i18n="connectionRoleUser"></span><input data-role-value="username" maxlength="256" autocomplete="off"></label>
+            <label><span data-connections-i18n="connectionRoleCredential"></span><input data-role-value="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
+            <label><span data-connections-i18n="connectionSourceDatabase"></span><input data-role-value="database" maxlength="128" autocomplete="off"></label>
+            <label data-source-version><span data-connections-i18n="connectionExpectedVersion"></span><input data-role-value="expectedVersion" maxlength="40" autocomplete="off"><small data-connections-i18n="connectionExpectedVersionHelp"></small></label>
+            <label class="hidden" data-role-clear-label><input type="checkbox" data-role-clear><span data-connections-i18n="connectionUseSharedCredential"></span></label>
+          </div>
+        </fieldset>
+        <fieldset data-connection-role="SINK" class="connection-role">
+          <legend data-connections-i18n="connection_SINK"></legend>
+          <label><input type="checkbox" data-role-enabled><span data-connections-i18n="connectionEnableSink"></span></label>
+          <div class="form-grid" data-role-fields>
+            <label><span data-connections-i18n="connectionRoleUser"></span><input data-role-value="username" maxlength="256" autocomplete="off"></label>
+            <label><span data-connections-i18n="connectionRoleCredential"></span><input data-role-value="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
+            <label data-sql-role><span data-connections-i18n="connectionBusinessSchema"></span><input data-role-value="businessSchema" maxlength="128" autocomplete="off"></label>
+            <label data-sql-role><span data-connections-i18n="connectionManagementSchema"></span><input data-role-value="managementSchema" maxlength="128" autocomplete="off"></label>
+            <label class="hidden" data-role-clear-label><input type="checkbox" data-role-clear><span data-connections-i18n="connectionUseSharedCredential"></span></label>
+          </div>
+        </fieldset>
+      </section>
+      <p id="connection-error" class="error" role="alert"></p>
+    </div>
+    <div class="dialog-actions dialog-footer"><button type="submit" class="primary" data-connections-i18n="connectionSave"></button></div>
+  </form>
+</div></dialog>
+<dialog id="accounts-dialog" aria-labelledby="accounts-title" class="managed-dialog"><div class="dialog-frame">
+<div class="dialog-heading"><h2 id="accounts-title" data-accounts-i18n="accountsTitle"></h2><button type="button" id="accounts-close" class="quiet" data-i18n="close"></button></div><div class="dialog-content">
+<p class="subtle" data-accounts-i18n="accountsHelp"></p><p id="accounts-mode" class="callout"></p>
+<div class="detail-actions"><button id="accounts-reload" type="button" data-accounts-i18n="accountsReload"></button><button id="accounts-new" type="button" data-accounts-i18n="accountsNew"></button></div>
+<section id="accounts-activation" class="hidden"><label><input id="accounts-activation-ack" type="checkbox"><span data-accounts-i18n="accountsActivateAck"></span></label><button id="accounts-activate" type="button" data-accounts-i18n="accountsActivate"></button></section>
+<details id="accounts-sessions" class="hidden">
+ <summary data-accounts-i18n="sessionSettings"></summary>
+ <p class="subtle" data-accounts-i18n="sessionSettingsHelp"></p>
+ <form id="accounts-sessions-form">
+  <fieldset id="accounts-sessions-fields" class="form-grid">
+   <label><input name="rememberBrowser" type="checkbox"><span data-accounts-i18n="sessionRemember"></span></label>
+   <label><span data-accounts-i18n="sessionIdle"></span><input name="idleSeconds" type="number" min="30" max="86400" required></label>
+   <label><span data-accounts-i18n="sessionAbsolute"></span><input name="absoluteSeconds" type="number" min="30" max="604800" required></label>
+   <button type="submit" data-accounts-i18n="sessionSave"></button>
+  </fieldset>
+ </form>
+ <form id="accounts-sessions-revoke" class="hidden">
+  <p class="subtle" data-accounts-i18n="sessionRevokeHelp"></p>
+  <label><input name="confirm" type="checkbox" required><span data-accounts-i18n="sessionRevokeConfirm"></span></label>
+  <button type="submit" data-accounts-i18n="sessionRevoke"></button>
+ </form>
+ <p id="accounts-sessions-result" aria-live="polite"></p>
+</details>
+<details id="accounts-oidc" class="hidden">
+ <summary data-accounts-i18n="oidcSettings"></summary>
+ <p id="accounts-oidc-status" class="callout" role="status"></p>
+ <p id="accounts-oidc-routes" class="subtle"></p>
+ <form id="accounts-oidc-form">
+  <fieldset id="accounts-oidc-fields">
+   <label><input name="enabled" type="checkbox"><span data-accounts-i18n="oidcEnabled"></span></label>
+   <div id="accounts-oidc-provider" class="form-grid">
+    <label><span data-accounts-i18n="accountExternalIssuer"></span><input name="issuer" type="url" required></label>
+    <label><span data-accounts-i18n="oidcAuthorizationEndpoint"></span><input name="authorizationEndpoint" type="url" required></label>
+    <label><span data-accounts-i18n="oidcTokenEndpoint"></span><input name="tokenEndpoint" type="url" required></label>
+    <label><span data-accounts-i18n="oidcClient"></span><input name="clientId" required maxlength="128"></label>
+    <label><span data-accounts-i18n="oidcClientSecret"></span><input name="clientSecret" type="password" maxlength="2048" autocomplete="new-password"></label>
+    <label><span data-accounts-i18n="oidcSigningId"></span><input name="keyId" required maxlength="128"></label>
+    <label><span data-accounts-i18n="oidcSigningKey"></span><textarea name="rsaPublicKey" required maxlength="1024"></textarea></label>
+    <label><input name="backChannelLogout" type="checkbox"><span data-accounts-i18n="oidcBackChannelLogout"></span></label>
+   </div>
+   <button type="submit" data-accounts-i18n="oidcApply"></button>
+  </fieldset>
+ </form>
+ <p id="accounts-oidc-error" class="error" role="alert"></p>
+</details>
+<div id="accounts-list"></div><p id="accounts-error" class="error" role="alert"></p>
+<form id="account-form" class="hidden" novalidate><fieldset id="account-fields">
+<h3 id="account-edit-title"></h3><div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountRole"></span><select id="account-role"><option value="VIEWER">VIEWER</option><option value="OPERATOR">OPERATOR</option><option value="ADMIN">ADMIN</option></select></label></div>
+<label><input id="account-enabled" type="checkbox" checked><span data-accounts-i18n="accountEnabled"></span></label>
+<section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options" class="account-grants"></div><label id="account-extra-label"><span data-accounts-i18n="accountExtraTasks"></span><textarea id="account-extra-tasks" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
+<section id="account-node-grants" class="hidden"><label><span data-accounts-i18n="accountNodeScope"></span><select id="account-node-scope"><option value="SELECTED" data-accounts-i18n="accountSelectedNodes"></option><option value="ALL" data-accounts-i18n="accountAllNodes"></option></select></label><label id="account-node-list-label"><span data-accounts-i18n="accountNodeIds"></span><textarea id="account-node-ids" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountNodeHelp"></p></section>
+<section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096"></label><div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
+<section id="account-password-section" class="hidden">
+<label><span data-accounts-i18n="accountNewPassword"></span><input id="account-password" type="password" minlength="15" maxlength="1024" autocomplete="new-password"></label>
+</section>
+<section id="account-external-bind" class="hidden">
+<label><span data-accounts-i18n="accountExternalIssuer"></span><input id="account-external-issuer" readonly></label>
+<label><span data-accounts-i18n="accountExternalSubject"></span><input id="account-external-subject" type="password" autocomplete="off" maxlength="255" aria-describedby="account-external-bind-help"></label>
+<p id="account-external-bind-help" class="subtle" data-accounts-i18n="accountExternalBindHelp"></p>
+</section>
+<p id="account-external-revoke" class="callout hidden" data-accounts-i18n="accountExternalRevokeHelp"></p>
+<p id="account-delete-help" class="callout hidden" data-accounts-i18n="accountDeleteHelp"></p><pre id="account-preview"></pre><p id="account-error" class="error" role="alert"></p><div class="detail-actions"><button id="account-cancel" type="button" data-accounts-i18n="accountCancel"></button><button id="account-save" type="submit" class="primary" data-accounts-i18n="accountSave"></button></div>
+</fieldset></form></div></div></dialog>
+</body></html>

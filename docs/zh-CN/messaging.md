@@ -211,7 +211,7 @@ Kafka 将 `RIVOMESH_KAFKA_TRANSACTION_SKIPPED_V1` 提交到控制 Topic。消费
 Temurin 21 下的五项实测覆盖分区 Leader 强杀后选主、ISR 只剩一个时元数据仍可提交且发布回执停在序列 2，以及恢复 Broker 后复用原事务续传到序列 3。消费者从位点 7 重开，暂存六条待处理记录并提交到 13。新消费者确认没有剩余记录，13 条原始事件正文仍可读取。
 
 ```sh
-python3 tests/kafka-cluster-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/kafka-cluster-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/kafka-cluster-proof
 ```
 
@@ -226,13 +226,47 @@ Broker 确认后推进发布回执。消费者在 ACK 前持久暂存原事件 I
 可用冻结的发布 JAR、Python 3.11 或更高版本及本地 Temurin 21 JDK 运行隔离档案。夹具将宿主机 AMQP 端口绑定在本机回环接口，检查 Broker 进程故障、源坐标、发布回执、消费者原始字节和手动 ACK。默认使用 MySQL GTID，加 `--source POSTGRESQL` 可以检查原 WAL LSN 和逻辑槽。TLS、存储丢失、性能和消费者业务事务需另行验收。[实库夹具](../../tests/rabbit-quorum-run.py)
 
 ```sh
-python3 tests/rabbit-quorum-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/rabbit-quorum-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/rabbit-quorum-proof
 ```
 
 在上面的命令附加 `--inter-node-tls`，可验证三节点 RabbitMQ 4.1.4 的 Erlang 节点间双向 TLS、主节点故障、多数派要求、积压恢复和队列丢失拒绝。夹具的 AMQP 客户端走隔离测试网络。 [RabbitMQ 节点间 TLS](https://www.rabbitmq.com/docs/4.1/clustering-ssl) · [验收记录](../verification/README.md#oracle-column-recovery-rabbitmq-node-authentication-and-review-template)
 
 400 行恢复档案在 RabbitMQ 仅剩一个副本时暂存一笔 PostgreSQL 事务，恢复多数派后核对消息字节。运行时附加 `--source POSTGRESQL --inter-node-tls --recovery-load-rows 400 --limited-cpus 1`，也可将 CPU 配额设为 `2`。本机恢复耗时包含副本启动，分别记录 Broker 确认和消费者落盘、核对及 ACK。 [实测记录](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
+
+#### 读取 RabbitMQ Stream 源
+
+通过 V1 YAML 配置 `RABBITMQ_STREAM` 数据源。在单个 RabbitMQ 4.3 Broker 中预建 Stream，启用 RabbitMQ Stream 插件，并将 Broker 公布的 Stream 地址与 Worker 配置的主机和端口保持一致。此档案从专用网络直连 Stream，把原始消息追加到 PostgreSQL。 [RabbitMQ Stream 与位点跟踪](https://www.rabbitmq.com/docs/streams)
+
+```yaml
+formatVersion: 1
+pipelineId: orders-inbox
+source:
+  type: RABBITMQ_STREAM
+  clusterId: orders-broker
+  username: intake
+  password: ${RM_RABBIT_STREAM_PASSWORD}
+  rabbitStream:
+    host: rabbit.internal
+    port: 5552
+    vhost: /
+    stream: orders
+    consumer: orders-intake
+databases: [rabbitmq]
+targets:
+  - id: inbox
+    product: POSTGRESQL
+    url: jdbc:postgresql://warehouse.internal:5432/inbox
+    username: writer
+    password: ${RM_INBOX_PASSWORD}
+    metadataSchema: sync_meta
+    syncMode: INCREMENTAL_ONLY
+    mappings: {rabbitmq: inbox}
+```
+
+首次启动从最早仍保留的消息开始。Worker 先把消息及位点写入同步日志，再在 Broker 保存具名消费位点。PostgreSQL 保存消息字节、Stream 名称、位点和 Broker 数据块时间。重启时保留原 Stream 存储和同步日志，并设置足够的消息保留期，覆盖最后一条已落盘消息。如果 Broker 位点超前、所需消息不再保留，或者同一位点读取的内容已变化，Worker 会拒绝续传。恢复原 Stream 和同步日志后再启动。TLS、Super Stream 和多 Broker 故障切换需要另行验证。
+
+原生验收使用 RabbitMQ 4.3.8、Stream 客户端 1.13.1 和 PostgreSQL 17.12，核验 Broker 具名位点、Broker 和控制器重启后续传，以及保留消息丢失时拒绝接入替换 Stream。 [原生测试](../../tests/rabbit-stream-source-native.py)
 
 #### RabbitMQ 回执流
 
@@ -245,6 +279,67 @@ python3 tests/rabbit-quorum-run.py --artifact sync-app/target/rivomesh-app-0.1.0
 发布器会在重连后首次发送、以及新事务或快照开始前，重读已保存的原生偏移和摘要。回执流缺失、或同名空流缺少对应回执时，以 `RABBIT_PRECEDING_RECEIPT_LOST` 暂停并保留原确认位点。使用本档案时需估算回执留存空间及额外读回开销。[实库记录](../verification/README.md#rabbitmq-preceding-receipt-loss)
 
 回执流属于新任务的发布身份。已有普通任务可以继续使用消费者凭据，也可以通过审批建立新的基线。配置三个副本时，AMQP 地址需指向回执流副本所在节点，管理入口需能在同集群 Broker 切换后继续访问。回执流选主或本地副本尚未就绪时，以可重试的 `RABBIT_RECEIPT_STREAM_UNAVAILABLE` 暂停，重新读到原回执后续传。使用 `--source POSTGRESQL --inter-node-tls --receipt-stream` 可复验。[RabbitMQ 流副本](https://www.rabbitmq.com/docs/4.1/streams) · [本机集群验收](../verification/README.md#lg-04-local-message-cluster-acceptance)
+
+#### 核验 RabbitMQ 已准备的起点
+
+单机命令核验单 Broker 上已准备的仅增量目标。命令读取候选任务文件和 Broker 配置。准备期间 vhost 只允许一条 AMQP 连接，命令持有该连接并读取原生偏移量 0 的起点标记。RabbitMQ 离线追加仍需完成业务发布的启用流程。
+
+候选目标使用一个直连 AMQP 地址、单副本、仅增量模式，并配置 `messaging.rabbitReceiptStream: true` 和管理 API 地址。生成一个唯一的 64 位小写十六进制随机值，取已停止原任务的日志代次，生成安装时需要的 vhost、回执流名称和标记内容。
+
+```bash
+java -jar rivomesh.jar review-rabbit-offline-origin candidate.yml rabbit JOURNAL_GENERATION ORIGIN_NONCE --describe
+```
+
+Broker 管理员创建返回的专用 vhost，将最大连接数设为 1，撤销创建者隐式获得的 AMQP 权限，仅为发布账号授予 `^amq\.default$` 写权限。其他账号可授予读取权限，配置和写权限均设为 `^$`。在 Broker 上使用内置认证，并在核验前断开该 vhost 已有的连接。用不同于发布账号的管理员账号读取完整权限清单，凭据通过 `RIVOMESH_RABBIT_REVIEW_USERNAME` 和 `RIVOMESH_RABBIT_REVIEW_PASSWORD` 提供。 [RabbitMQ 权限](https://www.rabbitmq.com/docs/4.1/access-control) · [管理 API](https://www.rabbitmq.com/docs/4.1/http-api-reference)
+
+只创建命令返回的回执流，设置 `x-queue-type=stream`、单初始成员、`x-max-length-bytes=16777216`、`x-stream-max-segment-size-bytes=1048576` 和 `x-rivomesh-offline-nonce=ORIGIN_NONCE`。按命令返回的消息 ID 和正文原样发布一条持久消息，等待 Broker 确认并关闭安装连接。候选目标的 AMQP 地址使用返回的 vhost。 [RabbitMQ 发布确认](https://www.rabbitmq.com/docs/4.1/confirms)
+
+```bash
+java -jar rivomesh.jar review-rabbit-offline-origin candidate.yml rabbit JOURNAL_GENERATION ORIGIN_NONCE
+```
+
+`MARKER_OBSERVED` 表示已读到偏移量 0 的原生标记。`RABBIT_OFFLINE_ORIGIN_HEAD_UNVERIFIED` 表示仍需从 Broker 确认提交位置。AMQP 能读出后续记录，但从最后一批的首条记录无法确定提交位置。额外写入授权和业务队列会阻断核验。准备期间，第二条 AMQP 连接须等到连接释放后才能建立。 [实测夹具](../../tests/rabbit-offline-vhost-native.py)
+
+在 Broker 上运行 `rabbitmq-streams stream_status --vhost VHOST RECEIPT_STREAM`，查看写节点的 `offset`、`committed_offset` 和 `first_offset`。新建流仅写入起点标记时，这三项均为 0。将该结果保留在初始化记录中。 [RabbitMQ 流状态命令](https://www.rabbitmq.com/docs/man/rabbitmq-streams.8)
+
+RabbitMQ 4.1.4 真库将两条记录写入同一批次。AMQP 的 `last` 依次返回偏移量 0 和 1，Stream Java 客户端的 `committedChunkId()` 返回 0。Broker 本地的 `stream_status` 则报告 `offset=1`、`committed_offset=0`。验证新起点时需持有唯一写入连接并核对上述三项计数。Stream Java 客户端文档将逐消息的 `committedOffset()` 限定为 RabbitMQ 4.3 及以上。 [实测夹具](../../tests/rabbit-offline-vhost-native.py) · [StreamStats API](https://rabbitmq.github.io/rabbitmq-stream-java-client/stable/api/com/rabbitmq/stream/StreamStats.html)
+
+启用夹具以 AMQP 随机标记匹配 Broker 的实时连接记录。在发布账号持有 vhost 唯一连接时，从 Broker 本地确认三个位置均为 0。随后管理员提高 vhost 连接上限并保持发布账号的连接上限为 1。只读账号能消费业务消息，发布消息及删除队列均被拒绝。使用 `--stream-classpath` 指定 RabbitMQ Stream Java 客户端 1.13.1 及运行时依赖，可复验该流程。 [实测夹具](../../tests/rabbit-offline-vhost-native.py)
+
+#### 追加已准备的 RabbitMQ 4.3.8 目标
+
+在 RabbitMQ Broker 宿主机上运行此单机命令。先停止原 MySQL 同步任务并等待其数据全部确认。原任务的 PostgreSQL 日志和现有全量加增量目标必须在同一个 PostgreSQL 数据库。候选配置保留原任务配置，只增加一个仅增量的 RabbitMQ 目标。使用 RabbitMQ 4.3.8 单 Broker、内置认证、管理及 Stream 插件。AMQP 和管理地址均使用回环 IP。操作期间保持 Broker 配置、权限和策略稳定。管理员需掌握 Broker 本地工具，并确保原同步进程和其他管理操作退出维护窗口。
+
+1. 为新目标设置 `messaging.rabbitReceiptStream: true`、`messaging.rabbitOfflineOrigin: ORIGIN_NONCE`、`messaging.autoCreate: false` 和 `messaging.queueType: classic`，使用单副本。按上一节的 `review-rabbit-offline-origin ... --describe` 初始化专用 vhost 和偏移量 0 的持久起点。关闭安装连接后，验证 Broker 重启仍能读到同一条标记，且三个偏移量均为 0。初始化的流丢失时，先查明原因再执行追加。
+2. 在同一 vhost 预建映射得到的 `namespace.__schema`、`namespace.__transactions` 和表队列。业务队列必须持久、为空，参数使用 `x-queue-type=classic`、`x-overflow=reject-publish` 和 `x-rivomesh-offline-nonce=ORIGIN_NONCE`。普通表名对应 `namespace.table`，需要编码的表名对应 `namespace._rm_` 加源表标识的 SHA-256。vhost 内仅保留这些资源，且不设置策略和其他 Broker 集成。
+3. 给 vhost 和发布账号分别设置单连接上限。只给发布账号授予 `^amq\.default$` 写权限，configure 设为 `^$`，read 允许读取已准备的队列和回执流。发布账号使用 `management` 标签读取本 vhost 的队列元数据。其他账号的 configure 和 write 均设为 `^$` 并断开已有连接。执行命令时，通过 `RIVOMESH_RABBIT_REVIEW_USERNAME` 和 `RIVOMESH_RABBIT_REVIEW_PASSWORD` 提供独立的管理员账号。
+
+```bash
+java -jar rivomesh.jar add-prepared-rabbit-target original.yml candidate.yml \
+  --broker-tools /absolute/path/to/rabbitmq/sbin --confirm-offline
+```
+
+PostgreSQL 提交新订阅和原生回执前，命令再次确认发布连接、当前连接上限、权限和原生流的三个偏移量。如果执行结果不确定，使用原来的两个文件重跑。`TARGET_ADDITION_ALREADY_APPLIED` 表示日志已保存本次追加的游标。提交后用候选文件启动同步，并保留原文件供核对。同步进程只使用发布账号。需要放行消费者时，提高 vhost 上限，保持发布账号最多一个连接，并仅为消费者授予所需业务队列的读取权限。发布从原确认位置续传，重试使用稳定的事件 ID。
+
+此命令适用于 Broker 宿主机上的单机追加。 [RabbitMQ 4.3 命令](https://www.rabbitmq.com/docs/4.3/man/rabbitmqctl.8) · [实测夹具](../../tests/rabbit-offline-vhost-native.py)
+
+#### 从 Ratis 控制台追加已准备的 RabbitMQ 目标
+
+沿用 RabbitMQ 4.3.8 的准备流程和 PostgreSQL 同库要求。已停止任务当前的 Ratis 执行节点必须运行在 Broker 宿主机，并保留其控制器数据目录。在新目标配置中填写 `messaging.rabbitOfflineOwnerNode`，值为该执行节点 ID。AMQP 和管理地址继续使用回环 IP。该任务固定在这个节点执行，因为回环 IP 指向该主机上的服务。
+
+在执行节点的部署环境中设置 `RIVOMESH_RABBIT_OFFLINE_BROKER_TOOLS`，指定管理员控制的绝对目录，其中包含 `rabbitmqctl` 和 `rabbitmq-streams`。使用 `RIVOMESH_RABBIT_REVIEW_USERNAME` 和 `RIVOMESH_RABBIT_REVIEW_PASSWORD` 配置独立审计账号，并为该控制器配置 Broker 本地命令权限。任务配置只填写发布账号和业务参数。同步进程使用常规任务凭据。
+
+从任一 Ratis 节点打开已停止任务的配置，加入已准备的目标并校验。看到 `TARGET_ADDITION_RABBIT_ORIGIN_VERIFIED` 时，执行节点已核对源端断点和 RabbitMQ 原生起点。保持专用 vhost 隔离，在界面执行追加。Ratis 对整个 vhost 保留归属，包含以其他地址连接到同名 vhost 的情况。PostgreSQL 提交前，执行节点再次核验资源保留、租约和 Broker 实况。如果提交前发生可重试中断，恢复原 Broker，原命令会继续执行。若 PostgreSQL 已提交但执行节点中途重启，恢复原控制器目录即可根据保存的回执收敛该命令，期间 Broker 可以下线。候选配置显示生效且原 Broker 卷可用后，再启动同步任务。
+
+故障恢复需保留原 Broker 数据和原执行节点目录。 [三服务 Ratis 夹具](../../tests/rabbit-offline-vhost-native.py)
+
+#### 在三个 RabbitMQ 4.3.8 Broker 上准备追加目标
+
+使用三个 Broker、内置认证和标准的 AMQP、Stream、HTTP 管理及集群监听器。执行节点的本地工具必须能通过 `-n` 和原生节点名访问每个 Broker。保留常规的预备目标配置和 Classic 业务队列。预建回执 Stream 时设置 `x-initial-cluster-size=3`，等待三个副本均提交原偏移量 0 的标记。任务中的 `messaging.replicas: 1` 对应业务队列。
+
+核验前，将 vhost 内所有账号的 `configure` 和 `write` 均设为 `^$`，包括未来执行同步的发布账号。保留该账号限定范围的读取权限，并保持单连接上限。关闭该 vhost 在三个 Broker 上已有的 AMQP 和 Stream 会话，停止相关集成，并保持拓扑和权限固定，直至 Ratis 显示追加成功。执行节点持有独立命名的只读连接，逐个核对 Broker 成员、权限、会话和流位置。有成员离线，或成员对领导者、任期或副本位置的报告不一致时，注册等待恢复。 [RabbitMQ 权限](https://www.rabbitmq.com/docs/access-control) · [RabbitMQ 4.3 网络分区](https://www.rabbitmq.com/docs/4.3/partitions) · [Stream 管理命令](https://www.rabbitmq.com/docs/4.3/man/rabbitmq-streams.8)
+
+看到命令完成且候选配置已生效后，恢复所有原业务队列的存储卷，只为同步发布账号恢复 `^amq\.default$` 写权限，再启动同步。其他账号继续保持只读。回执流可在一个 Broker 下线时完成领导者切换，Classic 业务队列须等待所属 Broker 和原数据卷恢复。原生夹具在一台宿主机启动三个 RabbitMQ Broker 和三个 Ratis 服务，分别核对回执恢复及 Classic 队列后续消息。 [原生夹具 `--ratis --rabbit-cluster`](../../tests/rabbit-offline-vhost-native.py)
 
 ### NATS JetStream
 
@@ -278,12 +373,12 @@ Rivomesh 在每批发布前后核验流的创建身份。发送新批次前，�
 
 [Redis 实库夹具](../../tests/redis-promotion-run.py) 使用 Redis 7.4.2、Temurin 21 和写入发布包 JDBC 日志的确定性源事务，验收运维提升、副本 fsync 暂缺及恢复、原字节重投、消费者 ACK 和待确认条目恢复，以及使用提升节点原 AOF 卷冷重启。使用 `--replication-tls` 可复现私有 CA 下的加密复制。每个 Redis 节点和发布端独立持有证书。各节点启用 `port 0`、`tls-port 6379`、`tls-auth-clients yes` 和 `tls-replication yes`。Worker 使用 `rediss`、JVM 信任库和客户端密钥库。两个候选主库的证书都覆盖稳定入口名。实测拒绝明文和缺少证书的客户端，并在原副本提升及冷重启后保留 AOF 回执、消费组断点和原待处理项。Sentinel、Redis Cluster、跨物理主机及已确认副本全部丢失另行验收。[Redis TLS 配置](https://redis.io/docs/latest/management/security/encryption/)
 
-Redis 8.0.2 私有 CA 档案在 Temurin 21 验证主机名、限定 ACL 账号和 DB 2。未受信的 CA、证书未覆盖的主机名和错误账号密码均未创建键。AOF 冷重启保留原 Stream ID 和快照，发布器续传到 ACK 2。使用本机 Redis 7.2 及以上和 OpenSSL 执行 `python3 tests/redis-tls-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java-home "$JAVA_HOME" --output target/redis-tls-proof`。 [验收记录](../verification/baseline.json)
+Redis 8.0.2 私有 CA 档案在 Temurin 21 验证主机名、限定 ACL 账号和 DB 2。未受信的 CA、证书未覆盖的主机名和错误账号密码均未创建键。AOF 冷重启保留原 Stream ID 和快照，发布器续传到 ACK 2。使用本机 Redis 7.2 及以上和 OpenSSL 执行 `python3 tests/redis-tls-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java-home "$JAVA_HOME" --output target/redis-tls-proof`。 [验收记录](../verification/baseline.json)
 
 六项实库检查中，第二份 fsync 恢复前发布回执停在序列 1，恢复后用原事务推进到序列 2。11 个流条目对应 10 个事件 ID，重复事件的字节一致。此前四条消费确认继续有效，恢复消费者认领了原有三条待确认记录。提升后的主库重启后，原流条目 ID、消费组位点和空待确认列表均保留。
 
 ```sh
-python3 tests/redis-promotion-run.py --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+python3 tests/redis-promotion-run.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --java-home "$JAVA_HOME" --output target/redis-promotion-proof
 ```
 
@@ -292,6 +387,8 @@ python3 tests/redis-promotion-run.py --artifact sync-app/target/rivomesh-app-0.1
 Pulsar 为全部映射命名空间使用一个 **persistent、非分区专用 Topic**。配置 `url: pulsar://host:6650`、`messaging.adminUrl: http://host:8080`、`cluster` 和 `topic: persistent://tenant/namespace/topic`。tenant/namespace 必须已经存在，且只属于配置的集群；跨地域复制需要单独计划。首个档案使用一个服务入口和原生 Broker 发现，拒绝额外 `endpoints` 和用户名/密码认证；令牌使用 `messaging.token`。TLS 要求同时使用 `pulsar+ssl://` 和 HTTPS 管理入口，并验证主机名。单 Broker 的令牌和 TLS 档案已核验 CA、主机名、认证和重启后的消息历史。另有两 Broker、三 BookKeeper 恢复档案。部署需提供故障后仍可访问的服务和管理入口，并让 Worker 可以访问 Broker 发现返回的地址。
 
 使用私有 CA 时，把 PEM 证书包挂载到 Worker 和执行检查的 Agent。在 `messaging.tlsTrustCertsFilePath` 填写绝对路径，数据连接和 HTTPS 管理连接共用同一 CA。Broker 公布的主机名须在相应证书的 SAN 中。Token 需要当前资源创建策略所用的集群、命名空间和 Topic 权限。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [Pulsar Token 认证](https://pulsar.apache.org/docs/4.0.x/security-token-admin/)
+
+如果部署为数据连接配置了具名监听器，可在 **连接 → Pulsar → 作为同步目标** 填写监听器名称。连接 API 将名称存入 `roles.SINK.listenerName`，任务绑定该修订后使用这个值。清空后重新绑定可恢复默认的地址发现方式。手填连接地址的任务可设置 `messaging.listenerName`。管理 API 地址仍单独填写。 [Pulsar 多监听器配置](https://pulsar.apache.org/docs/4.0.x/concepts-multiple-advertised-listeners/)
 
 ```yaml
 url: pulsar+ssl://pulsar.example:6651
@@ -456,9 +553,19 @@ MySQL 8.4 实库演练验证了 Broker 主节点切换和 Rivomesh Worker 强杀
 
 检查保护保存的确认记录，不等于对任意历史做全量校验，也不代表消费者业务已完成。仍需遵守归属、保留、存储要求，核对消费计数/顺序并归档。不能删除回执或强行降低偏移绕过故障；确认历史丢失时需核验恢复/重建计划。回执及其他元数据的物理空间须在逻辑事件配额外预留。
 
-`target/v3-native-progress-external.log` 已通过 47 项执行，包含实际 MySQL、PostgreSQL、openGauss 日志中的回执保存/比较更新/租约/重开契约，以及 SQL 多目标和 HTTP 控制。`target/ui-native-progress.log` 通过 16 项 DOM 测试。
-
 ## Artemis Core 保留队列配置
+
+### 读取 Artemis CORE 队列
+
+在管理界面中为 ActiveMQ Artemis 连接开启**源端**能力，填写直连 CORE 地址、
+Broker 名称和源端账号。测试连接后，在任务中选择已保存的连接修订，填写队列名称和可选的单条消息大小限制。
+导出任务时会保存角色引用及队列设置。
+
+在 V1 YAML 中设置 `source.type: ACTIVEMQ_ARTEMIS`、`databases: [artemis]`，并给 PostgreSQL 目标设置 `INCREMENTAL_ONLY` 模式。将 `source.artemis.url` 设为 `artemis://host:61616`，在 `source.artemis.queue` 填写预建队列，并通过受保护配置提供 `source.username` 和 `source.password`。将 `artemis` 映射到目标 schema。目标追加写入 `messages` 表，保留来源、队列身份、原生消息 ID 和消息字节。
+
+预建持久、消费后删除、独占的 ANYCAST 队列。最多一个消费者，地址和队列同名。Broker 启用同步持久化和无限重投，关闭过期与自动删除。由单个有序生产者发送普通优先级的持久 CORE Bytes 消息。源检查 Broker 节点和原生队列 ID，先写入同步日志，再提交 Broker 事务确认。如果物理队列变化或消息 ID 倒退，拒绝继续。恢复时保留原 Broker 和日志数据目录。此档案使用专网直连。TLS 和其他高可用部署需单独验收。
+
+原生验收使用 Artemis 2.57.0、CORE 客户端 2.19.1 和 PostgreSQL 17.12，核验 PostgreSQL 离线时的事务确认、原 Broker 和控制器重启后的交付，以及拒绝同名重建队列后原目标数据仍然保留。 [原生测试](../../tests/artemis-ingress-native.py)
 
 `ACTIVEMQ_ARTEMIS` 与 ActiveMQ Classic 是独立产品。填写 `artemis://host:61616`、用户名/密码、逐库映射，以及作为队列前缀的 `messaging.stream`；前缀 1–48 位，首位字母，其余仅字母、数字、下划线、连字符。`messaging.broker` 可选核对 Broker 名称。首批限定单入口、`replicas: 1`，不接受令牌或额外 endpoints。物理队列为 `<前缀>.<64位任务/订阅/代次绑定哈希>`，代次初始化后界面展示实际名称。
 
@@ -498,6 +605,6 @@ Artemis 2.57.0 双 Broker 实测使用一个本地命名卷和固定回环入口
 RIVOMESH_TEST_PREBUILT=1 bash tests/messaging-run.sh
 ```
 
-检查器拒绝变更后的 Java 源码、过期测试/界面资源及无效发布包，同时核验固定 Java 8 兼容 JUnit Console 的校验和。此模式只执行 **1 项链路用例**，不等于完整 Maven 的 54 项执行；默认命令仍构建并运行较完整的测试。失败时在 `target/broker-tests/<project>/` 留存完整 Pulsar 日志和其他 Broker 的有界日志，只清理该测试自己的项目资源。可选 `RIVOMESH_TEST_JAVA_OPTIONS` 向隔离测试与 Worker 提供 JVM 诊断参数，例如 Temurin 21 的 `-Xlog:gc`；它是测试选项，不是生产容量建议。
+检查器核对运行包、已编译输入和固定版本的 JUnit Console 校验和。此选项执行一项链路用例，默认命令会构建并执行更完整的测试。失败时在 `target/broker-tests/<project>/` 留存完整 Pulsar 日志及其他 Broker 的有界日志，清理范围限于该测试项目。可用 `RIVOMESH_TEST_JAVA_OPTIONS` 向 Temurin 21 的隔离测试进程和 Worker 添加 `-Xlog:gc` 等诊断参数。
 
 历史定点验收 `target/messaging-pulsar-gc-diagnostics.log`：实际 Java 8 发布 JAR、256 MiB Worker 堆，**1 项真实链路用例通过、0 失败/跳过**。PostgreSQL 加 Kafka/RabbitMQ/NATS/Redis/Pulsar/RocketMQ/Artemis 完成全量/增量、Worker 强杀和三轮全部消息 Broker 停止/启动；Broker 停止期间 SQL 继续，重试诊断持久保留，自动追平后清除。最后删除已初始化 Artemis 队列，仅该目标暂停，其他订阅继续追平；原生回执跨重启恢复。在繁忙共享宿主机启用 Java 8 GC 诊断时约耗时 590 秒，没有增加堆或截止时间。这是 1 项定点用例，不等于完整 Maven 54 项重新通过，也不是通用容量或恢复时间承诺。

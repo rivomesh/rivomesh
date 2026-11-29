@@ -19,14 +19,20 @@ DBA先创建实例及账号，目标账号需要创建映射schema/表/索引、
 每个MySQL database用 `mappings` 显式映射为达梦schema，可同时分发到PostgreSQL、消息等其他目标。源GTID/ROW/FULL要求见[运行手册](pipeline.md)。密码使用环境变量 `MYSQL_PASSWORD`、`DM_PASSWORD` 或受保护配置。
 
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/dm-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/dm-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
 ```
 
 `check` 返回 `dmStoragePlans`。JSON和超38位小数需要 `dm.acknowledgeTextConversions: true`；向导明确展示此语义变化并要求确认。只含原生类型的高级配置可以保留默认false。确认选项不改变存储布局指纹，不允许把已有目标布局当成另一种类型继续。
 
 Linux、Docker、Helm和原生K8s共用该任务配置；清单不部署达梦数据库。达梦作为日志后端的配置尚未启用，`journal.product: DM`会拒绝；本地日志用于同机恢复，跨机Worker接管使用已支持的PostgreSQL/openGauss/MySQL外部日志。
+
+## 接管已有表后仅同步增量
+
+MySQL 8.4.13 → 达梦 8.1.4.80 的单实例已有表接管使用 **仅增量** 或 `syncMode: INCREMENTAL_ONLY`。使用正常打开的单实例，停用 MPP、DPC 及行级安全。DBA 预建业务表、管理回执和归属表。业务表需要兼容主键和列定义。外键、触发器、额外唯一约束和分区表需要单独规划。
+
+实测任务账号使用 `CREATE SESSION`、`CREATE TABLE` 和 `VTI`，业务和管理 Schema 授权给该账号。预建对象还需明确授权读写，系统目录需单独授权读取 `SYS.DBA_TABLES`、`SYS.DBA_TAB_COLS`、`SYS.DBA_CONSTRAINTS`、`SYS.DBA_INDEXES` 和 `SYS.DBA_TRIGGERS`。预检会查询 `SYS.V$LICENSE`、`SYS.V$INSTANCE` 和 `SYS.V$DM_INI`。Worker 使用原生共享行排他锁核对原快照，读取操作可继续。如果其他事务仍在写入，只暂停该目标的接入并重试。JSON 文本转换沿用对应配置。 [实库夹具](../../tests/dm/dm-existing-baseline-native.py)
 
 ## 类型和索引
 
@@ -59,6 +65,45 @@ Linux、Docker、Helm和原生K8s共用该任务配置；清单不部署达梦�
 - **试用许可到期**：使用厂商合法授权的版本。测试初始化可能显示试用期限；不会修改授权文件或绕过许可检查。
 
 原生测试入口为 `bash tests/dm-pipeline-run.sh`，使用本机合法镜像或 `RIVOMESH_DM_IMAGE` 指定的同布局版本。脚本创建独立项目，仅清理自己的容器和卷，不修改宿主机参数。不同镜像/版本必须重新验证，测试资源配额不是硬件性能标准。
+
+### 核对已有回执及归属表
+
+新任务使用 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。权限受限时，由 DBA 为同步账号预建并授权管理和业务 Schema。已有任务要保留配套的日志、业务表和目标回执，并以原任务配置恢复。发现新旧对象混用或原回执表不完整时，先停写核对实际布局。下节的迁移流程适用于符合条件的旧任务。
+
+等待任务停止和 Worker 租约释放。使用原任务配置和外置达梦 JDBC 驱动执行只读核查。
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview task.yml target-id
+```
+
+工具核对一个业务 Schema、回执对象、归属记录、原日志代次和确认序号，输出已核对状态的摘要。遇到新旧名称混用、名称冲突、共享归属、依赖对象或位点变化会拒绝出具核查结果。
+
+可在原切点生成只读计划，供中断后核查。观察命令按快照回执表、归属表、任务回执表的顺序，识别精确对象和原回执对应的改名阶段。对象替换或回执变化会使计划失效。
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview plan task.yml target-id > plan.json
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview observe task.yml target-id plan.json
+```
+
+达梦 8.1.4.80 实测了 `DDL_AUTO_COMMIT` 的两个值。设为 `1` 时，回滚后改名和之前的 DML 仍保留。设为 `0` 时，回滚撤销最近一次改名，连续两次改名中的第一次和之前的 DML 已提交。该工具提供只读核查，实际迁移需采用可恢复的分阶段流程。 [达梦物理配置](https://eco.dameng.com/document/dm/zh-cn/pm/physical-storage.html) · [达梦事务](https://eco.dameng.com/document/dm/zh-cn/pm/management-affairs.html)
+
+中断夹具在每步改名提交后结束独立 JVM，再启动观察进程读取同一计划。达梦复用原存储重启后仍能识别该阶段。恢复旧名称后，对象身份保持，Worker 从原回执续传。 [重启实库夹具](../../tests/dm/DmTargetLayoutRestartNative.java)
+
+### 单机离线迁移旧回执和归属名称
+
+当前写入档案使用达梦 8.1.4.80 单实例、`DDL_AUTO_COMMIT=1` 和原本机 H2 日志。任务须为单表、单达梦目标的全量加增量，业务和管理 Schema 专用，原切点已追平并可核对非零事务回执和快照。账号须能读原生对象及数据库身份目录，并改名这三个表。保留原 H2 目录、配置和达梦存储，执行期间停止 Worker 和外部写入。未主动释放的 Worker 租约过期后，协调器在锁内重新核对。
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.PipelineMain \
+  prepare-dm-target-layout task.yml target-id --export-plan dm-plan.json
+java -cp "$app:$dm_jdbc" io.github.rivomesh.PipelineMain \
+  apply-dm-target-layout task.yml target-id --plan dm-plan.json \
+  --expect-plan-sha256 "$plan_sha256" --confirm-offline-exclusive-writers
+```
+
+保存第一条命令输出的 `sha256`。应用命令先将 H2 维护状态同步到磁盘，再提高达梦目标回执的写入代次，随后依序改名快照回执、业务归属和任务回执。协调器核对原对象 ID、业务表 ID、快照和切点后登记新布局并释放 H2 维护。中断后使用同一配置、计划和摘要重试，程序从已提交的阶段继续。收到 `DM_TARGET_MIGRATION_APPLIED` 后，用相同任务配置检查并启动，Worker 按已认证的布局从原位点继续。
+
+更换原 H2 日志、业务表对象或达梦数据库，以及丢失中间意图时，切换会被阻止。保持原存储和计划，先核对已提交阶段。原生测试使用 PostgreSQL 17.12 源和达梦 8.1.4.80，验证各阶段进程中断、达梦重启、旧写入拒绝、普通权限任务与新布局续传。 [执行夹具](../../tests/dm/dm-target-layout-execution.py)
 
 ### Java 21 外置达梦驱动实库验收
 

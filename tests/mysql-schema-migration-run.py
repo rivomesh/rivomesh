@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--split-journal', action='store_true',
                         help='Recover one approved DDL across three PostgreSQL databases')
     parser.add_argument('--mysql-version', choices=MYSQL_IMAGES, default='8.4')
+    parser.add_argument('--routed', action='store_true', help='Apply reviewed DDL to renamed and relocated PostgreSQL tables')
     args = parser.parse_args()
     if args.split_journal and args.target_count != 2:
         parser.error('--split-journal requires two PostgreSQL destinations')
@@ -57,7 +58,7 @@ def main():
     report = dict(status='FAIL', artifactSha256=hashlib.sha256(artifact.read_bytes()).hexdigest(), project=project,
                   checks=[], harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   mysqlImage=mysql_image, postgresImage=POSTGRES, runtimeImage=JAVA, targetCount=args.target_count,
-                  splitJournal=args.split_journal)
+                  splitJournal=args.split_journal, routed=args.routed)
 
     def passed(label):
         report['checks'].append(label)
@@ -101,6 +102,18 @@ def main():
             config['targets'].append(dict(config['targets'][0], id='pg-copy', metadataSchema='ddl_meta_copy', uniquePolicy='PRESERVE',
                                           mappings=dict(sales='sales_copy_two')))
         targets = config['targets']
+        if args.routed:
+            for ordinal,target in enumerate(targets,1):
+                target['tableRoutes']=[dict(sourceDatabase='sales',sourceTable='orders',
+                                            targetNamespace='routed_'+str(ordinal),targetTable='history_orders')]
+
+        def destination(target):
+            if args.routed:
+                rule=target['tableRoutes'][0]
+                return rule['targetNamespace'],rule['targetTable']
+            return target['mappings']['sales'],'orders'
+
+        primary_namespace,primary_table=destination(targets[0])
         if args.split_journal:
             for target,service in zip(targets,('pg-target','pg-copy-target')):
                 target['url']=pg_url.replace('://pg:',f'://{service}:')
@@ -128,27 +141,27 @@ def main():
                                       (result.stderr+result.stdout).replace(password,'[REDACTED]')[-1800:]))
 
         def target_rows(query):
-            return tuple(pg(query.format(schema=target['mappings']['sales'], metadata=target['metadataSchema']),
+            return tuple(pg(query.format(schema=destination(target)[0], table=destination(target)[1], metadata=target['metadataSchema']),
                             target['id']+'-target' if args.split_journal else 'pg') for target in targets)
 
         def column(name):
             return target_rows("SELECT count(*) FROM information_schema.columns WHERE table_schema='{schema}'"
-                               " AND table_name='orders' AND column_name='"+name+"'")
+                               " AND table_name='{table}' AND column_name='"+name+"'")
 
         def journal_state():
             return pg("SELECT run_state,error_generation,error_code,coalesce(captured::jsonb#>>'{payload,gtidSet}',''),"
-                      "next_seq-1 FROM ddl_journal.rm3_job").split('|')
+                      "next_seq-1 FROM ddl_journal.rm_job").split('|')
 
         def target_position():
-            return target_rows("SELECT stream_seq,transaction_id,transaction_hash FROM {metadata}.rm3_sink_job")
+            return target_rows("SELECT stream_seq,transaction_id,transaction_hash FROM {metadata}.rm_sink_job")
 
         def same_cut():
             captured = journal_state()[4]
             return all(position.split('|')[0] == captured for position in target_position())
 
         def snapshots():
-            source = pg("SELECT snapshot_id,schema_version,next_part,row_count FROM ddl_journal.rm3_snapshot")
-            materialized = target_rows("SELECT snapshot_id,schema_version,next_part,row_count FROM {metadata}.rm3_sink_table")
+            source = pg("SELECT snapshot_id,schema_version,next_part,row_count FROM ddl_journal.rm_snapshot")
+            materialized = target_rows("SELECT snapshot_id,schema_version,next_part,row_count FROM {metadata}.rm_sink_table")
             return source, materialized
 
         def same_migrated_snapshots(original,version=2):
@@ -177,9 +190,9 @@ def main():
             mysql("CREATE DATABASE sales; CREATE TABLE sales.orders(id INT PRIMARY KEY, note VARCHAR(40));"
                   "INSERT INTO sales.orders VALUES (1,'first')")
             compose('up','-d','runner')
-            eventually(lambda:target_rows("SELECT note FROM {schema}.orders WHERE id=1")==every('first'),'snapshot did not arrive')
+            eventually(lambda:target_rows("SELECT note FROM {schema}.{table} WHERE id=1")==every('first'),'snapshot did not arrive')
             mysql("UPDATE sales.orders SET note='before' WHERE id=1")
-            eventually(lambda:target_rows("SELECT note FROM {schema}.orders WHERE id=1")==every('before')
+            eventually(lambda:target_rows("SELECT note FROM {schema}.{table} WHERE id=1")==every('before')
                        and same_cut(), 'original DML did not drain')
             original_snapshots=snapshots()
             original_target=target_position()
@@ -202,7 +215,7 @@ def main():
             assert review['state']=='REVIEWED' and plan['schemaVersion']==2 and plan['column']=='score'
             assert set(plan['destinations']) == {target['id'] for target in targets}
             assert {value['relation'] for value in plan['destinations'].values()} == {
-                f'"{target["mappings"]["sales"]}"."orders"' for target in targets}
+                f'"{destination(target)[0]}"."{destination(target)[1]}"' for target in targets}
             assert plan['sourceGtid']==mysql("SELECT GTID_SUBTRACT(@@global.gtid_executed,'"+original_gtid+"')")
             assert journal_state()==state and target_position()==original_target and snapshots()==original_snapshots
             passed('Native original Query bytes and exact last GTID produce a read-only, generation-bound plan')
@@ -224,11 +237,11 @@ def main():
                 assert held[0]=='ERROR' and held[2]=='MYSQL_DDL_MIGRATION_PENDING'
                 assert held[1]==generation and held[3:]==state[3:] and column('score')==('1','0')
                 assert target_position()==original_target
-                assert pg('SELECT count(*) FROM ddl_journal.rm3_schema')=='1'
+                assert pg('SELECT count(*) FROM ddl_journal.rm_schema')=='1'
                 failed('resume-pipeline','MYSQL_DDL_MIGRATION_PENDING',generation)
                 passed('Interrupting the second PostgreSQL target preserves the exact MySQL checkpoint and durably fences generic resume')
 
-                intent='ddl_journal.rm3_approved_mysql_ddl_intent'
+                intent='ddl_journal.rm_approved_mysql_ddl_intent'
                 original_hash=pg(f'SELECT payload_hash FROM {intent}')
                 assert len(original_hash)==64
                 pg(f"UPDATE {intent} SET payload_hash=repeat('0',64)")
@@ -248,7 +261,7 @@ def main():
                 assert pg(f'SELECT count(*) FROM {intent}')=='0'
                 cli('resume-pipeline',str(applied['receipt']['resumeGeneration']))
                 compose('up','-d','runner')
-                eventually(lambda:target_rows('SELECT score FROM {schema}.orders')==every('147') and same_cut(),
+                eventually(lambda:target_rows('SELECT score FROM {schema}.{table}')==every('147') and same_cut(),
                            'split DDL recovery did not deliver the post-approval GTID')
                 passed('Digest corruption is refused and a fresh process recovers the original ordered plan after later source writes')
 
@@ -263,23 +276,23 @@ def main():
                 failed('apply-mysql-ddl','MYSQL_DDL_TARGET_EVENT_TRIGGER_PRESENT','--binlog',
                        next_generation,idx['sha256'],blocked_id)
                 assert journal_state()[2]=='MYSQL_DDL_MIGRATION_PENDING'
-                pg(f'DROP INDEX sales_copy."{index}"; CREATE UNIQUE INDEX "{index}" ON sales_copy.orders(note)','pg-target')
+                pg(f'DROP INDEX {primary_namespace}."{index}"; CREATE UNIQUE INDEX "{index}" ON {primary_namespace}.{primary_table}(note)','pg-target')
                 restore_second()
                 failed('apply-mysql-ddl','MYSQL_DDL_TARGET_CUT_CHANGED','--binlog',next_generation,idx['sha256'],blocked_id)
                 assert journal_state()[2]=='MYSQL_DDL_MIGRATION_PENDING'
-                pg(f'DROP INDEX sales_copy."{index}"; CREATE INDEX "{index}" ON sales_copy.orders(note)','pg-target')
+                pg(f'DROP INDEX {primary_namespace}."{index}"; CREATE INDEX "{index}" ON {primary_namespace}.{primary_table}(note)','pg-target')
                 final=json.loads(cli('apply-mysql-ddl','--binlog',next_generation,idx['sha256'],blocked_id).stdout)
                 assert final['state']=='APPLIED'
                 for target in targets:
                     dest=idx['plan']['destinations'][target['id']]['index']
-                    schema=target['mappings']['sales']
+                    schema,table=destination(target)
                     assert pg("SELECT indisunique FROM pg_index WHERE indexrelid=to_regclass('"
                               +schema+"."+dest['targetName']+"')",target['id']+'-target')==('t' if dest['unique'] else 'f')
                 assert same_migrated_snapshots(original_snapshots,version=3)
                 cli('resume-pipeline',str(final['receipt']['resumeGeneration']))
                 compose('up','-d','runner')
                 mysql("UPDATE sales.orders SET note='after split approval' WHERE id=1")
-                eventually(lambda:target_rows('SELECT note FROM {schema}.orders')==every('after split approval')
+                eventually(lambda:target_rows('SELECT note FROM {schema}.{table}')==every('after split approval')
                            and same_cut(),'split index recovery did not deliver native CDC')
                 passed('Split UNIQUE approval verifies the already committed native index shape, rejects a changed index and resumes both policies')
 
@@ -291,7 +304,7 @@ def main():
 
                 def index_identity(target, which):
                     name=rename['plan']['destinations'][target['id']][which]['targetName']
-                    schema=target['mappings']['sales']
+                    schema,table=destination(target)
                     return pg("SELECT c.oid,pg_relation_filenode(c.oid),i.indisunique FROM pg_class c "
                               "JOIN pg_index i ON i.indexrelid=c.oid WHERE c.oid=to_regclass('"+schema+"."+name+"')",
                               target['id']+'-target')
@@ -306,14 +319,14 @@ def main():
                 assert index_identity(targets[0],'renamedIndex')==initial_oids[0]
                 assert index_identity(targets[1],'index')==initial_oids[1]
                 first_projection=rename['plan']['destinations']['pg']['renamedIndex']['targetName']
-                pg(f'ALTER INDEX sales_copy."{first_projection}" RENAME TO fixture_original; '
-                   f'CREATE INDEX "{first_projection}" ON sales_copy.orders(note)','pg-target')
+                pg(f'ALTER INDEX {primary_namespace}."{first_projection}" RENAME TO fixture_original; '
+                   f'CREATE INDEX "{first_projection}" ON {primary_namespace}.{primary_table}(note)','pg-target')
                 restore_second()
                 failed('apply-mysql-ddl','MYSQL_DDL_TARGET_CUT_CHANGED','--binlog',
                        rename_generation,rename['sha256'],rename_id)
                 assert index_identity(targets[1],'index')==initial_oids[1]
-                pg(f'DROP INDEX sales_copy."{first_projection}"; '
-                   f'ALTER INDEX sales_copy.fixture_original RENAME TO "{first_projection}"','pg-target')
+                pg(f'DROP INDEX {primary_namespace}."{first_projection}"; '
+                   f'ALTER INDEX {primary_namespace}.fixture_original RENAME TO "{first_projection}"','pg-target')
                 renamed=json.loads(cli('apply-mysql-ddl','--binlog',rename_generation,rename['sha256'],rename_id).stdout)
                 assert renamed['state']=='APPLIED'
                 assert tuple(index_identity(target,'renamedIndex') for target in targets)==initial_oids
@@ -322,7 +335,7 @@ def main():
                 cli('resume-pipeline',str(renamed['receipt']['resumeGeneration']))
                 compose('up','-d','runner')
                 mysql('UPDATE sales.orders SET score=187 WHERE id=1')
-                eventually(lambda:target_rows('SELECT score FROM {schema}.orders')==every('187') and same_cut(),
+                eventually(lambda:target_rows('SELECT score FROM {schema}.{table}')==every('187') and same_cut(),
                            'split index rename did not resume incremental CDC')
                 passed('Split RENAME INDEX rejects a same-definition substitute and preserves both original index OIDs and snapshots')
 
@@ -336,7 +349,7 @@ def main():
                     found=[]
                     for target in targets:
                         name=rename['plan']['destinations'][target['id']]['renamedIndex']['targetName']
-                        schema=target['mappings']['sales']
+                        schema,table=destination(target)
                         found.append(pg("SELECT to_regclass('"+schema+"."+name+"') IS NOT NULL",target['id']+'-target'))
                     return tuple(found)
 
@@ -350,11 +363,11 @@ def main():
                 assert dropped['state']=='APPLIED' and native_indexes()==('f','f')
                 assert same_migrated_snapshots(original_snapshots,version=5)
                 assert target_rows("SELECT count(*) FROM pg_constraint WHERE contype='p' "
-                                   "AND conrelid=to_regclass('{schema}.orders')")==every('1')
+                                   "AND conrelid=to_regclass('{schema}.{table}')")==every('1')
                 cli('resume-pipeline',str(dropped['receipt']['resumeGeneration']))
                 compose('up','-d','runner')
                 mysql("INSERT INTO sales.orders VALUES(2,'after split approval',99)")
-                eventually(lambda:target_rows("SELECT count(*) FROM {schema}.orders WHERE note='after split approval'")
+                eventually(lambda:target_rows("SELECT count(*) FROM {schema}.{table} WHERE note='after split approval'")
                            ==every('2') and same_cut(),'CDC stopped after removal of the projected UNIQUE')
                 passed('Split DROP INDEX verifies both prior projections, resumes after one removal and carries now-valid duplicates with primary keys')
                 report['status']='PASS'
@@ -362,12 +375,12 @@ def main():
 
             pg("CREATE FUNCTION ddl_journal.force_fixture_rollback() RETURNS trigger LANGUAGE plpgsql AS "
                "$$ BEGIN RAISE EXCEPTION 'fixture migration rollback'; END $$; "
-               "CREATE TRIGGER force_fixture_rollback BEFORE INSERT ON ddl_journal.rm3_schema "
+               "CREATE TRIGGER force_fixture_rollback BEFORE INSERT ON ddl_journal.rm_schema "
                "FOR EACH ROW WHEN (NEW.schema_version=2) EXECUTE FUNCTION ddl_journal.force_fixture_rollback()")
             failed('apply-mysql-ddl','fixture migration rollback','/fixture/original.sql',generation,approved,operation)
             assert journal_state()==state and target_position()==original_target and snapshots()==original_snapshots
-            assert column('score')==every('0') and pg('SELECT count(*) FROM ddl_journal.rm3_schema')=='1'
-            pg('DROP TRIGGER force_fixture_rollback ON ddl_journal.rm3_schema; DROP FUNCTION ddl_journal.force_fixture_rollback()')
+            assert column('score')==every('0') and pg('SELECT count(*) FROM ddl_journal.rm_schema')=='1'
+            pg('DROP TRIGGER force_fixture_rollback ON ddl_journal.rm_schema; DROP FUNCTION ddl_journal.force_fixture_rollback()')
             passed('Failure after PostgreSQL ALTER rolls back the target DDL, source cut, state and request receipt')
 
             applied=json.loads(cli('apply-mysql-ddl','/fixture/original.sql',generation,approved,operation).stdout)
@@ -376,10 +389,10 @@ def main():
             assert applied['state']=='APPLIED' and receipt['plan']==plan and receipt['approvedSha256']==approved
             assert new_state[0]=='PAUSED' and new_state[1]==str(receipt['resumeGeneration'])
             assert new_state[3]==mysql('SELECT @@global.gtid_executed') and new_state[4]==state[4]
-            assert column('score')==every('1') and target_rows('SELECT score IS NULL FROM {schema}.orders WHERE id=1')==every('t')
-            assert target_position()==original_target and pg("SELECT string_agg(schema_version::text, ',' ORDER BY schema_version) FROM ddl_journal.rm3_schema")=='1,2'
+            assert column('score')==every('1') and target_rows('SELECT score IS NULL FROM {schema}.{table} WHERE id=1')==every('t')
+            assert target_position()==original_target and pg("SELECT string_agg(schema_version::text, ',' ORDER BY schema_version) FROM ddl_journal.rm_schema")=='1,2'
             assert same_migrated_snapshots(original_snapshots)
-            assert pg('SELECT count(*) FROM ddl_journal.rm3_approved_mysql_ddl')=='1'
+            assert pg('SELECT count(*) FROM ddl_journal.rm_approved_mysql_ddl')=='1'
             passed('The approved PostgreSQL DDL, two schema versions, native receipt and single MySQL GTID commit together')
 
             replay=json.loads(cli('apply-mysql-ddl','/fixture/original.sql',generation,approved,operation).stdout)
@@ -388,12 +401,12 @@ def main():
             cli('resume-pipeline',str(receipt['resumeGeneration']))
             compose('up','-d','runner')
             mysql("UPDATE sales.orders SET score=9 WHERE id=1; INSERT INTO sales.orders VALUES(2,'after',NULL)")
-            eventually(lambda:target_rows("SELECT id,note,coalesce(score::text,'NULL') FROM {schema}.orders ORDER BY id")
+            eventually(lambda:target_rows("SELECT id,note,coalesce(score::text,'NULL') FROM {schema}.{table} ORDER BY id")
                        ==every('1|before|9\n2|after|NULL'), 'post-migration DML was not applied')
             compose('kill','-s','SIGKILL','runner')
             mysql("UPDATE sales.orders SET score=16 WHERE id=2")
             compose('up','-d','runner')
-            eventually(lambda:target_rows('SELECT score FROM {schema}.orders WHERE id=2')==every('16')
+            eventually(lambda:target_rows('SELECT score FROM {schema}.{table} WHERE id=2')==every('16')
                        and same_cut(), 'versioned CDC did not resume after SIGKILL')
             assert same_migrated_snapshots(original_snapshots)
             passed('Retry returns the original receipt, then post-DDL CDC and Worker restart reuse the original snapshots')
@@ -408,12 +421,12 @@ def main():
                     'dropdb -U postgres ddl_test && createdb -U postgres ddl_test && '
                     'pg_restore --exit-on-error -U postgres -d ddl_test /tmp/rivomesh-ddl-cut.dump')
             assert journal_state()==backup_state and target_position()==backup_receipts
-            assert target_rows('SELECT score FROM {schema}.orders WHERE id=2')==every('16')
+            assert target_rows('SELECT score FROM {schema}.{table} WHERE id=2')==every('16')
             restored=json.loads(cli('apply-mysql-ddl','/fixture/original.sql',generation,approved,operation).stdout)
             assert restored['state']=='REPLAYED' and restored['receipt']==receipt
             assert same_migrated_snapshots(original_snapshots)
             compose('up','-d','runner')
-            eventually(lambda:target_rows('SELECT score FROM {schema}.orders WHERE id=2')==every('27')
+            eventually(lambda:target_rows('SELECT score FROM {schema}.{table} WHERE id=2')==every('27')
                        and same_cut(), 'restored schema state did not resume post-backup CDC')
             passed('Restoring the common PostgreSQL backup preserves the migration receipt and resumes the original cut')
 
@@ -427,11 +440,11 @@ def main():
             wide_applied=json.loads(cli('apply-mysql-ddl','--binlog',second_generation,wide_review['sha256'],
                                         str(uuid.uuid4())).stdout)
             assert wide_applied['state']=='APPLIED' and column('wide_score')==every('1')
-            assert pg("SELECT string_agg(schema_version::text, ',' ORDER BY schema_version) FROM ddl_journal.rm3_schema")=='1,2,3'
+            assert pg("SELECT string_agg(schema_version::text, ',' ORDER BY schema_version) FROM ddl_journal.rm_schema")=='1,2,3'
             cli('resume-pipeline',str(wide_applied['receipt']['resumeGeneration']))
             compose('up','-d','runner')
             mysql('UPDATE sales.orders SET wide_score=9223372036854775000 WHERE id=2')
-            eventually(lambda:target_rows('SELECT wide_score FROM {schema}.orders WHERE id=2')
+            eventually(lambda:target_rows('SELECT wide_score FROM {schema}.{table} WHERE id=2')
                        ==every('9223372036854775000') and same_cut(), 'second schema version did not deliver exact BIGINT')
             assert same_migrated_snapshots(original_snapshots,version=3)
             passed('A second reviewed BIGINT addition retains all three schema versions and delivers an exact 64-bit update')
@@ -446,13 +459,13 @@ def main():
             json_apply=json.loads(cli('apply-mysql-ddl','/fixture/json.sql',json_generation,json_review['sha256'],
                                        str(uuid.uuid4())).stdout)
             assert json_apply['state']=='APPLIED'
-            assert target_rows('SELECT details IS NULL FROM {schema}.orders WHERE id=1')==every('t')
+            assert target_rows('SELECT details IS NULL FROM {schema}.{table} WHERE id=1')==every('t')
             cli('resume-pipeline',str(json_apply['receipt']['resumeGeneration']))
             compose('up','-d','runner')
             mysql("UPDATE sales.orders SET details=JSON_OBJECT('n',CAST(18446744073709551615 AS UNSIGNED),"
                   "'tags',JSON_ARRAY('alpha',NULL)) WHERE id=2")
             eventually(lambda:target_rows("SELECT details->>'n',details->'tags'->>0,details->'tags'->1 "
-                                          "FROM {schema}.orders WHERE id=2")==every('18446744073709551615|alpha|null')
+                                          "FROM {schema}.{table} WHERE id=2")==every('18446744073709551615|alpha|null')
                        and same_cut(), 'new JSONB column did not preserve native JSON values')
             assert same_migrated_snapshots(original_snapshots,version=4)
             passed('A reviewed JSON addition materializes exact JSONB values after advancing the existing snapshots to version four')
@@ -472,7 +485,7 @@ def main():
             index_receipt=json.loads(cli('apply-mysql-ddl','--binlog',index_generation,index_review['sha256'],
                                          str(uuid.uuid4())).stdout)['receipt']
             for target in targets:
-                schema=target['mappings']['sales']
+                schema,table=destination(target)
                 projection=index_projections[target['id']]
                 assert pg("SELECT i.indisunique,pg_get_indexdef(i.indexrelid,1,true) "
                           "FROM pg_index i WHERE i.indexrelid=to_regclass('"+schema+"."+projection['targetName']+"')"
@@ -481,7 +494,7 @@ def main():
             cli('resume-pipeline',str(index_receipt['resumeGeneration']))
             compose('up','-d','runner')
             mysql("UPDATE sales.orders SET note='indexed' WHERE id=2")
-            eventually(lambda:target_rows('SELECT note FROM {schema}.orders WHERE id=2')==every('indexed')
+            eventually(lambda:target_rows('SELECT note FROM {schema}.{table} WHERE id=2')==every('indexed')
                        and same_cut(), 'native index change did not continue CDC')
             passed('Approved UNIQUE addition applies each PostgreSQL index policy and restarts with the original snapshots')
 
@@ -496,16 +509,16 @@ def main():
             decimal_receipt=json.loads(cli('apply-mysql-ddl','--binlog',decimal_generation,decimal_review['sha256'],
                                            str(uuid.uuid4())).stdout)['receipt']
             for target in targets:
-                schema=target['mappings']['sales']
+                schema,table=destination(target)
                 assert pg("SELECT numeric_precision,numeric_scale,is_nullable FROM information_schema.columns "
-                          "WHERE table_schema='"+schema+"' AND table_name='orders' AND column_name='exact_amount'")=='65|30|YES'
-            assert target_rows('SELECT exact_amount IS NULL FROM {schema}.orders WHERE id=1')==every('t')
+                          "WHERE table_schema='"+schema+"' AND table_name='"+table+"' AND column_name='exact_amount'")=='65|30|YES'
+            assert target_rows('SELECT exact_amount IS NULL FROM {schema}.{table} WHERE id=1')==every('t')
             assert same_migrated_snapshots(original_snapshots,version=6)
             cli('resume-pipeline',str(decimal_receipt['resumeGeneration']))
             compose('up','-d','runner')
             exact='-12345678901234567890123456789012345.123456789012345678901234567890'
             mysql(f'UPDATE sales.orders SET exact_amount={exact} WHERE id=2')
-            eventually(lambda:target_rows('SELECT exact_amount FROM {schema}.orders WHERE id=2')==every(exact)
+            eventually(lambda:target_rows('SELECT exact_amount FROM {schema}.{table} WHERE id=2')==every(exact)
                        and same_cut(), 'DECIMAL addition did not preserve the exact native value')
             passed('Reviewed DECIMAL addition preserves precision, scale, existing nulls and exact CDC on the original snapshots')
 
@@ -519,16 +532,16 @@ def main():
             unsigned_receipt=json.loads(cli('apply-mysql-ddl','--binlog',unsigned_generation,unsigned_review['sha256'],
                                             str(uuid.uuid4())).stdout)['receipt']
             for target in targets:
-                schema=target['mappings']['sales']
+                schema,table=destination(target)
                 assert pg("SELECT numeric_precision,numeric_scale,is_nullable FROM information_schema.columns "
-                          "WHERE table_schema='"+schema+"' AND table_name='orders' AND column_name='exact_count'")=='20|0|YES'
-            assert target_rows('SELECT exact_count IS NULL FROM {schema}.orders WHERE id=1')==every('t')
+                          "WHERE table_schema='"+schema+"' AND table_name='"+table+"' AND column_name='exact_count'")=='20|0|YES'
+            assert target_rows('SELECT exact_count IS NULL FROM {schema}.{table} WHERE id=1')==every('t')
             assert same_migrated_snapshots(original_snapshots,version=7)
             cli('resume-pipeline',str(unsigned_receipt['resumeGeneration']))
             compose('up','-d','runner')
             maximum='18446744073709551615'
             mysql(f'UPDATE sales.orders SET exact_count={maximum} WHERE id=2')
-            eventually(lambda:target_rows('SELECT exact_count FROM {schema}.orders WHERE id=2')==every(maximum)
+            eventually(lambda:target_rows('SELECT exact_count FROM {schema}.{table} WHERE id=2')==every(maximum)
                        and same_cut(), 'unsigned addition did not preserve the exact maximum')
             passed('Approved BIGINT UNSIGNED uses exact NUMERIC(20,0) and delivers the UINT64 maximum')
 
@@ -539,7 +552,7 @@ def main():
             assert rename['plan']['index']['renameTo']=='uq_remarks'
 
             def projection_oid(target, key):
-                schema=target['mappings']['sales']
+                schema,table=destination(target)
                 name=rename['plan']['destinations'][target['id']][key]['targetName']
                 return pg(f"SELECT to_regclass('{schema}.{name}')::oid")
 
@@ -553,7 +566,7 @@ def main():
             cli('resume-pipeline',str(renamed['receipt']['resumeGeneration']))
             compose('up','-d','runner')
             mysql("UPDATE sales.orders SET note='retained index' WHERE id=2")
-            eventually(lambda:target_rows('SELECT note FROM {schema}.orders WHERE id=2')==every('retained index')
+            eventually(lambda:target_rows('SELECT note FROM {schema}.{table} WHERE id=2')==every('retained index')
                        and same_cut(),'CDC stopped after approved index rename')
             passed('Approved RENAME KEY preserves both native index OIDs and resumes incremental data')
 
@@ -565,7 +578,7 @@ def main():
             mysql("UPDATE sales.orders SET score=31 WHERE id=1")
             failed('plan-mysql-ddl','MYSQL_DDL_SOURCE_HEAD_CHANGED','/fixture/late.sql',held[1])
             assert journal_state()==held and column('late_score')==every('0')
-            assert target_rows('SELECT score FROM {schema}.orders WHERE id=1')==every('9')
+            assert target_rows('SELECT score FROM {schema}.{table} WHERE id=1')==every('9')
             passed('Additional upstream transactions prevent a stale catalog from authorizing the next DDL')
             report['status']='PASS'
         finally:

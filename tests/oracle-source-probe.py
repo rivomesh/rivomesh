@@ -1012,7 +1012,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
     doris = oracle + '-doris'
     hive = oracle + '-hive'
     env = dict(environment, POSTGRES_PASSWORD=secrets.token_urlsafe(32), RM_ORACLE_TEST_TOKEN=secrets.token_urlsafe(32))
-    if options.ddl_apply_column:
+    if options.ddl_apply_column or options.credential_rotation:
         env['RM_ORACLE_TEST_VIEWER']=secrets.token_urlsafe(32)
     if options.rabbitmq:
         env['RM_RABBIT_PASSWORD'] = secrets.token_urlsafe(32)
@@ -1151,9 +1151,9 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
     relational_targets={}
     if options.gauss_target:
-        relational_targets['openGauss A mode']=(gauss_sql,'ga_copy','ga_meta')
+        relational_targets['openGauss A mode']=(gauss_sql,'ga_copy','ga_meta','rm_sink_')
     if options.gbase8c_target:
-        relational_targets['GBase 8c PG/UTF8']=(gbase_sql,'gb_copy','gb_meta')
+        relational_targets['GBase 8c PG/UTF8']=(gbase_sql,'gb_copy','gb_meta','rm3_sink_')
 
     def mysql_sql(statement, checked=True):
         command = ('MYSQL_PWD="$OB_TENANT_PASSWORD" obclient -h127.0.0.1 -P2881 -uroot@test -NB -e "$1"'
@@ -1242,6 +1242,90 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
     def progress():
         return api('/api/tasks/oracle_native').get('status',{})
 
+    def verify_credential_rotation(snapshots):
+        task_route='/api/tasks/oracle_native'
+
+        def request(method, suffix, payload, token='RM_ORACLE_TEST_TOKEN'):
+            headers={'Authorization':'Bearer '+env[token],'Content-Type':'application/json',
+                     'X-Request-ID':'oracle_'+secrets.token_hex(12)}
+            interaction=urllib.request.Request(base+task_route+suffix, method=method, headers=headers,
+                                               data=json.dumps(payload).encode() if payload is not None else None)
+            try:
+                with opener.open(interaction,timeout=15) as response:
+                    return response.status,json.load(response)
+            except urllib.error.HTTPError as failure:
+                return failure.code,json.load(failure)
+
+        def command(verb, expected='SUCCEEDED'):
+            current=api(task_route)
+            status,_=request('POST','/actions',{'action':verb,'expectedRevision':current['revision']})
+            assert status==202,(verb,status)
+            def completed():
+                operations=api(task_route).get('operations',[])
+                if operations and operations[-1]['action']==verb and operations[-1]['status']!='PENDING':
+                    assert operations[-1]['status']==expected,(verb,operations[-1].get('code'))
+                    return True
+                return False
+            required(completed,'the '+verb+' receipt')
+
+        command('STOP')
+        required(lambda:api(task_route).get('workerState')=='STOPPED','worker stops before credential rotation')
+        checkpoint=progress()['sourcePosition']['payload']
+        receipt_query='SELECT generation,stream_seq FROM copy_meta.rm_sink_job'
+        receipt=target_sql(receipt_query)
+        replacement='RmOracle_'+secrets.token_hex(12)
+        sql(f'ALTER USER C##RIVO_PROBE IDENTIFIED BY "{replacement}" CONTAINER=ALL;')
+        sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+            INSERT INTO rivo_app.rivo_orders VALUES(31,'committed during credential rotation');
+            COMMIT;""")
+        rotate()
+        command('CHECK','FAILED')
+        command('START')
+
+        def credential_failure():
+            task=api(task_route)
+            status=task.get('status',{})
+            return (task.get('workerErrorCode') or status.get('worker_error_code'))=='SOURCE_AUTHENTICATION_FAILED'
+        required(credential_failure,'the Worker reports a structured source login failure')
+        def retained_diagnostic():
+            page=api(task_route+'/diagnostics?limit=20')
+            if any(event.get('code')=='SOURCE_AUTHENTICATION_FAILED' for event in page.get('events',[])):
+                return page
+            return None
+        events=required(retained_diagnostic,'the retained capture diagnostic')
+        assert all(replacement not in json.dumps(event) for event in events['events'])
+        command('STOP')
+        required(lambda:api(task_route).get('workerState')=='STOPPED','worker stops before configuration save')
+        status,_=request('GET','/configuration',None,token='RM_ORACLE_TEST_VIEWER')
+        assert status==403
+        status,document=request('GET','/configuration',None)
+        assert status==200
+        source_config=document['config']['source']['oracle']
+        preserved=source_config['pdb']['password']
+        assert isinstance(preserved,dict) and isinstance(source_config['root']['password'],dict)
+        assert replacement not in json.dumps(document) and env['RIVOMESH_ORACLE_PROBE_PASSWORD'] not in json.dumps(document)
+        source_config['root']['password']=replacement
+        payload={'expectedRevision':document['revision'],'config':document['config']}
+        status,preview=request('POST','/configuration/validate',payload)
+        assert status==200 and not preview['migrationRequired'] and replacement not in json.dumps(preview)
+        status,_=request('PUT','/configuration',payload)
+        assert status==200
+        assert target_sql(receipt_query)==receipt
+        assert progress()['sourcePosition']['payload']==checkpoint
+        command('CHECK')
+        command('START')
+        value_query='SELECT "NOTE" FROM copy_app."RIVO_ORDERS" WHERE "ID"=31'
+        required(lambda:target_sql(value_query,checked=False)=='committed during credential rotation',
+                 'the retained Oracle transaction is delivered after credential rotation')
+        assert target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')==snapshots
+        required(lambda:int(progress().get('capture_scn','0'))>int(checkpoint['scn']),
+                 'the original Oracle SCN advances')
+        generation,sequence=receipt.split('|')
+        later_generation,later_sequence=target_sql(receipt_query).split('|')
+        assert later_generation==generation and int(later_sequence)>int(sequence)
+        assert target_sql('SELECT COUNT(*) FROM copy_app."RIVO_ORDERS" WHERE "ID"=31')=='1'
+        observed('Managed Oracle root credential rotation preserves the PDB credential, original snapshot and SCN history')
+
     def hive_cut(snapshot_count):
         status=progress()
         sub=next((item for item in status.get('subscriptions',[]) if item['id']=='hive'),None)
@@ -1250,7 +1334,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 or sub['safeCoveredSequence']!=status['captured_sequence']):
             return None
         suffix=hashlib.sha256(b'oracle_native:hive').hexdigest()[:48]
-        observed=hive_sql("SELECT id,hash FROM hive_meta.rm3_hive_"+suffix+
+        observed=hive_sql("SELECT id,hash FROM hive_meta.rm_hive_"+suffix+
                           " WHERE kind='RECEIPT' ORDER BY id").splitlines()
         receipts=set(observed)
         assert len(receipts)==len(observed),'Hive receipt was duplicated'
@@ -1335,7 +1419,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                        classic_wire_port,classic_admin_port,*arguments,env=env,checked=False,timeout=30)
 
     def classic_events():
-        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+        generation=target_sql("SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='oracle_native'",
                               checked=False)
         if not re.fullmatch(r'[0-9a-f-]{36}',generation):
             return []
@@ -1368,7 +1452,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                        artemis_port,*arguments,env=env,checked=False,timeout=30)
 
     def artemis_events():
-        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+        generation=target_sql("SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='oracle_native'",
                               checked=False)
         if not re.fullmatch(r'[0-9a-f-]{36}',generation):
             return []
@@ -1385,7 +1469,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                        rocket_nameserver,*arguments,checked=False,timeout=30)
 
     def rocket_events():
-        generation=target_sql("SELECT generation FROM copy_meta.rm3_sink_job WHERE pipeline_id='oracle_native'",
+        generation=target_sql("SELECT generation FROM copy_meta.rm_sink_job WHERE pipeline_id='oracle_native'",
                               checked=False)
         if not re.fullmatch(r'[0-9a-f-]{36}',generation):
             return []
@@ -1925,6 +2009,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                             'metadataSchema':'copy_meta'}],
                 'chunkSize':2,'heartbeatMillis':500,'leaseMillis':5000,'pollIntervalMillis':150,
             }
+            if options.credential_rotation:
+                pipeline['source']['oracle']['pdb']['username']='RIVO_PDB_READER'
             if options.ddl_track_dictionary:
                 dictionary_start=sql('SELECT current_scn FROM v$database;').stdout.strip()
                 assert dictionary_start.isdecimal()
@@ -2102,7 +2188,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                           'dataDirectory':str(folder/'state'),'autoStart':True,
                                           'authToken':'${RM_ORACLE_TEST_TOKEN}','pollMillis':250,
                                           'sessions':{'secureCookie':False},'workerHeapMiB':256}
-            if options.ddl_apply_column:
+            if options.ddl_apply_column or options.credential_rotation:
                 platform_settings['users']=[{'id':'fixture-viewer','role':'VIEWER','token':'${RM_ORACLE_TEST_VIEWER}'}]
             config.write_text(json.dumps(platform_settings))
             try:
@@ -2176,7 +2262,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         AND COLUMN_NAME IN ('CODE','OCTETS','OCURRED') ORDER BY COLUMN_NAME""")
                     assert sorted(shape.splitlines())==['CODE|varchar(20)|utf8mb4_0900_bin',
                                                          'OCTETS|varbinary(16)|','OCURRED|datetime(6)|'],shape
-                    mysql_snapshot_query=("SELECT snapshot_id FROM mysql_meta.rm3_sink_table "
+                    mysql_snapshot_query=("SELECT snapshot_id FROM mysql_meta.rm_sink_table "
                                           "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
                     original_mysql_snapshots=required(
                         lambda: observed_ids if len((observed_ids:=mysql_sql(mysql_snapshot_query)).splitlines())
@@ -2193,19 +2279,19 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     required(lambda:kb_types()==expected_before
                              and kb_binary_keys()==['000AFF80|1','000AFF8020|2'],
                              'Kingbase copies Oracle DATE, exact DECIMAL and both kinds of keys',120)
-                    kb_snapshot_query=("SELECT snapshot_id FROM kb_meta.rm3_sink_table "
+                    kb_snapshot_query=("SELECT snapshot_id FROM kb_meta.rm_sink_table "
                                        "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
                     original_kb_snapshots=required(
                         lambda: observed_ids if len((observed_ids:=kb_sql(kb_snapshot_query)).splitlines())
                         ==len(source_tables) else None,'all Kingbase target snapshots complete',120)
                     observed('Kingbase preserves civil DATE, exact Oracle NUMBER, text keys and RAW primary keys')
                 relational_snapshots={}
-                for name,(query,schema,meta) in relational_targets.items():
+                for name,(query,schema,meta,prefix) in relational_targets.items():
                     required(lambda:relational_values(query,schema,
                             ['41|12345678901234567890123456.123456789012|2024-03-10 02:17:19','4120|2.000000000000|<NULL>'],
                             ['000AFF80|1','000AFF8020|2'],['0100FF','0100FF','<NULL>']),
                             f'{name} copies Oracle DATE, exact NUMBER, text and RAW keys and keyless duplicates',120)
-                    snapshot_query=(f"SELECT snapshot_id FROM {meta}.rm3_sink_table "
+                    snapshot_query=(f"SELECT snapshot_id FROM {meta}.{prefix}table "
                                     "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
                     snapshot_ids=required(
                         lambda: ids if len((ids:=query(snapshot_query)).splitlines())==len(source_tables)
@@ -2230,13 +2316,16 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 if options.hive_target:
                     required(lambda:analytics_values(hive_sql,'hive_app',0),'Oracle rows in the Hive ACID view',240)
                     observed('Hive retains exact Oracle NUMBER, civil DATE, RAW, SQL NULL and keyless duplicates')
-                snapshots=target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                snapshots=target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                 assert len(snapshots.splitlines())==len(source_tables)
                 assert target_sql('SELECT COUNT(*) FROM copy_app."RIVO_KEYLESS"')=='1'
                 checkpoint=progress()['sourcePosition']['payload']
                 assert int(checkpoint['archiveStartScn'])<=int(before)<int(checkpoint['scn']), (before,checkpoint)
                 assert len(checkpoint['pdbIncarnation'].split(':'))==2
                 observed('Oracle Flashback snapshots keyed and keyless tables while retaining the pre-snapshot transaction floor')
+                if options.credential_rotation:
+                    verify_credential_rotation(snapshots)
+                    return
                 if options.managed_image_journal:
                     required(lambda:oracle_image_journal.verify(target_sql,('SEED',),output/'image-snapshot.json'),
                              'Oracle application-managed full-image snapshot',60)
@@ -2341,7 +2430,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                              and kb_binary_keys()==['000AFF8020|2','81FF00|1'],
                              'Kingbase applies archived primary-key changes',90)
                     observed('Kingbase applies both original Oracle text and RAW key changes')
-                for name,(query,schema,_) in relational_targets.items():
+                for name,(query,schema,_,_) in relational_targets.items():
                     required(lambda:relational_values(query,schema,
                             ['4120|2.000000000000|<NULL>','5A|12345678901234567890123456.123456789012|<NULL>'],
                             ['000AFF8020|2','81FF00|1'],['0100FF']),
@@ -2476,7 +2565,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 required(lambda:target_sql(required_sql)=='offline'
                          and target_sql('SELECT COUNT(*) FROM copy_app."RIVO_KEYLESS"')=='0',
                          'Oracle archive catch-up after SIGKILL',75)
-                assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                 observed('Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots')
                 if options.managed_image_journal:
                     required(lambda:oracle_image_journal.verify(target_sql,('SEED','MIDDLE','FINAL','PARTIAL','DELETE','NULLS'),
@@ -2511,7 +2600,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                              f'{mysql_name} consumes the original archived SCN after forced restart',90)
                     assert original_mysql_snapshots==mysql_sql(mysql_snapshot_query)
                     observed(f'{mysql_name} resumes at the original Oracle SCN and keeps each original snapshot')
-                for name,(query,schema,_) in relational_targets.items():
+                for name,(query,schema,_,_) in relational_targets.items():
                     required(lambda:relational_values(query,schema,
                             ['5A|12345678901234567890123456.123456789012|<NULL>'],
                             ['000AFF8020|2','00FF10|3','81FF00|1'],['FFFF00']),
@@ -2546,14 +2635,14 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                                'WHERE "ID"=4')=='restart'
                              and target_sql('SELECT "payload"->>\'value\' FROM copy_app."RIVO_JSON_KEYLESS"')=='8',
                              'Oracle archived JSON restart',60)
-                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                     observed('JSON CDC resumes after SIGKILL with the original Flashback snapshot IDs')
                 if options.date_values:
                     required(lambda:date_rows('RIVO_DATE_ROWS',key=True)==
                              ['1|<NULL>','2|2024-03-10 02:17:19','3|2025-01-01 00:00:00']
                              and date_rows('RIVO_DATE_KEYLESS')==['2024-03-10 02:11:00'],
                              'Oracle DATE archived restart',60)
-                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                     observed('Oracle DATE offline insert and keyless update resume after SIGKILL with original snapshot IDs')
 
                 if options.virtual_columns:
@@ -2564,7 +2653,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                                            '2|<NULL>|6.001|<NULL>|<NULL>|<NULL>',
                                                            '3|11.23|<NULL>|<NULL>|<NULL>|<NULL>']
                     assert virtual_rows(decimal=True)==['-9.90|-3.010|29.79900|-38.730|-6.890','-4.20|1.001|-4.20420|-9.597|-5.201']
-                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id')
+                    assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
                     observed('PostgreSQL resumes integer and decimal virtual NUMBER after the Oracle archived gap with its original snapshot IDs')
 
                 if options.character_pipeline:
@@ -2586,9 +2675,9 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                 'keyless',(SELECT json_agg("VALUE" ORDER BY "VALUE")
                                            FROM {schema}."RIVO_KEYLESS"),
                                 'snapshots',(SELECT json_agg(json_build_array(table_id,snapshot_id,next_part,row_count)
-                                                             ORDER BY table_id) FROM {metadata}.rm3_sink_table),
+                                                             ORDER BY table_id) FROM {metadata}.rm_sink_table),
                                 'checkpoint',(SELECT json_build_array(stream_seq,transaction_id,transaction_hash)
-                                              FROM {metadata}.rm3_sink_job));
+                                              FROM {metadata}.rm_sink_job));
                         """)
                         return json.loads(state)
 
@@ -2691,8 +2780,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     return
 
                 if options.source_restart or listener_switch:
-                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job'
-                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'
+                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm_sink_job'
+                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id'
                     def ready_source_cut():
                         status=progress()
                         receipt=target_sql(receipt_sql)
@@ -2744,8 +2833,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         observed('The Oracle task automatically resumes at the stable listener with the original DBID, incarnation, SCN lineage and snapshots')
 
                 if options.archive_file_loss:
-                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job'
-                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'
+                    receipt_sql='SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm_sink_job'
+                    snapshot_sql='SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id'
 
                     def confirmed_cut():
                         status=progress()
@@ -2804,8 +2893,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 if options.ddl_review:
                     def ddl_cut():
                         return (
-                            target_sql('SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job'),
-                            target_sql('SELECT snapshot_id FROM copy_meta.rm3_sink_table ORDER BY table_id'),
+                            target_sql('SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm_sink_job'),
+                            target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id'),
                             target_sql('SELECT "ID","NOTE" FROM copy_app."RIVO_ORDERS" ORDER BY "ID"'),
                             target_sql("SELECT column_name FROM information_schema.columns WHERE table_schema='copy_app' "
                                        "AND table_name='RIVO_ORDERS' ORDER BY ordinal_position"),
@@ -2815,7 +2904,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         status=progress()
                         scopes=('copy_meta','peer_meta') if options.ddl_apply_column else ('copy_meta',)
                         if status.get('capture_scn') and all(status.get('captured_sequence')==target_sql(
-                                f'SELECT stream_seq FROM {schema}.rm3_sink_job',checked=False) for schema in scopes):
+                                f'SELECT stream_seq FROM {schema}.rm_sink_job',checked=False) for schema in scopes):
                             return status,ddl_cut()
                         return None
 
@@ -2938,12 +3027,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                 RETURN NEW;
                             END
                             $$;
-                            CREATE TRIGGER refuse_definition_fixture BEFORE INSERT ON archive_journal.rm3_schema
+                            CREATE TRIGGER refuse_definition_fixture BEFORE INSERT ON archive_journal.rm_schema
                             FOR EACH ROW EXECUTE FUNCTION archive_journal.refuse_definition_fixture();
                         """)
                         failed=ddl_cli('apply-oracle-column',cut,review['sha256'],request,checked=False)
                         assert failed.returncode and 'ORACLE_COLUMN_TEST_JOURNAL_FAILURE' in failed.stderr,failed.stderr
-                        target_sql('DROP TRIGGER refuse_definition_fixture ON archive_journal.rm3_schema; '
+                        target_sql('DROP TRIGGER refuse_definition_fixture ON archive_journal.rm_schema; '
                                    'DROP FUNCTION archive_journal.refuse_definition_fixture();')
                         assert ddl_cut()==original_cut
                         assert target_sql("SELECT count(*) FROM information_schema.columns "
@@ -2963,7 +3052,7 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                         assert int(plan['closedScn'])>=int(plan['eventScn'])
                         if options.ddl_track_dictionary:
                             assert int(plan['closedScn'])>int(plan['eventScn'])
-                        assert target_sql("SELECT (captured::jsonb)->'payload'->>'scn' FROM archive_journal.rm3_job")==plan['closedScn']
+                        assert target_sql("SELECT (captured::jsonb)->'payload'->>'scn' FROM archive_journal.rm_job")==plan['closedScn']
                         for schema in ('copy_app','peer_app'):
                             assert target_sql(f'SELECT count(*) FROM {schema}."RIVO_ORDERS" WHERE "EXTRA" IS NOT NULL')=='0'
                             assert target_sql(f'SELECT pg_typeof("EXTRA") FROM {schema}."RIVO_ORDERS" WHERE "ID"=1')==target_type
@@ -3189,6 +3278,192 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             execute('docker','stop','--time','30',target)
 
 
+def historical_scn(options, oracle, sql, root_service, pdb_service, environment, observed):
+    import copy
+    redis = oracle + '-redis'
+    thread = None
+    worker = None
+    sql("""GRANT SELECT ON sys.v_$transaction TO C##RIVO_PROBE;
+        GRANT SELECT ON sys.v_$pdb_incarnation TO C##RIVO_PROBE;""")
+
+    def broker(*parts):
+        return execute('docker','exec',redis,'redis-cli',*parts).stdout.strip()
+
+    def events(stream='ORACLE_HISTORICAL'):
+        entries = json.loads(broker('--json','-2','XRANGE',stream,'-','+'))
+        return [json.loads(dict(zip(fields[::2],fields[1::2]))['body']) for _,fields in entries]
+
+    def changes(stream='ORACLE_HISTORICAL'):
+        return [int(record['change']['after'][0]['value']) for record in events(stream) if record['kind']=='ROW']
+
+    def data_commits(stream='ORACLE_HISTORICAL'):
+        return [event['transactionId'] for event in events(stream)
+                if event['kind']=='COMMIT' and not event['transactionId'].endswith(':archive')]
+
+    def decode_cut(token):
+        body = token.split('.')[0]
+        return json.loads(base64.urlsafe_b64decode(body + '='*(-len(body)%4)))
+
+    def encode_cut(cut):
+        body = base64.urlsafe_b64encode(json.dumps(cut,separators=(',', ':')).encode()).decode().rstrip('=')
+        return body + '.' + hashlib.sha256(body.encode()).hexdigest()
+
+    def stop(process):
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=8)
+
+    try:
+        execute('docker','run','-d','--pull=never','--name',redis,'-p','127.0.0.1::6379',
+                '--memory','256m','redis:7.4.2-alpine','redis-server','--appendonly','yes',
+                '--appendfsync','always','--maxmemory-policy','noeviction')
+        redis_port = execute('docker','port',redis,'6379/tcp').stdout.strip().rsplit(':',1)[1]
+        required(lambda: broker('PING')=='PONG','Redis ready for Oracle replay',30)
+        with tempfile.TemporaryDirectory(prefix='rivomesh-oracle-scn-') as temp:
+            root = Path(temp)
+            config = root/'pipeline.json'
+            java = (options.java,'-Xmx256m','-XX:ActiveProcessorCount=2','-cp',
+                    str(options.artifact.resolve())+os.pathsep+str(options.jdbc_driver.resolve()),
+                    'io.github.rivomesh.Main')
+            credential = dict(username='C##RIVO_PROBE',password='${RIVOMESH_ORACLE_PROBE_PASSWORD}')
+            definition = dict(formatVersion=1,pipelineId='oracle_historical',nodeId='oracle-history-test',
+                              databases=['RIVO_APP'],source=dict(type='ORACLE',topology='SINGLE',
+                                  clusterId='oracle-history',database=options.pdb,oracle=dict(
+                                      root=dict(url=root_service,**credential),pdb=dict(url=pdb_service,**credential),
+                                      tables=['RIVO_APP.RIVO_ORDERS'],archivePollMillis=500)),
+                              targets=[dict(id='events',product='REDIS_STREAMS',syncMode='INCREMENTAL_ONLY',
+                                  url=f'redis://127.0.0.1:{redis_port}/0',mappings={'RIVO_APP':'sales'},
+                                  messaging=dict(stream='ORACLE_HISTORICAL'))],
+                              journal=dict(mode='LOCAL',path='journal'),leaseMillis=6000,heartbeatMillis=500)
+
+            def save(document):
+                config.write_text(json.dumps(document))
+                config.chmod(0o600)
+
+            def check(document, expected=None):
+                save(document)
+                result=execute(*java,'check',str(config),env=environment,checked=False)
+                if expected:
+                    assert result.returncode and expected in result.stderr, result.stderr
+                    observed(expected)
+                    return None
+                result.check_returncode()
+                return json.loads(result.stdout)
+
+            def start():
+                with (options.output/'historical-worker.log').open('a') as log:
+                    return subprocess.Popen([*java,'run',str(config)],env=environment,
+                                            stdout=log,stderr=subprocess.STDOUT)
+
+            def rotate():
+                sql('ALTER SYSTEM ARCHIVE LOG CURRENT;')
+
+            def execute_pdb(statement):
+                return sql('ALTER SESSION SET CONTAINER=FREEPDB1;\n'+statement)
+
+            with (options.output/'historical-sqlplus.log').open('wb') as trace:
+                thread = subprocess.Popen(['docker','exec','-i',oracle,'sqlplus','-L','-s','/','as','sysdba'],
+                                          stdin=subprocess.PIPE,stdout=trace,stderr=subprocess.STDOUT,text=True)
+            thread.stdin.write(f"WHENEVER SQLERROR EXIT FAILURE ROLLBACK\nALTER SESSION SET CONTAINER={options.pdb};\n"
+                               "EXEC DBMS_SESSION.SET_IDENTIFIER('RIVO_SCN_SPANNING')\n"
+                               "INSERT INTO rivo_app.rivo_orders VALUES(21,'before cut, after commit');\n")
+            thread.stdin.flush()
+            active = required(lambda: sql("""SELECT t.start_scn FROM v$transaction t
+                   JOIN v$session s ON s.saddr=t.ses_addr WHERE s.client_identifier='RIVO_SCN_SPANNING';""")
+                   .stdout.strip(),'Oracle transaction active across the requested cut',40)
+            prepared = check(definition)['oracleStartCut']
+            token = prepared['preparedCut']
+            parsed = decode_cut(token)
+            position = parsed['position']['payload']
+            assert int(position['archiveStartScn'])<=int(active)<int(prepared['scn']), (position,active)
+            definition['source']['oracle']['startCut']=token
+            check(definition,'ORACLE_HISTORICAL_START_NOT_ARCHIVED')
+            assert not events()
+            thread.stdin.write("INSERT INTO rivo_app.rivo_orders VALUES(22,'after cut, same commit');\nCOMMIT;\nEXIT\n")
+            thread.stdin.close()
+            assert thread.wait(timeout=30)==0
+            thread=None
+            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(31,'after cut');\nCOMMIT;")
+            rotate()
+            assert check(definition)['oracleHistoricalStart']==prepared['scn']
+            bad=copy.deepcopy(definition)
+            bad['source']['oracle']['startCut']=token[:-1]+('0' if token[-1]!='0' else '1')
+            check(bad,'ORACLE_HISTORICAL_CUT_INVALID')
+            bad=copy.deepcopy(definition)
+            identity=copy.deepcopy(parsed)
+            identity['position']['payload']['pdbGuid']='0'*32
+            bad['source']['oracle']['startCut']=encode_cut(identity)
+            check(bad,'ORACLE_SOURCE_AUTHORITY_CHANGED')
+            assert not events()
+            save(definition)
+            worker=start()
+            required(lambda: changes()==[21,22,31] and
+                     len(data_commits())==2,
+                     'Complete historical transactions after a prepared cut',100)
+            row_transactions = [event['transactionId'] for event in events() if event['kind']=='ROW']
+            assert row_transactions[0]==row_transactions[1]!=row_transactions[2], row_transactions
+            observed('Oracle replays both changes in the spanning transaction and excludes its earlier committed baseline')
+            original=[event['id'] for event in events()]
+            stop(worker)
+            worker=None
+            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(41,'retained while worker offline');\nCOMMIT;")
+            rotate()
+            worker=start()
+            required(lambda: changes()==[21,22,31,41] and
+                     len(data_commits())==3,
+                     'Restart from the Oracle historical journal',100)
+            assert [event['id'] for event in events()][:len(original)]==original
+            observed('Oracle worker restart preserves historical delivery and only sends the newly retained transaction')
+            stop(worker)
+            worker=None
+            later = copy.deepcopy(definition)
+            later['pipelineId']='oracle_historical_later'
+            later['journal']['path']='journal-later'
+            later['targets'][0]['messaging']['stream']='ORACLE_LATER'
+            later['source']['oracle']['startScn']=str(int(prepared['scn'])-1)
+            check(later,'ORACLE_HISTORICAL_START_BEFORE_CUT')
+            later['source']['oracle']['startScn']='99999999999999999999'
+            check(later,'ORACLE_HISTORICAL_START_AHEAD')
+            later_scn=sql('SELECT current_scn FROM v$database;').stdout.strip()
+            assert int(later_scn)>int(prepared['scn'])
+            later['source']['oracle']['startScn']=later_scn
+            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(51,'after explicitly selected SCN');\nCOMMIT;")
+            rotate()
+            assert check(later)['oracleHistoricalStart']==later_scn
+            worker=start()
+            required(lambda: changes('ORACLE_LATER')==[51] and
+                     len(data_commits('ORACLE_LATER'))==1,
+                     'The later SCN excludes intervening commits',100)
+            observed('Oracle reuses the prepared archive floor for a later SCN and excludes earlier commits')
+            stop(worker)
+            worker=None
+            archive_floor=int(position['archiveStartScn'])
+            archive=sql(f"""SELECT name FROM v$archived_log WHERE thread#=1
+                AND resetlogs_change#=(SELECT resetlogs_change# FROM v$database)
+                AND status='A' AND deleted='NO' AND first_change#<={archive_floor} AND next_change#>{archive_floor};""")
+            names=archive.stdout.strip().splitlines()
+            assert len(names)==1 and names[0].startswith('/opt/oracle/'), names
+            filename=names[0]
+            saved=filename+'.fixture-removed'
+            execute('docker','exec',oracle,'mv','--',filename,saved)
+            try:
+                check(definition,'ORACLE_ARCHIVE_LOG_GAP')
+                assert changes()==[21,22,31,41]
+            finally:
+                execute('docker','exec',oracle,'mv','--',saved,filename)
+            assert check(definition)['oracleHistoricalStart']==prepared['scn']
+            execute_pdb("ALTER TABLE rivo_app.rivo_orders ADD history_layout NUMBER(5);")
+            check(definition,'ORACLE_HISTORICAL_SCHEMA_CHANGED')
+    finally:
+        stop(worker)
+        stop(thread)
+        execute('docker','rm','-fv',redis,checked=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact', required=True, type=Path)
@@ -3234,6 +3509,8 @@ def main():
     parser.add_argument('--redis', action='store_true' '' .rstrip(), help='Add Redis Streams to the Oracle CDC restart profile')
     parser.add_argument('--raw-evidence', action='store_true', help='Inspect Flashback and archived redo for Oracle RAW')
     parser.add_argument('--pipeline', action='store_true', help='Also verify archive CDC to PostgreSQL after Worker restart')
+    parser.add_argument('--credential-rotation', action='store_true',
+                        help='Rotate only the Oracle root credential through the controller and prove the saved SCN resumes')
     source_fault = parser.add_mutually_exclusive_group()
     source_fault.add_argument('--source-restart', action='store_true',
                               help='Abort and restart the Oracle instance at its original listener and archive position')
@@ -3277,6 +3554,7 @@ def main():
                         help='Compare archived partial rollback, its Flashback outcome and the exact Java probe')
     parser.add_argument('--savepoint-pipeline', action='store_true',
                         help='Verify archived savepoints and SIGKILL restart through two PostgreSQL subscriptions')
+    parser.add_argument('--historical-scn', action='store_true', help='Replay Redis delivery from a prepared Oracle SCN')
     parser.add_argument('--output', required=True, type=Path)
     options = parser.parse_args()
     if options.oracle_sid and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,29}', options.oracle_sid):
@@ -3296,12 +3574,16 @@ def main():
             options.mysql_target, options.oceanbase_target, options.kingbase_target, options.gauss_target,
             options.gbase8c_target, options.dm_target, options.doris_target, options.hive_target))):
         parser.error('--dev-container requires the Oracle-to-PostgreSQL pipeline without extra targets or listener profiles')
+    if options.credential_rotation and (not options.pipeline or not options.logminer or options.dev_container):
+        parser.error('--credential-rotation requires the local --pipeline and --logminer profile')
     if options.source_endpoint_failover and (options.root_service, options.pdb) != ('FREE', 'FREEPDB1'):
         parser.error('the dual-listener fixture requires the Free service names')
     if options.startup_timeout<1:
         parser.error('--startup-timeout must be positive')
     if options.oradata_tmpfs and (options.oradata_root is not None or options.source_restart):
         parser.error('--oradata-tmpfs is for Worker restart tests without an Oracle restart')
+    if options.historical_scn and not options.logminer:
+        parser.error('--historical-scn requires --logminer')
     if options.ddl_dictionary_evidence and not options.logminer:
         parser.error('--ddl-dictionary-evidence requires --logminer')
     if options.ddl_track_dictionary and not options.ddl_apply_column:
@@ -3509,6 +3791,13 @@ def main():
             GRANT SELECT, FLASHBACK ON rivo_app.rivo_orders TO C##RIVO_PROBE;
             GRANT SELECT, FLASHBACK ON rivo_app.rivo_keyless TO C##RIVO_PROBE;
             """)
+        if options.credential_rotation:
+            sql(f"""ALTER SESSION SET CONTAINER=FREEPDB1;
+                CREATE USER RIVO_PDB_READER IDENTIFIED BY "{password}";
+                GRANT CREATE SESSION TO RIVO_PDB_READER;
+                GRANT SELECT ON sys.v_$pdbs TO RIVO_PDB_READER;
+                GRANT SELECT, FLASHBACK ON rivo_app.rivo_orders TO RIVO_PDB_READER;
+                GRANT SELECT, FLASHBACK ON rivo_app.rivo_keyless TO RIVO_PDB_READER;""")
         if options.logminer:
             sql("""GRANT LOGMINING TO C##RIVO_PROBE;
                 GRANT EXECUTE ON sys.dbms_logmnr TO C##RIVO_PROBE;
@@ -3668,6 +3957,8 @@ def main():
                     pipeline_profile(options,name,sql,root_url,pdb_url,environment,observed,(lose,recover))
             else:
                 pipeline_profile(options,name,sql,root_service,pdb_service,environment,observed)
+        if options.historical_scn:
+            historical_scn(options,name,sql,root_service,pdb_service,environment,observed)
         if options.dm_target:
             report['dmVersion']=(options.output/'dm-version.txt').read_text().strip()
         if options.kingbase_target:

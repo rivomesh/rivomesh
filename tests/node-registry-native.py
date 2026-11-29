@@ -23,7 +23,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument('--artifact', type=Path, default=ROOT / 'sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
+parser.add_argument('--artifact', type=Path, default=ROOT / 'runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
 parser.add_argument('--shared-access', action='store_true')
 parser.add_argument('--shared-tasks', action='store_true')
 parser.add_argument('--tls', action='store_true')

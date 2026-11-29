@@ -1,0 +1,12 @@
+# Implementation tasks
+
+[Plan](plan.en.md) · [Acceptance](acceptance.en.md)
+
+- [x] T-PE-01 · Task action state, scope and recovery guidance · P0 · DONE
+- [x] T-PE-02 · Connection-first task creation and changes · P0 · DONE · PE-01
+- [x] T-PE-03 · Connector capabilities and durable protocol boundaries · P0 · DONE
+- [x] T-PE-04 · Independent PostgreSQL module and contract tests · P1 · DONE · PE-03
+- [x] T-PE-05 · JVM metrics and lifecycle for all three roles · P1 · DONE
+- [x] T-PE-06 · Page review, capability guidance and operation discovery · P1 · DONE · PE-02, PE-05
+- [x] T-PE-07 · Runtime directory migration and distribution verification · P1 · DONE · PE-04
+- [x] T-PE-08 · Console acceptance for existing advanced operations · P1 · DONE · PE-02, PE-03

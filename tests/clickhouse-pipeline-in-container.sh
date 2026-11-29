@@ -5,8 +5,8 @@ if [[ -n "${RIVOMESH_TEST_ARTIFACT:-}" || -n "${RIVOMESH_TEST_CLASSES:-}" ]]; th
   test -d "${RIVOMESH_TEST_CLASSES:?Specify the corresponding compiled tests}"
 else
   mvn -B -s build/settings.xml -DskipTests package
-  RIVOMESH_TEST_ARTIFACT=/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar
-  RIVOMESH_TEST_CLASSES=/project/sync-app/target/test-classes
+  RIVOMESH_TEST_ARTIFACT=/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+  RIVOMESH_TEST_CLASSES=/project/runtime/target/test-classes
 fi
 java -Dsync.clickhouse.integration=true \
   -Dsync.test.jar="$RIVOMESH_TEST_ARTIFACT" \
@@ -17,4 +17,4 @@ java -Dsync.clickhouse.integration=true \
   --select-class io.github.rivomesh.cdc.ClickHouseHttpClientTest \
   --select-class io.github.rivomesh.cdc.ClickHouseIndexPlanTest \
   --select-class io.github.rivomesh.cdc.MessageSinkTest \
-  --reports-dir /project/sync-app/target/surefire-reports/clickhouse-pipeline
+  --reports-dir /project/runtime/target/surefire-reports/clickhouse-pipeline

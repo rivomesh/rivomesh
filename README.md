@@ -13,7 +13,7 @@ Rivomesh 提供一致性全量、日志增量和断点续传，支持逐库映�
 ```sh
 mvn -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
 ```
 
 默认管理地址为`http://127.0.0.1:8080`。认证令牌由配置提供；配置生产HTTPS/Cookie/Origin后再开放访问。创建同步任务可用向导或导入[当前多库多目标配置](config/pipeline-v1.yml)。
@@ -21,7 +21,7 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.
 ## 仓库目录
 
 ```text
-sync-app/               同步引擎、CLI、管理 API 和控制台
+runtime/               同步引擎、CLI、管理 API 和控制台
 connectors/jdbc/        隔离的厂商 JDBC 驱动模块
 connectors/transports/  隔离的消息与 Hive 客户端模块
 config/                 任务配置示例
@@ -65,8 +65,8 @@ tools/                  审计导出和留存工具
 仅修改应用层时，可先安装连接器模块，再单独测试应用模块。
 
 ```sh
-mvn -s build/settings.xml -pl '!sync-app' -DskipTests install
-mvn -s build/settings.xml -f sync-app/pom.xml test
+mvn -s build/settings.xml -pl '!runtime' -DskipTests install
+mvn -s build/settings.xml -f runtime/pom.xml test
 ```
 
 连接器源码或依赖变化后重新安装对应模块。实库测试的临时服务由 `tests/` 中的夹具管理。任务 YAML 和控制台向导统一使用 `formatVersion: 1`。[贡献指南](CONTRIBUTING.md)

@@ -247,6 +247,10 @@ Publication requires a data majority. Restore verifies the task fingerprint, jou
 
 For periodic replication, use `ratis-data-follow replica.yml task.yml 30`, where the final argument is the interval in seconds. The publisher retains unconfirmed archives and their request in the private task volume and can resume uploading after a restart. Use `ratis-data-run replica.yml task.yml` for synchronous durability before destination commits. A controller-managed task uses `dataReplicaProfile` in its platform file and `journal.replicateLocalJournal: true` in its V1 task file. Workers read the data group key from a dedicated environment variable.
 
+With task journal replication enabled, the complete task configuration is committed to the Ratis control group in encrypted form. When its owner is offline and the control quorum remains available, an authorized administrator can export an encrypted backup with an independent key through another console entry. Export is bound to the original owner and task revision. Pending commands must settle before export.
+
+When the owner control state and task configuration survive, managed startup restores a missing local H2 journal from the committed task data archive. An existing local journal is used in place. A fixed-owner Worker rejects a data group task already enrolled with a standalone supervisor writer lease.
+
 For automatic recovery after losing both the execution node and volume, run `ratis-data-supervise replica.yml task.yml` on two executors. Both task profiles share the logical task, source, targets and mappings. Give each executor its own `nodeId` and persistent `journal.path`. The data majority elects the writer. A standby restores the last committed archive after taking the lease, then fences target writes with the new journal epoch. Stop any previous regular Worker and periodic publisher for this task first. The automatic profile applies to targets with native transactional receipts. Keep a separate backup of the data-group key, TLS configuration and volumes.
 
 ## Run reliability and capacity qualification
@@ -254,10 +258,12 @@ For automatic recovery after losing both the execution node and volume, run `rat
 Pin the candidate artifact on an isolated Docker host. The harness starts three controllers, MySQL 8.4 and PostgreSQL 17. Each cycle stops one voter, writes 20 transactions and verifies delivery. It then removes quorum, waits for the Worker to stop, writes another batch and checks that the target position stays fixed. After restoring quorum, the fixture checks the original command receipt and delivery of every retained transaction.
 
 ```bash
-python3 tests/ratis-worker-recovery.py --artifact <frozen-jar> --soak-seconds 259200 --soak-report <new-report.jsonl>
+python3 tests/ratis-worker-recovery.py --artifact frozen.jar --soak-seconds 3600 \
+  --soak-report new-report.jsonl --runtime-memory 4g --runtime-processors 2 \
+  --controller-heap 512 --worker-heap 192
 ```
 
-The report records recovery latency, fixed-batch delivery rate and container resource samples per cycle. The final line records elapsed time and control-recovery P95.
+The qualification runs for at least one hour and requires P95 control recovery of 30 seconds or less. Archive each cycle’s recovery time, batch rate and resource samples, plus the elapsed time and tail-latency summary. The operator tests longer runs and independent physical failure domains separately. [Acceptance summary](acceptance.en.md#independent-one-hour-rt-09-qualification)
 
 The capacity sample used an Apple M1 Pro Docker host with 10 CPUs and about 15.6 GiB allocated to its VM. The MySQL 8.4 to PostgreSQL 17 task ran three batches of 50 one-row commits. The measured rate includes source submission through target confirmation.
 
@@ -267,3 +273,45 @@ The capacity sample used an Apple M1 Pro Docker host with 10 CPUs and about 15.6
 | 4 GiB | 4 | 384 / 256 MiB | 15.60 transactions/s | 5.99–25.97 transactions/s |
 
 Reproduce with `tests/ratis-worker-recovery.py --capacity-report <report.json>` and supply `--runtime-memory`, `--runtime-processors`, `--controller-heap`, and `--worker-heap`. These measurements describe one pipeline and single-row transactions on this host. Use the same measurement boundary for large snapshots, concurrent tasks, and independent storage.
+
+## Control task execution across the cluster
+
+Open **Nodes** from any available Ratis console as an administrator. **Pause tasks on this node** withdraws execution authority from managed Workers on the selected node. Other nodes continue their own tasks. You can also pause a single registered task in a node's task list. The command checks the current owner and task revision. A cluster-wide administrator can **Stop all tasks**. The hold also applies to offline nodes when they return. **Release cluster stop** preserves individual node holds and each task's own paused or stopped state.
+
+The operation receipt confirms that Ratis committed the policy. The node status shows whether its Workers are still exiting or have exited. A disconnected node loses execution authority when it learns the new policy or its existing lease expires. A deliberate node pause keeps task ownership in place for resumption on that node. These controls apply to console-managed Workers. Upgrade all existing members to a release that supports this policy before using the cluster execution holds.
+
+## Voting members and fault tolerance
+
+| Ratis voting members | Online votes required to commit | Voting members that can be unavailable |
+| --- | --- | --- |
+| 1 | 1 | 0 |
+| 2 | 2 | 0 |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+
+Without quorum, the cluster refuses control writes and managed execution stops as its leases expire. When quorum returns, the original policy and receipts are available. To keep control of two execution nodes after losing one, deploy two execution members plus one voting-only member. To keep control of three execution nodes after losing two, use three execution members plus two voting-only members. Four or five execution nodes need three or four additional voting-only members respectively to keep quorum with one execution node, provided all additional members remain available. [Raft paper](https://raft.github.io/raft.pdf)
+
+On Linux, Docker, and manual Kubernetes deployments, set the same `cluster.ratis.voterOnlyNodes: [voter-c]` on all members. In Helm set `ratis.voterOnlyOrdinals`. For example, `--set 'ratis.voterOnlyOrdinals={2}'` makes Pod ordinal 2 a voting-only member in a three-member cluster. That member votes, persists the control log, and can serve the console with zero task capacity. Give each voting member independent persistent storage, and spread the required votes across the deployment's failure domains.
+
+## Automatic failover of console-managed tasks
+
+This profile supports MySQL → PostgreSQL snapshots and CDC. Configure all eligible executors in the same Ratis control group with routed task commands and point their `dataReplicaProfile` to the same data group. Candidates need the task's source and destination credentials and network access. A voting-only control member can provide console access and a vote.
+
+Choose a local persistent journal and enable **Automatic task failover** in the task wizard or declare the same options in V1 YAML.
+
+```yaml
+journal:
+  mode: LOCAL
+  replicateLocalJournal: true
+  automaticFailover: true
+```
+
+Automatic takeover becomes available after the first committed archive. When the owner lease expires, the cluster checks the desired state, holds, available capacity, and the replicated journal before committing a candidate placement. The candidate restores the configuration and original position. The data writer lease and destination writer epoch fence delivery. The new owner and shared audit are available from any console. Automatic takeover waits during manual holds, pending task commands, exhausted capacity, or loss of either quorum.
+
+## Acceptance sequence for console-managed automatic failover
+
+1. Enable automatic failover for tasks enrolled with a replicated journal, recoverable configuration, and native writer receipts. Persist encrypted recovery material with the configuration revision, retain key and credential references, and have the candidate verify the fingerprint and dependent services. Fixed-owner tasks resume when their original volume returns.
+2. After the former executor lease expires, use one control-quorum commit to check ownership, desired state, execution policy, and candidate capacity before reserving one candidate. A cluster stop, a deliberate hold on the former node, or a task paused or stopped by its operator prevents automatic transfer. Resume the same durable reservation after candidate failures and retries.
+3. The candidate acquires the task-data quorum writer lease and restores the last committed journal and snapshot. Transfer ownership and start delivery after establishing a new destination writer epoch and fencing the former writer. Persist configuration and recovery results on the candidate before publishing completion. If either quorum disappears, retain progress and suspend writes.
+4. Verify with real databases that one remaining executor plus the required voting-only members can take over, that the former executor and volume can be lost, that a candidate can fail during takeover, and that a returning owner or concurrent administrative hold cannot cause duplicate delivery. Compare native receipts, journal generations, and continuous sequences.

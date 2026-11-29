@@ -1,4 +1,7 @@
 {{- if and .Values.ratis.fixedKafkaRoutes (or (not .Values.ratis.enabled) (not .Values.platform.kafkaPhysicalOwnershipEvidence)) }}{{ fail "ratis.fixedKafkaRoutes requires Ratis and platform.kafkaPhysicalOwnershipEvidence" }}{{ end }}
+{{- range .Values.ratis.voterOnlyOrdinals }}
+{{- if or (not $.Values.ratis.enabled) (ge (int .) (int $.Values.ratis.replicas)) }}{{ fail "ratis.voterOnlyOrdinals requires an existing Ratis replica ordinal" }}{{ end }}
+{{- end }}
 {{- if .Values.ratis.dynamicVoters }}
 {{- if or (not .Values.ratis.enabled) (gt (int .Values.ratis.bootstrapReplicas) (int .Values.ratis.replicas)) }}{{ fail "ratis.dynamicVoters requires Ratis and a valid bootstrapReplicas count" }}{{ end }}
 {{- range $ordinal := until (int .Values.ratis.replicas) }}
@@ -131,6 +134,12 @@ data:
       nodeId: ${RIVOMESH_NODE_ID}
       ratis:
         commandKey: ${RIVOMESH_RATIS_COMMAND_KEY}
+        {{- with .Values.ratis.voterOnlyOrdinals }}
+        voterOnlyNodes:
+          {{- range . }}
+          - {{ printf "%s-%d" $.Release.Name (int .) | quote }}
+          {{- end }}
+        {{- end }}
         {{- if .Values.ratis.fixedKafkaRoutes }}
         fixedKafkaRoutes: true
         {{- end }}

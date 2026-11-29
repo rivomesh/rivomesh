@@ -222,7 +222,7 @@ def main():
             assert version and version.group(1).startswith('21.')
             manifest['runtimeVersion'] = version.group(1)
             wait_for(lambda: status().get('capture_gtid') and exact(), 'TLS snapshot and original binlog position')
-            snapshots = sql('target', 'SELECT snapshot_id FROM tls_meta.rm3_sink_table;')
+            snapshots = sql('target', 'SELECT snapshot_id FROM tls_meta.rm_sink_table;')
             assert snapshots
             require_tls = """
                 SELECT COUNT(*) FROM performance_schema.threads t
@@ -244,7 +244,7 @@ def main():
             sql('source', "INSERT INTO sales.items(id,note,doc) VALUES (2,'offline',JSON_OBJECT('n',2));")
             compose('up', '-d', 'worker')
             wait_for(lambda: exact() and status().get('capture_gtid') != original, 'verified TLS reconnect at saved GTID')
-            assert sql('target', 'SELECT snapshot_id FROM tls_meta.rm3_sink_table;') == snapshots
+            assert sql('target', 'SELECT snapshot_id FROM tls_meta.rm_sink_table;') == snapshots
             wait_for(lambda: sql('source', require_tls+" t.PROCESSLIST_COMMAND LIKE 'Binlog Dump%';") == '1',
                      'new Worker binlog TLS session')
             passed('After SIGKILL the Worker reconnects securely from the original GTID and snapshot')

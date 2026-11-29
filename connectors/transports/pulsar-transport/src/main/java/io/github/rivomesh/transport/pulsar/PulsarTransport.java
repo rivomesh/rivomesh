@@ -16,9 +16,14 @@ import java.util.concurrent.TimeUnit;
 /** Java-only boundary; SDK logging, crypto, protobuf and Jackson annotations are shaded privately. */
 public final class PulsarTransport implements AutoCloseable {
     public static final String OWNER="rivomesh.owner",PROVISION="rivomesh.provision";
+    public static final String OFFLINE_INSTANCE="rivomesh.offline.instance";
     public static final class Settings {
-        public String serviceUrl,adminUrl,cluster,topic,token,tlsTrustCertsFilePath;
+        public String serviceUrl,adminUrl,cluster,topic,token,tlsTrustCertsFilePath,listenerName;
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,replicas=1;
+        public boolean dedicatedTopic;
+        public static boolean validListenerName(String name) {
+            return name != null && name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
+        }
     }
     public static final class Publication {
         public String id,channel,key;
@@ -30,30 +35,42 @@ public final class PulsarTransport implements AutoCloseable {
         Failure(String code,boolean retryable,Throwable cause){super(code,cause);this.code=code;this.retryable=retryable;}
     }
     private final Settings settings;
-    private final String binding,namespace;
+    private final String binding,namespace,topic;
     private final PulsarAdmin admin;
     private final PulsarClient client;
     private Producer<byte[]> producer;
     private boolean verified;
     private String confirmed;
+    private String offlineInstance;
     public PulsarTransport(Settings settings,String binding)throws Exception{
-        this.settings=settings;this.binding=binding;validate(settings);String[] topic=settings.topic.substring("persistent://".length()).split("/");namespace=topic[0]+"/"+topic[1];
+        this.settings=settings;
+        this.binding=binding;
+        validate(settings);
+        topic=settings.dedicatedTopic&&binding!=null?dedicatedTopic(settings.topic,binding):settings.topic;
+        String[] parts=topic.substring("persistent://".length()).split("/");
+        namespace=parts[0]+"/"+parts[1];
         admin=admin(settings.adminUrl,settings);
         try{
-            ClientBuilder builder=PulsarClient.builder().serviceUrl(settings.serviceUrl)
+            client=client(settings);
+        }catch(Exception failure){admin.close();throw classify(failure);}
+    }
+    static PulsarClient client(Settings settings)throws Exception{
+        ClientBuilder builder=PulsarClient.builder().serviceUrl(settings.serviceUrl)
                     .connectionTimeout(settings.connectTimeoutMillis,TimeUnit.MILLISECONDS)
                     .operationTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS)
                     .lookupTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS)
                     .enableTlsHostnameVerification(true).allowTlsInsecureConnection(false)
                     .ioThreads(1).listenerThreads(1).statsInterval(0,TimeUnit.SECONDS)
                     .memoryLimit(16,org.apache.pulsar.client.api.SizeUnit.MEGA_BYTES);
-            if(settings.token!=null&&!settings.token.isEmpty())builder.authentication(AuthenticationFactory.token(settings.token));
-            if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
-            client=builder.build();
-        }catch(Exception failure){admin.close();throw classify(failure);}
+        if(settings.token!=null&&!settings.token.isEmpty())builder.authentication(AuthenticationFactory.token(settings.token));
+        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
+        if(settings.listenerName!=null)builder.listenerName(settings.listenerName);
+        return builder.build();
     }
-    private static void validate(Settings s)throws Failure{
-        if(s==null||s.topic==null||!s.topic.matches("persistent://[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||s.topic.contains("-partition-")||s.cluster==null||!s.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")||s.replicas<1||s.replicas>5||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000)throw new IllegalArgumentException("PULSAR_CONFIG_INVALID");
+    static void validate(Settings s)throws Failure{
+        if(s==null||!configuredTopic(s.topic)||s.cluster==null||!s.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")||s.replicas<1||s.replicas>5||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000)throw new IllegalArgumentException("PULSAR_CONFIG_INVALID");
+        if(s.listenerName!=null&&!validListenerName(s.listenerName))
+            throw new IllegalArgumentException("PULSAR_LISTENER_NAME_INVALID");
         URI service=URI.create(s.serviceUrl),http=URI.create(s.adminUrl);if(!Arrays.asList("pulsar","pulsar+ssl").contains(service.getScheme())||!Arrays.asList("http","https").contains(http.getScheme())||service.getHost()==null||http.getHost()==null||service.getUserInfo()!=null||http.getUserInfo()!=null||service.getQuery()!=null||http.getQuery()!=null||service.getFragment()!=null||http.getFragment()!=null||service.getPath()!=null&&!service.getPath().isEmpty()||http.getPath()!=null&&!http.getPath().isEmpty()&&!http.getPath().equals("/")||service.getScheme().equals("pulsar+ssl")!=http.getScheme().equals("https"))throw new IllegalArgumentException("PULSAR_ENDPOINT_INVALID");
         if(s.tlsTrustCertsFilePath!=null){
             Path ca;
@@ -64,7 +81,7 @@ public final class PulsarTransport implements AutoCloseable {
             if(!Files.isRegularFile(ca)||!Files.isReadable(ca))throw reject("PULSAR_TLS_TRUST_FILE_UNAVAILABLE");
         }
     }
-    private static PulsarAdmin admin(String url,Settings settings)throws Exception{
+    static PulsarAdmin admin(String url,Settings settings)throws Exception{
         try{
         PulsarAdminBuilder builder=PulsarAdmin.builder().serviceHttpUrl(url).connectionTimeout(settings.connectTimeoutMillis,TimeUnit.MILLISECONDS).readTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS).requestTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS).enableTlsHostnameVerification(true).allowTlsInsecureConnection(false);
         if(settings.token!=null&&!settings.token.isEmpty())builder.authentication(AuthenticationFactory.token(settings.token));
@@ -73,6 +90,19 @@ public final class PulsarTransport implements AutoCloseable {
         }catch(Exception failure){throw classify(failure);}
     }
     private static Failure reject(String code){return new Failure(code,false,null);}
+    public static boolean validListenerName(String name){
+        return Settings.validListenerName(name);
+    }
+    public static boolean configuredTopic(String topic){
+        return topic!=null&&topic.matches("persistent://[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                &&!topic.contains("-partition-");
+    }
+    public static String dedicatedTopic(String configuredTopic,String binding){
+        if(!configuredTopic(configuredTopic)||binding==null||!binding.matches("rivomesh:[a-f0-9]{64}"))
+            throw new IllegalArgumentException("PULSAR_DEDICATED_TOPIC_INVALID");
+        int local=configuredTopic.lastIndexOf('/');
+        return configuredTopic.substring(0,local+1)+"_rm_subscription_"+binding.substring("rivomesh:".length());
+    }
     /** Read capabilities only; no producers, topics, subscriptions or policies are created. */
     public static void check(Settings settings)throws Exception{try(PulsarTransport transport=new PulsarTransport(settings,null)){transport.capabilities();}}
     private void capabilities()throws Exception{
@@ -93,40 +123,65 @@ public final class PulsarTransport implements AutoCloseable {
         }catch(Exception failure){throw classify(failure);}
     }
     public void prepare(boolean allowCreate)throws Exception{
+        prepare(allowCreate,false);
+    }
+    public void prepareOfflineStart()throws Exception{
+        prepare(true,true);
+    }
+    private void prepare(boolean allowCreate,boolean offlineStart)throws Exception{
         if(verified)return;if(binding==null)throw new IllegalStateException("PUBLICATION_BINDING_REQUIRED");
+        boolean instanceRequired=offlineStart||settings.dedicatedTopic;
         try{
             capabilities();Map<String,String> properties;
-            try{properties=admin.topics().getProperties(settings.topic);}
+            try{properties=admin.topics().getProperties(topic);}
             catch(PulsarAdminException.NotFoundException absent){
                 if(!allowCreate||confirmed!=null)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");Map<String,String> initial=new HashMap<>();initial.put(OWNER,binding);initial.put(PROVISION,"BUILDING_V1");
-                try{admin.topics().createNonPartitionedTopic(settings.topic,initial);}catch(PulsarAdminException.ConflictException raced){/* Re-read binding; never adopt another publisher's topic. */}
-                properties=admin.topics().getProperties(settings.topic);
+                if(instanceRequired)initial.put(OFFLINE_INSTANCE,UUID.randomUUID().toString());
+                try{admin.topics().createNonPartitionedTopic(topic,initial);}catch(PulsarAdminException.ConflictException raced){/* Re-read binding; never adopt another publisher's topic. */}
+                properties=admin.topics().getProperties(topic);
             }
             if(!binding.equals(properties.get(OWNER)))throw reject(properties.containsKey(OWNER)?"DESTINATION_ALREADY_OWNED":"MESSAGE_DESTINATION_UNOWNED_REQUIRES_PLAN");
-            if(admin.topics().getPartitionedTopicMetadata(settings.topic).partitions!=0)throw reject("PULSAR_SINGLE_TOPIC_REQUIRED");
+            offlineInstance=properties.get(OFFLINE_INSTANCE);
+            if(instanceRequired&&offlineInstance==null)throw reject("PULSAR_OFFLINE_TOPIC_REQUIRES_PLAN");
+            if(offlineInstance!=null)requireOfflineBroker();
+            if(admin.topics().getPartitionedTopicMetadata(topic).partitions!=0)throw reject("PULSAR_SINGLE_TOPIC_REQUIRED");
             TopicPolicies policies=admin.topicPolicies();boolean building="BUILDING_V1".equals(properties.get(PROVISION));
             if(building){
                 if(!allowCreate||confirmed!=null)throw reject("PULSAR_PROVISIONING_INCOMPLETE");
-                policies.setRetention(settings.topic,new RetentionPolicies(-1,-1));policies.setMessageTTL(settings.topic,0);policies.setInactiveTopicPolicies(settings.topic,new InactiveTopicPolicies(InactiveTopicDeleteMode.delete_when_no_subscriptions,0,false));
-                policies.setPersistence(settings.topic,new PersistencePolicies(settings.replicas,settings.replicas,settings.replicas,0));
-                policies.setBacklogQuota(settings.topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.destination_storage);
-                policies.setBacklogQuota(settings.topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.message_age);
+                policies.setRetention(topic,new RetentionPolicies(-1,-1));policies.setMessageTTL(topic,0);policies.setInactiveTopicPolicies(topic,new InactiveTopicPolicies(InactiveTopicDeleteMode.delete_when_no_subscriptions,0,false));
+                policies.setPersistence(topic,new PersistencePolicies(settings.replicas,settings.replicas,settings.replicas,0));
+                policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.destination_storage);
+                policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.message_age);
             }else if(!"READY_V1".equals(properties.get(PROVISION)))throw reject("PULSAR_TOPIC_CONFIGURATION_REQUIRES_PLAN");
             try{verifyPolicies(policies);}catch(Failure policy){if(building)throw new Failure("PULSAR_POLICY_PROPAGATION_PENDING",true,policy);throw policy;}
-            if(building){Map<String,String> complete=new HashMap<>(properties);complete.put(PROVISION,"READY_V1");admin.topics().updateProperties(settings.topic,complete);}
+            if(building){Map<String,String> complete=new HashMap<>(properties);complete.put(PROVISION,"READY_V1");admin.topics().updateProperties(topic,complete);}
+            if(instanceRequired&&allowCreate&&confirmed==null
+                    &&(!(admin.topics().getLastMessageId(topic) instanceof MessageIdAdv last)||last.getEntryId()!=-1))
+                throw reject("PULSAR_OFFLINE_START_REQUIRES_EMPTY_TOPIC");
             verifyConfirmedProgress();
-            producer=client.newProducer(Schema.BYTES).topic(settings.topic).enableBatching(false).enableChunking(false).maxPendingMessages(100).blockIfQueueFull(false).sendTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS).create();verified=true;
+            var builder=client.newProducer(Schema.BYTES).topic(topic).enableBatching(false).enableChunking(false)
+                    .maxPendingMessages(100).blockIfQueueFull(false).sendTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS);
+            if(settings.dedicatedTopic)builder.accessMode(ProducerAccessMode.Exclusive);
+            producer=builder.create();
+            verified=true;
         }catch(Exception failure){throw classify(failure);}
     }
+    private void requireOfflineBroker()throws Exception{
+        if(settings.replicas!=1||!offlineInstance.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                ||admin.brokers().getActiveBrokers(settings.cluster).size()!=1
+                ||!URI.create(settings.serviceUrl).equals(URI.create(admin.lookups().lookupTopic(topic))))
+            throw reject("PULSAR_OFFLINE_DIRECT_BROKER_REQUIRED");
+    }
     private void verifyPolicies(TopicPolicies policies)throws Exception{
-        RetentionPolicies retention=policies.getRetention(settings.topic,true);Integer ttl=policies.getMessageTTL(settings.topic,true);InactiveTopicPolicies inactive=policies.getInactiveTopicPolicies(settings.topic,true);PersistencePolicies persistence=policies.getPersistence(settings.topic,true);
+        RetentionPolicies retention=policies.getRetention(topic,true);Integer ttl=policies.getMessageTTL(topic,true);InactiveTopicPolicies inactive=policies.getInactiveTopicPolicies(topic,true);PersistencePolicies persistence=policies.getPersistence(topic,true);
         if(retention==null||retention.getRetentionTimeInMinutes()!=-1||retention.getRetentionSizeInMB()!=-1||ttl==null||ttl!=0||inactive==null||inactive.isDeleteWhileInactive()||persistence==null||persistence.getBookkeeperAckQuorum()<settings.replicas||persistence.getBookkeeperWriteQuorum()<persistence.getBookkeeperAckQuorum()||persistence.getBookkeeperEnsemble()<persistence.getBookkeeperWriteQuorum())throw reject("PULSAR_TOPIC_CONFIGURATION_REQUIRES_PLAN");
-        Map<BacklogQuota.BacklogQuotaType,BacklogQuota> quotas=policies.getBacklogQuotaMap(settings.topic,true);if(quotas==null||quotas.isEmpty())throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");for(BacklogQuota quota:quotas.values())if(quota.getPolicy()==BacklogQuota.RetentionPolicy.consumer_backlog_eviction)throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");
+        Map<BacklogQuota.BacklogQuotaType,BacklogQuota> quotas=policies.getBacklogQuotaMap(topic,true);if(quotas==null||quotas.isEmpty())throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");for(BacklogQuota quota:quotas.values())if(quota.getPolicy()==BacklogQuota.RetentionPolicy.consumer_backlog_eviction)throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");
     }
     public void publish(List<Publication> messages)throws Exception{
         if(!verified||producer==null)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
         if(messages.isEmpty())return;
         try{
+            if(offlineInstance!=null&&confirmed==null)verifyOriginalTopic();
             verifyConfirmedProgress();
             String progress=null;
             for(Publication message:messages){
@@ -140,7 +195,10 @@ public final class PulsarTransport implements AutoCloseable {
                     throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
                 progress="PULSAR_V1:"+nativeId.getLedgerId()+":"+nativeId.getEntryId()+":"+hash(message.body);
             }
-            if(progress!=null)confirmed=progress;
+            if(progress!=null){
+                if(offlineInstance!=null)readRetained(parseProgress(progress));
+                confirmed=progress;
+            }
         }catch(Exception failure){throw classify(failure);}
     }
     public String identity(){return verified?topicIdentity():null;}
@@ -150,7 +208,8 @@ public final class PulsarTransport implements AutoCloseable {
         confirmed=progress;
     }
     private String topicIdentity(){
-        return "PULSAR_TOPIC_V1:"+settings.cluster+":"+settings.topic+":"+binding;
+        String identity="PULSAR_TOPIC_V1:"+settings.cluster+":"+topic+":"+binding;
+        return offlineInstance==null?identity:identity+":"+offlineInstance;
     }
     private static String hash(byte[] bytes){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
@@ -165,16 +224,18 @@ public final class PulsarTransport implements AutoCloseable {
         return progress.split(":",4);
     }
     private void verifyOriginalTopic()throws Exception{
-        Map<String,String> properties=admin.topics().getProperties(settings.topic);
+        Map<String,String> properties=admin.topics().getProperties(topic);
         if(!binding.equals(properties.get(OWNER))||!"READY_V1".equals(properties.get(PROVISION))
-                ||admin.topics().getPartitionedTopicMetadata(settings.topic).partitions!=0)
+                ||admin.topics().getPartitionedTopicMetadata(topic).partitions!=0)
+            throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
+        if(offlineInstance!=null&&!offlineInstance.equals(properties.get(OFFLINE_INSTANCE)))
             throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
     }
     private Message<byte[]> readRetained(String[] receipt)throws Exception{
         try{
             long ledger=Long.parseLong(receipt[1]),entry=Long.parseLong(receipt[2]);
             verifyOriginalTopic();
-            Message<byte[]> message=admin.topics().getMessageById(settings.topic,ledger,entry);
+            Message<byte[]> message=admin.topics().getMessageById(topic,ledger,entry);
             if(message==null||!(message.getMessageId() instanceof MessageIdAdv nativeId)||!singleEntry(nativeId)
                     ||nativeId.getLedgerId()!=ledger||nativeId.getEntryId()!=entry
                     ||message.getData()==null||!hash(message.getData()).equals(receipt[3]))
@@ -192,6 +253,8 @@ public final class PulsarTransport implements AutoCloseable {
         String[] receipt=parseProgress(progress);
         try{
             capabilities();
+            offlineInstance=admin.topics().getProperties(topic).get(OFFLINE_INSTANCE);
+            if(offlineInstance!=null)requireOfflineBroker();
             verifyPolicies(admin.topicPolicies());
             Message<byte[]> message=readRetained(receipt);
             if(!event.equals(message.getProperty("rivomesh_event_id"))

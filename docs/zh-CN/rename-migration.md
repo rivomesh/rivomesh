@@ -17,7 +17,7 @@ Java 基础包和 Maven groupId 现统一为 `io.github.rivomesh`。启动类、
 | Maven groupId / Java 基础包 | `io.github.rivomesh` |
 | 可执行 artifactId / 入口 | `rivomesh-app` / `io.github.rivomesh.Main` |
 | 重定位驱动 artifactId / JDBC 类 | `rivomesh-gaussdb-driver` / `io.github.rivomesh.gaussdb.jdbc.Driver` |
-| 源码模块目录 | 应用在 `sync-app`，重定位驱动在 `connectors/jdbc/gaussdb-driver`。参见[仓库目录与接口](repository-layout.md)。 |
+| 源码模块目录 | 应用在 `runtime`，重定位驱动在 `connectors/jdbc/gaussdb-driver`。参见[仓库目录与接口](repository-layout.md)。 |
 
 命名是技术更名，不代表已取得域名/商标或被 Apache 接纳；对外发布前另完成相应审查。
 
@@ -26,7 +26,7 @@ Java 基础包和 Maven groupId 现统一为 `io.github.rivomesh`。启动类、
 1. 停止该任务所有旧服务节点；不要让不同驱动包名版本混跑同一任务。
 2. 备份原配置及同一恢复单元中的业务数据/管理状态。保留原 jobId、逻辑 clusterId、源库、目标 URL/schema 和管理 schema，不删除状态表或重新清空业务表。
 3. 如果配置中显式指定目标 driver，将其改为 `io.github.rivomesh.gaussdb.jdbc.Driver`；不指定则使用新默认值。不要把 Gauss 重定位驱动错误地替换成测试用 PostgreSQL 驱动。
-4. 更新服务工作目录、classpath、JAR 路径与监控/日志引用，改用 `sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar`。已有自定义代码引用入口/模型时需要重新编译。
+4. 更新服务工作目录、classpath、JAR 路径与监控/日志引用，改用 `runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar`。已有自定义代码引用入口/模型时需要重新编译。
 5. 使用 check/status 核对连接和已有阶段，再启动 run。已有 PAUSED 保持暂停；修复原因后 resume，不能把更名当作跳过错误的方式。
 
 配置文件内容不因根目录移动自动改变。若脚本使用外部相对路径，按新的工作目录核对。私有 local.yml 不自动改写；只更新仓库中的示例及默认值。

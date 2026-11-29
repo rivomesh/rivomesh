@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Actual MySQL source, PostgreSQL/Doris targets, journal and fat-JAR worker processes. */
 public final class DorisPipelineAcceptance {
-    static final String JAR="/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
+    static final String JAR="/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
     final Path directory=Paths.get(System.getenv("RIVOMESH_DORIS_DIR"));
     final String id="doris_"+UUID.randomUUID().toString().replace("-","").substring(0,20);
     final PipelineConfig config=new PipelineConfig();
@@ -26,7 +26,11 @@ public final class DorisPipelineAcceptance {
     Connection postgres()throws Exception{return JdbcConnections.open("org.postgresql.Driver","jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10","sync_test","Sync@Test123");}
     void pg(String statement)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement()){sql.execute(statement);}}
     long pgCount(String table)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.pg(id+"_pg")+"."+Sql.pg(table))){rows.next();return rows.getLong(1);}}
-    long dorisCount(String table)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){return Long.parseLong(sql.query("SELECT count(*) AS n FROM "+DorisRows.q(id+"_copy")+"."+DorisRows.q(table)).get(0).get("n"));}}
+    String analyticalTable(String source){
+        return "items".equals(source)?DorisRows.q(id+"_history")+"."+DorisRows.q("orders")
+                :DorisRows.q(id+"_copy")+"."+DorisRows.q(source);
+    }
+    long dorisCount(String table)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){return Long.parseLong(sql.query("SELECT count(*) AS n FROM "+analyticalTable(table)).get(0).get("n"));}}
     Journal.Subscription subscription(JdbcJournal journal,String id)throws Exception{return journal.subscriptions().stream().filter(item->item.id.equals(id)).findFirst().get();}
 
     String nativeReceipt(JdbcPublicationStore store)throws Exception{
@@ -39,7 +43,7 @@ public final class DorisPipelineAcceptance {
     String verifyNativeReceipt(String progress)throws Exception{
         String[] receipt=progress.split(":");
         PipelineConfig.Target target=config.targets.get(0);
-        String root=DorisRows.q(target.metadataSchema)+"."+DorisRows.q("rm3_doris_"+Codec.sha256(id+":doris").substring(0,48));
+        String root=DorisRows.q(target.metadataSchema)+"."+DorisRows.q("rm_doris_"+Codec.sha256(id+":doris").substring(0,48));
         try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){
             List<Map<String,String>> rows=sql.query("SELECT hash FROM "+root+" WHERE kind=? AND id=?","RECEIPT",receipt[1]);
             require(rows.size()==1&&receipt[2].equals(rows.get(0).get("hash")),"Exact native Doris receipt is missing or changed");
@@ -61,12 +65,12 @@ public final class DorisPipelineAcceptance {
     void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=5000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target doris=new PipelineConfig.Target();doris.id="doris";doris.product=TargetProduct.DORIS;doris.url="jdbc:mysql://doris:9030/?useSSL=false&connectTimeout=3000&socketTimeout=10000";doris.username="root";doris.password="";doris.metadataSchema=id+"_meta";doris.mappings.put(id,id+"_copy");doris.doris=new PipelineConfig.Doris();doris.doris.loadUrl="http://doris:8040";doris.doris.replicas=1;doris.doris.buckets=1;doris.doris.requestTimeoutMillis=10000;config.targets.add(doris);
+        PipelineConfig.Target doris=new PipelineConfig.Target();doris.id="doris";doris.product=TargetProduct.DORIS;doris.url="jdbc:mysql://doris:9030/?useSSL=false&connectTimeout=3000&socketTimeout=10000";doris.username="root";doris.password="";doris.metadataSchema=id+"_meta";doris.mappings.put(id,id+"_copy");doris.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));doris.doris=new PipelineConfig.Doris();doris.doris.loadUrl="http://doris:8040";doris.doris.replicas=1;doris.doris.buckets=1;doris.doris.requestTimeoutMillis=10000;config.targets.add(doris);
         PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     void verifyTypes()throws Exception{
         PipelineConfig.Target target=config.targets.get(0);try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){
-            Map<String,String> row=sql.query("SELECT CAST(u AS STRING) AS u,CAST(amount AS STRING) AS amount,payload,bytes,calc FROM "+DorisRows.q(id+"_copy")+".items WHERE id=1").get(0);require(row.get("u").equals("18446744073709551615"),"Doris unsigned precision lost");require(row.get("amount").equals("12345678901234567890123456789012345.123456789012345678901234567890"),"Doris decimal precision lost");require(row.get("payload").contains("18446744073709551615"),"Doris JSON precision lost");require(row.get("bytes").equals("AP+A"),"Doris binary encoding changed");require(row.get("calc").equals("14"),"Doris generated value changed");
+            Map<String,String> row=sql.query("SELECT CAST(u AS STRING) AS u,CAST(amount AS STRING) AS amount,payload,bytes,calc FROM "+analyticalTable("items")+" WHERE id=1").get(0);require(row.get("u").equals("18446744073709551615"),"Doris unsigned precision lost");require(row.get("amount").equals("12345678901234567890123456789012345.123456789012345678901234567890"),"Doris decimal precision lost");require(row.get("payload").contains("18446744073709551615"),"Doris JSON precision lost");require(row.get("bytes").equals("AP+A"),"Doris binary encoding changed");require(row.get("calc").equals("14"),"Doris generated value changed");
         }
         try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+Sql.pg(id+"_pg")+".items WHERE id=1")){require(rows.next()&&rows.getString(1).equals("18446744073709551615")&&rows.getString(3).equals("18446744073709551615")&&rows.getString(4).equals("00ff80")&&rows.getLong(5)==14,"PostgreSQL fan-out types changed");}
     }
@@ -112,7 +116,7 @@ public final class DorisPipelineAcceptance {
                 receipts.put("duringSqlSiblingPause",siblingPaused);
                 new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(directory.resolve("receipts.json").toFile(),receipts);
                 System.out.println("DORIS_RECEIPTS_ACCEPTED: exact original and successor receipts remain on the same Doris metadata tablets across target and Worker restart, and SQL sibling replay leaves the last receipt unchanged");
-                PipelineConfig.Target target=config.targets.get(0);try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){sql.execute("DROP VIEW "+DorisRows.q(id+"_copy")+".items");}insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"doris").state));require("DORIS_TABLE_MISSING_REBUILD_REQUIRED".equals(subscription(journal,"doris").errorCode),"Missing view did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&String.valueOf(fences.get("doris")).startsWith("UNCONFIRMED"),"Pause overstated the materialized fence");
+                PipelineConfig.Target target=config.targets.get(0);try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){sql.execute("DROP VIEW "+analyticalTable("items"));}insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"doris").state));require("DORIS_TABLE_MISSING_REBUILD_REQUIRED".equals(subscription(journal,"doris").errorCode),"Missing view did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&String.valueOf(fences.get("doris")).startsWith("UNCONFIRMED"),"Pause overstated the materialized fence");
             }
             System.out.println("DORIS_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+Doris4.1.3, snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, Doris outage with independent SQL progress/catchup, worker SIGKILL resume, SQL error repair/retry while Doris continues, missing-view isolation and honest pause fences");
         }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}

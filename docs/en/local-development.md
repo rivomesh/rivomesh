@@ -8,7 +8,9 @@ Run `deploy/development/refresh.sh` to build from the current workspace and refr
 
 Put external JDBC JARs in `deploy/development/drivers/` and refresh to load them in the controller and its Workers. Qualify new features against this deployed artifact with isolated database fixtures. Record the engine versions, results and deployed JAR checksum. Connect native x86-64 or vendor environments as required while retaining the same RivoMesh artifact. [Refresh script](../../deploy/development/refresh.sh)
 
-For an artifact already built with JDK 21, deploy it directly with `deploy/development/refresh.sh --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar`.
+For an artifact already built with JDK 21, deploy it directly with `deploy/development/refresh.sh --artifact`.
+
+Refresh captures the receipts of existing tasks and checks that they remain readable and monotonic for the same task revision. It also checks that previously running tasks resume. A failed checkpoint check restores the previous image.
 
 ## Start the console from source
 
@@ -17,9 +19,9 @@ Run these commands from the repository root. Maven and the application use Eclip
 ```sh
 java -version
 mvn -version
-mvn -B -s build/settings.xml -pl sync-app -am -DskipTests package
+mvn -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
 
-app="$PWD/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar"
+app="$(python3 build/runtime_artifact.py)"
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 java -Xmx512m -jar "$app" serve config/platform.yml
 ```
@@ -28,7 +30,7 @@ Open http://127.0.0.1:8080 and sign in with the generated token. The console and
 
 When creating a task, select the matching source version and target profile, then enter connections, credentials and database mappings. You can also import the [MySQL multi-database example](../../config/pipeline-v1.yml) and keep the databases and targets available to your local process. Set the environment references that the edited file still uses, such as `MYSQL_PASSWORD`, `POSTGRES_PASSWORD`, `GAUSS_PASSWORD` and `RIVOMESH_NODE_ID`. Run the connection and object check first. Startup then validates write privileges and the target's current state.
 
-In an IDE, import the Maven reactor from the root `pom.xml`. Use `io.github.rivomesh.Main` in the `sync-app` module, the repository root as the working directory, and `serve config/platform.yml` as program arguments. For breakpoints in capture and apply code, run the foreground task below. The console starts each managed task in a separate Worker JVM. Repackage and restart after changing application code or console resources.
+In an IDE, import the Maven reactor from the root `pom.xml`. Use `io.github.rivomesh.Main` in the `runtime` module, the repository root as the working directory, and `serve config/platform.yml` as program arguments. For breakpoints in capture and apply code, run the foreground task below. The console starts each managed task in a separate Worker JVM. Repackage and restart after changing application code or console resources.
 
 ## Run one task in the foreground
 
@@ -71,10 +73,24 @@ For libraries that use JUL, pass `-Djava.util.logging.config.file=...`. The repo
 
 For `PIPELINE_DIAGNOSTIC`, start with the capture phase and error code. For `TARGET_RETRYING` or `TARGET_PAUSED`, use the target ID to correlate the connection, SQLState and vendor error. For `JOURNAL_BACKPRESSURE`, check the journal limit, free disk space and subscription backlog. Use the status command or console to check capture and delivery coordinates. Remove credentials, SQL values and business rows before sharing diagnostics.
 
+## Docker Desktop storage
+
+When a container reports `No space left on device`, check the free space at its data path. The Docker Desktop virtual disk can be full while the host still has free space. The cleanup command below selects RivoMesh build steps and removes reclaimable build cache older than 24 hours.
+
+```sh
+docker exec rivomesh-dev-rivomesh-1 df -h /app/data
+docker system df
+docker buildx du --filter 'description~=rivomesh[.]jar|runtime/target/|build/settings[.]xml'
+docker buildx prune --force --filter 'until=24h' \
+  --filter 'description~=rivomesh[.]jar|runtime/target/|build/settings[.]xml'
+```
+
+After freeing space, allow the existing development service and databases to recover. Retry fixtures that failed during initialization one at a time. Keep their earlier failure reports.
+
 ## Local checks
 
 ```sh
-mvn -B -s build/settings.xml -pl sync-app -am test
+mvn -B -s build/settings.xml -pl :rivomesh-app -am test
 python3 tests/sdd-check.py
 npm --prefix tests/ui ci
 npm --prefix tests/ui test

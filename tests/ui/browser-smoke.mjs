@@ -91,6 +91,16 @@ try{
     await cdp('Input.dispatchKeyEvent',name==='Enter'?{...params,type:'keyDown',text:'\r'}:{...params,type:'rawKeyDown'});
     await cdp('Input.dispatchKeyEvent',{...params,type:'keyUp'});
   }
+  async function clickPointer(selector){
+    const {x,y}=await evaluate(`(()=>{
+      const item=document.querySelector(${JSON.stringify(selector)});
+      item.scrollIntoView({block:'nearest'});
+      const bounds=item.getBoundingClientRect();
+      return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+    })()`);
+    for(const type of ['mousePressed','mouseReleased'])
+      await cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+  }
   async function viewport(width,height){
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   }
@@ -131,8 +141,8 @@ try{
 
   await evaluate('document.querySelector("[data-worker-diagnostics]").focus()');
   await key('Enter',13);
-  await waitFor(()=>evaluate('document.querySelector(".worker-diagnostics[open] section")?.textContent.includes("暂无诊断记录")'),
-                'diagnostic dialog and native empty result');
+  await waitFor(()=>evaluate('document.querySelector(".worker-diagnostics[open] section")?.textContent.includes("任务已创建")'),
+                'diagnostic dialog and the stored creation event');
   const ax=await cdp('Accessibility.getFullAXTree');
   assert(ax.nodes.some(node=>node.role?.value==='dialog'&&node.name?.value==='诊断记录'));
   assert(ax.nodes.some(node=>node.role?.value==='combobox'&&node.name?.value==='查看范围'));
@@ -169,6 +179,9 @@ try{
   await evaluate('[...document.querySelectorAll(".validation-catalog-actions button")].find(button=>button.textContent==="返回最新报告").click()');
   passed('The workbench opens the real stored validation report catalog and returns to recent jobs');
 
+  await evaluate('document.querySelector("#adapters-nav").click()');
+  assert(await evaluate(`[...document.querySelectorAll('#adapter-list article')].find(
+    article=>article.querySelector('strong').textContent==='ORACLE').textContent.includes('单 PDB Flashback')`));
   await evaluate('document.querySelector("#language").click()');
   assert.equal(await evaluate('document.documentElement.lang'),'en');
   await evaluate('document.querySelector("#adapters-nav").click()');
@@ -176,16 +189,50 @@ try{
     const card=id=>Array.from(document.querySelectorAll('#adapter-list article')).find(row=>row.querySelector('strong').textContent===id);
     return card('POSTGRESQL').textContent.includes('Reviewed local transaction')
       && card('KAFKA').textContent.includes('Skip transaction · Unavailable')
-      && card('CLICKHOUSE').textContent.includes('Plan a new baseline manually');
+      && card('CLICKHOUSE').textContent.includes('Plan a new baseline manually')
+      && card('ORACLE').textContent.includes('single-PDB Flashback');
   })()`));
   await evaluate('document.querySelector("#tasks-nav").click()');
-  passed('The packaged console shows reviewed SQL recovery and makes non-SQL skip unavailable');
+  passed('The packaged console translates native capability scope and shows SQL and non-SQL recovery gates');
+  assert(await evaluate(`(async()=>{
+    const response=await fetch('/api/connection-products');
+    if(!response.ok)return false;
+    const products=await response.json(),gauss=products.find(product=>product.id==='GAUSSDB');
+    return gauss?.connectionExplorer==='LOCAL_GAUSSDB' && gauss.connectionExplorerPreview===false &&
+      gauss.connectionCatalogVerification==='DOCUMENTATION_MODEL' &&
+      gauss.connectionExplorerRoles.join(',')==='SINK' &&
+      gauss.connectionCatalogFormats.join(',')==='NATIVE,POSTGRESQL' &&
+      gauss.roles.some(role=>role.role==='SINK'&&role.status==='PLANNED');
+  })()`));
+  passed('The authenticated product API advertises the modeled GaussDB catalog without admitting preview or writes');
   await screenshot('workspace-wide');
   await viewport(390,844);
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
   await screenshot('workspace-narrow');
   passed('English workspace stays within the mobile viewport');
 
+  const connectionHeaders = {Authorization:'Bearer '+auth,'Content-Type':'application/json'};
+  for (const [id, product, endpoint, username, role] of [
+    ['fixture-pg-source','POSTGRESQL','jdbc:postgresql://fixture.invalid:5432/accounts','fixture','SOURCE'],
+    ['fixture-pg-target','POSTGRESQL','jdbc:postgresql://fixture.invalid:5432/warehouse','fixture','SINK'],
+    ['fixture-oracle-cdb','ORACLE','jdbc:oracle:thin:@//fixture.invalid:1521/FREE','C##FIXTURE','SOURCE'],
+    ['fixture-oracle-pdb','ORACLE','jdbc:oracle:thin:@//fixture.invalid:1521/FREEPDB1','FIXTURE','SOURCE']
+  ]) {
+    await accept(await fetch(url+'/api/connections',{method:'POST',headers:{...connectionHeaders,'X-Request-ID':'browser_fixture_'+id},
+      body:JSON.stringify({id,name:id,product,endpoint,username,credential:'fixture-password',roles:{[role]:{}}})}));
+  }
+  assert(await evaluate("!document.querySelector('#metadata-collections-nav,#exchange-nav')"));
+  for (const route of ['/api/v1/metadata-collections','/api/v1/exchange'])
+    assert.equal((await fetch(url+route,{headers:connectionHeaders})).status,404);
+  passed('Metadata collections and data exchange are absent from the packaged UI and API');
+
+  async function chooseSaved(selector,id) {
+    await waitFor(()=>evaluate(`!!document.querySelector(${JSON.stringify(selector+' option[value='+id+']')})`),'saved connection '+id);
+    await evaluate(`(()=>{
+      const field=document.querySelector(${JSON.stringify(selector)});
+      field.value=${JSON.stringify(id)};field.dispatchEvent(new Event('change'));
+    })()`);
+  }
   async function fillSource(type,values){
     await evaluate(`(()=>{
       document.querySelector('#new-task').click();
@@ -197,12 +244,13 @@ try{
   }
   async function finishTask(id){
     await evaluate(`(()=>{
+      document.querySelector('#next-step').click();
       const f=document.querySelector('#create-form').elements;
-      document.querySelector('#next-step').click();
+      f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new Event('change'));
       f.targetSchema.value=${JSON.stringify(id.replaceAll('-','_')+'_copy')};
-      f.targetUsername.value='fixture';
-      document.querySelector('#next-step').click();
     })()`);
+    await chooseSaved('#wizard-target-connection select','fixture-pg-target');
+    await evaluate("document.querySelector('#next-step').click()");
     assert(await evaluate(`(()=>{
       const preview=document.querySelector('#plan-preview').textContent;
       return preview.includes(${JSON.stringify(id)})&&!preview.includes('fixture-private');
@@ -223,33 +271,273 @@ try{
   }
 
   await fillSource('POSTGRESQL',{jobId:'browser-pg',clusterId:'browser-pg-source',pgUrl:'jdbc:postgresql://fixture.invalid/accounts',
-    pgDatabase:'accounts',pgSchemas:'sales',pgUsername:'fixture',pgPassword:'fixture-private-pg',pgPublication:'browser_pub'});
+    pgDatabase:'accounts',pgSchemas:'sales',pgPublication:'browser_pub'});
   assert(await evaluate("!document.querySelector('[name=pgUrl]').disabled&&document.querySelector('[name=sourceHost]').disabled"));
   assert(await evaluate(`['GAUSS','CLICKHOUSE','REDIS_STREAMS'].every(product =>
     document.querySelector('[name=targetType] option[value='+product+']:enabled'))`));
   await viewport(1280,900);
   await screenshot('postgresql-task-wizard');
+  await chooseSaved('#wizard-source-connections select','fixture-pg-source');
   await finishTask('browser-pg');
   passed('PostgreSQL wizard offers relational, analytical and messaging targets and saves a stopped task via the real API');
 
   await viewport(390,844);
   await fillSource('ORACLE',{jobId:'browser-ora',clusterId:'browser-ora-source',oraclePdb:'FREEPDB1',
     oracleRootUrl:'jdbc:oracle:thin:@//fixture.invalid:1521/FREE',oraclePdbUrl:'jdbc:oracle:thin:@//fixture.invalid:1521/FREEPDB1',
-    oracleRootUser:'C##FIXTURE',oraclePdbUser:'FIXTURE',oracleRootPassword:'fixture-private-root',oraclePdbPassword:'fixture-private-pdb',
     oracleTables:'SALES.ORDERS'});
   assert(await evaluate(`(()=>{
     const dialog=document.querySelector('#create-dialog'),bounds=dialog.getBoundingClientRect();
     return dialog.scrollWidth<=dialog.clientWidth&&bounds.left>=0&&bounds.right<=innerWidth&&
       document.querySelector('#next-step').getBoundingClientRect().bottom<=bounds.bottom&&
-      document.querySelector('[name=oracleVersion]').labels[0].textContent.includes('source version')&&
+      !document.querySelector('[name=oracleVersion]')&&
       ['MYSQL','DORIS','KAFKA'].every(product =>
         document.querySelector('[name=targetType] option[value='+product+']:enabled'));
   })()`));
   await screenshot('oracle-task-wizard-narrow');
+  await chooseSaved('#wizard-source-connections > div:first-child select','fixture-oracle-pdb');
+  await chooseSaved('#wizard-source-connections > div:last-child select','fixture-oracle-cdb');
   await finishTask('browser-ora');
-  passed('Oracle wizard fits the mobile viewport and saves separate CDB and PDB credentials through the real API');
+  passed('Oracle wizard fits the mobile viewport and saves separate CDB and PDB connection references through the real API');
 
   await verifyAppearance({cdp,evaluate,key,viewport,screenshot,waitFor,passed});
+
+  await viewport(1280,900);
+  await fillSource('MYSQL',{jobId:'browser-saved',clusterId:'browser-saved-source',sourceDatabase:'demo'});
+  await waitFor(()=>evaluate('!!document.querySelector("#wizard-source-connections [data-wizard-create-connection]")'),
+                'saved connection catalog loads automatically');
+  await viewport(390,844);
+  const sourcePicker = '#step-0 .connection-product-picker';
+  await evaluate(`document.querySelector('${sourcePicker} .connection-product-toggle').click()`);
+  const pickerState = await evaluate(`(()=>{
+    const field=document.querySelector('${sourcePicker}'),toggle=field.querySelector('button'),panel=field.querySelector('[popover]');
+    const logo=toggle.querySelector('img'),name=toggle.querySelector('.connection-product-name');
+    const bounds=panel.getBoundingClientRect(),icon=logo.getBoundingClientRect(),label=name.getBoundingClientRect();
+    const optionIcons=[...panel.querySelectorAll('.connection-product-option')].every(item=>item.querySelector('img'));
+    const footer=document.querySelector('#create-dialog .dialog-footer');
+    return {open:panel.matches(':popover-open'), fits:bounds.left>=0&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight,
+      aligned:icon.right<label.left&&label.height<toggle.getBoundingClientRect().height,
+      optionIcons, footer:footer.getBoundingClientRect().bottom<=innerHeight, selectHidden:field.querySelector('select').hidden};
+  })()`);
+  assert(Object.values(pickerState).every(Boolean),JSON.stringify(pickerState));
+  await screenshot('wizard-source-picker-narrow');
+  await cdp('Input.insertText',{text:'PostgreSQL'});
+  assert(await evaluate(`(()=>{
+    const options=[...document.querySelectorAll('${sourcePicker} .connection-product-option')];
+    return options.length===1 && options[0].dataset.product==='POSTGRESQL' && options[0].querySelector('img').src.includes('postgresql');
+  })()`));
+  await key('ArrowDown',40);
+  await key('Enter',13);
+  assert(await evaluate(`document.querySelector('#create-dialog').open &&
+    document.querySelector('[name=sourceType]').value==='POSTGRESQL' &&
+    document.activeElement.matches('${sourcePicker} .connection-product-toggle')`));
+  await evaluate(`document.querySelector('${sourcePicker} .connection-product-toggle').click()`);
+  await key('Escape',27);
+  assert(await evaluate(`document.querySelector('#create-dialog').open &&
+    document.activeElement.matches('${sourcePicker} .connection-product-toggle') &&
+    document.activeElement.getAttribute('aria-expanded')==='false'`));
+  await evaluate(`(()=>{
+    const source=document.querySelector('[name=sourceType]');
+    source.value='MYSQL';source.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await evaluate(`document.querySelector('${sourcePicker} .connection-product-toggle').click()`);
+  await clickPointer(`${sourcePicker} [data-product="POSTGRESQL"]`);
+  assert.equal(await evaluate("document.querySelector('[name=sourceType]').value"),'POSTGRESQL');
+  await evaluate(`(()=>{
+    const source=document.querySelector('[name=sourceType]');
+    source.value='MYSQL';source.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await viewport(1280,900);
+  passed('The grouped source picker keeps logos and labels separate and supports pointer and keyboard selection on a narrow screen');
+  await evaluate(`(()=>{
+    document.querySelector('#wizard-source-connections [data-wizard-create-connection]').click();
+    const f=document.querySelector('#connection-form').elements;
+    f.connectionId.value='browser-source';f.name.value='Saved source';
+    f.endpoint.value='jdbc:mysql://fixture.invalid:3306';f.username.value='fixture';
+    f.credential.value='fixture-private-source';
+    document.querySelector('#connection-form').requestSubmit();
+  })()`);
+  await waitFor(()=>evaluate(`!document.querySelector('#connection-dialog').open &&
+    document.querySelector('#wizard-source-connections select').value==='browser-source'`),
+    'real connection was saved and selected without leaving the wizard');
+  assert(await evaluate("!document.querySelector('#create-form input[type=password]')"));
+  await evaluate(`(()=>{
+    const scope=document.querySelector('[name=sourceScope]');
+    scope.value='TABLES';scope.dispatchEvent(new Event('change',{bubbles:true}));
+    document.querySelector('#next-step').click();
+  })()`);
+  assert(await evaluate(`document.querySelector('#wizard-source-scope-error').textContent.includes('at least one table')
+    && document.querySelector('#step-1').classList.contains('hidden')`));
+  await evaluate(`(()=>{
+    const scope=document.querySelector('[name=sourceScope]');
+    scope.value='NAMESPACE';scope.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  assert.equal(await evaluate("document.querySelector('#wizard-source-scope-error').textContent"),'');
+  await evaluate(`(()=>{
+    document.querySelector('#next-step').click();
+    const f=document.querySelector('#create-form').elements;
+    f.chunkSize.value='512';
+    f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new Event('change'));
+    f.targetSchema.value='saved_copy';
+    document.querySelector('#wizard-target-connection [data-wizard-create-connection]').click();
+    const editor=document.querySelector('#connection-form'),c=editor.elements;
+    c.connectionId.value='browser-destination';c.name.value='Saved warehouse';
+    c.endpoint.value='jdbc:postgresql://fixture.invalid:5432/warehouse';c.username.value='fixture';
+    c.credential.value='fixture-private-destination';
+    editor.requestSubmit();
+  })()`);
+  await waitFor(()=>evaluate(`!document.querySelector('#connection-dialog').open &&
+    document.querySelector('#wizard-target-connection select').value==='browser-destination'`),'real destination binding selected');
+  await evaluate("document.querySelector('#next-step').click()");
+  assert(await evaluate(`(()=>{
+    const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
+    return plan.connectionBindings.source.id==='browser-source'&&
+      plan.connectionBindings.targets['target-1'].id==='browser-destination'&&
+      plan.chunkSize===512&&!document.querySelector('#wizard-plan-json').open&&
+      document.querySelector('#wizard-plan-summary').textContent.includes('512')&&
+      !JSON.stringify(plan).includes('fixture-private');
+  })()`));
+  await evaluate("document.querySelector('#save-task').click()");
+  await waitFor(()=>evaluate(`!document.querySelector('#create-dialog').open&&
+    document.querySelector('.task-card.selected')?.textContent.includes('browser-saved')`),'saved bindings create a stopped task');
+  passed('Chrome creates role-specific saved connections within the wizard and saves both pinned bindings');
+
+  await evaluate("document.querySelector('#task-connection-revisions').click()");
+  await waitFor(()=>evaluate(`document.querySelector('#configuration-dialog').open &&
+    document.querySelector('#configuration-bindings').open &&
+    document.querySelector('.configuration-revisions')?.textContent.includes('browser-destination')`),
+    'connection revisions open from the saved task');
+  assert(await evaluate(`(()=>{
+    const summary=document.querySelector('#configuration-plan-summary').textContent;
+    return summary.includes('browser-source')&&summary.includes('saved_copy')&&summary.includes('PostgreSQL')&&
+      !summary.includes('fixture-private')&&document.querySelector('.configuration-revisions').textContent.includes('browser-source');
+  })()`));
+  assert(await evaluate(`(()=>{
+    const editor=document.querySelector('#configuration-document'),draft=JSON.parse(editor.value);
+    draft.databases=['unsaved_other_database'];
+    editor.value=JSON.stringify(draft);editor.dispatchEvent(new Event('input'));
+    window.RivomeshEditor.translate();
+    const summary=document.querySelector('#configuration-plan-summary').textContent;
+    return summary.includes('saved_copy')&&!summary.includes('unsaved_other_database');
+  })()`));
+  passed('The saved task shows its configured scope and destination and opens the pinned connection revisions');
+  await key('Escape',27);
+
+  await evaluate("document.querySelector('#task-add-destination').click()");
+  await waitFor(()=>evaluate(`document.querySelector('#configuration-dialog').open&&
+    document.querySelector('#configuration-advanced').open&&
+    !document.querySelector('#configuration-addition-guidance').hidden&&
+    document.querySelector('#configuration-document').value.includes('browser-saved')`),'destination addition scope and configuration loaded');
+  assert(await evaluate(`document.querySelectorAll('.configuration-bound-account').length===2 &&
+    !document.querySelector('#configuration-fields [data-configuration-secret]') &&
+    JSON.parse(document.querySelector('#configuration-document').value).chunkSize===512`));
+  await key('Escape',27);
+  await evaluate("document.querySelector('#task-review-routes').click()");
+  await waitFor(()=>evaluate(`document.querySelector('#configuration-dialog').open&&
+    !document.querySelector('#configuration-route-guidance').hidden&&
+    !document.querySelector('#configuration-route-profile-limits').hidden`),'routing shortcut explains this profile restriction');
+  assert(await evaluate(`fetch(document.querySelector('#configuration-route-manual').href).then(response=>response.ok)`));
+  const downloadPath=join(fixture,'downloads');
+  await mkdir(downloadPath);
+  await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath});
+  assert(await evaluate("!document.querySelector('#configuration-export-references').classList.contains('hidden')"));
+  await evaluate("document.querySelector('#configuration-export-references').click()");
+  const references=await waitFor(()=>readFile(join(downloadPath,'browser-saved-references-v1.yml'),'utf8'),'native reference-only YAML download');
+  assert.match(references,/formatVersion:\s*1/);
+  assert.match(references,/connectionBindings:[\s\S]*browser-source/);
+  assert.doesNotMatch(references,/fixture-private|jdbc:|password:/);
+  passed('The configuration editor downloads pinned connection references without addresses or passwords');
+  await key('Escape',27);
+  await evaluate("document.querySelector('#task-export-yaml').click()");
+  const exported=await waitFor(()=>readFile(join(downloadPath,'browser-saved-v1.yml'),'utf8'),'native V1 task download');
+  assert.match(exported,/formatVersion:\s*1/);
+  assert.doesNotMatch(exported,/fixture-private/);
+  passed('Task details expose destination addition, routing restrictions and credential-redacted V1 YAML download');
+
+  await fillSource('ROCKETMQ',{jobId:'browser-rocket',clusterId:'browser-rocket-source',
+    rocketSourceTopic:'orders',rocketSourceGroup:'browser-orders',rocketSourceStart:'LATEST'});
+  await waitFor(()=>evaluate('!!document.querySelector("#wizard-source-connections [data-wizard-create-connection]")'),
+    'RocketMQ source connection selector');
+  assert(await evaluate(`(()=>{
+    const form=document.querySelector('#create-form'),picker=form.querySelector('#wizard-source-connections select');
+    return !picker.querySelector('[value=__manual]') && !form.checkValidity() &&
+      form.elements.sourceType.closest('.connection-product-picker').querySelector('button img').src.includes('rocketmq');
+  })()`));
+  await evaluate(`(()=>{
+    document.querySelector('#wizard-source-connections [data-wizard-create-connection]').click();
+    const dialog=document.querySelector('#connection-form'),f=dialog.elements;
+    f.connectionId.value='browser-rocket-connection';f.name.value='Saved RocketMQ source';
+    f.endpoint.value='rocketmq://fixture.invalid:9876';
+    dialog.querySelector('[data-connections-i18n=rocketCluster]').nextElementSibling.value='cluster';
+    dialog.querySelector('[data-connections-i18n=rocketBroker]').nextElementSibling.value='broker';
+    dialog.requestSubmit();
+  })()`);
+  await waitFor(()=>evaluate(`!document.querySelector('#connection-dialog').open &&
+    document.querySelector('#wizard-source-connections select').value==='browser-rocket-connection'`),
+    'RocketMQ source profile saved and selected');
+  await evaluate(`(()=>{
+    document.querySelector('#next-step').click();
+    const form=document.querySelector('#create-form'),select=form.querySelector('#wizard-target-connection select');
+    form.elements.targetSchema.value='rocket_copy';
+    select.value='browser-destination';select.dispatchEvent(new Event('change'));
+    document.querySelector('#next-step').click();
+  })()`);
+  assert(await evaluate(`(()=>{
+    const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
+    return plan.source.type==='ROCKETMQ' && plan.source.rocketmq.start==='LATEST' &&
+      plan.targets[0].syncMode==='INCREMENTAL_ONLY' && plan.connectionBindings.source.id==='browser-rocket-connection' &&
+      !JSON.stringify(plan.source).includes('fixture.invalid');
+  })()`));
+  await evaluate("document.querySelector('#save-task').click()");
+  await waitFor(()=>evaluate(`!document.querySelector('#create-dialog').open &&
+    document.querySelector('.task-card.selected')?.textContent.includes('browser-rocket')`),'RocketMQ reference task saved');
+  passed('RocketMQ creates a saved NameServer profile and an incremental pipeline with consumption settings only');
+
+  await evaluate("document.querySelector('#connections-nav').click()");
+  await waitFor(()=>evaluate("!document.querySelector('#connection-create').disabled"),'saved connection form available');
+  await evaluate("document.querySelector('#connection-create').click()");
+  await waitFor(()=>evaluate("document.querySelector('#connection-dialog').open"),'connection creation dialog');
+  await evaluate("document.querySelector('#connection-dialog .connection-product-toggle').click()");
+  await cdp('Input.insertText',{text:'PostgreSQL'});
+  assert(await evaluate(`(()=>{
+    const options=[...document.querySelectorAll('#connection-dialog .connection-product-option')];
+    return options.length===1&&options[0].querySelector('img').src.includes('postgresql')&&
+      document.querySelector('#connection-dialog .connection-product-toggle').getAttribute('aria-expanded')==='true';
+  })()`));
+  await key('Escape',27);
+  assert(await evaluate("document.querySelector('#connection-dialog').open && document.activeElement.matches('.connection-product-toggle')"));
+  await key('Escape',27);
+  passed('Connection product search shows per-option icons and returns keyboard focus');
+  const query = '[data-connection-card="browser-destination"] [data-connection-action="query"]';
+  await waitFor(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(query)}))`),'SQL workspace on a saved connection without a trust file');
+  await evaluate(`document.querySelector(${JSON.stringify(query)}).click()`);
+  await waitFor(()=>evaluate(`!document.querySelector('#query-workspace-view').classList.contains('hidden')
+    && document.querySelector('#sql-connection').value==='browser-destination'
+    && !document.querySelector('#sql-execute').disabled`),'SQL workspace opens without separate setup');
+  assert(await evaluate(`!document.querySelector('dialog[open]') &&
+    !document.querySelector('#query-workspace-view input[type=password]') &&
+    document.querySelector('#query-workspace-nav').getAttribute('aria-current')==='page'`));
+  const sqlLayout = await evaluate(`(()=>{
+    const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select,.sql-workspace-toolbar button')];
+    const labels=[...view.querySelectorAll('[data-sql-i18n]')];
+    const panel=view.querySelector('form'),editor=panel.querySelector('textarea');
+    return {labels:labels.every(label=>label.textContent && label.textContent!==label.dataset.sqlI18n),
+      aligned:controls.every(control=>Math.abs(control.getBoundingClientRect().bottom-controls[0].getBoundingClientRect().bottom)<1),
+      inset:editor.getBoundingClientRect().left-panel.getBoundingClientRect().left>=16};
+  })()`);
+  assert(Object.values(sqlLayout).every(Boolean),JSON.stringify(sqlLayout));
+  const language = await evaluate('document.documentElement.lang');
+  await evaluate('document.querySelector("#language").click()');
+  assert.equal(await evaluate('document.querySelector("#sql-execute").textContent'),language==='en'?'执行 SQL':'Run SQL');
+  await screenshot('sql-layout-wide');
+  await viewport(320,740);
+  assert(await evaluate(`(()=>{
+    const view=document.querySelector('#query-workspace-view'),editor=view.querySelector('textarea');
+    return document.documentElement.scrollWidth<=innerWidth &&
+      editor.getBoundingClientRect().right<=innerWidth;
+  })()`));
+  await screenshot('sql-layout-narrow');
+  await viewport(1280,900);
+  passed('A saved connection opens the full SQL workspace without separate query settings');
 
   await evaluate('document.querySelector("#logout").click()');
   await waitFor(()=>evaluate('document.querySelector("#login-dialog").open'),'signed-out dialog');

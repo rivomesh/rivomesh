@@ -326,9 +326,9 @@ def verify_pipeline(sql, target_sql, progress, rotate, stop, restart, required, 
             SELECT json_build_object(
                 'data',(SELECT json_agg(payload) FROM ({union}) AS character_rows),
                 'snapshots',(SELECT json_agg(json_build_array(table_id,snapshot_id,snapshot_state,next_part,row_count)
-                                            ORDER BY table_id) FROM {metadata}.rm3_sink_table),
+                                            ORDER BY table_id) FROM {metadata}.rm_sink_table),
                 'checkpoint',(SELECT json_build_array(stream_seq,transaction_id,transaction_hash)
-                              FROM {metadata}.rm3_sink_job))
+                              FROM {metadata}.rm_sink_job))
             """,checked=False)
         return json.loads(frame) if frame else None
 

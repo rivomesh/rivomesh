@@ -1,0 +1,224 @@
+{
+  "specId": "RM-SDD-007",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "DW-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接目录 API",
+        "en": "Connection catalog API"
+      },
+      "acceptance": {
+        "zh-CN": "提供版本化的连接详情和对象目录 API。单机及 Ratis 按已保存连接修订、用途和执行节点读取。校验授权、分页和跨节点响应边界。",
+        "en": "Publish a versioned connection and object catalog API. In standalone and Ratis, pin the saved connection revision, role and executor. Verify authorization, pagination and routed responses."
+      },
+      "dependsOn": [],
+      "related": [
+        "CW-04",
+        "PE-03"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "原生对象详情与 PostgreSQL 风格投影",
+        "en": "Native object details and PostgreSQL projection"
+      },
+      "acceptance": {
+        "zh-CN": "以 MySQL、PostgreSQL 为首批实测，输出字段类型、注释、默认值、主外键、索引、约束和视图定义。PG 投影保留原生身份及转换结论。按其他数据库产品登记和验收覆盖。",
+        "en": "Verify native MySQL and PostgreSQL details for types, comments, defaults, keys, indexes, constraints and view definitions. Preserve native identity and conversion findings in the PostgreSQL projection. Track and qualify other database products separately."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "related": [
+        "PE-03",
+        "CW-07"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接专有参数与凭据归属",
+        "en": "Connector parameters and credential ownership"
+      },
+      "acceptance": {
+        "zh-CN": "新建、API 与 YAML 使用连接引用。验证存量改绑、轮换和原回执。登记分用途的 TLS、Oracle SID/服务名、Wallet、Pulsar listenerName 与其他参数实测范围。",
+        "en": "Use saved connection references for the wizard, API and YAML. Verify existing-task rebinding, rotation and retained receipts. Record and qualify TLS, Oracle SID and service name, wallets, Pulsar listenerName and other settings per role."
+      },
+      "dependsOn": [],
+      "related": [
+        "PE-02",
+        "CW-05"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-04",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接与新建表单优化",
+        "en": "Connection and creation form improvements"
+      },
+      "acceptance": {
+        "zh-CN": "对象浏览和建任务共用连接目录。产品选择带图标和搜索，字段状态、权限错误与预检可读。覆盖窄屏、键盘、深浅色及双语。",
+        "en": "Use the same catalog to browse objects and build tasks. Provide searchable product choices with icons and clear field, permission and preflight states. Verify keyboard, narrow layout, themes and both languages."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "related": [
+        "PE-06"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "SQL 查询与受控写入",
+        "en": "SQL workspace and governed writes"
+      },
+      "acceptance": {
+        "zh-CN": "先验证 PostgreSQL、MySQL 的只读执行、取消、结果限制、导出及审计。扩展已登记方言，并对 DML、DDL 分别验收审批和实际事务边界。",
+        "en": "First verify PostgreSQL and MySQL read-only execution, cancellation, result bounds, export and audit. Extend documented dialects and verify approval and transaction boundaries separately for DML and DDL."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "related": [
+        "PE-06"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "已有业务表结构策略",
+        "en": "Existing business table policy"
+      },
+      "acceptance": {
+        "zh-CN": "目标独立选择数据同步方式和业务 DDL 策略。实测保留已有表结构、缺表或不兼容时拒绝、管理回执及原位点恢复。",
+        "en": "Choose data mode and business DDL policy independently per target. Verify unchanged existing DDL, rejection of missing or incompatible tables, receipt management and original-position recovery."
+      },
+      "dependsOn": [],
+      "related": [
+        "UX-11"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-07",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Kafka 消息源、转发与落库",
+        "en": "Kafka ingestion, forwarding and database storage"
+      },
+      "acceptance": {
+        "zh-CN": "用原生 Kafka 验证按分区位点持久化、延迟确认、重投递和故障接管。Kafka 到 Kafka 保留键与载荷，Kafka 到 PostgreSQL 验证原始追加、去重和原位点。",
+        "en": "Verify durable per-partition positions, deferred acknowledgement, redelivery and takeover with native Kafka. Preserve keys and payload in Kafka-to-Kafka forwarding. Verify raw append, deduplication and original-position recovery in Kafka-to-PostgreSQL."
+      },
+      "dependsOn": [],
+      "related": [
+        "PE-03",
+        "LG-04"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-08",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "多产品消息消费档案",
+        "en": "Additional broker consumption profiles"
+      },
+      "acceptance": {
+        "zh-CN": "分别验证 Pulsar、RabbitMQ 队列和 Stream、RocketMQ、Redis Streams、JetStream、ActiveMQ Classic 与 Artemis 的持久订阅、起点、确认、并行和重放范围。",
+        "en": "Qualify durable subscriptions, starting positions, acknowledgement, concurrency and replay for Pulsar, RabbitMQ queues and streams, RocketMQ, Redis Streams, JetStream, ActiveMQ Classic and Artemis."
+      },
+      "dependsOn": [
+        "DW-07"
+      ],
+      "related": [
+        "LG-04"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-09",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "元数据采集任务与数据目录",
+        "en": "Metadata collection and asset catalog"
+      },
+      "acceptance": {
+        "zh-CN": "提供定时与手动采集、权限、快照差异、搜索及血缘。验证分页、连接失联和节点恢复。",
+        "en": "Provide scheduled and manual collection, access control, snapshot diffs, search and lineage. Verify pagination, endpoint loss and executor recovery."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "related": [
+        "PE-06"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-10",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "数据资产交换",
+        "en": "Data asset exchange"
+      },
+      "acceptance": {
+        "zh-CN": "验收资产发布、订阅申请、审批、交付任务、回执和授权撤销。",
+        "en": "Verify asset publication, subscription requests, approval, delivery tasks, receipts and grant revocation."
+      },
+      "dependsOn": [
+        "DW-07",
+        "DW-09"
+      ],
+      "related": [
+        "PE-08"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-11",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "AI 表单与诊断辅助",
+        "en": "AI form drafts and diagnostic assistance"
+      },
+      "acceptance": {
+        "zh-CN": "对获准元数据生成可审核草稿与诊断，接入现有预检与权限。验证敏感数据排除、模型失败及用户确认。",
+        "en": "Generate reviewable drafts and diagnoses from authorized metadata. Reuse preflight and permissions. Verify sensitive-data exclusion, model failure and user confirmation."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "related": [
+        "PE-06"
+      ],
+      "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    }
+  ]
+}

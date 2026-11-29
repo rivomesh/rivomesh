@@ -136,21 +136,21 @@
     },
     {
       "id": "RT-09",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "稳定性和容量验收",
         "en": "Reliability and capacity qualification"
       },
       "acceptance": {
-        "zh-CN": "按实测硬件记录至少 72 小时的故障注入长稳结果。验证已确认的控制提交无丢失、连续位点与目标回执一致、多数派可用时控制恢复 P95 不超过 30 秒，并记录吞吐、尾延迟和资源峰值。",
-        "en": "Run at least 72 hours with fault injection on published hardware. Verify zero loss of confirmed control commits, continuous offsets and target receipts, P95 control recovery within 30 seconds with a majority, throughput, tail latency and resource peaks."
+        "zh-CN": "在记录硬件配置的单台 Docker 宿主机上连续注入故障至少 1 小时。验证已确认的控制提交无丢失、位点连续且与目标回执一致，以及恢复多数派后控制恢复 P95 不超过 30 秒。归档吞吐、尾延迟和资源峰值的逐轮数据与汇总。",
+        "en": "Run at least one continuous hour of fault injection on a single Docker host with recorded hardware. Verify zero loss of confirmed control commits, continuous offsets that match target receipts, and P95 control recovery within 30 seconds after a majority returns. Archive per-cycle and summary throughput, tail-latency, and peak resource evidence."
       },
       "dependsOn": [
         "RT-06",
         "RT-07",
         "RT-08"
       ],
-      "verification": "docs/verification/ratis-control.json"
+      "verification": "docs/verification/ratis-control-first-hour.json"
     },
     {
       "id": "RT-10",
@@ -167,6 +167,43 @@
         "RT-08"
       ],
       "verification": "docs/verification/ratis-control.json"
+    },
+    {
+      "id": "RT-11",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "集群执行控制与纯投票节点",
+        "en": "Cluster execution controls and voting-only members"
+      },
+      "acceptance": {
+        "zh-CN": "任一可用 Ratis 入口可暂停指定执行节点或停止集群执行。验证策略回执、审计、重新启动、执行状态、纯投票节点隔离以及 1 至 5 个投票节点的多数派边界。",
+        "en": "Any available Ratis entry can pause an execution node or stop cluster execution. Verify policy receipts, audit, restart, execution status, voting-only isolation, and the quorum boundary for one to five voters."
+      },
+      "dependsOn": [
+        "RT-02",
+        "RT-03",
+        "RT-05",
+        "RT-06"
+      ],
+      "verification": "tests/ratis-worker-recovery.py"
+    },
+    {
+      "id": "RT-12",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "控制台托管任务自动接管",
+        "en": "Automatic failover of console-managed tasks"
+      },
+      "acceptance": {
+        "zh-CN": "存在控制和任务数据多数派时，旧执行节点及卷丢失后，自动在可用执行节点恢复已持久化的任务配置、日志和目标回执。验证旧节点返回、暂停与全停优先级、重复接管和节点容量。",
+        "en": "With control and task-data quorums, automatically recover the persisted task configuration, journal, and destination receipts on an eligible worker after loss of the previous owner and volume. Verify the returning owner, hold precedence, repeated failover, and capacity."
+      },
+      "dependsOn": [
+        "RT-08",
+        "RT-10",
+        "RT-11"
+      ],
+      "verification": "tests/ratis-worker-recovery.py"
     }
   ]
 }

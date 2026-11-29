@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
 
     def job():
         return sql('target',"SELECT concat_ws('|',run_state,error_generation,coalesce(error_code,''),"
-                   "captured,next_seq) FROM receipt_log.rm3_job").split('|')
+                   "captured,next_seq) FROM receipt_log.rm_job").split('|')
 
     def target_rows(schema='copy_sales'):
         items = sql('target',f"SELECT id||':'||label FROM {schema}.items ORDER BY id")
@@ -153,11 +153,11 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
         return target_rows()==target_rows('copy_peer')==expected
 
     def snapshots():
-        return tuple(sql('target',f'SELECT table_id,snapshot_id,schema_version FROM {schema}.rm3_sink_table ORDER BY table_id')
+        return tuple(sql('target',f'SELECT table_id,snapshot_id,schema_version FROM {schema}.rm_sink_table ORDER BY table_id')
                      for schema in ('copy_meta','peer_meta'))
 
     def receipt():
-        return sql('target','SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm3_sink_job')
+        return sql('target','SELECT stream_seq,transaction_id,transaction_hash FROM copy_meta.rm_sink_job')
 
     try:
         compose('up','-d','--wait','--wait-timeout','110','source','target')
@@ -186,7 +186,7 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
                 sql('target',f'ALTER TABLE {schema}.notes ADD CONSTRAINT notes_parent_fk '
                              f'FOREIGN KEY(id) REFERENCES {schema}.items(id)')
         if args.managed:
-            query="SELECT epoch||':'||owner FROM receipt_log.rm3_job WHERE run_state='RUNNING'"
+            query="SELECT epoch||':'||owner FROM receipt_log.rm_job WHERE run_state='RUNNING'"
             owner=eventually(lambda:sql('target',query),'the capture owner did not start')
             candidate=api()
             request_id=str(uuid.uuid4())
@@ -199,8 +199,8 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
         sql('source',"UPDATE sales.audit_items SET label='predecessor' WHERE id=1")
         original_rows=('1:old item','1:predecessor')+old_note
         eventually(lambda:mirrored(original_rows),'original checkpoint was not reached')
-        eventually(lambda:sql('target',"""SELECT bool_and(r.acknowledged=j.next_seq-1) FROM receipt_log.rm3_subscription r
-                     JOIN receipt_log.rm3_job j USING(pipeline_id)""")=='t','original acknowledgment was not durable')
+        eventually(lambda:sql('target',"""SELECT bool_and(r.acknowledged=j.next_seq-1) FROM receipt_log.rm_subscription r
+                     JOIN receipt_log.rm_job j USING(pipeline_id)""")=='t','original acknowledgment was not durable')
         original_job,original_snapshots,original_receipt=job(),snapshots(),receipt()
         slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
         extra_table=', ONLY sales.notes' if args.multi and not args.cascade else ''
@@ -304,7 +304,7 @@ with tempfile.TemporaryDirectory(prefix='postgres-truncate-', dir=output) as tem
         sql('target','ALTER TABLE copy_sales.audit_items ADD CHECK (id<3)')
         resume('RESUME',approved['approval']['resumeGeneration'])
         compose('up','-d','runner')
-        paused_target=eventually(lambda:sql('target',"SELECT error_generation FROM receipt_log.rm3_subscription "
+        paused_target=eventually(lambda:sql('target',"SELECT error_generation FROM receipt_log.rm_subscription "
                                      "WHERE run_state='PAUSED' AND subscription_id='pg'"),'target SQL error did not pause')
         assert target_rows()==original_rows and receipt()==original_receipt
         expected=('9:replacement','1:predecessor\n2:before truncate\n3:after truncate')+new_note

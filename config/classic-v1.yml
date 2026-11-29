@@ -13,6 +13,7 @@ source:
 databases: [sales]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/classic-copy
   maxBytes: 10737418240
 targets:

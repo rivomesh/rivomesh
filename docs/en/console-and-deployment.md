@@ -8,13 +8,75 @@ Load independent task configurations into isolated JVMs with bounded heap and co
 
 The bilingual workbench provides creation, connection/source-object checks, start/stop, shared pause/resume, progress/backlog, and operation history. Independent VIEWER/OPERATOR/ADMIN tokens enforce access. ADMIN can edit configuration, rotate credentials and restore revisions. Row validation and reviewed repairs at a common paused cut are available; Correction, transaction skip and cutover are available for specific target profiles. See [validation](managed-validation.md) and [repair](managed-repair.md).
 
-Local task control is the default. Opt in with `cluster.sharedAccess=true` and `cluster.sharedTasks=true` for fixed-owner global tasks. Any entry manages authorized remote tasks while distinguishing durable admission, actual outcomes and uncertainty. See [global control](global-control.md) for private directories/keys, upgrade refusal, Helm and native two-node deployment. Automatic execution takeover remains open.
+Local task control is the default. Opt in with `cluster.sharedAccess=true` and `cluster.sharedTasks=true` for fixed-owner global tasks. Any entry manages authorized remote tasks while distinguishing durable admission, actual outcomes and uncertainty. See [global control](global-control.md) for private directories/keys, upgrade refusal, Helm and native two-node deployment. See the qualified Ratis task-journal profile below for automatic takeover.
 
 ### Fixed-member Ratis profile
 
 Ratis uses private state directories with embedded H2. On Linux and Docker, use `cluster.ratis.peers` for loopback ports in one network namespace. Use `cluster.ratis.peerAddresses` with mutual TLS for separate hosts or container addresses. Give each peer its own certificate from a dedicated cluster CA, with the advertised hostname in the certificate SAN. See the [Ratis setup and operations guide](../sdd/003-ratis-control/plan.en.md) for logs and recovery.
 
 Set `ratis.enabled=true` in Helm or apply the [native Kubernetes manifest](../../deploy/kubernetes/rivomesh-ratis.yaml). Both deploy a StatefulSet, a private PVC per member and a headless service for Raft. Choose the replica count on first deployment. Retain hostnames, member IDs and PVC identity. Controlled membership changes are tracked under T-RT-05.
+
+### Control task execution across the cluster
+
+Open **Nodes** from any available Ratis console as an administrator. **Pause tasks on this node** withdraws execution authority from managed Workers on the selected node. Other nodes continue their own tasks. You can also pause a single registered task in a node's task list. The command checks the current owner and task revision. A cluster-wide administrator can **Stop all tasks**. The hold also applies to offline nodes when they return. **Release cluster stop** preserves individual node holds and each task's own paused or stopped state.
+
+The operation receipt confirms that Ratis committed the policy. The node status shows whether its Workers are still exiting or have exited. A disconnected node loses execution authority when it learns the new policy or its existing lease expires. A deliberate node pause keeps task ownership in place for resumption on that node. These controls apply to console-managed Workers. Upgrade all existing members to a release that supports this policy before using the cluster execution holds.
+
+Clusters with Ratis task commands can start journal object migration from any console. Stop the task as an administrator. Task details show the migration action when they detect a legacy journal layout. The current owner executes the command, and its receipt is available across nodes. A dedicated PostgreSQL journal was verified through owner restart and original-position recovery.
+
+When the journal and destination share a PostgreSQL database, a Ratis console can preview and apply an ordinary table rename or cross-schema move after the task stops. The cluster reserves the namespaces involved before the owner changes the table and receipts in one database transaction. A destination belonging to another task blocks the move. A confirmed rollback releases the temporary reservation. Successful cutover resumes delivery from the original checkpoint.
+
+### Voting members and fault tolerance
+
+| Ratis voting members | Online votes required to commit | Voting members that can be unavailable |
+| --- | --- | --- |
+| 1 | 1 | 0 |
+| 2 | 2 | 0 |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+
+Without quorum, the cluster refuses control writes and managed execution stops as its leases expire. When quorum returns, the original policy and receipts are available. To keep control of two execution nodes after losing one, deploy two execution members plus one voting-only member. To keep control of three execution nodes after losing two, use three execution members plus two voting-only members. Four or five execution nodes need three or four additional voting-only members respectively to keep quorum with one execution node, provided all additional members remain available. [Raft paper](https://raft.github.io/raft.pdf)
+
+On Linux, Docker, and manual Kubernetes deployments, set the same `cluster.ratis.voterOnlyNodes: [voter-c]` on all members. In Helm set `ratis.voterOnlyOrdinals`. For example, `--set 'ratis.voterOnlyOrdinals={2}'` makes Pod ordinal 2 a voting-only member in a three-member cluster. That member votes, persists the control log, and can serve the console with zero task capacity. Give each voting member independent persistent storage, and spread the required votes across the deployment's failure domains.
+
+The Ratis control quorum preserves cluster policy, task ownership, and operation receipts. Fixed ownership and a local persistent volume are the defaults. In the Ratis console, enable **Automatic task failover** when creating a MySQL → PostgreSQL snapshot and CDC task. With control and data quorums and available executor capacity, the task can move after loss of its owner and journal volume. [Automatic failover setup and operations](../sdd/003-ratis-control/plan.en.md)
+
+### Configure by node count
+
+| Topology | Bootstrap | Control after a failure |
+| --- | --- | --- |
+| Standalone | Use the default controller configuration and a durable directory. Set the peer list and replica count to one for single-member Ratis. | Resume on the original node with its persistent state. |
+| Two voters | Use the same cluster ID and peer list, with separate node IDs, directories and certificates. | Both votes are required. Restore the original member with its original volume after one leaves. |
+| Two executors and one voter-only member | Include all three members and mark the third voter-only. | Two online votes can commit commands. Task takeover also needs the required journal and execution resources. |
+| Three to five voters | Give each member a separate volume and distribute their placement across the site's failure domains. | Three voters require two votes. Four or five voters require three votes. |
+
+**Linux.** Use the [Linux service setup](#linux-service) for a standalone controller. For a new pair or larger cluster, use the [mutual TLS example](../sdd/003-ratis-control/plan.en.md#enable-mutual-tls-across-separate-addresses). Share the cluster ID and `cluster.ratis.peerAddresses` across nodes. Give each node its own address, ID, certificates and state directory. Start the service with the node's own `platform.yml`. Use the same `voterOnlyNodes` list on all members when the topology includes voter-only members.
+
+**Docker.** Use [Compose](#docker) for a standalone controller. On separate Ratis hosts, start each node from the [container platform configuration](../../deploy/container-platform.yml), retain its container port and data paths, and add the TLS settings and member addresses above. Mount each node's configuration, certificates and private key with an independent `/app/data` volume. Publish the Raft port on the host's private address. Set `RATIS_PRIVATE_IP` to that address. The private `platform.env` holds the console token and Ratis command key. Configuration, certificates and the node private key must be readable by container UID 10001.
+
+```sh
+docker run -d --name rivomesh-node --env-file ./platform.env \
+  -p 127.0.0.1:8080:8080 -p "${RATIS_PRIVATE_IP}:19111:19111" \
+  -v "$PWD/platform.yml:/app/config/platform.yml:ro" \
+  -v "$PWD/tls:/app/config/tls:ro" \
+  -v rivomesh-node-data:/app/data rivomesh:0.1.0-SNAPSHOT
+```
+
+**Kubernetes.** Follow the [Secret and certificate setup](../sdd/003-ratis-control/plan.en.md#deploy-with-helm-or-the-native-statefulset). Set `ratis.replicas` to the desired fixed count from one to five at bootstrap. This example reserves ordinal 2 for voting only. For a native deployment, use the [three-voter manifest](../../deploy/kubernetes/rivomesh-ratis.yaml) or render the selected configuration and apply it with `kubectl`. Use the [membership workflow](../sdd/003-ratis-control/plan.en.md#change-voting-membership-in-the-console) when resizing an initialized cluster. Choose one of the following deployment methods.
+
+```sh
+# Deploy with Helm
+helm upgrade --install rivomesh-raft deploy/helm/rivomesh -n rivomesh \
+  --set ratis.enabled=true --set ratis.replicas=3 --set 'ratis.voterOnlyOrdinals={2}'
+
+# Render and deploy with kubectl
+helm template rivomesh-raft deploy/helm/rivomesh -n rivomesh \
+  --set ratis.enabled=true --set ratis.replicas=3 --set 'ratis.voterOnlyOrdinals={2}' > rivomesh.generated.yml
+kubectl -n rivomesh apply -f rivomesh.generated.yml
+```
+
+Check member identity, execution role and online votes under **Nodes**, and check `/readyz` at bootstrap. The control group commits commands. Automatic takeover of a task with a local journal also needs its independent data group, data quorum and an executor with capacity. Keep one volume per Raft member and restore a member using its original identity and volume.
 
 ## Local startup
 
@@ -26,12 +88,186 @@ Use Eclipse Temurin 21 LTS for Maven, the Controller, the Agent and each Worker.
 mvn -s build/settings.xml verify
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 # Also export MYSQL_PASSWORD / GAUSSDB_PASSWORD before startup if tasks reference them.
-java -Xmx128m -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
+java -Xmx128m -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
 ```
 
 Open http://127.0.0.1:8080 and enter RIVOMESH_TOKEN. Default binding is loopback; tokens require at least 24 bytes and never belong in URLs. Use an appropriate TLS entry point/tunnel for remote access; the embedded server currently serves HTTP.
 
 Creation does not start replication. Check connections/objects first, then start. Checks read source definitions and test target connectivity without DDL; startup still validates empty initial targets and DDL/replication privileges. Advanced candidate-node configuration can be loaded from files.
+
+## Independent connection directory
+
+Administrators use **Connections** to register database, analytics and messaging addresses. Enter sensitive values in the credential field. MySQL accepts a server address without a database. Oracle accepts a service name or SID. Enter a new credential or explicitly clear the stored one when changing the account or address.
+
+Test a supported JDBC connection from the current node or choose an online executor in a Ratis cluster. Run the source or destination test to use that role's saved account. The result identifies the executor, role, revision and time. Browsing shows visible JDBC objects and bounded row previews. A direct Redis Streams connection can list stream names in the selected logical database using the saved destination account. The Redis account requires `INFO CLUSTER`, `SCAN`, `TYPE`, `XRANGE`, access to readable stream keys and `SELECT` when a database is specified. The browser returns names and never returns stream entries. Use **Check connections and objects** on the data flow to verify synchronization privileges separately.
+
+In the structure browser, choose an enabled role and an online Ratis executor to page through catalogs, schemas, tables, columns and protocol metadata. The result identifies the collector and connection revision. The console serving your browser runs bounded business-row previews and needs access to the same endpoint.
+
+The task wizard requires saved connections for the source, every destination and an external journal when selected. If a connection is missing, add it from the wizard and return to the same task draft. Oracle capture uses separate CDB and PDB references. The V1 managed request contains connection references and synchronization settings. Open the catalog browser beside a saved connection. Use a supported catalog object to fill the source scope, source table route, Kafka topic or Redis stream. Relational destination schema and table names can be entered directly.
+
+Select **Grant status access** on the **Connections** page, choose an active console account, and enter up to 200 distinct saved connection IDs. The account's **Connections** page lists the authorized names, products, roles and available test observations. Address, username and credential fields remain in connection administration. Clear the list and save to revoke access. The console rejects updates based on an old access revision. Audit entries identify the actor, affected account or connection, outcome and saved revision digest.
+
+Kafka topic browsing uses a saved destination role on a credential-free PLAINTEXT listener. The broker's `DESCRIBE` grants for that principal determine visible names. The browser filters internal topics and returns up to 50 names per page. [Kafka metadata authorization](https://github.com/apache/kafka/blob/3.9.2/core/src/main/scala/kafka/server/KafkaApis.scala#L1250-L1296)
+
+A saved MySQL source uses one JDBC endpoint. For Group Replication, put the remaining `host:port` members in the source role and select that connection in the wizard. The pinned revision provides the same candidate list and credentials. Re-enter the role credential when changing the member addresses. The JDBC `sslMode` also applies to binlog capture. `VERIFY_CA` and `VERIFY_IDENTITY` use the executor JVM trust store. Download **Export connection references** in the saved configuration editor and use the console **Import** action. The receiving registry must contain the referenced IDs and revisions.
+
+### Connection catalog V1 API
+
+An account with connection administration permission can use the following read-only endpoints. Catalog and relation requests pin a saved revision, enabled role `SOURCE` or `SINK`, and native object path. Ratis can route to an authorized online `executorNodeId`.
+
+| HTTP path | Purpose |
+| --- | --- |
+| `GET /api/v1/connections` | Page through connections with `after` and `limit`. |
+| `GET /api/v1/connections/{id}` | Read redacted connection details, roles and latest test. |
+| `GET /api/v1/connections/{id}/catalog` | Browse by `catalog`, `schema` and `table`. Use returned `next` as the next request's `after`. |
+| `GET /api/v1/connections/{id}/relation` | Read details in `format=NATIVE` or `format=POSTGRESQL`. |
+
+MySQL, PostgreSQL, Oracle, SQL Server, openGauss and OceanBase MySQL tenants return native relation details. Responses identify the connection revision, executor and observation time. Use **View object details** to switch formats. MySQL and OceanBase requests omit `schema`, and the PostgreSQL format displays a synthetic `public` schema. Type projections flag mappings that require review.
+
+The native catalog fixtures cover Oracle Free 23, SQL Server 2025 17.0.5065.9, and openGauss 7.0.0-RC3 in A compatibility mode. The openGauss catalog reads column comments, defaults, generated expressions, keys, constraints and index details. A role with column-only access sees its permitted columns. A view definition requires the view's owning role, and a referenced foreign-key table requires its own schema and table read grants. Identity details, on-update expressions and index key attributes are marked unavailable. The PostgreSQL format preserves openGauss physical type information, flags compatibility-dependent conversions and marks custom types without an established mapping. [openGauss catalog for defaults and generated expressions](https://docs.opengauss.org/en/docs/6.0.0-RC1-lite/docs/DataBaseReference/pg_attrdef.html)
+
+To reproduce the openGauss catalog check, use a locally installed openGauss image and a JDK 21 runtime. The fixture starts a separate database and records the tested release, compatibility mode and artifact SHA-256.
+
+```sh
+python3 tests/connection-catalog-opengauss-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-opengauss-catalog.json
+```
+
+OceanBase CE 4.3.5.6 was verified in a MySQL user tenant. The check covers column comments, generated expressions, keys, check constraints, indexes, authorized view definitions and the PostgreSQL format. Use a locally installed CE image to reproduce it. [OceanBase MySQL compatibility](https://en.oceanbase.com/docs/common-oceanbase-database-10000000001228196)
+
+```sh
+python3 tests/oceanbase-permission-native.py --probe-only --verify-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-oceanbase-catalog.json
+```
+
+KingbaseES V009R001C001B0025 and GBase 8c V6 S1.3.0B19 were verified in PG mode with UTF-8 and their respective vendor JDBC drivers. Each catalog is tied to the connected database and its native schema names. Generated and identity metadata comes from the fields available in that product's catalog. The relation respects column grants, and reports unavailable foreign-key targets when the reader cannot see the referenced object. PostgreSQL format maps common built-in types and leaves custom domains for review. [KingbaseES dictionary](https://help.kingbase.com.cn/v9/admin/reference/ref-database-parameter/static-data-dictionary/catalogs-overview.html) · [GBase 8c compatibility modes](https://www.gbase.cn/community/post/4011)
+
+```sh
+python3 tests/kingbase-permission-review-native.py --product kingbase --verify-connection-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java "$(command -v java)" --driver "$RIVOMESH_KINGBASE_JDBC" --output /tmp/rivomesh-kingbase-catalog.json
+python3 tests/kingbase-permission-review-native.py --product gbase8c --verify-connection-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java "$(command -v java)" --output /tmp/rivomesh-gbase8c-catalog.json
+```
+
+DM8 was verified in native compatibility mode with UTF-8, case-sensitive identifiers and the DM JDBC driver. The catalog shows the connected database and preserves native schema and object names. It reads comments, defaults, view definitions and allowed constraints and indexes through the reader's dictionary grants. Referenced foreign-key objects follow their own visibility. Generated expressions and identity attributes have explicit availability markers. PostgreSQL projections preserve decimal scale and flag character and temporal semantics for review. [DM8 dictionary queries](https://eco.dameng.com/document/dm/zh-cn/faq/faq-db-check)
+
+```sh
+python3 tests/connection-catalog-dm-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --driver "$RIVOMESH_DM_JDBC" \
+  --java java --output /tmp/rivomesh-dm-catalog.json
+```
+
+GBase 8a 9.5.3.28.12 and GBase 8s V8.8 have separate read-only catalog profiles using their vendor JDBC drivers and the saved destination account. GBase 8a lists visible databases in the virtual cluster selected by `vcName`. Pass a database as `catalog` and omit `schema`. The PostgreSQL format displays a synthetic `public` schema. The native catalog includes authorized columns, comments, defaults, indexes such as `GLOBAL HASH`, and view definitions when allowed by `SHOW VIEW`. Distribution keys and relational constraints have availability markers. [GBase 8a catalog](https://www.gbase.cn/community/post/3385) · [GBase 8a JDBC download](https://www.gbase.cn/download/gbase-8a?category=DRIVER_PACKAGE)
+
+GBase 8s scopes the catalog to the connected database and uses the object owner as `schema`. Direct, PUBLIC and active-role read grants determine visible objects and columns. Table readers can see ordinary indexes and permitted keys and constraints. View definitions require the owner or a database administrator. The catalog hides RivoMesh receipt objects and omits tables protected by label-based access control. PostgreSQL projections flag character and partial timestamp qualifiers for review. [GBase 8s catalog](https://docs.gbasedbt.com/gbase8s/sqr/ids_sqr_009.html)
+
+```sh
+python3 tests/connection-catalog-gbase-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java java \
+  --driver-8a "$RIVOMESH_GBASE8A_JDBC" --driver-8s "$RIVOMESH_GBASE8S_JDBC" \
+  --output /tmp/rivomesh-gbase-catalog.json
+```
+
+Use one or both vendor JDBC paths. The fixture uses local ARM64 images and records the exact database build, image ID and artifact and driver hashes. It verified 8a `9.5.3.28.12509af275af` with JDBC `9.5.0.10-build1`, and 8s `GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d` with JDBC artifact `3.6.3.32`. To enable the catalog on a deployed executor, install the corresponding JDBC driver in that executor's classpath.
+
+### Distributed GaussDB connection catalog
+
+In **Connections**, save the distributed GaussDB coordinator address, enable the destination role, and select **Browse structure**. Rivomesh verifies the Huawei kernel and the current coordinator. The catalog shows schemas, tables, views, and columns visible to the saved login in the connected database. Both formats show the distribution method, ordered distribution keys, and index classes. Column-level grants expose the authorized columns. Distribution keys and index details require table-level read access. The catalog labels distribution rules it cannot read or resolve. [Huawei distribution catalog](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0980.html) · [Huawei index catalog](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0944.html)
+
+Use `GET /api/v1/connections/{id}/catalog` for paged browsing and `GET /api/v1/connections/{id}/relation` for detail. Send `role=SINK` and the saved connection `revision`. Relation detail also takes `catalog`, `schema`, `table`, and optional `format=POSTGRESQL`. `nativeAttributes.distribution` preserves the distribution rule. In `constraintsAndIndexes.indexes`, `kind` identifies ordinary indexes, GSIs, and partition indexes. The connection product API reports `connectionCatalogVerification=DOCUMENTATION_MODEL`. Index validity comes from the coordinator's catalog view.
+
+The initial distributed GaussDB catalog uses Huawei documentation and the PostgreSQL catalog model for qualification. Repeat the checks on the actual CN/DN topology and compatibility mode to qualify privileges and live GSI state. This connection profile reads metadata. Use **Distributed GaussDB destination catalog** in the pipeline preflight to review the configured destination tables. Starting a write pipeline requires commercial acceptance. [Distributed destination review](gaussdb-index-policy.md#review-an-existing-distributed-destination)
+
+Apache Doris 4.1.3 RC02 was verified through Connector/J against its internal catalog. Pass the database as `catalog`, omit `schema`, and use the saved target role. The relation lists Duplicate, Unique and Aggregate Key columns under `dorisKeys` with their own model. Transactional primary keys, generated expressions and secondary index attributes that Doris omits are marked unavailable. The view account needs the engine's `SHOW_VIEW_PRIV` to return the view definition. [Doris data models](https://doris.apache.org/docs/4.x/key-features/data-model/)
+
+```sh
+python3 tests/connection-catalog-doris-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-doris-catalog.json
+```
+
+HiveServer2 4.0.1 was verified with binary JDBC, password-backed SASL and SQL-standard authorization. The saved JDBC database is the catalog scope. Use a separate saved connection for each Hive database. Table listings check `DESCRIBE` permissions, and a page can be empty with a continuation when the role lacks access to objects examined on that page. Relation details include allowed fields, column and table comments, partition keys and permitted view definitions. Nullability, defaults, generated expressions, keys and indexes are marked unavailable where the Hive profile cannot verify them. The PostgreSQL format uses a synthetic `public` schema and marks collection and struct types for custom mapping. [Hive SQL-standard authorization](https://hive.apache.org/docs/latest/language/sql-standard-based-hive-authorization/)
+
+```sh
+python3 tests/connection-catalog-hive-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-hive-catalog.json
+```
+
+Enable the source role, the destination role or both on a saved connection, according to the product. Each role can use a separate least-privilege account. openGauss and distributed GaussDB have separate connection profiles. The creation wizard can read the source catalog to preview destination column types and message shape.
+
+When creating a task, select saved connections for its source and destinations. Each binding pins a connection ID, role and revision. For a stopped or paused task, use **Configuration & history** to preview and apply connection changes. Task identity, routes and management schemas must match the existing flow. A task starts using an updated connection revision after an operator adopts it. Copy flows across deployments with V1 task exports and credentials from the receiving environment.
+
+For an existing task, register its current endpoints and role credentials first. Open **Configuration & history**, select the saved source and destinations, and confirm that the preview shows the same synchronization identity and journal. Stop the Worker before saving if it is running. Start it again after saving and compare the source position and destination receipts. A legacy `GAUSS` target may bind an explicit `OPENGAUSS` connection at the exact existing JDBC address with a named database. RivoMesh verifies the engine and connection revision on preview and save.
+
+When multiple tasks use the same connection, open **Apply credential revision to tasks** from that connection card. Save the new credential on the connection and select up to 20 stopped or fully paused tasks. After every selected task passes its review, the console submits each update and reports saved, queued or awaiting confirmation. **Check save results** reads the receipt for that request after a network interruption. Reopening identifies tasks whose current binding already points to the selected revision. Explicitly start or resume each task after verification.
+
+In a flow check, **Observed** means the named privilege or read-only statement plan was accepted for the selected objects. Inspect each result for its scope and action. MySQL and SQL Server permission review leaves capture, business writes and receipt creation for a separate test. The openGauss PG profile checks grants in the business and management schemas. Other openGauss compatibility modes show an unconfirmed result for this inspection. Use an isolated flow to verify startup, a real commit and restart from the saved position.
+
+When creating a task, select each destination product, connection and mappings in that order. The wizard generates stable destination IDs for receipts and recovery. Connection tests show the observed database version, and source roles can declare a version policy. MySQL can capture selected tables only. A PostgreSQL publication must match its selected tables exactly. Select existing destination databases or schemas from the live catalog, or type the name of an object to create. Messaging sources show product-specific start positions and consumer identities. Use the available resource catalog or enter a resource name and run preflight.
+
+In the wizard, **Targets and journal → Advanced runtime settings** defaults to 1,000 rows per snapshot chunk, a 200 ms poll interval and a 2,000 ms retry interval. Review shows the effective values. MySQL and PostgreSQL destinations can use existing table structure. Other database destinations follow connector-specific creation rules, and messaging destinations have no table policy. **Configuration and history** shows the bound connection IDs. Maintain credentials in **Connections**, then preview and apply the new connection revision to the task.
+
+Run preflight from **Review plan** to see **Verified**, **Blocked**, or **Pending verification** for the source, mapping and each destination. Expand the checks for evidence and remediation. Preflight reads metadata and checks account privileges on the reported node. Explicit Ratis placement runs preflight on the selected online executor. With automatic placement, the current node can provide a sample if it runs Workers. The assignment is decided when the task is saved. From a controller-only entry, select an online executor to run preflight.
+
+Open **Configuration & history** to see the saved source scope, destination mappings, sync modes, table structure policies and configured start. See task status for current checkpoints. Open **Connection revisions** in task details to compare the task pins with the current connection revisions. After stopping or pausing the task, review a binding change and confirm the save separately. Follow the migration guidance when changing scope, routing or starting positions.
+
+### SQL workspace
+
+Open **SQL workspace** from the side navigation or from a saved connection. Select the connection, its source or destination account, and a database. The full-page object tree loads schemas, tables and views as you expand them. Open a table or view for columns, defaults, comments, indexes, constraints and available view definitions. Use **Generate SELECT** to insert a query for the selected object.
+
+Console administrators can execute SQL as the selected saved account. The database checks permission for queries, inserts, updates, deletes and DDL. The workspace uses the saved connection's transport settings. It opens a fresh session for each execution. Statements execute with the driver's default autocommit behavior. Use **Run SQL** or Ctrl/Command+Enter to run the selection or the editor contents. Results show a bounded row sample, affected rows or the database error. Audit events record the actor, connection ID and outcome without storing SQL or result rows.
+
+PostgreSQL, MySQL and SQL Server can list databases permitted for the selected account. Service-scoped connections such as Oracle show their connected service or PDB. Objects and indexes follow the catalog coverage of each product. Connections that only offer an object catalog can use the workspace for browsing.
+
+ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified names in the selected database. The result grid uses `JSONCompact`. If a response exceeds 2 MiB, narrow the query or add `LIMIT`. Hive uses the default database from the saved binary HiveServer2 JDBC URL. For either engine, a write can succeed without a result set or an affected row count. Each engine enforces its configured authorization.
+
+### Approved PostgreSQL data writes
+
+The controller uses the PostgreSQL TLS CA described above and pins the saved connection revision. Configure a separate PostgreSQL 17 login for approved writes. Give it `USAGE` on the application schema and `SELECT`, `INSERT` and `UPDATE` on the one approved table. The login needs no role memberships, object ownership, other writable objects or database/schema creation privileges.
+
+The first profile supports an ordinary UTF-8 heap table with a single signed `integer` or `bigint` primary key and up to eight explicitly listed fields. The allowed field types are `integer`, `bigint`, `boolean` and `text`. Use a table with only the primary-key index and no row policies, triggers, inherited relations, generated or default expressions, or additional constraints. The controller acquires a short table-level lock during verification and the write.
+
+In **Approved data writes**, select the saved PostgreSQL connection and enter the separate writer login, exact table and column definitions. Submit a single-row insert or update. An insert supplies every field. An update supplies the primary key and the expected current value for each column it changes. A second administrator reviews and approves the exact request. The proposer executes the approved request before it expires. Replacing the profile, changing the connection or changing the authorization revision requires a new request.
+
+The controller audits approval and execution without storing business values or credentials in the audit record. It encrypts the profile and requests in its local data directory. If the controller loses the outcome of a database commit, verify the row by its primary key before submitting another request. RivoMesh leaves the request marked **Outcome requires review** and prevents resubmission of that execution.
+
+For a schema change, select **Add a nullable column** in the same workspace. Configure a separate PostgreSQL account that owns exactly the selected table. Grant it schema `USAGE` and keep the schema itself under DBA ownership. The database must have no enabled event triggers. The schema profile records the existing table's structure and physical identity, plus one proposed column name and built-in type. Choose from `integer`, `bigint`, `boolean` and `text`. Existing rows receive `NULL` for the new column. The workspace supports one such addition per verified table shape.
+
+A second administrator approves the exact new column definition. The proposer executes the change using a transaction that briefly takes an exclusive table lock. A change in table structure or ownership blocks execution. The audit distinguishes schema proposals, approvals and executions from data changes. Reconfigure the schema profile with the resulting table structure before proposing another column. If the selected table also has a data-write profile, reconfigure that profile for the new structure.
+
+### AI sync advice
+
+Enable this feature on the node that serves the console. Configure the model's JSON chat-completions endpoint and provide the API key through the named environment variable. HTTPS is required for remote providers. An HTTP endpoint on `127.0.0.1` can serve a local model or test stub. The feature is disabled when this section is absent.
+
+```yaml
+workspaceAdvice:
+  endpoint: https://model.example.com/v1/chat/completions
+  model: company-approved-model
+  apiKeyEnvironment: RM_WORKSPACE_ADVICE_KEY
+```
+
+Open **AI sync advice**, select saved source and destination connections, and approve sending the listed metadata for that request. The model receives product IDs, supported draft settings and allowlisted connection-check IDs and statuses. Connection IDs and revisions, endpoints, usernames, credentials, database and table names, rows, remarks and log text stay in RivoMesh.
+
+Choose **Draft a data flow** for suggested synchronization and table initialization settings. Review the draft before copying it or filling the task form. Choose **Review connection readiness** to run the available local, read-only connection checks and get guidance. The advice leaves task creation and startup to the normal workflow. Use task preflight to verify the actual mappings, types and privileges.
+
+### View historical metrics
+
+Open **View metrics** from a task, destination subscription or node. Select a metric and a window of 1, 7 or 30 days. In a Ratis cluster, a task or subscription history request goes to its current owner. Administrators can also open an online node's own history from its node card, including voting-only members. The chart names the collector and marks unsampled hours as gaps. Samples from before a task move may still reside on the previous node. A node history request reports unavailable while that node is offline. Connection charts use the local collector.
+
+In a node's **View metrics**, choose a Controller or Agent JVM metric, or view the Worker start and exit history for tasks executed on that node. In a task's **View metrics**, choose its Worker JVM metrics or start and exit history. Each JVM reports heap usage and limit, platform threads, cumulative GC and CPU time, and uptime. An installation with a combined Controller and executor records one management JVM under Controller. The chart shows the latest sample time and marks a series stale after three minutes without a sample.
+
+Heap and journal sizes display units such as B, KiB, MiB and GiB. CPU, GC, uptime and acknowledgement durations scale to units such as milliseconds, seconds, minutes and hours. Each chart uses a single vertical-axis unit and each detail value displays its own unit. Cumulative CPU time measures processor use and can exceed process uptime when threads run in parallel.
+
+Start and exit history includes attempts, failures, readiness, observed exits and restarts. Controller and Agent readiness means that the management endpoint started. Worker readiness means the capture stream opened. An automatic Worker restart is counted within its original assignment. A new executor records its own start attempt. Select an earlier Ratis assignment to see its records while the original node and directory remain reachable. A hard kill may leave an attempt without an observed exit. The local telemetry database retains 30 days. Each history page displays up to 50 recent events and includes totals for the selected window.
+
+Ratis stores task and subscription backlog by owner assignment and journal generation. Charts label the current assignment, retained unbound samples and node-local delivery timing. Upgrade the entire Ratis membership before resuming service. Earlier development versions cannot read control records containing the new assignment field.
+
+The same metrics panel lets operators select an earlier assignment and read backlog retained by its original node for the current journal generation. An offline collector or a replacement directory leaves a gap. The chart displays the selected assignment.
 
 ## Independent configurations
 
@@ -51,6 +287,25 @@ Use unique jobIds and distinct replication client serverIds on the same physical
 
 Unexpected exits restart with backoff; after five exits CRASH_LOOP requires repair and Start/retry. Saved running tasks recreate workers after controller restart using target checkpoints. Changed identity/connection configurations are not silently substituted.
 
+## Where to perform an operation
+
+Open **Operations guide** in the sidebar for task, access, recovery, offline migration and deployment instructions. Each topic links to the matching manuals packaged with this application. A Dameng or analytics maintenance hold opens the relevant topic from task details.
+
+| Operation | Entry point |
+| --- | --- |
+| Register a database or broker, verify a role, browse its catalog or rotate credentials | **Connections**. Existing tasks adopt a new revision through **Apply credential revision to tasks** or **Configuration & history**. |
+| Configure a task and inspect how data is mapped | In the creation wizard or **Configuration & history**, choose **Read source structure and preview mappings**. Use **Check connections and objects** after saving to inspect destination permissions and planned output. |
+| Open an authorized pipeline from any Ratis entry or view its history | Open **Synchronization tasks → Registered cluster tasks**. Select a pipeline, or use **Find by exact task ID** and press Enter. Use **View metrics** in the pipeline or destination card and select an earlier assignment for samples recorded before a move. |
+| Inspect installed database tables and indexes | Choose **Browse database structure** in task details. Select the source or database destination, database or schema, and table. The dialog shows the executor and observation time. Administrators can also browse through **Connections**. |
+| Diagnose a stopped flow or repair a failed transaction | Open the task and use **Diagnostics** and the recovery controls for the affected source or destination. Available controls depend on the connector and failure stage. |
+| Review or change membership, execution placement, and node configuration | **Nodes** and the task's **Ownership and execution** controls. Initial peer addresses, persistent storage and access to the initial setup code are prepared during deployment. |
+| Change account, browser-session, or organization sign-in settings | **Accounts**. Ratis managed accounts expose **Organization sign-in configuration**. [Setup steps](../sdd/003-ratis-control/plan.en.md#configure-organization-login-and-recover-access) |
+| Review access and administrative events | **Security audit**. Single-page export is available in the console. The audit guide describes streaming export and chain verification. [Audit guide](security-audit.md) |
+| Download the saved task configuration | Select **Export V1 YAML** in task details. Before importing, configure the referenced environment variables on the execution node. |
+| Add a supported changes-only destination to a stopped flow | Select **Add destination** in task details. Keep the original source, journal and destinations. Add one destination under `targets` in **Advanced JSON**, or import a prepared candidate, then review the starting point. The offline CLI is `add-target`. [Pipeline guide](pipeline.md) |
+| Move tables for an existing pipeline | Open **Change table routing** in task details. Check the destination, journal and checkpoint requirements shown there. Review before applying, then check the operation receipt. [Table routing guide](pipeline.md) |
+| Inspect legacy analytical objects or apply an offline migration | Stop the affected Workers and take backups before running the product-specific CLI. [ClickHouse](clickhouse.md) · [Doris](doris.md) · [Hive](hive.md) |
+
 ## Stop, pause, resume
 
 - Stop local worker affects this controller's worker only; another deployed standby may take over.
@@ -62,7 +317,7 @@ The workbench shows at most 100 tables/task with the total count; other tables c
 
 Task details show the Worker process and capture lease separately. `captureLeaseState` is `CLAIMED`, `EXPIRED`, or `UNCLAIMED` as observed using the journal's clock. The console shows an unknown lease when it cannot read fresh journal state. Consult the source failure stage and checkpoint to diagnose a Worker that is running while capture is stalled.
 
-An administrator can open **Capture diagnostics** for a task from either management entry. The owner supplies timestamped capture-start, phase-failure, retry and journal backpressure events. It scans at most two 64 KiB segments and returns up to 25 records per page using opaque cursors. Endpoint `GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` uses the existing authorization and owner-query limits. A lost owner returns an unavailable query. An expired cursor requires reopening the first page. Phase events omit driver messages, SQL, row values and credentials. The raw Worker logs remain private.
+An administrator can open **Diagnostics** for a task from either management entry. The task timeline combines creation, connection checks, control receipts and capture events by time. The owner supplies capture-start, phase-failure, Worker exit, automatic retry and journal backpressure events. It scans at most two 64 KiB segments and returns up to 25 records per page using opaque cursors. Endpoint `GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` uses the existing authorization and owner-query limits. A lost owner returns an unavailable query. An expired cursor requires reopening the first page. Phase events omit driver messages, SQL, row values and credentials. The raw Worker logs remain private.
 
 In **Diagnostics**, choose source capture or a specific target. Filter by capture failure phase, target event and starting time. The view shows the execution node and log read time. The API applies `category` and `since` before paging. When `subscriptionId` is present, `category` is a target event type. Capture uses a failure phase. The browser converts the local start time to an ISO 8601 UTC instant.
 
@@ -90,6 +345,30 @@ Configuration files may contain credentials and are written with mode 0600. Task
 | GET /api/capabilities | Implemented/partially verified/planned adapters |
 
 Use Authorization: Bearer. Writes require JSON and X-Request-ID; actions carry expectedRevision and RESUME also global errorCount. RESUME_TARGET needs subscriptionId and its independent errorCount. Message pause can leave in-flight publication unconfirmed and does not establish a business cutover fence. HTTP 202 means accepted, with final results under operations. Identical request replays are idempotent. Retain 500 request receipts and 40 operations/task; old requests remain subject to revision checks. One pending operation per task.
+
+## Browse live database structure
+
+In the standalone or Ratis console, open a task as an administrator and choose
+**Browse database structure**. Select a configured source or destination and its
+database or schema. The table list is paginated. Open a table to see the observed
+structure and refresh it. The view shows the execution node and read time.
+
+The configured scope comes from the saved task revision. Live results come from
+the database that the execution node reaches. JDBC reads columns, primary and
+foreign keys, and indexes that the driver exposes. MySQL, PostgreSQL, SQL Server,
+Oracle, Gauss, OceanBase MySQL mode, Kingbase, Dameng and GBase 8c and 8s also query
+available check and unique constraints. The GBase 8s connector checks that the
+connection uses the mapped database and filters RivoMesh's receipt tables. ClickHouse reports
+columns, primary key columns and data-skipping indexes. Doris reports objects, columns and visible
+user-defined indexes. Hive and GBase 8a currently report objects and columns. Messaging destinations show a protocol
+notice. The view flags unavailable metadata sections.
+
+Browsing uses the task's credentials and catalog permissions. Reload the task
+before opening the browser again after configuration or authorization changes.
+The page contains at most 20 objects and each detail section supports up to 256
+entries for the selected table.
+For GBase 8a or GBase 8s native definitions and PostgreSQL type projections,
+open the saved connection's [catalog](#connection-catalog-v1-api).
 
 ## Docker
 
@@ -124,7 +403,7 @@ sudo install -d -m 0755 /opt/rivomesh
 sudo install -d -m 0750 -o root -g rivomesh /etc/rivomesh
 sudo install -d -m 0700 -o rivomesh -g rivomesh \
   /var/lib/rivomesh /var/lib/rivomesh/tasks /var/lib/rivomesh/controller
-sudo install -m 0644 sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
+sudo install -m 0644 runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
 sudo install -m 0640 -o root -g rivomesh deploy/linux/platform.yml /etc/rivomesh/platform.yml
 sudo install -m 0644 deploy/linux/rivomesh.service /etc/systemd/system/rivomesh.service
 sudo touch /etc/rivomesh/platform.env
@@ -260,7 +539,7 @@ Roles determine actions; `users[].taskIds` can restrict VIEWER/OPERATOR to exact
 
 `GET /api/session` returns the current identity, role, permissions and task scope, never tokens or other accounts. The console refreshes permissions and clears drafts on logout/auth loss; stale responses cannot clear a new login. Default CONFIG uses startup identities. After explicit managed activation, the durable directory is authoritative and restart/configuration changes do not overwrite managed grants. ADMIN account UI/API, rotation and offline recovery are documented in [accounts](account-management.md).
 
-In CONFIG/bootstrap mode, `authToken` is the global `legacy-admin`; omit it when using only individual accounts. Configured identities require distinct credentials. Managed activation preserves the current identities, after which the durable directory controls changes. Local user/grant UI, rotation and offline recovery are implemented. OIDC/SSO, token expiry and external immutable audit anchors remain unfinished.
+In CONFIG bootstrap mode, `authToken` represents the `legacy-admin` administrator. Omit it when using only individual accounts. Each account uses distinct credentials. After managed activation, the durable directory controls grants and credential rotation. Configure session lifetime, organization sign-in, and audit archives for the deployment profile. [Browser sessions](browser-sessions.md) · [Organization sign-in](oidc-login.md) · [Security audit](security-audit.md)
 
 For Linux use the selected platform file in the existing service command/environment. For Docker or native Kubernetes mount it as the platform configuration and inject the referenced tokens through the deployment secret/environment mechanism. The default Helm/native profile keeps the backward-compatible shared token. For individual roles use the example below; neither profile embeds token values. Do not put literal tokens in committed values or exported diagnostic bundles.
 

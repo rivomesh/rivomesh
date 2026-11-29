@@ -29,8 +29,6 @@ Oracle 19c 和 21c 可显式填写 `source.expectedVersion` 为 `"19"`、`"21"` 
 
 Oracle 19c 19.3.0.0.0 和 Oracle 21c XE 21.3.0.0.0 均在本机 Docker 的 amd64 模拟环境中通过快照、归档采集和原 SCN 续传。19c 使用固定摘要的第三方镜像 `es9w/oracle19c`，本机初始化使用 9 GiB 内存和 DBCA 参数。端到端测试在现有 RivoMesh 开发容器内运行。 [逐版本证据](../verification/first-release-connectors.json)
 
-Oracle Autonomous AI Database Free 19c 镜像 `26.9.4.2` 已在本机 Docker 启动，实际引擎版本为 `19.33.0.1.0`。引擎就绪后，本地 SYSDBA 连接 CDB 返回 `ORA-01017`。镜像文档提供的是应用 PDB 服务。该次探测覆盖容器启动。归档 LogMiner、原断点续传和归档文件丢失已在上述 19.3 单实例档案实测。 [Autonomous Free 镜像说明](https://github.com/oracle/adb-free/blob/main/container_registry_readme.md)
-
 在已获授权的本地 Docker 中，可使用 Oracle 发布的 19.19 ARM64 镜像补验。以下夹具启动独立的 CDB/PDB，执行 Flashback、归档采集和原 SCN 重启，并在结束时删除测试容器。预先拉取镜像并提供 JDK 21、应用包及 Oracle JDBC JAR。 [Oracle ARM64 镜像](https://docs.oracle.com/en/learn/ol-db-arm/)
 
 ```sh
@@ -38,7 +36,7 @@ python3 tests/oracle-source-probe.py \
   --image container-registry.oracle.com/database/enterprise:19.19.0.0 \
   --oracle-platform linux/arm64 --root-service ORCLCDB --oracle-sid ORCLCDB --pdb ORCLPDB1 \
   --expected-version 19 --logminer --pipeline --archive-file-loss --startup-timeout 900 \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --jdbc-driver /path/to/ojdbc11.jar --output target/oracle-source-19c
 ```
 
@@ -65,6 +63,42 @@ python3 tests/oracle-source-probe.py \
 
 Oracle 19c 19.3.0.0.0、Oracle 21c XE 21.3.0.0.0 和 Oracle 26ai Free 23.26.4.0.0 均通过物理归档文件丢失和恢复用例。仍登记在目录中的归档文件被移走时，源 SCN、目标行与回执保持原样。还原原文件后，在控制台选择 **修复后恢复**，任务从原 SCN 应用积压事务并保留快照。可用 `--logminer --pipeline --archive-file-loss` 复验。21c XE 夹具另需传入 `--init-archivelog --root-service XE --pdb XEPDB1`。
 
+## Autonomous AI Database Free 验收
+
+Oracle 发布 `ghcr.io/oracle/adb-free` 供本地开发和测试。2026-11-27 从公开镜像仓库查得以下清单摘要与平台。复验时以摘要固定镜像。 [Oracle 镜像指南](https://github.com/oracle/adb-free/blob/main/README.md) · [官方镜像标签](https://github.com/oracle/adb-free/pkgs/container/adb-free)
+
+| 标签 | 引擎系列 | 平台 | 清单摘要 |
+| --- | --- | --- | --- |
+| `latest` | 19c | `linux/amd64` | `sha256:ce6c0f382de62571eab7112af026717882ba66f6fea44bfca27f6a178d10ba21` |
+| `26.9.4.2` | 19c | `linux/amd64` | `sha256:d5ca7827715090a5269a4d02af3656d998615e0c19c75323a4e7a3b2a3220512` |
+| `26.9.4.1-26ai` | 26ai | `linux/amd64`、`linux/arm64` | `sha256:17a6f98dc06548379555859091a2a3c28b674e20a8e674eb31790fa7f6bb0488` |
+
+固定版 26ai 清单中，`linux/arm64` 镜像摘要为 `sha256:151cac4bcf3c4b0552975f3e4d5bb6c8d656e6626e31035a3573d2346033a16a`。
+
+此前本机 Docker 探测使用 Oracle Container Registry 上清单摘要相同的 `26.9.4.2`，通过 amd64 模拟运行。引擎 `19.33.0.1.0` 已启动，本地 SYSDBA 登录 CDB 返回 `ORA-01017`。这两项结果适用于该固定摘要，覆盖启动和根库登录尝试。 [探测记录](../verification/first-release-connectors.json)
+
+- **连接及目录。** 固定的 26ai ARM64 镜像已验证，实测引擎 `23.26.3.3.0`、Oracle Thin `23.26.4.0.0`、ATP PDB `MYATP`。使用镜像生成的 `myatp_low` mTLS 描述符，服务名为 `myatp_low.adb.oraclecloud.com`，容器端口为 1522。测试信任服务端证书并加载生成的客户端密钥库。Oracle JDBC 在登录前拒绝了证书不受信或主机名不符的连接。本次测试中，无钱包的 1521 端口在出示服务端证书前关闭了握手。Oracle 要求 4 个 CPU、8 GiB 内存、`SYS_ADMIN` 和 `/dev/fuse`。 [Oracle 连接设置](https://github.com/oracle/adb-free/blob/main/README.md#connecting-to-oracle-autonomous-ai-database-free-container)
+- **目标写入与回执。** 已在同一 mTLS 档案验证。使用可写的 AL32UTF8 PDB、独立业务和回执 schema，以及限定到业务 schema 的授权。Oracle 目标先写入快照和已提交事务，随后在第二条业务记录触发 `ORA-02290` 时回滚该事务中的部分业务变更，并保留原回执。新 JVM 以原回执的序号和哈希重启，重复提交同一笔事务时回执只前进一次。夹具输入为合成的标准化源记录。OCI 托管部署需单独验收。 [Oracle 目标档案](oracle-target.md) · [原生回执探针](../../tests/oracle/AdbFreeSinkNative.java)
+- **归档 CDC 源。** 实测应用服务的 Oracle 源端预检返回 `ORACLE_ROOT_CONTAINER_MISMATCH` 和 `CAPTURE_PREREQUISITE_FAILED`。镜像生成的钱包仅公布 `MYATP` 服务。预检观察到归档及 LogMiner 元数据，也报告强制日志或补充日志条件缺失。ADB Free 的物理归档登记及原 SCN 恢复仍待验证。标准 Oracle 源档案需要 `CDB$ROOT` 访问权限及文档所列授权。 [Oracle 镜像指南](https://github.com/oracle/adb-free/blob/main/README.md) · [源端预检探针](../../tests/oracle/AdbSourcePrerequisite.java)
+
+Oracle Autonomous AI Database Serverless 的 LogMiner 接口按当前连接的数据库及指定的 SCN 或时间范围读取。Oracle 文档规定该接口不开放 `DBMS_LOGMNR.ADD_LOGFILE`。RivoMesh 的归档 CDC 需要从 CDB 根库调用该过程登记物理归档文件，因此连接应用 PDB 只完成连接预检，CDC 源能力仍需单独验证。 [Oracle Autonomous LogMiner](https://docs.oracle.com/en/cloud/paas/autonomous-database/serverless/adbsb/autonomous-logminer.html)
+
+### ADB Free JDBC 预检
+
+从仓库根目录运行[验收工具](../../tests/oracle/AdbFreeQualification.java)，使用 JDK 21 或以上版本、RivoMesh 应用 JAR 和 `ojdbc11.jar`，采用与目标执行节点相同的网络和 JVM 信任库，并为 mTLS 配置客户端密钥库。通过 `RIVOMESH_ADB_URL` 传入严格的 TCPS 地址，通过 `RIVOMESH_ADB_USER` 和 `RIVOMESH_ADB_PASSWORD` 分别传入大写应用账号及密码。DNS 名称需通过监听器和数据库证书校验。地址示例为 `jdbc:oracle:thin:@tcps://adb-free.example:1522/myatp_low.adb.oraclecloud.com?ssl_server_dn_match=true&oracle.net.ssl_allow_weak_dn_match=false`。
+
+```sh
+java -cp 'rivomesh.jar:ojdbc11.jar' tests/oracle/AdbFreeQualification.java \
+  ghcr.io/oracle/adb-free@sha256:151cac4bcf3c4b0552975f3e4d5bb6c8d656e6626e31035a3573d2346033a16a \
+  23.26.3.3.0 MYATP CATALOG_OWNER
+```
+
+示例固定已验证的 ARM64 镜像。将 `CATALOG_OWNER` 替换为实际的大写 schema 名称。使用其他镜像或 PDB 时，填写对应清单摘要、精确的五段式引擎版本和 PDB 名称。JSON 报告记录操作者声明的摘要、实测版本、库和服务标识，以及服务端报告的 `tcps`。预检核对登录身份，对所选 owner 最多报告 10 张可见表的采样数量，并标记是否还有更多。失败时退出码为 `1`。
+
+仅在登录账号拥有专用、可写的临时 AL32UTF8 schema 时追加 `--fixture-write`。工具从第二个 JDBC 会话观察提交和回滚，再清除当次创建的表。验证目标回执恢复时，分别用两个 JVM 执行原生回执探针的 `initialize` 和 `resume` 阶段。探针使用回执 owner `RIVOADBFIX`、业务 owner `RIVOADBBIZ`，分别通过 `RIVOMESH_ADB_PASSWORD`、`RIVOMESH_ADB_BUSINESS_PASSWORD` 提供账号密码。
+
+本地专项测试覆盖参数、会话身份校验及提交失败后的测试对象清理。 [专项测试](../../tests/oracle/AdbFreeQualificationTest.java)
+
 ## Oracle 同步任务
 
 按 [V1 样例](../../config/oracle-source-v1.yml) 设置 `source.type: ORACLE`。首批实验档案为 ARM64 Oracle 26ai Free 23.26.4.0.0 到 PostgreSQL 17.12。显式列出大写源 OWNER 和表、目标 schema 映射及单一可写 PDB。CDB 根账号除上文归档和 LogMiner 权限外，还需读取 `V_$TRANSACTION`、`V_$PDB_INCARNATION`。每张源表启用全列补充日志。PDB 账号读取表、元数据和共同 Flashback SCN。
@@ -74,7 +108,7 @@ java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main check config/oracle-s
 java -cp 'rivomesh.jar:ojdbc8.jar' io.github.rivomesh.Main run config/oracle-source-v1.yml
 ```
 
-使用相同类路径启动拥有 Worker 的进程（组合模式使用 `serve`，分离模式使用 `agent`）。可在界面导入 V1 配置，或在新建任务选择 **Oracle**，分别填 CDB 根和 PDB 连接、PDB 名称及大写 `OWNER.TABLE` 表名。每个源 owner 显式映射到目标 Schema 或消息命名空间，启动前在选定 Agent 上执行 **检查**。受监督的 Worker 继承所属进程类路径中的外置 Oracle 驱动。此档案支持有明确精度的 `NUMBER(p,s)`、`VARCHAR2`、`DATE` 和 `RAW`，覆盖有主键及无主键表。每次开始采集使用共同快照 SCN。未完成的快照可以重取 Flashback 视图，完成的快照可复用。
+使用相同类路径启动拥有 Worker 的进程（组合模式使用 `serve`，分离模式使用 `agent`）。可在界面导入 V1 配置，或在新建任务选择 **Oracle**，分别选择已保存的 CDB 根和 PDB 连接，再填写 PDB 名称及大写 `OWNER.TABLE` 表名。每个源 owner 显式映射到目标 Schema 或消息命名空间，启动前在选定 Agent 上执行 **检查**。受监督的 Worker 继承所属进程类路径中的外置 Oracle 驱动。此档案支持有明确精度的 `NUMBER(p,s)`、`VARCHAR2`、`DATE` 和 `RAW`，覆盖有主键及无主键表。每次开始采集使用共同快照 SCN。未完成的快照可以重取 Flashback 视图，完成的快照可复用。
 
 采集轮询已关闭的归档段。断点绑定 CDB DBID 与 resetlogs、PDB GUID、UID 和世代、已采集 SCN 及最早所需归档 SCN。快照时仍打开的事务可使最早归档位置保留在较早处，直到归档包含该事务提交后才会投递整笔。只有归档覆盖后续活跃事务采样的 SCN，才会释放更老的保留范围。按任务显示的最早 SCN 保留源归档，并按实际负载验证轮换与保留策略。
 
@@ -132,7 +166,7 @@ Oracle Free 23.26.4.0.0 和 OceanBase CE 4.3.5.6 实测保留精确 `NUMBER(38,1
 
 ### openGauss A 模式目标
 
-在 V1 向导选择 **Oracle** 源和 **Gauss** 目标，将 Oracle owner 显式映射为 openGauss schema。目标配置使用 `product: GAUSS`、`jdbc:postgresql://` 和随包的 Gauss JDBC 驱动。检查要求目标为 openGauss A 模式数据库。商用分布式 GaussDB 的 Oracle 源接入需要多 CN/DN 实机验收。 [高斯索引策略](gaussdb-index-policy.md)
+在 V1 向导选择 **Oracle** 源和 **openGauss** 目标，将 Oracle owner 显式映射为 openGauss schema。目标配置使用 `product: OPENGAUSS`、`jdbc:postgresql://` 和随包的 Gauss JDBC 驱动。检查要求目标为 openGauss A 模式数据库。商用分布式 GaussDB 的 Oracle 源接入需要多 CN/DN 实机验收。 [高斯索引策略](gaussdb-index-policy.md)
 
 Oracle `DATE` 写入无时区 `TIMESTAMP(6)`，`RAW(n)` 写入 `BYTEA`，精确 NUMBER 保留声明精度和小数位。新建表的文本主键使用 `VARCHAR COLLATE pg_catalog."C"`，区分尾部空格和大小写。已有表的文本主键需符合相同声明，否则返回 `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN`。本档案实测了主键和无主键行身份，Oracle 二级索引仍需人工评审。
 
@@ -161,6 +195,8 @@ Oracle Free 23.26.4.0.0 到 Doris 4.1.3 单机目标与 PostgreSQL 的分发通�
 Oracle Free 23.26.4.0.0 到 Hive 4.0.1 内置 Derby Metastore 档案通过了 Flashback 全量、归档增量和 Worker 重启后的原 SCN 续传。ACID 视图保留精确 `NUMBER(38,12)`、Oracle DATE 本地日期时间文本、Base64 RAW 和 SQL NULL。文本与 RAW 主键变更已核对，无主键重复行删除一次后保留一行。夹具检查了重启前后的 Hive 原生回执与停机期间提交的事务。在 Oracle 实库夹具中加入 `--logminer --pipeline --hive-target --raw-values` 可复验。 [Hive 目标档案](hive.md) · [验收记录](../verification/README.md#oracle-to-native-hive)
 
 ### Kafka 和 Redis Streams 目标
+
+新任务可从已准备的 SCN 向消息目标仅同步增量。回放窗口开始时通过连接检查记录起点，保留相应归档和同一表结构。 [Oracle SCN 起点操作](pipeline.md#从已准备的-oracle-scn-开始)
 
 单 PDB 实库夹具将 Oracle Flashback 全量和归档事务同时投递到 Kafka 4.1.2、Redis Streams 7.4.2 和 PostgreSQL。事件保留 Oracle 表结构、提交 SCN、XID 及精确 RAW 行镜像。Controller 和 Worker 强制终止后，两种 broker 保留原快照标识和已有消息位置，并从原切点补发停机期间提交的事务。消费者独立维护业务处理进度，并按稳定事件 ID 去重。
 

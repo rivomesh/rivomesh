@@ -1,0 +1,12 @@
+# 实施任务
+
+[实施顺序](plan.md) · [验收](acceptance.md)
+
+- [x] T-PE-01 · 任务操作的状态、范围与恢复提示 · P0 · DONE
+- [x] T-PE-02 · 连接优先的创建和变更路径 · P0 · DONE · PE-01
+- [x] T-PE-03 · 连接器能力与持久协议边界 · P0 · DONE
+- [x] T-PE-04 · 独立 PostgreSQL 模块与契约测试 · P1 · DONE · PE-03
+- [x] T-PE-05 · 三类进程的 JVM 指标与生命周期 · P1 · DONE
+- [x] T-PE-06 · 页面审查、能力说明和操作发现 · P1 · DONE · PE-02, PE-05
+- [x] T-PE-07 · 运行时目录迁移和发行复验 · P1 · DONE · PE-04
+- [x] T-PE-08 · 已交付高级操作的界面验收 · P1 · DONE · PE-02, PE-03

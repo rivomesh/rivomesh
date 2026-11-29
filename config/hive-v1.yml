@@ -18,7 +18,7 @@ targets:
     url: jdbc:hive2://127.0.0.1:10000/default
     username: rivomesh_loader
     password: ${HIVE_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     mappings: {business: business_copy}
     uniquePolicy: DOWNGRADE_BUSINESS
     hive:
@@ -31,6 +31,7 @@ targets:
       maxMessageBytes: 1048576
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/hive-journal
   maxBytes: 1073741824
 chunkSize: 1000

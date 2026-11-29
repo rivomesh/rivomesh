@@ -425,9 +425,9 @@ public final class MaterializedRecoveryAcceptance {
         require(id.matches("[a-zA-Z0-9_./-]+"),"Fixture receipt identifier must be SQL safe");
         String suffix=Codec.sha256(config.pipelineId+":"+target.id);
         String root=target.metadataSchema+"."+switch(target.product){
-            case CLICKHOUSE -> "rm3_ch_"+suffix;
-            case DORIS -> "rm3_doris_"+suffix.substring(0,48);
-            case HIVE -> "rm3_hive_"+suffix.substring(0,48);
+            case CLICKHOUSE -> "rm_ch_"+suffix;
+            case DORIS -> "rm_doris_"+suffix.substring(0,48);
+            case HIVE -> "rm_hive_"+suffix.substring(0,48);
             default -> throw new IllegalArgumentException("Expected an analytical target");
         };
         String filter=" WHERE kind='RECEIPT' AND id='"+id+"'";

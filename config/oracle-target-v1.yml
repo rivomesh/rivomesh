@@ -11,6 +11,7 @@ source:
 databases: [sales]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/sales-to-oracle
 targets:
   - id: oracle

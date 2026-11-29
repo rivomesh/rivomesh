@@ -29,8 +29,6 @@ For Oracle 19c and 21c, set `source.expectedVersion` to `"19"`, `"21"` or the ex
 
 Oracle 19c 19.3.0.0.0 and Oracle 21c XE 21.3.0.0.0 passed snapshot, archive capture and original-SCN restart under amd64 emulation in local Docker. The 19c test pinned the third-party `es9w/oracle19c` image and used 9 GiB and a DBCA initialization option. The end-to-end pipeline ran inside the existing development container. [Recorded version evidence](../verification/first-release-connectors.json)
 
-Oracle Autonomous AI Database Free 19c tag `26.9.4.2` started successfully with engine build `19.33.0.1.0` in local Docker. The local SYSDBA connection to the running CDB returned `ORA-01017`. The image documents application PDB services. The Autonomous trial covered container startup. The standalone 19.3 profile above covers archived LogMiner, checkpoint recovery and archive-file loss. [Autonomous Free image guide](https://github.com/oracle/adb-free/blob/main/container_registry_readme.md)
-
 The authorized Oracle 19.19 ARM64 image can run the disposable CDB/PDB fixture. It exercises Flashback, archived capture and restart at the original SCN, then removes the test container. Pull the image first and provide JDK 21, the application JAR and the Oracle JDBC driver. [Oracle ARM64 image](https://docs.oracle.com/en/learn/ol-db-arm/)
 
 ```sh
@@ -38,7 +36,7 @@ python3 tests/oracle-source-probe.py \
   --image container-registry.oracle.com/database/enterprise:19.19.0.0 \
   --oracle-platform linux/arm64 --root-service ORCLCDB --oracle-sid ORCLCDB --pdb ORCLPDB1 \
   --expected-version 19 --logminer --pipeline --archive-file-loss --startup-timeout 900 \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --jdbc-driver /path/to/ojdbc11.jar --output target/oracle-source-19c
 ```
 
@@ -64,6 +62,42 @@ You can also build the image on an ARM64 Docker host using the official scripts 
 ```
 
 Oracle 19c 19.3.0.0.0, Oracle 21c XE 21.3.0.0.0 and Oracle 26ai Free 23.26.4.0.0 passed physical archive loss and recovery. When a registered archive file is absent, capture holds the original SCN, target rows and receipts. Restore the same file and select **Resume after repair** in the console. The task replays the pending transaction from the original cut and preserves its snapshots. Reproduce with `--logminer --pipeline --archive-file-loss`. For the 21c XE fixture also pass `--init-archivelog --root-service XE --pdb XEPDB1`.
+
+## Autonomous AI Database Free qualification
+
+Oracle publishes `ghcr.io/oracle/adb-free` for local development and testing. On 2026-11-27, the public registry returned the following manifest digests and platforms. Use a digest reference for a repeatable run. [Oracle image guide](https://github.com/oracle/adb-free/blob/main/README.md) · [Official image tags](https://github.com/oracle/adb-free/pkgs/container/adb-free)
+
+| Tag | Engine family | Platform | Manifest digest |
+| --- | --- | --- | --- |
+| `latest` | 19c | `linux/amd64` | `sha256:ce6c0f382de62571eab7112af026717882ba66f6fea44bfca27f6a178d10ba21` |
+| `26.9.4.2` | 19c | `linux/amd64` | `sha256:d5ca7827715090a5269a4d02af3656d998615e0c19c75323a4e7a3b2a3220512` |
+| `26.9.4.1-26ai` | 26ai | `linux/amd64`, `linux/arm64` | `sha256:17a6f98dc06548379555859091a2a3c28b674e20a8e674eb31790fa7f6bb0488` |
+
+The `linux/arm64` image in the fixed 26ai index has digest `sha256:151cac4bcf3c4b0552975f3e4d5bb6c8d656e6626e31035a3573d2346033a16a`.
+
+The prior local Docker probe used the same `26.9.4.2` manifest from Oracle Container Registry under amd64 emulation. Engine `19.33.0.1.0` started successfully. A local SYSDBA login to its CDB returned `ORA-01017`. The observations apply to that fixed digest. They cover startup and the attempted root login. [Recorded probe](../verification/first-release-connectors.json)
+
+- **Connection and catalog.** Verified with the fixed 26ai ARM64 image, engine `23.26.3.3.0`, Oracle Thin `23.26.4.0.0`, and ATP PDB `MYATP`. The generated `myatp_low` mTLS descriptor used service `myatp_low.adb.oraclecloud.com` on container port 1522. The test trusted the generated server certificate and supplied the generated client keystore. Oracle JDBC refused untrusted and unmatched endpoints before login. The walletless port 1521 closed the TLS exchange before presenting a server certificate in this run. Oracle specifies 4 CPUs, 8 GiB memory, `SYS_ADMIN`, and `/dev/fuse`. [Oracle connection setup](https://github.com/oracle/adb-free/blob/main/README.md#connecting-to-oracle-autonomous-ai-database-free-container)
+- **Destination writes and receipts.** Verified on that mTLS profile, with a writable AL32UTF8 PDB, separate business and receipt schemas, and grants scoped to the business schema. The Oracle destination wrote a snapshot and committed transaction, rolled back partial business changes and kept the original receipt when a later transaction hit `ORA-02290`, then reopened from the original sequence and hash in a fresh JVM. Retrying the identical transaction twice advanced the receipt once. The fixture uses synthetic normalized source records. A managed OCI deployment requires separate qualification. [Oracle destination profile](oracle-target.md) · [Native receipt probe](../../tests/oracle/AdbFreeSinkNative.java)
+- **Archived CDC source.** The observed ADB Free application service failed the Oracle source preflight with `ORACLE_ROOT_CONTAINER_MISMATCH` and `CAPTURE_PREREQUISITE_FAILED`. Its generated wallet advertised only `MYATP` services. The preflight saw archive and LogMiner metadata and also flagged missing force or supplemental logging. Physical archive registration and SCN recovery remain unverified on ADB Free. The standard Oracle source profile requires access to `CDB$ROOT` and the documented source grants. [Oracle image guide](https://github.com/oracle/adb-free/blob/main/README.md) · [Source prerequisite probe](../../tests/oracle/AdbSourcePrerequisite.java)
+
+Oracle Autonomous AI Database Serverless exposes a LogMiner interface scoped to the connected database and a supplied SCN or time range. Oracle documents that `DBMS_LOGMNR.ADD_LOGFILE` is unavailable through this interface. RivoMesh's archived CDC source registers physical redo files through that procedure from the CDB root. An application PDB connection leaves this source capability unverified. [Oracle Autonomous LogMiner](https://docs.oracle.com/en/cloud/paas/autonomous-database/serverless/adbsb/autonomous-logminer.html)
+
+### ADB Free JDBC preflight
+
+Run the [qualification harness](../../tests/oracle/AdbFreeQualification.java) from the repository root with JDK 21 or later, the RivoMesh application JAR and `ojdbc11.jar`. Use the intended executor's network and JVM truststore, and configure its client keystore for mTLS. Supply the strict TCPS URL in `RIVOMESH_ADB_URL`, the uppercase application account in `RIVOMESH_ADB_USER`, and its password in `RIVOMESH_ADB_PASSWORD`. Use the DNS name verified by the listener and database certificates. An example address is `jdbc:oracle:thin:@tcps://adb-free.example:1522/myatp_low.adb.oraclecloud.com?ssl_server_dn_match=true&oracle.net.ssl_allow_weak_dn_match=false`.
+
+```sh
+java -cp 'rivomesh.jar:ojdbc11.jar' tests/oracle/AdbFreeQualification.java \
+  ghcr.io/oracle/adb-free@sha256:151cac4bcf3c4b0552975f3e4d5bb6c8d656e6626e31035a3573d2346033a16a \
+  23.26.3.3.0 MYATP CATALOG_OWNER
+```
+
+The example pins the verified ARM64 image. Replace `CATALOG_OWNER` with the uppercase schema name. For another image or PDB, supply its manifest digest, exact five-part engine version, and PDB name. The JSON report records the declared digest, observed version, database and service, and server-reported `tcps`. The harness checks the login identity and reports up to ten visible tables for the selected owner, with a flag when more are visible. It exits with status `1` on failure.
+
+Append `--fixture-write` only for a disposable, writable AL32UTF8 schema owned by the login account. The harness observes a commit and a rollback from a second JDBC session, then purges the table created by that run. Run the native receipt probe in separate `initialize` and `resume` JVMs to verify destination receipt recovery. It uses receipt owner `RIVOADBFIX`, business owner `RIVOADBBIZ`, writer password `RIVOMESH_ADB_PASSWORD`, and owner password `RIVOMESH_ADB_BUSINESS_PASSWORD`.
+
+The local harness tests cover input and session identity validation and scoped cleanup after a failed commit. [Focused harness tests](../../tests/oracle/AdbFreeQualificationTest.java)
 
 ## Oracle pipeline
 
@@ -132,7 +166,7 @@ Oracle Free 23.26.4.0.0 and OceanBase CE 4.3.5.6 passed exact `NUMBER(38,12)`, c
 
 ### openGauss A-mode destination
 
-In the V1 wizard select **Oracle** and **Gauss**. Map the Oracle owners explicitly to openGauss schemas. Use `product: GAUSS`, a `jdbc:postgresql://` URL and the bundled Gauss JDBC driver. Check requires an openGauss A-mode database. Commercial distributed GaussDB needs separate native multi-CN/DN acceptance for Oracle sources. [Gauss index policy](gaussdb-index-policy.md)
+In the V1 wizard select **Oracle** and **openGauss**. Map the Oracle owners explicitly to openGauss schemas. Use `product: OPENGAUSS`, a `jdbc:postgresql://` URL and the bundled Gauss JDBC driver. Check requires an openGauss A-mode database. Commercial distributed GaussDB needs separate native multi-CN/DN acceptance for Oracle sources. [Gauss index policy](gaussdb-index-policy.md)
 
 Oracle `DATE` maps to `TIMESTAMP(6)` without a time zone, `RAW(n)` maps to `BYTEA`, and NUMBER retains precision and scale. New text primary keys use `VARCHAR COLLATE pg_catalog."C"` to retain trailing spaces and case distinctions. Existing text keys need the same declaration. The Worker reports `OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN` on a mismatch. This profile verifies primary keys and keyless row identity. Review Oracle secondary indexes separately.
 
@@ -161,6 +195,8 @@ Oracle Free 23.26.4.0.0 passed Flashback, archived CDC and original-SCN Worker r
 Oracle Free 23.26.4.0.0 to Hive 4.0.1 with the embedded Derby metastore passed Flashback, archived CDC and Worker restart at the original SCN. The ACID view retains exact `NUMBER(38,12)`, Oracle civil DATE as text, Base64 RAW and SQL NULL. Both text and RAW key changes are visible, and deleting one duplicate leaves one original keyless occurrence. The fixture compares Hive’s native receipts across restart and verifies the offline commit. Use `--logminer --pipeline --hive-target --raw-values` with the native Oracle fixture. [Hive target profile](hive.md) · [Evidence](../verification/README.md#oracle-to-native-hive)
 
 ### Kafka and Redis Streams destinations
+
+New tasks can replay from a prepared SCN to changes-only messaging destinations. Record the cut from a connection check before the replay window. Keep the corresponding archive files and the same table schema. [Prepared SCN procedure](pipeline.md#start-at-a-prepared-oracle-scn)
 
 The native single-PDB fixture sends Oracle Flashback snapshots and archived transactions to Kafka 4.1.2 and Redis Streams 7.4.2 alongside PostgreSQL. Events retain Oracle schema metadata, the commit SCN and XID, and exact RAW row images. After Controller and Worker SIGKILL, both brokers retain the original snapshot identifiers and previously published positions. The offline transaction appends at the original Oracle cut. Consumer applications track their own processing and deduplicate stable event IDs.
 

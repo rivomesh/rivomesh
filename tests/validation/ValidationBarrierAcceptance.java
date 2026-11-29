@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Native lock, MVCC, metadata, process-loss and GTID/SQL-fence verification. */
 public final class ValidationBarrierAcceptance {
-    static final String JAR=Paths.get(System.getenv().getOrDefault("RIVOMESH_TEST_ARTIFACT","/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).toAbsolutePath().normalize().toString();
+    static final String JAR=Paths.get(System.getenv().getOrDefault("RIVOMESH_TEST_ARTIFACT","/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).toAbsolutePath().normalize().toString();
     static final long WAIT_SECONDS=Long.parseLong(System.getenv().getOrDefault("RIVOMESH_VALIDATION_WAIT_SECONDS","90"));
     String lastObservedState="";
     final Path directory=Paths.get(System.getenv("RIVOMESH_VALIDATION_DIR"));
@@ -141,7 +141,7 @@ public final class ValidationBarrierAcceptance {
             Connection real=JdbcConnections.open(url.startsWith("jdbc:mysql:")?"com.mysql.cj.jdbc.Driver":"org.postgresql.Driver",url,properties.getProperty("user"),properties.getProperty("password"));boolean[] repair={false};
             return (Connection)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{Connection.class},(proxy,method,args)->{
                 try{
-                    if(method.getName().equals("prepareStatement")&&args!=null&&args[0] instanceof String&&((String)args[0]).startsWith("INSERT INTO ")&&((String)args[0]).contains("rm3_sink_repair"))repair[0]=true;
+                    if(method.getName().equals("prepareStatement")&&args!=null&&args[0] instanceof String&&((String)args[0]).startsWith("INSERT INTO ")&&((String)args[0]).contains("rm_sink_repair"))repair[0]=true;
                     if(method.getName().equals("commit")&&repair[0]&&CommitFault.mode!=null){
                         String mode=CommitFault.mode;CommitFault.mode=null;
                         if(mode.equals("before")){Files.write(CommitFault.ready,new byte[]{1});while(true)Thread.sleep(1000);}
@@ -214,7 +214,7 @@ public final class ValidationBarrierAcceptance {
     void blocked(AtomicLong connection,String state)throws Exception{await(()->{if(connection.get()==0)return false;try(Connection c=mysql("mysql");PreparedStatement p=c.prepareStatement("SELECT STATE FROM information_schema.PROCESSLIST WHERE ID=?")){p.setLong(1,connection.get());try(ResultSet r=p.executeQuery()){return r.next()&&r.getString(1)!=null&&r.getString(1).contains(state);}}});}
     Map<String,List<List<Cell>>> read(SourceAdapter.ConsistentRead view,List<TableSchema> tables)throws Exception{Map<String,List<List<Cell>>> data=new TreeMap<>();for(TableSchema table:tables){List<List<Cell>> rows=new ArrayList<>();try(SourceAdapter.Snapshot cursor=view.table(table)){for(List<List<Cell>> chunk;!(chunk=cursor.next(1)).isEmpty();)rows.addAll(chunk);}data.put(table.name,rows);}return data;}
     void directViews()throws Exception{
-        try(MysqlCdcSource source=new MysqlCdcSource(config.legacy(),new TreeSet<>(config.databases),"native-view")){
+        try(MysqlCdcSource source=new MysqlCdcSource(config.source, new TreeSet<>(config.databases), config.maxTransactionRows, "native-view")){
             List<TableSchema> tables=source.discover();AtomicLong writer=new AtomicLong();Future<?> changed;
             try(SourceAdapter.ConsistentRead view=source.consistentRead(tables,10000,30000)){
                 changed=write("UPDATE "+business()+" SET note='after' WHERE id=1",writer);blocked(writer,"global read lock");require(!changed.isDone(),"Source write escaped the gate");view.releaseWrites();changed.get(10,TimeUnit.SECONDS);
@@ -352,7 +352,7 @@ public final class ValidationBarrierAcceptance {
                 }
             }return;
         }
-        if(args.length>0&&args[0].equals("hold")){PipelineConfig c=PipelineConfig.load(Paths.get(args[1]));try(MysqlCdcSource source=new MysqlCdcSource(c.legacy(),new TreeSet<>(c.databases),"holder");SourceAdapter.ConsistentRead view=source.consistentRead(source.discover(),20000,30000)){Files.write(Paths.get(args[2]),new byte[]{1});new CountDownLatch(1).await();}return;}
+        if(args.length>0&&args[0].equals("hold")){PipelineConfig c=PipelineConfig.load(Paths.get(args[1]));try(MysqlCdcSource source=new MysqlCdcSource(c.source, new TreeSet<>(c.databases), c.maxTransactionRows, "holder");SourceAdapter.ConsistentRead view=source.consistentRead(source.discover(),20000,30000)){Files.write(Paths.get(args[2]),new byte[]{1});new CountDownLatch(1).await();}return;}
         new ValidationBarrierAcceptance().run();
     }
 }

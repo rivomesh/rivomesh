@@ -8,13 +8,75 @@
 
 Web 工作台支持中英文切换、创建向导、连接/源对象检查、启停、共享暂停/恢复、运行/全量/积压状态及操作记录。已提供独立 VIEWER/OPERATOR/ADMIN 令牌身份；ADMIN 可编辑配置、轮换凭据及恢复版本。已提供逐行校验和共同暂停点的审阅修复；失败事务的补录、跳过和接管按具体目标档案启用。详见[校验](managed-validation.md)、[修复](managed-repair.md)。
 
-默认控制范围为本机；可选 `cluster.sharedAccess=true`、`cluster.sharedTasks=true` 启用固定owner全局任务控制。任一入口可管理授权的远程任务，并区分持久接受、实际结果和未知状态。启用、独立目录/密钥、升级拒绝及Helm/原生双节点配置见[全局控制手册](global-control.md)。自动跨节点执行接管仍未完成。
+默认控制范围为本机；可选 `cluster.sharedAccess=true`、`cluster.sharedTasks=true` 启用固定owner全局任务控制。任一入口可管理授权的远程任务，并区分持久接受、实际结果和未知状态。启用、独立目录/密钥、升级拒绝及Helm/原生双节点配置见[全局控制手册](global-control.md)。已验收的 Ratis 自动接管范围见下方的任务日志档案。
 
 ### 固定成员 Ratis 档案
 
 Ratis 控制面可使用每节点独立状态目录与内嵌 H2。Linux 和 Docker 可用 `cluster.ratis.peers` 在同一网络命名空间内配置回环端口。使用独立主机或容器地址时，配置 `cluster.ratis.peerAddresses` 与双向 TLS。每个节点用该集群专用 CA 签发的独立证书，证书 SAN 包含对应的通告主机名。日志与恢复操作见 [Ratis 实施及运维手册](../sdd/003-ratis-control/plan.md)。
 
 Helm 使用 `ratis.enabled=true`，原生 Kubernetes 使用 [rivomesh-ratis.yaml](../../deploy/kubernetes/rivomesh-ratis.yaml)。两种方式均使用 StatefulSet、每节点独立 PVC 和用于 Raft 的无头服务。首次创建时选择副本数。保留域名、节点名与 PVC 身份，受控变更成员名单的流程在 T-RT-05 验收。
+
+### 控制集群执行
+
+用管理员账号从任一可用的 Ratis 控制台进入 **节点**。节点卡片的 **暂停此节点的任务** 会收回该节点上托管 Worker 的执行权限，其他节点继续执行自己的任务。也可以在节点的任务列表中单独暂停任务，命令会校验任务当前的所属节点和修订。拥有集群全局权限的管理员可以 **停止全部任务**，包括当前离线节点重启后尝试启动的任务。**解除集群停止** 会保留节点级暂停、任务自身的暂停或停止状态。
+
+操作回执确认 Ratis 已持久提交策略。节点状态显示 Worker 正在退出或已经退出。失联节点收到新状态或原执行租约到期后会失去执行权限。人为暂停节点会保留任务归属，方便解除后在原节点续传。集群执行控制适用于控制台托管的 Worker。已部署 Ratis 集群应先将所有成员升级到包含此策略的版本，再启用集群暂停操作。
+
+启用了 Ratis 跨节点任务命令的集群可从任一控制台发起日志对象迁移。管理员先停止任务。任务详情识别旧日志布局时会显示迁移操作，命令由原所属节点执行并保留跨节点可查回执。PostgreSQL 独占日志已验证所属节点重启后继续迁移并从原位点续传。
+
+日志和目标共用同一个 PostgreSQL 数据库时，Ratis 控制台可在任务停止后预览并提交普通表改名或跨 Schema 移动。集群先预留变更涉及的命名空间，所属节点在同一数据库事务内更新物理表和回执。目标被其他任务占用时拒绝切换。确认回滚后释放临时预留，成功后沿用已有回执和位点。
+
+### 投票成员与容错
+
+| Ratis 投票成员数 | 提交控制操作所需在线票数 | 可同时失联的投票成员数 |
+| --- | --- | --- |
+| 1 | 1 | 0 |
+| 2 | 2 | 0 |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+
+低于多数派时，集群拒绝提交控制操作，托管执行会随着租约到期而停止。恢复多数派后，可以读取原策略和回执。若要求两个执行节点中掉一个仍可操作，部署两个执行成员和一个纯投票成员。若要求三个执行节点中掉两个仍可操作，则部署三个执行成员和两个纯投票成员。四、五个执行节点分别需要三个、四个纯投票成员，才能承受只剩一个执行节点且额外投票成员都在线的场景。[Raft 论文](https://raft.github.io/raft.pdf)
+
+Linux、Docker 和手工 Kubernetes 配置可以在所有成员上设置同一份 `cluster.ratis.voterOnlyNodes: [voter-c]`。Helm 可设置 `ratis.voterOnlyOrdinals`，例如三成员集群使用 `--set 'ratis.voterOnlyOrdinals={2}'`，将序号 2 的 Pod 配置为纯投票节点。该节点参与 Raft 投票、保留控制日志，并可提供控制台入口，任务执行容量为 0。每个投票成员使用独立持久卷，生产部署应将容错所需的投票成员分布在相应的故障域。
+
+Ratis 控制多数派保存集群策略、任务归属和操作回执。默认使用固定归属及本地持久卷。MySQL → PostgreSQL 全量加增量任务创建时，可在 Ratis 控制台的 **同步日志存储** 区域勾选 **启用任务自动接管**。具备控制多数派、数据多数派和执行容量时，任务可以在所属节点及日志卷丢失后自动迁到其他节点。[自动接管配置与运维手册](../sdd/003-ratis-control/plan.md)
+
+### 按节点数量配置
+
+| 部署场景 | 首次配置 | 故障后控制操作 |
+| --- | --- | --- |
+| 单机 | 使用默认平台配置及一个持久目录。需要单成员 Ratis 时，将成员表和副本数设为 1。 | 原节点和原持久卷恢复后接续任务。 |
+| 双投票节点 | 两个节点使用同一成员表和集群 ID，各自设置节点 ID、持久目录及证书。 | 两票都在线才能提交。一节点离线时等待原节点用原卷恢复。 |
+| 两执行节点加一纯投票节点 | 成员表列齐三节点，把第三节点设为纯投票。 | 两票在线可提交控制操作。任务接管仍需满足任务的日志与执行条件。 |
+| 三到五个投票节点 | 每节点保留独立卷，按现场故障域分布投票节点。 | 三票集群需两票，四票或五票集群需三票。 |
+
+**Linux**。单机使用 [Linux 服务](#linux-服务) 的安装配置。初建双节点或多节点时，从 [Ratis 双向 TLS 示例](../sdd/003-ratis-control/plan.md#在独立地址之间启用双向-tls) 填写同一份 `cluster.ratis.peerAddresses`。站点地址、节点 ID、证书和状态目录按节点设置。每台主机通过原服务命令加载自己的 `platform.yml`。按需在所有成员的配置中设置同一份 `voterOnlyNodes` 名单。
+
+**Docker**。单机用下文 [Compose 示例](#docker)。按主机部署 Ratis 时，从 [容器平台配置](../../deploy/container-platform.yml) 生成各自的 `platform.yml`，保留容器端口和数据路径，加入上面的 TLS 和成员表。将配置、证书和私钥挂载给该节点，使用独立的 `/app/data` 卷。Raft 端口发布到节点私网地址。下例的 `RATIS_PRIVATE_IP` 是本机私网 IP。私有 `platform.env` 提供控制台令牌和 Ratis 命令密钥，配置、证书和节点私钥须可由容器 UID 10001 读取。
+
+```sh
+docker run -d --name rivomesh-node --env-file ./platform.env \
+  -p 127.0.0.1:8080:8080 -p "${RATIS_PRIVATE_IP}:19111:19111" \
+  -v "$PWD/platform.yml:/app/config/platform.yml:ro" \
+  -v "$PWD/tls:/app/config/tls:ro" \
+  -v rivomesh-node-data:/app/data rivomesh:0.1.0-SNAPSHOT
+```
+
+**Kubernetes**。按 [Secret 和证书准备步骤](../sdd/003-ratis-control/plan.md#使用-helm-或原生-statefulset) 初始化。Helm 首次部署时通过 `ratis.replicas` 选择 1–5 个成员。下例让序号 2 只投票。原生部署可直接使用三投票成员的 [现成清单](../../deploy/kubernetes/rivomesh-ratis.yaml)，或用同样配置渲染后交给 `kubectl`。已初始化的集群扩缩容使用 [成员变更流程](../sdd/003-ratis-control/plan.md#在界面变更-ratis-投票节点)。从下面两种部署方式中选择一种。
+
+```sh
+# 使用 Helm 部署
+helm upgrade --install rivomesh-raft deploy/helm/rivomesh -n rivomesh \
+  --set ratis.enabled=true --set ratis.replicas=3 --set 'ratis.voterOnlyOrdinals={2}'
+
+# 渲染后使用 kubectl 部署
+helm template rivomesh-raft deploy/helm/rivomesh -n rivomesh \
+  --set ratis.enabled=true --set ratis.replicas=3 --set 'ratis.voterOnlyOrdinals={2}' > rivomesh.generated.yml
+kubectl -n rivomesh apply -f rivomesh.generated.yml
+```
+
+首次启动从 **节点** 核对成员身份、执行角色和在线票数，并检查 `/readyz`。控制投票解决命令提交，使用本地任务日志的自动接管还需要配置独立数据组、多数派和有空闲容量的执行节点。每个 Raft 成员使用自己的卷，原节点恢复时重用其原卷和身份。
 
 ## 本机启动
 
@@ -26,12 +88,188 @@ Maven 构建、Controller、Agent 及各 Worker 统一使用 Eclipse Temurin 21 
 mvn -s build/settings.xml verify
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 # 如任务使用密码环境变量，在启动平台前一并设置 MYSQL_PASSWORD / GAUSSDB_PASSWORD。
-java -Xmx128m -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
+java -Xmx128m -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
 ```
 
 访问 http://127.0.0.1:8080，用 RIVOMESH_TOKEN 的值登录。默认仅监听本机；令牌至少 24 字节，不能放在 URL 中。远程访问通过合适的 TLS 入口或隧道；控制台自身当前提供 HTTP。
 
 界面创建不会自动启动任务。先执行“检查连接与对象”，再启动；检查读取源结构并验证目标连接，不执行建表，也不替代启动时的目标空表、DDL/复制权限验证。当前向导只配置已有运行适配器，高级主备地址等参数可通过文件导入。
+
+## 独立连接目录
+
+管理员通过 **连接** 添加数据库、分析库或消息系统地址，凭据使用专用字段保存。MySQL 可以只填服务器地址，Oracle 可用服务名或 SID。修改地址或账号时需要重新输入凭据，或明确清除旧凭据。
+
+支持的 JDBC 连接可浏览库、schema、表、字段及有限样例行。生产同步的采集和写入权限由数据流的 **检查连接与对象** 继续验证。
+
+每条连接按产品启用源端、目标端或两种用途。两个角色可以各自使用最小权限账号。openGauss 与分布式 GaussDB 分别提供连接档案。新建向导可读取源端结构，预览目标列类型和消息格式。
+
+新建任务时可在源和各目标选择保存的连接。连接身份、角色和修订与任务配置一同保存。停止或暂停任务后，通过 **配置和历史** 预览并保存连接变更。原来的任务身份、路由和管理 schema 须与候选一致。连接更新后，已有任务在明确采用新修订时才会使用它。跨环境复制任务时，用导出的 V1 配置和接收环境的凭据。
+
+测试 JDBC 连接可使用当前节点，Ratis 集群也可选择在线执行节点。源端和目标端测试分别使用对应角色的账号，结果显示执行节点、角色、修订和时间。Redis Streams 可使用保存的目标账号浏览直连逻辑库的流名称。Redis 账号需要 `INFO CLUSTER`、`SCAN`、`TYPE`、`XRANGE` 和流键读权限，指定数据库时还需要 `SELECT`。浏览只返回流名称。
+
+打开 **浏览结构** 后，可按已启用的角色及在线 Ratis 执行节点浏览目录。库、schema、表、字段与协议对象分页返回，结果显示读取节点和连接修订。预览业务行由当前控制台节点执行，该节点需要能访问同一连接地址。
+
+新建任务时，向导要求源、各目标及启用的外部日志选择已保存连接。缺少连接时可在向导内添加，保存后回到原任务草稿。Oracle CDC 分别引用 CDB 和 PDB 连接。受管 V1 请求只提交连接引用和同步设置。选定已保存连接后，可从旁边的浏览入口选取对象，填入同步源范围、表级路由的源表、Kafka 主题或 Redis 消息流。关系库的目标 Schema 和表名可直接填写。
+
+已保存 MySQL 源使用单个 JDBC 地址。配置 Group Replication 时，在源用途填入其他成员，地址采用 `主机:端口`，然后选用该连接建任务。系统从固定连接修订加载同一组候选和凭据。替换成员地址时需重新输入该角色的凭据。JDBC 地址中的 `sslMode` 同时用于 binlog 采集，`VERIFY_CA` 与 `VERIFY_IDENTITY` 使用执行 JVM 的信任库。已保存任务可下载 **导出连接引用 YAML**，再用控制台 **导入** 加载。接收端需存在对应的连接 ID 和修订。
+
+### 连接目录 V1 API
+
+具有连接管理权限的账号可以使用下列只读接口。目录和对象详情须提供确切的连接修订、启用的用途 `SOURCE` 或 `SINK`，以及原生对象路径。Ratis 可指定获准的在线执行节点 `executorNodeId`。
+
+| HTTP 路径 | 用途 |
+| --- | --- |
+| `GET /api/v1/connections` | 按 `after` 和 `limit` 列出连接。 |
+| `GET /api/v1/connections/{id}` | 读取脱敏连接详情、用途和最近检查。 |
+| `GET /api/v1/connections/{id}/catalog` | 按 `catalog`、`schema`、`table` 逐级浏览，使用 `next` 作为下一次请求的 `after`。 |
+| `GET /api/v1/connections/{id}/relation` | 使用 `format=NATIVE` 或 `format=POSTGRESQL` 返回单个对象详情。 |
+
+MySQL、PostgreSQL、Oracle、SQL Server、openGauss 和 OceanBase MySQL 租户支持原生对象详情。响应带连接修订、观测节点和时间。控制台通过 **查看结构详情** 切换两种格式。MySQL 和 OceanBase 原生请求省略 `schema`，PG 格式使用统一的 `public` 展示。列投影标出需要人工核对的类型映射。
+
+原生目录已验证 Oracle Free 23、SQL Server 2025 17.0.5065.9，以及 A 兼容模式的 openGauss 7.0.0-RC3。openGauss 目录读取列注释、默认值、生成表达式、键、约束和索引详情。只有列级权限的账号只能看到获准列。视图定义需要对象所有者角色，外键的引用对象需要其 Schema 和表的读取权限。标记为不可用的项目包括标识列属性、更新时表达式和索引键属性。PG 格式保留 openGauss 的物理类型信息，标出依赖兼容模式的转换和没有明确映射的自定义类型。[openGauss 默认值和生成列表达式目录](https://docs.opengauss.org/en/docs/6.0.0-RC1-lite/docs/DataBaseReference/pg_attrdef.html)
+
+本地安装 openGauss 镜像后，可使用 JDK 21 运行以下验收。脚本启动独立实例，并记录数据库版本、兼容模式和构建包的 SHA-256。
+
+```sh
+python3 tests/connection-catalog-opengauss-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-opengauss-catalog.json
+```
+
+OceanBase CE 4.3.5.6 已在 MySQL 用户租户验证列注释、生成表达式、键、CHECK 约束、索引、有权限的视图定义及 PG 格式。使用本地已安装的 CE 镜像可重复验收。[OceanBase MySQL 兼容性](https://en.oceanbase.com/docs/common-oceanbase-database-10000000001228196)
+
+```sh
+python3 tests/oceanbase-permission-native.py --probe-only --verify-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-oceanbase-catalog.json
+```
+
+KingbaseES V009R001C001B0025 和 GBase 8c V6 S1.3.0B19 已在 PG 兼容模式、UTF-8 及各自厂商 JDBC 下验证。目录按连接库和原生 Schema 划分。生成列及标识列按两种产品实际提供的字典字段识别。对象详情遵循列级授权，无法查看的外键引用会标记为不可用。PG 格式映射常用内置类型，自定义域需要单独确认。[KingbaseES 数据字典](https://help.kingbase.com.cn/v9/admin/reference/ref-database-parameter/static-data-dictionary/catalogs-overview.html) · [GBase 8c 兼容模式](https://www.gbase.cn/community/post/4011)
+
+```sh
+python3 tests/kingbase-permission-review-native.py --product kingbase --verify-connection-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java "$(command -v java)" --driver "$RIVOMESH_KINGBASE_JDBC" --output /tmp/rivomesh-kingbase-catalog.json
+python3 tests/kingbase-permission-review-native.py --product gbase8c --verify-connection-catalog \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java "$(command -v java)" --output /tmp/rivomesh-gbase8c-catalog.json
+```
+
+DM8 已在原生兼容模式、UTF-8、区分大小写及达梦 JDBC 下验证。目录展示实际连接数据库，保留原生 Schema 和对象名。注释、默认值、视图定义和可见的约束及索引由账号的字典权限决定。外键引用对象按其自身权限展示，生成表达式和标识列属性会标明可用性。PG 格式保留小数精度并提示核对字符及时间语义。[DM8 数据字典查询](https://eco.dameng.com/document/dm/zh-cn/faq/faq-db-check)
+
+```sh
+python3 tests/connection-catalog-dm-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --driver "$RIVOMESH_DM_JDBC" \
+  --java java --output /tmp/rivomesh-dm-catalog.json
+```
+
+GBase 8a 9.5.3.28.12 和 GBase 8s V8.8 分别使用厂商 JDBC 和已保存的目标端账号读取目录。GBase 8a 按 `vcName` 指定的虚拟集群浏览可见数据库。将 database 作为 `catalog` 传入，省略 `schema`，PG 格式会用 `public` 展示 Schema。详情展示有权限的字段、注释、默认值和 `GLOBAL HASH` 等原生索引，视图定义需要 `SHOW VIEW`。分布键及关系约束标记可用性。[GBase 8a 系统目录](https://www.gbase.cn/community/post/3385) · [GBase 8a JDBC 下载](https://www.gbase.cn/download/gbase-8a?category=DRIVER_PACKAGE)
+
+GBase 8s 的目录范围为当前连接库，使用对象所有者作为 `schema`。直接授权、PUBLIC 和已激活角色的读取权限决定可见对象和列。表级读取权限可查询普通索引及有权查看的键和约束。视图定义需要视图所有者或数据库管理员权限。目录隐藏 RivoMesh 回执表，排除受标签访问控制保护的表。PG 格式会提示核对字符整理规则与时间限定符。[GBase 8s 系统目录](https://docs.gbasedbt.com/gbase8s/sqr/ids_sqr_009.html)
+
+```sh
+python3 tests/connection-catalog-gbase-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --java java \
+  --driver-8a "$RIVOMESH_GBASE8A_JDBC" --driver-8s "$RIVOMESH_GBASE8S_JDBC" \
+  --output /tmp/rivomesh-gbase-catalog.json
+```
+
+可提供一种或两种厂商 JDBC 驱动。夹具使用本地 ARM64 镜像，记录准确的数据库版本、镜像 ID、制品及驱动哈希。已验收 8a `9.5.3.28.12509af275af` 和 JDBC `9.5.0.10-build1`，以及 8s `GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d` 和 JDBC 制品 `3.6.3.32`。部署时在需要执行目录查询的节点上配置对应的厂商驱动。
+
+### 分布式 GaussDB 连接目录
+
+在 **连接** 中保存分布式 GaussDB 协调节点地址，启用目标角色，然后选择 **浏览结构**。目录验证华为内核与当前协调节点，并在已连接数据库内按账号权限显示 Schema、表、视图和字段。原生和 PostgreSQL 格式都可查看分布方式、按原顺序排列的分布键与索引类别。列级账号只看到获准字段，分布键和索引详情需要表级读取权限。无法读取或解析的分布规则会标明状态。[华为分布目录](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0980.html) · [华为索引字典](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0944.html)
+
+API 使用 `GET /api/v1/connections/{id}/catalog` 分页浏览，用 `GET /api/v1/connections/{id}/relation` 查看详情。传入 `role=SINK` 和保存连接的 `revision`，关系详情还需 `catalog`、`schema`、`table` 及可选的 `format=POSTGRESQL`。`nativeAttributes.distribution` 保留目录中的分布规则，`constraintsAndIndexes.indexes` 的 `kind` 区分普通索引、GSI 和分区索引。连接产品接口通过 `connectionCatalogVerification=DOCUMENTATION_MODEL` 声明验收范围。索引有效标记来自协调节点的目录视图。
+
+分布式 GaussDB 首版目录按华为文档建模验证。现场使用前，按实际 CN/DN、版本和兼容模式复验目录权限及 GSI 状态。目录档案仅提供结构读取。任务映射预检的 **分布式 GaussDB 目标目录** 仍用于核对已配置的目标表及其写入条件，配置和运行实际写入任务仍需完成商用验收。[分布式目标预检](gaussdb-index-policy.md#核对已安装的分布式目标)
+
+Apache Doris 4.1.3 RC02 已通过 Connector/J 验证内部目录。使用已保存的目标端角色，将 database 作为 `catalog` 传入并省略 `schema`。详情在 `dorisKeys` 中标出明细模型、主键模型和聚合模型的键列。事务型主键、生成表达式及 Doris 未返回的二级索引属性会标记为不可用。查看视图定义需要 Doris 的 `SHOW_VIEW_PRIV`。[Doris 数据模型](https://doris.apache.org/docs/4.x/key-features/data-model/)
+
+```sh
+python3 tests/connection-catalog-doris-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-doris-catalog.json
+```
+
+HiveServer2 4.0.1 已通过二进制 JDBC、使用密码的 SASL 和 SQL 标准授权验收。JDBC 地址中的 database 是目录范围，每个 Hive database 建立独立连接。浏览时逐项检查 `DESCRIBE` 权限。如果本页扫描的对象都无权查看，可能返回空页和下一页游标。详情展示有权限的字段、列和表注释、分区键及视图定义，并标出无法确认的可空性、默认值、生成表达式、键和索引。PG 格式用 `public` 展示 Schema，集合和结构体需要自定义映射。[Hive SQL 标准授权](https://hive.apache.org/docs/latest/language/sql-standard-based-hive-authorization/)
+
+```sh
+python3 tests/connection-catalog-hive-native.py \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --java java --output /tmp/rivomesh-hive-catalog.json
+```
+
+在 **连接** 页选择 **授权查看状态**，选中启用的控制台账号，填写最多 200 个不同的已有连接 ID。该账号的 **连接** 页显示获准的名称、产品、角色和可见的测试结果。地址、账号和凭据由连接管理权限控制。清空列表并保存即可撤销，修订过期的修改会被拒绝。审计记录操作者、受影响账号或连接、操作结果及保存的修订摘要。
+
+Kafka 主题浏览使用已保存的目标角色，支持无凭据的 PLAINTEXT 监听。Broker 按该身份的 `DESCRIBE` 授权返回可见主题，控制台过滤内部主题，每页最多显示 50 个名称。[Kafka 元数据授权](https://github.com/apache/kafka/blob/3.9.2/core/src/main/scala/kafka/server/KafkaApis.scala#L1250-L1296)
+
+迁移现有任务时，先登记任务正在使用的地址和角色凭据。在 **配置和历史** 中选中独立连接，预览并确认同步身份和日志保持一致。运行中的 Worker 需要先停止才能保存。保存后启动 Worker，比较源位点和目标回执。旧 `GAUSS` 目标可绑定显式 `OPENGAUSS` 连接，要求地址完全一致且指定数据库。预览和保存都会核对引擎及连接修订。
+
+多个任务绑定同一连接时，可以从连接卡片打开 **批量应用凭据修订**。先登记新的连接凭据，再选中最多 20 条已停止或已完成暂停的任务。检查全部通过后逐条提交，按任务显示保存、排队或待核对结果。遇到网络中断，可用 **核对保存结果** 查询由该请求提交的回执，重开时可从当前绑定识别已应用的任务。逐个核对后显式启动或恢复。
+
+数据流检查中的 **已观察** 表示已核实所选对象的特定授权或语句计划。逐项查看检查范围和动作。MySQL 与 SQL Server 的权限检查将实际采集、业务写入及回执创建留给独立测试。openGauss 的 PG 档案核对业务和管理 Schema 的授权，其他兼容模式在此检查中显示待确认。使用独立测试任务验证启动、事务提交及原位点续传。
+
+创建任务时依次选择目标产品、连接和目标映射。向导为目标自动分配编号，并用该编号关联确认记录和恢复位点。数据库连接测试会展示探测版本，源角色可设置版本约束。MySQL 可以只同步勾选的表，PostgreSQL 的发布必须与勾选表完全匹配。目标库或 Schema 可从实时目录选择，也可以填写要创建的对象名称。消息源的起点和消费身份按所选产品展示，支持目录的产品可选资源，其余可手动填写后预检。
+
+创建任务的 **目标与日志 → 高级运行参数** 提供全量分块 1000 行、增量轮询 200 毫秒、失败重试 2000 毫秒的默认设置。检查计划显示生效值。MySQL 和 PostgreSQL 目标可选择使用已有表结构。其他数据库目标按连接器规则建表，消息目标无需配置表结构。已绑定任务在 **配置和历史** 中显示连接标识；在 **连接** 页面维护账号凭据，再通过任务的绑定预览更新到新的连接修订。
+
+在 **检查计划** 运行预检后，按源对象、同步映射和各目标查看 **已验证**、**阻断** 或 **待验证**。展开检查可看依据和处理办法。预检读取元数据和账号权限，展示实际检查节点。Ratis 手动分配时由选中的在线执行节点运行。自动分配时，当前节点具备执行能力才可试检，正式节点以保存后的分配为准。从纯控制节点进入时，请指定一个在线执行节点做预检。
+
+已有任务可在 **配置和历史** 查看保存的源范围、目标映射、同步方式、表结构策略和配置起点。实际运行位点在任务状态中查看。在任务详情选择 **连接修订** 可对比任务绑定与连接的当前修订。停止或暂停任务后，可直接预览改绑，并另行确认保存。调整同步范围、分表路由或起点时，按页面提示评估迁移。
+
+### SQL 工作区
+
+从左侧 **SQL 工作区** 或连接卡片打开页面，选择连接、源端或目标端账号，以及数据库。展开对象树可浏览 Schema、表和视图。选中表或视图，可查看字段、默认值、注释、索引、约束及数据库可返回的视图定义，也可用 **生成 SELECT** 将查询填入编辑器。
+
+控制台管理员直接使用保存的数据库账号执行 SQL。查询、插入、更新、删除、DDL 都由数据库检查该账号的原生权限。工作区沿用连接的传输设置，每次执行使用新会话，按 JDBC 驱动的默认自动提交行为处理。点击 **执行 SQL** 或按 Ctrl/Command+Enter，可运行选中的 SQL 或整个编辑器内容。界面显示有界行样本、受影响行数或数据库错误。审计记录操作者、连接和结果状态。
+
+PostgreSQL、MySQL 和 SQL Server 可列出当前账号有权访问的数据库。Oracle 等按服务建立连接的产品在当前服务或 PDB 中浏览。对象与索引详情按各产品原生目录返回。仅提供对象目录的产品可进入工作区浏览。
+
+ClickHouse 使用已保存的 HTTP 端点，未限定库名的对象在所选数据库中解析。结果表使用 `JSONCompact`。响应超过 2 MiB 时，请缩小查询范围或添加 `LIMIT`。Hive 使用已保存的 HiveServer2 二进制 JDBC URL 中的默认数据库。两个引擎的写入成功后都可能没有结果集或受影响行数。权限由引擎配置决定。
+
+### PostgreSQL 受控数据写入
+
+控制节点使用上文配置的 PostgreSQL TLS CA，并绑定已保存连接的修订。单独创建 PostgreSQL 17 写入账号，授予业务 Schema 的 `USAGE` 以及批准表的 `SELECT`、`INSERT`、`UPDATE` 权限。该账号只使用直接授权，无需角色成员资格、对象所有权、其他对象写权限或数据库及 Schema 创建权限。
+
+首个档案支持 UTF-8 普通堆表，主键为单个有符号 `integer` 或 `bigint` 字段，其余最多八个字段逐一列出，类型支持 `integer`、`bigint`、`boolean` 和 `text`。表只保留主键索引，未配置行权限策略、触发器、继承关系、生成或默认表达式及额外约束。核验到写入提交期间，控制节点持有短时表级锁。
+
+在 **受控数据写入** 选择已保存的 PostgreSQL 连接，填写专用写入账号和精确的表字段定义。新增一行时填写所有字段，更新一行时填写主键及每个修改字段的预期旧值。另一位管理员查看具体值并批准后，提交人在有效期内执行。更换档案、修改连接或授权修订后，需重新提交申请。
+
+审计记录批准和执行的操作者及结果。业务值和凭据加密存放在当前节点的数据目录，审计记录只保存操作元数据。数据库提交结果待核对时，先用业务主键检查实际记录，再决定是否创建新申请。系统保留 **结果待核对** 状态，禁止重复执行原申请。
+
+修改表结构时，在同一工作区选择 **新增可空列**。使用仅拥有所选表的独立 PostgreSQL 账号，授予业务 Schema 的 `USAGE`，Schema 本身由数据库管理员所有。数据库需关闭事件触发器。DDL 档案保存原表结构、物理标识，以及一个获准新增字段的名称和内置类型。类型可选 `integer`、`bigint`、`boolean`、`text`，已有行的新字段值为 `NULL`。每个核验通过的表结构对应一次具体的新增操作。
+
+另一位管理员审核新增字段的精确定义，再由提交者执行。事务短时持有表的排他锁。表结构或所有者变化会阻止执行。审计分别标记结构变更和数据变更的提交、审批及执行。添加下一列之前，需要按变更后的表结构重新配置 DDL 档案。同一张表配置的数据写入档案也需要更新结构。
+
+### AI 同步建议
+
+在提供控制台的节点上配置模型的 JSON 对话补全接口，并通过指定的环境变量提供模型 API 密钥。远程服务使用 HTTPS。本机的 `127.0.0.1` HTTP 接口可连接本地模型或测试服务。省略这段配置时，AI 建议默认关闭。
+
+```yaml
+workspaceAdvice:
+  endpoint: https://model.example.com/v1/chat/completions
+  model: company-approved-model
+  apiKeyEnvironment: RM_WORKSPACE_ADVICE_KEY
+```
+
+打开 **AI 同步建议**，选择已保存的源和目标连接，并确认允许本次发送列出的元数据。模型只收到产品标识、可选的草稿设置和白名单内的预检代码与状态。连接 ID 和修订、地址、用户名、凭据、库表名称、数据行、备注和日志原文均在 RivoMesh 内处理。
+
+选择 **生成同步草稿** 查看同步方式和表结构初始化的建议，审阅后再复制草稿或填入表单。选择 **检查连接条件** 可运行本机可用的只读连接预检，查看检查结果与处理提示。创建、启动任务沿用原有流程。通过任务预检核对表映射、类型转换和账号权限。
+
+### 查看历史指标
+
+从任务、目标订阅或节点打开 **查看指标**，选择指标和 1 天、7 天或 30 天的时间范围。Ratis 集群会把任务及订阅的历史查询发给任务当前所属节点。管理员可在节点卡片查看指定在线节点的采集记录，包括纯投票节点。图表标出采集节点，缺测小时显示为空档。任务迁移前的样本可能仍在原节点，节点离线时该节点的历史暂不可用。连接图表使用本地采集记录。
+
+在节点的 **查看指标** 中可选择 Controller 或 Agent 的 JVM 指标，也可以查看本节点执行过的 Worker 启动和退出历史。在任务的 **查看指标** 中可查看该任务的 Worker JVM 指标和启动退出历史。每个 JVM 提供堆使用量和上限、平台线程数、累计 GC 和 CPU 时间、进程运行时长。管理与执行合一的节点将管理 JVM 归入 Controller。图表显示最近采样时间，超过三分钟无新样本时标为过期。
+
+堆和日志容量按数值显示 B、KiB、MiB 或 GiB 等单位。CPU、GC、运行时长和确认耗时会自动换算为毫秒、秒、分钟、小时等。每张图的纵轴使用同一单位，明细会在每个值旁标注对应单位。CPU 时间以 CPU 实际消耗计量，多线程并行时可以超过同一进程的运行时长。
+
+启动退出历史包括启动尝试、启动失败、就绪、观察到的退出和重启。Controller 或 Agent 的管理端点启动后记为就绪，Worker 打开采集流后记为就绪。原分配内自动重启的 Worker 计为重启，接管节点记录自己的启动尝试。Ratis 可选择较早的任务分配查看原节点记录，查询需要原节点和原目录可用。强制终止可能只留下启动记录。本地指标库保留 30 天，页面列出最近 50 条事件并统计所选期间的全部已记录事件。
+
+Ratis 的任务及订阅积压按所属分配和日志代次分别保存。图表标出本次分配的采样，历史未绑定样本和本机投递耗时各有独立标记。先完整升级 Ratis 各成员，再恢复运行；旧开发版本无法读取包含新归属字段的控制记录。
+
+操作员也可在同一指标面板选择早前的一次任务分配，读取原节点保存的同一日志代次的积压记录。原节点离线或目录已更换时显示缺口。图表按所选分配展示。
 
 ## 多份独立配置
 
@@ -51,6 +289,25 @@ java -Xmx128m -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/
 
 Worker 意外退出按退避重启，连续五次退出后显示 CRASH_LOOP，修复后通过启动/重试重新执行。已保存启动意图的任务随平台重启自动重建 Worker，从目标共享断点恢复，不重新全量。连接参数或配置身份变化不自动替换已有任务。
 
+## 常用操作入口
+
+左侧 **运维指引** 提供任务、权限、恢复、离线迁移和部署操作入口。点开主题即可查看随当前制品安装的中英文手册。进入达梦或分析库维护状态时，任务详情直接打开相应主题。
+
+| 操作 | 从哪里开始 |
+| --- | --- |
+| 登记数据库或消息系统、测试账号、查看目录或轮换凭据 | 打开 **连接**。已有任务通过 **批量应用凭据修订** 或 **配置和历史** 采用新修订。 |
+| 配置同步任务并检查数据映射 | 在新建任务或 **配置和历史** 选择 **读取源端结构并预览映射**。保存后使用 **检查连接与对象** 查看目标权限和数据格式。 |
+| 从任意 Ratis 入口打开有权限的任务或查看历史 | 打开 **同步任务 → 已登记的集群任务**，从目录选择任务，或在 **按完整任务 ID 查找** 中输入标识后按 Enter。任务和目标卡片可分别 **查看指标**，在指标窗口选择较早的分配可查接管前的记录。 |
+| 确认数据库实际安装的表和索引 | 在任务详情点 **查看数据库结构**，选择源或数据库目标、库或 Schema、表。页面显示实际查询的节点和时间。管理员也可从 **连接** 浏览目录。 |
+| 诊断同步中断或修复失败事务 | 打开任务的 **诊断**，再按受影响的源或目标选择可用的恢复操作。可用操作由连接器和故障阶段决定。 |
+| 查看或调整成员、执行归属和节点配置 | 打开 **节点**，或使用任务中的归属和执行位置控制。首批节点地址、持久存储和初始设置码在部署时准备。 |
+| 修改账号、登录会话或组织登录配置 | 打开 **账号**。Ratis 托管账号提供 **组织登录配置**。 [配置步骤](../sdd/003-ratis-control/plan.md#配置组织登录和救援) |
+| 查看访问与运维审计 | 打开 **安全审计**。界面可导出当前页，完整流式导出及链校验见审计手册。[审计手册](security-audit.md) |
+| 下载已保存的任务配置 | 在任务详情点 **导出 V1 YAML**。导入前在执行节点配置文件引用的环境变量。 |
+| 向停止的任务追加支持的仅增量目标 | 在任务详情点 **新增目标**。保留原源、日志和目标，在 **高级 JSON** 的 `targets` 中追加一个目标，或导入准备好的候选配置，再预检起点。离线 CLI 使用 `add-target`。 [数据流手册](pipeline.md) |
+| 调整已运行任务的表路由 | 在任务详情点 **调整表路由**。按页内档案检查当前位点、目标表和日志条件，预检通过后再应用并核对操作记录。 [表路由手册](pipeline.md) |
+| 检查历史分析库对象或进行离线迁移 | 停止相关 Worker 并备份后按产品手册运行 CLI。 [ClickHouse](clickhouse.md) · [Doris](doris.md) · [Hive](hive.md) |
+
 ## 暂停、停止与恢复
 
 - 停止本机 Worker：只影响当前平台进程托管的 Worker；其他部署的备用节点仍可能接管。
@@ -62,7 +319,7 @@ Worker 意外退出按退避重启，连续五次退出后显示 CRASH_LOOP，�
 
 任务详情分别显示 Worker 进程与采集租约。采集租约按日志库时钟判断，`captureLeaseState` 可为已持有、已过期或未持有。无法取得最新日志状态时，界面显示租约未知。进程仍在而采集停滞时，可同时查看源端失败阶段和最后断点。
 
-管理员可以从任一管理入口打开 任务的**采集诊断记录**。执行节点返回带时间的采集启动、失败阶段、重试和日志背压事件。最多读取两个 64 KiB 分段，每页上限 25 条，分页使用不透明游标。`GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` 沿用现有授权和远端查询限额。执行节点失联时返回暂不可用，游标过期时重新打开第一页。阶段事件仅含类型和阶段，原始 Worker 日志保存在私有目录。
+管理员可以从任一管理入口打开任务的 **诊断记录**。任务时间线按时间合并创建、检查、控制操作和采集日志。执行节点还提供采集启动、失败阶段、执行进程退出、自动重试及日志背压事件。最多读取两个 64 KiB 分段，每页上限 25 条，分页使用不透明游标。`GET /api/tasks/{id}/diagnostics?limit=20&after={cursor}` 沿用现有授权和远端查询限额。执行节点失联时返回暂不可用，游标过期时重新打开第一页。界面展示事件、阶段以及已识别的错误码或退出码。原始 Worker 日志保存在执行节点的私有目录。
 
 在**诊断记录**中选择采集端或具体目标，按采集故障阶段、目标事件及起始时间筛选。界面显示执行节点和日志读取时间。API 在分页前应用 `category` 与 `since`。有 `subscriptionId` 时，`category` 为目标事件类型。采集端用故障阶段。起始时间使用 UTC 的 ISO 8601 时间，界面会转换浏览器的本地时间。
 
@@ -90,6 +347,15 @@ dataDirectory/worker-configs 保存启动时选定的任务配置快照，包含
 | GET /api/capabilities | 已实现、部分验证及规划中的连接器 |
 
 API 使用 Authorization: Bearer；写请求要求 Content-Type: application/json 和 X-Request-ID。控制动作携带 expectedRevision，RESUME 还需全局 errorCount；RESUME_TARGET 需 subscriptionId 和该目标的 errorCount。消息暂停的在途发布隔离可能未确认，不能据此直接业务切换。接受返回 202，最终结果见任务 operations；同一请求 ID 及内容重复提交不重复执行。保留最近 500 个请求及每任务 40 条操作，过期请求仍受版本检查限制。一次任务只允许一个待处理操作。
+
+## 查看数据库实际结构
+
+在单机或 Ratis 控制台中，以管理员身份打开任务，选择 **查看数据库结构**。先选择任务配置的源或目标连接，再选择库或 Schema。表列表支持分页，打开表后可刷新并查看执行节点及读取时间。任务配置范围取自当前保存的修订，实际结构读取执行节点连接到的数据库。
+
+浏览器读取系统目录中的对象名称、列类型、键、约束和索引。结果取决于数据库及驱动提供的元数据。JDBC 连接显示驱动返回的主键、外键和索引。MySQL、PostgreSQL、SQL Server、Oracle、高斯、OceanBase MySQL 模式、金仓、达梦、GBase 8c 和 8s 也查询检查约束和唯一约束。GBase 8s 会核对实际连接库并隐藏 RivoMesh 回执表。ClickHouse 读取实际列、主键列和跳数索引。Doris 显示实际对象、列和可查的用户定义索引。Hive 和 GBase 8a 当前浏览实际对象和列。消息目标显示协议提示。界面会标出无法读取的元数据分类。
+
+此功能使用任务已有的连接身份和权限，只查询目录。任务修订、执行节点授权或连接发生变化时，从任务页重新打开浏览器读取最新状态。每页最多返回 20 个对象，单个表的每类详情最多显示 256 项。
+查看 GBase 8a 或 GBase 8s 的原生详情及 PostgreSQL 类型投影时，可从已保存连接打开[连接目录](#连接目录-v1-api)。
 
 ## Docker
 
@@ -124,7 +390,7 @@ sudo install -d -m 0755 /opt/rivomesh
 sudo install -d -m 0750 -o root -g rivomesh /etc/rivomesh
 sudo install -d -m 0700 -o rivomesh -g rivomesh \
   /var/lib/rivomesh /var/lib/rivomesh/tasks /var/lib/rivomesh/controller
-sudo install -m 0644 sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
+sudo install -m 0644 runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar /opt/rivomesh/rivomesh.jar
 sudo install -m 0640 -o root -g rivomesh deploy/linux/platform.yml /etc/rivomesh/platform.yml
 sudo install -m 0644 deploy/linux/rivomesh.service /etc/systemd/system/rivomesh.service
 sudo touch /etc/rivomesh/platform.env
@@ -260,7 +526,7 @@ Maven verify 运行单元和 API 测试。在 Eclipse Temurin 21 LTS 上，`test
 
 `GET /api/session` 返回当前 ID、角色、权限和任务范围，不返回令牌或其他账号列表。界面刷新权限，退出或认证失效时清空草稿，旧登录迟到响应不能清除新登录。默认 CONFIG 模式从启动配置取身份；启用界面托管后由持久账号目录管理，配置/环境变化和重启不会覆盖托管授权。只有 ADMIN 可管理账号，操作、恢复和兼容边界见[账号管理](account-management.md)。
 
-在 CONFIG/引导模式，旧 `authToken` 对应全权管理员 `legacy-admin`；采用独立账号时可省略。若与 `users` 同时保留，两种方式均有效，用户不能复用共享令牌。本地用户/授权界面、令牌轮换及离线恢复已提供；OIDC/SSO、令牌有效期和外部不可变审计锚点仍未完成。已有任务操作历史继续保留，完整权限/审计工作流仍在补齐。
+在 CONFIG 引导模式，`authToken` 对应管理员 `legacy-admin`。只使用独立账号时可省略。各账号使用不同凭据。激活托管账号后，持久化账号目录管理后续授权和凭据轮换。会话有效期、组织登录和审计归档按部署档案配置。 [登录会话](browser-sessions.md) · [组织登录](oidc-login.md) · [安全审计](security-audit.md)
 
 Linux 可在现有服务命令/环境中指定该配置；Docker、原生 Kubernetes 通过挂载平台配置文件和注入对应 Secret/环境变量使用。默认 Helm/原生配置保留兼容的共享令牌；独立角色使用下方示例，两种配置均不嵌入令牌值。不要将令牌明文提交到 values 或导出诊断包。
 

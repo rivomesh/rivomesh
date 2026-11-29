@@ -44,9 +44,18 @@ Rivomesh is in first-release development. Native evidence identifies the candida
 | `MYSQL` 5.7.44 | `AVAILABLE` | Temurin 21 standalone and three-member single-primary Group Replication to MySQL and PostgreSQL. Async GTID promotion and missing binlog refusal passed with a PostgreSQL target. | [Pipeline configuration](pipeline.md), [missing-log recovery](capture-recovery.md) |
 | `MYSQL` 8.0.46 | `AVAILABLE` | Temurin 21 standalone and three-member single-primary Group Replication to both SQL targets. Async GTID promotion passed with a PostgreSQL target. | [Pipeline configuration](pipeline.md), [recovery runbook](reconciliation-workflow.md) |
 | `MYSQL` 8.2.0 | `AVAILABLE` | Temurin 21 standalone and three-member single-primary Group Replication to both SQL targets. Async GTID promotion passed with a PostgreSQL target. | [Version-specific test commands](pipeline.md#mysql-820-source-regression) |
-| `MYSQL` 8.4.13 | `AVAILABLE` | Temurin 21 standalone, async GTID promotion and three-member single-primary Group Replication to both SQL targets. Binlog admission and the former group primary returning read-only have separate native proofs. | [8.4 binlog profile](pipeline.md#mysql-84-binlog-profile) |
+| `MYSQL` 8.4.13 | `AVAILABLE` | Temurin 21 standalone, async GTID promotion and three-member single-primary Group Replication to both SQL targets. Native tests cover binlog admission, the former primary returning read-only, and historical GTID replay to Redis across elections. | [8.4 binlog profile](pipeline.md#mysql-84-binlog-profile) |
 | `POSTGRESQL` 17.12 | `VERIFIED` | Accepted Temurin 21 profile. Synchronized-slot promotion resumes automatically and an earlier timeline is refused. The bounded PostgreSQL and MySQL profile compares both targets at one WAL cut and resumes the original slot. | [Source guide](postgresql-source.md), [task example](../../config/postgresql-source-v1.yml) |
 | `POSTGRESQL` 18.7 | `VERIFIED` | Temurin 21. Published stored generated columns materialize as ordinary columns on PostgreSQL 17.12. Native slot promotion, former timeline refusal and required WAL loss preserve the original cut. | [Source guide and publication](postgresql-source.md) |
+| `KAFKA` 3.9.2 | `PARTIALLY_VERIFIED` | Two partitions on Temurin 21. Raw Kafka forwarding preserves keys, bytes, null values and ordered headers. PostgreSQL 17.12 append resumes from durable offsets. Verified journal-before-commit, worker kill, original broker restart and destination outages. | [Native acceptance](../../tests/kafka-ingress-run.py) |
+| `REDIS_STREAMS` 7.4.2 | `PARTIALLY_VERIFIED` | One persistent stream and a dedicated consumer group append to PostgreSQL. Validated XACK after the journal, pending-entry replay, original AOF restart and takeover. Qualify TLS in the intended deployment. | [Message source scope](../../docs/sdd/007-data-workspace-and-message-sources/spec.en.md) |
+| `PULSAR` 4.0.14 | `PARTIALLY_VERIFIED` | Persistent non-partitioned topic and exclusive subscription into PostgreSQL 17.12. Verified individual acknowledgement after journaling, replay by native MessageId, original Broker/BookKeeper restart, worker takeover and changed-topic refusal. | [Pulsar source guide](pulsar-source.md) |
+| `RABBITMQ_QUEUE` 4.1.4 | `PARTIALLY_VERIFIED` | Dedicated durable quorum queue to PostgreSQL 17.12. Verified persistent Message ID, manual acknowledgement after journaling, native requeue, duplicate receipt reuse, original queue-store restart and independent worker takeover. A changed queue instance is refused. | [RabbitMQ Queue source](rabbitmq-queue-source.md), [native fixture](../../tests/rabbit-queue-ingress-run.py) |
+| `RABBITMQ_STREAM` 4.3.8 | `PARTIALLY_VERIFIED` | One pre-created stream and a dedicated named consumer append raw messages to PostgreSQL 17.12. Verified native offset storage, broker restart, controller restart and refusal of same-name replacement. | [RabbitMQ Stream source](messaging.md#read-a-rabbitmq-stream-source) |
+| `ROCKETMQ` 5.5.0 | `PARTIALLY_VERIFIED` | Standalone synchronous-flush Broker, one queue and a dedicated Pull group to PostgreSQL 17.12. Verified native group offset after durable journaling, retained CommitLog replay, original-store restart, worker takeover and ahead-offset refusal. This source profile uses plaintext without ACL. | [RocketMQ source](rocketmq-source.md), [native fixture](../../tests/rocketmq-ingress-run.py) |
+| `ACTIVEMQ_CLASSIC` 5.19.12 | `PARTIALLY_VERIFIED` | Dedicated KahaDB queue and sequenced OpenWire publisher append to PostgreSQL 17.12. Verified journal-first acknowledgement during destination outage, broker and controller restart, and refusal of a replaced queue using the same marker text. | [Classic source profile](classic.md#read-a-classic-openwire-queue) |
+| `ACTIVEMQ_ARTEMIS` 2.57.0 | `PARTIALLY_VERIFIED` | One durable exclusive CORE queue appends to PostgreSQL 17.12. Verified journal-first transactional acknowledgement during destination outage, broker and controller restart, and refusal of same-name replacement. | [Artemis source profile](messaging.md#read-an-artemis-core-queue) |
+| `NATS_JETSTREAM` 2.11.8 | `PARTIALLY_VERIFIED` | File-backed Limits stream and durable pull verified with simultaneous PostgreSQL 17.12 landing and Kafka 3.9.2 forwarding. The incremental-only Kafka subscription publishes Rivomesh V1 event envelopes with stable IDs for deduplication after retries. Verified journal-before-AckSync, redelivery, retained-history refusal, restart of both brokers on their original volumes and takeover by a new Worker. | [NATS source guide](nats-jetstream-source.md), [native relay fixture](../../tests/nats-ingress-run.py) |
 | `ORACLE` 19c 19.3.0.0.0 | `EXPERIMENTAL` | The single-PDB profile covers Flashback, archived LogMiner and replay from the original SCN after process termination. | [Single-PDB evidence](../verification/first-release-connectors.json) |
 | `ORACLE` 21c XE 21.3.0.0.0 | `EXPERIMENTAL` | The single-PDB profile covers Flashback, archived LogMiner and replay from the original SCN after process termination. | [Single-PDB evidence](../verification/first-release-connectors.json) |
 | `ORACLE` 26ai Free 23.26.4.0.0 | `EXPERIMENTAL` | Temurin 21 with a separately supplied Oracle JDBC driver. Native single-PDB Flashback and archived CDC to PostgreSQL, MySQL, OceanBase MySQL mode, openGauss A mode, Kingbase, Dameng, GBase 8c, ClickHouse, Doris, Hive, Kafka, NATS JetStream, RabbitMQ, ActiveMQ Classic, Artemis, Pulsar, RocketMQ and Redis Streams. RAC and source promotion remain pending. | [Probe privileges and recovery](oracle-source.md), [V1 example](../../config/oracle-source-v1.yml) |
@@ -66,7 +75,9 @@ MySQL uses the logical source cluster ID and untagged GTID sets. PostgreSQL uses
 | Target identifiers | Scope and delivery contract | Manual |
 |---|---|---|
 | `MYSQL`, `POSTGRESQL` | MySQL 8.4 and PostgreSQL 17.12 native transactional targets with business writes and checkpoint in one commit. | [Relational pipeline](pipeline.md) |
-| `GAUSS` | openGauss 7.0.0-RC3 native profiles cover Oracle to A mode and PostgreSQL to A, PG, C and B modes. B mode uses a dedicated Dolphin writer profile. Huawei Developer Edition 507.0.T1 B mode verifies standalone recovery, native UB-tree indexes and two simulated CN endpoints. Commercial distributed GaussDB retains its separate deployment qualification. | [Gauss index policy and takeover](gaussdb-index-policy.md) |
+| `OPENGAUSS` | The native engine check selects the existing openGauss writer. openGauss 7.0.0-RC3 profiles cover Oracle to A mode and PostgreSQL to A, PG, C and B modes. B mode uses a dedicated Dolphin writer. | [Gauss index policy and takeover](gaussdb-index-policy.md) |
+| `GAUSSDB` | Distributed Huawei GaussDB. The probe checks Huawei kernel and coordinator identity. Saved connections support read-only catalog browsing and PostgreSQL type projection under the documentation-model qualification. Destination writes await commercial acceptance. | [Connection catalog scope](console-and-deployment.md#distributed-gaussdb-connection-catalog) · [GaussDB node catalog](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-0878.html) |
+| `GAUSS` | Legacy identifier for existing tasks. It preserves the engine-specific storage and receipt names. Huawei Developer Edition 507.0.T1 B mode verifies standalone recovery, native UB-tree indexes and two simulated CN endpoints. | [Gauss index policy and takeover](gaussdb-index-policy.md) |
 | `DM`, `KINGBASE`, `GBASE_8C` | The first archived native transactional profiles used Java 8. Consult each guide for the exact server mode, driver, field conversions and recovery checks. | [DM](dm.md), [Kingbase](kingbase.md), [GBase 8c](gbase8c.md) |
 | `GBASE_8S` | Bounded local profile with native acceptance. | [First writer profile](#gbase-8s-first-writer-profile) |
 | `SQLSERVER` | `VERIFIED` for the first-release local Docker CDC source and JDBC destination profiles on 2017, 2019, 2022 and 2025. See the SQL Server guide for platform and topology coverage. | [SQL Server source and destination](sqlserver.md) |
@@ -88,7 +99,7 @@ When extending an adapter, use shared event and projection tests for common beha
 
 **Eclipse Temurin 21 LTS is the sole supported build and runtime.** The release uses Java 21 class files. Controller, Agent and Worker processes use Temurin 21 on Linux, Docker and Kubernetes. Record the actual JVM version, architecture and artifact SHA in each native run. Use the matching Temurin 21 fixture to verify a new source, destination, journal or recovery profile. [Reproduction commands](performance.md)
 
-Each result in the source and destination tables applies to its original candidate and environment. Earlier runtime experiments and profiles such as `fiveJdkProcesses`, `postgresqlSourceRuntimeMatrix` and `postgresqlStoredGenerated` retain their original artifact hashes and reproduction commands in the archive. [Verification manifests](../verification/baseline.json) · [Fixed historical snapshot](https://github.com/rivomesh/rivomesh/blob/419945c98f197bd6cc1c6cc3e75e9c6a4bb3188c/docs/verification/baseline.json)
+Each compatibility result applies to its original artifact and tested environment. The release build and runtime use Temurin 21. [Verification records](../verification/baseline.json)
 
 
 ### Operator-supplied JDBC on Java 21
@@ -111,21 +122,25 @@ The profile records identify the exact database or broker, the bundled client or
 |---|---|---|---|
 | `MYSQL` | `AVAILABLE` | 8.4.13 · Connector/J 8.4.0 | Native transactions, snapshot and CDC, JSON, keyless tables, GTID continuation and SQL repair |
 | `POSTGRESQL` | `AVAILABLE` | 17.12 · pgJDBC 42.7.14 | Native transactions, JSONB, keyless tables, TLS verification and SQL repair |
-| `GAUSS` | `PARTIALLY_VERIFIED` | openGauss 7.0.0-RC3 A/B/C/PG · gsjdbc4 1.1 | Native modes use separate profiles. B uses a dedicated Dolphin writer. |
+| `OPENGAUSS` | `PARTIALLY_VERIFIED` | openGauss 7.0.0-RC3 A/B/C/PG · gsjdbc4 1.1 | Existing writer verified on native engines. Unit tests exercise the explicit identifier, engine admission, and legacy fingerprint and receipt layout. |
+| `GAUSSDB` | `PLANNED` | Distributed Huawei GaussDB coordinator | Saved-connection catalog passed the Huawei documentation model. Commercial CN/DN catalog, GSI and destination writes await native acceptance. |
 | `GAUSS` | `PARTIALLY_VERIFIED` | Huawei GaussDB Developer Edition 507.0.T1 B · gsjdbc4 1.1 | One instance with two routes, native UB-tree and original-store recovery. |
 | `DM` | `EXPERIMENTAL` | 8.1.4.80 UTF-8 · 8.1.3.140 | External JDBC, JSON text, wide numerics, keyless tables, target and Worker restarts and isolated repair |
 | `KINGBASE` | `EXPERIMENTAL` | V009R001C001B0025 PG/UTF8 · 9.0.1 | External JDBC authentication, native JSON, exact numerics, original receipts and target restart |
 | `GBASE_8C` | `EXPERIMENTAL` | V6_S1.3.0B19 PG/UTF8 · 3.0.0B02 | Native MySQL snapshot/CDC, JSON, keyless rows, exact values, restart and isolated SQL repair |
-| `OCEANBASE` | `EXPERIMENTAL` | CE 4.3.5.6 MySQL · Connector/J 8.4.0 | Native MySQL snapshot/CDC, JSON, keyless rows, exact values, restart and isolated SQL repair |
-| `CLICKHOUSE` | `PARTIALLY_VERIFIED` | 25.8.33.6 · HTTP / RowBinary | Native materialization receipts, original-volume restart, older-backup refusal and three data replicas plus three Keeper members |
+| `OCEANBASE` | `EXPERIMENTAL` | CE 4.3.5.6 MySQL · Connector/J 8.4.0 | Native MySQL snapshot/CDC, preloaded-table adoption on one observer, JSON, keyless rows, exact values, restart and isolated SQL repair |
+| `CLICKHOUSE` | `PARTIALLY_VERIFIED` | 25.8.33.6 · HTTP / RowBinary | Native materialization receipts, original-volume restart, older-backup refusal, new standalone Atomic changes-only views, and three data replicas plus three Keeper members |
 | `GBASE_8S` | `EXPERIMENTAL` | V8.8 AEE 3.6.3 · SQLI JDBC 3.6.3.32 | MySQL 8.4 to one logged UTF-8 database. Ordinary indexes, snapshots, CDC, original-store restart and retry. |
 | `DORIS` | `PARTIALLY_VERIFIED` | 4.1.3 · Connector/J 8.4.0 / Stream Load | Native writes and receipts, checkpoint recovery and exact previous-batch verification |
 | `HIVE` | `PARTIALLY_VERIFIED` | 4.0.1 · Hive JDBC 4.0.1 | External PostgreSQL Metastore, ACID ORC, snapshot and CDC, Worker checkpoint restart, native receipts and older-backup refusal |
-| `ORACLE` | `PARTIALLY_VERIFIED` | Oracle 26ai Free 23.26.4.0.0 · Oracle JDBC 23.26.4.0.0 | One writable AL32UTF8 PDB. Tested MySQL snapshot, CDC, keyless rows and retry after SQL rollback. Oracle 19c and 21c destination profiles await native tests. [Destination profile](oracle-target.md) |
+| `ORACLE` | `PARTIALLY_VERIFIED` | Oracle 26ai Free 23.26.4.0.0 · Oracle JDBC 23.26.4.0.0 | One writable AL32UTF8 PDB. Tested MySQL snapshot, CDC, preloaded tables in a 23-series PDB, keyless rows and retry after SQL rollback. Oracle 19c and 21c destination profiles await native tests. [Destination profile](oracle-target.md) |
+| `ORACLE` ADB Free ATP | `PARTIALLY_VERIFIED` | 26.9.4.1-26ai · Oracle 23.26.3.3.0 · ARM64 · Oracle JDBC 23.26.4.0.0 | Mutual TLS, schema-scoped writes, atomic row and receipt rollback and separate-JVM recovery at the original receipt. [ADB Free profile](oracle-source.md#autonomous-ai-database-free-qualification) |
 | `SQLSERVER` | `VERIFIED` | 2017 14.0.3570.2, 2019 15.0.4510.2, 2022 16.0.4325.4 and 2025 17.0.5065.9 · Microsoft JDBC 13.2.1 | Local Docker linux/amd64 tests covered DDL, atomic receipts, offline destination recovery and SQL retry. The ARM64 host used emulation. [Version profiles](sqlserver.md) |
 | `GBASE_8A` | `PARTIALLY_VERIFIED` | FREE 9.5.3.28.12 · JDBC 9.5.0.7-build1 | The native two-coordinator, two-data-node profile covers commit views, distribution key changes and checkpoint restart. PostgreSQL model evidence has its own scope. [Native and model results](gbase8a.md) |
 
 Single-PDB source tests for Oracle 19c, 21c XE and 26ai use an external Oracle JDBC driver. The [connector evidence](../verification/first-release-connectors.json) records the driver hash and archive recovery results. Commercial distributed GaussDB multi-CN/DN and actual GSI behavior still require a commercial instance. The Huawei Developer Edition results and PostgreSQL distribution-key model have separate records. [Gauss profiles](gaussdb-index-policy.md)
+
+The same ADB Free ATP image advertises `MYATP` PDB services. Archived source CDC preflight rejects that profile’s root identity and logging conditions. Oracle Free, 19c and 21c retain their independent source evidence.
 
 ### Messaging destination versions
 
@@ -133,14 +148,14 @@ Each `VERIFIED` label covers the matching local multi-container profile. The tes
 
 | Target | Catalog status | Server and client | Native acceptance |
 |---|---|---|---|
-| `KAFKA` | `VERIFIED` | 3.9.2 / 4.1.2 · Kafka clients 3.9.2 / 4.1.2 | 3.9.2 covers KRaft election and native ACK. 4.1.2 has separate TLS and transactional gap notice profiles. |
-| `PULSAR` | `VERIFIED` | 4.0.14 · Pulsar SDK 4.0.14 | Private CA/JWT, multi-broker and BookKeeper recovery, original ledger and entry receipts |
+| `KAFKA` | `VERIFIED` | 3.9.2 / 4.1.2 · Kafka clients 3.9.2 / 4.1.2 | 3.9.2 covers KRaft election and native ACK. 4.1.2 verifies TLS, transactional gap notices and fixed Topic append through three Ratis members. |
+| `PULSAR` | `VERIFIED` | 4.0.14 · Pulsar SDK 4.0.14 | Private CA/JWT, multi-broker and BookKeeper recovery, original ledger and entry receipts, and dedicated topic append through three Ratis members |
 | `RABBITMQ` | `VERIFIED` | 4.1.4 · AMQP client 5.36.0 | Quorum leader recovery, original PostgreSQL WAL and Oracle SCN recovery, missing-queue refusal, and optional native receipt stream after consumer ACK |
-| `ROCKETMQ` | `VERIFIED` | 5.5.0 · RocketMQ client 5.5.1 | Local SYNC_FLUSH, native commit-log receipts and the separate Controller replica-promotion profile |
+| `ROCKETMQ` | `VERIFIED` | 5.5.0 · RocketMQ client 5.5.1 | Local SYNC_FLUSH, native commit-log receipts, standalone and three-node Ratis offline addition and the separate Controller replica-promotion profile |
 | `ACTIVEMQ_CLASSIC` | `VERIFIED` | 5.19.12 · OpenWire client 5.16.8 | KahaDB shared-store failover and exact native preceding receipts |
 | `ACTIVEMQ_ARTEMIS` | `VERIFIED` | 2.57.0 · Core client 2.19.1 | Primary/backup shared store and exact native receipts on a non-destructive queue |
 | `REDIS_STREAMS` | `VERIFIED` | 7.4.2 / 8.0.2 · Jedis 8.0.2 | 7.4.2 covers the multi-container AOF and promotion profile. 8.0.2 has a separate standalone AOF and restart profile. |
-| `NATS_JETSTREAM` | `VERIFIED` | 2.11.8 · jnats 2.26.4 | Client TLS, route mutual TLS, three-replica quorum and native sequence receipts |
+| `NATS_JETSTREAM` | `VERIFIED` | 2.11.8 · jnats 2.26.4 | Client TLS, route mutual TLS, three-replica quorum, native sequence receipts and reserved stream append through three Ratis members |
 
 Commercial distributed GaussDB and OceanBase Oracle tenants require their own native profiles. GBase 8s has a local writer profile and needs separate HA qualification. Additional storage, security and production-cluster combinations are tracked by the SDD product requirements. [Evidence ledger](../verification/baseline.json) · [Acceptance profiles](../sdd/001-control-recovery-compatibility/acceptance.en.md)
 
@@ -208,13 +223,17 @@ Use GBase V8.8 AEE 3.6.3 and `com.gbasedbt:jdbc:3.6.3.32` on Java 21. Provision 
 
 The writer maps numbers and booleans natively, with decimal precision up to 32 and UTF-8 strings up to 63 source characters. Numeric keys and keyless duplicate occurrences are supported. Generated values of supported types are copied as ordinary columns. A business UNIQUE can become an ordinary index under `DOWNGRADE_BUSINESS`. Give the synchronization task exclusive write access while that policy is in force and restore the business constraints before takeover. Empty strings, text identity keys, unsupported types such as JSON and LOB, and dependencies such as external triggers and foreign keys require a separate plan. Empty string and SQL NULL remain distinct at the source. The writer pauses before any empty string can be stored as NULL.
 
-For a restart, retain the source journal, business rows and `rm3_sink_*` tables. The worker reconnects after GBase 8s returns online, including the temporary quiescent mode. For a SQL constraint error, inspect the failed transaction, correct the cause and use the original error generation to resume. Transaction skip, managed compensation, existing nonempty targets, automatic source DDL and vendor HA require separate qualification.
+New tasks create `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. An existing task verifies its identity and resumes from its original `rm3_sink_*` receipts. Retain the journal, business rows and complete receipts together. Multi-table rename can leave an intermediate layout. If the two naming layouts are mixed, keep the task stopped and verify the original objects before resuming. [Native fixture](../../tests/gbase8s-target-layout-native.py)
+
+The worker reconnects after GBase 8s returns online, including the temporary quiescent mode. For a SQL constraint error, inspect the failed transaction, correct the cause and use the original error generation to resume. Transaction skip, managed compensation, existing nonempty targets, automatic source DDL and vendor HA require separate qualification.
 
 ```sh
 python3 tests/gbase8s-pipeline.py --artifact "$RIVOMESH_JAR" \
   --jdbc-driver "$GBASE8S_JDBC_JAR" --mysql-driver "$MYSQL_JDBC_JAR" \
   --output target/gbase8s-native-pipeline
 ```
+
+Add `--routed` to the acceptance command to verify table renaming in the connected logged database, engine and Worker restarts, and transaction replay.
 
 [External JDBC startup](release-inventory.md#candidate-with-external-vendor-jdbc-drivers) · [GBase 8s operating modes](https://www.gbase.cn/en/news/4073)
 

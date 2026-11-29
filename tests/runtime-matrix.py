@@ -28,11 +28,10 @@ def file_hash(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--java", choices=("21",), default="21")
     parser.add_argument("--journal-modes", nargs="+", choices=("LOCAL", "EXTERNAL"),
                         default=["LOCAL", "EXTERNAL"])
     parser.add_argument("--rows", type=int, default=1000)
-    parser.add_argument("--artifact", type=Path, default=ROOT / "sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
+    parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
     parser.add_argument("--cpu-limits", nargs="+",
                         help="CPU quota per container for each profile, e.g. 1 2")
     parser.add_argument("--repeat", type=int, default=1, help="Independent trials per CPU and journal configuration")
@@ -72,7 +71,7 @@ def main():
         configurations = [(mode, cpus) for mode in dict.fromkeys(args.journal_modes) for cpus in limits]
         for trial in range(1, args.repeat + 1):
             for index, (mode, cpus) in enumerate(configurations, 1):
-                profile = {"java": args.java, "journalMode": mode, "cpusPerContainer": cpus,
+                profile = {"java": "21", "journalMode": mode, "cpusPerContainer": cpus,
                            "trial": trial, "status": "RUNNING"}
                 report["profiles"].append(profile)
                 save()
@@ -81,7 +80,7 @@ def main():
         for mode, cpus in configurations:
             trials = [p for p in report["profiles"] if (p["journalMode"], p["cpusPerContainer"]) == (mode, cpus)]
             if all(p["status"] == "PASSED" for p in trials):
-                result = {"java": args.java, "journalMode": mode, "cpusPerContainer": cpus, "trials": len(trials)}
+                result = {"java": "21", "journalMode": mode, "cpusPerContainer": cpus, "trials": len(trials)}
                 for metric in METRICS:
                     values = [p["measurements"][metric] for p in trials]
                     result[metric] = {"minimum": min(values), "median": statistics.median(values), "maximum": max(values)}
@@ -108,7 +107,7 @@ def run_profile(args, artifact, directory, profile, report, index):
     name = f"profile-{index}-trial-{trial}"
     print("Starting " + label, flush=True)
     command = [sys.executable, str(BENCHMARK), "--artifact", str(artifact),
-               "--rows", str(args.rows), "--java", runtime, "--journal-mode", mode,
+               "--rows", str(args.rows), "--journal-mode", mode,
                "--timeout", str(args.timeout), "--storage-description", args.storage_description]
     environment = dict(os.environ, RIVOMESH_BENCH_CPUS=cpus)
     with (directory / (name + ".stdout")).open("w") as out, (directory / (name + ".stderr")).open("w") as err:

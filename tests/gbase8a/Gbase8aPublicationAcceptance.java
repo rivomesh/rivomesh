@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.DatabaseStructure;
+import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -25,8 +27,10 @@ public final class Gbase8aPublicationAcceptance {
         String url = env("RIVO_GBASE8A_URL");
         if (!url.startsWith(nativeEngine ? "jdbc:gbase://" : "jdbc:postgresql://"))
             throw new IllegalArgumentException("Fixture JDBC family mismatch");
+        var mappings = Map.of("source", DATA);
         settings = new Gbase8aMaterializer.Settings(url, env("RIVO_GBASE8A_USER"),
-                env("RIVO_GBASE8A_PASSWORD"), "9.5.3", META, "approval", "gbase", "generation", "fingerprint", Map.of("source", DATA));
+                env("RIVO_GBASE8A_PASSWORD"), "9.5.3", META, "approval", "gbase", "generation", "fingerprint", mappings,
+                new TableRouting(mappings, List.of(), false, TargetProduct.GBASE_8A, META));
         Class.forName(nativeEngine ? Gbase8aMaterializer.DRIVER : "org.postgresql.Driver");
         try (Connection connection = open()) {
             DatabaseMetaData metadata = connection.getMetaData();
@@ -102,16 +106,40 @@ public final class Gbase8aPublicationAcceptance {
             reader.require(channels);
         }
         verifyJournalReconciliation(nativeEngine);
+        if (nativeEngine) verifyStructure();
         System.out.println(nativeEngine ? "GBASE8A_NATIVE_PUBLICATION_PASS" : "GBASE8A_PUBLICATION_MODEL_PASS");
     }
 
+    private static void verifyStructure() throws Exception {
+        var config = new PipelineConfig();
+        config.databases.add("source");
+        var target = new PipelineConfig.Target();
+        target.id = "gbase";
+        target.product = TargetProduct.GBASE_8A;
+        target.url = settings.url();
+        target.username = settings.username();
+        target.password = settings.password();
+        target.mappings.put("source", DATA);
+        config.targets.add(target);
+        var page = DatabaseStructure.read(config, new DatabaseStructure.Selection(target.id, DATA, null, null));
+        require(List.of(TABLE).equals(page.get("tables")), "business view is listed without metadata tables");
+        var observation = DatabaseStructure.read(config, new DatabaseStructure.Selection(target.id, DATA, TABLE, null));
+        var view = (Map<?, ?>) observation.get("table");
+        var columns = (List<?>) view.get("columns");
+        require(List.of("id", "amount", "label").equals(columns.stream()
+                .map(row -> ((Map<?, ?>) row).get("name")).toList()), "visible GBase 8a columns");
+        System.out.println("PASS GBase 8a business view and columns are visible in the configured namespace");
+    }
+
     private static void verifyJournalReconciliation(boolean nativeEngine) throws Exception {
-        String sales = DATA + "_sales", inventory = DATA + "_inventory";
+        String sales = DATA + "_sales", inventory = DATA + "_inventory", archive = DATA + "_archive";
         String pipeline = "gbase8a-journal-" + RUN, generation = "journal-generation", subscription = "gbase";
         String fingerprint = Codec.sha256(pipeline);
         Map<String,String> mappings = Map.of("source", sales, "inventory", inventory);
+        var routing = new TableRouting(mappings, List.of(new TableRouting.Rule("source", TABLE, archive, "received")),
+                false, TargetProduct.GBASE_8A, META);
         var destination = new Gbase8aMaterializer.Settings(settings.url(), settings.username(), settings.password(),
-                settings.version(), META, pipeline, subscription, generation, fingerprint, mappings);
+                settings.version(), META, pipeline, subscription, generation, fingerprint, mappings, routing);
         var store = new JdbcJournal.Settings();
         store.driver = "org.h2.Driver";
         store.url = "jdbc:h2:file:" + Files.createTempDirectory("rivo-gbase8a-journal").resolve("state");
@@ -153,7 +181,7 @@ public final class Gbase8aPublicationAcceptance {
                 require(dispatcher.drain(1) == 0, "lost confirmation unexpectedly acknowledged the transaction");
                 require(journal.subscriptions().getFirst().acknowledged == 0 && sink.checkpoint().sequence == 0,
                         "durable source and publication checkpoints moved before confirmation");
-                require(crossSchemaRows(reader, sales, inventory).equals(List.of(2, 3)),
+                require(crossSchemaRows(reader, archive, inventory).equals(List.of(2, 3)),
                         "both namespace views must reflect the same commit");
             }
             journal.release(owner);
@@ -169,12 +197,12 @@ public final class Gbase8aPublicationAcceptance {
                 require(dispatcher.drain(1) == 1 && dispatcher.drain(1) == 0, "replay did not converge to one acknowledgement");
                 require(journal.subscriptions().getFirst().acknowledged == 1 && sink.checkpoint().sequence == 1
                         && transaction.id.equals(sink.checkpoint().transactionId), "replay changed the original transaction");
-                require(crossSchemaRows(reader, sales, inventory).equals(List.of(2, 3)),
+                require(crossSchemaRows(reader, archive, inventory).equals(List.of(2, 3)),
                         "replay duplicated or changed the committed rows");
             }
             journal.release(owner);
         }
-        System.out.println("PASS multi-namespace visibility and original JDBC journal recovery after lost confirmation");
+        System.out.println("PASS cross-database rename, default route and original JDBC journal recovery after lost confirmation");
     }
 
     private static void restartModelStorage() throws Exception {
@@ -212,7 +240,7 @@ public final class Gbase8aPublicationAcceptance {
                         }
                         @Override public void close() throws Exception { publisher.close(); }
                     };
-                }, Gbase8aMaterializer.MAX_MESSAGE_BYTES);
+                }, Gbase8aMaterializer.MAX_MESSAGE_BYTES, null, false, destination.routing());
     }
 
     private static SourcePosition position(long sequence) {
@@ -220,9 +248,9 @@ public final class Gbase8aPublicationAcceptance {
                 Map.of("gtidSet", "11111111-1111-1111-1111-111111111111:1-" + sequence));
     }
 
-    private static List<Integer> crossSchemaRows(Connection reader, String sales, String inventory) throws SQLException {
+    private static List<Integer> crossSchemaRows(Connection reader, String archive, String inventory) throws SQLException {
         try (Statement statement = reader.createStatement(); ResultSet rows = statement.executeQuery(
-                "SELECT id FROM " + sales + ".orders UNION ALL SELECT id FROM " + inventory + ".stock ORDER BY id")) {
+                "SELECT id FROM " + archive + ".received UNION ALL SELECT id FROM " + inventory + ".stock ORDER BY id")) {
             List<Integer> ids = new ArrayList<>();
             while (rows.next()) ids.add(rows.getInt(1));
             return ids;

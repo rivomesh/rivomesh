@@ -47,11 +47,11 @@ RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 
 | ID | 优先级/状态 | 需求 | 尚缺内容 |
 |---|---|---|---|
-| SO-01 | P0 / DONE | 多源协议与能力配置 | V3 管理界面已按能力提供 MySQL、PostgreSQL、Oracle 源类型、映射和版本表单。按各自身份和坐标预检，明确拒绝其他源类型的专用配置。 |
-| SO-02 | P1 / DONE | MySQL 5.7 完整支持档案 | 5.7.44 Java 8 V3 单机、GTID 主从、MGR 和未采集 binlog 缺失已实测。 |
-| SO-03 | P1 / DONE | MySQL 8.0 当前V3能力补验 | MySQL 8.0.46 的当前 V3 单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
-| SO-04 | P1 / DONE | MySQL 8.2 新增兼容与验收 | MySQL 8.2.0 的 Java 8 V3 单机、GTID 主从与单主组复制档案已验收。Java 21 其余组合由 JV-02 跟踪。 |
-| SO-05 | P1 / DONE | MySQL 8.4 扩展兼容与回归 | MySQL 8.4.13 的 V3 三种拓扑、GTID/ROW/FULL 及拒绝档案已验收。其他目标组合由对应矩阵跟踪。 |
+| SO-01 | P0 / DONE | 多源协议与能力配置 | 管理界面已按能力提供 MySQL、PostgreSQL、Oracle 源类型、映射和版本表单。按各自身份和坐标预检，明确拒绝其他源类型的专用配置。 |
+| SO-02 | P1 / DONE | MySQL 5.7 完整支持档案 | 5.7.44 早期 Java 8 单机、GTID 主从、MGR 和未采集 binlog 缺失已实测。 |
+| SO-03 | P1 / DONE | MySQL 8.0 拓扑与恢复验收 | MySQL 8.0.46 的早期单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
+| SO-04 | P1 / DONE | MySQL 8.2 新增兼容与验收 | MySQL 8.2.0 的 早期 Java 8 单机、GTID 主从与单主组复制档案已验收。Java 21 其余组合由 JV-02 跟踪。 |
+| SO-05 | P1 / DONE | MySQL 8.4 扩展兼容与回归 | MySQL 8.4.13 的三种拓扑、GTID/ROW/FULL 及拒绝档案已验收。其他目标组合由对应矩阵跟踪。 |
 | SO-06 | P1 / DONE | PostgreSQL 源适配器 | Temurin 21 下已验收 PostgreSQL 17.12 和 18.7。两个版本均验证原生 pgoutput、切主时使用原同步逻辑槽、所需 WAL 丢失时拒绝推进及原断点重启。18.7 验证存储型生成列、拒绝旧时间线与原逻辑槽丢失。17.12 在当前已实现目标产品的文档适用范围内通过精确类型、无主键增量、全量及重启验证。历史 DDL 执行和新增商业或分布式档案由 LG-08、LG-01、LG-03 和 LG-04 跟踪。 |
 | SO-07 | P1 / DONE | Oracle 源适配器 | 按本机实测与文档模型范围验收。Oracle Free 单 PDB 到 18 种已实现目标通过全量、归档增量和原 SCN 续传。双线程归档模型与单实例双入口实测通过。受控应用写入将 BasicFiles、SecureFiles、OSON 完整前后镜像记入同事务的 RAW 日志，并经 Worker 重启按原断点投递。实际 RAC、Data Guard 的角色切换和直接 LOB/OSON 采集另行验收。 [验收记录](../../verification/README.md#oracle-local-source-acceptance-and-managed-full-images) |
 
@@ -93,35 +93,35 @@ RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 
 | ID | 本地证据/实现位置（不代表本项完成） |
 |---|---|
-| CP-01 | [TaskService.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/TaskService.java) / [TaskWorker.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/TaskWorker.java) |
+| CP-01 | [TaskService.java](../../../runtime/src/main/java/io/github/rivomesh/platform/TaskService.java) / [TaskWorker.java](../../../runtime/src/main/java/io/github/rivomesh/platform/TaskWorker.java) |
 | CP-02 | P0 / DONE | 全局任务、配置与操作权威状态 | PostgreSQL 与 MySQL 双控制库实测跨入口任务修订一致、全局任务 ID 唯一、两个独立源及配置隔离，和单机原任务强杀续传。 |
 | CP-03 | P0 / DONE | 跨节点持久命令路由 | PostgreSQL 与 MySQL 各通过七项实库验收，包括跨入口启停、原请求去重、离线 202、撤权拒绝及跨 Agent 代次的未知结果。既有实库档案覆盖目标重试和校验修复。 |
-| CP-04 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [TaskService.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/TaskService.java) |
+| CP-04 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [TaskService.java](../../../runtime/src/main/java/io/github/rivomesh/platform/TaskService.java) |
 | CP-05 | P0 / DONE | 共享权限、审计和密钥引用 | PostgreSQL 和 MySQL 控制库实测跨入口撤权、按请求/任务/Agent/计划追踪及真实浏览器脱敏。执行 Agent 启用任务凭据授权后，Worker 仅得到所需且授权的引用。 |
 | CP-06 | P1 / DONE | 全局日志、指标与诊断界面 | 实测双入口按节点、任务、目标诊断和分页、Agent 重启及限流。PostgreSQL 与 MySQL 8.4 直写提供已验证提交延迟，其余不可测时间明确显示未知。 |
-| CP-07 | [README.md](../../../docs/verification/README.md) / [OwnerRuntime.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/OwnerRuntime.java) |
-| SE-01 | [app.js](../../../sync-app/src/main/resources/console/app.js) |
-| SE-02 | [app.js](../../../sync-app/src/main/resources/console/app.js) / [account-management.md](../../../docs/zh-CN/account-management.md) |
-| SE-03 | [app.js](../../../sync-app/src/main/resources/console/app.js) / [ConsoleServer.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/ConsoleServer.java) |
+| CP-07 | [README.md](../../../docs/verification/README.md) / [OwnerRuntime.java](../../../runtime/src/main/java/io/github/rivomesh/platform/OwnerRuntime.java) |
+| SE-01 | [app.js](../../../runtime/src/main/resources/console/app.js) |
+| SE-02 | [app.js](../../../runtime/src/main/resources/console/app.js) / [account-management.md](../../../docs/zh-CN/account-management.md) |
+| SE-03 | [app.js](../../../runtime/src/main/resources/console/app.js) / [ConsoleServer.java](../../../runtime/src/main/java/io/github/rivomesh/platform/ConsoleServer.java) |
 | SE-04 | [README.md](../../../docs/verification/README.md) / [browser-sessions.md](../../../docs/zh-CN/browser-sessions.md) |
-| SE-05 | [app.js](../../../sync-app/src/main/resources/console/app.js) / [AccessControl.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AccessControl.java) |
-| RC-01 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [FanoutDispatcher.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
-| RC-02 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [managed-validation.md](../../../docs/zh-CN/managed-validation.md) |
-| RC-03 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [JdbcSink.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcSink.java) |
-| RC-04 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [reconciliation-workflow.md](../../../docs/zh-CN/reconciliation-workflow.md) |
-| RC-05 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [FanoutDispatcher.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) / [README.md](../../../docs/verification/README.md) |
-| RC-06 | [transaction-compensation.md](../../../docs/zh-CN/transaction-compensation.md) / [TransactionCompensation.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/TransactionCompensation.java) |
-| RC-07 | [manual-correction.md](../../../docs/zh-CN/manual-correction.md) / [CorrectionBatch.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/CorrectionBatch.java) |
+| SE-05 | [app.js](../../../runtime/src/main/resources/console/app.js) / [AccessControl.java](../../../runtime/src/main/java/io/github/rivomesh/platform/AccessControl.java) |
+| RC-01 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [FanoutDispatcher.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
+| RC-02 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [managed-validation.md](../../../docs/zh-CN/managed-validation.md) |
+| RC-03 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [JdbcSink.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcSink.java) |
+| RC-04 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [reconciliation-workflow.md](../../../docs/zh-CN/reconciliation-workflow.md) |
+| RC-05 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [FanoutDispatcher.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) / [README.md](../../../docs/verification/README.md) |
+| RC-06 | [transaction-compensation.md](../../../docs/zh-CN/transaction-compensation.md) / [TransactionCompensation.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/TransactionCompensation.java) |
+| RC-07 | [manual-correction.md](../../../docs/zh-CN/manual-correction.md) / [CorrectionBatch.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/CorrectionBatch.java) |
 | RC-08 | [gap-verification.md](../../../docs/zh-CN/gap-verification.md) / [README.md](../../../docs/verification/README.md) |
-| RC-09 | [TaskService.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/TaskService.java) / [README.md](../../../docs/verification/README.md) |
-| RC-10 | [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [messaging.md](../../../docs/zh-CN/messaging.md) |
-| SO-01 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) |
+| RC-09 | [TaskService.java](../../../runtime/src/main/java/io/github/rivomesh/platform/TaskService.java) / [README.md](../../../docs/verification/README.md) |
+| RC-10 | [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) / [messaging.md](../../../docs/zh-CN/messaging.md) |
+| SO-01 | [AdapterCatalog.java](../../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) |
 | SO-02 | [validation.md](../../../docs/validation.md) / [matrix.sh](../../../tests/matrix.sh) |
-| SO-03 | P1 / DONE | MySQL 8.0 当前V3能力补验 | MySQL 8.0.46 的当前 V3 单机、GTID 主从、单主组复制以及跨节点补偿和修正已验收。Java 21 其余组合由 JV-02 跟踪。 |
-| SO-04 | P1 / DONE | MySQL 8.2 新增兼容与验收 | MySQL 8.2.0 的 Java 8 V3 单机、GTID 主从与单主组复制档案已验收。Java 21 其余组合由 JV-02 跟踪。 |
-| SO-05 | P1 / DONE | MySQL 8.4 扩展兼容与回归 | MySQL 8.4.13 的 V3 三种拓扑、GTID/ROW/FULL 及拒绝档案已验收。其他目标组合由对应矩阵跟踪。 |
-| SO-06 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) PostgreSQL 17.12 到 GBase 8c PG/UTF8 模式已验证双 schema、精确类型、无主键记录和原 WAL 槽续传。 PostgreSQL 17.12 到 Kafka 4.1.2 已验证跨 schema 事务、原 WAL 槽续传和单 Broker 停机恢复。 PostgreSQL 17.12 到三节点 JetStream 通过原 WAL 槽续传、流主节点强杀选主及无多数派恢复。 |
-| SO-07 | [AdapterCatalog.java](../../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) Oracle 到 OceanBase CE 4.3.5.6 MySQL 模式已验证精确 NUMBER、DATE、文本及 RAW 主键、无主键记录和原 SCN 续传。 Oracle 到 openGauss 7.0.0-RC3 A 模式已通过精确类型、文本和 RAW 主键变更、无主键记录及原 SCN 续传。 Oracle 到 Kafka 4.1.2 和 Redis Streams 的同任务实库验收核对了 SCN、XID、精确 RAW 镜像及重启前的原消息位置。 Oracle 到 GBase 8c B19 PG/UTF8 通过精确类型、主键变更、无主键记录和原 SCN 恢复。 Oracle 到单节点 JetStream 2.11.8 已验证 SCN、XID、精确 RAW 镜像及 Broker 原卷和 Worker 重启后的原流序号。 Oracle Free 26ai 实库通过两个物理列求和后乘整数的虚拟 NUMBER 场景，覆盖有主键及无主键表、负数、SQL NULL 和原快照重启。 |
+| SO-03 | [MySQL 档案夹具](../../../tests/matrix.sh) |
+| SO-04 | [MySQL 档案夹具](../../../tests/matrix.sh) |
+| SO-05 | [MySQL 档案夹具](../../../tests/mysql84-profile-run.sh) |
+| SO-06 | [AdapterCatalog.java](../../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) / [SourceAdapter.java](../../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java) PostgreSQL 17.12 到 GBase 8c PG/UTF8 模式已验证双 schema、精确类型、无主键记录和原 WAL 槽续传。 PostgreSQL 17.12 到 Kafka 4.1.2 已验证跨 schema 事务、原 WAL 槽续传和单 Broker 停机恢复。 PostgreSQL 17.12 到三节点 JetStream 通过原 WAL 槽续传、流主节点强杀选主及无多数派恢复。 |
+| SO-07 | [AdapterCatalog.java](../../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) Oracle 到 OceanBase CE 4.3.5.6 MySQL 模式已验证精确 NUMBER、DATE、文本及 RAW 主键、无主键记录和原 SCN 续传。 Oracle 到 openGauss 7.0.0-RC3 A 模式已通过精确类型、文本和 RAW 主键变更、无主键记录及原 SCN 续传。 Oracle 到 Kafka 4.1.2 和 Redis Streams 的同任务实库验收核对了 SCN、XID、精确 RAW 镜像及重启前的原消息位置。 Oracle 到 GBase 8c B19 PG/UTF8 通过精确类型、主键变更、无主键记录和原 SCN 恢复。 Oracle 到单节点 JetStream 2.11.8 已验证 SCN、XID、精确 RAW 镜像及 Broker 原卷和 Worker 重启后的原流序号。 Oracle Free 26ai 实库通过两个物理列求和后乘整数的虚拟 NUMBER 场景，覆盖有主键及无主键表、负数、SQL NULL 和原快照重启。 |
 | JV-01 | [performance.md](../../../docs/zh-CN/performance.md) / [baseline.json](../../../docs/verification/baseline.json) |
 | JV-02 | [performance.md](../../../docs/zh-CN/performance.md) |
 | JV-03 | [verify-artifact.py](../../../tests/verify-artifact.py) / [performance.md](../../../docs/zh-CN/performance.md) |
@@ -135,7 +135,7 @@ RM-SDD-001 · v0.68 · 2026-11-22 · 限定档案已验收
 | LG-02 | [platform-design.md](../../../docs/zh-CN/platform-design.md) / [gaussdb-index-policy.md](../../../docs/zh-CN/gaussdb-index-policy.md) |
 | LG-03 | [clickhouse.md](../../../docs/zh-CN/clickhouse.md) / [doris.md](../../../docs/zh-CN/doris.md) / [hive.md](../../../docs/zh-CN/hive.md) ClickHouse 25.8.33.6 同机实测 Keeper 客户端、Raft 和副本部件传输 TLS，九个端点通过独立探针。Doris 4.1.3 通过 APISIX HTTPS 写入、证书拒绝和原快照重启。三款分析库的两档容量各完成三轮。 |
 | LG-04 | [消息目标档案](../../zh-CN/messaging.md) · [验收记录](../../verification/README.md#lg-04-local-message-cluster-acceptance) |
-| LG-05 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [JdbcJournal.java](../../../sync-app/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) |
+| LG-05 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [JdbcJournal.java](../../../runtime/src/main/java/io/github/rivomesh/cdc/JdbcJournal.java) |
 | LG-06 | [rivomesh](../../../deploy/helm/rivomesh) / [kubernetes](../../../deploy/kubernetes) |
 | LG-07 | [performance.md](../../../docs/zh-CN/performance.md) / [benchmark.py](../../../tests/benchmark.py) |
 | LG-08 | [pipeline.md](../../../docs/zh-CN/pipeline.md) / [rename-migration.md](../../../docs/zh-CN/rename-migration.md) PostgreSQL 原始 TRUNCATE 消息的表 OID、清表选项和事务 LSN 已持久化并通过控制台展示。实库验证证据损坏时原源断点和双目标回执维持，停机 LOCAL 日志备份恢复后可核对同一证据。 PostgreSQL 17.12 和 18.7 管理界面可审阅并审批保留的单表 TRUNCATE，按原 WAL 重放，两订阅独立提交。实库 API 校验 Viewer 拒绝、审批幂等、显式恢复及写入失败整笔回滚。 Oracle Free 26ai 实测旧 DML 在可空列新增后用当前字典解码返回状态 2。变更前写入归档的字典和 DDL 跟踪可重复解码两种表结构。 |

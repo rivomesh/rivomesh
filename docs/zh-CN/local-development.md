@@ -8,7 +8,9 @@
 
 把外置 JDBC JAR 放到 `deploy/development/drivers/`，刷新后控制台和 Worker 都会加载。新特性先在此镜像上验收，连接独立测试源或目标，记录厂商版本、结果和部署 JAR 的 SHA-256。需要原生 x86-64 或厂商引擎的用例可连接对应环境，沿用同一份部署制品。 [刷新脚本](../../deploy/development/refresh.sh)
 
-已用 JDK 21 打包时，使用 `deploy/development/refresh.sh --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar` 直接部署该制品。
+已用 JDK 21 打包时，使用 `deploy/development/refresh.sh --artifact` 直接部署该制品。
+
+刷新前会记录已有任务的目标回执。刷新后核对同一修订的回执可读且没有回退，并检查原先正常运行的任务恢复运行。任一检查失败会恢复上一镜像。
 
 ## 从源码启动控制台
 
@@ -17,9 +19,9 @@
 ```sh
 java -version
 mvn -version
-mvn -B -s build/settings.xml -pl sync-app -am -DskipTests package
+mvn -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
 
-app="$PWD/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar"
+app="$(python3 build/runtime_artifact.py)"
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 java -Xmx512m -jar "$app" serve config/platform.yml
 ```
@@ -28,7 +30,7 @@ java -Xmx512m -jar "$app" serve config/platform.yml
 
 新建任务时，选择源版本与目标档案，填写实际连接、凭据和逐库映射。也可以导入 [MySQL 多库配置](../../config/pipeline-v1.yml)，只保留本地可连接的库和目标。这个模板使用 `MYSQL_PASSWORD`、`POSTGRES_PASSWORD`、`GAUSS_PASSWORD` 和 `RIVOMESH_NODE_ID` 等引用，运行前提供仍在配置中使用的变量。先执行“检查连接与对象”，再启动任务。检查读取源表结构和目标连接，启动时才验证写入权限和目标现状。
 
-在 IDE 中可以从根 `pom.xml` 导入 Maven 工程。主类为 `io.github.rivomesh.Main`，模块选 `sync-app`，工作目录选仓库根目录，程序参数填 `serve config/platform.yml`。要在断点中调试采集和写入，请直接运行下面的单任务入口。控制台会为每个已启动任务创建独立的 Worker JVM。替换应用代码或静态资源后，重新打包并重启进程。
+在 IDE 中可以从根 `pom.xml` 导入 Maven 工程。主类为 `io.github.rivomesh.Main`，模块选 `runtime`，工作目录选仓库根目录，程序参数填 `serve config/platform.yml`。要在断点中调试采集和写入，请直接运行下面的单任务入口。控制台会为每个已启动任务创建独立的 Worker JVM。替换应用代码或静态资源后，重新打包并重启进程。
 
 ## 前台运行单任务
 
@@ -71,10 +73,24 @@ java -Dorg.slf4j.simpleLogger.defaultLogLevel=debug \
 
 看到 `PIPELINE_DIAGNOSTIC` 时先看采集阶段和错误码。看到 `TARGET_RETRYING` 或 `TARGET_PAUSED` 时按目标 ID 核对目标连接、SQLState 和厂商错误码。看到 `JOURNAL_BACKPRESSURE` 时核对日志容量、磁盘可用空间及各订阅积压。日志级别与进度分开，核对采集或投递位点时使用状态命令或任务界面。分享诊断前去除连接凭据、SQL 值和业务数据。
 
+## Docker Desktop 磁盘空间
+
+出现 `No space left on device` 时，先检查容器数据路径的可用空间。Docker Desktop 虚拟磁盘可能已满，宿主机文件系统仍有余量。下面的清理命令按 RivoMesh 应用构建步骤筛选，仅删除超过 24 小时的可回收构建缓存。
+
+```sh
+docker exec rivomesh-dev-rivomesh-1 df -h /app/data
+docker system df
+docker buildx du --filter 'description~=rivomesh[.]jar|runtime/target/|build/settings[.]xml'
+docker buildx prune --force --filter 'until=24h' \
+  --filter 'description~=rivomesh[.]jar|runtime/target/|build/settings[.]xml'
+```
+
+释放空间后，等待现有开发容器和数据库恢复，再逐个重试初始化失败的临时夹具。验收中出现的失败保留在原报告。
+
 ## 本地验证
 
 ```sh
-mvn -B -s build/settings.xml -pl sync-app -am test
+mvn -B -s build/settings.xml -pl :rivomesh-app -am test
 python3 tests/sdd-check.py
 npm --prefix tests/ui ci
 npm --prefix tests/ui test

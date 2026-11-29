@@ -1,0 +1,91 @@
+{
+  "specId": "RM-SDD-009",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "SQL-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "原生 SQL 执行",
+        "en": "Native SQL execution"
+      },
+      "acceptance": {
+        "zh-CN": "管理员使用保存连接的数据库账号执行 SELECT、DML 和 DDL。数据库权限决定执行结果，执行记录进入控制台审计。",
+        "en": "Administrators run SELECT, DML and DDL using the saved account. The database enforces its grants and the console audits the execution."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    },
+    {
+      "id": "SQL-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "独立 SQL 工作区和对象目录",
+        "en": "Full-page workspace and object catalog"
+      },
+      "acceptance": {
+        "zh-CN": "独立页面提供连接和数据库选择、数据库对象树、字段和索引详情、SQL 编辑器及结果表。无需单独配置查询权限。",
+        "en": "The full page offers connection and database selection, an object tree, columns and indexes, an editor and results. It requires no separate query profile."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    },
+    {
+      "id": "SQL-03",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "用户故事与权限验收",
+        "en": "Workflow and permission acceptance"
+      },
+      "acceptance": {
+        "zh-CN": "用实际数据库和浏览器验证只读账号被拒绝写入、可写账号提交变更、跨库目录及对象查看。",
+        "en": "Verify write refusal for a read-only account, committed changes for a writer, and cross-database browsing in a native database and browser."
+      },
+      "dependsOn": [
+        "SQL-01",
+        "SQL-02"
+      ],
+      "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    },
+    {
+      "id": "SQL-04",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "ClickHouse 原生 SQL",
+        "en": "ClickHouse native SQL"
+      },
+      "acceptance": {
+        "zh-CN": "使用保存的 ClickHouse HTTP 连接和所选数据库执行查询与写入，验证原生授权和结果行数限制。",
+        "en": "Run queries and writes over a saved ClickHouse HTTP connection in the selected database and verify native grants and result limits."
+      },
+      "dependsOn": [
+        "SQL-01",
+        "SQL-02"
+      ],
+      "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    },
+    {
+      "id": "SQL-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Hive 原生 SQL",
+        "en": "Hive native SQL"
+      },
+      "acceptance": {
+        "zh-CN": "使用保存的 HiveServer2 连接执行查询与写入，验证原生授权和结果行数限制。",
+        "en": "Run queries and writes over a saved HiveServer2 connection and verify native grants and result limits."
+      },
+      "dependsOn": [
+        "SQL-01",
+        "SQL-02"
+      ],
+      "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    }
+  ]
+}

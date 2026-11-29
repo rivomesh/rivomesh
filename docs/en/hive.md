@@ -2,6 +2,10 @@
 
 中文：[Hive](../zh-CN/hive.md). Example: [hive-v1.yml](../../config/hive-v1.yml).
 
+## Route tables to Hive databases
+
+Use **Table routing** to choose each source table’s destination Hive database and public view name. Unlisted tables follow their database mapping unless **Sync only the listed tables** is enabled. The metadata database and configured warehouse location still hold the versioned tables and receipts. Inspect the mapping in the routing preview before starting. [Task configuration](pipeline.md)
+
 ## Status
 
 **Hive 4.0.1 has partially verified profiles on Temurin 21.** Rivomesh supports CLI and console configuration, isolated JDBC, native HiveServer2 preflight, ACID ORC history and latest-version views. The MySQL 8.4.13 source profile verifies snapshots, CDC, keyless duplicates, exact types, Worker restart and isolated destination failures.
@@ -60,6 +64,17 @@ The first independent native case passed server restart and refusal of an older 
 
 Journal ACK-based reclamation does not reclaim Hive history. Monitor history, tombstones, receipts and ACID delta files separately. Receipt compression, safe history GC, compaction soak and hardware sizing remain unfinished.
 
+## Migrate the Hive ACID receipt table
+
+New tasks use `rm_hive_` receipt tables. When an existing task reports `HIVE_RECEIPT_MIGRATION_REQUIRED`, stop the Worker and suspend automatic restart. Back up the journal, Hive Metastore, and warehouse. Renaming a managed table can move its data location. Check available warehouse space and review external references to the old name before the migration. [Apache Hive DDL](https://hive.apache.org/docs/latest/language/languagemanual-ddl/)
+
+```sh
+java -jar "$app" migrate-hive-receipts task.yml hive --confirm-offline
+java -jar "$app" migrate-hive-receipts task.yml hive --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+The command checks the journal and native receipt, ACID table layout, and resource identity, then renames the receipt table within its metadata database. Keep the returned `checkpointSha256`. The offline fence reserves time for the rename based on `queryTimeoutSeconds` and the socket read timeout. After a timeout, keep the Worker offline and retry to verify the current layout. Progress invalidates the original proof. Resume a paused subscription after migration with its current `errorGeneration`.
+
 ## FAQ
 
 **Why append versions instead of ordinary UPDATE/DELETE?** History, versions and tombstones support snapshot replay, uncertain requests, PK moves and keyless identity under one layout. Read the view rather than the physical table.
@@ -68,7 +83,7 @@ Journal ACK-based reclamation does not reclaim Hive history. Monitor history, to
 
 **Does Hive block other destinations?** Delivery threads are independent; other destinations can progress while Hive is unavailable. Unconfirmed data retains shared Journal space and eventually causes capture backpressure at quota. The first mixed profile passed; Journal exhaustion and the wider fault matrix remain unverified.
 
-**Can an existing nonempty table be adopted?** Arbitrary adoption/overwrite is not implemented. Ownership or shape mismatch is refused. Live DDL, nonempty adoption and repair require later workflows.
+**Can I start with data already in Hive?** Use a frozen export from the existing ACID table to verify the starting data and populate a new Rivomesh view. Keep the original table separate and choose an unused view name. [Frozen export setup](#start-cdc-from-a-frozen-hdfs-export)
 
 **How is the native case reproduced?** After building, run `bash tests/hive-materializer-run.sh`. It operates only its own named volumes and stops the server before coordinated Metastore/warehouse backup/restore. Failed raw logs stay in `target/`; inspect actual scenario coverage rather than relying on a marker alone.
 
@@ -155,3 +170,45 @@ bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14
 The fixture performs fencing and manual promotion within one physical host. Keep all configured JournalNode addresses resolvable during a member failure. Qualify the production fencer and planned cross-host capacity separately. [HDFS QJM configuration](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html)
 
 [Native NameNode promotion evidence](../verification/README.md#hive-hdfs-qjm-namenode-promotion)
+
+## Rehearse a frozen baseline from an existing ACID table
+
+The isolated Hive 4.0.1 and Hadoop 3.3.6 fixture exports the logical rows of one unpartitioned ACID ORC table through HiveServer2. The export query applies committed updates and deletes and preserves NULL and exact `DECIMAL(22,2)` values. A test-only execution hook records the HMS UUID, catalog, table ID and location, and the executed query's valid transaction and write IDs. Seal the completed ORC files and manifest under a native HDFS snapshot after checking the original source cut. The fixture supplies a synthetic source cut. [Hive ACID snapshots](https://hive.apache.org/docs/latest/user/hive-transactions/) · [Hive 4.0.1 transaction driver](https://github.com/apache/hive/blob/rel/release-4.0.1/ql/src/java/org/apache/hadoop/hive/ql/DriverTxnHandler.java) · [HDFS snapshots](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsSnapshots.html)
+
+Run with the cached Apache Hive 4.0.1 image, JDK 21 on the host and the Hive 4.0.1 standalone JDBC JAR. The isolated container uses no published ports and removes its data on exit.
+
+```sh
+python3 tests/hive/hdfs-acid-seed-native.py \
+  --java "$JAVA_HOME/bin/java" --hive-jdbc /path/to/hive-jdbc-4.0.1-standalone.jar \
+  --output target/hive-acid-seed
+```
+
+An external Hive table reads the frozen rows after live ACID writes and a restart. Recreating the snapshot under the same name retained the bytes, HDFS blocks and manifest and assigned a different native snapshot ID. This fixture reads that ID from its private NameNode checkpoint using OIV. The Worker profile below reads the ID directly from the configured NameNode. [WebHDFS snapshot listing](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/WebHDFS.html#Get_Snapshot_List)
+
+## Start CDC from a frozen HDFS export
+
+Use HiveServer2 4.0.1 and a directly addressed Hadoop 3.4.2 NameNode. Select one explicitly routed, unsharded MySQL table with a single signed BIGINT primary key and a persistent local journal. The profile supports at most 4,096 rows, eight regular columns and 1 MiB of canonical row data. Other columns can use signed BIGINT, strings or DECIMAL up to 38 digits. Nullable values are retained. Use a separate export database and an unused destination view. The Worker checks the export against a consistent MySQL capture cut before publishing the new view.
+
+1. Coordinate the existing Hive data and the source to the same cut. Use one Hive query to export committed logical rows into a dedicated HDFS directory. Wait for the ORC files to close. This query shows an example for three columns. [Hive export syntax](https://hive.apache.org/docs/latest/language/languagemanual-dml/)
+
+   ```sql
+   INSERT OVERWRITE DIRECTORY 'hdfs://namenode:8020/exports/orders'
+   STORED AS ORC SELECT id, balance, note FROM existing.orders;
+   ```
+
+2. Enable `dfs.namenode.snapshot.capture.openfiles=true` on the NameNode. Have a storage administrator create the snapshot and restrict snapshot administration. Expose its directory as a read-only, external, unpartitioned Hive ORC table with the same column names and Hive types. [HDFS snapshot commands](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/HdfsSnapshots.html) · [Hive external table syntax](https://hive.apache.org/docs/latest/language/languagemanual-ddl/)
+
+   ```sh
+   hdfs dfsadmin -allowSnapshot /exports
+   hdfs dfs -createSnapshot /exports initial
+   ```
+
+   ```sql
+   CREATE EXTERNAL TABLE staging.orders_export (id BIGINT, balance DECIMAL(22,2), note STRING)
+   STORED AS ORC LOCATION 'hdfs://namenode:8020/exports/.snapshot/initial/orders';
+   ```
+
+3. Provision the Worker JVM's trust for the NameNode HTTPS certificate. Supply its leaf certificate SHA-256, a read-only HDFS account and the matching active `snapshotID` from `GETSNAPSHOTLIST` on the snapshottable parent. Restrict WebHDFS and NameNode management endpoints to the trusted network. The Worker checks the host name, certificate, native NameNode identity, HDFS address and snapshot ID. [WebHDFS snapshot list](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/WebHDFS.html#Get_Snapshot_List)
+4. In the task wizard choose a Hive target, **Incremental only**, and enter the snapshot details. Enable **Sync only the listed tables** and list the MySQL table. Use a new view name. In YAML, set `syncMode: INCREMENTAL_ONLY` and configure `hive.hdfsBaseline` with `database`, `table`, `location`, `webHdfsOrigin`, `namenodeCertificateSha256`, `reader` and numeric `snapshotId`. Use the current MySQL capture cut.
+
+If initialization stops before publication, retain the original snapshot and restart with the same configuration and journal. A recreated snapshot requires a new plan even when its path and contents match. After the view and its confirmation are recorded, restart uses the native Hive receipt and the retained journal, and the export can be withdrawn. Keep the original Hive table available until readers have verified the new view.

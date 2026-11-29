@@ -12,10 +12,12 @@ Every physical sink connection checks the actual product, `version()`, `SHOW dat
 
 Have the DBA provision a UTF8 database, account and writable endpoint first. Each MySQL database explicitly maps to a schema within that Kingbase database. Rivomesh may create mapped schemas/tables/indexes and its metadata, but does not install the database or provision accounts. Provide metadata access and relevant schema/table/index creation plus business/checkpoint read/write privileges. A connection check does not prove all DDL/DML privileges.
 
+The **Check** action reads effective grants for the mapped schemas and tables, including receipt, snapshot and ownership columns. It can report missing schema creation and per-column privileges. It reports row security as unconfirmed because the role’s actual row scope depends on policy predicates. Verified on KingbaseES V009R001C001B0025 PG/UTF8 and JDK 21. [Native fixture](../../tests/kingbase-permission-review-native.py)
+
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/kingbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/kingbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/kingbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/kingbase-v1.yml
 ```
 
 Use `MYSQL_PASSWORD`/`KINGBASE_PASSWORD` environment references or protected configuration. In the UI choose KingbaseES (PG) and fill in the mappings. Linux, Docker, Helm and native Kubernetes use the same task document; deployment manifests do not deploy Kingbase.

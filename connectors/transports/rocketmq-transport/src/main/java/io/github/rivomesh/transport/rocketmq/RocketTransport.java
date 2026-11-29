@@ -23,6 +23,7 @@ import java.util.*;
 
 /** Native synchronous TCP profile. One queue, one broker group, explicit finite retention. */
 public final class RocketTransport implements AutoCloseable {
+    private static final String OFFLINE_INSTANCE = "rivomesh_offline_instance";
     public static final class Settings {
         public String nameservers,cluster,broker,topicPrefix;
         public List<String> controllerEndpoints = List.of();
@@ -42,8 +43,11 @@ public final class RocketTransport implements AutoCloseable {
     private RocketControllerSafety.Route controllerRoute;
     private String master;private MessageQueue queue;private boolean verified;
     private boolean restoredProgress;
+    private boolean singleBroker;
+    private OfflineMarker offlineMarker;
     private long confirmedOffset=-1,confirmedPhysical=-1;
     private String confirmedHash;
+    private record OfflineMarker(String instance, long physicalOffset, String hash) {}
     public void resumeProgress(String progress)throws Exception{
         if(verified||confirmedOffset>=0)throw new IllegalStateException("ROCKETMQ_PROGRESS_ALREADY_ACTIVE");if(progress==null)return;
         try{String[] fields=progress.split(":",-1);if(fields.length!=5||!"ROCKETMQ_OFFSET_V1".equals(fields[0])||!topic.equals(fields[1])||!fields[4].matches("[a-f0-9]{64}"))throw new IllegalArgumentException();confirmedOffset=Long.parseLong(fields[2]);confirmedPhysical=Long.parseLong(fields[3]);if(confirmedOffset<0||confirmedPhysical<0)throw new IllegalArgumentException();confirmedHash=fields[4];restoredProgress=true;}
@@ -62,7 +66,9 @@ public final class RocketTransport implements AutoCloseable {
     }
 
     public String identity(){
-        return verified?"ROCKETMQ_ROUTE_V1:"+settings.cluster+":"+settings.broker+":"+topic:null;
+        if(!verified)return null;
+        String route="ROCKETMQ_ROUTE_V1:"+settings.cluster+":"+settings.broker+":"+topic;
+        return offlineMarker==null?route:route+":"+offlineMarker.instance+":"+offlineMarker.physicalOffset+":"+offlineMarker.hash;
     }
 
     /** Read the confirmed commit-log record without advancing a consumer or publishing. */
@@ -104,6 +110,8 @@ public final class RocketTransport implements AutoCloseable {
     private void capabilities()throws Exception{
         ClusterInfo info=api.getBrokerClusterInfo(settings.requestTimeoutMillis);BrokerData broker=info.getBrokerAddrTable().get(settings.broker);
         if(broker==null)throw new Failure("ROCKETMQ_BROKER_UNAVAILABLE",true,null);if(!settings.cluster.equals(broker.getCluster()))throw reject("ROCKETMQ_BROKER_BINDING_MISMATCH");master=broker.getBrokerAddrs().get(0L);if(master==null)throw new Failure("ROCKETMQ_MASTER_UNAVAILABLE",true,null);
+        singleBroker=controller==null&&broker.getBrokerAddrs().size()==1
+                &&Set.of(settings.broker).equals(info.getClusterAddrTable().get(settings.cluster));
         queue=topic==null?null:new MessageQueue(topic,settings.broker,0);
         if(controller!=null){
             RocketControllerSafety.Route observed=controller.inspect(api,master);
@@ -158,15 +166,19 @@ public final class RocketTransport implements AutoCloseable {
         if(result.getMinOffset()!=0)throw reject("ROCKETMQ_HISTORY_EXPIRED_REBUILD_REQUIRED");
         if(result.getPullStatus()!=PullStatus.FOUND)return Collections.emptyList();byte[] bytes=((PullResultExt)result).getMessageBinary();return MessageDecoder.decodes(ByteBuffer.wrap(bytes));
     }
-    private void ownership()throws Exception{
+    private MessageExt ownership()throws Exception{
         if(api.getMinOffset(master,queue,settings.requestTimeoutMillis)!=0)throw reject("ROCKETMQ_HISTORY_EXPIRED_REBUILD_REQUIRED");List<MessageExt> first=read(0,1);
         if(first.isEmpty())throw new Failure("ROCKETMQ_MANIFEST_DISPATCH_PENDING",true,null);
         MessageExt marker=first.get(0);if(marker.getQueueOffset()!=0||!binding.equals(marker.getUserProperty("rivomesh_publication_manifest"))||!Arrays.equals(binding.getBytes(StandardCharsets.UTF_8),marker.getBody()))throw reject("DESTINATION_ALREADY_OWNED");
+        return marker;
     }
-    public void prepare(boolean allowCreate)throws Exception{
+    public void prepare(boolean allowCreate)throws Exception{prepare(allowCreate,false);}
+    public void prepareOfflineStart()throws Exception{prepare(true,true);}
+    private void prepare(boolean allowCreate,boolean offlineStart)throws Exception{
         if(verified)return;if(binding==null)throw new IllegalStateException("PUBLICATION_BINDING_REQUIRED");
         try{
             capabilities();
+            if(offlineStart&&!singleBroker)throw reject("ROCKETMQ_OFFLINE_SINGLE_BROKER_REQUIRED");
             if(controller==null)verifyProgress();
             TopicConfigAndQueueMapping config=configuration(master);
             if(config==null){
@@ -185,14 +197,58 @@ public final class RocketTransport implements AutoCloseable {
                 verifyControllerTopic();
                 verifyProgress();
             }else verifyTopic(config);
+            if(offlineStart)requireDispatchedOfflineStart();
             long maximum=api.getMaxOffset(master,queue,settings.requestTimeoutMillis);
+            if(offlineStart&&maximum>1)throw reject("ROCKETMQ_OFFLINE_START_REQUIRES_EMPTY_TOPIC");
             if(maximum==0&&confirmedOffset<0){
                 if(!allowCreate||restoredProgress)throw reject("ROCKETMQ_MANIFEST_MISSING_REBUILD_REQUIRED");
                 // Only deterministic, generation-bound, reserved names can finish an interrupted create.
-                Message marker=new Message(topic,binding.getBytes(StandardCharsets.UTF_8));marker.putUserProperty("rivomesh_publication_manifest",binding);confirmed(marker);
+                Message marker=new Message(topic,binding.getBytes(StandardCharsets.UTF_8));
+                marker.putUserProperty("rivomesh_publication_manifest",binding);
+                if(offlineStart){
+                    String instance=UUID.randomUUID().toString();
+                    marker.putUserProperty(OFFLINE_INSTANCE,instance);
+                    marker.putUserProperty("rivomesh_event_id",instance);
+                }
+                confirmed(marker);
             }
-            ownership();verified=true;
+            MessageExt marker=ownership();
+            offlineMarker=inspectOfflineMarker(marker);
+            if(offlineStart){
+                if(offlineMarker==null)throw reject("ROCKETMQ_OFFLINE_TOPIC_REQUIRES_PLAN");
+                if(api.getMaxOffset(master,queue,settings.requestTimeoutMillis)!=1)
+                    throw reject("ROCKETMQ_OFFLINE_START_REQUIRES_EMPTY_TOPIC");
+                if(confirmedOffset<0){
+                    confirmedOffset=0;
+                    confirmedPhysical=offlineMarker.physicalOffset;
+                    confirmedHash=offlineMarker.hash;
+                }
+            }
+            verified=true;
         }catch(Exception failure){throw classify(failure);}
+    }
+
+    private void requireDispatchedOfflineStart()throws Exception{
+        // A durable marker may already be in the commit log but not yet visible in the consume queue.
+        String pending=api.getBrokerRuntimeInfo(master,settings.requestTimeoutMillis).getTable().get("dispatchBehindBytes");
+        if(pending==null||!pending.matches("[0-9]{1,19}"))throw reject("ROCKETMQ_OFFLINE_DISPATCH_UNVERIFIED");
+        if(!"0".equals(pending))throw new Failure("ROCKETMQ_MANIFEST_DISPATCH_PENDING",true,null);
+    }
+
+    private OfflineMarker inspectOfflineMarker(MessageExt marker)throws Exception{
+        String instance=marker.getUserProperty(OFFLINE_INSTANCE);
+        if(instance==null)return null;
+        if(!singleBroker)throw reject("ROCKETMQ_OFFLINE_SINGLE_BROKER_REQUIRED");
+        if(!instance.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                ||!instance.equals(marker.getUserProperty("rivomesh_event_id"))||marker.getCommitLogOffset()<0)
+            throw reject("ROCKETMQ_OFFLINE_MANIFEST_CHANGED");
+        long physical=marker.getCommitLogOffset();
+        String hash=contentHash(marker);
+        MessageExt stored=api.viewMessage(master,topic,physical,settings.requestTimeoutMillis);
+        if(!matches(stored,physical,0,hash)||!instance.equals(stored.getUserProperty(OFFLINE_INSTANCE))
+                ||!binding.equals(stored.getUserProperty("rivomesh_publication_manifest")))
+            throw reject("ROCKETMQ_OFFLINE_MANIFEST_CHANGED");
+        return new OfflineMarker(instance,physical,hash);
     }
     private void confirmed(Message message)throws Exception{
         message.setWaitStoreMsgOK(true);
@@ -274,7 +330,12 @@ public final class RocketTransport implements AutoCloseable {
         if(!verified)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
         try{
             // Recheck resource identity and durability per batch; no SDK automatic topic creation.
-            if(controller==null){capabilities();verifyTopic(configuration(master));verifyProgress();ownership();}
+            if(controller==null){
+                capabilities();verifyTopic(configuration(master));verifyProgress();
+                MessageExt marker=ownership();
+                if(offlineMarker!=null&&!offlineMarker.equals(inspectOfflineMarker(marker)))
+                    throw reject("ROCKETMQ_OFFLINE_MANIFEST_CHANGED");
+            }
             for(Publication publication:messages){Message message=new Message(topic,publication.body);message.setKeys(publication.id);for(Map.Entry<String,String> entry:publication.headers.entrySet())message.putUserProperty(entry.getKey(),entry.getValue());message.putUserProperty("rivomesh_event_id",publication.id);message.putUserProperty("rivomesh_channel",publication.channel);if(publication.key!=null)message.putUserProperty("rivomesh_key",publication.key);confirmed(message);}
         }catch(Exception failure){throw classify(failure);}
     }

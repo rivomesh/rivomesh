@@ -1,7 +1,7 @@
 # Paths are relative to this platform configuration file.
 # Individual VIEWER/OPERATOR/ADMIN accounts: platform-rbac.yml
 bind: 127.0.0.1
-port: 8080
+port: 8088
 authToken: ${RIVOMESH_TOKEN} # At least 24 bytes; never put it in a URL.
 tasksDirectory: tasks
 dataDirectory: ../data/platform

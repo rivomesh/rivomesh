@@ -57,7 +57,7 @@ default.api.timeout.ms=5000
 
 
 def start(home, port, password, name, cluster, node=1, voters='1@127.0.0.1:9093', network=None,
-          image='apache/kafka:3.9.2', fast_abort_reaper=False, mtls_brokers=()):
+          image='apache/kafka:3.9.2', fast_abort_reaper=False, mtls_brokers=(), persistent=False):
     internal_host = name if network else '127.0.0.1'
     internal_bind = '' if network else '127.0.0.1'
     replicas = '3' if network else '1'
@@ -94,7 +94,10 @@ def start(home, port, password, name, cluster, node=1, voters='1@127.0.0.1:9093'
         })
     if fast_abort_reaper:
         settings['KAFKA_TRANSACTION_ABORT_TIMED_OUT_TRANSACTION_CLEANUP_INTERVAL_MS'] = '1000'
-    command = (['docker', 'create', '--rm'] if network else ['docker', 'run', '--rm', '-d']) + [
+    launch = ['docker', 'create'] if network else ['docker', 'run', '-d']
+    if not persistent:
+        launch.append('--rm')
+    command = launch + [
                '--name', name, '--memory', '1024m' if network else '1280m',
                '--cpus', '1.25' if network else '2',
                '-p', f'127.0.0.1:{port}:9094', '-v', f'{home}:/fixture:ro']

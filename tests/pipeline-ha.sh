@@ -24,8 +24,8 @@ if [ "${SYNC_PIPELINE_HA_POSTGRES_ONLY:-0}" = 1 ]; then
     profile_flags+=(-Dsync.pipeline.ha.postgresOnly=true)
 fi
 if [ "${RIVOMESH_TEST_PREBUILT:-0}" = 1 ]; then
-    artifact="${RIVOMESH_TEST_ARTIFACT:-sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar}"
-    classpath="$artifact:sync-app/target/test-classes:target/tools/junit-platform-console-standalone-1.11.0.jar"
+    artifact="${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}"
+    classpath="$artifact:runtime/target/test-classes:target/tools/junit-platform-console-standalone-1.11.0.jar"
     "${compose[@]}" run "${run_flags[@]}" tests java -Xmx512m "${profile_flags[@]}" -cp "$classpath" \
         org.junit.platform.console.ConsoleLauncher execute --select-class io.github.rivomesh.PipelineClusterIntegrationTest \
         --fail-if-no-tests --disable-ansi-colors

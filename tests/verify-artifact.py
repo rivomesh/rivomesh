@@ -12,7 +12,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("artifact", nargs="?", type=Path, default=root / "sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
+parser.add_argument("artifact", nargs="?", type=Path, default=root / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
 parser.add_argument("--jdbc-profile", choices=("bundled", "external-mysql-jdbc", "external-vendor-jdbc"), default="bundled")
 args = parser.parse_args()
 artifact = args.artifact
@@ -41,9 +41,9 @@ with zipfile.ZipFile(artifact) as jar:
     resources.append('recovery.js')
     for resource in resources:
         if snapshot_sources is None:
-            assert jar.read("console/" + resource) == (root / "sync-app/src/main/resources/console" / resource).read_bytes(), "Stale console asset: " + resource
+            assert jar.read("console/" + resource) == (root / "runtime/src/main/resources/console" / resource).read_bytes(), "Stale console asset: " + resource
         else:
-            expected=snapshot_sources.get('sync-app/src/main/resources/console/'+resource)
+            expected=snapshot_sources.get('runtime/src/main/resources/console/'+resource)
             assert expected and hashlib.sha256(jar.read('console/'+resource)).hexdigest()==expected, 'Frozen console asset differs: '+resource
     for document in ("LICENSE", "NOTICE"):
         entry = "META-INF/rivomesh-licenses/project/" + document

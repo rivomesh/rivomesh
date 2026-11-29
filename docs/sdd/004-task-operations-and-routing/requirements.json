@@ -21,7 +21,7 @@
     {
       "id": "UX-02",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "清理持久化对象的旧版本命名",
         "en": "Version-neutral persisted object names"
@@ -32,7 +32,8 @@
       },
       "dependsOn": [
         "UX-01"
-      ]
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
     },
     {
       "id": "UX-03",
@@ -165,7 +166,7 @@
     {
       "id": "UX-11",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "按目标配置同步模式与起点",
         "en": "Per-sink synchronization mode and start position"
@@ -178,12 +179,13 @@
         "UX-02",
         "UX-05",
         "UX-10"
-      ]
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
     },
     {
       "id": "UX-12",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "只读源和目标结构浏览",
         "en": "Read-only source and sink schema browser"
@@ -194,7 +196,8 @@
       },
       "dependsOn": [
         "UX-03"
-      ]
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
     },
     {
       "id": "UX-13",
@@ -217,7 +220,7 @@
     {
       "id": "UX-14",
       "priority": "P2",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "表级路由与跨库映射",
         "en": "Table routes and cross-database mappings"
@@ -227,14 +230,14 @@
         "en": "Configure and preview table renaming, cross-schema and cross-database mappings. Verify route consistency across snapshots and CDC, ownership, collision detection, supported DDL and restart."
       },
       "dependsOn": [
-        "UX-11",
         "UX-12"
-      ]
+      ],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
     },
     {
       "id": "UX-15",
       "priority": "P2",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "按行分表与分库",
         "en": "Row-based table and database sharding"
@@ -243,9 +246,8 @@
         "zh-CN": "通过确定性分片规则路由，测试分片键变化、局部提交、可重放性、身份冲突与无主键对象的能力边界。",
         "en": "Route with deterministic shard rules and test key changes, partial commits, replay, identity conflicts and the boundaries for keyless tables."
       },
-      "dependsOn": [
-        "UX-14"
-      ]
+      "dependsOn": [],
+      "verification": "docs/sdd/004-task-operations-and-routing/acceptance.md"
     },
     {
       "id": "UX-16",

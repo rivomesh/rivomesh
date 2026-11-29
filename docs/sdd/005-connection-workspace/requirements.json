@@ -1,0 +1,231 @@
+{
+  "specId": "RM-SDD-005",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "CW-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "单机、双节点与多节点部署手册",
+        "en": "Standalone, two-node and multi-node deployment"
+      },
+      "acceptance": {
+        "zh-CN": "中英文给出 Linux、Docker、Helm 与原生 Kubernetes 的入口及首次配置。示例验证一到五票、两执行加一纯投票，分别说明控制多数派、数据多数派、持久卷及自动接管条件。",
+        "en": "Document Linux, Docker, Helm and plain Kubernetes bootstrap in both languages. Verify examples for one to five voters and two executors with a voter-only member. Explain control quorum, data quorum, durable volumes and automatic takeover separately."
+      },
+      "dependsOn": [],
+      "related": [
+        "RT-12",
+        "UX-04"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务详情、故障时间线与凭据编辑",
+        "en": "Task details, failure timeline and credential editing"
+      },
+      "acceptance": {
+        "zh-CN": "创建、检查、启动及自动重试有可追踪结果。详情展示脱敏配置、节点、阶段、错误码、处置建议和日志。普通与 Oracle 多端点凭据可在表单中轮换，验收原位点续传与权限隔离。",
+        "en": "Trace creation, checks, startup and automatic retries. Show redacted configuration, node, stage, error, remediation and logs. Rotate standard and Oracle multi-endpoint credentials through the form, verifying permissions and original-checkpoint recovery."
+      },
+      "dependsOn": [],
+      "related": [
+        "UX-05",
+        "UX-10"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "可控的长期登录",
+        "en": "Configurable persistent sign-in"
+      },
+      "acceptance": {
+        "zh-CN": "管理员可设置记住浏览器、空闲及最长时限并撤销会话。验证刷新、关页重开、单机重启、同域 Ratis 入口切换和退出。后台轮询与操作员活动分别处理，OIDC 遵守身份提供方期限。",
+        "en": "Configure browser remembrance, idle and absolute lifetimes and session revocation. Verify reload, browser reopening, standalone restart, same-origin Ratis failover and logout. Distinguish polling from user activity and honor identity-provider expiry."
+      },
+      "dependsOn": [],
+      "related": [
+        "RT-04"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-04",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接工作区与能力目录",
+        "en": "Connection workspace and connector capabilities"
+      },
+      "acceptance": {
+        "zh-CN": "在单机和 Ratis 管理具备稳定 ID、修订、权限和审计的独立连接及凭据。按产品渲染表单、官方标识及能力，在指定执行节点探测并显示作用范围、修订和时间。MySQL、PostgreSQL、SQL Server 和 Oracle 各用一个产品条目，按启用的源端或目标端能力显示和校验配置。openGauss 与分布式 GaussDB 各用独立产品标识、表单与适配档案。",
+        "en": "Manage standalone and Ratis connections and credentials with stable IDs, revisions, permissions and audit. Render engine-specific fields, official icons where redistribution permits, and capabilities. Probe from a selected executor and show scope, revision and time. Use one product entry each for MySQL, PostgreSQL, SQL Server and Oracle. Show and validate configuration for the enabled source and destination capabilities. Give openGauss and distributed GaussDB separate product IDs, forms and profiles."
+      },
+      "dependsOn": [],
+      "related": [
+        "UX-03",
+        "RT-04"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-05",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "数据流引用连接及存量迁移",
+        "en": "Data-flow connection references and existing-task migration"
+      },
+      "acceptance": {
+        "zh-CN": "一个源连接可对应多个目标连接。迁移、重试和凭据轮换保留原任务及各订阅的日志代次、源身份和目标回执。检测影响范围、资源身份变更与并发修订，验证中断恢复和 V1 配置导入导出。引用校验产品、角色与连接修订。存量高斯目标须保留原任务及回执，经引擎身份确认后才可变更产品引用。",
+        "en": "Allow one source connection and several destinations. Migration, retries and credential rotation preserve task and subscription generations, source identity and target receipts. Check impacted flows, resource identity and concurrent edits. Verify interruption recovery and V1 import and export. Validate product, role and connection revision when binding. Preserve task and receipt identity for existing Gauss-family targets and verify the native engine before converting the product reference."
+      },
+      "dependsOn": [
+        "CW-04"
+      ],
+      "related": [
+        "UX-02",
+        "UX-09",
+        "UX-10",
+        "UX-11"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "独立结构浏览与数据预览",
+        "en": "Independent structure browser and data preview"
+      },
+      "acceptance": {
+        "zh-CN": "按连接及指定执行节点浏览授权可见的库、schema、表、列和协议对象。支持分页、有界行预览及带入向导。验收 MySQL 不设默认库、PostgreSQL 按库连接、Oracle 服务与 CDB/PDB 范围及消息命名空间。",
+        "en": "Browse permitted catalogs, schemas, tables, columns and protocol objects from the chosen executor. Verify pagination, bounded row previews and wizard selection. Cover MySQL without a default database, database-scoped PostgreSQL, Oracle service and container scopes, and message namespaces."
+      },
+      "dependsOn": [
+        "CW-04"
+      ],
+      "related": [
+        "UX-12"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-07",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "同步预览与权限检查",
+        "en": "Synchronization previews and permission checks"
+      },
+      "acceptance": {
+        "zh-CN": "创建、编辑及详情复用 Worker 的类型、路由和消息投影。对照计划与实际对象，并逐项核对登录、采集、目录、建表及写入权限，显示执行节点、时间、证据和处理入口。新增目标有独立起点及回执隔离。分别记录源端读取与 CDC 资格和目标端目录、DDL、写入及回执资格。单独验证 openGauss 和分布式 GaussDB 的分布键、索引约束及恢复边界。",
+        "en": "Reuse runtime type, route and event projection in creation, editing and details. Compare planned and installed objects. Check login, capture, catalog, DDL and write permissions with executor, time, evidence and remedies. New subscriptions have independent starting positions and receipt isolation. Record source read and CDC readiness separately from destination catalog, DDL, write and receipt readiness. Qualify distribution keys, index rules and recovery limits independently for openGauss and distributed GaussDB."
+      },
+      "dependsOn": [
+        "CW-05",
+        "CW-06"
+      ],
+      "related": [
+        "UX-07",
+        "UX-11",
+        "UX-14"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-08",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "实时指标、历史聚合与保留",
+        "en": "Live metrics, historical aggregation and retention"
+      },
+      "acceptance": {
+        "zh-CN": "按连接、数据流、订阅和节点显示实时与历史指标，保留最近 30 天聚合。用稳定身份跨节点续接，验证缺测、重复样本、计数重置、容量上限以及清理后端对同步的影响。",
+        "en": "Display live and historical metrics for connections, flows, subscriptions and nodes. Retain 30 days of rollups. Verify continuity across moves, missing and duplicate samples, counter resets, capacity limits and the impact of cleanup on synchronization."
+      },
+      "dependsOn": [
+        "CW-04",
+        "CW-05"
+      ],
+      "related": [
+        "RT-09",
+        "UX-05",
+        "UX-13"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-09",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "全站界面、提示和操作覆盖",
+        "en": "Console design, guidance and operation coverage"
+      },
+      "acceptance": {
+        "zh-CN": "逐页核对官网视觉语言、中英文入门文案、浅色深色主题和键盘操作。向导说明使用中性色，真实成功保留语义提示。长弹窗固定标题与操作。已有控制功能有可发现的界面入口或明确的部署入口。",
+        "en": "Review all pages against the site design language, beginner-friendly bilingual text, light and dark themes, and keyboard access. Use neutral wizard guidance and semantic success feedback. Keep long-dialog actions visible and expose control operations or their deployment entry points."
+      },
+      "dependsOn": [
+        "CW-02",
+        "CW-08"
+      ],
+      "verification": "tests/ui/browser-workspace-accessibility.mjs",
+      "related": [
+        "UX-08"
+      ]
+    },
+    {
+      "id": "CW-10",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "受限 SQL 查询工作台",
+        "en": "Bounded SQL query workspace"
+      },
+      "acceptance": {
+        "zh-CN": "提供独立的查询授权和数据库账号，支持只读 SQL、超时、行数限制、取消、审计及脱敏。验证超权限和带副作用的查询拒绝；写入与 DDL 按独立审批档案评估。",
+        "en": "Provide independent query permissions and accounts with read-only SQL, time and row bounds, cancellation, audit and redaction. Verify refusal of unauthorized or side-effecting queries. Evaluate writes and DDL under separate approval profiles."
+      },
+      "dependsOn": [
+        "CW-06"
+      ],
+      "related": [
+        "UX-12"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    },
+    {
+      "id": "CW-11",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Oracle ADB Free 验收档案",
+        "en": "Oracle ADB Free qualification profile"
+      },
+      "acceptance": {
+        "zh-CN": "固定版本与镜像摘要，记录架构、连接和 TLS、目录、权限及目标写入结果。对源端单独核对可用 LogMiner 接口、归档边界、事务与续传，再标记对应档案。",
+        "en": "Pin the version and digest. Record architecture, connection and TLS, catalog, permissions and target-write results. Qualify source LogMiner access, archive bounds, transactions and recovery separately before labeling that profile."
+      },
+      "dependsOn": [],
+      "related": [
+        "UX-03",
+        "UX-11"
+      ],
+      "verification": "docs/sdd/005-connection-workspace/acceptance.md"
+    }
+  ]
+}

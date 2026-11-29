@@ -16,7 +16,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--product', choices=('POSTGRESQL', 'MYSQL'), required=True)
-parser.add_argument('--artifact', type=Path, default=ROOT / 'sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
+parser.add_argument('--artifact', type=Path, default=ROOT / 'runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
 parser.add_argument('--test-classes', type=Path, help='Run the frozen native fixture against the release JAR first, without compiling development sources')
 parser.add_argument('--release-manifest', type=Path)
 parser.add_argument('--fixture', choices=('owner','configuration','execution'), default='owner')
@@ -49,9 +49,9 @@ project = 'rivomesh-owner-' + uuid.uuid4().hex[:10]
 with tempfile.TemporaryDirectory(prefix='owner-native-', dir=ROOT / 'target') as temporary:
     home = Path(temporary)
     home.chmod(0o700)
-    source_paths = sorted((ROOT / 'sync-app/src/main/java/io/github/rivomesh/platform').glob('*.java'))
-    source_paths.append(ROOT / 'sync-app/src/test/java/io/github/rivomesh/platform/OwnerControlAcceptance.java')
-    source_paths.append(ROOT / 'sync-app/src/test/java/io/github/rivomesh/platform/GlobalConfigurationAcceptance.java')
+    source_paths = sorted((ROOT / 'runtime/src/main/java/io/github/rivomesh/platform').glob('*.java'))
+    source_paths.append(ROOT / 'runtime/src/test/java/io/github/rivomesh/platform/OwnerControlAcceptance.java')
+    source_paths.append(ROOT / 'runtime/src/test/java/io/github/rivomesh/platform/GlobalConfigurationAcceptance.java')
     sources = home / 'sources.args'
     sources.write_text('\n'.join('/project/' + str(p.relative_to(ROOT)) for p in source_paths) + '\n')
     (home / 'classes').mkdir()

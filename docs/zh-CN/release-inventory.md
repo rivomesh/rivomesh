@@ -10,7 +10,7 @@ mvn -B -s build/settings.xml \
   -DoutputFormat=json -DoutputName=rivomesh-cyclonedx \
   -DincludeTestScope=false -Dcyclonedx.skipAttach=true
 python3 tests/release-inventory.py \
-  --artifact sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
   --maven-bom target/rivomesh-cyclonedx.json \
   --output target/release-inventory.json
 ```
@@ -34,8 +34,8 @@ python3 tests/release-inventory.py \
 构建独立命名的候选 JAR，并结合 Maven 聚合 BOM 检查包内内容。
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-mysql-jdbc -pl sync-app -am -DskipTests package
-candidate=sync-app/target/rivomesh-app-0.1.0-SNAPSHOT-external-mysql-jdbc.jar
+mvn -B -s build/settings.xml -Pexternal-mysql-jdbc -pl :rivomesh-app -am -DskipTests package
+candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-mysql-jdbc.jar
 python3 tests/release-inventory.py \
   --artifact "$candidate" \
   --maven-bom target/rivomesh-cyclonedx.json \
@@ -70,8 +70,8 @@ python3 tests/global-control-pipeline.py --artifact "$candidate" \
 单独使用 `external-vendor-jdbc` 构建。应用 JAR 保留 binlog 读取组件、PostgreSQL 和 H2 驱动，排除 MySQL Connector/J、GaussDB 和 GBase8c 驱动模块，以及金仓和达梦 JDBC。独立的 `external-mysql-jdbc` 配置继续内嵌四个目标驱动。Maven 构建 BOM 仍记录构建和测试依赖，Maven 多模块构建也可能单独生成驱动 JAR。[Maven Shade 构件筛选](https://maven.apache.org/plugins/maven-shade-plugin/examples/includes-excludes.html)
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-vendor-jdbc -pl sync-app -am -DskipTests package
-candidate=sync-app/target/rivomesh-app-0.1.0-SNAPSHOT-external-vendor-jdbc.jar
+mvn -B -s build/settings.xml -Pexternal-vendor-jdbc -pl :rivomesh-app -am -DskipTests package
+candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-vendor-jdbc.jar
 python3 tests/verify-artifact.py "$candidate" --jdbc-profile external-vendor-jdbc
 python3 tests/release-inventory.py --artifact "$candidate" \
   --maven-bom target/rivomesh-cyclonedx.json \

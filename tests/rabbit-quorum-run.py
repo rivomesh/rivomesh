@@ -340,16 +340,16 @@ def main():
             return next((item for item in status().get('subscriptions', []) if item['id']=='rabbit'), {})
 
         def published():
-            return pg("SELECT stream_seq,transaction_id,transaction_hash FROM proof_journal.rm3_publication "
+            return pg("SELECT stream_seq,transaction_id,transaction_hash FROM proof_journal.rm_publication "
                       "WHERE pipeline_id='rabbit_quorum' AND subscription_id='rabbit'",check=False)
 
         def native_receipt():
-            receipt = pg("SELECT payload FROM proof_journal.rm3_publication_transport "
+            receipt = pg("SELECT payload FROM proof_journal.rm_publication_transport "
                          f"WHERE pipeline_id='{PIPELINE}' AND subscription_id='rabbit'",check=False)
             return receipt if re.fullmatch(r'RABBIT_V1:[0-9]+:[0-9a-f]{64}',receipt) else None
 
         def snapshot_id():
-            return pg("SELECT snapshot_id FROM proof_journal.rm3_publication_snapshot "
+            return pg("SELECT snapshot_id FROM proof_journal.rm_publication_snapshot "
                       "WHERE pipeline_id='rabbit_quorum' AND subscription_id='rabbit' AND run_state='COMPLETE'",
                       check=False)
 
@@ -376,7 +376,7 @@ def main():
 
         def source_receipt(transaction_id):
             def lookup():
-                return pg("SELECT stream_seq,payload_hash FROM proof_journal.rm3_receipt "
+                return pg("SELECT stream_seq,payload_hash FROM proof_journal.rm_receipt "
                           f"WHERE pipeline_id='rabbit_quorum' AND transaction_id='{transaction_id}'")
             sequence, digest = require(lookup,'retained source receipt '+transaction_id).split('|')
             assert re.fullmatch(r'[0-9a-f]{64}',digest)
@@ -548,7 +548,7 @@ def main():
             report['restoredQueues'] = restored
             require(lambda:accepted(expected_cut,transactions[expected_cut][0]) and not rabbit_state().get('errorCode'),
                     'automatic catch-up after majority restoration')
-            assert pg('SELECT snapshot_id FROM copy_meta.rm3_sink_table')==snapshot and snapshot_id()==snapshot
+            assert pg('SELECT snapshot_id FROM copy_meta.rm_sink_table')==snapshot and snapshot_id()==snapshot
             if args.receipt_stream:
                 resumed_receipt = require(native_receipt,'retained receipt after restored majority')
                 assert int(resumed_receipt.split(':')[1])>int(promoted_receipt.split(':')[1])

@@ -17,11 +17,12 @@ targets:
     url: jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000
     username: rivomesh@business
     password: ${OCEANBASE_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     mappings: {business: business_copy}
     uniquePolicy: DOWNGRADE_BUSINESS
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/oceanbase-journal
   maxBytes: 1073741824
 chunkSize: 1000

@@ -45,12 +45,15 @@ public final class ArtemisTransport implements AutoCloseable {
 
     public static String physicalQueue(String prefix,String binding){if(prefix==null||!prefix.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")||binding==null||!binding.matches("rivomesh:[a-f0-9]{64}"))throw new IllegalArgumentException("ARTEMIS_PUBLICATION_NAME_INVALID");return prefix+"."+binding.substring(9);}
     public ArtemisTransport(Settings settings,String binding)throws Exception{
+        this(settings,binding,true);
+    }
+    private ArtemisTransport(Settings settings,String binding,boolean autoCommitAcknowledgements)throws Exception{
         this.settings=settings;this.binding=binding;queue=binding==null?null:physicalQueue(settings.queuePrefix,binding);
         URI uri=URI.create(settings.url);if(!Arrays.asList("artemis","artemiss").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty()||settings.username==null||settings.username.isEmpty()||settings.password==null||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000||settings.maxMessageBytes<1024||settings.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("ARTEMIS_CONFIG_INVALID");
         Map<String,Object> parameters=new HashMap<>();parameters.put("host",uri.getHost());parameters.put("port",uri.getPort()<0?61616:uri.getPort());parameters.put(TransportConstants.NETTY_CONNECT_TIMEOUT,settings.connectTimeoutMillis);parameters.put("useEpoll",false);parameters.put("useKQueue",false);parameters.put("nioRemotingThreads",1);if(uri.getScheme().equals("artemiss")){parameters.put("sslEnabled",true);parameters.put("verifyHost",true);parameters.put("trustAll",false);parameters.put("useDefaultSslContext",true);parameters.put("sslProvider","JDK");}
         locator=ActiveMQClient.createServerLocatorWithoutHA(new TransportConfiguration(NettyConnectorFactory.class.getName(),parameters));locator.setUseGlobalPools(false).setThreadPoolMaxSize(2).setScheduledThreadPoolMaxSize(1).setUseTopologyForLoadBalancing(false).setReconnectAttempts(0).setInitialConnectAttempts(1).setCallTimeout(settings.requestTimeoutMillis).setCallFailoverTimeout(settings.requestTimeoutMillis).setBlockOnDurableSend(true).setBlockOnNonDurableSend(true).setBlockOnAcknowledge(true).setConsumerWindowSize(0).setMinLargeMessageSize(settings.maxMessageBytes+8192);
         ClientSessionFactory opened=null;ClientSession admin=null,sender=null;ClientRequestor requests=null;
-        try{opened=locator.createSessionFactory();admin=opened.createSession(settings.username,settings.password,false,true,true,false,0);admin.start();requests=new ClientRequestor(admin,"activemq.management");sender=opened.createSession(settings.username,settings.password,false,false,true,false,0);sender.start();factory=opened;management=admin;requestor=requests;data=sender;}
+        try{opened=locator.createSessionFactory();admin=opened.createSession(settings.username,settings.password,false,true,true,false,0);admin.start();requests=new ClientRequestor(admin,"activemq.management");sender=opened.createSession(settings.username,settings.password,false,false,autoCommitAcknowledgements,false,0);sender.start();factory=opened;management=admin;requestor=requests;data=sender;}
         catch(Exception failure){if(requests!=null)try{requests.close();}catch(Exception ignored){}if(admin!=null)try{admin.close();}catch(Exception ignored){}if(sender!=null)try{sender.close();}catch(Exception ignored){}if(opened!=null)opened.close();locator.close();throw classify(failure);}
     }
     private static Failure reject(String code){return new Failure(code,false,null);}
@@ -105,6 +108,84 @@ public final class ArtemisTransport implements AutoCloseable {
     }
 
     public String identity(){return verified?identity:null;}
+
+    /** Receives one CORE message at a time. ACK and commit remain explicit operations. */
+    public static final class Ingress implements AutoCloseable {
+        private final ArtemisTransport transport;
+        private final String queue;
+        private ClientConsumer consumer;
+
+        public Ingress(Settings settings, String queue) throws Exception {
+            this.queue = queue;
+            transport = new ArtemisTransport(settings, null, false);
+        }
+
+        public synchronized String identity() throws Exception {
+            try {
+                String node = transport.capabilities(queue);
+                var result = transport.data.queueQuery(new SimpleString(queue));
+                if (!result.isExists()) throw reject("ARTEMIS_SOURCE_QUEUE_ABSENT");
+                if (!result.isDurable() || result.isTemporary() || !Boolean.TRUE.equals(result.isExclusive())
+                        || !Boolean.FALSE.equals(result.isNonDestructive()) || result.getMaxConsumers() != 1
+                        || result.isPurgeOnNoConsumers() || !Boolean.FALSE.equals(result.isAutoDelete())
+                        || !Boolean.FALSE.equals(result.isLastValue()) || !Long.valueOf(-1).equals(result.getRingSize())
+                        || result.getFilterString() != null || result.getRoutingType() != RoutingType.ANYCAST
+                        || !queue.equals(result.getAddress().toString())) throw reject("ARTEMIS_SOURCE_QUEUE_PROFILE_INVALID");
+                Object value = transport.attribute("queue." + queue, "ID");
+                String nativeId = String.valueOf(value);
+                if (!node.matches("[A-Za-z0-9_.-]{1,128}") || !nativeId.matches("[1-9][0-9]{0,18}"))
+                    throw reject("ARTEMIS_SOURCE_NATIVE_QUEUE_ID_INVALID");
+                return node + ":" + nativeId;
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized void subscribe(String expectedIdentity) throws Exception {
+            try {
+                if (!expectedIdentity.equals(identity())) throw reject("ARTEMIS_SOURCE_QUEUE_CHANGED");
+                if (consumer != null) throw new IllegalStateException("ARTEMIS_SOURCE_CONSUMER_ALREADY_OPEN");
+                consumer = transport.data.createConsumer(queue);
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized Received receive() throws Exception {
+            try {
+                if (consumer == null) throw new IllegalStateException("ARTEMIS_SOURCE_CONSUMER_REQUIRED");
+                ClientMessage message = consumer.receive(250);
+                if (message == null) return null;
+                if (!message.isDurable() || message.getType() != Message.BYTES_TYPE || message.getMessageID() <= 0
+                        || message.getExpiration() != 0 || message.getPriority() != 4
+                        || message.containsProperty(Message.HDR_SCHEDULED_DELIVERY_TIME))
+                    throw reject("ARTEMIS_SOURCE_MESSAGE_PROFILE_INVALID");
+                int size = message.getBodyBuffer().readableBytes();
+                if (size > transport.settings.maxMessageBytes) throw reject("ARTEMIS_SOURCE_MESSAGE_TOO_LARGE");
+                byte[] body = new byte[size];
+                message.getBodyBuffer().readBytes(body);
+                return new Received(message, body);
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        public synchronized void acknowledge(Received received) throws Exception {
+            try {
+                received.message.acknowledge();
+                transport.data.commit();
+            } catch (Exception failure) { throw classify(failure); }
+        }
+
+        @Override public synchronized void close() {
+            if (consumer != null) try { consumer.close(); } catch (Exception ignored) { /* Closing session releases credit. */ }
+            transport.close();
+        }
+    }
+
+    public static final class Received {
+        private final ClientMessage message;
+        private final byte[] body;
+
+        private Received(ClientMessage message, byte[] body) { this.message = message; this.body = body; }
+        public long nativeId() { return message.getMessageID(); }
+        public byte[] body() { return body.clone(); }
+    }
+
     public void publish(List<Publication> messages)throws Exception{
         if(!verified||producer==null)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
         try{String node=capabilities(queue);shape(queue());String current="ARTEMIS_NODE_QUEUE_V1:"+node+":"+attribute("queue."+queue,"ID");if(!identity.equals(current))throw reject("ARTEMIS_RESOURCE_ID_CHANGED");ownership();verifyProgress();

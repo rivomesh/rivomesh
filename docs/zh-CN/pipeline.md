@@ -1,19 +1,21 @@
 # 多库、多目标运行手册
 
-[English pipeline guide](../en/pipeline.md)。CLI 和控制台统一使用 `formatVersion: 1` 的任务 YAML。
+[English pipeline guide](../en/pipeline.md)
+
+CLI 和控制台统一使用 `formatVersion: 1` 的任务 YAML。源连接类型通过 `source.type` 设置，默认值为 `MYSQL`。
 
 ## Web 向导和恢复
 
 打开控制台并登录，选择“新建任务”：
 
-1. 填写逻辑源、逗号分隔的多个 database、复制客户端 serverId 和凭据。
+1. 选择已保存的源连接，填写同步范围和复制客户端 serverId。
 2. 逐库填写第一个目标的 schema/database；可添加更多目标，每个目标使用独立标识和逐库映射。选择本机日志或外部事务日志及容量。向导预览遮蔽全部密码和 JDBC URL 内的密码；保存后任务保持停止，检查后再启动。
 3. 在详情中查看全量、积压及各目标确认序号。某目标 SQL 失败时，使用其“恢复此目标”，请求携带该目标的错误版本；全任务的“修复后恢复”使用全局错误版本，两者互不混淆。
 4. “停止本机 Worker”只停止本机进程；“暂停共享任务”阻止备用节点接管，并尝试确认各目标的本地 fence。无法联系的目标显示隔离未确认，不冒充已完全静止。全局恢复不会清除其他目标的 SQL 暂停。
 
 Web 的本机日志固定在控制目录的 `journals/<pipelineId>`，防止导入配置选择任意服务器路径。新建 YAML 的 `journal` 省略 `path`；带已有 CLI 本机日志路径的导入会拒绝，需先制定日志/目标状态迁移计划，不能简单删除旧状态。外部日志配置可直接导入。控制台重启保留任务及暂停意图、同一个托管日志目录和原快照/断点。
 
-已实现 VIEWER/OPERATOR/ADMIN、本地账号与令牌轮换、精确任务授权、配置编辑/历史恢复和持久审计。[托管校验](managed-validation.md)及[报告驱动修复](managed-repair.md)已有明确验收档案；独立手工补数/跳过和自动切换工作台仍待完成。目标故障阶段与恢复边界见[失败事务诊断](failed-transactions.md)。浏览器 DOM 和真实 HTTP/数据库控制链路已验证；截图级及真实 Kubernetes 图形操作验收仍待补充。
+控制台提供本地账号与凭据轮换、任务授权、配置历史和安全审计。对账、事务修复和路由切换按连接器档案提供操作入口。浏览器已验证中英文布局、键盘操作及部署模式相关的控制入口。[托管校验](managed-validation.md) · [修复](managed-repair.md) · [失败事务诊断](failed-transactions.md)
 
 ## 配置和启动
 
@@ -24,8 +26,8 @@ export RIVOMESH_NODE_ID=node-a
 export MYSQL_PASSWORD='source-password'
 export POSTGRES_PASSWORD='target-password'
 export GAUSS_PASSWORD='target-password'
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/pipeline-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/pipeline-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/pipeline-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/pipeline-v1.yml
 ```
 
 `check` 读取源对象和目标连接，不初始化任务、不创建业务表，也不验证完整建表权限和源全量锁权限。运行时会创建管理表及缺失业务表。已有业务表默认仅接受结构匹配、无外键/触发器且为空的表；非空目标需要迁移计划，目前会阻断，绝不自动清空。
@@ -75,7 +77,7 @@ FROM shard_west.orders;
 
 存储生成列使用日志中的值；虚拟生成列仅支持已列入白名单的确定性表达式，使用版本化表达式与日志内历史字段求值，绝不读取当前源行补历史数据。目标列为普通物化列。计算上下文固定为快照记录的 SQL mode 和 UTC；不在白名单的函数、缺失基础镜像或历史结构不匹配会停止推进。此模式不承诺复现任意客户端 SQL mode 下的临时查询结果。切换前需要规划原生生成列与业务写入语义。
 
-每个事务型目标在一个本地事务中写业务数据和断点，并使用递增 epoch 隔离旧节点。多个目标独立确认；一个目标暂停时，其他目标继续。目标可能已提交但响应丢失时，恢复先核对目标事务 ID 和内容哈希，再补日志确认。不能把所有目标承诺为一个分布式原子事务。不同表的快照基线可能不同，只有共同追平后才能作为跨表一致的业务接管点；MySQL＋事务型 SQL 的共同屏障 Java 服务已实现并通过首批真实库验证，见[共同屏障](reconciliation-workflow.md)；行级对账、修复及界面/接管工作流仍待完成。
+每个事务型目标在一个本地事务中写业务数据和断点，并使用递增 epoch 隔离旧节点。多个目标独立确认，一个目标暂停时其他目标继续。目标可能已提交但响应丢失时，恢复先核对目标事务 ID 和内容哈希，再补日志确认。不同表的快照基线可能不同，共同追平后可作为跨表一致的业务接管点。支持共同断点的 MySQL 与事务型 SQL 档案提供独立的校验和修复入口。批准变更前，核对目标支持的操作。[共同屏障](reconciliation-workflow.md) · [托管校验](managed-validation.md) · [修复](managed-repair.md)
 
 日志以最慢目标为回收边界，暂停目标也保留未确认历史。所有目标确认全量后回收快照分片，保留清单、基线和无主键身份；目标管理状态丢失后不能假装从已回收快照恢复，需要重建计划。运行参数中的 `maxBytes` 包含事件、标准化事件、快照及身份数据的逻辑负载，还包含尚未消耗的标准化工作空间预留。数据库索引、事务日志、元数据和空闲页另占空间。回收不等于物理文件立即缩小。超大目录分页、物理容量预警、历史去重回执压缩及超大事务分片仍待完成，不能把逻辑配额当作磁盘总上限。
 
@@ -87,13 +89,546 @@ FROM shard_west.orders;
 
 在配置和 Web 新建向导中使用 `source.type: MYSQL`。用 `source.clusterId` 标识逻辑源集群，`databases` 列出同步范围。需要固定版本时，可填写 `source.expectedVersion: "8.2.0"`；填写 `"8.2"` 匹配同一主次版本。连接候选源时校验服务版本，版本冲突会在预检阶段报告。留空时由服务探测版本。
 
+### 按目标配置同步模式
+
+**业务表初始化策略。** PostgreSQL 和 MySQL 的非分片目标可以在向导中选择 **使用已有结构**，或设置目标的 `businessStructurePolicy: USE_EXISTING`。同步方式独立选择。检查会拒绝缺表和不兼容结构。Worker 保留业务表和索引，并维护回执和归属表。新任务的全量写入已有空表，已有数据按对应档案接管。仅增量仍要求有一致基线。
+
+创建任务时，每个目标可独立选择同步模式。向导给数据库和分析库预选“全量和增量”，给消息目标预选“仅增量”。V1 YAML 省略 `syncMode` 时沿用“全量和增量”，因此已有定义按原模式续传。
+
+| `targets[].syncMode` | 行为 |
+| --- | --- |
+| `SNAPSHOT_AND_INCREMENTAL` | 投递全量分块，随后按原确认位点消费增量。 |
+| `SNAPSHOT_ONLY` | 所有分块获目标确认后显示“全量已完成”，该目标不再参与增量投递或增量保留计算。同一任务若全是仅全量目标，Worker 完成后退出，重启时凭日志识别已完成状态。 |
+| `INCREMENTAL_ONLY` | 消息目标先投递结构事件，在首次准备时冻结源事务边界，然后只投递该边界之后的事务。源快照仍用于跟踪表基线和无主键身份，消息中不会包含这些快照行。数据库目标支持 MySQL 或 PostgreSQL 同步到 PostgreSQL，以及 MySQL 同步到 MySQL 8.4。快照用于核验已有表，核验通过后应用增量。 |
+
+以下片段把同一源库全量导出到 PostgreSQL，同时把冻结起点后的变更投递到 Redis Streams。
+
+```yaml
+targets:
+  - id: end-of-day
+    product: POSTGRESQL
+    syncMode: SNAPSHOT_ONLY
+    url: jdbc:postgresql://warehouse:5432/reporting
+    username: writer
+    password: ${RM_POSTGRES_PASSWORD}
+    mappings: {sales: daily_copy}
+  - id: sales-events
+    product: REDIS_STREAMS
+    syncMode: INCREMENTAL_ONLY
+    url: redis://redis:6379/2
+    mappings: {sales: sales_events}
+    messaging: {stream: SALES_EVENTS}
+```
+
+增量起点绑定源身份、任务日志代次和目标 ID。界面单列原始起点及起点前已经处理的日志序号。Worker 或 Broker 重启后使用同一个边界。起点前的日志可参与其他目标投递，但对本目标只记游标，不产生 Broker 确认。其他数据库和分析库的仅增量仍待验收。
+
+目标开始后，同步模式参与任务身份。改变模式需要新任务或受控迁移，不能直接沿用不匹配的日志。跨节点复制本地日志、独立写入者交接与 Kafka 首次发送证据档案当前要求全量和增量。
+
+对于通过命令行管理且已停止的 MySQL 任务，当外部 PostgreSQL 日志和既有 PostgreSQL 目标共用数据库及账号，可执行 `java -jar rivomesh.jar add-target original.yml candidate.yml --confirm-offline` 追加一个 Redis Streams 仅增量目标。候选 YAML 必须保留原有源、日志和目标。原目标快照须已确认，且无活动写入者、采集积压或投递积压。命令原子记录新目标的采集起点，并保留原回执。重复执行返回原起点。准备好 Redis 地址和凭据后，使用候选 YAML 启动任务。新目标在投递时创建 Stream，发送表结构事件和起点之后采集的事务。已验证 PostgreSQL 17.12 与 Redis 8.0.2 组合。[实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+同一命令也可在该起点追加一个标准 Kafka 仅增量目标。设置专用主题和 `messaging.autoCreate: true`，关闭 Broker 自动建主题，并为 Worker 授予相应的主题创建及发布权限。离线命令只更新 PostgreSQL 中的状态。Worker 启动后创建主题，按顺序发布表结构事件和起点之后的事务，消息按至少一次语义投递。物理主题、发布尝试保留、首次发送历史和恢复通知档案仍需另行验收。PostgreSQL 17.12 与 Kafka 3.9.0 KRaft 已通过实测。[实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+已启用 `cluster.ratis.fixedKafkaRoutes: true` 的 Ratis 集群可在 **配置和历史 → 预览变化** 核对一个候选 Kafka 仅增量目标。保留原任务设置，为追加的预建 Topic 配置 `messaging.physicalTopic`、`autoCreate: false`、校验主机名的 TLS 和 SCRAM。设置 `messaging.kafkaAppend: true` 并在所属节点启用 `kafkaPhysicalOwnershipEvidence` 后，预检通过可在界面应用。保留物理分区的首次 `PUBLICATION_START` 和最近回执记录，让 topic 仅由对应任务生产。 [Kafka 物理 Topic 配置](messaging.md) · [实库夹具](../../tests/kafka-ratis-target-addition.py)
+
+所属节点读取外部 PostgreSQL 日志切点、Kafka 原生集群与 Topic 身份，并核对分区 0 的最早和最新位点。未使用的专用 Topic 两个位点应均为 0。预检通过 Ratis 多数派查询已登记和进行中的物理归属，同一 Broker 的地址别名共用归属范围。账号需能读取相应目录，独立生产者权限仍按 Broker 策略核对。结果用于评审当时的情况。标准按名称的 Kafka 追加继续使用前述离线流程。
+
+也可追加一个标准 ActiveMQ Artemis 仅增量目标。配置专用队列并启用 `messaging.autoCreate: true`，让 Worker 在首次投递前登记队列身份。已登记队列丢失时，投递会被阻断，原确认位点仍可用于故障核对。PostgreSQL 17.12 与 Artemis 2.57.0 已验证第一次发送前重连、原切点续传和队列丢失拒绝。[实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+单机离线命令也支持追加 Pulsar 4.0.14 的仅增量目标。使用同一直接代理的已认证管理和二进制入口、自动创建、单副本非分区持久化 Topic。协调器绑定 Topic 实例，Worker 核对原生账本回执。曾经使用的 Topic、同名替换或已绑定回执丢失时阻止继续。实测代理与 BookKeeper 强制重启后续传 7 条切点后的事件。 [实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+单机离线流程也可追加 RocketMQ 5.5.0。使用单 Broker、`SYNC_FLUSH`、单队列和原生 NameServer 地址。关闭 Broker 的自动建 Topic，设置 `messaging.autoCreate: true` 以允许 Worker 登记专用 Topic。保留物理 Topic 的 offset 0 归属记录和后续 CommitLog。旧历史、同名 Topic 替换和回执丢失都会阻断新目标。Broker 原卷重启后，实测确认序号从 1 续至 3。三节点 Ratis 可通过同一流程追加。所属节点在日志事务提交后重启时，可发布原配置与切点。RocketMQ Controller 档案仍需独立的追加验收。 [实库夹具](../../tests/rocketmq-target-addition.py)
+
+追加 ActiveMQ Classic 仅增量目标时，为同一个使用 KahaDB 的 Broker 配置启用认证的 OpenWire 和 Jolokia 地址，并允许自动创建队列。Worker 按任务、目标和日志代次创建专用事件队列和回执队列。已有发布历史需要另行迁移。已登记的队列丢失或被替换后，保持任务停止，恢复原 Broker 存储再续传。PostgreSQL 17.12 与 Classic 5.19.12 已验证离线追加以及 Broker 重启后的积压投递。 [实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+还可追加标准 NATS JetStream 仅增量目标。使用专用流及 `messaging.autoCreate: true`。首次登记要求流从未接收消息；登记后会核对原流身份和最近确认的原生消息。缺流、同名替换或确认消息丢失时，投递停止且原位点保留。PostgreSQL 17.12 与独立 JetStream 2.11.8 已验证发布进程重连和这些拒绝条件。 [实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+在上述共置 PostgreSQL 档案中，先运行 `java -jar rivomesh.jar review-add-target original.yml candidate.yml`。结果为 `READY`、`BLOCKED` 或 `ALREADY_APPLIED`，包含原因和建议，以及可确认时的起始序号。预检通过 PostgreSQL 只读快照核对任务切点；正式添加仍会重验任务资格。Broker 身份在首次投递时检查。
+
+单机控制台也可在 **配置和历史** 提交同一档案的候选配置。在高级配置保留原有设置，一次加入一个支持的仅增量目标。等待旧目标排空，停止任务并运行 **预览变化**，核对起始序号后选择 **应用新增目标**。提交后在任务详情查看操作回执。配置发布异常时，控制器重启会核对 PostgreSQL 中保存的切点并继续发布。任务在成功后保持停止，确认配置和权限再启动。
+
+Ratis 集群可以从任一管理入口预检同一档案，所属节点在有界时间内核对日志，界面显示可观察的切点。对上述共置 MySQL → PostgreSQL 档案，可在界面追加一个已满足准入条件的仅增量目标。预览候选配置后选择 **应用新增目标**，确认任务已停止。在任一入口可查看命令回执。所属节点预留目标与日志资源、核对持久切点，再发布候选配置和回执。数据库提交后假如所属节点重启，同一命令会沿原切点继续发布。任务保持停止，直到再次启动。
+
+- Redis Streams、ActiveMQ Classic、ActiveMQ Artemis Core 以及上述单 Broker RocketMQ 档案支持自动创建订阅对象。
+- NATS JetStream 使用直连单副本档案，配置 `messaging.autoCreate: true`。Stream 名和每个映射的首段 Subject 都以 `_rmjs_` 开头，最多 8 个映射范围。Ratis 跨 Broker 地址核对占用。现有流或主题若重叠，预检和应用均会拒绝。传统命名仍可使用单机离线流程。 [实库夹具](../../tests/jetstream-ratis-target-addition.py)
+- Pulsar 使用 `messaging.pulsarDedicatedTopic: true`、`autoCreate: true` 和 `replicas: 1`。配置 Topic 提供持久化 tenant/namespace 和描述性名称。实际 Topic 由任务、订阅和日志代次生成，首次初始化后在目标卡片查看。使用同一代理的管理和二进制入口，关闭命名空间自动建 Topic、地理复制和不活动 Topic 自动删除。传统命名可使用单机离线流程。 [实库夹具](../../tests/pulsar-ratis-target-addition.py)
+
+#### 使用内嵌 H2 日志的 Redis Streams 任务
+
+单机 MySQL 任务可保留原 `LOCAL` H2 文件和 1–4 个既有 Redis Streams 全量加增量订阅，随后停机追加一个仅增量 Stream。先用当前 Worker 正常启动一次，让日志补齐追加来源记录。等待现有目标完成全量及积压，至少有一个已确认事务后停止任务。预检绑定原文件、切点、原目标回执和新 Stream；保留原目录及文件标识。
+
+使用同一 **配置和历史** 流程，或先运行 `review-add-target`，再运行 `add-target … --confirm-offline`。准备一条独立、未使用的 Redis Stream，Rivomesh 账号需有原子登记和验证落盘的权限，包括 WATCH/MULTI 和 WAITAOF。H2 提交前中断会回滚本次登记，提交后在控制台重开时恢复同一申请。Redis 写入第一条 `PUBLICATION_START` 后若 Worker 中断，重启时从原 AOF 核对 `1-0` 的精确内容，保存原回执并从原切点继续。 [实库夹具](../../tests/local-redis-target-addition.py)
+
+ActiveMQ Classic 5.19.12 的三节点验收覆盖同一任务并发申请、共用 Broker 别名和前缀的独立任务、数据库提交后所属节点重启，以及 KahaDB 原存储重启后的积压追平。 [集群追加实库夹具](../../tests/roles/TargetAdditionNative.java)
+
+JetStream 的 Ratis 预检可报告配置中可见的同名流和主题命名空间重叠。检查最多 16 个已应用的任务配置，覆盖已停止的任务及相同 Broker 的地址别名。未发现冲突时显示隔离待确认。实际追加按前述离线流程核对 Broker 上的流和主题范围。
+
+### 从已准备的 Oracle SCN 开始
+
+Oracle 26ai Free 23.26.4.0.0 → Redis Streams 7.4.2 已通过真库验收。使用 Oracle 单写主库、在线 LogMiner 字典和仅增量消息目标。为所有选定表提供主键。在计划的起点时刻，对未设置起点的任务运行 **检查**，在操作结果中复制 **已准备的 SCN 起点**。命令行 `check <任务 YAML>` 的结果包含 `oracleStartCut.scn` 和 `oracleStartCut.preparedCut`。连接检查读取当时的 SCN 和活动事务，记录源库、PDB、归档读取下界及表结构。
+
+创建同一源库和同一组表的新任务，在向导中展开 **指定 Oracle 起点** 并粘贴原串。YAML 中设置 `source.oracle.startCut`，每个目标设置 `syncMode: INCREMENTAL_ONLY`。需要在保留窗口内选择更晚的位点时，填写向导的 **后续 SCN**，或把带引号的数字填入 `source.oracle.startScn`，所选 SCN 不能早于准备时的 SCN。保留从起点中记录的读取下界开始的完整归档，等包含起点的日志归档后再初次启动。消息包含提交 SCN 大于起点的完整事务，事务在起点之前已写入的变更也会随同投递。已启动任务重启时使用自己的持久日志和目标回执。
+
+归档尚未封闭时检查返回 `ORACLE_HISTORICAL_START_NOT_ARCHIVED`。归档缺口返回 `ORACLE_ARCHIVE_LOG_GAP`。如果源库身份或表结构变化，需核对源端并重新准备起点。原串的摘要用于校验复制完整性。此档案需要在回放窗口内保持表定义稳定，并适用于 RivoMesh 预先记录的 SCN。 [Oracle LogMiner 提交与开始 SCN](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/V-LOGMNR_CONTENTS.html)
+
+### 从 PostgreSQL 专用逻辑槽的确认 LSN 开始
+
+创建新任务时可在源设置展开 **指定 PostgreSQL 起点**。适用于仅增量的消息目标，PostgreSQL 17.12 → Redis Streams 已通过真库验证。准备专用的持久 `pgoutput` 逻辑槽，查询 `pg_replication_slots.confirmed_flush_lsn`，并记录源库系统标识和时间线。用复制连接的 `IDENTIFY_SYSTEM` 核对身份。发布范围和表结构在历史重放窗口内应保持一致。[PostgreSQL 复制协议](https://www.postgresql.org/docs/17/protocol-replication.html)
+
+在 V1 YAML 的 `source.postgresql` 添加以下字段，示例值替换为源库实测值。
+
+```yaml
+startLsn: "0/16B6E40"
+startSlot: "orders_history"
+startSystemId: "7651417602809248499"
+startTimeline: "1"
+```
+
+首次启动要求指定 LSN 等于槽的确认位置。槽缺失、确认位置已推进、源身份不符或历史行结构不匹配时，任务会停止。正常重启使用已有任务日志和相同的专用槽，保留原订阅起点。[复制槽状态](https://www.postgresql.org/docs/17/view-pg-replication-slots.html)
+
+### 按 MySQL 历史 GTID 向消息目标重放
+
+创建新任务时，在源端填写 **历史 MySQL GTID**，或者在 V1 YAML 顶层配置可选字段 `mysqlStartGtidSet`。
+
+```yaml
+mysqlStartGtidSet: '08b4aaf0-1577-438e-81a2-fdb025556223:1-120'
+source:
+  expectedVersion: '8.4'
+```
+
+使用 MySQL 8.4 写入实例记录的 `@@GLOBAL.gtid_executed` 值。该值代表消费者已经处理的事务。单实例要求一个从 1 开始的连续无标签 UUID 区间。单主组复制请选择 **MySQL 拓扑 → 单主组复制**，填入可直连的候选节点及任务账号，也可在 YAML 中设置 `source.topology: GROUP_REPLICATION` 和 `source.nodes`。使用原任务确认的完整无标签 GTID 集，原切点必须能在当前主库保留日志中证明为完整事务前缀。
+
+同步表须有主键，所有目标须为 `INCREMENTAL_ONLY` 消息目标。常规任务同时运行时，为重放消费者使用独立的主题或流。Worker 先发送表结构，随后发送起点之后的事务及事务边界。
+
+首次投递前，Worker 核验写入实例、日志保留和结构窗口，并在 60 秒内读取到发现结构时的 binlog 位点。建议在写入量较低时初始化，避免未记入 binlog 的 DDL 和 GTID 重置。单主组实测覆盖多任主库依次写入，切换后保留同一组标识和已确认 GTID 集。各成员物理日志可能使用不同顺序。同一时间多主写入、跨组和跨 DDL 需要独立档案。初次启动常见诊断如下。
+
+| 诊断码 | 处理方式 |
+| --- | --- |
+| `SOURCE_LOG_GAP` | 在原写入实例找回缺失日志，或者重建消费者基线后创建新任务。 |
+| `MYSQL_HISTORICAL_DDL_REQUIRES_COMPATIBLE_WINDOW` | 在 DDL 之后建立消费者基线，或者使用独立验证过的、可识别历史表结构的归档重放。 |
+| `MYSQL_HISTORICAL_PROOF_TIMEOUT` | 选择经过确认、日志范围更小的较晚起点。 |
+| `MYSQL_HISTORICAL_CATALOG_WINDOW_CHANGED` | 等待 Worker 重试，或在写入量更低时初始化。 |
+| `MYSQL_HISTORICAL_PRIMARY_KEY_REQUIRED` | 选择同步表都有主键的源库。 |
+| `MYSQL_HISTORICAL_POSITION_NOT_ON_WRITER` | 核对原写入实例的 UUID 及记录的 GTID，并确认实例已提交到该位点。 |
+| `MYSQL_HISTORICAL_GTID_ORDER_UNVERIFIED` | 核对保留日志的事务顺序。原顺序无法核验时，使用独立确认的消费者基线。 |
+| `MYSQL_HISTORICAL_GTID_CUT_NOT_PREFIX` | 核对消费者确认的完整 GTID 集和当前主库日志，改用可验证的完整事务切点。 |
+| `MYSQL_HISTORICAL_GROUP_BOUNDARY_UNVERIFIED` | 恢复可证明所选切点的保留日志，或为消费者建立更新的基线。 |
+| `MYSQL_HISTORICAL_GROUP_CHANGED` | 从原组复制集群核对并恢复候选节点配置。 |
+
+初始化后，Worker 重启使用原任务日志，从已持久化的采集点续传，并保留订阅的原始 GTID 起点。变更历史 GTID 时创建新任务。 [MySQL GTID 自动定位](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-auto-positioning.html)
+
+### 核验已有目标后仅同步增量
+
+使用 MySQL 或 PostgreSQL 源同步到 PostgreSQL 时，在目标向导选择 **仅增量**，或者在 PostgreSQL 目标的 V1 YAML 中配置 `syncMode: INCREMENTAL_ONLY`。预先创建并装载业务表，使用与源兼容的列和主键。已有表可通过表级路由映射到不同的 schema 或表名。核验要求 PostgreSQL 普通持久表、明确主键和 `DOWNGRADE_BUSINESS` 策略。表上的额外唯一约束、生成列、触发器或外键需要独立处理。
+
+首次运行会把源端快照保存到任务日志。Worker 在目标写锁下按批核对行数、主键和列值，所有参与表同时确认后才开始投递。同步过程中由 Rivomesh 独占目标业务写入。该流程只写入管理回执和归属元数据，保留目标业务行。目标核验最长等待十分钟，目标单行校验上限为 4 MiB。任务按日志配额保留快照及后续事务。内嵌 H2 使用原持久卷续传，外部日志使用原日志库。
+
+若目标缺表或行有差异，界面显示该目标暂停，其他目标可继续。修复到任务保存的每张表的原始快照状态后恢复该目标。Worker 复用原快照和增量位点，重启后也沿原回执继续。旧快照正文在所有需要它的目标确认后回收。
+
+MySQL 源也可以使用独立的 MySQL 8.4 目标。预先创建目标数据库和 InnoDB 普通表，使用单列有符号 `BIGINT` 主键并保持列次序和数据类型兼容。允许普通索引。含分区、额外唯一约束、外键、检查约束、触发器、生成列或自动更新列的现有表需要单独处理。核验账号需要直接授予全局 `SELECT` 和 `TRIGGER` 来检查依赖，并有写入业务表与管理回执的权限。首次核验在同一事务中锁定完整主键范围并写入归属和基线回执。建议安排写入停机窗口，并在启用前核对日志配额。 [MySQL InnoDB 范围锁](https://dev.mysql.com/doc/refman/8.4/en/innodb-next-key-locking.html)
+
+MySQL 源也可向已装载基线的 SQL Server 目标仅同步增量。预先创建兼容的普通行存表，显式声明主键，并使用 `DOWNGRADE_BUSINESS`。支持复合主键。目标账号除通常的写入权限外，还需要数据库级 `VIEW DEFINITION` 来检查策略和依赖。核验期间安排业务写入停机，表上的排他锁持续到归属和回执共同提交。有触发器、外键、额外唯一索引、检查约束、安全策略、计算列、自增列或被索引视图引用的表须单独评估。 [SQL Server 表锁](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table?view=sql-server-ver17)
+
+MySQL 8.4.13 → openGauss 7.0.0-RC3（f08516a2）已验证只同步增量。选择 `GAUSS` 目标和 **仅增量**。预先创建并装载有明确主键的普通持久行存表。目标账号应拥有业务表，或具备持有表锁、管理回执和写入业务行所需的权限。含分区、行级安全、继承、触发器、外键、额外唯一索引、检查约束、列默认值或生成列的表需要单独处理。首次核验会持有表锁，应安排业务写入停机窗口。预检先识别 openGauss 引擎，再允许初始化任务。 [openGauss 表锁](https://docs.opengauss.org/en/docs/7.0.0/sql_reference/lock.html)
+
+MySQL 8.4.13 → 金仓 V009R001C001B0025 PG 模式已验证只同步增量。按 PostgreSQL 的既有表规则预先装载普通持久表，显式设置主键。首次核验完成并提交回执前保持表结构和基线一致。
+
+MySQL 8.4.13 → GBase 8c V6 S1.3.0B19 PG 模式已验证仅增量。选择 **仅增量**。按 openGauss 的表结构要求预装载有主键的普通持久行存表。Worker 立即申请目标表锁，若应用事务仍持有冲突锁，等应用写入收尾后恢复该目标。
+
+GBase 8s V8.8 AEE 3.6.3 的已有表仅增量使用同一个已启用事务日志的 SQLI 数据库。预装普通有主键的表和兼容元数据。RAW 表、LBAC、外键、触发器、额外唯一约束和默认值需要单独规划。Worker 以原生排他表锁核对快照及回执，包括空表。保留原日志和目标数据卷可在重启后续传。 [实库验收](../sdd/004-task-operations-and-routing/acceptance.md)
+
+达梦 8.1.4.80 单实例也支持预装表接管。按对应手册预建业务表、回执及归属表，使用获授权的普通账号核验结构和数据。 [达梦接管说明](dm.md#接管已有表后仅同步增量)
+
+### 配置表改名与跨库路由
+
+PostgreSQL、MySQL、SQL Server 2025、ClickHouse 25.8.33.6、Doris 4.1.3、Hive 4.0.1、OceanBase CE 4.3.5.6 MySQL 模式、GBase 8a 9.5.3.28 FREE、达梦 8.1.4.80、Oracle 26ai Free 23.26.4.0.0、openGauss 7.0.0-RC3、金仓 V009R001C001B0025 和 GBase 8c V6 S1.3.0B19 PG 模式通过逐表路由的真库验证。商用分布式 GaussDB 的逐表路由仍需单独验收。打开新建任务中相应目标的 **表级路由**。每条规则登记源命名空间、源表、目标命名空间和目标表。源名称使用目录中的实际大小写。PostgreSQL、SQL Server、Oracle、openGauss 和金仓的目标命名空间是连接库内的 schema，Oracle 的目标 Schema 需预先创建并授权，MySQL、OceanBase、ClickHouse、Doris、Hive 和 GBase 8a 的目标命名空间是 database。
+
+`mappings` 仍声明每个目标读取的源命名空间及其默认目标。显式表路由优先于默认命名空间。启用“仅同步已列出的表”后，只写入规则中的源表。需要跨 PostgreSQL 数据库时，给每个数据库配一个目标连接，分别选择所需表。各连接独立提交和确认，跨连接的故障按各自回执恢复。
+
+```yaml
+targets:
+  - id: archive
+    product: POSTGRESQL
+    url: jdbc:postgresql://warehouse:5432/history
+    username: writer
+    password: ${RM_ARCHIVE_PASSWORD}
+    mappings: {sales: sales_copy}
+    explicitTablesOnly: true
+    tableRoutes:
+      - sourceDatabase: sales
+        sourceTable: orders
+        targetNamespace: history
+        targetTable: completed_orders
+```
+
+GBase 8s V8.8 AEE 3.6.3 支持在同一个已启用事务日志的目标库内逐表改名。向导沿用目标映射库，YAML 的 `targetNamespace` 与该库及 `metadataSchema` 保持一致。
+
+保存后执行 **检查连接与对象**，在操作记录中查看实际路由。预检会拒绝找不到的源表、目标名称冲突和保留的管理对象。快照和增量沿用同一套路由。规则参与任务身份，已开始的任务要通过新任务或受控迁移改变路由。现有表接管与预建外键档案暂不适用表级路由。
+
+### 在维护窗口变更已运行任务的 PostgreSQL 路由
+
+单机和 Ratis 控制台支持在任务停止后切换一张普通 PostgreSQL 表的路由。等待所有目标追平，在“配置和历史”只修改一条表路由，然后预览并点击“切换目标表路由”。控制台先保存候选配置，再修改数据库。Ratis 会预留目的命名空间，防止另一任务竞争使用。数据库已提交但控制台重启时，会核对原回执并继续发布配置。任务保持停止，确认操作成功后再启动。跨目标数据库、跨日志存储及已有分片规则需要独立验收迁移流程，并核对共同断点。
+
+命令行可变更一个 PostgreSQL 目标中的一张普通表。同一任务可有多个 PostgreSQL 目标，所有目标须选择全量和增量，并与日志使用同一个 PostgreSQL JDBC URL 和账号。等待所有订阅追平并停止 Worker，复制原 YAML，只修改一个目标的一条表路由。使用候选配置进行连接和对象预检，再执行切换。
+
+```sh
+java -jar "$app" migrate-postgres-route original.yml candidate.yml --confirm-offline
+java -jar "$app" status candidate.yml
+```
+
+表搬迁、归属、日志和所有订阅的配置指纹在同一个事务中提交，保留表 OID、依赖视图、原快照和增量回执。目标对象冲突时 PostgreSQL 会回滚。若调用后未收到回复，用原配置和候选配置重试同一命令。核对返回序号后，使用候选配置启动 Worker。需要回退时，先追平并停止 Worker，再交换两个配置文件的顺序执行切换。
+
+同一 PostgreSQL 数据库内，还可以移动一个原生哈希父表或它的一批叶分区。两份配置用 `shardSchemas` 登记按余数排序的叶分区位置。单独移动父表时保留所有叶分区位置。只移动叶分区时保留父表及表名，并修改相应位置的 Schema，整批移动在一个事务内执行。两种档案均保留分片键、分片数、实际分区身份和日志。MySQL 8.4.13 → PostgreSQL 17.12 和三节点 Ratis 实测保留父表及子分区 OID、分区边界、依赖视图、原快照和回执，覆盖后续子分区失败及所属节点退出。
+
+父表也可在同一个 Schema 内改名，派生的 `新表名_p<余数>` 子分区在各自原 Schema 一并改名。PostgreSQL 17.12 已通过单机和三节点 Ratis 实测，覆盖保留索引和约束身份、最后一个子分区改名时中断回滚，以及原所属节点重启后的原位点续传。改变分片键或执行下方档案之外的分片数量调整时，另行制定迁移计划。 [PostgreSQL ALTER TABLE](https://www.postgresql.org/docs/17/sql-altertable.html)
+
+### 将已有 PostgreSQL 哈希表调整为 2 至 32 个分区
+
+离线切换适用于 MySQL → PostgreSQL 17 单目标任务，目标使用全量和增量模式，显式路由一张表。目标和 JDBC 日志使用同一个可写数据库及账号。保留原哈希键、父表名称及其 Schema。替换后的叶分区可放在同库的其他 Schema。新使用的 Schema 及其标准归属表须由目标账号拥有。缺少的 Schema 和归属表在切换事务内创建。使用专用的业务 Schema，避开系统、目标管理和日志 Schema。PostgreSQL 须启用 `fsync` 和 `full_page_writes`，切换使用 `synchronous_commit=on` 提交。
+
+1. 等待任务追平，停止任务并等待 Worker 退出。结束目标库正在执行的业务事务，暂停业务读取、写入和结构变更，直到切换完成。切换前已取得快照的 PostgreSQL 事务可能读不到新叶分区中的行。数据库在重新分配数据时会排他锁定父表及原分区。其他会话持有冲突的锁时，等待其工作结束后重试。
+2. 在 **配置和历史** 将分片数 `shardCount` 改为 `2` 至 `32` 范围内的另一个整数。若要跨 Schema 放置，从余数 0 开始为每个叶分区填写一项 `shardSchemas`。省略时，新分区全部放在父表的 Schema。预览后点击 **切换目标表路由**。CLI 使用 `migrate-postgres-route original.yml candidate.yml --confirm-offline`。
+3. 在任务操作记录确认完成后启动。父表 OID、原快照和日志位点保持，替换后的分区使用新 OID。布局回执将新旧分区身份与切点绑定。PostgreSQL 在同一事务内撤销退役分区的表名归属，保留原 Schema。Ratis 切换中断时，由原所属节点核对并发布操作结果。发布完成才释放仅旧布局使用的 Schema，可随后复用这些 Schema 或启动任务。
+
+复制上限为 100,000 行、64 列、256 MiB 叶分区及其索引存储、128 MiB 规范化行内容，单行最多 256 KiB。数据库阶段的连接时限为 30 秒。复制和重放核对期间，PostgreSQL 单条语句最长运行 25 秒，保留运维已配置的更短超时。这一档案使用长度可限制的标量字段。直连叶分区的视图、发布、叶级自定义设置、其他外部依赖、外键或已启用的数据库事件触发器需要单独处理。再次调整分区数或恢复旧分区数前，确认任务已停止且当前切点可用。 [真库 Worker 夹具](../../tests/postgres-hash-shards.py)
+
+在 10 核、16 GiB 内存的 Apple M1 Pro 主机上，夹具将 100,000 行由两个叶分区扩到四个，核对约 82 MiB 规范化数据，切换后的 PostgreSQL 叶分区及索引占约 95 MiB。单机命令耗时 4.2 秒，含 JVM 启动。MySQL 8.4.13 在 Docker 运行，PostgreSQL 17.12 在宿主机运行。请用接近生产的行宽和网络延迟测量实际维护窗口。
+
+### 在专用 PostgreSQL 17 目标库更换哈希分片键
+
+单机 CLI 支持已停机的 MySQL 任务。目标和 JDBC 日志在同一 PostgreSQL 库，显式路由一张有两个叶分区的表。保留父表和叶分区的名称、Schema、数量及复合主键，新旧分片键都必须是复合主键中的 `BIGINT` 字段。支持 `BIGINT`、`BOOLEAN`、`DATE`、有界 `VARCHAR` 和固定精度 `NUMERIC`。复制上限为 10,000 行、64 列、64 MiB 关系存储、16 MiB 规范化数据和单行 256 KiB。父表、叶分区和主键索引换新 OID。额外索引、默认值、生成列、表级授权、视图、外键、发布及已启用的事件触发器需要单独的迁移方案。
+
+目标和日志使用独占的非超级用户数据库所有者。停掉 Worker，关闭应用连接池，并在维护窗口暂停特权账号连接、应用后台任务和备用节点读取。使用无流复制备用节点的独立 PostgreSQL 主库。目标库使用默认数据库权限，也允许预先撤销 `PUBLIC` 的 `CONNECT` 权限。请数据库管理员在同实例的 `postgres` 库创建 `_rivomesh_rekey` Schema，归属同步账号，并在维护库和目标库都给该账号授予 `pg_catalog.pg_control_system()` 的执行权限。保留维护 Schema 和导出的计划直到操作确认。
+
+候选配置只改 `shardKey`。维护连接直接指向同实例的 `postgres` 库，沿用目标和日志的账号密码。
+
+```bash
+rivomesh review-postgres-hash-key original.yml candidate.yml \
+  --maintenance-url 'jdbc:postgresql://db.example:5432/postgres' \
+  --operation rekey-orders-01 --export-plan rekey-orders-01.json
+rivomesh apply-postgres-hash-key original.yml candidate.yml \
+  --maintenance-url 'jdbc:postgresql://db.example:5432/postgres' \
+  --plan rekey-orders-01.json --expect-plan-sha256 '<review-sha256>' \
+  --confirm-offline-exclusive-database
+```
+
+同库执行后续操作时，预检用 `--previous-operation` 填入上一次已完成的操作 ID。中断后，用同一个计划重跑原命令。若能核对原切点，`--abort` 可恢复连接。若数据库已提交替换，恢复时会核对回执并报告已应用。结果不明确时仍暂停业务连接。收到 `POSTGRES_REKEY_APPLIED` 后，用候选配置启动 Worker。 [真库 Worker 夹具](../../tests/postgres-hash-shards.py) · [PostgreSQL 连接控制](https://www.postgresql.org/docs/17/sql-alterdatabase.html)
+
+#### 在 Ratis 控制台核对并更换分片键
+
+控制台使用同样的双叶分区档案和专用库权限。日志及目标配置同一个 PostgreSQL 角色和密码环境引用，MySQL 密码也使用环境引用。在 `workerSecretReferences` 为各个可接管该任务的执行节点授权这些引用，并注入对应变量。执行节点的租约时间须比心跳间隔长 6,000 毫秒以上。目标使用直连 JDBC 地址及 `sslmode=verify-full`，本地测试使用回环 IP 时可用 `sslmode=disable`。Rivomesh 用同一地址生成 `postgres` 维护连接。 [任务凭据引用](shared-access.md)
+
+从任一 Ratis 入口打开已停止任务的 **配置和历史**。在 **更换 PostgreSQL 分片键** 中填入新键列名、PostgreSQL 所有者角色和维护密码的变量名。再次换键时同时填写上次完成的操作 ID。先核对原位点和行数，再确认维护窗口并提交。通过任务的操作历史跟踪同一请求。若 PostgreSQL 已提交而原执行节点退出，符合条件的接收节点会取回原审批，核对原生回执后恢复业务连接。确认操作成功后再启动任务。 [三节点实库夹具](../../tests/postgres-hash-shards.py)
+
+### 分段扩大专用 PostgreSQL 17 库的哈希表
+
+单机 CLI 支持超出一次性复制预算的一张表。停止并追平只有一个目标的 MySQL → PostgreSQL 任务，明确列出该表，并让任务日志与目标共用同一个专用数据库。候选配置只把 `shardCount` 从 `2` 改为 `4`。保留父表、Schema 和同一个单列有符号 `BIGINT` 主键。所有叶分区放在父表的 Schema。该档案最多允许 320,000 行、8 列、1 GiB 叶分区及其索引存储和 512 MiB 规范化数据，按最多 4,096 行、8 MiB 的区段核对，单行上限 256 KiB。
+
+使用上一节的专用库权限和停机要求。日志与目标使用同一非超级用户所有者，Rivomesh 从目标 JDBC 地址派生同实例的 `postgres` 维护连接。保持 Worker 和自动重启停用，关闭应用连接池并保留 MySQL 原切点所需的 binlog。为暂存分区和 WAL 预留空间。
+
+```sh
+java -jar rivomesh-app.jar review-postgres-staged-reshape original.yml candidate.yml \
+  --operation expand-orders-01 --export-plan expand-orders-01.json
+java -jar rivomesh-app.jar apply-postgres-staged-reshape original.yml candidate.yml \
+  --plan expand-orders-01.json --expect-plan-sha256 '<review-sha256>' \
+  --confirm-offline-exclusive-database
+```
+
+同库已有完成的维护操作时，预检加上 `--previous-operation`。中断后用同一计划和摘要重跑。区段和对应回执一起提交。缺失回执、暂存内容变化或切点漂移会暂停操作并保持应用连接关闭。确认备份或原有对象后再恢复。若原切点和暂存状态核对一致，可加 `--abort` 撤销尚未发布的操作。恢复已提交的切换时，会先复核原审批及新布局，再开放连接。收到 `POSTGRES_STAGED_RESHAPE_APPLIED` 后，用候选配置启动，保留原快照和同步断点。真库验收覆盖 200,257 行、两次 PostgreSQL 紧急重启、缺失及变化证据拒绝和真实 Worker 续传。 [实库复现](../../tests/postgres-hash-shards.py)
+
+### 停机交换两个独立 PostgreSQL 实例的分片
+
+现有 MySQL → PostgreSQL 17 任务可在命令行交换两个数据库已分配的 `shardBucket`。任务必须只有两个全量加增量目标，且各自只映射同一张源表。`shardCount` 固定为 2，分片键是源表的单列有符号整数主键。外部 PostgreSQL 日志留在原来的其中一个目标库。候选配置只交换余数 0 和 1 的归属，沿用原源库、目标库、订阅和表名。
+
+使用两个独立实例的直连地址。运行账号需要拥有业务表并且能执行 `pg_control_system()`。两个实例都须开启 `fsync`、`full_page_writes` 和预备事务。两边业务表的结构和约束须一致。交换最多扫描 10,000 行或 16 MiB 规范化行数据，单行上限 256 KiB。发布中的表、触发器、外键及超限数据需要分别迁移。
+
+先让两个目标追平，再停止原 Worker。暂停两个目标库的应用读写与 DDL，等事务结束后开始评估。数据库按顺序确认提交，两边应用应在操作完成后一起恢复访问。
+
+```sh
+java -jar rivomesh-app.jar review-postgres-bucket-exchange original.yml candidate.yml
+mkdir -m 700 ./bucket-exchange-state
+java -jar rivomesh-app.jar apply-postgres-bucket-exchange original.yml candidate.yml \
+  --review-sha256 "$REVIEW_SHA256" --operation "$OPERATION_UUID" \
+  --state-directory ./bucket-exchange-state --confirm-offline-exclusive-readers-writers
+```
+
+将评估返回的 `reviewSha256` 设为 `REVIEW_SHA256`，并为本次操作生成独立的规范小写 UUID v4。保留只允许运行账号访问的状态目录。进程或数据库中断后，打开同一状态目录，用同一组参数重试。已登记提交决议时会继续提交，撤销申请会被拒绝。提交决议尚未登记时，恢复会回滚已准备的事务。也可加 `--abort` 明确申请撤销。完成回滚后，新切换需重新评估并使用新的操作 ID。
+
+确认返回 `BUCKET_EXCHANGE_APPLIED` 或 `BUCKET_EXCHANGE_ALREADY_APPLIED` 后，用候选配置启用 Worker，沿原快照和位点写入。该流程是单机命令行档案。Ratis 控制台和变更分片数量属于单独验收范围。 [真库复现](../../tests/postgres-bucket-exchange-native.py)
+
+### 在两个 PostgreSQL 实例上从两库扩至四库
+
+单机 CLI 可将正在使用的 MySQL → PostgreSQL 17 分库任务从两个余数扩为四个。保留余数 0 和 1 的目标订阅、地址和业务表，以及原目标库中的 PostgreSQL 日志。给承载余数 0 的实例增加一个数据库目录放置余数 2，给承载余数 1 的实例增加一个目录放置余数 3。四个数据库名称须不同。
+
+在两个新目录各预建一张空目标表。使用同一张源表、同一列有符号整数主键，以及与对应原表一致的列、约束和索引。保留原任务的全量加增量模式。四个目标的 `shardCount` 都改为 4。从原目标配置复制两个新目标，填写各自的 ID、地址、凭据和余数。新目录的目标管理 Schema 和业务归属表需留给 Rivomesh 创建。
+
+数据库耐久性设置与前述分片交换一致。每个实例至少要给两个本次操作的事务留出 `max_prepared_transactions` 容量。适用上限为四库合计 10,000 行、16 MiB 规范化数据和单行 256 KiB。四个目录都要暂停应用读写和 DDL，排空事务并停止 Worker。
+
+```sh
+java -jar rivomesh-app.jar review-postgres-bucket-expansion original.yml candidate.yml
+mkdir -m 700 ./bucket-expansion-state
+java -jar rivomesh-app.jar apply-postgres-bucket-expansion original.yml candidate.yml \
+  --review-sha256 "$REVIEW_SHA256" --operation "$OPERATION_UUID" \
+  --state-directory ./bucket-expansion-state --confirm-offline-exclusive-readers-writers
+```
+
+评估返回四个余数对应的预计行数、原同步位点和 `reviewSha256`。保留该摘要、操作的规范小写 UUID v4 及私有状态目录。遇到中断时用原参数重跑。提交决议已登记后，工具继续提交并核对新目录的业务表、归属和原生回执，最后更新原日志。决议尚未提交时可恢复回滚，或者用 `--abort` 明确申请回滚。返回 `BUCKET_EXPANSION_APPLIED` 或 `BUCKET_EXPANSION_ALREADY_APPLIED` 后，可用候选配置启用 Worker，并从原快照和位点继续同步。其他分片数量和更换实例按各自拓扑单独验收。 [四库真库夹具](../../tests/postgres-bucket-exchange-native.py)
+
+#### 在 Ratis 控制台提交四库扩容
+
+管理员可从任一 Ratis 入口打开已停止任务的 **配置和历史**。在 **高级配置** 准备四个目标。保留原有目标的顺序、订阅 ID 与凭据占位，为末尾两个新目标分别填入其连接与凭据。选 **核对 PostgreSQL 四库扩容**，检查原位点及行数，确认四库的应用读写和 DDL 已暂停，再提交。
+
+操作历史记录同一个扩容请求。若提交期间原执行节点退出，符合任务凭据和租约要求的接收节点从 Ratis 取得已批准的配置和提交记录，核对原生业务表和回执后恢复发布。四个目标均发布成功后启动任务。 [四库真库夹具](../../tests/postgres-bucket-exchange-native.py)
+
+### 预检已有表的跨 PostgreSQL 数据库迁移
+
+对于已停止、已排空的 MySQL → PostgreSQL 单表任务，可在候选 PostgreSQL 库预复制表，再从原配置和候选配置核对切点。当前预检档案要求外部日志与旧目标共库，使用有主键的普通表，保留原源端、日志和订阅 ID。
+
+在单机或任一 Ratis 管理入口以管理员身份打开 **配置和历史**。填写新 PostgreSQL 地址、表 Schema、表名和管理 Schema，需要时更换目标凭据。点击 **预检 PostgreSQL 跨库迁移**。界面会显示核对节点、时间、当前日志序号、已核对行数和预检摘要。保持任务停止，用结果核对迁移准备。若需要导出制品或使用命令行，执行下方命令。
+
+预检完成后可选择 **导出跨库预检计划**，下载原始计划 JSON。将界面显示的计划文件摘要随文件保存。单机离线命令可用该摘要重新核对计划和数据库状态。使用 CLI 时也可通过下方命令在服务器本地导出。
+
+已存在跨库切换时，所属节点展示两端的原生占用、预备事务和提交凭证线索。通过任一授权 Ratis 入口可查看候选已提交、原端仍隔离等状态。单机界面操作使用原数据目录恢复，CLI 操作使用原计划和单机持久决策目录恢复。Ratis 操作按下文从共识记录恢复。 [恢复预检夹具](../../tests/postgres-cross-database-route-recovery.py)
+
+```sh
+java -jar "$app" review-postgres-cross-database-route original.yml candidate.yml
+```
+
+预检核对系统和数据库身份、表结构、原回执、快照和按主键排序的内容摘要，并通过新只读快照重验。同行数不同内容、地址不同但连接同库、候选表已登记或位点变化都会被拒绝。执行符合条件的离线切换前，使用结果核对预复制表和审批。 [PostgreSQL 双库夹具](../../tests/postgres-cross-database-route.py)
+
+每次扫描最多核对 10,000 行标准化数据，总量上限 16 MiB，单行上限 256 KiB。整次预检时限为 20 秒。更大的表需使用独立的验收档案。
+
+需要另一位操作员或新进程复核时，将预检导出到新的私有文件，并将输出的 `documentSha256` 随审批记录保存。复核会检查该摘要和两份配置指纹，再对原切点和候选表内容重新取证。
+
+```sh
+java -jar "$app" review-postgres-cross-database-route original.yml candidate.yml --export-plan plan.json
+java -jar "$app" review-postgres-cross-database-route original.yml candidate.yml \
+  --verify-plan plan.json --expect-plan-sha256 "$document_sha256"
+```
+
+### 从管理界面执行 PostgreSQL 双库切换
+
+管理界面可在同一个 PostgreSQL 17 实例的两个数据库间切换，也支持两个独立 PostgreSQL 17 实例。沿用上述已停止的 MySQL → PostgreSQL 单表档案。日志留在原库，候选业务表需提前复制，候选专用管理 Schema 须尚未创建，非零切点对应的标准化事务须仍在日志中。两端 PostgreSQL 必须可写，启用 `fsync` 和 `full_page_writes`，WAL 级别高于 `minimal`，并留出预备事务容量。Ratis 任务需要已登记的所属节点，租约时长须大于心跳间隔加六秒。 [PostgreSQL 容量设置](https://www.postgresql.org/docs/17/runtime-config-resource.html#GUC-MAX-PREPARED-TRANSACTIONS)
+
+1. 停止任务并等待 Worker 退出。在 **配置和历史** 修改目标，点击 **预检 PostgreSQL 跨库迁移**。
+2. 出现 **执行跨库切换** 后，确认切换完成前两端都保持停写，再提交审批绑定的配置。配置、修订或审批账号权限变化后，重新预检。
+3. 在任务操作记录跟踪结果。收到 `CROSS_DATABASE_ROUTE_APPLIED` 后，检查新配置并启动任务，从原位点续传。
+
+切换中断时保持两端停写，在操作记录跟踪同一请求。Ratis 保存加密配置、决议和预备事务身份。原执行节点租约到期后，符合条件的执行节点继续同一请求，两端资源占用持续有效。接手节点需使用同版本，能访问两端 PostgreSQL，并提供配置引用所需的环境变量或凭据。恢复期间需要可用的 Ratis 多数派，任务完成前保持停止。接管恢复当前审批用到的两份配置，旧节点本地的其他历史版本需从备份恢复。单机以及升级前已提交并仍使用本地决议的请求使用原数据目录下的 `postgres-route-cutovers`。 [三节点恢复夹具](../../tests/postgres-cross-database-route.py)
+
+如果数据库还未完成已登记的预备操作，且提交决定尚未形成，系统核对原生事务和回执后会回滚。看到 `CROSS_DATABASE_ROUTE_ABORTED` 可按原配置启动，或重新预检后再次申请切换。
+
+### 单机离线应用 PostgreSQL 跨库路由
+
+使用相同的 MySQL → PostgreSQL 单表显式路由档案，日志留在原库。候选业务表须提前复制并与预检一致，候选专用管理 Schema 须尚未创建。切点大于 0 时，日志须保留用来复核目标回执的标准化事务。切换前确认 MySQL 源库仍保留原位点所需的 binlog。
+
+为任务安排独占维护窗口。执行及恢复期间停止相关控制器和 Worker，保持两端没有外部写入或其他管理操作。两端使用可写、具备预备事务容量和持久存储的 PostgreSQL 17。用作数据库故障切换的备库应将 `max_prepared_transactions` 设为不低于主库。账号需能锁定相关表并建立所需的管理对象和迁移回执。 [PostgreSQL 预备事务](https://www.postgresql.org/docs/17/sql-prepare-transaction.html) · [PostgreSQL 容量设置](https://www.postgresql.org/docs/17/runtime-config-resource.html#GUC-MAX-PREPARED-TRANSACTIONS)
+
+准备一个操作员控制的持久本地 POSIX 目录，权限为 `0700`，父目录和挂载位置可信。每次重试使用相同的原配置、候选配置、导出计划、完整文件摘要和原决策目录。协调器在两端准备事务前先保留原任务日志，并在候选库的专用 `_rivomesh_cutover` Schema 中登记数据库占用。
+
+```sh
+java -jar "$app" apply-postgres-cross-database-route original.yml candidate.yml \
+  --plan plan.json --expect-plan-sha256 "$document_sha256" \
+  --state-directory "$cutover_state" --confirm-offline-exclusive-writers
+```
+
+进程或连接中断后，使用相同命令继续核对和恢复。提交决定落盘后，先提交候选库，重验业务表、归属、快照和事务回执，再更新原库日志指纹并隔离旧目标写入。收到 `CROSS_DATABASE_ROUTE_APPLIED` 后，用候选配置检查和启动，按原切点继续。提交决定形成前，可给同一命令加 `--abort`，复核并恢复原切点。收到 `CROSS_DATABASE_ROUTE_ABORTED` 后，使用原配置恢复。
+
+决策文件缺失或变更、数据库身份无法复核、候选数据变化时，任务保持待恢复。保留两端数据库和原决策目录，确认原操作已完成后再允许写入。回退决策目录到旧备份或绕过协调器单独结束预备事务会破坏恢复证据。
+
+MySQL 8.4.13 与两套 PostgreSQL 17.12 实测保留原 GTID 与快照，候选库重启后接续停机积压。普通日志回收可清除用于跨库写入复核的标准化内容。预检若显示投影回执不可复核，需先安排新的可验证切点。 [真实 Worker 夹具](../../tests/postgres-cross-database-route-mysql-native.py)
+
+### 按行同步到 PostgreSQL 的分表、分 Schema 和分库
+
+MySQL 源同步到 PostgreSQL 17 或更高版本时，在表级路由里展开 **按行分片**。选择源表主键中的一个非空有符号整数列，分片数可选 2–32。使用新的目标表，选择全量和增量或仅全量，并沿用默认业务唯一索引策略。连接预检会列出物理路由。
+
+在同一个目标数据库中使用 PostgreSQL 原生哈希分区时，留空 **分库余数**。下面的逻辑表为 `curated.orders`，两个物理分区分别是 `curated.orders_p0` 和 `archive.orders_p1`。省略 `shardSchemas` 时，所有物理分区都在父表所在的 Schema 中。
+
+```yaml
+tableRoutes:
+  - sourceDatabase: sales
+    sourceTable: orders
+    targetNamespace: curated
+    targetTable: orders
+    shardKey: id
+    shardCount: 2
+    shardSchemas: [curated, archive]
+```
+
+更新分片键时，旧行和新行可在同一个目标事务内跨 Schema 移动。任何一个分区写入失败，整个事务都回滚，目标回执保留在原位点。Rivomesh 会记录父表和分区的身份，布局变化时暂停投递。 [PostgreSQL 原生分区](https://www.postgresql.org/docs/17/ddl-partitioning.html)
+
+分库时，每个余数配置一个 PostgreSQL 目标数据库。各目标用不同的数据库名称，配置相同的源表、`shardKey` 和 `shardCount`。例如两个目标分别填写 `shardBucket: 0` 和 `shardBucket: 1`，省略 `shardSchemas`。Rivomesh 用有符号整数键除以分片数得到的非负余数路由，每个余数必须恰好配置一次。分为两库时，`-3` 和 `3` 都属于余数 1。
+
+每个目标库独立提交并记录回执。改键跨库时，短时间内可能两库都有该行，也可能两库都查不到该行。若目标暂停，修复目标错误后恢复该订阅，Worker 会从该库原回执重试。全量进度按每个订阅读过的源行统计，各库只写自己的分片。
+
+已运行任务可按前文的维护流程调整同库分区、停机交换两个独立实例的已有分片，或在原实例上把分库余数从 2 扩到 4。在分库路由中，一个数据库目录只能分配一个余数，使用不同 Schema 仍属于同一目录。其他分库余数、接管已有分片表、受审 DDL 和分库手工修复需要单独的迁移流程。
+
+
 ## 日志部署选择
 
 Ratis 控制集群保存节点、任务配置、归属和命令。任务的快照和增量事件写入独立的同步日志。单机和多节点控制集群都可以选择默认的内嵌 H2，从原执行节点的持久卷续传。需要原卷丢失后从副本恢复时，可为已配置独立 Ratis 数据组的事务型任务导入 `journal.mode: LOCAL` 和 `journal.replicateLocalJournal: true`。也可按组织的运维要求选择外部数据库。 [内置日志复制档案](../sdd/003-ratis-control/plan.md)
 
-`LOCAL` 使用 Java 8 兼容的 H2 2.2.224，`path` 是私有目录，相对路径以配置文件目录为基准。目录内保存敏感行数据，权限设为 0700。自动服务默认绑定回环地址，Worker 与同机 CLI 共享日志，无需外部主机名解析；它不是跨机器数据库部署。保留整个目录及卷，不要只复制运行中的 `.mv.db`。跨主机自动接管使用 `EXTERNAL` 事务数据库；不要把共享文件系统上的 H2 当作已验收的集群日志。
+`LOCAL` 使用内嵌 H2 2.2.224，`path` 是私有目录，相对路径以配置文件目录为基准。目录内保存敏感行数据，权限设为 0700。自动服务默认绑定回环地址，Worker 与同机 CLI 共享日志，无需外部主机名解析；它不是跨机器数据库部署。保留整个目录及卷，不要只复制运行中的 `.mv.db`。跨主机自动接管使用 `EXTERNAL` 事务数据库；不要把共享文件系统上的 H2 当作已验收的集群日志。
+
+`JOURNAL_NAMESPACE_MIGRATION_REQUIRED` 表示该任务在同一个本地 H2 文件的其他命名空间中已有日志，或在省略外部日志命名空间时查到了属于该任务的旧日志。启动会在创建新日志前停止。显式填写原命名空间可沿保存位点恢复。计划迁移时，先停止 Worker、保留持久卷备份，再在隔离副本中核对代次、采集位点和目标确认。
 
 `EXTERNAL` 可用 PostgreSQL、openGauss 或独立 MySQL。所有 Worker 使用相同日志实例/namespace/pipelineId 和目标配置，不同 nodeId；数据库时钟租约与 epoch 管理所有权。MySQL 日志需 InnoDB，服务重启不可丢失已确认提交。源与目标数据库的提升/隔离由外部高可用系统负责，Rivomesh 不提升数据库主库。RivoMesh 已通过 Worker 强制终止恢复、8.4 普通主从提升及 MGR 全量中途选主测试。各版本的拓扑和长稳测试范围见兼容矩阵。
+
+新 V1 任务的本地和外部日志都默认使用 `sync_log`，目标管理命名空间默认使用 `sync_meta`。目标管理命名空间参与任务指纹。升级省略了这些字段的旧任务前，先在配置中显式保存原 `journal.namespace` 和 `targets[].metadataSchema`，并使用看得到旧日志对象的原日志账号核对。修改目标管理命名空间会触发已有日志的指纹保护，需要制定迁移计划。对 Schema 有专用约束的引擎仍须填写对应的实际命名空间。
+
+ClickHouse、Doris 和 Hive 新建的物化数据表使用 `rm_data_`。已有任务从已保存的 Schema 记录定位物化表。恢复未完成的建表时，先核对已存在对象的归属和定义。新旧对象同时存在时停止该订阅，避免创建重复目标。 [ClickHouse](clickhouse.md) · [Doris](doris.md) · [Hive](hive.md)
+
+### 迁移本地日志命名空间和物理对象
+
+本地 H2 新建表、索引和约束使用 `rm_`。启动旧布局时会报告 `JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED`。迁移命令在副本中转换命名，并核对表、索引和约束的归属。只改物理对象名时，可沿用原命名空间，候选依然使用新路径。
+
+新建任务向导和 V1 示例使用 `sync_log` 作为本地日志命名空间。本地 V1 任务文件省略 `journal.namespace` 时也采用该默认值。以前省略该字段且已写入 H2 的任务，应在原配置的维护副本中明确填入实际旧命名空间后再迁移。独立 CLI 任务可以把已存在的命名空间迁到新路径，保留源日志代次、采集位点和订阅回执。
+
+先停止原 Worker。以原 V1 YAML 为基准制作 `candidate.yml`，只改 `journal.namespace` 和 `journal.path`。新路径必须尚未创建，父目录必须存在。若 Worker 已退出但原租约尚未过期，命令会拒绝迁移，可在租约过期后重试。使用支持硬链接的文件系统，命令会在同一父目录生成临时副本。
+
+```sh
+java -jar "$app" migrate-local-journal original.yml candidate.yml
+java -jar "$app" status candidate.yml
+```
+
+命令使用 H2 的备份和 schema 改名能力，在副本中修改名称。它在发布副本前比较任务身份、采集断点、日志代次和订阅回执。输出的 `acknowledgments` 来自本地日志。切换前也核对各目标自身的持久回执。原日志仍可用于切换前回退。候选发生新投递后，以候选的当前断点为准。 [H2 BACKUP 与 ALTER SCHEMA](https://h2database.com/html/commands.html)
+
+单机控制台发现任务使用旧命名空间或旧对象名时，会在停止后的任务详情中显示“迁移本地 H2 日志”。管理员点击“迁移并保留原文件”后，控制台使用原任务身份和当前配置的命名空间生成副本。通过位点核验后，以原文件所在目录的 `before-rename-<request-id>.mv.db` 保留旧日志，再原子切换。任务保持停止，核对目标确认位点后再启动。原版文件用于维护窗口内的冷备恢复，使用前需核对当前日志和目标回执是否已经推进。
+
+集群托管任务、Ratis 数据组归档和外部共享日志使用各自的离线迁移流程。
+
+### 外部 PostgreSQL 与 openGauss 日志对象改名
+
+新建 PostgreSQL 和 openGauss 日志使用 `rm_` 前缀。配置的 schema 中存在旧日志时，启动和状态查询会报告 `JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED`。迁移沿用原数据库、schema、任务配置、日志代次与同步位点。
+
+在单机控制台中，管理员可以迁移已停止的、独占一个外部 PostgreSQL 或 openGauss 日志 Schema 的任务。暂停所有打开该日志的 Worker 的自动重启，并备份日志和目标回执。然后在任务详情的迁移区点击“日志已备份，执行迁移”。迁移完成后任务保持停止，操作历史提供 `checkpointSha256` 和各订阅的确认位点。核对目标端的持久回执后再启动任务。共享 Schema 和集群托管任务继续使用下方的离线命令。商用分布式 GaussDB 需要在实际多协调节点档案中验证。
+
+停止所有可打开日志的 Worker，在各执行节点暂停其自动重启，然后做备份。使用原 V1 任务配置及拥有日志对象的账号。数据库在同一事务中锁定并改名表、索引和约束，依赖视图仍引用原对象。有效租约、名称冲突或断点变化会使迁移失败。 [PostgreSQL 表锁](https://www.postgresql.org/docs/17/sql-lock.html) · [PostgreSQL 对象改名](https://www.postgresql.org/docs/17/sql-altertable.html) · [openGauss 对象改名](https://docs.opengauss.org/en/docs/latest/sql_reference/alter_table.html)
+
+```sh
+java -jar "$app" migrate-postgres-journal task.yml --confirm-offline
+java -jar "$app" status task.yml
+```
+
+保留输出的 `checkpointSha256`。启动新版 Worker 前，将原确认位点与各目标自身的持久回执核对。任务仍停止且位点未发生变化时，可用迁移回执回退。回退之后使用与当前日志布局匹配的程序版本启动任务。
+
+```sh
+java -jar "$app" migrate-postgres-journal task.yml --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+同一个 schema 包含多个任务时，迁移和回退都在 `--confirm-offline` 后加上 `--shared-schema`。命令在同一组表锁下检查所有任务及订阅位点，并返回受影响任务数。恢复前逐个核对目标回执。真库档案使用 PostgreSQL 17.12 和 openGauss 7.0.0-RC3。商用分布式 GaussDB、目标回执表和分析库物化对象有各自的迁移要求。
+
+华为 GaussDB 开发版 Kernel 507.0.T1 的 B 兼容模式也通过了日志初始化和原位点重启续传。使用 GaussDB 驱动时，Rivomesh 先查目录，再在需要时创建日志 Schema。可以预建由日志账号拥有的 Schema，也可以在专用数据库授予日志账号创建 Schema 的权限。 [开发版夹具](../../tests/local-journal-migration.py)
+
+演练分布式 GaussDB 日志迁移时，按实际引擎版本核对华为文档，在迁移前、回退后和再次迁移后分别检查 `PGXC_CLASS` 中的表身份、分布方式、分布列和节点分布。测试锁冲突及事务中首次改名后中断。在另一个协调节点验证对象可见性，核对依赖、索引定义、原采集位点和所有目标回执。日志的主键及唯一约束必须继续生效。华为对哈希分布表中不包含分布列的键有独立的索引规则。在隔离数据库演练并保留目录核对结果。 [GaussDB 分布目录](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-1023.html) · [GaussDB 分布式 ALTER TABLE](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0509.html)
+
+### 外部 MySQL 日志对象改名
+
+外部 MySQL 日志的新建对象使用 `rm_` 前缀。在 MySQL 8.0.13 及以上，可离线原地改名独立 InnoDB 日志库。这个版本要求适用于日志迁移，源端版本见[兼容性矩阵](compatibility.md)。停掉日志库中的所有任务并暂停自动重启，备份日志和各目标回执。管理员要核对引用日志的视图及表级授权，迁移会拦截其账号可见的依赖视图。 [MySQL 表改名权限和锁](https://dev.mysql.com/doc/refman/8.4/en/rename-table.html) · [视图依赖可见性](https://dev.mysql.com/doc/refman/8.4/en/information-schema-view-table-usage-table.html)
+
+```sh
+java -jar "$app" migrate-mysql-journal task.yml --confirm-offline
+java -jar "$app" status task.yml
+```
+
+单机控制台支持管理员迁移已停止的任务所独占的外部 MySQL 日志库。备份后在任务详情点击“日志已备份，执行迁移”。如果已提交表改名且索引仍为旧名，同一个入口会完成剩余改名。任务保持停止，核对回执后再启动。集群或共享日志仍按离线命令执行。
+
+MySQL 在同一组锁中一次改名所有日志表，索引改名单独提交。若中断在两步之间，启动会报告 `JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED`。保持 Worker 停止并重跑原命令，核对输出的日志代次、采集位点、订阅确认和目标端回执后再开启任务。保留输出的 `checkpointSha256`，位点推进后旧回退凭证失效。
+
+```sh
+java -jar "$app" migrate-mysql-journal task.yml --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+多个任务共用日志库时，迁移和回退命令均在 `--confirm-offline` 后加 `--shared-schema`。迁移受影响的任务数通过 `affectedTasks` 返回。重启前逐个核对目标回执。
+
+### PostgreSQL 目标回执改名
+
+新建 PostgreSQL 目标使用 `rm_sink_` 表。已有 `rm3_sink_` 回执表时，启动会提示 `POSTGRES_TARGET_MIGRATION_REQUIRED`。该命令使用原 V1 任务配置迁移 PostgreSQL 管理 schema。停止所有使用该 schema 的任务并暂停自动重启，等任务日志租约释放或到期后，备份回执和任务日志。若任务日志也使用旧布局，先完成日志迁移。
+
+如果目标已接管写入权，先用原版本完成目标写入权回切。回执改名会拒绝仍有目标写入见证函数或写入权处于目标端的管理 Schema。
+
+```sh
+java -jar "$app" migrate-postgres-target task.yml pg --confirm-offline
+```
+
+将 `pg` 替换为目标 ID。命令在任务日志行锁和 PostgreSQL 表锁下，核对任务指纹、日志代次、目标确认和写入归属。回执、跳过、补偿、接管记录及所属索引和约束在同一事务中改名。启动前保留输出的 `checkpointSha256`。需要回退时，保持任务停止并使用原凭证。
+
+```sh
+java -jar "$app" migrate-postgres-target task.yml pg --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+同一个管理 schema 持有多个订阅时，为每个额外订阅追加一个 `--peer`，并提供它的任务文件和目标 ID。同一任务有两个订阅时，可以重复使用同一个任务文件。首个目标连接的角色需要有改名共享回执、读取和锁定所有相关归属表的权限。命令验证清单覆盖全部实际回执、每个连接指向同一 PostgreSQL 数据库、每个任务日志与目标确认一致，然后在一次事务中改名。返回的 `affectedSubscriptions` 给出订阅数。 [PostgreSQL 数据库级咨询锁](https://www.postgresql.org/docs/17/view-pg-locks.html)
+
+```sh
+java -jar "$app" migrate-postgres-target orders.yml pg --confirm-offline --peer invoices.yml invoice_copy
+java -jar "$app" migrate-postgres-target orders.yml pg --confirm-offline --peer invoices.yml invoice_copy --rollback "$checkpoint_sha256"
+```
+
+回退应提供相同的订阅清单。任一订阅关联的任务状态或回执变化都会使旧凭证失效。现有业务 schema 的归属记录纳入回执迁移校验。 [PostgreSQL 改名事务与锁](https://www.postgresql.org/docs/17/sql-altertable.html)
+
+### PostgreSQL 业务 Schema 归属表改名
+
+新版 PostgreSQL 目标将写入归属存入 `_rivomesh_owner`。业务 Schema 中存在旧版归属表时，启动会报告 `POSTGRES_OWNERSHIP_MIGRATION_REQUIRED`。停掉所有映射到该业务 Schema 的任务并等租约释放或到期，备份归属表、各目标回执及任务日志。若管理 Schema 仍使用旧回执名称，先完成回执迁移。
+
+第三个位置参数是业务 Schema。添加 `--peer` 以提供所有其他受影响的目标和任务配置，即使它们使用不同的管理 Schema。主连接需要有锁定相关归属表与回执、执行改名的权限。命令核对每条归属记录与其订阅代次，在一个 PostgreSQL 事务中改名归属表及相关索引与约束。
+
+```sh
+java -jar "$app" migrate-postgres-ownership orders.yml pg shared_business --confirm-offline --peer invoices.yml invoice_copy
+```
+
+保留 `checkpointSha256`。回退使用相同的订阅清单并追加 `--rollback "$checkpoint_sha256"`。回退要求任务日志、目标回执和归属记录都保持原状态。回退归属表后，如还需回退同一次切换中的目标回执，再执行回执回退。迁移完成后启动任务。
+
+### openGauss 和金仓目标回执与归属表改名
+
+新建 openGauss、金仓 PG 模式和 GBase 8c PG 模式目标使用 `rm_sink_` 回执表和 `_rivomesh_owner` 归属表。升级已有任务时，先停止同一管理 Schema 和业务 Schema 的全部 Worker，暂停自动重启，并备份任务日志与目标回执。保留原 V1 任务配置、目标 ID 和映射。
+
+控制台的 **检查连接与对象** 会先报告旧回执表。在回执已迁移、归属仍为旧布局时，会提示业务 Schema 还需迁移。预检读取系统目录并保留现有对象。
+
+先迁移管理 Schema 的回执，再逐个迁移该目标原来使用的业务 Schema。把下面的 `gauss` 和 `routed_archive` 替换为配置中的目标 ID 和实际业务 Schema。如果多个订阅共享对象，按照上面的 `--peer` 规则列全涉及的订阅。
+
+```sh
+java -jar "$app" migrate-postgres-target task.yml gauss --confirm-offline
+java -jar "$app" migrate-postgres-ownership task.yml gauss routed_archive --confirm-offline
+```
+
+两个命令分别返回 `checkpointSha256`。回退时保持任务停止，先回退业务归属表，再回退管理回执表。每条命令使用对应凭证和原订阅清单。活动租约、启用行级安全及对象名称冲突会阻止迁移。若尝试升级后的任务已暂停，在完成两项迁移后对该目标执行恢复，再核对原日志代次和确认位点。商用分布式 GaussDB 的目标回执迁移需单独验收。 [openGauss 表锁](https://docs.opengauss.org/en/docs/7.0.0/sql_reference/lock.html) · [openGauss 表改名](https://docs.opengauss.org/en/docs/latest/sql_reference/alter_table.html)
+
+金仓真库验收使用 V009R001C001B0025、PG 模式和 UTF-8。使用相同的两个命令，把目标 ID 换成金仓订阅的 ID。 [金仓对象改名语法](https://help.kingbase.com.cn/v9/development/sql-plsql/sql-quick/SQL_Statements_1.html)
+
+GBase 8c 的验收使用 V6 S1.3.0B19、PG 模式和 UTF-8。使用同样的两条命令并指定 GBase 8c 订阅。迁移使用普通写入账号，锁冲突时立即拒绝。每次回退使用对应的校验凭证。 [GBase 8c 真库验收](../sdd/004-task-operations-and-routing/acceptance.md)
+
+### MySQL 目标回执和归属表改名
+
+新 MySQL 目标使用 `rm_sink_` 回执表和 `_rivomesh_owner` 归属表。迁移适用于 MySQL 8.0.13 及以上版本的 InnoDB 目标。停掉相关任务并暂停自动重启，等租约释放或到期后备份任务日志、回执和归属记录，再执行改名。主连接需要有锁定及改名权限。可见依赖视图或目标重名会拒绝迁移。 [MySQL 原子 DDL](https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html) · [MySQL 改名及权限](https://dev.mysql.com/doc/refman/8.4/en/rename-table.html)
+
+```sh
+java -jar "$app" migrate-mysql-target task.yml mysql --confirm-offline
+java -jar "$app" migrate-mysql-target task.yml mysql --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+共用回执库，或不同回执库共用业务归属表时，为每个额外订阅追加一个 `--peer 任务文件 目标ID`。命令核对实际记录与订阅清单、各日志位点与目标回执，以及所有目标是否在同一 MySQL 实例。回执库和各业务库的归属表通过一次改名切换。保留输出的 `checkpointSha256`，回退使用同一订阅清单。任一任务的日志或回执推进后，旧凭证失效。 [MySQL 实例级命名锁](https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html)
+
+### 迁移 SQL Server 目标回执和归属表
+
+新 SQL Server 目标使用 `rm_sink_` 回执表和 `_rivomesh_owner` 归属表。有旧表时启动会报告 `SQLSERVER_TARGET_MIGRATION_REQUIRED`。停掉相关 Worker 并暂停自动重启，等租约释放或到期后备份目标数据库和任务日志。使用能查看对象并具有改名权限的账号，先检查动态 SQL 和外部系统对旧表名的引用。命令会拦截可见的依赖模块、外键、触发器和重名冲突。表及键在同一个 SQL Server 事务内改名。 [SQL Server 改名及权限](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-rename-transact-sql?view=sql-server-ver17)
+
+```sh
+java -jar "$app" migrate-sqlserver-target task.yml sql --confirm-offline
+java -jar "$app" migrate-sqlserver-target orders.yml sql --confirm-offline --peer invoices.yml sql
+java -jar "$app" migrate-sqlserver-target orders.yml sql --confirm-offline --peer invoices.yml sql --rollback "$checkpoint_sha256"
+```
+
+共用管理 Schema 或归属表时，每个额外订阅都要添加一组 `--peer 任务文件 目标ID`。各连接必须指向同一个 SQL Server 数据库。命令核对任务日志、目标数据、订阅清单、代次和确认位点。保留返回的 `checkpointSha256`，回退使用同一订阅清单，要求所有任务仍暂停且各位点未推进。 [SQL Server 数据库级应用锁](https://learn.microsoft.com/en-us/sql/t-sql/functions/applock-test-transact-sql?view=sql-server-ver17)
+
+### 迁移 Oracle 目标回执和归属表
+
+新 Oracle 目标使用 `rm_sink_` 回执表和 `_rivomesh_owner` 归属表。检查和 Worker 启动发现旧表名时，会报告 `ORACLE_TARGET_MIGRATION_REQUIRED`。停止相关 Worker 并暂停自动重启，等租约释放或到期后备份目标库和任务日志。使用原任务配置。目标账号需要读取、锁定和修改相关表的权限，并能查询 `SYS.DBA_OBJECTS`、`SYS.DBA_DEPENDENCIES` 和 `SYS.DBA_SYNONYMS` 以检查重名和依赖。迁移期间暂停修改目标控制表，并检查外部系统和动态 SQL 中对旧表名的引用。 [Oracle 修改表](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/ALTER-TABLE.html) · [Oracle 锁表](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/LOCK-TABLE.html)
+
+```sh
+java -cp "$app:$oracle_driver" io.github.rivomesh.Main migrate-oracle-target task.yml ora --confirm-offline
+java -cp "$app:$oracle_driver" io.github.rivomesh.Main migrate-oracle-target task.yml ora --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+每个共用管理 Schema 的额外订阅添加一组 `--peer 任务文件 目标ID`。所有订阅须使用同一个主 PDB 和管理 Schema。归属表可以分布在路由到的业务 Schema 中。如果归属表还包含其他管理 Schema 的订阅，命令会拒绝迁移。Oracle 会逐条提交改名。命令中断后，保持原任务配置和 Worker 停止状态，重跑原命令。任务回执表在迁移时最后改名，在回退时最先改名。保留返回的 `checkpointSha256`，在日志或目标回执推进之前使用它回退。 [Oracle 改名行为](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/RENAME.html)
 
 ### MySQL 8.2.0 源端回归
 
@@ -170,10 +705,10 @@ java -jar rivomesh.jar run candidate.yml
 - **类型范围**：已覆盖常见整数/unsigned、小数、浮点、文本/二进制、YEAR、DATE/DATETIME/TIMESTAMP、JSON。RivoMesh 已增加 MySQL TIME 带符号微秒时长采集，JDBC 快照与 TIME/TIME2 行事件统一规范文本；关系目标使用 INTERVAL/MySQL TIME(6)，分析及消息目标使用时长文本，首批实际链路验收范围见[金仓](kingbase.md)和[达梦](dm.md)手册。BIT、ENUM/SET、空间/零日期、非 InnoDB 和其他对象还需扩展与测试。
 
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/pipeline-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar resume config/pipeline-v1.yml gauss 1
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar pause config/pipeline-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar resume-pipeline config/pipeline-v1.yml 1
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/pipeline-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar resume config/pipeline-v1.yml gauss 1
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar pause config/pipeline-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar resume-pipeline config/pipeline-v1.yml 1
 ```
 
 恢复命令的 `1` 分别替换为订阅或全局的当前错误版本；旧版本请求会被拒绝。永久源错误持久为 ERROR，备用节点无法绕过；pause 输出各目标隔离确认结果。RBAC、本地账号、配置编辑与审计已实现；手工补数/跳过、行级校验修复、切换回退及其 Web 操作仍在实现范围内。

@@ -9,7 +9,7 @@ Rivomesh 提供数据库全量与增量同步，目标包括关系数据库、�
 ```sh
 mvn -B -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
+java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 ```
 
 本地控制台默认监听 `http://127.0.0.1:8080`。分开部署 Controller 和 Agent 或配置生产环境时，参见部署手册。[控制台与部署](console-and-deployment.md)
@@ -18,7 +18,9 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.
 
 | 目录 | 职责 |
 | --- | --- |
-| [sync-app/](../../sync-app/) | 可执行应用，同步引擎、控制面、控制台资源和 Java 单元测试。 |
+| [connector-api/](../../connector-api/) | 源、目标和日志接口，共享数据模型及协议测试。产品模块只需依赖该制品即可编译，无需引入运行程序及其原生驱动。 |
+| [runtime/](../../runtime/) | 可执行应用，同步引擎、控制面、控制台资源和 Java 单元测试。 |
+| [connectors/postgresql/](../../connectors/postgresql/) | PostgreSQL WAL、快照、原生值与目标回执档案。 |
 | [connectors/jdbc/](../../connectors/jdbc/) | GaussDB、GBase 8c 驱动封装与厂商依赖打包。 |
 | [connectors/transports/](../../connectors/transports/) | Artemis、ActiveMQ Classic、Hive、Kafka 通知、Pulsar 和 RocketMQ 客户端隔离模块。 |
 | [config/](../../config/) | 任务与运行配置示例。 |
@@ -35,13 +37,16 @@ java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.
 
 | 要修改的能力 | 代码入口 |
 | --- | --- |
-| 源采集与原生位点 | [SourceAdapter](../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java)、[PipelineSources](../../sync-app/src/main/java/io/github/rivomesh/PipelineSources.java)、[SourcePosition](../../sync-app/src/main/java/io/github/rivomesh/api/SourcePosition.java) |
-| 事务持久化与分发 | [SourceTransaction](../../sync-app/src/main/java/io/github/rivomesh/cdc/SourceTransaction.java)、[Journal](../../sync-app/src/main/java/io/github/rivomesh/cdc/Journal.java)、[FanoutDispatcher](../../sync-app/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
-| 目标写入与回执 | [SinkAdapter](../../sync-app/src/main/java/io/github/rivomesh/cdc/SinkAdapter.java)、[PipelineSinks](../../sync-app/src/main/java/io/github/rivomesh/PipelineSinks.java) |
-| 配置与能力目录 | [PipelineConfig](../../sync-app/src/main/java/io/github/rivomesh/PipelineConfig.java)、[AdapterCatalog](../../sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
-| CLI 与管理界面 | [Main](../../sync-app/src/main/java/io/github/rivomesh/Main.java)、[TaskControlPlane](../../sync-app/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java)、[控制台资源](../../sync-app/src/main/resources/console/) |
+| 源采集与原生位点 | [SourceAdapter](../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceAdapter.java)、[PipelineSources](../../runtime/src/main/java/io/github/rivomesh/PipelineSources.java)、[SourcePosition](../../connector-api/src/main/java/io/github/rivomesh/api/SourcePosition.java) |
+| 事务持久化与分发 | [SourceTransaction](../../connector-api/src/main/java/io/github/rivomesh/cdc/SourceTransaction.java)、[Journal](../../connector-api/src/main/java/io/github/rivomesh/cdc/Journal.java)、[FanoutDispatcher](../../runtime/src/main/java/io/github/rivomesh/cdc/FanoutDispatcher.java) |
+| 目标写入与回执 | [SinkAdapter](../../connector-api/src/main/java/io/github/rivomesh/cdc/SinkAdapter.java)、[PipelineSinks](../../runtime/src/main/java/io/github/rivomesh/PipelineSinks.java) |
+| 预览和执行共用映射决策 | [ConversionPlan](../../connector-api/src/main/java/io/github/rivomesh/api/ConversionPlan.java)、[TargetConversion](../../runtime/src/main/java/io/github/rivomesh/cdc/TargetConversion.java) |
+| 配置与能力目录 | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java)、[AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
+| CLI 与管理界面 | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java)、[TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java)、[控制台资源](../../runtime/src/main/resources/console/) |
 
 新增适配器时沿用已有快照、行事件、断点与回执契约。需要独立隔离依赖或打包时，在 `connectors/` 放置相应客户端模块。测试覆盖通用语义和引擎特有行为。[测试入口](../../tests/README.md) · [贡献指南](../../CONTRIBUTING.md)
+
+运行 `mvn -B -pl connector-api -am test` 检查连接器接口。能力档案按产品和角色标识适配器。HTTP 目录给出 SPI 版本以及对应角色的位点或回执契约版本。`nativeProfiles` 汇总已有实测的服务端版本、拓扑和同步模式。任务使用连接时，由运行时检查实例身份、账号权限和运行条件。 [协议设计](../sdd/006-connector-architecture-and-console/design.md)
 
 ## Apache 筹备
 

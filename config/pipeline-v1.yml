@@ -13,6 +13,7 @@ source:
 databases: [sales, inventory]
 journal:
   mode: LOCAL
+  namespace: sync_log
   path: ../data/sales-fanout
   maxBytes: 10737418240
   # For multiple hosts, use a shared transactional database instead:
@@ -21,24 +22,24 @@ journal:
   # url: jdbc:postgresql://journal:5432/rivomesh?connectTimeout=5&socketTimeout=30
   # username: rivomesh
   # password: ${JOURNAL_PASSWORD}
-  # namespace: rivomesh_journal
+  # Replace namespace with the shared journal schema.
 targets:
   - id: postgres
     product: POSTGRESQL
     url: jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=5&socketTimeout=30
     username: rivomesh_writer
     password: ${POSTGRES_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     uniquePolicy: DOWNGRADE_BUSINESS
     mappings:
       sales: sales_replica
       inventory: inventory_replica
   - id: gauss
-    product: GAUSS
+    product: OPENGAUSS
     url: jdbc:postgresql://127.0.0.1:8000/business?prepareThreshold=0&connectTimeout=5&socketTimeout=30
     username: rivomesh_writer
     password: ${GAUSS_PASSWORD}
-    metadataSchema: rivomesh_v3
+    metadataSchema: sync_meta
     uniquePolicy: DOWNGRADE_BUSINESS
     mappings:
       sales: sales_replica

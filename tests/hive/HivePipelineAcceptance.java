@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 /** Actual MySQL source, PostgreSQL/Hive targets, journal and fat-JAR worker processes. */
 public final class HivePipelineAcceptance {
     static final String JAR=Path.of("/project").resolve(System.getenv()
-            .getOrDefault("RIVOMESH_TEST_ARTIFACT","sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).toString();
+            .getOrDefault("RIVOMESH_TEST_ARTIFACT","runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")).toString();
     static final boolean METASTORE_FAILOVER="true".equals(System.getenv("RIVOMESH_HIVE_METASTORE_FAILOVER"));
     static final boolean CATALOG_FAILOVER="true".equals(System.getenv("RIVOMESH_HIVE_CATALOG_FAILOVER"));
     static final boolean SERVER2_REPLACEMENT=Boolean.parseBoolean(System.getenv("RIVOMESH_HIVE_SERVER2_REPLACEMENT"));
@@ -87,7 +87,11 @@ public final class HivePipelineAcceptance {
     Connection postgres()throws Exception{return JdbcConnections.open("org.postgresql.Driver","jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10","sync_test","Sync@Test123");}
     void pg(String statement)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement()){sql.execute(statement);}}
     long pgCount(String table)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.pg(id+"_pg")+"."+Sql.pg(table))){rows.next();return rows.getLong(1);}}
-    long hiveCount(String table)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){return Long.parseLong(sql.query("SELECT count(*) AS n FROM "+HiveRows.q(id+"_copy")+"."+HiveRows.q(table)).get(0).get("n"));}}
+    String analyticalTable(String source){
+        return "items".equals(source)?HiveRows.q(id+"_history")+"."+HiveRows.q("orders")
+                :HiveRows.q(id+"_copy")+"."+HiveRows.q(source);
+    }
+    long hiveCount(String table)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){return Long.parseLong(sql.query("SELECT count(*) AS n FROM "+analyticalTable(table)).get(0).get("n"));}}
     Journal.Subscription subscription(JdbcJournal journal,String id)throws Exception{return journal.subscriptions().stream().filter(item->item.id.equals(id)).findFirst().get();}
 
     String nativeReceipt(JdbcPublicationStore store)throws Exception{
@@ -99,7 +103,7 @@ public final class HivePipelineAcceptance {
 
     String verifyNativeReceipts(String generation,String... receipts)throws Exception{
         PipelineConfig.Target target=config.targets.get(0);
-        String root=HiveRows.q(target.metadataSchema)+"."+HiveRows.q("rm3_hive_"+Codec.sha256(id+":hive").substring(0,48));
+        String root=HiveRows.q(target.metadataSchema)+"."+HiveRows.q("rm_hive_"+Codec.sha256(id+":hive").substring(0,48));
         String owner="rivomesh:"+Codec.sha256(id+":hive:"+generation)+":"+config.fingerprint();
         Map<String,String> expected=new LinkedHashMap<>();
         String resource=receipts[0].split(":")[1];
@@ -142,12 +146,12 @@ public final class HivePipelineAcceptance {
     void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=15000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target hive=new PipelineConfig.Target();hive.id="hive";hive.product=TargetProduct.HIVE;hive.url=hiveUrl("hive");hive.username="hive";hive.password="";hive.metadataSchema=id+"_meta";hive.mappings.put(id,id+"_copy");hive.hive=new PipelineConfig.Hive();hive.hive.acknowledgeIndexOmission=true;hive.hive.queryTimeoutSeconds=300;config.targets.add(hive);
+        PipelineConfig.Target hive=new PipelineConfig.Target();hive.id="hive";hive.product=TargetProduct.HIVE;hive.url=hiveUrl("hive");hive.username="hive";hive.password="";hive.metadataSchema=id+"_meta";hive.mappings.put(id,id+"_copy");hive.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));hive.hive=new PipelineConfig.Hive();hive.hive.acknowledgeIndexOmission=true;hive.hive.queryTimeoutSeconds=300;config.targets.add(hive);
         PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     void verifyTypes()throws Exception{
         PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){
-            Map<String,String> row=sql.query("SELECT CAST(u AS STRING) AS u,CAST(amount AS STRING) AS amount,payload,bytes,calc FROM "+HiveRows.q(id+"_copy")+".items WHERE id=1").get(0);require(row.get("u").equals("18446744073709551615"),"Hive unsigned precision lost");require(row.get("amount").equals("12345678901234567890123456789012345.123456789012345678901234567890"),"Hive decimal precision lost");require(row.get("payload").contains("18446744073709551615"),"Hive JSON precision lost");require(row.get("bytes").equals("AP+A"),"Hive binary encoding changed");require(row.get("calc").equals("14"),"Hive generated value changed");
+            Map<String,String> row=sql.query("SELECT CAST(u AS STRING) AS u,CAST(amount AS STRING) AS amount,payload,bytes,calc FROM "+analyticalTable("items")+" WHERE id=1").get(0);require(row.get("u").equals("18446744073709551615"),"Hive unsigned precision lost");require(row.get("amount").equals("12345678901234567890123456789012345.123456789012345678901234567890"),"Hive decimal precision lost");require(row.get("payload").contains("18446744073709551615"),"Hive JSON precision lost");require(row.get("bytes").equals("AP+A"),"Hive binary encoding changed");require(row.get("calc").equals("14"),"Hive generated value changed");
         }
         try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT u::text,amount::text,payload->>'n',encode(bytes,'hex'),calc FROM "+Sql.pg(id+"_pg")+".items WHERE id=1")){require(rows.next()&&rows.getString(1).equals("18446744073709551615")&&rows.getString(3).equals("18446744073709551615")&&rows.getString(4).equals("00ff80")&&rows.getLong(5)==14,"PostgreSQL fan-out types changed");}
     }
@@ -226,7 +230,7 @@ public final class HivePipelineAcceptance {
                 new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(directory.resolve("receipts.json").toFile(),receipts);
                 String recovery=CATALOG_FAILOVER?"PostgreSQL catalog promotion":HDFS_HA?"NameNode promotion":METASTORE_FAILOVER?"Metastore failover":SERVER2_REPLACEMENT?"HiveServer2 replacement":"Hive restart";
                 System.out.println("HIVE_RECEIPTS_ACCEPTED: exact batches survive "+recovery+" and Worker restart under the original native owner, resource and warehouse location");
-                PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){sql.execute("DROP VIEW "+HiveRows.q(id+"_copy")+".items");}insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"hive").state));require("HIVE_TABLE_MISSING_REBUILD_REQUIRED".equals(subscription(journal,"hive").errorCode),"Missing view did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&String.valueOf(fences.get("hive")).startsWith("UNCONFIRMED"),"Pause overstated the materialized fence");
+                PipelineConfig.Target target=config.targets.get(0);try(HiveSqlClient sql=new HiveSqlClient(target.url,target.username,target.password,300,4*1024*1024,16*1024*1024)){sql.execute("DROP VIEW "+analyticalTable("items"));}insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"hive").state));require("HIVE_TABLE_MISSING_REBUILD_REQUIRED".equals(subscription(journal,"hive").errorCode),"Missing view did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&String.valueOf(fences.get("hive")).startsWith("UNCONFIRMED"),"Pause overstated the materialized fence");
             }
             String recovery=CATALOG_FAILOVER?"PostgreSQL catalog promotion within the original Metastore":HDFS_HA?"NameNode promotion within the original HiveServer2":METASTORE_FAILOVER?"Metastore failover within the original HiveServer2":
                     SERVER2_REPLACEMENT?"HiveServer2 replacement with independent SQL progress and catch-up":

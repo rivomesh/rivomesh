@@ -66,6 +66,15 @@ export async function launchChrome(binary,profile){
       await cdp('Input.dispatchKeyEvent',name==='Enter'?{...params,type:'keyDown',text:'\r'}:{...params,type:'rawKeyDown'});
       await cdp('Input.dispatchKeyEvent',{...params,type:'keyUp'});
     }
-    return{cdp,evaluate,key,close,version};
+    async function closeGracefully(){
+      try{
+        if(socket.readyState===WebSocket.OPEN&&child.exitCode===null&&child.signalCode===null){
+          const exited=once(child,'exit');
+          void cdp('Browser.close').catch(()=>{});
+          await Promise.race([exited,delay(5000,undefined,{ref:false})]);
+        }
+      }finally{await close();}
+    }
+    return{cdp,evaluate,key,close,closeGracefully,version};
   }catch(error){await close();throw error;}
 }

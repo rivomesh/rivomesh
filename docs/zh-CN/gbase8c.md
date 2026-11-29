@@ -2,7 +2,9 @@
 
 当前提供 `GBASE_8C` 实验适配，使用真实厂商驱动 `com.gbase8c.Driver` 和 `jdbc:gbase8c://`。GBase **8a、8c、8s 是不同产品族**，不能把 PostgreSQL 协议连通当作三者均支持。8a 有独立 SQL 模型。8s 使用独立的 SQLI JDBC 适配器。[GBase 兼容矩阵](compatibility.md#本机镜像和文档模型)首批针对 V6 S1.3.0B19、ARM64、PG/UTF8；首批真实 MySQL＋PostgreSQL 联合全量/增量、TIME、无主键/文本主键、停机追平、强杀续传、SQL 修复和缺表隔离已通过。此结果限于该配置，不能作为完整生产矩阵承诺。
 
-配置示例：[config/gbase8c-v1.yml](../../config/gbase8c-v1.yml)。CLI `check/run/status/resume` 和 Web v3 向导均使用相同适配。目标实例需提前创建 PG 兼容数据库、UTF8 编码和具有建 schema/表/索引及业务 DML 权限的同步用户；服务不改变全局兼容模式、不执行主库提升。
+配置示例：[config/gbase8c-v1.yml](../../config/gbase8c-v1.yml)。CLI `check/run/status/resume` 和 控制台向导均使用相同适配。目标实例需提前创建 PG 兼容数据库、UTF8 编码和具有建 schema/表/索引及业务 DML 权限的同步用户；服务不改变全局兼容模式、不执行主库提升。
+
+已有任务若使用 `rm3_sink_` 回执和旧归属表，先停止 Worker，再按离线改名流程迁移。流程保留原快照和确认序号。 [回执与归属迁移](pipeline.md#opengauss-和金仓目标回执与归属表改名)
 
 连接账号应使用独立登录用户。原生测试确认初始化用户 `omm` 被禁止远程连接；普通用户仅有 `CREATEDB` 属性也不能在 `postgres` 中建 schema。由管理员预先按目标范围授权，例如：
 
@@ -11,6 +13,8 @@ GRANT CREATE, CONNECT ON DATABASE postgres TO rivomesh_writer;
 ```
 
 已有 schema/表还需对应对象权限或归属。运行同步不要求系统管理员；测试账号的 `CREATEDB` 用于创建反例兼容模式数据库，实际预建数据库场景不需要照搬。[厂商权限说明](https://www.gbase.cn/community/post/5726)。
+
+任务的 **检查** 使用厂商目录核对映射 Schema 中普通持久行表和管理回执表的有效列授权。列存或存在行级安全策略时显示待确认。实测档案为 V6 S1.3.0B19 PG/UTF8。 [原生夹具](../../tests/kingbase-permission-review-native.py)
 
 ## 会话与数据
 

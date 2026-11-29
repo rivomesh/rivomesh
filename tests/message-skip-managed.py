@@ -122,7 +122,7 @@ def main():
 
         def acknowledgments():
             line=pg("SELECT string_agg(subscription_id||':'||acknowledged,',' ORDER BY subscription_id) "
-                    "FROM receipt_log.rm3_subscription WHERE pipeline_id='redis_skip'")
+                    "FROM receipt_log.rm_subscription WHERE pipeline_id='redis_skip'")
             return line
 
         try:
@@ -136,12 +136,12 @@ def main():
             url = 'http://127.0.0.1:'+port+'/api/tasks/redis_skip'
             eventually(lambda:api().get('revision'),'Controller did not load the task')
             eventually(lambda:pg("SELECT payload FROM peer_sales.items WHERE id=1")=='snapshot','Initial SQL snapshot')
-            eventually(lambda:pg("SELECT run_state FROM receipt_log.rm3_publication_snapshot "
+            eventually(lambda:pg("SELECT run_state FROM receipt_log.rm_publication_snapshot "
                                  "WHERE subscription_id='redis'")=='COMPLETE','Initial Redis snapshot')
             mysql("INSERT INTO sales.items VALUES(2,'native predecessor')")
             eventually(lambda:acknowledgments()=='peer:1,redis:1','Both targets did not commit the predecessor')
             mysql("INSERT INTO sales.items VALUES(3,REPEAT('x',16000))")
-            failed = eventually(lambda:pg("SELECT error_generation FROM receipt_log.rm3_subscription "
+            failed = eventually(lambda:pg("SELECT error_generation FROM receipt_log.rm_subscription "
                                           "WHERE subscription_id='redis' AND error_code='MESSAGE_TOO_LARGE'"),
                                 'Actual Worker did not refuse a large message')
             eventually(lambda:acknowledgments()=='peer:2,redis:1','Peer did not continue on the original source')
@@ -163,16 +163,16 @@ def main():
             receipt = accepted['result']['receipt']
             assert receipt['outcome']=='SKIPPED' and receipt['nativeGapNotice']['plan']['failedSequence']==2
             assert acknowledgments()=='peer:2,redis:2'
-            assert pg("SELECT stream_seq FROM receipt_log.rm3_publication WHERE subscription_id='redis'")=='1'
+            assert pg("SELECT stream_seq FROM receipt_log.rm_publication WHERE subscription_id='redis'")=='1'
             assert pg("SELECT count(*) FROM peer_sales.items")=='3'
             passed('Managed approval advances the selected logical subscription and preserves the original native business receipt')
-            code = pg("SELECT error_generation FROM receipt_log.rm3_subscription WHERE subscription_id='redis'")
+            code = pg("SELECT error_generation FROM receipt_log.rm_subscription WHERE subscription_id='redis'")
             action('RESUME_TARGET','redis',code)
-            pause_generation = pg("SELECT error_generation FROM receipt_log.rm3_job")
+            pause_generation = pg("SELECT error_generation FROM receipt_log.rm_job")
             action('RESUME',generation=pause_generation)
             mysql("INSERT INTO sales.items VALUES(4,'after resume')")
             eventually(lambda:acknowledgments()=='peer:3,redis:3','Original Worker did not continue after skip')
-            assert pg("SELECT stream_seq FROM receipt_log.rm3_publication WHERE subscription_id='redis'")=='3'
+            assert pg("SELECT stream_seq FROM receipt_log.rm_publication WHERE subscription_id='redis'")=='3'
             passed('Real MySQL CDC continues from the original source and snapshots with the retained skip')
             report['status']='PASS'
         finally:

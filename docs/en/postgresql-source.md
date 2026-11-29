@@ -19,6 +19,8 @@ The PostgreSQL source uses pgJDBC 42.7.14 with automatic flush advancement disab
 
 ## Profile and recovery
 
+**Check connections and objects** and the mapping preview report whether the selected tables are in the logical publication. For an explicit historical slot, they inspect its database, plugin, flags, source lineage, activity, retained WAL and confirmed LSN. A runtime-generated slot is identified when the task has a journal generation. PostgreSQL 17.12 tests cover missing and active slots, a changed timeline and actual WAL loss. The preview reads catalog metadata without creating or advancing a slot. [Native fixture](../../tests/postgresql-permission-review-native.py) · [PostgreSQL slot catalog](https://www.postgresql.org/docs/17/view-pg-replication-slots.html)
+
 - The initial type profile includes signed integers, booleans, bounded numeric values, text, JSON/JSONB and BYTEA. Keyed and keyless tables use full row identity.
 - PostgreSQL `BYTEA` maps to PostgreSQL `BYTEA` and MySQL `LONGBLOB`. The logical connection uses hex even when the source server defaults to `escape`. Use the native fixture with `--source-image postgres:17.12 --bytea-values` and add `--bytea-escape-output` for the second profile to verify SQL `NULL`, empty values, raw octets and keyless multiplicity during snapshot, CDC, and restart. The fixture also checks unchanged out-of-line TOAST values and 16–32 KiB payloads. [PostgreSQL binary types](https://www.postgresql.org/docs/17/datatype-binary.html)
 - PostgreSQL UUID values are copied as lowercase canonical text in `VARCHAR(36)`. PostgreSQL 17.12 to PostgreSQL 17.12 verified nullable UUID values and primary-key changes through CDC. Reproduce with `--uuid` in the native fixture. [PostgreSQL UUID representation](https://www.postgresql.org/docs/17/datatype-uuid.html)
@@ -92,7 +94,7 @@ Add `--source-image postgres:17.12 --timestamp-values` to exercise both timestam
 
 Add `--source-image postgres:17.12 --clock-values` to verify both SQL destinations, the two midnight endpoints, keys, keyless rows, restart at the original LSN and preflight refusal of `TIMETZ`.
 
-Use Temurin 21 for current builds and fixtures. Earlier cross-runtime results are archived with their exact artifact. [Verification record](../verification/README.md#postgresql-source-runtime-matrix)
+Use Temurin 21 for builds and fixtures. [Verification record](../verification/README.md#single-temurin-21-release-baseline)
 
 PostgreSQL 18.7 with PostgreSQL 17.12 as the destination passed eight Temurin 21 checks. The fixture covers stored generated values on keyed and keyless updates, materialization at the destination and omission from the publication. Add `--source-image postgres:18 --generated` to reproduce. [Generated column publication](https://www.postgresql.org/docs/18/logical-replication-gencols.html)
 
@@ -115,6 +117,8 @@ Use the [native fixture](../../tests/postgres-source-run.py) with `--source-imag
 Set the PostgreSQL source and destination JDBC URLs separately. Each can use `sslmode=verify-full&sslrootcert=/run/rivomesh/trust/ca.pem&channelBinding=require` when the server requires SCRAM with channel binding. Place the public CA certificate in the execution Agent's read-only filesystem. The DNS name in each URL must match the server certificate, including the stable writer name when using a database HA service. Run **Check** on the execution Agent after changing certificates or mounts. [pgJDBC TLS](https://jdbc.postgresql.org/documentation/ssl/) · [pgJDBC connection properties](https://jdbc.postgresql.org/documentation/use/)
 
 For the direct PostgreSQL 17.12 source and destination profile, add `--source-image postgres:17.12 --tls` to the native fixture. It generates temporary CAs and server certificates, inspects live TLS sessions and verifies that preflight refuses the wrong source hostname or target CA. [PostgreSQL TLS statistics](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-SSL-VIEW)
+
+For a saved connection, put the TLS options in its JDBC endpoint and enter each login under its Source or Destination role. The controller that runs a catalog or permission check needs the same public CA mount as the Worker that connects to PostgreSQL. Register a new connection revision when rotating credentials. Pause and rebind the affected tasks to that revision, then start them again to resume from their retained checkpoints. The PostgreSQL 17.12 saved-connection fixture adds `--verify-tls` to check certificate and hostname rejection, preserve the other role's credentials, and confirm that the original logical slot advances after the Worker restarts. [Saved connection fixture](../../tests/ratis-connection-binding-native.py)
 
 ## Synchronized standby promotion
 

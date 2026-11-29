@@ -4,7 +4,7 @@ English：[OceanBase](../en/oceanbase.md)。示例：[oceanbase-v1.yml](../../co
 
 ## 当前范围
 
-任务配置、CLI、多目标 Worker 和中英文向导均支持 OceanBase。历史档案使用 OceanBase CE 4.3.5.6 ARM64 和 Java 8，通过原生事务以及 MySQL 同时写入 OceanBase 与 PostgreSQL 的全量、增量和恢复验收。MySQL 模式租户档案保持 EXPERIMENTAL。Oracle 模式、OBProxy、多节点和更多 Temurin 21 组合另行验收。[实测记录](../verification/README.md#oceanbase-mysql-tenant-recovery)
+OceanBase CE 4.3.5.6 MySQL 模式与 MySQL 8.4.13 在 Temurin 21 上通过全量、增量和恢复。本机真库覆盖结构浏览、逐表跨库改名、PostgreSQL 同伴独立提交及 OBD 停启后从原回执重放。Oracle 模式、OBProxy 和多节点部署需要独立验收。 [路由验收](../sdd/004-task-operations-and-routing/acceptance.md)
 
 `product: OCEANBASE` 使用 MySQL Connector/J8.4.0 和 `jdbc:mysql://`，默认端口2881。必须连接 **MySQL 兼容的业务租户**，用户名通常为 `rivomesh@business`；不是 `root@sys`。启动和每次重新连接均核对 OceanBase 产品、兼容模式及非系统租户，并强制 `ob_read_consistency=STRONG`。MySQL 线协议版本号不代表 OceanBase 产品版本。Oracle 模式、seekdb 和其他兼容数据库不在本配置的已验证范围内。
 
@@ -17,11 +17,21 @@ English：[OceanBase](../en/oceanbase.md)。示例：[oceanbase-v1.yml](../../co
 先按示例填写源候选地址、业务租户和逐库映射，并提供 `MYSQL_PASSWORD`、`OCEANBASE_PASSWORD` 环境变量。源 GTID/ROW/FULL 及权限要求见 [手册](pipeline.md)，界面操作见[控制台手册](console-and-deployment.md)。CLI 入口如下：
 
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/oceanbase-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/oceanbase-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/oceanbase-v1.yml
 ```
 
 另一终端查看 `status config/oceanbase-v1.yml`。确定性错误修复后，可在界面恢复对应目标，或执行 `resume config/oceanbase-v1.yml oceanbase-business 7`；命令前同样加 `java -jar ...`，其中7必须替换为当前状态返回的 `errorGeneration`。恢复不跳过原失败事务。首批目标接入时，在向导中选择 OceanBase 并填写用户租户身份，额外目标可继续选择 PostgreSQL 等产品。
+
+新任务使用 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。已有任务继续读取匹配自身身份的原回执，并配对保留原日志与业务表。新任务遇到旧回执布局时，为它准备独立的管理库和业务目标。首次建表出现 JDBC 超时时，用原任务账号重新执行 **检查**，核对实际回执表和归属，再恢复。遇到新旧布局混用时，先保持停写并确认原回执。
+
+## 接管已有表后仅同步增量
+
+OceanBase CE 4.3.5.6 的单观察节点 MySQL 租户可从 MySQL 源接管预装表。在目标向导选择 **仅增量**，或配置 `syncMode: INCREMENTAL_ONLY`。每张目标表需是普通非分区 InnoDB 表，有一个有符号 BIGINT 主键。外键、触发器、生成或自动更新列及额外业务唯一约束需要单独规划。
+
+使用 Connector/J 直连观察节点，关闭自动重连，启用租户的 `enable_lock_priority`。接管账号需具备读取全局依赖目录的权限、业务表的 `LOCK TABLES` 和所需写入权限，以及管理回执与归属表的权限。开始前装载与源快照一致的业务行。Worker 在原生多表读锁下逐行核对，事务提交后才确认接管。同行数但内容不同也会暂停该目标。修复到原快照后用同一日志和目标回执继续。
+
+隔离夹具的 2 GiB 租户出现 TxShare 限流，调整到 3 GiB 后完成该轮 DDL 和基线验收。现场按实际表数、元数据开销和并发写入负载确定资源。 [复现脚本](../../tests/oceanbase-target-layout-native.py)
 
 ## 数据、事务与索引
 
@@ -38,6 +48,8 @@ CE 4.3.5.6 的 MySQL 模式业务租户已在 Temurin 21 上从 MySQL、PostgreS
 降级适用于同步期间仅由服务写入、源约束持续有效、源事务完整按序应用的场景；不能把它当成允许目标任意写入的唯一性保证。既有 UNIQUE 不会自动删除，检查到冲突需制定迁移计划。接管前停止增量写入、完成一致性校验并重建所需约束；完整自动接管工作流仍待完成。
 
 ## 部署与权限
+
+任务的 **检查** 使用空结果 SELECT 和只读 EXPLAIN，分别核对当前账号对路由业务表和已有管理回执的权限。各写入动作独立核对，DDL 标为未执行。实测范围为 OceanBase CE 4.3.5.6 MySQL 租户。 [原生夹具](../../tests/oceanbase-permission-native.py) · [OceanBase EXPLAIN](https://en.oceanbase.com/docs/common-oceanbase-database-10000000001031774)
 
 在 Linux/Docker/Helm/原生 Kubernetes 的任务配置中使用同一份 V1 YAML。平台部署文件不负责部署 OceanBase 集群；生产集群、OBProxy、租户资源及网络隔离由数据库平台管理。目标账号需能读取相关元数据，创建映射库/表/索引，并读写业务和 Rivomesh 管理表；`check` 的连接成功不等于全部 DDL/DML 权限均已验证。通过环境引用或受保护配置提供密码。
 
@@ -69,7 +81,7 @@ CE 4.3.5.6 的 MySQL 模式业务租户已在 Temurin 21 上从 MySQL、PostgreS
 
 ## 复现实库恢复
 
-构建当前发布包，运行 `tests/oceanbase-pipeline-run.sh`。用例检查租户、事务隔离与 epoch，再实测全量、增量、目标停机追平、Worker 强杀、两边独立 SQL 错误、修复和缺表隔离，结束后清理夹具数据库资源。`RIVOMESH_TEST_ARTIFACT` 可以指定仓库相对路径的冻结 JAR。早期 6 GiB 容器场景曾遇到 OBD 内存准入、租户恢复以及管理 DDL 超时。此次通过使用上面的资源档案和原事务断点。
+构建当前发布包，运行 `tests/oceanbase-pipeline-run.sh`。用例检查租户、事务隔离与 epoch，再实测全量、增量、目标停机追平、Worker 强杀、两边独立 SQL 错误、修复和缺表隔离，结束后清理夹具数据库资源。`RIVOMESH_TEST_ARTIFACT` 可以指定仓库相对路径的冻结 JAR。夹具默认通过 OBD 在原容器内停启 observer，并核对业务租户可用。设置 `RIVOMESH_OB_RESTART_STYLE=container` 可测试整容器停启。通过验收的路由档案使用上面的资源配置。进程恢复期间出现 4030 等过渡错误时，目标从原回执自动重试。持续出现 4030 时检查租户与宿主的内存分配，业务约束与缺表仍需修复后恢复。 [OBD 集群命令](https://docs.oceanbase.com/obd/cluster-commands) · [OceanBase 4030](https://www.oceanbase.com/docs/enterprise-oceanbase-database-cn-10000000000372595)
 
 ## Temurin 21 原生链路
 

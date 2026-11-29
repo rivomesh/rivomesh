@@ -1,0 +1,177 @@
+{
+  "specId": "RM-SDD-006",
+  "version": "0.1",
+  "baseCommit": "ff900c7",
+  "requirements": [
+    {
+      "id": "PE-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务操作的状态、范围与恢复提示",
+        "en": "Task action state, scope and recovery guidance"
+      },
+      "acceptance": {
+        "zh-CN": "单机和 Ratis 分别显示操作范围。运行、停止、暂停及故障任务提供合适的启动、停止、暂停与恢复按钮。保留恢复历史，按目标显示事务跳过能力及受阻原因。",
+        "en": "Show action scope for standalone and Ratis. Offer appropriate start, stop, pause and resume controls for running, stopped, paused and failed tasks. Keep recovery history and explain skip availability per destination."
+      },
+      "dependsOn": [],
+      "related": [
+        "UX-05",
+        "UX-10",
+        "RT-11",
+        "CW-02"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接优先的创建和变更路径",
+        "en": "Connection-first task creation and changes"
+      },
+      "acceptance": {
+        "zh-CN": "从已保存连接完成范围选择、同步方式、映射和权限预览。任务详情可发现配置、导出和新增目标，受阻时显示可采取的步骤及适用档案。",
+        "en": "Use saved connections for scope, synchronization mode, mapping and permission preview. Make configuration, export and destination addition discoverable on task details. Show actionable blockers and applicable profiles."
+      },
+      "dependsOn": [
+        "PE-01"
+      ],
+      "related": [
+        "CW-05",
+        "CW-07",
+        "UX-11"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接器能力与持久协议边界",
+        "en": "Connector capabilities and durable protocol boundaries"
+      },
+      "acceptance": {
+        "zh-CN": "定义源、目标、日志、转换和运行时操作的契约。任务 YAML 使用 V1，事件、位点、回执及 SPI 各自定义版本、身份和兼容规则。预览与执行共用转换计划。",
+        "en": "Define contracts for sources, destinations, journals, conversion and runtime operations. Keep task YAML at V1. Version events, positions, receipts and the SPI independently with identity and compatibility rules. Share the conversion plan between preview and apply."
+      },
+      "dependsOn": [],
+      "related": [
+        "SO-01",
+        "UX-11",
+        "CW-04"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-04",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "独立 PostgreSQL 模块与契约测试",
+        "en": "Independent PostgreSQL module and contract tests"
+      },
+      "acceptance": {
+        "zh-CN": "独立组装 PostgreSQL 双角色连接器。真实 MySQL 到 PostgreSQL 和 PostgreSQL 到 Kafka 跑通原位点恢复。H2 契约覆盖原子追加、订阅隔离及旧写入者围栏。",
+        "en": "Assemble an independent PostgreSQL connector with both roles. Verify native MySQL to PostgreSQL and PostgreSQL to Kafka recovery on original checkpoints. Cover atomic append, subscription isolation and stale writer fencing in the H2 contract."
+      },
+      "dependsOn": [
+        "PE-03"
+      ],
+      "related": [
+        "SO-06",
+        "UX-11",
+        "RT-10"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "三类进程的 JVM 指标与生命周期",
+        "en": "JVM metrics and lifecycle for all three roles"
+      },
+      "acceptance": {
+        "zh-CN": "Controller、Agent、Worker 独立采集 JVM 和进程指标。节点与任务可查询启动尝试、就绪、退出和重启历史。故障接管不重复计数，离线和缺测有明确反馈。",
+        "en": "Collect JVM and process metrics separately for Controller, Agent and Worker. Query start attempts, readiness, exits and restarts by node and task. Avoid counting takeover twice and show when samples are missing or stale."
+      },
+      "dependsOn": [],
+      "related": [
+        "CW-08",
+        "RT-12"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "页面审查、能力说明和操作发现",
+        "en": "Page review, capability guidance and operation discovery"
+      },
+      "acceptance": {
+        "zh-CN": "在单机和 Ratis 用三种账号角色检查全部入口。覆盖数据流、连接、节点、能力、查询、账号、审计、恢复和帮助。核对中英文、深浅色、窄屏、键盘与减少动画。",
+        "en": "Review all entry points on standalone and Ratis with three account roles. Cover tasks, connections, nodes, capabilities, query, accounts, audit, recovery and help in both languages, light and dark themes, narrow layouts, keyboard navigation and reduced motion."
+      },
+      "dependsOn": [
+        "PE-02",
+        "PE-05"
+      ],
+      "related": [
+        "CW-09",
+        "CW-10"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-07",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "运行时目录迁移和发行复验",
+        "en": "Runtime directory migration and distribution verification"
+      },
+      "acceptance": {
+        "zh-CN": "集中制品路径并迁移至 runtime。核对 Maven、Docker、Linux、Helm、原生 Kubernetes、测试和文档。使用已存在任务验证启动和原断点续传。",
+        "en": "Centralize artifact paths and move to runtime. Verify Maven, Docker, Linux, Helm, plain Kubernetes, tests and manuals. Start an existing task and verify its original checkpoint."
+      },
+      "dependsOn": [
+        "PE-04"
+      ],
+      "related": [
+        "CW-01",
+        "UX-02"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-08",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "已交付高级操作的界面验收",
+        "en": "Console acceptance for existing advanced operations"
+      },
+      "acceptance": {
+        "zh-CN": "为已验收的路由变更、目标接入及恢复档案提供可发现的操作入口。按版本、角色和部署验证预检、审批、重启后回执及受限档案说明。",
+        "en": "Expose approved routing, destination adoption and recovery operations. Verify preflight, approval, post-restart receipts and scoped documentation per version, role and deployment."
+      },
+      "dependsOn": [
+        "PE-02",
+        "PE-03"
+      ],
+      "related": [
+        "UX-11",
+        "UX-14",
+        "RT-08"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    }
+  ]
+}

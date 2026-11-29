@@ -124,6 +124,63 @@ complete MySQL-to-Classic Worker promotion.
 
 PostgreSQL 17.12 and Oracle Free 23.26.4.0.0 also delivered live source events to one Classic 5.19.12 KahaDB broker alongside a PostgreSQL subscription. The two source fixtures verify original LSN or SCN, source restart and retained JMS IDs and bytes after broker SIGKILL. This profile uses one Broker on its original storage. Shared KahaDB promotion is described above. [Native verification](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
 
+## Read a Classic OpenWire queue
+
+Use `source.type: ACTIVEMQ_CLASSIC` and `databases: [classic]` in a V1 task.
+Set `source.classic.url` to `activemq://host:61616`, `source.classic.adminUrl` to
+`http://management-host:8161/api/jolokia/`, and set `source.classic.brokerName`
+and `source.classic.queue` to the provisioned broker and queue names. Use a
+protected reference for `source.password`. The source profile uses a direct
+private OpenWire and management network. Grant JMS browse and consume access
+and Jolokia read/search access to the matching KahaDB broker, queue and
+subscriptions. Give the source one exclusive consumer and block all other
+consumer accounts on that queue. Keep the same Broker and journal across a restart.
+[Exclusive consumer](https://activemq.apache.org/components/classic/documentation/exclusive-consumer)
+
+In the web console, enable the **Source** capability on an ActiveMQ Classic
+connection. Save its OpenWire endpoint, source login, Jolokia URL and Broker name.
+Test the saved source login, then select the connection from the task editor and
+enter the queue and optional message-size limit. Task export carries the pinned
+connection revision plus the task-specific queue settings.
+
+Provision a dedicated non-expiring KahaDB queue with synchronous disk writes.
+Before starting the task, send one persistent `TextMessage` with TTL zero,
+property `rivomesh_source_record='OWNER'`, and value
+`RIVOMESH_CLASSIC_SOURCE_V1:<32 lowercase hex characters>`. Retain this marker.
+Use one ordered native publisher to send persistent `BytesMessage` messages
+at priority 4 and TTL zero on the same queue. Set `rivomesh_source_sequence`
+as a JMS long property starting at 1, increasing by exactly one per message.
+Keep this publisher sequence persistent across publisher restarts. The default
+and maximum `source.classic.maxMessageBytes` are 1 MiB.
+[KahaDB settings](https://activemq.apache.org/components/classic/documentation/kahadb)
+
+Use `INCREMENTAL_ONLY` on the PostgreSQL target and map `classic` to the
+destination schema. The `messages` table keeps the source, queue, marker
+witness, publisher sequence, native JMS message ID and original bytes. RivoMesh
+journals an incoming message before it commits the local JMS acknowledgement.
+A reconnect can acknowledge the identical final redelivery without adding a new
+row. A sequence gap, changed message or replacement marker pauses the task.
+Restore the original queue and sequence before resuming, or provision a new
+task and plan a controlled reload. Recreating a queue generates a different
+native marker ID even with the same marker text. [Local transactions](https://activemq.apache.org/components/classic/documentation/how-do-transactions-work)
+
+Run the native source fixture against a packaged candidate and PostgreSQL:
+
+```bash
+python3 tests/classic-ingress-native.py \
+  --artifact /path/to/rivomesh.jar --pg-bin /path/to/postgresql/bin \
+  --java /path/to/temurin-21/bin/java --output /path/to/classic-source-report
+```
+
+The fixture covers one Classic 5.19.12 Broker with the OpenWire 5.16.8 client
+and PostgreSQL 17.12. Its checks cover saved source login, reference-only task
+creation and export, database delivery and native ACK,
+journal-first ACK with PostgreSQL stopped, replay after Broker and controller
+restart, and refusal of a replaced queue with the original marker text. Source
+TLS, multiple publishers, independent stores, shared-store promotion and
+delivery to other targets require separate qualification.
+[Native source test](../../tests/classic-ingress-native.py)
+
 ## FAQ
 
 **Why separate receipts?** Ordinary queue consumers remove events. A durable

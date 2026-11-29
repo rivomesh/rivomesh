@@ -21,7 +21,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument('--jar', type=Path, default=ROOT / 'sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
+parser.add_argument('--jar', type=Path, default=ROOT / 'runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar')
 args = parser.parse_args()
 jar = args.jar.resolve()
 sha = hashlib.sha256(jar.read_bytes()).hexdigest()

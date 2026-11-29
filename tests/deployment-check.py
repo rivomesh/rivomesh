@@ -233,7 +233,7 @@ def docker(image):
         except urllib.error.HTTPError as error:
             assert error.code == 401
         assert "<title>RivoMesh</title>" in request("/", authorized=False)[1]
-        console = ROOT / "sync-app/src/main/resources/console"
+        console = ROOT / "runtime/src/main/resources/console"
         for resource in ("app.js", "app.css", "validation.js", "recovery.js", "configuration-editor.js",
                          "handoff.js", "node-settings.js", "accounts.js", "audit.js"):
             assert request("/" + resource, authorized=False)[1] == (console / resource).read_text(), (

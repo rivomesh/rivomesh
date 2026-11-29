@@ -4,10 +4,15 @@ FROM ${MAVEN_IMAGE} AS build
 WORKDIR /src
 COPY pom.xml LICENSE NOTICE ./
 COPY build/ ./build/
+COPY connector-api/ ./connector-api/
 COPY connectors/ ./connectors/
-COPY sync-app/ ./sync-app/
+COPY docs/en/ ./docs/en/
+COPY docs/zh-CN/ ./docs/zh-CN/
+COPY runtime/ ./runtime/
 RUN --mount=type=cache,id=rivomesh-maven,target=/root/.m2/repository \
-    mvn -B -s build/settings.xml -DskipTests package
+    mvn -B -s build/settings.xml -DskipTests package \
+    && set -- runtime/target/rivomesh-app-*.jar \
+    && test "$#" -eq 1 && cp "$1" /src/rivomesh.jar
 
 FROM ${JAVA_IMAGE} AS runtime
 WORKDIR /app
@@ -26,4 +31,4 @@ FROM runtime AS development
 COPY --from=application --chown=10001:10001 /rivomesh.jar /app/rivomesh.jar
 
 FROM runtime AS release
-COPY --from=build --chown=10001:10001 /src/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar /app/rivomesh.jar
+COPY --from=build --chown=10001:10001 /src/rivomesh.jar /app/rivomesh.jar

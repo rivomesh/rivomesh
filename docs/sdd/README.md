@@ -10,6 +10,12 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-002 · 首版清理与 Oracle、GBase 8a、SQL Server | [中文规格](002-first-release-connectors/spec.md) / [English](002-first-release-connectors/spec.en.md) | [验收](002-first-release-connectors/acceptance.md) / [Acceptance](002-first-release-connectors/acceptance.en.md) |
 | RM-SDD-003 · Ratis 控制面与全界面配置 | [中文规格](003-ratis-control/spec.md) / [English](003-ratis-control/spec.en.md) | [任务](003-ratis-control/tasks.md) / [Acceptance](003-ratis-control/acceptance.en.md) |
 | RM-SDD-004 · 同步任务管理、操作与路由 | [中文规格](004-task-operations-and-routing/spec.md) / [English](004-task-operations-and-routing/spec.en.md) | [任务](004-task-operations-and-routing/tasks.md) / [Acceptance](004-task-operations-and-routing/acceptance.en.md) |
+| RM-SDD-005 · 连接工作区与运维体验 | [中文规格](005-connection-workspace/spec.md) / [English](005-connection-workspace/spec.en.md) | [实施顺序](005-connection-workspace/plan.md) / [Acceptance](005-connection-workspace/acceptance.en.md) |
+| RM-SDD-006 · 连接器架构与控制台操作 | [中文规格](006-connector-architecture-and-console/spec.md) / [English](006-connector-architecture-and-console/spec.en.md) | [任务](006-connector-architecture-and-console/tasks.md) / [Acceptance](006-connector-architecture-and-console/acceptance.en.md) |
+| RM-SDD-007 · 数据工作台与消息源 | [中文规格](007-data-workspace-and-message-sources/spec.md) / [English](007-data-workspace-and-message-sources/spec.en.md) | [任务](007-data-workspace-and-message-sources/tasks.md) / [Acceptance](007-data-workspace-and-message-sources/acceptance.en.md) |
+| RM-SDD-008 · 连接、任务与只读 SQL 工作区 | [中文规格](008-connection-first-console/spec.md) / [English](008-connection-first-console/spec.en.md) | [验收](008-connection-first-console/acceptance.md) / [Acceptance](008-connection-first-console/acceptance.en.md) |
+| RM-SDD-009 · 原生 SQL 工作区 | [中文规格](009-native-sql-workspace/spec.md) / [English](009-native-sql-workspace/spec.en.md) | [验收](009-native-sql-workspace/acceptance.md) / [Acceptance](009-native-sql-workspace/acceptance.en.md) |
+| RM-SDD-010 · 按连接配置同步任务 | [中文规格](010-connection-guided-wizard/spec.md) / [English](010-connection-guided-wizard/spec.en.md) | [任务](010-connection-guided-wizard/tasks.md) / [Acceptance](010-connection-guided-wizard/acceptance.en.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

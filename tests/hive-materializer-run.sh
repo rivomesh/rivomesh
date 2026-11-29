@@ -22,7 +22,7 @@ compose=(docker compose -p "$project" -f "$test_dir/hive-compose.yml")
 marker_dir="$test_dir/../target/broker-tests/$project/native-$$"
 export RIVOMESH_HIVE_DIR="/project/target/broker-tests/$project/native-$$"
 export RIVOMESH_TEST_ARTIFACT
-RIVOMESH_TEST_ARTIFACT=$(python3 - "${RIVOMESH_TEST_ARTIFACT:-sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar}" <<'PY'
+RIVOMESH_TEST_ARTIFACT=$(python3 - "${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}" <<'PY'
 from pathlib import Path
 import sys
 

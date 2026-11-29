@@ -46,7 +46,7 @@ public final class KafkaFirstSendAcceptance {
     private static final String SELECTED_TOPIC="first.send.selected",PEER_TOPIC="first.send.peer";
     private static final String TASK_ROUTE="/api/tasks/"+TASK;
     private static final String MYSQL_DRIVER="com.mysql.cj.jdbc.Driver";
-    private static final String JOURNAL_SCHEMA="\"rivomesh_v3\".";
+    private static final String JOURNAL_SCHEMA="\"sync_log\".";
     private static final String CONTROL_PREFIX="`fixture_control`.`rmc_";
     private static final String MYSQL_OPTIONS="?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=5000&socketTimeout=10000";
     private static final long WAIT_SECONDS=75;
@@ -263,7 +263,7 @@ public final class KafkaFirstSendAcceptance {
         var settings=pipeline.existingJournalSettings();
         try(var c=JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
             var p=c.prepareStatement("SELECT payload,signature FROM "+JOURNAL_SCHEMA
-                    +"\"rm3_kafka_history_first_send\" WHERE pipeline_id=? AND subscription_id=?")){
+                    +"\"rm_kafka_history_first_send\" WHERE pipeline_id=? AND subscription_id=?")){
             p.setString(1,TASK);p.setString(2,id);
             try(var row=p.executeQuery()){
                 require(row.next(),"Missing per-target intent");

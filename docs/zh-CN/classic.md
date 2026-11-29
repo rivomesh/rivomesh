@@ -49,6 +49,50 @@ python3 tests/classic-shared-store-run.py \
 
 PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 也已通过同时投递 Classic 5.19.12 和 PostgreSQL 订阅的实库验证。两套夹具核对原 LSN 或 SCN、源端续传，以及 Broker 强杀后保留的 JMS ID 和消息字节。该档案使用单 Broker 和原 KahaDB 存储。共享 KahaDB 切换见上文。[实库验收](../verification/README.md#postgresql-and-oracle-to-native-activemq-classic)
 
+## 读取 Classic OpenWire 队列
+
+在 V1 任务中设置 `source.type: ACTIVEMQ_CLASSIC` 和 `databases: [classic]`。
+将 `source.classic.url` 设为 `activemq://host:61616`，
+`source.classic.adminUrl` 设为 `http://management-host:8161/api/jolokia/`，
+并在 `source.classic.brokerName` 和 `source.classic.queue` 填写预建的 Broker 和队列名称。
+`source.password` 使用受保护的变量引用。此源档案使用私网中的直连 OpenWire 和管理入口。
+授予 JMS 浏览、消费权限和 Jolokia 查询权限，范围限定到相应的 KahaDB Broker、队列和订阅。
+队列只开放给一个同步消费者，按权限禁止其他消费者接入。重启时保留原 Broker 和日志目录。
+[独占消费者](https://activemq.apache.org/components/classic/documentation/exclusive-consumer)
+
+在管理界面中为 ActiveMQ Classic 连接开启**源端**能力，保存 OpenWire 地址、源端账号、
+Jolokia 地址和 Broker 名称。测试源端连接后，在任务编辑器选择该连接，填写队列和可选的单条消息大小限制。
+导出的任务包含固定的连接修订和任务自己的队列设置。
+
+预先创建专用 KahaDB 队列，启用同步落盘并关闭消息过期和丢弃策略。
+启动任务前发送一条持久、永不过期的 `TextMessage`，设置
+`rivomesh_source_record='OWNER'`，内容为
+`RIVOMESH_CLASSIC_SOURCE_V1:<32 位小写十六进制字符>`，并一直保留该标记。
+由一个有序生产者将持久化 `BytesMessage` 发送到同一队列，优先级设为 4，TTL 设为 0。
+通过 JMS long 属性 `rivomesh_source_sequence` 从 1 开始逐条加 1。
+生产者重启后也须接续持久化的序号。`source.classic.maxMessageBytes` 默认和最大均为 1 MiB。
+[KahaDB 设置](https://activemq.apache.org/components/classic/documentation/kahadb)
+
+PostgreSQL 目标选择 `INCREMENTAL_ONLY`，并把 `classic` 映射到目标 schema。
+`messages` 表保留来源、队列、标记凭据、生产者序号、原生 JMS 消息 ID 和原始字节。
+RivoMesh 在同步日志持久化后提交 JMS 本地事务。重连时同一条末尾重投可以再次确认，目标不会重复写入。
+序号缺失、消息发生变化或队列标记被替换时任务暂停。恢复时找回原队列与序号，
+或创建新任务并按计划重新交付。使用同样文本重建队列仍会产生不同的原生标记 ID。
+[JMS 本地事务](https://activemq.apache.org/components/classic/documentation/how-do-transactions-work)
+
+使用打包候选版本和 PostgreSQL 运行原生验收。
+
+```bash
+python3 tests/classic-ingress-native.py \
+  --artifact /path/to/rivomesh.jar --pg-bin /path/to/postgresql/bin \
+  --java /path/to/temurin-21/bin/java --output /path/to/classic-source-report
+```
+
+用例覆盖 Classic 5.19.12 单 Broker、OpenWire 客户端 5.16.8 和 PostgreSQL 17.12。
+验收核对保存连接的源端登录、使用引用创建和导出任务、落库和原生确认、PostgreSQL 离线时先保存同步日志再确认、Broker 与控制器重启后补发，
+以及同名新队列使用原标记文本时仍被拒绝。源 TLS、多生产者、独立存储、共享存储主备切换
+和其他目标仍需单独验收。[原生源验收用例](../../tests/classic-ingress-native.py)
+
 ## FAQ
 
 **为什么另建回执队列？** 普通队列消费会删除事件，原生确认必须在业务ACK之后仍能用于重启和旧备份校验。

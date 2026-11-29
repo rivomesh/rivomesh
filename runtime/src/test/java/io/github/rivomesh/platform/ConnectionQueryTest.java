@@ -1,0 +1,254 @@
+package io.github.rivomesh.platform;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static io.github.rivomesh.platform.BoundedSelect.Type.INTEGER;
+import static io.github.rivomesh.platform.BoundedSelect.Type.TEXT;
+import static io.github.rivomesh.platform.ConnectionQuery.Action.CANCEL;
+import static io.github.rivomesh.platform.ConnectionQuery.Action.EXECUTE;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.AUDIT_UNAVAILABLE;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.CANCELLED;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.FAILED;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.FORBIDDEN;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.INVALID;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.PROFILE_REJECTED;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.SUCCEEDED;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.TIMEOUT;
+import static io.github.rivomesh.platform.ConnectionQuery.Stage.FINISHED;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ConnectionQueryTest {
+    private static final String READ = "SELECT id, message, private_note FROM reports.rows";
+    private static final ConnectionQuery.Scope SCOPE = new ConnectionQuery.Scope("viewer", PlatformConfig.Role.VIEWER,
+            "query-profile", "rev-1", "node-1", null);
+    private static final BoundedSelect.Table TABLE = new BoundedSelect.Table("reports", "rows");
+    private static final Map<String, BoundedSelect.Column> COLUMNS = Map.of(
+            "id", new BoundedSelect.Column(INTEGER, false),
+            "message", new BoundedSelect.Column(TEXT, false),
+            "private_note", new BoundedSelect.Column(TEXT, true));
+    private static final Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> TABLES = Map.of(TABLE, COLUMNS);
+
+    @Test void rejectsSqlOutsideTheGrammarAndObjectsOutsideTheAllowlistBeforeConnecting() {
+        var opened = new AtomicInteger();
+        var audited = new CopyOnWriteArrayList<ConnectionQuery.AuditEvent>();
+        try (var service = new ConnectionQuery((scope, action) -> true,
+                scope -> profile(() -> { opened.incrementAndGet(); throw new SQLException("unexpected connection"); }),
+                audited::add)) {
+            for (String sql : List.of(
+                    "UPDATE reports.rows SET id = 2",
+                    "CREATE TABLE reports.other (id int)",
+                    "SELECT * FROM reports.rows",
+                    "SELECT pg_sleep(1) FROM reports.rows",
+                    "SELECT nextval('other') FROM reports.rows",
+                    "SELECT id INTO reports.other FROM reports.rows",
+                    "SELECT id FROM reports.rows; SELECT id FROM reports.rows",
+                    "SELECT id FROM reports.rows -- ignored",
+                    "SELECT id FROM reports.rows FOR UPDATE",
+                    "LOCK TABLE reports.rows IN ACCESS EXCLUSIVE MODE",
+                    "SELECT id FROM reports.rows WHERE id = 1",
+                    "SELECT id FROM reports.rows WHERE id = ? OR id = ?",
+                    "SELECT id FROM reports.rows UNION SELECT id FROM reports.rows",
+                    "SELECT id FROM reports.rows ORDER BY id",
+                    "SELECT id FROM reports.rows LIMIT 10000",
+                    "WITH changed AS (DELETE FROM reports.rows RETURNING id) SELECT id FROM changed",
+                    "SELECT " + "id,".repeat(500) + "id FROM reports.rows",
+                    "SELECT id FROM reports.rows WHERE " + "id = ? AND ".repeat(100) + "id = ?")) {
+                assertCode(INVALID, () -> service.execute(SCOPE, UUID.randomUUID(), sql, List.of(), 1), sql);
+            }
+            assertCode(FORBIDDEN, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    "SELECT id FROM reports.other", List.of(), 1), "unknown table");
+            assertCode(FORBIDDEN, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    "SELECT unknown FROM reports.rows", List.of(), 1), "unknown column");
+            assertCode(FORBIDDEN, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    READ + " WHERE private_note = ?", List.of("confidential"), 1), "redacted predicate");
+            assertCode(INVALID, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    READ + " WHERE id = ?", List.of("1"), 1), "untyped number");
+            assertCode(INVALID, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    READ + " WHERE message = ?", List.of("a".repeat(129)), 1), "oversized text parameter");
+            assertCode(INVALID, () -> service.execute(SCOPE, UUID.randomUUID(),
+                    READ, List.of(), BoundedSelect.MAX_ROWS + 1), "oversized row limit");
+        }
+        assertEquals(0, opened.get());
+        assertFalse(audited.toString().contains("confidential"));
+        assertTrue(audited.stream().anyMatch(event -> event.stage() == FINISHED && event.code() == FORBIDDEN));
+    }
+
+    @Test void usesTypedBindingsAndMasksBeforeTheDatabaseReturnsResults() throws Exception {
+        var typed = BoundedSelect.parse(READ.toUpperCase(java.util.Locale.ROOT) + "\nWHERE ID = ? And MESSAGE = ?",
+                List.of(42, "O'Connor"), 5, TABLES);
+        assertEquals("SELECT q.\"id\"::pg_catalog.text, pg_catalog.left(q.\"message\", 129), NULL::pg_catalog.text"
+                + " FROM ONLY \"reports\".\"rows\" q WHERE q.\"id\" OPERATOR(pg_catalog.=) ?::pg_catalog.int4"
+                + " AND q.\"message\" COLLATE pg_catalog.\"C\" OPERATOR(pg_catalog.=) ?::pg_catalog.text LIMIT ?", typed.sql());
+        assertFalse(typed.sql().contains("O'Connor"));
+        assertFalse(typed.sql().contains("private_note"));
+        List<List<Object>> methods = new CopyOnWriteArrayList<>();
+        var statement = (PreparedStatement) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {PreparedStatement.class}, (proxy, method, arguments) -> {
+                    methods.add(List.of(method.getName(), arguments[0], arguments[1]));
+                    return null;
+                });
+        typed.bind(statement);
+        assertEquals(List.of(List.of("setInt", 1, 42), List.of("setString", 2, "O'Connor"), List.of("setInt", 3, 6)), methods);
+    }
+
+    @Test void queryPermissionAndAuditAreRequiredBeforeProfileResolution() {
+        var profileLookups = new AtomicInteger();
+        ConnectionQuery.Profiles resolver = ignored -> { profileLookups.incrementAndGet(); return null; };
+        try (var denied = new ConnectionQuery((scope, action) -> action == CANCEL, resolver, event -> {})) {
+            assertCode(FORBIDDEN, () -> denied.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 2), "query permission");
+        }
+        try (var noAudit = new ConnectionQuery((scope, action) -> true, resolver, event -> {
+            throw new IllegalStateException("audit unavailable with sensitive details");
+        })) {
+            assertCode(AUDIT_UNAVAILABLE, () -> noAudit.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 2), "audit");
+        }
+        assertEquals(0, profileLookups.get());
+    }
+
+    @Test void jdbcFailuresReturnAndAuditOnlySafeCodes() {
+        var audited = new CopyOnWriteArrayList<ConnectionQuery.AuditEvent>();
+        try (var service = new ConnectionQuery((scope, action) -> true,
+                scope -> profile(() -> { throw new SQLException("private-host private-query-value"); }), audited::add)) {
+            assertCode(FAILED, () -> service.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 2), "JDBC error");
+        }
+        assertEquals(FAILED, audited.getLast().code());
+        assertFalse(audited.toString().contains("private-host"));
+        assertFalse(audited.toString().contains("private-query-value"));
+    }
+
+    @Test void cancellationUsesTheExactAuthorizedScopeAndCancelsAndAbortsJdbc() throws Exception {
+        var running = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var aborted = new CountDownLatch(1);
+        PreparedStatement statement = (PreparedStatement) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {PreparedStatement.class}, (proxy, method, arguments) -> switch (method.getName()) {
+                    case "execute" -> {
+                        running.countDown();
+                        if (!cancelled.await(4, TimeUnit.SECONDS)) throw new SQLException("test cancellation deadline");
+                        yield false;
+                    }
+                    case "cancel" -> { cancelled.countDown(); yield null; }
+                    case "setQueryTimeout", "close" -> null;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        Connection connection = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, arguments) -> switch (method.getName()) {
+                    case "prepareStatement" -> statement;
+                    case "abort" -> { aborted.countDown(); yield null; }
+                    case "setNetworkTimeout", "setAutoCommit", "close" -> null;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        var audited = new CopyOnWriteArrayList<ConnectionQuery.AuditEvent>();
+        try (var service = new ConnectionQuery((scope, action) -> action == EXECUTE || !scope.actor().equals("denied"),
+                scope -> profile(() -> connection), audited::add)) {
+            UUID queryId = UUID.randomUUID();
+            var requester = CompletableFuture.runAsync(() ->
+                    assertCode(CANCELLED, () -> service.execute(SCOPE, queryId, READ, List.of(), 2), "cancelled"));
+            assertTrue(running.await(2, TimeUnit.SECONDS));
+            assertCode(FORBIDDEN, () -> service.cancel(new ConnectionQuery.Scope("denied", SCOPE.actorRole(), SCOPE.connectionId(),
+                    SCOPE.revision(), SCOPE.executor(), null), queryId), "cancel permission");
+            assertFalse(service.cancel(new ConnectionQuery.Scope("other", SCOPE.actorRole(), SCOPE.connectionId(),
+                    SCOPE.revision(), SCOPE.executor(), null), queryId));
+            assertFalse(service.cancel(new ConnectionQuery.Scope(SCOPE.actor(), SCOPE.actorRole(), SCOPE.connectionId(),
+                    "other-revision", SCOPE.executor(), null), queryId));
+            assertFalse(service.cancel(new ConnectionQuery.Scope(SCOPE.actor(), PlatformConfig.Role.OPERATOR,
+                    SCOPE.connectionId(), SCOPE.revision(), SCOPE.executor(), null), queryId));
+            assertTrue(service.cancel(SCOPE, queryId));
+            assertTrue(cancelled.await(2, TimeUnit.SECONDS));
+            assertTrue(aborted.await(2, TimeUnit.SECONDS));
+            requester.get(2, TimeUnit.SECONDS);
+        }
+        assertEquals(2, audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED).count());
+        assertTrue(audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED)
+                .allMatch(event -> event.scope().actorRole() == PlatformConfig.Role.VIEWER));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RIVOMESH_CW10_NATIVE_PORT", matches = "[0-9]+")
+    void readsThroughTheVerifiedPostgresLoginAndRejectsUnsupportedDatabaseProfiles() {
+        var audited = new CopyOnWriteArrayList<ConnectionQuery.AuditEvent>();
+        var tables = Map.of(TABLE, COLUMNS,
+                new BoundedSelect.Table("reports", "view_rows"), COLUMNS,
+                new BoundedSelect.Table("reports", "indexed_rows"), COLUMNS,
+                new BoundedSelect.Table("reports", "rls_rows"), COLUMNS,
+                new BoundedSelect.Table("reports", "wrong_type"), COLUMNS,
+                new BoundedSelect.Table("reports", "write_rows"), COLUMNS);
+        var database = nativeProfile("cw10_reader", tables);
+        try (var service = new ConnectionQuery((scope, action) -> true, scope -> database, audited::add)) {
+            UUID queryId = UUID.randomUUID();
+            var row = service.execute(SCOPE, queryId, READ + " WHERE message = ?", List.of("O'Connor"), 1);
+            assertEquals(queryId, row.queryId());
+            assertEquals(SCOPE.revision(), row.revision());
+            assertEquals(SCOPE.executor(), row.executor());
+            assertEquals(List.of(new ConnectionQuery.OutputColumn("id", false),
+                    new ConnectionQuery.OutputColumn("message", false), new ConnectionQuery.OutputColumn("private_note", true)),
+                    row.columns());
+            assertEquals(List.of(Arrays.asList("2", "O'Connor", null)), row.rows());
+            assertFalse(row.truncated());
+            var longRow = service.execute(SCOPE, UUID.randomUUID(), READ + " WHERE id = ?", List.of(1), 1);
+            assertEquals(List.of(Arrays.asList("1", "🧭".repeat(128), null)), longRow.rows());
+            assertTrue(longRow.truncated());
+            var bounded = service.execute(SCOPE, UUID.randomUUID(), "SELECT id FROM reports.rows", List.of(), 1);
+            assertEquals(1, bounded.rows().size());
+            assertTrue(bounded.truncated());
+            for (String table : List.of("view_rows", "indexed_rows", "rls_rows", "wrong_type", "write_rows")) {
+                assertCode(PROFILE_REJECTED, () -> service.execute(SCOPE, UUID.randomUUID(),
+                        "SELECT id FROM reports." + table, List.of(), 1), table);
+            }
+        }
+        var unauthorizedRole = nativeProfile("cw10_member", tables);
+        try (var service = new ConnectionQuery((scope, action) -> true, scope -> unauthorizedRole, audited::add)) {
+            assertCode(PROFILE_REJECTED, () -> service.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 1), "role membership");
+        }
+        assertEquals(3, audited.stream().filter(event -> event.stage() == FINISHED && event.code() == SUCCEEDED).count());
+        assertFalse(audited.toString().contains("O'Connor"));
+        assertFalse(audited.toString().contains("private_note"));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RIVOMESH_CW10_NATIVE_PORT", matches = "[0-9]+")
+    void refusesToWaitForAConflictingTableLock() throws SQLException {
+        var reader = nativeProfile("cw10_reader", TABLES);
+        try (var owner = nativeProfile("cw10_admin", TABLES).open();
+             var service = new ConnectionQuery((scope, action) -> true, scope -> reader, event -> {})) {
+            owner.setAutoCommit(false);
+            try (var statement = owner.createStatement()) {
+                statement.execute("LOCK TABLE reports.rows IN ACCESS EXCLUSIVE MODE");
+            }
+            assertCode(TIMEOUT, () -> service.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 1), "table lock");
+            owner.rollback();
+            assertEquals(1, service.execute(SCOPE, UUID.randomUUID(), READ, List.of(), 1).rows().size());
+        }
+    }
+
+    private static PostgresQueryProfile profile(PostgresQueryProfile.Connector connector) {
+        return new PostgresQueryProfile("report_db", "cw10_reader", TABLES, connector);
+    }
+
+    private static PostgresQueryProfile nativeProfile(String login,
+                                                      Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables) {
+        return PostgresQueryProfile.tls("localhost", Integer.parseInt(System.getenv("RIVOMESH_CW10_NATIVE_PORT")),
+                "report_db", login, "cw10-local-fixture", System.getenv("RIVOMESH_CW10_NATIVE_ROOT_CERT"), tables);
+    }
+
+    private static void assertCode(ConnectionQuery.Code code, Runnable operation, String description) {
+        var failure = assertThrows(ConnectionQuery.Failure.class, operation::run, description);
+        assertEquals(code, failure.code(), description);
+        assertNull(failure.getCause(), description);
+    }
+}

@@ -199,7 +199,7 @@ def profile(options, mode, record):
                 expected=202)
 
     def snapshot():
-        return sql('sync_test', 'SELECT snapshot_id FROM sync_meta.rm3_sink_table')
+        return sql('sync_test', 'SELECT snapshot_id FROM sync_meta.rm_sink_table')
 
     def node_ready():
         node = json.loads(command(*cluster, 'get', 'node', worker, '-o', 'json'))
@@ -485,7 +485,7 @@ def external_fence(options, record):
         return backend.removeprefix('docker://'),digest
 
     def owner():
-        row=sql('journal_store',"SELECT owner||'|'||epoch FROM fence_journal.rm3_job WHERE pipeline_id='external-fence'")
+        row=sql('journal_store',"SELECT owner||'|'||epoch FROM fence_journal.rm_job WHERE pipeline_id='external-fence'")
         node,epoch=row.split('|')
         return node,int(epoch)
 
@@ -513,7 +513,7 @@ def external_fence(options, record):
         wait(lambda:contents()=='1:snapshot','first worker snapshot')
         prior=owner()
         assert prior[0].startswith('worker-a-')
-        snapshot=sql('sync_test','SELECT snapshot_id FROM fence_meta.rm3_sink_table')
+        snapshot=sql('sync_test','SELECT snapshot_id FROM fence_meta.rm_sink_table')
         _,standby_artifact=launch('worker-b',worker)
         assert standby_artifact==digest and owner()==prior
         observed('Workers on distinct nodes share one external journal and one owner epoch')
@@ -524,8 +524,8 @@ def external_fence(options, record):
                       'standby takes next epoch from the external journal',timeout=60)
         sql('postgres',"UPDATE sales.items SET label='takeover' WHERE id=1; INSERT INTO sales.items VALUES(2,'peer')")
         wait(lambda:contents()=='1:takeover,2:peer','replacement worker delivers through original PostgreSQL slot')
-        assert snapshot==sql('sync_test','SELECT snapshot_id FROM fence_meta.rm3_sink_table')
-        assert sql('sync_test','SELECT epoch FROM fence_meta.rm3_sink_job')==str(takeover[1])
+        assert snapshot==sql('sync_test','SELECT snapshot_id FROM fence_meta.rm_sink_table')
+        assert sql('sync_test','SELECT epoch FROM fence_meta.rm_sink_job')==str(takeover[1])
         observed('An OS-frozen Worker loses its lease and the other node delivers under a newer target epoch')
 
         command('docker','exec',control,'docker','unpause',old)
@@ -533,8 +533,8 @@ def external_fence(options, record):
         wait(lambda:'PIPELINE_RETRY Fenced' in kube('logs','worker-a'),'stale Worker observes the fence')
         sql('postgres',"UPDATE sales.items SET label='fenced' WHERE id=1; DELETE FROM sales.items WHERE id=2")
         wait(lambda:contents()=='1:fenced','new owner continues after the stale Worker returns')
-        assert owner()==takeover and snapshot==sql('sync_test','SELECT snapshot_id FROM fence_meta.rm3_sink_table')
-        assert sql('sync_test','SELECT epoch FROM fence_meta.rm3_sink_job')==str(takeover[1])
+        assert owner()==takeover and snapshot==sql('sync_test','SELECT snapshot_id FROM fence_meta.rm_sink_table')
+        assert sql('sync_test','SELECT epoch FROM fence_meta.rm_sink_job')==str(takeover[1])
         observed('The stale process resumes but cannot regain ownership or change the newer target epoch')
         record.update(status='PASS',nodes=[control,worker],initialEpoch=prior[1],takeoverEpoch=takeover[1])
     except Exception as error:

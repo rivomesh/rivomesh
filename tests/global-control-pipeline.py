@@ -307,6 +307,7 @@ manifest = {'artifactSha256': digest, 'status': 'RUNNING', 'checks': checks,
                            'Automatic owner relocation, live Kubernetes/CSI, source promotion and full connector matrix')}
 if mysql_driver:
     manifest['externalMysqlDriverSha256'] = mysql_driver_digest
+
 def passed(name):
     checks.append(name)
     print('PASS ' + name, flush=True)
@@ -588,7 +589,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                          "LOCK TABLE rm_pg_sales.items IN SHARE MODE; SELECT pg_sleep(120); COMMIT"]
         blocked = " FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'LOCK TABLE %SHARE ROW EXCLUSIVE MODE%' "
         marker = home / 'kill-after-recovery-commit'
-        metadata = 'rm_pg_meta.rm3_sink_compensation'
+        metadata = 'rm_pg_meta.rm_sink_compensation'
 
         def receipt(request):
             return sql('postgres', f"SELECT payload_hash FROM {metadata} WHERE operation_id='{request}'")
@@ -874,7 +875,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             assert parsed(sample['sourceCommittedAt'])==source
             elapsed=(parsed(sample['targetCommitObservedAt'])-source)//timedelta(milliseconds=1)
             assert int(sample['millis'])==elapsed>=0
-            assert sql(product,f'SELECT stream_seq FROM rm_{target}_meta.rm3_sink_job')==sample['sequence']
+            assert sql(product,f'SELECT stream_seq FROM rm_{target}_meta.rm_sink_job')==sample['sequence']
         manifest['deliveryTimingSamples']=expected
         passed('Both SQL destinations match the CRC32-verified native GTID timestamp and independently confirm the committed sequence')
 
@@ -1187,21 +1188,21 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
     def run_mysql_async_failover():
         def snapshots():
             return {
-                'journal': sql('postgres', "SELECT table_id,snapshot_id,row_count,run_state FROM ha_journal.rm3_snapshot "
+                'journal': sql('postgres', "SELECT table_id,snapshot_id,row_count,run_state FROM ha_journal.rm_snapshot "
                                            "WHERE pipeline_id='global_cdc' AND snapshot_scope='source' ORDER BY table_id"),
-                'pg': sql('postgres', "SELECT table_id,snapshot_id,row_count,snapshot_state FROM rm_pg_meta.rm3_sink_table "
+                'pg': sql('postgres', "SELECT table_id,snapshot_id,row_count,snapshot_state FROM rm_pg_meta.rm_sink_table "
                                       "WHERE pipeline_id='global_cdc' ORDER BY table_id"),
-                'my': sql('mysql-target', "SELECT table_id,snapshot_id,row_count,snapshot_state FROM rm_my_meta.rm3_sink_table "
+                'my': sql('mysql-target', "SELECT table_id,snapshot_id,row_count,snapshot_state FROM rm_my_meta.rm_sink_table "
                                           "WHERE pipeline_id='global_cdc' ORDER BY table_id"),
             }
 
         def cut(server_uuid):
-            generation, epoch, sequence = sql('postgres', "SELECT generation,epoch,next_seq-1 FROM ha_journal.rm3_job "
+            generation, epoch, sequence = sql('postgres', "SELECT generation,epoch,next_seq-1 FROM ha_journal.rm_job "
                                                          "WHERE pipeline_id='global_cdc'").split('|')
             receipts = {}
             for target, service in (('pg','postgres'),('my','mysql-target')):
                 target_generation, cursor, transaction = sql(service, f"SELECT generation,stream_seq,transaction_id "
-                    f"FROM rm_{target}_meta.rm3_sink_job WHERE pipeline_id='global_cdc' AND subscription_id='{target}'").split('|')
+                    f"FROM rm_{target}_meta.rm_sink_job WHERE pipeline_id='global_cdc' AND subscription_id='{target}'").split('|')
                 if target_generation != generation or cursor != sequence:
                     return None
                 receipts[target] = {'sequence':int(cursor),'transactionId':transaction}
@@ -1359,7 +1360,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             address(node)
 
         def snapshot_set():
-            return tuple(sql(product, f'SELECT table_id,snapshot_id FROM rm_{suffix}_meta.rm3_sink_table ORDER BY table_id')
+            return tuple(sql(product, f'SELECT table_id,snapshot_id FROM rm_{suffix}_meta.rm_sink_table ORDER BY table_id')
                          for product, suffix in (('postgres', 'pg'), ('mysql-target', 'my')))
 
         before = snapshot_set()
@@ -1409,11 +1410,11 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
         metadata=('rm_pg_meta','rm_pg_copy_meta')
 
         def snapshots():
-            return [sql('postgres',f'SELECT table_id,snapshot_id,next_part,row_count FROM {schema}.rm3_sink_table ORDER BY table_id')
+            return [sql('postgres',f'SELECT table_id,snapshot_id,next_part,row_count FROM {schema}.rm_sink_table ORDER BY table_id')
                     for schema in metadata]
 
         def positions():
-            return [sql('postgres',f'SELECT stream_seq,transaction_id,transaction_hash FROM {schema}.rm3_sink_job')
+            return [sql('postgres',f'SELECT stream_seq,transaction_id,transaction_hash FROM {schema}.rm_sink_job')
                     for schema in metadata]
 
         def count_new_columns():
@@ -1421,7 +1422,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                        "WHERE table_schema IN ('rm_pg_sales','rm_pg_copy_sales') AND table_name='items' AND column_name='risk_score'")
 
         def drained():
-            pending=sql('postgres',f'SELECT next_seq-1 FROM {journal}.rm3_job')
+            pending=sql('postgres',f'SELECT next_seq-1 FROM {journal}.rm_job')
             return int(pending)>0 and all(row.split('|')[0]==pending for row in positions())
 
         wait(lambda: all(sql('postgres',f'SELECT count(*) FROM {schema}.items')=='2' for schema in schemas),
@@ -1481,7 +1482,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
         assert receipt['approvedSha256']==plan['sha256'] and receipt['plan']==plan['plan']
         assert paused['status']['capture_gtid']==sql('mysql','SELECT @@global.gtid_executed')
         http('node-a',apply,approval,request=request,expected=202)
-        assert sql('postgres',f'SELECT count(*) FROM {journal}.rm3_approved_mysql_ddl')=='1'
+        assert sql('postgres',f'SELECT count(*) FROM {journal}.rm_approved_mysql_ddl')=='1'
         passed('An offline Agent recovers the approved request from the other Controller, commits both schemas atomically and replays one receipt')
 
         action('RESUME',node='node-a',errorCount=receipt['resumeGeneration'])
@@ -1756,8 +1757,8 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
 
     def retain_and_recover_handoff_capture():
         checkpoint=task()['status']['capture_gtid']
-        identity_sql='SELECT generation,fingerprint FROM transfer_journal.rm3_job'
-        snapshot_sql=('SELECT snapshot_scope,table_id,snapshot_id FROM transfer_journal.rm3_snapshot '
+        identity_sql='SELECT generation,fingerprint FROM transfer_journal.rm_job'
+        snapshot_sql=('SELECT snapshot_scope,table_id,snapshot_id FROM transfer_journal.rm_snapshot '
                       'ORDER BY snapshot_scope,table_id')
         original_identity=sql('postgres',identity_sql)
         snapshots=sql('postgres',snapshot_sql)
@@ -2498,9 +2499,9 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             if args.handoff_probe:
                 def data_cut():
                     return [sql('store' if args.handoff_managed_writer else 'postgres',
-                                'SELECT epoch,next_seq,normalized_seq,captured FROM transfer_journal.rm3_job'),
-                            sql('postgres','SELECT epoch,stream_seq,transaction_hash FROM rm_pg_meta.rm3_sink_job'),
-                            sql('mysql-target','SELECT epoch,stream_seq,transaction_hash FROM rm_my_meta.rm3_sink_job')]
+                                'SELECT epoch,next_seq,normalized_seq,captured FROM transfer_journal.rm_job'),
+                            sql('postgres','SELECT epoch,stream_seq,transaction_hash FROM rm_pg_meta.rm_sink_job'),
+                            sql('mysql-target','SELECT epoch,stream_seq,transaction_hash FROM rm_my_meta.rm_sink_job')]
                 original_cut=data_cut()
                 probe_endpoint=endpoint+'/probe'
                 def current_probe(plan):
@@ -2566,7 +2567,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                     attempt=compose('exec','-T',candidate,'java',*launch,'transfer-writer','/fixture/disguised-writer.json',
                                     assignment,enrolled['generation'],str(managed['epoch']),check=False)
                     assert attempt.returncode and 'WRITER_ASSIGNMENT_MANAGED_REQUIRED' in attempt.stderr+attempt.stdout
-                    assert sql('store','SELECT format_version FROM transfer_journal.rm3_job')=='11' and data_cut()==original_cut
+                    assert sql('store','SELECT format_version FROM transfer_journal.rm_job')=='11' and data_cut()==original_cut
                     passed('Managed wire placement rejects a disguised standalone transfer after native source and SQL cut verification')
                 assert len(cut['journalGenerationSha256'])==len(cut['nativeEvidenceSha256'])==64
                 assert good['blockers']==['ORIGINAL_RECOVERY_EVIDENCE_UNVERIFIED'] and not good['executionAuthorized']
@@ -2686,8 +2687,8 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                             assert replay['executionAuthorized'] is False and task()['ownerNodeId']==candidate
                             actual=data_cut()
                             assert actual[0].split('|',1)[1]==original_cut[0].split('|',1)[1] and actual[1:]==original_cut[1:]
-                            assert sql('store','SELECT COUNT(*) FROM transfer_journal.rm3_writer_assignment_history')=='2'
-                            assert sql('store','SELECT assignment_id FROM transfer_journal.rm3_writer_assignment')!=assignment
+                            assert sql('store','SELECT COUNT(*) FROM transfer_journal.rm_writer_assignment_history')=='2'
+                            assert sql('store','SELECT assignment_id FROM transfer_journal.rm_writer_assignment')!=assignment
                             assert rows_match()
                             candidate_state=json.loads((home/candidate/'controller'/'controller.json').read_text())
                             local=candidate_state['tasks']['global_cdc']
@@ -2752,14 +2753,14 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                                             'expectedEvidenceSha256':good['preparationEvidenceSha256']}
                             if args.handoff_managed_writer:
                                 assert assignment not in json.dumps(task())
-                                seen=int(sql('store','SELECT activated_epoch FROM transfer_journal.rm3_writer_assignment_history'))
+                                seen=int(sql('store','SELECT activated_epoch FROM transfer_journal.rm_writer_assignment_history'))
                                 wrong_epoch=managed['epoch']+1
-                                sql('store',f'UPDATE transfer_journal.rm3_writer_assignment_history SET activated_epoch={wrong_epoch}')
+                                sql('store',f'UPDATE transfer_journal.rm_writer_assignment_history SET activated_epoch={wrong_epoch}')
                                 try:
                                     refused=http('node-b',preparation,prepared_input,expected=409)
                                     assert refused['code']=='HANDOFF_MANAGED_CONTROL_CUT_CHANGED'
                                 finally:
-                                    sql('store',f'UPDATE transfer_journal.rm3_writer_assignment_history SET activated_epoch={seen}')
+                                    sql('store',f'UPDATE transfer_journal.rm_writer_assignment_history SET activated_epoch={seen}')
                                 http('node-a',preparation,expected=404)
                                 refreshed=http('node-b',probe_endpoint,{'expectedAssessment':good['id']})
                                 prepared_input['expectedEvidenceSha256']=refreshed['preparationEvidenceSha256']
@@ -3051,7 +3052,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             passed('Both management entries expose value-free TARGET_APPLY diagnostics; Worker restart retains the same error generation and failed sequence while healthy delivery continues')
         if args.managed_failure_review:
             review_revision = task('node-b')['revision']
-            checkpoint_epoch_before = sql('postgres', 'SELECT epoch FROM rm_pg_meta.rm3_sink_job') if args.checkpoint_inspection else None
+            checkpoint_epoch_before = sql('postgres', 'SELECT epoch FROM rm_pg_meta.rm_sink_job') if args.checkpoint_inspection else None
             review_request, accepted = action('FAILURE_REVIEW', node='node-b', errorCount=failed['errorGeneration'], subscriptionId='pg')
             review_operation = operation(review_request)
             evidence_id = review_operation['failureEvidenceId']
@@ -3059,7 +3060,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             evidence_hash = review_operation['result']['hash']
             if args.checkpoint_inspection:
                 observation = review_operation['result']['checkpointObservation']
-                assert sql('postgres', 'SELECT epoch FROM rm_pg_meta.rm3_sink_job') == checkpoint_epoch_before
+                assert sql('postgres', 'SELECT epoch FROM rm_pg_meta.rm_sink_job') == checkpoint_epoch_before
                 assert observation['evidenceId'] == evidence_id and observation['evidenceHash'] == evidence_hash
                 assert observation['verdict'] == 'CHECKPOINT_NOT_ADVANCED' and observation['subscriptionId'] == 'pg'
                 assert observation['sequence'] == failed['acknowledged'] + 1 and observation['acknowledged'] == failed['acknowledged']
@@ -3235,7 +3236,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                 assert task()['desired'] == 'PAUSED' and task()['status']['gapCount'] == index
                 assert sql('postgres', 'SELECT note FROM rm_pg_sales.items WHERE id=1') == baseline_note
                 assert sql('postgres', 'SELECT amount FROM rm_pg_billing.ledger WHERE id=1') == baseline_amount
-                assert sql('postgres', 'SELECT skip_operation FROM rm_pg_meta.rm3_sink_job') == skipped
+                assert sql('postgres', 'SELECT skip_operation FROM rm_pg_meta.rm_sink_job') == skipped
                 page = http('node-a', route + '/gaps', {'subscriptionId': 'pg', 'after': '0', 'limit': 20})
                 assert len(page['items']) == index and page['items'][-1]['sequence'] == str(observation['sequence'])
                 for role in ('RM_GC_OPERATOR', 'RM_GC_VIEWER'):
@@ -3249,7 +3250,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                 action('RESUME', errorCount=task()['status']['error_count'])
                 sql('mysql', 'START TRANSACTION; UPDATE sales.items SET note=' + quote(baseline_note) + ' WHERE id=1; UPDATE billing.ledger SET amount=' + baseline_amount + ' WHERE id=1; COMMIT')
                 wait(rows_match, 'next original APPLY after explicit resume')
-                assert sql('postgres', "SELECT COALESCE(skip_operation,'') FROM rm_pg_meta.rm3_sink_job") == ''
+                assert sql('postgres', "SELECT COALESCE(skip_operation,'') FROM rm_pg_meta.rm_sink_job") == ''
                 assert task()['status']['hasGaps'] and task()['status']['gapCount'] == index
             sql('postgres', 'ALTER TABLE rm_pg_sales.items DROP CONSTRAINT managed_skip_block')
             passed('Normal APPLY clears only current native skip markers;both durable gaps remain visible after data converges again')

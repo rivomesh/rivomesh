@@ -1,0 +1,58 @@
+package io.github.rivomesh.cdc;
+
+import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.ConversionPlan;
+
+import java.util.List;
+
+final class TargetConversion {
+    private TargetConversion() {}
+
+    static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
+                               TableRouting routing, TableSchema schema, TableRouting.Destination destination) {
+        var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
+                Codec.sha256(Codec.encode(schema)));
+        var target = new ConversionPlan.Destination(targetId, product.name(), destination.namespace(), destination.table());
+        var columns = schema.columns.stream().map(column -> column(product, column)).toList();
+        return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
+                uniquePolicy.name(), partition(routing, schema), columns);
+    }
+
+    private static ConversionPlan.Partition partition(TableRouting routing, TableSchema schema) {
+        var shards = routing.shards(schema);
+        if (shards != null) {
+            var leaves = shards.partitions().stream()
+                    .map(value -> new ConversionPlan.Route(value.namespace(), value.table())).toList();
+            return new ConversionPlan.Partition(shards.key(), leaves, leaves.size(), null);
+        }
+        var bucket = routing.bucket(schema);
+        return bucket == null ? null : new ConversionPlan.Partition(bucket.key(), List.of(), bucket.count(), bucket.bucket());
+    }
+
+    static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column) {
+        String name = column.name;
+        try {
+            if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
+            return new ConversionPlan.Column(column.name, name, type(product, column), column.nullable, null);
+        } catch (IllegalArgumentException blocked) {
+            return new ConversionPlan.Column(column.name, name, null, column.nullable, reason(blocked));
+        }
+    }
+
+    private static String type(TargetProduct product, TableSchema.Column column) {
+        if (product.messaging()) return "CELL";
+        return switch (product) {
+            case CLICKHOUSE -> ClickHouseRowBinary.type(column);
+            case DORIS -> DorisRows.type(column);
+            case HIVE -> HiveRows.type(column);
+            case GBASE_8A -> Gbase8aMaterializer.type(column);
+            case GAUSSDB -> throw new IllegalArgumentException(GaussTargetProfile.DISTRIBUTED_WRITE_UNQUALIFIED);
+            default -> JdbcSink.columnType(product, column);
+        };
+    }
+
+    static String reason(IllegalArgumentException failure) {
+        String message = failure.getMessage();
+        return message != null && message.matches("[A-Z][A-Z0-9_]{1,120}") ? message : "PROJECTION_TYPE_UNAVAILABLE";
+    }
+}

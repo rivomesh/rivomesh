@@ -141,7 +141,7 @@ def main():
 
         def preview(expected_status, target='pg'):
             before = postgres("SELECT to_regnamespace('adoption_meta')::text; "
-                              "SELECT to_regclass('review._rivomesh_owner_v3')::text; "
+                              "SELECT to_regclass('review._rivomesh_owner')::text; "
                               "SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM review.items i")
             answer = compose('run', '--rm', '-T', 'runner', 'preview-adoption', '/fixture/task.yml', target)
             assert 'sensitive-row-value' not in answer.stdout
@@ -149,7 +149,7 @@ def main():
             assert result['status'] == expected_status and result['targetId'] == target
             assert not (directory / 'journal').exists()
             assert before == postgres("SELECT to_regnamespace('adoption_meta')::text; "
-                                      "SELECT to_regclass('review._rivomesh_owner_v3')::text; "
+                                      "SELECT to_regclass('review._rivomesh_owner')::text; "
                                       "SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM review.items i")
             return {table['table']: table for table in result['tables']}
 
@@ -231,7 +231,7 @@ def main():
             def unchanged_target():
                 assert postgres("SELECT to_regnamespace('planned_sink') IS NULL AND "
                                 "to_regnamespace('planned_journal') IS NULL AND "
-                                "to_regclass('review._rivomesh_owner_v3') IS NULL") == 't'
+                                "to_regclass('review._rivomesh_owner') IS NULL") == 't'
                 assert postgres(target_contents) == original_contents
                 assert not (directory / 'journal').exists()
 
@@ -276,10 +276,10 @@ def main():
             unchanged_target()
             passed('A changed row, target width, or target column default fails adoption admission')
 
-            postgres("CREATE TABLE review._rivomesh_owner_v3(table_name TEXT PRIMARY KEY); "
-                     "INSERT INTO review._rivomesh_owner_v3 VALUES ('items')")
+            postgres("CREATE TABLE review._rivomesh_owner(table_name TEXT PRIMARY KEY); "
+                     "INSERT INTO review._rivomesh_owner VALUES ('items')")
             refused('ADOPTION_TARGET_ALREADY_OWNED')
-            postgres("DROP TABLE review._rivomesh_owner_v3; CREATE SCHEMA planned_journal")
+            postgres("DROP TABLE review._rivomesh_owner; CREATE SCHEMA planned_journal")
             refused('ADOPTION_PLAN_METADATA_PRESENT')
             postgres("DROP SCHEMA planned_journal")
             unchanged_target()
@@ -337,7 +337,7 @@ def main():
             first = json.loads(compose('run', '--rm', '-T', 'runner', *confirmed_args).stdout)
             second = json.loads(compose('run', '--rm', '-T', 'runner', *confirmed_args).stdout)
             assert first['acknowledged'] and not first['replayed'] and second['acknowledged'] and second['replayed']
-            assert first['receipt'] == second['receipt'] and postgres('SELECT count(*) FROM ack_sink.rm3_sink_adoption') == '1'
+            assert first['receipt'] == second['receipt'] and postgres('SELECT count(*) FROM ack_sink.rm_sink_adoption') == '1'
             passed('A known successful first commit and exact replay return the same single receipt and identify the replay')
 
             with (ThreadPoolExecutor(max_workers=1) as background,
@@ -356,7 +356,7 @@ def main():
                     wait_for(lambda: exchange_sql(holder, """
                         SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
                          WHERE l.relation='pg_catalog.pg_class'::regclass AND l.mode='RowExclusiveLock'
-                           AND NOT l.granted AND a.query LIKE 'CREATE TABLE "planned_sink"."rm3_sink_adoption"%');
+                           AND NOT l.granted AND a.query LIKE 'CREATE TABLE "planned_sink"."rm_sink_adoption"%');
                         """) == 't', 'observing receipt-table DDL after namespace creation')
                     assert exchange_sql(killer, f"KILL CONNECTION {session}; SELECT 'KILLED';") == 'KILLED'
                 finally:
@@ -384,9 +384,9 @@ def main():
                 postgres('SELECT pg_reload_conf()')
             wait_for(lambda: postgres('SHOW synchronous_standby_names') == '', 'releasing the fixture commit stall')
             assert postgres(target_contents) == original_contents
-            assert postgres("SELECT run_state,epoch,next_seq,normalized_seq FROM planned_journal.rm3_job") == 'PAUSED|0|1|0'
-            assert postgres("SELECT snapshot_state,next_part,row_count FROM planned_sink.rm3_sink_table") == 'COMPLETE|0|2'
-            assert postgres("SELECT count(*) FROM planned_sink.rm3_sink_adoption") == '1'
+            assert postgres("SELECT run_state,epoch,next_seq,normalized_seq FROM planned_journal.rm_job") == 'PAUSED|0|1|0'
+            assert postgres("SELECT snapshot_state,next_part,row_count FROM planned_sink.rm_sink_table") == 'COMPLETE|0|2'
+            assert postgres("SELECT count(*) FROM planned_sink.rm_sink_adoption") == '1'
             compose('stop', 'source')
             compose('restart', 'target')
             compose('up', '-d', '--wait', '--wait-timeout', '140', 'target')
@@ -399,9 +399,9 @@ def main():
             refused(denied, 'ADOPTION_APPROVAL_CONFLICT')
             passed('Lost commit acknowledgement resolves to one exact durable receipt after PostgreSQL restart with MySQL offline')
 
-            postgres('UPDATE planned_sink.rm3_sink_table SET row_count=3')
+            postgres('UPDATE planned_sink.rm_sink_table SET row_count=3')
             refused(adopt(check=False), 'ADOPTION_BOOTSTRAP_CHECKPOINT_CHANGED')
-            postgres('UPDATE planned_sink.rm3_sink_table SET row_count=2')
+            postgres('UPDATE planned_sink.rm_sink_table SET row_count=2')
             postgres("UPDATE review.items SET name='different' WHERE id=2")
             refused(adopt(check=False), 'ADOPTION_BOOTSTRAP_ROWS_CHANGED')
             postgres("UPDATE review.items SET name='tail ' WHERE id=2")
@@ -420,10 +420,10 @@ def main():
             try:
                 wait_for(lambda: postgres("SELECT string_agg(id||':'||name,',' ORDER BY id) FROM review.items") == '1:updated,3:inserted',
                          'waiting for native CDC from the first adopted position', seconds=110)
-                assert postgres('SELECT snapshot_id FROM planned_sink.rm3_sink_table') == replayed['receipt']['snapshot']
-                assert postgres('SELECT count(*) FROM planned_journal.rm3_snapshot_part') == '0'
-                assert int(postgres('SELECT stream_seq FROM planned_sink.rm3_sink_job')) >= 1
-                assert postgres('SELECT count(*) FROM planned_sink.rm3_sink_adoption') == '1'
+                assert postgres('SELECT snapshot_id FROM planned_sink.rm_sink_table') == replayed['receipt']['snapshot']
+                assert postgres('SELECT count(*) FROM planned_journal.rm_snapshot_part') == '0'
+                assert int(postgres('SELECT stream_seq FROM planned_sink.rm_sink_job')) >= 1
+                assert postgres('SELECT count(*) FROM planned_sink.rm_sink_adoption') == '1'
             except Exception:
                 worker_logs = subprocess.run(['docker', 'logs', '--tail', '80', worker], capture_output=True,
                                              text=True, timeout=15, check=False)
@@ -443,7 +443,7 @@ def main():
             adopt = compose('run', '--rm', '-T', 'runner', 'adopt-existing', '/fixture/adoption-plan.yml',
                             'pg', 'items', approved, adoption_request, adoption_actor, acknowledgement)
             assert json.loads(adopt.stdout)['acknowledged']
-            baseline = postgres('SELECT run_state,epoch,next_seq,normalized_seq,captured FROM planned_journal.rm3_job')
+            baseline = postgres('SELECT run_state,epoch,next_seq,normalized_seq,captured FROM planned_journal.rm_job')
 
             def prepare(role='readiness_writer', actor='fixture-readiness-operator', confirmation=acknowledgement, check=True):
                 return compose('run', '--rm', '-T', 'runner', 'prepare-target-writer', '/fixture/adoption-plan.yml',
@@ -456,7 +456,7 @@ def main():
                 assert code in attempt.stderr, (code, re.findall(r'\b(?:WRITER_READINESS|ADOPTION|SQL)_[A-Z0-9_]+', attempt.stderr))
 
             def checkpoint_unchanged():
-                assert postgres('SELECT run_state,epoch,next_seq,normalized_seq,captured FROM planned_journal.rm3_job') == baseline
+                assert postgres('SELECT run_state,epoch,next_seq,normalized_seq,captured FROM planned_journal.rm_job') == baseline
                 assert postgres(target_contents) == original_contents
 
             refused('WRITER_READINESS_EXCLUSIVE_FREEZE_ACK_REQUIRED', confirmation='--no-acknowledgement')
@@ -471,7 +471,7 @@ def main():
             postgres('REVOKE UPDATE(name) ON review.items FROM readiness_writer; GRANT DELETE ON review.items TO PUBLIC')
             refused('WRITER_READINESS_TARGET_WRITE_PRIVILEGE_PRESENT')
             postgres('REVOKE DELETE ON review.items FROM PUBLIC')
-            assert postgres("SELECT to_regclass('planned_sink.rm3_sink_writer_ready') IS NULL") == 't'
+            assert postgres("SELECT to_regclass('planned_sink.rm_sink_writer_ready') IS NULL") == 't'
             checkpoint_unchanged()
             passed('Readiness refuses owner and member roles, missing acknowledgment, column writers and PUBLIC writes')
 
@@ -485,7 +485,7 @@ def main():
             with sql_session('target', 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'readiness_writer', '-d', 'preview') as active:
                 assert exchange_sql(active, "SELECT 'CONNECTED';") == 'CONNECTED'
                 refused('WRITER_READINESS_ROLE_CONNECTED')
-            assert postgres("SELECT to_regclass('planned_sink.rm3_sink_writer_ready') IS NULL") == 't'
+            assert postgres("SELECT to_regclass('planned_sink.rm_sink_writer_ready') IS NULL") == 't'
             passed('Readiness refuses indirect view writes, definer execution and connected dedicated writer sessions')
 
             original = prepare()
@@ -494,7 +494,7 @@ def main():
             assert confirmed['status'] == 'TARGET_WRITER_READINESS_RECORDED' and confirmed['acknowledged'] and not confirmed['replayed']
             assert re.fullmatch('[a-f0-9]{64}', confirmed['receipt']['evidenceSha256'])
             assert re.fullmatch('[a-f0-9]{64}', confirmed['receiptSha256'])
-            assert postgres('SELECT count(*) FROM planned_sink.rm3_sink_writer_ready') == '1'
+            assert postgres('SELECT count(*) FROM planned_sink.rm_sink_writer_ready') == '1'
             assert postgres("SELECT has_any_column_privilege('readiness_writer','review.items','INSERT,UPDATE') OR "
                             "has_table_privilege('readiness_writer','review.items','DELETE,TRUNCATE')") == 'f'
             compose('restart', 'target')
@@ -510,7 +510,7 @@ def main():
             mysql('SET GLOBAL super_read_only=ON')
             postgres('GRANT SELECT ON review.items TO readiness_group')
             refused('WRITER_READINESS_EVIDENCE_CHANGED')
-            assert postgres('SELECT count(*) FROM planned_sink.rm3_sink_writer_ready') == '1'
+            assert postgres('SELECT count(*) FROM planned_sink.rm_sink_writer_ready') == '1'
             checkpoint_unchanged()
             passed('Replay checks the live source freeze and refuses changed authority evidence without rewriting the receipt')
 
@@ -552,7 +552,7 @@ def main():
                     'TARGET_WRITER_EXCLUSIVE_FREEZE_ACK_REQUIRED')
             first = json.loads(transition(activate, activation).stdout)
             assert first['acknowledged'] and not first['replayed'] and first['status'] == 'TARGET_WRITER_AUTHORIZED'
-            assert postgres('SELECT run_state FROM planned_journal.rm3_job') == 'TARGET_WRITER'
+            assert postgres('SELECT run_state FROM planned_journal.rm_job') == 'TARGET_WRITER'
             refused(cli('resume-pipeline', '1', check=False), 'TARGET_WRITER_AUTHORITY_ACTIVE')
             exact = json.loads(transition(activate, activation).stdout)
             assert exact['replayed'] and exact['receipt'] == first['receipt']
@@ -563,12 +563,12 @@ def main():
                 assert exchange_sql(app, "SELECT 'CONNECTED';") == 'CONNECTED'
                 refused(transition(failback, reversal, check=False), 'TARGET_WRITER_ROLE_CONNECTED')
                 assert exchange_sql(app, "BEGIN; UPDATE review.items SET name='rolled-back' WHERE id=2; ROLLBACK; SELECT 'ROLLED_BACK';") == 'ROLLED_BACK'
-            assert postgres('SELECT write_seen FROM planned_sink.rm3_sink_writer_handoff') == 'f'
+            assert postgres('SELECT write_seen FROM planned_sink.rm_sink_writer_handoff') == 'f'
             assert postgres(target_contents) == original_contents
             returned = json.loads(transition(failback, reversal).stdout)
             assert returned['status'] == 'TARGET_WRITER_REVOKED' and returned['acknowledged'] and not returned['replayed']
             assert returned['resumeErrorGeneration'] == 2
-            assert postgres("SELECT run_state,error_generation FROM planned_journal.rm3_job") == 'PAUSED|2'
+            assert postgres("SELECT run_state,error_generation FROM planned_journal.rm_job") == 'PAUSED|2'
             assert postgres("SELECT has_any_column_privilege('first_writer','review.items','INSERT,UPDATE') OR "
                             "has_table_privilege('first_writer','review.items','DELETE')") == 'f'
             replayed = json.loads(transition(failback, reversal).stdout)
@@ -607,11 +607,11 @@ def main():
             assert resolved['replayed'] and resolved['acknowledged']
             passed('Loss of the locally committed writer-grant response resolves by the original approval and native ACL witness')
 
-            assert postgres('SELECT count(*) FROM spent_sink.rm3_sink_writer_continuity') == '1'
+            assert postgres('SELECT count(*) FROM spent_sink.rm_sink_writer_continuity') == '1'
             compose('kill', '-s', 'SIGKILL', 'target')
             compose('up', '-d', '--wait', '--wait-timeout', '140', 'target')
-            assert postgres('SELECT count(*) FROM spent_sink.rm3_sink_writer_continuity') == '0'
-            assert postgres('SELECT write_seen FROM spent_sink.rm3_sink_writer_handoff') == 'f'
+            assert postgres('SELECT count(*) FROM spent_sink.rm_sink_writer_continuity') == '0'
+            assert postgres('SELECT write_seen FROM spent_sink.rm_sink_writer_handoff') == 'f'
             refused(spent(failback, str(uuid.uuid4()), check=False), 'TARGET_WRITER_HISTORY_UNCERTAIN')
             passed('A PostgreSQL crash invalidates the no-write proof even with unchanged rows and an empty durable witness')
 
@@ -619,11 +619,11 @@ def main():
                 assert exchange_sql(app, "BEGIN; UPDATE review_spent.items SET name='committed-temporary' WHERE id=2; "
                                     "UPDATE review_spent.items SET name='tail ' WHERE id=2; COMMIT; SELECT 'COMMITTED';") == 'COMMITTED'
             assert postgres(target_contents.replace('review.items', 'review_spent.items')) == original_contents
-            assert postgres('SELECT write_seen FROM spent_sink.rm3_sink_writer_handoff') == 't'
+            assert postgres('SELECT write_seen FROM spent_sink.rm_sink_writer_handoff') == 't'
             compose('restart', 'target')
             compose('up', '-d', '--wait', '--wait-timeout', '140', 'target')
             refused(spent(failback, str(uuid.uuid4()), check=False), 'TARGET_WRITER_WRITE_OCCURRED')
-            assert postgres('SELECT run_state FROM spent_journal.rm3_job') == 'TARGET_WRITER'
+            assert postgres('SELECT run_state FROM spent_journal.rm_job') == 'TARGET_WRITER'
             assert mysql('SELECT @@global.read_only AND @@global.super_read_only') == '1'
             passed('A committed write followed by identical row contents remains witnessed across PostgreSQL restart and blocks failback')
 
@@ -708,7 +708,7 @@ def main():
             adoption = ('pg', 'items', plan['planSha256'], str(uuid.uuid4()), actor)
             adopted = json.loads(cli('adopt-existing', *adoption, acknowledgement).stdout)
             assert adopted['acknowledged'] and not adopted['replayed']
-            captured_sql = 'SELECT captured FROM chain_journal.rm3_job'
+            captured_sql = 'SELECT captured FROM chain_journal.rm_job'
             original_cut = postgres(captured_sql)
             assert adopted['receipt']['sourceSha256'] == plan['plan']['sourcePositionSha256']
             passed('Existing nonempty difference preview and ordinary-index plan lead to the same frozen adopted cut')
@@ -767,7 +767,7 @@ def main():
             try:
                 wait_for(lambda: postgres(f'SELECT {key}={updated_key} FROM review.items WHERE id=1') == 't',
                          'waiting for normal CDC with attested restored UNIQUE', seconds=115)
-                assert postgres('SELECT snapshot_id FROM chain_sink.rm3_sink_table') == adopted['receipt']['snapshot']
+                assert postgres('SELECT snapshot_id FROM chain_sink.rm_sink_table') == adopted['receipt']['snapshot']
                 assert postgres(physical_index) == original_index
                 assert postgres(f"SELECT count(*) FROM pg_constraint WHERE conrelid='review.items'::regclass AND conname='{constraint}'") == '1'
             except Exception:
@@ -843,7 +843,7 @@ def main():
 
                 compose('stop', 'source')
                 before = postgres("SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM unique_copy.accounts a; "
-                                  "SELECT epoch,stream_seq FROM unique_meta.rm3_sink_job; "
+                                  "SELECT epoch,stream_seq FROM unique_meta.rm_sink_job; "
                                   "SELECT count(*) FROM pg_index WHERE indrelid='unique_copy.accounts'::regclass "
                                   "AND indisunique AND NOT indisprimary")
                 review = cli('review-unique', *review_args).stdout
@@ -857,7 +857,7 @@ def main():
                 assert checks['uq_scope']['state'] == 'NO_DUPLICATES_OBSERVED'
                 assert checks['uq_scope']['duplicateGroups'] == checks['uq_scope']['conflictingRows'] == 0
                 assert before == postgres("SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM unique_copy.accounts a; "
-                                          "SELECT epoch,stream_seq FROM unique_meta.rm3_sink_job; "
+                                          "SELECT epoch,stream_seq FROM unique_meta.rm_sink_job; "
                                           "SELECT count(*) FROM pg_index WHERE indrelid='unique_copy.accounts'::regclass "
                                           "AND indisunique AND NOT indisprimary")
                 passed('Native target collation detects a real collision with no row values disclosed, even with the source offline')
@@ -889,7 +889,7 @@ def main():
 
             def snapshot():
                 return postgres("SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM unique_copy.accounts a; "
-                                "SELECT epoch,stream_seq FROM unique_meta.rm3_sink_job; "
+                                "SELECT epoch,stream_seq FROM unique_meta.rm_sink_job; "
                                 "SELECT pg_get_indexdef(indexrelid) FROM pg_index "
                                 "WHERE indrelid='unique_copy.accounts'::regclass ORDER BY indexrelid")
 
@@ -949,8 +949,8 @@ def main():
             freeze_ack = '--acknowledge-exclusive-freeze'
             actor = 'fixture-migration-operator'
             bytes_before = postgres("SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM unique_copy.accounts a")
-            checkpoint_before = postgres("SELECT epoch,stream_seq FROM unique_meta.rm3_sink_job; "
-                                         "SELECT run_state,epoch,next_seq FROM unique_journal.rm3_job")
+            checkpoint_before = postgres("SELECT epoch,stream_seq FROM unique_meta.rm_sink_job; "
+                                         "SELECT run_state,epoch,next_seq FROM unique_journal.rm_job")
 
             def planned(index):
                 args = (*review_args, table, index)
@@ -973,19 +973,19 @@ def main():
                                 f"AND conname='{name}'")
 
             def receipt_count():
-                return postgres("SELECT count(*) FROM unique_meta.rm3_sink_unique_restore")
+                return postgres("SELECT count(*) FROM unique_meta.rm_sink_unique_restore")
 
             def unchanged():
                 assert bytes_before == postgres("SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM unique_copy.accounts a")
-                assert checkpoint_before == postgres("SELECT epoch,stream_seq FROM unique_meta.rm3_sink_job; "
-                                                     "SELECT run_state,epoch,next_seq FROM unique_journal.rm3_job")
+                assert checkpoint_before == postgres("SELECT epoch,stream_seq FROM unique_meta.rm_sink_job; "
+                                                     "SELECT run_state,epoch,next_seq FROM unique_journal.rm_job")
 
             plan_args, plan = planned('uq_email')
             constraint = plan['plan']['targetEvidence']['proposedConstraint']
             request = str(uuid.uuid4())
             require_refusal(restored(plan_args, plan, request, check=False), 'UNIQUE_RESTORE_SOURCE_FREEZE_NOT_PERSISTED')
             assert constraint_count(constraint) == '0'
-            assert postgres("SELECT to_regclass('unique_meta.rm3_sink_unique_restore')::text") == ''
+            assert postgres("SELECT to_regclass('unique_meta.rm_sink_unique_restore')::text") == ''
             passed('Runtime-only MySQL freeze cannot admit DDL or create a receipt')
 
             mysql('SET PERSIST read_only=ON; SET PERSIST super_read_only=ON')
@@ -1056,7 +1056,7 @@ def main():
                   sql_session('target', 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'preview') as holder,
                   sql_session('source', 'bash', '-c',
                               'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -NB --unbuffered') as killer):
-                assert exchange_sql(holder, "BEGIN; LOCK TABLE unique_meta.rm3_sink_unique_restore IN SHARE MODE; SELECT 'HELD';") == 'HELD'
+                assert exchange_sql(holder, "BEGIN; LOCK TABLE unique_meta.rm_sink_unique_restore IN SHARE MODE; SELECT 'HELD';") == 'HELD'
                 assert exchange_sql(killer, "SELECT 'READY';") == 'READY'
                 interrupted = background.submit(restored, second_args, second_plan, second_request, check=False)
                 try:
@@ -1066,7 +1066,7 @@ def main():
                          WHERE v.VARIABLE_NAME='rivomesh_unique_freeze_session';
                         """)) or None, 'pinning the exact freeze session')
                     wait_for(lambda: exchange_sql(holder, "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE "
-                                               "relation='unique_meta.rm3_sink_unique_restore'::regclass "
+                                               "relation='unique_meta.rm_sink_unique_restore'::regclass "
                                                "AND mode='RowExclusiveLock' AND NOT granted);") == 't',
                              'observing receipt insertion after PostgreSQL DDL')
                     assert exchange_sql(killer, f"KILL CONNECTION {session}; SELECT 'KILLED';") == 'KILLED'
@@ -1204,13 +1204,13 @@ def main():
             postgres('ALTER TABLE review.items DROP CONSTRAINT items_name_key')
             passed('Row security and extra UNIQUE constraints require an explicit plan')
 
-            postgres("CREATE TABLE review._rivomesh_owner_v3(table_name text PRIMARY KEY); "
-                     "INSERT INTO review._rivomesh_owner_v3 VALUES ('items'); "
-                     "GRANT SELECT ON review._rivomesh_owner_v3 TO reader")
+            postgres("CREATE TABLE review._rivomesh_owner(table_name text PRIMARY KEY); "
+                     "INSERT INTO review._rivomesh_owner VALUES ('items'); "
+                     "GRANT SELECT ON review._rivomesh_owner TO reader")
             assert preview('BLOCKED')['items']['blocker'] == 'ADOPTION_TARGET_ALREADY_OWNED'
-            postgres("CREATE SCHEMA adoption_meta; CREATE TABLE adoption_meta.rm3_sink_job(pipeline_id text,subscription_id text); "
-                     "INSERT INTO adoption_meta.rm3_sink_job VALUES ('adoption-review','pg'); "
-                     "GRANT USAGE ON SCHEMA adoption_meta TO reader; GRANT SELECT ON adoption_meta.rm3_sink_job TO reader")
+            postgres("CREATE SCHEMA adoption_meta; CREATE TABLE adoption_meta.rm_sink_job(pipeline_id text,subscription_id text); "
+                     "INSERT INTO adoption_meta.rm_sink_job VALUES ('adoption-review','pg'); "
+                     "GRANT USAGE ON SCHEMA adoption_meta TO reader; GRANT SELECT ON adoption_meta.rm_sink_job TO reader")
             assert preview('BLOCKED')['items']['blocker'] == 'ADOPTION_TARGET_CHECKPOINT_EXISTS'
             passed('Existing physical ownership or a target checkpoint cannot be mistaken for fresh adoption')
 

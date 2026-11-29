@@ -2,7 +2,7 @@
 
 更新日期：2026-11-14。English: [Gauss index policy](../en/gaussdb-index-policy.md)。范围及待确认事项见[需求与决策](requirements-and-decisions.md)。
 
-**状态：v3 已实现普通次级索引及业务 UNIQUE 降级，v2 仍仅建字段/主键。** `IndexPolicy` 生成明确转换动作，`JdbcSink` 在新建表时执行支持的普通索引；表达式/前缀/倒序/特殊方法及既有 UNIQUE/GSI 要求单独计划，不自动 DROP。业务 GSI 模型可转普通索引，身份 GSI 不降级；商业分布式 GaussDB 仍待实机验收。操作与边界见 [手册](pipeline.md)。
+Rivomesh 支持创建普通次级索引，并可把业务 UNIQUE 转为普通索引。 `IndexPolicy` 生成明确转换动作，`JdbcSink` 在新建表时执行支持的普通索引；表达式/前缀/倒序/特殊方法及既有 UNIQUE/GSI 要求单独计划，不自动 DROP。业务 GSI 模型可转普通索引，身份 GSI 不降级；商业分布式 GaussDB 仍待实机验收。操作与边界见 [手册](pipeline.md)。
 
 ## 已确认的同步策略
 
@@ -24,7 +24,9 @@ MySQL 是数据权威源。同步期间目标仅由同步服务写入，业务�
 
 ## 启动前审阅索引计划
 
-在 v3 控制台执行**检查连接与对象**，然后展开该次操作的**检查结果与操作详情**。v3 CLI 的 `check` 命令返回同一份 `gaussIndexReview`。预检读取映射到 Gauss 目标的 MySQL 和 PostgreSQL 源索引元数据。Oracle 源的次级索引检查返回 `SOURCE_INDEX_METADATA_UNAVAILABLE`。
+新建 openGauss 目标使用 `product: OPENGAUSS`。旧 `GAUSS` 配置先核对实际引擎及原任务回执，再沿原位点恢复。在已验收的单机兼容档案中，新任务使用 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。使用旧回执的任务须保留原业务 Schema、管理 Schema 和日志。计划重建时，给新任务分配独立命名空间并校验原切点。商用分布式 GaussDB 的目标写入与日志迁移需实际拓扑验收。
+
+在控制台执行**检查连接与对象**，然后展开该次操作的**检查结果与操作详情**。CLI 的 `check` 命令返回同一份 `gaussIndexReview`。预检读取映射到 Gauss 目标的 MySQL 和 PostgreSQL 源索引元数据。Oracle 源的次级索引检查返回 `SOURCE_INDEX_METADATA_UNAVAILABLE`。
 
 | 动作 | 预期结果 |
 |---|---|
@@ -39,7 +41,7 @@ MySQL 是数据权威源。同步期间目标仅由同步服务写入，业务�
 
 ### 复现 openGauss 目录检查
 
-临时实库夹具比对 v3 `check` 的索引方案和 openGauss 系统目录，覆盖名称、列顺序和唯一性。夹具验证 `UNIQUE(email)` 在目标成为普通索引并在 MySQL 保持原约束，也检查复合业务主键、原生收据主键，以及基于原目标数据和日志续传。恢复必要约束之前，所选目标表仅由同步 Worker 写入。[openGauss PG_INDEX](https://docs.opengauss.org/en/docs/latest/database_reference/pg_index.html)
+临时实库夹具比对 `check` 的索引方案和 openGauss 系统目录，覆盖名称、列顺序和唯一性。夹具验证 `UNIQUE(email)` 在目标成为普通索引并在 MySQL 保持原约束，也检查复合业务主键、原生收据主键，以及基于原目标数据和日志续传。恢复必要约束之前，所选目标表仅由同步 Worker 写入。[openGauss PG_INDEX](https://docs.opengauss.org/en/docs/latest/database_reference/pg_index.html)
 
 原生验收使用 MySQL 8.4.13、ARM64 openGauss 7.0.0-RC3 构建 `f08516a2` 的 A 兼容模式，以及 Temurin 21 和内置 Gauss JDBC。目标和 Worker 重启后保留原快照、原收据和五个索引 OID，下一源事务使原生断点推进一次。独立的前缀索引场景返回 `REQUIRES_PLAN`，写入端在创建业务映射 schema 前停止。
 
@@ -52,6 +54,8 @@ python3 tests/opengauss-index-native.py --artifact /path/to/rivomesh.jar \
 夹具使用本地 Docker 镜像，记录镜像 ID、数据库版本和制品内 JDBC 驱动。商业分布式 GaussDB 和真实 GSI 另行验收。
 
 另有 PostgreSQL 17.12 到 openGauss 7.0.0-RC3 `DBCOMPATIBILITY 'PG'` 实库档案。核对普通二级索引、业务 UNIQUE 降级及主键保留。Worker 强杀后沿用原逻辑槽和快照，离线更新中的空字符串仍为非 NULL。[实库验收](../verification/README.md#postgresql-to-opengauss-pg-compatibility-mode)
+
+openGauss 7.0.0-RC3 的 PG 和 A 模式已实测按同步列及管理表核对权限。结果区分常规写入、快照和回执行锁的权限，行级安全与其他兼容模式仍需按对应档案核对。 [实库夹具](../../tests/gauss/permission-review-native.py)
 
 同一夹具也通过了 C 模式的非空值、双 schema、普通索引和原逻辑槽重启验证。[实库验收](../verification/README.md#postgresql-to-opengauss-c-compatibility-mode)
 
@@ -195,6 +199,36 @@ python3 tests/gauss-distribution-model.py --output target/gauss-simulation/distr
 PostgreSQL 17.12 本地实测在两个哈希分区写入 34 行，保留复合主键。不含分布键的邮箱唯一索引返回 `0A000`。普通邮箱索引有效且为非唯一，按邮箱查询访问两个分区，按租户查询和按独立分布的邮箱查询各访问一个分区。JSON 报告记录原生查询计划与所返回的行。真实 DN 路由、全局索引维护、CN 目录发现、GTM 及集群存储恢复需要分布式实例验证。 [华为分布式表设计](https://support.huaweicloud.com/bestpractice-gaussdb/gaussdb-22-0158.html) · [华为 GSI 执行计划](https://support.huaweicloud.com/intl/zh-cn/distributed-tngg-v10-gaussdb/gaussdb-24-0125.html)
 
 
+### 核对已安装的分布式目标
+
+准备华为 JDBC 驱动后，针对 MySQL 或 PostgreSQL 任务中显式配置为 `GAUSSDB` 的目标执行只读检查。
+
+```sh
+java -cp "$app" io.github.rivomesh.GaussDistributionReview task.yml gaussdb
+```
+
+工具先识别华为协调节点，再按任务路由检查已安装的表。输出 HASH 分布列、源行身份是否覆盖分布键、计划降级的索引、当前普通索引和 GSI、索引有效性，以及会修改分布列的更新。PostgreSQL 17.12 模型复刻了华为目录字段，并通过原生分区计划核对邮箱查询访问两个分区、租户查询访问一个。真实 openGauss 测试在连接源库前拒绝了分布式档案。写入门禁保留 `GAUSSDB_TARGET_WRITE_UNQUALIFIED`。真实 GSI 维护和恢复需要商用 CN/DN 拓扑。 [复现夹具](../../tests/gauss/distributed-catalog-model.py) · [华为分布目录](https://support.huaweicloud.com/eu/distributed-devg-v3-gaussdb/gaussdb-12-0886.html) · [华为索引目录](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0944.html)
+
+在任务的**映射预览**或 **检查** 中打开 **分布式 GaussDB 目标目录**。报告区分连接协调节点失败、引擎不匹配和目录不可见。可见表会显示实际分布列、索引类型及状态、业务 Schema 的建表权限和所选列的写入授权。管理 Schema 有单独的授权结果，分布式回执显示待验收。CLI 的 `check` 输出同一报告，遇到该写入门禁时退出非零。检查不会创建对象或消费源日志。
+
+本地模型用 PostgreSQL 17.12 执行权限查询和分区计划，验证了列级授权撤销、行级策略和目录访问拒绝。模型进程异常重启后，未提交的业务行和回执同时回滚，重试后一起提交。openGauss 单独按实库验收。分布式 GaussDB 的生产写入需在实际 CN/DN 拓扑上验证事务、全局索引和恢复。 [华为权限查询函数](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-2653.html)
+
+### 既有业务表的接管与断点恢复演练
+
+使用 PostgreSQL 17.12 和 JDK 21 运行以下夹具。`pg_bin` 指向含 `postgres`、`initdb` 和 `pg_ctl` 的目录。夹具使用两个回环入口、一个 PostgreSQL 实例和同一 WAL 内的两个真实哈希分区，分别模拟协调节点入口和业务行放置位置。临时实例和凭据在结束后清理。JSON 报告记录制品哈希、两次实际断连的位置、原快照标识和重启后的确认位点。 [复现夹具](../../tests/gauss/distributed-baseline-model.py)
+
+```sh
+python3 tests/gauss/distributed-baseline-model.py \
+  --artifact "$app" --pg-bin "$pg_bin" --psql "$psql" --java "$JAVA_HOME/bin/java" \
+  --output target/gauss-simulation/existing-baseline.json
+```
+
+业务表使用 `PRIMARY KEY (tenant_id, order_id) DISTRIBUTE BY HASH (tenant_id)` 对应的模型布局。任务和快照回执按 `pipeline_id` 分布，归属表按 `table_name` 分布，分布键均包含在各自主键内。采用 `READ COMMITTED`，在同一事务中按固定顺序锁定管理表和所有选定的业务表，然后比较原快照。`LOCK TABLE ... IN SHARE ROW EXCLUSIVE MODE NOWAIT` 遇到竞争写入立即返回冲突，并要求目标表级 `UPDATE` 和/或 `DELETE` 权限。当前分布式文档规定 `SERIALIZABLE` 的实际效果等同于 `REPEATABLE READ`。 [建表语法](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0567.html) · [锁语法与权限](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-0353.html) · [事务隔离](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0806.html)
+
+演练覆盖空表并发插入、子分区直接写入、任一表同行数但内容不同时回滚全部归属和快照回执，以及只读入口拒绝恢复。TCP 代理分别丢弃 `COMMIT` 请求和数据库已提交后的响应。换入口后，重新取得锁并核对原分区布局，完整的原回执允许重试，精确的新回执允许确认。分区、回执行或回执表丢失、其他任务占用归属、事务摘要变化均待人工核查。进程异常重启后，原快照、分区布局和回执摘要保持，确认位点仍为 2。
+
+商用验收应在两个实际 CN、至少两个实际 DN 和计划上线的驱动上重复上述情形。记录相同会话锁的跨 CN 可见性，DN 主备切换期间跨分片业务写入和管理回执的原子性，以及故障节点恢复后切点是否一致。记录版本、兼容模式、GTM 模式和相关参数。在 GTM-Free 档案核对 `enable_twophase_commit`，并按部署版本确认残留事务清理与等待超时。应用通过正常事务提交和精确回执判定结果。分布式版限制客户使用 `PREPARE TRANSACTION`，该语法不提供应用全局事务能力。开发者版许可仅提供单机服务。生产写入仍受 `GAUSSDB_TARGET_WRITE_UNQUALIFIED` 阻断。 [集群事务参数](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0806.html) · [事务监控](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0813.html) · [PREPARE TRANSACTION 限制](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0362.html) · [华为开发者版声明](https://www.huaweicloud.com/declaration/gaussdb-developer.html)
+
 ## 验收清单
 
 - 单列及联合 UNIQUE 转非唯一索引，列顺序、NULL/NOT NULL、索引清单可追踪；PK 和内部唯一约束未被弱化。
@@ -210,3 +244,5 @@ PostgreSQL 17.12 本地实测在两个哈希分区写入 34 行，保留复合�
 
 
 Doris目标的业务UNIQUE/GSI转换为非唯一倒排索引，内部UNIQUE KEY只保护源行身份；不等于GaussDB普通B树，也不保留业务唯一性、排序规则或全局路由。类型、布局和接管限制见[Doris手册](doris.md)。
+
+任务向导的映射预览会显示实际路由后的索引去向。PostgreSQL 源可勾选 **采集 PostgreSQL 二级索引供目标审核**。分布式 GaussDB 仍按源目录给出转换计划，并在目标环境单独核对分布键、全局索引及回执。

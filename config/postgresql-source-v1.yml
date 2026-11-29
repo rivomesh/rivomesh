@@ -20,6 +20,7 @@ databases:
   - billing
 journal:
   mode: LOCAL
+  namespace: sync_log
 targets:
   - id: warehouse
     product: POSTGRESQL

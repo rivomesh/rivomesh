@@ -81,11 +81,21 @@ for item in requirements:
         assert archive.is_file() and evidence['artifactSha256'] in archive.read_text(), 'Unlinked completion evidence'
         criteria = json.dumps(item['acceptance'], sort_keys=True, ensure_ascii=False, separators=(',', ':'))
         assert sha256(criteria.encode()).hexdigest() == evidence['criteriaSha256'], 'Accepted criteria changed: ' + identity
+extension_requirements = {
+    item['id']
+    for path in (ROOT / 'docs/sdd').glob('*/requirements.json')
+    for item in json.loads(path.read_text())['requirements']
+}
+
+
 def verify_extension(package_name):
     extension = ROOT / 'docs/sdd' / package_name
     spec = json.loads((extension / 'requirements.json').read_text())
     items = {row['id']: row for row in spec['requirements']}
     assert len(items) == len(spec['requirements']), 'Duplicate requirement in ' + package_name
+    for key, item in items.items():
+        assert all(reference in extension_requirements and reference not in items
+                   for reference in item.get('related', [])), 'Invalid cross-spec reference: ' + key
     for suffix, locale in (('', 'zh-CN'), ('.en', 'en')):
         accepted = (extension / ('acceptance' + suffix + '.md')).read_text()
         tasks = (extension / ('tasks' + suffix + '.md')).read_text()
@@ -107,6 +117,12 @@ def verify_extension(package_name):
 verify_extension('002-first-release-connectors')
 verify_extension('003-ratis-control')
 verify_extension('004-task-operations-and-routing')
+verify_extension('005-connection-workspace')
+verify_extension('006-connector-architecture-and-console')
+verify_extension('007-data-workspace-and-message-sources')
+verify_extension('008-connection-first-console')
+verify_extension('009-native-sql-workspace')
+verify_extension('010-connection-guided-wizard')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]
@@ -119,22 +135,22 @@ legacy_task_version = re.compile(r'(?<![A-Za-z0-9_])V[23](?![A-Za-z0-9_])')
 public_copy = [ROOT / 'README.md']
 for locale in ('en', 'zh-CN'):
     public_copy.extend((ROOT / 'docs' / locale).glob('*.md'))
-console = ROOT / 'sync-app/src/main/resources/console'
+console = ROOT / 'runtime/src/main/resources/console'
 public_copy.extend(console.glob('*.html'))
 public_copy.extend(console.glob('*.js'))
 for path in public_copy:
     assert not legacy_task_version.search(path.read_text()), (
         'Obsolete task format wording in ' + str(path.relative_to(ROOT)))
 
-catalog = (ROOT / 'sync-app/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java').read_text()
-sources = set(re.findall(r'add\(rows,"([A-Z0-9_]+)","SOURCE"', catalog))
-sinks = set(re.findall(r'add\(rows,"([A-Z0-9_]+)","SINK"', catalog))
+catalog = (ROOT / 'runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java').read_text()
+sources = set(re.findall(r'add\(rows,"([A-Z0-9_]+)",Role\.SOURCE\b', catalog))
+sinks = set(re.findall(r'add\(rows,"([A-Z0-9_]+)",Role\.SINK\b', catalog))
 sinks.update(re.findall(r'addVerifiedBroker\(rows,"([A-Z0-9_]+)"', catalog))
 sinks.discard('GAUSS_POSTGRESQL')
 sinks.update(('GAUSS', 'GBASE_8A', 'GBASE_8S'))
 products = sources | sinks
 profiles = ('5.7.44', '8.0.46', '8.2.0', '8.4.13', '17.12', '23.26.4.0.0',
-            'fiveJdkProcesses', 'postgresqlSourceRuntimeMatrix', 'X-Request-ID', 'expectedRevision',
+            'Temurin 21', 'X-Request-ID', 'expectedRevision',
             '/api/capabilities', '/api/session/logout', '/api/tasks/{id}/capture-recovery',
             '/api/tasks/{id}/recovery-plans', '/api/tasks/{id}/gap-verifications',
             '/api/tasks/{id}/corrections', '/api/tasks/{id}/validations')

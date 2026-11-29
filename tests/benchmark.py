@@ -23,9 +23,8 @@ def main():
     parser.add_argument("--payload-bytes", type=int, default=256)
     parser.add_argument("--chunk-size", type=int, default=1000)
     parser.add_argument("--timeout", type=int, default=900)
-    parser.add_argument("--java", choices=("21",), default="21")
     parser.add_argument("--journal-mode", choices=("LOCAL", "EXTERNAL"), default="LOCAL")
-    parser.add_argument("--artifact", type=Path, default=ROOT / "sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
+    parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
     parser.add_argument("--worker-heap-mib", type=int, default=256)
     parser.add_argument("--storage-description", required=True,
                         help="Physical disk/storage, VM and contention notes; do not include secrets")
@@ -44,7 +43,7 @@ def main():
     shutil.copyfile(artifact, directory / "app.jar")
     env = dict(os.environ, RIVOMESH_BENCH_DIR=str(directory),
                RIVOMESH_BENCH_WORKER_HEAP_MIB=str(args.worker_heap_mib),
-               RIVOMESH_BENCH_WORKER_IMAGE="eclipse-temurin:" + args.java + "-jre-jammy")
+               RIVOMESH_BENCH_WORKER_IMAGE="eclipse-temurin:21-jre-jammy")
     compose = ["docker", "compose", "-p", run_id, "-f", str(ROOT / "tests/benchmark-compose.yml")]
     report = {"formatVersion": 1, "runId": run_id, "status": "RUNNING",
               "startedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -52,7 +51,8 @@ def main():
                        "machine": platform.machine(), "logicalCpus": os.cpu_count(),
                        "processor": platform.processor()},
               "storageDescription": args.storage_description,
-              "workload": {key: value for key, value in vars(args).items() if key != "artifact"}, "measurements": {},
+              "workload": {"java": "21", **{key: value for key, value in vars(args).items() if key != "artifact"}},
+              "measurements": {},
               "limits": {"cpusPerContainer": env.get("RIVOMESH_BENCH_CPUS", "1"),
                          "databaseMemory": env.get("RIVOMESH_BENCH_DB_MEMORY", "1g"),
                          "workerMemory": env.get("RIVOMESH_BENCH_WORKER_MEMORY", "1g"),
@@ -153,8 +153,8 @@ def main():
             time.sleep(0.25)
         raise RuntimeError("TARGET_CATCH_UP_TIMEOUT")
 
-    config = {"formatVersion": 1, "pipelineId": "bench", "nodeId": "bench-node", "sourceType": "MYSQL",
-              "source": {"clusterId": "bench-source", "host": "mysql", "port": 3306,
+    config = {"formatVersion": 1, "pipelineId": "bench", "nodeId": "bench-node",
+              "source": {"type": "MYSQL", "clusterId": "bench-source", "host": "mysql", "port": 3306,
                          "username": "root", "password": "Bench@Test123", "serverId": 910991,
                          "topology": "AUTO"}, "databases": ["bench"],
               "journal": {"mode": "LOCAL", "path": "/bench/journal", "maxBytes": 10737418240},
@@ -238,7 +238,7 @@ def main():
                 raise RuntimeError("JOURNAL_BACKEND_NOT_OBSERVED")
             report["journalEvidence"] = {"mode": "LOCAL", "databaseBytes": database.stat().st_size}
         else:
-            rows = sql("postgres", "SELECT count(*) FROM rivomesh_bench_journal.rm3_job "
+            rows = sql("postgres", "SELECT count(*) FROM rivomesh_bench_journal.rm_job "
                        "WHERE pipeline_id='bench';").stdout.strip()
             if rows != "1":
                 raise RuntimeError("JOURNAL_BACKEND_NOT_OBSERVED")

@@ -2,6 +2,10 @@
 
 English：[Hive](../en/hive.md)。配置：[hive-v1.yml](../../config/hive-v1.yml)。
 
+## 按表路由到 Hive 数据库
+
+在 **表级路由** 中选择每张源表的目标 Hive 数据库和公开视图名。未列出的表按库级映射投递，启用“仅同步已列出的表”时只写指定表。版本化数据和回执继续保存在管理库及其仓库位置。启动前先查看路由预检。 [任务配置](pipeline.md)
+
 ## 当前状态
 
 **Hive 4.0.1 在 Temurin 21 上已通过部分档案验收。** Rivomesh 支持 CLI 和控制台配置、隔离 JDBC、HiveServer2 原生预检、ACID ORC 历史表及最新版本视图。MySQL 8.4.13 源档案覆盖全量、增量、无主键重复行、精确类型、Worker 重启与目标故障隔离。
@@ -60,6 +64,17 @@ HiveServer2 需要 `hive.txn.manager=org.apache.hadoop.hive.ql.lockmgr.DbTxnMana
 
 Journal 按目标 ACK 回收不等于 Hive 历史自动清理。历史、墓碑、回执及 ACID delta 文件需单独监控；回执压缩、安全历史回收、compaction 长稳及硬件标准仍待完成。
 
+## 迁移 Hive ACID 回执表
+
+新任务使用 `rm_hive_` 回执表。已有任务收到 `HIVE_RECEIPT_MIGRATION_REQUIRED` 时，停掉 Worker，并暂停自动重启。备份任务日志、Hive Metastore 和 Warehouse。Hive 改名可能移动托管表的数据路径，执行前确认 Warehouse 有可用空间并核对旧表名的外部引用。 [Apache Hive DDL](https://hive.apache.org/docs/latest/language/languagemanual-ddl/)
+
+```sh
+java -jar "$app" migrate-hive-receipts task.yml hive --confirm-offline
+java -jar "$app" migrate-hive-receipts task.yml hive --confirm-offline --rollback "$checkpoint_sha256"
+```
+
+命令验证任务日志和原生回执一致、ACID 表形状和资源标识有效，再在同一管理库改名。保存返回的 `checkpointSha256`。 停机围栏按 `queryTimeoutSeconds` 和连接读取超时预留改名时间。若结果超时，在保持停机的情况下重试并核对现有布局。位点推进后需要新的停机核验，旧凭证会被拒绝。已经暂停的订阅在迁移后使用它的当前 `errorGeneration` 恢复。
+
 ## FAQ
 
 **为什么没有 UPDATE/DELETE 源表同构写法？** 当前用追加历史、版本和墓碑统一处理快照、重复请求、主键移动及无主键身份；业务通过视图读取最新结果。不要直接把历史表当业务表。
@@ -68,7 +83,7 @@ Journal 按目标 ACK 回收不等于 Hive 历史自动清理。历史、墓碑�
 
 **其他目标会等待 Hive 吗？** 投递独立，Hive 故障时其他目标可继续；未确认数据仍占用共享 Journal，达到配额后会产生采集背压。首批联合场景已实测通过；Journal 容量耗尽与更广故障矩阵仍需验收。
 
-**能接管已有非空 Hive 表吗？** 当前不支持自动采用任意已有表或覆盖同名业务表；归属/结构不匹配会拒绝。动态 DDL、非空接管和修复需后续工作流。
+**可以从 Hive 已有数据开始同步吗？** 可以从原 ACID 表制备只读快照，核验起点后建立新的 RivoMesh 查询视图。保留原表并选择尚未使用的视图名。 [快照配置](#从-hdfs-只读快照开始仅增量同步)
 
 **如何运行隔离验收？** 构建后执行 `bash tests/hive-materializer-run.sh`。脚本只操作自己的命名卷，真实停止服务后协调备份/回退 Metastore 和 warehouse；原始失败日志保留在 `target/`，成功标记不能替代检查实际测试范围。
 
@@ -155,3 +170,45 @@ bash tests/hive-pipeline-run.sh --postgres-metastore /path/to/postgresql-42.7.14
 夹具在单物理主机上执行隔离和人工提升。集群成员故障时须保持各 JournalNode 地址可解析。生产隔离机制和跨主机容量须在现场验证。[HDFS QJM 配置](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html)
 
 [NameNode 切换实库证据](../verification/README.md#hive-hdfs-qjm-namenode-promotion)
+
+## 从既有 ACID 表生成只读基线的演练
+
+隔离夹具使用 Hive 4.0.1 和 Hadoop 3.3.6，经 HiveServer2 查询将一张非分区 ACID ORC 表的业务数据逻辑导出。导出应用已提交的更新和删除，保留 NULL 与 `DECIMAL(22,2)` 精度。测试执行钩子在同一查询中记录 HMS UUID、目录、表 ID 和位置，以及查询实际使用的有效事务和写入 ID。核对原采集切点和已关闭的 ORC 文件后，将文件和清单一起封存在 HDFS 原生快照中。夹具使用合成源切点。 [Hive ACID 读快照](https://hive.apache.org/docs/latest/user/hive-transactions/) · [Hive 4.0.1 事务驱动](https://github.com/apache/hive/blob/rel/release-4.0.1/ql/src/java/org/apache/hadoop/hive/ql/DriverTxnHandler.java) · [HDFS 快照](https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsSnapshots.html)
+
+运行时使用已缓存的 Apache Hive 4.0.1 镜像、宿主机 JDK 21 和 Hive 4.0.1 standalone JDBC JAR。隔离容器不发布端口，结束后清理自身数据。
+
+```sh
+python3 tests/hive/hdfs-acid-seed-native.py \
+  --java "$JAVA_HOME/bin/java" --hive-jdbc /path/to/hive-jdbc-4.0.1-standalone.jar \
+  --output target/hive-acid-seed
+```
+
+Hive 外表能在原 ACID 表继续写入及服务重启后读取冻结数据。同名重建保留了原字节、HDFS 数据块和清单，但原生快照 ID 发生变化。演练夹具通过独立 NameNode 的检查点及 OIV 读取该 ID。下方 Worker 档案使用配置的 NameNode 直接核对它。 [WebHDFS 快照列表](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/WebHDFS.html#Get_Snapshot_List)
+
+## 从 HDFS 只读快照开始仅增量同步
+
+使用 HiveServer2 4.0.1 和直连的 Hadoop 3.4.2 NameNode。显式选择一张未分片、有单列有符号 BIGINT 主键的 MySQL 表，使用本地持久日志。基线最多 4,096 行、八个普通列和 1 MiB 规范化数据。其他列可用有符号整数、字符串或 38 位以内的 DECIMAL，保留 NULL。导出表位于独立 Hive 数据库，选择尚未使用的目标视图名。发布新视图前，Worker 将冻结数据与 MySQL 一致性采集切点核对。
+
+1. 将原 Hive 数据追到与源库一致的切点，用同一条 Hive 查询把已提交数据导出到独立 HDFS 目录。等待 ORC 文件全部关闭。下面以三列为例。 [Hive 导出语法](https://hive.apache.org/docs/latest/language/languagemanual-dml/)
+
+   ```sql
+   INSERT OVERWRITE DIRECTORY 'hdfs://namenode:8020/exports/orders'
+   STORED AS ORC SELECT id, balance, note FROM existing.orders;
+   ```
+
+2. 由存储管理员在 NameNode 开启 `dfs.namenode.snapshot.capture.openfiles=true`，创建 HDFS 快照并限制快照管理权限。在独立 Hive 数据库建立只读外表，使用非分区 ORC，列名与对应 Hive 类型一致。 [HDFS 快照命令](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/HdfsSnapshots.html) · [Hive 外表语法](https://hive.apache.org/docs/latest/language/languagemanual-ddl/)
+
+   ```sh
+   hdfs dfsadmin -allowSnapshot /exports
+   hdfs dfs -createSnapshot /exports initial
+   ```
+
+   ```sql
+   CREATE EXTERNAL TABLE staging.orders_export (id BIGINT, balance DECIMAL(22,2), note STRING)
+   STORED AS ORC LOCATION 'hdfs://namenode:8020/exports/.snapshot/initial/orders';
+   ```
+
+3. 配置 Worker JVM 信任 NameNode 的 HTTPS 证书。准备服务端证书的 SHA-256、HDFS 只读账号，以及在可快照父目录执行 `GETSNAPSHOTLIST` 返回的有效 `snapshotID`。将 WebHDFS 和 NameNode 管理接口限制在受信网络内。Worker 同时核对主机名、证书、原生 NameNode 标识、HDFS 地址和快照 ID。 [WebHDFS 快照列表](https://hadoop.apache.org/docs/r3.4.2/hadoop-project-dist/hadoop-hdfs/WebHDFS.html#Get_Snapshot_List)
+4. 在向导里选择 **Hive → 仅增量**，填写快照信息。打开 **仅同步已列出的表** 并录入一张 MySQL 表，使用新的目标视图名。使用 YAML 时设 `syncMode: INCREMENTAL_ONLY`，在 `hive.hdfsBaseline` 填写 `database`、`table`、`location`、`webHdfsOrigin`、`namenodeCertificateSha256`、`reader` 和数字 `snapshotId`。使用 MySQL 当前采集切点。
+
+发布前若任务中断，保留原快照、本地日志和配置后重启。即使路径和内容相同，重建过的快照也要重新规划。视图和确认记录均写入后，重启使用原生 Hive 回执和原日志，此时可以撤下导出。读者核对新视图前，保留原 Hive 表。

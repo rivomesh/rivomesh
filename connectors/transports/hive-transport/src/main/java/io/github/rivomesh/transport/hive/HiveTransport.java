@@ -54,5 +54,23 @@ public final class HiveTransport implements AutoCloseable {
         }
     });}
     public void execute(String statement)throws Exception{context(sdk(),()->{try(Statement sql=connection.createStatement()){sql.setQueryTimeout(queryTimeout);sql.execute(statement);return null;}});}
+    @FunctionalInterface
+    public interface ResultReader<T> {
+        T read(ResultSet rows, int updateCount) throws SQLException, IOException;
+    }
+
+    public <T> T runStatement(String statement, ResultReader<T> reader) throws Exception {
+        return context(sdk(), () -> {
+            try (Statement sql = connection.createStatement()) {
+                sql.setQueryTimeout(queryTimeout);
+                sql.setFetchSize(1);
+                if (!sql.execute(statement)) return reader.read(null, sql.getUpdateCount());
+                try (ResultSet rows = sql.getResultSet()) {
+                    return reader.read(rows, -1);
+                }
+            }
+        });
+    }
+
     @Override public void close()throws Exception{context(sdk(),()->{connection.close();return null;});}
 }

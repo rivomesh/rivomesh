@@ -150,7 +150,7 @@ public final class LocalStateRestoreAcceptance {
                 while (rs.next()) rows.add(rs.getLong(1) + ":" + rs.getString(2));
             }
             try (ResultSet rs = sql.executeQuery(
-                    "SELECT snapshot_id,row_count,snapshot_state FROM \"rivomesh_v3\".\"rm3_sink_table\"")) {
+                    "SELECT snapshot_id,row_count,snapshot_state FROM \"sync_meta\".\"rm3_sink_table\"")) {
                 require(rs.next() && "COMPLETE".equals(rs.getString(3)), "original target snapshot is complete");
                 return new TargetCut(checkpoint.sequence, checkpoint.transactionId, checkpoint.transactionHash,
                         rs.getString(1), rs.getLong(2), List.copyOf(rows));
@@ -230,7 +230,7 @@ public final class LocalStateRestoreAcceptance {
         coldCopy(archive, archive, damaged);
         try (JdbcJournal journal = journal(damaged)) {
             try (var connection = journal.connect(); var sql = connection.createStatement()) {
-                require(sql.executeUpdate("UPDATE \"rivomesh_v3\".\"rm3_log\" SET payload='damaged' WHERE stream_seq=2") == 1,
+                require(sql.executeUpdate("UPDATE \"sync_log\".\"rm_log\" SET payload='damaged' WHERE stream_seq=2") == 1,
                         "mutate only the pending payload in the disposable restore");
             }
             try {

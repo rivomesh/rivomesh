@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Actual MySQL source, PostgreSQL/Kingbase targets, journal and fat-JAR worker processes. */
 public final class KingbasePipelineAcceptance {
-    static final String JAR="/project/sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
+    static final String JAR="/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
     final Path directory=Paths.get(System.getenv("RIVOMESH_KB_DIR"));
     final String id="kb_"+UUID.randomUUID().toString().replace("-","").substring(0,20);
     final PipelineConfig config=new PipelineConfig();

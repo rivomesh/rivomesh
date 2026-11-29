@@ -19,14 +19,20 @@ Provision the instance and account first. The destination needs mapped-schema/ta
 Each MySQL database maps explicitly to a DM schema; PostgreSQL, messaging and other targets may run independently in the same pipeline. Source GTID/ROW/FULL requirements are in the [handbook](pipeline.md). Use `MYSQL_PASSWORD`/`DM_PASSWORD` environment references or protected configuration.
 
 ```bash
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/dm-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/dm-v1.yml
-java -jar sync-app/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar check config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar run config/dm-v1.yml
+java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
 ```
 
 `check` returns `dmStoragePlans`. JSON and precision>38decimals require `dm.acknowledgeTextConversions: true`; the wizard explains and requires this acknowledgement. Advanced configurations containing only native types may keep the default false. Acknowledgement does not change layout identity or permit pretending an existing layout is another type.
 
 Linux, Docker, Helm and native Kubernetes share the task document; manifests do not deploy DM itself. DM is unavailable as a journal backend. `journal.product: DM` is rejected. LOCAL Journal supports same-host recovery; cross-host workers use supported external PostgreSQL/openGauss/MySQL journals.
+
+## Adopt existing tables for changes-only delivery
+
+The MySQL 8.4.13 to Dameng 8.1.4.80 baseline profile uses one open instance. Select **Changes only** or set `syncMode: INCREMENTAL_ONLY`. Keep MPP, DPC and row-level security disabled for this profile. Pre-provision the business, receipt and ownership tables with compatible columns and primary keys. Foreign keys, triggers, additional uniqueness and partitioned tables require separate review.
+
+The verified job account used `CREATE SESSION`, `CREATE TABLE` and `VTI`, with the business and management schemas authorized to that account. Grant explicit access to pre-provisioned business and receipt objects and reads on `SYS.DBA_TABLES`, `SYS.DBA_TAB_COLS`, `SYS.DBA_CONSTRAINTS`, `SYS.DBA_INDEXES` and `SYS.DBA_TRIGGERS`. The preflight queries `SYS.V$LICENSE`, `SYS.V$INSTANCE` and `SYS.V$DM_INI`. The Worker uses a native share-row-exclusive lock to compare the baseline. Reads can continue. A competing writer delays only this destination while the Worker retries. Use the existing acknowledgement for JSON text conversion. [Native fixture](../../tests/dm/dm-existing-baseline-native.py)
 
 ## Types and indexes
 
@@ -59,6 +65,45 @@ Business changes and the destination checkpoint commit in one DML transaction, u
 - **Trial expiry:** supply a lawfully licensed vendor build. Initialization may report trial limits; no license files/checks are bypassed or modified.
 
 Run `bash tests/dm-pipeline-run.sh` with a locally supplied lawful image, or override `RIVOMESH_DM_IMAGE` for the same-layout build. The test creates an isolated project and removes only its own containers/volumes, without privileged mode/host parameter changes. Different images/versions require acceptance; fixture resource limits are not hardware capacity standards.
+
+### Review existing receipt and ownership tables
+
+New tasks use `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. For a limited account, have the DBA provision the management and business schemas under the synchronization account. Existing tasks keep their paired journal, business rows and target receipts and resume with the original configuration. If the two layouts are mixed or a retained receipt table is missing, stop writes and verify the catalog. The next section covers migration for eligible legacy tasks.
+
+With the task stopped and its Worker lease released, use the original task configuration and external Dameng JDBC driver.
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview task.yml target-id
+```
+
+The review checks one business schema, the receipt objects, the ownership row, the original journal generation and the confirmed sequence. It refuses a mixed layout, a conflicting name, shared ownership, dependencies or a moved checkpoint. It returns a digest of the verified state.
+
+Create a read-only plan at the original cut and retain it for a later inspection. The observer reports which ordered rename stage matches the exact objects and receipt cut. It checks the snapshot receipt, ownership table and job receipt in that order. A replacement object or an altered receipt makes the plan stale.
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview plan task.yml target-id > plan.json
+java -cp "$app:$dm_jdbc" io.github.rivomesh.cdc.DmTargetLayoutReview observe task.yml target-id plan.json
+```
+
+Dameng 8.1.4.80 native tests checked both values of `DDL_AUTO_COMMIT`. With `1`, a rename and preceding DML persisted despite rollback. With `0`, rollback reversed the most recent rename, but the first of two renames and preceding DML had already committed. The tool performs read-only review. Migration needs a recoverable multi-step procedure. [Dameng physical configuration](https://eco.dameng.com/document/dm/zh-cn/pm/physical-storage.html) · [Dameng transactions](https://eco.dameng.com/document/dm/zh-cn/pm/management-affairs.html)
+
+The interruption fixture terminated separate mover JVMs after each committed rename and checked the same plan from new observer JVMs, including after an engine restart on the original storage. Restoring the original names retained object identity and let the Worker resume at its original receipt. [Native restart fixture](../../tests/dm/DmTargetLayoutRestartNative.java)
+
+### Migrate legacy receipt and ownership names offline
+
+The write profile uses standalone Dameng 8.1.4.80 with `DDL_AUTO_COMMIT=1` and the original local H2 journal. Use a drained snapshot-and-CDC task with one table, one Dameng destination, dedicated business and management schemas, and a verifiable nonzero receipt and snapshot. The account must be able to read native object and database identity catalogs and rename all three objects. Keep the original H2 directory, task configuration and Dameng storage. Stop Workers and external writes during the migration. An unreleased Worker lease is rechecked under lock after it expires.
+
+```sh
+java -cp "$app:$dm_jdbc" io.github.rivomesh.PipelineMain \
+  prepare-dm-target-layout task.yml target-id --export-plan dm-plan.json
+java -cp "$app:$dm_jdbc" io.github.rivomesh.PipelineMain \
+  apply-dm-target-layout task.yml target-id --plan dm-plan.json \
+  --expect-plan-sha256 "$plan_sha256" --confirm-offline-exclusive-writers
+```
+
+Keep the `sha256` returned by the first command. Apply synchronizes the H2 maintenance hold to disk, advances the Dameng receipt epoch to fence the previous writer, then renames the snapshot receipt, business ownership and job receipt in order. It checks the physical object IDs, business relation, snapshot and exact cut before certifying the new layout and releasing H2. After an interruption, retry with the same configuration, plan and digest. After `DM_TARGET_MIGRATION_APPLIED`, check and start the task with the same configuration. The Worker selects the certified layout and continues at its original position.
+
+A changed local journal, business object or Dameng instance, or a missing intermediate intent, blocks progress. Preserve the original storage and plan while investigating the committed phase. Native testing used PostgreSQL 17.12 and Dameng 8.1.4.80 and covered process interruption at each phase, server restart, stale-writer refusal, legacy grants and continuation on the certified layout. [Execution fixture](../../tests/dm/dm-target-layout-execution.py)
 
 ### Native Dameng connection with an external Java 21 driver
 
