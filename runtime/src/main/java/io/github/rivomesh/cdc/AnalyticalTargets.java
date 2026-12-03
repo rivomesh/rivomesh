@@ -1,6 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.AnalyticalReceiptVerifier;
 import io.github.rivomesh.api.AnalyticalTargetProvider;
 import io.github.rivomesh.api.ConnectorProtocol;
 
@@ -74,6 +75,19 @@ public final class AnalyticalTargets {
 
     public static ConfirmedPublisher open(String product, AnalyticalTargetProvider.Settings settings) throws Exception {
         try { return require(product).provider().open(settings); }
+        catch (LinkageError unavailable) { throw missingDependency(unavailable); }
+    }
+
+    public static boolean supportsReceiptReview(Entry entry) {
+        return entry.problem() == null && entry.provider() instanceof AnalyticalReceiptVerifier;
+    }
+
+    public static void verifyPrecedingCommit(String product, AnalyticalTargetProvider.Settings settings,
+                                             AnalyticalReceiptVerifier.PrecedingCommit commit) throws Exception {
+        var entry = require(product);
+        if (!(entry.provider() instanceof AnalyticalReceiptVerifier verifier))
+            throw new IllegalArgumentException("DESTINATION_RECEIPT_TARGET_UNSUPPORTED");
+        try { verifier.verifyPrecedingCommit(settings, commit); }
         catch (LinkageError unavailable) { throw missingDependency(unavailable); }
     }
 

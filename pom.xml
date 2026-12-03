@@ -14,6 +14,8 @@
     <module>connectors/postgresql</module>
     <module>connectors/nats-jetstream</module>
     <module>connectors/analytical-transport</module>
+    <module>connectors/redis-target</module>
+    <module>connectors/mongodb-target</module>
     <module>connectors/jdbc/gaussdb-driver</module>
     <module>connectors/jdbc/gbase8c-driver</module>
     <module>connectors/transports/pulsar-transport</module>

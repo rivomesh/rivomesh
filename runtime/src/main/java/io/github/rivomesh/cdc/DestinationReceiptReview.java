@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.AnalyticalReceiptVerifier;
 import io.github.rivomesh.recovery.FailureEvidence;
 
 import java.sql.Connection;
@@ -21,9 +22,11 @@ public final class DestinationReceiptReview {
     private DestinationReceiptReview(){}
 
     public static boolean supports(PipelineConfig.Target target){
+        var analytical = AnalyticalTargets.find(target.productId());
+        if (analytical != null) return AnalyticalTargets.supportsReceiptReview(analytical);
         TargetProduct product=target.product;
         if(product==TargetProduct.RABBITMQ)return target.messaging.rabbitReceiptStream;
-        return product!=null&&product!=TargetProduct.STARROCKS&&(product.materialized()||product==TargetProduct.ACTIVEMQ_ARTEMIS
+        return product!=null&&(product==TargetProduct.HIVE||product==TargetProduct.GBASE_8A||product==TargetProduct.ACTIVEMQ_ARTEMIS
                 ||product==TargetProduct.ACTIVEMQ_CLASSIC||product==TargetProduct.ROCKETMQ
                 ||product==TargetProduct.REDIS_STREAMS||product==TargetProduct.NATS_JETSTREAM||product==TargetProduct.PULSAR);
     }
@@ -40,7 +43,7 @@ public final class DestinationReceiptReview {
             verifyNative(config,target,before);
             if(!before.equals(cut(journal,targetId,expectedErrorGeneration,code)))
                 throw new IllegalStateException(code+"CUT_CHANGED");
-            var result=new java.util.LinkedHashMap<String,Object>(Map.of("status","PRECEDING_RECEIPT_VERIFIED","target",targetId,"product",target.product.name(),"observedAt",Instant.now().toString(),
+            var result=new java.util.LinkedHashMap<String,Object>(Map.of("status","PRECEDING_RECEIPT_VERIFIED","target",targetId,"product",target.productId(),"observedAt",Instant.now().toString(),
                     "epoch",Long.toString(before.epoch()),"errorGeneration",Long.toString(expectedErrorGeneration),
                     "acknowledgedSequence",Long.toString(before.acknowledged()),"failedSequence",Long.toString(before.failedSequence()),
                     "journalPrecedingTransactionSha256",before.precedingTransactionHash(),"nativeReceiptSha256",Codec.sha256(before.progress())));
@@ -61,23 +64,12 @@ public final class DestinationReceiptReview {
         String namespace=Collections.max(target.mappings.values());
         String event=MessageSink.eventId(config.pipelineId,cut.generation(),target.id,
                 MessageSink.transactionEventKey(cut.precedingTransactionId(),namespace,"COMMIT"));
+        if (AnalyticalTargets.find(target.productId()) != null) {
+            AnalyticalTargets.verifyPrecedingCommit(target.productId(), config.analyticalSettings(target, cut.generation()),
+                    new AnalyticalReceiptVerifier.PrecedingCommit(cut.progress(), cut.nativeIdentityHash(), event));
+            return;
+        }
         switch(target.product){
-            case CLICKHOUSE -> {
-                var settings=config.clickHouseSettings(target,cut.generation());
-                settings.http.connectTimeoutMillis=Math.min(settings.http.connectTimeoutMillis,3000);
-                settings.http.requestTimeoutMillis=Math.min(settings.http.requestTimeoutMillis,3000);
-                try(var materializer=new ClickHouseMaterializer(settings)){
-                    materializer.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case DORIS -> {
-                var settings=config.dorisSettings(target,cut.generation());
-                settings.http.connectTimeoutMillis=Math.min(settings.http.connectTimeoutMillis,3000);
-                settings.http.requestTimeoutMillis=Math.min(settings.http.requestTimeoutMillis,3000);
-                try(var materializer=new DorisMaterializer(settings)){
-                    materializer.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
             case HIVE -> {
                 var settings=config.hiveSettings(target,cut.generation());
                 settings.queryTimeoutSeconds=Math.min(settings.queryTimeoutSeconds,4);

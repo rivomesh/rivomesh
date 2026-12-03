@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.StatefulTargetProvider.Authority;
 import org.bson.*;
 import org.bson.types.Decimal128;
 
@@ -36,12 +37,12 @@ final class MongoSinkRows {
         };
     }
 
-    static String key(TableSchema table, List<Cell> cells) {
-        return MessageSink.key(table, cells, null).substring(table.id.length() + 1);
+    static String key(Authority authority, TableSchema table, List<Cell> cells) {
+        return authority.rowKey(table, cells, null).substring(table.id.length() + 1);
     }
 
-    static BsonDocument document(TableSchema table, List<Cell> cells, BsonDocument previous) {
-        String id = key(table, cells);
+    static BsonDocument document(Authority authority, TableSchema table, List<Cell> cells, BsonDocument previous) {
+        String id = key(authority, table, cells);
         var row = new BsonDocument();
         for (int i = 0; i < table.columns.size(); i++) {
             var column = table.columns.get(i);

@@ -11,16 +11,48 @@ import java.util.*;
 
 /** One controller task uses the single supported pipeline format. */
 public final class TaskDefinition {
+    private static final ObjectMapper STRICT_YAML = new ObjectMapper(new YAMLFactory())
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
     static String yamlTaskId(String yaml) throws java.io.IOException {
-        var mapper = new ObjectMapper(new YAMLFactory())
-                .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-        JsonNode document = mapper.readTree(yaml);
+        return documentTaskId(STRICT_YAML.readTree(yaml));
+    }
+
+    private static String documentTaskId(JsonNode document) {
         ConfigurationDocuments.validate(document);
         PipelineConfig.requireCurrentFormat(document);
         String id = document.path("pipelineId").asText();
         if (!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) throw new IllegalArgumentException("TASK_REQUEST_ID_INVALID");
         return id;
+    }
+
+    /** Compare previously admitted projections without loading an unavailable connector. */
+    static boolean matchesUnavailableConnectorProjection(String trustedYaml, String storedYaml,
+                                                         Path tasksDirectory, Path platformData) throws java.io.IOException {
+        JsonNode authority = STRICT_YAML.readTree(trustedYaml);
+        JsonNode stored = STRICT_YAML.readTree(storedYaml);
+        String id = documentTaskId(authority);
+        if (!id.equals(documentTaskId(stored))) return false;
+        JsonNode journal = authority.path("journal");
+        if ("LOCAL".equals(journal.path("mode").asText("LOCAL"))) {
+            Path managed = managedJournal(platformData, id);
+            if (journal.has("path")) {
+                JsonNode path = journal.get("path");
+                if (!path.isTextual() || !managed.equals(tasksDirectory.toAbsolutePath().normalize()
+                        .resolve(path.textValue()).normalize()))
+                    return false;
+            }
+            if (journal.isMissingNode())
+                journal = ((com.fasterxml.jackson.databind.node.ObjectNode) authority).putObject("journal");
+            if (!(journal instanceof com.fasterxml.jackson.databind.node.ObjectNode local)) return false;
+            local.put("path", managed.toString());
+        }
+        return authority.equals(stored);
+    }
+
+    private static Path managedJournal(Path platformData, String id) {
+        return platformData.toAbsolutePath().normalize().resolve("journals").resolve(id);
     }
     final PipelineConfig pipeline;
     final String jobId;
@@ -51,7 +83,7 @@ public final class TaskDefinition {
         ManagedWriterDeclaration declaration=ManagedWriterDeclaration.read(value);
         if(declaration!=null)declaration.requireOwner(expectedOwner);
         if("LOCAL".equals(pipeline.journal.mode)){
-            Path managed=platformData.toAbsolutePath().normalize().resolve("journals").resolve(pipeline.pipelineId);
+            Path managed=managedJournal(platformData,pipeline.pipelineId);
             if(tree.path("journal").has("path")&&!managed.equals(pipeline.localDirectory()))throw new TaskService.Conflict("LOCAL_JOURNAL_MIGRATION_REQUIRED");
             pipeline.journal.path=managed.toString();
             com.fasterxml.jackson.databind.node.ObjectNode object=(com.fasterxml.jackson.databind.node.ObjectNode)tree;

@@ -280,6 +280,7 @@ final class DurableCommands {
         tasks.service((c,accounts)->{agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);if(actor(accounts,command)==null)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");resources.reserve(c,tasks.record(c,command.task),definition);agents.require(c,lease,directory);return null;});
     }
     void reserveExisting(Connection c,GlobalTaskStore.Record record,TaskDefinition definition)throws Exception{resources.reserve(c,record,definition);}
+    void retainExisting(Connection c, GlobalTaskStore.Record record) throws Exception { resources.requireRetained(c, record.id); }
     GlobalTaskStore.Record create(String id,String owner,String directory,TaskRequest supplied,AccessControl.Principal actor)throws Exception{
         TaskRequest request=supplied.snapshot();if(request.kind!=TaskRequest.Kind.CREATE)throw new IllegalArgumentException("COMMAND_CREATE_REQUIRED");request.taskId=id;definition(id,request.yaml);
         return tasks.create(id,owner,directory,request.yaml,request.requestId,actor,(c,task,current)->insert(c,task,request,current));

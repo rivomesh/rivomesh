@@ -81,13 +81,13 @@ public final class ProjectionPreview {
         if (product.messaging()) {
             row.put("kind", "MESSAGE_IMAGES");
             row.put("channel", MessageSink.channel(destination.namespace(), source, destination.table()));
-        } else if (product == TargetProduct.REDIS) {
-            row.put("kind", "KEY_VALUE_COLUMNS");
-            try { RedisKeyValueSink.validateTable(source); }
-            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (product == TargetProduct.MONGODB) {
-            row.put("kind", "DOCUMENT_COLUMNS");
-            try { MongoTransactionalSink.validateTable(target, source); }
+        } else if (StatefulTargets.supports(target.productId())) {
+            var provider = StatefulTargets.require(target.productId());
+            row.put("kind", switch (provider.profile().kind()) {
+                case KEY_VALUE -> "KEY_VALUE_COLUMNS";
+                case DOCUMENT -> "DOCUMENT_COLUMNS";
+            });
+            try { provider.validateTable(target.statefulSettings(null, null), source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (product == TargetProduct.PARQUET) {
             row.put("kind", "DOCUMENT_COLUMNS");

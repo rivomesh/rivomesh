@@ -1,12 +1,12 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.api.AnalyticalTargetProvider;
+import io.github.rivomesh.api.AnalyticalReceiptVerifier;
 
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-public final class DorisTargetProvider implements AnalyticalTargetProvider {
+public final class DorisTargetProvider implements AnalyticalReceiptVerifier {
     @Override public Profile profile() {
         return new Profile("DORIS", "Doris", "DORIS_VERSIONED_V1", Engine.DORIS, null, List.of());
     }
@@ -30,6 +30,15 @@ public final class DorisTargetProvider implements AnalyticalTargetProvider {
 
     @Override public ConfirmedPublisher open(Settings settings) {
         return new DorisMaterializer(nativeSettings(settings));
+    }
+
+    @Override public void verifyPrecedingCommit(Settings settings, PrecedingCommit commit) throws Exception {
+        var nativeSettings = nativeSettings(settings);
+        nativeSettings.http.connectTimeoutMillis = Math.min(nativeSettings.http.connectTimeoutMillis, 3000);
+        nativeSettings.http.requestTimeoutMillis = Math.min(nativeSettings.http.requestTimeoutMillis, 3000);
+        try (var materializer = new DorisMaterializer(nativeSettings)) {
+            materializer.verifyPrecedingCommit(commit.progress(), commit.nativeIdentitySha256(), commit.eventId());
+        }
     }
 
     public static Settings fromNative(DorisMaterializer.Settings value) {

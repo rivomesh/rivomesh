@@ -184,6 +184,8 @@ public final class TaskService implements AutoCloseable {
     private final Semaphore targetAdditionReads = new Semaphore(1);
     private final TaskWorker.Factory workers;
     private final Map<String,Entry> entries=new LinkedHashMap<>();
+    record UnavailableConnector(String yaml, String code) {}
+    private final Map<String,UnavailableConnector> unavailableConnectors = new LinkedHashMap<>();
     private final Map<String,Thread> operationThreads=new ConcurrentHashMap<>();
     private final Map<String,AtomicBoolean> recoveryCancellations=new HashMap<>();
     private final Set<String> ownerRequests=new HashSet<>();
@@ -565,7 +567,43 @@ public final class TaskService implements AutoCloseable {
         persist(next);
         return request;
     }
-    synchronized Map<String,String> ownerDocuments(){ensureOpen();if(!invalid.isEmpty()||!entries.keySet().equals(registry.tasks.keySet()))throw new Conflict("OWNER_LOCAL_CONFIGURATION_INVALID");Map<String,String> result=new LinkedHashMap<>();for(Map.Entry<String,Entry> item:entries.entrySet())result.put(item.getKey(),item.getValue().config.workerYaml);return result;}
+    synchronized Map<String,String> ownerDocuments() {
+        ensureOpen();
+        Set<String> known = new HashSet<>(entries.keySet());
+        known.addAll(unavailableConnectors.keySet());
+        if (invalid.size() != unavailableConnectors.size() || !known.equals(registry.tasks.keySet()))
+            throw new Conflict("OWNER_LOCAL_CONFIGURATION_INVALID");
+        Map<String,String> result = new LinkedHashMap<>();
+        entries.forEach((id, entry) -> result.put(id, entry.config.workerYaml));
+        return result;
+    }
+    synchronized Map<String,UnavailableConnector> ownerUnavailableConnectors() {
+        return Map.copyOf(unavailableConnectors);
+    }
+    synchronized List<Map<String,Object>> ownerTaskObservations() {
+        List<Map<String,Object>> result = new ArrayList<>();
+        for (String id : entries.keySet()) if (!deleted(id)) result.add(view(id));
+        unavailableConnectors.forEach((id, blocked) -> {
+            if (deleted(id)) return;
+            Control state = registry.tasks.get(id);
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id", id);
+            row.put("revision", state.revision);
+            row.put("configurationVersion", state.configurationVersion);
+            row.put("desired", state.desired);
+            row.put("workerState", "START_BLOCKED");
+            row.put("problem", blocked.code());
+            row.put("workerErrorCode", blocked.code());
+            row.put("workerSlotOccupied", false);
+            row.put("statusAvailable", false);
+            row.put("captureLeaseState", "UNKNOWN");
+            row.put("status", Map.of());
+            row.put("operations", List.of());
+            row.put("destinations", List.of());
+            result.add(row);
+        });
+        return result;
+    }
     private void bindSharedAccess()throws Exception{
         Map<String,Object> localHead=audit.page(0,0,1),anchor=new LinkedHashMap<>();anchor.put("storeId",localHead.get("storeId"));anchor.put("lastSequence",localHead.get("lastSequence"));anchor.put("lastHash",localHead.get("lastHash"));
         sharedAccess=new SharedAccessStore(config,registry.accounts==null?configuredAccounts:registry.accounts,registry.sharedAccessIdentity,anchor);
@@ -695,8 +733,39 @@ public final class TaskService implements AutoCloseable {
         if(name==null||name.isEmpty()||!name.matches(".*\\.ya?ml")||!Paths.get(name).getFileName().toString().equals(name))throw new IOException("CONTROL_STATE_INVALID");Path base=Paths.get(config.tasksDirectory).toAbsolutePath().normalize(),file=base.resolve(name).normalize();if(!base.equals(file.getParent()))throw new IOException("CONTROL_STATE_INVALID");return file;
     }
     private void project(Entry entry){try{byte[] bytes=entry.config.workerYaml.getBytes(StandardCharsets.UTF_8);PrivateFiles.write(entry.configurationFile,bytes);Path snapshot=workerDirectory.resolve(entry.config.jobId+".yml");if(!snapshot.equals(entry.path))PrivateFiles.write(snapshot,bytes);entry.projectionPending=false;}catch(IOException failure){entry.projectionPending=true;}}
-    private void loadManaged(String id,Control state,Path file){
-        try{if(state.configurationHash==null||!state.configurationHash.matches("[a-f0-9]{64}"))throw new IOException("CONFIG_VERSION_CORRUPT");ConfigurationVersions.Stored stored=versions.read(id,state.configurationVersion,state.configurationHash);TaskDefinition task=parseTask(stored.yaml);if(!id.equals(task.jobId)||state.fingerprint==null||!state.fingerprint.equals(task.fingerprint()))throw new Conflict("CONFIG_IDENTITY_CHANGED");if(!validTaskLifecycle(state)||state.operations==null||state.revision==null)throw new Conflict("CONTROL_STATE_INVALID");validateTask(task,null);Entry entry=new Entry(stored.document,file,task);entries.put(id,entry);project(entry);}catch(Exception failure){Map<String,String> row=new LinkedHashMap<>();row.put("file",file.getFileName().toString());row.put("code",safeCode(failure));invalid.add(row);}
+    private void loadManaged(String id, Control state, Path file) {
+        ConfigurationVersions.Stored stored = null;
+        try {
+            if (state.configurationHash == null || !state.configurationHash.matches("[a-f0-9]{64}"))
+                throw new IOException("CONFIG_VERSION_CORRUPT");
+            if (!validTaskLifecycle(state) || state.operations == null || state.revision == null)
+                throw new Conflict("CONTROL_STATE_INVALID");
+            stored = versions.read(id, state.configurationVersion, state.configurationHash);
+            TaskDefinition task = parseTask(stored.yaml);
+            if (!id.equals(task.jobId) || state.fingerprint == null || !state.fingerprint.equals(task.fingerprint()))
+                throw new Conflict("CONFIG_IDENTITY_CHANGED");
+            validateTask(task, null);
+            Entry entry = new Entry(stored.document, file, task);
+            entries.put(id, entry);
+            project(entry);
+        } catch (Exception failure) {
+            String code = safeCode(failure);
+            if (stored != null && registry.version == 4 && config.cluster.ratis == null
+                    && state.fingerprint != null && state.fingerprint.matches("[a-f0-9]{64}")
+                    && unavailableConnector(code))
+                unavailableConnectors.put(id, new UnavailableConnector(stored.yaml, code));
+            invalid.add(Map.of("file", file.getFileName().toString(), "code", code));
+        }
+    }
+
+    private static boolean unavailableConnector(String code) {
+        return switch (code) {
+            case "MESSAGE_CONNECTOR_NOT_INSTALLED", "MESSAGE_SOURCE_PROVIDER_NOT_INSTALLED",
+                    "JDBC_TARGET_PROVIDER_NOT_INSTALLED", "ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED",
+                    "STATEFUL_TARGET_PROVIDER_NOT_INSTALLED", "HISTORICAL_START_PROVIDER_NOT_INSTALLED",
+                    "CONNECTOR_SPI_VERSION_UNSUPPORTED" -> true;
+            default -> false;
+        };
     }
     private TaskDefinition parseTask(String yaml)throws Exception{
         return parseTask(yaml,Paths.get(config.tasksDirectory));
@@ -1572,6 +1641,7 @@ public final class TaskService implements AutoCloseable {
         AutomaticPlacement.requireWorker(candidate.pipeline,TaskWorker.Jvm.environment(
                 config.workerEnvironment(),request.yaml,config.protectedEnvironment,config.workerSecretReferences));
         AutomaticPlacement.probeJournal(candidate.pipeline);
+        AutomaticPlacement.probeConnectors(candidate.pipeline);
         return AutomaticPlacement.receipt(request);
     }
     private com.fasterxml.jackson.databind.JsonNode document(TaskDefinition task)throws Exception{return new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).readTree(task.workerYaml);}
@@ -3479,7 +3549,13 @@ public final class TaskService implements AutoCloseable {
         }
         row.put("operations",operations);return row;
     }
-    private Entry require(String id){Entry e=entries.get(id);if(e==null||deleted(id))throw new NoSuchElementException("TASK_NOT_FOUND");return e;}
+    private Entry require(String id) {
+        Entry entry = entries.get(id);
+        if (entry != null && !deleted(id)) return entry;
+        UnavailableConnector blocked = unavailableConnectors.get(id);
+        if (blocked != null && !deleted(id)) throw new Conflict(blocked.code());
+        throw new NoSuchElementException("TASK_NOT_FOUND");
+    }
     Map<String,Object> handoffProbe(TaskRequest request,AccessControl.Principal actor)throws Exception{
         Map<String,Object> originalEvidence=null;
         SharedHandoffEvidence.ReceiptPlan closedReceipts=null;

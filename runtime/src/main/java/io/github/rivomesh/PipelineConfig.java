@@ -3,6 +3,7 @@ package io.github.rivomesh;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.cdc.*;
+import io.github.rivomesh.api.StatefulTargetProvider;
 import io.github.rivomesh.api.ConnectorProvider;
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
@@ -77,6 +78,11 @@ public final class PipelineConfig {
         public JsonNode connectorOptions;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String connectorKind;
+
+        public StatefulTargetProvider.Settings statefulSettings(String generation, String fingerprint) {
+            return new StatefulTargetProvider.Settings(new StatefulTargetProvider.Login(url, username, password),
+                    id, generation, fingerprint, metadataSchema, mappings == null ? Map.of() : mappings);
+        }
 
         @com.fasterxml.jackson.annotation.JsonGetter("product")
         public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.name(); }
@@ -303,12 +309,9 @@ public final class PipelineConfig {
             OpenSearchHttp.address(url);
             return;
         }
-        if (product == TargetProduct.REDIS) {
-            RedisKeyValueSink.address(url);
-            return;
-        }
-        if (product == TargetProduct.MONGODB) {
-            MongoTransactionalSink.validateEndpoint(url);
+        String productId = product == null ? null : product.name();
+        if (StatefulTargets.supports(productId)) {
+            StatefulTargets.require(productId).validateEndpoint(url);
             return;
         }
         driver(product);
@@ -425,6 +428,7 @@ public final class PipelineConfig {
             throw new IllegalArgumentException("ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE");
         if(postgresHistoricalStart()&&!historicalMessageTargets())
             throw new IllegalArgumentException("POSTGRESQL_HISTORICAL_START_UNSUPPORTED_PROFILE");
+        if (postgresHistoricalStart()) HistoricalStarts.require(effectiveSourceType());
         if (gaussDbHistoricalStart()) {
             if (gaussDbPostgresHistoricalStart()) {
                 if (!gaussDbPostgresTargets())
@@ -518,29 +522,14 @@ public final class PipelineConfig {
                 StarRocksSnapshotSink.identifier(t.metadataSchema);
                 if (t.mappings != null) t.mappings.values().forEach(StarRocksSnapshotSink::identifier);
             }
-            if (t.product == TargetProduct.REDIS) {
-                if (!"POSTGRESQL".equals(effectiveSourceType()) || t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
-                        || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || t.reuseBusinessStructure()
-                        || t.explicitTablesOnly || (t.tableRoutes != null && !t.tableRoutes.isEmpty())
-                        || journal.managedWriter || journal.splitStoreHandoff || journal.replicateLocalJournal
-                        || chunkSize > RedisKeyValueSink.MAX_SNAPSHOT_ROWS)
-                    throw new IllegalArgumentException("REDIS_TARGET_PROFILE_UNSUPPORTED");
-                url(t.product, t.url);
-                if (t.mappings == null || t.mappings.size() != 1 || !JdbcSink.DEFAULT_METADATA_NAMESPACE.equals(t.metadataSchema))
-                    throw new IllegalArgumentException("REDIS_TARGET_NAMESPACE_REQUIRED");
-                RedisKeyValueSink.prefix(t.mappings.values().iterator().next());
-            }
-            if (t.product == TargetProduct.MONGODB) {
+            if (StatefulTargets.supports(t.productId())) {
+                var provider = StatefulTargets.require(t.productId());
                 if (!"POSTGRESQL".equals(effectiveSourceType()) || t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
                         || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || t.reuseBusinessStructure()
                         || t.explicitTablesOnly || (t.tableRoutes != null && !t.tableRoutes.isEmpty())
                         || journal.managedWriter || journal.splitStoreHandoff || journal.replicateLocalJournal)
-                    throw new IllegalArgumentException("MONGODB_TARGET_PROFILE_UNSUPPORTED");
-                MongoTransactionalSink.validateEndpoint(t.url);
-                String database = MongoConnections.address(t.url).getDatabase();
-                if (t.mappings == null || t.mappings.size() != 1 || !t.mappings.containsValue(database)
-                        || !MongoConnections.applicationCollection(t.metadataSchema))
-                    throw new IllegalArgumentException("MONGODB_TARGET_DATABASE_MAPPING_REQUIRED");
+                    throw new IllegalArgumentException(t.productId() + "_TARGET_PROFILE_UNSUPPORTED");
+                provider.validateSettings(t.statefulSettings(null, null), chunkSize);
             }
             if (t.product == TargetProduct.IBM_MQ && !"MYSQL".equals(effectiveSourceType()))
                 throw new IllegalArgumentException("IBM_MQ_TARGET_SOURCE_PROFILE_UNAVAILABLE");
@@ -997,6 +986,10 @@ public final class PipelineConfig {
     @com.fasterxml.jackson.annotation.JsonIgnore
     KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
     public JdbcSink.Settings targetSettings(Target target,String generation){JdbcSink.Settings s=new JdbcSink.Settings();s.id=target.id;s.pipelineId=pipelineId;s.generation=generation;s.fingerprint=fingerprint();s.driver=driver(target.product);s.product=target.product;s.jdbcPolicy=target.jdbcPolicy();if(target.product==TargetProduct.DM&&"LOCAL".equals(journal.mode)){s.dmJournalDirectory=localDirectory();s.dmJournalNamespace=journal.namespace;}s.incrementalOnly=target.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY;s.reuseBusinessStructure=target.reuseBusinessStructure();s.url=target.url;s.username=target.username;s.password=target.password;s.metadataSchema=target.metadataSchema;s.uniquePolicy=target.uniquePolicy;s.postgresExistingForeignKeys=target.postgresExistingForeignKeys;s.acknowledgeTextConversions=target.dm!=null&&target.dm.acknowledgeTextConversions;s.databases=new TreeMap<>(target.mappings);s.tableRoutes=List.copyOf(target.tableRoutes);s.explicitTablesOnly=target.explicitTablesOnly;return s;}
+    public StatefulTargetProvider.Settings statefulSettings(Target target, String generation) {
+        return target.statefulSettings(generation, generation == null ? null : fingerprint());
+    }
+
     public io.github.rivomesh.api.AnalyticalTargetProvider.Settings analyticalSettings(Target target, String generation) {
         if (!target.providedAnalytical()) {
             return switch (target.product) {

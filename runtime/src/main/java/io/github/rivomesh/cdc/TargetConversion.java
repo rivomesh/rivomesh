@@ -58,15 +58,14 @@ final class TargetConversion {
 
     private static String type(TargetProduct product, TableSchema.Column column) {
         if (product.messaging()) return "CELL";
+        if (StatefulTargets.supports(product.name())) return StatefulTargets.columnType(product.name(), column);
         return switch (product) {
             case CLICKHOUSE, DORIS -> AnalyticalTargets.require(product.name()).provider().columnType(column);
             case STARROCKS -> StarRocksSnapshotSink.type(column);
-            case MONGODB -> MongoSinkRows.type(column);
             case OPENSEARCH -> column.name.equals("doc_id") ? "OpenSearch _id" : "JSON _source";
             case PARQUET -> "Parquet UTF8";
             case APACHE_AGE -> column.name.equals("properties") ? "agtype properties" : "AGE graph entity";
             case QDRANT -> column.name.equals("vector") ? "Float32[]" : column.name.equals("point_id") ? "Qdrant Point ID" : "JSON payload";
-            case REDIS -> "JSON string";
             case HIVE -> HiveRows.type(column);
             case GBASE_8A -> Gbase8aMaterializer.type(column);
             default -> JdbcSink.columnType(product, column);

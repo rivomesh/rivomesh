@@ -1,13 +1,13 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.api.AnalyticalTargetProvider;
+import io.github.rivomesh.api.AnalyticalReceiptVerifier;
 
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 /** Reusable ClickHouse HTTP/RowBinary protocol used by the built-in and packaged profiles. */
-public final class ClickHouseTargetProvider implements AnalyticalTargetProvider {
+public final class ClickHouseTargetProvider implements AnalyticalReceiptVerifier {
     @Override public Profile profile() {
         return new Profile("CLICKHOUSE", "ClickHouse", "CLICKHOUSE_VERSIONED_V1", Engine.CLICKHOUSE, null, List.of());
     }
@@ -38,6 +38,10 @@ public final class ClickHouseTargetProvider implements AnalyticalTargetProvider 
     }
 
     @Override public ConfirmedPublisher open(Settings settings) throws Exception {
+        return new ClickHouseMaterializer(nativeSettings(settings));
+    }
+
+    private static ClickHouseMaterializer.Settings nativeSettings(Settings settings) {
         var options = settings.options();
         var result = new ClickHouseMaterializer.Settings();
         result.http = http(settings.login(), options);
@@ -53,7 +57,16 @@ public final class ClickHouseTargetProvider implements AnalyticalTargetProvider 
         result.secondaryIndexes = ClickHouseIndexPlan.Mode.valueOf(options.getOrDefault("secondaryIndexes", "DATA_SKIPPING"));
         if (options.containsKey("backupBaseline"))
             result.backupBaseline = Codec.decode(options.get("backupBaseline"), ClickHouseMaterializer.BackupBaseline.class);
-        return new ClickHouseMaterializer(result);
+        return result;
+    }
+
+    @Override public void verifyPrecedingCommit(Settings settings, PrecedingCommit commit) throws Exception {
+        var nativeSettings = nativeSettings(settings);
+        nativeSettings.http.connectTimeoutMillis = Math.min(nativeSettings.http.connectTimeoutMillis, 3000);
+        nativeSettings.http.requestTimeoutMillis = Math.min(nativeSettings.http.requestTimeoutMillis, 3000);
+        try (var materializer = new ClickHouseMaterializer(nativeSettings)) {
+            materializer.verifyPrecedingCommit(commit.progress(), commit.nativeIdentitySha256(), commit.eventId());
+        }
     }
 
     private static ClickHouseHttpClient.Settings http(Login login, Map<String,String> options) {

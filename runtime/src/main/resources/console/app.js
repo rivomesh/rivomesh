@@ -3190,6 +3190,9 @@ function renderMappingPreview(root,result){
  if(indexes)root.append(indexes);
 }
 Object.assign(messages.zh,{
+ STATEFUL_TARGET_PROVIDER_NOT_INSTALLED:'缺少文档或键值目标连接器。请核对控制端和执行节点的制品。',
+ STATEFUL_TARGET_DEPENDENCY_UNAVAILABLE:'文档或键值目标连接器缺少兼容的依赖，请核对执行节点的制品。',
+ HISTORICAL_START_PROVIDER_NOT_INSTALLED:'缺少执行历史起点核对所需的源端连接器，请核对执行节点的制品。',
  ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED:'缺少分析目标连接器。请在控制端和执行节点安装对应 JAR 后重启。',
  ANALYTICAL_TARGET_PROFILE_UNSUPPORTED:'此分析目标档案仅支持 MySQL 源端、本地同步日志和从全量开始的任务。',
  ANALYTICAL_TARGET_DEPENDENCY_UNAVAILABLE:'分析目标连接器缺少兼容的依赖。',
@@ -3219,6 +3222,9 @@ Object.assign(messages.zh,{
  WIZARD_DESTINATION_CHECK_FAILED:'无法核查目标。请检查连接、资源和权限。'
 });
 Object.assign(messages.en,{
+ STATEFUL_TARGET_PROVIDER_NOT_INSTALLED:'Check that the controller and executor include the required document or key-value target provider.',
+ STATEFUL_TARGET_DEPENDENCY_UNAVAILABLE:'Check the executor artifact for the document or key-value target provider’s required dependency.',
+ HISTORICAL_START_PROVIDER_NOT_INSTALLED:'Check that the executor includes the source provider required to verify a historical start.',
  ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED:'Install the required analytical destination provider on the controller and executor, then restart.',
  ANALYTICAL_TARGET_PROFILE_UNSUPPORTED:'This analytical profile requires a MySQL source, a local journal and a task starting with a snapshot.',
  ANALYTICAL_TARGET_DEPENDENCY_UNAVAILABLE:'The installed analytical connector needs a compatible dependency.',

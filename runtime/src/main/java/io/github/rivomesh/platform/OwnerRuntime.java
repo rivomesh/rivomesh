@@ -183,6 +183,7 @@ final class OwnerRuntime implements AutoCloseable {
     }
     private void verifyDefinitions()throws Exception{
         Map<String,String> documents=local.ownerDocuments();
+        Map<String,TaskService.UnavailableConnector> blocked = local.ownerUnavailableConnectors();
         Map<String,String> starts=local.ownerRecipientStarts();
         Set<String> retired=authority.service((c,accounts)->{
             ControlStore.Lease lease=leases.get();agents.require(c,lease,directory);ObjectMapper yaml=new ObjectMapper(new YAMLFactory());
@@ -202,14 +203,27 @@ final class OwnerRuntime implements AutoCloseable {
                     throw new TaskService.Conflict("HANDOFF_WORKER_LOCAL_ADMISSION_CHANGED");
                 durable.reserveExisting(c,record,expected);
             }
+            for (var entry : blocked.entrySet()) {
+                GlobalTaskStore.Record record;
+                try { record = authority.record(c, entry.getKey()); }
+                catch (NoSuchElementException missing) { throw new TaskService.Conflict("OWNER_TASK_NOT_REGISTERED"); }
+                if (!lease.nodeId.equals(record.owner) || !directory.equals(record.directory))
+                    throw new TaskService.Conflict("COMMAND_OWNER_CHANGED");
+                if (starts.containsKey(record.id) || authority.admittedRecipient(c, record, lease, directory) != null)
+                    throw new TaskService.Conflict("HANDOFF_WORKER_LOCAL_ADMISSION_CHANGED");
+                if (!TaskDefinition.matchesUnavailableConnectorProjection(authority.activeYaml(c, record),
+                        entry.getValue().yaml(), Paths.get(config.tasksDirectory), Paths.get(config.dataDirectory)))
+                    throw new TaskService.Conflict("OWNER_CONFIGURATION_PROJECTION_CHANGED");
+                durable.retainExisting(c, record);
+            }
             agents.require(c,lease,directory);
             return prior;
         });
         local.retainRetiredOwners(retired);
         retiredTasks=Set.copyOf(retired);
     }
-    @SuppressWarnings("unchecked") private void publish()throws Exception{
-        List<Map<String,Object>> tasks=(List<Map<String,Object>>)local.list(null).get("tasks");
+    private void publish()throws Exception{
+        List<Map<String,Object>> tasks=local.ownerTaskObservations();
         if(!retiredTasks.isEmpty())tasks=tasks.stream().filter(t->!retiredTasks.contains(t.get("id"))).toList();
         for(int offset=0;offset<tasks.size();offset+=20)views.publish(leases.get(),directory,tasks.subList(offset,Math.min(tasks.size(),offset+20)));
     }

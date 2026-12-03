@@ -12,12 +12,11 @@ public final class PipelineSinks {
             return new Gbase8aSink(settings,new JdbcPublicationStore(journal,target.id,lease));
         }
         if(target.product==TargetProduct.HIVE)return new HiveSink(config.hiveSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.hive.maxMessageBytes);
-        if(target.product==TargetProduct.REDIS)
-            return new RedisKeyValueSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,lease),
-                    acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id));
-        if(target.product==TargetProduct.MONGODB)
-            return new MongoTransactionalSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,lease),
-                    acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id));
+        if (StatefulTargets.supports(target.productId())) {
+            boolean allowBootstrap = acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id);
+            return StatefulTargets.open(target.productId(), config.statefulSettings(target, generation),
+                    new JdbcPublicationStore(journal, target.id, lease), allowBootstrap);
+        }
         if(target.product==TargetProduct.PARQUET)
             return new ParquetSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if(target.product==TargetProduct.APACHE_AGE)

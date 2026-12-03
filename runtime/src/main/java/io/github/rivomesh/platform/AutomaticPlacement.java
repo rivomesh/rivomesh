@@ -2,6 +2,7 @@ package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,7 +14,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-/** A bounded candidate probe for automatic placement of SQL pipelines with an external SQL journal. */
+/** Bounded candidate probes for execution profiles that require qualified placement. */
 final class AutomaticPlacement {
     private static final Set<String> SQL_PRODUCTS=Set.of("MYSQL","POSTGRESQL");
     private static final List<String> WORKER_COMPONENTS=List.of("io.github.rivomesh.Main","io.github.rivomesh.PipelineMain");
@@ -24,6 +25,14 @@ final class AutomaticPlacement {
         if(!PipelineConfig.hasCurrentFormat(definition))return false;
         JsonNode journal=definition.path("journal"),targets=definition.path("targets");
         String source=definition.path("source").path("type").asText("MYSQL");
+        if ("MYSQL".equals(source) && "LOCAL".equals(journal.path("mode").asText("LOCAL"))
+                && targets.isArray()) {
+            for (JsonNode target : targets) {
+                if ("ANALYTICAL".equals(target.path("connectorKind").asText())
+                        || AnalyticalTargets.external(target.path("product").asText()))
+                    return true;
+            }
+        }
         if(!SQL_PRODUCTS.contains(source)||!"EXTERNAL".equals(journal.path("mode").asText())
                 ||!SQL_PRODUCTS.contains(journal.path("product").asText("POSTGRESQL"))
                 ||journal.hasNonNull("writerAssignment")||journal.path("managedWriter").asBoolean()
@@ -48,6 +57,7 @@ final class AutomaticPlacement {
             components.add("org.postgresql.Driver");
         if(mysqlSource)components.add("com.github.shyiko.mysql.binlog.BinaryLogClient");
         if(postgresSource)components.add("org.postgresql.replication.PGReplicationStream");
+        if ("LOCAL".equals(pipeline.journal.mode)) components.add("org.h2.Driver");
         return components;
     }
 
@@ -89,6 +99,7 @@ final class AutomaticPlacement {
 
     static void probeJournal(PipelineConfig pipeline)throws Exception{
         var journal=pipeline.journal;
+        if ("LOCAL".equals(journal.mode)) return;
         Properties properties=new Properties();
         properties.setProperty("user",journal.username);
         if(journal.password!=null)properties.setProperty("password",journal.password);
@@ -106,6 +117,14 @@ final class AutomaticPlacement {
             }
         }catch(java.sql.SQLException unavailable){
             throw new TaskService.Conflict("PLACEMENT_JOURNAL_UNAVAILABLE");
+        }
+    }
+
+    static void probeConnectors(PipelineConfig pipeline) throws Exception {
+        for (var target : pipeline.targets) {
+            if (target.providedAnalytical()) {
+                AnalyticalTargets.probe(target.productId(), pipeline.analyticalSettings(target, "placement-probe"));
+            }
         }
     }
     static String journalProbeUrl(String url,TargetProduct product){

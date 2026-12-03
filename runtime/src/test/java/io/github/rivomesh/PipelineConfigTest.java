@@ -66,6 +66,38 @@ class PipelineConfigTest {
         assertTrue(config.onlySnapshots());
     }
 
+    @Test void statefulTargetSettingsPreserveLegacyProductAndFingerprintInTaskDocuments() throws Exception {
+        for (TargetProduct product : List.of(TargetProduct.REDIS, TargetProduct.MONGODB)) {
+            var task = config();
+            task.source.type = "POSTGRESQL";
+            task.source.database = "business";
+            task.source.topology = "SINGLE";
+            task.source.postgresql = new Config.PostgresqlSource();
+            task.source.postgresql.url = "jdbc:postgresql://source.example:5432/business";
+            task.source.postgresql.publication = "feed";
+            task.databases = List.of("orders");
+            task.chunkSize = 100;
+
+            var target = task.targets.getFirst();
+            target.product = product;
+            target.url = product == TargetProduct.REDIS ? "redis://redis.example:6379/0"
+                    : "mongodb://mongo.example:27017/catalog?replicaSet=fixture";
+            target.mappings.clear();
+            target.mappings.put("orders", "catalog");
+            task.validate();
+
+            var settings = task.statefulSettings(target, "generation");
+            assertEquals(target.url, settings.login().endpoint());
+            assertEquals(task.fingerprint(), settings.fingerprint());
+            var document = Model.JSON.valueToTree(task);
+            var serializedTarget = document.path("targets").get(0);
+            assertEquals(product.name(), serializedTarget.path("product").asText());
+            assertFalse(serializedTarget.has("statefulSettings"));
+            var restored = PipelineConfig.parse(document.toString(), java.nio.file.Path.of("."));
+            assertEquals(task.fingerprint(), restored.fingerprint());
+        }
+    }
+
     @Test void mppWritersSupportPostgresTasksAndNativeExternalJournals() {
         for (TargetProduct product : List.of(TargetProduct.GREENPLUM, TargetProduct.CLOUDBERRY)) {
             var task = config();

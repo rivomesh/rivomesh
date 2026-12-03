@@ -14,10 +14,9 @@ public final class PipelineControls {
                 if(target.product.materialized() || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET){try{new JdbcPublicationStore(journal,target.id,null).activate(state.epoch);fences.put(target.id,"UNCONFIRMED_IN_FLIGHT_MATERIALIZATION");}catch(Exception failure){fences.put(target.id,"UNCONFIRMED");}continue;}
                 // A journal fence cannot revoke an already in-flight broker producer.
                 if(target.product.messaging()){try{new JdbcPublicationStore(journal,target.id,null).activate(state.epoch);fences.put(target.id,"UNCONFIRMED_IN_FLIGHT_PUBLICATION");}catch(Exception failure){fences.put(target.id,"UNCONFIRMED");}continue;}
-                try (SinkAdapter sink = target.product == TargetProduct.MONGODB
-                        ? new MongoTransactionalSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,null),false)
-                        : target.product == TargetProduct.REDIS
-                        ? new RedisKeyValueSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,null),false)
+                try (SinkAdapter sink = StatefulTargets.supports(target.productId())
+                        ? StatefulTargets.open(target.productId(),config.statefulSettings(target,generation),
+                                new JdbcPublicationStore(journal,target.id,null),false)
                         : new JdbcSink(config.targetSettings(target,generation))) {
                     sink.activate(state.epoch);
                     fences.put(target.id,"FENCED");

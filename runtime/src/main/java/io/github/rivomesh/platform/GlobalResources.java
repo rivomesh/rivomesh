@@ -42,6 +42,20 @@ final class GlobalResources {
         }
     }
     private String rowHash(String task,String key,int kind){return cipher.signature("resource\n"+tasks.identity+"\n"+task+"\n"+key+"\n"+kind);}
+    void requireRetained(Connection c, String task) throws Exception {
+        if (root(c) != count(c)) throw new TaskService.Conflict("RESOURCE_CATALOG_INCOMPLETE");
+        try (PreparedStatement p = db.prepare(c, "SELECT resource_key,resource_kind,record_hash FROM "
+                + db.table("task_resource") + " WHERE cluster_id=? AND task_id=?", cluster, task);
+             ResultSet rows = p.executeQuery()) {
+            if (!rows.next()) throw new TaskService.Conflict("RESOURCE_STATE_REQUIRED");
+            do {
+                String key = rows.getString(1);
+                int kind = rows.getInt(2);
+                if (kind < 1 || kind > 7 || !rowHash(task, key, kind).equals(rows.getString(3)))
+                    throw new TaskService.Conflict("RESOURCE_RECORD_INVALID");
+            } while (rows.next());
+        }
+    }
     void reserve(Connection c,GlobalTaskStore.Record task,TaskDefinition definition)throws Exception{
         if(!task.id.equals(definition.jobId))throw new TaskService.Conflict("COMMAND_TASK_ID_CHANGED");Map<String,Integer> wanted=TaskResourceClaims.plan(definition,cipher::signature);long count=root(c);if(count!=count(c))throw new TaskService.Conflict("RESOURCE_CATALOG_INCOMPLETE");Map<String,Integer> existing=new HashMap<>();List<String> keys=new ArrayList<>(wanted.keySet());
         for(int from=0;from<keys.size();from+=200){

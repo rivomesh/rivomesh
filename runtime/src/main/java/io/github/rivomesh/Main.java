@@ -13,6 +13,8 @@ public final class Main {
         io.github.rivomesh.cdc.JdbcTargets.entries();
         io.github.rivomesh.cdc.AnalyticalTargets.entries();
         io.github.rivomesh.cdc.JournalStores.entries();
+        io.github.rivomesh.cdc.StatefulTargets.entries();
+        io.github.rivomesh.cdc.HistoricalStarts.initialize();
         ManagedWorkerLifetime.monitorController();
         io.github.rivomesh.platform.JvmTelemetry.startManagedWorkerSampler();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));

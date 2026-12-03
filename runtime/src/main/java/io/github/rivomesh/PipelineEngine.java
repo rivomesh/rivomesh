@@ -144,8 +144,9 @@ public final class PipelineEngine implements AutoCloseable {
                     catch(Exception e){throw new PipelineFailure(Phase.SOURCE_CONNECT,e);}
                     checked[0]=System.nanoTime();
                 }:null;
+                var historicalProfile = config.postgresHistoricalStart() ? HistoricalStarts.require(source.type()) : null;
                 boolean historical=config.mysqlStartGtidSet!=null||config.sqlServerHistoricalStart()
-                        ||config.postgresHistoricalStart()||config.oracleHistoricalStart()||config.gaussDbHistoricalStart();
+                        ||historicalProfile!=null||config.oracleHistoricalStart()||config.gaussDbHistoricalStart();
                 SourcePosition headBeforeDiscovery=null;
                 if(config.mysqlStartGtidSet!=null&&captured==null){
                     phase=Phase.SOURCE_READ;
@@ -182,9 +183,9 @@ public final class PipelineEngine implements AutoCloseable {
                 Map<String,SourcePosition> historicalStarts=Map.of();
                 if(historical&&captured==null){
                     phase=Phase.SOURCE_READ;
-                    if(source instanceof SqlServerCdcSource sqlServer)historicalStart=sqlServer.proveHistoricalStart();
+                    if(historicalProfile!=null)historicalStart=historicalProfile.prove(source);
+                    else if(source instanceof SqlServerCdcSource sqlServer)historicalStart=sqlServer.proveHistoricalStart();
                     else if(source instanceof OracleCdcSource oracle)historicalStart=oracle.proveHistoricalStart();
-                    else if(source instanceof PostgresqlCdcSource postgres)historicalStart=postgres.proveHistoricalStart();
                     else if(source instanceof GaussDbCdcSource)historicalStart=source.position();
                     else historicalStart=((MysqlCdcSource)source).proveHistoricalStart(config.mysqlStartGtidSet,headBeforeDiscovery);
                 }
@@ -588,6 +589,7 @@ public final class PipelineEngine implements AutoCloseable {
         var permissions = new FlowPermissionReview();
         List<TableSchema> tables;
         try(SourceAdapter source=PipelineSources.open(config,"check")){
+            if (config.postgresHistoricalStart()) HistoricalStarts.require(source.type());
             tables = discoverForReview(source, permissions, false);
             if (source instanceof MongoSnapshotSource mongo) mongo.checkChangeStream();
             if (source instanceof RedisKeyValueSource redis) redis.checkRead();
@@ -689,8 +691,7 @@ public final class PipelineEngine implements AutoCloseable {
                 case QDRANT -> QdrantSnapshotSink.check(target, tables);
                 case APACHE_AGE -> ApacheAgeSnapshotSink.check(target, tables);
                 case PARQUET -> ParquetSnapshotSink.check(target, tables);
-                case MONGODB -> checkMongoTarget(target, tables);
-                case REDIS -> checkRedisTarget(target, tables);
+                case MONGODB, REDIS -> checkStatefulTarget(config, target, tables);
                 case DORIS -> "Doris "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
                 case CLICKHOUSE -> target.productId()+" "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
                     default -> checkTarget(config, target, tables, permissions);
@@ -840,10 +841,9 @@ public final class PipelineEngine implements AutoCloseable {
                 }
                 continue;
             }
-            if (target.product == TargetProduct.STARROCKS || target.product == TargetProduct.MONGODB || target.product == TargetProduct.REDIS || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET) {
+            if (target.product == TargetProduct.STARROCKS || StatefulTargets.supports(target.productId()) || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET) {
                 try {
-                    if (target.product == TargetProduct.MONGODB) checkMongoTarget(target, tables);
-                    else if (target.product == TargetProduct.REDIS) checkRedisTarget(target, tables);
+                    if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.product == TargetProduct.OPENSEARCH) OpenSearchSnapshotSink.check(target, tables);
                     else if (target.product == TargetProduct.QDRANT) QdrantSnapshotSink.check(target, tables);
                     else if (target.product == TargetProduct.APACHE_AGE) ApacheAgeSnapshotSink.check(target, tables);
@@ -999,14 +999,12 @@ public final class PipelineEngine implements AutoCloseable {
             return connectionProfile;
         }
     }
-    private static String checkRedisTarget(PipelineConfig.Target target, List<TableSchema> tables) throws SyncFailure {
-        for (var table : tables) if (target.includes(table)) RedisKeyValueSink.validateTable(table);
-        return RedisKeyValueSink.check(target);
-    }
-
-    private static String checkMongoTarget(PipelineConfig.Target target, List<TableSchema> tables) throws SyncFailure {
-        for (var table : tables) if (target.includes(table)) MongoTransactionalSink.validateTable(target, table);
-        return MongoTransactionalSink.check(target);
+    private static String checkStatefulTarget(PipelineConfig config, PipelineConfig.Target target,
+                                              List<TableSchema> tables) throws Exception {
+        var settings = config.statefulSettings(target, "connection-check");
+        String product = target.productId();
+        for (var table : tables) if (target.includes(table)) StatefulTargets.validateTable(product, settings, table);
+        return StatefulTargets.probe(product, settings);
     }
 
     private static void addIndexPreview(PipelineConfig config,List<TableSchema> tables,Map<String,Object> result) {

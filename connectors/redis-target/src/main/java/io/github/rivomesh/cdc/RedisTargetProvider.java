@@ -1,0 +1,23 @@
+package io.github.rivomesh.cdc;
+
+import io.github.rivomesh.api.StatefulTargetProvider;
+
+/** AOF-confirmed Redis row keys and a native checkpoint in the same bounded write. */
+public final class RedisTargetProvider implements StatefulTargetProvider {
+    @Override public Profile profile() { return new Profile("REDIS", "REDIS_AOF_V1", Kind.KEY_VALUE); }
+    @Override public void validateEndpoint(String endpoint) { RedisKeyValueSink.address(endpoint); }
+    @Override public void validateSettings(Settings settings, int snapshotRows) {
+        if (snapshotRows > RedisKeyValueSink.MAX_SNAPSHOT_ROWS)
+            throw new IllegalArgumentException("REDIS_TARGET_PROFILE_UNSUPPORTED");
+        validateEndpoint(settings.login().endpoint());
+        if (settings.mappings().size() != 1 || !"sync_meta".equals(settings.metadataNamespace()))
+            throw new IllegalArgumentException("REDIS_TARGET_NAMESPACE_REQUIRED");
+        RedisKeyValueSink.prefix(settings.mappings().values().iterator().next());
+    }
+    @Override public void validateTable(Settings settings, TableSchema table) { RedisKeyValueSink.validateTable(table); }
+    @Override public String columnType(TableSchema.Column column) { return "JSON string"; }
+    @Override public String probe(Settings settings) throws Exception { return RedisKeyValueSink.check(settings); }
+    @Override public SinkAdapter open(Settings settings, Authority authority, boolean allowBootstrap) {
+        return new RedisKeyValueSink(settings, authority, allowBootstrap);
+    }
+}

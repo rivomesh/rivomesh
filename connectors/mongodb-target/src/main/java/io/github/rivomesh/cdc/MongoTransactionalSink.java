@@ -14,7 +14,8 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
-import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.StatefulTargetProvider.Authority;
+import io.github.rivomesh.api.StatefulTargetProvider.Settings;
 import io.github.rivomesh.SyncFailure;
 import org.bson.*;
 
@@ -31,10 +32,9 @@ public final class MongoTransactionalSink implements SinkAdapter {
     private static final TransactionOptions TRANSACTION = options(ReadConcern.SNAPSHOT);
     private static final TransactionOptions CREATE = options(ReadConcern.LOCAL);
 
-    private final PipelineConfig.Target target;
-    private final String generation;
+    private final Settings settings;
     private final String binding;
-    private final PublicationStore authority;
+    private final Authority authority;
     private final boolean allowBootstrap;
     private final MongoClient client;
     private final MongoDatabase database;
@@ -46,16 +46,14 @@ public final class MongoTransactionalSink implements SinkAdapter {
     private record Layout(TableSchema schema, BsonBinary uuid) {}
     @FunctionalInterface private interface Work<T> { T run(ClientSession session) throws Exception; }
 
-    public MongoTransactionalSink(PipelineConfig.Target target, String generation, String fingerprint,
-                                  PublicationStore authority, boolean allowBootstrap) {
-        this.target = target;
-        this.generation = generation;
+    MongoTransactionalSink(Settings settings, Authority authority, boolean allowBootstrap) {
+        this.settings = settings;
         this.authority = authority;
         this.allowBootstrap = allowBootstrap;
-        binding = Codec.sha256(Codec.encode(List.of(authority.pipelineId(), target.id, generation, fingerprint)));
-        client = open(target);
-        database = database(client, target);
-        metadata = collection(target.metadataSchema);
+        binding = Codec.sha256(Codec.encode(List.of(authority.pipelineId(), settings.subscriptionId(), settings.generation(), settings.fingerprint())));
+        client = open(settings);
+        database = database(client, settings);
+        metadata = collection(settings.metadataNamespace());
     }
 
     private static TransactionOptions options(ReadConcern concern) {
@@ -69,25 +67,25 @@ public final class MongoTransactionalSink implements SinkAdapter {
             throw new IllegalArgumentException("MONGODB_TARGET_DATABASE_UNSUPPORTED");
     }
 
-    public static void validateTable(PipelineConfig.Target target, TableSchema table) {
-        MongoSinkRows.validate(table, target.metadataSchema);
+    public static void validateTable(Settings settings, TableSchema table) {
+        MongoSinkRows.validate(table, settings.metadataNamespace());
     }
 
-    private static MongoClient open(PipelineConfig.Target target) {
-        return MongoConnections.open(target.url, target.username, target.password, 20_000);
+    private static MongoClient open(Settings settings) {
+        return MongoConnections.open(settings.login().endpoint(), settings.login().username(), settings.login().credential(), 20_000);
     }
 
-    private static MongoDatabase database(MongoClient client, PipelineConfig.Target target) {
-        return client.getDatabase(MongoConnections.address(target.url).getDatabase())
+    private static MongoDatabase database(MongoClient client, Settings settings) {
+        return client.getDatabase(MongoConnections.address(settings.login().endpoint()).getDatabase())
                 .withReadPreference(ReadPreference.primary()).withReadConcern(ReadConcern.MAJORITY)
                 .withWriteConcern(WriteConcern.MAJORITY);
     }
 
-    public static String check(PipelineConfig.Target target) throws SyncFailure {
-        try (var client = open(target)) {
-            var db = database(client, target);
+    public static String check(Settings settings) throws SyncFailure {
+        try (var client = open(settings)) {
+            var db = database(client, settings);
             requirePrimary(db);
-            db.listCollections(BsonDocument.class).filter(Filters.eq("name", target.metadataSchema))
+            db.listCollections(BsonDocument.class).filter(Filters.eq("name", settings.metadataNamespace()))
                     .maxTime(5, TimeUnit.SECONDS).first();
             return "MongoDB 8.0 replica set";
         } catch (MongoException failure) {
@@ -105,23 +103,23 @@ public final class MongoTransactionalSink implements SinkAdapter {
             throw invalid("MONGODB_TARGET_PRIMARY_REQUIRED");
     }
 
-    @Override public String id() { return target.id; }
-    @Override public boolean includes(TableSchema table) { return target.mappings.containsKey(table.database); }
+    @Override public String id() { return settings.subscriptionId(); }
+    @Override public boolean includes(TableSchema table) { return settings.mappings().containsKey(table.database); }
     @Override public Consistency consistency() { return Consistency.TRANSACTIONAL; }
 
     @Override public Checkpoint activate(long epoch) throws Exception {
         if (activeEpoch == epoch) {
             var current = checkpoint();
-            if (current.epoch != epoch) throw new JdbcJournal.Fenced();
+            if (current.epoch != epoch) throw authority.fenced();
             return current;
         }
         authority.check(epoch);
         if (rootUuid == null) openRoot(epoch);
         var state = transaction(TRANSACTION, session -> {
-            verifyUuid(session, target.metadataSchema, rootUuid);
+            verifyUuid(session, settings.metadataNamespace(), rootUuid);
             var root = requireRoot(metadata.find(session, Filters.eq("_id", ROOT)).first());
             long current = number(root, "epoch");
-            if (current > epoch) throw new JdbcJournal.Fenced();
+            if (current > epoch) throw authority.fenced();
             if (current < epoch)
                 metadata.updateOne(session, Filters.eq("_id", ROOT), Updates.set("epoch", epoch));
             var cp = checkpoint(root);
@@ -136,17 +134,17 @@ public final class MongoTransactionalSink implements SinkAdapter {
         try {
             requirePrimary(database);
             String retained = authority.progress();
-            var current = physical(target.metadataSchema);
+            var current = physical(settings.metadataNamespace());
             if (current == null) {
                 if (retained != null || !allowBootstrap) throw invalid("MONGODB_TARGET_RECEIPT_MISSING");
                 transaction(CREATE, session -> {
-                    create(session, target.metadataSchema, OWNER + binding, List.of("_id"));
+                    create(session, settings.metadataNamespace(), OWNER + binding, List.of("_id"));
                     metadata.insertOne(session, text("_id", ROOT).append("binding", new BsonString(binding))
                             .append("epoch", new BsonInt64(epoch)).append("sequence", new BsonInt64(0))
                             .append("guard", new BsonInt64(0)));
                     return null;
                 });
-                current = physical(target.metadataSchema);
+                current = physical(settings.metadataNamespace());
             }
             var uuid = requirePhysical(current, OWNER + binding);
             requireRoot(metadata.find(Filters.eq("_id", ROOT)).first());
@@ -162,7 +160,7 @@ public final class MongoTransactionalSink implements SinkAdapter {
 
     @Override public Checkpoint checkpoint() throws Exception {
         return transaction(TRANSACTION, session -> {
-            verifyUuid(session, target.metadataSchema, rootUuid);
+            verifyUuid(session, settings.metadataNamespace(), rootUuid);
             return checkpoint(requireRoot(metadata.find(session, Filters.eq("_id", ROOT)).first()));
         });
     }
@@ -179,7 +177,7 @@ public final class MongoTransactionalSink implements SinkAdapter {
     }
 
     @Override public void prepare(long epoch, TableSchema schema) throws Exception {
-        validateTable(target, schema);
+        validateTable(settings, schema);
         String id = "layout:" + schema.id;
         String hash = Codec.sha256(Codec.encode(schema));
         var layout = fenced(epoch, CREATE, root -> {
@@ -253,7 +251,7 @@ public final class MongoTransactionalSink implements SinkAdapter {
             var documents = new ArrayList<BsonDocument>();
             for (var row : part.rows) {
                 limit(Codec.encode(row), MAX_DOCUMENT_BYTES);
-                documents.add(MongoSinkRows.document(table, row, null));
+                documents.add(MongoSinkRows.document(authority, table, row, null));
             }
             collection(table.name).insertMany(session, documents);
             metadata.updateOne(session, Filters.eq("_id", snapshotKey(table)), Updates.combine(
@@ -277,7 +275,7 @@ public final class MongoTransactionalSink implements SinkAdapter {
 
     @Override public void apply(long epoch, long sequence, SourceTransaction source) throws Exception {
         source.validate();
-        if (!generation.equals(source.streamGeneration)) throw invalid("MONGODB_TARGET_GENERATION_CHANGED");
+        if (!settings.generation().equals(source.streamGeneration)) throw invalid("MONGODB_TARGET_GENERATION_CHANGED");
         if (sequence < 1 || source.kind != SourceTransaction.Kind.DATA && source.kind != SourceTransaction.Kind.BARRIER)
             throw invalid("MONGODB_TARGET_CHANGE_UNSUPPORTED");
         String payload = Codec.encode(source);
@@ -314,18 +312,18 @@ public final class MongoTransactionalSink implements SinkAdapter {
         var rows = collection(table.name);
         if (change.after != null) limit(Codec.encode(change.after), MAX_DOCUMENT_BYTES);
         switch (change.operation) {
-            case INSERT -> rows.insertOne(session, MongoSinkRows.document(table, change.after, null));
+            case INSERT -> rows.insertOne(session, MongoSinkRows.document(authority, table, change.after, null));
             case DELETE -> {
-                String before = MongoSinkRows.key(table, change.before);
+                String before = MongoSinkRows.key(authority, table, change.before);
                 if (rows.deleteOne(session, Filters.eq("_id", before)).getDeletedCount() != 1)
                     throw invalid("MONGODB_TARGET_ROW_MISSING");
             }
             case UPDATE -> {
-                String before = MongoSinkRows.key(table, change.before);
+                String before = MongoSinkRows.key(authority, table, change.before);
                 var key = Filters.eq("_id", before);
                 var current = rows.find(session, key).first();
                 if (current == null) throw invalid("MONGODB_TARGET_ROW_MISSING");
-                var after = MongoSinkRows.document(table, change.after, current.getDocument("row"));
+                var after = MongoSinkRows.document(authority, table, change.after, current.getDocument("row"));
                 if (before.equals(string(after, "_id"))) {
                     if (rows.replaceOne(session, key, after).getMatchedCount() != 1)
                         throw invalid("MONGODB_TARGET_ROW_MISSING");
@@ -370,13 +368,13 @@ public final class MongoTransactionalSink implements SinkAdapter {
     }
 
     private <T> T fenced(long epoch, TransactionOptions options, Work<T> work) throws Exception {
-        if (activeEpoch != epoch) throw new JdbcJournal.Fenced();
+        if (activeEpoch != epoch) throw authority.fenced();
         authority.check(epoch);
         return transaction(options, session -> {
-            verifyUuid(session, target.metadataSchema, rootUuid);
+            verifyUuid(session, settings.metadataNamespace(), rootUuid);
             var result = metadata.updateOne(session, Filters.and(Filters.eq("_id", ROOT), Filters.eq("epoch", epoch),
                     Filters.eq("binding", binding)), Updates.inc("guard", 1L));
-            if (result.getMatchedCount() != 1) throw new JdbcJournal.Fenced();
+            if (result.getMatchedCount() != 1) throw authority.fenced();
             return work.run(session);
         });
     }

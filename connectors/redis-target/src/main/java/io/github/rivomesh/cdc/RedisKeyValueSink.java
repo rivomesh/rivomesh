@@ -1,7 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.StatefulTargetProvider;
 import io.github.rivomesh.SyncFailure;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.exceptions.JedisConnectionException;
@@ -43,8 +43,8 @@ public final class RedisKeyValueSink implements SinkAdapter {
             return 1
             """;
 
-    private final PipelineConfig.Target target;
-    private final PublicationStore authority;
+    private final StatefulTargetProvider.Settings target;
+    private final StatefulTargetProvider.Authority authority;
     private final String generation;
     private final String binding;
     private final String prefix;
@@ -67,14 +67,14 @@ public final class RedisKeyValueSink implements SinkAdapter {
 
     @FunctionalInterface private interface RedisWork<T> { T run() throws Exception; }
 
-    public RedisKeyValueSink(PipelineConfig.Target target, String generation, String fingerprint,
-                             PublicationStore authority, boolean canCreate) {
+    RedisKeyValueSink(StatefulTargetProvider.Settings target, StatefulTargetProvider.Authority authority,
+                      boolean canCreate) {
         this.target = target;
         this.authority = authority;
-        this.generation = generation;
+        this.generation = target.generation();
         this.canCreate = canCreate;
-        binding = Codec.sha256(Codec.encode(List.of(authority.pipelineId(), target.id, generation, fingerprint)));
-        prefix = prefix(target.mappings.values().iterator().next());
+        binding = Codec.sha256(Codec.encode(List.of(authority.pipelineId(), target.subscriptionId(), generation, target.fingerprint())));
+        prefix = prefix(target.mappings().values().iterator().next());
         rootKey = prefix + "control";
     }
 
@@ -102,27 +102,27 @@ public final class RedisKeyValueSink implements SinkAdapter {
             throw new IllegalArgumentException("REDIS_TARGET_KEYED_TABLE_REQUIRED");
     }
 
-    private static Jedis open(PipelineConfig.Target target) {
-        return RedisMessagePublisher.direct(address(target.url), target.username, target.password, 3500, 8000);
+    private static Jedis open(StatefulTargetProvider.Settings target) {
+        return RedisConnections.direct(address(target.login().endpoint()), target.login().username(), target.login().credential(), 3500, 8000);
     }
 
     private static String check(Jedis client) {
-        String version = RedisMessagePublisher.info(client.info("server")).getOrDefault("redis_version", "");
+        String version = RedisConnections.info(client.info("server")).getOrDefault("redis_version", "");
         if (!version.matches("7\\.4\\.[0-9]+")
-                || !"0".equals(RedisMessagePublisher.info(client.info("cluster")).get("cluster_enabled")))
+                || !"0".equals(RedisConnections.info(client.info("cluster")).get("cluster_enabled")))
             throw new IllegalStateException("REDIS_TARGET_STANDALONE_74_REQUIRED");
-        var replica = RedisMessagePublisher.info(client.info("replication"));
+        var replica = RedisConnections.info(client.info("replication"));
         if (!"master".equals(replica.get("role")) || !"0".equals(replica.get("connected_slaves")))
             throw new IllegalStateException("REDIS_TARGET_STANDALONE_74_REQUIRED");
         var config = client.configGet("appendonly", "appendfsync", "no-appendfsync-on-rewrite", "maxmemory-policy");
         if (!"yes".equals(config.get("appendonly")) || !"always".equals(config.get("appendfsync"))
                 || !"no".equals(config.get("no-appendfsync-on-rewrite")) || !"noeviction".equals(config.get("maxmemory-policy"))
-                || !"1".equals(RedisMessagePublisher.info(client.info("persistence")).get("aof_enabled")))
+                || !"1".equals(RedisConnections.info(client.info("persistence")).get("aof_enabled")))
             throw new IllegalStateException("REDIS_TARGET_DURABILITY_REQUIRED");
         return "Redis " + version + " standalone AOF";
     }
 
-    public static String check(PipelineConfig.Target target) throws SyncFailure {
+    static String check(StatefulTargetProvider.Settings target) throws SyncFailure {
         try (var client = open(target)) { return check(client); }
         catch (JedisConnectionException | JedisDataException problem) { throw classify(problem); }
     }
@@ -141,8 +141,8 @@ public final class RedisKeyValueSink implements SinkAdapter {
         return client;
     }
 
-    @Override public String id() { return target.id; }
-    @Override public boolean includes(TableSchema table) { return target.mappings.containsKey(table.database); }
+    @Override public String id() { return target.subscriptionId(); }
+    @Override public boolean includes(TableSchema table) { return target.mappings().containsKey(table.database); }
     @Override public Consistency consistency() { return Consistency.TRANSACTIONAL; }
 
     @Override public Checkpoint activate(long epoch) throws Exception {
@@ -150,7 +150,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
         return redis(() -> {
             if (client != null && activeEpoch == epoch) {
                 var checkpoint = checkpoint(readRoot());
-                if (checkpoint.epoch != epoch) throw new JdbcJournal.Fenced();
+                if (checkpoint.epoch != epoch) throw authority.fenced();
                 return checkpoint;
             }
             var mutation = new Mutation();
@@ -165,7 +165,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
                 root.origin = UUID.randomUUID().toString();
             } else root = decodeRoot(raw);
             if (retained != null && !root.origin.equals(retained)) throw state("REDIS_TARGET_ORIGIN_CHANGED");
-            if (root.epoch > epoch) throw new JdbcJournal.Fenced();
+            if (root.epoch > epoch) throw authority.fenced();
             root.epoch = epoch;
             writeRoot(mutation, root);
             authority.identity(epoch, root.origin);
@@ -356,10 +356,10 @@ public final class RedisKeyValueSink implements SinkAdapter {
     }
 
     private Root fenced(long epoch, Mutation mutation) throws Exception {
-        if (activeEpoch != epoch) throw new JdbcJournal.Fenced();
+        if (activeEpoch != epoch) throw authority.fenced();
         authority.check(epoch);
         var root = decodeRoot(mutation.read(rootKey));
-        if (root.epoch != epoch) throw new JdbcJournal.Fenced();
+        if (root.epoch != epoch) throw authority.fenced();
         return root;
     }
 
@@ -416,7 +416,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
     private static long bytes(String value) { return value == null ? 0 : value.getBytes(StandardCharsets.UTF_8).length; }
     private String tableKey(TableSchema table) { return prefix + "state:" + table.name; }
     private String rowKey(TableSchema table, List<Cell> row) {
-        return prefix + "row:" + table.name + ":" + MessageSink.key(table, row, null).substring(table.id.length() + 1);
+        return prefix + "row:" + table.name + ":" + authority.rowKey(table, row, null).substring(table.id.length() + 1);
     }
     private TableState readTable(Mutation mutation, TableSchema table) {
         String saved = mutation.read(tableKey(table));
