@@ -1491,7 +1491,9 @@ public final class JdbcSink implements SinkAdapter {
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                                String defaultBeforeHash,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                               String varcharBeforeHash) {}
+                               String varcharBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String dropBeforeHash) {}
 
     GaussDdlDestination reviewGaussDdl(Connection c, TableSchema before, TableSchema after,
                                       Journal.SnapshotState original, long sequence, boolean applying,
@@ -1513,6 +1515,7 @@ public final class JdbcSink implements SinkAdapter {
         io.github.rivomesh.GaussDbDdlBatch.Rows constantRows = null;
         String defaultBeforeHash = null;
         String varcharBeforeHash = null;
+        String dropBeforeHash = null;
         if (change.columnDefault() != null) {
             String expression = gaussDdlColumnDefault(c,before,change.column());
             if (completed) {
@@ -1522,6 +1525,8 @@ public final class JdbcSink implements SinkAdapter {
         } else if (change.varcharWidening()) {
             String evidence = gaussDdlVarcharEvidence(c,completed ? after : before,change,completed);
             varcharBeforeHash = completed ? approved.varcharBeforeHash() : evidence;
+        } else if (change.columnRemoval()) {
+            dropBeforeHash = completed ? approved.dropBeforeHash() : gaussDdlDropEvidence(c,before,change.column());
         } else {
             if (!change.nullableAddition() && !change.constantAddition())
                 projection = reviewGaussDdlIndex(c,before,after,change,completed);
@@ -1542,7 +1547,7 @@ public final class JdbcSink implements SinkAdapter {
                 var identity = Arrays.asList(row.getString(1),row.getString(2),row.getString(3),
                         target.transactionId,target.transactionHash);
                 return new GaussDdlDestination(table(before),Codec.sha256(Codec.encode(identity)),projection,constantRows,
-                        defaultBeforeHash,varcharBeforeHash);
+                        defaultBeforeHash,varcharBeforeHash,dropBeforeHash);
             }
         }
     }
@@ -1650,10 +1655,45 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
 
+    String gaussDdlDropEvidence(Connection c, TableSchema table, String column) throws SQLException {
+        String oid = RepairDependencies.verifyPostgresRelation(c,destination(table),targetName(table));
+        RepairDependencies.postgresTruncateForeignKeys(c,oid,Set.of());
+        try (var query = c.prepareStatement("""
+                SELECT a.attnum,a.atttypid::text,a.atttypmod,a.attnotnull,a.attcollation::text,
+                       pg_get_expr(d.adbin,d.adrelid),col_description(a.attrelid,a.attnum),
+                       EXISTS(SELECT 1 FROM pg_catalog.pg_depend dep
+                              WHERE dep.refclassid='pg_catalog.pg_class'::regclass AND dep.refobjid=a.attrelid
+                                AND dep.refobjsubid=a.attnum
+                                AND NOT (dep.classid='pg_catalog.pg_attrdef'::regclass AND dep.objid=coalesce(d.oid,0::oid)))
+                FROM pg_catalog.pg_attribute a
+                LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                WHERE a.attrelid=?::oid AND a.attname=? AND a.attnum>0 AND NOT a.attisdropped
+                  AND a.attgenerated='' AND a.attidentity='' AND a.attacl IS NULL
+                """)) {
+            query.setString(1,oid);
+            query.setString(2,column);
+            try (var row = query.executeQuery()) {
+                // RESTRICT still removes indexes and constraints owned by the same table.
+                if (!row.next() || row.getBoolean(8))
+                    throw new IllegalStateException("GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+                return Codec.sha256(Codec.encode(Arrays.asList(row.getInt(1),row.getString(2),row.getInt(3),
+                        row.getBoolean(4),row.getString(5),row.getString(6),row.getString(7))));
+            }
+        }
+    }
+
     void applyGaussDdl(Connection c, TableSchema before, TableSchema after, GaussDdlDestination destination,
                        io.github.rivomesh.GaussDbDdlBatch.Change change) throws Exception {
         RepairDependencies.verify(c,settings.product,destination(before),targetName(before),table(before));
         String table = table(before), column = q(change.column());
+        if (change.columnRemoval()) {
+            try (var sql = c.createStatement()) {
+                sql.execute("ALTER TABLE ONLY " + table + " DROP COLUMN " + column + " RESTRICT");
+            }
+            validateShape(c,after);
+            updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
         if (change.varcharWidening()) {
             try (var sql = c.createStatement()) {
                 sql.execute("SET LOCAL standard_conforming_strings TO on");

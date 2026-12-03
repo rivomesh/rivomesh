@@ -321,6 +321,7 @@ public final class JdbcGaussDdlReplay {
             boolean hasProof;
             if (member.change().columnDefault() != null) hasProof = validHash(approved.destination().defaultBeforeHash());
             else if (member.change().varcharWidening()) hasProof = validHash(approved.destination().varcharBeforeHash());
+            else if (member.change().columnRemoval()) hasProof = validHash(approved.destination().dropBeforeHash());
             else hasProof = member.change().constantAddition() && approved.destination().constantRows() != null;
             if (!hasProof || !member.change().equals(approved.change())
                     || !hash(member.before()).equals(approved.schemaBefore()) || !hash(member.after()).equals(approved.schemaAfter()))

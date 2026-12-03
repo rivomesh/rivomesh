@@ -145,3 +145,9 @@ Stage 3 source reached `main` at `dfa0803`. The candidate JAR SHA-256 was `67d9b
 - The PE-21 package at the same SHA-256 also passed 27 Chrome checks, native CDC recovery through a separate Agent and 29 release configuration examples.
 
 The disposable Minikube cluster could not start at 99% Docker virtual disk usage. The full candidate gate still requires evidence for both native and Helm CSI deployments. Commercial database and messaging scopes remain in their individual SDD acceptance records. [Release gate](../../en/release-inventory.md#candidate-functionality-gate)
+
+### 2026-12-03 GaussDB drop-column fix and CSI release verification
+
+The candidate JAR SHA-256 is `ba6537f50608877a29451267af2ece96259662d9d5e43b60b3e628236a3187e6`. The development instance verified a DDL-only transaction from centralized GaussDB that drops one column from each of two tables. Automatic replay resumed from the existing journal position, updated PostgreSQL schemas and receipts, and continued CDC until the backlog was empty. Destination primary keys and the existing task configuration version were retained. All 12 focused Java tests and 315 console tests passed.
+
+The same JAR passed native manifest and Helm deployment on an isolated single-node Minikube cluster. Both verified dynamic CSI volume provisioning, remount after scaling to zero, configuration rollout and Secret rotation. Replacing the candidate and PE-21 images in both directions resumed CDC with the original snapshot and position without manual start. The packaged console passed 27 Chrome checks, and the separate Agent passed native CDC recovery. All 29 configuration examples and the candidate functionality gate passed. [CSI fixture](../../../tests/kubernetes-csi-runtime.py) · [Candidate functionality gate](../../../tests/release-evidence-gate.py)

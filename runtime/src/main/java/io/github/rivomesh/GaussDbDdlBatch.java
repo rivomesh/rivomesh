@@ -31,6 +31,9 @@ public final class GaussDbDdlBatch {
             + "\\s+USING\\s+(?:ubtree|btree)\\s*\\(\\s*" + ID + "\\s*\\)"
             + "(?:\\s+WITH\\s*\\(\\s*storage_type\\s*=\\s*USTORE\\s*\\))?");
     private static final Pattern DROP = sql(ALTER + "\\s+DROP\\s+CONSTRAINT\\s+" + ID);
+    private static final String DROP_ID = "([a-z_][a-z0-9_]{0,62}|\"[a-z_][a-z0-9_]{0,62}\")";
+    private static final Pattern DROP_COLUMN = sql("ALTER\\s+TABLE\\s+(?:ONLY\\s+)?" + DROP_ID + "\\s*\\.\\s*" + DROP_ID
+            + "\\s+DROP\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?" + DROP_ID + "(?:\\s+RESTRICT)?");
     private static final Pattern COMMENT = sql("COMMENT\\s+ON\\s+COLUMN\\s+" + TABLE + "\\s*\\.\\s*" + ID
             + "\\s+IS\\s+'((?:[^'\\p{Cntrl}]|''){0,1024})'");
     private static final Pattern TABLE_COMMENT = sql("COMMENT\\s+ON\\s+TABLE\\s+" + TABLE
@@ -54,7 +57,13 @@ public final class GaussDbDdlBatch {
                          @JsonInclude(JsonInclude.Include.NON_NULL)
                          @com.fasterxml.jackson.databind.annotation.JsonSerialize(using=com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
                          Long defaultInteger,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) ColumnDefault columnDefault) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ColumnDefault columnDefault,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Boolean dropColumn) {
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType,
+                      Long defaultInteger, ColumnDefault columnDefault) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,columnDefault,null);
+        }
         public Change(String schema, String table, String baseColumn, String column, int width,
                       String index, String formerConstraint, String comment, String nullableType, Long defaultInteger) {
             this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,null);
@@ -66,8 +75,9 @@ public final class GaussDbDdlBatch {
         public boolean nullableAddition() { return nullableType != null; }
         public boolean constantAddition() { return defaultInteger != null; }
         public boolean varcharWidening() { return width > 0 && baseColumn == null && !nullableAddition(); }
+        public boolean columnRemoval() { return Boolean.TRUE.equals(dropColumn); }
         Change withComment(String value) {
-            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault);
+            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn);
         }
     }
     public record ColumnDefault(@JsonInclude(JsonInclude.Include.NON_NULL) String integerValue) {
@@ -153,6 +163,7 @@ public final class GaussDbDdlBatch {
             var after = Codec.decode(Codec.encode(before),TableSchema.class);
             if (change.columnDefault() != null) verifyIntegerDefault(before,change);
             else if (change.varcharWidening()) widenVarchar(after,change);
+            else if (change.columnRemoval()) removeColumn(after,change.column());
             else appendConstantColumn(after,change);
             // The GaussDB capture schema models row images. The target default itself is verified
             // against the PostgreSQL catalog, and the schema version fences the migration receipt.
@@ -173,6 +184,17 @@ public final class GaussDbDdlBatch {
         after.properties.put("pg.oid."+added.name,"20");
         after.properties.put("pg.modifier."+added.name,"-1");
         after.columns.add(added);
+    }
+
+    private static void removeColumn(TableSchema table, String name) {
+        var column = table.columns.stream().filter(candidate -> candidate.name.equals(name))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        require(column.generationKind == null && !table.primaryKey.contains(name) && !table.identityKey.contains(name)
+                && table.indexes.stream().noneMatch(index -> index.columns.contains(name) || index.expression != null),
+                "DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+        table.columns.remove(column);
+        table.properties.remove("pg.oid."+name);
+        table.properties.remove("pg.modifier."+name);
     }
 
     private static void verifyIntegerDefault(TableSchema before, Change change) {
@@ -235,6 +257,15 @@ public final class GaussDbDdlBatch {
                         && (!varchar.group(3).equals(varchar.group(5)) || !varchar.group(4).equals(varchar.group(6)))) return List.of();
                 var change = new Change(varchar.group(1),varchar.group(2),null,varchar.group(3),width,null,null,null,null);
                 if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var drop = DROP_COLUMN.matcher(statement);
+            if (drop.matches()) {
+                String schema = drop.group(1).replace("\"",""), table = drop.group(2).replace("\"","");
+                String column = drop.group(3).replace("\"","");
+                if (!ordinaryIdentifier(schema,table,column)) return List.of();
+                var change = new Change(schema,table,null,column,0,null,null,null,null,null,null,true);
+                if (changes.putIfAbsent(schema+"."+table,change)!=null) return List.of();
                 continue;
             }
             var comment = COMMENT.matcher(statement);

@@ -1310,7 +1310,8 @@ Object.assign(messages.zh,{
  gaussDdlPolicy:'GaussDB 结构变更处理',gaussDdlPolicyAuto:'自动同步并继续',gaussDdlPolicyReview:'暂停并等待审阅',
  gaussDdlPolicyHelp:'默认自动重放已验证的 DDL。无法验证的事务会保留原断点。',
  gaussDdlBatchTitle:'同一事务内的列变更',
- gaussDdlSetDefault:'设置默认值',gaussDdlDropDefault:'移除默认值',gaussDdlWidenVarchar:'扩宽至',
+ gaussDdlSetDefault:'设置默认值',gaussDdlDropDefault:'移除默认值',gaussDdlWidenVarchar:'扩宽至',gaussDdlDropColumn:'删除列',
+ GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED:'待删除列涉及键、索引、约束或其他依赖，当前档案无法自动重放。请核对源端记录和目标端依赖。',
  GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED:'当前只能重放普通整数列的常量默认值变更。请核对列类型和整数范围。',
  GAUSSDB_DDL_VARCHAR_WIDENING_UNSUPPORTED:'仅支持从原断点扩宽普通 VARCHAR 列。请核对记录的列类型和长度。',
  gaussDdlBoundary:'断点处的 GaussDB 结构变更',gaussDdlStatements:'DDL 条目',gaussDdlMixed:'同时包含行变更',
@@ -1371,7 +1372,8 @@ Object.assign(messages.en,{
  gaussDdlPolicy:'GaussDB schema change policy',gaussDdlPolicyAuto:'Automatically replay and continue',gaussDdlPolicyReview:'Pause for review',
  gaussDdlPolicyHelp:'Verified DDL is replayed automatically by default. An unverified transaction keeps the original checkpoint.',
  gaussDdlBatchTitle:'Column changes in the same transaction',
- gaussDdlSetDefault:'Set default to',gaussDdlDropDefault:'Drop default',gaussDdlWidenVarchar:'Widen to',
+ gaussDdlSetDefault:'Set default to',gaussDdlDropDefault:'Drop default',gaussDdlWidenVarchar:'Widen to',gaussDdlDropColumn:'Drop column',
+ GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED:'The column has a key, index, constraint, or other dependency. Review the recorded source schema and the destination dependencies before replaying.',
  GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED:'Only constant default changes on ordinary integer columns can be replayed. Check the column type and integer range.',
  GAUSSDB_DDL_VARCHAR_WIDENING_UNSUPPORTED:'Only widening ordinary VARCHAR columns from the original checkpoint is supported. Check the recorded column type and length.',
  gaussDdlBoundary:'GaussDB schema changes at the checkpoint',gaussDdlStatements:'DDL records',gaussDdlMixed:'Includes row changes',
@@ -1564,6 +1566,7 @@ function showDdlApproval(content,dialog,task,report){
     ||(member.change.columnDefault
      ? !/^[a-f0-9]{64}$/.test(member.destination.defaultBeforeHash||'')
        ||(member.change.columnDefault.integerValue!=null&&!/^-?[0-9]{1,19}$/.test(member.change.columnDefault.integerValue))
+     : member.change.dropColumn===true ? !/^[a-f0-9]{64}$/.test(member.destination.dropBeforeHash||'')
      : member.destination.varcharBeforeHash
      ? !/^[a-f0-9]{64}$/.test(member.destination.varcharBeforeHash)||!Number.isSafeInteger(member.change.width)||member.change.width<1
      : !Number.isSafeInteger(member.destination.constantRows?.count)))))throw new Error(t('mysqlDdlPlanChanged'));
@@ -1584,6 +1587,7 @@ function showDdlApproval(content,dialog,task,report){
     for(const {change,destination} of gaussBatch){
      const value=change.columnDefault?.integerValue;
      const operation=change.columnDefault?(value==null?t('gaussDdlDropDefault'):t('gaussDdlSetDefault')+' '+value)
+      :change.dropColumn===true?t('gaussDdlDropColumn')
       :destination.varcharBeforeHash?t('gaussDdlWidenVarchar')+' VARCHAR('+change.width+')'
       :'BIGINT NOT NULL DEFAULT '+change.defaultInteger;
      const rows=destination.constantRows?' · '+t('gaussDdlBackfill')+' '+destination.constantRows.count:'';

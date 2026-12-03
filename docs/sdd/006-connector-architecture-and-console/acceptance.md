@@ -145,3 +145,9 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 - PE-21 发布包也以同一 SHA-256 通过 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个发行配置示例。
 
 Kubernetes 的隔离 Minikube 集群因 Docker 虚拟磁盘使用率 99% 未启动。完整候选门禁仍需原生和 Helm 两种 CSI 部署证据。商用数据库及消息系统的验收状态仍以对应 SDD 的档案范围为准。 [发行门禁](../../zh-CN/release-inventory.md#候选包功能验收)
+
+### 2026-12-03 GaussDB 删列修复与 CSI 发布验收
+
+候选 JAR SHA-256 为 `ba6537f50608877a29451267af2ece96259662d9d5e43b60b3e628236a3187e6`。开发实例验证了集中式 GaussDB 源端同一笔纯 DDL 事务对两张表各删除一列。自动处理从原日志断点重放到 PostgreSQL，目标结构和回执更新后继续增量同步，待应用事务归零。目标主键和原任务配置版本保留。Java 定向回归 12 项和控制台 315 项通过。
+
+同一候选 JAR 在隔离的单节点 Minikube 上通过原生部署和 Helm 部署。两个部署均验证动态 CSI 卷、缩容后重挂原卷、配置滚动和 Secret 轮换。用上述候选和 PE-21 制品互换镜像，从原快照和 CDC 位点继续，无需手动启动。打包控制台的 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个配置示例通过，同一候选的功能发行门禁通过。 [CSI 夹具](../../../tests/kubernetes-csi-runtime.py) · [候选包功能门禁](../../../tests/release-evidence-gate.py)

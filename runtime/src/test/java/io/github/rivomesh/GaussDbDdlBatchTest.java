@@ -153,6 +153,51 @@ final class GaussDbDdlBatchTest {
         }
     }
 
+    @Test void derivesTwoDroppedColumnsFromTheOriginalCommit() throws Exception {
+        var commit = GaussDbDdlBatch.firstDdl(frames(List.of(
+                "ALTER TABLE  app.providers DROP COLUMN IF EXISTS config_version ",
+                "ALTER TABLE ONLY \"app\".\"routes\" DROP COLUMN \"config_version\" RESTRICT")),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of());
+        assertEquals(List.of("providers","routes"),changes.stream().map(GaussDbDdlBatch.Change::table).toList());
+        var before = List.of(schema("providers"),schema("routes"));
+        for (var table : before) {
+            addVarchar(table,"config_version",50);
+            addVarchar(table,"kept",100);
+        }
+        for (var entry : GaussDbDdlBatch.historicalTransitions(changes,before)) {
+            assertTrue(entry.change().columnRemoval());
+            assertEquals(entry.change(),Codec.decode(Codec.encode(entry.change()),GaussDbDdlBatch.Change.class));
+            assertEquals(List.of("id","config_version","kept"),entry.before().columns.stream().map(c -> c.name).toList());
+            assertEquals(List.of("id","kept"),entry.after().columns.stream().map(c -> c.name).toList());
+            assertEquals(entry.before().version+1,entry.after().version);
+            assertFalse(entry.after().properties.containsKey("pg.oid.config_version"));
+            assertFalse(entry.after().properties.containsKey("pg.modifier.config_version"));
+            assertEquals("104",entry.after().properties.get("pg.modifier.kept"));
+        }
+    }
+
+    @Test void refusesCascadingDropsAndDropsOfIndexedOrIdentityColumns() throws Exception {
+        String drop = "ALTER TABLE app.orders DROP COLUMN version";
+        for (String unsupported : List.of(drop+" CASCADE",drop+", DROP COLUMN id")) {
+            var commit = GaussDbDdlBatch.firstDdl(frames(List.of(unsupported)),0x10,20);
+            assertTrue(GaussDbDdlBatch.historicalChanges(commit,Map.of()).isEmpty());
+        }
+        var changes = GaussDbDdlBatch.historicalChanges(
+                GaussDbDdlBatch.firstDdl(frames(List.of(drop)),0x10,20),Map.of());
+        var before = schema("orders");
+        addVarchar(before,"version",50);
+        before.identityKey.add("version");
+        assertEquals("GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                () -> GaussDbDdlBatch.historicalTransitions(changes,List.of(before))).getMessage());
+        before.identityKey.clear();
+        var index = new TableSchema.Index();
+        index.name = "by_version";
+        index.columns.add("version");
+        before.indexes.add(index);
+        assertEquals("GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                () -> GaussDbDdlBatch.historicalTransitions(changes,List.of(before))).getMessage());
+    }
+
     @Test void derivesAnIntegerDefaultChangeFromTheRetainedStatementAndSchema() throws Exception {
         var before = schema("api_keys");
         before.properties.put("pg.oid.id","23");
