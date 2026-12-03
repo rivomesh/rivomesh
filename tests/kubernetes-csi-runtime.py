@@ -485,12 +485,22 @@ def external_fence(options, record):
         return backend.removeprefix('docker://'),digest
 
     def owner():
-        row=sql('journal_store',"SELECT owner||'|'||epoch FROM fence_journal.rm_job WHERE pipeline_id='external-fence'")
+        row=sql('journal_store',"SELECT COALESCE(owner,'')||'|'||epoch FROM fence_journal.rm_job WHERE pipeline_id='external-fence'")
         node,epoch=row.split('|')
         return node,int(epoch)
 
     def contents():
         return sql('sync_test',"SELECT string_agg(id::text||':'||label,',' ORDER BY id) FROM copy_sales.items")
+
+    def newer_owner():
+        current = owner()
+        return current if current[0].startswith('worker-b-') and current[1] > prior[1] else None
+
+    def delivered_takeover():
+        current = newer_owner()
+        if current and sql('sync_test', 'SELECT epoch FROM fence_meta.rm_sink_job') == str(current[1]):
+            return current
+        return None
 
     try:
         command(*cluster,'create','namespace',namespace)
@@ -505,6 +515,10 @@ def external_fence(options, record):
         wait(lambda:kube('exec','pg-fence','--','pg_isready','-h','127.0.0.1'),'PostgreSQL fence fixture ready')
         sql('postgres','CREATE DATABASE sync_test')
         sql('postgres','CREATE DATABASE journal_store')
+        # A paused process can keep a journal transaction open even after its application lease expires.
+        sql('postgres',"ALTER DATABASE journal_store SET idle_in_transaction_session_timeout = '10s'")
+        record['journalIdleTransactionTimeout'] = sql('journal_store', 'SHOW idle_in_transaction_session_timeout')
+        assert record['journalIdleTransactionTimeout'] == '10s'
         sql('postgres',"""CREATE SCHEMA sales; CREATE TABLE sales.items(id BIGINT PRIMARY KEY,label TEXT);
             ALTER TABLE sales.items REPLICA IDENTITY FULL; INSERT INTO sales.items VALUES(1,'snapshot');
             CREATE PUBLICATION fence_capture FOR TABLE sales.items WITH (publish='insert,update,delete,truncate')""")
@@ -520,10 +534,10 @@ def external_fence(options, record):
 
         command('docker','exec',control,'docker','pause',old)
         paused=(control,old)
-        takeover=wait(lambda:(value if (value:=owner())[0].startswith('worker-b-') and value[1]>prior[1] else None),
-                      'standby takes next epoch from the external journal',timeout=60)
+        wait(newer_owner, 'standby takes a newer epoch from the external journal')
         sql('postgres',"UPDATE sales.items SET label='takeover' WHERE id=1; INSERT INTO sales.items VALUES(2,'peer')")
         wait(lambda:contents()=='1:takeover,2:peer','replacement worker delivers through original PostgreSQL slot')
+        takeover=wait(delivered_takeover, 'new owner epoch is confirmed at the target')
         assert snapshot==sql('sync_test','SELECT snapshot_id FROM fence_meta.rm_sink_table')
         assert sql('sync_test','SELECT epoch FROM fence_meta.rm_sink_job')==str(takeover[1])
         observed('An OS-frozen Worker loses its lease and the other node delivers under a newer target epoch')
@@ -539,6 +553,14 @@ def external_fence(options, record):
         record.update(status='PASS',nodes=[control,worker],initialEpoch=prior[1],takeoverEpoch=takeover[1])
     except Exception as error:
         logs=[str(error)]
+        if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+            logs.append(error.stderr)
+        try:
+            activity = sql('journal_store', "SELECT pid,state,wait_event_type,wait_event,pg_blocking_pids(pid) "
+                           "FROM pg_stat_activity WHERE datname='journal_store' AND pid<>pg_backend_pid()")
+            logs.append('External journal session state and blocking PIDs:\n' + activity)
+        except (OSError, subprocess.SubprocessError):
+            pass
         for pod in ('worker-a','worker-b','pg-fence'):
             result=subprocess.run([*client,'logs',pod],cwd=ROOT,text=True,capture_output=True)
             logs.append(result.stdout+result.stderr)

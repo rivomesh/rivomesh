@@ -153,6 +153,8 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 
 同一候选 JAR 在隔离的单节点 Minikube 上通过原生部署和 Helm 部署。两个部署均验证动态 CSI 卷、缩容后重挂原卷、配置滚动和 Secret 轮换。用上述候选和 PE-21 制品互换镜像，从原快照和 CDC 位点继续，无需手动启动。打包控制台的 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个配置示例通过，同一候选的功能发行门禁通过。 [CSI 夹具](../../../tests/kubernetes-csi-runtime.py) · [候选包功能门禁](../../../tests/release-evidence-gate.py)
 
+同一热修制品在 Kubernetes 1.31.0 双节点环境通过本地 CSI Worker 停机恢复。节点离线期间写入 PostgreSQL，节点恢复后沿用原 PVC 和快照，在新租约下继续采集并应用离线写入。独立 PostgreSQL 日志档案将日志库的 `idle_in_transaction_session_timeout` 设置为 10 秒。原 Worker 冻结后，另一节点从租约代次 1 接管到 2。原进程恢复后报告 `JOURNAL_LEASE_LOST`，新 Worker 继续应用同一复制槽的变更。NFS CSI 4.13.5 的 Helm 和原生部署均把同一个 RWO 卷迁到另一节点，沿用原快照，以新租约自动续传。 节点均在同一 Docker Desktop VM 内，独立宿主机和存储故障域仍待验收。 [双节点夹具](../../../tests/kubernetes-csi-runtime.py)
+
 ## PE-22 · 独立 CSV 全量连接器
 
 Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。独立 Provider 在仓库外使用公开连接器 API 构建，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。
@@ -162,6 +164,8 @@ Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac73
 - 同一核心以有无外部模块两种方式启动。缺插件时，源端与目标端预检都返回 `SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED`。装回模块后保留原生快照回执和文件指纹。连接器目录对源、目标、连接、SQL 工作区和日志能力均展示「已验证」。SQL 工作区按已绑定目录预览单文件，拒绝跨目录对象写法。[原生验收夹具](../../../tests/csv-native.py)
 - 相同核心制品通过已有链路回归。PostgreSQL 17.12 → Redis Streams 8.0.2 从热修制品 `ba6537f5…` 升级后沿用原配置指纹、日志代次和复制槽，保留五条 Redis 原生记录，目标确认从 1 续至 2。原 Parquet 文档、关系表全量、两种日志和发布后恢复同样通过。[PostgreSQL 历史起点](../../../tests/postgresql-historical-start.py) · [Parquet 回归](../../../tests/parquet-relational-native.py)
 - Chrome 158 从打包控制台创建 CSV 连接，加载同源 Logo，并在向导里分别保存导入和导出任务。SQL 工作区对选定文件执行有限行预览。[浏览器夹具](../../../tests/ui/browser-file-provider.mjs)
+
+Java 21 全量回归 1,074 项，31 项按夹具条件跳过，0 失败、0 错误。控制台通过 315 项。将两份标注 CSV 已验证范围的操作指南装入 JAR 后，核对核心类和控制台代码与上述候选一致。更新后制品 SHA-256 为 `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258`，同一外部 Provider 复跑四条全量链路、发布恢复、Chrome 向导和工作区，29 个配置示例通过。
 
 ### CSV 接入的 runtime 零差异
 
