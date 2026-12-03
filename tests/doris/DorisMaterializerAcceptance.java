@@ -51,8 +51,10 @@ public final class DorisMaterializerAcceptance {
         private final HttpServer endpoint;
         private final HttpClient upstream = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
         private final AtomicBoolean discard = new AtomicBoolean();
-        private final AtomicReference<String> droppedLabel = new AtomicReference<>();
+        private record Receipt(String id, String hash, String label) {}
+        private final AtomicReference<Receipt> dropped = new AtomicReference<>();
         private final AtomicBoolean confirmedReplay = new AtomicBoolean();
+        private volatile String receiptToDrop;
 
         LostReceiptResponse() throws Exception {
             endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -77,13 +79,18 @@ public final class DorisMaterializerAcceptance {
                 String label = exchange.getRequestHeaders().getFirst("label");
                 if (label != null && response.statusCode() == 200) {
                     var observed = Codec.JSON.readTree(response.body());
-                    if (label.equals(droppedLabel.get()) && "Label Already Exists".equals(observed.path("Status").asText())
-                            && "FINISHED".equals(observed.path("ExistingJobStatus").asText())) confirmedReplay.set(true);
-                    if (discard.get() && (label.equals(droppedLabel.get())
-                            || "Success".equals(observed.path("Status").asText())
-                            && "RECEIPT".equals(Codec.JSON.readTree(body).path(0).path("kind").asText()))) {
-                        droppedLabel.compareAndSet(null, label);
-                        return;
+                    var row = Codec.JSON.readTree(body).path(0);
+                    if ("RECEIPT".equals(row.path("kind").asText()) && Objects.equals(receiptToDrop, row.path("id").asText())) {
+                        var receipt = new Receipt(row.path("id").asText(), row.path("hash").asText(), label);
+                        var original = dropped.get();
+                        boolean success = "Success".equals(observed.path("Status").asText());
+                        if (discard.get() && (success || original != null && label.equals(original.label()))) {
+                            dropped.compareAndSet(null, receipt);
+                            return;
+                        }
+                        if (success && original != null && original.hash().equals(receipt.hash())) {
+                            confirmedReplay.set(true);
+                        }
                     }
                 }
                 exchange.sendResponseHeaders(response.statusCode(), response.body().length);
@@ -108,6 +115,8 @@ public final class DorisMaterializerAcceptance {
                 DorisMaterializer.check(s);require(sql.query("SELECT SCHEMA_NAME FROM information_schema.schemata WHERE SCHEMA_NAME='"+s.metadataDatabase+"'").isEmpty(),"Check created target objects");target.activate(lease.epoch);
                 snapshot(journal,lease,target,keyed,Collections.singletonList(row(1,"first")));Journal.SnapshotState duplicateSnapshot=snapshot(journal,lease,target,duplicates,Arrays.asList(row(7,"same"),row(7,"same")));require(count(sql,name+".duplicates")==2,"Keyless snapshot collapsed identical rows");
                 Change update=change(keyed,"move-key",Change.Operation.UPDATE,row(1,"first"),row(3,"new")),remove=change(duplicates,"delete-one",Change.Operation.DELETE,row(7,"same"),null);remove.rowId=Codec.sha256(duplicateSnapshot.snapshotId+":0:0");SourceTransaction tx=transaction(generation,1,update,remove);
+                proxy.receiptToDrop = Codec.sha256(MessageSink.eventId(pipeline, generation, s.subscriptionId,
+                        MessageSink.transactionEventKey(tx.id, s.mappings.get("sales"), "COMMIT")));
                 proxy.discard.set(true);
                 try {
                     target.apply(lease.epoch,1,tx);
@@ -115,18 +124,30 @@ public final class DorisMaterializerAcceptance {
                 } catch (SyncFailure failure) {
                     require("DORIS_CONNECTION_RETRY".equals(failure.code), "Unexpected lost-response code: " + failure.code);
                 }
-                require(proxy.droppedLabel.get()!=null && target.checkpoint().sequence==0,
+                var original = proxy.dropped.get();
+                require(original != null && target.checkpoint().sequence == 0,
                         "Native receipt was not committed before the dropped response, or host cursor advanced early");
+                String root = DorisRows.q(s.metadataDatabase) + "." + DorisRows.q("rm_doris_"
+                        + Codec.sha256(pipeline + ":" + s.subscriptionId).substring(0, 48));
+                String logicalReceipt = "SELECT hash FROM " + root + " WHERE kind=? AND id=? GROUP BY hash";
+                var nativeBefore = sql.query(logicalReceipt, "RECEIPT", original.id());
+                require(nativeBefore.equals(List.of(Map.of("hash", original.hash()))), "Committed native receipt is absent");
+                require(count(sql, name + ".items") == 1 && count(sql, name + ".duplicates") == 1,
+                        "Committed rows were unavailable before acknowledgment");
                 proxy.discard.set(false);
                 target.apply(lease.epoch,1,tx);
                 target.apply(lease.epoch,1,tx);
-                require(proxy.confirmedReplay.get(), "Doris did not return a finished native label during replay");
-                System.out.println("DORIS_NATIVE_LOST_RECEIPT_RECOVERED: same Stream Load label and one durable acknowledgment");
+                require(proxy.confirmedReplay.get(), "Replayed Stream Load did not confirm the original receipt hash");
+                require(nativeBefore.equals(sql.query(logicalReceipt, "RECEIPT", original.id())),
+                        "Replay changed the committed native receipt hash");
+                require(target.checkpoint().sequence == 1, "Replay did not acknowledge exactly one source transaction");
+                System.out.println("DORIS_NATIVE_LOST_RECEIPT_RECOVERED: stable receipt and one durable acknowledgment");
                 require(count(sql,name+".items")==1&&sql.query("SELECT id FROM "+name+".items").get(0).get("id").equals("3"),"PK move/replay failed");require(count(sql,name+".duplicates")==1,"Delete removed the wrong keyless multiplicity");require(target.checkpoint().sequence==1,"Checkpoint preceded confirmed materialization");
                 String physical=DorisMaterializer.dataName(s,keyed);String ddl=sql.query("SHOW CREATE TABLE "+DorisRows.q(s.metadataDatabase)+"."+DorisRows.q(physical)).get(0).get("Create Table");require(ddl.contains("USING INVERTED")&&!ddl.contains("business_unique"),"Index conversion not observed");
                 sql.execute("INSERT INTO "+DorisRows.q(s.metadataDatabase)+"."+DorisRows.q(physical)+" SELECT _rivomesh_key,0,0,id,'stale' FROM "+DorisRows.q(s.metadataDatabase)+"."+DorisRows.q(physical)+" WHERE id=3 AND _rivomesh_deleted=0");require(sql.query("SELECT value FROM "+name+".items").get(0).get("value").equals("new"),"Stale native version overwrote newer data");
                 TableSchema numeric=new TableSchema();numeric.database="sales";numeric.name="numeric_types";numeric.id=TableSchema.identity("sales","",numeric.name);TableSchema.Column amount=column("amount",TableSchema.Type.DECIMAL,true);amount.precision=65;amount.scale=30;numeric.columns=Arrays.asList(column("id",TableSchema.Type.UINT64,false),amount,column("json_value",TableSchema.Type.JSON,true),column("binary_value",TableSchema.Type.BYTES,true));numeric.primaryKey=Collections.singletonList("id");String exact="12345678901234567890123456789012345.123456789012345678901234567890",json="{\"n\":18446744073709551615}";snapshot(journal,lease,target,numeric,Collections.singletonList(Arrays.asList(Cell.value("18446744073709551615"),Cell.value(exact),Cell.value(json),Cell.value("AP+A"))));Map<String,String> numbers=sql.query("SELECT CAST(id AS STRING) AS id,CAST(amount AS STRING) AS amount,json_value,binary_value FROM "+name+".numeric_types").get(0);require(numbers.get("id").equals("18446744073709551615")&&numbers.get("amount").equals(exact)&&numbers.get("json_value").equals(json)&&numbers.get("binary_value").equals("AP+A"),"Native numeric/JSON/binary precision changed");
             }
+            if (Arrays.asList(args).contains("--receipt-only")) return;
             phase(directory,"restart");
             try(DorisSqlClient sql=new DorisSqlClient(s.jdbcUrl,s.username,s.password,30000);MessageSink target=sink(journal,lease,s)){
                 target.activate(lease.epoch);target.prepare(lease.epoch,keyed);target.prepare(lease.epoch,duplicates);target.apply(lease.epoch,2,transaction(generation,2,change(keyed,"after-restart",Change.Operation.INSERT,null,row(4,"after restart"))));require(count(sql,name+".items")==2,"Restart lost confirmed rows");require(target.checkpoint().sequence==2,"Restart did not advance checkpoint");

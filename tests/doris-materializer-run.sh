@@ -20,7 +20,7 @@ cleanup(){
 }
 trap cleanup EXIT
 "${compose[@]}" up -d --wait --wait-timeout 180 doris
-"${compose[@]}" run --rm --no-deps -T -e RIVOMESH_DORIS_ARTIFACT tests bash tests/doris-materializer-in-container.sh &
+"${compose[@]}" run --rm --no-deps -T -e RIVOMESH_DORIS_ARTIFACT tests bash tests/doris-materializer-in-container.sh "$@" &
 test_pid=$!
 while kill -0 "$test_pid" 2>/dev/null; do
     if [ -f "$marker_dir/restart.request" ] && [ ! -f "$marker_dir/restart.done" ]; then

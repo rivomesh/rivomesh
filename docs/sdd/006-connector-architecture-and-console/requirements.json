@@ -279,7 +279,7 @@
     {
       "id": "PE-14",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "分析目标与 Doris 存量兼容",
         "en": "Analytical destinations and Doris compatibility"
@@ -296,7 +296,7 @@
     {
       "id": "PE-15",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "独立 ClickHouse 分析档案",
         "en": "Independent ClickHouse analytical profile"
@@ -313,7 +313,7 @@
     {
       "id": "PE-16",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "外部 PostgreSQL 日志存储",
         "en": "External PostgreSQL journal storage"

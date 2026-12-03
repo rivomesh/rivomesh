@@ -23,6 +23,6 @@ RM-SDD-006 · v0.1 · `ff900c7`
 | PE-11 | P0 / DONE | 外部消息目标纵向验收 | 以同一核心 JAR 验证有无外部 Provider。验证新产品、独有字段、同源 Logo、CLI 预检、托管连接绑定、独立 Worker、断线重启和缺失依赖行为。核心冻结后接入外部产品的 runtime 路径差异为空。 |
 | PE-12 | P0 / DONE | 事务型 JDBC 目标扩展 | 内置 PostgreSQL 与独立 JDBC 兼容档案共用事务写入引擎，实现配置、只读目录、物理身份和类型映射的模块化。跨核心制品复验已有任务的指纹、日志及回执。外部档案使用同一核心 JAR 完成 CLI、控制台绑定和 Worker 续传，接入时 runtime 差异为空。 |
 | PE-13 | P0 / DONE | 消息源采集与确认契约 | 将 NATS JetStream 消息源移入独立模块，经 ServiceLoader 装配，只在完整事务和原生位点持久化后确认。用旧 Worker 启动任务，再由新 Worker 使用原日志、消费组和目标接管，验证重投、历史过期诊断和控制台源连接。 |
-| PE-14 | P0 / PARTIAL | 分析目标与 Doris 存量兼容 | 将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。 |
-| PE-15 | P0 / PARTIAL | 独立 ClickHouse 分析档案 | 用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。 |
-| PE-16 | P0 / PARTIAL | 外部 PostgreSQL 日志存储 | 通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。 |
+| PE-14 | P0 / DONE | 分析目标与 Doris 存量兼容 | 将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。 |
+| PE-15 | P0 / DONE | 独立 ClickHouse 分析档案 | 用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。 |
+| PE-16 | P0 / DONE | 外部 PostgreSQL 日志存储 | 通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。 |

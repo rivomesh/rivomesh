@@ -15,9 +15,9 @@
 | AC-PE-11 | Use the identical core JAR with and without an external Provider. Verify a new product, custom fields, a same-origin logo, CLI preflight, managed bindings, an independent worker, restart recovery and missing dependencies. The runtime path is identical between the frozen core and external integration trees. | DONE |
 | AC-PE-12 | Use a shared transactional JDBC writer with built-in PostgreSQL and an independent compatible profile. Verify module-owned configuration, read-only catalogs, physical identity and type mapping. Resume an existing task across core artifacts with the same fingerprint, journal and receipts. Verify CLI, console binding and worker restart on the same core with the external profile and no runtime diff. | DONE |
 | AC-PE-13 | Load the migrated NATS JetStream source module through ServiceLoader. Acknowledge only after the transaction and native position become durable. Replace the previous worker with the new core on the original journal, consumer and destination. Exercise redelivery, retention loss and saved source connections. | DONE |
-| AC-PE-14 | Use an analytical destination provider for Doris connection checks, type mapping, batch publication and native receipts. Verify cross-artifact recovery on the original local journal, snapshots and destination, including an outage, batch replay and visibility. | PARTIAL |
-| AC-PE-15 | Verify CLI preflight, managed binding, native writes and restart with an independent ClickHouse Atomic profile. Use the same core JAR in both launch modes and require an empty runtime diff. | PARTIAL |
-| AC-PE-16 | Assemble external PostgreSQL through a dedicated journal-store role. Reuse a journal written by the previous artifact and verify atomic transaction and position durability, stale-lease fencing, subscriber isolation, retention and restart. | PARTIAL |
+| AC-PE-14 | Use an analytical destination provider for Doris connection checks, type mapping, batch publication and native receipts. Verify cross-artifact recovery on the original local journal, snapshots and destination, including an outage, batch replay and visibility. | DONE |
+| AC-PE-15 | Verify CLI preflight, managed binding, native writes and restart with an independent ClickHouse Atomic profile. Use the same core JAR in both launch modes and require an empty runtime diff. | DONE |
+| AC-PE-16 | Assemble external PostgreSQL through a dedicated journal-store role. Reuse a journal written by the previous artifact and verify atomic transaction and position durability, stale-lease fencing, subscriber isolation, retention and restart. | DONE |
 
 ## Evidence
 
@@ -77,3 +77,33 @@ git diff --exit-code 50195b244905db5761405c80cae171aa81a144db 196d3a09cef1956d68
 ```
 
 The external JDBC profile was exercised with MySQL 8.4.13 to a PostgreSQL 17.12 UTF-8 primary, a local H2 journal, and a snapshot followed by changes. PostgreSQL input, other compatible engines, production replication, earlier native layouts, external journals and SQL workspace access require separate qualification.
+
+## Stage 3 native acceptance
+
+### Frozen baseline and runtime diff
+
+Commit `40afb07ca36865a572249ab6a31db70677bd9e71` establishes the core extension points. The core was packaged from a separate checkout without the external example. An isolated index adds only `connectors/examples/clickhouse-atomic-provider/`. Commit `948813d` records that exact tree. The core tree is `53d2b5b1f7cc3c1aa2249740a8e1de5dcee64565` and the tree with the example is `9e7a25478a946c8377a31a17f350a346b54181c9`. Both have the `runtime/` subtree `5b7cc140a7b37c8bb442167ad2f61b2fbcc75a81`.
+
+```sh
+git diff --exit-code 53d2b5b1f7cc3c1aa2249740a8e1de5dcee64565 9e7a25478a946c8377a31a17f350a346b54181c9 -- runtime/
+```
+
+The command exits zero with empty output. Both launch modes use the same core JAR (SHA-256 `1ffc6daac6c0a98814857156b8f7bce11942478887d91aded1552b35138dc272`). The external JAR builds outside the repository against the matching public API and analytical transport.
+
+### Acceptance entry points
+
+- Start the built-in Doris task on the previous artifact, then transfer the original H2 journal to the frozen core. Compare the generation, snapshot ID, native receipts and physical target identity. The Stream Load fixture drops the HTTP response for a committed COMMIT receipt. Replay checks the same receipt ID and hash, visible business rows and one subscriber acknowledgment. [Doris upgrade and lost-response fixture](../../../tests/doris-pipeline-run.sh)
+- Use one frozen JAR for ClickHouse Atomic. Start without the module, with the logo removed, and with the packaged module. Chrome saves and binds the connection and loads the same-origin PNG. A separate Worker verifies a MySQL snapshot and CDC restart, keeping the ClickHouse target UUID and native receipts. [ClickHouse acceptance fixture](../../../tests/analytical-target-provider.py) · [Standalone module and author example](../../../connectors/examples/clickhouse-atomic-provider/README.md)
+- Write transactions and independent cursors from the previous artifact to external PostgreSQL. The new core checks read-only connection readiness, stale lease fencing, rollback, position, deduplication and retention. A separate Worker then resumes the old task with its original external journal. [PostgreSQL journal acceptance fixture](../../../tests/postgresql-journal-provider.py)
+
+```sh
+RIVOMESH_DORIS_ARTIFACT=/project/target/connector-stage3/final-core.jar \
+RIVOMESH_DORIS_PREVIOUS_ARTIFACT=/project/target/connector-stage2/frozen-core.jar \
+RIVOMESH_DORIS_RECEIPT_LOSS=1 bash tests/doris-pipeline-run.sh
+```
+
+The Doris snapshot ID, native receipt hashes and metadata tablet identity survived the artifact change. Both separate Worker paths, ClickHouse and the external PostgreSQL journal, advanced from acknowledgment 1 to 2. The PostgreSQL connection check verified the primary and schema visibility. The running task verified writes.
+
+The Java 21 runtime suite reported 1,067 tests, 31 skipped and zero failures. The console passed 315 DOM tests. The frozen core passed the artifact check. SDD 006 passed tracking and status validation. The repository-wide SDD script still exits at the existing missing English `OSCAR` compatibility entry.
+
+The batch covers standalone Doris 4.1.3, ClickHouse Atomic 25.8.33.6 and a PostgreSQL 17.12 journal. Document and key-value destinations, other historical starting points, ClickHouse Keeper and rolling deployment across production nodes remain later batches.

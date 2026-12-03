@@ -30,8 +30,9 @@ def worker_upgrade(args, output, pg, password):
                        "-v", "ON_ERROR_STOP=1", "-c", sql, check=check).stdout.strip()
 
     def mysql_sql(sql, check=True):
-        return command("docker", "exec", "-e", f"MYSQL_PWD={mysql_password}", mysql,
-                       "mysql", "-uroot", "-BNe", sql, check=check)
+        return subprocess.run(["docker", "exec", "-e", "MYSQL_PWD", mysql, "mysql", "-h127.0.0.1",
+                               "-uroot", "-BNe", sql], env={**os.environ, "MYSQL_PWD": mysql_password},
+                              capture_output=True, text=True, check=check, timeout=75)
 
     def start(label, artifact):
         with (output / (label + ".log")).open("w") as log:

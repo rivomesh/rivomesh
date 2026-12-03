@@ -5,10 +5,14 @@ import {tmpdir} from 'node:os';
 import {launchChrome,waitFor} from './chromium.mjs';
 
 const [binary,origin,receiver,output,mode]=process.argv.slice(2);
-const jdbc=mode==='jdbc';
-const product=jdbc?'RIVOMESH_PG_TEXT':'RIVOMESH_HTTP_RECEIPT';
-const optionKey=jdbc?'textStorage':'receiptNamespace',optionValue=jdbc?'TEXT':'managed-test';
-const destinationName=jdbc?'PostgreSQL Text Profile':'Receipt receiver';
+const jdbc=mode==='jdbc',analytical=['analytical','missingAnalyticalLogo'].includes(mode);
+const product=jdbc?'RIVOMESH_PG_TEXT':analytical?'RIVOMESH_CH_ATOMIC':'RIVOMESH_HTTP_RECEIPT';
+const optionKey=jdbc?'textStorage':analytical?'indexPolicy':'receiptNamespace';
+const optionValue=jdbc?'TEXT':analytical?'NONE':'managed-test';
+const destinationName=jdbc?'PostgreSQL Text Profile':analytical?'ClickHouse Atomic Profile':'Receipt receiver';
+const kind=jdbc?'JDBC':analytical?'ANALYTICAL':null;
+const user=jdbc?'postgres':analytical?'rivomesh':null;
+const password=process.env[analytical?'RM_ANALYTICAL_FIXTURE_PASSWORD':'RM_JDBC_FIXTURE_PASSWORD']||'';
 const token=process.env.RM_PROVIDER_BROWSER_TOKEN;
 assert(binary&&origin&&token);
 const profile=await mkdtemp(join(tmpdir(),'rivomesh-provider-chrome-'));
@@ -21,11 +25,11 @@ try{
   await wait('document.querySelector("#login-dialog")?.open','provider console login');
   await evaluate(`document.querySelector('#token').value=${JSON.stringify(token)};document.querySelector('#token').form.requestSubmit()`);
   await wait('!document.querySelector("#login-dialog").open && !document.querySelector("#new-task").disabled','administrator session');
-  if(mode==='missingLogo'){
+  if(['missingLogo','missingAnalyticalLogo'].includes(mode)){
     await evaluate('document.querySelector("#adapters-nav").click()');
     await wait(`(()=>{
       const card=document.querySelector('[data-adapter-product="${product}"]');
-      return card?.textContent.includes('HTTP Receipt Receiver')&&
+      return card?.textContent.includes(${JSON.stringify(analytical?'ClickHouse Atomic Profile':'HTTP Receipt Receiver')})&&
         !!card.querySelector('.connection-mark-neutral svg')&&!card.querySelector('img');
     })()`,'category mark with the plugin logo removed');
     console.log('BROWSER_PROVIDER_LOGO_FALLBACK');
@@ -57,7 +61,7 @@ try{
       const editor=document.querySelector('#connection-form'), fields=editor.elements;
       fields.connectionId.value='fixture-receiver';fields.name.value=${JSON.stringify(destinationName)};
       fields.endpoint.value=${JSON.stringify(receiver)};
-      if(${jdbc}){fields.username.value='postgres';fields.credential.value=${JSON.stringify(process.env.RM_JDBC_FIXTURE_PASSWORD||'')};}
+      if(${Boolean(user)}){fields.username.value=${JSON.stringify(user)};fields.credential.value=${JSON.stringify(password)};}
       editor.requestSubmit();
     })()`);
     await wait(`!document.querySelector('#connection-dialog').open &&
@@ -66,7 +70,7 @@ try{
     await wait(`(()=>{
       const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
       return plan.targets[0].product===${JSON.stringify(product)}&&plan.targets[0].connectorOptions[${JSON.stringify(optionKey)}]===${JSON.stringify(optionValue)}
-        &&plan.connectionBindings.targets['target-1'].id==='fixture-receiver'&&(!${jdbc}||plan.targets[0].connectorKind==='JDBC');
+        &&plan.connectionBindings.targets['target-1'].id==='fixture-receiver'&&(!${Boolean(kind)}||plan.targets[0].connectorKind===${JSON.stringify(kind)});
     })()`,'review shows provider option and saved binding');
     const screenshot=await cdp('Page.captureScreenshot',{format:'png'});
     await writeFile(output,Buffer.from(screenshot.data,'base64'));

@@ -15,6 +15,6 @@
 - [x] T-PE-11 · External message destination acceptance · P0 · DONE · PE-10
 - [x] T-PE-12 · Transactional JDBC destination extension · P0 · DONE · PE-04, PE-11
 - [x] T-PE-13 · Message source capture and acknowledgment contract · P0 · DONE · PE-11
-- [ ] T-PE-14 · Analytical destinations and Doris compatibility · P0 · PARTIAL · PE-12
-- [ ] T-PE-15 · Independent ClickHouse analytical profile · P0 · PARTIAL · PE-14
-- [ ] T-PE-16 · External PostgreSQL journal storage · P0 · PARTIAL · PE-12, PE-13
+- [x] T-PE-14 · Analytical destinations and Doris compatibility · P0 · DONE · PE-12
+- [x] T-PE-15 · Independent ClickHouse analytical profile · P0 · DONE · PE-14
+- [x] T-PE-16 · External PostgreSQL journal storage · P0 · DONE · PE-12, PE-13

@@ -19,6 +19,12 @@ cleanup(){
 }
 trap cleanup EXIT
 "${compose[@]}" up -d --wait --wait-timeout 180 doris mysql postgres
+if [ "${RIVOMESH_DORIS_RECEIPT_LOSS:-0}" = 1 ]; then
+    mkdir -p "$marker_dir/receipt-replay"
+    "${compose[@]}" run --rm --no-deps -T -e RIVOMESH_DORIS_ARTIFACT \
+        -e "RIVOMESH_DORIS_DIR=$RIVOMESH_DORIS_DIR/receipt-replay" \
+        tests bash tests/doris-materializer-in-container.sh --receipt-only
+fi
 "${compose[@]}" run --rm --no-deps -T -e RIVOMESH_DORIS_ARTIFACT -e RIVOMESH_DORIS_PREVIOUS_ARTIFACT tests bash tests/doris-pipeline-in-container.sh &
 test_pid=$!
 while kill -0 "$test_pid" 2>/dev/null; do

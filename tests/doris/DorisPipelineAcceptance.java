@@ -46,7 +46,7 @@ public final class DorisPipelineAcceptance {
         PipelineConfig.Target target=config.targets.get(0);
         String root=DorisRows.q(target.metadataSchema)+"."+DorisRows.q("rm_doris_"+Codec.sha256(id+":doris").substring(0,48));
         try(DorisSqlClient sql=new DorisSqlClient(target.url,target.username,target.password,10000)){
-            List<Map<String,String>> rows=sql.query("SELECT hash FROM "+root+" WHERE kind=? AND id=?","RECEIPT",receipt[1]);
+            List<Map<String,String>> rows=sql.query("SELECT hash FROM "+root+" WHERE kind=? AND id=? GROUP BY hash","RECEIPT",receipt[1]);
             require(rows.size()==1&&receipt[2].equals(rows.get(0).get("hash")),"Exact native Doris receipt is missing or changed");
             Set<String> tablets=new TreeSet<>();
             for(Map<String,String> row:sql.query("SHOW TABLETS FROM "+root)){

@@ -15,9 +15,9 @@
 | AC-PE-11 | 以同一核心 JAR 验证有无外部 Provider。验证新产品、独有字段、同源 Logo、CLI 预检、托管连接绑定、独立 Worker、断线重启和缺失依赖行为。核心冻结后接入外部产品的 runtime 路径差异为空。 | DONE |
 | AC-PE-12 | 内置 PostgreSQL 与独立 JDBC 兼容档案共用事务写入引擎，实现配置、只读目录、物理身份和类型映射的模块化。跨核心制品复验已有任务的指纹、日志及回执。外部档案使用同一核心 JAR 完成 CLI、控制台绑定和 Worker 续传，接入时 runtime 差异为空。 | DONE |
 | AC-PE-13 | 将 NATS JetStream 消息源移入独立模块，经 ServiceLoader 装配，只在完整事务和原生位点持久化后确认。用旧 Worker 启动任务，再由新 Worker 使用原日志、消费组和目标接管，验证重投、历史过期诊断和控制台源连接。 | DONE |
-| AC-PE-14 | 将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。 | PARTIAL |
-| AC-PE-15 | 用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。 | PARTIAL |
-| AC-PE-16 | 通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。 | PARTIAL |
+| AC-PE-14 | 将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。 | DONE |
+| AC-PE-15 | 用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。 | DONE |
+| AC-PE-16 | 通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。 | DONE |
 
 ## 实测记录
 
@@ -77,3 +77,33 @@ git diff --exit-code 50195b244905db5761405c80cae171aa81a144db 196d3a09cef1956d68
 ```
 
 外部 JDBC 实测范围为 MySQL 8.4.13 → PostgreSQL 17.12 UTF-8 主库、本地 H2 日志、全量接增量。PostgreSQL 来源、其他兼容引擎、生产多副本、早期原生回执布局、外置日志和 SQL 工作区须按独立档案验收。
+
+## 阶段 3 实库验收
+
+### 冻结基线与零差异比较
+
+先在提交 `40afb07ca36865a572249ab6a31db70677bd9e71` 建成核心扩展点。从不含外部示例的独立检出打包核心，再在隔离索引只加入 `connectors/examples/clickhouse-atomic-provider/`，并将同一棵树保存为提交 `948813d`。核心树为 `53d2b5b1f7cc3c1aa2249740a8e1de5dcee64565`，加入模块后的树为 `9e7a25478a946c8377a31a17f350a346b54181c9`。两棵树的 `runtime/` 子树均为 `5b7cc140a7b37c8bb442167ad2f61b2fbcc75a81`。
+
+```sh
+git diff --exit-code 53d2b5b1f7cc3c1aa2249740a8e1de5dcee64565 9e7a25478a946c8377a31a17f350a346b54181c9 -- runtime/
+```
+
+比较返回 0 且无输出。两种启动使用同一核心 JAR（SHA-256 `1ffc6daac6c0a98814857156b8f7bce11942478887d91aded1552b35138dc272`）。外部 JAR 在仓库外独立构建，依赖匹配版本的公开 API 和分析 Transport。
+
+### 验收入口
+
+- 内置 Doris 使用旧 JAR 建立任务，再以冻结核心接管同一个 H2 日志。实库对照日志代次、快照 ID、原生回执及目标表物理身份。Stream Load 故障夹具丢弃已提交 COMMIT 回执的 HTTP 响应，并检查重放前后的稳定 ID 和哈希、业务行可见性及一次订阅确认。 [Doris 跨制品与丢响应夹具](../../../tests/doris-pipeline-run.sh)
+- ClickHouse Atomic 使用同一个冻结 JAR。依次检查未安装模块、缺图的模块及正常模块。使用 Chrome 从向导保存连接、绑定任务并验证同源 PNG，随后用独立 Worker 验证 MySQL 全量与增量，核对目标 UUID 和原生回执。 [ClickHouse 验收夹具](../../../tests/analytical-target-provider.py) · [独立模块与作者示例](../../../connectors/examples/clickhouse-atomic-provider/README.md)
+- 外部 PostgreSQL 日志以旧制品写入事务和两个订阅的游标。新制品对照只读连接检查、旧租约围栏、事务回滚、位点、去重及回收，再用原任务外部日志启动独立 Worker 验证续传。 [PostgreSQL 日志验收夹具](../../../tests/postgresql-journal-provider.py)
+
+```sh
+RIVOMESH_DORIS_ARTIFACT=/project/target/connector-stage3/final-core.jar \
+RIVOMESH_DORIS_PREVIOUS_ARTIFACT=/project/target/connector-stage2/frozen-core.jar \
+RIVOMESH_DORIS_RECEIPT_LOSS=1 bash tests/doris-pipeline-run.sh
+```
+
+Doris 的旧快照 ID、目标回执哈希和元数据 tablet 身份跨制品保留。ClickHouse 和外部 PostgreSQL 日志两条独立 Worker 链路的确认序号均由 1 续至 2。PostgreSQL 的连接检查验证主库及 Schema 可见性，写入能力由实际任务验证。
+
+Java 21 的运行时测试统计为 1,067 项，跳过 31 项，0 失败。控制台 315 项 DOM 回归通过，最终核心 JAR 通过制品校验。SDD 006 追踪与状态核对通过。全库 SDD 脚本仍在既有的英文 `OSCAR` 兼容档案缺项退出。
+
+本批范围为单机 Doris 4.1.3、ClickHouse Atomic 25.8.33.6 和 PostgreSQL 17.12 日志。文档与 KV、其他历史起点、ClickHouse Keeper 及生产多节点滚动装配仍按后续批次验证。
