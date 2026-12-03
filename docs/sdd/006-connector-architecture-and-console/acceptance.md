@@ -24,6 +24,11 @@
 | AC-PE-20 | 用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。 | DONE |
 | AC-PE-21 | 将 PostgreSQL 带主键的关系表全量写入本地 Parquet，保留列类型与空值。使用本地和 PostgreSQL 持久日志验证原子发布、失败后原文件续传和 SQL 工作区回读，并复验原文档档案。 | DONE |
 | AC-PE-22 | 独立 CSV Provider 通过同一核心制品完成 PostgreSQL 双向全量、保存连接、只读文件查询和任务绑定。用本地与 PostgreSQL 日志验证空值与转义、可见性、提交结果未知和重启续传。核对缺插件行为和接入前后的 runtime 零差异。 | DONE |
+| AC-PE-23 | 以公共源、目标和回执接口装配原生全量 Provider。CLI、托管绑定、目录、工作区和 Worker 使用同一注册表，保留既有 V1 配置及角色限定。核心继续管理日志、位点和租约。 | DONE |
+| AC-PE-24 | 在 OpenSearch 2.19.3 与 PostgreSQL 17.12 实测双向全量、本地及 PostgreSQL 日志。使用相同 V1 任务和原日志跨制品恢复，核对文档 ID、采集快照、目标发布别名、原生回执及只读工作区。 | DONE |
+| AC-PE-25 | 在 Qdrant 1.16.3 单节点与 PostgreSQL 17.12 实测双向全量、限定的 API Key 和两种日志。跨制品保留点 ID、向量和载荷、维度配置、发布别名和回执，核对同一集合的只读工作区。 | DONE |
+| AC-PE-26 | 在 PostgreSQL 16 上的 Apache AGE 1.6.0 与 PostgreSQL 17.12 实测双向整图全量和两种日志。跨制品保留源图身份、顶点和边的端点映射及目标提交回执，核对只读 SQL 工作区。 | DONE |
+| AC-PE-27 | 核对内置默认包和同一核心 JAR 的无外置、部分外置及完整外置三种启动。比对三种产品的源端和目标端旧 V1 YAML 指纹、目录能力、产品选项和同源 Logo。缺模块时保留既有任务并显示启动受阻，仍可脱敏读取已保存配置。装回后沿用原任务。记录扩展基线及 runtime 零差异。 | DONE |
 
 ## 实测记录
 
@@ -157,7 +162,7 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 
 ## PE-22 · 独立 CSV 全量连接器
 
-Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。独立 Provider 在仓库外使用公开连接器 API 构建，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。
+Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。独立集成示例位于 `connectors/examples/csv-file-provider/`。验收时在仓库外用公开连接器 API 构建 Provider，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。
 
 - PostgreSQL 17.12 实测 CSV 双向全量。两种方向分别使用本地 H2 和独立 PostgreSQL 日志数据库，保存并绑定实际的源、目标和日志连接修订。四个任务均完成快照，回读 Unicode、分隔符、引号、换行、空字符串、NULL 和字面 `\N`。重复键在 CLI 预检时拒绝，目标 Schema 保持未创建。[原生验收夹具](../../../tests/csv-native.py)
 - 受控中断发生在完整 CSV 文件可见后、日志回执落库前。第二个 JVM 从同一日志与快照续传，复用相同文件身份及 SHA-256，从 `BUILDING` 补记为 `COMPLETE`。本地与独立 PostgreSQL 日志各通过一次。[文件发布恢复夹具](../../../tests/csv/CsvPublicationNative.java)
@@ -166,6 +171,7 @@ Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac73
 - Chrome 158 从打包控制台创建 CSV 连接，加载同源 Logo，并在向导里分别保存导入和导出任务。SQL 工作区对选定文件执行有限行预览。[浏览器夹具](../../../tests/ui/browser-file-provider.mjs)
 
 Java 21 全量回归 1,074 项，31 项按夹具条件跳过，0 失败、0 错误。控制台通过 315 项。将两份标注 CSV 已验证范围的操作指南装入 JAR 后，核对核心类和控制台代码与上述候选一致。更新后制品 SHA-256 为 `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258`，同一外部 Provider 复跑四条全量链路、发布恢复、Chrome 向导和工作区，29 个配置示例通过。
+- 2026 年 12 月 4 日开发部署使用核心 SHA-256 `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258` 和上述独立 Provider。由已保存连接创建的 PostgreSQL → CSV 本地日志任务完成 3 行，CSV → PostgreSQL 外置 PostgreSQL 日志任务完成 6 行。Logo、挂载工作区与两端「已验证」标识通过核对。存量 GaussDB 任务保持运行，回执为 244，待应用事务为 0。验收任务和连接已归档。
 
 ### CSV 接入的 runtime 零差异
 
@@ -174,3 +180,68 @@ Java 21 全量回归 1,074 项，31 项按夹具条件跳过，0 失败、0 错�
 ```sh
 git diff --exit-code 271925dbee785c5220ec898b0974584805ac2f84 4d4b67a7f40615d2992d3be6f8f2639b4e60e960 -- runtime/ connector-api/
 ```
+
+## 原生全量 Provider 迁移基线
+
+旧核心制品 SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。对 OpenSearch、Qdrant 和 Apache AGE 的六个源端与目标端 V1 配置记录旧指纹。由旧控制台创建三份连接修订，读回六份脱敏任务配置，核对源与目标的「已验证」标识及同源品牌资源。以该持久目录和连接修订验收缺模块时的可见任务和配置查阅。[装配与兼容夹具](../../../tests/native-snapshot-providers.py)
+
+### 原生全量 Provider 接入的 runtime 零差异
+
+提交 `ef6fe44fa471dc02657fac0d2551a4249e296347` 冻结公共扩展点。该树使用 `-Drivomesh.nativeSnapshot.external=true` 构建适合外置装配的核心。接入提交 `838e2fb81d21d5499a5eba5920168f96915c331f` 仅增加 `connectors/` 下 OpenSearch、Qdrant 与 Apache AGE 三个正式 Provider 模块，共 21 个文件。两侧 `runtime/` 树均为 `5810898a5b877d4b8c484a07bb07d95aa647afdc`，`connector-api/` 树均为 `a66645c8addc60a7ffca8efec8a1d4b593892abd`。以下命令返回 0 且无差异输出。
+
+```sh
+git diff --exit-code ef6fe44fa471dc02657fac0d2551a4249e296347 838e2fb81d21d5499a5eba5920168f96915c331f -- runtime/ connector-api/
+```
+
+### 首次迁移的公共契约与外置装配验收
+
+下列 Java 21 制品用于首次迁移验收。独立 Provider 通过 `ServiceLoader` 装载。
+
+| 制品 | SHA-256 |
+|---|---|
+| 首次迁移外置核心 | `750030b1adc65fcaf0f322ece3419926aa8ff26cfca43ee1752a86994af64be8` |
+| 首次迁移默认包 | `42f50e5c8a7df7bf584f158914909b62889fccf199e8772a570c758db677f4fa` |
+| OpenSearch Provider | `ee7edef4a43a041d89b020826d530c325737696547daba73fb6678c1c050a2b9` |
+| Qdrant Provider | `4c6493c9466b2eea36dce609a1af5646ed4fcf201c23f6a8a70b4def2f2b4508` |
+| Apache AGE Provider | `aa6f21e37de49e4854027b2a055c3837116a9a98b72ae3dbdd06a44dbf24075e` |
+
+- 首次迁移默认包与装齐三个模块的外置核心 均恢复旧制品登记的六个任务、三份连接修订和原指纹。原有源端、目标端及工作区能力、预检和目录类型、同源 Logo 摘要一致。Qdrant 的维度从 3 改为 4 后，旧制品和新制品生成一致的新指纹。
+- 缺 Qdrant 时保留六个任务，两条 Qdrant 任务进入 `START_BLOCKED`。全部缺模块时，六个任务均保留并受阻。所缺角色在能力目录显示规划中，CLI 预检和 Worker 启动请求报告 `NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED`。直接读取受阻任务的配置返回原修订和脱敏 V1 文档，标为只读。既有任务和连接文件摘要保持一致。装回三个模块后恢复原任务和配置。[装配与兼容夹具](../../../tests/native-snapshot-providers.py)
+
+目录调整前，首次迁移默认包对应的 Java 类与控制台资源已核对，Java 21 `mvn verify` 通过。运行时共 1,078 项，其中 31 项按夹具条件跳过，0 失败、0 错误。
+
+### 原生版本与跨制品恢复
+
+以下实测使用部署过的旧核心 `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258` 和首次迁移验收表中的外置核心及对应 Provider。
+
+- **OpenSearch 2.19.3**。OpenSearch 与 PostgreSQL 17.12 在原生 ARM64 环境使用两种日志，验收双向全量。旧制品留下持久源快照、原生批次以及已封存的目标别名。新制品复用原日志、文档 ID、索引身份、目标别名及回执。发布前别名不可见。保存的 OpenSearch 连接通过限定索引的只读目录和 SQL 工作区。[OpenSearch 原生夹具](../../../tests/opensearch/verify-snapshot-provider.py)
+- **Qdrant 1.16.3**。单节点稠密 Float32 Dot 集合与 PostgreSQL 17.12 在两种日志上完成双向全量。旧制品分别留下已持久化的源快照、目标批次回执和别名封存回执。新制品恢复这些边界，保留点 ID、向量、载荷、集合身份和别名。保存的 SOURCE 角色使用独立只读 Key，实际控制台校验集合目录以及带 UUID 游标的两页工作区查询。[Qdrant 原生夹具](../../../tests/qdrant-snapshot-provider.py)
+- **Apache AGE 1.6.0**。PostgreSQL 16.10 上的 AGE 与 PostgreSQL 17.12 在两种日志上完成双向整图全量。接替旧制品时保留源图身份、顶点和边的端点映射。目标图已提交而日志回执未完成的场景中，从同一图及所有权回执补确认。保存的源端连接通过图目录和 SQL 工作区的只读 Cypher `SELECT`。[Apache AGE 原生夹具](../../../tests/apache-age-snapshot-provider.py)
+
+验收覆盖以上版本在隔离环境中的全量快照和所列日志档案。
+
+### 存量链路回归
+
+首次迁移默认包从旧部署制品恢复 PostgreSQL 17.12 → Redis Streams 8.0.2 历史起点，保留原复制槽、配置指纹、日志代次和 5 条原生记录，目标确认从 1 续至 2。该默认包也通过 CSV 双向全量、两种日志、回执中断、Chrome 向导和 SQL 工作区。首次迁移外置核心通过 Parquet 文档及关系表全量、两种日志、文件发布恢复和只读工作区。[历史起点](../../../tests/postgresql-historical-start.py) · [CSV](../../../tests/csv-native.py) · [Parquet](../../../tests/parquet-relational-native.py)
+
+### 正式目录装配复验
+
+Java 21 从冻结 A 和接入 B 构建正式目录制品。Apache AGE 的服务声明为 `io.github.rivomesh.age.ApacheAgeSnapshotProvider`。三个产品的 V1 产品 ID 沿用原值。
+
+| 制品 | SHA-256 |
+|---|---|
+| 正式目录外置核心 A | `5bc017e4c64b1dc528e780b4747422e5e9520e74c2073fd3c1c8e9d93f112c82` |
+| 正式目录默认包 B | `a56eb5e64d87f1c73ef9b81c99119a65dc950c7336a9f418dddb56375f798da2` |
+| OpenSearch Provider | `773360ee2099fc38eb822102de8cd289bafd823eed627389fcdb0e22dad8608a` |
+| Qdrant Provider | `41a86b7d3c83036673e531e4edd12234717d72c64f8abb9598538abeb3fe224c` |
+| Apache AGE Provider | `39be555dcdeca7708dd823b8b04b08160f79be7c5dc18d5ed903591091100f4c` |
+
+默认包与装齐模块的外置核心保留六个旧任务、三份连接修订、原指纹、角色能力及同源 Logo。省去 Qdrant 模块时两条任务受阻，省去三个模块时六条受阻。受阻任务可见、脱敏配置可读，启动返回 `NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED`。装回模块后恢复原任务和连接。装配复验使用同一外置核心 JAR。外置核心和默认包各通过 29 个发布配置示例。正式目录外置核心通过 22 项 Java 21 定向回归，其中 1 项跳过，0 失败、0 错误。定向范围为原生全量注册、任务控制、连接注册和查询档案。[装配与兼容夹具](../../../tests/native-snapshot-providers.py) · [配置示例检查](../../../tests/release-evidence-gate.py)
+
+目录调整前后的外置核心 32,584 个类、默认包 32,600 个同名类和两种装配的 326 项控制台资源逐字节一致。Apache AGE 的 9 个类在统一包名后也一致。正式目录默认包搭配原 CSV 示例 Provider，复验双向全量、两种日志、发布回执恢复、Chrome 向导和 SQL 工作区。[CSV 复验夹具](../../../tests/csv-native.py)
+
+正式目录外置核心与三个独立 Provider 复跑了全部原生夹具。OpenSearch、Qdrant 和 Apache AGE 在本地 H2 与外置 PostgreSQL 日志上均通过双向全量，以及从旧制品持久快照和目标回执继续恢复。OpenSearch 的工作区、Qdrant 的原生目录与预览、Apache AGE 的保存连接目录与只读 Cypher 查询通过复验。[OpenSearch](../../../tests/opensearch/verify-snapshot-provider.py) · [Qdrant](../../../tests/qdrant-snapshot-provider.py) · [Apache AGE](../../../tests/apache-age-snapshot-provider.py)
+
+### 契约边界
+
+原生全量共用源端和目标端发现、连接、受限工作区、执行生命周期及重启接口。运行时管理同步日志、位点、回执存储和租约。OpenSearch 负责索引封存及别名发布，Qdrant 负责向量约束及集合别名，Apache AGE 负责图提交事务及边的端点映射。挂载 CSV 沿用 `SnapshotFileProvider`，由其管理文件封存与发布。

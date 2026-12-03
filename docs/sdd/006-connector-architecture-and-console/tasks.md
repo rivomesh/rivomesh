@@ -24,3 +24,8 @@
 - [x] T-PE-20 · 多节点外部模块滚动装配 · P0 · DONE · PE-15, PE-16
 - [x] T-PE-21 · 关系表全量写入 Parquet · P1 · DONE · PE-16, PE-20
 - [x] T-PE-22 · 独立 CSV 全量连接器 · P1 · DONE · PE-16, PE-20, PE-21
+- [x] T-PE-23 · 原生全量 Provider 契约 · P1 · DONE · PE-16, PE-20, PE-22
+- [x] T-PE-24 · OpenSearch 全量 Provider 迁移 · P1 · DONE · PE-23
+- [x] T-PE-25 · Qdrant 全量 Provider 迁移 · P1 · DONE · PE-23, PE-24
+- [x] T-PE-26 · Apache AGE 全量 Provider 迁移 · P1 · DONE · PE-23, PE-25
+- [x] T-PE-27 · 原生 Provider 装配与存量兼容 · P1 · DONE · PE-24, PE-25, PE-26

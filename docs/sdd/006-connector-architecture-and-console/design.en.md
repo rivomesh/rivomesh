@@ -48,7 +48,7 @@ A `MessageSourceProvider` receives login and capture settings derived from V1 co
 
 ## Stage 3 · Analytical destinations and journal storage
 
-The `analytical-transport` module contains Doris and ClickHouse batch writes and native receipts. An `AnalyticalTargetProvider` supplies connection checks, types, index plans and a confirmed publisher. The core owns task configuration, transaction delivery, leases and subscriber cursors. Built-in profiles retain their existing product IDs, fingerprints and receipts. Backup baselines and maintenance commands keep their dedicated paths.
+An `AnalyticalTargetProvider` supplies connection checks, types, index plans and a confirmed publisher. The core owns task configuration, transaction delivery, leases and subscriber cursors. Built-in profiles retain their existing product IDs, fingerprints and receipts. Backup baselines and maintenance commands keep their dedicated paths.
 
 External profiles retain their open product IDs and `connectorKind: ANALYTICAL`. The shared catalog, connection editor and wizard consume the registered option descriptors and same-origin logo. The ClickHouse Atomic example supplies its own `indexPolicy`. Options that affect physical structure contribute to the fingerprint. This profile supports MySQL snapshots and CDC following a snapshot with a local H2 journal.
 
@@ -61,6 +61,29 @@ Redis key-value and MongoDB document destinations are loaded through `StatefulTa
 The PostgreSQL historical-start provider verifies the native slot and LSN at first start. An existing journal resumes at its durable position. Analytical targets can advertise native receipt verification. The host validates the durable cut and operation authority, while the product module checks its native receipt.
 
 Execution eligibility follows each node's available providers. Previously admitted configurations and destination claims stay bound while an unavailable module blocks that task. Eligible tasks on the node continue. Restoring the module allows the original journal and native receipt to be resumed.
+
+## Connector directory conventions
+
+| Path | Purpose |
+|---|---|
+| `connectors/<product-module>/` | First-party product implementations. Each module owns its Provider, product configuration, and native read, write and recovery protocols. |
+| `connectors/transports/` | Isolation and assembly for protocol clients and SDKs. Existing modules include the Pulsar, RabbitMQ Stream and Hive client dependencies. |
+| `connectors/jdbc/` | Separate packaging for vendor JDBC drivers. |
+| `connectors/examples/` | Independently built integration examples for connector authors. |
+
+`connectors/analytical-transport/` originated in the joint ClickHouse and Doris delivery. It contains both products’ Providers, batch writers, native receipts and recovery logic, along with their clients. The historical product aggregate and the protocol and SDK dependency modules under `transports/` serve distinct purposes. [Existing analytical module](../../../connectors/analytical-transport/pom.xml)
+
+## Repository layout for native snapshot connectors
+
+OpenSearch, Qdrant, and Apache AGE are first-party modules under `connectors/`. The default Maven distribution bundles their `NativeSnapshotProvider` implementations and discovers them through `ServiceLoader`. Each module also builds a separate JAR for external assembly.
+
+| Product | Module path | Maven coordinates |
+|---|---|---|
+| OpenSearch | `connectors/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
+| Qdrant | `connectors/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
+| Apache AGE | `connectors/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
+
+The independent CSV integration example for PE-22 is under `connectors/examples/csv-file-provider/` and uses `SnapshotFileProvider` for mounted-file snapshots.
 
 ## Acceptance layers
 

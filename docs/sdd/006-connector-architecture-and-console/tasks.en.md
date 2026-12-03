@@ -24,3 +24,8 @@
 - [x] T-PE-20 · Rolling external provider assembly · P0 · DONE · PE-15, PE-16
 - [x] T-PE-21 · Relational snapshots to Parquet · P1 · DONE · PE-16, PE-20
 - [x] T-PE-22 · Independent CSV snapshot connector · P1 · DONE · PE-16, PE-20, PE-21
+- [x] T-PE-23 · Native snapshot Provider contract · P1 · DONE · PE-16, PE-20, PE-22
+- [x] T-PE-24 · OpenSearch snapshot Provider migration · P1 · DONE · PE-23
+- [x] T-PE-25 · Qdrant snapshot Provider migration · P1 · DONE · PE-23, PE-24
+- [x] T-PE-26 · Apache AGE snapshot Provider migration · P1 · DONE · PE-23, PE-25
+- [x] T-PE-27 · Native Provider assembly and legacy compatibility · P1 · DONE · PE-24, PE-25, PE-26

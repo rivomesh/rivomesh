@@ -24,6 +24,11 @@
 | AC-PE-20 | Use independent Controller, Agent and Worker processes to check external module eligibility, reject execution on an agent with a missing or incompatible module, and resume the original journal, physical target and receipts after upgrade. Record the empty runtime diff for the external module. | DONE |
 | AC-PE-21 | Export keyed PostgreSQL tables to local Parquet with column types and nulls preserved. Verify atomic publication, restart against the same file, SQL workspace readback, and compatibility with the document profile using both local and PostgreSQL journals. | DONE |
 | AC-PE-22 | Use an independent CSV Provider with one core artifact for bidirectional PostgreSQL snapshots, saved connections, read-only file queries and task bindings. Verify nulls and escaping, visibility, an unknown commit outcome and restart with local and PostgreSQL journals. Verify behavior without the provider and an empty runtime diff across integration. | DONE |
+| AC-PE-23 | Assemble native snapshot providers through public source, sink and receipt interfaces. Use one registry across CLI, managed bindings, catalogs, workspace and Worker while preserving V1 configuration and role scope. Keep journal, checkpoint and lease ownership in the core. | DONE |
+| AC-PE-24 | Verify bidirectional snapshots with OpenSearch 2.19.3 and PostgreSQL 17.12 using local and PostgreSQL journals. Resume the same V1 tasks and journals across artifacts. Check document IDs, durable capture, target publication aliases, native receipts and the read-only workspace. | DONE |
+| AC-PE-25 | Verify bidirectional snapshots with single-node Qdrant 1.16.3 and PostgreSQL 17.12, including scoped API keys and both journals. Preserve point IDs, vectors and payloads, configured dimensions, publication aliases and receipts across artifacts. Check the read-only workspace against the same collection. | DONE |
+| AC-PE-26 | Verify bidirectional whole-graph snapshots with Apache AGE 1.6.0 on PostgreSQL 16 and PostgreSQL 17.12 using both journals. Preserve source graph identity, vertex and edge endpoint mapping and target commit receipts across artifacts. Check the read-only SQL workspace. | DONE |
+| AC-PE-27 | Verify the default bundled package and one core JAR with zero, partial and full external assembly. Compare legacy V1 YAML fingerprints for both roles of all three products, catalog capabilities, product options and same-origin logos. Keep existing tasks visible as blocked with sanitized configuration readable when a module is missing. Restore the original tasks after reinstalling the modules. Record the extension baseline and empty runtime diff. | DONE |
 
 ## Evidence
 
@@ -157,7 +162,7 @@ The same hotfix artifact passed worker-node outage recovery with local CSI on tw
 
 ## PE-22 · Independent CSV snapshot connector
 
-The Java 21 core JAR SHA-256 is `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`. The standalone Provider was built outside the repository against the public connector API. Its JAR SHA-256 is `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`. The core packages the extension contract and discovers the CSV implementation in the external JAR at startup.
+The Java 21 core JAR SHA-256 is `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`. The independent integration example is under `connectors/examples/csv-file-provider/`. Acceptance built its Provider outside the repository against the public connector API. Its JAR SHA-256 is `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`. The core packages the extension contract and discovers the CSV implementation in the external JAR at startup.
 
 - PostgreSQL 17.12 verified snapshots in both directions with a local H2 journal and a separate PostgreSQL journal database. The tasks pinned saved source, destination, and journal connection revisions. All four snapshots verified Unicode, delimiters, quotes, newlines, empty strings, NULL and literal `\N`. CLI preflight rejected duplicate keys before creation of the destination schema. [Native acceptance fixture](../../../tests/csv-native.py)
 - The controlled interruption left a complete CSV file visible with the journal receipt pending. A second JVM reused the same journal, snapshot, file identity and SHA-256, moving the receipt from `BUILDING` to `COMPLETE`. Both local and separate PostgreSQL journals passed. [Publication recovery fixture](../../../tests/csv/CsvPublicationNative.java)
@@ -166,6 +171,7 @@ The Java 21 core JAR SHA-256 is `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac7
 - Chrome 158 used the packaged console to create a CSV connection, load its same-origin logo, and save both import and export tasks in the wizard. The workspace ran a bounded preview on a selected file. [Browser fixture](../../../tests/ui/browser-file-provider.mjs)
 
 Java 21 verification reported 1,074 tests, 31 fixture-dependent skips, zero failures and zero errors. The console passed 315 checks. Repackaging included both operator guides with the verified CSV scope and retained matching core classes and console code. The updated JAR SHA-256 is `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258`. With the same external Provider it passed all four snapshot paths, publication recovery, the Chrome wizard and workspace, and 29 configuration examples.
+- The December 4, 2026 development rollout used core SHA-256 `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258` with the standalone Provider above. PostgreSQL to CSV delivered three rows with a local journal. CSV to PostgreSQL delivered six rows with an external PostgreSQL journal. Saved connections, the logo, mounted workspace and Verified badges for both roles passed. An existing GaussDB task remained running with receipt 244 and zero pending transactions. The fixture tasks and connections were archived.
 
 ### Empty runtime diff for CSV integration
 
@@ -174,3 +180,68 @@ Commit `271925dbee785c5220ec898b0974584805ac2f84` freezes the generic mounted-fi
 ```sh
 git diff --exit-code 271925dbee785c5220ec898b0974584805ac2f84 4d4b67a7f40615d2992d3be6f8f2639b4e60e960 -- runtime/ connector-api/
 ```
+
+## Native snapshot Provider migration baseline
+
+The previous core artifact SHA-256 is `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`. Record the fingerprints of six V1 source and destination configurations for OpenSearch, Qdrant and Apache AGE. The previous console saved three connection revisions and returned six sanitized task configurations, Verified SOURCE and SINK badges, and same-origin brand assets. Use the retained directory and connection revisions to check task visibility and configuration access without their modules. [Assembly and compatibility fixture](../../../tests/native-snapshot-providers.py)
+
+### Empty runtime diff for native snapshot Provider integration
+
+Commit `ef6fe44fa471dc02657fac0d2551a4249e296347` freezes the public extension points. Build that tree with `-Drivomesh.nativeSnapshot.external=true` to produce the core for external assembly. Integration commit `838e2fb81d21d5499a5eba5920168f96915c331f` adds only 21 files under the three first-party OpenSearch, Qdrant and Apache AGE Provider directories in `connectors/`. Both `runtime/` trees are `5810898a5b877d4b8c484a07bb07d95aa647afdc` and both `connector-api/` trees are `a66645c8addc60a7ffca8efec8a1d4b593892abd`. The command returns 0 with empty output.
+
+```sh
+git diff --exit-code ef6fe44fa471dc02657fac0d2551a4249e296347 838e2fb81d21d5499a5eba5920168f96915c331f -- runtime/ connector-api/
+```
+
+### Initial migration contract and external assembly checks
+
+The initial migration checks used the Java 21 artifacts below. ServiceLoader discovers the standalone Providers.
+
+| Artifact | SHA-256 |
+|---|---|
+| Initial migration core for external assembly | `750030b1adc65fcaf0f322ece3419926aa8ff26cfca43ee1752a86994af64be8` |
+| Initial migration bundled package | `42f50e5c8a7df7bf584f158914909b62889fccf199e8772a570c758db677f4fa` |
+| OpenSearch Provider | `ee7edef4a43a041d89b020826d530c325737696547daba73fb6678c1c050a2b9` |
+| Qdrant Provider | `4c6493c9466b2eea36dce609a1af5646ed4fcf201c23f6a8a70b4def2f2b4508` |
+| Apache AGE Provider | `aa6f21e37de49e4854027b2a055c3837116a9a98b72ae3dbdd06a44dbf24075e` |
+
+- The initial bundled package and the external core with all three modules restored six tasks, three connection revisions and the original fingerprints from the previous artifact. Source, destination and workspace capabilities, preflight and catalog types, and same-origin logo digests matched. Changing Qdrant dimensions from 3 to 4 produced the same new fingerprint with the old and new artifacts.
+- Omitting Qdrant retained all six tasks and marked its two tasks `START_BLOCKED`. Omitting all Providers retained and blocked all six. Missing roles showed Planned in the capabilities catalog, and CLI preflight and Worker start requests reported `NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED`. Direct configuration reads returned the original revision and sanitized V1 document marked read-only. Task and connection file digests stayed unchanged. Restoring all three modules made the original tasks and configurations available again. [Assembly and compatibility fixture](../../../tests/native-snapshot-providers.py)
+
+Before the directory relocation, the initial bundled package was matched to the verified Java classes and console resources. Java 21 `mvn verify` passed with 1,078 runtime tests, 31 fixture-dependent skips, zero failures and zero errors.
+
+### Native versions and cross-artifact recovery
+
+These checks used previously deployed core `eafee57591a0ba183b8c5300d5468ff1258791b4735beb74151d30352c152258` and the core and corresponding external Provider from the initial migration table above.
+
+- **OpenSearch 2.19.3**. OpenSearch and PostgreSQL 17.12 passed bidirectional snapshots with both journals on ARM64. The previous artifact left a durable source snapshot, a native part receipt and a sealed alias receipt. The replacement reused the original journal, document IDs, index identity, alias and receipts. The alias was hidden until publication. A saved OpenSearch connection passed scoped index catalogs and read-only SQL workspace checks. [OpenSearch native fixture](../../../tests/opensearch/verify-snapshot-provider.py)
+- **Qdrant 1.16.3**. Single-node dense Float32 Dot collections and PostgreSQL 17.12 passed bidirectional snapshots with both journals. The previous artifact left a durable source snapshot, a target part receipt, and a sealed alias receipt. The replacement resumed those cuts with the same point IDs, vectors, payloads, collection identity and alias. A saved SOURCE role used its own read-only API key. The live console verified the collection catalog and two workspace pages joined by a UUID cursor. [Qdrant native fixture](../../../tests/qdrant-snapshot-provider.py)
+- **Apache AGE 1.6.0**. AGE on PostgreSQL 16.10 and PostgreSQL 17.12 passed bidirectional whole-graph snapshots with both journals. Replacement preserved source graph identity and vertex and edge endpoint mappings. When the graph committed before its journal receipt, recovery reconciled the same graph and ownership receipt. The saved source passed graph browsing and a read-only Cypher `SELECT` through the SQL workspace. [Apache AGE native fixture](../../../tests/apache-age-snapshot-provider.py)
+
+Acceptance covers full snapshots and the listed journal profiles in isolated deployments of the versions above.
+
+### Established connector regressions
+
+The initial migration bundled package took over the PostgreSQL 17.12 to Redis Streams 8.0.2 historical task from the previously deployed artifact. It preserved the slot, configuration fingerprint, journal generation and five native records as acknowledgment advanced from 1 to 2. That bundled package also passed CSV in both directions with both journals, receipt interruption, the Chrome wizard and SQL workspace. The initial migration external core passed relational and document Parquet snapshots, both journals, recovery after file publication and the read-only workspace. [Historical start](../../../tests/postgresql-historical-start.py) · [CSV](../../../tests/csv-native.py) · [Parquet](../../../tests/parquet-relational-native.py)
+
+### Production-layout assembly verification
+
+Java 21 built the production-layout artifacts from frozen A and integration B. The Apache AGE service declaration names `io.github.rivomesh.age.ApacheAgeSnapshotProvider`. The three V1 product IDs retain their existing values.
+
+| Artifact | SHA-256 |
+|---|---|
+| Production-layout core A for external assembly | `5bc017e4c64b1dc528e780b4747422e5e9520e74c2073fd3c1c8e9d93f112c82` |
+| Production-layout default bundled B | `a56eb5e64d87f1c73ef9b81c99119a65dc950c7336a9f418dddb56375f798da2` |
+| OpenSearch Provider | `773360ee2099fc38eb822102de8cd289bafd823eed627389fcdb0e22dad8608a` |
+| Qdrant Provider | `41a86b7d3c83036673e531e4edd12234717d72c64f8abb9598538abeb3fe224c` |
+| Apache AGE Provider | `39be555dcdeca7708dd823b8b04b08160f79be7c5dc18d5ed903591091100f4c` |
+
+The default package and the external core with all modules kept the six existing tasks, three connection revisions, original fingerprints, role capabilities and same-origin logos. Omitting Qdrant blocked two tasks. Omitting all three blocked six. Blocked tasks remained visible with sanitized configuration available, and start requests returned `NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED`. Restoring the modules recovered the original tasks and connections. The assembly checks used one external core JAR. The external core and bundled package each passed 29 release configuration examples. The production-layout external core passed 22 focused Java 21 tests with one skip, zero failures and zero errors. The tests covered native snapshot registration, task control, connection registration and query profiles. [Assembly and compatibility fixture](../../../tests/native-snapshot-providers.py) · [Configuration example check](../../../tests/release-evidence-gate.py)
+
+Byte comparison matched all 32,584 classes in the external core, 32,600 common classes in the bundled package, and 326 console resources in both assembly modes. The nine Apache AGE classes also matched after remapping the package name. The production-layout bundled package used the existing CSV example Provider to rerun bidirectional snapshots, both journals, publication receipt recovery, the Chrome wizard and SQL workspace. [CSV regression fixture](../../../tests/csv-native.py)
+
+The production-layout external core and its three independent Providers passed the native fixtures again. OpenSearch, Qdrant and Apache AGE verified both snapshot directions and recovery from the previous artifact’s durable snapshots and destination receipts with local H2 and external PostgreSQL journals. The rerun also verified the OpenSearch workspace, Qdrant native catalogs and previews, and the saved Apache AGE connection’s catalog and read-only Cypher query. [OpenSearch](../../../tests/opensearch/verify-snapshot-provider.py) · [Qdrant](../../../tests/qdrant-snapshot-provider.py) · [Apache AGE](../../../tests/apache-age-snapshot-provider.py)
+
+### Contract boundary
+
+Native snapshots share source and destination discovery, connections, scoped workspaces, execution lifecycle and restart hooks. The runtime owns journals, checkpoints, receipt storage and leases. OpenSearch implements index sealing and alias publication. Qdrant implements vector constraints and collection aliases. Apache AGE implements graph commit transactions and edge endpoint mapping. Mounted CSV uses `SnapshotFileProvider` for file sealing and publication.

@@ -55,3 +55,14 @@
 - 向量存储选择 Qdrant 1.16.3，沿用单节点、单稠密 Float32 向量和 Dot 度量的双向快照夹具，核对点标识、向量及载荷。[Qdrant](../../../tests/qdrant/QdrantSnapshotNative.java)
 
 三个候选先复验各自已有的全量链路、本地及 PostgreSQL 日志和工作区，再评估独立角色契约与兼容边界。各产品的能力标识沿用已验收的版本、角色和模式。
+
+## 原生全量 Provider 迁移
+
+1. 以已验收 CSV 核心 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92` 建立旧制品基线。先记录 OpenSearch、Qdrant、Apache AGE 的三项源端与三项目标端 V1 YAML 指纹，再记录原生日志、资源身份、快照和目标回执。迁移时保留 `source.jdbc`、范围选择、目标映射和既有产品选项。
+2. 建立通用原生全量角色装配，由运行时继续管理日志、位点、快照和租约。Provider 管理原生连接、目录、只读预览、源读取、目标提交和资源标识。默认发行包经 ServiceLoader 装入 `connectors/` 下的三个正式实现。使用 `-Drivomesh.nativeSnapshot.external=true` 生成供外置模块装配使用的核心制品。[模块路径与 Maven 坐标](design.md#原生全量连接器的仓库布局)
+3. 按 OpenSearch、Qdrant、Apache AGE 的次序验收。每种产品使用原生版本复验双向全量，覆盖本地 H2 与 PostgreSQL 日志、已保存连接和只读工作区。分别用旧制品建立捕获或发布中断，用新制品在同一日志和目标续传，核对各产品自己的恢复凭据。
+4. 冻结通用扩展点和核心制品，验收同一核心 JAR 的无外置、部分外置与完整外置装配。比较六个旧任务的指纹和已保存配置，核对产品状态、角色选项、Logo 以及缺模块诊断。仅对实际验证的版本和全量场景登记完成。
+
+## 分析库聚合模块拆分待办
+
+将 ClickHouse 与 Doris 的 Provider、原生写入、回执和恢复迁入各自的正式产品模块。可独立复用的协议客户端和 SDK 依赖按目录约定归入 `connectors/transports/`。单独验收旧制品续传，核对原配置指纹、批次可见性、原生回执和故障恢复。[目录约定](design.md#连接器目录约定)

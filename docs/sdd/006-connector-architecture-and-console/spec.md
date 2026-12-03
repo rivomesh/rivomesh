@@ -32,3 +32,8 @@ RM-SDD-006 · v0.1 · `ff900c7`
 | PE-20 | P0 / DONE | 多节点外部模块滚动装配 | 用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。 |
 | PE-21 | P1 / DONE | 关系表全量写入 Parquet | 将 PostgreSQL 带主键的关系表全量写入本地 Parquet，保留列类型与空值。使用本地和 PostgreSQL 持久日志验证原子发布、失败后原文件续传和 SQL 工作区回读，并复验原文档档案。 |
 | PE-22 | P1 / DONE | 独立 CSV 全量连接器 | 独立 CSV Provider 通过同一核心制品完成 PostgreSQL 双向全量、保存连接、只读文件查询和任务绑定。用本地与 PostgreSQL 日志验证空值与转义、可见性、提交结果未知和重启续传。核对缺插件行为和接入前后的 runtime 零差异。 |
+| PE-23 | P1 / DONE | 原生全量 Provider 契约 | 以公共源、目标和回执接口装配原生全量 Provider。CLI、托管绑定、目录、工作区和 Worker 使用同一注册表，保留既有 V1 配置及角色限定。核心继续管理日志、位点和租约。 |
+| PE-24 | P1 / DONE | OpenSearch 全量 Provider 迁移 | 在 OpenSearch 2.19.3 与 PostgreSQL 17.12 实测双向全量、本地及 PostgreSQL 日志。使用相同 V1 任务和原日志跨制品恢复，核对文档 ID、采集快照、目标发布别名、原生回执及只读工作区。 |
+| PE-25 | P1 / DONE | Qdrant 全量 Provider 迁移 | 在 Qdrant 1.16.3 单节点与 PostgreSQL 17.12 实测双向全量、限定的 API Key 和两种日志。跨制品保留点 ID、向量和载荷、维度配置、发布别名和回执，核对同一集合的只读工作区。 |
+| PE-26 | P1 / DONE | Apache AGE 全量 Provider 迁移 | 在 PostgreSQL 16 上的 Apache AGE 1.6.0 与 PostgreSQL 17.12 实测双向整图全量和两种日志。跨制品保留源图身份、顶点和边的端点映射及目标提交回执，核对只读 SQL 工作区。 |
+| PE-27 | P1 / DONE | 原生 Provider 装配与存量兼容 | 核对内置默认包和同一核心 JAR 的无外置、部分外置及完整外置三种启动。比对三种产品的源端和目标端旧 V1 YAML 指纹、目录能力、产品选项和同源 Logo。缺模块时保留既有任务并显示启动受阻，仍可脱敏读取已保存配置。装回后沿用原任务。记录扩展基线及 runtime 零差异。 |

@@ -55,3 +55,14 @@ The first profile, `CSV_UTF8_V1`, uses a local mount under `RIVOMESH_CSV_ROOT`. 
 - For vector storage, start with Qdrant 1.16.3 and its bidirectional snapshot fixture for single-node, single dense Float32 vectors with the Dot metric. Check point IDs, vectors and payloads. [Qdrant](../../../tests/qdrant/QdrantSnapshotNative.java)
 
 Rerun the qualified full snapshots, local and PostgreSQL journals, and workspaces before evaluating independent role contracts and compatibility. Product badges retain their existing qualified versions, roles and modes.
+
+## Native snapshot Provider migration
+
+1. Use accepted CSV core `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92` as the previous artifact. Record three source and three target V1 YAML fingerprints, then the native journal, resource identity, snapshot and destination receipts. Keep `source.jdbc`, scope selections, destination mappings and existing product options through migration.
+2. Establish generic native snapshot roles. The runtime keeps journals, positions, snapshots and leases. Providers own native connections, catalogs, read-only previews, capture, target publication and resource identity. The default distribution discovers the three first-party providers under `connectors/` through ServiceLoader. Build the separate core artifact for external assembly with `-Drivomesh.nativeSnapshot.external=true`. [Module paths and Maven coordinates](design.en.md#repository-layout-for-native-snapshot-connectors)
+3. Qualify OpenSearch, then Qdrant, then Apache AGE. Rerun both snapshot directions on the qualified native versions with local H2 and PostgreSQL journals, saved connections and read-only workspace access. Interrupt capture or publication with the previous artifact, then recover from the original journal and target with the new artifact. Compare each product's native recovery evidence.
+4. Freeze the generic extension and core artifact. Verify the same core JAR with zero, partial and full external assembly. Compare six legacy fingerprints and saved configuration, product status, role options, logos and missing-module diagnostics. Record completion for the verified versions and full-snapshot modes.
+
+## Analytical aggregate split backlog
+
+Move ClickHouse and Doris Providers, native writers, receipts and recovery into their respective first-party product modules. Place reusable protocol clients and SDK dependencies under `connectors/transports/`. Qualify cross-artifact resumption separately against the original fingerprints, batch visibility, native receipts and failure recovery. [Directory conventions](design.en.md#connector-directory-conventions)

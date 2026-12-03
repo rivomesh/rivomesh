@@ -436,6 +436,97 @@
         "PE-21"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-23",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "原生全量 Provider 契约",
+        "en": "Native snapshot Provider contract"
+      },
+      "acceptance": {
+        "zh-CN": "以公共源、目标和回执接口装配原生全量 Provider。CLI、托管绑定、目录、工作区和 Worker 使用同一注册表，保留既有 V1 配置及角色限定。核心继续管理日志、位点和租约。",
+        "en": "Assemble native snapshot providers through public source, sink and receipt interfaces. Use one registry across CLI, managed bindings, catalogs, workspace and Worker while preserving V1 configuration and role scope. Keep journal, checkpoint and lease ownership in the core."
+      },
+      "dependsOn": [
+        "PE-16",
+        "PE-20",
+        "PE-22"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-24",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "OpenSearch 全量 Provider 迁移",
+        "en": "OpenSearch snapshot Provider migration"
+      },
+      "acceptance": {
+        "zh-CN": "在 OpenSearch 2.19.3 与 PostgreSQL 17.12 实测双向全量、本地及 PostgreSQL 日志。使用相同 V1 任务和原日志跨制品恢复，核对文档 ID、采集快照、目标发布别名、原生回执及只读工作区。",
+        "en": "Verify bidirectional snapshots with OpenSearch 2.19.3 and PostgreSQL 17.12 using local and PostgreSQL journals. Resume the same V1 tasks and journals across artifacts. Check document IDs, durable capture, target publication aliases, native receipts and the read-only workspace."
+      },
+      "dependsOn": [
+        "PE-23"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-25",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Qdrant 全量 Provider 迁移",
+        "en": "Qdrant snapshot Provider migration"
+      },
+      "acceptance": {
+        "zh-CN": "在 Qdrant 1.16.3 单节点与 PostgreSQL 17.12 实测双向全量、限定的 API Key 和两种日志。跨制品保留点 ID、向量和载荷、维度配置、发布别名和回执，核对同一集合的只读工作区。",
+        "en": "Verify bidirectional snapshots with single-node Qdrant 1.16.3 and PostgreSQL 17.12, including scoped API keys and both journals. Preserve point IDs, vectors and payloads, configured dimensions, publication aliases and receipts across artifacts. Check the read-only workspace against the same collection."
+      },
+      "dependsOn": [
+        "PE-23",
+        "PE-24"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-26",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Apache AGE 全量 Provider 迁移",
+        "en": "Apache AGE snapshot Provider migration"
+      },
+      "acceptance": {
+        "zh-CN": "在 PostgreSQL 16 上的 Apache AGE 1.6.0 与 PostgreSQL 17.12 实测双向整图全量和两种日志。跨制品保留源图身份、顶点和边的端点映射及目标提交回执，核对只读 SQL 工作区。",
+        "en": "Verify bidirectional whole-graph snapshots with Apache AGE 1.6.0 on PostgreSQL 16 and PostgreSQL 17.12 using both journals. Preserve source graph identity, vertex and edge endpoint mapping and target commit receipts across artifacts. Check the read-only SQL workspace."
+      },
+      "dependsOn": [
+        "PE-23",
+        "PE-25"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-27",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "原生 Provider 装配与存量兼容",
+        "en": "Native Provider assembly and legacy compatibility"
+      },
+      "acceptance": {
+        "zh-CN": "核对内置默认包和同一核心 JAR 的无外置、部分外置及完整外置三种启动。比对三种产品的源端和目标端旧 V1 YAML 指纹、目录能力、产品选项和同源 Logo。缺模块时保留既有任务并显示启动受阻，仍可脱敏读取已保存配置。装回后沿用原任务。记录扩展基线及 runtime 零差异。",
+        "en": "Verify the default bundled package and one core JAR with zero, partial and full external assembly. Compare legacy V1 YAML fingerprints for both roles of all three products, catalog capabilities, product options and same-origin logos. Keep existing tasks visible as blocked with sanitized configuration readable when a module is missing. Restore the original tasks after reinstalling the modules. Record the extension baseline and empty runtime diff."
+      },
+      "dependsOn": [
+        "PE-24",
+        "PE-25",
+        "PE-26"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }
