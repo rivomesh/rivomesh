@@ -325,7 +325,7 @@ class PlatformTest {
             assertEquals(200,response.status);
             JsonNode catalog=Model.JSON.readTree(response.text);
             Set<String> supported=new TreeSet<>();
-            Set<String> verifiedBrokers=new TreeSet<>();
+            Set<String> verifiedMultiContainerSinks=new TreeSet<>();
             Set<String> verifiedSqlServerRoles=new TreeSet<>();
             for(JsonNode row:catalog){
                 String product=row.path("id").asText();
@@ -350,14 +350,16 @@ class PlatformTest {
                         assertEquals("PARTIALLY_VERIFIED",row.path("status").asText(),product);
                     }else{
                         assertEquals("VERIFIED",row.path("status").asText(),product);
-                        verifiedBrokers.add(product);
+                        verifiedMultiContainerSinks.add(product);
                     }
                 }
             }
             assertEquals(Set.of("SOURCE","SINK"),verifiedSqlServerRoles);
             assertEquals(Set.of("MYSQL","POSTGRESQL"),supported);
-            assertEquals(Set.of("KAFKA","PULSAR","RABBITMQ","ROCKETMQ","ACTIVEMQ_CLASSIC","ACTIVEMQ_ARTEMIS",
-                    "REDIS_STREAMS","NATS_JETSTREAM"),verifiedBrokers);
+            assertEquals(Set.of("ACTIVEMQ_ARTEMIS","ACTIVEMQ_CLASSIC","CLOUDBERRY","EMQX","GREENPLUM","IBM_MQ",
+                    "KAFKA","MARIADB","MONGODB","NATS_JETSTREAM","OCEANBASE","PERCONA_SERVER","PULSAR",
+                    "RABBITMQ","RABBITMQ_STREAM","REDIS","REDIS_STREAMS","ROCKETMQ","STARROCKS","TIDB"),
+                    verifiedMultiContainerSinks);
         }
     }
     @Test void httpRolesProtectEveryMutationBeforeItReachesTheTaskService()throws Exception{
