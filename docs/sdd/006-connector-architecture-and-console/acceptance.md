@@ -13,8 +13,8 @@
 | AC-PE-09 | 核对产品、档案、角色和实测证据，记录当前源码树、制品摘要、配置指纹、原生位点、日志和目标回执的对照方法。 | DONE |
 | AC-PE-10 | 同一注册表发现内置和外部消息目标。使用原 V1 配置、H2 日志和 NATS JetStream 原生回执验证内置迁移和重启续传，冻结通过验收的核心树及 JAR。 | DONE |
 | AC-PE-11 | 以同一核心 JAR 验证有无外部 Provider。验证新产品、独有字段、同源 Logo、CLI 预检、托管连接绑定、独立 Worker、断线重启和缺失依赖行为。核心冻结后接入外部产品的 runtime 路径差异为空。 | DONE |
-| AC-PE-12 | 内置 PostgreSQL 与独立 JDBC 兼容档案共用事务写入引擎，实现配置、只读目录、物理身份和类型映射的模块化。跨核心制品复验已有任务的指纹、日志及回执。外部档案使用同一核心 JAR 完成 CLI、控制台绑定和 Worker 续传，接入时 runtime 差异为空。 | PARTIAL |
-| AC-PE-13 | 将 NATS JetStream 消息源移入独立模块，经 ServiceLoader 装配，只在完整事务和原生位点持久化后确认。用旧 Worker 启动任务，再由新 Worker 使用原日志、消费组和目标接管，验证重投、历史过期诊断和控制台源连接。 | PARTIAL |
+| AC-PE-12 | 内置 PostgreSQL 与独立 JDBC 兼容档案共用事务写入引擎，实现配置、只读目录、物理身份和类型映射的模块化。跨核心制品复验已有任务的指纹、日志及回执。外部档案使用同一核心 JAR 完成 CLI、控制台绑定和 Worker 续传，接入时 runtime 差异为空。 | DONE |
+| AC-PE-13 | 将 NATS JetStream 消息源移入独立模块，经 ServiceLoader 装配，只在完整事务和原生位点持久化后确认。用旧 Worker 启动任务，再由新 Worker 使用原日志、消费组和目标接管，验证重投、历史过期诊断和控制台源连接。 | DONE |
 
 ## 实测记录
 
@@ -57,3 +57,20 @@ git diff --exit-code fab9f8df680fbb0feb90e71057e241fd157b5969 234c2785e160b80c12
 ```
 
 验收覆盖 MySQL 到外部 HTTP 确认接收器、本地 H2 日志和单控制端独立 Worker。外部档案中的 PostgreSQL 来源、其他消息产品、生产多副本、容器滚动升级和 Ratis 自动分配另行验收。
+
+## 阶段 2 实测
+
+- **PE-12 内置事务目标**。用阶段 1 JAR 跑 MySQL 8.4.13 → PostgreSQL 17.12，保留原任务配置、GTID、H2 日志代次及目标的快照和事务回执。换新核心后从原 GTID 补齐离线事务，配置指纹、快照回执和目标身份核对一致。恢复时更换目标库地址会拒绝启动。 [跨制品恢复夹具](../../../tests/local-state-restore-native.py)
+- **PE-12 外部 JDBC 档案**。在仓库外独立构建 `RIVOMESH_PG_TEXT`。同一核心验证 CLI、Chrome 保存连接与固定修订绑定、同源 Logo、可见 Schema 目录、独立 Worker 和重启续传。专有选项 `textStorage` 在 CLI 分别预览 `TEXT` 和 `VARCHAR(50)`，实测目标原生类型为 `text`。旧 H2 日志和 PostgreSQL 回执从序号 1 续至 2，指纹和代次保持一致。改变物理选项报 `JOURNAL_IDENTITY_MISMATCH`，移除模块报 `JDBC_TARGET_PROVIDER_NOT_INSTALLED`，两种情况下原回执均保留。 [外部实测夹具](../../../tests/jdbc-target-provider.py) · [独立模块示例](../../../connectors/examples/postgres-text-provider/README.md)
+- **PE-13 消息源**。NATS 2.11.8 的旧 Worker 先采集，新增 Worker 使用原 H2 日志、原持久消费者和原 PostgreSQL 目标接管。验证日志回调打开时 Broker 确认仍未推进，日志拒绝后重投保留原事务身份，持久化后确认，历史过期返回 `NATS_SOURCE_RETENTION_GAP`。保存源连接、探测、选流和配置导出实测通过。 [NATS 跨制品接管夹具](../../../tests/nats-ingress-run.py)
+- **回归**。Java 21 定向 110 项、控制台 315 项和 JAR 制品检查通过。上一阶段的外部消息目标复验通过，包括缺插件、缺图、缺 SDK 和 Controller 与 Agent 的装配差异。SDD 006 追踪检查通过，全库 SDD 检查仍在阶段 1 已记录的英文 `OSCAR` 缺项退出。 [消息目标复验夹具](../../../tests/message-connector-external.py) · [制品检查](../../../tests/verify-artifact.py)
+
+### 阶段 2 冻结基线
+
+先完成 JDBC 目标与消息源的核心扩展，冻结基线提交 `25009efafb4cf8368d65c672c204ab2d831f4e7f`。隔离索引的核心树为 `50195b244905db5761405c80cae171aa81a144db`，只追加外部 JDBC 模块后的树为 `196d3a09cef1956d682af73c9674cf543696aade`。两棵树的 `runtime/` 子树均为 `0caebd7ac165f04a8fe3a2605336b364405836e3`。以下比较返回 0 且无输出。两种装配启动和跨版本验收的候选核心 JAR 均为 SHA-256 `c4a848ea3f06fa57664753c976546a210e7ca534ac0d00f22759cc85db968dd1`。
+
+```sh
+git diff --exit-code 50195b244905db5761405c80cae171aa81a144db 196d3a09cef1956d682af73c9674cf543696aade -- runtime/
+```
+
+外部 JDBC 实测范围为 MySQL 8.4.13 → PostgreSQL 17.12 UTF-8 主库、本地 H2 日志、全量接增量。PostgreSQL 来源、其他兼容引擎、生产多副本、早期原生回执布局、外置日志和 SQL 工作区须按独立档案验收。

@@ -13,5 +13,5 @@
 - [x] T-PE-09 · Connector extension baseline and inventory · P0 · DONE · PE-03
 - [x] T-PE-10 · Message destination contract and built-in migration · P0 · DONE · PE-09
 - [x] T-PE-11 · External message destination acceptance · P0 · DONE · PE-10
-- [ ] T-PE-12 · Transactional JDBC destination extension · P0 · PARTIAL · PE-04, PE-11
-- [ ] T-PE-13 · Message source capture and acknowledgment contract · P0 · PARTIAL · PE-11
+- [x] T-PE-12 · Transactional JDBC destination extension · P0 · DONE · PE-04, PE-11
+- [x] T-PE-13 · Message source capture and acknowledgment contract · P0 · DONE · PE-11

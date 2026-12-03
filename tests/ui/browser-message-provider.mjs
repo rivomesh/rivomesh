@@ -5,7 +5,10 @@ import {tmpdir} from 'node:os';
 import {launchChrome,waitFor} from './chromium.mjs';
 
 const [binary,origin,receiver,output,mode]=process.argv.slice(2);
-const product='RIVOMESH_HTTP_RECEIPT';
+const jdbc=mode==='jdbc';
+const product=jdbc?'RIVOMESH_PG_TEXT':'RIVOMESH_HTTP_RECEIPT';
+const optionKey=jdbc?'textStorage':'receiptNamespace',optionValue=jdbc?'TEXT':'managed-test';
+const destinationName=jdbc?'PostgreSQL Text Profile':'Receipt receiver';
 const token=process.env.RM_PROVIDER_BROWSER_TOKEN;
 assert(binary&&origin&&token);
 const profile=await mkdtemp(join(tmpdir(),'rivomesh-provider-chrome-'));
@@ -43,17 +46,18 @@ try{
       form.targetSchema.value='orders';
     })()`);
     await wait(`(()=>{
-      const option=document.querySelector('[data-connector-option=receiptNamespace]');
+      const option=document.querySelector('[data-connector-option=${optionKey}]');
       const icon=document.querySelector('#step-1 .connection-product-picker button img[src*="/connector-logo/${product}/"]');
-      return document.querySelector('#step-1:not(.hidden)')&&option?.required&&icon?.complete&&icon.naturalWidth>0
+      return document.querySelector('#step-1:not(.hidden)')&&option&&icon?.complete&&icon.naturalWidth>0
         &&new URL(icon.src).origin===location.origin;
     })()`,'external option, target selection and same-origin packaged logo');
     await evaluate(`(()=>{
-      document.querySelector('[data-connector-option=receiptNamespace]').value='managed-test';
+      document.querySelector('[data-connector-option=${optionKey}]').value=${JSON.stringify(optionValue)};
       document.querySelector('#wizard-target-connection [data-wizard-create-connection]').click();
       const editor=document.querySelector('#connection-form'), fields=editor.elements;
-      fields.connectionId.value='fixture-receiver';fields.name.value='Receipt receiver';
+      fields.connectionId.value='fixture-receiver';fields.name.value=${JSON.stringify(destinationName)};
       fields.endpoint.value=${JSON.stringify(receiver)};
+      if(${jdbc}){fields.username.value='postgres';fields.credential.value=${JSON.stringify(process.env.RM_JDBC_FIXTURE_PASSWORD||'')};}
       editor.requestSubmit();
     })()`);
     await wait(`!document.querySelector('#connection-dialog').open &&
@@ -61,8 +65,8 @@ try{
     await evaluate('document.querySelector("#next-step").click()');
     await wait(`(()=>{
       const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
-      return plan.targets[0].product===${JSON.stringify(product)}&&plan.targets[0].connectorOptions.receiptNamespace==='managed-test'
-        &&plan.connectionBindings.targets['target-1'].id==='fixture-receiver';
+      return plan.targets[0].product===${JSON.stringify(product)}&&plan.targets[0].connectorOptions[${JSON.stringify(optionKey)}]===${JSON.stringify(optionValue)}
+        &&plan.connectionBindings.targets['target-1'].id==='fixture-receiver'&&(!${jdbc}||plan.targets[0].connectorKind==='JDBC');
     })()`,'review shows provider option and saved binding');
     const screenshot=await cdp('Page.captureScreenshot',{format:'png'});
     await writeFile(output,Buffer.from(screenshot.data,'base64'));

@@ -13,8 +13,8 @@
 | AC-PE-09 | Reconcile products, profiles, roles and verification evidence. Record the source tree, artifact digest and the comparison procedure for configuration fingerprints, native positions, journals and destination receipts. | DONE |
 | AC-PE-10 | Discover built-in and external message destinations in one registry. Verify migration and restart with the original V1 configuration, H2 journal and native NATS JetStream receipts, then freeze the accepted core tree and JAR. | DONE |
 | AC-PE-11 | Use the identical core JAR with and without an external Provider. Verify a new product, custom fields, a same-origin logo, CLI preflight, managed bindings, an independent worker, restart recovery and missing dependencies. The runtime path is identical between the frozen core and external integration trees. | DONE |
-| AC-PE-12 | Use a shared transactional JDBC writer with built-in PostgreSQL and an independent compatible profile. Verify module-owned configuration, read-only catalogs, physical identity and type mapping. Resume an existing task across core artifacts with the same fingerprint, journal and receipts. Verify CLI, console binding and worker restart on the same core with the external profile and no runtime diff. | PARTIAL |
-| AC-PE-13 | Load the migrated NATS JetStream source module through ServiceLoader. Acknowledge only after the transaction and native position become durable. Replace the previous worker with the new core on the original journal, consumer and destination. Exercise redelivery, retention loss and saved source connections. | PARTIAL |
+| AC-PE-12 | Use a shared transactional JDBC writer with built-in PostgreSQL and an independent compatible profile. Verify module-owned configuration, read-only catalogs, physical identity and type mapping. Resume an existing task across core artifacts with the same fingerprint, journal and receipts. Verify CLI, console binding and worker restart on the same core with the external profile and no runtime diff. | DONE |
+| AC-PE-13 | Load the migrated NATS JetStream source module through ServiceLoader. Acknowledge only after the transaction and native position become durable. Replace the previous worker with the new core on the original journal, consumer and destination. Exercise redelivery, retention loss and saved source connections. | DONE |
 
 ## Evidence
 
@@ -57,3 +57,20 @@ git diff --exit-code fab9f8df680fbb0feb90e71057e241fd157b5969 234c2785e160b80c12
 ```
 
 Acceptance covers the MySQL-to-HTTP receipt path, the local H2 journal and a standalone Controller with an independent Worker. The PostgreSQL input of the external profile, other message products, production replication, container rolling upgrades and Ratis automatic placement need separate verification.
+
+## Stage 2 evidence
+
+- **PE-12 built-in transactional destination.** Start MySQL 8.4.13 to PostgreSQL 17.12 on the stage 1 JAR. Retain the task, GTID, H2 generation and native snapshot and transaction receipts. Replace the core and apply the offline transaction from the saved GTID. The configuration fingerprint, snapshot receipts and target identity match. Changing the destination database during restoration is rejected. [Cross-artifact restore fixture](../../../tests/local-state-restore-native.py)
+- **PE-12 external JDBC profile.** Build `RIVOMESH_PG_TEXT` independently outside the repository. The same core supports CLI checks, saving and pinning connections in Chrome, same-origin branding, visible schema discovery, an independent Worker and restart. The `textStorage` option previews both `TEXT` and `VARCHAR(50)`. PostgreSQL reports native type `text`. Acknowledgments advance from 1 to 2 on the original H2 journal and native receipts with the same fingerprint and generation. Changing the physical option reports `JOURNAL_IDENTITY_MISMATCH`, and removing the module reports `JDBC_TARGET_PROVIDER_NOT_INSTALLED`. Both preserve the previous receipt. [External fixture](../../../tests/jdbc-target-provider.py) · [Independent example](../../../connectors/examples/postgres-text-provider/README.md)
+- **PE-13 message source.** The previous worker captures from NATS 2.11.8. The new worker takes over the original H2 journal, durable consumer and PostgreSQL destination. The native acknowledgment stays pending while the journal callback is open. Journal refusal leads to redelivery with the same transaction identity. Acknowledgment follows durable capture, and expired history reports `NATS_SOURCE_RETENTION_GAP`. Saved source probes, stream selection and V1 reference export pass. [NATS takeover fixture](../../../tests/nats-ingress-run.py)
+- **Regression.** Java 21 focused verification passed 110 tests. The console passed 315 checks and the packaged JAR passed inspection. The stage 1 external message destination passed again, including a missing provider, image, SDK and mismatched Controller and Agent assembly. SDD 006 traceability passed. The full SDD checker still exits at the existing English `OSCAR` compatibility omission recorded during stage 1. [Message destination fixture](../../../tests/message-connector-external.py) · [Artifact check](../../../tests/verify-artifact.py)
+
+### Stage 2 frozen runtime baseline
+
+Finish the JDBC destination and message source extension points and freeze core commit `25009efafb4cf8368d65c672c204ab2d831f4e7f`. The isolated core tree is `50195b244905db5761405c80cae171aa81a144db`. Adding only the external JDBC module produces tree `196d3a09cef1956d682af73c9674cf543696aade`. Both `runtime/` subtrees are `0caebd7ac165f04a8fe3a2605336b364405836e3`. The following comparison exits 0 with empty output. Both launch modes and the upgrade tests use candidate core JAR SHA-256 `c4a848ea3f06fa57664753c976546a210e7ca534ac0d00f22759cc85db968dd1`.
+
+```sh
+git diff --exit-code 50195b244905db5761405c80cae171aa81a144db 196d3a09cef1956d682af73c9674cf543696aade -- runtime/
+```
+
+The external JDBC profile was exercised with MySQL 8.4.13 to a PostgreSQL 17.12 UTF-8 primary, a local H2 journal, and a snapshot followed by changes. PostgreSQL input, other compatible engines, production replication, earlier native layouts, external journals and SQL workspace access require separate qualification.
