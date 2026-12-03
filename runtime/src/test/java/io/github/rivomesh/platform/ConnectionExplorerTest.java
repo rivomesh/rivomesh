@@ -478,13 +478,14 @@ class ConnectionExplorerTest {
         assertEquals("UNMAPPED", OpenGaussCatalog.project("nvarchar2(8)", "nvarchar2", "custom", "d", true).status());
     }
 
-    @Test void distributedGaussRequiresTheCoordinatorAndKeepsPreviewDisabled() {
+    @Test void distributedGaussRejectsUnconfirmedNodesAndKeepsPreviewDisabled() {
         var database = new Database("driver-default");
         database.rows(row("gaussdb (GaussDB Kernel 8.x)"));
         database.rows(row(1L, 2L, 1L));
         database.rows(row("(openGauss 7.0.0-RC3)"));
         database.rows(row("gaussdb (GaussDB Kernel 8.x)"));
         database.rows(row(1L, 2L, 0L));
+        database.rows();
         database.rows(row("gaussdb (GaussDB Kernel 8.x)"));
         database.rows(row(1L, 2L, 1L));
         database.rows(row("reporting"));
@@ -503,7 +504,7 @@ class ConnectionExplorerTest {
         assertEquals(0, database.catalogReads);
         assertEquals(List.of("SET TRANSACTION READ ONLY", "SET TRANSACTION READ ONLY"), database.transactions);
         assertEquals(1, database.rollbacks);
-        assertEquals(8, database.queries.size());
+        assertEquals(9, database.queries.size());
         assertTrue(database.queries.get(4).sql.contains("pg_catalog.pgxc_node"));
         assertEquals("SELECT pg_catalog.current_database()", database.queries.getLast().sql);
     }
