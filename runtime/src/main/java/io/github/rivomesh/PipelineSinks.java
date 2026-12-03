@@ -28,6 +28,8 @@ public final class PipelineSinks {
             return new OpenSearchSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if(target.product==TargetProduct.STARROCKS)
             return new StarRocksSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if(target.providedAnalytical())return MessageSink.analytical(target.productId(),config.analyticalSettings(target,generation),
+                new JdbcPublicationStore(journal,target.id,lease),4*1024*1024);
         if(target.product==TargetProduct.DORIS)return new DorisSink(config.dorisSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.doris.maxMessageBytes);
         if(target.product==TargetProduct.CLICKHOUSE)return new ClickHouseSink(config.clickHouseSettings(target,generation),
                 new JdbcPublicationStore(journal,target.id,lease),target.clickhouse==null?4*1024*1024:target.clickhouse.maxMessageBytes,

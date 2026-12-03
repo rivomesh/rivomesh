@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.AnalyticalBaseline;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,10 +51,10 @@ final class DorisExistingBaseline {
         return new Cut(table.id, Codec.sha256(Codec.encode(table)), snapshot.snapshotId, Codec.sha256(Codec.encode(snapshot.baseline)), snapshot.rows);
     }
 
-    static Content source(JdbcJournal journal, TableSchema table, Journal.SnapshotState snapshot,
-                          SnapshotDispatcher.Health health) throws Exception {
+    static Content source(Journal journal, TableSchema table, Journal.SnapshotState snapshot,
+                          AnalyticalBaseline.Health health, AnalyticalBaseline.RowEncoder encoder) throws Exception {
         if (!snapshot.retained) throw fail("SNAPSHOT_ROWS_LOST");
-        var result = new ContentBuilder(table);
+        var result = new ContentBuilder(table, encoder);
         for (int part = 0; part < snapshot.nextPart; part++) {
             health.check();
             var loaded = journal.snapshotParts(snapshot.scope, table.id, snapshot.snapshotId, part, 1);
@@ -63,7 +65,7 @@ final class DorisExistingBaseline {
         return result.finish();
     }
 
-    static Content file(DorisSqlClient sql, DorisMaterializer.ParquetBaseline file, TableSchema table) throws Exception {
+    static Content file(DorisSqlClient sql, DorisMaterializer.ParquetBaseline file, TableSchema table, AnalyticalBaseline.RowEncoder encoder) throws Exception {
         var nodes = sql.query("SELECT BackendId,Version,CAST(Alive AS STRING) AS Alive FROM BACKENDS() LIMIT 2");
         if (nodes.size() != 1 || !Long.toString(file.backendId()).equals(nodes.getFirst().get("BackendId"))
                 || !VERSION.equals(nodes.getFirst().get("Version")) || !List.of("1","true").contains(nodes.getFirst().get("Alive")))
@@ -80,10 +82,10 @@ final class DorisExistingBaseline {
                     ? type.equalsIgnoreCase("bigint") : type.equalsIgnoreCase("text") || type.equalsIgnoreCase("string"));
             if (!column.name.equals(nativeColumn.get("Field")) || !valid) throw fail("SEED_SHAPE_CHANGED");
         }
-        return data(sql, table, scan, "");
+        return data(sql, table, encoder, scan, "");
     }
 
-    static Content data(DorisSqlClient sql, TableSchema table, String relation, String predicate) throws Exception {
+    static Content data(DorisSqlClient sql, TableSchema table, AnalyticalBaseline.RowEncoder encoder, String relation, String predicate) throws Exception {
         var names = new ArrayList<String>();
         var lengths = new ArrayList<String>();
         var projection = new ArrayList<String>();
@@ -101,7 +103,7 @@ final class DorisExistingBaseline {
                 + String.join("+", lengths) + ") OVER () AS rm_aggregate_bytes FROM rm_limited_seed) SELECT "
                 + "CAST(rm_aggregate_bytes AS STRING) AS rm_bytes," + String.join(",", projection) + " FROM rm_measured_seed");
         if (rows.size() > MAX_ROWS) throw fail("ROW_LIMIT");
-        var result = new ContentBuilder(table);
+        var result = new ContentBuilder(table, encoder);
         for (var row : rows) {
             var size = row.get("rm_bytes");
             if (size == null || !size.matches("[0-9]{1,10}") || Long.parseLong(size) > MAX_BYTES) throw fail("ROW_BYTES_LIMIT");
@@ -118,11 +120,13 @@ final class DorisExistingBaseline {
 
     private static final class ContentBuilder {
         private final TableSchema schema;
+        private final AnalyticalBaseline.RowEncoder encoder;
         private final int keyIndex;
         private final Map<Long,String> rows = new TreeMap<>();
         private long bytes;
 
-        ContentBuilder(TableSchema schema) {
+        ContentBuilder(TableSchema schema, AnalyticalBaseline.RowEncoder encoder) {
+            this.encoder = java.util.Objects.requireNonNull(encoder);
             this.schema = schema;
             keyIndex = schema.column(schema.primaryKey.getFirst());
         }
@@ -140,7 +144,7 @@ final class DorisExistingBaseline {
             } catch (NumberFormatException invalid) {
                 throw fail("SEED_VALUE_INVALID");
             }
-            var canonical = RowValues.canonical(schema, cells);
+            var canonical = encoder.encode(schema, cells);
             bytes += canonical.getBytes(StandardCharsets.UTF_8).length;
             if (bytes > MAX_BYTES) throw fail("ROW_BYTES_LIMIT");
             if (rows.putIfAbsent(id, canonical) != null) throw fail("DUPLICATE_PRIMARY_KEY");

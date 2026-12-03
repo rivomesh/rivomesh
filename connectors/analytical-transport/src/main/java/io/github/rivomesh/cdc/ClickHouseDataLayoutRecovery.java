@@ -14,7 +14,7 @@ import java.util.List;
 
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
 
 /** Classifies the observed state of one stopped Atomic ClickHouse relation from a saved intent. */
 public final class ClickHouseDataLayoutRecovery {
@@ -25,7 +25,7 @@ public final class ClickHouseDataLayoutRecovery {
 
     private ClickHouseDataLayoutRecovery() {}
 
-    public record Intent(String format, AnalyticalReceiptMigration.DataReview review,
+    public record Intent(String format, AnalyticalReceipts.DataReview review,
                          String shadowViewName, String replacementViewUuid, String renamedDataDefinitionSha256,
                          String stagedViewDefinitionSha256, String publishedReplacementDefinitionSha256,
                          String retainedViewDefinitionSha256, String replacementSchemaSha256) {}
@@ -115,19 +115,19 @@ public final class ClickHouseDataLayoutRecovery {
         }
     }
 
-    static AnalyticalReceiptMigration.DataRelation validate(Intent intent) {
+    static AnalyticalReceipts.DataRelation validate(Intent intent) {
         if (intent == null || !FORMAT.equals(intent.format()) || intent.review() == null) throw invalid();
         var review = intent.review();
-        if (!AnalyticalReceiptMigration.CLICKHOUSE_DATA_PLAN_FORMAT.equals(review.planFormat())
+        if (!AnalyticalReceipts.CLICKHOUSE_DATA_PLAN_FORMAT.equals(review.planFormat())
                 || !hash(review.checkpointSha256()) || !hash(review.planSha256())
                 || !uuid(review.receiptTableIdentity()) || review.relations() == null || review.relations().size() != 1
-                || !review.planSha256().equals(AnalyticalReceiptMigration.dataPlanDigest(review.checkpointSha256(), review.relations())))
+                || !review.planSha256().equals(AnalyticalReceipts.dataPlanDigest(review.checkpointSha256(), review.relations())))
             throw invalid();
         var relation = review.relations().getFirst();
         if (relation == null || relation.status() != VIEW_AND_METADATA_PLAN_REQUIRED || relation.collision() != null
                 || relation.namespace() == null || relation.dataNamespace() == null || relation.viewName() == null
                 || relation.currentDataName() == null || !relation.currentDataName().matches("rm_data_[a-f0-9]{64}")
-                || !AnalyticalReceiptMigration.legacyDataName(relation.currentDataName()).equals(relation.dataName())
+                || !AnalyticalReceipts.legacyDataName(relation.currentDataName()).equals(relation.dataName())
                 || !hash(relation.schemaRecordId()) || !hash(relation.schemaRecordSha256())
                 || !hash(relation.dataDefinitionSha256()) || !hash(relation.viewDefinitionSha256())
                 || !hash(relation.plannedViewQuerySha256()) || !uuid(relation.dataIdentity()) || !uuid(relation.viewIdentity())
@@ -160,7 +160,7 @@ public final class ClickHouseDataLayoutRecovery {
                 intentDigest(intent), state, reason, observation, false);
     }
 
-    private static State classify(Intent intent, AnalyticalReceiptMigration.DataRelation relation, Observation observed) {
+    private static State classify(Intent intent, AnalyticalReceipts.DataRelation relation, Observation observed) {
         var originalData = new ObjectIdentity("ReplacingMergeTree", relation.dataIdentity(), relation.dataDefinitionSha256());
         var renamedData = new ObjectIdentity("ReplacingMergeTree", relation.dataIdentity(), intent.renamedDataDefinitionSha256());
         var originalView = new ObjectIdentity("View", relation.viewIdentity(), relation.viewDefinitionSha256());

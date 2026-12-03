@@ -11,11 +11,18 @@ final class TargetConversion {
     static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
                                JdbcTargets.Policy policy) {
+        return plan(targetId, product, uniquePolicy, routing, schema, destination, policy, null);
+    }
+
+    static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
+                               TableRouting routing, TableSchema schema, TableRouting.Destination destination,
+                               JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical) {
         var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
                 Codec.sha256(Codec.encode(schema)));
-        String productId = policy == null ? product.name() : policy.entry().profile().product();
+        String productId = analytical != null ? analytical.profile().product()
+                : policy == null ? product.name() : policy.entry().profile().product();
         var target = new ConversionPlan.Destination(targetId, productId, destination.namespace(), destination.table());
-        var columns = schema.columns.stream().map(column -> column(product, column, policy)).toList();
+        var columns = schema.columns.stream().map(column -> column(product, column, policy, analytical)).toList();
         return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
                 uniquePolicy.name(), partition(routing, schema), columns);
     }
@@ -32,11 +39,16 @@ final class TargetConversion {
     }
 
     static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy) {
+        return column(product, column, policy, null);
+    }
+
+    private static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy,
+                                                AnalyticalTargets.Entry analytical) {
         String name = column.name;
         try {
             if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
             if (product == TargetProduct.STARROCKS) name = StarRocksSnapshotSink.businessIdentifier(name);
-            String type = type(product, column);
+            String type = analytical == null ? type(product, column) : analytical.provider().columnType(column);
             if (policy != null) type = policy.type(column, type);
             return new ConversionPlan.Column(column.name, name, type, column.nullable, null);
         } catch (IllegalArgumentException blocked) {
@@ -47,8 +59,7 @@ final class TargetConversion {
     private static String type(TargetProduct product, TableSchema.Column column) {
         if (product.messaging()) return "CELL";
         return switch (product) {
-            case CLICKHOUSE -> ClickHouseRowBinary.type(column);
-            case DORIS -> DorisRows.type(column);
+            case CLICKHOUSE, DORIS -> AnalyticalTargets.require(product.name()).provider().columnType(column);
             case STARROCKS -> StarRocksSnapshotSink.type(column);
             case MONGODB -> MongoSinkRows.type(column);
             case OPENSEARCH -> column.name.equals("doc_id") ? "OpenSearch _id" : "JSON _source";

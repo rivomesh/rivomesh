@@ -204,7 +204,23 @@ final class ConnectionRoleChecks {
         checks.add(login);
         if (login.status() == Status.VERIFIED) {
             boolean polar = "POLARDB".equals(product);
-            checks.add(vendorIdentity(product, version));
+            if ("POSTGRESQL".equals(product)) {
+                try {
+                    var provider = io.github.rivomesh.cdc.JournalStores.require(product);
+                    var observed = provider.inspect(connection);
+                    provider.requireCurrentLayout(connection, namespace);
+                    checks.add(check("POSTGRESQL_JOURNAL_PROFILE", observed.writable(), "POSTGRESQL_JOURNAL_PROFILE_OBSERVED",
+                            "POSTGRESQL_JOURNAL_PRIMARY_REQUIRED", "REVIEW_CONNECTION_PRODUCT")
+                            .withVerification(Map.of("serverVersion", observed.version(), "storageProfile", provider.profile().id()),
+                                    "SELECT pg_catalog.pg_is_in_recovery()"));
+                } catch (SQLException error) {
+                    checks.add(unknown("POSTGRESQL_JOURNAL_PROFILE", "POSTGRESQL_JOURNAL_PROFILE_UNAVAILABLE", "REVIEW_CONNECTION_PRODUCT"));
+                } catch (IllegalStateException error) {
+                    checks.add(new Check("POSTGRESQL_JOURNAL_PROFILE", Status.FAILED, error.getMessage(), "REVIEW_CONNECTION_PRODUCT"));
+                }
+            } else {
+                checks.add(vendorIdentity(product, version));
+            }
             var read = new Reader(product, connection);
             if (polar) checks.add(polarDbPrimary(read));
             checks.add(schema(read, product + "_JOURNAL_DATABASE", namespace));

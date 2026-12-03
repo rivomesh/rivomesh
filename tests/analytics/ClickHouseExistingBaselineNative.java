@@ -24,6 +24,7 @@ public final class ClickHouseExistingBaselineNative {
         boolean negative=mismatch||duplicate||collision;
         String pipeline=negative?"ch-baseline-"+phase:"ch-baseline-native-"+positiveScope;
         var config=new ClickHouseMaterializer.Settings();
+        config.rowEncoder = RowValues::canonical;
         config.http=new ClickHouseHttpClient.Settings();config.http.url=url;config.http.username=phase.equals("verify-server-restart")?"rm_baseline_actor":"default";config.http.password=password;
         config.pipelineId=pipeline;config.subscriptionId=ID;config.generation=GENERATION;config.fingerprint=FINGERPRINT;
         config.metadataDatabase=negative?"rm_"+phase+"_receipts":positiveScope+"_receipts";

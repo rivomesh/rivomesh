@@ -34,6 +34,9 @@ with zipfile.ZipFile(artifact) as jar:
     assert "io/github/rivomesh/cdc/JetStreamProvider.class" in names, "Built-in JetStream Provider missing"
     assert jar.read("META-INF/rivomesh/nats/logo.png").startswith(b"\x89PNG\r\n\x1a\n"), "Provider logo missing or malformed"
     for interface, implementation in (
+            ("AnalyticalTargetProvider", "io.github.rivomesh.cdc.DorisTargetProvider"),
+            ("AnalyticalTargetProvider", "io.github.rivomesh.cdc.ClickHouseTargetProvider"),
+            ("JournalStoreProvider", "io.github.rivomesh.PostgresqlJournalProvider"),
             ("JdbcTargetProvider", "io.github.rivomesh.PostgresqlTargetProvider"),
             ("MessageSourceProvider", "io.github.rivomesh.cdc.JetStreamSourceProvider"),
     ):

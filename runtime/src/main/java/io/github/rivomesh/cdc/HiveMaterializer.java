@@ -4,7 +4,7 @@ import java.math.*;
 import java.util.*;
 
 /** Native ACID INSERT history and latest-version views. Source cross-table visibility is not atomic. */
-public final class HiveMaterializer implements ConfirmedPublisher, AnalyticalReceiptMigration.ReceiptTable {
+public final class HiveMaterializer implements ConfirmedPublisher, AnalyticalReceipts.ReceiptTable {
     public static final class Settings {
         public String jdbcUrl,username,password,metadataDatabase=JdbcSink.DEFAULT_METADATA_NAMESPACE,pipelineId,subscriptionId,generation,fingerprint;
         public Map<String,String> mappings=new TreeMap<>();
@@ -249,7 +249,7 @@ public final class HiveMaterializer implements ConfirmedPublisher, AnalyticalRec
         table.validate();HiveIndexPlan.plan(table,settings.acknowledgeIndexOmission).requireAcknowledged();HiveRows.storage(table);if(!table.id.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("HIVE_TABLE_ID_INVALID");String channel=MessageSink.channel(event.namespace,table,viewName);SchemaRecord known=schema(channel,false);if(known!=null){if(!Codec.encode(known.schema).equals(Codec.encode(table)))throw new IllegalStateException("HIVE_SCHEMA_MIGRATION_REQUIRED");verify(known);return;}
         database(event.namespace,settings.autoCreate);
         String dataName="rm_data_"+Codec.sha256(binding+":"+table.id).substring(0,48);
-        String legacyData=AnalyticalReceiptMigration.legacyDataName(dataName);
+        String legacyData=AnalyticalReceipts.legacyDataName(dataName);
         if(exists(settings.metadataDatabase,legacyData)){
             if(exists(settings.metadataDatabase,dataName))
                 throw new IllegalStateException("HIVE_MATERIALIZATION_NAME_COLLISION");

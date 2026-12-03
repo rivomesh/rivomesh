@@ -5,8 +5,8 @@ import io.github.rivomesh.PipelineConfig;
 import java.nio.file.Path;
 import java.util.List;
 
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.NAME_COLLISION;
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.NAME_COLLISION;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
 import static io.github.rivomesh.cdc.ClickHouseMaterializerAcceptance.change;
 import static io.github.rivomesh.cdc.ClickHouseMaterializerAcceptance.require;
 import static io.github.rivomesh.cdc.ClickHouseMaterializerAcceptance.row;

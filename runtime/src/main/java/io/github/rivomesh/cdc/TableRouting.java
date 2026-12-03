@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /** The physical route belongs to a destination. The schema and identity in the journal belong to the source. */
-public final class TableRouting {
+public final class TableRouting implements io.github.rivomesh.api.AnalyticalRouting {
     public record Rule(String sourceDatabase,String sourceTable,String targetNamespace,String targetTable,
                        @JsonInclude(JsonInclude.Include.NON_NULL) String shardKey,
                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer shardCount,
@@ -38,7 +38,7 @@ public final class TableRouting {
             return Math.floorMod(Long.parseLong(value.value),count)==bucket;
         }
     }
-    public record Destination(String namespace,String table) {}
+    public record Destination(String namespace,String table) implements io.github.rivomesh.api.AnalyticalRouting.Destination {}
     private record Source(String database,String table) {}
 
     private final Map<String,String> defaults;

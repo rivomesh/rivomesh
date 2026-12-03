@@ -155,8 +155,16 @@ public final class JdbcJournal implements NormalizedJournal {
         try (var journal = new JdbcJournal(settings)) {
             if (journal.oracle() && !OracleJournalDialect.canCreateTables(journal.anchor))
                 throw new IllegalStateException("ORACLE_JOURNAL_CREATE_TABLE_REQUIRED");
-            return Map.of("product",journal.anchor.getMetaData().getDatabaseProductName(),
-                    "namespace",settings.namespace,"check","READ_ONLY_CONNECTION_AND_PROFILE");
+            var result = new LinkedHashMap<>(Map.of("product", journal.anchor.getMetaData().getDatabaseProductName(),
+                    "namespace", settings.namespace, "check", "READ_ONLY_CONNECTION_AND_PROFILE"));
+            if (settings.product == TargetProduct.POSTGRESQL) {
+                var provider = JournalStores.require(settings.product.name());
+                var observed = provider.inspect(journal.anchor);
+                if (!observed.writable()) throw new IllegalStateException("POSTGRESQL_JOURNAL_PRIMARY_REQUIRED");
+                result.put("storageProfile", provider.profile().id());
+                result.put("serverVersion", observed.version());
+            }
+            return Map.copyOf(result);
         }
     }
     private String q(String name){return dialect==Dialect.MYSQL?"`"+name+"`":"\""+name+"\"";}
@@ -173,7 +181,14 @@ public final class JdbcJournal implements NormalizedJournal {
     private void requireCurrentExternalLayout(Connection connection) throws SQLException {
         if (!oracle() && !db2() && !dm() && settings.implicitExternalNamespace && DEFAULT_NAMESPACE.equals(settings.namespace))
             requireExplicitExistingNamespace(connection);
-        if (dialect == Dialect.POSTGRES) PostgresJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
+        if (settings.product == TargetProduct.POSTGRESQL) {
+            if (dialect != Dialect.POSTGRES
+                    || !"PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName()))
+                throw new IllegalArgumentException("JOURNAL_PRODUCT_UNSUPPORTED");
+            JournalStores.require(settings.product.name()).requireCurrentLayout(connection, settings.namespace);
+        } else if (dialect == Dialect.POSTGRES) {
+            PostgresJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
+        }
         if (dialect == Dialect.MYSQL) MysqlJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
     }
 

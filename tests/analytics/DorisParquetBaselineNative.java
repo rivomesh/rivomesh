@@ -145,6 +145,7 @@ public final class DorisParquetBaselineNative {
 
     private static DorisMaterializer.Settings settings(String phase) {
         var settings = new DorisMaterializer.Settings();
+        settings.rowEncoder = RowValues::canonical;
         settings.jdbcUrl = System.getenv("DORIS_NATIVE_SQL");
         settings.username = "rm_baseline_writer";
         settings.password = System.getenv("DORIS_NATIVE_PASSWORD");

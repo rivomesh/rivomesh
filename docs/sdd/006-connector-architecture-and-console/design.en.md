@@ -46,6 +46,14 @@ External JDBC configurations retain the product ID and `connectorKind: JDBC` for
 
 A `MessageSourceProvider` receives login and capture settings derived from V1 configuration and yields complete transactions and native positions through `SourceAdapter`. NATS JetStream acknowledges the original delivery after the host journal callback succeeds. The broker can redeliver after journal refusal. Stream identity, consumer identity and sequence remain part of restart validation. A source configuration change creates a new adapter instance.
 
+## Stage 3 · Analytical destinations and journal storage
+
+The `analytical-transport` module contains Doris and ClickHouse batch writes and native receipts. An `AnalyticalTargetProvider` supplies connection checks, types, index plans and a confirmed publisher. The core owns task configuration, transaction delivery, leases and subscriber cursors. Built-in profiles retain their existing product IDs, fingerprints and receipts. Backup baselines and maintenance commands keep their dedicated paths.
+
+External profiles retain their open product IDs and `connectorKind: ANALYTICAL`. The shared catalog, connection editor and wizard consume the registered option descriptors and same-origin logo. The ClickHouse Atomic example supplies its own `indexPolicy`. Options that affect physical structure contribute to the fingerprint. This profile supports MySQL snapshots and CDC following a snapshot with a local H2 journal.
+
+The PostgreSQL `JournalStoreProvider` is discovered for a dedicated storage role. It owns the primary observation, layout checks and table-name migration diagnostics. The shared relational journal retains atomic commits of capture data and position, fencing, independent subscriber acknowledgments and garbage collection. Existing external journal configurations, schemas, tables and receipts remain compatible.
+
 ## Acceptance layers
 
 1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.

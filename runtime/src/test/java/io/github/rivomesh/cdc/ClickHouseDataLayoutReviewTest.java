@@ -16,9 +16,9 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.CURRENT;
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.NAME_COLLISION;
-import static io.github.rivomesh.cdc.AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.CURRENT;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.NAME_COLLISION;
+import static io.github.rivomesh.cdc.AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED;
 import static io.github.rivomesh.cdc.ClickHouseDataLayoutRecovery.State.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -431,7 +431,7 @@ class ClickHouseDataLayoutReviewTest {
             schema.channel = MessageSink.channel(schema.namespace, schema.schema, "items");
             schemaId = Codec.sha256(schema.channel);
             currentData = "rm_data_" + Codec.sha256(binding + ":" + schema.schema.id);
-            legacyData = AnalyticalReceiptMigration.legacyDataName(currentData);
+            legacyData = AnalyticalReceipts.legacyDataName(currentData);
             schema.dataUuid = DATA_UUID;
             schema.viewUuid = VIEW_UUID;
             schema.dataDefinitionHash = Codec.sha256("original data definition");
@@ -595,7 +595,7 @@ class ClickHouseDataLayoutReviewTest {
                     "observer-probe", "fixture-only");
         }
 
-        AnalyticalReceiptMigration.DataReview review() throws Exception {
+        AnalyticalReceipts.DataReview review() throws Exception {
             return AnalyticalReceiptMigration.reviewClickHouseData(config, TARGET);
         }
 

@@ -405,15 +405,16 @@ function rabbitProtocolLabel(protocol){
  return t(protocol==='AMQP'?'connectionRabbitAmqp':'connectionRabbitStream');
 }
 function productLabel(product){
- const provider=messageConnector(product)||jdbcConnector(product);
+ const provider=messageConnector(product)||jdbcConnector(product)||analyticalConnector(product);
  if(provider?.name)return provider.name;
  const key='connectionProduct_'+product,label=t(key);
  return label!==key?label:Object.hasOwn(names,product)?names[product]:product;
 }
 function messageConnector(product){return catalog?.find(row=>row.id===product)?.messageConnector;}
 function jdbcConnector(product){return catalog?.find(row=>row.id===product)?.jdbcConnector;}
+function analyticalConnector(product){return catalog?.find(row=>row.id===product)?.analyticalConnector;}
 function providedTargetProducts(){
- return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector].some(profile=>profile?.external&&profile.available));
+ return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector,row.analyticalConnector].some(profile=>profile?.external&&profile.available));
 }
 function endpointHelp(){
  const field=$('connection-endpoint-help');
@@ -455,7 +456,8 @@ function setInputs(){
  editName.hidden=!editName.textContent;
  $('connection-id-help').hidden=!selected;
  dialog.dataset.productFixed=String(Boolean(selected||wizardEditor||sourceRepairEditor));
- fields.endpoint.placeholder=hints[fields.product.value]||'';
+ fields.endpoint.placeholder=hints[fields.product.value]
+  ||(analyticalConnector(fields.product.value)?.engine==='CLICKHOUSE'?'http://db.example:8123':'');
  endpointHelp();
 
  for(const control of fields){
@@ -584,7 +586,7 @@ function providerImage(product,url,box,fallback){
  image.addEventListener('error',()=>box.replaceWith(fallback()),{once:true});
  box.append(image);return box;
 }
-function brandMark(product,logo=(messageConnector(product)||jdbcConnector(product))?.logo){
+function brandMark(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product))?.logo){
  const provider=providerImage(product,logo,text('span','','connection-mark'),()=>brandMark(product,''));
  if(provider)return provider;
  if(!Object.hasOwn(marks,product)){
@@ -604,7 +606,7 @@ function brandMark(product,logo=(messageConnector(product)||jdbcConnector(produc
 const productPickers=new WeakMap();
 let productPickerId=0;
 
-function productIcon(product,logo=(messageConnector(product)||jdbcConnector(product))?.logo){
+function productIcon(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product))?.logo){
  const box=text('span','','connection-product-icon');
  box.setAttribute('aria-hidden','true');
  const provider=providerImage(product,logo,box,()=>productIcon(product,''));
@@ -1724,7 +1726,7 @@ function syncTargetMappingPickers(slot,profile){
  const f=$('create-form').elements;
  if(slot.key==='journal'){
   installTargetNamespacePicker(slot,f.journalNamespace,profile);
-  const canCheck=['POLARDB','OCEANBASE','GBASE_8C','GREENPLUM','CLOUDBERRY'].includes(slot.product)&&slot.definition&&bridge.can('ACCOUNT_ADMIN');
+  const canCheck=['POSTGRESQL','POLARDB','OCEANBASE','GBASE_8C','GREENPLUM','CLOUDBERRY'].includes(slot.product)&&slot.definition&&bridge.can('ACCOUNT_ADMIN');
   installPicker(slot.group,canCheck?'connectionCheckJournal':null,()=>{
    if(f.journalNamespace.reportValidity())
     window.RivomeshConnectionReadiness?.open(slot.definition,'SINK',f.journalNamespace.value);
@@ -2092,7 +2094,7 @@ function clear(){
  $('connection-list').replaceChildren();$('connection-message').textContent='';
 }
 window.RivomeshConnections={render,setVisible,clear,brandMark,decorateProduct,replacementFor,productLabel,productIcon,rabbitProtocol,rabbitProtocolLabel,openSourceRepair,
- messageConnector,jdbcConnector,providedTargetProducts,
+ messageConnector,jdbcConnector,analyticalConnector,providedTargetProducts,
  beginWizard,endWizard,syncWizard,syncWizardRouteChooser,wizardSourceVersion,checkWizardSource,wizardGaussSource,loadWizardGaussSource,
  wizardGaussProvision,provisionGaussSlot,expandGaussScope,changeWizardScope,renderSourceScope,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
 render();

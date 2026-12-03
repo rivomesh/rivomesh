@@ -11,6 +11,8 @@ public final class Main {
         io.github.rivomesh.cdc.MessageConnectors.entries();
         io.github.rivomesh.cdc.MessageSources.initialize();
         io.github.rivomesh.cdc.JdbcTargets.entries();
+        io.github.rivomesh.cdc.AnalyticalTargets.entries();
+        io.github.rivomesh.cdc.JournalStores.entries();
         ManagedWorkerLifetime.monitorController();
         io.github.rivomesh.platform.JvmTelemetry.startManagedWorkerSampler();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));

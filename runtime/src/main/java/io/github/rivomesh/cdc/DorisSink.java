@@ -7,7 +7,13 @@ public final class DorisSink implements SinkAdapter {
     private final MessageSink delegate;
     private final DorisMaterializer.Settings settings;
     private final PublicationStore store;
-    public DorisSink(DorisMaterializer.Settings settings,PublicationStore store,int maximumMessageBytes)throws Exception{this.settings=settings;this.store=store;delegate=new MessageSink(settings.subscriptionId,settings.mappings,store,()->new DorisMaterializer(settings),maximumMessageBytes,null,false,settings.routing);}
+    public DorisSink(DorisMaterializer.Settings settings,PublicationStore store,int maximumMessageBytes)throws Exception{
+        this.settings=settings;
+        this.store=store;
+        delegate=new MessageSink(settings.subscriptionId,settings.mappings,store,
+                ()->AnalyticalTargets.open("DORIS",DorisTargetProvider.fromNative(settings)),
+                maximumMessageBytes,null,false,settings.routing);
+    }
     public boolean hasParquetBaseline(){return settings.parquetBaseline!=null;}
     public void prepareVerifiedBaseline(JdbcJournal journal,Journal.Lease lease,Collection<TableSchema> schemas,
                                         Map<String,Journal.SnapshotState> snapshots,SnapshotDispatcher.Health health,
@@ -20,8 +26,14 @@ public final class DorisSink implements SinkAdapter {
         var snapshot=SnapshotDispatcher.snapshot(snapshots,table);
         health.check();
         activate(lease.epoch);
+        io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt previous;
+        try (var connection = journal.connect()) {
+            var receipt = jdbc.offlineReceipt(connection, settings.generation);
+            previous = new io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt(
+                    receipt.progress(), receipt.sequence(), receipt.identityHash(), journal.hasTargetSnapshotReceipt(settings.subscriptionId));
+        }
         try(var materializer=new DorisMaterializer(settings)){
-            materializer.verifyAndRetainParquetBaseline(journal,jdbc,lease,table,snapshot,health);
+            materializer.verifyAndRetainParquetBaseline(journal,jdbc,lease.epoch,previous,table,snapshot,health::check);
         }
         SnapshotDispatcher.prepare(journal,lease,this,schemas,snapshots,health,diagnostic);
     }

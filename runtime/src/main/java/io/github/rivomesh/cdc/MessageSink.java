@@ -7,8 +7,9 @@ import java.util.*;
 public final class MessageSink implements SinkAdapter {
     public interface Factory {ConfirmedPublisher open()throws Exception;}
     private final String id,generation;
+    private final Consistency consistency;
     private final Map<String,String> mappings;
-    private final TableRouting routing;
+    private final io.github.rivomesh.api.AnalyticalRouting routing;
     private final Set<String> namespaces;
     private final PublicationStore store;
     private final Factory factory;
@@ -36,7 +37,22 @@ public final class MessageSink implements SinkAdapter {
         this(id,mappings,store,factory,maximumMessageBytes,ownershipGrant,incrementalOnly,null);
     }
     MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
-                KafkaPhysicalReceipt.Grant ownershipGrant,boolean incrementalOnly,TableRouting routing)throws Exception{
+                KafkaPhysicalReceipt.Grant ownershipGrant,boolean incrementalOnly,io.github.rivomesh.api.AnalyticalRouting routing)throws Exception{
+        this(id, mappings, store, factory, maximumMessageBytes, ownershipGrant, incrementalOnly, routing,
+                Consistency.AT_LEAST_ONCE_EVENTS);
+    }
+
+    public static MessageSink analytical(String product, io.github.rivomesh.api.AnalyticalTargetProvider.Settings settings,
+                                  PublicationStore store, int maximumMessageBytes) throws Exception {
+        return new MessageSink(settings.subscriptionId(), settings.mappings(), store,
+                () -> AnalyticalTargets.open(product, settings), maximumMessageBytes, null, false, settings.routing(),
+                Consistency.VERSIONED_MATERIALIZATION);
+    }
+
+    private MessageSink(String id, Map<String,String> mappings, PublicationStore store, Factory factory,
+                        int maximumMessageBytes, KafkaPhysicalReceipt.Grant ownershipGrant, boolean incrementalOnly,
+                        io.github.rivomesh.api.AnalyticalRouting routing, Consistency consistency) throws Exception {
+        this.consistency = consistency;
         if(id==null||mappings==null||mappings.isEmpty()||maximumMessageBytes<1024)throw new IllegalArgumentException("MESSAGE_SINK_CONFIG_INVALID");
         if(ownershipGrant!=null&&(!(store instanceof JdbcPublicationStore)||!store.pipelineId().equals(ownershipGrant.scope().task())))
             throw new IllegalArgumentException("KAFKA_PHYSICAL_STORE_REQUIRED");
@@ -50,7 +66,7 @@ public final class MessageSink implements SinkAdapter {
     }
     @Override public String id(){return id;}
     @Override public boolean includes(TableSchema table){return routing==null?mappings.containsKey(table.database):routing.includes(table);}
-    @Override public Consistency consistency(){return Consistency.AT_LEAST_ONCE_EVENTS;}
+    @Override public Consistency consistency(){return consistency;}
     @Override public Checkpoint activate(long epoch)throws Exception{Checkpoint checkpoint=store.activate(epoch);activeEpoch=epoch;return checkpoint;}
     @Override public Checkpoint checkpoint()throws Exception{return store.checkpoint();}
     private ConfirmedPublisher publisher() throws Exception {
@@ -171,9 +187,7 @@ public final class MessageSink implements SinkAdapter {
     /** Reserve control channels and encode names containing broker routing syntax. */
     public static String channel(String namespace,TableSchema table){return channel(namespace,table,table.name);}
     static String channel(String namespace,TableSchema table,String physicalName){
-        String name=physicalName;
-        if(!name.matches("[A-Za-z0-9_]{1,128}")||name.startsWith("__")||name.startsWith("_rm_"))name="_rm_"+Codec.sha256(table.id);
-        return namespace+"."+name;
+        return io.github.rivomesh.api.PublicationChannel.table(namespace, table, physicalName);
     }
     private String tableChannel(String namespace,TableSchema table){
         return channel(namespace,table,routing==null?table.name:routing.resolve(table).table());

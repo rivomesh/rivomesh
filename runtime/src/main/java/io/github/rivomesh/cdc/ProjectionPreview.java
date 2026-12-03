@@ -36,7 +36,8 @@ public final class ProjectionPreview {
                     truncated = true;
                     break targets;
                 }
-                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination, target.jdbcPolicy());
+                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
+                        AnalyticalTargets.find(target.productId()));
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());
@@ -71,7 +72,7 @@ public final class ProjectionPreview {
         var row = new LinkedHashMap<String, Object>();
         var product = target.product;
         row.put("target", target.id);
-        row.put("product", product.name());
+        row.put("product", target.productId());
         row.put("sourceDatabase", source.database);
         row.put("sourceSchema", Objects.toString(source.schema, ""));
         row.put("sourceTable", source.name);

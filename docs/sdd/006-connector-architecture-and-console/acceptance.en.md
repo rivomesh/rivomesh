@@ -15,6 +15,9 @@
 | AC-PE-11 | Use the identical core JAR with and without an external Provider. Verify a new product, custom fields, a same-origin logo, CLI preflight, managed bindings, an independent worker, restart recovery and missing dependencies. The runtime path is identical between the frozen core and external integration trees. | DONE |
 | AC-PE-12 | Use a shared transactional JDBC writer with built-in PostgreSQL and an independent compatible profile. Verify module-owned configuration, read-only catalogs, physical identity and type mapping. Resume an existing task across core artifacts with the same fingerprint, journal and receipts. Verify CLI, console binding and worker restart on the same core with the external profile and no runtime diff. | DONE |
 | AC-PE-13 | Load the migrated NATS JetStream source module through ServiceLoader. Acknowledge only after the transaction and native position become durable. Replace the previous worker with the new core on the original journal, consumer and destination. Exercise redelivery, retention loss and saved source connections. | DONE |
+| AC-PE-14 | Use an analytical destination provider for Doris connection checks, type mapping, batch publication and native receipts. Verify cross-artifact recovery on the original local journal, snapshots and destination, including an outage, batch replay and visibility. | PARTIAL |
+| AC-PE-15 | Verify CLI preflight, managed binding, native writes and restart with an independent ClickHouse Atomic profile. Use the same core JAR in both launch modes and require an empty runtime diff. | PARTIAL |
+| AC-PE-16 | Assemble external PostgreSQL through a dedicated journal-store role. Reuse a journal written by the previous artifact and verify atomic transaction and position durability, stale-lease fencing, subscriber isolation, retention and restart. | PARTIAL |
 
 ## Evidence
 

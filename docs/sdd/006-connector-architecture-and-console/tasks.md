@@ -15,3 +15,6 @@
 - [x] T-PE-11 · 外部消息目标纵向验收 · P0 · DONE · PE-10
 - [x] T-PE-12 · 事务型 JDBC 目标扩展 · P0 · DONE · PE-04, PE-11
 - [x] T-PE-13 · 消息源采集与确认契约 · P0 · DONE · PE-11
+- [ ] T-PE-14 · 分析目标与 Doris 存量兼容 · P0 · PARTIAL · PE-12
+- [ ] T-PE-15 · 独立 ClickHouse 分析档案 · P0 · PARTIAL · PE-14
+- [ ] T-PE-16 · 外部 PostgreSQL 日志存储 · P0 · PARTIAL · PE-12, PE-13

@@ -1,21 +1,25 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.AnalyticalBaseline;
+import io.github.rivomesh.api.AnalyticalRouting;
+import io.github.rivomesh.api.PublicationChannel;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 
 /** Native versioned rows with confirmed batch receipts, sharing the publication checkpoint protocol. */
-public final class ClickHouseMaterializer implements ConfirmedPublisher, AnalyticalReceiptMigration.ReceiptTable {
+public final class ClickHouseMaterializer implements ConfirmedPublisher, AnalyticalReceipts.ReceiptTable {
     public record BackupBaseline(String database, String table) {
         public BackupBaseline { ClickHouseExistingBaseline.checkNames(database, table); }
     }
     public static final class Settings {
         public ClickHouseHttpClient.Settings http;
-        public String metadataDatabase=JdbcSink.DEFAULT_METADATA_NAMESPACE,pipelineId,subscriptionId,generation,fingerprint;
+        public String metadataDatabase="sync_meta",pipelineId,subscriptionId,generation,fingerprint;
         public Map<String,String> mappings=new TreeMap<>();
-        public TableRouting routing;
+        public AnalyticalRouting routing;
+        public AnalyticalBaseline.RowEncoder rowEncoder;
         public boolean autoCreate=true;
         public BackupBaseline backupBaseline;
         public ClickHouseIndexPlan.Mode secondaryIndexes=ClickHouseIndexPlan.Mode.DATA_SKIPPING;
@@ -30,7 +34,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
     private final Settings settings;
     private final ClickHouseHttpClient client;
     private final ClickHouseKeeperProfile keeper;
-    private final TableRouting routing;
+    private final AnalyticalRouting routing;
     private final String binding,rootName,root,comment;
     private final boolean legacyRoot;
     private final Map<String,SchemaRecord> schemas=new HashMap<>();
@@ -43,7 +47,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         if(s==null||s.secondaryIndexes==null||s.http==null||s.fingerprint==null||!s.fingerprint.matches("[a-f0-9]{64}")||s.generation==null||s.generation.isEmpty()||s.generation.length()>128||s.mappings==null||s.mappings.isEmpty())throw new IllegalArgumentException("CLICKHOUSE_SINK_CONFIG_INVALID");
         for(String id:Arrays.asList(s.pipelineId,s.subscriptionId))if(id==null||!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw new IllegalArgumentException("CLICKHOUSE_SINK_ID_INVALID");
         q(s.metadataDatabase);Set<String> destinations=new HashSet<>();for(Map.Entry<String,String> entry:s.mappings.entrySet()){q(entry.getValue());if(entry.getKey()==null||entry.getKey().isEmpty()||entry.getValue().equalsIgnoreCase(s.metadataDatabase)||!destinations.add(entry.getValue().toLowerCase(Locale.ROOT)))throw new IllegalArgumentException("CLICKHOUSE_MAPPING_COLLISION");}
-        routing=s.routing==null?new TableRouting(s.mappings,List.of(),false,TargetProduct.CLICKHOUSE,s.metadataDatabase):s.routing;
+        routing=s.routing==null?AnalyticalRouting.mapped(s.mappings):s.routing;
         if(s.backupBaseline!=null&&(s.http.keeperReplicas!=0||!s.autoCreate||s.secondaryIndexes!=ClickHouseIndexPlan.Mode.NONE
                 ||s.backupBaseline.database().equalsIgnoreCase(s.metadataDatabase)
                 ||routing.namespaces().stream().anyMatch(namespace->namespace.equalsIgnoreCase(s.backupBaseline.database()))))
@@ -135,13 +139,13 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         ClickHouseDataQuiescence.verifyProfile(client, observer, verify);
     }
 
-    ClickHouseDataQuiescence.Sample observeDataQuiescence(String publisher, AnalyticalReceiptMigration.DataRelation relation,
+    ClickHouseDataQuiescence.Sample observeDataQuiescence(String publisher, AnalyticalReceipts.DataRelation relation,
                                                          Runnable verify) throws Exception {
         return ClickHouseDataQuiescence.sample(client, publisher, relation, rootName, verify);
     }
 
     ClickHouseDataLayoutRecovery.Observation observeDataRecovery(ClickHouseDataLayoutRecovery.Intent intent,
-            AnalyticalReceiptMigration.DataRelation relation, Runnable verifyOfflineFence) throws Exception {
+            AnalyticalReceipts.DataRelation relation, Runnable verifyOfflineFence) throws Exception {
         verifyOfflineFence.run();
         if (!settings.metadataDatabase.equals(relation.dataNamespace()))
             throw new IllegalArgumentException("CLICKHOUSE_DATA_RECOVERY_INTENT_INVALID");
@@ -173,7 +177,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
     }
 
     private boolean recoverySchemaMatches(ClickHouseDataLayoutRecovery.Intent intent,
-            AnalyticalReceiptMigration.DataRelation relation, String hash, String payload) {
+            AnalyticalReceipts.DataRelation relation, String hash, String payload) {
         boolean original = relation.schemaRecordSha256().equals(hash);
         if (!original && !intent.replacementSchemaSha256().equals(hash)) return false;
         try {
@@ -182,7 +186,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
             record.schema.validate();
             var destination = route(record.schema, record.namespace);
             if (!relation.namespace().equals(destination.namespace()) || !relation.viewName().equals(destination.table())
-                    || !MessageSink.channel(record.namespace, record.schema, destination.table()).equals(record.channel)
+                    || !PublicationChannel.table(record.namespace, record.schema, destination.table()).equals(record.channel)
                     || !relation.schemaRecordId().equals(Codec.sha256(record.channel))
                     || !relation.currentDataName().equals(dataName(record.schema))
                     || !relation.dataIdentity().equals(record.dataUuid))
@@ -211,14 +215,14 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         }
     }
 
-    List<AnalyticalReceiptMigration.DataRelation> reviewDataLayout(Runnable verifyOfflineFence) throws Exception {
+    List<AnalyticalReceipts.DataRelation> reviewDataLayout(Runnable verifyOfflineFence) throws Exception {
         var identifiers = rows("SELECT id FROM " + root + " WHERE kind='SCHEMA' GROUP BY id ORDER BY id LIMIT "
                 + (DATA_LAYOUT_REVIEW_LIMIT + 1));
         if (identifiers.size() > DATA_LAYOUT_REVIEW_LIMIT)
             throw new IllegalStateException("CLICKHOUSE_DATA_LAYOUT_REVIEW_LIMIT");
         if (identifiers.isEmpty()) throw new IllegalStateException("CLICKHOUSE_SCHEMA_MISSING_REBUILD_REQUIRED");
 
-        var relations = new ArrayList<AnalyticalReceiptMigration.DataRelation>();
+        var relations = new ArrayList<AnalyticalReceipts.DataRelation>();
         for (var row : identifiers) {
             verifyOfflineFence.run();
             String id = row.path(0).asText();
@@ -236,20 +240,20 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
             verify(record);
 
             String current = dataName(record.schema);
-            String legacy = AnalyticalReceiptMigration.legacyDataName(current);
+            String legacy = AnalyticalReceipts.legacyDataName(current);
             if (!current.equals(record.dataName) && !legacy.equals(record.dataName))
                 throw new IllegalStateException("CLICKHOUSE_SCHEMA_METADATA_INVALID");
             boolean legacyActive = legacy.equals(record.dataName);
             String counterpartName = legacyActive ? current : legacy;
             var counterpart = object(settings.metadataDatabase, counterpartName);
-            var collision = counterpart == null ? null : new AnalyticalReceiptMigration.DataCollision(
+            var collision = counterpart == null ? null : new AnalyticalReceipts.DataCollision(
                     counterpartName, counterpart.path(1).asText(), Codec.sha256(counterpart.path(3).asText()));
-            var status = collision != null ? AnalyticalReceiptMigration.DataLayout.NAME_COLLISION
-                    : legacyActive ? AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED
-                    : AnalyticalReceiptMigration.DataLayout.CURRENT;
+            var status = collision != null ? AnalyticalReceipts.DataLayout.NAME_COLLISION
+                    : legacyActive ? AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED
+                    : AnalyticalReceipts.DataLayout.CURRENT;
             String currentData = q(settings.metadataDatabase) + "." + q(current);
             String plannedViewQuery = canonical(viewQuery(record.schema, currentData));
-            relations.add(new AnalyticalReceiptMigration.DataRelation(destination.namespace(), destination.table(),
+            relations.add(new AnalyticalReceipts.DataRelation(destination.namespace(), destination.table(),
                     record.viewUuid, settings.metadataDatabase, record.dataName, record.dataUuid, current, status,
                     record.dataDefinitionHash, record.viewDefinitionHash, id, Codec.sha256(payload),
                     Codec.sha256(plannedViewQuery), collision));
@@ -257,7 +261,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         return List.copyOf(relations);
     }
 
-    ClickHouseDataLayoutRecovery.Intent draftDataRecovery(AnalyticalReceiptMigration.DataReview review,
+    ClickHouseDataLayoutRecovery.Intent draftDataRecovery(AnalyticalReceipts.DataReview review,
                                                          Runnable verifyOfflineFence) throws Exception {
         String unsupported = "CLICKHOUSE_DATA_RECOVERY_DRAFT_PROFILE_UNSUPPORTED";
         var profile = rows("SELECT version(),toUInt8(getSetting('show_table_uuid_in_table_create_query_if_not_nil'))");
@@ -265,7 +269,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
                 || !"0".equals(profile.get(0).path(1).asText())) throw new IllegalStateException(unsupported);
         if (review.relations().size() != 1) throw new IllegalStateException(unsupported);
         var relation = review.relations().getFirst();
-        if (relation.status() != AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED)
+        if (relation.status() != AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED)
             throw new IllegalStateException(unsupported);
 
         verifyOfflineFence.run();
@@ -320,7 +324,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
                 + literal(owner) + " AS " + query;
     }
 
-    private static String renamedDataDefinition(String original, AnalyticalReceiptMigration.DataRelation relation, String unsupported) {
+    private static String renamedDataDefinition(String original, AnalyticalReceipts.DataRelation relation, String unsupported) {
         String database = relation.dataNamespace();
         for (String qualifiedDatabase : List.of(q(database), database)) {
             for (boolean quoted : List.of(false, true)) {
@@ -377,16 +381,15 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         return seal;
     }
 
-    void verifyAndRetainBackupBaseline(JdbcJournal journal, JdbcPublicationStore store, Journal.Lease lease,
-            TableSchema table, Journal.SnapshotState snapshot, SnapshotDispatcher.Health health) throws Exception {
+    void verifyAndRetainBackupBaseline(Journal journal, PublicationStore store, long epoch,
+            AnalyticalBaseline.PriorReceipt previous,
+            TableSchema table, Journal.SnapshotState snapshot, AnalyticalBaseline.Health health) throws Exception {
         var backup = settings.backupBaseline;
         if (backup == null) throw ClickHouseExistingBaseline.fail("CONFIG_INVALID");
-        JdbcPublicationStore.OfflineReceipt previous;
-        try (var connection = journal.connect()) { previous = store.offlineReceipt(connection, settings.generation); }
         resumeProgress(previous.progress());
         boolean hasNative = object(settings.metadataDatabase, rootName) != null;
         boolean requiresSeal = previous.progress() != null || previous.sequence() != 0
-                || journal.hasTargetSnapshotReceipt(settings.subscriptionId);
+                || previous.hasSnapshotReceipt();
         if (!hasNative && (requiresSeal || previous.identityHash() != null))
             throw ClickHouseExistingBaseline.fail("RECEIPT_LOST");
         String saved = null;
@@ -406,7 +409,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         }
         health.check();
         var seed = ClickHouseExistingBaseline.observe(client, backup.database(), backup.table(), table);
-        var actual = ClickHouseExistingBaseline.seedContent(client, backup.database(), backup.table(), table);
+        var actual = ClickHouseExistingBaseline.seedContent(client, backup.database(), backup.table(), table, settings.rowEncoder);
         if (!seed.equals(ClickHouseExistingBaseline.observe(client, backup.database(), backup.table(), table)))
             throw ClickHouseExistingBaseline.fail("SEED_CHANGED");
         var seal = ClickHouseExistingBaseline.seal(table, snapshot, seed, actual);
@@ -414,14 +417,14 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
             if (!seal.equals(retainedBackupBaseline(table))) throw ClickHouseExistingBaseline.fail("SEED_OR_CUT_CHANGED");
             return;
         }
-        if (!actual.equals(ClickHouseExistingBaseline.sourceContent(journal, table, snapshot, health)))
+        if (!actual.equals(ClickHouseExistingBaseline.sourceContent(journal, table, snapshot, health, settings.rowEncoder)))
             throw ClickHouseExistingBaseline.fail("CONTENT_MISMATCH");
         health.check();
-        store.check(lease.epoch);
+        store.check(epoch);
         if (!hasNative) root(settings.autoCreate);
-        store.identity(lease.epoch, identity());
+        store.identity(epoch, identity());
         health.check();
-        store.check(lease.epoch);
+        store.check(epoch);
         String encoded = Codec.encode(seal);
         save("BACKUP_BASELINE", table.id, Codec.sha256(encoded), encoded);
         if (!seal.equals(retainedBackupBaseline(table))) throw ClickHouseExistingBaseline.fail("RECEIPT_CHANGED");
@@ -469,7 +472,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
     }
     private void verify(SchemaRecord record)throws Exception{
         var destination=route(record.schema,record.namespace);
-        if(!record.channel.equals(MessageSink.channel(record.namespace,record.schema,destination.table())))
+        if(!record.channel.equals(PublicationChannel.table(record.namespace,record.schema,destination.table())))
             throw new IllegalStateException("CLICKHOUSE_MAPPING_MISMATCH");
         JsonNode data=object(settings.metadataDatabase,record.dataName),view=object(record.namespace,destination.table());
         if(data==null||view==null)throw new IllegalStateException("CLICKHOUSE_TABLE_MISSING_REBUILD_REQUIRED");
@@ -487,7 +490,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         }
     }
     private String canonical(String sql)throws Exception{return rows("SELECT formatQuerySingleLine("+literal(sql)+")").get(0).get(0).asText();}
-    private TableRouting.Destination route(TableSchema table,String namespace){
+    private AnalyticalRouting.Destination route(TableSchema table,String namespace){
         var destination=table==null?null:routing.resolve(table);
         if(destination==null||!destination.namespace().equals(namespace))
             throw new IllegalArgumentException("CLICKHOUSE_MAPPING_MISMATCH");
@@ -497,13 +500,13 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         TableSchema table=event.schema;
         String viewName=route(table,event.namespace).table();
         table.validate();
-        String channel=MessageSink.channel(event.namespace,table,viewName);
+        String channel=PublicationChannel.table(event.namespace,table,viewName);
         SchemaRecord known=schema(channel,false);
         if(known!=null){if(!Codec.encode(known.schema).equals(Codec.encode(table)))throw new IllegalStateException("CLICKHOUSE_SCHEMA_MIGRATION_REQUIRED");verify(known);return;}
         ClickHouseIndexPlan indexPlan=ClickHouseIndexPlan.plan(table,settings.secondaryIndexes);indexPlan.requireSupported();
         database(event.namespace,settings.autoCreate);
         String dataName=dataName(table);
-        String legacyData=AnalyticalReceiptMigration.legacyDataName(dataName);
+        String legacyData=AnalyticalReceipts.legacyDataName(dataName);
         if(object(settings.metadataDatabase,legacyData)!=null){
             if(object(settings.metadataDatabase,dataName)!=null)
                 throw new IllegalStateException("CLICKHOUSE_MATERIALIZATION_NAME_COLLISION");

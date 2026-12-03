@@ -1,6 +1,5 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.SyncFailure;
 import java.sql.*;
 import java.util.*;
@@ -16,7 +15,9 @@ public final class DorisSqlClient implements AutoCloseable {
     private static String boundedUrl(String value,int millis){
         try{java.net.URI uri=java.net.URI.create(value.substring(5));if(!"mysql".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null)throw new IllegalArgumentException();List<String> options=new ArrayList<>();if(uri.getRawQuery()!=null)for(String option:uri.getRawQuery().split("&")){String name=java.net.URLDecoder.decode(option.split("=",2)[0],"UTF-8");if(!name.equalsIgnoreCase("connectTimeout")&&!name.equalsIgnoreCase("socketTimeout")&&!name.equalsIgnoreCase("enableQueryTimeouts")&&!name.equalsIgnoreCase("useServerPrepStmts")&&!name.equalsIgnoreCase("emulateUnsupportedPstmts"))options.add(option);}options.add("connectTimeout="+Math.min(5000,millis));options.add("socketTimeout="+millis);options.add("enableQueryTimeouts=false");options.add("useServerPrepStmts=true");options.add("emulateUnsupportedPstmts=false");return (value.indexOf('?')<0?value:value.substring(0,value.indexOf('?')))+"?"+String.join("&",options);}catch(Exception invalid){throw new IllegalArgumentException("DORIS_SQL_URL_INVALID");}
     }
-    private Connection connection()throws Exception{if(connection==null||connection.isClosed()){connection=JdbcConnections.open("com.mysql.cj.jdbc.Driver",url,username,password);try(Statement sql=connection.createStatement()){sql.setQueryTimeout(timeout);sql.execute("SET enable_decimal256=true");}}return connection;}
+    private Connection connection()throws Exception{if(connection==null||connection.isClosed()){Properties credentials=new Properties();credentials.setProperty("user",username);if(password!=null)credentials.setProperty("password",password);
+        connection=new com.mysql.cj.jdbc.Driver().connect(url,credentials);
+        if(connection==null)throw new SQLException("DRIVER_URL_MISMATCH","08001");try(Statement sql=connection.createStatement()){sql.setQueryTimeout(timeout);sql.execute("SET enable_decimal256=true");}}return connection;}
     private static final String PREPARED_READ_REPLAN_ERROR = "errCode = 2, detailMessage = "
             + "Cannot read field \"originStmt\" because the return value of "
             + "\"org.apache.doris.analysis.StatementBase.getOrigStmt()\" is null";

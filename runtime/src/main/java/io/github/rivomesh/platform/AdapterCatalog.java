@@ -298,6 +298,18 @@ public final class AdapterCatalog {
             row.put("category", "RELATIONAL");
             if (connector.logoUrl() != null) row.put("logo", connector.logoUrl());
         }
+        for (var connector : io.github.rivomesh.cdc.AnalyticalTargets.entries()) {
+            if (!connector.external()) continue;
+            String product = connector.profile().product();
+            if (rows.stream().anyMatch(row -> product.equals(row.get("id"))))
+                throw new IllegalStateException("ANALYTICAL_TARGET_PRODUCT_RESERVED " + product);
+            var row = add(rows,product,Role.SINK,connector.problem()==null?Status.AVAILABLE:Status.PLANNED,
+                    "Configured native analytical profile " + connector.profile().id() + ".",
+                    "已装配原生分析目标档案 " + connector.profile().id() + "。");
+            row.put("name",connector.profile().name());
+            row.put("category","ANALYTICAL");
+            if (connector.logoUrl()!=null) row.put("logo",connector.logoUrl());
+        }
         return rows;
     }
 

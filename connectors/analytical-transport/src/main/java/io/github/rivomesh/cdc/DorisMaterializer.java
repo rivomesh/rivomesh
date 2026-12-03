@@ -1,18 +1,22 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.node.*;
+import io.github.rivomesh.api.AnalyticalBaseline;
+import io.github.rivomesh.api.AnalyticalRouting;
+import io.github.rivomesh.api.PublicationChannel;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 
 /** Native MoW/version columns and durable destination receipts, independent of short-lived load labels. */
-public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalReceiptMigration.ReceiptTable {
+public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalReceipts.ReceiptTable {
     public static final class Settings {
         public DorisHttpClient.Settings http;
-        public String jdbcUrl,username,password,metadataDatabase=JdbcSink.DEFAULT_METADATA_NAMESPACE,pipelineId,subscriptionId,generation,fingerprint;
+        public String jdbcUrl,username,password,metadataDatabase="sync_meta",pipelineId,subscriptionId,generation,fingerprint;
         public Map<String,String> mappings=new TreeMap<>();
-        public TableRouting routing;
+        public AnalyticalRouting routing;
+        public AnalyticalBaseline.RowEncoder rowEncoder;
         public int replicas=3,buckets=4;
         public boolean autoCreate=true;
         public DorisIndexPlan.Mode secondaryIndexes=DorisIndexPlan.Mode.INVERTED;
@@ -31,7 +35,7 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
     }
     private static final String KEY="_rivomesh_key",VERSION="_rivomesh_version",DELETED="_rivomesh_deleted";
     private final Settings settings;
-    private final TableRouting routing;
+    private final AnalyticalRouting routing;
     private final DorisSqlClient sql;
     private final DorisHttpClient http;
     private final String binding,rootName,root,owner;
@@ -45,7 +49,7 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
         if(s==null||s.http==null||s.secondaryIndexes==null||s.fingerprint==null||!s.fingerprint.matches("[a-f0-9]{64}")||s.generation==null||s.generation.isEmpty()||s.generation.length()>128||s.mappings==null||s.mappings.isEmpty()||s.replicas<1||s.replicas>5||s.buckets<1||s.buckets>64)throw new IllegalArgumentException("DORIS_CONFIG_INVALID");
         for(String id:Arrays.asList(s.pipelineId,s.subscriptionId))if(id==null||!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw new IllegalArgumentException("DORIS_ID_INVALID");
         databaseName(s.metadataDatabase);Set<String> unique=new HashSet<>();for(String value:s.mappings.values()){databaseName(value);if(value.equalsIgnoreCase(s.metadataDatabase)||!unique.add(value.toLowerCase(Locale.ROOT)))throw new IllegalArgumentException("DORIS_MAPPING_COLLISION");}
-        routing=s.routing==null?new TableRouting(s.mappings,List.of(),false,TargetProduct.DORIS,s.metadataDatabase):s.routing;
+        routing=s.routing==null?AnalyticalRouting.mapped(s.mappings):s.routing;
         if(s.parquetBaseline!=null&&(!s.autoCreate||s.replicas!=1||s.buckets!=1))
             throw DorisExistingBaseline.fail("SERVER_PROFILE_UNSUPPORTED");
         settings=s;binding="rivomesh:"+Codec.sha256(s.pipelineId+":"+s.subscriptionId+":"+s.generation);
@@ -121,16 +125,15 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
     private String load(String kind,String id,String expectedHash)throws Exception{
         List<Map<String,String>> rows=sql.query("SELECT hash,payload FROM "+root+" WHERE kind=? AND id=? GROUP BY hash,payload LIMIT 2",kind,id);if(rows.isEmpty())return null;if(rows.size()!=1)throw new IllegalStateException("DORIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");Map<String,String> row=rows.get(0);if(expectedHash!=null&&!expectedHash.equals(row.get("hash"))||expectedHash==null&&!Codec.sha256(row.get("payload")).equals(row.get("hash")))throw new IllegalStateException("DORIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");return row.get("payload");
     }
-    void verifyAndRetainParquetBaseline(JdbcJournal journal, JdbcPublicationStore store, Journal.Lease lease,
-            TableSchema table, Journal.SnapshotState snapshot, SnapshotDispatcher.Health health) throws Exception {
+    void verifyAndRetainParquetBaseline(Journal journal, PublicationStore store, long epoch,
+            AnalyticalBaseline.PriorReceipt previous,
+            TableSchema table, Journal.SnapshotState snapshot, AnalyticalBaseline.Health health) throws Exception {
         var cut = DorisExistingBaseline.cut(table, snapshot);
         DorisExistingBaseline.profile(sql);
-        JdbcPublicationStore.OfflineReceipt previous;
-        try (var connection = journal.connect()) { previous = store.offlineReceipt(connection, settings.generation); }
         resumeProgress(previous.progress());
         boolean hasNative = object(settings.metadataDatabase, rootName) != null;
         boolean prior = previous.progress() != null || previous.sequence() != 0
-                || journal.hasTargetSnapshotReceipt(settings.subscriptionId);
+                || previous.hasSnapshotReceipt();
         String captured = null;
         if (hasNative) {
             root(false);
@@ -159,8 +162,8 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
                 throw DorisExistingBaseline.fail("OUTPUT_ALREADY_EXISTS");
         }
         health.check();
-        var mounted = DorisExistingBaseline.file(sql, settings.parquetBaseline, table);
-        if (!mounted.equals(DorisExistingBaseline.source(journal, table, snapshot, health)))
+        var mounted = DorisExistingBaseline.file(sql, settings.parquetBaseline, table, settings.rowEncoder);
+        if (!mounted.equals(DorisExistingBaseline.source(journal, table, snapshot, health, settings.rowEncoder)))
             throw DorisExistingBaseline.fail("CONTENT_MISMATCH");
         var proposed = Codec.encode(new DorisExistingBaseline.Seal(cut, mounted, settings.parquetBaseline));
         if (captured != null) {
@@ -168,10 +171,10 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
             return;
         }
         health.check();
-        store.check(lease.epoch);
+        store.check(epoch);
         if (!hasNative) root(settings.autoCreate);
-        store.identity(lease.epoch, identity());
-        store.check(lease.epoch);
+        store.identity(epoch, identity());
+        store.check(epoch);
         save(DorisExistingBaseline.CAPTURE, table.id, Codec.sha256(proposed), proposed);
     }
 
@@ -207,7 +210,7 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
         String visible = load(DorisExistingBaseline.VISIBLE, event.tableId, null);
         if (visible == null) {
             verify(schema);
-            var actual = DorisExistingBaseline.data(sql, schema.schema,
+            var actual = DorisExistingBaseline.data(sql, schema.schema, settings.rowEncoder,
                     q(settings.metadataDatabase) + "." + q(schema.dataName), " WHERE " + q(DELETED) + "=0");
             if (!seal.content().equals(actual)) throw DorisExistingBaseline.fail("COPIED_CONTENT_CHANGED");
             save(DorisExistingBaseline.VISIBLE, event.tableId, Codec.sha256(captured), captured);
@@ -237,13 +240,13 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
     }
     private void verify(SchemaRecord record)throws Exception{
         String viewName=route(record.schema,record.namespace).table();
-        if(!record.channel.equals(MessageSink.channel(record.namespace,record.schema,viewName)))
+        if(!record.channel.equals(PublicationChannel.table(record.namespace,record.schema,viewName)))
             throw new IllegalStateException("DORIS_MAPPING_MISMATCH");
         if(object(settings.metadataDatabase,record.dataName)==null||object(record.namespace,viewName)==null)throw new IllegalStateException("DORIS_TABLE_MISSING_REBUILD_REQUIRED");
         if(!record.dataIdentity.equals(physicalIdentity(record.dataName)))throw new IllegalStateException("DORIS_RESOURCE_ID_CHANGED");
         if(!record.dataDefinitionHash.equals(Codec.sha256(definition(settings.metadataDatabase,record.dataName,false)))||!record.viewDefinitionHash.equals(Codec.sha256(definition(record.namespace,viewName,true))))throw new IllegalStateException("DORIS_TABLE_DEFINITION_CHANGED");
     }
-    private TableRouting.Destination route(TableSchema table,String namespace){
+    private AnalyticalRouting.Destination route(TableSchema table,String namespace){
         var destination=table==null?null:routing.resolve(table);
         if(destination==null||!destination.namespace().equals(namespace))
             throw new IllegalArgumentException("DORIS_MAPPING_MISMATCH");
@@ -252,10 +255,10 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
     private void create(MessageEvent event)throws Exception{
         TableSchema table=event.schema;
         String viewName=route(table,event.namespace).table();
-        table.validate();String channel=MessageSink.channel(event.namespace,table,viewName);SchemaRecord known=schema(channel,false);if(known!=null){if(!Codec.encode(known.schema).equals(Codec.encode(table)))throw new IllegalStateException("DORIS_SCHEMA_MIGRATION_REQUIRED");verify(known);return;}
+        table.validate();String channel=PublicationChannel.table(event.namespace,table,viewName);SchemaRecord known=schema(channel,false);if(known!=null){if(!Codec.encode(known.schema).equals(Codec.encode(table)))throw new IllegalStateException("DORIS_SCHEMA_MIGRATION_REQUIRED");verify(known);return;}
         DorisIndexPlan plan=DorisIndexPlan.plan(table,settings.secondaryIndexes);plan.requireSupported();database(event.namespace,settings.autoCreate);
         String dataName=dataName(settings,table);
-        String legacyData=AnalyticalReceiptMigration.legacyDataName(dataName);
+        String legacyData=AnalyticalReceipts.legacyDataName(dataName);
         if(object(settings.metadataDatabase,legacyData)!=null){
             if(object(settings.metadataDatabase,dataName)!=null)
                 throw new IllegalStateException("DORIS_MATERIALIZATION_NAME_COLLISION");

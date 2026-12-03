@@ -92,7 +92,8 @@ public final class PipelineConfig {
             catch (IllegalArgumentException unknown) {
                 providerProduct = value;
                 var jdbc = JdbcTargets.find(value);
-                product = jdbc == null ? TargetProduct.PROVIDED_MESSAGE : jdbc.engine();
+                var analytical = AnalyticalTargets.find(value);
+                product = jdbc != null ? jdbc.engine() : analytical != null ? analytical.engine() : TargetProduct.PROVIDED_MESSAGE;
             }
         }
 
@@ -115,7 +116,12 @@ public final class PipelineConfig {
             return supplied;
         }
 
-        public boolean providedJdbc() { return providerProduct != null && product != TargetProduct.PROVIDED_MESSAGE; }
+        public boolean providedJdbc() { return providerProduct != null && JdbcTargets.external(providerProduct); }
+        public boolean providedAnalytical() { return providerProduct != null && AnalyticalTargets.external(providerProduct); }
+
+        public Map<String,String> analyticalOptions(AnalyticalTargets.Entry entry) {
+            return MessageConnectors.options(entry.profile().options(), optionFields("ANALYTICAL_TARGET"), "ANALYTICAL_TARGET");
+        }
 
         public JdbcTargets.Policy jdbcPolicy() {
             if (product != TargetProduct.POSTGRESQL) return null;
@@ -434,9 +440,14 @@ public final class PipelineConfig {
         Set<KafkaPhysicalReceipt.Topic> fixedBusinessTopics=new HashSet<>(),fixedControlTopics=new HashSet<>();
         for(Target t:targets){
             if(t==null)throw new IllegalArgumentException("TARGET_REQUIRED");id(t.id);if(!ids.add(t.id))throw new IllegalArgumentException("DUPLICATE_TARGET_ID");
-            if (t.connectorKind != null && !"JDBC".equals(t.connectorKind))
-                throw new IllegalArgumentException("JDBC_TARGET_PROFILE_UNSUPPORTED");
-            if (t.providedJdbc())
+            if (t.connectorKind != null && !Set.of("JDBC","ANALYTICAL").contains(t.connectorKind))
+                throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+            if (t.providedAnalytical())
+                validateProvidedAnalytical(t);
+            else if ("ANALYTICAL".equals(t.connectorKind))
+                throw new IllegalArgumentException(t.providerProduct == null || t.providedJdbc()
+                        ? "TARGET_CONNECTOR_KIND_INVALID" : "ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED");
+            else if (t.providedJdbc())
                 validateProvidedJdbc(t);
             else if ("JDBC".equals(t.connectorKind))
                 throw new IllegalArgumentException(t.providerProduct == null
@@ -589,7 +600,7 @@ public final class PipelineConfig {
                 throw new IllegalArgumentException("POSTGRESQL_FOREIGN_KEY_PROFILE_REQUIRED");
             if(t.product!=TargetProduct.DM&&t.dm!=null)throw new IllegalArgumentException("DM_OPTIONS_ON_OTHER_TARGET");if(t.product==TargetProduct.DM&&t.dm==null)t.dm=new Dm();
             if(t.product!=TargetProduct.GBASE_8A&&t.gbase8a!=null)throw new IllegalArgumentException("GBASE8A_OPTIONS_ON_OTHER_TARGET");
-            boolean messaging=t.product!=null&&t.product.messaging();if(t.product!=TargetProduct.HIVE&&t.hive!=null)throw new IllegalArgumentException("HIVE_OPTIONS_ON_OTHER_TARGET");if(t.product!=TargetProduct.DORIS&&t.doris!=null)throw new IllegalArgumentException("DORIS_OPTIONS_ON_OTHER_TARGET");if(t.product==TargetProduct.HIVE){if(t.hive==null||t.doris!=null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.hive.maxMessageBytes<1024||t.hive.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("HIVE_CONFIG_INVALID");try(HiveSqlClient ignored=new HiveSqlClient(t.url,t.username,t.password,t.hive.queryTimeoutSeconds,t.hive.maximumSqlBytes,t.hive.maximumResponseBytes)){} }else if(t.product==TargetProduct.DORIS){if(t.doris==null||t.doris.redirectOrigins==null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.doris.secondaryIndexes==null||t.doris.replicas<1||t.doris.replicas>5||t.doris.buckets<1||t.doris.buckets>64||t.doris.maxMessageBytes<1024||t.doris.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("DORIS_CONFIG_INVALID");try(DorisHttpClient ignored=new DorisHttpClient(dorisHttp(t));DorisSqlClient local=new DorisSqlClient(t.url,t.username,t.password,t.doris.requestTimeoutMillis)){/* Local validation only. */}}else if(t.product==TargetProduct.GBASE_8A){
+            boolean messaging=t.product!=null&&t.product.messaging();if(t.product!=TargetProduct.HIVE&&t.hive!=null)throw new IllegalArgumentException("HIVE_OPTIONS_ON_OTHER_TARGET");if(t.product!=TargetProduct.DORIS&&t.doris!=null)throw new IllegalArgumentException("DORIS_OPTIONS_ON_OTHER_TARGET");if(t.product==TargetProduct.HIVE){if(t.hive==null||t.doris!=null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.hive.maxMessageBytes<1024||t.hive.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("HIVE_CONFIG_INVALID");try(HiveSqlClient ignored=new HiveSqlClient(t.url,t.username,t.password,t.hive.queryTimeoutSeconds,t.hive.maximumSqlBytes,t.hive.maximumResponseBytes)){} }else if(t.product==TargetProduct.DORIS&&!t.providedAnalytical()){if(t.doris==null||t.doris.redirectOrigins==null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.doris.secondaryIndexes==null||t.doris.replicas<1||t.doris.replicas>5||t.doris.buckets<1||t.doris.buckets>64||t.doris.maxMessageBytes<1024||t.doris.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("DORIS_CONFIG_INVALID");try(DorisHttpClient ignored=new DorisHttpClient(dorisHttp(t));DorisSqlClient local=new DorisSqlClient(t.url,t.username,t.password,t.doris.requestTimeoutMillis)){/* Local validation only. */}}else if(t.product==TargetProduct.GBASE_8A){
                 if(t.gbase8a==null)t.gbase8a=new Gbase8a();
                 if(t.url==null||!t.url.startsWith("jdbc:gbase://")||t.gbase8a.expectedVersion==null
                         ||!t.gbase8a.expectedVersion.matches("9[.]5[.]3(?:[.][0-9]+){0,3}")||t.messaging!=null
@@ -603,7 +614,7 @@ public final class PipelineConfig {
                                 ||schema.equalsIgnoreCase(t.metadataSchema))
                             throw new IllegalArgumentException("GBASE8A_TARGET_MAPPING_COLLISION");
                 }
-            }else if(t.product==TargetProduct.CLICKHOUSE){if(t.clickhouse==null)t.clickhouse=new ClickHouse();if(t.clickhouse.secondaryIndexes==null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.clickhouse.maxMessageBytes<1024||t.clickhouse.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");try(ClickHouseHttpClient ignored=new ClickHouseHttpClient(clickHouseHttp(t))){/* Local validation only. */}catch(Exception invalid){throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");}}else{if(t.clickhouse!=null)throw new IllegalArgumentException("CLICKHOUSE_OPTIONS_ON_OTHER_TARGET");if(messaging)validateMessaging(t);else{url(t.product,t.url);if(t.messaging!=null)throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");}}
+            }else if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){if(t.clickhouse==null)t.clickhouse=new ClickHouse();if(t.clickhouse.secondaryIndexes==null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.clickhouse.maxMessageBytes<1024||t.clickhouse.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");try(ClickHouseHttpClient ignored=new ClickHouseHttpClient(clickHouseHttp(t))){/* Local validation only. */}catch(Exception invalid){throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");}}else if(!t.providedAnalytical()){if(t.clickhouse!=null)throw new IllegalArgumentException("CLICKHOUSE_OPTIONS_ON_OTHER_TARGET");if(messaging)validateMessaging(t);else{url(t.product,t.url);if(t.messaging!=null)throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");}}
             if((!messaging&&t.product!=TargetProduct.OPENSEARCH&&t.product!=TargetProduct.QDRANT&&t.product!=TargetProduct.PARQUET&&(t.username==null||t.username.isEmpty()))||t.uniquePolicy==null||t.mappings==null||t.mappings.isEmpty())throw new IllegalArgumentException("TARGET_CONFIG_INVALID");Sql.pg(t.metadataSchema);if(t.product==TargetProduct.CLICKHOUSE)ClickHouseMaterializer.q(t.metadataSchema);if(t.product==TargetProduct.DORIS)DorisMaterializer.databaseName(t.metadataSchema);if(t.product==TargetProduct.HIVE)HiveRows.name(t.metadataSchema);
             if (CatalogSnapshotSource.supports(effectiveSourceType()) && t.product != null && t.product.mysqlDialect()
                     && CatalogSnapshotSource.sameMysqlEndpoint(source.jdbc.url, t.url)
@@ -765,6 +776,22 @@ public final class PipelineConfig {
         }
         if(partitions.values().stream().anyMatch(plan->plan.count()!=plan.buckets().size()))
             throw new IllegalArgumentException("SHARD_BUCKET_ASSIGNMENT_INCOMPLETE");
+    }
+
+    private void validateProvidedAnalytical(Target target) {
+        if (target.connectorKind != null && !"ANALYTICAL".equals(target.connectorKind))
+            throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+        if (!"MYSQL".equals(effectiveSourceType()) || target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
+                || !"LOCAL".equals(journal.mode) || journal.replicateLocalJournal || target.reuseBusinessStructure()
+                || target.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS
+                || target.messaging != null || target.clickhouse != null || target.doris != null
+                || target.tableRoutes == null || !target.tableRoutes.isEmpty() || target.explicitTablesOnly)
+            throw new IllegalArgumentException("ANALYTICAL_TARGET_PROFILE_UNSUPPORTED");
+        var entry = AnalyticalTargets.require(target.productId());
+        entry.provider().validateLogin(new io.github.rivomesh.api.AnalyticalTargetProvider.Login(
+                target.url, target.username, target.password));
+        entry.provider().validateOptions(target.analyticalOptions(entry));
+        target.connectorKind = "ANALYTICAL";
     }
 
     private void validateProvidedJdbc(Target target) {
@@ -970,8 +997,23 @@ public final class PipelineConfig {
     @com.fasterxml.jackson.annotation.JsonIgnore
     KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
     public JdbcSink.Settings targetSettings(Target target,String generation){JdbcSink.Settings s=new JdbcSink.Settings();s.id=target.id;s.pipelineId=pipelineId;s.generation=generation;s.fingerprint=fingerprint();s.driver=driver(target.product);s.product=target.product;s.jdbcPolicy=target.jdbcPolicy();if(target.product==TargetProduct.DM&&"LOCAL".equals(journal.mode)){s.dmJournalDirectory=localDirectory();s.dmJournalNamespace=journal.namespace;}s.incrementalOnly=target.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY;s.reuseBusinessStructure=target.reuseBusinessStructure();s.url=target.url;s.username=target.username;s.password=target.password;s.metadataSchema=target.metadataSchema;s.uniquePolicy=target.uniquePolicy;s.postgresExistingForeignKeys=target.postgresExistingForeignKeys;s.acknowledgeTextConversions=target.dm!=null&&target.dm.acknowledgeTextConversions;s.databases=new TreeMap<>(target.mappings);s.tableRoutes=List.copyOf(target.tableRoutes);s.explicitTablesOnly=target.explicitTablesOnly;return s;}
+    public io.github.rivomesh.api.AnalyticalTargetProvider.Settings analyticalSettings(Target target, String generation) {
+        if (!target.providedAnalytical()) {
+            return switch (target.product) {
+                case DORIS -> DorisTargetProvider.fromNative(dorisSettings(target, generation));
+                case CLICKHOUSE -> ClickHouseTargetProvider.fromNative(clickHouseSettings(target, generation));
+                default -> throw new IllegalArgumentException("ANALYTICAL_TARGET_PROFILE_UNSUPPORTED");
+            };
+        }
+        var entry = AnalyticalTargets.require(target.productId());
+        return new io.github.rivomesh.api.AnalyticalTargetProvider.Settings(
+                new io.github.rivomesh.api.AnalyticalTargetProvider.Login(target.url, target.username, target.password),
+                pipelineId, target.id, generation, fingerprint(), target.metadataSchema, target.mappings,
+                target.routing(), RowValues::canonical, target.analyticalOptions(entry));
+    }
+
     public static ClickHouseHttpClient.Settings clickHouseHttp(Target target){ClickHouse o=target.clickhouse==null?new ClickHouse():target.clickhouse;ClickHouseHttpClient.Settings s=new ClickHouseHttpClient.Settings();s.url=target.url;s.username=target.username;s.password=target.password;s.connectTimeoutMillis=o.connectTimeoutMillis;s.requestTimeoutMillis=o.requestTimeoutMillis;s.maximumRequestBytes=o.maximumRequestBytes;s.maximumResponseBytes=o.maximumResponseBytes;s.keeperReplicas=o.keeperReplicas;return s;}
-    public ClickHouseMaterializer.Settings clickHouseSettings(Target target,String generation){ClickHouseMaterializer.Settings s=new ClickHouseMaterializer.Settings();s.http=clickHouseHttp(target);s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.clickhouse==null||target.clickhouse.autoCreate;s.secondaryIndexes=target.clickhouse==null?ClickHouseIndexPlan.Mode.NONE:target.clickhouse.secondaryIndexes;s.backupBaseline=target.clickhouse==null?null:target.clickhouse.backupBaseline;return s;}
+    public ClickHouseMaterializer.Settings clickHouseSettings(Target target,String generation){ClickHouseMaterializer.Settings s=new ClickHouseMaterializer.Settings();s.rowEncoder=RowValues::canonical;s.http=clickHouseHttp(target);s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.clickhouse==null||target.clickhouse.autoCreate;s.secondaryIndexes=target.clickhouse==null?ClickHouseIndexPlan.Mode.NONE:target.clickhouse.secondaryIndexes;s.backupBaseline=target.clickhouse==null?null:target.clickhouse.backupBaseline;return s;}
     Gbase8aMaterializer.Settings gbase8aSettings(Target target,String generation){
         return new Gbase8aMaterializer.Settings(target.url,target.username,target.password,target.gbase8a.expectedVersion,
                 target.metadataSchema,pipelineId,target.id,generation,fingerprint(),Map.copyOf(target.mappings),
@@ -979,7 +1021,7 @@ public final class PipelineConfig {
     }
     public HiveMaterializer.Settings hiveSettings(Target target,String generation){Hive h=target.hive;HiveMaterializer.Settings s=new HiveMaterializer.Settings();s.jdbcUrl=target.url;s.username=target.username;s.password=target.password;s.metadataDatabase=target.metadataSchema;s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=h.autoCreate;s.acknowledgeIndexOmission=h.acknowledgeIndexOmission;s.queryTimeoutSeconds=h.queryTimeoutSeconds;s.maximumSqlBytes=h.maximumSqlBytes;s.maximumResponseBytes=h.maximumResponseBytes;s.hdfsBaseline=h.hdfsBaseline;return s;}
     public static DorisHttpClient.Settings dorisHttp(Target target){Doris o=target.doris;DorisHttpClient.Settings s=new DorisHttpClient.Settings();s.url=o.loadUrl;s.username=target.username;s.password=target.password==null?"":target.password;s.redirectOrigins=new ArrayList<>(o.redirectOrigins);s.connectTimeoutMillis=o.connectTimeoutMillis;s.requestTimeoutMillis=o.requestTimeoutMillis;s.maximumRequestBytes=o.maximumRequestBytes;s.maximumResponseBytes=o.maximumResponseBytes;return s;}
-    public DorisMaterializer.Settings dorisSettings(Target target,String generation){DorisMaterializer.Settings s=new DorisMaterializer.Settings();s.http=dorisHttp(target);s.jdbcUrl=target.url;s.username=target.username;s.password=target.password;s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.doris.autoCreate;s.replicas=target.doris.replicas;s.buckets=target.doris.buckets;s.secondaryIndexes=target.doris.secondaryIndexes;s.parquetBaseline=target.doris.parquetBaseline;return s;}
+    public DorisMaterializer.Settings dorisSettings(Target target,String generation){DorisMaterializer.Settings s=new DorisMaterializer.Settings();s.rowEncoder=RowValues::canonical;s.http=dorisHttp(target);s.jdbcUrl=target.url;s.username=target.username;s.password=target.password;s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.doris.autoCreate;s.replicas=target.doris.replicas;s.buckets=target.doris.buckets;s.secondaryIndexes=target.doris.secondaryIndexes;s.parquetBaseline=target.doris.parquetBaseline;return s;}
     boolean oracleHistoricalStart(){
         return "ORACLE".equals(effectiveSourceType())&&source.oracle!=null&&source.oracle.startCut!=null;
     }
@@ -1207,11 +1249,18 @@ public final class PipelineConfig {
                             .thenComparing(TableRouting.Rule::sourceTable)).toList()));
         if(includeTableRoutes&&!routes.isEmpty())identity.put("targetTableRoutes",routes);
         // Keep the recorded standalone Huawei receipt identity when reading a task created before the product merge.
-        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
+        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS&&!t.providedAnalytical()){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
             var policy=t.jdbcPolicy();
             output.put("connectorProfile",policy.entry().profile().id());
             var options=new TreeMap<>(policy.options());
             policy.entry().profile().options().stream().filter(option->!option.physicalIdentity())
+                    .forEach(option->options.remove(option.key()));
+            output.put("connectorOptions",options);
+        }else if(t.providedAnalytical()){
+            var entry=AnalyticalTargets.require(t.productId());
+            output.put("connectorProfile",entry.profile().id());
+            var options=new TreeMap<>(t.analyticalOptions(entry));
+            entry.profile().options().stream().filter(option->!option.physicalIdentity())
                     .forEach(option->options.remove(option.key()));
             output.put("connectorOptions",options);
         }outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));

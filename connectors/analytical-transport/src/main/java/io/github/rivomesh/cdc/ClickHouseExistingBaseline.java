@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.AnalyticalBaseline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -82,7 +84,7 @@ final class ClickHouseExistingBaseline {
         return new Seed(profile.get(1).asText(), identity, policy, Codec.sha256(definition));
     }
 
-    static Content seedContent(ClickHouseHttpClient client, String database, String object, TableSchema table) throws Exception {
+    static Content seedContent(ClickHouseHttpClient client, String database, String object, TableSchema table, AnalyticalBaseline.RowEncoder encoder) throws Exception {
         var projection = table.columns.stream().map(column -> (column.type == TableSchema.Type.INT64 ? "toString(" : "hex(")
                 + q(column.name) + ")").toList();
         var data = client.query("SELECT " + String.join(",", projection) + " FROM " + q(database) + "." + q(object)
@@ -105,13 +107,13 @@ final class ClickHouseExistingBaseline {
                     cells.add(Cell.value(text));
                 }
             }
-            bytes = add(values, table, cells, bytes);
+            bytes = add(values, table, cells, bytes, encoder);
         }
         return content(values);
     }
 
     static Content sourceContent(Journal journal, TableSchema table, Journal.SnapshotState snapshot,
-                                 SnapshotDispatcher.Health health) throws Exception {
+                                 AnalyticalBaseline.Health health, AnalyticalBaseline.RowEncoder encoder) throws Exception {
         requireManifest(table, snapshot);
         if (!snapshot.retained) throw fail("SNAPSHOT_ROWS_LOST");
         var values = new TreeMap<Long, String>();
@@ -121,7 +123,7 @@ final class ClickHouseExistingBaseline {
             var loaded = journal.snapshotParts(snapshot.scope, table.id, snapshot.snapshotId, part, 1);
             if (loaded.size() != 1 || loaded.getFirst().part != part) throw fail("SNAPSHOT_ROWS_LOST");
             for (var row : loaded.getFirst().rows) {
-                bytes = add(values, table, row, bytes);
+                bytes = add(values, table, row, bytes, encoder);
                 if (values.size() > MAX_ROWS) throw fail("ROW_LIMIT");
             }
         }
@@ -144,10 +146,10 @@ final class ClickHouseExistingBaseline {
             throw fail("SNAPSHOT_MANIFEST_CHANGED");
     }
 
-    private static long add(Map<Long, String> rows, TableSchema table, List<Cell> row, long bytes) {
+    private static long add(Map<Long, String> rows, TableSchema table, List<Cell> row, long bytes, AnalyticalBaseline.RowEncoder encoder) {
         if (row.stream().filter(cell -> cell != null && cell.value != null).mapToLong(cell -> cell.value.length()).sum() > MAX_ROW_BYTES)
             throw fail("ROW_BYTES_LIMIT");
-        String encoded = RowValues.canonical(table, row);
+        String encoded = encoder.encode(table, row);
         bytes += encoded.getBytes(StandardCharsets.UTF_8).length;
         if (bytes > MAX_ROW_BYTES) throw fail("ROW_BYTES_LIMIT");
         int keyIndex = table.column(table.primaryKey.getFirst());

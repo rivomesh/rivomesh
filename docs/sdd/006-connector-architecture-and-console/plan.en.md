@@ -25,3 +25,9 @@ Verify the operator path from saved connections through task creation, preview, 
 1. Use stage 1 commit `f71b0fa` and its accepted core JAR as the previous worker baseline. Retain existing task configuration, H2 journals, PostgreSQL receipts, and NATS native positions and durable consumers.
 2. PE-12 moves PostgreSQL catalog access, probes, identity, receipt layout and type mapping behind the JDBC destination Provider. Exercise an independently built compatible profile on the shared transactional writer. Freeze the core, add the module, and compare the `runtime/` trees and core JAR.
 3. PE-13 moves JetStream pull delivery, native positions and acknowledgments to the NATS module. Keep the V1 configuration and use the source SPI for CLI, saved connection tests and catalog access. Exercise journal refusal, redelivery, worker takeover and retention gaps.
+
+## Initial stage 3 implementation
+
+1. Use commit `715e110` and the stage 2 artifact as the baseline for the local Doris journal and Stream Load receipts. Extract the analytical destination SPI and retain the receipt and recovery protocol of the existing qualified profile.
+2. After freezing the analytical extension points, deploy a ClickHouse Atomic profile from an independent module. Check custom fields, browser binding, core artifact identity, native receipts and the empty `runtime/` diff.
+3. Use a dedicated store role for external PostgreSQL journals. Preserve the original format for existing tasks and verify transaction boundaries, subscriber cursors, stale leases and retention. Track document and key-value destinations, historical recovery profiles and production rolling upgrades in later batches.

@@ -50,25 +50,7 @@ public final class PostgresJournalObjectMigration {
     private record Peers(List<List<String>> jobs, List<List<String>> subscriptions) {}
 
     static void requireCurrentLayout(Connection connection, String namespace) throws SQLException {
-        try (var query = connection.prepareStatement("""
-                SELECT c.relname FROM pg_catalog.pg_class c
-                JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-                WHERE n.nspname=? AND c.relname IN (?,?)
-                """)) {
-            query.setQueryTimeout(5);
-            query.setString(1, namespace);
-            query.setString(2, LEGACY + "job");
-            query.setString(3, CURRENT + "job");
-            boolean legacy = false, current = false;
-            try (var rows = query.executeQuery()) {
-                while (rows.next()) {
-                    if ((LEGACY + "job").equals(rows.getString(1))) legacy = true;
-                    else current = true;
-                }
-            }
-            if (legacy) throw new IllegalStateException(current ? "POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION"
-                    : "JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED");
-        }
+        new io.github.rivomesh.PostgresqlJournalProvider().requireCurrentLayout(connection, namespace);
     }
 
     /** Rollback requires the receipt from migration and a checkpoint that has not changed. */

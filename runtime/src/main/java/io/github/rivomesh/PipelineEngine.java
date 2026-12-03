@@ -610,21 +610,15 @@ public final class PipelineEngine implements AutoCloseable {
             }
             result.put("sourceTables",tables.size());
             List<Map<String,Object>> clickHousePlans=new ArrayList<>(),dorisPlans=new ArrayList<>();
-            for(PipelineConfig.Target target:config.targets){
-                if(target.product!=TargetProduct.CLICKHOUSE&&target.product!=TargetProduct.DORIS)continue;
-                TableRouting routing=target.routing();
-                for(TableSchema table:tables){
-                    if(!routing.includes(table))continue;
-                    Map<String,Object> entry=new LinkedHashMap<>();
-                    entry.put("target",target.id);
-                    entry.put("table",table.qualifiedName());
-                    if(target.product==TargetProduct.CLICKHOUSE){
-                        entry.put("plan",ClickHouseIndexPlan.plan(table,target.clickhouse.secondaryIndexes));
-                        clickHousePlans.add(entry);
-                    }else{
-                        entry.put("plan",DorisIndexPlan.plan(table,target.doris.secondaryIndexes));
-                        dorisPlans.add(entry);
-                    }
+            for (PipelineConfig.Target target : config.targets) {
+                var analytical = AnalyticalTargets.find(target.productId());
+                if (analytical == null) continue;
+                var settings = config.analyticalSettings(target, "connection-check");
+                var plans = analytical.engine() == TargetProduct.CLICKHOUSE ? clickHousePlans : dorisPlans;
+                for (TableSchema table : tables) {
+                    if (!settings.routing().includes(table)) continue;
+                    var plan = analytical.provider().indexPlan(table, settings);
+                    if (plan != null) plans.add(Map.of("target", target.id, "table", table.qualifiedName(), "plan", plan));
                 }
             }
             if(!clickHousePlans.isEmpty())result.put("clickhouseIndexPlans",clickHousePlans);
@@ -697,8 +691,8 @@ public final class PipelineEngine implements AutoCloseable {
                 case PARQUET -> ParquetSnapshotSink.check(target, tables);
                 case MONGODB -> checkMongoTarget(target, tables);
                 case REDIS -> checkRedisTarget(target, tables);
-                case DORIS -> "Doris "+DorisMaterializer.check(config.dorisSettings(target,"connection-check"));
-                case CLICKHOUSE -> "ClickHouse "+ClickHouseMaterializer.check(PipelineConfig.clickHouseHttp(target),target.metadataSchema,target.routing().namespaces());
+                case DORIS -> "Doris "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
+                case CLICKHOUSE -> target.productId()+" "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
                     default -> checkTarget(config, target, tables, permissions);
                 };
             } catch (IllegalStateException blocked) {
@@ -835,6 +829,17 @@ public final class PipelineEngine implements AutoCloseable {
         }else checks.add(permissionDraftCheck(type,"SOURCE_PRIVILEGES",permissions.draftSummary(null)));
         for(PipelineConfig.Target target:config.targets){
             String scope=draftTargetScope(target);
+            if (target.providedAnalytical()) {
+                try {
+                    AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
+                    checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception failure) {
+                    checks.add(new DraftCheck(target.id,scope,"BLOCKED",sourceErrorCode(failure),null,null));
+                }
+                continue;
+            }
             if (target.product == TargetProduct.STARROCKS || target.product == TargetProduct.MONGODB || target.product == TargetProduct.REDIS || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET) {
                 try {
                     if (target.product == TargetProduct.MONGODB) checkMongoTarget(target, tables);

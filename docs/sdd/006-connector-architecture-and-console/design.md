@@ -46,6 +46,14 @@
 
 `MessageSourceProvider` 接收现有 V1 配置的登录与采集选项，通过 `SourceAdapter` 输出事务和原生位点。NATS JetStream 在写入日志的宿主回调成功返回后确认原消息。写日志失败时 Broker 可以重投，流实例、消费者和原有序号继续用于恢复校验。源配置修订创建新的适配器实例。
 
+## 阶段 3 · 分析目标与日志存储
+
+Doris 与 ClickHouse 的批次写入和原生回执进入 `analytical-transport`。`AnalyticalTargetProvider` 提供连接检查、列类型、索引计划和确认发布入口。核心继续管理任务配置、事务分发、租约及订阅游标。内置档案沿用已有产品 ID、物理指纹和回执；备份基线和维护命令继续使用专用路径。
+
+外部档案保留开放产品 ID 和 `connectorKind: ANALYTICAL`。通用目录、连接表单及任务向导从服务声明读取字段和同源 Logo。ClickHouse Atomic 示例采用独立的 `indexPolicy`。改变影响物理结构的选项会改变指纹。该档案支持从 MySQL 开始全量及续接增量，使用本地 H2 日志。
+
+`JournalStoreProvider` 以独立角色发现 PostgreSQL 日志档案。模块负责主库观测、表布局核对和命名迁移诊断；共享关系型日志继续负责原子保存事务和位点、围栏、订阅确认与回收。现有 `journal.mode: EXTERNAL` 配置、Schema、表名及回执格式保持兼容。
+
 ## 验收层次
 
 1. 各模块执行稳定的公共夹具。源验证快照到增量、边界、重连和历史丢失，目标验证回执、目标身份、重复投递和确认丢失，日志验证原子提交、独立订阅和写入围栏。

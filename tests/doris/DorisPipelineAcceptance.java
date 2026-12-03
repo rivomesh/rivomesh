@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit;
 
 /** Actual MySQL source, PostgreSQL/Doris targets, journal and fat-JAR worker processes. */
 public final class DorisPipelineAcceptance {
-    static final String JAR="/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar";
+    static final String JAR=System.getenv().getOrDefault("RIVOMESH_DORIS_ARTIFACT", "/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar");
+    static final String PREVIOUS=System.getenv().getOrDefault("RIVOMESH_DORIS_PREVIOUS_ARTIFACT", JAR);
     final Path directory=Paths.get(System.getenv("RIVOMESH_DORIS_DIR"));
     final String id="doris_"+UUID.randomUUID().toString().replace("-","").substring(0,20);
     final PipelineConfig config=new PipelineConfig();
@@ -59,7 +60,7 @@ public final class DorisPipelineAcceptance {
     }
 
     void phase(String phase)throws Exception{Files.write(directory.resolve(phase+".request"),new byte[]{1});await(()->Files.exists(directory.resolve(phase+".done")));}
-    void start()throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",JAR,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
+    void start()throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",starts==0?PREVIOUS:JAR,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
     void kill()throws Exception{if(worker!=null){worker.destroyForcibly();require(worker.waitFor(20,TimeUnit.SECONDS),"Worker SIGKILL was not confirmed");worker=null;}}
     void command(String... arguments)throws Exception{List<String> args=new ArrayList<>(Arrays.asList("java","-Xmx128m","-jar",JAR));args.addAll(Arrays.asList(arguments));Process operation=new ProcessBuilder(args).redirectErrorStream(true).redirectOutput(directory.resolve("command-"+UUID.randomUUID()+".log").toFile()).start();require(operation.waitFor(45,TimeUnit.SECONDS),"CLI operation did not finish");require(operation.exitValue()==0,"CLI operation failed");}
     void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}

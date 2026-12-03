@@ -49,7 +49,7 @@ public final class ClickHouseDataRenameExperiment {
         var rootReceipt = AnalyticalReceiptMigration.migrate(config, TARGET, TargetProduct.CLICKHOUSE, null);
         var original = AnalyticalReceiptMigration.reviewClickHouseData(config, TARGET);
         var relation = original.relations().getFirst();
-        require(original.acknowledged() == 1 && relation.status() == AnalyticalReceiptMigration.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED,
+        require(original.acknowledged() == 1 && relation.status() == AnalyticalReceipts.DataLayout.VIEW_AND_METADATA_PLAN_REQUIRED,
                 "Expected the legacy backing relation at sequence 1");
         String oldData = qualified(relation.dataNamespace(), relation.dataName());
         String newData = qualified(relation.dataNamespace(), relation.currentDataName());
@@ -107,7 +107,7 @@ public final class ClickHouseDataRenameExperiment {
             client.execute(schemaMutation(root, relation, persisted, payload) + " SETTINGS mutations_sync=1");
             var current = AnalyticalReceiptMigration.reviewClickHouseData(config, TARGET);
             require(current.acknowledged() == 1 && current.receiptTableIdentity().equals(rootReceipt.tableIdentity())
-                    && current.relations().getFirst().status() == AnalyticalReceiptMigration.DataLayout.CURRENT,
+                    && current.relations().getFirst().status() == AnalyticalReceipts.DataLayout.CURRENT,
                     "Updated SCHEMA did not qualify the original native receipt");
             report("registry-updated", client, relation, root);
         }
@@ -270,7 +270,7 @@ public final class ClickHouseDataRenameExperiment {
         return report;
     }
 
-    private static String replacementPayload(RegistryState original, AnalyticalReceiptMigration.DataRelation relation,
+    private static String replacementPayload(RegistryState original, AnalyticalReceipts.DataRelation relation,
                                              ObjectState renamed, ObjectState published) {
         var schema = Codec.decode(original.payload, ClickHouseMaterializer.SchemaRecord.class);
         schema.dataName = relation.currentDataName();
@@ -281,7 +281,7 @@ public final class ClickHouseDataRenameExperiment {
         return Codec.encode(schema);
     }
 
-    private static String schemaMutation(String root, AnalyticalReceiptMigration.DataRelation relation,
+    private static String schemaMutation(String root, AnalyticalReceipts.DataRelation relation,
                                          RegistryState original, String replacement) {
         return "ALTER TABLE " + root + " UPDATE payload=" + literal(replacement) + ",hash="
                 + literal(Codec.sha256(replacement)) + " WHERE kind='SCHEMA' AND id=" + literal(relation.schemaRecordId())
@@ -343,7 +343,7 @@ public final class ClickHouseDataRenameExperiment {
         }
     }
 
-    private static void report(String stage, ClickHouseHttpClient client, AnalyticalReceiptMigration.DataRelation relation,
+    private static void report(String stage, ClickHouseHttpClient client, AnalyticalReceipts.DataRelation relation,
                                String root) throws Exception {
         var dataBefore = object(client, relation.dataNamespace(), relation.dataName());
         var dataAfter = object(client, relation.dataNamespace(), relation.currentDataName());

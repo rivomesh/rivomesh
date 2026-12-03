@@ -14,9 +14,12 @@ public final class ClickHouseSink implements SinkAdapter {
                           boolean incrementalOnly)throws Exception{
         this.settings=settings;
         this.store=store;
-        delegate=new MessageSink(settings.subscriptionId,settings.mappings,store,()->new ClickHouseMaterializer(settings),
-                maximumMessageBytes,null,incrementalOnly||hasBackupBaseline(),settings.routing);
+        var configuration=ClickHouseTargetProvider.fromNative(settings);
+        delegate=new MessageSink(configuration.subscriptionId(),configuration.mappings(),store,
+                ()->AnalyticalTargets.open("CLICKHOUSE",configuration),
+                maximumMessageBytes,null,incrementalOnly||hasBackupBaseline(),configuration.routing());
     }
+
     public boolean hasBackupBaseline(){return settings.backupBaseline!=null;}
     public void prepareVerifiedBaseline(JdbcJournal journal,Journal.Lease lease,Collection<TableSchema> schemas,
                                          Map<String,Journal.SnapshotState> snapshots,SnapshotDispatcher.Health health)throws Exception{
@@ -28,8 +31,14 @@ public final class ClickHouseSink implements SinkAdapter {
         var snapshot=SnapshotDispatcher.snapshot(snapshots,table);
         health.check();
         activate(lease.epoch);
+        io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt previous;
+        try (var connection = journal.connect()) {
+            var receipt = jdbc.offlineReceipt(connection, settings.generation);
+            previous = new io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt(
+                    receipt.progress(), receipt.sequence(), receipt.identityHash(), journal.hasTargetSnapshotReceipt(settings.subscriptionId));
+        }
         try(var materializer=new ClickHouseMaterializer(settings)){
-            materializer.verifyAndRetainBackupBaseline(journal,jdbc,lease,table,snapshot,health);
+            materializer.verifyAndRetainBackupBaseline(journal,jdbc,lease.epoch,previous,table,snapshot,health::check);
         }
         delegate.prepare(lease.epoch,table);
         for (var observed : schemas) {

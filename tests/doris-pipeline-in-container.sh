@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p target/doris-pipeline-tests
-javac -cp runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar -d target/doris-pipeline-tests tests/doris/DorisPipelineAcceptance.java
-java -Xmx256m -cp runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar:target/doris-pipeline-tests io.github.rivomesh.acceptance.DorisPipelineAcceptance
+artifact="${RIVOMESH_DORIS_ARTIFACT:-/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}"
+classes="${RIVOMESH_DORIS_DIR}/classes"
+mkdir -p "$classes"
+javac -cp "$artifact" -d "$classes" tests/doris/DorisPipelineAcceptance.java
+java -Xmx256m -cp "$artifact:$classes" io.github.rivomesh.acceptance.DorisPipelineAcceptance

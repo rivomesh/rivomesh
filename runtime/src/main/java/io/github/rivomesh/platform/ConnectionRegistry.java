@@ -18,6 +18,8 @@ import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.JdbcTargets;
+import io.github.rivomesh.cdc.AnalyticalTargets;
+import io.github.rivomesh.api.AnalyticalTargetProvider;
 
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 
@@ -119,6 +121,10 @@ final class ConnectionRegistry implements AutoCloseable {
             if (JdbcTargets.external(id))
                 PRODUCT_ROLES.put(id, List.of(Map.of("role", "SINK",
                         "status", connector.problem() == null ? "AVAILABLE" : "PLANNED")));
+        }
+        for (var connector : AnalyticalTargets.entries()) {
+            if (connector.external()) PRODUCT_ROLES.put(connector.profile().product(), List.of(Map.of("role","SINK",
+                    "status",connector.problem() == null ? "AVAILABLE" : "PLANNED")));
         }
     }
 
@@ -511,6 +517,11 @@ final class ConnectionRegistry implements AutoCloseable {
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles);
+        if (AnalyticalTargets.external(product)) {
+            var login = changed.forRole(Role.SINK);
+            AnalyticalTargets.require(product).provider().validateLogin(
+                    new AnalyticalTargetProvider.Login(login.endpoint,login.username,login.credential));
+        }
         if (MessageConnectors.externalProduct(product)) {
             var login = changed.forRole(Role.SINK);
             MessageConnectors.require(product).provider().validateConnection(login.endpoint(),login.username(),login.credential());
@@ -607,8 +618,9 @@ final class ConnectionRegistry implements AutoCloseable {
         boolean mqttOrMqiSource = Set.of("EMQX", "IBM_MQ").contains(defined.product) && role == Role.SOURCE;
         boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
         boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(defined.product);
+        boolean analyticalDestination = role == Role.SINK && AnalyticalTargets.external(defined.product);
         if (!kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
-                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !jdbcDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
+                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !jdbcDestination && !analyticalDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         Definition login = role == null ? defined : defined.forRole(role);
 
@@ -617,6 +629,7 @@ final class ConnectionRegistry implements AutoCloseable {
             if (NativeDataWorkspace.supports(login.product)) return new ProbeResult(NativeDataWorkspace.probe(login));
             if ("CLICKHOUSE".equals(login.product)) return clickHouseObservation(login);
             if (jdbcDestination) return jdbcTargetObservation(login);
+            if (analyticalDestination) return analyticalTargetObservation(login);
             if (messageDestination || mqttOrMqiSource) return new ProbeResult(MessageDestinationConnection.observe(login));
             if (kafkaSource) return new ProbeResult(kafkaObservation(login));
             if (redisSource) return new ProbeResult(redisObservation(login));
@@ -653,7 +666,7 @@ final class ConnectionRegistry implements AutoCloseable {
         Role role = role(text(request, "role", 6, false));
         String namespace = journal ? text(request, "journalNamespace", 63, false) : null;
         Definition defined = binding(id, expected);
-        if (journal && (role != Role.SINK || !Set.of("POLARDB", "OCEANBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY").contains(defined.product)
+        if (journal && (role != Role.SINK || !Set.of("POSTGRESQL", "POLARDB", "OCEANBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY").contains(defined.product)
                 || !namespace.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")))
             throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
         RoleSettings settings = defined.roleSettings(role);
@@ -981,6 +994,25 @@ final class ConnectionRegistry implements AutoCloseable {
         var entry = JdbcTargets.require(definition.product);
         return JdbcConnections.open(PipelineConfig.driver(entry.engine()), definition.endpoint,
                 definition.username, definition.credential, ConnectionExplorer.timeoutProperties(entry.engine().name()));
+    }
+
+    private static ProbeResult analyticalTargetObservation(Definition definition) {
+        try {
+            var entry = AnalyticalTargets.require(definition.product);
+            var options = MessageConnectors.options(entry.profile().options(), Map.of(), "ANALYTICAL_TARGET");
+            var settings = new AnalyticalTargetProvider.Settings(
+                    new AnalyticalTargetProvider.Login(definition.endpoint,definition.username,definition.credential),
+                    null,null,null,null,"sync_meta",Map.of(),null,null,options);
+            var report = AnalyticalTargets.probe(definition.product,settings);
+            Object version = report.get("version");
+            return new ProbeResult("CONNECTION_REACHABLE",version == null ? null : version.toString());
+        } catch (io.github.rivomesh.SyncFailure failure) {
+            return new ProbeResult(failure.code);
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+        } catch (Exception unavailable) {
+            return new ProbeResult("CONNECTION_PROBE_FAILED");
+        }
     }
 
     private static ProbeResult jdbcTargetObservation(Definition definition) {
@@ -1524,6 +1556,8 @@ final class ConnectionRegistry implements AutoCloseable {
             if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));
             var jdbc = JdbcTargets.find(id);
             if (jdbc != null && JdbcTargets.external(id)) view.put("jdbcConnector", JdbcTargets.describe(jdbc));
+            var analytical = AnalyticalTargets.find(id);
+            if (analytical != null && analytical.external()) view.put("analyticalConnector", AnalyticalTargets.describe(analytical));
             return view;
         }).toList();
     }
@@ -1532,10 +1566,13 @@ final class ConnectionRegistry implements AutoCloseable {
         String source = probeCapability(product);
         return roles.stream().map(profile -> profile.get("role")).filter(role ->
                 "LOCAL_JDBC".equals(source) || "LOCAL_CLICKHOUSE".equals(source) || "LOCAL_DATA".equals(source) || ("SOURCE".equals(role) && source.endsWith("_SOURCE"))
-                        || ("SINK".equals(role) && MessageDestinationConnection.supports(product))).toList();
+                        || ("SINK".equals(role) && (MessageDestinationConnection.supports(product)
+                                || "LOCAL_ANALYTICAL_PROVIDER".equals(source)))).toList();
     }
 
     private static String probeCapability(String product) {
+        if (AnalyticalTargets.external(product))
+            return AnalyticalTargets.find(product).problem() == null ? "LOCAL_ANALYTICAL_PROVIDER" : "UNAVAILABLE";
         if (JdbcTargets.external(product))
             return JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
         if (MessageConnectors.externalProduct(product))
@@ -1849,6 +1886,11 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if (AnalyticalTargets.external(product)) {
+            if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            return;
+        }
         if (JdbcTargets.external(product)) {
             if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");

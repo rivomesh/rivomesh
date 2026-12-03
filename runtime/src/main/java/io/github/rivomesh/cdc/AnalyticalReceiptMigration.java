@@ -8,38 +8,16 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import static io.github.rivomesh.cdc.AnalyticalReceipts.*;
+
 /** Fences the journal and checks the native receipt before renaming its physical table. */
 public final class AnalyticalReceiptMigration {
-    interface ReceiptTable extends AutoCloseable {
-        boolean hasReceiptRoot() throws Exception;
-        String verifyReceiptRoot(String progress, String expectedIdentity) throws Exception;
-        void renameReceiptRoot(boolean destinationLegacy) throws Exception;
-    }
-
     private AnalyticalReceiptMigration() {}
 
-    static final String CLICKHOUSE_DATA_PLAN_FORMAT = "CLICKHOUSE_ATOMIC_DATA_LAYOUT_V1";
     private static final String CLICKHOUSE_DATA_REVIEW = "CLICKHOUSE_DATA_LAYOUT_REVIEW";
-
-    static String legacyDataName(String name) {
-        return "rm3_" + name.substring("rm_".length());
-    }
 
     public record Result(String target, String generation, long acknowledged, String tableIdentity,
                          String checkpointSha256, String layout) {}
-
-    public enum DataLayout { CURRENT, VIEW_AND_METADATA_PLAN_REQUIRED, NAME_COLLISION }
-
-    public record DataCollision(String name, String identity, String definitionSha256) {}
-
-    public record DataRelation(String namespace, String viewName, String viewIdentity, String dataNamespace,
-                               String dataName, String dataIdentity, String currentDataName, DataLayout status,
-                               String dataDefinitionSha256, String viewDefinitionSha256, String schemaRecordId,
-                               String schemaRecordSha256, String plannedViewQuerySha256, DataCollision collision) {}
-
-    public record DataReview(String target, String generation, long acknowledged, String receiptTableIdentity,
-                             List<DataRelation> relations, String planFormat, String checkpointSha256,
-                             String planSha256) {}
 
     /** Checks materialization identities and dependencies at the stopped task's durable receipt. */
     public static DataReview reviewClickHouseData(PipelineConfig config, String targetId) throws Exception {
@@ -106,7 +84,7 @@ public final class AnalyticalReceiptMigration {
             String targetId, Path sealedIntent, String observer, String observerPassword) throws Exception {
         requireMaintenanceProfile(config);
         var target = config.targets.getFirst();
-        if (target.product != TargetProduct.CLICKHOUSE || !"http".equals(URI.create(target.url).getScheme()))
+        if (target.providedAnalytical() || target.product != TargetProduct.CLICKHOUSE || !"http".equals(URI.create(target.url).getScheme()))
             throw new IllegalArgumentException("CLICKHOUSE_DATA_QUIESCENCE_PROFILE_UNSUPPORTED");
         if (observer == null || observer.isBlank() || observerPassword == null || observer.equals(target.username))
             throw new IllegalArgumentException("CLICKHOUSE_DATA_QUIESCENCE_SEPARATE_OBSERVER_REQUIRED");
@@ -156,10 +134,6 @@ public final class AnalyticalReceiptMigration {
                 checkpoint, observation).withMaintenance(ClickHouseDataMaintenance.active(cut.task()));
     }
 
-    static String dataPlanDigest(String checkpoint, List<DataRelation> relations) {
-        return Codec.sha256(Codec.encode(List.of(CLICKHOUSE_DATA_PLAN_FORMAT, checkpoint, relations)));
-    }
-
     private static String dataCheckpoint(TargetMigrationJournals.Cut cut, JdbcPublicationStore.OfflineReceipt receipt,
                                          String receiptIdentity) {
         return Codec.sha256(Codec.encode(List.of(CLICKHOUSE_DATA_PLAN_FORMAT, cut, receipt, receiptIdentity)));
@@ -187,7 +161,7 @@ public final class AnalyticalReceiptMigration {
         String prefix = CLICKHOUSE_DATA_REVIEW;
         var member = TargetMigrationJournals.member(new TargetMigrationJournals.Subscription(config, targetId),
                 TargetProduct.CLICKHOUSE, prefix + "_PROFILE_UNSUPPORTED");
-        if (member.target.clickhouse.keeperReplicas > 0)
+        if (member.target.providedAnalytical() || member.target.clickhouse.keeperReplicas > 0)
             throw new IllegalArgumentException(prefix + "_PROFILE_UNSUPPORTED");
 
         try (var fences = new TargetMigrationJournals()) {
@@ -231,6 +205,7 @@ public final class AnalyticalReceiptMigration {
             throw new IllegalArgumentException(prefix + "_RECEIPT_INVALID");
         var member = TargetMigrationJournals.member(new TargetMigrationJournals.Subscription(config, targetId),
                 product, prefix + "_PROFILE_UNSUPPORTED");
+        if (member.target.providedAnalytical()) throw new IllegalArgumentException(prefix + "_PROFILE_UNSUPPORTED");
         boolean forward = rollbackProof == null;
         // The synchronous Hive DDL may spend a query timeout and one socket read waiting for its result.
         int querySeconds = product == TargetProduct.HIVE ? member.target.hive.queryTimeoutSeconds : 0;

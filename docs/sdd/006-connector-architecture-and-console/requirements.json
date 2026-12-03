@@ -275,6 +275,58 @@
         "CW-07"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-14",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "分析目标与 Doris 存量兼容",
+        "en": "Analytical destinations and Doris compatibility"
+      },
+      "acceptance": {
+        "zh-CN": "将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。",
+        "en": "Use an analytical destination provider for Doris connection checks, type mapping, batch publication and native receipts. Verify cross-artifact recovery on the original local journal, snapshots and destination, including an outage, batch replay and visibility."
+      },
+      "dependsOn": [
+        "PE-12"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-15",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "独立 ClickHouse 分析档案",
+        "en": "Independent ClickHouse analytical profile"
+      },
+      "acceptance": {
+        "zh-CN": "用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。",
+        "en": "Verify CLI preflight, managed binding, native writes and restart with an independent ClickHouse Atomic profile. Use the same core JAR in both launch modes and require an empty runtime diff."
+      },
+      "dependsOn": [
+        "PE-14"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-16",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "外部 PostgreSQL 日志存储",
+        "en": "External PostgreSQL journal storage"
+      },
+      "acceptance": {
+        "zh-CN": "通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。",
+        "en": "Assemble external PostgreSQL through a dedicated journal-store role. Reuse a journal written by the previous artifact and verify atomic transaction and position durability, stale-lease fencing, subscriber isolation, retention and restart."
+      },
+      "dependsOn": [
+        "PE-12",
+        "PE-13"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

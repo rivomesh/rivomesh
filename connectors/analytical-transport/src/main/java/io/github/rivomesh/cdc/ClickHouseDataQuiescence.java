@@ -63,7 +63,7 @@ public final class ClickHouseDataQuiescence {
         }
     }
 
-    static Sample sample(ClickHouseHttpClient client, String publisher, AnalyticalReceiptMigration.DataRelation relation,
+    static Sample sample(ClickHouseHttpClient client, String publisher, AnalyticalReceipts.DataRelation relation,
                          String receiptRoot, Runnable verify) throws Exception {
         String destination = literal(relation.namespace()), metadata = literal(relation.dataNamespace());
         long policies = count(single(query(client, verify, "SELECT count() FROM system.row_policies"
