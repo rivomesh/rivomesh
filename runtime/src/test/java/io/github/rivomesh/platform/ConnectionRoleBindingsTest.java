@@ -92,6 +92,14 @@ class ConnectionRoleBindingsTest {
                         }
                     }
                 }
+                if (product.has("providerProblem")) {
+                    assertEquals("NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED", product.path("providerProblem").asText(), id);
+                    assertEquals("UNAVAILABLE", product.path("connectionProbe").asText(), id);
+                    assertEquals("UNAVAILABLE", product.path("connectionExplorer").asText(), id);
+                    var missing = assertThrows(IllegalArgumentException.class, () -> registry.save(null, request), id);
+                    assertEquals("NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED", missing.getMessage(), id);
+                    continue;
+                }
                 var saved = registry.save(null, request);
                 assertEquals(saved, registry.get(key), id);
                 assertEquals("UNTESTED", saved.get("status"), id);

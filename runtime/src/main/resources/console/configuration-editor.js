@@ -511,7 +511,16 @@ function bucketExpansionProfile(config){
 }
 function stopped(){const task=currentTask();return task&&!task.operations?.some(op=>op.status==='PENDING')&&['STOPPED','PAUSED'].includes(task.desired)&&['STOPPED','PAUSED'].includes(task.workerState);}
 function mayApplyAddition(){const task=currentTask();return Boolean(state?.additionApproval)&&can('ACCOUNT_ADMIN')&&stopped()&&task.desired==='STOPPED'&&task.workerState==='STOPPED';}
-function refreshState(){if(!state)return;$('configuration-controls').disabled=state.saving||!state.document;$('configuration-state').textContent=t(stopped()?'configurationReady':'configurationRunning');$('configuration-save').disabled=!can('TASK_CONFIG')||!stopped()||!state.validated||state.migration&&!state.routeCutover&&!mayApplyAddition()||state.saving||Boolean(state.bindingChange)&&!mayEditBindings();$('configuration-check').disabled=state.saving||!state.document;$('configuration-reload').disabled=state.saving;refreshBindingState();
+function refreshState(){
+ if(!state)return;
+ if(state.readOnly){
+  $('configuration-controls').disabled=true;
+  $('configuration-save').disabled=true;
+  $('configuration-check').disabled=true;
+  $('configuration-state').textContent=t(state.problem);
+  return;
+ }
+ $('configuration-controls').disabled=state.saving||!state.document;$('configuration-state').textContent=t(stopped()?'configurationReady':'configurationRunning');$('configuration-save').disabled=!can('TASK_CONFIG')||!stopped()||!state.validated||state.migration&&!state.routeCutover&&!mayApplyAddition()||state.saving||Boolean(state.bindingChange)&&!mayEditBindings();$('configuration-check').disabled=state.saving||!state.document;$('configuration-reload').disabled=state.saving;refreshBindingState();
  $('configuration-export-references').classList.toggle('hidden',!referenceExportAvailable());
  const task=currentTask();
  if(state.section==='source-repair'){
@@ -1014,6 +1023,8 @@ function showPreview(result){
 function renderHistory(items,append){const root=$('configuration-history');if(!append)root.replaceChildren();if(!items.length&&!root.children.length)root.append(element('p',t('configurationNoHistory'),'subtle'));for(const version of items){const row=element('article',null,'configuration-version'),description=element('p',t(version.action)+' · '+(version.createdAt?new Date(version.createdAt).toLocaleString():'')+(version.actorId?' · '+version.actorId:'')),id=element('code',version.version),button=element('button',t('previewRestore'));button.type='button';button.dataset.configI18n='previewRestore';button.onclick=async()=>{if(!state||state.saving)return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/restore/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:version.reference,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.restore=version;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};if(version.active)row.append(element('strong',t('configurationActive'),'badge good'));if(version.desired)row.append(element('span',t('configurationDesired'),'badge'));row.append(description,id,button);root.append(row);}}
 async function history(append=false){if(!state)return;const g=state.generation,cursor=append?state.cursor:null;try{const data=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/history'+(cursor?'?cursor='+encodeURIComponent(cursor):''));if(!current(g))return;state.cursor=data.nextCursor;renderHistory(data.versions||[],append);$('configuration-more').classList.toggle('hidden',!state.cursor);}catch(error){if(current(g))$('configuration-history').textContent=t('configurationHistoryFailed')+' '+error.message;}}
 function clear(){
+ $('configuration-advanced').hidden=false;
+ $('configuration-fields').classList.remove('configuration-read-only');
  state=null;generation++;
  delete dialog.dataset.sourceRepair;
  sourceRepairStop.hidden=true;
@@ -1049,6 +1060,17 @@ async function open(task,section=null){
   state.revision=data.revision;state.rekeyAvailable=data.postgresRekeyAvailable===true;
   state.reviewOwner=data.ownerNodeId||task.ownerNodeId;
   state.savedConfig=clone(data.config);state.base=state.savedConfig;state.document=clone(data.config);
+  if(data.readOnly){
+   state.readOnly=true;
+   state.problem=data.problem||'NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED';
+   $('configuration-advanced').hidden=true;
+   const contents=$('configuration-fields');
+   contents.classList.add('configuration-read-only');
+   contents.replaceChildren(element('pre',JSON.stringify(data.config,null,2)));
+   renderSavedPlan();
+   refreshState();
+   return;
+  }
   state.connectionBindings=data.connectionBindings;
   state.originalTargetIds=data.config.targets?.map(target=>target.id);
   state.crossRouteProfile=crossRouteProfile(data.config);

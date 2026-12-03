@@ -5,6 +5,7 @@ public interface PublicationStore {
     String pipelineId();
     String generation()throws Exception;
     void check(long epoch)throws Exception;
+    default RuntimeException fenced(){return new IllegalStateException("JOURNAL_LEASE_LOST");}
     void identity(long epoch,String identity)throws Exception;
     default String progress()throws Exception{return null;}
     default void progress(long epoch,String expected,String confirmed)throws Exception{throw new UnsupportedOperationException("PUBLICATION_TRANSPORT_PROGRESS_UNSUPPORTED");}

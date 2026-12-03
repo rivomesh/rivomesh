@@ -594,11 +594,9 @@ public final class PipelineEngine implements AutoCloseable {
             if (source instanceof MongoSnapshotSource mongo) mongo.checkChangeStream();
             if (source instanceof RedisKeyValueSource redis) redis.checkRead();
             if (source instanceof HBaseSnapshotSource hbase) hbase.checkRead(tables);
-            if (source instanceof OpenSearchSnapshotSource search) search.checkRead();
-            if (source instanceof QdrantSnapshotSource vector) vector.checkRead();
-            if (source instanceof ApacheAgeSnapshotSource graph) graph.checkRead();
             if (source instanceof ParquetSnapshotSource files) files.checkRead();
-            if (PipelineFileSnapshots.selected(config)) PipelineFileSnapshots.checkSource(source, tables);
+            if (PipelineFileSnapshots.selected(config) || PipelineNativeSnapshots.selected(config))
+                PipelineSources.checkSnapshotReads(source, tables);
             if (source instanceof GaussDbCdcSource gauss) {
                 if (config.gaussDbPostgresHistoricalStart()) gauss.position();
                 else gauss.validateFailover(null,List.of());
@@ -688,9 +686,7 @@ public final class PipelineEngine implements AutoCloseable {
                 case GBASE_8A -> "GBase 8a "+Gbase8aMaterializer.check(config.gbase8aSettings(target,"connection-check"));
                 case HIVE -> "Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check"));
                 case STARROCKS -> StarRocksSnapshotSink.check(target);
-                case OPENSEARCH -> OpenSearchSnapshotSink.check(target, tables);
-                case QDRANT -> QdrantSnapshotSink.check(target, tables);
-                case APACHE_AGE -> ApacheAgeSnapshotSink.check(target, tables);
+                case OPENSEARCH, QDRANT, APACHE_AGE, PROVIDED_NATIVE -> PipelineNativeSnapshots.checkTarget(target, tables);
                 case PARQUET -> ParquetSnapshotSink.check(target, tables);
                 case PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
                 case MONGODB, REDIS -> checkStatefulTarget(config, target, tables);
@@ -782,37 +778,11 @@ public final class PipelineEngine implements AutoCloseable {
             } catch (SyncFailure failure) {
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",failure.code,null,null));
             }
-        }else if (source instanceof ParquetSnapshotSource || PipelineFileSnapshots.selected(config)) {
+        }else if (source instanceof ParquetSnapshotSource || PipelineFileSnapshots.selected(config)
+                || PipelineNativeSnapshots.selected(config)) {
             try {
                 if (source instanceof ParquetSnapshotSource files) files.checkRead();
-                else PipelineFileSnapshots.checkSource(source, tables);
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
-            } catch (InterruptedException interrupted) {
-                throw interrupted;
-            } catch (Exception failure) {
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
-            }
-        }else if (source instanceof ApacheAgeSnapshotSource graph) {
-            try {
-                graph.checkRead();
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
-            } catch (InterruptedException interrupted) {
-                throw interrupted;
-            } catch (Exception failure) {
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
-            }
-        }else if (source instanceof QdrantSnapshotSource vector) {
-            try {
-                vector.checkRead();
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
-            } catch (InterruptedException interrupted) {
-                throw interrupted;
-            } catch (Exception failure) {
-                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
-            }
-        }else if (source instanceof OpenSearchSnapshotSource search) {
-            try {
-                search.checkRead();
+                else PipelineSources.checkSnapshotReads(source, tables);
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
             } catch (InterruptedException interrupted) {
                 throw interrupted;
@@ -844,12 +814,10 @@ public final class PipelineEngine implements AutoCloseable {
                 }
                 continue;
             }
-            if (target.product == TargetProduct.STARROCKS || StatefulTargets.supports(target.productId()) || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET || target.providedFile()) {
+            if (target.product == TargetProduct.STARROCKS || StatefulTargets.supports(target.productId()) || target.providedNative() || target.product == TargetProduct.PARQUET || target.providedFile()) {
                 try {
                     if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
-                    else if (target.product == TargetProduct.OPENSEARCH) OpenSearchSnapshotSink.check(target, tables);
-                    else if (target.product == TargetProduct.QDRANT) QdrantSnapshotSink.check(target, tables);
-                    else if (target.product == TargetProduct.APACHE_AGE) ApacheAgeSnapshotSink.check(target, tables);
+                    else if (target.providedNative()) PipelineNativeSnapshots.checkTarget(target, tables);
                     else if (target.product == TargetProduct.PARQUET) ParquetSnapshotSink.check(target, tables);
                     else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
                     else StarRocksSnapshotSink.check(target);

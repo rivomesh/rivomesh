@@ -11,7 +11,7 @@ public final class PipelineControls {
             journal.verifyIdentity(config.fingerprint(),config.subscribers());
             Journal.PipelineState state=journal.pausePipeline(config.fingerprint());String generation=(String)journal.status().get("generation");Map<String,String> fences=new LinkedHashMap<>();
             for(PipelineConfig.Target target:config.targets){
-                if(target.product.materialized() || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET || target.providedFile()){try{new JdbcPublicationStore(journal,target.id,null).activate(state.epoch);fences.put(target.id,"UNCONFIRMED_IN_FLIGHT_MATERIALIZATION");}catch(Exception failure){fences.put(target.id,"UNCONFIRMED");}continue;}
+                if(target.product.materialized() || target.providedNative() || target.product == TargetProduct.PARQUET || target.providedFile()){try{new JdbcPublicationStore(journal,target.id,null).activate(state.epoch);fences.put(target.id,"UNCONFIRMED_IN_FLIGHT_MATERIALIZATION");}catch(Exception failure){fences.put(target.id,"UNCONFIRMED");}continue;}
                 // A journal fence cannot revoke an already in-flight broker producer.
                 if(target.product.messaging()){try{new JdbcPublicationStore(journal,target.id,null).activate(state.epoch);fences.put(target.id,"UNCONFIRMED_IN_FLIGHT_PUBLICATION");}catch(Exception failure){fences.put(target.id,"UNCONFIRMED");}continue;}
                 try (SinkAdapter sink = StatefulTargets.supports(target.productId())

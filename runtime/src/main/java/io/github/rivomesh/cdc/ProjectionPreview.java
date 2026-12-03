@@ -37,7 +37,7 @@ public final class ProjectionPreview {
                     break targets;
                 }
                 var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
-                        AnalyticalTargets.find(target.productId()));
+                        AnalyticalTargets.find(target.productId()), target.providedNative() ? NativeSnapshots.require(target.productId()) : null);
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());
@@ -104,20 +104,12 @@ public final class ProjectionPreview {
             row.put("targetTable", destination.namespace() + "__" + destination.table() + ".parquet");
             try { ParquetSnapshotSink.validateTable(source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (product == TargetProduct.APACHE_AGE) {
+        } else if (target.providedNative()) {
             row.put("kind", "DOCUMENT_COLUMNS");
-            row.put("targetTable", "graph_entities");
-            try { ApacheAgeSnapshotSink.validateTable(source); }
-            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (product == TargetProduct.QDRANT) {
-            row.put("kind", "DOCUMENT_COLUMNS");
-            row.put("targetTable", destination.namespace() + "__" + destination.table());
-            try { QdrantSnapshotSink.validateTable(source); }
-            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (product == TargetProduct.OPENSEARCH) {
-            row.put("kind", "DOCUMENT_COLUMNS");
-            row.put("targetTable", destination.namespace() + "__" + destination.table());
-            try { OpenSearchSnapshotSink.validateTable(source); }
+            var provider = NativeSnapshots.require(target.productId());
+            var settings = target.nativeSettings(null);
+            row.put("targetTable", provider.outputName(settings, source));
+            try { provider.validateTable(settings, source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (product.materialized()) {
             row.put("kind", "MATERIALIZED_COLUMNS");

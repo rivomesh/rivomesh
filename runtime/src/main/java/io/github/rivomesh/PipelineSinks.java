@@ -23,12 +23,10 @@ public final class PipelineSinks {
         }
         if(target.product==TargetProduct.PARQUET)
             return new ParquetSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
-        if(target.product==TargetProduct.APACHE_AGE)
-            return new ApacheAgeSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
-        if(target.product==TargetProduct.QDRANT)
-            return new QdrantSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
-        if(target.product==TargetProduct.OPENSEARCH)
-            return new OpenSearchSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if (target.providedNative()) {
+            var store = new JdbcPublicationStore(journal, target.id, lease);
+            return PipelineNativeSnapshots.openTarget(target, config.fingerprint(), store);
+        }
         if(target.product==TargetProduct.STARROCKS)
             return new StarRocksSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if(target.providedAnalytical())return MessageSink.analytical(target.productId(),config.analyticalSettings(target,generation),

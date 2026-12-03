@@ -99,6 +99,22 @@
   </plugins></build>
   <profiles>
     <profile>
+      <id>bundled-native-snapshots</id>
+      <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
+      <dependencies>
+        <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-opensearch-snapshot-provider</artifactId><version>${project.version}</version><scope>runtime</scope></dependency>
+        <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-qdrant-snapshot-provider</artifactId><version>${project.version}</version><scope>runtime</scope></dependency>
+        <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-apache-age-snapshot-provider</artifactId><version>${project.version}</version><scope>runtime</scope></dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>external-native-snapshots</id>
+      <activation><property><name>rivomesh.nativeSnapshot.external</name></property></activation>
+      <build>
+        <finalName>${project.artifactId}-${project.version}-external-native-snapshots</finalName>
+      </build>
+    </profile>
+    <profile>
       <id>external-mysql-jdbc</id>
       <build>
         <finalName>${project.artifactId}-${project.version}-external-mysql-jdbc</finalName>

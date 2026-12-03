@@ -1,6 +1,8 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.TableSchema;
+import java.util.List;
 import io.github.rivomesh.cdc.EmqxCdcSource;
 import io.github.rivomesh.cdc.IbmMqCdcSource;
 import io.github.rivomesh.cdc.KafkaCdcSource;
@@ -25,8 +27,9 @@ final class PipelineSources {
     static void validate(PipelineConfig config) {
         String type=config.effectiveSourceType();
         boolean mountedFiles = PipelineFileSnapshots.selected(config);
+        boolean nativeSnapshot = PipelineNativeSnapshots.selected(config);
         if (config.source.jdbc != null && !VendorJdbcSnapshotSource.supports(type) && !CatalogSnapshotSource.supports(type)
-                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !OpenSearchSnapshotSource.TYPE.equals(type) && !QdrantSnapshotSource.TYPE.equals(type) && !ApacheAgeSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type) && !mountedFiles)
+                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type) && !mountedFiles && !nativeSnapshot)
             throw new IllegalArgumentException("JDBC_OPTIONS_REQUIRE_VENDOR_SNAPSHOT_SOURCE");
         if(config.source.db2!=null&&!Db2SnapshotSource.TYPE.equals(type))
             throw new IllegalArgumentException("DB2_OPTIONS_REQUIRE_DB2_SOURCE");
@@ -60,6 +63,10 @@ final class PipelineSources {
             throw new IllegalArgumentException("EMQX_OPTIONS_REQUIRE_EMQX_SOURCE");
         if (config.source.ibmMq != null && !IbmMqCdcSource.TYPE.equals(type))
             throw new IllegalArgumentException("IBM_MQ_OPTIONS_REQUIRE_IBM_MQ_SOURCE");
+        if (nativeSnapshot) {
+            PipelineNativeSnapshots.validateSource(config);
+            return;
+        }
         if (config.source.connectorKind != null && !mountedFiles)
             throw new IllegalArgumentException("SOURCE_CONNECTOR_KIND_INVALID");
         if (mountedFiles) {
@@ -88,9 +95,6 @@ final class PipelineSources {
             case MongoSnapshotSource.TYPE:MongoSnapshotSource.validate(config);break;
             case RedisKeyValueSource.TYPE:RedisKeyValueSource.validate(config);break;
             case HBaseSnapshotSource.TYPE:HBaseSnapshotSource.validate(config);break;
-            case OpenSearchSnapshotSource.TYPE:OpenSearchSnapshotSource.validate(config);break;
-            case QdrantSnapshotSource.TYPE:QdrantSnapshotSource.validate(config);break;
-            case ApacheAgeSnapshotSource.TYPE:ApacheAgeSnapshotSource.validate(config);break;
             case ParquetSnapshotSource.TYPE:ParquetSnapshotSource.validate(config);break;
             case "KAFKA":KafkaCdcSource.validate(config);break;
             case "REDIS_STREAMS":RedisStreamsCdcSource.validate(config);break;
@@ -107,6 +111,7 @@ final class PipelineSources {
 
     static SourceAdapter open(PipelineConfig config,String generation)throws Exception {
         if (PipelineFileSnapshots.selected(config)) return PipelineFileSnapshots.openSource(config);
+        if (PipelineNativeSnapshots.selected(config)) return PipelineNativeSnapshots.openSource(config);
         switch(config.effectiveSourceType()){
             case IbmMqCdcSource.TYPE:return new IbmMqCdcSource(config,generation);
             case "EMQX":return new EmqxCdcSource(config,generation);
@@ -129,9 +134,6 @@ final class PipelineSources {
             case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(config,generation);
             case RedisKeyValueSource.TYPE:return new RedisKeyValueSource(config);
             case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
-            case OpenSearchSnapshotSource.TYPE:return new OpenSearchSnapshotSource(config);
-            case QdrantSnapshotSource.TYPE:return new QdrantSnapshotSource(config);
-            case ApacheAgeSnapshotSource.TYPE:return new ApacheAgeSnapshotSource(config);
             case ParquetSnapshotSource.TYPE:return new ParquetSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
             case "REDIS_STREAMS":return new RedisStreamsCdcSource(config,generation);
@@ -145,6 +147,10 @@ final class PipelineSources {
             case "ROCKETMQ":return new RocketMqCdcSource(config,generation);
             default:throw new IllegalArgumentException("SOURCE_ADAPTER_UNAVAILABLE");
         }
+    }
+
+    static void checkSnapshotReads(SourceAdapter source, List<TableSchema> tables) throws Exception {
+        for (var table : tables) try (var scan = source.snapshot(table)) { scan.next(1); }
     }
 
     private static PostgresqlCdcSource.Settings postgresSettings(Config.Source source) {
@@ -168,7 +174,7 @@ final class PipelineSources {
                     && product != TargetProduct.OCEANBASE && !product.mysqlVariant() && !product.materialized() && !product.gaussFamily()
                     && product != TargetProduct.KINGBASE && product != TargetProduct.DM && product != TargetProduct.GBASE_8C
                     && product != TargetProduct.ORACLE && product != TargetProduct.SQLSERVER
-                    && product != TargetProduct.IBM_DB2 && product != TargetProduct.MONGODB && product != TargetProduct.REDIS && product != TargetProduct.OPENSEARCH && product != TargetProduct.QDRANT && product != TargetProduct.APACHE_AGE && product != TargetProduct.PARQUET && !target.providedFile() && !product.mppPostgres() && !product.messaging()) {
+                    && product != TargetProduct.IBM_DB2 && product != TargetProduct.MONGODB && product != TargetProduct.REDIS && !target.providedNative() && product != TargetProduct.PARQUET && !target.providedFile() && !product.mppPostgres() && !product.messaging()) {
                 throw new IllegalStateException("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             }
         }

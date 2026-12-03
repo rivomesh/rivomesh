@@ -60,16 +60,17 @@ class WorkspaceSelectLimitTest {
     }
 
     @Test
-    void openSearchAllowsOneBoundedSelectAgainstAConcreteIndexOrAlias() {
-        var defaultLimit = WorkspaceSelectLimit.openSearchSelect("SELECT title FROM docs ORDER BY title;", 20);
+    void nativeSnapshotAllowsOneBoundedSelectAgainstAnAllowedObject() {
+        java.util.function.Predicate<String> index = name -> name.matches("[a-z][a-z0-9_-]{0,62}") && !name.startsWith("rivo-os-");
+        var defaultLimit = WorkspaceSelectLimit.nativeSnapshotSelect("SELECT title FROM docs ORDER BY title;", 20, "OPENSEARCH", index);
         org.junit.jupiter.api.Assertions.assertEquals("SELECT title FROM docs ORDER BY title LIMIT 20", defaultLimit.sql());
-        var oversized = WorkspaceSelectLimit.openSearchSelect("SELECT title FROM `orders-v1` LIMIT 999", 20);
+        var oversized = WorkspaceSelectLimit.nativeSnapshotSelect("SELECT title FROM `orders-v1` LIMIT 999", 20, "OPENSEARCH", index);
         org.junit.jupiter.api.Assertions.assertEquals("SELECT title FROM `orders-v1` LIMIT 20", oversized.sql());
         for (String blocked : java.util.List.of("DELETE FROM docs", "SELECT title FROM docs; SELECT title FROM docs",
                 "SELECT title FROM docs*", "SELECT title FROM `rivo-os-private`", "SELECT title FROM docs, others",
                 "SELECT title FROM docs UNION SELECT title FROM others", "SELECT title FROM docs LIMIT 1 OFFSET 1")) {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                    () -> WorkspaceSelectLimit.openSearchSelect(blocked, 20), blocked);
+                    () -> WorkspaceSelectLimit.nativeSnapshotSelect(blocked, 20, "OPENSEARCH", index), blocked);
         }
     }
 }

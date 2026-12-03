@@ -38,4 +38,15 @@
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-shade-plugin</artifactId><version>3.6.2</version></plugin>
   </plugins></pluginManagement></build>
+  <profiles>
+    <profile>
+      <id>bundled-native-snapshots</id>
+      <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
+      <modules>
+        <module>connectors/opensearch-snapshot-provider</module>
+        <module>connectors/qdrant-snapshot-provider</module>
+        <module>connectors/apache-age-snapshot-provider</module>
+      </modules>
+    </profile>
+  </profiles>
 </project>

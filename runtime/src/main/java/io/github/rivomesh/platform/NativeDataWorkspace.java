@@ -6,10 +6,7 @@ import com.mongodb.MongoTimeoutException;
 import com.mongodb.client.MongoClient;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.HBaseRest;
-import io.github.rivomesh.cdc.OpenSearchHttp;
-import io.github.rivomesh.cdc.QdrantHttp;
 import io.github.rivomesh.cdc.ParquetFiles;
-import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.MongoConnections;
 import org.bson.Document;
 import redis.clients.jedis.exceptions.JedisConnectionException;
@@ -28,13 +25,14 @@ import java.util.concurrent.TimeUnit;
 
 /** Read-only native queries using a saved connection's endpoint and selected credential role. */
 final class NativeDataWorkspace {
-    private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE", "OPENSEARCH", "QDRANT", "PARQUET");
+    private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE", "PARQUET");
     private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
     private static final int QUERY_MILLIS = 5_000;
     private NativeDataWorkspace() {}
 
-    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product); }
+    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product)
+                || NativeSnapshotWorkspace.usesDataWorkspace(product); }
 
     static void validateEndpoint(String product, String endpoint) {
         try {
@@ -46,9 +44,7 @@ final class NativeDataWorkspace {
                 RedisStreamExplorer.address(endpoint);
                 return;
             }
-            if ("OPENSEARCH".equals(product)) OpenSearchHttp.address(endpoint);
-            else if ("QDRANT".equals(product)) QdrantHttp.address(endpoint);
-            else if ("PARQUET".equals(product)) ParquetFiles.dataset(endpoint);
+            if ("PARQUET".equals(product)) ParquetFiles.dataset(endpoint);
             else HBaseRest.endpoint(endpoint);
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
@@ -68,8 +64,6 @@ final class NativeDataWorkspace {
                         client.getDatabase(mongoDatabase(definition)).runCommand(new Document("ping", 1));
                     }
                 }
-                case "OPENSEARCH" -> search(definition).cluster();
-                case "QDRANT" -> vector(definition).version();
                 case "PARQUET" -> {
                     ParquetFiles.directory(definition.endpoint());
                     try (var db = ParquetFiles.engine()) { }
@@ -88,9 +82,9 @@ final class NativeDataWorkspace {
 
     static NativeSqlWorkspace.Tabular execute(ConnectionRegistry.Definition definition, String input, int limit) throws SQLException {
         if (MountedFileWorkspace.supports(definition.product())) return MountedFileWorkspace.execute(definition, input, limit);
+        if (NativeSnapshotWorkspace.usesDataWorkspace(definition.product()))
+            return NativeSnapshotWorkspace.execute(definition, input, limit);
         try {
-            if ("OPENSEARCH".equals(definition.product()) && !input.stripLeading().startsWith("{"))
-                return openSearchSql(definition, input, limit);
             if ("PARQUET".equals(definition.product()) && !input.stripLeading().startsWith("{"))
                 return parquetSql(definition, input, limit);
             JsonNode request = Model.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -100,16 +94,14 @@ final class NativeDataWorkspace {
                 case "REDIS" -> redisQuery(definition, request, limit);
                 case "MONGODB" -> mongoQuery(definition, request, limit);
                 case "HBASE" -> hbaseQuery(definition, request, limit);
-                case "OPENSEARCH" -> openSearchQuery(definition, request, limit);
-                case "QDRANT" -> qdrantQuery(definition, request, limit);
                 case "PARQUET" -> parquetQuery(definition, request, limit);
                 default -> throw invalid();
             };
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw invalid();
         } catch (IllegalArgumentException invalid) {
-            if (("OPENSEARCH".equals(definition.product()) || "PARQUET".equals(definition.product())) && invalid.getMessage() != null
-                    && invalid.getMessage().matches("(?:OPENSEARCH|PARQUET)_WORKSPACE_[A-Z_]+")) throw invalid;
+            if ("PARQUET".equals(definition.product()) && invalid.getMessage() != null
+                    && invalid.getMessage().matches("PARQUET_WORKSPACE_[A-Z_]+")) throw invalid;
             throw invalid();
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -360,103 +352,11 @@ final class NativeDataWorkspace {
         }
     }
 
-    private static QdrantHttp vector(ConnectionRegistry.Definition definition) {
-        return new QdrantHttp(definition.endpoint(), definition.credential());
-    }
-
-    static List<ConnectionExplorer.Item> qdrantCatalog(ConnectionRegistry.Definition definition,
-                                                         ConnectionExplorer.BrowseSelection selection) throws Exception {
-        var server = vector(definition);
-        server.version();
-        var names = selection.catalog() == null ? List.of("collections") : server.collections(false);
-        return names.stream().filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
-                .limit(selection.limit() + 1L).map(name -> new ConnectionExplorer.Item(name,
-                        selection.catalog() == null ? null : "TABLE", null)).toList();
-    }
-
-    private static NativeSqlWorkspace.Tabular qdrantQuery(ConnectionRegistry.Definition definition,
-                                                            JsonNode request, int limit) throws Exception {
-        fields(request, "operation", "collection", "offset");
-        String operation = arg(request, "operation");
-        var server = vector(definition);
-        server.version();
-        if ("collections".equals(operation) && request.size() == 1)
-            return table(List.of("collection"), server.collections(true).stream().limit(limit + 1L).map(List::of).toList(), limit);
-        String collection = arg(request, "collection");
-        if (!"scroll".equals(operation) || !QdrantHttp.business(collection)) throw invalid();
-        JsonNode offset = request.has("offset") ? QdrantHttp.pointId(arg(request, "offset")) : null;
-        var results = server.scroll(collection, Math.min(20, limit), offset);
-        var rows = new ArrayList<List<String>>();
-        var next = results.path("next_page_offset");
-        for (var point : results.path("points"))
-            rows.add(List.of(point.path("id").asText(), bounded(point.path("vector").toString()),
-                    bounded(point.path("payload").toString()), next.asText("")));
-        return new NativeSqlWorkspace.Tabular(List.of("point_id", "vector", "payload", "next_offset"), List.copyOf(rows), null,
-                !next.isMissingNode() && !next.isNull());
-    }
-
-    private static OpenSearchHttp search(ConnectionRegistry.Definition definition) {
-        return new OpenSearchHttp(definition.endpoint(), definition.username(), definition.credential());
-    }
-
-    static List<ConnectionExplorer.Item> openSearchCatalog(ConnectionRegistry.Definition definition,
-                                                           ConnectionExplorer.BrowseSelection selection) throws Exception {
-        var server = search(definition);
-        server.cluster();
-        var names = selection.catalog() == null ? List.of("indices") : server.indices(false);
-        return names.stream().filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
-                .limit(selection.limit() + 1L).map(name -> new ConnectionExplorer.Item(name,
-                        selection.catalog() == null ? null : "TABLE", null)).toList();
-    }
-
-    private static NativeSqlWorkspace.Tabular openSearchQuery(ConnectionRegistry.Definition definition,
-                                                               JsonNode request, int limit) throws Exception {
-        fields(request, "operation", "index");
-        String operation = arg(request, "operation");
-        var server = search(definition);
-        server.cluster();
-        if ("indices".equals(operation) && request.size() == 1) {
-            return table(List.of("index"), server.indices(true).stream().limit(limit + 1L)
-                    .map(List::of).toList(), limit);
-        }
-        if (!"search".equals(operation)) throw invalid();
-        int page = Math.min(20, limit);
-        var rows = new ArrayList<List<String>>();
-        for (var hit : server.search(arg(request, "index"), page + 1))
-            rows.add(List.of(hit.path("_id").asText(), bounded(hit.path("_source").toString())));
-        return table(List.of("_id", "_source"), rows, page);
-    }
-
-    private static NativeSqlWorkspace.Tabular openSearchSql(ConnectionRegistry.Definition definition,
-                                                             String input, int limit) throws Exception {
-        var statement = WorkspaceSelectLimit.openSearchSelect(input, limit);
-        var server = search(definition);
-        server.cluster();
-        var response = server.json("POST", "/_plugins/_sql?format=jdbc", Map.of("query", statement.sql()));
-        var schema = response.path("schema");
-        var records = response.path("datarows");
-        if (!schema.isArray() || schema.isEmpty() || schema.size() > 128 || !records.isArray())
-            throw new TaskService.Conflict("OPENSEARCH_RESPONSE_INVALID");
-        var columns = new ArrayList<String>();
-        for (var field : schema) columns.add(bounded(field.path("alias").asText(field.path("name").asText())));
-        var rows = new ArrayList<List<String>>();
-        for (var record : records) {
-            if (!record.isArray() || record.size() != columns.size())
-                throw new TaskService.Conflict("OPENSEARCH_RESPONSE_INVALID");
-            var row = new ArrayList<String>();
-            for (var value : record) row.add(value.isNull() ? null : bounded(value.isTextual() ? value.asText() : value.toString()));
-            rows.add(java.util.Collections.unmodifiableList(row));
-            if (rows.size() > limit) break;
-        }
-        return table(columns, rows, limit);
-    }
-
     private static String connectionCode(Throwable failure) {
         for (var error = failure; error != null; error = error.getCause()) {
             if (error instanceof TaskService.Conflict conflict) return conflict.getMessage();
             if (error instanceof IllegalStateException && error.getMessage() != null
                     && error.getMessage().matches("PARQUET_[A-Z_]+")) return error.getMessage();
-            if (error instanceof SyncFailure sync && (sync.code.startsWith("OPENSEARCH_") || sync.code.startsWith("QDRANT_"))) return sync.code;
             if (error instanceof MongoSecurityException) return "CONNECTION_AUTHENTICATION_REJECTED";
             if (error instanceof MongoTimeoutException || error instanceof java.util.concurrent.TimeoutException
                     || error instanceof java.net.http.HttpTimeoutException) return "CONNECTION_TIMEOUT";

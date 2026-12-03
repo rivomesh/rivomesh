@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.ConversionPlan;
+import io.github.rivomesh.api.NativeSnapshotProvider;
 
 import java.util.List;
 
@@ -17,12 +18,18 @@ final class TargetConversion {
     static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
                                JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical) {
+        return plan(targetId, product, uniquePolicy, routing, schema, destination, policy, analytical, null);
+    }
+
+    static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
+                               TableRouting routing, TableSchema schema, TableRouting.Destination destination,
+                               JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot) {
         var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
                 Codec.sha256(Codec.encode(schema)));
-        String productId = analytical != null ? analytical.profile().product()
+        String productId = snapshot != null ? snapshot.profile().product() : analytical != null ? analytical.profile().product()
                 : policy == null ? product.name() : policy.entry().profile().product();
         var target = new ConversionPlan.Destination(targetId, productId, destination.namespace(), destination.table());
-        var columns = schema.columns.stream().map(column -> column(product, column, policy, analytical)).toList();
+        var columns = schema.columns.stream().map(column -> column(product, column, policy, analytical, snapshot)).toList();
         return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
                 uniquePolicy.name(), partition(routing, schema), columns);
     }
@@ -39,16 +46,17 @@ final class TargetConversion {
     }
 
     static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy) {
-        return column(product, column, policy, null);
+        return column(product, column, policy, null, null);
     }
 
     private static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy,
-                                                AnalyticalTargets.Entry analytical) {
+                                                AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot) {
         String name = column.name;
         try {
             if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
             if (product == TargetProduct.STARROCKS) name = StarRocksSnapshotSink.businessIdentifier(name);
-            String type = analytical == null ? type(product, column) : analytical.provider().columnType(column);
+            String type = snapshot != null ? snapshot.columnType(column)
+                    : analytical == null ? type(product, column) : analytical.provider().columnType(column);
             if (policy != null) type = policy.type(column, type);
             return new ConversionPlan.Column(column.name, name, type, column.nullable, null);
         } catch (IllegalArgumentException blocked) {
@@ -59,14 +67,12 @@ final class TargetConversion {
     private static String type(TargetProduct product, TableSchema.Column column) {
         if (product.messaging()) return "CELL";
         if (StatefulTargets.supports(product.name())) return StatefulTargets.columnType(product.name(), column);
+        if (NativeSnapshots.legacy(product.name())) return NativeSnapshots.require(product.name()).columnType(column);
         return switch (product) {
             case CLICKHOUSE, DORIS -> AnalyticalTargets.require(product.name()).provider().columnType(column);
             case STARROCKS -> StarRocksSnapshotSink.type(column);
-            case OPENSEARCH -> column.name.equals("doc_id") ? "OpenSearch _id" : "JSON _source";
             case PARQUET -> "Parquet UTF8";
             case PROVIDED_FILE -> "FILE_VALUE";
-            case APACHE_AGE -> column.name.equals("properties") ? "agtype properties" : "AGE graph entity";
-            case QDRANT -> column.name.equals("vector") ? "Float32[]" : column.name.equals("point_id") ? "Qdrant Point ID" : "JSON payload";
             case HIVE -> HiveRows.type(column);
             case GBASE_8A -> Gbase8aMaterializer.type(column);
             default -> JdbcSink.columnType(product, column);

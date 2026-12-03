@@ -4,6 +4,7 @@ import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 import io.github.rivomesh.cdc.AnalyticalStructure;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.Gbase8sProfile;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.RedisKeyValueSource;
 import io.github.rivomesh.cdc.SqlServerSinkProfile;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -50,7 +51,11 @@ public final class DatabaseStructure {
         boolean mongo() { return product == TargetProduct.MONGODB; }
         boolean redisSource() { return product == TargetProduct.REDIS && target == null; }
         boolean hbaseSource() { return product == TargetProduct.HBASE && target == null; }
-        boolean available() { return product == TargetProduct.PROVIDED_FILE && target == null || mongo() || redisSource() || hbaseSource() || (product == TargetProduct.OPENSEARCH || product == TargetProduct.QDRANT || product == TargetProduct.APACHE_AGE || product == TargetProduct.PARQUET) && target == null || product.jdbcSink() || product.materialized(); }
+        boolean available() {
+            return target == null && (product == TargetProduct.PROVIDED_FILE || product == TargetProduct.PARQUET
+                    || NativeSnapshots.find(productId) != null) || mongo() || redisSource() || hbaseSource()
+                    || product.jdbcSink() || product.materialized();
+        }
 
         Map<String,Object> summary() {
             Map<String,Object> values = new LinkedHashMap<>();
@@ -103,19 +108,10 @@ public final class DatabaseStructure {
                 return projectedStructure(selection, result, sourceAdapter.discover(), "PARQUET FILE", selection.namespace());
             }
         }
-        if (endpoint.product() == TargetProduct.APACHE_AGE && endpoint.target() == null) {
-            try (var sourceAdapter = new ApacheAgeSnapshotSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "AGE GRAPH", selection.namespace());
-            }
-        }
-        if (endpoint.product() == TargetProduct.QDRANT && endpoint.target() == null) {
-            try (var sourceAdapter = new QdrantSnapshotSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "QDRANT COLLECTION", selection.namespace());
-            }
-        }
-        if (endpoint.product() == TargetProduct.OPENSEARCH && endpoint.target() == null) {
-            try (var sourceAdapter = new OpenSearchSnapshotSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "OPENSEARCH INDEX", selection.namespace());
+        if (endpoint.target() == null && PipelineNativeSnapshots.selected(config)) {
+            var profile = NativeSnapshots.require(config.effectiveSourceType()).profile();
+            try (var sourceAdapter = PipelineNativeSnapshots.openSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), profile.objectKind(), selection.namespace());
             }
         }
         if (endpoint.hbaseSource()) {
@@ -256,6 +252,11 @@ public final class DatabaseStructure {
                     .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
             return new Endpoint(TargetProduct.PROVIDED_FILE, config.databases, null, selected, config.effectiveSourceType());
         }
+        if (PipelineNativeSnapshots.selected(config) && !NativeSnapshots.legacy(config.effectiveSourceType())) {
+            var selected = config.sourceTables.entrySet().stream()
+                    .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
+            return new Endpoint(TargetProduct.PROVIDED_NATIVE, config.databases, null, selected, config.effectiveSourceType());
+        }
         TargetProduct product = TargetProduct.valueOf(config.effectiveSourceType());
         List<String> selected = switch (product) {
             case ORACLE -> config.source.oracle.tables;
@@ -272,7 +273,7 @@ public final class DatabaseStructure {
 
     private static Endpoint target(PipelineConfig.Target target) {
         return new Endpoint(target.product, target.routing().namespaces().stream().sorted().toList(), target,
-                List.of(), target.providedFile() ? target.productId() : target.product.name());
+                List.of(), target.providedFile() || target.providedNative() ? target.productId() : target.product.name());
     }
 
     private static PipelineConfig.Target analyticalEndpoint(PipelineConfig config, Endpoint endpoint) {

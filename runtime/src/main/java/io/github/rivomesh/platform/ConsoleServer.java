@@ -1305,7 +1305,8 @@ public final class ConsoleServer implements AutoCloseable {
                     ||(exchange.getRequestURI().getPath().startsWith("/api/accounts")
                     || exchange.getRequestURI().getPath().equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP)_[A-Z_]+"));
             error(exchange,400,known||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
-                    || MountedFileWorkspace.errorCode(message) ? message : "REQUEST_INVALID");
+                    || MountedFileWorkspace.errorCode(message) || NativeSnapshotWorkspace.publicCode(message)
+                    || "DATA_WORKSPACE_REQUEST_INVALID".equals(message) ? message : "REQUEST_INVALID");
         }
         catch(com.fasterxml.jackson.core.JsonProcessingException e){error(exchange,400,"CONFIG_INVALID");}
         catch(Exception e){error(exchange,500,TaskService.safeCode(e));}

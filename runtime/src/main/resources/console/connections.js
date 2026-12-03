@@ -414,6 +414,7 @@ function messageConnector(product){return catalog?.find(row=>row.id===product)?.
 function jdbcConnector(product){return catalog?.find(row=>row.id===product)?.jdbcConnector;}
 function analyticalConnector(product){return catalog?.find(row=>row.id===product)?.analyticalConnector;}
 function fileConnector(product){return catalog?.find(row=>row.id===product)?.fileConnector;}
+function providerProblem(product){return catalog?.find(row=>row.id===product)?.providerProblem;}
 function providedFileProducts(){return (catalog||[]).filter(row=>row.fileConnector?.external&&row.fileConnector.available);}
 function providedTargetProducts(){
  return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector,row.analyticalConnector,row.fileConnector].some(profile=>profile?.external&&profile.available));
@@ -954,6 +955,7 @@ function render(){
   const logo=brandMark(entry.product);if(logo)card.append(logo);
   const product=catalog?.find(row=>row.id===entry.product);
   const identityOnly=['LOCAL_IDENTITY','NATIVE_ENGINE_IDENTITY'].includes(product?.connectionProbe);
+  if(product?.providerProblem)card.append(text('p',t(product.providerProblem),'subtle'));
   const roles=Array.isArray(entry.roles)?entry.roles:entry.roles?Object.keys(entry.roles):availableRoles(entry.product);
   const edit=text('button',t('connectionEdit'),'quiet');edit.type='button';edit.onclick=()=>openEditor(entry);
   edit.dataset.connectionAction='edit';
@@ -1207,7 +1209,7 @@ function openEditor(entry=null,fromWizard=null,sourceRepair=null){
  selected=entry;
  wizardEditor=fromWizard;
  sourceRepairEditor=sourceRepair;
- const products=new Set(catalog.map(row=>row.id));
+ const products=new Set(catalog.filter(row=>!row.providerProblem).map(row=>row.id));
  const slotProduct=sourceRepair?'GAUSSDB':fromWizard?.slot.product;
  const editorProduct=slotProduct==='RABBITMQ_QUEUE'&&products.has('RABBITMQ')?'RABBITMQ':slotProduct;
  if(products.has('RABBITMQ'))products.delete('RABBITMQ_QUEUE');
@@ -1506,7 +1508,7 @@ function extendValues(input,value,separator,distinct=value=>value){
  const values=splitValues(input,separator);
  return values.some(prior=>distinct(prior)===distinct(value))?input.value:[...values,value].join(separator===','?', ':'\n');
 }
-const relationalSourceCatalogs=new Set(['LOCAL_JDBC','LOCAL_GAUSSDB','LOCAL_DORIS','LOCAL_CLICKHOUSE','LOCAL_GBASE8C','LOCAL_GBASE8S','LOCAL_GBASE8A','LOCAL_HIVE','LOCAL_STARROCKS','LOCAL_MONGODB','LOCAL_HBASE','LOCAL_OPENSEARCH','LOCAL_QDRANT','LOCAL_APACHE_AGE','LOCAL_PARQUET','LOCAL_MOUNTED_FILES']);
+const relationalSourceCatalogs=new Set(['LOCAL_JDBC','LOCAL_GAUSSDB','LOCAL_DORIS','LOCAL_CLICKHOUSE','LOCAL_GBASE8C','LOCAL_GBASE8S','LOCAL_GBASE8A','LOCAL_HIVE','LOCAL_STARROCKS','LOCAL_MONGODB','LOCAL_HBASE','LOCAL_OPENSEARCH','LOCAL_QDRANT','LOCAL_APACHE_AGE','LOCAL_PARQUET','LOCAL_MOUNTED_FILES','LOCAL_NATIVE_SNAPSHOT']);
 const catalogSnapshotProducts=new Set(['POLARDB','MARIADB','PERCONA_SERVER','TIDB','OCEANBASE','DORIS','CLICKHOUSE','GBASE_8A','HIVE','STARROCKS','MONGODB','HBASE','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET']);
 const isCatalogSnapshot=product=>catalogSnapshotProducts.has(product)||Boolean(fileConnector(product)?.available);
 const usesCatalogScope=product=>product==='MYSQL'||isCatalogSnapshot(product);
@@ -2107,7 +2109,7 @@ function clear(){
  $('connection-list').replaceChildren();$('connection-message').textContent='';
 }
 window.RivomeshConnections={render,setVisible,clear,brandMark,decorateProduct,replacementFor,productLabel,productIcon,rabbitProtocol,rabbitProtocolLabel,openSourceRepair,
- messageConnector,jdbcConnector,analyticalConnector,fileConnector,providedFileProducts,providedTargetProducts,
+ messageConnector,jdbcConnector,analyticalConnector,fileConnector,providerProblem,providedFileProducts,providedTargetProducts,
  beginWizard,endWizard,syncWizard,syncWizardRouteChooser,wizardSourceVersion,checkWizardSource,wizardGaussSource,loadWizardGaussSource,
  wizardGaussProvision,provisionGaussSlot,expandGaussScope,changeWizardScope,renderSourceScope,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
 render();

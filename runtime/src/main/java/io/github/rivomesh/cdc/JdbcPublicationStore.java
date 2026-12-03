@@ -193,6 +193,7 @@ public final class JdbcPublicationStore implements PublicationStore {
             return receipt;
         }
     }
+    @Override public RuntimeException fenced(){return new JdbcJournal.Fenced();}
     @Override public SinkAdapter.Checkpoint activate(long epoch)throws Exception{
         try(Connection c=journal.connect()){c.setAutoCommit(false);Map<String,Object> job=fence(c,epoch);
             boolean exists;try(PreparedStatement p=c.prepareStatement("SELECT generation FROM "+t("publication")+" WHERE pipeline_id=? AND subscription_id=?")){p.setString(1,pipeline);p.setString(2,subscription);try(ResultSet rs=p.executeQuery()){exists=rs.next();if(exists&&!job.get("generation").equals(rs.getString(1)))throw new IllegalStateException("PUBLICATION_GENERATION_MISMATCH");}}

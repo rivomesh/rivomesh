@@ -8,7 +8,8 @@ import io.github.rivomesh.cdc.KafkaTopicMetadata;
 import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.OceanBaseProfile;
 import io.github.rivomesh.cdc.HBaseRest;
-import io.github.rivomesh.cdc.ApacheAgeJdbc;
+import io.github.rivomesh.cdc.NativeSnapshots;
+import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.Connection;
@@ -132,7 +133,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static boolean supports(String product) {
-        return MountedFileWorkspace.supports(product) || io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
+        return MountedFileWorkspace.supports(product) || io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || NativeSnapshotWorkspace.available(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
                 || "DORIS".equals(product) || "STARROCKS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
     }
 
@@ -152,9 +153,10 @@ final class ConnectionExplorer implements AutoCloseable {
         if ("STARROCKS".equals(product)) return "LOCAL_STARROCKS";
         if ("MONGODB".equals(product)) return "LOCAL_MONGODB";
         if ("HBASE".equals(product)) return "LOCAL_HBASE";
-        if ("OPENSEARCH".equals(product)) return "LOCAL_OPENSEARCH";
-        if ("QDRANT".equals(product)) return "LOCAL_QDRANT";
-        if ("APACHE_AGE".equals(product)) return "LOCAL_APACHE_AGE";
+        if (NativeSnapshots.supports(product)) {
+            if (!NativeSnapshotWorkspace.available(product)) return "UNAVAILABLE";
+            return NativeSnapshots.legacy(product) ? "LOCAL_" + product : "LOCAL_NATIVE_SNAPSHOT";
+        }
         if ("PARQUET".equals(product)) return "LOCAL_PARQUET";
         if (MountedFileWorkspace.supports(product)) return "LOCAL_MOUNTED_FILES";
         if ("HIVE".equals(product)) return "LOCAL_HIVE";
@@ -226,34 +228,24 @@ final class ConnectionExplorer implements AutoCloseable {
             Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
             return execute(() -> page(definition, executor, kind, NativeDataWorkspace.parquetCatalog(definition, selection), limit));
         }
-        if ("APACHE_AGE".equals(definition.product())) {
+        if (NativeSnapshots.supports(definition.product())) {
             var selection = new BrowseSelection(catalog, schema, table, after, limit);
             selection.validate();
-            if (schema != null || table != null || catalog != null && !ApacheAgeJdbc.graphName(catalog)) throw invalid();
+            var provider = NativeSnapshots.require(definition.product());
+            if (schema != null || table != null) throw invalid();
             Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            var scope = new NativeSnapshotProvider.CatalogSelection(catalog, schema, table, after, limit);
             return execute(() -> {
-                try (var db = ApacheAgeJdbc.open(definition.endpoint(), definition.username(), definition.credential())) {
-                    var names = catalog == null ? ApacheAgeJdbc.graphs(db).stream().map(ApacheAgeJdbc.Graph::name).toList()
-                            : ApacheAgeJdbc.graphId(db, catalog) == null ? List.<String>of() : List.of("graph_entities");
-                    var items = names.stream().filter(name -> after == null || name.compareTo(after) > 0).limit(limit + 1L)
-                            .map(name -> new Item(name, kind == Kind.TABLE ? "TABLE" : null, null)).toList();
+                try {
+                    var items = provider.catalog(NativeSnapshotWorkspace.login(definition), scope).stream()
+                            .map(item -> new Item(item.name(), item.kind(), item.ordinal())).toList();
                     return page(definition, executor, kind, items, limit);
+                } catch (IllegalArgumentException invalid) {
+                    throw invalid();
+                } catch (Exception failure) {
+                    throw new TaskService.Conflict(NativeSnapshotWorkspace.error(failure, "CONNECTION_EXPLORER_QUERY_FAILED"));
                 }
             });
-        }
-        if ("QDRANT".equals(definition.product())) {
-            var selection = new BrowseSelection(catalog, schema, table, after, limit);
-            selection.validate();
-            if (schema != null || table != null || catalog != null && !"collections".equals(catalog)) throw invalid();
-            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
-            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.qdrantCatalog(definition, selection), limit));
-        }
-        if ("OPENSEARCH".equals(definition.product())) {
-            var selection = new BrowseSelection(catalog, schema, table, after, limit);
-            selection.validate();
-            if (schema != null || table != null || catalog != null && !"indices".equals(catalog)) throw invalid();
-            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
-            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.openSearchCatalog(definition, selection), limit));
         }
         if ("HBASE".equals(definition.product())) {
             var selection = new BrowseSelection(catalog, schema, table, after, limit);
@@ -557,7 +549,8 @@ final class ConnectionExplorer implements AutoCloseable {
             } catch (ExecutionException failure) {
                 if (failure.getCause() instanceof TaskService.Conflict conflict) throw conflict;
                 if (failure.getCause() instanceof IllegalArgumentException invalid
-                        && "CONNECTION_EXPLORER_TABLE_NOT_VISIBLE".equals(invalid.getMessage())) throw invalid;
+                        && ("CONNECTION_EXPLORER_TABLE_NOT_VISIBLE".equals(invalid.getMessage())
+                                || "CONNECTION_EXPLORER_SELECTION_INVALID".equals(invalid.getMessage()))) throw invalid;
                 throw new TaskService.Conflict("CONNECTION_EXPLORER_QUERY_FAILED");
             }
         } catch (RejectedExecutionException busy) {

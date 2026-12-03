@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 
@@ -30,6 +31,16 @@ final class ConnectorHttp {
         this.credentialHeader = credentialHeader;
         this.credential = credential;
         this.product = product;
+    }
+
+    static URI origin(String endpoint, String invalidCode) {
+        try {
+            var uri = URI.create(endpoint);
+            if (Set.of("https", "http").contains(uri.getScheme()) && uri.getHost() != null && uri.getPort() != 0
+                    && uri.getPort() <= 65535 && uri.getUserInfo() == null && uri.getQuery() == null && uri.getFragment() == null
+                    && Set.of("", "/").contains(uri.getRawPath())) return URI.create(uri.getScheme() + "://" + uri.getRawAuthority());
+        } catch (RuntimeException invalid) { /* Report only the safe code. */ }
+        throw new IllegalArgumentException(invalidCode);
     }
 
     Result send(String method, String path, String text, String contentType, int... accepted) throws Exception {

@@ -331,6 +331,24 @@ public final class AdapterCatalog {
                 }
             }
         }
+        for (var connector : io.github.rivomesh.cdc.NativeSnapshots.entries()) {
+            String product = connector.profile().product();
+            if (rows.stream().anyMatch(row -> product.equals(row.get("id")))) continue;
+            for (var role : List.of(Role.SOURCE, Role.SINK))
+                add(rows, product, role, Status.AVAILABLE, "Native snapshot profile " + connector.profile().id() + ".",
+                        "原生全量档案 " + connector.profile().id() + "。");
+        }
+        for (var row : rows) {
+            String product = row.get("id");
+            String problem = NativeSnapshotWorkspace.providerProblem(product);
+            if (problem == null) continue;
+            row.put("status", Status.PLANNED.name());
+            row.put("providerProblem", problem);
+            row.put("note", "Install a compatible native snapshot provider on the controller and execution node.");
+            row.put("noteZh", "请在控制器和执行节点安装兼容的原生全量连接器。");
+            for (String field : List.of("connectionSetup", "sqlWorkspace", "taskJournal", "journalConnection"))
+                row.remove(field);
+        }
         return rows;
     }
 

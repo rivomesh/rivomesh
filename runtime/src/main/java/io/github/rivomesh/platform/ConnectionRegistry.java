@@ -20,6 +20,7 @@ import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.JdbcTargets;
 import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.api.AnalyticalTargetProvider;
 
@@ -88,17 +89,17 @@ final class ConnectionRegistry implements AutoCloseable {
             Map.entry("SAP_HANA", "jdbc:sap://"), Map.entry("STARROCKS", "jdbc:mysql://"),
             Map.entry("GREENPLUM", "jdbc:postgresql://"), Map.entry("CLOUDBERRY", "jdbc:postgresql://"),
             Map.entry("REDIS", "rediss?://"), Map.entry("MONGODB", "mongodb(?:\\+srv)?://"),
-            Map.entry("HBASE", "https?://"), Map.entry("OPENSEARCH", "https?://"), Map.entry("QDRANT", "https?://"), Map.entry("APACHE_AGE", "jdbc:postgresql://"), Map.entry("PARQUET", "parquet://local/"));
+            Map.entry("HBASE", "https?://"), Map.entry("PARQUET", "parquet://local/"));
     private static final Pattern REPORTED_VERSION = Pattern.compile("(?im)(?:^|\\bVersion +)([0-9]{1,3}(?:[.][0-9]{1,8}){1,4})(?![.0-9])");
     private static final Set<String> JDBC_PROBES = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "ORACLE", "SQLSERVER",
-            "OPENGAUSS", "GAUSSDB", "KINGBASE", "DM", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE", "OSCAR", "IBM_DB2", "DORIS", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "APACHE_AGE");
+            "OPENGAUSS", "GAUSSDB", "KINGBASE", "DM", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE", "OSCAR", "IBM_DB2", "DORIS", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY");
     private static final Map<String, List<Map<String, String>>> PRODUCT_ROLES = new LinkedHashMap<>();
 
     static {
         for (var row : AdapterCatalog.entries()) {
             String product = row.get("id");
-            if (!ENDPOINTS.containsKey(product)
-                    || "PLANNED".equals(row.get("status"))) continue;
+            if (!NativeSnapshots.supports(product)
+                    && (!ENDPOINTS.containsKey(product) || "PLANNED".equals(row.get("status")))) continue;
             var role = new LinkedHashMap<>(row);
             role.remove("id");
             var profile = Map.copyOf(role);
@@ -110,9 +111,15 @@ final class ConnectionRegistry implements AutoCloseable {
         }
         for (String product : List.of("IBM_DB2", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE"))
             PRODUCT_ROLES.get(product).addFirst(Map.of("role", "SQL", "status", "AVAILABLE"));
-        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET"))
+        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "PARQUET"))
             PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
                     .addFirst(Map.of("role", "SQL", "status", "SAP_HANA".equals(product) || "OSCAR".equals(product) ? "AVAILABLE" : "VERIFIED"));
+        for (var product : PRODUCT_ROLES.entrySet()) {
+            if (!NativeSnapshots.supports(product.getKey())) continue;
+            String status = product.getValue().stream().anyMatch(role -> "VERIFIED".equals(role.get("status"))) ? "VERIFIED"
+                    : NativeSnapshotWorkspace.available(product.getKey()) ? "AVAILABLE" : "PLANNED";
+            product.getValue().addFirst(Map.of("role", "SQL", "status", status));
+        }
         for (var connector : MessageConnectors.entries()) {
             String id = connector.profile().product();
             if (MessageConnectors.externalProduct(id))
@@ -630,13 +637,22 @@ final class ConnectionRegistry implements AutoCloseable {
         boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
         boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(defined.product);
         boolean analyticalDestination = role == Role.SINK && AnalyticalTargets.external(defined.product);
-        if (!kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
+        boolean nativeSnapshot = NativeSnapshots.supports(defined.product);
+        if (!nativeSnapshot && !kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
                 && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !jdbcDestination && !analyticalDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         Definition login = role == null ? defined : defined.forRole(role);
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
+            if (nativeSnapshot) {
+                try {
+                    var provider = NativeSnapshots.require(login.product);
+                    return new ProbeResult("CONNECTION_REACHABLE", provider.probe(NativeSnapshotWorkspace.login(login)));
+                } catch (Exception failure) {
+                    return new ProbeResult(NativeSnapshotWorkspace.error(failure, "CONNECTION_PROBE_FAILED"));
+                }
+            }
             if (MountedFileWorkspace.supports(login.product)) {
                 try {
                     return new ProbeResult("CONNECTION_REACHABLE", MountedFileWorkspace.probe(login, role));
@@ -1102,7 +1118,6 @@ final class ConnectionRegistry implements AutoCloseable {
                 }
                 case OCEANBASE -> io.github.rivomesh.cdc.OceanBaseProfile.observe(database).get("version");
                 case POLARDB, MARIADB, PERCONA_SERVER, TIDB, DORIS -> io.github.rivomesh.cdc.MysqlVariantProfile.verify(database, product);
-                case APACHE_AGE -> io.github.rivomesh.cdc.ApacheAgeJdbc.prepare(database);
                 case SAP_HANA, GREENPLUM, CLOUDBERRY, STARROCKS -> io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(database, product);
                 default -> serverVersion(database);
             };
@@ -1578,6 +1593,8 @@ final class ConnectionRegistry implements AutoCloseable {
             if (analytical != null && analytical.external()) view.put("analyticalConnector", AnalyticalTargets.describe(analytical));
             var file = SnapshotFiles.find(id);
             if (file != null) view.put("fileConnector", SnapshotFiles.describe(file));
+            String problem = NativeSnapshotWorkspace.providerProblem(id);
+            if (problem != null) view.put("providerProblem", problem);
             return view;
         }).toList();
     }
@@ -1591,6 +1608,9 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static String probeCapability(String product) {
+        if (NativeSnapshots.supports(product))
+            return !NativeSnapshotWorkspace.available(product) ? "UNAVAILABLE"
+                    : NativeSnapshotWorkspace.usesDataWorkspace(product) ? "LOCAL_DATA" : "LOCAL_JDBC";
         if (AnalyticalTargets.external(product))
             return AnalyticalTargets.find(product).problem() == null ? "LOCAL_ANALYTICAL_PROVIDER" : "UNAVAILABLE";
         if (JdbcTargets.external(product))
@@ -1909,6 +1929,17 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if (NativeSnapshots.supports(product)) {
+            var provider = NativeSnapshots.require(product);
+            try {
+                if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                    throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+                provider.validateEndpoint(endpoint);
+                return;
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            }
+        }
         if (SnapshotFiles.find(product) != null) {
             if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");

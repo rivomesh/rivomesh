@@ -93,10 +93,6 @@ final class PipelineFileSnapshots {
         return sink;
     }
 
-    static void checkSource(SourceAdapter source, List<TableSchema> tables) throws Exception {
-        for (var table : tables) try (var scan = source.snapshot(table)) { scan.next(1); }
-    }
-
     static String checkTarget(PipelineConfig.Target target, List<TableSchema> tables) throws Exception {
         var provider = SnapshotFiles.require(target.productId()).provider();
         var settings = target.fileSettings(null);

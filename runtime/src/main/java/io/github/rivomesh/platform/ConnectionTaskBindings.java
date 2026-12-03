@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.rivomesh.Config;
 import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -194,8 +195,8 @@ final class ConnectionTaskBindings {
         } else if ("IBM_DB2".equals(product)) {
             same(savedSource.path("db2"), resolvedSource.path("db2"), "url");
         } else if (SnapshotFileProvider.KIND.equals(savedSource.path("connectorKind").asText())
-                || Set.of("KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
-                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET").contains(product)) {
+                || NativeSnapshots.supports(product) || Set.of("KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
+                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "PARQUET").contains(product)) {
             same(savedSource.path("jdbc"), resolvedSource.path("jdbc"), "url");
         } else {
             String profile = product.toLowerCase(java.util.Locale.ROOT);
@@ -280,6 +281,9 @@ final class ConnectionTaskBindings {
             SnapshotFiles.require(sourceType);
             source.put("connectorKind", SnapshotFileProvider.KIND);
             urlSource(source, "jdbc", definition);
+        } else if (NativeSnapshots.supports(sourceType)) {
+            NativeSnapshots.require(sourceType);
+            urlSource(source, "jdbc", definition);
         } else if ("ORACLE".equals(sourceType)) {
             bindOracle(source, definition, bindings.get("oracleRoot"), registry, provenance, existing, allowArchived);
         } else {
@@ -288,7 +292,7 @@ final class ConnectionTaskBindings {
                 case "POSTGRESQL", "OPENGAUSS", "GAUSSDB" -> urlSource(source, "postgresql", definition);
                 case "IBM_DB2" -> urlSource(source, "db2", definition);
                 case "KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
-                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET" -> urlSource(source, "jdbc", definition);
+                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "PARQUET" -> urlSource(source, "jdbc", definition);
                 case "SQLSERVER" -> urlSource(source, "sqlserver", definition);
                 case "REDIS_STREAMS" -> urlSource(source, "redisStreams", definition);
                 case "EMQX" -> urlSource(source, "emqx", definition);
@@ -636,6 +640,7 @@ final class ConnectionTaskBindings {
         requireReference(node, role);
         var connection = registry.binding(node.get("id").textValue(), node.get("revision").textValue()).forRole(role);
         if (!allowArchived && connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        if (NativeSnapshots.supports(connection.product())) NativeSnapshots.require(connection.product());
         if (!ConnectionRegistry.bindingAvailable(connection.product(), role))
             throw new TaskService.Conflict("CONNECTION_ROLE_UNAVAILABLE");
         return connection;

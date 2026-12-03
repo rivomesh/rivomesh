@@ -98,8 +98,8 @@ final class WorkspaceSelectLimit {
 
     record ScopedSelect(Prepared statement, String object) { }
 
-    static Prepared openSearchSelect(String sql, int limit) {
-        return scopedSelect(sql, limit, "OPENSEARCH", io.github.rivomesh.cdc.OpenSearchHttp::index).statement();
+    static Prepared nativeSnapshotSelect(String sql, int limit, String errorPrefix, java.util.function.Predicate<String> allowed) {
+        return scopedSelect(sql, limit, errorPrefix, allowed).statement();
     }
 
     static ScopedSelect parquetSelect(String sql, int limit) {

@@ -8,6 +8,7 @@ import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.ClickHouseHttpClient;
 import io.github.rivomesh.cdc.HiveSqlClient;
 import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.cdc.NativeSnapshots;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -33,7 +34,7 @@ import java.util.regex.Pattern;
 /** Native SQL under an explicitly chosen saved database role. Each execution owns its session. */
 final class NativeSqlWorkspace {
     private static final Set<String> PRODUCTS = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "SQLSERVER", "ORACLE", "OPENGAUSS",
-            "GAUSSDB", "KINGBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "OCEANBASE", "DM", "DORIS", "CLICKHOUSE", "HIVE", "IBM_DB2", "OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET");
+            "GAUSSDB", "KINGBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "OCEANBASE", "DM", "DORIS", "CLICKHOUSE", "HIVE", "IBM_DB2", "OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "PARQUET");
     private static final Set<String> PG_DATABASE = Set.of("POSTGRESQL", "OPENGAUSS", "GAUSSDB", "KINGBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY");
     private static final Set<String> MYSQL_DATABASE = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "OCEANBASE", "DORIS", "GBASE_8A", "STARROCKS");
     private static final Set<String> GAUSS_SYSTEM_SCHEMAS = Set.of("blockchain", "cstore", "db4ai", "dbe_application_info",
@@ -71,7 +72,9 @@ final class NativeSqlWorkspace {
         }
     }
 
-    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product); }
+    static boolean supports(String product) {
+        return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product) || NativeSnapshotWorkspace.available(product);
+    }
 
     static boolean listsDatabases(String product) {
         return NativeDataWorkspace.supports(product) || "SAP_HANA".equals(product) || pathDatabase(product) || "OSCAR".equals(product) || "SQLSERVER".equals(product) || "CLICKHOUSE".equals(product);
@@ -229,6 +232,7 @@ final class NativeSqlWorkspace {
             throws SQLException, IOException {
         if (sql == null || sql.isBlank() || sql.length() > MAX_SQL_LENGTH || sql.indexOf(0) >= 0
                 || rowLimit < 1 || rowLimit > 200) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
+        if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product());
         var scoped = database(definition, selectedDatabase);
         acquire();
         long began = System.nanoTime();
@@ -527,7 +531,7 @@ final class NativeSqlWorkspace {
                 Map.copyOf(settings));
         try {
             var product = TargetProduct.valueOf(definition.product());
-            if (product == TargetProduct.APACHE_AGE) io.github.rivomesh.cdc.ApacheAgeJdbc.prepare(connection);
+            if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product()).prepareJdbc(connection);
             if (io.github.rivomesh.cdc.AnalyticalJdbcProfile.supports(product))
                 io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, product);
             if (product.mysqlVariant()) io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);

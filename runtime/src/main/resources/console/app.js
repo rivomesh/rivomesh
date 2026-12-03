@@ -3206,7 +3206,7 @@ Object.assign(messages.zh,{
  JDBC_TARGET_OPTION_INVALID:'请检查目标连接器的专有配置字段。',
  MESSAGE_CONNECTOR_NOT_INSTALLED:'任务需要的消息目标连接器未安装。请将对应 JAR 加入控制端和执行节点的 classpath，然后重启。',
  MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE:'消息目标连接器缺少兼容的依赖。请核对其 SDK 版本与执行节点的 classpath。',
- CONNECTOR_SPI_VERSION_UNSUPPORTED:'消息目标连接器与当前核心版本不兼容。请安装兼容的连接器版本。',
+ CONNECTOR_SPI_VERSION_UNSUPPORTED:'连接器与当前核心版本不兼容。请安装兼容的连接器版本。',
  REDIS_SOURCE_KEY_LIMIT:'选中的 Redis 逻辑库超过 10,000 个键。请选择较小的源库。',
  REDIS_SOURCE_SCAN_LIMIT:'Redis 键空间扫描超出安全上限。请选择键空间较小的逻辑库。',
  REDIS_SOURCE_ROW_LIMIT:'存在超过 512 字节的键名或超过 256 KiB 的值。请选用大小符合要求的源库。',
@@ -3238,7 +3238,7 @@ Object.assign(messages.en,{
  JDBC_TARGET_OPTION_INVALID:'Check the product-specific destination options.',
  MESSAGE_CONNECTOR_NOT_INSTALLED:'This task requires a message connector that is missing. Add its JAR to the controller and executor classpaths, then restart.',
  MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE:'The message connector needs a compatible dependency. Verify its SDK version and the executor classpath.',
- CONNECTOR_SPI_VERSION_UNSUPPORTED:'The message connector requires a different core SPI version. Install a compatible connector version.',
+ CONNECTOR_SPI_VERSION_UNSUPPORTED:'The connector requires a different core SPI version. Install a compatible connector version.',
  REDIS_SOURCE_KEY_LIMIT:'The Redis logical database contains more than 10,000 keys. Choose a smaller source database.',
  REDIS_SOURCE_SCAN_LIMIT:'The Redis key scan exceeded its iteration limit. Choose a logical database with a smaller keyspace.',
  REDIS_SOURCE_ROW_LIMIT:'A Redis key exceeds 512 bytes or a value exceeds 256 KiB. Choose a source database within these limits.',
@@ -3723,9 +3723,9 @@ function renderDetail(task){
   PAUSE:finished||maintenance||task.desired==='PAUSED'||journalState==='PAUSED',
   RESUME:task.statusAvailable===false||!requiresResume};
  if(archived&&task.archivedAt)body.append(text('p',t('archivedAt')+' · '+new Date(task.archivedAt).toLocaleString()+'  '+t('archivedBy')+' · '+task.archivedBy,'subtle'));
- renderTaskArchival(actions,task,pending);
+ if(!task.configurationReadOnly)renderTaskArchival(actions,task,pending);
  const metricsHistory=taskMetricsButton(task);if(metricsHistory)actions.append(metricsHistory);
- if(task.formatVersion===1&&task.revision&&can('TASK_CONFIG')&&(!globalTasks()||session?.ratisTaskCommands)){
+ if(!task.configurationReadOnly&&task.formatVersion===1&&task.revision&&can('TASK_CONFIG')&&(!globalTasks()||session?.ratisTaskCommands)){
   const structure=text('button',t('structureBrowser'),'quiet');
   structure.dataset.databaseStructure='';structure.onclick=()=>openDatabaseStructure(task);actions.append(structure);
  }
@@ -3733,14 +3733,14 @@ function renderDetail(task){
   const label=action==='STOP'&&task.workerSlotOccupied===false&&(finished||requiresResume||task.workerState==='START_BLOCKED')?'taskStopIntent':action==='STOP'&&clusterTask?'globalStop':action==='PAUSE'&&!clusterTask?'localPause':action.toLowerCase();
   const button=text('button',t(label),action===primary?'primary':'');
   button.dataset.taskAction=action;
-  button.disabled=!can('TASK_CONTROL')||pending||Boolean(blocked[action]);
+  button.disabled=Boolean(task.configurationReadOnly)||!can('TASK_CONTROL')||pending||Boolean(blocked[action]);
   button.onclick=()=>command(task,action);actions.append(button);
  }
  const configure=text('button',t('configuration'),'quiet');
  configure.disabled=!can('TASK_CONFIG')||!window.RivomeshEditor;
  configure.onclick=()=>window.RivomeshEditor.open(task);
  actions.append(configure);
- if(!configure.disabled&&task.revision){
+ if(!task.configurationReadOnly&&!configure.disabled&&task.revision){
   const exportYaml=text('button',t('configurationExport'),'quiet');
   exportYaml.id='task-export-yaml';
   exportYaml.onclick=()=>window.RivomeshEditor.downloadSaved(task,exportYaml);
@@ -3916,6 +3916,7 @@ Object.assign(messages.zh,{
  mountedFileReachable:'数据集可访问',mountedFileEndpoint:'挂载数据集地址',mountedFileEndpointHelp:'使用示例地址格式，并核对数据集目录已挂载到执行节点。无需账号或凭据。',
  mountedFileSelected:'源文件范围',mountedFileSourceHelp:'在挂载目录中勾选要同步的文件。同步模式为仅全量，源文件在任务期间须保持原样。',
  mountedFileTargetPrefix:'文件名前缀',mountedFileTargetHelp:'选择带主键的 PostgreSQL 表。每张表的全量文件完成后发布。',
+ NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED:'请在控制器和执行节点安装原生全量连接器，再重启相应进程。',
  SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED:'请在控制器和执行节点安装此文件连接器并重启。',
  SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'挂载文件连接无需填写账号或凭据。',
  SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'请选择一个源 Schema，并输入以小写字母开头的文件名前缀。',
@@ -3934,6 +3935,7 @@ Object.assign(messages.en,{
  mountedFileReachable:'Dataset accessible',mountedFileEndpoint:'Mounted dataset address',mountedFileEndpointHelp:'Follow the example address and verify that the dataset directory is mounted on the executor. Leave credentials blank.',
  mountedFileSelected:'Source files',mountedFileSourceHelp:'Select files in the mounted dataset. This is a full snapshot, so keep the original files unchanged during the task.',
  mountedFileTargetPrefix:'Filename prefix',mountedFileTargetHelp:'Select PostgreSQL tables with primary keys. Each file is published after its full snapshot completes.',
+ NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED:'Install the native snapshot connector on the controller and execution node, then restart those processes.',
  SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED:'Install this file connector on the controller and execution node, then restart.',
  SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'Mounted file connections use no credentials.',
  SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'Choose one source schema and enter a filename prefix beginning with a lowercase letter.',
@@ -5628,6 +5630,7 @@ function targetMode(card){
    option.disabled=providedFile(type)?option.value!=='POSTGRESQL':type!=='POSTGRESQL';
    continue;
   }
+  if(window.RivomeshConnections?.providerProblem?.(option.value)){option.disabled=true;continue;}
   if(providedAnalytical(option.value)){option.disabled=type!=='MYSQL';continue;}
   if(providedMessage(option.value)||providedJdbc(option.value)){option.disabled=!['MYSQL','POSTGRESQL'].includes(type);continue;}
   option.disabled=mppTargets.has(option.value)||['STARROCKS','MONGODB','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(option.value)?type!=='POSTGRESQL':['DORIS','CLICKHOUSE','STARROCKS'].includes(type)&&(analyticalAdapters.has(option.value)||sharedMessaging)?true:gaussDn?!['REDIS_STREAMS','KAFKA','NATS_JETSTREAM'].includes(option.value):gaussIncremental||gaussFull?option.value!=='POSTGRESQL':option.value==='IBM_DB2'?!['MYSQL','POSTGRESQL','IBM_DB2'].includes(type):type==='IBM_DB2'?!['MYSQL','POSTGRESQL'].includes(option.value):['MONGODB','REDIS','HBASE','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(type)?option.value!=='POSTGRESQL':['EMQX','IBM_MQ'].includes(option.value)?type!=='MYSQL':option.value==='RABBITMQ_STREAM'?!['MYSQL','POSTGRESQL','ORACLE','SQLSERVER','ROCKETMQ'].includes(type):messageSource(type)?option.value!=='POSTGRESQL'&&(!['KAFKA','NATS_JETSTREAM','ROCKETMQ'].includes(type)||option.value!=='KAFKA')
