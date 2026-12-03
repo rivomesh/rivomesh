@@ -195,6 +195,29 @@ test('offers an explicit openGauss profile only for the existing destination URL
   assert.deepEqual(requests[1].body, requests[0].body);
 });
 
+test('catalog sources and MySQL-compatible journal bindings can be selected independently', async context => {
+  const ui = fixture(context, {
+    formatVersion: 1, source: {type: 'CLICKHOUSE'}, targets: [],
+    journal: {mode: 'EXTERNAL', product: 'TIDB', namespace: 'pipeline_log'},
+    connectionBindings: {source: binding('old-source', 'source-pin', 'SOURCE'),
+      journal: binding('old-journal', 'journal-pin', 'SINK')}
+  }, [entry('new-source', 'CLICKHOUSE', ['SOURCE']), entry('clickhouse-sink', 'CLICKHOUSE', ['SINK']),
+    entry('tidb-query', 'TIDB', ['SQL']), entry('new-journal', 'TIDB', ['SINK'])]);
+
+  await openBindings(ui);
+  const source = select(ui, 'source'), journal = select(ui, 'journal');
+  assert.deepEqual(choices(source), ['', 'new-source']);
+  assert.deepEqual(choices(journal), ['', 'new-journal']);
+  choose(ui, source, 'new-source');
+  choose(ui, journal, 'new-journal');
+  button(ui, 'configurationBindingReview').click();
+  await poll(() => !save(ui).disabled);
+  assert.deepEqual(ui.calls.find(call => call.path === bindings + '/validate').body.bindings, {
+    source: binding('new-source', 'rev-new-source', 'SOURCE'),
+    journal: binding('new-journal', 'rev-new-journal', 'SINK')
+  });
+});
+
 test('an Oracle source replacement retains the existing root reference and can be re-previewed independently', async context => {
   const ui = fixture(context, {formatVersion: 1, source: {type: 'ORACLE'}, targets: [], connectionBindings: {
     source: binding('pdb-old', 'old-pdb-revision', 'SOURCE'), oracleRoot: binding('root-retained', 'old-root-revision', 'SOURCE')

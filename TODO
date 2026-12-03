@@ -4,7 +4,8 @@
 
 ## 上线与恢复验证
 
-- [ ] 在商用分布式 GaussDB 验证保存连接的原生目录和 PostgreSQL 投影，覆盖对象权限、分布键、真实 GSI 和无法转换的属性。验收多 CN/DN 写入、已有表接入及故障后回执恢复。
+- [ ] 在商用分布式 GaussDB 验证保存连接的原生目录和 PostgreSQL 投影，覆盖对象权限、分布键、真实 GSI 和无法转换的属性。验收多 CN/DN 写入、已有表接入及故障后回执恢复。 补验增量采集、原位点接管和外部日志。
+- [ ] 在商用集中式 GaussDB 验收实验性 SQL LSN 采集，覆盖独占槽、行镜像、槽确认断线和同位点续传。补验全量切点、更多数据类型和数据库目标。
 - [ ] 补验 Oracle 19c、21c 作为目标端，Oracle RAC 和 Data Guard 的源端故障恢复，以及 `adb-free` 作为源端的归档 CDC。
 - [ ] 为尚未开放的目标档案扩展事务跳过和数据补正，验证审批、原断点、完整事务、审计、同伴隔离和崩溃恢复，再在界面开放对应操作。
 - [ ] 在原生 Kubernetes 与 Helm 各验收五个 Ratis 投票节点。在独立宿主机和独立存储故障域复验两执行节点加一纯投票节点，覆盖宿主机故障后维持多数派、原数据卷恢复和断点续传。
@@ -29,9 +30,11 @@
 - [ ] 分批实现并验收 SAP HANA、Oscar、PolarDB、IBM Db2、MariaDB、Percona Server、Apache HBase，以及星环 KunDB、Inceptor、ArgoDB 的源端和目标端。按[连接器评估](docs/zh-CN/connector-roadmap.md)确认快照、可恢复增量、目标回执及许可。
 - [ ] 按[连接器评估](docs/zh-CN/connector-roadmap.md)验证东方通 TongLINK/Q、宝兰德 BES MQ、中创 InforSuite MQ、阿里云 ApsaraMQ、华为云 DMS、腾讯云 TDMQ 的实际协议、投递确认及恢复。继续评估 TongLINK/Q-CN。按实际可用协议区分现有客户端可复用的档案和需要新适配的产品。
 - [ ] 按[连接器评估](docs/zh-CN/connector-roadmap.md)分批实现并验收 TiDB、YashanDB、瀚高 HGDB、TDSQL MySQL 版与 PostgreSQL 版、MongoDB、StarRocks、Greenplum、Cloudberry、Hologres、Elasticsearch 和 OpenSearch。
-- [ ] 补验 IBM MQ、Apusic ADMQ、Primeton MQ 和 EMQX（MQTT）的协议、确认、重复投递和连接恢复。
+- [ ] 补验 IBM MQ 生产目录集成、多实例接管与独立故障域。补验 Apusic ADMQ 和 Primeton MQ 的原厂 Broker，按协议执行连接、收发与恢复验收。
 - [ ] 验证 Iceberg 与 Paimon 的提交和增量读取档案、CSV 和 Parquet 批量导入导出、MinIO 对象读写与批次恢复。
 - [ ] 扩展消息源的认证、订阅拓扑和异构目标组合。优先补验各产品尚未覆盖的共享消费组、多分区订阅、Fanout 订阅，以及独立故障域下的 Broker 主节点切换与存储恢复。按新增档案记录顺序、位点、确认、重放和去重语义。
+- [ ] 验证 RocketMQ 源端 TLS 的证书链、实际 Broker 主机名和故障后重连。扩展 Controller 拓扑及多队列消费。
+- [ ] 补验 RabbitMQ Stream 原生目标的 Oracle 19c/21c 和 SQL Server 2017/2019 来源。
 
 ## 架构与后续方向
 
@@ -175,5 +178,9 @@ Transwarp ArgoDB
 | **东方通 TongLINK/Q-CN**，云原生消息中间件 | **V10** | 厂商于 2025 年 7 月公告，通过 **GB/T 28168-2025《信息技术 中间件 消息中间件技术要求》**国家标准测试。([tongtech.com][1]) |
 | **金蝶天燕 Apusic ADMQ**，分布式消息队列 | **V2.0** | 与瑞泰 R 平台完成**产品兼容性互认证**，合作方于 2024 年 8 月发布公告。([rektec.com.cn][2]) |
 | **普元 Primeton MQ**，消息中间件 | **V7** | 与万里安全数据库 **GreatDB V1.0、V5.1**完成**产品兼容性互认证**，万里数据库于 2023 年 7 月发布公告。([greatdb.com][3]) |
+
+
+sql编辑器
+
 
 e6d11938beafc7a1ee03e1484691941a5066714836152ea5

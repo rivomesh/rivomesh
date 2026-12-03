@@ -34,7 +34,7 @@ final class DistributedGaussCatalog {
 
     static ConnectionCatalog.Relation read(Connection connection, String catalog, String schema, String table,
                                            String kind, ConnectionCatalog.Format format) throws SQLException {
-        var base = OpenGaussCatalog.read(connection, catalog, schema, table, kind, format);
+        var base = OpenGaussCatalog.read(connection, catalog, schema, table, kind, format, true);
         var unavailable = new ArrayList<>(base.unavailable());
         var details = new LinkedHashMap<>(base.constraintsAndIndexes());
         Map<String, Object> attributes = Map.of();

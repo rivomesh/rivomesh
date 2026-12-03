@@ -45,7 +45,8 @@ def fixture(home, artifact, overlay):
                       "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://kafka:9092,EXTERNAL://kafka:9094",
                       "KAFKA_SASL_ENABLED_MECHANISMS": "PLAIN",
                       "KAFKA_LISTENER_NAME_EXTERNAL_PLAIN_SASL_JAAS_CONFIG":
-                          'org.apache.kafka.common.security.plain.PlainLoginModule required user_catalog="catalog-fixture";',
+                          'org.apache.kafka.common.security.plain.PlainLoginModule required user_catalog="catalog-fixture" '
+                          'user_reader="reader-fixture" user_writer="writer-fixture";',
                       "KAFKA_SSL_KEYSTORE_LOCATION": "/fixture/kafka.jks", "KAFKA_SSL_KEYSTORE_TYPE": "JKS",
                       "KAFKA_SSL_KEYSTORE_PASSWORD": "fixture-keystore", "KAFKA_SSL_KEY_PASSWORD": "fixture-keystore",
                       "KAFKA_LOG_DIRS": "/var/lib/kafka/data",
@@ -61,6 +62,18 @@ def fixture(home, artifact, overlay):
         "successor": app | {"entrypoint": java + ["io.github.rivomesh.Main", "run", "/fixture/successor.yml"]},
         "console": app | {"entrypoint": java + ["io.github.rivomesh.Main", "serve", "/fixture/platform.yml"]},
         "probe": app | {"entrypoint": java + [PROBE]},
+        "vendor-probe": app | {"entrypoint": java + ["io.github.rivomesh.cdc.VendorKafkaAcceptance"],
+                               "environment": {"RIVOMESH_KAFKA_BOOTSTRAP": "kafka:9094",
+                                               "RIVOMESH_KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
+                                               "RIVOMESH_KAFKA_CA_PEM": "/fixture/kafka.pem",
+                                               "RIVOMESH_KAFKA_SOURCE_USER": "reader",
+                                               "RIVOMESH_KAFKA_SOURCE_PASSWORD": "reader-fixture",
+                                               "RIVOMESH_KAFKA_SINK_USER": "writer",
+                                               "RIVOMESH_KAFKA_SINK_PASSWORD": "writer-fixture",
+                                               "RIVOMESH_KAFKA_TEST_TOPIC": "vendor-acceptance",
+                                               "RIVOMESH_KAFKA_TEST_GROUP": "vendor-acceptance-group",
+                                               "RIVOMESH_KAFKA_TEST_EVENT": "vendor-test-event",
+                                               "RIVOMESH_KAFKA_REPLICAS": "1"}},
     }, "volumes": {"kafka": {}, "postgres": {}}}
 
 
@@ -106,7 +119,8 @@ def main():
             "-storepass", "fixture-keystore", "-file", str(home / "kafka.pem"), timeout=20)
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
         run(args.javac, "-cp", compile_path, "-d", str(home / "classes"),
-            str(ROOT / "tests/kafka/KafkaIngressAcceptance.java"), timeout=35)
+            str(ROOT / "tests/kafka/KafkaIngressAcceptance.java"),
+            str(ROOT / "tests/kafka/VendorKafkaAcceptance.java"), timeout=35)
         compose = ["docker", "compose", "-p", project, "-f", str(config)]
 
         def phase(*command, **kwargs):
@@ -125,7 +139,14 @@ def main():
             phase("run", "--rm", "probe", "seed", "2")
             phase("run", "--rm", "probe", "source", "2")
             phase("kill", "-s", "SIGKILL", "worker")
+            def vendor(operation):
+                result = phase("run", "--rm", "vendor-probe", operation, capture_output=True, text=True)
+                print(result.stdout, end="", flush=True)
+                return next(line for line in result.stdout.splitlines() if line.startswith("VENDOR_KAFKA_TOPIC_IDENTITY "))
+
+            identity = vendor("publish")
             phase("restart", "kafka")
+            assert vendor("consume") == identity, "test topic changed across broker restart"
             phase("up", "-d", "postgres", "successor")
             phase("run", "--rm", "probe", "verify", "2")
             print("KAFKA_3_9_2_INGRESS_AND_POSTGRESQL_17_12_WORKER_RESTART_OK")

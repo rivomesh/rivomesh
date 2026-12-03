@@ -16,21 +16,30 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
     private final Config.Source source;
-    private final Config.RabbitStreamSource settings;
-    private final String generation, consumer;
+    private final String generation, consumer, stream;
     private final RabbitStreamIngress transport;
     private RabbitStreamPosition origin;
     private volatile Capture capture;
 
     public RabbitStreamCdcSource(PipelineConfig config, String generation) throws Exception {
+        this(config, generation, config.source.rabbitStream.stream);
+    }
+
+    RabbitStreamCdcSource(PipelineConfig config, String generation, String stream) throws Exception {
         source = config.source;
-        settings = source.rabbitStream;
+        this.stream = stream;
         this.generation = generation;
-        consumer = settings.consumer + "." + Codec.sha256(config.pipelineId + "\u0000" + generation);
+        String salt = source.rabbitStream.superStreamPartitions == 0 ? "" : "\u0000" + stream;
+        consumer = source.rabbitStream.consumer + "." + Codec.sha256(config.pipelineId + "\u0000" + generation + salt);
         try {
-            transport = new RabbitStreamIngress(new RabbitStreamIngress.Settings(settings.host, settings.port,
-                    settings.vhost, source.username, source.password, settings.stream, settings.maxMessageBytes));
+            transport = new RabbitStreamIngress(connectionSettings(source).forStream(stream));
         } catch (RabbitStreamIngress.Failure failure) { throw translated(failure); }
+    }
+
+    static RabbitStreamIngress.Settings connectionSettings(Config.Source source) {
+        var settings = source.rabbitStream;
+        return new RabbitStreamIngress.Settings(settings.host, settings.port, settings.vhost, source.username,
+                source.password, settings.stream, settings.maxMessageBytes, settings.tls, settings.additionalEndpoints);
     }
 
     public static void validate(PipelineConfig config) {
@@ -46,6 +55,9 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
                 || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
                 || source.healthCheckMillis < 100 || config.maxTransactionRows < 1 || !config.databases.equals(List.of(DATABASE)))
             throw new IllegalArgumentException("RABBIT_STREAM_SOURCE_CONFIG_INVALID");
+        connectionSettings(source);
+        if (settings.superStreamPartitions != 0)
+            RabbitStreamIngress.partitionNames(settings.stream, settings.superStreamPartitions);
         for (var target : config.targets) {
             if (target == null || target.product != TargetProduct.POSTGRESQL || target.postgresExistingForeignKeys
                     || target.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY || target.explicitTablesOnly
@@ -58,7 +70,7 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
 
     @Override public boolean hasRelationalSnapshot() { return false; }
 
-    private static TableSchema table() {
+    static TableSchema table() {
         var table = new TableSchema();
         table.id = TABLE_ID;
         table.database = DATABASE;
@@ -89,7 +101,7 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
 
     @Override public SourcePosition position() throws Exception {
         long first = Math.max(0, extent().first());
-        return new RabbitStreamPosition(source.clusterId, settings.stream, consumer, first, first - 1, "").encode();
+        return new RabbitStreamPosition(source.clusterId, stream, consumer, first, first - 1, "").encode();
     }
 
     private RabbitStreamIngress.Extent extent() throws Exception {
@@ -126,7 +138,11 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
     }
 
     private RabbitStreamPosition decode(SourcePosition position) {
-        return RabbitStreamPosition.decode(position, source.clusterId, settings.stream, consumer);
+        return RabbitStreamPosition.decode(position, source.clusterId, stream, consumer);
+    }
+
+    SourcePosition initialPosition(SourcePosition position) {
+        return decode(position).initial().encode();
     }
 
     private static String witness(RabbitStreamIngress.Frame frame, byte[] body) {
@@ -176,7 +192,7 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
         change.eventId = transaction.id + "/0";
         change.tableId = TABLE_ID;
         change.operation = Change.Operation.INSERT;
-        change.after = List.of(Cell.value(source.clusterId), Cell.value(settings.stream), Cell.value(Long.toString(frame.offset())),
+        change.after = List.of(Cell.value(source.clusterId), Cell.value(stream), Cell.value(Long.toString(frame.offset())),
                 Cell.value(Long.toString(frame.timestampMillis())), Cell.value(Base64.getEncoder().encodeToString(body)));
         transaction.changes.add(change);
         return transaction;
@@ -184,7 +200,7 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
 
     private static IllegalStateException invalid(String suffix) { return new IllegalStateException("RABBIT_STREAM_SOURCE_" + suffix); }
 
-    private static Exception translated(RabbitStreamIngress.Failure failure) {
+    static Exception translated(RabbitStreamIngress.Failure failure) {
         return new SyncFailure(failure.code, "RABBITMQ_CAPTURE", failure.retryable, "The RabbitMQ Stream operation was not confirmed",
                 failure, null, 0, null);
     }

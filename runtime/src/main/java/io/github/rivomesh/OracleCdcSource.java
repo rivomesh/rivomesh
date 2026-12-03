@@ -68,7 +68,7 @@ final class OracleCdcSource implements SourceAdapter {
         for(PipelineConfig.Target target:pipeline.targets){
             if(target==null||target.product==null)continue;
             TargetProduct product=target.product;
-            if(product!=TargetProduct.POSTGRESQL&&product!=TargetProduct.MYSQL&&product!=TargetProduct.OCEANBASE
+            if(product!=TargetProduct.POSTGRESQL&&!product.mysqlDialect()
                     &&product!=TargetProduct.CLICKHOUSE&&product!=TargetProduct.KINGBASE&&product!=TargetProduct.GAUSS
                     &&product!=TargetProduct.OPENGAUSS
                     &&product!=TargetProduct.DM&&product!=TargetProduct.DORIS&&product!=TargetProduct.GBASE_8C
@@ -78,7 +78,7 @@ final class OracleCdcSource implements SourceAdapter {
     }
 
     private static boolean endpoint(Config.OracleEndpoint value){
-        return value.url!=null&&value.url.startsWith("jdbc:oracle:thin:@//")
+        return OracleJdbcAddress.isValid(value.url)
                 &&value.username!=null&&!value.username.trim().isEmpty();
     }
 

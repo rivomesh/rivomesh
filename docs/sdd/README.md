@@ -16,6 +16,7 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-008 · 连接、任务与只读 SQL 工作区 | [中文规格](008-connection-first-console/spec.md) / [English](008-connection-first-console/spec.en.md) | [验收](008-connection-first-console/acceptance.md) / [Acceptance](008-connection-first-console/acceptance.en.md) |
 | RM-SDD-009 · 原生 SQL 工作区 | [中文规格](009-native-sql-workspace/spec.md) / [English](009-native-sql-workspace/spec.en.md) | [验收](009-native-sql-workspace/acceptance.md) / [Acceptance](009-native-sql-workspace/acceptance.en.md) |
 | RM-SDD-010 · 按连接配置同步任务 | [中文规格](010-connection-guided-wizard/spec.md) / [English](010-connection-guided-wizard/spec.en.md) | [任务](010-connection-guided-wizard/tasks.md) / [Acceptance](010-connection-guided-wizard/acceptance.en.md) |
+| RM-SDD-011 · Oracle 和 Gauss 连接、采集与日志 | [中文规格](011-oracle-gauss-profiles/spec.md) / [English](011-oracle-gauss-profiles/spec.en.md) | [任务](011-oracle-gauss-profiles/tasks.md) / [Acceptance](011-oracle-gauss-profiles/acceptance.en.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

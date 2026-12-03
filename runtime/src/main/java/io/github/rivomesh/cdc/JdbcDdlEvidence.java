@@ -47,7 +47,7 @@ final class JdbcDdlEvidence<T> {
 
     void initialize(JdbcJournal journal, Connection connection) throws SQLException {
         journal.ddl(connection, "CREATE TABLE IF NOT EXISTS " + journal.table(name)
-                + " (pipeline_id VARCHAR(128) PRIMARY KEY,error_generation BIGINT NOT NULL,payload "
+                + " (pipeline_id VARCHAR(128) NOT NULL PRIMARY KEY,error_generation BIGINT NOT NULL,payload "
                 + journal.text() + " NOT NULL,payload_hash VARCHAR(64) NOT NULL)");
         journal.requirePhysicalEvidenceTable(connection, name);
     }
@@ -74,7 +74,7 @@ final class JdbcDdlEvidence<T> {
             // The optional evidence is absent rather than committing a partial replacement or losing the DDL stop.
             connection.rollback(beforeEvidence);
         }
-        connection.releaseSavepoint(beforeEvidence);
+        if (!journal.oracle()) connection.releaseSavepoint(beforeEvidence);
     }
 
     Map<String, Object> review(JdbcJournal journal, long generation, SourcePosition checkpoint) throws SQLException {

@@ -64,6 +64,10 @@ public final class TaskDefinition {
     String stateIdentity(){JdbcJournal.Settings settings=pipeline.journalSettings();return pipeline.journal.mode+"\n"+settings.driver+"\n"+settings.url+"\n"+settings.namespace;}
     String sourceType(){return pipeline.effectiveSourceType();}
     List<Config.Endpoint> endpoints(){return pipeline.source.endpoints();}
+    Config.Source mysqlCapture() {
+        if ("MYSQL".equals(sourceType())) return source;
+        return pipeline.perconaCaptures() ? pipeline.perconaCaptureSource() : null;
+    }
     String databases(){return String.join(", ",pipeline.databases);}
     /** Explicit allowlist for consumer setup; never return connection URLs or credentials. */
     List<Map<String,Object>> destinations(){return destinations(null);}
@@ -78,7 +82,8 @@ public final class TaskDefinition {
             row.put("transactionSkipAvailable",io.github.rivomesh.cdc.TransactionSkipRecovery.supports(destination));
             if(destination.product==TargetProduct.RABBITMQ&&destination.messaging.rabbitReceiptStream)
                 row.put("rabbitReceiptReviewAvailable",true);
-            if(destination.product==TargetProduct.KAFKA)row.put("resource",destination.messaging.topic);
+            if(destination.product==TargetProduct.IBM_MQ)row.put("resource",destination.messaging.stream);
+            if(destination.product==TargetProduct.KAFKA||destination.product==TargetProduct.EMQX)row.put("resource",destination.messaging.topic);
             if(destination.product==TargetProduct.PULSAR){
                 String topic=destination.messaging.topic;
                 if(destination.messaging.pulsarDedicatedTopic){
@@ -113,6 +118,8 @@ public final class TaskDefinition {
         localKeeper=null;
     }
     private static String destination(String url){
+        if (url.startsWith("ibmmq:") || url.startsWith("ibmmqs:"))
+            return io.github.rivomesh.transport.ibmmq.IbmMqAddress.parse(url).queueScope();
         try{URI uri=URI.create(url.startsWith("jdbc:")?url.substring("jdbc:".length()):url);if(uri.getHost()!=null&&(uri.getScheme().equals("redis")||uri.getScheme().equals("rediss"))){String path=uri.getPath();return uri.getScheme()+"://"+uri.getHost().toLowerCase(Locale.ROOT)+":"+(uri.getPort()<0?6379:uri.getPort())+"/"+(path==null||path.isEmpty()?0:Integer.parseInt(path.substring(1)));}if(uri.getHost()!=null)return uri.getScheme()+"://"+uri.getHost().toLowerCase(Locale.ROOT)+":"+(uri.getPort()<0?(uri.getScheme().equals("http")?80:uri.getScheme().equals("https")?443:uri.getScheme().equals("mysql")?3306:uri.getScheme().equals("gbase")?5258:uri.getScheme().equals("postgresql")?5432:uri.getScheme().equals("amqp")?5672:uri.getScheme().equals("amqps")?5671:uri.getScheme().equals("kafka")?9092:uri.getScheme().equals("pulsar")?6650:uri.getScheme().equals("pulsar+ssl")?6651:uri.getScheme().equals("rocketmq")?9876:uri.getScheme().equals("activemq")?61616:uri.getScheme().equals("activemqs")?61617:uri.getScheme().equals("artemis")||uri.getScheme().equals("artemiss")?61616:4222):uri.getPort())+((uri.getScheme().equals("http")||uri.getScheme().equals("https"))&&("/".equals(uri.getPath())||uri.getPath().isEmpty())?"":uri.getPath());}
         catch(RuntimeException ignored){/* exact conservative URL comparison */}return url.split("\\?",2)[0];
     }
@@ -126,7 +133,8 @@ public final class TaskDefinition {
                 if(t.messaging.recoveryNotice!=null)topics.add("kafka-topic:"+t.messaging.recoveryNotice.controlTopic);
                 names.addAll(topics);
                 for(String endpoint:t.messaging.endpoints)result.computeIfAbsent(destination(endpoint),key->new HashSet<>()).addAll(topics);
-            }else if(t.product==TargetProduct.REDIS_STREAMS)names.add("redis-stream:"+t.messaging.stream);
+            }else if(t.product==TargetProduct.IBM_MQ)names.add("ibmmq-queue:"+t.messaging.stream);
+            else if(t.product==TargetProduct.REDIS_STREAMS)names.add("redis-stream:"+t.messaging.stream);
             else if(t.product==TargetProduct.PULSAR)names.add(t.messaging.pulsarDedicatedTopic
                     ?"pulsar-dedicated-publication:"+pipeline.pipelineId+":"+t.id:"pulsar-topic:"+t.messaging.topic);
             else if(t.product==TargetProduct.ROCKETMQ)names.add("rocketmq-publication:"+pipeline.pipelineId+":"+t.id);

@@ -50,6 +50,7 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher {
         PipelineConfig.Messaging settings=target.messaging;Properties p=new Properties();List<String> addresses=new ArrayList<>();List<String> urls=new ArrayList<>();urls.add(target.url);urls.addAll(settings.endpoints);
         for(String url:urls){URI uri=new URI(url);addresses.add(uri.getHost()+":"+(uri.getPort()<0?9092:uri.getPort()));}
         p.setProperty("bootstrap.servers",String.join(",",addresses));p.setProperty("client.id","rivomesh-"+target.id);p.setProperty("security.protocol",settings.securityProtocol);
+        KafkaIngressTransport.pemTrust(p,settings.tlsTrustCertsFilePath);
         if(settings.securityProtocol.startsWith("SASL_")){
             configureSasl(p,settings.saslMechanism,target.username,target.password);
         }

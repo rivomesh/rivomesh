@@ -2,7 +2,15 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.rabbitstream.internal.client.Environment;
+import io.github.rivomesh.rabbitstream.internal.client.NoOffsetException;
+import io.github.rivomesh.rabbitstream.internal.client.OffsetSpecification;
 import io.github.rivomesh.transport.rocketmq.RocketIngressTransport;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.rocketmq.acl.common.AclClientRPCHook;
+import org.apache.rocketmq.acl.common.SessionCredentials;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.common.TopicConfig;
@@ -10,6 +18,7 @@ import org.apache.rocketmq.common.message.Message;
 import org.apache.rocketmq.common.message.MessageQueue;
 
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,10 +26,15 @@ import java.net.http.HttpResponse;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -28,6 +42,9 @@ public final class RocketIngressAcceptance {
     private static final String NAMESERVER = "rocketnamesrv:9876", BROKER = "rivomesh-broker";
     private static final String TOPIC = "rm_ingress";
     private static final String CLUSTER = "RivomeshTest";
+    private static final String ACCESS_KEY = System.getenv("ROCKET_FIXTURE_ACCESS_KEY");
+    private static final String SECRET_KEY = System.getenv("ROCKET_FIXTURE_SECRET_KEY");
+    private static final String STREAM_RELAY = "rocket.relay";
 
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
@@ -35,6 +52,9 @@ public final class RocketIngressAcceptance {
             case "seed" -> seed(Integer.parseInt(args[1]));
             case "receipt" -> receipt();
             case "verify" -> await(() -> postgres(Integer.parseInt(args[1])), "PostgreSQL rows");
+            case "relay" -> relay(Integer.parseInt(args[1]));
+            case "stream-create", "stream-replace", "stream-empty" -> await(() -> streamCatalog(args[0]), args[0]);
+            case "stream-verify" -> relayStream(Integer.parseInt(args[1]));
             case "check-offset" -> await(() -> confirmed(args[1]) == Long.parseLong(args[2]), "RocketMQ group offset");
             case "source-api" -> sourceApi(args[1]);
             default -> throw new IllegalArgumentException("Unknown fixture phase");
@@ -42,7 +62,8 @@ public final class RocketIngressAcceptance {
     }
 
     private static DefaultMQProducer producer() throws Exception {
-        var producer = new DefaultMQProducer("ingress_fixture_" + UUID.randomUUID().toString().replace("-", ""));
+        var hook = ACCESS_KEY == null ? null : new AclClientRPCHook(new SessionCredentials(ACCESS_KEY, SECRET_KEY));
+        var producer = new DefaultMQProducer("ingress_fixture_" + UUID.randomUUID().toString().replace("-", ""), hook);
         producer.setInstanceName(UUID.randomUUID().toString());
         producer.setNamesrvAddr(NAMESERVER);
         producer.setVipChannelEnabled(false);
@@ -80,7 +101,7 @@ public final class RocketIngressAcceptance {
     }
 
     private static long confirmed(String group) throws Exception {
-        try (var broker = new RocketIngressTransport(NAMESERVER, CLUSTER, BROKER, TOPIC, group)) {
+        try (var broker = new RocketIngressTransport(NAMESERVER, CLUSTER, BROKER, TOPIC, group, ACCESS_KEY, SECRET_KEY)) {
             return broker.confirmed();
         }
     }
@@ -182,9 +203,13 @@ public final class RocketIngressAcceptance {
     private static void sourceApi(String token) throws Exception {
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
             await(() -> request(http, "GET", "/api/v1/connections", token, null).statusCode() == 200, "console API");
-            var rocket = Map.of("id", "rocket-source", "name", "RocketMQ Source", "product", "ROCKETMQ",
-                    "endpoint", "rocketmq://" + NAMESERVER,
-                    "roles", Map.of("SOURCE", Map.of("rocketmq", Map.of("cluster", CLUSTER, "broker", BROKER))));
+            var sourceRole = new LinkedHashMap<String, Object>();
+            sourceRole.put("rocketmq", Map.of("cluster", CLUSTER, "broker", BROKER));
+            if (ACCESS_KEY != null) {
+                sourceRole.put("username", ACCESS_KEY);
+                sourceRole.put("credential", SECRET_KEY);
+            }
+            var rocket = savedRocket("rocket-source", sourceRole);
             var pg = Map.of("id", "pg-target", "name", "PostgreSQL Target", "product", "POSTGRESQL",
                     "endpoint", "jdbc:postgresql://postgres:5432/postgres", "roles", Map.of("SINK",
                             Map.of("username", "postgres", "credential", "fixture")));
@@ -197,8 +222,19 @@ public final class RocketIngressAcceptance {
                     Map.of("expectedRevision", sourceRevision, "role", "SOURCE"));
             require(probe.statusCode() == 200 && "REACHABLE".equals(Codec.JSON.readTree(probe.body())
                     .at("/lastTest/status").asText()), "RocketMQ source probe failed: " + probe.statusCode());
+            if (ACCESS_KEY != null) {
+                var rejectedRole = new LinkedHashMap<>(sourceRole);
+                rejectedRole.put("credential", "fixture-incorrect-secret");
+                var rejected = request(http, "POST", "/api/connections", token, savedRocket("rocket-rejected", rejectedRole));
+                require(rejected.statusCode() == 201, "Wrong-credential source fixture did not save");
+                var wrongProbe = request(http, "POST", "/api/connections/rocket-rejected/test", token,
+                        Map.of("expectedRevision", Codec.JSON.readTree(rejected.body()).path("revision").asText(), "role", "SOURCE"));
+                require(wrongProbe.statusCode() == 200 && "ROCKETMQ_SOURCE_ACCESS_REJECTED".equals(
+                        Codec.JSON.readTree(wrongProbe.body()).at("/lastTest/code").asText()), "RocketMQ did not reject wrong ACL credentials");
+                require(!savedSource.body().contains(SECRET_KEY) && !probe.body().contains(SECRET_KEY), "RocketMQ credential exposed");
+            }
             var products = request(http, "GET", "/api/connection-products", token, null);
-            require(products.statusCode() == 200 && products.body().contains("PLAINTEXT_NO_ACL"),
+            require(products.statusCode() == 200 && products.body().contains("PLAINTEXT_OR_ACL2"),
                     "RocketMQ security profile missing from the capability API");
 
             var bindings = Map.of("source", Map.of("id", "rocket-source", "revision", sourceRevision), "targets",
@@ -214,8 +250,100 @@ public final class RocketIngressAcceptance {
             require(exported.statusCode() == 200 && exported.body().contains("identity-from-pinned-connection")
                     && !exported.body().contains(NAMESERVER) && !exported.body().contains(CLUSTER) && !exported.body().contains(BROKER),
                     "RocketMQ task export exposed its saved source profile");
+            if (SECRET_KEY != null) require(!exported.body().contains(SECRET_KEY), "RocketMQ task export exposed ACL credential");
         }
         System.out.println("ROCKETMQ_SOURCE_ROLE_NATIVE_PROBE_AND_REFERENCE_EXPORT_OK");
+    }
+
+    private record Identity(String transaction, String event) {}
+
+    private static final class RelayVerification {
+        private final int expected;
+        private final Map<Integer, Identity> rows = new HashMap<>();
+        private final java.util.Set<String> commits = new HashSet<>();
+
+        private RelayVerification(int expected) { this.expected = expected; }
+
+        private void receive(byte[] bytes, String eventId) throws Exception {
+            var event = Codec.JSON.readValue(bytes, MessageEvent.class);
+            event.requireSupportedFormat();
+            if ("COMMIT".equals(event.kind)) commits.add(event.transactionId);
+            if (!"ROW".equals(event.kind)) return;
+            require(event.id.equals(eventId), "The relay lost its event ID");
+            var fields = event.change.after;
+            int ordinal = Integer.parseInt(fields.get(4).value) + 1;
+            require(ordinal >= 1 && ordinal <= expected && "landing".equals(event.namespace)
+                    && event.change.operation == Change.Operation.INSERT
+                    && TOPIC.equals(fields.get(2).value) && ("record-" + ordinal).equals(fields.get(9).value)
+                    && Arrays.equals(value(ordinal), Base64.getDecoder().decode(fields.get(11).value))
+                    && Integer.toString(ordinal).equals(Codec.JSON.readTree(fields.get(12).value).path("fixture_property").asText()),
+                    "The relay changed the RocketMQ data or offset");
+            var identity = new Identity(event.transactionId, event.id);
+            var previous = rows.putIfAbsent(ordinal, identity);
+            require(previous == null || previous.equals(identity), "Recovery changed a relayed event identity");
+        }
+
+        private boolean complete() {
+            return rows.size() == expected && rows.values().stream().allMatch(row -> commits.contains(row.transaction()));
+        }
+    }
+
+    private static void relay(int expected) throws Exception {
+        var partition = new TopicPartition("rocket.relay", 0);
+        var verification = new RelayVerification(expected);
+        try (var consumer = new KafkaConsumer<byte[], byte[]>(Map.of("bootstrap.servers", "kafka:9092",
+                "enable.auto.commit", false, "allow.auto.create.topics", false, "isolation.level", "read_committed"),
+                new ByteArrayDeserializer(), new ByteArrayDeserializer())) {
+            consumer.assign(List.of(partition));
+            consumer.seekToBeginning(List.of(partition));
+            await(() -> {
+                for (var record : consumer.poll(Duration.ofSeconds(1))) {
+                    var header = record.headers().lastHeader("rivomesh_event_id");
+                    verification.receive(record.value(), header == null ? null : new String(header.value(), StandardCharsets.UTF_8));
+                }
+                return verification.complete();
+            }, "Kafka relay with persisted transaction envelopes");
+        }
+    }
+
+    private static Environment rabbit() {
+        return Environment.builder().host("rabbitstream").port(5552).username("fixture")
+                .password(System.getenv("ROCKET_FIXTURE_RABBIT_SECRET")).build();
+    }
+
+    private static boolean streamCatalog(String command) {
+        try (var environment = rabbit()) {
+            if ("stream-empty".equals(command)) {
+                try {
+                    environment.queryStreamStats(STREAM_RELAY).committedOffset();
+                    throw new AssertionError("Task wrote to the replacement stream");
+                } catch (NoOffsetException empty) {
+                    return true;
+                }
+            }
+            if ("stream-replace".equals(command)) environment.deleteStream(STREAM_RELAY);
+            if (!environment.streamExists(STREAM_RELAY)) environment.streamCreator().stream(STREAM_RELAY).create();
+            return environment.streamExists(STREAM_RELAY);
+        }
+    }
+
+    private static void relayStream(int expected) throws Exception {
+        var verification = new RelayVerification(expected);
+        var queue = new LinkedBlockingQueue<io.github.rivomesh.rabbitstream.internal.client.Message>();
+        try (var environment = rabbit(); var consumer = environment.consumerBuilder().stream(STREAM_RELAY)
+                .offset(OffsetSpecification.first()).messageHandler((context,message) -> queue.add(message)).build()) {
+            await(() -> {
+                var message = queue.poll(1, TimeUnit.SECONDS);
+                if (message != null) verification.receive(message.getBodyAsBinary(),
+                        (String) message.getApplicationProperties().get("rivomesh_event_id"));
+                return verification.complete();
+            }, "RabbitMQ native Stream transaction envelopes");
+        }
+    }
+
+    private static Map<String, Object> savedRocket(String id, Map<String, Object> role) {
+        return Map.of("id", id, "name", "RocketMQ Source", "product", "ROCKETMQ", "endpoint", "rocketmq://" + NAMESERVER,
+                "roles", Map.of("SOURCE", role));
     }
 
     private static HttpResponse<String> request(HttpClient http, String method, String path, String token, Object body)

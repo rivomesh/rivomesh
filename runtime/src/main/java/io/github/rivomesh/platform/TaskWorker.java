@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
+import io.github.rivomesh.FailureDiagnostics;
+import io.github.rivomesh.GaussDbCnSlots;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.TimeUnit;
@@ -22,7 +25,7 @@ public interface TaskWorker {
     final class Diagnostic {
         final io.github.rivomesh.cdc.PipelineFailure.Phase phase;
         final String code;
-        private Diagnostic(io.github.rivomesh.cdc.PipelineFailure.Phase phase,String code){
+        Diagnostic(io.github.rivomesh.cdc.PipelineFailure.Phase phase,String code){
             this.phase=phase;
             this.code=code;
         }
@@ -32,6 +35,11 @@ public interface TaskWorker {
         default TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
             if(grant!=null)throw new IllegalStateException("KAFKA_PHYSICAL_WORKER_REQUIRED");
             return start(config,log,heapMiB);
+        }
+        default TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
+                                 String uncheckedGaussTask)throws Exception{
+            if (uncheckedGaussTask != null) throw new IllegalStateException("GAUSSDB_CDC_CN_DN_OVERRIDE_WORKER_REQUIRED");
+            return start(config,log,heapMiB,grant);
         }
     }
 
@@ -43,7 +51,7 @@ public interface TaskWorker {
         private final String processEpoch = UUID.randomUUID().toString();
         private volatile JvmTelemetry.Sample jvmSample;
         private volatile Instant readyAt;
-        private static final int DIAGNOSTIC_LINE_LIMIT=320;
+        private static final int DIAGNOSTIC_LINE_LIMIT=8192;
         private static final String DIAGNOSTIC_PREFIX="PIPELINE_DIAGNOSTIC ";
         private static final Pattern DIAGNOSTIC=Pattern.compile("([A-Z_]{1,32}) ([A-Z][A-Z0-9_]{1,127})");
         public Jvm(Path config, Path log, int heapMiB) throws Exception {this(config,log,heapMiB,Collections.emptySet());}
@@ -56,22 +64,26 @@ public interface TaskWorker {
         }
         Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
             Map<String,String> parent,String main)throws Exception{
-            this(config,log,heapMiB,protectedNames,grants,parent,main,null,null,false);
+            this(config,log,heapMiB,protectedNames,grants,parent,main,null,null,false,null);
         }
         static Factory factory(PlatformConfig deployment){
             return new Factory(){
                 @Override public TaskWorker start(Path config,Path log,int heapMiB)throws Exception{return start(config,log,heapMiB,null);}
                 @Override public TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
+                    return start(config,log,heapMiB,grant,null);
+                }
+                @Override public TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
+                                                  String uncheckedGaussTask)throws Exception{
                     return new Jvm(config,log,heapMiB,deployment.protectedEnvironment,deployment.workerSecretReferences,
                             deployment.workerEnvironment(),"io.github.rivomesh.Main",grant,deployment.dataReplicaWorker,
-                            deployment.cluster!=null&&deployment.cluster.ratis!=null);
+                            deployment.cluster!=null&&deployment.cluster.ratis!=null,uncheckedGaussTask);
                 }
             };
         }
         static Path javaExecutable(){return Paths.get(System.getProperty("java.home"),"bin","java");}
         private Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
                     Map<String,String> parent,String main,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
-                    RatisDataArchiveCommand.WorkerProfile replica,boolean requireController)throws Exception{
+                    RatisDataArchiveCommand.WorkerProfile replica,boolean requireController,String uncheckedGaussTask)throws Exception{
             String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
             byte[] projection=PrivateFiles.read(config,1024*1024);
             String definition=new String(projection,StandardCharsets.UTF_8);
@@ -80,6 +92,11 @@ public interface TaskWorker {
                     "-XX:ActiveProcessorCount=" + Runtime.getRuntime().availableProcessors()));
             command.add("-D" + JvmTelemetry.WORKER_SAMPLING + "=true");
             if(requireController)command.add("-D"+ManagedWorkerLifetime.CONTROLLER_PIPE+"=true");
+            if (uncheckedGaussTask != null) {
+                if (!uncheckedGaussTask.equals(TaskDefinition.yamlTaskId(definition)))
+                    throw new IllegalStateException("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
+                command.add("-D"+GaussDbCnSlots.ALLOW_DENIED_DN_CHECK_TASK+"="+uncheckedGaussTask);
+            }
             command.addAll(List.of("-cp", cp, main));
             var journal = replica == null ? null : WorkerSecretReferences.taskDocument(definition).path("journal");
             if (journal != null && journal.path("replicateLocalJournal").asBoolean()) {
@@ -126,12 +143,21 @@ public interface TaskWorker {
         private void observeDiagnostic(CharSequence line,Path log){
             if(line.length()==0||line.length()>=DIAGNOSTIC_LINE_LIMIT)return;
             String message=line.toString().trim();
-            if(message.startsWith(JvmTelemetry.SAMPLE_PREFIX)){
+            if(message.startsWith(FailureDiagnostics.CONTEXT_PREFIX)){
+                WorkerDiagnostics.observeFailure(log,message.substring(FailureDiagnostics.CONTEXT_PREFIX.length()));
+            }else if(GaussDbCnSlots.DN_CHECK_SKIPPED.equals(message)){
+                WorkerDiagnostics.supervisorEvent(log,WorkerDiagnostics.Event.GAUSS_CN_DN_CHECK_SKIPPED,null);
+            }else if(message.startsWith(JvmTelemetry.SAMPLE_PREFIX)){
                 var sample = JvmTelemetry.read(message, Instant.now(), processEpoch);
                 if (sample != null) jvmSample = sample;
-            }else if("JOURNAL_BACKPRESSURE".equals(message))record(log,WorkerDiagnostics.Event.BACKPRESSURE,null);
+            }else if(LocalJournalCheckpointRecovery.RECOVERED.equals(message))
+                record(log,WorkerDiagnostics.Event.JOURNAL_CHECKPOINT_RECOVERED,null);
+            else if("JOURNAL_BACKPRESSURE".equals(message))record(log,WorkerDiagnostics.Event.BACKPRESSURE,null);
             else if("JOURNAL_BACKPRESSURE_CLEARED".equals(message))record(log,WorkerDiagnostics.Event.BACKPRESSURE_CLEARED,null);
-            else if(message.startsWith("PIPELINE_RETRY "))record(log,WorkerDiagnostics.Event.RETRY,null);
+            else if(message.startsWith("PIPELINE_RETRY ")){
+                try { WorkerDiagnostics.observeRetry(log,message); }
+                catch (IOException unavailable) { /* The Worker can retry without a diagnostic record. */ }
+            }
             else if(message.startsWith("TARGET_")){
                 try{WorkerDiagnostics.observeTarget(log,message);}
                 catch(IOException unavailable){/* Target diagnostics are best effort, like capture diagnostics. */}
@@ -171,6 +197,26 @@ public interface TaskWorker {
                         break;
                     }
                 }
+            }
+            String parquetRoot = "RIVOMESH_PARQUET_ROOT";
+            if (parent.containsKey(parquetRoot) && !WorkerSecretReferences.protectedName(parquetRoot, protectedNames)) {
+                var task = WorkerSecretReferences.taskDocument(yaml);
+                if ("PARQUET".equals(task.path("source").path("type").asText())
+                        || java.util.stream.StreamSupport.stream(task.path("targets").spliterator(), false)
+                                .anyMatch(target -> "PARQUET".equals(target.path("product").asText())))
+                    result.put(parquetRoot, parent.get(parquetRoot));
+            }
+            String rabbitAuthority = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV;
+            if (parent.containsKey(rabbitAuthority) && !protectedNames.contains(rabbitAuthority)) {
+                var task = WorkerSecretReferences.taskDocument(yaml);
+                var source = task.path("source");
+                boolean tls = "RABBITMQ_STREAM".equals(source.path("type").asText())
+                        && source.path("rabbitStream").path("tls").asBoolean();
+                for (var target : task.path("targets")) {
+                    tls |= "RABBITMQ_STREAM".equals(target.path("product").asText())
+                            && target.path("url").asText().startsWith("rabbitmq-stream+tls://");
+                }
+                if (tls) result.put(rabbitAuthority, parent.get(rabbitAuthority));
             }
             for(String key:WorkerSecretReferences.permitted(yaml,grants)){
                 if(WorkerSecretReferences.protectedName(key,protectedNames))throw new IllegalArgumentException("WORKER_ENVIRONMENT_DENIED");

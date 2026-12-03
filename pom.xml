@@ -19,6 +19,7 @@
     <module>connectors/transports/rocketmq-transport</module>
     <module>connectors/transports/artemis-transport</module>
     <module>connectors/transports/classic-transport</module>
+    <module>connectors/transports/ibm-mq-transport</module>
     <module>connectors/transports/hive-transport</module>
     <module>connectors/transports/kafka-notice-transport</module>
     <module>runtime</module>

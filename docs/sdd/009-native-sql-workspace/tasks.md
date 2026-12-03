@@ -5,3 +5,5 @@
 - [x] T-SQL-03 · 用户故事与权限验收 · P1
 - [x] T-SQL-04 · ClickHouse 原生 SQL · P1
 - [x] T-SQL-05 · Hive 原生 SQL · P1
+- [x] T-SQL-06 · 查询默认行数和字段详情 · P1
+- [x] T-SQL-07 · 发现数据库与隐藏系统对象 · P1

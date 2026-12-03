@@ -168,6 +168,19 @@ public final class RedisIngressAcceptance {
                     Map.of("expectedRevision", sourceRevision, "role", "SOURCE"));
             require(probe.statusCode() == 200 && "REACHABLE".equals(Codec.JSON.readTree(probe.body())
                     .at("/lastTest/status").asText()), "Redis source login probe failed: " + probe.statusCode());
+            for (boolean valid : List.of(true, false)) {
+                String sinkId = valid ? "redis-destination" : "redis-destination-rejected";
+                String credential = valid ? "stream-fixture-auth" : "incorrect-fixture";
+                String sinkRevision = register(http, token, Map.of("id", sinkId, "name", sinkId, "product", "REDIS_STREAMS",
+                        "endpoint", "redis://redis:6379", "roles", Map.of("SINK", Map.of("credential", credential))));
+                var targetProbe = request(http, "POST", "/api/connections/" + sinkId + "/test", token,
+                        Map.of("expectedRevision", sinkRevision, "role", "SINK"));
+                var observation = Codec.JSON.readTree(targetProbe.body()).path("lastTest");
+                require(targetProbe.statusCode() == 200 && !targetProbe.body().contains(credential)
+                        && "SINK".equals(observation.path("role").asText()) && (valid ? "CONNECTION_REACHABLE"
+                        : "CONNECTION_AUTHENTICATION_FAILED").equals(observation.path("code").asText()),
+                        "Redis destination probe returned an unexpected status");
+            }
             var catalog = request(http, "GET", "/api/v1/connections/redis-source/catalog?role=SOURCE&revision=" + sourceRevision,
                     token, null);
             require(catalog.statusCode() == 200 && Codec.JSON.readTree(catalog.body()).path("items")

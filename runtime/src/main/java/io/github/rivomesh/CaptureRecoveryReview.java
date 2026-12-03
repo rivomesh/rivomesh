@@ -10,6 +10,7 @@ import io.github.rivomesh.cdc.OracleDdlEvidence;
 import io.github.rivomesh.cdc.PostgresRelationEvidence;
 import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.SourceColumnFailure;
 import io.github.rivomesh.cdc.TableSchema;
 import io.github.rivomesh.recovery.CaptureExclusionPlan;
 
@@ -161,8 +162,54 @@ public final class CaptureRecoveryReview {
                 nativeEvidence.put("blockedTruncateEvent",journal.postgresTruncateEvidence(
                         ((Number)before.get("errorGeneration")).longValue(),checkpoint));
             ByteArrayOutputStream retained=archiveDirectory==null?null:new ByteArrayOutputStream();
-            String admission=checkpoint==null?"SOURCE_POSITION_UNAVAILABLE":
-                    probe(config,(String)before.get("generation"),checkpoint,journal,phase,nativeEvidence,verifyContents,retained,request==null?null:request.boundaryHash);
+            String failureCode=(String)before.get("errorCode");
+            boolean initialGaussSlot=checkpoint==null&&"SOURCE_CONNECT".equals(phase)&&config.gaussDbHistoricalStart()
+                    &&config.source.gaussdbCdc.startLsn!=null
+                    &&("GAUSSDB_CDC_SLOT_PROFILE_MISMATCH".equals(failureCode)||"GAUSSDB_CDC_SLOT_REQUIRES_LSN".equals(failureCode));
+            if(initialGaussSlot){
+                var configured=config.source.gaussdbCdc;
+                nativeEvidence.put("gaussInitialSlot",Map.of("slot",configured.slot,"startLsn",configured.startLsn,
+                        "database",config.source.database));
+            }
+            boolean gaussCnSlotAhead = "SOURCE_CONNECT".equals(phase) && GaussDbCnSlots.SLOT_AHEAD.equals(failureCode)
+                    && "GAUSSDB".equals(config.effectiveSourceType()) && GaussDbCdcSource.coordinator(config.source);
+            String admission;
+            if (gaussCnSlotAhead) {
+                admission = failureCode;
+                try (var source = new GaussDbCdcSource(config, (String)before.get("generation"))) {
+                    nativeEvidence.put("gaussCnRecovery", source.observeCoordinatorRecovery(checkpoint));
+                } catch (java.sql.SQLException unavailable) {
+                    String state = FailureDiagnostics.sqlState(unavailable);
+                    nativeEvidence.put("gaussCnRecoveryUnavailable", state == null ? "SOURCE_FAILED" : "SQL_"+state);
+                } catch (IllegalStateException unavailable) {
+                    nativeEvidence.put("gaussCnRecoveryUnavailable", PipelineEngine.sourceErrorCode(unavailable));
+                }
+            } else {
+                boolean sqlServerConnectionCheck = "SQLSERVER".equals(config.effectiveSourceType())
+                        && "SOURCE_CONNECT".equals(phase);
+                admission = checkpoint==null&&!initialGaussSlot&&!sqlServerConnectionCheck?"SOURCE_POSITION_UNAVAILABLE":
+                        probe(config,(String)before.get("generation"),checkpoint,journal,phase,nativeEvidence,verifyContents,retained,request==null?null:request.boundaryHash);
+            }
+            if ("SOURCE_DISCOVERY".equals(phase) && config.gaussDbHistoricalStart()) {
+                boolean legacyTypeFailure = "POSTGRESQL_TYPE_UNSUPPORTED".equals(failureCode);
+                boolean rechecked = false;
+                try (var source = PipelineSources.open(config, (String) before.get("generation"))) {
+                    source.discover();
+                    rechecked = true;
+                    nativeEvidence.put("gaussSourceCatalogRechecked",true);
+                    if (legacyTypeFailure && source instanceof GaussDbCdcSource gauss) gauss.discoverLegacyTypes();
+                } catch (SourceColumnFailure column) {
+                    nativeEvidence.put("gaussBlockedSourceColumn",Map.of("detail",column.detail(),
+                            "code",column.getMessage(),"legacy",rechecked));
+                } catch (GaussDbCdcSource.TableProfileFailure table) {
+                    nativeEvidence.put("gaussBlockedSourceTable", Map.of("table", table.table, "code", table.getMessage()));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw interrupted;
+                } catch (Exception unavailable) {
+                    // Preserve the existing capture report if source metadata is unavailable.
+                }
+            }
 
             catalogUnavailable(nativeEvidence,"blockedRelationEvent",PostgresRelationEvidence.class,"blockedRelationCatalog",admission);
             catalogUnavailable(nativeEvidence,"blockedTruncateEvent",PostgresTruncateEvidence.class,"blockedTruncateCatalog",admission);
@@ -181,6 +228,8 @@ public final class CaptureRecoveryReview {
             report.put("lastCapturedSequence",before.get("lastSequence").toString());
             if(checkpointHash!=null)report.put("checkpointHash",checkpointHash);
             report.put("sourceAdmission",admission);
+            if ("SOURCE_CONNECT".equals(phase))
+                report.put("sourceEndpoints", SourceConnectionDiagnostics.endpoints(config));
             report.put("affectedSubscriptions",config.subscribers());
             report.put("scope","UNPROVEN_SOURCE_RANGE");
             report.put("actions",actions(admission,phase,config.effectiveSourceType(),(String)before.get("errorCode")));
@@ -196,6 +245,18 @@ public final class CaptureRecoveryReview {
             if(truncate!=null
                     &&io.github.rivomesh.cdc.PostgresTruncateRecovery.supports(config))
                 report.put("postgresTruncateReviewAvailable",true);
+            if (io.github.rivomesh.cdc.JdbcGaussDdlReplay.canReview(config,(String) before.get("errorCode"))) {
+                report.put("gaussDdlReviewAvailable",true);
+                if (checkpoint != null && "DDL".equals(phase) && !"CLAIMED".equals(before.get("captureLeaseState"))) {
+                    try {
+                        var ddl = GaussDbDdlBatch.observeBoundary(config,(String)before.get("generation"),checkpoint);
+                        requireUnchanged(journal,before,checkpoint);
+                        report.put("blockedGaussDdl",ddl);
+                    } catch (Exception unavailable) {
+                        report.put("blockedGaussDdlUnavailable",true);
+                    }
+                }
+            }
             if(archiveDirectory!=null){
                 if(request!=null)request.authorize.call();
                 report.put("retainedEvidence",MysqlContentArchive.retain(archiveDirectory,report,retained.toByteArray(),reference,capture));
@@ -248,7 +309,7 @@ public final class CaptureRecoveryReview {
                 throw new IllegalStateException("CAPTURE_EXCLUSION_PROFILE_UNSUPPORTED");
             for (PipelineConfig.Target target : config.targets) {
                 if (!target.mappings.containsKey(database)) continue;
-                if (target.product.messaging() || target.product.materialized())
+                if (!target.product.jdbcSink())
                     throw new IllegalStateException("CAPTURE_EXCLUSION_PROFILE_UNSUPPORTED");
                 plan.affectedSubscriptions.computeIfAbsent(target.id,ignored -> new ArrayList<>()).add(tableName);
             }
@@ -276,6 +337,8 @@ public final class CaptureRecoveryReview {
         PostgresTruncateEvidence truncate=observedEvent(nativeEvidence,"blockedTruncateEvent",PostgresTruncateEvidence.class);
         try(SourceAdapter source=PipelineSources.open(config,generation)){
             source.validateFailover(checkpoint,dependencies);
+            if(checkpoint==null)return "SQLSERVER".equals(config.effectiveSourceType())
+                    ? "SOURCE_CONNECTION_CHECK_PASSED" : "GAUSSDB_CDC_INITIAL_SLOT_READY";
             var oracleDdl=observedEvent(nativeEvidence,"blockedArchiveEvent",OracleDdlEvidence.class);
             if(oracleDdl!=null&&source instanceof OracleCdcSource oracle){
                 try{
@@ -323,7 +386,11 @@ public final class CaptureRecoveryReview {
             Thread.currentThread().interrupt();
             throw interrupted;
         }catch(Exception failure){
-            return PipelineEngine.sourceErrorCode(failure);
+            String code = PipelineEngine.sourceErrorCode(failure,io.github.rivomesh.cdc.PipelineFailure.Phase.valueOf(phase),
+                    config.effectiveSourceType());
+            if ("SOURCE_CONNECT".equals(phase)) nativeEvidence.put("sourceConnectionCheck",
+                    FailureDiagnostics.context(phase,code,null,failure));
+            return code;
         }
     }
 
@@ -343,10 +410,17 @@ public final class CaptureRecoveryReview {
         if("MYSQL".equals(sourceType))return SourceSchemaReview.Scope.CURRENT_MYSQL_CATALOG_VS_JOURNAL;
         if("POSTGRESQL".equals(sourceType))return SourceSchemaReview.Scope.CURRENT_POSTGRESQL_PUBLICATION_VS_JOURNAL;
         if("ORACLE".equals(sourceType))return SourceSchemaReview.Scope.CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL;
+        if("GAUSSDB".equals(sourceType))return SourceSchemaReview.Scope.CURRENT_GAUSSDB_CATALOG_VS_JOURNAL;
         return null;
     }
 
     static List<String> actions(String admission,String phase,String sourceType,String failureCode){
+        if("GAUSSDB_CDC_SLOT_REQUIRES_LSN".equals(admission))
+            return Arrays.asList("PREPARE_DEDICATED_GAUSS_LSN_SLOT","REVIEW_NEW_BASELINE");
+        if("GAUSSDB_CDC_INITIAL_SLOT_READY".equals(admission))
+            return List.of("VERIFY_INITIAL_GAUSS_CAPTURE_CONFIG");
+        if("SOURCE_CONNECTION_CHECK_PASSED".equals(admission))
+            return List.of("PRESERVE_SOURCE_LOGS","REPAIR_CAPTURE_CAUSE");
         if("SOURCE_POSITION_UNAVAILABLE".equals(admission))
             return Arrays.asList("PRESERVE_SOURCE_LOGS","REPAIR_CAPTURE_CAUSE","REVIEW_NEW_BASELINE");
         if("SOURCE_CHECKPOINT_AVAILABLE".equals(admission)){

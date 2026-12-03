@@ -25,9 +25,20 @@ public final class JdbcConnections {
             properties.putAll(driverProperties);
             if (username != null) properties.setProperty("user", username);
             if (password != null) properties.setProperty("password", password);
+            if (io.github.rivomesh.cdc.OracleSinkProfile.DRIVER.equals(driver)) {
+                url = OracleJdbcAddress.forDriver(url);
+                properties.putIfAbsent("oracle.net.CONNECT_TIMEOUT", "5000");
+            }
             if (io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)) {
                 properties.putIfAbsent("loginTimeout", "5");
                 properties.putIfAbsent("socketTimeout", "30000");
+            }
+            if (io.github.rivomesh.cdc.Db2Profile.DRIVER.equals(driver)) {
+                properties.putIfAbsent("loginTimeout", "5");
+                properties.putIfAbsent("blockingReadConnectionTimeout", "12");
+                properties.putIfAbsent("sslClientHostnameValidation", "BASIC");
+                properties.setProperty("connectionCloseWithInFlightTransaction",
+                        Integer.toString(com.ibm.db2.jcc.DB2BaseDataSource.CONNECTION_CLOSE_WITH_ROLLBACK));
             }
             Connection c;
             long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);

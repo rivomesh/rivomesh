@@ -1,10 +1,12 @@
-# OceanBase 目标与 FAQ
+# OceanBase 同步与 FAQ
 
 English：[OceanBase](../en/oceanbase.md)。示例：[oceanbase-v1.yml](../../config/oceanbase-v1.yml)。
 
 ## 当前范围
 
 OceanBase CE 4.3.5.6 MySQL 模式与 MySQL 8.4.13 在 Temurin 21 上通过全量、增量和恢复。本机真库覆盖结构浏览、逐表跨库改名、PostgreSQL 同伴独立提交及 OBD 停启后从原回执重放。Oracle 模式、OBProxy 和多节点部署需要独立验收。 [路由验收](../sdd/004-task-operations-and-routing/acceptance.md)
+
+OceanBase 作为源端支持仅全量。可在任务向导选择整个业务数据库或指定表，读取使用强一致、可重复读事务。OceanBase 源端增量需要单独适配并验收 Binlog 服务。 [OceanBase Binlog 服务](https://docs.oceanbase.com/oblogproxy)
 
 `product: OCEANBASE` 使用 MySQL Connector/J8.4.0 和 `jdbc:mysql://`，默认端口2881。必须连接 **MySQL 兼容的业务租户**，用户名通常为 `rivomesh@business`；不是 `root@sys`。启动和每次重新连接均核对 OceanBase 产品、兼容模式及非系统租户，并强制 `ob_read_consistency=STRONG`。MySQL 线协议版本号不代表 OceanBase 产品版本。Oracle 模式、seekdb 和其他兼容数据库不在本配置的已验证范围内。
 
@@ -53,7 +55,7 @@ CE 4.3.5.6 的 MySQL 模式业务租户已在 Temurin 21 上从 MySQL、PostgreS
 
 在 Linux/Docker/Helm/原生 Kubernetes 的任务配置中使用同一份 V1 YAML。平台部署文件不负责部署 OceanBase 集群；生产集群、OBProxy、租户资源及网络隔离由数据库平台管理。目标账号需能读取相关元数据，创建映射库/表/索引，并读写业务和 Rivomesh 管理表；`check` 的连接成功不等于全部 DDL/DML 权限均已验证。通过环境引用或受保护配置提供密码。
 
-本地 Journal 适合同机恢复；跨主机 Worker 接管使用已经支持的外部 PostgreSQL/openGauss/MySQL Journal。当前不能把 `journal.product` 配成 OCEANBASE，避免将尚未验收的日志后端当作可用。Controller 多副本高可用与真实 Kubernetes/CSI 验收另列待办。
+本地 Journal 适合同机恢复。外部日志可选择 OceanBase 的 MySQL 模式业务租户，V1 配置使用 `journal.mode: EXTERNAL`、`journal.product: OCEANBASE` 及独立的日志数据库。向导可预检日志库可见性，Worker 启动时核对日志身份并验证实际写入和事务锁。单观察节点已验证日志重开和旧写入者隔离，集群接管待独立验收。
 
 ## 故障与 FAQ
 

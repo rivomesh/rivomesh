@@ -1,13 +1,17 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.EmqxCdcSource;
+import io.github.rivomesh.cdc.IbmMqCdcSource;
 import io.github.rivomesh.cdc.KafkaCdcSource;
 import io.github.rivomesh.cdc.NatsJetStreamCdcSource;
 import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
 import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.PulsarCdcSource;
+import io.github.rivomesh.cdc.RedisKeyValueSource;
 import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.RabbitStreamCdcSource;
+import io.github.rivomesh.cdc.RabbitSuperStreamCdcSource;
 import io.github.rivomesh.cdc.ArtemisCdcSource;
 import io.github.rivomesh.cdc.ClassicCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -20,8 +24,15 @@ final class PipelineSources {
 
     static void validate(PipelineConfig config) {
         String type=config.effectiveSourceType();
-        if(config.source.postgresql!=null&&!"POSTGRESQL".equals(type))
+        if (config.source.jdbc != null && !VendorJdbcSnapshotSource.supports(type) && !CatalogSnapshotSource.supports(type)
+                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !OpenSearchSnapshotSource.TYPE.equals(type) && !QdrantSnapshotSource.TYPE.equals(type) && !ApacheAgeSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type))
+            throw new IllegalArgumentException("JDBC_OPTIONS_REQUIRE_VENDOR_SNAPSHOT_SOURCE");
+        if(config.source.db2!=null&&!Db2SnapshotSource.TYPE.equals(type))
+            throw new IllegalArgumentException("DB2_OPTIONS_REQUIRE_DB2_SOURCE");
+        if(config.source.postgresql!=null&&!"POSTGRESQL".equals(type)&&!OpenGaussCdcSource.TYPE.equals(type)&&!GaussDbSnapshotSource.TYPE.equals(type))
             throw new IllegalArgumentException("POSTGRESQL_OPTIONS_REQUIRE_POSTGRESQL_SOURCE");
+        if(config.source.gaussdbCdc!=null&&!GaussDbSnapshotSource.TYPE.equals(type))
+            throw new IllegalArgumentException("GAUSSDB_CDC_OPTIONS_REQUIRE_GAUSSDB_SOURCE");
         if(config.source.oracle!=null&&!"ORACLE".equals(type))
             throw new IllegalArgumentException("ORACLE_OPTIONS_REQUIRE_ORACLE_SOURCE");
         if(config.source.sqlserver!=null&&!"SQLSERVER".equals(type))
@@ -44,11 +55,36 @@ final class PipelineSources {
             throw new IllegalArgumentException("RABBIT_OPTIONS_REQUIRE_QUEUE_SOURCE");
         if(config.source.rocketmq!=null&&!"ROCKETMQ".equals(type))
             throw new IllegalArgumentException("ROCKETMQ_OPTIONS_REQUIRE_ROCKETMQ_SOURCE");
+        if (config.source.emqx != null && !"EMQX".equals(type))
+            throw new IllegalArgumentException("EMQX_OPTIONS_REQUIRE_EMQX_SOURCE");
+        if (config.source.ibmMq != null && !IbmMqCdcSource.TYPE.equals(type))
+            throw new IllegalArgumentException("IBM_MQ_OPTIONS_REQUIRE_IBM_MQ_SOURCE");
         switch(type){
+            case IbmMqCdcSource.TYPE:IbmMqCdcSource.validate(config);break;
+            case "EMQX":EmqxCdcSource.validate(config);break;
             case "MYSQL":config.source.validateMysql(config.maxTransactionRows);break;
             case "POSTGRESQL":validatePostgres(config);break;
+            case OpenGaussCdcSource.TYPE:OpenGaussCdcSource.validate(config);break;
+            case GaussDbSnapshotSource.TYPE:
+                if(config.gaussDbHistoricalStart())GaussDbCdcSource.validate(config);
+                else GaussDbSnapshotSource.validate(config);
+                break;
             case "ORACLE":OracleCdcSource.validate(config);break;
             case "SQLSERVER":SqlServerCdcSource.validate(config);break;
+            case Db2SnapshotSource.TYPE:Db2SnapshotSource.validate(config);break;
+            case "KINGBASE", "DM", "GBASE_8C", "GBASE_8S", "GREENPLUM", "CLOUDBERRY", "SAP_HANA": VendorJdbcSnapshotSource.validate(config); break;
+            case "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS":
+                CatalogSnapshotSource.validate(config);
+                if (config.perconaCaptures()) config.perconaCaptureSource();
+                break;
+            case "HIVE":HiveSnapshotSource.validate(config);break;
+            case MongoSnapshotSource.TYPE:MongoSnapshotSource.validate(config);break;
+            case RedisKeyValueSource.TYPE:RedisKeyValueSource.validate(config);break;
+            case HBaseSnapshotSource.TYPE:HBaseSnapshotSource.validate(config);break;
+            case OpenSearchSnapshotSource.TYPE:OpenSearchSnapshotSource.validate(config);break;
+            case QdrantSnapshotSource.TYPE:QdrantSnapshotSource.validate(config);break;
+            case ApacheAgeSnapshotSource.TYPE:ApacheAgeSnapshotSource.validate(config);break;
+            case ParquetSnapshotSource.TYPE:ParquetSnapshotSource.validate(config);break;
             case "KAFKA":KafkaCdcSource.validate(config);break;
             case "REDIS_STREAMS":RedisStreamsCdcSource.validate(config);break;
             case "PULSAR":PulsarCdcSource.validate(config);break;
@@ -64,15 +100,36 @@ final class PipelineSources {
 
     static SourceAdapter open(PipelineConfig config,String generation)throws Exception {
         switch(config.effectiveSourceType()){
+            case IbmMqCdcSource.TYPE:return new IbmMqCdcSource(config,generation);
+            case "EMQX":return new EmqxCdcSource(config,generation);
             case "MYSQL":return new MysqlCdcSource(config.source, new TreeSet<>(config.databases), config.maxTransactionRows, generation, config.sourceTables);
             case "POSTGRESQL":return new PostgresqlCdcSource(postgresSettings(config.source), config.pipelineId,
                     generation, config.databases, config.maxTransactionRows, JdbcConnections::open, config.sourceTables);
+            case OpenGaussCdcSource.TYPE:return new OpenGaussCdcSource(config,generation);
+            case GaussDbSnapshotSource.TYPE:return config.gaussDbHistoricalStart()
+                    ?new GaussDbCdcSource(config,generation):new GaussDbSnapshotSource(config);
             case "ORACLE":return new OracleCdcSource(config,generation);
             case "SQLSERVER":return new SqlServerCdcSource(config,generation);
+            case Db2SnapshotSource.TYPE:return new Db2SnapshotSource(config);
+            case "KINGBASE", "DM", "GBASE_8C", "GBASE_8S", "GREENPLUM", "CLOUDBERRY", "SAP_HANA": return new VendorJdbcSnapshotSource(config);
+            case "PERCONA_SERVER":
+                if (config.perconaCaptures()) return new MysqlCdcSource(config.perconaCaptureSource(),
+                        new TreeSet<>(config.databases), config.maxTransactionRows, generation, config.sourceTables);
+                return new CatalogSnapshotSource(config);
+            case "POLARDB", "MARIADB", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS": return new CatalogSnapshotSource(config);
+            case "HIVE":return new HiveSnapshotSource(config);
+            case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(config,generation);
+            case RedisKeyValueSource.TYPE:return new RedisKeyValueSource(config);
+            case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
+            case OpenSearchSnapshotSource.TYPE:return new OpenSearchSnapshotSource(config);
+            case QdrantSnapshotSource.TYPE:return new QdrantSnapshotSource(config);
+            case ApacheAgeSnapshotSource.TYPE:return new ApacheAgeSnapshotSource(config);
+            case ParquetSnapshotSource.TYPE:return new ParquetSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
             case "REDIS_STREAMS":return new RedisStreamsCdcSource(config,generation);
             case "PULSAR":return new PulsarCdcSource(config,generation);
-            case "RABBITMQ_STREAM":return new RabbitStreamCdcSource(config,generation);
+            case "RABBITMQ_STREAM":return config.source.rabbitStream.superStreamPartitions == 0
+                    ? new RabbitStreamCdcSource(config,generation) : new RabbitSuperStreamCdcSource(config,generation);
             case "ACTIVEMQ_ARTEMIS":return new ArtemisCdcSource(config,generation);
             case "ACTIVEMQ_CLASSIC":return new ClassicCdcSource(config,generation);
             case "NATS_JETSTREAM":return new NatsJetStreamCdcSource(config,generation);
@@ -100,9 +157,10 @@ final class PipelineSources {
             if (target == null || target.product == null) continue;
             TargetProduct product = target.product;
             if (product != TargetProduct.POSTGRESQL && product != TargetProduct.MYSQL
-                    && product != TargetProduct.OCEANBASE && !product.materialized() && !product.gaussFamily()
+                    && product != TargetProduct.OCEANBASE && !product.mysqlVariant() && !product.materialized() && !product.gaussFamily()
                     && product != TargetProduct.KINGBASE && product != TargetProduct.DM && product != TargetProduct.GBASE_8C
-                    && product != TargetProduct.ORACLE && product != TargetProduct.SQLSERVER && !product.messaging()) {
+                    && product != TargetProduct.ORACLE && product != TargetProduct.SQLSERVER
+                    && product != TargetProduct.IBM_DB2 && product != TargetProduct.MONGODB && product != TargetProduct.REDIS && product != TargetProduct.OPENSEARCH && product != TargetProduct.QDRANT && product != TargetProduct.APACHE_AGE && product != TargetProduct.PARQUET && !product.mppPostgres() && !product.messaging()) {
                 throw new IllegalStateException("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             }
         }

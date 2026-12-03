@@ -13,6 +13,22 @@
 | AC-DW-09 | 提供定时与手动采集、权限、快照差异、搜索及血缘。验证分页、连接失联和节点恢复。 | DONE |
 | AC-DW-10 | 验收资产发布、订阅申请、审批、交付任务、回执和授权撤销。 | DONE |
 | AC-DW-11 | 对获准元数据生成可审核草稿与诊断，接入现有预检与权限。验证敏感数据排除、模型失败及用户确认。 | DONE |
+| AC-DW-12 | 从保存的源连接读取 ACL 2.0 凭据，在 RocketMQ 5.5.0 验证错误凭据拒绝、日志先于位点确认及原存储接管。 | DONE |
+| AC-DW-13 | RocketMQ 源同时投递 PostgreSQL 与 Kafka，在目标离线、Broker 重启和 Worker 接管后保留原载荷和事件标识。 | DONE |
+| AC-DW-14 | 验证 RocketMQ 到预建 RabbitMQ Stream 的原生发布确认、原存储恢复、稳定事件标识，以及拒绝写入同名替换 Stream。 | DONE |
+| AC-DW-15 | MySQL 8.4 到预建 Stream 可从当前位点开始同步。Broker 离线期间已写入日志的增量在原 Broker 和 Worker 重启后继续投递。 | DONE |
+| AC-DW-16 | 验证 PostgreSQL 17/18 到预建 RabbitMQ Stream 的 pgoutput 增量、历史复制槽起点、目标离线后补发，以及原复制槽缺失时保留位点与回执。 | DONE |
+| AC-DW-17 | 验证 SQL Server 2022/2025 到预建 RabbitMQ Stream 的仅增量同步、历史 LSN、目标离线后补发和 CDC 保留缺口保护。 | DONE |
+| AC-DW-18 | 验证 Oracle 归档变更仅增量投递到预建 RabbitMQ Stream，保留 SCN 和 XID，Broker 离线时继续采集并在重启后补发。 | DONE |
+| AC-DW-19 | 验证 TLS 专用 Stream 源端和目标端的证书及主机名校验、原位点恢复和积压补发。 | DONE |
+| AC-DW-20 | 验证三个副本的原生 Stream 在原主节点离线时自动切换，源端和目标端重启后继续使用原位点与原回执。 | DONE |
+| AC-DW-21 | 验证三分区 Super Stream 的独立源位点、同一事务路由到同一目标分区、原生回执、重启补发，以及拒绝分区缺失和同名替换。 | DONE |
+| AC-DW-22 | 验证保存的 EMQX 目标连接、MQTT 5 QoS 1、TLS 主机名拒绝、无匹配订阅时保留位点、Broker 与 Worker 重启后补发。 | DONE |
+| AC-DW-23 | 验证保存的 EMQX 源连接、日志先于 PUBACK、稳定事件 ID 去重、单 Broker 原持久会话重启续传，以及会话丢失时拒绝静默重建。 | DONE |
+| AC-DW-24 | 用 IBM 官方开发 Broker 和 JMS 客户端验证 MQI、错误凭据、持久提交、回滚重投、原数据卷重启和 TLS 对端身份。 | DONE |
+| AC-DW-25 | 核对 ApsaraMQ、华为云 DMS、腾讯云 TDMQ 和 Apusic ADMQ 的各子服务认证、发布回执、消费位点和原存储恢复。 | PARTIAL |
+| AC-DW-26 | 基于原厂客户端验收 TongLINK/Q、BES MQ、InforSuite MQ、IBM MQ 和 Primeton MQ 的独立收发连接、端到端同步与原位点恢复。 | PARTIAL |
+| AC-DW-27 | 验证保存的 IBM MQ 双向连接、原生持久收发、落日志后确认、原数据卷重启补发和同名队列替换保护。 | DONE |
 
 ## 原生验收记录
 
@@ -46,3 +62,33 @@
 分布式 GaussDB 目录候选 `46a78f230dcc9a6f4f243b88b68764cddf04f7e29fe85d658db31f19eb4eb41f` 通过 38 项 Java 用例、307 项界面用例和 20 项 Chrome 实测。真实产品 API 返回文档模型验收标记，对目标角色开放两种目录格式，行预览和任务写入仍受限。更新开发容器后对比了原有两条任务的绑定和断点。
 
 集成候选 SHA-256 `52dbf445df8ebe2266813ad38ee35311e1a4d35c0b0510f212c4defb6e05739c` 通过构件检查、107 项 Java 用例和 306 项界面用例。另有 7 项需专用环境的 Java 用例在本次 Maven 运行中跳过。Chrome 对该构件通过 19 项实际操作，含 RocketMQ 已保存连接和仅增量任务。Docker 更新后原有两条任务的绑定和检查点均通过对比。GBase 8a、GBase 8s 与 DM 的外置驱动通过本地只读挂载加载。[浏览器验收](../../../tests/ui/browser-smoke.mjs) · [开发容器复验](../../../deploy/development/refresh.sh)
+
+- DW-12 · RocketMQ 5.5.0 → PostgreSQL 17.12 的原生夹具验证了 ACL 2.0 登录、错误凭据拒绝、引用导出遮蔽、任务日志保护和 Worker 接管。 [Fixture](../../../tests/rocketmq-ingress-run.py)
+- DW-13 · 带 ACL 2.0 的 RocketMQ 5.5.0 经原同步日志恢复后，同时续写 Kafka 3.9.2 和 PostgreSQL 17.12。Kafka 已提交事件保留原始字节、属性、队列位点和事件 ID。 [Fixture](../../../tests/rocketmq-ingress-run.py)
+- DW-14 · RocketMQ 5.5.0 和 RabbitMQ 4.3.8 原生 Stream 实测通过。目标离线、Broker 重启和 Worker 接管后从原同步日志重投，保留原始载荷与事件 ID。原 Stream 被同名替换后，恢复检查阻断写入，回执保持在上一条已确认事件。 [Fixture](../../../tests/rocketmq-ingress-run.py)
+
+- DW-15 · 原生测试使用 MySQL 8.4.13 和 RabbitMQ 4.3.8，验证保存连接、目标登录、增量起点、事务提交和积压补发。 [Fixture](../../../tests/rabbit-stream-target-native.py)
+- DW-16 · PostgreSQL 17.12 与 18.7 从当前位点通过实测，17.12 另验证预建复制槽和历史 LSN。RabbitMQ 4.3.8 离线期间继续捕获并确认已写入同步日志的 WAL。原 Broker 与 Worker 重启后补发积压，保留事件 ID。删除隔离测试的原复制槽后，任务拒绝续传，保留源 LSN 和投递回执。 [Fixture](../../../tests/rabbit-stream-target-native.py)
+- DW-17 · SQL Server 2022（16.0.4325.4）从当前 CDC 位点通过验收，SQL Server 2025（17.0.5065.9）从保留的提交 LSN 与原数据库 GUID 通过验收。RabbitMQ 4.3.8 离线时，新增后的更新和删除进入同步日志。原 Broker 和 Worker 重启后补发，保持事件 ID。清理测试实例中的所需 CDC 历史后，任务以 SQLSERVER_CDC_RETENTION_GAP 停止，保留原位点和回执。SQL Server 使用 ARM64 宿主机上的 linux/amd64 Docker 容器。 [Fixture](../../../tests/rabbit-stream-target-native.py)
+- DW-18 · Oracle 26ai Free 23.26.4.0.0 单 PDB 与 RabbitMQ 4.3.8 通过实测。Stream 收到带原 SCN 和 XID 的提交事务。RabbitMQ 离线期间，Oracle 继续写入同步日志，PostgreSQL 17.12 同级目标继续写入。原 Broker、Controller 和 Worker 重启后，Stream 补发归档新增和删除，保留已发布事件 ID。Stream 的仅增量模式未发布快照。 [Fixture](../../../tests/oracle-source-probe.py)
+- DW-19 · RabbitMQ 4.3.8 关闭明文 Stream 监听后，源端向 PostgreSQL 写入并在重启后使用原具名位点续传，仍拒绝同名替换流。目标端验证私有 CA、拒绝未知 CA 和错误主机名，以及 Worker 与 Broker 重启后补发 MySQL 8.4.13 增量。 [Source](../../../tests/rabbit-stream-source-native.py) · [Destination](../../../tests/rabbit-stream-target-native.py)
+- DW-20 · 本机 Docker RabbitMQ 4.3.8 三节点均保留独立 Broker 数据卷。停原主节点后，实测原生 Stream 源继续写 PostgreSQL，MySQL 源继续向原生 Stream 发布。在原主节点仍离线时分别重启控制器和 Worker，原位点和事件 ID 保持一致。 [Source](../../../tests/rabbit-stream-source-native.py) · [Destination](../../../tests/rabbit-stream-target-native.py)
+
+- DW-21 · 本机 Docker 的 RabbitMQ 4.3.8 验证 Super Stream 三分区。源端分别保存并恢复原生 offset，落库 PostgreSQL 17.12。目标端 MySQL 8.4.13 CDC 按事务 ID 路由，BEGIN、ROW、COMMIT 同分区，结构事件广播到各分区。Broker、Controller 和 Worker 重启后按分区续传，源目标分别在原主节点保持离线时完成接管。缺失分区或同名替换会按档案停住，保留原位点或发布回执。分区缺失另在三 Broker 档案验收，同名替换在单 Broker 档案验收。两条链路也分别在仅启用 TLS 的单 Broker 上通过。 [源端](../../../tests/rabbit-stream-source-native.py) · [目标端](../../../tests/rabbit-stream-target-native.py)
+
+- DW-21 · Docker 跨主机模拟使用三个 RabbitMQ 4.3.8 Broker 容器，各挂独立命名卷。确认原主节点进程和卷保留而其他容器无法访问，观察多数派选主和 Worker 重启续传。原节点重入后突然停止当前主节点，两条链路仍可继续。RabbitMQ 到 PostgreSQL 17.12 核对三分区共 6 行和各自的原生 offset。MySQL 8.4.13 到 RabbitMQ 核对 22 个已提交事务、之前的稳定事件及新增发布回执。 [源端](../../../tests/rabbit-stream-source-native.py) · [目标端](../../../tests/rabbit-stream-target-native.py) · [复现步骤](../../zh-CN/messaging.md#在-docker-中模拟跨主机故障)
+
+- DW-08、DW-21 消息产品复验 · RabbitMQ Quorum、Kafka、Redis Streams、Pulsar、NATS JetStream、RocketMQ、Artemis 和 ActiveMQ Classic 的已保存连接及原生源端接管档案全部通过。RabbitMQ AMQP 目标通过三 Broker 节点间双向 TLS、独立回执流、故障保留和恢复补发。Redis 目标通过 TLS、ACL、DB 编号及冷 AOF 恢复。Pulsar 通过私有 CA、JWT、错误主机名拒绝和原 Topic 回执恢复。能力页按实测档案显示 18 个已验证消息角色。Primeton 的 JMS 协议探针在 ActiveMQ Classic 5.19.12 对照环境通过，原厂 SDK 与 Broker 验收待补。EMQX 5.8.8 原生 MQTT 5 已通过密码与错误凭据、QoS 1、离线会话、重投和手动确认，RivoMesh 端到端适配单独验收。 [RabbitMQ 目标](../../../tests/rabbit-quorum-run.py) · [Redis TLS](../../../tests/redis-tls-run.py) · [Pulsar TLS](../../../tests/pulsar-tls-run.py) · [JMS 探针](../../../tests/jms/VendorQueueAcceptance.java) · [EMQX 探针](../../../tests/emqx-mqtt-qualification.py)
+
+- DW-22 · EMQX 5.8.8 与 MySQL 8.4.13 通过 MQTT 和 MQTTS 两轮实测。通过保存连接创建任务，校验错误凭据和 TLS 主机名。无匹配订阅时保留位点，恢复订阅后继续，重启 Broker 和 Worker 后确认原日志中待投递的更新和删除。订阅端核对 QoS 1、JSON 消息信封及稳定事件 ID。 [实测夹具](../../../tests/emqx-target-native.py)
+
+- DW-23 · EMQX 5.8.8 单 Broker 到 PostgreSQL 17.12 在 MQTT 和 MQTTS 下通过已保存连接、错误凭据、TLS 主机名、目标离线后的日志先于 PUBACK、原会话重启、重复 ID 和冲突 ID、丢失会话保留位点。 [原生验收](../../../tests/emqx-source-native.py)
+- DW-24 · IBM MQ 9.4.5.1 开发镜像（Docker linux/amd64）与原厂 JMS 客户端通过错误凭据、持久提交、收发回滚、同一个数据卷重启、原消息 ID 重投和 TLS 对端 DN 拒绝。该实测使用开发应用账号。 [原厂探针](../../../tests/ibm-mq-jms-native.py)
+- DW-25 · 公共探针通过 Apache Kafka 3.9.2 的双角色 SASL_SSL、持久发布确认、Broker 重启、Topic ID 和消费组位点。各厂商部署待实测。 [Docker 验收](../../../tests/kafka-ingress-run.py)
+- DW-26 · 已补齐可跨原 Broker 重启的 JMS 合同测试及 IBM MQI 参数。原厂环境和 RivoMesh 各产品端到端接入覆盖见连接器路线图。 [连接器路线图](../../zh-CN/connector-roadmap.md#连接参数与恢复验收)
+- DW-26 补验 · Apache ActiveMQ Classic 5.19.12 上验证 JMS 探针通过 JNDI 查找工厂，使用不同账号收发，拒绝错误凭据，原 Broker 重启后仍按同一 JMSMessageID 回滚重投和提交确认。 [JMS 探针](../../../tests/jms/VendorQueueAcceptance.java)
+- DW-23 补验 · EMQX 5.8.8 明文和 MQTTS 均通过 Worker 在线时 Broker 重启自动续传。TLS 握手期间连接被中断时重试，证书和主机身份验证失败时保留位点。 [原生测试](../../../tests/emqx-source-native.py)
+- DW-25 补验 · 本机 Apache Pulsar 4.0.14 验证持久发布、未确认重投、Broker 重启、相同 MessageId、ACK 回执和重连后消费位点。腾讯 TDMQ 自定义监听器配置通过连接表单和 API 回归。厂商实例与管理接口仍待验。 [原生测试](../../../tests/pulsar-ingress-run.py)
+- DW-25 补验 · RabbitMQ 4.3.8 使用独立收发账号和 AMQPS 通过被动队列检查和持久发布确认。原 Broker 重启后按同一消息 ID 重投，手动 ACK 后重连确认队列为空。错误凭据和证书主机名不匹配均被拒绝。托管实例的队列身份、管理接口和保留策略待验。 [AMQP 探针](../../../tests/rabbit/VendorRabbitAcceptance.java)
+- DW-27 · IBM MQ 9.4.5.1、PostgreSQL 17.12 和 MySQL 8.4.13 验证单 Queue Manager 双向端到端链路。TCP 和 TLS 分别覆盖登录、落日志后 MQCMIT、目标离线积压、原卷重启与同名队列替换保护。TLS 额外验证错误对端 DN 拒绝。开发镜像使用应用测试账号。 [原生测试](../../../tests/ibm-mq-pipeline-native.py)
+- DW-27 补验 · IBM MQ 9.4.5.1 用本机隔离 OpenLDAP 认证同一连接的独立收发账号。源账号尝试写入源队列和目标账号尝试读取目标队列均被 Broker 拒绝。双向 TLS 链路通过旧数据卷重启、积压补发和队列替换保护。预拉取 `osixia/openldap:1.5.0` 和原厂开发镜像后，以 `--tls` 运行夹具。 [原生测试](../../../tests/ibm-mq-pipeline-native.py)

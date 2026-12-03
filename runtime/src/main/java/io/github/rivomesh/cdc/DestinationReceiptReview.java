@@ -23,7 +23,7 @@ public final class DestinationReceiptReview {
     public static boolean supports(PipelineConfig.Target target){
         TargetProduct product=target.product;
         if(product==TargetProduct.RABBITMQ)return target.messaging.rabbitReceiptStream;
-        return product!=null&&(product.materialized()||product==TargetProduct.ACTIVEMQ_ARTEMIS
+        return product!=null&&product!=TargetProduct.STARROCKS&&(product.materialized()||product==TargetProduct.ACTIVEMQ_ARTEMIS
                 ||product==TargetProduct.ACTIVEMQ_CLASSIC||product==TargetProduct.ROCKETMQ
                 ||product==TargetProduct.REDIS_STREAMS||product==TargetProduct.NATS_JETSTREAM||product==TargetProduct.PULSAR);
     }

@@ -3,6 +3,7 @@ package io.github.rivomesh.transport.pulsar;
 import org.apache.pulsar.client.admin.*;
 import org.apache.pulsar.client.admin.TopicPolicies;
 import org.apache.pulsar.client.api.*;
+import org.apache.pulsar.client.impl.PulsarClientImpl;
 import org.apache.pulsar.common.policies.data.*;
 import java.net.URI;
 import java.nio.file.Files;
@@ -22,7 +23,8 @@ public final class PulsarTransport implements AutoCloseable {
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,replicas=1;
         public boolean dedicatedTopic;
         public static boolean validListenerName(String name) {
-            return name != null && name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
+            return name != null && name.length() <= 128 && (name.matches("[A-Za-z0-9][A-Za-z0-9._-]*")
+                    || name.matches("custom:[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9-]*"));
         }
     }
     public static final class Publication {
@@ -66,6 +68,14 @@ public final class PulsarTransport implements AutoCloseable {
         if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
         if(settings.listenerName!=null)builder.listenerName(settings.listenerName);
         return builder.build();
+    }
+    /** Completes the broker protocol handshake without a topic lookup or producer. */
+    public static void checkConnection(Settings settings) throws Exception {
+        try (var client = (PulsarClientImpl) client(settings)) {
+            client.getConnectionToServiceUrl().get(settings.requestTimeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (Exception failure) {
+            throw classify(failure);
+        }
     }
     static void validate(Settings s)throws Failure{
         if(s==null||!configuredTopic(s.topic)||s.cluster==null||!s.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")||s.replicas<1||s.replicas>5||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000)throw new IllegalArgumentException("PULSAR_CONFIG_INVALID");

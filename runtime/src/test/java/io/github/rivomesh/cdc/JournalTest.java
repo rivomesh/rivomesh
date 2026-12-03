@@ -592,8 +592,19 @@ class JournalTest {
     @Test void snapshotPreviewSeparatesSourceArtifactsFromEveryTargetsDurableAcknowledgments()throws Exception{
         try(JdbcJournal journal=new JdbcJournal(settings())){
             initialize(journal);Journal.Lease lease=journal.claim("owner",30000);TableSchema table=schema();journal.saveSchema(lease,table);Journal.SnapshotState snapshot=journal.beginSnapshot(lease,"source",table,transaction(1).position);journal.appendSnapshot(lease,snapshot,0,Collections.singletonList(Collections.singletonList(Cell.value("prepared"))));journal.finishSnapshot(lease,snapshot);
-            Map<String,Object> preview=journal.snapshotSummary(1);assertEquals(1L,preview.get("completed_tables"));assertTrue(((Map<?,?>)preview.get("snapshotAcknowledgments")).isEmpty());
-            journal.acknowledgeSnapshot(lease,"fast",snapshot);assertEquals(Collections.singletonMap("fast",1L),journal.snapshotSummary(1).get("snapshotAcknowledgments"));assertEquals(0,journal.collectSnapshots(lease,100));journal.acknowledgeSnapshot(lease,"slow",snapshot);assertEquals(1,journal.collectSnapshots(lease,100));Map<?,?> confirmations=(Map<?,?>)journal.snapshotSummary(1).get("snapshotAcknowledgments");assertEquals(1L,confirmations.get("fast"));assertEquals(1L,confirmations.get("slow"));
+            Map<String,Object> preview = journal.snapshotSummary(1);
+            assertEquals(1L, preview.get("completed_tables"));
+            assertEquals("1", preview.get("snapshot_rows"));
+            assertEquals(Map.of(), preview.get("snapshotAcknowledgments"));
+            assertEquals(Map.of(), preview.get("snapshotAcknowledgedRows"));
+            journal.acknowledgeSnapshot(lease, "fast", snapshot);
+            assertEquals(Map.of("fast", 1L), journal.snapshotSummary(1).get("snapshotAcknowledgedRows"));
+            assertEquals(0, journal.collectSnapshots(lease, 100));
+            journal.acknowledgeSnapshot(lease, "slow", snapshot);
+            assertEquals(1, journal.collectSnapshots(lease, 100));
+            var retained = journal.snapshotSummary(1);
+            assertEquals(Map.of("fast", 1L, "slow", 1L), retained.get("snapshotAcknowledgments"));
+            assertEquals(Map.of("fast", 1L, "slow", 1L), retained.get("snapshotAcknowledgedRows"));
         }
     }
     @Test void snapshotOnlyCompletesAfterDurableManifestAndDoesNotPinStreamHistory()throws Exception{

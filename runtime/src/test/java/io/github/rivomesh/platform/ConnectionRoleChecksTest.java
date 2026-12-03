@@ -12,6 +12,7 @@ import java.sql.SQLTimeoutException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -38,6 +39,35 @@ final class ConnectionRoleChecksTest {
         assertStatus(FAILED, result, "MYSQL_GTID", "SOURCE_CDC");
     }
 
+    @Test void polarDbSourceChecksSnapshotWithoutQueryingBinlog() {
+        var database = new Database(row("DATABASE()", "business"));
+        var result = ConnectionRoleChecks.inspect("POLARDB", SOURCE, database.connect(), "business", null, null);
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_DATABASE");
+        assertStatus(NOT_CHECKED, result, "SOURCE_READ", "SOURCE_CDC");
+        assertEquals("JDBC_SOURCE_SNAPSHOT_ONLY", find(result, "SOURCE_CDC").evidence());
+    }
+
+    @Test void polarDbTargetChecksThePrimaryWithoutAttemptingWrites() {
+        var database = new Database(row("DATABASE()", "business"),
+                row("@@GLOBAL.read_only", false), row("SCHEMATA LIMIT 1", true));
+        var result = ConnectionRoleChecks.inspect("POLARDB", DESTINATION, database.connect(), "business", null, null);
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_DATABASE", "POLARDB_PRIMARY", "DESTINATION_CATALOG");
+        assertStatus(NOT_CHECKED, result, "DESTINATION_DDL", "DESTINATION_WRITE", "DESTINATION_RECEIPT");
+    }
+
+    @Test void polarDbJournalChecksTheSelectedDatabaseAndRejectsReadOnlyNodes() {
+        var database = new Database(row("@@GLOBAL.read_only", true),
+                new Step("information_schema.SCHEMATA", List.of("rm_log"), new Object[] {true}, null));
+        var result = ConnectionRoleChecks.inspectJournal("POLARDB", database.connect(), "rm_log", "8.0.2");
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_PRODUCT_PROFILE", "POLARDB_JOURNAL_DATABASE");
+        assertStatus(FAILED, result, "POLARDB_PRIMARY");
+        assertStatus(NOT_CHECKED, result, "POLARDB_JOURNAL_WRITE");
+        assertEquals("POLARDB_PRIMARY_ENDPOINT_REQUIRED", find(result, "POLARDB_PRIMARY").evidence());
+    }
+
     @Test void mismatchedDatabaseSkipsCatalogAccessInTheWrongScope() {
         var database = new Database(row("current_database()", "private-actual-database"));
         var result = ConnectionRoleChecks.inspect("POSTGRESQL", DESTINATION, database.connect(),
@@ -47,6 +77,14 @@ final class ConnectionRoleChecksTest {
         assertStatus(NOT_CHECKED, result, "DESTINATION_CATALOG", "DESTINATION_BUSINESS_SCHEMA",
                 "DESTINATION_MANAGED_SCHEMA", "DESTINATION_DDL", "DESTINATION_WRITE", "DESTINATION_RECEIPT");
         assertFalse(result.toString().contains("private-"));
+    }
+
+    @Test void oceanBaseJournalUsesTheMySqlTenantToCheckVisibilityWithoutWrites() {
+        var database = new Database(new Step("information_schema.SCHEMATA", List.of("rm_log"), new Object[] {true}, null));
+        var result = ConnectionRoleChecks.inspectJournal("OCEANBASE", database.connect(), "rm_log", "4.3.5.6");
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_PRODUCT_PROFILE", "OCEANBASE_JOURNAL_DATABASE");
+        assertStatus(NOT_CHECKED, result, "OCEANBASE_JOURNAL_WRITE");
     }
 
     @Test void destinationSchemaSelectionIsBoundAndUnknownMetadataDoesNotBecomeWritePermission() {
@@ -92,12 +130,137 @@ final class ConnectionRoleChecksTest {
         assertStatus(NOT_CHECKED, result, "SOURCE_READ");
     }
 
+    @Test void openGaussReportsConfigurationFailuresSeparatelyFromPrimaryStatus() {
+        var database = new Database(row("current_database()", "business"),
+                row("pg_catalog.pg_is_in_recovery()", "A", "UTF8", "logical", "off", false));
+        var result = ConnectionRoleChecks.inspect("OPENGAUSS", SOURCE, database.connect(), "business", null, null);
+        database.complete();
+        assertStatus(VERIFIED, result, "OPENGAUSS_PRIMARY", "OPENGAUSS_UTF8", "OPENGAUSS_LOGICAL_WAL");
+        assertStatus(FAILED, result, "OPENGAUSS_PG_COMPATIBILITY", "OPENGAUSS_SUBSCRIPTION", "SOURCE_CDC");
+        assertEquals("SELECT_OPENGAUSS_PG_DATABASE", find(result, "OPENGAUSS_PG_COMPATIBILITY").remedy());
+        assertEquals("ENABLE_OPENGAUSS_SUBSCRIPTION", find(result, "OPENGAUSS_SUBSCRIPTION").remedy());
+    }
+
+    @Test void openGaussMetadataPermissionFailureStaysUnconfirmed() {
+        var database = new Database(row("current_database()", "business"),
+                new Step("pg_catalog.pg_is_in_recovery()", List.of(), null, new SQLException("private", "42501")));
+        var result = ConnectionRoleChecks.inspect("OPENGAUSS", SOURCE, database.connect(), "business", null, null);
+        database.complete();
+        assertStatus(UNKNOWN, result, "OPENGAUSS_PRIMARY", "OPENGAUSS_UTF8", "OPENGAUSS_LOGICAL_WAL",
+                "OPENGAUSS_PG_COMPATIBILITY", "OPENGAUSS_SUBSCRIPTION");
+        assertEquals("METADATA_ACCESS_DENIED", find(result, "OPENGAUSS_LOGICAL_WAL").evidence());
+        assertStatus(NOT_CHECKED, result, "SOURCE_CDC");
+    }
+
+    @Test void distributedGaussDbReportsObservedCoordinatorEvidenceWithoutDecoding() {
+        var database = new Database(row("current_database()", "business"),
+                row("max_wal_senders", "logical", "20", "20"),
+                row("rolreplication", false),
+                row("FROM pg_catalog.pg_replication_slots", "0"));
+        var result = connectionChecksOnDistributedGauss(database);
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_DATABASE", "GAUSSDB_COORDINATOR",
+                "GAUSSDB_COORDINATOR_WAL", "GAUSSDB_COORDINATOR_SLOTS");
+        assertStatus(NOT_CHECKED, result, "SOURCE_READ", "SOURCE_CDC");
+        assertStatus(FAILED, result, "GAUSSDB_CAPTURE_ROLE");
+        assertStatus(VERIFIED, result, "GAUSSDB_SOURCE_MODE");
+        assertEquals("GAUSSDB_DISTRIBUTED_SNAPSHOT_SUPPORTED", find(result, "GAUSSDB_SOURCE_MODE").evidence());
+        assertEquals("GAUSSDB_DISTRIBUTED_CAPTURE_NOT_ATTEMPTED", find(result, "SOURCE_CDC").evidence());
+        assertEquals(Map.of("kernel", "505.2.1.SPC0800", "coordinators", "3", "dataNodes", "3"),
+                find(result, "GAUSSDB_COORDINATOR").details());
+        assertEquals(Map.of("walLevel", "logical", "slots", "20", "senders", "20"),
+                find(result, "GAUSSDB_COORDINATOR_WAL").details());
+        assertEquals(Map.of("canCreateSlot", "false"), find(result, "GAUSSDB_CAPTURE_ROLE").details());
+        assertEquals(List.of(GaussDbSlotProvision.REPLICATION_PRIVILEGE_SQL),
+                find(result, "GAUSSDB_CAPTURE_ROLE").verificationSql());
+        assertEquals("SELECT pg_catalog.version()", find(result, "GAUSSDB_COORDINATOR").verificationSql().getFirst());
+        assertEquals(List.of(), find(result, "GAUSSDB_SOURCE_MODE").verificationSql());
+        assertEquals(Map.of("logicalSlots", "0"), find(result, "GAUSSDB_COORDINATOR_SLOTS").details());
+    }
+
+    @Test void directGaussDataNodeReportsLocalReadOnlyConditions() {
+        var database = new Database(row("current_database()", "business"),
+                row("max_wal_senders", "logical", "20", "20"),
+                row("rolreplication", true),
+                row("FROM pg_catalog.pg_replication_slots", "1"));
+        var result = ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business",
+                null, null, Map.of("topology", "DISTRIBUTED_DN", "dataNode", "dn_6001"));
+        database.complete();
+        assertStatus(VERIFIED, result, "GAUSSDB_DATA_NODE", "GAUSSDB_DN_WAL", "GAUSSDB_DN_SLOTS");
+        assertEquals(Map.of("dataNode", "dn_6001"), find(result, "GAUSSDB_DATA_NODE").details());
+        assertStatus(NOT_CHECKED, result, "SOURCE_CDC");
+        assertEquals("GAUSSDB_DN_CAPTURE_NOT_ATTEMPTED", find(result, "SOURCE_CDC").evidence());
+    }
+
+    @Test void visibleGaussDbReplicationPrivilegeAndWalDoNotQualifyCaptureOrProveSlotAccess() {
+        var database = new Database(row("current_database()", "business"),
+                row("max_wal_senders", "logical", "20", "20"),
+                row("rolreplication", true),
+                new Step("FROM pg_catalog.pg_replication_slots", List.of(), null,
+                        new SQLException("private diagnostic", "42501")));
+        var result = ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business", null, null,
+                Map.of("topology", "DISTRIBUTED", "coordinators", "3", "dataNodes", "3",
+                        "version", "gaussdb (GaussDB Kernel 505.2.2.SPC0800 build other)"));
+        database.complete();
+        assertStatus(VERIFIED, result, "GAUSSDB_CAPTURE_ROLE", "GAUSSDB_COORDINATOR_WAL");
+        assertStatus(FAILED, result, "GAUSSDB_SOURCE_MODE");
+        assertStatus(UNKNOWN, result, "GAUSSDB_COORDINATOR_SLOTS");
+        assertStatus(NOT_CHECKED, result, "SOURCE_CDC");
+        assertEquals("METADATA_ACCESS_DENIED", find(result, "GAUSSDB_COORDINATOR_SLOTS").evidence());
+        assertEquals(Map.of(), find(result, "GAUSSDB_COORDINATOR_SLOTS").details());
+        assertTrue(find(result, "GAUSSDB_COORDINATOR_SLOTS").verificationSql().getFirst().startsWith("SELECT count(*)"));
+        assertFalse(result.toString().contains("private"));
+    }
+
+    private static List<ConnectionRoleChecks.Check> connectionChecksOnDistributedGauss(Database database) {
+        return ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business",
+                null, null, Map.of("topology", "DISTRIBUTED", "coordinators", "3", "dataNodes", "3",
+                        "version", "gaussdb (GaussDB Kernel 505.2.1.SPC0800 build native)"));
+    }
+
+    @Test void centralizedGaussReportsLoginEngineAndTopologyIndependentlyOfSynchronization() {
+        var database = new Database(row("current_database()", "business"),
+                row("server_encoding", "B", "UTF8", false),
+                row("max_wal_senders", "logical", "20", "20"),
+                row("rolreplication", false),
+                row("FROM pg_catalog.pg_replication_slots", "0"));
+        var result = ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business",
+                null, null, Map.of("topology", "CENTRALIZED", "coordinators", "0", "dataNodes", "0",
+                        "version", "gaussdb (GaussDB Kernel 505.2.1.SPC0800 build native)"));
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_PRODUCT_PROFILE", "CONNECTION_DATABASE",
+                "GAUSSDB_TOPOLOGY", "GAUSSDB_CENTRALIZED_WAL", "GAUSSDB_CENTRALIZED_SLOTS");
+        assertStatus(VERIFIED, result, "GAUSSDB_SOURCE_MODE");
+        assertStatus(NOT_CHECKED, result, "SOURCE_CDC");
+        assertEquals("GAUSSDB_CENTRALIZED_SNAPSHOT_SUPPORTED", find(result, "GAUSSDB_SOURCE_MODE").evidence());
+        assertEquals("GAUSSDB_CENTRALIZED_OBSERVED", find(result, "GAUSSDB_TOPOLOGY").evidence());
+        assertEquals("GAUSSDB_REPLICATION_ATTRIBUTE_MISSING", find(result, "GAUSSDB_CAPTURE_ROLE").evidence());
+        assertEquals("GAUSSDB_CENTRALIZED_CAPTURE_NOT_ATTEMPTED", find(result, "SOURCE_CDC").evidence());
+    }
+
+    @Test void anEngineMismatchIsReportedOnlyAfterTheLoginStep() {
+        var result = ConnectionRoleChecks.profileMismatch(new Database().connect(), "GAUSSDB");
+        assertStatus(VERIFIED, result, "LOGIN");
+        assertStatus(FAILED, result, "CONNECTION_PRODUCT_PROFILE");
+        assertEquals("CONNECTION_PROFILE_MISMATCH", find(result, "CONNECTION_PRODUCT_PROFILE").evidence());
+    }
+
+    @Test void standaloneGaussDbStillReportsSnapshotScope() {
+        var database = new Database(row("current_database()", "business"));
+        var result = ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business",
+                null, null, Map.of("topology", "STANDALONE"));
+        database.complete();
+        assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_DATABASE");
+        assertStatus(NOT_CHECKED, result, "GAUSSDB_SOURCE_MODE", "SOURCE_CDC");
+        assertEquals("GAUSSDB_SOURCE_SNAPSHOT_ONLY", find(result, "GAUSSDB_SOURCE_MODE").evidence());
+    }
+
     @Test void unsupportedOrMalformedRequestsNeverIssueSql() {
         var database = new Database();
         assertFalse(ConnectionRoleChecks.supports("GAUSS_POSTGRESQL"));
-        assertFalse(ConnectionRoleChecks.supports("OCEANBASE"));
+        assertFalse(ConnectionRoleChecks.supports("CLICKHOUSE"));
         assertThrows(IllegalArgumentException.class,
-                () -> ConnectionRoleChecks.inspect("OCEANBASE", SOURCE, database.connect(), null, null, null));
+                () -> ConnectionRoleChecks.inspect("CLICKHOUSE", SOURCE, database.connect(), null, null, null));
         assertThrows(IllegalArgumentException.class,
                 () -> ConnectionRoleChecks.inspect("POSTGRESQL", DESTINATION, database.connect(), null, "bad\nname", null));
         database.complete();

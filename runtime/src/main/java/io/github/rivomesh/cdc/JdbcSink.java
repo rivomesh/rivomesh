@@ -76,8 +76,8 @@ public final class JdbcSink implements SinkAdapter {
         anchor=connect();
         try {
             String product=anchor.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
-            if (!(s.product.mysqlDialect() && (product.contains("mysql") || product.contains("oceanbase"))
-                    || s.product==TargetProduct.POSTGRESQL && product.contains("postgresql")
+            if (!(s.product.mysqlDialect() && (product.contains("mysql") || product.contains("oceanbase") || s.product.mysqlVariant())
+                    || (s.product==TargetProduct.POSTGRESQL || s.product.mppPostgres()) && product.contains("postgresql")
                     || s.product.gaussFamily() && (product.contains("gauss") || product.contains("postgresql"))
                     || sqlServer() && SqlServerSinkProfile.product(anchor)
                     || oracle() && OracleSinkProfile.product(anchor)
@@ -85,13 +85,14 @@ public final class JdbcSink implements SinkAdapter {
                     || gbase8s() && Gbase8sProfile.product(anchor)
                     || s.product==TargetProduct.KINGBASE && product.contains("kingbase")
                     || dm() && product.equals("dm dbms")
+                    || db2() && Db2Profile.product(anchor)
                     || s.product==TargetProduct.H2 && product.contains("h2")))
                 throw new IllegalArgumentException("SINK_PRODUCT_MISMATCH");
             openGauss=s.product==TargetProduct.OPENGAUSS
                     ||s.product==TargetProduct.GAUSS && PostgresTargetObjectMigration.openGauss(anchor);
             if(s.incrementalOnly&&s.product==TargetProduct.GAUSS&&!openGauss)throw openGaussBaselineRequired();
             if(s.incrementalOnly&&oceanBase())requireOceanBaseBaseline(anchor);
-            if(s.product==TargetProduct.GAUSS&&!openGauss)
+            if(s.product==TargetProduct.GAUSSDB || s.product==TargetProduct.GAUSS&&!openGauss)
                 gaussLegacyLayout=GaussLegacyTargetLayout.select(anchor,s);
             if (dm()) {
                 dmLayout=DmTargetLayoutCertificate.writerLayout(anchor,s,routing.namespaces());
@@ -121,17 +122,23 @@ public final class JdbcSink implements SinkAdapter {
     private Connection connect()throws SQLException{
         Connection c=JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
         try{
+            if (settings.product.mysqlVariant()) {
+                MysqlVariantProfile.verify(c, settings.product);
+                MysqlVariantProfile.configureWriter(c, settings.product);
+            }
             if(settings.product.explicitGaussProduct())GaussTargetProfile.requireWritable(c,settings.product);
             if(gaussLegacyLayout!=null)GaussLegacyTargetLayout.requireEngine(c,gaussLegacyLayout);
             if(settings.product==TargetProduct.OCEANBASE)OceanBaseProfile.check(c);
             if(settings.product==TargetProduct.KINGBASE)KingbaseProfile.check(c);
             if(settings.product==TargetProduct.GBASE_8C)Gbase8cProfile.check(c);
+            if(settings.product.mppPostgres())AnalyticalJdbcProfile.configureWriter(c,settings.product);
             if(dm()){
                 DmProfile.check(c);
                 if(dmLayout!=null&&!dmLayout.equals(DmTargetLayoutCertificate.writerLayout(c,settings,routing.namespaces())))
                     throw new IllegalStateException("DM_TARGET_MIGRATION_CERTIFICATE_CHANGED");
             }
             if(oracle())OracleSinkProfile.check(c);
+            if(db2())Db2Profile.check(c);
             if(sqlServer())SqlServerSinkProfile.check(c);
             if(gbase8s())Gbase8sProfile.check(c,settings.metadataSchema);
             return c;
@@ -146,10 +153,11 @@ public final class JdbcSink implements SinkAdapter {
     }
     private boolean sqlServer(){return settings.product==TargetProduct.SQLSERVER;}
     private boolean oracle(){return settings.product==TargetProduct.ORACLE;}
+    private boolean db2(){return settings.product==TargetProduct.IBM_DB2;}
     private boolean dm(){return settings.product==TargetProduct.DM;}
     private boolean oceanBase(){return settings.product==TargetProduct.OCEANBASE;}
     private boolean gbase8s(){return settings.product==TargetProduct.GBASE_8S;}
-    private boolean shouldCreate(Connection c,String schema,String table)throws SQLException{return sqlServer()?!SqlServerSinkProfile.tableExists(c,schema,table):oracle()?!OracleSinkProfile.tableExists(c,schema,table):gbase8s()?!Gbase8sProfile.tableExists(c,table):dm()?!DmProfile.tableExists(c,schema,table):settings.product!=TargetProduct.OCEANBASE||!OceanBaseProfile.tableExists(c,schema,table);}
+    private boolean shouldCreate(Connection c,String schema,String table)throws SQLException{if(db2())return !Db2Profile.tableExists(c,schema,table);return sqlServer()?!SqlServerSinkProfile.tableExists(c,schema,table):oracle()?!OracleSinkProfile.tableExists(c,schema,table):gbase8s()?!Gbase8sProfile.tableExists(c,table):dm()?!DmProfile.tableExists(c,schema,table):settings.product!=TargetProduct.OCEANBASE||!OceanBaseProfile.tableExists(c,schema,table);}
     private boolean mysql(){return settings.product.mysqlDialect();}
     private String q(String name){
         if(name==null||name.isEmpty()||name.indexOf('\0')>=0||name.getBytes(StandardCharsets.UTF_8).length>(mysql()?64:63))throw new IllegalArgumentException("TARGET_IDENTIFIER_INVALID");
@@ -157,10 +165,11 @@ public final class JdbcSink implements SinkAdapter {
     }
     static String metadataName(Settings settings, String name) {
         return switch (settings.product) {
-            case POSTGRESQL, KINGBASE, GBASE_8C -> PostgresTargetObjectMigration.name(name);
-            case MYSQL -> MysqlTargetObjectMigration.name(name);
+            case POSTGRESQL, KINGBASE, GBASE_8C, GREENPLUM, CLOUDBERRY -> PostgresTargetObjectMigration.name(name);
+            case MYSQL, POLARDB, MARIADB, PERCONA_SERVER, TIDB -> MysqlTargetObjectMigration.name(name);
             case SQLSERVER -> SqlServerTargetObjectMigration.name(name);
             case ORACLE -> OracleTargetObjectMigration.name(name);
+            case IBM_DB2 -> "rm_sink_" + name;
             default -> "rm3_sink_" + name;
         };
     }
@@ -177,12 +186,12 @@ public final class JdbcSink implements SinkAdapter {
         if (gbase8sLayout!=null) return gbase8sLayout.ownershipTable();
         if (gaussLegacyLayout!=null) return gaussLegacyLayout.ownershipTable();
         if (oceanBaseLayout!=null) return oceanBaseLayout.ownership();
-        return dmLayout!=null || dmFreshLayout || usesPostgresReceiptLayout() || settings.product == TargetProduct.MYSQL || sqlServer() || oracle()
+        return dmLayout!=null || dmFreshLayout || usesPostgresReceiptLayout() || settings.product == TargetProduct.MYSQL || settings.product.mysqlVariant() || sqlServer() || oracle() || db2()
                 ? TargetOwnership.CURRENT_TABLE : TargetOwnership.TABLE;
     }
     private boolean usesPostgresReceiptLayout() {
         return settings.product == TargetProduct.POSTGRESQL || settings.product == TargetProduct.KINGBASE
-                || settings.product == TargetProduct.GBASE_8C || openGauss;
+                || settings.product == TargetProduct.GBASE_8C || settings.product.mppPostgres() || openGauss;
     }
     private boolean usesGaussCatalog(){
         return openGauss || settings.product==TargetProduct.GBASE_8C;
@@ -252,7 +261,8 @@ public final class JdbcSink implements SinkAdapter {
             observeOceanBaseLayout(connection,settings,false);
             return;
         }
-        if (settings.product==TargetProduct.GAUSS&&!PostgresTargetObjectMigration.openGauss(connection)) {
+        if (settings.product==TargetProduct.GAUSSDB
+                || settings.product==TargetProduct.GAUSS&&!PostgresTargetObjectMigration.openGauss(connection)) {
             GaussLegacyTargetLayout.select(connection,settings);
             return;
         }
@@ -276,11 +286,13 @@ public final class JdbcSink implements SinkAdapter {
 
     private static void requireCurrentLayout(Connection connection, TargetProduct product, String metadata,
                                              Set<String> namespaces, boolean openGauss) throws SQLException {
-        if (product == TargetProduct.POSTGRESQL || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C || openGauss) {
+        if (product == TargetProduct.POSTGRESQL || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C || product.mppPostgres() || openGauss) {
             PostgresTargetObjectMigration.requireCurrentLayout(connection,metadata);
-            for (String schema : namespaces)
-                TargetOwnership.requirePostgresLayout(connection,schema,openGauss || product == TargetProduct.GBASE_8C);
-        } else if (product == TargetProduct.MYSQL) {
+            for (String schema : namespaces) {
+                if (product.mppPostgres()) TargetOwnership.requireMppLayout(connection, schema);
+                else TargetOwnership.requirePostgresLayout(connection,schema,openGauss || product == TargetProduct.GBASE_8C);
+            }
+        } else if (product == TargetProduct.MYSQL || product.mysqlVariant()) {
             MysqlTargetObjectMigration.requireCurrentLayout(connection,metadata,namespaces);
         } else if (product == TargetProduct.OCEANBASE) {
             OceanBaseTargetLayout.select(connection,metadata,namespaces,null,null,false);
@@ -295,8 +307,9 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
     private void requireCurrentOwnership(Connection connection,String schema)throws SQLException{
-        if(usesPostgresReceiptLayout())TargetOwnership.requirePostgresLayout(connection,schema,usesGaussCatalog());
-        else if(settings.product==TargetProduct.MYSQL)MysqlTargetObjectMigration.requireCurrentOwnership(connection,schema);
+        if(settings.product.mppPostgres())TargetOwnership.requireMppLayout(connection,schema);
+        else if(usesPostgresReceiptLayout())TargetOwnership.requirePostgresLayout(connection,schema,usesGaussCatalog());
+        else if(settings.product==TargetProduct.MYSQL||settings.product.mysqlVariant())MysqlTargetObjectMigration.requireCurrentOwnership(connection,schema);
         else if(sqlServer())SqlServerTargetObjectMigration.requireCurrentOwnership(connection,schema);
         else if(oracle())OracleTargetObjectMigration.requireCurrentOwnership(connection,schema);
         else if(gbase8s())Gbase8sProfile.requireReceiptLayout(connection,settings,gbase8sLayout);
@@ -342,12 +355,16 @@ public final class JdbcSink implements SinkAdapter {
     }
 
     private void ddl(Connection c,String query)throws SQLException{
-        if(dm()||oracle()||sqlServer())query=query.replaceFirst("^CREATE TABLE IF NOT EXISTS ","CREATE TABLE ");
+        if(dm()||oracle()||sqlServer()||db2())query=query.replaceFirst("^CREATE TABLE IF NOT EXISTS ","CREATE TABLE ");
         if(gbase8s()&&query.startsWith("CREATE TABLE IF NOT EXISTS "))query+=" LOCK MODE ROW";
         try(Statement st=c.createStatement()){st.execute(query);}
         catch(SQLException e){if((oracle()&&e.getErrorCode()==955||sqlServer()&&e.getErrorCode()==2714))throw new SQLTransactionRollbackException("TARGET_CATALOG_RETRY","40001",e);if(dm()&&e.getErrorCode()==-2124&&!query.startsWith("CREATE INDEX ")&&!query.startsWith("CREATE UNIQUE INDEX "))throw new SQLTransactionRollbackException("TARGET_CATALOG_RETRY","40001",e);if(Arrays.asList("42P06","42P07","42710","23505").contains(e.getSQLState())){if(c.getAutoCommit())return;throw new SQLTransactionRollbackException("TARGET_CATALOG_RETRY","40001",e);}throw e;}
     }
     private void createNamespace(Connection c,String name)throws SQLException{
+        if(db2()){
+            if(!Db2Profile.schemaExists(c,name))ddl(c,"CREATE SCHEMA "+q(name));
+            return;
+        }
         if(sqlServer()){
             if(!SqlServerSinkProfile.schemaExists(c,name))ddl(c,"CREATE SCHEMA "+q(name));
             return;
@@ -358,8 +375,8 @@ public final class JdbcSink implements SinkAdapter {
             if(!DmProfile.schemaExists(c,name))ddl(c,"CREATE SCHEMA "+q(name));
             return;
         }
-        if(settings.product.gaussFamily()){
-            // Huawei GaussDB uses CREATE SCHEMA without IF NOT EXISTS.
+        if(settings.product.gaussFamily() || settings.product.mppPostgres()){
+            // Greenplum 6 and Huawei GaussDB need an explicit catalog check before CREATE SCHEMA.
             try(PreparedStatement query=c.prepareStatement("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=?")){
                 query.setString(1,name);
                 try(ResultSet rows=query.executeQuery()){if(rows.next())return;}
@@ -420,7 +437,7 @@ public final class JdbcSink implements SinkAdapter {
         }return found;
     }
     private String lockedTable(String table){return sqlServer()?table+" WITH (UPDLOCK,HOLDLOCK)":table;}
-    private String forUpdate(){return sqlServer()?"":" FOR UPDATE";}
+    private String forUpdate(){return sqlServer()?"":db2()?Db2Profile.UPDATE_LOCK:" FOR UPDATE";}
     private Checkpoint locked(Connection c,Long epoch)throws Exception{
         return readCheckpoint(c,epoch,true);
     }
@@ -454,6 +471,24 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
     @Override public Checkpoint checkpoint()throws Exception{try(Connection c=connect();RepairConnectionGuard guard=new RepairConnectionGuard(c,30000)){c.setAutoCommit(false);Checkpoint cp=locked(c,null);guard.verify();c.rollback();return cp;}}
+
+    public static Checkpoint readPostgresCheckpoint(Settings settings) throws Exception {
+        if (settings.product != TargetProduct.POSTGRESQL) throw new IllegalArgumentException("SINK_PRODUCT_MISMATCH");
+        try (var sink = new JdbcSink(settings, OpenMode.DETACHED);
+             var connection = JdbcConnections.open(settings.driver, settings.url, settings.username, settings.password,
+                     Map.of("connectTimeout", "4", "socketTimeout", "5"));
+             var guard = new RepairConnectionGuard(connection, 5000)) {
+            connection.setReadOnly(true);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            connection.setAutoCommit(false);
+            sink.requireCurrentLayout(connection);
+            sink.skipAware = sink.skipColumns(connection, false) == 2;
+            Checkpoint checkpoint = sink.readCheckpoint(connection, null, false);
+            guard.verify();
+            connection.rollback();
+            return checkpoint;
+        }
+    }
 
     record ExchangeCheckpoint(long sequence, long epoch, String observedAt) {}
 
@@ -929,6 +964,7 @@ public final class JdbcSink implements SinkAdapter {
         return TargetConversion.column(settings.product,col).requireType();
     }
     static String columnType(TargetProduct product,TableSchema.Column col){
+        if(product==TargetProduct.IBM_DB2)return Db2Profile.type(col);
         if(product==TargetProduct.DM)return DmStorage.type(col);
         if(product==TargetProduct.GBASE_8S)return Gbase8sProfile.type(col);
         if(product==TargetProduct.ORACLE)return OracleSinkProfile.type(col);
@@ -945,7 +981,13 @@ public final class JdbcSink implements SinkAdapter {
                 if(mysql&&"RAW".equals(col.sourceType))
                     return "VARBINARY("+col.length+")";
                 return mysql?"LONGBLOB":product==TargetProduct.H2?"BLOB":"BYTEA";
-            case STRING:if(col.length>0&&col.length<=4000)return "VARCHAR("+(product.gaussFamily()?Math.multiplyExact(col.length,4):col.length)+")";return mysql?"LONGTEXT":"TEXT";
+            case STRING:
+                if(GaussDbTextArray.nativeTarget(product,col))return "TEXT[]";
+                if(product==TargetProduct.POSTGRESQL){
+                    String gaussType=GaussDbCharacterType.postgresType(col);
+                    if(gaussType!=null)return gaussType;
+                }
+                if(col.length>0&&col.length<=4000)return "VARCHAR("+(product.gaussFamily()?Math.multiplyExact(col.length,4):col.length)+")";return mysql?"LONGTEXT":"TEXT";
             case DATE:return "DATE";
             case DATETIME:case TIMESTAMP:return mysql?"DATETIME(6)":"TIMESTAMP(6)";
             case TIME:return mysql||nativePostgresClock(product,col)?"TIME(6)":product==TargetProduct.H2?"VARCHAR(32)":"INTERVAL";
@@ -977,6 +1019,7 @@ public final class JdbcSink implements SinkAdapter {
     }
     private boolean exists(Connection c,TableSchema table)throws Exception{
         if(routing.shards(table)!=null)return PostgresHashShards.exists(c,route(table));
+        if(db2())return Db2Profile.tableExists(c,destination(table),targetName(table));
         if(gbase8s())return Gbase8sProfile.tableExists(c,targetName(table));
         if(oracle())return OracleSinkProfile.tableExists(c,destination(table),targetName(table));
         if(sqlServer())return SqlServerSinkProfile.tableExists(c,destination(table),targetName(table));
@@ -1005,13 +1048,19 @@ public final class JdbcSink implements SinkAdapter {
                     case UINT64:case DECIMAL:matches=dm()&&DmStorage.textDecimal(col)?jdbc==Types.VARCHAR&&m.getPrecision(i+1)>=col.precision+3:(jdbc==Types.DECIMAL||jdbc==Types.NUMERIC)&&m.getPrecision(i+1)>=(col.type==TableSchema.Type.UINT64?20:col.precision)&&m.getScale(i+1)==(col.type==TableSchema.Type.UINT64?0:col.scale);break;
                     case FLOAT32:matches=jdbc==Types.REAL||jdbc==Types.FLOAT;break;
                     case FLOAT64:matches=jdbc==Types.DOUBLE;break;
-                    case STRING:matches=Arrays.asList(Types.VARCHAR,Types.LONGVARCHAR,Types.CLOB,Types.CHAR).contains(jdbc)&&(col.length<1?actual.contains("text")||jdbc==Types.CLOB||jdbc==Types.LONGVARCHAR:m.getPrecision(i+1)>=col.length||actual.contains("text"));break;
+                    case STRING:
+                        matches=GaussDbTextArray.nativeTarget(settings.product,col)
+                                ?jdbc==Types.ARRAY&&Set.of("_text","text[]","pg_catalog._text","\"pg_catalog\".\"_text\"").contains(actual)
+                                :Arrays.asList(Types.VARCHAR,Types.LONGVARCHAR,Types.CLOB,Types.CHAR).contains(jdbc)
+                                    &&(col.length<1?actual.contains("text")||jdbc==Types.CLOB||jdbc==Types.LONGVARCHAR
+                                        :m.getPrecision(i+1)>=col.length||actual.contains("text"));
+                        break;
                     case BYTES:case GEOMETRY:matches=Arrays.asList(Types.BINARY,Types.VARBINARY,Types.LONGVARBINARY,Types.BLOB).contains(jdbc);break;
                     case JSON:
                         // openGauss B mode reports the built-in JSONB with its quoted catalog name.
                         matches=actual.equals(mysql()?"json":"jsonb")
                                 ||settings.product.gaussFamily()&&jdbc==Types.OTHER&&actual.equals("\"pg_catalog\".\"jsonb\"")
-                                ||(settings.product==TargetProduct.H2||dm())&&jdbc==Types.CLOB;
+                                ||(settings.product==TargetProduct.H2||dm()||db2())&&jdbc==Types.CLOB;
                         break;
                     case DATE:matches=jdbc==Types.DATE||(settings.product.gaussFamily()||dm())&&jdbc==Types.TIMESTAMP;break;
                     case DATETIME:case TIMESTAMP:
@@ -1021,7 +1070,7 @@ public final class JdbcSink implements SinkAdapter {
                     case TIME:
                         if(nativePostgresClock(col)||mysql()&&PostgresClock.isColumn(col))
                             matches=jdbc==Types.TIME&&actual.equals("time")&&temporalPrecision(c,table,col,m.getScale(i+1))==6;
-                        else matches=mysql()?jdbc==Types.TIME:settings.product==TargetProduct.H2?jdbc==Types.VARCHAR:
+                        else matches=mysql()?jdbc==Types.TIME:(settings.product==TargetProduct.H2||db2())?jdbc==Types.VARCHAR:
                                 dm()?actual.equals("interval day to second")&&m.getPrecision(i+1)>=2&&m.getScale(i+1)>=6:actual.equals("interval");
                         break;
                     default:matches=false;
@@ -1068,6 +1117,7 @@ public final class JdbcSink implements SinkAdapter {
                 mysql()?destination(table):c.getCatalog(),mysql()?null:destination(table),targetName(table))){
             if(keys.next())throw new IllegalStateException("TARGET_FOREIGN_KEYS_REQUIRE_PLAN");
         }
+        if(db2()){Db2Profile.requireNoTriggers(c,destination(table),targetName(table));return;}
         if(settings.product!=TargetProduct.H2)try(PreparedStatement p=c.prepareStatement(dm()?"SELECT 1 FROM ALL_TRIGGERS WHERE TABLE_OWNER=? AND TABLE_NAME=?":"SELECT 1 FROM information_schema.triggers WHERE event_object_schema=? AND event_object_table=?"+(verifiedWriterTrigger==null?"":" AND trigger_name<>?")+" LIMIT 1")){
             p.setString(1,destination(table));p.setString(2,targetName(table));if(verifiedWriterTrigger!=null)p.setString(3,verifiedWriterTrigger);
             try(ResultSet rs=p.executeQuery()){if(rs.next())throw new IllegalStateException("TARGET_TRIGGERS_REQUIRE_PLAN");}
@@ -1116,6 +1166,8 @@ public final class JdbcSink implements SinkAdapter {
         if(dm())DmStorage.plan(table,settings.acknowledgeTextConversions);
         if(oracleMysqlDialect(table))validateOracleMysqlProjection(table);
         if(gbase8s())Gbase8sProfile.validate(table,settings.uniquePolicy);
+        if(settings.product.mppPostgres() && settings.uniquePolicy != UniquePolicy.DOWNGRADE_BUSINESS)
+            throw new IllegalArgumentException("MPP_TARGET_UNIQUE_POLICY_UNSUPPORTED");
         String definition=reuse?null:columnDefinitions(table);
         List<IndexPolicy.Decision> indexes=reuse?List.of():IndexPolicy.plan(table,settings.product,settings.uniquePolicy);
         for(IndexPolicy.Decision index:indexes)if("REQUIRES_PLAN".equals(index.action))throw new IllegalStateException("INDEX_CONVERSION_REQUIRES_PLAN");
@@ -1183,7 +1235,7 @@ public final class JdbcSink implements SinkAdapter {
     }
     private String probeAnyRow(TableSchema table){
         if(sqlServer())return "SELECT TOP (1) 1 FROM "+table(table);
-        return gbase8s()?"SELECT FIRST 1 1 FROM "+table(table):"SELECT 1 FROM "+table(table)+(oracle()?" FETCH FIRST 1 ROWS ONLY":" LIMIT 1");
+        return gbase8s()?"SELECT FIRST 1 1 FROM "+table(table):"SELECT 1 FROM "+table(table)+(oracle()||db2()?" FETCH FIRST 1 ROWS ONLY":" LIMIT 1");
     }
     private void createIndexes(Connection c,TableSchema table,List<IndexPolicy.Decision> indexes)throws Exception{
         Map<String,List<String>> columns=new HashMap<>();Map<String,Boolean> unique=new HashMap<>();
@@ -1210,7 +1262,7 @@ public final class JdbcSink implements SinkAdapter {
                 if(nonPlainIndexes.contains(index.targetName)
                         ||!columns.get(index.targetName).equals(index.columns)||unique.get(index.targetName)!=index.unique)
                     throw new IllegalStateException("TARGET_INDEX_DEFINITION_MISMATCH");
-            }else ddl(c,"CREATE "+(index.unique?"UNIQUE ":"")+"INDEX "+(dm()||gbase8s()||oracle()?q(destination(table))+".":"")+q(index.targetName)+" ON "+table(table)+" ("+index.columns.stream().map(this::q).collect(Collectors.joining(","))+")");
+            }else ddl(c,"CREATE "+(index.unique?"UNIQUE ":"")+"INDEX "+(dm()||gbase8s()||oracle()||db2()?q(destination(table))+".":"")+q(index.targetName)+" ON "+table(table)+" ("+index.columns.stream().map(this::q).collect(Collectors.joining(","))+")");
         }
         // Existing unique constraints cannot be silently dropped. Produce a separate migration plan.
         if(settings.uniquePolicy==UniquePolicy.DOWNGRADE_BUSINESS)for(String name:columns.keySet())if(unique.get(name)&&!columns.get(name).equals(keys(table))&&!columns.get(name).equals(table.identityKey)){
@@ -1250,7 +1302,7 @@ public final class JdbcSink implements SinkAdapter {
     }
     private void bind(PreparedStatement p,int n,TableSchema.Column col,Cell value)throws Exception{
         if(value==null||!value.present)throw new IllegalArgumentException("ROW_IMAGE_INCOMPLETE");
-        if(value.value==null){p.setNull(n,Types.NULL);return;}
+        if(value.value==null){p.setNull(n,db2()?Db2Profile.jdbcType(col):Types.NULL);return;}
         String v=value.value;
         if(gbase8s()&&col.type==TableSchema.Type.STRING&&v.isEmpty())
             throw new IllegalArgumentException("GBASE8S_EMPTY_STRING_REQUIRES_PLAN");
@@ -1265,6 +1317,7 @@ public final class JdbcSink implements SinkAdapter {
         if(sqlServer()&&(col.type==TableSchema.Type.STRING||col.type==TableSchema.Type.JSON)){
             p.setNString(n,col.type==TableSchema.Type.JSON?JsonValues.text(v):v);return;
         }
+        if(GaussDbTextArray.nativeTarget(settings.product,col)){p.setObject(n,v,Types.OTHER);return;}
         if(dm()&&DmStorage.textDecimal(col)){p.setString(n,new BigDecimal(v).setScale(col.scale,java.math.RoundingMode.UNNECESSARY).toPlainString());return;}
         switch(col.type){
             case INT64:p.setLong(n,new BigDecimal(v).longValueExact());break;
@@ -1283,8 +1336,8 @@ public final class JdbcSink implements SinkAdapter {
                         ||settings.product==TargetProduct.KINGBASE)&&OracleDate.isColumn(col))p.setObject(n,OracleDate.localTime(v));
                 else p.setTimestamp(n,Timestamp.valueOf(v));
                 break;
-            case JSON:if(mysql()||dm()||settings.product==TargetProduct.H2)p.setString(n,JsonValues.text(v));else p.setObject(n,JsonValues.text(v),Types.OTHER);break;
-            case TIME:if(dm())p.setString(n,DmStorage.interval(v));else if(mysql()||settings.product==TargetProduct.H2)p.setString(n,v);else p.setObject(n,v,Types.OTHER);break;
+            case JSON:if(mysql()||dm()||db2()||settings.product==TargetProduct.H2)p.setString(n,JsonValues.text(v));else p.setObject(n,JsonValues.text(v),Types.OTHER);break;
+            case TIME:if(dm())p.setString(n,DmStorage.interval(v));else if(mysql()||db2()||settings.product==TargetProduct.H2)p.setString(n,v);else p.setObject(n,v,Types.OTHER);break;
             default:p.setString(n,v);
         }
     }
@@ -1423,9 +1476,118 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
 
+    record GaussDdlDestination(String relation, String identity, IndexPolicy.Decision index) {}
+
+    GaussDdlDestination reviewGaussDdl(Connection c, TableSchema before, TableSchema after,
+                                      Journal.SnapshotState original, long sequence, boolean applying,
+                                      boolean completed, io.github.rivomesh.GaussDbDdlBatch.Change change,
+                                      io.github.rivomesh.GaussDbDdlBatch.Rows sourceRows) throws Exception {
+        if (routing.shards(before) != null || routing.bucket(before) != null || !includes(before)
+                || before.primaryKey.size() != 1)
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+        Checkpoint target = locked(c,null);
+        if (target.sequence != sequence || target.skipOperation != null)
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+        lockUniqueTable(c,before,applying ? "ACCESS EXCLUSIVE" : "ACCESS SHARE");
+        SnapshotCheckpoint snapshot = snapshotCheckpoint(c,completed ? after : before);
+        if (!"COMPLETE".equals(snapshot.state) || !original.snapshotId.equals(snapshot.snapshotId)
+                || original.rows != snapshot.rows || original.nextPart != snapshot.nextPart)
+            throw new IllegalStateException("GAUSSDB_DDL_SNAPSHOT_INCOMPLETE");
+        validateShape(c,completed ? after : before);
+        IndexPolicy.Decision projection = change.nullableAddition() ? null : reviewGaussDdlIndex(c,before,after,change,completed);
+        var targetData = io.github.rivomesh.GaussDbDdlBatch.rows(c,table(before),before.primaryKey.getFirst(),change,completed);
+        if (!sourceRows.equals(targetData)) throw new IllegalStateException("GAUSSDB_DDL_BACKFILL_UNVERIFIED");
+        if (completed) verifyGaussDdlColumn(c,after,change);
+        try (var query = c.prepareStatement("""
+                SELECT oid::text,(SELECT system_identifier::text FROM pg_control_system()),
+                       (SELECT oid::text FROM pg_database WHERE datname=current_database())
+                FROM pg_class WHERE oid=to_regclass(?) AND relkind='r' AND relpersistence='p' AND NOT relispartition
+                """)) {
+            query.setString(1,table(before));
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+                var identity = Arrays.asList(row.getString(1),row.getString(2),row.getString(3),
+                        target.transactionId,target.transactionHash);
+                return new GaussDdlDestination(table(before),Codec.sha256(Codec.encode(identity)),projection);
+            }
+        }
+    }
+
+    private IndexPolicy.Decision reviewGaussDdlIndex(Connection c, TableSchema before, TableSchema after,
+                                                     io.github.rivomesh.GaussDbDdlBatch.Change change,
+                                                     boolean completed) throws SQLException {
+        try (var query = c.prepareStatement("""
+                SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(?) AND conname=?),
+                       EXISTS(SELECT 1 FROM pg_index i JOIN pg_attribute a
+                                ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+                              WHERE i.indrelid=to_regclass(?) AND i.indisunique
+                                AND i.indnkeyatts=1 AND a.attname=?)
+                """)) {
+            query.setString(1, table(before));
+            query.setString(2, change.formerConstraint());
+            query.setString(3, table(before));
+            query.setString(4, change.baseColumn());
+            try (var row = query.executeQuery()) {
+                if (!row.next() || row.getBoolean(1) || row.getBoolean(2))
+                    throw new IllegalStateException("GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED");
+            }
+        }
+        var indexModel = Codec.decode(Codec.encode(after),TableSchema.class);
+        var newIndex = new TableSchema.Index();
+        newIndex.name=change.index();
+        newIndex.columns.add(change.column());
+        newIndex.unique=true;
+        indexModel.indexes.add(newIndex);
+        IndexPolicy.Decision projection = IndexPolicy.plan(indexModel,settings.product,settings.uniquePolicy)
+                .getLast();
+        verifyReviewedIndex(c, before, projection, completed);
+        return projection;
+    }
+
+    private void verifyGaussDdlColumn(Connection c, TableSchema after,
+                                      io.github.rivomesh.GaussDbDdlBatch.Change change) throws Exception {
+        try (var query = c.prepareStatement("""
+                SELECT a.attnotnull, NOT a.atthasdef AND a.attgenerated='' AND a.attidentity='',
+                       col_description(a.attrelid,a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=to_regclass(?) AND a.attname=? AND NOT a.attisdropped
+                """)) {
+            query.setString(1, table(after));
+            query.setString(2, change.column());
+            try (var row = query.executeQuery()) {
+                if (!row.next() || row.getBoolean(1) == change.nullableAddition() || !row.getBoolean(2)
+                        || !Objects.equals(change.comment(),row.getString(3)))
+                    throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            }
+        }
+    }
+
+    void applyGaussDdl(Connection c, TableSchema before, TableSchema after, GaussDdlDestination destination,
+                       io.github.rivomesh.GaussDbDdlBatch.Change change) throws Exception {
+        RepairDependencies.verify(c,settings.product,destination(before),targetName(before),table(before));
+        String table = table(before), column = q(change.column());
+        try (var sql = c.createStatement()) {
+            sql.execute("SET LOCAL standard_conforming_strings TO on");
+            sql.execute("ALTER TABLE ONLY " + table + " ADD COLUMN " + column + " " + type(after.columns.getLast()));
+            if (!change.nullableAddition()) {
+                sql.executeUpdate("UPDATE ONLY " + table + " SET " + column + "=pg_catalog.translate(" + q(change.baseColumn())
+                        + ",'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')");
+                sql.execute("ALTER TABLE ONLY " + table + " ALTER COLUMN " + column + " SET NOT NULL");
+                sql.execute("COMMENT ON COLUMN " + table + "." + column + " IS '"
+                        + change.comment().replace("'","''") + "'");
+            }
+        }
+        if (destination.index() != null) {
+            createIndexes(c,after,List.of(destination.index()));
+            verifyReviewedIndex(c,after,destination.index(),true);
+        }
+        verifyGaussDdlColumn(c,after,change);
+        validateShape(c,after);
+        updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
     boolean reviewedMysqlDdlApplied(Connection c,TableSchema before,TableSchema after)throws SQLException{
         try(PreparedStatement query=c.prepareStatement("SELECT schema_version,schema_hash FROM "+metadata("table")
-                +" WHERE pipeline_id=? AND subscription_id=? AND table_id=? FOR UPDATE")){
+                +" WHERE pipeline_id=? AND subscription_id=? AND table_id=?"+forUpdate())){
             query.setString(1,settings.pipelineId);
             query.setString(2,settings.id);
             query.setString(3,before.id);
@@ -1523,11 +1685,15 @@ public final class JdbcSink implements SinkAdapter {
         }else createIndexes(c,after,List.of(index));
         if(change!=null)verifyReviewedIndex(c,after,index,renamed==null&&!change.drop());
         validateShape(c,after);
+        updateMigratedSchema(c,before,after,"MYSQL_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private void updateMigratedSchema(Connection c, TableSchema before, TableSchema after, String conflict) throws SQLException {
         if(sql(c,"UPDATE "+metadata("table")+" SET schema_version=?,schema_hash=?"
                         +" WHERE pipeline_id=? AND subscription_id=? AND table_id=? AND schema_version=? AND schema_hash=?",
                 after.version,Codec.sha256(Codec.encode(after)),settings.pipelineId,settings.id,before.id,
                 before.version,Codec.sha256(Codec.encode(before)))!=1)
-            throw new IllegalStateException("MYSQL_DDL_TARGET_CUT_CHANGED");
+            throw new IllegalStateException(conflict);
     }
 
     public record UniqueRestoreExecution(UniqueRestoreOperation.Receipt receipt, boolean replayed) {}
@@ -2016,7 +2182,15 @@ public final class JdbcSink implements SinkAdapter {
         }
         if(operation==Change.Operation.INSERT||operation==Change.Operation.SNAPSHOT){insert(c,table,change.after,change.rowId);return;}
         if(operation!=Change.Operation.UPDATE&&operation!=Change.Operation.DELETE)throw new IllegalStateException("DDL_PLAN_REQUIRED");
-        image(table,change.before);boolean update=operation==Change.Operation.UPDATE;if(update)image(table,change.after);
+        boolean gaussPrimaryKeyImage = settings.product == TargetProduct.POSTGRESQL && "GAUSSDB".equals(table.sourceEngine)
+                && !table.primaryKey.isEmpty() && "true".equals(table.properties.get(TableSchema.GAUSSDB_DEFAULT_REPLICA_IDENTITY));
+        if (gaussPrimaryKeyImage) {
+            if (change.before == null || change.before.size() != table.columns.size())
+                throw new IllegalArgumentException("ROW_WIDTH_INVALID");
+            for (String key : table.primaryKey)
+                if (!change.before.get(table.column(key)).present) throw new IllegalArgumentException("ROW_IMAGE_INCOMPLETE");
+        } else image(table, change.before);
+        boolean update=operation==Change.Operation.UPDATE;if(update)image(table,change.after);
         String where=keys(table).stream().map(k->q(k)+"=?").collect(Collectors.joining(" AND "));
         String query=update?"UPDATE "+table(table)+" SET "+table.columns.stream().map(col->q(col.name)+"=?").collect(Collectors.joining(","))+" WHERE "+where:"DELETE FROM "+table(table)+" WHERE "+where;
         try(PreparedStatement p=c.prepareStatement(query)){

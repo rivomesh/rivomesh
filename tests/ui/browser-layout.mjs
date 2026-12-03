@@ -13,9 +13,9 @@ const session={id:'layout-admin',role:'ADMIN',nodeId:'layout-node',permissions:[
  'TASK_READ','TASK_CONTROL','TASK_CONFIG','TASK_CREATE','AUDIT_READ','ACCOUNT_ADMIN'
 ]};
 const task={id:'layout',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',operations:[],
- statusAvailable:true,sourceDatabase:'sales',targetSchema:'sales_copy',
- destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}],
- status:{phase:'STREAMING',run_state:'RUNNING',captured_sequence:'1',normalized_sequence:'1',
+ statusAvailable:true,sourceType:'SQLSERVER',sourceDatabase:'sales',targetSchema:'sales_copy',
+ destinations:[{id:'pg',product:'SQLSERVER',consistency:'TRANSACTIONAL'}],
+ status:{phase:'STREAMING',run_state:'RUNNING',table_count:1,snapshot_rows:'2',pending_transactions:0,captured_sequence:'1',normalized_sequence:'1',
   subscriptions:[{id:'pg',state:'RUNNING',acknowledged:'1'}]}};
 const replies={
  '/api/session':session,'/api/tasks':{tasks:[task],invalidConfigs:[]},'/api/capabilities':[],
@@ -43,7 +43,57 @@ try{
  const {cdp,evaluate,key}=chrome;
  await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port});
  await waitFor(()=>evaluate("!!document.querySelector('.task-flow')"),'authenticated workspace');
- const dialogs=['create-dialog','configuration-dialog','audit-dialog','node-settings-dialog','accounts-dialog','fixture-dialog'];
+ for(const width of [1280,1208,1100,390]){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  const geometry=await evaluate(`(() => {
+   const row=document.querySelector('.task-card');
+   const header=document.getElementById('task-list-columns');
+   const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
+   const desktop=getComputedStyle(header).display!=='none';
+   const aligned=(a,b)=>Math.abs(a-b)<1;
+   const top=bounds('.task-list-identity strong').top;
+   return {
+    desktop,
+    fits:row.scrollWidth===row.clientWidth&&document.documentElement.scrollWidth===innerWidth,
+    lead:aligned(bounds('.task-status-badge').top,top)&&aligned(bounds('.task-list-arrow').top,top),
+    columns:!desktop||[...header.children].every((label,index)=>
+     aligned(label.getBoundingClientRect().left,row.children[index].getBoundingClientRect().left)),
+    route:!desktop||[bounds('[data-task-endpoint=source]'),bounds('[data-task-endpoint=target]'),
+     bounds('.task-list-progress strong')].every(box=>aligned(box.top,top)&&box.height===24),
+    secondary:!desktop||aligned(bounds('.task-list-route > small').top,bounds('.task-list-progress > small').top)
+   };
+  })()`);
+  assert.deepEqual(geometry,{desktop:width>=1208,fits:true,lead:true,columns:true,route:true,secondary:true},
+   'pipeline row alignment at '+width+'px');
+ }
+ for(const width of [1324,1100,768,390]){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  for(const [view,selector] of [['tasks','#task-filter'],['connections','#connection-filter'],['adapters','.adapter-query']]){
+   const geometry=await evaluate(`(() => {
+    document.getElementById('${view}-nav').click();
+    const filters=document.querySelector('${selector}');
+    const visible=element=>element.getClientRects().length>0;
+    const controls=[...filters.querySelectorAll('input,select,button')].filter(visible);
+    const boxes=controls.map(control=>control.getBoundingClientRect());
+    const fields=controls.filter(control=>control.matches('input,select'));
+    const labels=fields.map(control=>control.closest('label').firstElementChild.getBoundingClientRect());
+    return {
+     enough:boxes.length>=4,
+     heights:boxes.every(box=>Math.abs(box.height-boxes[0].height)<1),
+     fits:document.documentElement.scrollWidth===innerWidth&&boxes.every(box=>box.left>=0&&box.right<=innerWidth),
+     singleRow:boxes.every(box=>Math.abs(box.bottom-boxes[0].bottom)<1),
+     labels:labels.every((label,index)=>labels.every((other,otherIndex)=>
+      Math.abs(fields[index].getBoundingClientRect().top-fields[otherIndex].getBoundingClientRect().top)>1
+       ||Math.abs(other.top-label.top)<1))
+    };
+   })()`);
+   assert.ok(geometry.enough&&geometry.heights&&geometry.fits&&geometry.labels,
+    `${view} filter controls align at ${width}px ${JSON.stringify(geometry)}`);
+   if(width===1324)assert.ok(geometry.singleRow,
+    `${view} filter actions stay on the input row at ${width}px`);
+  }
+ }
+ const dialogs=['create-dialog','configuration-dialog','node-settings-dialog','fixture-dialog'];
  for(const [width,height] of [[1280,760],[390,640]]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   await evaluate(`document.documentElement.dataset.theme='${width<760?'dark':'light'}'`);
@@ -82,7 +132,13 @@ try{
    await key('Tab',9);
    assert.ok(await evaluate(`document.getElementById('${id}').contains(document.activeElement)`),
     id+' keeps keyboard focus inside the dialog');
+   await evaluate(`(() => {
+    const dialog=document.getElementById('${id}');
+    delete dialog.dataset.layoutClosed;
+    dialog.addEventListener('close',()=>dialog.dataset.layoutClosed='true',{once:true});
+   })()`);
    await key('Escape',27);
+   await waitFor(()=>evaluate(`document.getElementById('${id}').dataset.layoutClosed==='true'`),id+' close event');
    assert.ok(await evaluate(`!document.getElementById('${id}').open && document.activeElement.id==='layout-trigger'`),
     id+' closes on Escape and returns focus');
    await evaluate("document.getElementById('layout-trigger').remove();document.getElementById('layout-filler').remove()");
@@ -96,12 +152,38 @@ try{
   window.RivomeshConfiguration.render();
  })()`);
  await key('Escape',27);
- await waitFor(()=>evaluate("document.activeElement.matches('.task-card.selected')"),'focus follows a replaced task card');
+ await waitFor(()=>evaluate("document.activeElement.matches('.task-card.selected')"),'dialog restores focus to the pipeline row');
  assert.ok(await evaluate(`(() => {
   const previous=document.activeElement;
   window.RivomeshConfiguration.render();
-  return previous!==document.activeElement&&document.activeElement.dataset.taskId===previous.dataset.taskId;
+  return previous===document.activeElement;
  })()`),'status refresh keeps focus on the same task');
+ for(const [preference,expected] of [['no-preference','task-live-pulse'],['reduce','none']]){
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:preference}]});
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.task-list-state .task-status-symbol')).animationName`),expected);
+ }
+ await evaluate(`(() => {
+  window.RivomeshConfiguration.task('layout').status.run_state='ERROR';
+  window.RivomeshConfiguration.render();
+ })()`);
+ for(const [preference,expected] of [['no-preference','task-fault-pulse'],['reduce','none']]){
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:preference}]});
+  assert.deepEqual(await evaluate(`(() => {
+   const row=document.querySelector('.task-card.selected');
+   return [row.dataset.taskTone,getComputedStyle(row.querySelector('.task-progress-track'),'::after').animationName,
+    getComputedStyle(row.querySelector('.task-status-symbol')).animationName];
+  })()`),['blocked',expected,expected]);
+ }
+ await evaluate(`(() => {
+  window.RivomeshConfiguration.task('layout').status.run_state='RUNNING';
+  window.RivomeshConfiguration.render();
+ })()`);
+ await key('Enter',13);
+ assert.equal(await evaluate("document.getElementById('task-list-page').classList.contains('hidden')"),true);
+ assert.equal(await evaluate("document.activeElement.id"),'task-list-back');
+ await key('Enter',13);
+ assert.equal(await evaluate("document.activeElement.dataset.taskId"),'layout');
+ await evaluate("document.querySelector('.task-card.selected').click()");
  for(const [preference,expected] of [['no-preference','flow-observed-down'],['reduce','none']]){
   await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:preference}]});
   const animation=await evaluate(`(() => {

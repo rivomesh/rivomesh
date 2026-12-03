@@ -64,10 +64,18 @@ public final class MysqlCdcSource implements SourceAdapter {
     }
     @Override public void requireSeparateDatabase(String driver,String url,String username,String password)throws Exception{
         if(!"com.mysql.cj.jdbc.Driver".equals(driver))return;
-        try(Connection c=JdbcConnections.open(driver,url,username,password);Statement st=c.createStatement();
-            ResultSet rs=st.executeQuery("SELECT @@global.server_uuid")){
-            rs.next();
-            if(physicalIdentity().equals(rs.getString(1)))throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+        try (Connection c = JdbcConnections.open(driver, url, username, password); Statement st = c.createStatement()) {
+            try (ResultSet rs = st.executeQuery("SELECT @@global.server_uuid")) {
+                if (!rs.next()) throw new IllegalStateException("SOURCE_JOURNAL_IDENTITY_UNAVAILABLE");
+                if (physicalIdentity().equals(rs.getString(1)))
+                    throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+            } catch (SQLException unavailable) {
+                if (unavailable.getErrorCode() != 1193) throw unavailable;
+                String version = c.getMetaData().getDatabaseProductVersion().toLowerCase(Locale.ROOT);
+                if (version.contains("mariadb")) MysqlVariantProfile.verify(c, TargetProduct.MARIADB);
+                else if (version.contains("tidb")) MysqlVariantProfile.verify(c, TargetProduct.TIDB);
+                else throw unavailable;
+            }
         }
     }
     private SourcePosition position(Model.Position p){Map<String,String> values=new TreeMap<>();values.put("gtidSet",p.gtidSet);values.put("file",p.file);values.put("offset",Long.toString(p.offset));values.put("serverUuid",p.sourceUuid);if(historicalGroupUuid!=null)values.put("groupUuid",historicalGroupUuid);return new SourcePosition(1,"MYSQL",source.clusterId,values);}

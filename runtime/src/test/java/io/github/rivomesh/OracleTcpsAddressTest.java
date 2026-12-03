@@ -12,6 +12,30 @@ class OracleTcpsAddressTest {
     private static final String PREFIX = "jdbc:oracle:thin:@tcps://";
     private static final String IDENTITY_OPTIONS = "?ssl_server_dn_match=true&oracle.net.ssl_allow_weak_dn_match=false";
 
+    @Test void serviceSidAndMultipleTcpAddressesShareOneValidationProfile() {
+        for (String endpoint : java.util.List.of(
+                "jdbc:oracle:thin:@//db.example:1521/app_service",
+                "jdbc:oracle:thin:@db.example:1521:FREE",
+                "jdbc:oracle:thin:@//db1:1521,db2:1522/app_service?connect_timeout=3&retry_count=1",
+                "jdbc:oracle:thin:@tcps://db.example:2484/app_service"))
+            assertTrue(OracleJdbcAddress.isValid(endpoint), endpoint);
+        for (String endpoint : java.util.List.of(
+                "jdbc:oracle:thin:@//db.example:65536/app_service",
+                "jdbc:oracle:thin:@//db.example:1521/",
+                "jdbc:oracle:thin:@//db1:1521,/app_service",
+                "jdbc:oracle:thin:@//db1:1521/app_service?connect_timeout=3&connect_timeout=2",
+                "jdbc:oracle:thin:@//db.example:1521/app_service?password=embedded",
+                "jdbc:oracle:thin:@tcps://db.example:2484/app_service?ssl_server_dn_match=false"))
+            assertFalse(OracleJdbcAddress.isValid(endpoint), endpoint);
+    }
+
+    @Test void tcpDescriptorKeepsPerAddressPortsAndTimeouts() {
+        assertEquals("jdbc:oracle:thin:@(DESCRIPTION=(RETRY_COUNT=1)(ADDRESS_LIST=(FAILOVER=ON)(LOAD_BALANCE=OFF)"
+                        +"(ADDRESS=(PROTOCOL=TCP)(HOST=db1)(PORT=1521))(ADDRESS=(PROTOCOL=TCP)(HOST=db2)(PORT=1522)))"
+                        +"(CONNECT_DATA=(SERVICE_NAME=app)))",
+                OracleJdbcAddress.forDriver("jdbc:oracle:thin:@tcp://db1:1521,db2:1522/app?retry_count=1"));
+    }
+
     @Test
     void acceptsSingleDnsHostWithExplicitIdentityChecks() {
         assertTrue(OracleTcpsAddress.isValid(PREFIX + "adb-free:1521/MYATP_low" + IDENTITY_OPTIONS));

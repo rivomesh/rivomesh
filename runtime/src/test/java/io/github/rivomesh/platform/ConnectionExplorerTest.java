@@ -25,6 +25,86 @@ import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConnectionExplorerTest {
+    @Test void sqlWorkspaceHidesOnlyRecognizedSystemNamespacesAndRelationTypes() {
+        var catalog = ConnectionExplorer.Kind.CATALOG;
+        var schema = ConnectionExplorer.Kind.SCHEMA;
+        var table = ConnectionExplorer.Kind.TABLE;
+        for (String system : List.of("information_schema", "performance_schema", "mysql", "sys"))
+            assertFalse(NativeSqlWorkspace.visibleObject("MYSQL", catalog, system, null));
+        assertTrue(NativeSqlWorkspace.visibleObject("MYSQL", catalog, "app_mysql", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("SQLSERVER", catalog, "MSDB", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("SQLSERVER", schema, "INFORMATION_SCHEMA", null));
+        assertTrue(NativeSqlWorkspace.visibleObject("SQLSERVER", schema, "dbo", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("POSTGRESQL", catalog, "template1", null));
+        assertTrue(NativeSqlWorkspace.visibleObject("POSTGRESQL", catalog, "postgres", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("POSTGRESQL", schema, "pg_temp_4", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("POSTGRESQL", schema, "pg_toast_temp_4", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("GAUSSDB", schema, "pg_catalog", null));
+        for (String product : List.of("GAUSSDB", "OPENGAUSS")) {
+            for (String system : List.of("DBE_LOB", "dbe_pldebugger", "dbe_xmlparser", "gql_temp", "pkg_service", "sys", "cstore"))
+                assertFalse(NativeSqlWorkspace.visibleObject(product, schema, system, null));
+            assertTrue(NativeSqlWorkspace.visibleObject(product, schema, "public", null));
+            assertTrue(NativeSqlWorkspace.visibleObject(product, schema, "dbe_reports", null));
+            assertTrue(NativeSqlWorkspace.visibleObject(product, table, "gql_temp", "BASE TABLE"));
+        }
+        assertTrue(NativeSqlWorkspace.visibleObject("POSTGRESQL", schema, "dbe_lob", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("ORACLE", schema, "MDSYS", null));
+        assertTrue(NativeSqlWorkspace.visibleObject("ORACLE", schema, "APP_OWNER", null));
+        assertFalse(NativeSqlWorkspace.visibleObject("CLICKHOUSE", table, ".inner.orders_mv", "TABLE"));
+        assertFalse(NativeSqlWorkspace.visibleObject("MYSQL", table, "any", "SYSTEM VIEW"));
+        assertTrue(NativeSqlWorkspace.visibleObject("POSTGRESQL", table, "pg_catalog", "BASE TABLE"));
+        assertTrue(NativeSqlWorkspace.visibleObject("POSTGRESQL", table, "orders", "MATERIALIZED VIEW"));
+    }
+
+    @Test void workspaceDatabaseSwitchPreservesTheSavedRoleAndConnectionParameters() {
+        var productUrls = java.util.Map.of(
+                "GAUSSDB", "jdbc:gaussdb",
+                "OPENGAUSS", "jdbc:opengauss",
+                "KINGBASE", "jdbc:kingbase8",
+                "GBASE_8C", "jdbc:postgresql",
+                "GBASE_8A", "jdbc:gbase");
+        productUrls.forEach((product, protocol) -> {
+            assertTrue(NativeSqlWorkspace.listsDatabases(product));
+            String server = protocol + "://db.example:3211";
+            var saved = definition(product, server + "/initial?sslmode=require");
+            var selected = NativeSqlWorkspace.database(saved, "report + 月");
+            assertEquals(server + "/report%20%2B%20%E6%9C%88?sslmode=require", selected.endpoint());
+            assertEquals(saved.id(), selected.id());
+            assertEquals(saved.revision(), selected.revision());
+            assertEquals(saved.username(), selected.username());
+            assertEquals(saved.credential(), selected.credential());
+        });
+        var oracle = definition("ORACLE", "jdbc:oracle:thin:@//db.example:1521/service");
+        assertFalse(NativeSqlWorkspace.listsDatabases("ORACLE"));
+        assertSame(oracle, NativeSqlWorkspace.database(oracle, "owner"));
+    }
+
+    @Test void sqlWorkspaceKeepsTheUnderlyingCursorWhenASystemOnlyPageIsFiltered() {
+        var kind = ConnectionExplorer.Kind.SCHEMA;
+        var date = "2026-11-30T00:00:00Z";
+        var system = new ConnectionExplorer.Item("pg_catalog", null, null);
+        var business = new ConnectionExplorer.Item("public", null, null);
+        var first = new ConnectionExplorer.Page("version", "node-a", date, kind, List.of(system), "pg_catalog");
+        var second = new ConnectionExplorer.Page("version", "node-a", date, kind, List.of(business), null);
+        var visibleFirst = NativeSqlWorkspace.visibleCatalog("POSTGRESQL", first);
+        assertEquals(List.of(), visibleFirst.items());
+        assertEquals(first.next(), visibleFirst.next());
+        assertEquals(second, NativeSqlWorkspace.visibleCatalog("POSTGRESQL", second));
+        assertEquals(List.of(system), first.items());
+    }
+
+    @Test void gaussBusinessSchemaCatalogOmitsProfilerArtifacts() {
+        var kind = ConnectionExplorer.Kind.SCHEMA;
+        var business = new ConnectionExplorer.Item("ai_gateway", null, null);
+        var profiler = new ConnectionExplorer.Item("dbe_profiler", null, null);
+        var custom = new ConnectionExplorer.Item("dbe_business", null, null);
+        var page = new ConnectionExplorer.Page("version", "node-a", "2026-11-30T00:00:00Z", kind,
+                List.of(business, profiler, custom), null);
+
+        assertEquals(List.of(business, custom), NativeSqlWorkspace.visibleCatalog("GAUSSDB", page).items());
+        assertEquals(page, NativeSqlWorkspace.visibleCatalog("POSTGRESQL", page));
+    }
+
     @Test void kafkaPagesOnlyValidNonInternalTopicNamesFromMetadata() {
         var saved = anonymousKafka("kafka://broker.example:9092");
         try (var explorer = kafkaExplorer(endpoint -> {
@@ -384,8 +464,24 @@ class ConnectionExplorerTest {
         assertEquals("SELECT pg_catalog.version()", database.queries.getFirst().sql);
     }
 
+    @Test void huaweiCharacterProjectionKeepsLengthAndByteSemantics() {
+        for (String type : List.of("character varying(8)", "varchar(8)", "varchar2(8)")) {
+            var projected = OpenGaussCatalog.project(type, "varchar", "pg_catalog", "b", true);
+            assertEquals("VARCHAR(8)", projected.type());
+            assertEquals("CHECK_GAUSSDB_BYTE_LENGTH", projected.reason());
+        }
+        var national = OpenGaussCatalog.project("nvarchar2(8)", "nvarchar2", "pg_catalog", "b", true);
+        assertEquals("VARCHAR(8)", national.type());
+        assertEquals("MAPPED", national.status());
+        assertEquals("TEXT", OpenGaussCatalog.project("clob", "clob", "pg_catalog", "b", true).type());
+        assertEquals("text", OpenGaussCatalog.project("nvarchar2(8)", "nvarchar2", "pg_catalog", "b", false).type());
+        assertEquals("UNMAPPED", OpenGaussCatalog.project("nvarchar2(8)", "nvarchar2", "custom", "d", true).status());
+    }
+
     @Test void distributedGaussRequiresTheCoordinatorAndKeepsPreviewDisabled() {
         var database = new Database("driver-default");
+        database.rows(row("gaussdb (GaussDB Kernel 8.x)"));
+        database.rows(row(1L, 2L, 1L));
         database.rows(row("(openGauss 7.0.0-RC3)"));
         database.rows(row("gaussdb (GaussDB Kernel 8.x)"));
         database.rows(row(1L, 2L, 0L));
@@ -395,7 +491,7 @@ class ConnectionExplorerTest {
         try (var explorer = new ConnectionExplorer(ignored -> database.open())) {
             var saved = definition("GAUSSDB", "jdbc:postgresql://cn.example:5432/reporting");
             assertEquals("LOCAL_GAUSSDB", ConnectionExplorer.capability(saved.product()));
-            assertFalse(ConnectionExplorer.previewSupported(saved.product()));
+            assertTrue(ConnectionExplorer.previewSupported(saved.product()));
             assertEquals("CONNECTION_EXPLORER_PREVIEW_UNAVAILABLE", assertThrows(TaskService.Conflict.class,
                     () -> explorer.preview(saved, "local", "reporting", "sales", "orders", 1)).getMessage());
             for (int i = 0; i < 2; i++) {
@@ -405,10 +501,10 @@ class ConnectionExplorerTest {
             assertEquals(List.of("reporting"), names(explorer.browse(saved, "local", null, null, null, null, 3)));
         }
         assertEquals(0, database.catalogReads);
-        assertEquals(List.of("SET TRANSACTION READ ONLY"), database.transactions);
+        assertEquals(List.of("SET TRANSACTION READ ONLY", "SET TRANSACTION READ ONLY"), database.transactions);
         assertEquals(1, database.rollbacks);
-        assertEquals(6, database.queries.size());
-        assertTrue(database.queries.get(2).sql.contains("pg_catalog.pgxc_node"));
+        assertEquals(8, database.queries.size());
+        assertTrue(database.queries.get(4).sql.contains("pg_catalog.pgxc_node"));
         assertEquals("SELECT pg_catalog.current_database()", database.queries.getLast().sql);
     }
 

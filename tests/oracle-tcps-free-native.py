@@ -205,8 +205,11 @@ def console_api(args, folder, port, trust, env, report):
                 status, bad = saved("oracle-" + name, short + option)
                 assert status == 400 and bad.get("code") == "CONNECTION_ORACLE_TCPS_OPTIONS_UNSUPPORTED", (status, bad)
             status, source = saved("oracle-tcps-source", short, "SOURCE")
-            assert status == 400 and source.get("code") == "CONNECTION_ORACLE_TCPS_DESTINATION_ONLY", (status, source)
-            report["checks"].append("saved Oracle PDB destination canonicalizes identity policy and rejects weak or arbitrary wallet options")
+            assert status == 201 and source["endpoint"] == short + suffix, (status, source)
+            status, tested = request("/api/connections/oracle-tcps-source/test",
+                {"expectedRevision": source["revision"], "role": "SOURCE"})
+            assert status == 200 and tested["lastTest"]["status"] == "REACHABLE", (status, tested)
+            report["checks"].append("saved Oracle source and destination use canonical TCPS identity checking and reject weak or arbitrary wallet options")
 
             revision = changed["revision"]
             status, tested = request("/api/connections/oracle-free-tcps/test", {"expectedRevision": revision, "role": "SINK"})

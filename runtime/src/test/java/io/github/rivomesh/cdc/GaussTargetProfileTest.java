@@ -34,20 +34,47 @@ class GaussTargetProfileTest {
     }
 
     @Test void distributedIdentityRequiresTheConnectedCoordinatorAndUnblocksOnlyReadOnlyProbes() throws SQLException {
-        var coordinator = database(HUAWEI, 3L, 4L, 1L);
-        assertEquals(Map.of("engine", "GAUSSDB", "version", HUAWEI, "topology", "DISTRIBUTED",
+        String distributed = "gaussdb (GaussDB Kernel distributed-test)";
+
+        var coordinator = database(distributed, 3L, 4L, 1L);
+        assertEquals(Map.of("engine", "GAUSSDB", "version", distributed, "topology", "DISTRIBUTED",
                 "coordinators", "3", "dataNodes", "4"), GaussTargetProfile.check(coordinator, TargetProduct.GAUSSDB));
         var routing = routing(TargetProduct.GAUSSDB);
         assertEquals("GAUSSDB_TARGET_WRITE_UNQUALIFIED", assertThrows(IllegalStateException.class,
                 () -> JdbcSink.checkReceiptLayout(coordinator, TargetProduct.GAUSSDB, "sync_meta", routing)).getMessage());
         assertEquals("GAUSSDB_DISTRIBUTED_COORDINATOR_REQUIRED",
-                failure(database(HUAWEI, 0L, 0L, 0L), TargetProduct.GAUSSDB));
+                failure(database(distributed, 0L, 0L, 0L), TargetProduct.GAUSSDB));
         assertEquals("GAUSSDB_DISTRIBUTED_COORDINATOR_REQUIRED",
-                failure(database(HUAWEI, 3L, 4L, 0L), TargetProduct.GAUSSDB));
+                failure(database(distributed, 3L, 4L, 0L), TargetProduct.GAUSSDB));
         assertEquals("GAUSSDB_DISTRIBUTED_COORDINATOR_REQUIRED",
-                failure(database(HUAWEI, new SQLException("pgxc_node", "42P01")), TargetProduct.GAUSSDB));
+                failure(database(distributed, new SQLException("pgxc_node", "42P01")), TargetProduct.GAUSSDB));
         assertEquals("GAUSSDB_TARGET_TOPOLOGY_UNAVAILABLE",
-                failure(database(HUAWEI, new SQLException("access", "42501")), TargetProduct.GAUSSDB));
+                failure(database(distributed, new SQLException("access", "42501")), TargetProduct.GAUSSDB));
+    }
+
+    @Test void centralizedCatalogAdmitsOnlyQualifiedSnapshots() throws SQLException {
+        String version = "gaussdb (GaussDB Kernel 505.2.1.SPC0800 build test)";
+        var centralized = database(version, 0L, 0L, 0L, true);
+        var observed = GaussTargetProfile.observe(centralized, TargetProduct.GAUSSDB);
+        assertEquals("CENTRALIZED", observed.get("topology"));
+        assertEquals("0", observed.get("coordinators"));
+        assertEquals("0", observed.get("dataNodes"));
+        assertFalse(GaussTargetProfile.supportsDistributedSnapshot(observed));
+        assertTrue(GaussTargetProfile.supportsCentralizedSnapshot(observed, "B", "UTF8", false));
+        assertFalse(GaussTargetProfile.supportsCentralizedSnapshot(observed, "B", "UTF8", true));
+        assertFalse(GaussTargetProfile.supportsCentralizedSnapshot(observed, "A", "UTF8", false));
+        assertThrows(IllegalStateException.class,
+                () -> GaussTargetProfile.requireWritable(centralized, TargetProduct.GAUSSDB));
+        assertEquals("UNCONFIRMED", GaussTargetProfile.observe(
+                database(version, 0L, 0L, 0L, false), TargetProduct.GAUSSDB).get("topology"));
+        assertEquals("UNCONFIRMED", GaussTargetProfile.observe(
+                database(version, 3L, 3L, 0L), TargetProduct.GAUSSDB).get("topology"));
+        var dn = database(version, 3L, 3L, 0L, "dn_6001");
+        var observedDn = GaussTargetProfile.observe(dn, TargetProduct.GAUSSDB);
+        assertEquals("DISTRIBUTED_DN", observedDn.get("topology"));
+        assertEquals("dn_6001", observedDn.get("dataNode"));
+        assertFalse(GaussTargetProfile.supportsDistributedSnapshot(observedDn));
+        assertEquals(GaussTargetProfile.COORDINATOR_REQUIRED, failure(dn, TargetProduct.GAUSSDB));
     }
 
     @Test void nativeOpenGaussUsesTheSameReceiptGuardUnderBothIdentifiers() throws SQLException {
@@ -71,15 +98,31 @@ class GaussTargetProfileTest {
         JdbcSink.checkReceiptLayout(database(HUAWEI), TargetProduct.GAUSS, "sync_meta", routing(TargetProduct.GAUSS));
     }
 
-    @Test void catalogExposesDifferentCapabilitiesForTheTwoProducts() {
+    @Test void aTransportFailureDuringTheDeveloperIdentityCheckRemainsRetryable() {
+        var broken = new SQLException("Connection lost", "08006");
+        var connection = proxy(Connection.class, (db, operation, args) -> {
+            assertEquals("createStatement", operation.getName());
+            return proxy(Statement.class, (query, action, parameters) -> switch (action.getName()) {
+                case "setQueryTimeout", "close" -> null;
+                case "executeQuery" -> {
+                    if ("SELECT pg_catalog.version()".equals(parameters[0])) yield row(HUAWEI);
+                    throw broken;
+                }
+                default -> throw new AssertionError(action);
+            });
+        });
+        assertEquals(broken, assertThrows(SQLException.class,
+                () -> GaussTargetProfile.requireWritable(connection, TargetProduct.GAUSSDB)));
+    }
+
+    @Test void catalogExposesDifferentCapabilitiesForGaussProducts() {
         var gauss = AdapterCatalog.entries().stream().filter(row -> row.get("id").equals("GAUSSDB")).findFirst().orElseThrow();
         var open = AdapterCatalog.entries().stream().filter(row -> row.get("id").equals("OPENGAUSS")).findFirst().orElseThrow();
-        assertEquals("PLANNED", gauss.get("status"));
-        assertEquals("NATIVE_ENGINE_IDENTITY", gauss.get("connectionProbe"));
-        assertEquals("UNAVAILABLE", gauss.get("rebuildMode"));
-        assertFalse(gauss.containsKey("targetReceiptVersion"));
-        assertFalse(gauss.containsKey("nativeProfiles"));
-        assertEquals("PARTIALLY_VERIFIED", open.get("status"));
+        assertEquals("AVAILABLE", gauss.get("status"));
+        assertTrue(gauss.get("nativeProfiles").contains("507.0.T1 / DEVELOPER_STANDALONE_B"));
+        assertEquals("AVAILABLE", open.get("status"));
+        assertEquals(TargetProduct.GAUSSDB, TargetProduct.fromName("GAUSSDB_DEVELOPER"));
+        assertFalse(AdapterCatalog.entries().stream().anyMatch(row -> row.get("id").equals("GAUSSDB_DEVELOPER")));
         assertFalse(AdapterCatalog.entries().stream().anyMatch(row -> row.get("id").equals("GAUSS_POSTGRESQL")));
     }
 
@@ -111,11 +154,28 @@ class GaussTargetProfileTest {
                 case "executeQuery" -> {
                     String sql = (String) sqlArgs[0];
                     if (sql.equals("SELECT pg_catalog.version()")) yield row(version);
+                    if (sql.equals(GaussTargetProfile.CENTRALIZED_TOPOLOGY_SQL)) yield row(topology[3]);
+                    if (sql.equals(GaussTargetProfile.DATA_NODE_TOPOLOGY_SQL)) {
+                        if (topology.length == 4 && topology[3] instanceof String name) {
+                            var available = new java.util.concurrent.atomic.AtomicBoolean(true);
+                            yield proxy(ResultSet.class, (result, action, parameters) -> switch (action.getName()) {
+                                case "next" -> available.getAndSet(false);
+                                case "getString" -> name;
+                                case "close" -> null;
+                                default -> throw new AssertionError(action);
+                            });
+                        }
+                        yield proxy(ResultSet.class, (result, action, parameters) -> switch (action.getName()) {
+                            case "next" -> false;
+                            case "close" -> null;
+                            default -> throw new AssertionError(action);
+                        });
+                    }
                     assertTrue(sql.contains("FROM pg_catalog.pgxc_node"));
                     assertTrue(sql.contains("pg_catalog.current_setting('pgxc_node_name')"));
                     if (topology.length == 1 && topology[0] instanceof SQLException error) throw error;
-                    assertEquals(3, topology.length);
-                    yield row(topology);
+                    assertTrue(topology.length == 3 || topology.length == 4);
+                    yield row(topology[0], topology[1], topology[2]);
                 }
                 default -> throw new AssertionError(sqlOperation);
             });
@@ -125,7 +185,7 @@ class GaussTargetProfileTest {
     private static ResultSet row(Object... values) {
         return proxy(ResultSet.class, (result, operation, args) -> switch (operation.getName()) {
             case "next" -> true;
-            case "getString", "getLong" -> values[(int) args[0] - 1];
+            case "getString", "getLong", "getBoolean" -> values[(int) args[0] - 1];
             case "close" -> null;
             default -> throw new AssertionError(operation);
         });

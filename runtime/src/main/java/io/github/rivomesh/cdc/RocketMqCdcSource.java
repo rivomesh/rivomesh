@@ -43,7 +43,8 @@ public final class RocketMqCdcSource implements SourceAdapter {
             throw new IllegalArgumentException("ROCKETMQ_SOURCE_CONFIG_INVALID");
         validateConnection(source);
         for (PipelineConfig.Target target : config.targets) {
-            if (target == null || target.product != TargetProduct.POSTGRESQL
+            if (target == null || (target.product != TargetProduct.POSTGRESQL && target.product != TargetProduct.KAFKA
+                    && target.product != TargetProduct.RABBITMQ_STREAM)
                     || target.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY
                     || target.postgresExistingForeignKeys || target.tableRoutes == null || !target.tableRoutes.isEmpty()
                     || target.explicitTablesOnly)
@@ -55,8 +56,10 @@ public final class RocketMqCdcSource implements SourceAdapter {
         var settings = source.rocketmq;
         if (settings == null || !name(settings.cluster, 127) || !name(settings.broker, 127))
             throw new IllegalArgumentException("ROCKETMQ_SOURCE_BROKER_CONFIG_REQUIRED");
-        if (source.username != null && !source.username.isEmpty() || source.password != null && !source.password.isEmpty())
-            throw new IllegalArgumentException("ROCKETMQ_SOURCE_PLAINTEXT_PROFILE_REQUIRED");
+        boolean accessKey = source.username != null && !source.username.isEmpty();
+        boolean secretKey = source.password != null && !source.password.isEmpty();
+        if (accessKey != secretKey || accessKey && !source.username.matches("[A-Za-z0-9_.-]{1,128}"))
+            throw new IllegalArgumentException("ROCKETMQ_SOURCE_CREDENTIAL_PAIR_REQUIRED");
         addresses(settings);
     }
 
@@ -64,7 +67,7 @@ public final class RocketMqCdcSource implements SourceAdapter {
         validateConnection(source);
         var configured = source.rocketmq;
         try (var rocket = new RocketIngressTransport(String.join(";", addresses(configured)), configured.cluster,
-                configured.broker, null, "rivomesh_connection_probe")) {
+                configured.broker, null, "rivomesh_connection_probe", source.username, source.password)) {
             rocket.checkBroker();
         } catch (Exception failure) {
             throw translated(failure);
@@ -101,7 +104,8 @@ public final class RocketMqCdcSource implements SourceAdapter {
     }
 
     private RocketIngressTransport open() throws Exception {
-        return new RocketIngressTransport(nameservers, settings.cluster, settings.broker, settings.topic, group);
+        return new RocketIngressTransport(nameservers, settings.cluster, settings.broker, settings.topic, group,
+                source.username, source.password);
     }
 
     @Override public String type() { return "ROCKETMQ"; }

@@ -346,6 +346,21 @@ GRANT SELECT(id,calculated) ON TABLE catalog_sales."Order & mail" TO catalog_col
             assert read(connection, 'relation', **(scope | {'table': 'hidden_rows'}))[0] == 400
             assert read(connection, 'relation', **(scope | {'catalog': 'unbound'}))[0] == 409
             assert read(connection, 'relation', **(scope | {'revision': 'stale'}))[0] == 409
+            status, databases = read(connection, 'sql-databases')
+            assert status == 200 and database in databases['databases'], databases
+
+            def execute(selected, statement):
+                endpoint, binding = selected
+                return request(endpoint + '/sql', binding | {'database': database, 'sql': statement, 'limit': 2})
+
+            status, result = execute(connection, 'SELECT current_user, current_database()')
+            assert status == 200 and result['automaticLimit'] == 100, result
+            assert result['results'][0]['rows'] == [['catalog_reader', database]], result
+            assert execute(connection, 'INSERT INTO catalog_sales.customers VALUES (1)')[0] == 422
+            owner = saved('catalog-owner', 'omm' if profile == 'GBASE_8C' else 'system', environment['DB_PASSWORD'])
+            assert execute(owner, 'INSERT INTO catalog_sales.customers VALUES (2)')[0] == 200
+            status, result = execute(connection, 'SELECT id FROM catalog_sales.customers')
+            assert status == 200 and result['results'][0]['rows'] == [['2']], result
         finally:
             process.terminate()
             try:
@@ -357,7 +372,8 @@ GRANT SELECT(id,calculated) ON TABLE catalog_sales."Order & mail" TO catalog_col
         digest = hashlib.file_digest(artifact, 'sha256').hexdigest()
     return {'status': 'PASS', 'targetVersion': target_sql('SELECT version();').stdout.strip(), 'mode': 'PG/UTF8',
             'imageId': image_id, 'artifactSha256': digest, 'checks': ['saved product and role', 'scope and pagination',
-                'native types and generated columns', 'granted and hidden metadata', 'PostgreSQL projection']}
+                'native types and generated columns', 'granted and hidden metadata', 'PostgreSQL projection',
+                'native SQL workspace, saved roles, database selection and write permissions']}
 
 
 def probe_gbase(args, temp, target_sql, run, url, image_id):

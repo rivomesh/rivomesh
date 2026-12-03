@@ -48,6 +48,7 @@ final class WorkerSecretReferences {
         return protectedNames.contains(name)||name.equals("RIVOMESH_TOKEN")||name.equals("RIVOMESH_PREVIEW_TOKEN")
                 ||name.equals(io.github.rivomesh.cdc.KafkaPhysicalReceipt.GRANT_ENV)
                 ||name.equals(io.github.rivomesh.cdc.Gbase8aMaterializer.EXPORT_BASELINE_DIRECTORY_ENV)
+                ||name.equals(io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV)
                 ||io.github.rivomesh.cdc.RabbitOfflineAppend.controllerVariable(name)
                 ||name.startsWith("RIVOMESH_CONTROL_");
     }

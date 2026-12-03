@@ -273,6 +273,8 @@ GRANT SELECT ON commerce."Visible view" TO reader;
                        "-U", "admin", "-d", "postgres", sql=f"""
 CREATE ROLE workspace_writer LOGIN PASSWORD '{writer_secret}';
 CREATE DATABASE "workspace peer" OWNER workspace_writer;
+CREATE DATABASE "workspace private" OWNER workspace_writer;
+REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
 """)
                     status, direct = request("/api/connections", "POST", {
                         "id": "workspace-native", "name": "Native workspace", "product": "POSTGRESQL",
@@ -284,7 +286,12 @@ CREATE DATABASE "workspace peer" OWNER workspace_writer;
                     read_pin = {"revision": direct["revision"], "role": "SOURCE"}
                     write_pin = read_pin | {"role": "SINK", "database": "workspace peer"}
                     status, directory = request(workspace + "/sql-databases?" + urlencode(read_pin))
-                    assert status == 200 and "workspace peer" in directory["databases"], directory
+                    assert status == 200 and {"postgres", "workspace peer"} <= set(directory["databases"]), directory
+                    assert directory["currentDatabase"] == "postgres", directory
+                    assert not {"template0", "template1", "workspace private"}.intersection(directory["databases"]), directory
+                    status, writer_directory = request(workspace + "/sql-databases?" + urlencode(read_pin | {"role": "SINK"}))
+                    assert status == 200 and "workspace private" in writer_directory["databases"], writer_directory
+                    assert writer_directory["currentDatabase"] == "postgres", writer_directory
 
                     def native_sql(pin, sql, limit=2, actor=auth):
                         return request(workspace + "/sql", "POST", pin | {"sql": sql, "limit": limit}, actor=actor)
@@ -302,13 +309,38 @@ CREATE DATABASE "workspace peer" OWNER workspace_writer;
                     status, listed = native_sql(write_pin, "SELECT id, note FROM public.items ORDER BY id")
                     assert status == 200 and listed["results"][0]["rows"] == [["1", None], ["2", None]], listed
                     assert listed["results"][0]["truncated"], listed
+                    assert listed["automaticLimit"] == 100
+                    status, capped = native_sql(read_pin, "SELECT n FROM generate_series(1,150) n ORDER BY n -- default", limit=200)
+                    assert status == 200 and capped["automaticLimit"] == 100
+                    assert len(capped["results"][0]["rows"]) == 100 and not capped["results"][0]["truncated"]
+                    status, explicit = native_sql(read_pin, "SELECT n FROM generate_series(1,150) n LIMIT 140", limit=200)
+                    assert status == 200 and explicit.get("automaticLimit") is None and len(explicit["results"][0]["rows"]) == 140
+                    status, rich = native_sql(read_pin, """
+                        SELECT '{"id":9007199254740993}'::jsonb AS payload, repeat('文', 16000) AS note,
+                               repeat('a', 17000) AS clipped, NULL::text AS absent
+                    """)
+                    assert status == 200
+                    result = rich["results"][0]
+                    assert result["detailColumns"] == [0, 1, 2, 3]
+                    assert "9007199254740993" in result["rows"][0][0]
+                    assert result["rows"][0][1] == "文" * 16000 and result["rows"][0][3] is None
+                    assert result["rows"][0][2] == "a" * 16384 + "…" and result["truncatedCells"] == [{"row": 0, "column": 2}]
+                    accepted("Native SELECT uses a default 100-row limit, keeps explicit limits and preserves bounded JSON and text values")
+
                     status, updated = native_sql(write_pin, "UPDATE public.items SET note='updated' WHERE id=2")
                     assert status == 200 and updated["results"][0]["affectedRows"] == 1, updated
                     status, removed = native_sql(write_pin, "DELETE FROM public.items WHERE id=5")
                     assert status == 200 and removed["results"][0]["affectedRows"] == 1, removed
                     target_scope = {"revision": direct["revision"], "role": "SINK", "catalog": "workspace peer"}
                     status, schemas = request(workspace + "/sql-catalog?" + urlencode(target_scope))
-                    assert status == 200 and any(item["name"] == "public" for item in schemas["items"]), schemas
+                    assert status == 200, schemas
+                    visible_schemas = {item["name"] for item in schemas["items"]}
+                    assert "public" in visible_schemas, schemas
+                    assert not {"pg_catalog", "information_schema", "pg_toast"}.intersection(visible_schemas), schemas
+                    status, hidden = request(workspace + "/sql-catalog?" + urlencode(target_scope | {"schema": "pg_catalog"}))
+                    assert status == 409 and hidden["code"] == "CONNECTION_EXPLORER_SCOPE_NOT_VISIBLE", hidden
+                    status, system_query = native_sql(write_pin, "SELECT count(*) FROM pg_catalog.pg_namespace")
+                    assert status == 200 and int(system_query["results"][0]["rows"][0][0]) > 0, system_query
                     status, structure = request(workspace + "/sql-relation?" + urlencode(
                         target_scope | {"schema": "public", "table": "items"}))
                     assert status == 200 and structure["relation"]["columns"][0]["name"] == "id", (status, structure)
@@ -317,6 +349,7 @@ CREATE DATABASE "workspace peer" OWNER workspace_writer;
                         read_pin | {"catalog": "postgres", "schema": "commerce", "table": "Visible view"}))
                     assert status == 200 and structure["relation"]["type"] == "VIEW", (status, structure)
                     assert "SELECT" in structure["relation"]["viewDefinition"].upper(), structure
+                    accepted("Database discovery uses each saved role, selects the live default and opens the chosen database")
                     status, audit = request("/api/audit")
                     assert status == 200 and any(event.get("action") == "EXECUTE_NATIVE_SQL"
                                                  and event.get("subjectId") == "workspace-native"

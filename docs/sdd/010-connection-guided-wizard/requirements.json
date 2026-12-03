@@ -165,6 +165,41 @@
         "WG-05"
       ],
       "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-11",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "消息目标连接测试和 Kafka 安全参数",
+        "en": "Message destination connection tests and Kafka security parameters"
+      },
+      "acceptance": {
+        "zh-CN": "分别测试消息源和目标连接，并将保存的 Kafka 目标安全设置传入任务运行。",
+        "en": "Test message source and destination connections independently and use saved Kafka destination security settings at runtime."
+      },
+      "dependsOn": [
+        "WG-04",
+        "WG-05"
+      ],
+      "verification": "docs/sdd/010-connection-guided-wizard/acceptance.md"
+    },
+    {
+      "id": "WG-12",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "RabbitMQ 产品与协议选择",
+        "en": "RabbitMQ product and protocol selection"
+      },
+      "acceptance": {
+        "zh-CN": "在连接、任务向导与连接器能力页统一展示 RabbitMQ。协议决定可选连接与配置项，AMQP 连接可独立启用两种角色，旧连接仍可使用。",
+        "en": "Show one RabbitMQ product in Connections, the task wizard and connector capabilities. The selected protocol determines applicable connections and settings. AMQP supports independent source and destination roles, including on existing connections."
+      },
+      "dependsOn": [
+        "WG-11"
+      ],
+      "verification": "tests/ui/console.test.mjs"
     }
   ]
 }

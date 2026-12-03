@@ -3,8 +3,10 @@ services:
     image: rivomesh:dev-latest
     entrypoint: ["java", "-cp", "/app/rivomesh.jar:/app/drivers/*", "io.github.rivomesh.Main"]
     command: ["serve", "/app/config/platform.yml"]
+    mem_limit: 3g
     volumes:
+      - ./development/platform.yml:/app/config/platform.yml:ro
       - ./development/drivers:/app/drivers:ro
     healthcheck:
       interval: 5s
-      start_period: 10s
+      start_period: 45s

@@ -29,7 +29,7 @@ public final class PipelineValidationBarrier {
             if(reportId!=null&&!UUID.fromString(reportId).toString().equals(reportId))throw new IllegalArgumentException("VALIDATION_ID_INVALID");
             if(selected==null||selected.isEmpty())throw new IllegalArgumentException("VALIDATION_TARGET_REQUIRED");
             for(PipelineConfig.Target target:config.targets)if(selected.contains(target.id)){
-                if(target.product.messaging()||target.product.materialized())throw new IllegalArgumentException("VALIDATION_TARGET_PROTOCOL_UNSUPPORTED");ids.add(target.id);
+                if(!target.product.jdbcSink())throw new IllegalArgumentException("VALIDATION_TARGET_PROTOCOL_UNSUPPORTED");ids.add(target.id);
             }
             if(!ids.equals(selected))throw new IllegalArgumentException("VALIDATION_TARGET_UNKNOWN");
             journal=new JdbcJournal(config.existingJournalSettings());SourceAdapter opened=null;
@@ -90,7 +90,7 @@ public final class PipelineValidationBarrier {
         if(!Objects.equals(certificate.generation,state.get("generation"))||!"PAUSED".equals(state.get("run_state"))||((Number)state.get("epoch")).longValue()!=certificate.epoch||((Number)state.get("errorGeneration")).longValue()!=certificate.errorGeneration||((Number)state.get("lastSequence")).longValue()!=certificate.sequence||((Number)state.get("normalizedSequence")).longValue()!=certificate.sequence||!Codec.encode(journal.captured()).equals(Codec.encode(certificate.capturedPosition)))throw error("VALIDATION_BARRIER_MOVED");
         Map<String,String> schemas=new TreeMap<>();for(TableSchema table:journal.schemas())schemas.put(table.id,Codec.sha256(Codec.encode(table)));if(!schemas.equals(certificate.schemas))throw error("VALIDATION_SCHEMA_MISMATCH");
         Set<String> found=new TreeSet<>();for(PipelineConfig.Target target:config.targets)if(certificate.selectedTargets.contains(target.id)){
-            if(target.product.messaging()||target.product.materialized())throw error("VALIDATION_TARGET_PROTOCOL_UNSUPPORTED");found.add(target.id);
+            if(!target.product.jdbcSink())throw error("VALIDATION_TARGET_PROTOCOL_UNSUPPORTED");found.add(target.id);
             try(JdbcSink sink=JdbcSink.existing(config.targetSettings(target,certificate.generation))){SinkAdapter.Checkpoint current=sink.checkpoint(),expected=certificate.targetCheckpoints.get(target.id);
                 if(expected==null||expected.epoch!=certificate.epoch||expected.sequence!=certificate.sequence||current.epoch!=expected.epoch||current.sequence!=expected.sequence||!Objects.equals(current.transactionId,expected.transactionId)||!Objects.equals(current.transactionHash,expected.transactionHash))throw error("VALIDATION_TARGET_CHECKPOINT_MISMATCH");
             }

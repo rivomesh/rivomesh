@@ -274,7 +274,7 @@ public final class RatisDataArchiveCommand {
 
     private static void runReplicated(Profile profile, PipelineConfig pipeline, boolean supervised) throws Exception {
         requireLocal(pipeline);
-        if (pipeline.targets.stream().anyMatch(target -> target.product.messaging() || target.product.materialized())) {
+        if (pipeline.targets.stream().anyMatch(target -> !target.product.jdbcSink())) {
             throw new IllegalArgumentException("DATA_REPLICA_TRANSACTIONAL_TARGET_REQUIRED");
         }
         pipeline.prepareLocalDirectory();

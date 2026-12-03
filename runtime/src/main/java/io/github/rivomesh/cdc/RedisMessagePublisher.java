@@ -28,18 +28,27 @@ public final class RedisMessagePublisher implements ConfirmedPublisher {
         this.target=target;this.binding=binding;this.client=client;try{capabilities();}catch(Exception e){try{client.close();}catch(Exception close){e.addSuppressed(close);}throw failure(e);}
     }
     static Jedis connect(PipelineConfig.Target target)throws Exception{
-        URI uri=new URI(target.url);String path=uri.getPath();int database=path==null||path.isEmpty()?0:Integer.parseInt(path.substring(1));
-        DefaultJedisClientConfig.Builder config=DefaultJedisClientConfig.builder().database(database).autoNegotiateProtocol(false).connectionTimeoutMillis(target.messaging.connectTimeoutMillis).socketTimeoutMillis(target.messaging.requestTimeoutMillis+1000).blockingSocketTimeoutMillis(target.messaging.requestTimeoutMillis+1000).ssl("rediss".equals(uri.getScheme()));
-        if(target.username!=null&&!target.username.isEmpty())config.user(target.username);if(target.password!=null)config.password(target.password);
+        try {
+            return direct(new URI(target.url), target.username, target.password, target.messaging.connectTimeoutMillis,
+                    target.messaging.requestTimeoutMillis + 1000);
+        } catch (Exception initializationFailure) {
+            throw failure(initializationFailure);
+        }
+    }
+    static Jedis direct(URI uri, String username, String password, int connectMillis, int socketMillis) {
+        String path=uri.getPath();int database=path==null||path.isEmpty()?0:Integer.parseInt(path.substring(1));
+        DefaultJedisClientConfig.Builder config=DefaultJedisClientConfig.builder().database(database).autoNegotiateProtocol(false)
+                .connectionTimeoutMillis(connectMillis).socketTimeoutMillis(socketMillis).blockingSocketTimeoutMillis(socketMillis)
+                .ssl("rediss".equals(uri.getScheme()));
+        if(username!=null&&!username.isEmpty())config.user(username);if(password!=null)config.password(password);
         SSLParameters ssl=new SSLParameters();ssl.setEndpointIdentificationAlgorithm("HTTPS");config.sslParameters(ssl);
         DefaultJedisClientConfig options=config.build();DefaultJedisSocketFactory sockets=new DefaultJedisSocketFactory(new HostAndPort(uri.getHost(),uri.getPort()<0?6379:uri.getPort()),options);AtomicBoolean opened=new AtomicBoolean();
         // Raw Jedis can reopen a socket without rerunning AUTH/SELECT. Never let commands
         // continue on a replacement socket (or accidentally write into default database 0).
         JedisSocketFactory oneConnection=()->{if(opened.getAndSet(true))throw new JedisConnectionException("REDIS_CONNECTION_REOPEN_REQUIRES_NEW_CLIENT");return sockets.createSocket();};
-        try{return new Jedis(oneConnection,options);}
-        catch(Exception initializationFailure){throw failure(initializationFailure);}
+        return new Jedis(oneConnection,options);
     }
-    private static Map<String,String> info(String text){Map<String,String> result=new HashMap<>();for(String line:text.split("\\r?\\n")){int colon=line.indexOf(':');if(colon>0&&!line.startsWith("#"))result.put(line.substring(0,colon),line.substring(colon+1));}return result;}
+    static Map<String,String> info(String text){Map<String,String> result=new HashMap<>();for(String line:text.split("\\r?\\n")){int colon=line.indexOf(':');if(colon>0&&!line.startsWith("#"))result.put(line.substring(0,colon),line.substring(colon+1));}return result;}
     private static SyncFailure rejected(String code,String message){return new SyncFailure(code,"MESSAGE_PUBLICATION",false,message);}
     private void capabilities()throws Exception{
         Map<String,String> server=info(client.info("server"));String version=server.getOrDefault("redis_version","");String[] parts=version.split("\\.");

@@ -20,7 +20,7 @@ bridge.register({
  explorerReason_MYSQL_TIME_IS_SIGNED_DURATION:'保留 MySQL 的有符号时长语义',
  explorerReason_NATIVE_TYPE_UNAVAILABLE:'无法读取原生类型',explorerReason_NO_SAFE_NATIVE_MAPPING:'需要自定义转换',
  explorerYes:'是',explorerNo:'否',explorerMeta_name:'名称',explorerMeta_type:'类型',explorerMeta_column:'字段',
- explorerMeta_position:'序号',explorerMeta_direction:'排序',explorerMeta_unique:'唯一',
+ explorerMeta_definition:'定义',explorerMeta_position:'序号',explorerMeta_direction:'排序',explorerMeta_unique:'唯一',
  explorerMeta_referencedSchema:'引用 Schema',explorerMeta_referencedTable:'引用表',explorerMeta_referencedColumn:'引用字段',
  explorerMeta_viewDefinition:'视图定义',explorerMeta_columns:'字段',explorerMeta_primaryKeys:'主键',
  explorerMeta_foreignKeys:'外键',explorerMeta_constraints:'约束',explorerMeta_indexes:'索引',
@@ -32,6 +32,10 @@ bridge.register({
  CONNECTION_EXPLORER_UNAVAILABLE:'此产品暂不提供目录浏览。',
  CONNECTION_EXPLORER_BUSY:'当前节点正在读取其他连接，请稍后重试。',
  CONNECTION_EXPLORER_TIMEOUT:'读取超时。请核对当前节点到连接地址的访问。',
+ CONNECTION_EXPLORER_NETWORK_UNAVAILABLE:'RivoMesh 执行节点无法访问数据库。请检查地址和端口。同一 Docker 网络使用数据库服务名；Docker Desktop 访问宿主机端口时使用 host.docker.internal。',
+ CONNECTION_EXPLORER_AUTHENTICATION_REJECTED:'数据库拒绝登录。请在「连接」中核对使用的账号和密码。',
+ CONNECTION_EXPLORER_DRIVER_UNAVAILABLE:'执行节点缺少此产品的 JDBC 驱动。',
+ CONNECTION_EXPLORER_TABLE_NOT_VISIBLE:'该对象已删除，或当前账号无法查看。请刷新目录并检查权限。',
  CONNECTION_EXPLORER_FORBIDDEN:'连接账号缺少浏览权限。请核对目录读取权限。',
  CONNECTION_EXPLORER_PROFILE_MISMATCH:'连接地址或服务类型与选择的产品不匹配。',
  CONNECTION_EXPLORER_RESPONSE_TOO_LARGE:'目录页超过执行节点回包上限。',
@@ -57,7 +61,7 @@ bridge.register({
  explorerReason_MYSQL_TIME_IS_SIGNED_DURATION:'Preserve MySQL signed-duration semantics',
  explorerReason_NATIVE_TYPE_UNAVAILABLE:'Native type unavailable',explorerReason_NO_SAFE_NATIVE_MAPPING:'Custom conversion required',
  explorerYes:'Yes',explorerNo:'No',explorerMeta_name:'Name',explorerMeta_type:'Type',explorerMeta_column:'Column',
- explorerMeta_position:'Position',explorerMeta_direction:'Direction',explorerMeta_unique:'Unique',
+ explorerMeta_definition:'Definition',explorerMeta_position:'Position',explorerMeta_direction:'Direction',explorerMeta_unique:'Unique',
  explorerMeta_referencedSchema:'Referenced schema',explorerMeta_referencedTable:'Referenced table',
  explorerMeta_referencedColumn:'Referenced column',explorerMeta_viewDefinition:'View definition',
  explorerMeta_columns:'Columns',explorerMeta_primaryKeys:'Primary keys',explorerMeta_foreignKeys:'Foreign keys',
@@ -70,6 +74,10 @@ bridge.register({
  CONNECTION_EXPLORER_UNAVAILABLE:'Catalog browsing is unavailable for this product.',
  CONNECTION_EXPLORER_BUSY:'This node is reading other connections. Try again shortly.',
  CONNECTION_EXPLORER_TIMEOUT:'The read timed out. Check network access from this node.',
+ CONNECTION_EXPLORER_NETWORK_UNAVAILABLE:'The RivoMesh execution node cannot reach the database. Check the address and port. Use the service name on a shared Docker network, or host.docker.internal for a port published on a Docker Desktop host.',
+ CONNECTION_EXPLORER_AUTHENTICATION_REJECTED:'The database rejected the login. Check the account and password in Connections.',
+ CONNECTION_EXPLORER_DRIVER_UNAVAILABLE:'The execution node is missing the JDBC driver for this product.',
+ CONNECTION_EXPLORER_TABLE_NOT_VISIBLE:'This object was removed or is unavailable to the selected account. Refresh the catalog and check permissions.',
  CONNECTION_EXPLORER_FORBIDDEN:'The connection account lacks permission. Check its catalog read permissions.',
  CONNECTION_EXPLORER_PROFILE_MISMATCH:'Check that the endpoint and server type match the selected product.',
  CONNECTION_EXPLORER_RESPONSE_TOO_LARGE:'The catalogue page exceeds the executor response limit.',
@@ -88,6 +96,7 @@ bridge.register({
  explorerReason_CHECK_XML_REPRESENTATION:'核对 XML 表示与约束',
  explorerReason_CHECK_COLLATION_AND_EMPTY_STRING_SEMANTICS:'核对排序规则和空字符串语义',
  explorerReason_CHECK_SQL_COMPATIBILITY_MODE:'核对数据库兼容模式',
+ explorerReason_CHECK_GAUSSDB_BYTE_LENGTH:'源端按字节限制，PostgreSQL 按字符限制。',
  explorerReason_CHECK_NATIVE_BINARY_SEMANTICS:'核对原生二进制语义'
 },{
  explorerPartitionColumns:'Partition columns',explorerDorisKeys:'Doris key model',explorerMeta_model:'Model',explorerSortingKey:'Sorting key',explorerPartitionKey:'Partition key',
@@ -104,11 +113,15 @@ bridge.register({
  explorerReason_CHECK_NATIVE_BINARY_SEMANTICS:'Review native binary semantics'
 });
 bridge.register({
- explorerFilterPage:'筛选本页对象',explorerApplySelection:'应用勾选',explorerSelected:'已选对象',
- explorerClearSelection:'清空勾选',explorerNoPageMatch:'本页没有匹配对象，可继续浏览下一页。'
+ explorerLocation:'对象路径',explorerFilterPage:'筛选本页对象',explorerApplySelection:'应用勾选',explorerSelected:'已选对象',
+ explorerClearSelection:'清空勾选',explorerSelectSchemaLevel:'返回 Schema 列表可勾选同步范围。',
+ explorerOpenForTables:'打开数据库或 Schema 后，勾选要同步的表。',
+ explorerNoSelectionHere:'此页没有可勾选的对象。',explorerNoPageMatch:'本页没有匹配对象，可继续浏览下一页。'
 },{
- explorerFilterPage:'Filter this page',explorerApplySelection:'Apply selection',explorerSelected:'Selected objects',
- explorerClearSelection:'Clear selection',explorerNoPageMatch:'No matches on this page. Browse the next page for more objects.'
+ explorerLocation:'Object path',explorerFilterPage:'Filter this page',explorerApplySelection:'Apply selection',explorerSelected:'Selected objects',
+ explorerClearSelection:'Clear selection',explorerSelectSchemaLevel:'Return to the schema list to select the synchronization scope.',
+ explorerOpenForTables:'Open a database or schema to select tables.',
+ explorerNoSelectionHere:'This page has no selectable objects.',explorerNoPageMatch:'No matches on this page. Browse the next page for more objects.'
 });
 const titles={REDIS_STREAMS:'explorerStreamsOpen',KAFKA:'explorerTopicsOpen'};
 let active=null;
@@ -126,12 +139,13 @@ function close(){
 }
 function open(connection,routing=null,picker=null){
  if(!bridge.can('ACCOUNT_ADMIN')||picker&&!picker.current())return;
- const roles=['SOURCE','SINK'].filter(role=>Object.hasOwn(connection.roles||{},role)
+ const roles=['SOURCE','SINK','SQL'].filter(role=>Object.hasOwn(connection.roles||{},role)
   &&(!routing?.roles||routing.roles.includes(role)));
  if(picker&&!roles.includes(picker.role))return;
  close();
- const dialog=text('dialog','','failure-review-dialog'),content=text('section'),controls=text('div','','detail-actions');
- const state={dialog,connection,content,controls,picker,scope:{},selected:new Map(picker?.selected||[]),preview:false,format:null,sequence:0,
+ const dialog=text('dialog','','failure-review-dialog connection-object-dialog');
+ const content=text('section','','catalog-browser-content'),controls=text('div','','detail-actions catalog-browser-actions');
+ const state={dialog,connection,content,controls,picker,scope:{...picker?.scope},selected:new Map(picker?.selected||[]),preview:false,format:null,sequence:0,
   role:picker?.role||roles[0],executor:routing?.executor||'',formats:routing?.formats||[],
   canPreview:routing?.preview!==false&&!routing?.gaussCatalog};
  active=state;
@@ -144,35 +158,72 @@ function open(connection,routing=null,picker=null){
   const label=text('label'),control=text('select');
   for(const [value,name] of choices){const option=text('option',name);option.value=value;control.append(option);}
   control.value=state[field];
-  control.onchange=()=>{state[field]=control.value;state.preview=false;state.format=null;state.scope={};state.selected.clear();load(state);};
+  control.onchange=()=>{state[field]=control.value;state.preview=false;state.format=null;state.scope={...picker?.scope};state.selected.clear();state.updateSelection?.();load(state);};
   label.append(text('span',t(caption)),control);selectors.append(label);
  }
  if(roles.length>1&&!picker)select('role','connectionUsage',roles.map(role=>[role,t('connection_'+role)]));
  if(routing?.nodes&&roles.length)select('executor','explorerExecutor',[['',t('connectionProbeCurrent')],...routing.nodes.map(id=>[id,id])]);
  const actions=text('div','','detail-actions');
  if(picker?.apply){
-  const selection=text('span','','subtle'),apply=button('explorerApplySelection',()=>{
-   if(!picker.current())return;
+  const selection=text('span','','subtle'),error=text('span','','error');
+  const canClearSavedSelection=picker.allowEmpty&&state.selected.size>0;
+  error.setAttribute('role','alert');
+  const apply=button('explorerApplySelection',()=>{
+   if(apply.disabled||!picker.current())return;
    const focus=picker.apply([...state.selected.values()]);
    if(focus===false)return;
+   if(typeof focus==='string'){error.textContent=t(focus);return;}
    close();
    focus?.focus();
   });
+  apply.className='primary';
   const reset=button('explorerClearSelection',()=>{
    state.selected.clear();state.updateSelection();
    for(const check of content.querySelectorAll('[data-explorer-selection]'))check.checked=false;
   });
-  state.updateSelection=()=>{selection.textContent=t('explorerSelected')+' · '+state.selected.size;};
+  selection.setAttribute('aria-live','polite');
+  state.updateSelection=(selectable=state.selectableOnPage)=>{
+   state.selectableOnPage=selectable;
+   const count=state.selected.size;
+   actions.hidden=!selectable&&!count&&!canClearSavedSelection;
+   reset.disabled=count===0;
+   apply.disabled=count===0&&!canClearSavedSelection;
+   selection.textContent=t('explorerSelected')+' · '+count;
+   error.textContent='';
+  };
   state.updateSelection();
-  actions.append(selection,reset,apply);
+  actions.append(selection,reset,apply,error);
  }
  bridge.layoutDialog(dialog,title,exit,[...(selectors.childElementCount?[selectors]:[]),
   ...(routing?.gaussCatalog?[text('p',t('connectionGaussCatalogScope'),'callout')]:[]),
-  ...(picker?.help?[text('p',t(picker.help),'subtle')]:[]),controls,
-  ...(picker?.apply?[actions]:[]),content]);
+  ...(picker?.help?[text('p',t(picker.help),'subtle')]:[]),controls,content],picker?.apply?actions:undefined);
  document.body.append(dialog);
  bridge.showManagedDialog(dialog);
  load(state);
+}
+function browseScope(state,scope){
+ state.preview=false;state.format=null;state.scope=scope;load(state,null,true);
+}
+function showLocation(state,scope,names){
+ const path=text('nav','','catalog-location');
+ path.setAttribute('aria-label',t('explorerLocation'));
+ const root=buttonForScope(state,state.connection.name,{},'DATABASE',!names.length);
+ path.append(root);
+ const partial={};
+ for(const [field,kind] of [['catalog','DATABASE'],['schema','SCHEMA'],['table','TABLE']]){
+  if(!scope[field])continue;
+  partial[field]=scope[field];
+  path.append(text('span','/','subtle'),buttonForScope(state,scope[field],{...partial},kind,
+   Object.keys(partial).length===names.length));
+ }
+ return path;
+}
+function buttonForScope(state,caption,scope,kind,current){
+ const item=text(current?'span':'button','','catalog-crumb');
+ item.append(bridge.catalogObjectIcon(kind),text('span',caption));
+ if(current)item.setAttribute('aria-current','location');
+ else {item.type='button';item.onclick=()=>browseScope(state,scope);}
+ return item;
 }
 function ancestor(scope){
  const parent={...scope},key=['table','schema','catalog'].find(field=>field in scope);
@@ -242,14 +293,16 @@ function renderRelation(content,relation){
   ['dorisKeys','explorerDorisKeys',['model','column','position']],
   ['partitionKeys','explorerPartitionColumns',['column','position']],
   ['foreignKeys','explorerForeignKeys',['name','column','referencedSchema','referencedTable','referencedColumn']],
-  ['constraints','explorerConstraints',['name','type']],
+  ['constraints','explorerConstraints',['name','type','definition']],
   ['indexes','explorerIndexes',['name','column','position','direction','unique']]
  ]){
   const entries=relation.constraintsAndIndexes[field];
   if(!entries?.length)continue;
   if(field==='indexes'&&entries.some(entry=>entry.kind))columns.push('kind');
-  const section=text('details');
-  section.append(text('summary',t(caption)),rowTable(columns.map(key=>t('explorerMeta_'+key)),
+  const section=text('details','','catalog-property');
+  const heading=text('summary',t(caption));
+  heading.prepend(bridge.catalogObjectIcon(field==='indexes'?'INDEX':'KEY'));
+  section.append(heading,rowTable(columns.map(key=>t('explorerMeta_'+key)),
    entries.map(entry=>columns.map(key=>{
     const value=entry[key];
     if(typeof value==='boolean')return t(value?'explorerYes':'explorerNo');
@@ -261,7 +314,7 @@ function renderRelation(content,relation){
  if(unavailable.length)content.append(text('p',t('explorerDetailUnavailable')+' · '+
   unavailable.map(key=>t('explorerMeta_'+key)).join(' / '),'callout warning'));
 }
-async function load(state,after=null){
+async function load(state,after=null,focusLocation=false){
  const sequence=++state.sequence,{scope,preview,format,connection,content,controls}=state;
  if(!current(state,sequence))return;
  const params=new URLSearchParams({revision:connection.revision,...scope,limit:preview?'10':'20'});
@@ -269,18 +322,25 @@ async function load(state,after=null){
  if(state.role)params.set('role',state.role);
  if(state.executor&&!preview)params.set('executorNodeId',state.executor);
  if(after)params.set('after',after);
+ if(state.picker&&!preview&&!format)params.set('businessOnly','true');
  content.replaceChildren(text('p',t('pending'),'subtle'));
  controls.replaceChildren();
+ state.updateSelection?.(false);
  try{
   const base=(format?'/v1/connections/':'/connections/')+encodeURIComponent(connection.id);
-  const page=await bridge.api(base+(format?'/relation?':preview?'/preview?':'/browse?')+params);
-  if(!current(state,sequence))return;
-  if((state.picker||format)&&page.revision!==connection.revision)throw new Error(t('REVISION_CHANGED'));
+  const requestPath=base+(format?'/relation?':preview?'/preview?':'/browse?');
+  let page;
+  for(let read=0;read<5;read++){
+   page=await bridge.api(requestPath+params);
+   if(!current(state,sequence))return;
+   if((state.picker||format)&&page.revision!==connection.revision)throw new Error(t('REVISION_CHANGED'));
+   if(!state.picker||preview||format||page.items.length||!page.next)break;
+   params.set('after',page.next);
+  }
   const names=[scope.catalog,scope.schema,scope.table].filter(Boolean);
-  const location=names.length?names.join(' / '):connection.name;
-  const details=text('p',t('explorerNode')+' · '+page.nodeId+' · '+new Date(page.observedAt).toLocaleString(),'subtle');
+  const details=text('p',t('explorerNode')+' · '+page.nodeId+' · '+new Date(page.observedAt).toLocaleString(),'subtle catalog-observation');
   controls.append(button('explorerRefresh',()=>load(state)));
-  if(names.length)controls.append(button('explorerBack',()=>{state.preview=false;state.format=null;state.scope=ancestor(scope);load(state);}));
+  if(names.length)controls.append(button('explorerBack',()=>browseScope(state,ancestor(scope))));
   if(scope.table&&(format||state.canPreview))controls.append(button(preview||format?'explorerColumns':state.executor?'explorerLocalPreview':'explorerPreview',
    ()=>{state.preview=!preview&&!format;state.format=null;load(state);}));
   if(scope.table&&!state.picker&&state.role&&state.formats.includes('NATIVE')){
@@ -291,7 +351,9 @@ async function load(state,after=null){
     option.setAttribute('aria-pressed',String(value===format));controls.append(option);
    }
   }
-  content.replaceChildren(text('h3',location),details);
+  const path=showLocation(state,scope,names);
+  content.replaceChildren(path,details);
+  if(focusLocation){path.tabIndex=-1;path.focus({preventScroll:true});}
   if(format){renderRelation(content,page.relation);return;}
   if(preview){
    if(state.executor)content.append(text('p',t('explorerPreviewScope'),'subtle'));
@@ -299,26 +361,27 @@ async function load(state,after=null){
    content.append(rowTable(page.columns,page.rows));
    return;
   }
-  content.append(text('h4',t('explorer_'+page.kind)));
+  const title=text('h3',t('explorer_'+page.kind),'catalog-section-title');
+  title.prepend(bridge.catalogObjectIcon(bridge.catalogObjectKind(page.kind)));
+  content.append(title);
   if(!page.items.length)content.append(text('p',t('explorerEmpty'),'subtle'));
   else if(page.kind==='COLUMN'){
-   content.append(rowTable([t('explorer_COLUMN'),t('connectionProduct')],
+   content.append(rowTable([t('explorerMeta_name'),t('explorerNativeType')],
     page.items.map(item=>[item.name,item.type])));
  }else{
-   const list=text('ul');
+   const list=text('ul','','catalog-object-list');
    const message=page.kind==='STREAM'||page.kind==='TOPIC';
    for(const item of page.items){
-    const row=text('li'),selection=deeper(scope,page.kind,item.name);
-    if(message)row.append(text('span',item.name));
-    else{
-     const navigate=text('button',item.name,'quiet');
-     navigate.type='button';navigate.onclick=()=>{
-      if(!current(state,sequence))return;
-      state.scope=selection;load(state);
+    const row=text('li','','catalog-object-row'),selection=deeper(scope,page.kind,item.name);
+    const object=text(message?'span':'button','','catalog-object-name');
+    object.append(bridge.catalogObjectIcon(bridge.catalogObjectKind(page.kind,item.type)),text('span',item.name));
+    if(!message){
+     object.type='button';object.onclick=()=>{
+      if(current(state,sequence))browseScope(state,selection);
      };
-     row.append(navigate);
     }
-    if(item.type)row.append(text('span',' · '+item.type,'subtle'));
+    row.append(object);
+    if(item.type)row.append(text('span',item.type,'catalog-object-type'));
     const entry={kind:page.kind,scope:selection,item};
     if(state.picker?.apply&&state.picker.eligible(entry)){
      const key=JSON.stringify([page.kind,selection]);
@@ -331,41 +394,54 @@ async function load(state,after=null){
       else state.selected.delete(key);
       state.updateSelection();
      };
-     row.prepend(check);row.classList.add('explorer-check-row');
+     row.prepend(check);
     }else if(!state.picker?.apply&&state.picker?.updates(page.kind,selection,item)){
      const choose=button('explorerChoose',()=>{
       if(!current(state,sequence))return;
       const updates=state.picker.updates(page.kind,selection,item);
       if(!updates)return;
-      for(const [input,value] of updates)input.value=value;
+      const onChoose=state.picker.onChoose;
+      if(!onChoose)for(const [input,value] of updates)input.value=value;
+      const focus=onChoose?onChoose(page.kind,selection,item):updates.at(-1)[0];
       close();
-      updates.at(-1)[0].focus();
+      focus?.focus();
      });
      choose.setAttribute('aria-label',t('explorerChoose')+' · '+item.name);
-     row.append(' ',choose);
+     row.append(choose);
     }
     list.append(row);
    }
-   if(state.picker){
-    const search=text('input'),caption=text('span',t('explorerFilterPage')),label=text('label');
-    const empty=text('p',t('explorerNoPageMatch'),'subtle');empty.hidden=true;
-    search.type='search';search.autocomplete='off';label.append(caption,search);
-    search.oninput=()=>{
-     const query=search.value.trim().toLowerCase();
-     for(const [index,row] of [...list.children].entries())row.hidden=!page.items[index].name.toLowerCase().includes(query);
-     empty.hidden=[...list.children].some(row=>!row.hidden);
-    };
-    content.append(label,list,empty);
-   }else content.append(list);
+   const selectable=()=>Boolean(list.querySelector('.catalog-object-row:not([hidden]) [data-explorer-selection]'));
+   state.updateSelection?.(selectable());
+   if(state.picker?.apply&&!state.selectableOnPage){
+    const kind=state.picker.selectionKind;
+    const hint=kind==='SCHEMA'&&page.kind==='TABLE'?'explorerSelectSchemaLevel'
+     :kind==='TABLE'&&['CATALOG','SCHEMA'].includes(page.kind)?'explorerOpenForTables':'explorerNoSelectionHere';
+    content.append(text('p',t(hint),'subtle'));
+   }
+   const search=text('input'),caption=text('span',t('explorerFilterPage')),label=text('label','','catalog-filter');
+   const empty=text('p',t('explorerNoPageMatch'),'subtle');empty.hidden=true;
+   search.type='search';search.autocomplete='off';label.append(caption,search);
+   search.oninput=()=>{
+    const query=search.value.trim().toLowerCase();
+    let matched=false;
+    for(const [index,row] of [...list.children].entries()){
+     row.hidden=!page.items[index].name.toLowerCase().includes(query);
+     if(!row.hidden)matched=true;
+    }
+    empty.hidden=matched;
+    state.updateSelection?.(selectable());
+   };
+   content.append(label,list,empty);
   }
-  if(page.next)content.append(button('explorerNext',()=>load(state,page.next)));
+  if(page.next)content.append(button('explorerNext',()=>load(state,page.next,true)));
  }catch(error){
   if(!current(state,sequence))return;
   content.replaceChildren(text('p',error.message,'callout warning'));
   if(preview&&state.executor)content.append(text('p',t('explorerPreviewScope'),'subtle'));
   controls.append(button('explorerRefresh',()=>load(state)));
   if(preview||format)controls.append(button('explorerColumns',()=>{state.preview=false;state.format=null;load(state);}));
-  if(Object.keys(scope).length)controls.append(button('explorerBack',()=>{state.preview=false;state.format=null;state.scope=ancestor(scope);load(state);}));
+  if(Object.keys(scope).length)controls.append(button('explorerBack',()=>browseScope(state,ancestor(scope))));
  }
 }
 window.RivomeshConnectionExplorer={open,close,closeInvalidPicker};

@@ -94,6 +94,26 @@ class ConnectionRegistryTest {
             assertEquals(3307, Model.JSON.readTree(loaded.text).at("/config/source/port").asInt());
             assertFalse(loaded.text.contains("fixture-capture-password") || loaded.text.contains("fixture-target-password"));
 
+            var archive = requestJson(server, "POST", "/api/connections/saved-target/archive",
+                    Map.of("expectedRevision", targetRevision), "Authorization", admin);
+            assertEquals(200, archive.status, archive.text);
+            assertEquals(targetRevision, Model.JSON.readTree(archive.text).path("revision").asText());
+            assertTrue(Model.JSON.readTree(archive.text).hasNonNull("archivedAt"));
+            assertEquals(200, request(server, "GET", exportPath, "Authorization", admin).status);
+            assertEquals(0, Model.JSON.readTree(request(server, "GET", "/api/connections?q=Saved+target",
+                    "Authorization", admin).text).path("connections").size());
+            assertEquals("saved-target", Model.JSON.readTree(request(server, "GET",
+                    "/api/connections?archive=ARCHIVED&q=TARGET&product=POSTGRESQL&role=SINK", "Authorization", admin).text)
+                    .path("connections").path(0).path("id").asText());
+            var archived = requestJson(server, "POST", "/api/v1/tasks", Map.of("config", draft, "bindings", bindings),
+                    "Authorization", admin, "X-Request-ID", "fixture_archive_reference");
+            assertEquals(409, archived.status, archived.text);
+            assertEquals("CONNECTION_ARCHIVED", Model.JSON.readTree(archived.text).path("code").asText());
+            var restored = requestJson(server, "POST", "/api/connections/saved-target/restore",
+                    Map.of("expectedRevision", targetRevision), "Authorization", admin);
+            assertEquals(200, restored.status, restored.text);
+            assertFalse(Model.JSON.readTree(restored.text).has("archivedAt"));
+
             var edited = requestJson(server, "PUT", "/api/connections/saved-target",
                     Map.of("expectedRevision", targetRevision, "name", "Updated target",
                             "endpoint", "jdbc:postgresql://target.example:5432/warehouse", "username", "fixture_writer"),
@@ -102,6 +122,32 @@ class ConnectionRegistryTest {
             var stale = request(server, "GET", exportPath, "Authorization", admin);
             assertEquals(409, stale.status, stale.text);
             assertEquals("CONNECTION_REVISION_CHANGED", Model.JSON.readTree(stale.text).path("code").asText());
+        }
+    }
+
+    @Test void archiveAndFilteredCursorsPersistWithoutChangingPinnedConnections() throws Exception {
+        Path root = directory.resolve("registry");
+        String revision;
+        try (var registry = new ConnectionRegistry(root, null, null, () -> {})) {
+            for (String id : List.of("a-one", "b-two", "c-three", "d-four")) {
+                registry.save(null, Model.JSON.valueToTree(Map.of(
+                        "id", id, "name", "Finance " + id, "product", "POSTGRESQL",
+                        "endpoint", "jdbc:postgresql://finance.example/warehouse", "username", "reader",
+                        "credential", "fixture-write-only")));
+            }
+            revision = (String) registry.get("b-two").get("revision");
+            registry.setArchived("b-two", Model.JSON.valueToTree(Map.of("expectedRevision", revision)), true);
+        }
+        try (var reopened = new ConnectionRegistry(root, null, null, () -> {})) {
+            var filters = ConnectionRegistry.Filters.read(Map.of("q", "FINANCE", "product", "POSTGRESQL", "role", "SINK"));
+            var first = reopened.page("", 1, filters);
+            assertEquals("a-one", first.next());
+            var second = reopened.page(first.next(), 1, filters);
+            assertEquals("c-three", second.connections().getFirst().get("id"));
+            assertEquals("c-three", second.next());
+            assertNotNull(reopened.get("b-two").get("archivedAt"));
+            assertEquals("fixture-write-only", reopened.binding("b-two", revision).credential());
+            assertFalse(reopened.get("b-two").containsValue("fixture-write-only"));
         }
     }
 

@@ -100,7 +100,7 @@ final class ClickHouseCatalog {
         }
     }
 
-    private static ClickHouseHttpClient connect(ConnectionRegistry.Definition definition) throws Exception {
+    static ClickHouseHttpClient connect(ConnectionRegistry.Definition definition) throws Exception {
         var settings = new ClickHouseHttpClient.Settings();
         settings.url = definition.endpoint();
         settings.username = definition.username().isBlank() ? "default" : definition.username();

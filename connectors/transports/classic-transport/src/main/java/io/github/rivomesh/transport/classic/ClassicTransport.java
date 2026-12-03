@@ -47,9 +47,16 @@ public final class ClassicTransport implements AutoCloseable {
         this(s,management,binding,false);
     }
     private ClassicTransport(Settings s,Management management,String binding,boolean ingress)throws Exception{
-        if(s==null||management==null||s.username==null||s.username.isEmpty()||s.password==null||s.connectTimeoutMillis<100||s.requestTimeoutMillis<100||s.maxMessageBytes<1024)throw reject("CLASSIC_CONFIG_INVALID");
-        URI uri=new URI(s.url);if(!Arrays.asList("activemq","activemqs").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty())throw reject("CLASSIC_ENDPOINT_INVALID");
+        if(s==null||management==null||s.maxMessageBytes<1024)throw reject("CLASSIC_CONFIG_INVALID");
         settings=s;this.management=management;this.binding=binding;queue=binding==null?null:physicalQueue(s.queuePrefix,binding);receipts=queue==null?null:queue+".receipts";
+        ActiveMQConnectionFactory factory=connectionFactory(s,ingress);
+        ActiveMQConnection opened=null;Session tx=null,read=null;
+        try{opened=(ActiveMQConnection)factory.createConnection(s.username,s.password);opened.start();tx=opened.createSession(true,Session.SESSION_TRANSACTED);read=opened.createSession(false,Session.AUTO_ACKNOWLEDGE);connection=opened;writes=tx;browses=read;capabilities();}
+        catch(Exception error){if(read!=null)try{read.close();}catch(Exception ignored){}if(tx!=null)try{tx.close();}catch(Exception ignored){}if(opened!=null)try{opened.close();}catch(Exception ignored){}throw classify(error);}
+    }
+    private static ActiveMQConnectionFactory connectionFactory(Settings s,boolean ingress)throws Exception{
+        if(s.username==null||s.username.isEmpty()||s.password==null||s.connectTimeoutMillis<100||s.requestTimeoutMillis<100)throw reject("CLASSIC_CONFIG_INVALID");
+        URI uri=new URI(s.url);if(!Arrays.asList("activemq","activemqs").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty())throw reject("CLASSIC_ENDPOINT_INVALID");
         boolean tls=uri.getScheme().equals("activemqs");String host=uri.getHost();if(host.indexOf(':')>=0&&!host.startsWith("["))host="["+host+"]";
         String endpoint=(tls?"ssl":"tcp")+"://"+host+":"+(uri.getPort()<0?(tls?61617:61616):uri.getPort())+"?connectionTimeout="+s.connectTimeoutMillis+"&soTimeout="+s.requestTimeoutMillis+(tls?"&socket.verifyHostName=true":"");
         ActiveMQConnectionFactory factory=new ActiveMQConnectionFactory(endpoint);factory.setWatchTopicAdvisories(false);factory.setUseAsyncSend(false);factory.setAlwaysSyncSend(true);factory.setSendTimeout(s.requestTimeoutMillis);factory.setConnectResponseTimeout(s.connectTimeoutMillis);factory.setCloseTimeout(s.requestTimeoutMillis);factory.setTrustAllPackages(false);factory.setTrustedPackages(Collections.emptyList());factory.getPrefetchPolicy().setQueueBrowserPrefetch(1);
@@ -57,9 +64,20 @@ public final class ClassicTransport implements AutoCloseable {
             factory.getPrefetchPolicy().setQueuePrefetch(1);
             factory.getRedeliveryPolicy().setMaximumRedeliveries(-1);
         }
-        ActiveMQConnection opened=null;Session tx=null,read=null;
-        try{opened=(ActiveMQConnection)factory.createConnection(s.username,s.password);opened.start();tx=opened.createSession(true,Session.SESSION_TRANSACTED);read=opened.createSession(false,Session.AUTO_ACKNOWLEDGE);connection=opened;writes=tx;browses=read;capabilities();}
-        catch(Exception error){if(read!=null)try{read.close();}catch(Exception ignored){}if(tx!=null)try{tx.close();}catch(Exception ignored){}if(opened!=null)try{opened.close();}catch(Exception ignored){}throw classify(error);}
+        return factory;
+    }
+    /** Authenticates an OpenWire session without opening a producer or declaring a queue. */
+    public static void checkConnection(Settings settings) throws Exception {
+        var factory = connectionFactory(settings, false);
+        Connection connection = null;
+        try {
+            connection = factory.createConnection(settings.username, settings.password);
+            connection.start();
+        } catch (Exception failure) {
+            throw classify(failure);
+        } finally {
+            if (connection != null) connection.close();
+        }
     }
     private void capabilities()throws Exception{
         Broker broker=management.broker();if(!broker.persistent||broker.slave)throw reject("CLASSIC_DURABLE_MASTER_REQUIRED");

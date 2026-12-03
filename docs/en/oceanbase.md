@@ -1,10 +1,12 @@
-# OceanBase destination and FAQ
+# OceanBase synchronization and FAQ
 
 中文：[OceanBase](../zh-CN/oceanbase.md). Example: [oceanbase-v1.yml](../../config/oceanbase-v1.yml).
 
 ## Current scope
 
 OceanBase CE 4.3.5.6 in MySQL mode passed snapshot, CDC and recovery with MySQL 8.4.13 on Temurin 21. The local native fixture covers schema inspection, renamed tables across destination databases, independent progress on a PostgreSQL sibling, and replay from original receipts after an OBD restart. Oracle mode, OBProxy and multi-node deployments require separate acceptance. [Route acceptance](../sdd/004-task-operations-and-routing/acceptance.en.md)
+
+An OceanBase source supports full loads. Select entire business databases or individual tables in the wizard. Reads use strong consistency and repeatable-read transactions. Changes originating in OceanBase require separate integration and qualification of the Binlog service. [OceanBase Binlog service](https://docs.oceanbase.com/oblogproxy)
 
 `product: OCEANBASE` uses MySQL Connector/J 8.4.0 and `jdbc:mysql://`, normally port 2881. Connect to a **MySQL-mode user tenant**, usually with `rivomesh@business`, rather than `root@sys`. Every new connection verifies OceanBase identity, mode and a non-system tenant, then forces `ob_read_consistency=STRONG`. A MySQL wire version is not the OceanBase product version. Oracle mode, seekdb and other compatible products are outside this verified profile.
 
@@ -53,7 +55,7 @@ The task **Check** action uses a zero-row SELECT and read-only EXPLAIN to review
 
 Use the same task YAML with Linux, Docker, Helm or native Kubernetes deployment. Rivomesh manifests do not deploy OceanBase itself; database operations manage production clusters, OBProxy, tenant resources and isolation. The target account needs metadata access and appropriate mapped-database/table/index creation and business/metadata read/write privileges. A successful connection check does not prove all DDL/DML privileges. Supply passwords through environment references or protected configuration.
 
-LOCAL Journal supports same-host recovery. Cross-host worker takeover uses the already-supported external PostgreSQL/openGauss/MySQL journal. `journal.product: OCEANBASE` is rejected until that backend has its own acceptance. Controller HA and live Kubernetes/CSI acceptance remain separate work.
+LOCAL Journal supports same-host recovery. For an OceanBase journal, use a MySQL-mode user tenant, `journal.mode: EXTERNAL`, `journal.product: OCEANBASE` and a dedicated journal database. The wizard checks database visibility. Worker startup checks journal identity and uses the actual write and locking privileges. Journal reopen and writer fencing passed on a single observer. Cluster takeover requires separate qualification.
 
 ## Failures and FAQ
 

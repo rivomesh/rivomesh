@@ -720,3 +720,97 @@ The controller retains a stable connection to each opened LOCAL journal, includi
 Each opened journal has a 4 MiB page-cache setting plus schema/index metadata and connection-thread overhead. Worker heaps, control-store connections and IAM/audit state consume additional memory. Docker/Linux/Helm controller defaults now use a 512 MiB maximum heap; Helm exposes `controllerHeapMiB`. Size by initialized LOCAL journal count, schema volume and measured heap use; `maxTasks` limits task count. External transactional journals are available for larger installations.
 
 Optional protocol5 adds administrator evidence creation,raw/normalized pages and typed image review. See [review operations](failure-review.md) for activation/upgrade and deployment profiles. Default legacy profiles do not upgrade automatically;manual skip,compensation and gaps remain open.
+
+## openGauss source and recovery
+
+The first native source profile is openGauss 7.0.0-RC3 in PG compatibility mode with UTF-8 on a single writable primary. It uses the bundled Gauss JDBC driver, an explicit publication, and a durable `pgoutput` slot. RivoMesh records the system identifier, timeline, database scope, slot and confirmed LSN. Use the same database and original slot on restart.
+
+1. Set `wal_level=logical`, enable `enable_subscription` and allow replication connections for the dedicated capture account in `pg_hba.conf`. Verify the server restart requirements for these settings.
+2. Grant the capture account `REPLICATION`, schema usage and SELECT on the published tables. Create an explicit publication for the selected tables. Run `ALTER TABLE sales.orders REPLICA IDENTITY FULL` on each participating table. Include INSERT, UPDATE, DELETE and TRUNCATE in the publication so an unreviewed truncate can stop capture.
+3. In Connections, save the openGauss endpoint and enable the source role. In the task wizard choose that connection, the database, the publication and the matching schemas or tables. Keep the slot prefix dedicated to this task. For YAML use `source.type: OPENGAUSS` and `source.postgresql.url`, `publication` and `slotPrefix`.
+4. Check the pipeline before starting. Partitioned tables, generated columns, historical start, automatic primary promotion and automatic DDL replay still require separate profiles. Use a different database for an openGauss destination or external journal.
+
+In Connections → Check source readiness, review primary status, PG compatibility, UTF8 encoding, WAL level and logical subscriptions individually. Failed checks show who should act, verification SQL and example changes. Database operations should schedule a restart after changing `wal_level` or `enable_subscription`. If the existing business database uses another compatibility mode, the DBA should plan the migration before the connection administrator updates the saved connection. Choose Run checks again after applying the changes. Verify selected-table access, publication and actual capture in the synchronization task.
+
+An exported snapshot slot provides the table snapshot cut. RivoMesh removes its auxiliary slot after importing the cut. It sends replication feedback only after persisting the complete transaction. If the original slot is absent or the required WAL is unavailable, keep the original journal and target receipts and restore the source or plan a new baseline.
+
+Run the native fixture with `python3 tests/opengauss-source-native.py --artifact /path/to/rivomesh.jar --output target/opengauss-source-native`. It checks exported snapshots, precise numeric values, keyless duplicates, a primary-key change, same-store restart and missing-slot refusal. Add `--fanout` to exercise PostgreSQL, MySQL and openGauss together.
+
+[openGauss logical decoding](https://docs.opengauss.org/en/docs/latest/database_om_guide/logical_decoding_overview.html) · [CREATE PUBLICATION](https://docs.opengauss.org/en/docs/latest/sql_reference/create_publication.html)
+
+## Experimental centralized GaussDB change capture
+
+Use the `CENTRALIZED_SQL_LSN_EXPERIMENTAL` profile through V1 YAML on an isolated commercial centralized test database. It models the Huawei 10.x SQL LSN interface for `mppdb_decoding`. The implementation passes simulated JDBC recovery tests. Keep it in controlled validation until commercial native acceptance. Connection readiness reports login, database scope and source capture support separately for distributed GaussDB.
+
+- Connect to the writable centralized node using a PG-compatible UTF8 database, logical WAL and a dedicated replication account. Set `source.expectedVersion` to the Kernel version in the server banner. Use `source.type: GAUSSDB`, `source.topology: SINGLE`, `source.postgresql.url`, and `source.gaussdbCdc.profile: CENTRALIZED_SQL_LSN_EXPERIMENTAL`.
+- Have the DBA provision a dedicated test slot, for example `SELECT * FROM pg_create_logical_replication_slot('rm_orders', 'mppdb_decoding', 0);`. Set `source.gaussdbCdc.slot` and `source.gaussdbCdc.startLsn` to that slot and its original start. Use messaging destinations with `syncMode: INCREMENTAL_ONLY`. Keep the original journal, task configuration and slot for restart.
+- Select regular row-store tables explicitly with `sourceTables`. Each table needs a primary key, `REPLICA IDENTITY FULL` and non-null columns. This profile accepts SMALLINT, INTEGER, BIGINT, BOOLEAN, VARCHAR and TEXT. Freeze source DDL during validation, including TRUNCATE. Capture stops with its journal intact when it encounters unsupported records, missing before images or a slot ahead of its durable checkpoint.
+- The initial check reads catalog and slot state. Capture persists the complete transaction and position before advancing the slot and verifying confirmation. A reconnect replays unconfirmed transactions without writing an already durable commit again. A change in instance identity, database, slot, kernel build or timeline requires review of source retention and the recovery baseline.
+
+[Huawei centralized logical replication functions](https://support.huaweicloud.com/intl/en-us/centralized-ref-v10-gaussdb/gaussdb-38-0076.html) · [GaussDB compatibility modes](https://support.huaweicloud.com/intl/en-us/centralized-devg-v10-gaussdb/gaussdb-42-0050.html)
+
+### Centralized GaussDB in B compatibility mode to PostgreSQL
+
+`CENTRALIZED_B_SQL_LSN_EXPERIMENTAL` targets the centralized `505.2.1.SPC0800` B/UTF8 primary. Native decoding and acknowledgement on commercial GaussDB still require qualification. Use a dedicated task and journal for independent table ownership and checkpoints.
+
+- Use a dedicated `mppdb_decoding` LSN slot, its original `startLsn` and explicit `sourceTables`. Prepare ordinary row-store test tables with primary keys and `REPLICA IDENTITY FULL`. Baseline checks require visibility of all rows.
+- Pre-create empty matching PostgreSQL tables. Set `syncMode: INCREMENTAL_ONLY` and `businessStructurePolicy: USE_EXISTING`. Create the slot with the dedicated source test tables empty and pause writes to them until the task validates the empty source and target and commits baseline receipts. Then test inserts, updates, deletes and Worker restart. Existing data needs a separately verified cutover.
+- The B profile adds `TINYINT`, JSON/JSONB, timestamps and nullable columns to the existing integer, boolean and text types. Updates and deletes require complete old images. Recover with the original journal, target receipts and slot. Slot acknowledgement advances only after the transaction is durable.
+- The following V1 YAML fragment shows the profile-specific fields.
+
+```yaml
+source:
+  type: GAUSSDB
+  topology: SINGLE
+  expectedVersion: 505.2.1.SPC0800
+  gaussdbCdc:
+    profile: CENTRALIZED_B_SQL_LSN_EXPERIMENTAL
+    slot: rm_gauss_test
+    startLsn: "0/12345678"
+sourceTables:
+  test_schema: [events]
+targets:
+  - id: postgres
+    product: POSTGRESQL
+    syncMode: INCREMENTAL_ONLY
+    businessStructurePolicy: USE_EXISTING
+    mappings:
+      test_schema: replica_schema
+```
+
+### Centralized snapshot followed by incremental capture
+
+Choose the centralized B snapshot and incremental mode in the wizard, or use the preceding profile with `SNAPSHOT_AND_INCREMENTAL` on all PostgreSQL destinations. Pause writes to selected tables before creating a fresh dedicated slot. Start with an empty destination or let the task create its tables. The Worker checks the original slot LSN, flushed WAL and the absence of changes to selected tables before and after the initial read. It acknowledges changes only after all snapshots and their starting boundary are durable. Resume source writes after this boundary has been established. Existing snapshot task adoption requires a separate migration.
+
+### Distributed GaussDB coordinator CSN (experimental)
+
+Use the saved CN connection and choose Changes only or Snapshot and changes. This profile requires kernel 505.2.1.SPC0800, GTM-lite, logical WAL, and UTF8. The same host serves metadata and snapshots on the configured SQL port and streams from the replication port, which defaults to the SQL port plus one.
+
+For connections listing multiple addresses, CN incremental capture uses the first address for both SQL and replication.
+
+The DBA prepares a dedicated `mppdb_decoding` CSN slot with output order 1 on the CN in the source database. The wizard lists idle candidates even when the CN reports a null `confirmed_csn`. It fills the decimal CSN when every primary DN has an idle slot of the same name and reports the same nonzero initial position. The task account needs replication access and permission to run the fixed read-only checks through the CN for the primary DN slots.
+
+Use `source.gaussdbCdc.profile: DISTRIBUTED_CN_CSN_EXPERIMENTAL`, `slot`, a quoted decimal `startCsn`, and an optional `replicationPort`. PostgreSQL targets use `INCREMENTAL_ONLY` and `USE_EXISTING` for changes only or `SNAPSHOT_AND_INCREMENTAL` for both. Selected tables require a primary key, full row visibility, and `REPLICA IDENTITY FULL`. Pause writes to selected tables until a changes-only task has checked its empty source and destination baselines.
+
+A full task reads all tables in one coordinator snapshot and captures changes from its visibility boundary. The worker persists complete transactions before acknowledging them. Restarts check the CN identity and each primary DN slot. Coordinator failover, topology or schema changes, and other kernel versions require separate qualification.
+
+[Huawei distributed logical decoding](https://support.huaweicloud.com/intl/en-us/fg-gaussdb-dist-v8/gaussdb-18-0032.html) · [Huawei streaming replication example](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v3-gaussdb/gaussdb-12-0068.html)
+
+### Direct distributed GaussDB data node (experimental)
+
+Bind one task to one writable DN. Use the direct JDBC endpoint and `source.gaussdbCdc.profile: DISTRIBUTED_DN_SQL_LSN_EXPERIMENTAL`, with the DN `nodeName`, its exclusive `slot` and its original `startLsn`. Select source tables explicitly and use separate messaging resources in `INCREMENTAL_ONLY` mode for each DN. Recovery verifies the DN name, database, slot, build, timeline and local LSN. Local LSNs from different DNs cannot be compared. This profile emits each DN's local transactions. Cross-DN transaction merging and global ordering require separate qualification. Native decoding and recovery on commercial DNs are still pending qualification.
+
+[Huawei distributed logical decoding](https://support.huaweicloud.com/intl/en-us/fg-gaussdb-dist-v8/gaussdb-18-0032.html) · [Huawei distributed logical replication functions](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0391.html)
+
+## External Oracle and openGauss journals
+
+Choose an external journal product and a saved connection with the destination role. Use `journal.mode: EXTERNAL`, `journal.product: ORACLE` or `OPENGAUSS`, and a dedicated `journal.namespace`. The control plane keeps its own Ratis state.
+
+- **Oracle.** Provision a dedicated AL32UTF8 PDB account with CREATE SESSION, CREATE TABLE and a suitable tablespace quota. The namespace is that account's uppercase schema. Use a service for a specific PDB. TCP also accepts SID and comma-separated service addresses. TCPS verifies the DNS identity using the JVM trust configuration. The tested journal profile uses Oracle Free 23.26.4.0.0.
+- **openGauss.** Use a journal account allowed to create objects in the dedicated schema and edit its tables. The tested journal profile uses openGauss 7.0.0-RC3. Use an explicit `OPENGAUSS` product. The older `GAUSS` YAML value remains readable for installed tasks.
+
+Keep the original journal schema, source retention and target receipts at compatible points when restoring. For an Oracle or openGauss source, keep any same-product external journal in a different database or PDB. The read-only preflight checks the connection and profile. Exercise quota, permissions and recovery with a real task in the intended environment.
+
+The Huawei distributed GaussDB profile exposes connection identity and catalog inspection. The PostgreSQL distribution model checks hash-key and receipt behavior. Native distributed source, target and journal startup require confirmation on a commercial CN/DN cluster.
+
+[Oracle JDBC URLs](https://docs.oracle.com/en/database/oracle/oracle-database/26/jjdbc/data-sources-and-URLs.html) · [GaussDB distributed logical decoding](https://support.huaweicloud.com/eu/fg-gaussdb-dist-v8/gaussdb-18-0033.html)

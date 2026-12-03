@@ -93,16 +93,20 @@ export function registerRecoveryTests({setup,flush,login}){
    ui.task.destinations.push({id:'sqlserver',product:'SQLSERVER',transactionSkipAvailable:false},
     {id:'kafka',product:'KAFKA',transactionSkipAvailable:false,kafkaSkipAvailable:true});
    await login(ui);
-   const ledger=ui.d.querySelector('.recovery-ledger'),target=ledger.querySelector('select');
-   const choose=id=>{target.value=id;target.dispatchEvent(new ui.w.Event('change'));};
-   const hint=()=>ledger.querySelector('p[role=status]');
+   const ledger=()=>ui.d.querySelector('.recovery-ledger');
+   const choose=id=>{const target=ledger().querySelector('select');target.value=id;target.dispatchEvent(new ui.w.Event('change'));};
+   const hint=()=>ledger().querySelector('p[role=status]');
    assert.equal(hint().textContent,'');
    choose('sqlserver');
    assert.match(hint().textContent,/不支持发起事务跳过/);
-   assert.equal(ledger.querySelector('[data-recovery-label=recoveryPlanHistory]').disabled,false);
-   assert.equal(ledger.querySelector('[data-recovery-action=SKIP_TRANSACTION]'),null);
+   assert.equal(ledger().querySelector('[data-recovery-label=recoveryPlanHistory]').disabled,false);
+   assert.equal(ledger().querySelector('[data-recovery-action=SKIP_TRANSACTION]'),null);
    choose('kafka');
    assert.match(hint().textContent,/Kafka 专用/);
+   ui.w.RivomeshConfiguration.render();
+   const rerendered=ui.d.querySelector('.recovery-ledger');
+   assert.equal(rerendered.querySelector('select').value,'kafka');
+   assert.match(rerendered.querySelector('p[role=status]').textContent,/Kafka 专用/);
    choose('pg');
    assert.equal(hint().textContent,'');
    assert.equal(ui.calls.filter(c=>c.path.endsWith('/actions')).length,0);

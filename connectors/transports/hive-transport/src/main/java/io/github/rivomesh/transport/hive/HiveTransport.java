@@ -72,5 +72,42 @@ public final class HiveTransport implements AutoCloseable {
         });
     }
 
+    public RowCursor openRows(String statement) throws Exception {
+        ClassLoader driver = sdk();
+        return context(driver, () -> {
+            Statement query = connection.createStatement();
+            try {
+                query.setQueryTimeout(queryTimeout);
+                query.setFetchSize(64);
+                return new RowCursor(driver, query, query.executeQuery(statement));
+            } catch (Exception failure) {
+                try { query.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+                throw failure;
+            }
+        });
+    }
+
+    public static final class RowCursor implements AutoCloseable {
+        private final ClassLoader driver;
+        private final Statement query;
+        private final ResultSet rows;
+
+        private RowCursor(ClassLoader driver, Statement query, ResultSet rows) {
+            this.driver = driver;
+            this.query = query;
+            this.rows = rows;
+        }
+
+        public <T> T read(ResultReader<T> reader) throws Exception {
+            return context(driver, () -> reader.read(rows, -1));
+        }
+
+        @Override public void close() throws Exception {
+            context(driver, () -> {
+                try (query; rows) { return null; }
+            });
+        }
+    }
+
     @Override public void close()throws Exception{context(sdk(),()->{connection.close();return null;});}
 }

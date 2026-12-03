@@ -1,5 +1,7 @@
 package io.github.rivomesh.transport.rocketmq;
 
+import org.apache.rocketmq.acl.common.AclClientRPCHook;
+import org.apache.rocketmq.acl.common.SessionCredentials;
 import org.apache.rocketmq.client.consumer.DefaultMQPullConsumer;
 import org.apache.rocketmq.client.consumer.PullStatus;
 import org.apache.rocketmq.client.exception.MQBrokerException;
@@ -26,6 +28,7 @@ public final class RocketIngressTransport implements AutoCloseable {
     private final MQClientAPIImpl api;
     private final MessageQueue queue;
     private final String cluster, broker, topic, group;
+    private final boolean authenticated;
     private String primary;
 
     public record Queue(String broker, String topic, long first, long next) {}
@@ -33,12 +36,19 @@ public final class RocketIngressTransport implements AutoCloseable {
                          String tags, byte[] body, Map<String, String> properties) {}
 
     public RocketIngressTransport(String nameservers, String cluster, String broker, String topic, String group) throws Exception {
+        this(nameservers, cluster, broker, topic, group, null, null);
+    }
+
+    public RocketIngressTransport(String nameservers, String cluster, String broker, String topic, String group,
+                                  String accessKey, String secretKey) throws Exception {
         this.cluster = cluster;
         this.broker = broker;
         this.topic = topic;
         this.group = group;
         queue = topic == null ? null : new MessageQueue(topic, broker, 0);
-        consumer = new DefaultMQPullConsumer(group);
+        authenticated = accessKey != null && !accessKey.isEmpty();
+        var hook = authenticated ? new AclClientRPCHook(new SessionCredentials(accessKey, secretKey)) : null;
+        consumer = new DefaultMQPullConsumer(group, hook);
         consumer.setInstanceName(UUID.randomUUID().toString());
         consumer.setNamesrvAddr(nameservers);
         consumer.setVipChannelEnabled(false);
@@ -46,7 +56,7 @@ public final class RocketIngressTransport implements AutoCloseable {
         consumer.setClientCallbackExecutorThreads(1);
         consumer.setMqClientApiTimeout((int) TIMEOUT);
         var manager = MQClientManager.getInstance();
-        var factory = manager.getOrCreateMQClientInstance(consumer);
+        var factory = manager.getOrCreateMQClientInstance(consumer, hook);
         factory.getNettyClientConfig().setConnectTimeoutMillis(3_000);
         factory.getNettyClientConfig().setClientWorkerThreads(1);
         factory.getNettyClientConfig().setClientCallbackExecutorThreads(1);
@@ -80,6 +90,9 @@ public final class RocketIngressTransport implements AutoCloseable {
                 || !"false".equals(configured.getProperty("autoCreateTopicEnable"))
                 || !"false".equals(configured.getProperty("cleanFileForciblyEnable")))
             throw rejected("ROCKETMQ_SOURCE_PERSISTENT_BROKER_PROFILE_REQUIRED");
+        if (authenticated && (!"true".equals(configured.getProperty("authenticationEnabled"))
+                || !"true".equals(configured.getProperty("authorizationEnabled"))))
+            throw rejected("ROCKETMQ_SOURCE_ACL2_REQUIRED");
         return master;
     }
 
@@ -88,6 +101,17 @@ public final class RocketIngressTransport implements AutoCloseable {
             nativeBroker();
         } catch (Exception error) {
             throw classify(error);
+        }
+    }
+
+    /** Reads the NameServer inventory without assigning a topic or a consumer group. */
+    public static void checkNameserver(String nameserver) throws Exception {
+        try (var ingress = new RocketIngressTransport(nameserver, null, null, null, "rivomesh_connection_probe")) {
+            var brokers = ingress.api.getBrokerClusterInfo(TIMEOUT).getBrokerAddrTable();
+            if (brokers == null || brokers.isEmpty())
+                throw new RocketTransport.Failure("ROCKETMQ_BROKER_UNAVAILABLE", true, null);
+        } catch (Exception failure) {
+            throw classify(failure);
         }
     }
 
@@ -199,16 +223,22 @@ public final class RocketIngressTransport implements AutoCloseable {
             return new RocketTransport.Failure("ROCKETMQ_SOURCE_CONNECTION_UNAVAILABLE", true, error);
         if (error instanceof MQBrokerException rejected) {
             int code = rejected.getResponseCode();
+            if (code == ResponseCode.NO_PERMISSION) return accessRejected(error);
             boolean retry = code == ResponseCode.SYSTEM_ERROR || code == ResponseCode.SYSTEM_BUSY
                     || code == ResponseCode.SERVICE_NOT_AVAILABLE;
             return new RocketTransport.Failure("ROCKETMQ_SOURCE_BROKER_" + code, retry, error);
         }
         if (error instanceof MQClientException rejected) {
+            if (rejected.getResponseCode() == ResponseCode.NO_PERMISSION) return accessRejected(error);
             if (rejected.getCause() instanceof RemotingException)
                 return new RocketTransport.Failure("ROCKETMQ_SOURCE_CONNECTION_UNAVAILABLE", true, error);
             return new RocketTransport.Failure("ROCKETMQ_SOURCE_ROUTE_OR_GROUP_REJECTED", false, error);
         }
         return error;
+    }
+
+    private static RocketTransport.Failure accessRejected(Exception error) {
+        return new RocketTransport.Failure("ROCKETMQ_SOURCE_ACCESS_REJECTED", false, error);
     }
 
     @Override public void close() { consumer.shutdown(); }

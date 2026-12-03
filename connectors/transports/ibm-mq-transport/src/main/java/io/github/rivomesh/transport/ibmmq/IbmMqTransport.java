@@ -1,0 +1,218 @@
+package io.github.rivomesh.transport.ibmmq;
+
+import com.ibm.mq.MQException;
+import com.ibm.mq.MQGetMessageOptions;
+import com.ibm.mq.MQMessage;
+import com.ibm.mq.MQPutMessageOptions;
+import com.ibm.mq.MQQueue;
+import com.ibm.mq.MQQueueManager;
+
+import java.io.EOFException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.nio.channels.ClosedChannelException;
+import java.security.cert.CertificateException;
+import java.security.cert.CertPathValidatorException;
+import java.util.Arrays;
+import java.util.Hashtable;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
+
+import static com.ibm.mq.constants.MQConstants.*;
+
+/** Native MQI operations. Each session owns one local queue and one unit of work. */
+public final class IbmMqTransport implements AutoCloseable {
+    public record Identity(String manager, String queue, String marker, String created) {}
+    public record Delivery(String id, String format, int ccsid, byte[] value) {}
+
+    public static final class Failure extends Exception {
+        public final String code;
+        public final boolean retryable;
+
+        public Failure(String code, boolean retryable, Throwable cause) {
+            super(code, cause);
+            this.code = code;
+            this.retryable = retryable;
+        }
+    }
+
+    private final MQQueueManager manager;
+    private final MQQueue queue;
+    private final String queueName;
+    private final int maxBytes;
+
+    /** Detect a missing optional SDK before initiating a connection. */
+    public static void requireSdk() throws Failure {
+        try {
+            Class.forName("com.ibm.mq.MQQueueManager", false, IbmMqTransport.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError unavailable) {
+            throw new Failure("IBM_MQ_SDK_UNAVAILABLE", false, unavailable);
+        }
+    }
+
+    public static void probe(String endpoint, String username, String password) throws Failure {
+        try {
+            connect(endpoint, username, password).disconnect();
+        } catch (MQException failure) {
+            throw translated(failure, true);
+        } catch (LinkageError unavailable) {
+            throw new Failure("IBM_MQ_SDK_UNAVAILABLE", false, unavailable);
+        }
+    }
+
+    private static MQQueueManager connect(String endpoint, String username, String password) throws MQException, Failure {
+        requireSdk();
+        var address = IbmMqAddress.parse(endpoint);
+        var properties = new Hashtable<String, Object>();
+        properties.put(HOST_NAME_PROPERTY, address.host());
+        properties.put(PORT_PROPERTY, address.port());
+        properties.put(CHANNEL_PROPERTY, address.channel());
+        properties.put(USER_ID_PROPERTY, username);
+        properties.put(PASSWORD_PROPERTY, password);
+        properties.put(USE_MQCSP_AUTHENTICATION_PROPERTY, true);
+        properties.put(TRANSPORT_PROPERTY, TRANSPORT_MQSERIES_CLIENT);
+        properties.put(CONNECT_OPTIONS_PROPERTY, MQCNO_RECONNECT_DISABLED | MQCNO_HANDLE_SHARE_BLOCK);
+        if (address.cipherSuite() != null) {
+            properties.put(SSL_CIPHER_SUITE_PROPERTY, address.cipherSuite());
+            properties.put(SSL_PEER_NAME_PROPERTY, address.tlsPeerDn());
+        }
+        return new MQQueueManager(address.manager(), properties);
+    }
+
+    public IbmMqTransport(String endpoint, String username, String password, String queueName, boolean source, int maxBytes)
+            throws Exception {
+        this.queueName = queueName;
+        this.maxBytes = maxBytes;
+        try {
+            manager = connect(endpoint, username, password);
+        } catch (MQException failure) {
+            throw translated(failure, true);
+        } catch (LinkageError unavailable) {
+            throw new Failure("IBM_MQ_SDK_UNAVAILABLE", false, unavailable);
+        }
+        try {
+            queue = manager.accessQueue(queueName, MQOO_INQUIRE | MQOO_FAIL_IF_QUIESCING
+                    | (source ? MQOO_INPUT_EXCLUSIVE | MQOO_NO_READ_AHEAD : MQOO_OUTPUT));
+        } catch (MQException failure) {
+            try { manager.disconnect(); } catch (MQException closing) { failure.addSuppressed(closing); }
+            throw translated(failure, false);
+        }
+    }
+
+    public Identity identity() throws Failure {
+        try {
+            if (queue.getQueueType() != MQQT_LOCAL || queue.getDefinitionType() != MQQDT_PREDEFINED
+                    || queue.getMaximumMessageLength() < maxBytes)
+                throw new Failure("IBM_MQ_LOCAL_QUEUE_REQUIRED", false, null);
+            char[] qmid = new char[MQ_Q_MGR_IDENTIFIER_LENGTH];
+            manager.inquire(new int[]{MQCA_Q_MGR_IDENTIFIER}, new int[0], qmid);
+            char[] attributes = new char[MQ_Q_DESC_LENGTH + MQ_CREATION_DATE_LENGTH + MQ_CREATION_TIME_LENGTH];
+            queue.inquire(new int[]{MQCA_Q_DESC, MQCA_CREATION_DATE, MQCA_CREATION_TIME}, new int[0], attributes);
+            String managerId = new String(qmid).trim();
+            String description = new String(attributes, 0, MQ_Q_DESC_LENGTH).trim();
+            if (managerId.isBlank() || !description.matches("rivomesh:[0-9a-f-]{36}"))
+                throw new Failure("IBM_MQ_QUEUE_IDENTITY_REQUIRED", false, null);
+            String marker = description.substring("rivomesh:".length());
+            if (!UUID.fromString(marker).toString().equals(marker))
+                throw new Failure("IBM_MQ_QUEUE_IDENTITY_REQUIRED", false, null);
+            return new Identity(managerId, queueName, marker,
+                    new String(attributes, MQ_Q_DESC_LENGTH, attributes.length - MQ_Q_DESC_LENGTH).stripTrailing());
+        } catch (IllegalArgumentException invalid) {
+            throw new Failure("IBM_MQ_QUEUE_IDENTITY_REQUIRED", false, invalid);
+        } catch (MQException failure) {
+            throw translated(failure, false);
+        }
+    }
+
+    public Delivery receive() throws Exception {
+        var message = new MQMessage();
+        var options = new MQGetMessageOptions();
+        options.options = MQGMO_WAIT | MQGMO_SYNCPOINT | MQGMO_FAIL_IF_QUIESCING | MQGMO_PROPERTIES_COMPATIBILITY;
+        options.matchOptions = MQMO_NONE;
+        options.waitInterval = 250;
+        try {
+            queue.get(message, options, maxBytes);
+        } catch (MQException failure) {
+            if (failure.reasonCode == MQRC_NO_MSG_AVAILABLE) return null;
+            throw translated(failure, false);
+        }
+        if (message.persistence != MQPER_PERSISTENT || message.expiry != MQEI_UNLIMITED
+                || message.messageFlags != MQMF_NONE || message.messageId.length != MQ_MSG_ID_LENGTH
+                || Arrays.equals(message.messageId, MQMI_NONE))
+            throw new Failure("IBM_MQ_PERSISTENT_MESSAGE_REQUIRED", false, null);
+        if (message.getDataLength() > maxBytes) throw new Failure("IBM_MQ_MESSAGE_TOO_LARGE", false, null);
+        byte[] body = new byte[message.getDataLength()];
+        message.readFully(body);
+        return new Delivery(HexFormat.of().formatHex(message.messageId), message.format.stripTrailing(), message.characterSet, body);
+    }
+
+    public void publish(List<byte[]> bodies) throws Exception {
+        try {
+            for (byte[] body : bodies) {
+                if (body.length > maxBytes) throw new Failure("IBM_MQ_MESSAGE_TOO_LARGE", false, null);
+                var message = new MQMessage();
+                message.persistence = MQPER_PERSISTENT;
+                message.expiry = MQEI_UNLIMITED;
+                message.format = MQFMT_STRING;
+                message.characterSet = 1208;
+                message.write(body);
+                var options = new MQPutMessageOptions();
+                options.options = MQPMO_SYNCPOINT | MQPMO_NEW_MSG_ID | MQPMO_FAIL_IF_QUIESCING;
+                queue.put(message, options);
+            }
+            manager.commit();
+        } catch (Exception failure) {
+            try { manager.backout(); } catch (MQException rollback) { failure.addSuppressed(rollback); }
+            if (failure instanceof MQException mq) throw translated(mq, false);
+            throw failure;
+        }
+    }
+
+    public void acknowledge() throws Failure {
+        try { manager.commit(); }
+        catch (MQException failure) { throw translated(failure, false); }
+    }
+
+    @Override public void close() throws Failure {
+        MQException failure = null;
+        try { manager.backout(); }
+        catch (MQException problem) { failure = problem; }
+        try { queue.close(); }
+        catch (MQException problem) { if (failure == null) failure = problem; else failure.addSuppressed(problem); }
+        try { manager.disconnect(); }
+        catch (MQException problem) { if (failure == null) failure = problem; else failure.addSuppressed(problem); }
+        if (failure != null) throw translated(failure, false);
+    }
+
+    private static Failure translated(MQException failure, boolean connecting) {
+        boolean tls = false, interrupted = false;
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof CertificateException || cause instanceof CertPathValidatorException
+                    || cause instanceof SSLPeerUnverifiedException)
+                return new Failure("BROKER_TLS_REJECTED", false, failure);
+            tls |= cause instanceof SSLException;
+            interrupted |= cause instanceof EOFException || cause instanceof SocketException
+                    || cause instanceof SocketTimeoutException || cause instanceof ClosedChannelException;
+        }
+        if (interrupted) return new Failure("IBM_MQ_TRANSPORT_UNAVAILABLE", true, failure);
+        if (tls) return new Failure("BROKER_TLS_REJECTED", false, failure);
+        return switch (failure.reasonCode) {
+            case MQRC_NOT_AUTHORIZED, MQRC_SECURITY_ERROR ->
+                    new Failure(connecting ? "BROKER_AUTHENTICATION_REJECTED" : "IBM_MQ_QUEUE_PERMISSION_REQUIRED", false, failure);
+            case MQRC_SSL_PEER_NAME_MISMATCH, MQRC_SSL_INITIALIZATION_ERROR, MQRC_JSSE_ERROR,
+                    MQRC_SSL_PEER_NAME_ERROR, MQRC_SSL_CERTIFICATE_REVOKED ->
+                    new Failure("BROKER_TLS_REJECTED", false, failure);
+            case MQRC_CONNECTION_BROKEN, MQRC_Q_MGR_NOT_AVAILABLE, MQRC_Q_MGR_QUIESCING, MQRC_Q_FULL,
+                    MQRC_CONNECTION_QUIESCING, MQRC_HOST_NOT_AVAILABLE ->
+                    new Failure("IBM_MQ_TRANSPORT_UNAVAILABLE", true, failure);
+            case MQRC_TRUNCATED_MSG_FAILED, MQRC_MSG_TOO_BIG_FOR_Q, MQRC_MSG_TOO_BIG_FOR_Q_MGR ->
+                    new Failure("IBM_MQ_MESSAGE_TOO_LARGE", false, failure);
+            case MQRC_UNKNOWN_OBJECT_NAME -> new Failure("IBM_MQ_QUEUE_UNAVAILABLE", false, failure);
+            case MQRC_OBJECT_IN_USE -> new Failure("IBM_MQ_QUEUE_IN_USE", true, failure);
+            default -> new Failure("IBM_MQ_OPERATION_REJECTED", false, failure);
+        };
+    }
+}

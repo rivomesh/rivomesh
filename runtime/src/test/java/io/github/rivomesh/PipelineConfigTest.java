@@ -66,6 +66,96 @@ class PipelineConfigTest {
         assertTrue(config.onlySnapshots());
     }
 
+    @Test void mppWritersSupportPostgresTasksAndNativeExternalJournals() {
+        for (TargetProduct product : List.of(TargetProduct.GREENPLUM, TargetProduct.CLOUDBERRY)) {
+            var task = config();
+            task.source.type = "POSTGRESQL";
+            task.source.database = "business";
+            task.source.topology = "SINGLE";
+            task.source.postgresql = new Config.PostgresqlSource();
+            task.source.postgresql.url = "jdbc:postgresql://source.example:5432/business";
+            task.source.postgresql.publication = "feed";
+            var target = task.targets.getFirst();
+            target.product = product;
+            target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
+            task.journal.mode = "EXTERNAL";
+            task.journal.product = product;
+            task.journal.url = "jdbc:postgresql://journal.example:5432/history";
+            task.journal.username = "journal_writer";
+
+            assertDoesNotThrow(task::validate);
+            assertEquals(product, task.targetSettings(target, "generation").product);
+            assertEquals(product, task.journalSettings().product);
+            target.syncMode = PipelineConfig.SyncMode.INCREMENTAL_ONLY;
+            assertEquals("MPP_TARGET_PROFILE_UNSUPPORTED",
+                    assertThrows(IllegalArgumentException.class, task::validate).getMessage());
+            target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+            target.uniquePolicy = JdbcSink.UniquePolicy.PRESERVE;
+            assertEquals("MPP_TARGET_PROFILE_UNSUPPORTED",
+                    assertThrows(IllegalArgumentException.class, task::validate).getMessage());
+        }
+    }
+
+    @Test void catalogSnapshotProductsKeepTheirIdentityAndRejectUnsupportedCapture() {
+        for (var product : List.of(TargetProduct.POLARDB, TargetProduct.MARIADB, TargetProduct.PERCONA_SERVER,
+                TargetProduct.TIDB, TargetProduct.OCEANBASE, TargetProduct.DORIS, TargetProduct.CLICKHOUSE)) {
+            var task = config();
+            task.source.type = product.name();
+            task.source.topology = "SINGLE";
+            task.source.jdbc = new Config.JdbcSource();
+            task.source.jdbc.url = product == TargetProduct.CLICKHOUSE
+                    ? "https://clickhouse:8443/" : "jdbc:mysql://source:3306/?sslMode=VERIFY_IDENTITY";
+            task.sourceTables.put("orders", List.of("events"));
+            task.sourceTables.put("inventory", List.of("stock"));
+            var target = task.targets.getFirst();
+            target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+            assertDoesNotThrow(task::validate, product::name);
+            assertEquals(product.name(), task.effectiveSourceType());
+            assertEquals(product.mysqlVariant() || product == TargetProduct.OCEANBASE,
+                    PipelineConfig.externalJournalProduct(product));
+            String snapshot = task.fingerprint();
+            target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
+            if (product == TargetProduct.PERCONA_SERVER) {
+                assertDoesNotThrow(task::validate);
+                var capture = task.perconaCaptureSource();
+                assertEquals("VERIFY_IDENTITY", capture.sslMode);
+                assertEquals("source", capture.host);
+                assertNotEquals(snapshot, task.fingerprint());
+            } else {
+                assertEquals("CATALOG_SOURCE_SNAPSHOT_ONLY",
+                        assertThrows(IllegalArgumentException.class, task::validate).getMessage(), product::name);
+            }
+        }
+    }
+
+    @Test void gbaseAndHiveSourcesAcceptExplicitTablesAndRequireSnapshots() {
+        for (var product : List.of(TargetProduct.GBASE_8C, TargetProduct.GBASE_8S, TargetProduct.GBASE_8A, TargetProduct.HIVE)) {
+            var task = config();
+            task.source.type = product.name();
+            task.source.topology = "SINGLE";
+            task.source.database = "app";
+            task.source.jdbc = new Config.JdbcSource();
+            task.source.jdbc.url = switch (product) {
+                case GBASE_8C -> "jdbc:gbase8c://source:5432/app";
+                case GBASE_8S -> "jdbc:gbasedbt-sqli://source:9088/app:GBASEDBTSERVER=gbase01";
+                case GBASE_8A -> "jdbc:gbase://source:5258/app?vcName=vc1";
+                case HIVE -> "jdbc:hive2://source:10000/app;auth=noSasl";
+                default -> throw new AssertionError(product);
+            };
+            task.sourceTables.put("orders", List.of("events"));
+            task.sourceTables.put("inventory", List.of("stock"));
+            task.targets.getFirst().syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+            assertDoesNotThrow(task::validate, product::name);
+            assertEquals(product.name(), task.effectiveSourceType());
+            String original = task.fingerprint();
+            task.source.jdbc.url = task.source.jdbc.url.replace("source:", "other:");
+            assertNotEquals(original, task.fingerprint());
+            assertEquals(product == TargetProduct.GBASE_8C, PipelineConfig.externalJournalProduct(product));
+            task.targets.getFirst().syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
+            assertThrows(IllegalArgumentException.class, task::validate, product::name);
+        }
+    }
+
     @Test void clickHouseChangesOnlyUsesThePublicationCutForNewStandaloneMaterializations() {
         var task = config();
         var target = task.targets.getFirst();
@@ -108,7 +198,7 @@ class PipelineConfigTest {
         assertNotEquals(original, task.fingerprint());
     }
 
-    @Test void explicitGaussEngineIdsRoundTripWithoutChangingLegacyPhysicalIdentity() throws Exception {
+    @Test void explicitGaussEngineIdsPreserveTheirRespectiveLegacyPhysicalIdentities() throws Exception {
         PipelineConfig config = config();
         var target = config.targets.getFirst();
         target.product = TargetProduct.GAUSS;
@@ -119,17 +209,27 @@ class PipelineConfigTest {
 
         for (var product : List.of(TargetProduct.OPENGAUSS, TargetProduct.GAUSSDB)) {
             target.product = product;
-            var loaded = PipelineConfig.parse(Model.JSON.writeValueAsString(config), java.nio.file.Path.of("."));
+            String document = Model.JSON.writeValueAsString(config);
+            var loaded = PipelineConfig.parse(document, java.nio.file.Path.of("."));
             var loadedTarget = loaded.targets.getFirst();
-            assertEquals(legacyFingerprint, loaded.fingerprint());
-            assertEquals(legacyFingerprint, loaded.targetSettings(loadedTarget, "generation").fingerprint);
+            if (product == TargetProduct.OPENGAUSS) {
+                assertEquals(legacyFingerprint, loaded.fingerprint());
+            } else {
+                var developerEdition = PipelineConfig.parse(document.replace("\"GAUSSDB\"", "\"GAUSSDB_DEVELOPER\""),
+                        java.nio.file.Path.of("."));
+                assertNotEquals(legacyFingerprint, loaded.fingerprint());
+                assertEquals(TargetProduct.GAUSSDB, developerEdition.targets.getFirst().product);
+                assertEquals(loaded.fingerprint(), developerEdition.fingerprint());
+            }
+            assertEquals(loaded.fingerprint(), loaded.targetSettings(loadedTarget, "generation").fingerprint);
             assertEquals(product, loadedTarget.product);
             assertEquals(routeNamespaces, loadedTarget.routing().namespaces());
             assertEquals(PipelineConfig.driver(TargetProduct.GAUSS), PipelineConfig.driver(product));
         }
 
+        String beforeUrlChange = config.fingerprint();
         target.url = "jdbc:postgresql://another/target";
-        assertNotEquals(legacyFingerprint, config.fingerprint());
+        assertNotEquals(beforeUrlChange, config.fingerprint());
     }
 
     @Test void tableRoutesBindPhysicalNamesWithoutChangingTheSourceIdentity() {
@@ -192,24 +292,30 @@ class PipelineConfigTest {
         assertEquals("SQLSERVER_SOURCE_DUPLICATE_TABLE", assertThrows(IllegalStateException.class, c::validate).getMessage());
     }
 
-    @Test void gbase8cHasAnExplicitVendorFamilyAndDoesNotEnableItsJournal(){
+    @Test void gbase8cUsesItsVendorDriverForTheTargetAndExternalJournal(){
         PipelineConfig c=config();PipelineConfig.Target target=c.targets.get(0);target.product=TargetProduct.GBASE_8C;target.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=10";c.validate();
         assertEquals("com.gbase8c.Driver",c.targetSettings(target,"generation").driver);String fingerprint=c.fingerprint();target.password="rotated";assertEquals(fingerprint,c.fingerprint());
         target.url="jdbc:postgresql://gbase8c/postgres";assertThrows(IllegalArgumentException.class,c::validate);target.url="jdbc:gbase8c://gbase8c/postgres";
-        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.GBASE_8C;c.journal.url=target.url;c.journal.username="user";assertThrows(IllegalArgumentException.class,c::validate);
+        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.GBASE_8C;c.journal.url=target.url;c.journal.username="user";c.validate();
+        assertEquals("com.gbase8c.Driver",c.journalSettings().driver);
+        c.journal.url="jdbc:postgresql://gbase8c/postgres";assertThrows(IllegalArgumentException.class,c::validate);
         assertThrows(IllegalArgumentException.class,()->TargetProduct.valueOf("GBASE"));
     }
-    @Test void dmUsesVendorUrlAndExplicitTextReviewWithoutEnablingItsJournal(){
+    @Test void dmUsesItsVendorDriverForTheJournalAndRequiresExplicitTextReview(){
         PipelineConfig c=config();PipelineConfig.Target target=c.targets.get(0);target.product=TargetProduct.DM;target.url="jdbc:dm://dm:5236?connectTimeout=5000";c.validate();assertNotNull(target.dm);assertFalse(target.dm.acknowledgeTextConversions);
         String fingerprint=c.fingerprint();target.dm.acknowledgeTextConversions=true;assertEquals(fingerprint,c.fingerprint());assertTrue(c.targetSettings(target,"generation").acknowledgeTextConversions);assertEquals("dm.jdbc.driver.DmDriver",c.targetSettings(target,"generation").driver);
         target.url="jdbc:postgresql://dm/test";assertThrows(IllegalArgumentException.class,c::validate);target.url="jdbc:dm://dm:5236";
-        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.DM;c.journal.url=target.url;c.journal.username="user";assertThrows(IllegalArgumentException.class,c::validate);
+        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.DM;c.journal.url=target.url;c.journal.username="user";c.validate();
+        assertEquals("dm.jdbc.driver.DmDriver",c.journalSettings().driver);
+        c.journal.url="jdbc:postgresql://dm/test";assertThrows(IllegalArgumentException.class,c::validate);
     }
-    @Test void kingbaseUsesVendorDriverAndCannotBeUsedAsAnUnverifiedJournal(){
+    @Test void kingbaseUsesVendorDriverForTheTargetAndExternalJournal(){
         PipelineConfig c=config();PipelineConfig.Target t=c.targets.get(0);t.product=TargetProduct.KINGBASE;t.url="jdbc:kingbase8://kingbase:54321/test?connectTimeout=10&socketTimeout=30";c.validate();
         assertEquals("com.kingbase8.Driver",c.targetSettings(t,"generation").driver);String fingerprint=c.fingerprint();t.password="rotated";assertEquals(fingerprint,c.fingerprint());
         t.url="jdbc:postgresql://kingbase:54321/test";assertThrows(IllegalArgumentException.class,c::validate);t.url="jdbc:kingbase8://kingbase:54321/test";
-        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.KINGBASE;c.journal.url=t.url;c.journal.username="system";assertThrows(IllegalArgumentException.class,c::validate);
+        c.journal.mode="EXTERNAL";c.journal.product=TargetProduct.KINGBASE;c.journal.url=t.url;c.journal.username="system";c.validate();
+        assertEquals("com.kingbase8.Driver",c.journalSettings().driver);
+        c.journal.url="jdbc:postgresql://kingbase:54321/test";assertThrows(IllegalArgumentException.class,c::validate);
     }
     PipelineConfig config(){PipelineConfig c=new PipelineConfig();c.pipelineId="pipeline";c.source.username="reader";c.source.clusterId="source";c.databases=Arrays.asList("orders","inventory");PipelineConfig.Target t=new PipelineConfig.Target();t.id="pg";t.product=TargetProduct.POSTGRESQL;t.url="jdbc:postgresql://target/db";t.username="writer";t.mappings.put("orders","orders");t.mappings.put("inventory","inventory");c.targets.add(t);return c;}
     @Test void sourceProtocolAndVersionHaveExplicitValidationWithoutChangingOldMySqlLineage() throws Exception {

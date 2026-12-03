@@ -1,6 +1,8 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.cdc.GaussTargetProfile;
+import io.github.rivomesh.cdc.PipelineFailure.Phase;
 import io.github.rivomesh.*;
 import io.github.rivomesh.cdc.JdbcSink;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -112,6 +114,41 @@ class PlatformTest {
             assertEquals(checking.path("finishedAt"), checking.path("result").path("checkExecution").path("observedAt"));
         }
     }
+    @Test void distributedGaussSourceFailureBlocksAutomaticRestartAndSurfacesTheCheckCode() throws Exception {
+        String code = GaussTargetProfile.DISTRIBUTED_SOURCE_UNQUALIFIED;
+        AtomicInteger starts = new AtomicInteger();
+        TaskBackend backend = new TaskBackend() {
+            public Map<String,Object> status(TaskDefinition task) { return Map.of(); }
+            public Map<String,Object> check(TaskDefinition task) { throw new IllegalStateException(code); }
+        };
+        TaskWorker.Factory workers = (file, log, heap) -> {
+            starts.incrementAndGet();
+            return new TaskWorker() {
+                public boolean alive() { return false; }
+                public int exitCode() { return 1; }
+                public void stop() {}
+                public Diagnostic diagnostic() { return new Diagnostic(Phase.SOURCE_CONNECT, code); }
+            };
+        };
+        try (TaskService service = new TaskService(config(), backend, workers)) {
+            String id = "blocked-startup";
+            service.create(Model.JSON.writeValueAsString(task(id)), "create_blocked_startup");
+            service.command(id, "START", revision(service,id), "start_blocked_startup", -1);
+            await(() -> "START_BLOCKED".equals(service.view(id).get("workerState")));
+            assertEquals("RUNNING", service.view(id).get("desired"));
+
+            service.command(id, "CHECK", revision(service,id), "check_blocked_startup", -1);
+            await(() -> operations(service,id).contains(code));
+            var task = Model.JSON.valueToTree(service.view(id));
+            assertEquals(code, task.path("status").path("worker_error_code").asText());
+            assertEquals(code, task.path("operations").get(1).path("code").asText());
+            assertEquals(1, starts.get());
+
+            service.command(id, "START", revision(service,id), "retry_blocked_startup", -1);
+            await(() -> starts.get()==2 && "START_BLOCKED".equals(service.view(id).get("workerState")));
+        }
+    }
+
     @Test void workerCapacityQueuesTasksWithoutExceedingTheConfiguredBudget()throws Exception{
         PlatformConfig c=config();c.maxRunningTasks=1;Backend backend=new Backend();Workers workers=new Workers();
         try(TaskService service=new TaskService(c,backend,workers)){
@@ -125,6 +162,140 @@ class PlatformTest {
             await(()->"RUNNING".equals(service.view("second").get("workerState")));assertEquals(1,workers.active.get());
         }
         assertEquals(0,workers.active.get());
+    }
+    @Test void persistedSourceFaultFreesSlotAndExplicitResumeCanReacquireIt() throws Exception {
+        PlatformConfig c = config();
+        c.maxRunningTasks = 1;
+        Backend backend = new Backend();
+        Workers workers = new Workers();
+        String blocked = "blocked", waiting = "waiting";
+        backend.initialize(blocked);
+        try (TaskService service = new TaskService(c, backend, workers)) {
+            PipelineConfig next = task(waiting);
+            next.source.serverId++;
+            service.create(Model.JSON.writeValueAsString(task(blocked)), "create_blocked");
+            service.create(Model.JSON.writeValueAsString(next), "create_waiting");
+            service.command(blocked, "START", revision(service, blocked), "start_blocked", -1);
+            await(() -> Boolean.TRUE.equals(service.view(blocked).get("workerSlotOccupied")));
+            service.command(waiting, "START", revision(service, waiting), "start_waiting", -1);
+            await(() -> service.view(waiting).containsKey("workerCapacity"));
+            synchronized (backend) {
+                var state = backend.states.get(blocked);
+                state.put("run_state", "ERROR");
+                state.put("error_count", 9L);
+                state.put("error_code", "SQLSERVER_CDC_RETENTION_GAP");
+            }
+            await(() -> "ERROR".equals(service.view(blocked).get("workerState"))
+                    && "RUNNING".equals(service.view(waiting).get("workerState")));
+            assertEquals(false, service.view(blocked).get("workerSlotOccupied"));
+            var status = Model.JSON.valueToTree(service.view(blocked)).path("status");
+            assertEquals("SQLSERVER_CDC_RETENTION_GAP", status.path("error_code").asText());
+            assertEquals("uuid:1", status.path("capture_gtid").asText());
+            assertEquals(1, workers.active.get());
+            assertEquals(2, workers.starts.get());
+
+            service.command(waiting, "STOP", revision(service, waiting), "stop_waiting", -1);
+            await(() -> "STOPPED".equals(service.view(waiting).get("workerState")));
+            assertEquals(0, workers.active.get());
+            service.command(blocked, "RESUME", revision(service, blocked), "resume_blocked", 9);
+            await(() -> "RUNNING".equals(service.view(blocked).get("workerState")));
+            assertEquals(true, service.view(blocked).get("workerSlotOccupied"));
+            assertEquals(1, backend.resumes.get());
+        }
+    }
+    @Test void gaussDnRiskRequiresAdminAndTheCurrentFailureAndAppliesToOneWorker() throws Exception {
+        String id = "gauss_remote";
+        var backend = new Backend();
+        var workers = new Workers();
+        var permits = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var factory = new TaskWorker.Factory() {
+            @Override public TaskWorker start(Path path,Path log,int heap) {
+                return workers.start(path,log,heap);
+            }
+            @Override public TaskWorker start(Path path,Path log,int heap,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
+                                              String uncheckedTask) {
+                permits.add(Objects.toString(uncheckedTask,"verified"));
+                return start(path,log,heap);
+            }
+        };
+        var config = config();
+        config.users.add(user("operator",PlatformConfig.Role.OPERATOR,"operator-platform-test-token-too"));
+        var flow = task(id);
+        flow.source = new Config.Source();
+        flow.source.type = "GAUSSDB";
+        flow.source.topology = "SINGLE";
+        flow.source.clusterId = "test-cluster";
+        flow.source.expectedVersion = "505.2.1.SPC0800";
+        flow.source.database = "test_db";
+        flow.source.username = "test_reader";
+        flow.source.postgresql = new Config.PostgresqlSource();
+        flow.source.postgresql.url = "jdbc:postgresql://cn:8000/test_db";
+        flow.source.gaussdbCdc = new Config.GaussDbCdc();
+        flow.source.gaussdbCdc.profile = "DISTRIBUTED_CN_CSN_EXPERIMENTAL";
+        flow.source.gaussdbCdc.slot = "rm_gauss";
+        flow.source.gaussdbCdc.startCsn = "101";
+        flow.databases.clear();
+        flow.databases.add("app");
+        flow.sourceTables.put("app",List.of("orders"));
+        flow.targets.getFirst().mappings.clear();
+        flow.targets.getFirst().mappings.put("app","replica");
+        flow.targets.getFirst().uniquePolicy=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS;
+        backend.initialize(id);
+        synchronized(backend) {
+            var state=backend.states.get(id);
+            state.put("run_state","ERROR");
+            state.put("error_count",5L);
+            state.put("error_code",GaussDbCnSlots.DN_CHECK_DENIED);
+        }
+        try (var service=new TaskService(config,backend,factory)) {
+            var admin=service.authenticate("Bearer "+TOKEN);
+            var operator=service.authenticate("Bearer operator-platform-test-token-too");
+            assertNotNull(admin);
+            assertNotNull(operator);
+            service.create(Model.JSON.writeValueAsString(flow),"create_gauss_scope");
+            await(() -> service.view(id).containsKey("gaussDnRiskScope"));
+            var plane = new LocalTaskPlane(service);
+            var input=TaskRequest.of(TaskRequest.Kind.ACTION,id);
+            input.action=TaskRequest.ACCEPT_GAUSS_DN_RISK;
+            input.revision=revision(service,id);
+            input.requestId="confirm_gauss_risk";
+            input.errorCount=5;
+            assertThrows(IllegalArgumentException.class,()->plane.invoke(input,admin));
+            input.reference=id;
+            assertThrows(SecurityException.class,()->plane.invoke(input,operator));
+            input.errorCount=4;
+            assertThrows(TaskService.Conflict.class,()->plane.invoke(input,admin));
+            input.errorCount=5;
+            plane.invoke(input,admin);
+            await(() -> permits.contains(id) && service.view(id).containsKey("gaussDnRiskAcceptedAt"));
+            assertEquals(1,backend.resumes.get());
+            assertTrue(operations(service,id).contains("GAUSSDB_CDC_CN_DN_RISK_ACCEPTED"));
+        }
+        try (var service=new TaskService(config,backend,factory)) {
+            await(() -> permits.size()==2);
+            assertEquals(List.of(id,id),List.copyOf(permits));
+            service.command(id,"STOP",revision(service,id),"stop_gauss_scope",-1);
+            await(() -> workers.active.get()==0);
+            assertFalse(service.view(id).containsKey("gaussDnRiskAcceptedAt"));
+        }
+    }
+
+    @Test void completedSnapshotKeepsItsRunIntentWithoutStartingAWorker() throws Exception {
+        PlatformConfig c = config();
+        Backend backend = new Backend();
+        Workers workers = new Workers();
+        PipelineConfig snapshot = task("snapshot");
+        snapshot.targets.getFirst().syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+        backend.initialize(snapshot.pipelineId);
+        backend.states.get(snapshot.pipelineId).put("phase", "SNAPSHOT_DONE");
+        try (TaskService service = new TaskService(c, backend, workers)) {
+            service.create(Model.JSON.writeValueAsString(snapshot), "create_snapshot");
+            service.command(snapshot.pipelineId, "START", revision(service, snapshot.pipelineId), "start_snapshot", -1);
+            await(() -> "SNAPSHOT_DONE".equals(service.view(snapshot.pipelineId).get("workerState")));
+            assertEquals("RUNNING", service.view(snapshot.pipelineId).get("desired"));
+            assertEquals(false, service.view(snapshot.pipelineId).get("workerSlotOccupied"));
+            assertEquals(0, workers.starts.get());
+        }
     }
     @Test void fileEditsCannotChangeTheConfigurationOfAnAlreadyLoadedWorker()throws Exception{
         PlatformConfig c=config();c.autoStart=true;Backend backend=new Backend();Workers workers=new Workers();

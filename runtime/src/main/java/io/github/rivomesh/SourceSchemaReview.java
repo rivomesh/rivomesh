@@ -21,7 +21,8 @@ final class SourceSchemaReview {
     enum Scope {
         CURRENT_MYSQL_CATALOG_VS_JOURNAL,
         CURRENT_POSTGRESQL_PUBLICATION_VS_JOURNAL,
-        CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL
+        CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL,
+        CURRENT_GAUSSDB_CATALOG_VS_JOURNAL
     }
 
     private SourceSchemaReview() {}

@@ -82,7 +82,9 @@ final class PgOutput {
         if(open)throw invalid("POSTGRESQL_TRANSACTION_UNFINISHED");
         finalLsn=frame.getLong();
         beginCommitMicros=frame.getLong();
-        frame.getInt(); // xid can wrap and is not the durable transaction identifier
+        // The xid is not the durable identifier. openGauss encodes it as 64 bits.
+        if (positions.openGauss()) frame.getLong();
+        else frame.getInt();
         transactionBytes=0;
         transactionalMessage=false;
         open=true;

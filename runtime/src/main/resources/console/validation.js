@@ -3,6 +3,13 @@ window.RivomeshValidation=(()=>{
  const bridge=window.RivomeshConfiguration,{api,can,notify,refresh,requestId,t,explain}=bridge;
  const text=(tag,value,cls)=>{const element=document.createElement(tag);element.textContent=value;if(cls)element.className=cls;return element;};
  const badge=value=>text('span',t(value),'badge');
+ const reportBadge=job=>{
+  const mark=badge(job.status||catalogLabel('retained'));
+  if(job.status==='SUCCEEDED')mark.classList.add(job.code==='VALIDATION_DIFFERENCES'?'warn':'good');
+  if(job.status==='FAILED'||job.status==='REJECTED')mark.classList.add('bad');
+  if(job.status==='PENDING')mark.classList.add('warn');
+  return mark;
+ };
  const drafts=new Map(),reports=new Map(),plans=new Map(),catalogs=new Map();
  const reportDisclosure=new Set();
  function control(element,...scope){
@@ -21,7 +28,7 @@ window.RivomeshValidation=(()=>{
  }
  let reportDialog=null;
  const catalogLabels={
-  zh:{open:'浏览历史校验报告',retained:'已留存',empty:'暂无留存报告',back:'返回最新报告',
+  zh:{open:'浏览历史校验报告',retained:'已留存',empty:'暂无留存报告',back:'返回最新报告',heading:'校验报告',
       search:'按报告 ID 打开',id:'报告 ID',close:'取消',invalid:'请输入有效的报告 ID。',
       mismatch:'返回的报告 ID 与输入不符。',directory:'返回历史目录',
       storage:'查看存储',closeStorage:'关闭',storageTitle:'报告存储检查',observed:'观测时间',
@@ -35,7 +42,7 @@ window.RivomeshValidation=(()=>{
       archiveApproval:'确认此次报告归档操作',archiveReclaim:'回收原位报告空间',
       archiveReclaimHelp:'复核此副本的 SHA-256。审批后只回收原位报告数据库，摘要和恢复副本继续保留。查看行明细前需要先恢复。',
       archiveReclaimApproval:'批准回收原位报告数据库',archiveSha256:'副本描述的 SHA-256'},
-  en:{open:'Browse historical reports',retained:'Retained',empty:'No retained reports',back:'Back to latest reports',
+  en:{open:'Browse historical reports',retained:'Retained',empty:'No retained reports',back:'Back to latest reports',heading:'Validation reports',
       search:'Open by report ID',id:'Report ID',close:'Cancel',invalid:'Enter a valid report ID.',
       mismatch:'The returned report ID differs from the requested ID.',directory:'Back to report directory',
       storage:'View storage',closeStorage:'Close',storageTitle:'Report storage inspection',observed:'Observed at',
@@ -328,13 +335,21 @@ window.RivomeshValidation=(()=>{
   const choices=(task.destinations||[]).filter(target=>target.consistency==='TRANSACTIONAL');
   let draft=drafts.get(task.id);if(!draft){draft={targets:new Set(choices.map(target=>target.id)),gate:30,read:3600,targetRead:600,quota:1024,row:4};drafts.set(task.id,draft);}
   if(can('TASK_CONFIG')){
-   const fields=text('fieldset'),legend=text('legend',label('targets'));fields.append(legend);
-   for(const target of choices){const row=text('label'),input=document.createElement('input');input.type='checkbox';input.checked=draft.targets.has(target.id);input.disabled=pending;input.dataset.validationTarget=target.id;input.onchange=()=>input.checked?draft.targets.add(target.id):draft.targets.delete(target.id);row.append(input,document.createTextNode(target.id+' · '+target.product));fields.append(row);}section.append(fields);
-   const controls=text('div','','form-grid');for(const [key,min,max] of [['gate',1,120],['read',1,86400],['targetRead',1,86400],['quota',4,1048576],['row',1,32]]){const row=text('label'),input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.value=draft[key];input.dataset.validationLimit=key;input.disabled=pending;input.oninput=()=>draft[key]=Number(input.value);row.append(text('span',label(key)),input);controls.append(row);}section.append(controls);
+   const fields=text('fieldset','','validation-target-picker'),legend=text('legend',label('targets'));fields.append(legend);
+   const options=text('div','','validation-target-options');
+   for(const target of choices){const row=text('label'),input=document.createElement('input');input.type='checkbox';input.checked=draft.targets.has(target.id);input.disabled=pending;input.dataset.validationTarget=target.id;input.onchange=()=>input.checked?draft.targets.add(target.id):draft.targets.delete(target.id);row.append(input,document.createTextNode(target.id+' · '+target.product));options.append(row);}
+   if(!choices.length) options.append(text('p',label('scope'),'subtle'));
+   fields.append(options);
+   const controls=text('div','','validation-limits');for(const [key,min,max] of [['gate',1,120],['read',1,86400],['targetRead',1,86400],['quota',4,1048576],['row',1,32]]){const row=text('label'),input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.value=draft[key];input.dataset.validationLimit=key;input.disabled=pending;input.oninput=()=>draft[key]=Number(input.value);row.append(text('span',label(key)),input);controls.append(row);}
    const start=text('button',label('start'),'primary');start.dataset.validationAction='start';start.disabled=pending||task.workerState!=='RUNNING'||task.status.run_state!=='RUNNING'||!choices.length;
-   start.onclick=()=>{const ids=[...draft.targets].filter(id=>choices.some(target=>target.id===id)).sort();if(!ids.length){notify(label('scope'));return;}if(!Number.isInteger(draft.gate)||draft.gate<1||draft.gate>120||!Number.isInteger(draft.read)||draft.read<draft.gate||draft.read>86400||!Number.isInteger(draft.quota)||draft.quota<4||draft.quota>1048576||!Number.isInteger(draft.row)||draft.row<1||draft.row>32||draft.quota<draft.row*4||!Number.isInteger(draft.targetRead)||draft.targetRead<1||draft.targetRead>86400){notify(label('invalid'));return;}submit(task,'VALIDATE',{targets:ids,gateMillis:draft.gate*1000,sourceMillis:draft.read*1000,targetMillis:draft.targetRead*1000,limits:{maximumBytes:draft.quota*1048576,maximumRowBytes:draft.row*1048576,maximumRows:1000000000}});};section.append(start);
+   start.onclick=()=>{const ids=[...draft.targets].filter(id=>choices.some(target=>target.id===id)).sort();if(!ids.length){notify(label('scope'));return;}if(!Number.isInteger(draft.gate)||draft.gate<1||draft.gate>120||!Number.isInteger(draft.read)||draft.read<draft.gate||draft.read>86400||!Number.isInteger(draft.quota)||draft.quota<4||draft.quota>1048576||!Number.isInteger(draft.row)||draft.row<1||draft.row>32||draft.quota<draft.row*4||!Number.isInteger(draft.targetRead)||draft.targetRead<1||draft.targetRead>86400){notify(label('invalid'));return;}submit(task,'VALIDATE',{targets:ids,gateMillis:draft.gate*1000,sourceMillis:draft.read*1000,targetMillis:draft.targetRead*1000,limits:{maximumBytes:draft.quota*1048576,maximumRowBytes:draft.row*1048576,maximumRows:1000000000}});};
+   const actions=text('div','','validation-start-actions');actions.append(start);
+   const optionsPanel=text('div','','validation-settings');optionsPanel.append(fields,controls,actions);section.append(optionsPanel);
   }
-  const page=renderCatalog(section,task);
+  const history=text('section','','validation-history'),historyHeading=text('h3',catalogLabel('heading'));
+  const toolbar=text('div','','validation-history-heading');toolbar.append(historyHeading);
+  const page=renderCatalog(toolbar,task);
+  history.append(toolbar);
   const recent=task.operations.filter(operation=>operation.validation).slice().reverse();
   const retained=page?.reports||[];
   const jobs=page?[
@@ -342,29 +357,47 @@ window.RivomeshValidation=(()=>{
    ...retained.map(report=>({...recent.find(op=>op.validation.reportId===report.id),
     validation:{reportId:report.id},createdAt:report.createdAt,retained:true}))
   ]:recent;
-  if(!jobs.length)section.append(text('p',page?catalogLabel('empty'):label('empty'),'subtle'));
+  if(!jobs.length)history.append(text('p',page?catalogLabel('empty'):label('empty'),'subtle'));
   for(const job of jobs){
-   const card=text('article','','subscription-card'),id=job.validation.reportId,entry=job.id||id;
+   const card=text('article','','subscription-card validation-report-card'),id=job.validation.reportId,entry=job.id||id;
    const disclosureKey=JSON.stringify([task.id,id,entry]);
    const date=Date.parse(job.createdAt||job.finishedAt),identity=text('details');
    identity.open=reportDisclosure.has(disclosureKey);
    identity.ontoggle=()=>{if(identity.isConnected)identity.open?reportDisclosure.add(disclosureKey):reportDisclosure.delete(disclosureKey);};
    identity.append(control(text('summary',catalogLabel('id')),'report',id,entry,'identity'),text('code',id));
-   card.append(text('strong',Number.isNaN(date)?label('report'):new Date(date).toLocaleString()),
-    badge(job.status||catalogLabel('retained')),identity);
-   if(job.code||!job.retained)card.append(text('p',job.code?explain(job.code):label('pending')));
-   if(job.status==='PENDING'&&can('TASK_CONFIG')){const cancel=control(text('button',label('cancel')),'report',id,entry,'cancel');cancel.dataset.validationAction='cancel';cancel.disabled=job.cancelRequested;cancel.onclick=()=>submit(task,'VALIDATE_CANCEL');card.append(cancel);}
-   const view=control(text('button',label('view')),'report',id,entry,'view');view.dataset.validationReport=id;view.disabled=job.status==='PENDING';view.onclick=async()=>{try{const report=await fetchReport(task,id);reports.set(task.id+'/'+id,{report,page:0});bridge.render();}catch(error){notify(error.message);}};card.append(view);
+   const summary=text('div','','validation-report-summary'),heading=text('header','','validation-report-heading');
+   const title=text('strong',Number.isNaN(date)?label('report'):new Date(date).toLocaleString());
+   if(!Number.isNaN(date)){
+    const time=text('time',title.textContent);time.dateTime=new Date(date).toISOString();title.replaceChildren(time);
+   }
+   heading.append(title,reportBadge(job));summary.append(heading);
+   if(job.code||!job.retained)summary.append(text('p',job.code?explain(job.code):label('pending')));
+   summary.append(identity);
+   const actions=text('div','','validation-report-actions');
+   if(job.status==='PENDING'&&can('TASK_CONFIG')){const cancel=control(text('button',label('cancel')),'report',id,entry,'cancel');cancel.dataset.validationAction='cancel';cancel.disabled=job.cancelRequested;cancel.onclick=()=>submit(task,'VALIDATE_CANCEL');actions.append(cancel);}
+   const view=control(text('button',label('view')),'report',id,entry,'view');view.dataset.validationReport=id;view.disabled=job.status==='PENDING';view.onclick=async()=>{
+    if(view.getAttribute('aria-busy')==='true')return;
+    view.setAttribute('aria-busy','true');
+    try{const report=await fetchReport(task,id);reports.set(task.id+'/'+id,{report,page:0});bridge.render();}
+    catch(error){notify(error.message);}
+    finally{view.removeAttribute('aria-busy');}
+   };actions.append(view);
    if(can('TASK_CONFIG')){
     const storage=control(text('button',catalogLabel('storage'),'quiet'),'report',id,entry,'storage');
-    storage.dataset.validationStorage=id;storage.onclick=()=>inspectStorage(task,id);card.append(storage);
+    storage.dataset.validationStorage=id;storage.onclick=()=>inspectStorage(task,id);actions.append(storage);
    }
+   const overview=text('div','','validation-report-overview');overview.append(summary,actions);card.append(overview);
    const cached=reports.get(task.id+'/'+id);if(cached){const report=cached.report;if(!cached.selected)cached.selected=new Set();card.append(text('p',report.code==='VALIDATION_MATCH'?label('MATCH'):report.code==='VALIDATION_DIFFERENCES'?label('DIFF'):report.state),text('p',label('historical'),'subtle'));const table=text('table'),head=text('tr');for(const key of ['destination','table','source','target','missing','extra','changed'])head.append(text('th',label(key)));table.append(head);
-    const results=Object.values(report.results||{}),names=new Map((report.tables||[]).map(item=>[item.id,item.database+'.'+item.name]));for(const result of results.slice(cached.page*50,cached.page*50+50)){const row=text('tr');for(const value of [result.target,names.get(result.tableId)||result.tableId,result.sourceRows,result.targetRows,result.missing,result.extra,result.changed])row.append(text('td',String(value)));if(can('TASK_CONFIG')&&(result.missing||result.extra||result.changed)){if((task.destinations||[]).some(target=>target.id===result.target&&['MYSQL','POSTGRESQL'].includes(target.product))){const cell=text('td'),key=result.target+'/'+result.tableId,input=control(document.createElement('input'),'report',id,entry,key,'scope');input.type='checkbox';input.checked=cached.selected.has(key);input.disabled=pending;input.dataset.repairScope=key;input.setAttribute('aria-label',repairLabel('select')+' '+result.target+' '+(names.get(result.tableId)||result.tableId));input.onchange=()=>input.checked?cached.selected.add(key):cached.selected.delete(key);cell.append(input);row.append(cell);}const cell=text('td'),button=control(text('button',label('differences')),'report',id,entry,result.target,result.tableId,'differences');button.dataset.validationDifferences=result.tableId;button.onclick=()=>loadDifferences(task,id,cached,result,'',[]);cell.append(button);row.append(cell);}table.append(row);}card.append(table);if(can('TASK_CONFIG')&&report.state==='COMPLETE'&&report.code==='VALIDATION_DIFFERENCES'){const create=control(text('button',repairLabel('plan')),'report',id,entry,'repair-plan');create.dataset.repairAction='plan';create.disabled=pending||task.status.run_state!=='PAUSED'||!results.some(result=>(result.missing||result.extra||result.changed)&&(task.destinations||[]).some(target=>target.id===result.target&&['MYSQL','POSTGRESQL'].includes(target.product)));create.onclick=()=>{const scope=[...cached.selected].sort();if(scope.length<1||scope.length>200){notify(repairLabel('scope'));return;}submit(task,'REPAIR_PLAN',null,{reportId:id,scope});};card.append(create);}if(can('TASK_CONFIG')&&cached.details)renderDifferences(card,task,id,entry,cached,names);window.RivomeshRecovery?.renderVerificationFromReport(card,task,{...report,id});
+    const results=Object.values(report.results||{}),names=new Map((report.tables||[]).map(item=>[item.id,item.database+'.'+item.name]));for(const result of results.slice(cached.page*50,cached.page*50+50)){const row=text('tr');for(const value of [result.target,names.get(result.tableId)||result.tableId,result.sourceRows,result.targetRows,result.missing,result.extra,result.changed])row.append(text('td',String(value)));if(can('TASK_CONFIG')&&(result.missing||result.extra||result.changed)){if((task.destinations||[]).some(target=>target.id===result.target&&['MYSQL','POSTGRESQL'].includes(target.product))){const cell=text('td'),key=result.target+'/'+result.tableId,input=control(document.createElement('input'),'report',id,entry,key,'scope');input.type='checkbox';input.checked=cached.selected.has(key);input.disabled=pending;input.dataset.repairScope=key;input.setAttribute('aria-label',repairLabel('select')+' '+result.target+' '+(names.get(result.tableId)||result.tableId));input.onchange=()=>input.checked?cached.selected.add(key):cached.selected.delete(key);cell.append(input);row.append(cell);}const cell=text('td'),button=control(text('button',label('differences')),'report',id,entry,result.target,result.tableId,'differences');button.dataset.validationDifferences=result.tableId;button.onclick=()=>loadDifferences(task,id,cached,result,'',[]);cell.append(button);row.append(cell);}table.append(row);}
+    const resultsFrame=text('div','','validation-report-results');
+    resultsFrame.tabIndex=0;resultsFrame.setAttribute('role','region');resultsFrame.setAttribute('aria-label',label('report'));
+    for(const th of head.cells) th.scope='col';
+    resultsFrame.append(table);card.append(resultsFrame);
+    if(can('TASK_CONFIG')&&report.state==='COMPLETE'&&report.code==='VALIDATION_DIFFERENCES'){const create=control(text('button',repairLabel('plan')),'report',id,entry,'repair-plan');create.dataset.repairAction='plan';create.disabled=pending||task.status.run_state!=='PAUSED'||!results.some(result=>(result.missing||result.extra||result.changed)&&(task.destinations||[]).some(target=>target.id===result.target&&['MYSQL','POSTGRESQL'].includes(target.product)));create.onclick=()=>{const scope=[...cached.selected].sort();if(scope.length<1||scope.length>200){notify(repairLabel('scope'));return;}submit(task,'REPAIR_PLAN',null,{reportId:id,scope});};card.append(create);}if(can('TASK_CONFIG')&&cached.details)renderDifferences(card,task,id,entry,cached,names);window.RivomeshRecovery?.renderVerificationFromReport(card,task,{...report,id});
     if(results.length>50){for(const [key,step] of [['previous',-1],['next',1]]){const button=control(text('button',label(key)),'report',id,entry,cached.page,key);button.disabled=cached.page+step<0||(cached.page+step)*50>=results.length;button.onclick=()=>{cached.page+=step;bridge.render();};card.append(button);}}
     if(can('TASK_CONFIG')&&!pending&&report.sourceComplete&&report.state!=='COMPLETE'){const retry=control(text('button',label('retry')),'report',id,entry,'retry');retry.dataset.validationAction='retry';retry.onclick=()=>submit(task,'VALIDATE_RETRY',{reportId:id});card.append(retry);}
-   }section.append(card);
-  }root.append(section);renderRepairs(root,task,pending);
+   }history.append(card);
+  }section.append(history);root.append(section);renderRepairs(root,task,pending);
  }
  return{render,rememberFocus,close(){closeDialog();drafts.clear();reports.clear();plans.clear();catalogs.clear();reportDisclosure.clear();}};
 })();

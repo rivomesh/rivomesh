@@ -16,6 +16,7 @@ public final class JdbcJournal implements NormalizedJournal {
     private static final String PRE_RELEASE_NAMESPACE = "rivomesh_v3";
     public static final class Settings {
         public String driver,url,username="",password="",namespace=DEFAULT_NAMESPACE,pipelineId;
+        public TargetProduct product;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean implicitExternalNamespace;
         public String writerAssignment,writerNode;
@@ -38,7 +39,7 @@ public final class JdbcJournal implements NormalizedJournal {
     public static final class Capacity extends IllegalStateException { public Capacity(){super("JOURNAL_CAPACITY");} }
     public static final class Paused extends IllegalStateException { public Paused(){super("SUBSCRIPTION_PAUSED");} }
     public static final class PipelinePaused extends IllegalStateException { public PipelinePaused(){super("PIPELINE_PAUSED");} }
-    private enum Dialect { H2,POSTGRES,MYSQL }
+    private enum Dialect { H2,POSTGRES,MYSQL,ORACLE,DB2,DM }
     static final String OBJECT_PREFIX = "rm_";
     static final String LEGACY_OBJECT_PREFIX = "rm3_";
     static final Set<String> MIGRATABLE_TABLES = Set.of("job", "pipeline_failure", "subscription", "log", "receipt",
@@ -88,12 +89,17 @@ public final class JdbcJournal implements NormalizedJournal {
                 ||settings.writerNode==null||!settings.writerNode.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")))
             throw new IllegalArgumentException("JOURNAL_CONFIG_INVALID");
         this.settings=settings;
-        anchor=existing==null?JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password):existing;
+        anchor=existing==null?connect():existing;
         try {
             String product=anchor.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
             if(product.contains("h2"))dialect=Dialect.H2;
             else if(product.contains("mysql")||product.contains("mariadb"))dialect=Dialect.MYSQL;
-            else if(product.contains("postgres")||product.contains("gauss"))dialect=Dialect.POSTGRES;
+            else if(product.contains("postgres")||product.contains("gauss")
+                    ||settings.product==TargetProduct.KINGBASE&&product.contains("kingbase")
+                    ||settings.product==TargetProduct.GBASE_8C&&"gbase8c".equals(product))dialect=Dialect.POSTGRES;
+            else if ("oracle".equals(product)) dialect=Dialect.ORACLE;
+            else if (settings.product == TargetProduct.IBM_DB2 && Db2Profile.product(anchor)) dialect=Dialect.DB2;
+            else if (settings.product == TargetProduct.DM && DmProfile.product(anchor)) dialect=Dialect.DM;
             else throw new IllegalArgumentException("JOURNAL_PRODUCT_UNSUPPORTED");
             if (localMigration && !localH2())
                 throw new IllegalArgumentException("LOCAL_JOURNAL_MIGRATION_PROFILE_UNSUPPORTED");
@@ -111,14 +117,61 @@ public final class JdbcJournal implements NormalizedJournal {
             throw failure;
         }
     }
-    Connection connect()throws SQLException{return JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);}
+    Connection connect()throws SQLException{
+        Connection connection = JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
+        try {
+            if (settings.product != null && settings.product.mysqlVariant()) {
+                MysqlVariantProfile.verify(connection, settings.product);
+                MysqlVariantProfile.configureWriter(connection, settings.product);
+            }
+            if (settings.product == TargetProduct.OCEANBASE) OceanBaseProfile.check(connection);
+            if (settings.product == TargetProduct.OPENGAUSS || settings.product == TargetProduct.GAUSSDB)
+                GaussTargetProfile.requireWritable(connection, settings.product);
+            if (settings.product == TargetProduct.GBASE_8C) Gbase8cProfile.check(connection);
+            if (settings.product != null && settings.product.mppPostgres())
+                AnalyticalJdbcProfile.configureWriter(connection, settings.product);
+            if (settings.product == TargetProduct.KINGBASE)
+                KingbaseProfile.check(connection);
+            if (settings.product == TargetProduct.DM)
+                DmProfile.check(connection);
+            if (settings.product == TargetProduct.IBM_DB2 && !Db2Profile.product(connection))
+                throw new IllegalArgumentException("DB2_LUW_PROFILE_REQUIRED");
+            if (settings.product == TargetProduct.ORACLE || OracleSinkProfile.DRIVER.equals(settings.driver)) {
+                OracleSinkProfile.check(connection);
+                try (var query = connection.createStatement();
+                     var rows = query.executeQuery("SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM DUAL")) {
+                    if (!rows.next() || !settings.namespace.equals(rows.getString(1)))
+                        throw new IllegalArgumentException("ORACLE_JOURNAL_OWNER_REQUIRED");
+                }
+            }
+            return connection;
+        } catch (SQLException | RuntimeException failure) {
+            try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+    }
+
+    public static Map<String,String> inspectExternal(Settings settings) throws Exception {
+        try (var journal = new JdbcJournal(settings)) {
+            if (journal.oracle() && !OracleJournalDialect.canCreateTables(journal.anchor))
+                throw new IllegalStateException("ORACLE_JOURNAL_CREATE_TABLE_REQUIRED");
+            return Map.of("product",journal.anchor.getMetaData().getDatabaseProductName(),
+                    "namespace",settings.namespace,"check","READ_ONLY_CONNECTION_AND_PROFILE");
+        }
+    }
     private String q(String name){return dialect==Dialect.MYSQL?"`"+name+"`":"\""+name+"\"";}
     String objectName(String name){return objectPrefix+name;}
     String table(String name){return q(settings.namespace)+"."+q(objectName(name));}
-    String text(){return dialect==Dialect.MYSQL?"LONGTEXT":dialect==Dialect.H2?"CLOB":"TEXT";}
+    String text(){return db2()?"CLOB(16M)":dialect==Dialect.MYSQL?"LONGTEXT":dialect==Dialect.H2||oracle()||dm()?"CLOB":"TEXT";}
+    boolean oracle(){return dialect==Dialect.ORACLE;}
+    boolean db2(){return dialect==Dialect.DB2;}
+    boolean dm(){return dialect==Dialect.DM;}
+    String updateLock(){return db2()?Db2Profile.UPDATE_LOCK:" FOR UPDATE";}
+    String limit(String rows){return oracle()||db2()?" FETCH FIRST "+rows+" ROWS ONLY":" LIMIT "+rows;}
+    private int consistentReadIsolation(){return oracle()?Connection.TRANSACTION_SERIALIZABLE:Connection.TRANSACTION_REPEATABLE_READ;}
     boolean localH2(){return dialect==Dialect.H2;}
     private void requireCurrentExternalLayout(Connection connection) throws SQLException {
-        if (settings.implicitExternalNamespace && DEFAULT_NAMESPACE.equals(settings.namespace))
+        if (!oracle() && !db2() && !dm() && settings.implicitExternalNamespace && DEFAULT_NAMESPACE.equals(settings.namespace))
             requireExplicitExistingNamespace(connection);
         if (dialect == Dialect.POSTGRES) PostgresJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
         if (dialect == Dialect.MYSQL) MysqlJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
@@ -169,7 +222,10 @@ public final class JdbcJournal implements NormalizedJournal {
                 int count = 0;
                 while (rows.next()) {
                     count++;
-                    if (!"InnoDB".equalsIgnoreCase(rows.getString(1))) throw new IllegalStateException(nonTransactional);
+                    String engine = rows.getString(1);
+                    if (!"InnoDB".equalsIgnoreCase(engine)
+                            && !(settings.product == TargetProduct.OCEANBASE && "OceanBase".equalsIgnoreCase(engine)))
+                        throw new IllegalStateException(nonTransactional);
                 }
                 if (count != tables.size()) throw new IllegalStateException(missing);
             }
@@ -189,11 +245,14 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     void requirePhysicalEvidenceTable(Connection c,String name)throws SQLException{
         String sql=switch(dialect){
-            case MYSQL -> "SELECT ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_bin' FROM information_schema.TABLES "
+            case MYSQL -> "SELECT " + (settings.product == TargetProduct.OCEANBASE ? "ENGINE IN ('InnoDB','OceanBase')" : "ENGINE='InnoDB'")
+                    + " AND TABLE_COLLATION='utf8mb4_bin' FROM information_schema.TABLES "
                     +"WHERE TABLE_SCHEMA=? AND TABLE_NAME=?";
             case POSTGRES -> "SELECT r.relkind='r' AND r.relpersistence='p' AND NOT r.relhasrules FROM pg_catalog.pg_class r "
                     +"JOIN pg_catalog.pg_namespace n ON r.relnamespace=n.oid WHERE n.nspname=? AND r.relname=?";
             case H2 -> "SELECT TABLE_TYPE='BASE TABLE' FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?";
+            case ORACLE, DM -> "SELECT CASE WHEN TEMPORARY='N' THEN 1 ELSE 0 END FROM ALL_TABLES WHERE OWNER=? AND TABLE_NAME=?";
+            case DB2 -> "SELECT CASE WHEN TYPE='T' THEN 1 ELSE 0 END FROM SYSCAT.TABLES WHERE TABSCHEMA=? AND TABNAME=?";
         };
         try(PreparedStatement p=c.prepareStatement(sql)){
             p.setQueryTimeout(5);p.setString(1,settings.namespace);p.setString(2,objectName(name));
@@ -205,8 +264,18 @@ public final class JdbcJournal implements NormalizedJournal {
     static int execute(Connection c,String sql,Object... values)throws SQLException{
         try(PreparedStatement p=c.prepareStatement(sql)){for(int i=0;i<values.length;i++)p.setObject(i+1,values[i]);return p.executeUpdate();}
     }
-    private static boolean duplicate(SQLException e){return "23505".equals(e.getSQLState())||e.getErrorCode()==1062;}
+    private boolean duplicate(SQLException e){return "23505".equals(e.getSQLState())||e.getErrorCode()==1062||oracle()&&e.getErrorCode()==1||dm()&&DmProfile.unique(e);}
     void ddl(Connection c,String sql)throws SQLException{
+        if (oracle()) {
+            OracleJournalDialect.create(c, sql, settings.namespace);
+            return;
+        }
+        if (db2()) {
+            sql = sql.replaceFirst("^CREATE TABLE IF NOT EXISTS ", "CREATE TABLE ")
+                    .replaceFirst("^CREATE INDEX IF NOT EXISTS ", "CREATE INDEX " + q(settings.namespace) + ".");
+        }
+        if (settings.product == TargetProduct.GREENPLUM)
+            sql = sql.replaceFirst("^CREATE INDEX IF NOT EXISTS ", "CREATE INDEX ");
         if(dialect==Dialect.MYSQL&&sql.startsWith("CREATE TABLE "))sql+=" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
         try(Statement s=c.createStatement()){s.execute(sql);}
         catch(SQLException e){if(!Arrays.asList("42P06","42P07","42710","23505").contains(e.getSQLState()))throw e;}
@@ -352,8 +421,8 @@ public final class JdbcJournal implements NormalizedJournal {
         }
         if(settings.kafkaPhysicalGrant!=null)JdbcKafkaPhysicalHistory.prepare(this,c,true);
         if(historyOrigin()!=null)JdbcKafkaHistoryOrigin.prepare(this,c);
-        ddl(c,"CREATE TABLE IF NOT EXISTS "+table("job")+" (pipeline_id VARCHAR(128) PRIMARY KEY,format_version INTEGER NOT NULL,fingerprint VARCHAR(64) NOT NULL,generation VARCHAR(128) NOT NULL,epoch BIGINT NOT NULL,owner VARCHAR(128),lease_until BIGINT NOT NULL,next_seq BIGINT NOT NULL,captured "+text()+",pending_bytes BIGINT NOT NULL,snapshot_bytes BIGINT NOT NULL,normalized_seq BIGINT NOT NULL,identity_bytes BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128))");
-        ddl(c,"CREATE TABLE IF NOT EXISTS "+table("pipeline_failure")+" (pipeline_id VARCHAR(128) PRIMARY KEY,error_generation BIGINT NOT NULL,phase VARCHAR(32) NOT NULL)");
+        ddl(c,"CREATE TABLE IF NOT EXISTS "+table("job")+" (pipeline_id VARCHAR(128) NOT NULL PRIMARY KEY,format_version INTEGER NOT NULL,fingerprint VARCHAR(64) NOT NULL,generation VARCHAR(128) NOT NULL,epoch BIGINT NOT NULL,owner VARCHAR(128),lease_until BIGINT NOT NULL,next_seq BIGINT NOT NULL,captured "+text()+",pending_bytes BIGINT NOT NULL,snapshot_bytes BIGINT NOT NULL,normalized_seq BIGINT NOT NULL,identity_bytes BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128))");
+        ddl(c,"CREATE TABLE IF NOT EXISTS "+table("pipeline_failure")+" (pipeline_id VARCHAR(128) NOT NULL PRIMARY KEY,error_generation BIGINT NOT NULL,phase VARCHAR(32) NOT NULL)");
         if(settings.mysqlQueryEvidence)JdbcDdlEvidence.MYSQL.initialize(this,c);
         if(settings.oracleDdlEvidence)JdbcDdlEvidence.ORACLE.initialize(this,c);
         if(settings.postgresRelationEvidence){
@@ -381,8 +450,18 @@ public final class JdbcJournal implements NormalizedJournal {
                 "JOURNAL_ENGINE_NOT_TRANSACTIONAL", "JOURNAL_TABLES_MISSING");
     }
     private void createNamespace(Connection c) throws SQLException {
-        if ("io.github.rivomesh.gaussdb.jdbc.Driver".equals(settings.driver)) {
-            // The Huawei developer kernel accepts CREATE SCHEMA without IF NOT EXISTS.
+        if (oracle()) return;
+        if (db2()) {
+            if (!Db2Profile.schemaExists(c, settings.namespace)) ddl(c,"CREATE SCHEMA " + q(settings.namespace));
+            return;
+        }
+        if (dm()) {
+            if (!DmProfile.schemaExists(c, settings.namespace)) ddl(c, "CREATE SCHEMA " + q(settings.namespace));
+            return;
+        }
+        if ("io.github.rivomesh.gaussdb.jdbc.Driver".equals(settings.driver)
+                || settings.product != null && settings.product.mppPostgres()) {
+            // Greenplum 6 and Huawei GaussDB need an explicit catalog check before CREATE SCHEMA.
             try (var query = c.prepareStatement("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=?")) {
                 query.setString(1, settings.namespace);
                 try (var rows = query.executeQuery()) {
@@ -406,7 +485,23 @@ public final class JdbcJournal implements NormalizedJournal {
         Set<String> actual=new TreeSet<>();for(Subscription sub:subscriptions(c))actual.add(sub.id);if(!actual.equals(new TreeSet<>(subscribers)))throw new IllegalStateException("SUBSCRIPTION_MIGRATION_REQUIRED");
     }
     long now(Connection c)throws SQLException{
-        String sql=dialect==Dialect.MYSQL?"SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED)":dialect==Dialect.POSTGRES?"SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)":"SELECT DATEDIFF('MILLISECOND',TIMESTAMP WITH TIME ZONE '1970-01-01 00:00:00+00:00',CURRENT_TIMESTAMP)";
+        String sql=switch(dialect){
+            case MYSQL -> "SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED)";
+            case POSTGRES -> "SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)";
+            case H2 -> "SELECT DATEDIFF('MILLISECOND',TIMESTAMP WITH TIME ZONE '1970-01-01 00:00:00+00:00',CURRENT_TIMESTAMP)";
+            case ORACLE -> OracleJournalDialect.EPOCH_MILLIS;
+            case DM -> """
+                    SELECT CAST(DATEDIFF(DAY, DATE '1970-01-01', CAST(ts AS DATE)) AS BIGINT)*86400000
+                        + EXTRACT(HOUR FROM ts)*3600000 + EXTRACT(MINUTE FROM ts)*60000
+                        + FLOOR(EXTRACT(SECOND FROM ts)*1000)
+                    FROM (SELECT CURRENT_TIMESTAMP AS ts FROM DUAL) clock
+                    """;
+            case DB2 -> """
+                    SELECT (BIGINT(DAYS(t) - DAYS(DATE('1970-01-01'))) * 86400
+                        + MIDNIGHT_SECONDS(t)) * 1000 + MICROSECOND(t) / 1000
+                    FROM (VALUES (CURRENT TIMESTAMP - CURRENT TIMEZONE)) AS utc(t)
+                    """;
+        };
         try(Statement s=c.createStatement();ResultSet rs=s.executeQuery(sql)){rs.next();return rs.getLong(1);}
     }
     Map<String,Object> locked(Connection c)throws SQLException{
@@ -423,7 +518,7 @@ public final class JdbcJournal implements NormalizedJournal {
         return row;
     }
     private Map<String,Object> assignmentState(Connection c,boolean lock)throws SQLException{
-        try(PreparedStatement p=c.prepareStatement("SELECT epoch,owner,lease_until,next_seq,captured,pending_bytes,generation,snapshot_bytes,normalized_seq,identity_bytes,run_state,error_generation,error_code,format_version,fingerprint FROM "+table("job")+" WHERE pipeline_id=?"+(lock?" FOR UPDATE":""))){
+        try(PreparedStatement p=c.prepareStatement("SELECT epoch,owner,lease_until,next_seq,captured,pending_bytes,generation,snapshot_bytes,normalized_seq,identity_bytes,run_state,error_generation,error_code,format_version,fingerprint FROM "+table("job")+" WHERE pipeline_id=?"+(lock?updateLock():""))){
             p.setString(1,settings.pipelineId);try(ResultSet rs=p.executeQuery()){
                 if(!rs.next())throw new IllegalStateException("JOURNAL_NOT_INITIALIZED");Map<String,Object> row=new HashMap<>();
                 row.put("epoch",rs.getLong(1));row.put("owner",rs.getString(2));row.put("lease",rs.getLong(3));row.put("next",rs.getLong(4));row.put("captured",rs.getString(5));row.put("bytes",rs.getLong(6));row.put("generation",rs.getString(7));row.put("snapshotBytes",rs.getLong(8));row.put("normalized",rs.getLong(9));row.put("identityBytes",rs.getLong(10));row.put("state",rs.getString(11));row.put("errorGeneration",rs.getLong(12));row.put("errorCode",rs.getString(13));row.put("format",rs.getInt(14));row.put("fingerprint",rs.getString(15));if(!supported(rs.getInt(14)))throw new IllegalStateException("JOURNAL_IDENTITY_MISMATCH");return row;
@@ -504,6 +599,8 @@ public final class JdbcJournal implements NormalizedJournal {
             if("TARGET_WRITER".equals(row.get("state")))throw new IllegalStateException("TARGET_WRITER_AUTHORITY_ACTIVE");
             if(JdbcMysqlSchemaMigration.MIGRATION_PENDING.equals(row.get("errorCode")))
                 throw new IllegalStateException(JdbcMysqlSchemaMigration.MIGRATION_PENDING);
+            if(JdbcGaussDdlReplay.PENDING.equals(row.get("errorCode")))
+                throw new IllegalStateException(JdbcGaussDdlReplay.PENDING);
             if(hasTargetGaps((int)row.get("format")))JdbcSkipJournal.requireNoPending(this,c,null);
             execute(c,"UPDATE "+table("job")+" SET run_state='RUNNING',error_code=NULL WHERE pipeline_id=?",settings.pipelineId);c.commit();}
     }
@@ -646,6 +743,9 @@ public final class JdbcJournal implements NormalizedJournal {
             throw missing;
         }catch(SQLException missing){
             String state=missing.getSQLState();
+            if(oracle()&&missing.getErrorCode()==942)return false;
+            if(dm()&&DmProfile.missingTable(missing))return false;
+            if(db2()&&Db2Profile.missingTable(missing))return false;
             if(state!=null&&(Set.of("42P01","3F000","3F001","42S02","90079","42102").contains(state)
                     ||dialect==Dialect.MYSQL&&missing.getErrorCode()==1049&&state.equals("42000")))return false;
             throw missing;
@@ -673,7 +773,7 @@ public final class JdbcJournal implements NormalizedJournal {
         return !subscriptions.isEmpty()&&subscriptions.stream().allMatch(sub->SNAPSHOT_DONE.equals(sub.state));
     }
     Subscription subscription(Connection c,String id,boolean lock)throws SQLException{
-        try(PreparedStatement p=c.prepareStatement("SELECT acknowledged,run_state,error_generation,error_code FROM "+table("subscription")+" WHERE pipeline_id=? AND subscription_id=?"+(lock?" FOR UPDATE":""))){
+        try(PreparedStatement p=c.prepareStatement("SELECT acknowledged,run_state,error_generation,error_code FROM "+table("subscription")+" WHERE pipeline_id=? AND subscription_id=?"+(lock?updateLock():""))){
             p.setString(1,settings.pipelineId);p.setString(2,id);try(ResultSet rs=p.executeQuery()){
                 if(!rs.next())throw new IllegalArgumentException("SUBSCRIPTION_NOT_FOUND");Subscription sub=new Subscription();sub.id=id;sub.acknowledged=rs.getLong(1);sub.state=rs.getString(2);sub.errorGeneration=rs.getLong(3);sub.errorCode=rs.getString(4);return sub;
             }
@@ -682,7 +782,7 @@ public final class JdbcJournal implements NormalizedJournal {
     @Override public List<Record> read(String subscription,int maximumTransactions)throws Exception{
         if(maximumTransactions<1||maximumTransactions>1000)throw new IllegalArgumentException("READ_LIMIT_INVALID");
         try(Connection c=connect()){
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);
+            c.setTransactionIsolation(consistentReadIsolation());c.setAutoCommit(false);
             long last;
             try(PreparedStatement p=c.prepareStatement("SELECT next_seq FROM "+table("job")+" WHERE pipeline_id=?")){
                 p.setString(1,settings.pipelineId);try(ResultSet rs=p.executeQuery()){if(!rs.next())throw new IllegalStateException("JOURNAL_NOT_INITIALIZED");last=rs.getLong(1)-1;}
@@ -692,7 +792,7 @@ public final class JdbcJournal implements NormalizedJournal {
                 return Collections.emptyList();
             int batch=maximumTransactions==1?1:incrementalBatch(c,sub.acknowledged,maximumTransactions);
             if(batch==0)throw new IllegalStateException("JOURNAL_SEQUENCE_GAP");
-            try(PreparedStatement p=c.prepareStatement("SELECT stream_seq,payload,payload_hash FROM "+table("log")+" WHERE pipeline_id=? AND stream_seq>? ORDER BY stream_seq LIMIT ?")){
+            try(PreparedStatement p=c.prepareStatement("SELECT stream_seq,payload,payload_hash FROM "+table("log")+" WHERE pipeline_id=? AND stream_seq>? ORDER BY stream_seq"+limit("?"))){
                 p.setString(1,settings.pipelineId);p.setLong(2,sub.acknowledged);p.setInt(3,batch);
                 try(ResultSet rs=p.executeQuery()){List<Record> result=new ArrayList<>();long expected=sub.acknowledged+1;while(rs.next()){
                     Record record=new Record();record.sequence=rs.getLong(1);if(record.sequence!=expected++)throw new IllegalStateException("JOURNAL_SEQUENCE_GAP");String payload=rs.getString(2);if(!Codec.sha256(payload).equals(rs.getString(3)))throw new IllegalStateException("JOURNAL_CHECKSUM_MISMATCH");
@@ -704,7 +804,7 @@ public final class JdbcJournal implements NormalizedJournal {
     private int incrementalBatch(Connection c,long acknowledged,int maximum)throws SQLException{
         // Select a short prefix using sizes before fetching large payloads from the JDBC driver.
         try(PreparedStatement query=c.prepareStatement("SELECT stream_seq,payload_bytes FROM "+table("log")
-                +" WHERE pipeline_id=? AND stream_seq>? ORDER BY stream_seq LIMIT ?")){
+                +" WHERE pipeline_id=? AND stream_seq>? ORDER BY stream_seq"+limit("?"))){
             query.setString(1,settings.pipelineId);query.setLong(2,acknowledged);query.setInt(3,maximum);
             try(ResultSet rows=query.executeQuery()){
                 long bytes=0,sequence=acknowledged;
@@ -825,7 +925,7 @@ public final class JdbcJournal implements NormalizedJournal {
                     +" AND NOT EXISTS (SELECT 1 FROM "+table("skip_plan")+" p WHERE p.pipeline_id=l.pipeline_id"
                     +" AND p.stream_seq=l.stream_seq AND p.run_state='PREPARED')":"";
             try(PreparedStatement p=c.prepareStatement("SELECT l.stream_seq,l.payload_bytes"+columns+" FROM "+table("log")
-                    +" l WHERE l.pipeline_id=? AND l.stream_seq<=?"+unpinned+" ORDER BY l.stream_seq LIMIT ?")){
+                    +" l WHERE l.pipeline_id=? AND l.stream_seq<=?"+unpinned+" ORDER BY l.stream_seq"+limit("?"))){
                 p.setString(1,settings.pipelineId);p.setLong(2,minimum);p.setInt(3,maximumTransactions);
                 try(ResultSet rs=p.executeQuery()){
                     while(rs.next()){
@@ -886,7 +986,7 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
     SnapshotState snapshot(Connection c,String scope,String tableId,boolean lock)throws SQLException{
-        try(PreparedStatement p=c.prepareStatement("SELECT snapshot_id,schema_version,baseline,run_state,next_part,row_count,column_count,retained FROM "+table("snapshot")+" WHERE pipeline_id=? AND snapshot_scope=? AND table_id=?"+(lock?" FOR UPDATE":""))){
+        try(PreparedStatement p=c.prepareStatement("SELECT snapshot_id,schema_version,baseline,run_state,next_part,row_count,column_count,retained FROM "+table("snapshot")+" WHERE pipeline_id=? AND snapshot_scope=? AND table_id=?"+(lock?updateLock():""))){
             p.setString(1,settings.pipelineId);p.setString(2,scope);p.setString(3,tableId);try(ResultSet rs=p.executeQuery()){
                 if(!rs.next())return null;SnapshotState state=new SnapshotState();state.scope=scope;state.tableId=tableId;state.snapshotId=rs.getString(1);state.schemaVersion=rs.getInt(2);state.baseline=decodePosition(rs.getString(3));state.state=rs.getString(4);state.nextPart=rs.getInt(5);state.rows=rs.getLong(6);state.columnCount=rs.getInt(7);state.retained=rs.getInt(8)!=0;return state;
             }
@@ -894,11 +994,21 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     @Override public SnapshotState snapshot(String scope,String tableId)throws Exception{try(Connection c=connect()){return snapshot(c,scope,tableId,false);}}
     @Override public SnapshotState beginSnapshot(Lease lease,String scope,TableSchema schema,SourcePosition baseline)throws Exception{
+        return beginSnapshot(lease,scope,schema,baseline,false);
+    }
+
+    /** Rebuild a staged source snapshot after losing the database read transaction before baselining. */
+    public SnapshotState beginUnpublishedSourceSnapshot(Lease lease,TableSchema schema,SourcePosition baseline)throws Exception{
+        return beginSnapshot(lease,"source",schema,baseline,true);
+    }
+
+    private SnapshotState beginSnapshot(Lease lease,String scope,TableSchema schema,SourcePosition baseline,boolean unpublished)throws Exception{
         schema.validate();if(scope==null||!scope.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||baseline==null)throw new IllegalArgumentException("SNAPSHOT_IDENTITY_INVALID");
         baseline.requireSupportedFormat();
         saveSchema(lease,schema);
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> job=fence(c,lease);SnapshotState old=snapshot(c,scope,schema.id,true);
-            if(old!=null&&"COMPLETE".equals(old.state)){
+            if(unpublished&&job.get("captured")!=null)throw new IllegalStateException("SOURCE_SNAPSHOT_ALREADY_PUBLISHED");
+            if(old!=null&&"COMPLETE".equals(old.state)&&(!unpublished||baseline.equals(old.baseline))){
                 if(old.schemaVersion!=schema.version)throw new IllegalStateException("SNAPSHOT_SCHEMA_MIGRATION_REQUIRED");c.commit();return old;
             }
             long oldBytes=0;
@@ -945,7 +1055,7 @@ public final class JdbcJournal implements NormalizedJournal {
             SnapshotState state=snapshot(c,scope,tableId,false);if(state==null||!state.snapshotId.equals(snapshotId)||!"COMPLETE".equals(state.state))throw new IllegalStateException("SNAPSHOT_NOT_COMPLETE");
             if(!state.retained)throw new IllegalStateException("SNAPSHOT_ARTIFACT_RELEASED_REBUILD_REQUIRES_PLAN");
             if(fromPart>state.nextPart)throw new IllegalArgumentException("SNAPSHOT_CURSOR_AHEAD");
-            try(PreparedStatement p=c.prepareStatement("SELECT part_no,payload,payload_hash FROM "+table("snapshot_part")+" WHERE pipeline_id=? AND snapshot_scope=? AND table_id=? AND snapshot_id=? AND part_no>=? ORDER BY part_no LIMIT ?")){
+            try(PreparedStatement p=c.prepareStatement("SELECT part_no,payload,payload_hash FROM "+table("snapshot_part")+" WHERE pipeline_id=? AND snapshot_scope=? AND table_id=? AND snapshot_id=? AND part_no>=? ORDER BY part_no"+limit("?"))){
                 p.setString(1,settings.pipelineId);p.setString(2,scope);p.setString(3,tableId);p.setString(4,snapshotId);p.setInt(5,fromPart);p.setInt(6,limit);
                 try(ResultSet rs=p.executeQuery()){List<SnapshotPart> result=new ArrayList<>();int expected=fromPart;while(rs.next()){
                     if(rs.getInt(1)!=expected++)throw new IllegalStateException("SNAPSHOT_PART_GAP");String payload=rs.getString(2);if(!Codec.sha256(payload).equals(rs.getString(3)))throw new IllegalStateException("SNAPSHOT_CHECKSUM_MISMATCH");SnapshotPart chunk=new SnapshotPart();chunk.part=rs.getInt(1);chunk.rows=Codec.JSON.readValue(payload,new com.fasterxml.jackson.core.type.TypeReference<List<List<Cell>>>(){});result.add(chunk);
@@ -1003,7 +1113,7 @@ public final class JdbcJournal implements NormalizedJournal {
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> job=fence(c,lease);List<Object[]> parts=new ArrayList<>();long bytes=0;
             String incremental=settings.incrementalOnlyTargets.isEmpty()?"":" AND sub.subscription_id NOT IN ("
                     +String.join(",",Collections.nCopies(settings.incrementalOnlyTargets.size(),"?"))+")";
-            String eligible="SELECT sp.snapshot_scope,sp.table_id,sp.snapshot_id,sp.part_no,sp.payload_bytes FROM "+table("snapshot_part")+" sp WHERE sp.pipeline_id=? AND NOT EXISTS (SELECT 1 FROM "+table("subscription")+" sub WHERE sub.pipeline_id=sp.pipeline_id"+incremental+" AND NOT EXISTS (SELECT 1 FROM "+table("snapshot_ack")+" ack WHERE ack.pipeline_id=sub.pipeline_id AND ack.subscription_id=sub.subscription_id AND ack.snapshot_scope=sp.snapshot_scope AND ack.table_id=sp.table_id AND ack.snapshot_id=sp.snapshot_id)) ORDER BY sp.snapshot_scope,sp.table_id,sp.part_no LIMIT ?";
+            String eligible="SELECT sp.snapshot_scope,sp.table_id,sp.snapshot_id,sp.part_no,sp.payload_bytes FROM "+table("snapshot_part")+" sp WHERE sp.pipeline_id=? AND NOT EXISTS (SELECT 1 FROM "+table("subscription")+" sub WHERE sub.pipeline_id=sp.pipeline_id"+incremental+" AND NOT EXISTS (SELECT 1 FROM "+table("snapshot_ack")+" ack WHERE ack.pipeline_id=sub.pipeline_id AND ack.subscription_id=sub.subscription_id AND ack.snapshot_scope=sp.snapshot_scope AND ack.table_id=sp.table_id AND ack.snapshot_id=sp.snapshot_id)) ORDER BY sp.snapshot_scope,sp.table_id,sp.part_no"+limit("?");
             try(PreparedStatement p=c.prepareStatement(eligible)){
                 p.setString(1,settings.pipelineId);int parameter=2;
                 for(String id:settings.incrementalOnlyTargets)p.setString(parameter++,id);
@@ -1066,7 +1176,7 @@ public final class JdbcJournal implements NormalizedJournal {
         if(after==null||!after.isEmpty()&&!after.matches("[A-Za-z0-9_-]{8,128}")||limit<1||limit>25)
             throw new IllegalArgumentException("CAPTURE_EXCLUSION_PAGE_INVALID");
         try(Connection c=connect()){
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            c.setTransactionIsolation(consistentReadIsolation());
             c.setAutoCommit(false);
             int format;
             try(PreparedStatement p=c.prepareStatement("SELECT format_version FROM "+table("job")+" WHERE pipeline_id=?")){
@@ -1089,7 +1199,7 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     public TableSchema latestSchema(String tableId)throws Exception{
         try(Connection c=connect();PreparedStatement p=c.prepareStatement("SELECT payload,payload_hash FROM "
-                +table("schema")+" WHERE pipeline_id=? AND table_id=? ORDER BY schema_version DESC LIMIT 1")){
+                +table("schema")+" WHERE pipeline_id=? AND table_id=? ORDER BY schema_version DESC"+limit("1"))){
             p.setString(1,settings.pipelineId);p.setString(2,tableId);
             try(ResultSet rows=p.executeQuery()){
                 if(!rows.next())return null;
@@ -1102,7 +1212,7 @@ public final class JdbcJournal implements NormalizedJournal {
     /** One incremental progress frame. First-gap lookups use the per-subscription primary key. */
     public Map<String,Object> deliveryProgress()throws Exception{
         try(Connection c=connect()){
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);
+            c.setTransactionIsolation(consistentReadIsolation());c.setAutoCommit(false);
             Map<String,Object> result=deliveryProgress(c);c.rollback();return result;
         }
     }
@@ -1115,7 +1225,7 @@ public final class JdbcJournal implements NormalizedJournal {
             Map<String,Map<String,Object>> progress=new TreeMap<>();
             for(Subscription sub:subscriptions(c)){
                 long prefix=sub.acknowledged;Long first=null;
-                if(hasTargetGaps(format))try(PreparedStatement p=c.prepareStatement("SELECT g.stream_seq,g.plan_hash,p.stream_seq,p.subscription_id,p.plan_hash,p.run_state FROM "+table("gap")+" g LEFT JOIN "+table("skip_plan")+" p ON p.pipeline_id=g.pipeline_id AND p.operation_id=g.operation_id WHERE g.pipeline_id=? AND g.subscription_id=? ORDER BY g.stream_seq LIMIT 1")){
+                if(hasTargetGaps(format))try(PreparedStatement p=c.prepareStatement("SELECT g.stream_seq,g.plan_hash,p.stream_seq,p.subscription_id,p.plan_hash,p.run_state FROM "+table("gap")+" g LEFT JOIN "+table("skip_plan")+" p ON p.pipeline_id=g.pipeline_id AND p.operation_id=g.operation_id WHERE g.pipeline_id=? AND g.subscription_id=? ORDER BY g.stream_seq"+limit("1"))){
                     p.setString(1,settings.pipelineId);p.setString(2,sub.id);try(ResultSet r=p.executeQuery()){if(r.next()){
                         first=r.getLong(1);if(first<1||first>sub.acknowledged||r.getObject(3)==null||first!=r.getLong(3)||!sub.id.equals(r.getString(4))||!Objects.equals(r.getString(2),r.getString(5))||!"COMPLETED".equals(r.getString(6)))throw new IllegalStateException("GAP_PROGRESS_RECORD_CHANGED");prefix=first-1;
                     }}
@@ -1139,16 +1249,30 @@ public final class JdbcJournal implements NormalizedJournal {
     public Map<String,Object> snapshotSummary(int limit)throws Exception{
         if(limit<1||limit>1000)throw new IllegalArgumentException("SNAPSHOT_PREVIEW_LIMIT_INVALID");Map<String,Object> result=new LinkedHashMap<>();
         try(Connection c=connect()){
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);
-            try(PreparedStatement p=c.prepareStatement("SELECT COUNT(*),COALESCE(SUM(CASE WHEN run_state='COMPLETE' THEN 1 ELSE 0 END),0) FROM "+table("snapshot")+" WHERE pipeline_id=? AND snapshot_scope='source'")){
-                p.setString(1,settings.pipelineId);try(ResultSet rs=p.executeQuery()){rs.next();result.put("table_count",rs.getLong(1));result.put("completed_tables",rs.getLong(2));}
+            c.setTransactionIsolation(consistentReadIsolation());c.setAutoCommit(false);
+            try(PreparedStatement p=c.prepareStatement("SELECT COUNT(*),COALESCE(SUM(CASE WHEN run_state='COMPLETE' THEN 1 ELSE 0 END),0),COALESCE(SUM(row_count),0) FROM "+table("snapshot")+" WHERE pipeline_id=? AND snapshot_scope='source'")){
+                p.setString(1,settings.pipelineId);
+                try(ResultSet rs=p.executeQuery()){
+                    rs.next();
+                    result.put("table_count",rs.getLong(1));
+                    result.put("completed_tables",rs.getLong(2));
+                    result.put("snapshot_rows",Long.toString(rs.getLong(3)));
+                }
             }
-            Map<String,Long> acknowledgments=new TreeMap<>();
-            try(PreparedStatement p=c.prepareStatement("SELECT ack.subscription_id,COUNT(*) FROM "+table("snapshot_ack")+" ack JOIN "+table("snapshot")+" sp ON sp.pipeline_id=ack.pipeline_id AND sp.snapshot_scope=ack.snapshot_scope AND sp.table_id=ack.table_id AND sp.snapshot_id=ack.snapshot_id WHERE ack.pipeline_id=? AND ack.snapshot_scope='source' AND sp.run_state='COMPLETE' GROUP BY ack.subscription_id")){
-                p.setString(1,settings.pipelineId);try(ResultSet rs=p.executeQuery()){while(rs.next())acknowledgments.put(rs.getString(1),rs.getLong(2));}
-            }result.put("snapshotAcknowledgments",acknowledgments);
+            Map<String,Long> acknowledgments=new TreeMap<>(), confirmedRows=new TreeMap<>();
+            try(PreparedStatement p=c.prepareStatement("SELECT ack.subscription_id,COUNT(*),SUM(sp.row_count) FROM "+table("snapshot_ack")+" ack JOIN "+table("snapshot")+" sp ON sp.pipeline_id=ack.pipeline_id AND sp.snapshot_scope=ack.snapshot_scope AND sp.table_id=ack.table_id AND sp.snapshot_id=ack.snapshot_id WHERE ack.pipeline_id=? AND ack.snapshot_scope='source' AND sp.run_state='COMPLETE' GROUP BY ack.subscription_id")){
+                p.setString(1,settings.pipelineId);
+                try(ResultSet rs=p.executeQuery()){
+                    while(rs.next()){
+                        acknowledgments.put(rs.getString(1),rs.getLong(2));
+                        confirmedRows.put(rs.getString(1),rs.getLong(3));
+                    }
+                }
+            }
+            result.put("snapshotAcknowledgments",acknowledgments);
+            result.put("snapshotAcknowledgedRows",confirmedRows);
             List<Map<String,Object>> rows=new ArrayList<>();
-            try(PreparedStatement p=c.prepareStatement("SELECT sc.payload,sp.row_count,sp.run_state FROM "+table("snapshot")+" sp JOIN "+table("schema")+" sc ON sc.pipeline_id=sp.pipeline_id AND sc.table_id=sp.table_id AND sc.schema_version=sp.schema_version WHERE sp.pipeline_id=? AND sp.snapshot_scope='source' ORDER BY sp.table_id LIMIT ?")){
+            try(PreparedStatement p=c.prepareStatement("SELECT sc.payload,sp.row_count,sp.run_state FROM "+table("snapshot")+" sp JOIN "+table("schema")+" sc ON sc.pipeline_id=sp.pipeline_id AND sc.table_id=sp.table_id AND sc.schema_version=sp.schema_version WHERE sp.pipeline_id=? AND sp.snapshot_scope='source' ORDER BY sp.table_id"+limit("?"))){
                 p.setString(1,settings.pipelineId);p.setInt(2,limit);try(ResultSet rs=p.executeQuery()){while(rs.next()){TableSchema schema=Codec.decode(rs.getString(1),TableSchema.class);Map<String,Object> row=new LinkedHashMap<>();row.put("table",schema.qualifiedName());row.put("copiedRows",rs.getLong(2));row.put("done","COMPLETE".equals(rs.getString(3)));rows.add(row);}}
             }result.put("tables",rows);c.commit();return result;
         }
@@ -1164,13 +1288,13 @@ public final class JdbcJournal implements NormalizedJournal {
         try(Connection c=connect()){
             c.setAutoCommit(false);Map<String,Object> state=locked(c);
             if(!generation.equals(state.get("generation"))||(long)state.get("epoch")!=epoch||!"PAUSED".equals(state.get("state"))||(long)state.get("next")-1!=sequence||(long)state.get("normalized")!=sequence)throw new IllegalStateException("VALIDATION_BARRIER_MOVED");
-            try(PreparedStatement p=c.prepareStatement("SELECT row_id,row_hash,payload_bytes FROM "+table("identity")+" WHERE pipeline_id=? AND table_id=? AND row_id>? ORDER BY row_id LIMIT ?")){
+            try(PreparedStatement p=c.prepareStatement("SELECT row_id,row_hash,payload_bytes FROM "+table("identity")+" WHERE pipeline_id=? AND table_id=? AND row_id>? ORDER BY row_id"+limit("?"))){
                 p.setString(1,settings.pipelineId);p.setString(2,tableId);p.setString(3,after);p.setInt(4,limit);List<IdentityRow> result=new ArrayList<>();long bytes=0;
                 try(ResultSet rows=p.executeQuery()){while(rows.next()){
                     long declared=rows.getLong(3);if(declared<0)throw new IllegalStateException("ROW_IDENTITY_CHECKSUM_MISMATCH");
                     if(declared>maximumBytes-bytes){if(result.isEmpty())throw new IllegalStateException("VALIDATION_IDENTITY_ROW_TOO_LARGE");break;}
                     IdentityRow row=new IdentityRow();row.rowId=rows.getString(1);row.hash=rows.getString(2);
-                    try(PreparedStatement value=c.prepareStatement("SELECT CASE WHEN OCTET_LENGTH(payload)<=? THEN payload ELSE NULL END FROM "+table("identity")+" WHERE pipeline_id=? AND table_id=? AND row_id=?")){
+                    try(PreparedStatement value=c.prepareStatement("SELECT payload FROM "+table("identity")+" WHERE "+(oracle()?"payload_bytes":"OCTET_LENGTH(payload)")+"<=? AND pipeline_id=? AND table_id=? AND row_id=?")){
                         value.setLong(1,maximumBytes-bytes);value.setString(2,settings.pipelineId);value.setString(3,tableId);value.setString(4,row.rowId);
                         try(ResultSet payload=value.executeQuery()){if(!payload.next()||(row.payload=payload.getString(1))==null)throw new IllegalStateException("VALIDATION_IDENTITY_ROW_TOO_LARGE");}
                     }

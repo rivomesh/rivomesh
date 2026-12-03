@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RocketSourceConnectionBindingTest {
     @TempDir Path directory;
 
-    @Test void rocketSourcePinsNameserversAndRejectsUnsupportedSecuritySettings() throws Exception {
+    @Test void rocketSourcePinsNameserversAndUsesOnlyTheSavedSourceCredential() throws Exception {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             var sinkOnly = registry.save(null, Model.JSON.valueToTree(Map.of("id", "sink", "name", "MQ sink",
                     "product", "ROCKETMQ", "endpoint", "rocketmq://sink.example:9876")));
@@ -25,14 +25,18 @@ class RocketSourceConnectionBindingTest {
             ObjectNode source = Model.JSON.valueToTree(Map.of("id", "rocket", "name", "MQ source", "product", "ROCKETMQ",
                     "endpoint", "rocketmq://nameserver.example:9876", "roles", Map.of("SOURCE", Map.of("rocketmq",
                             Map.of("cluster", "primary", "broker", "broker-a", "endpoints", List.of("rocketmq://alternate.example:9876"))))));
-            var withCredential = source.deepCopy().put("credential", "fixture-unsupported-token");
-            assertEquals("ROCKETMQ_SOURCE_PLAINTEXT_PROFILE_REQUIRED",
+            var withCredential = source.deepCopy().put("credential", "fixture-incomplete-pair");
+            assertEquals("ROCKETMQ_SOURCE_CREDENTIAL_PAIR_REQUIRED",
                     assertThrows(IllegalArgumentException.class, () -> registry.save(null, withCredential)).getMessage());
             var withTls = source.deepCopy().put("endpoint", "rocketmqs://nameserver.example:9876");
             assertEquals("CONNECTION_ENDPOINT_INVALID",
                     assertThrows(IllegalArgumentException.class, () -> registry.save(null, withTls)).getMessage());
 
+            var sourceRole = (ObjectNode) source.at("/roles/SOURCE");
+            sourceRole.put("username", "rocket-reader").put("credential", "fixture-source-acl-secret");
             var registered = registry.save(null, source);
+            assertTrue(Model.JSON.valueToTree(registered).at("/roles/SOURCE/credentialConfigured").asBoolean());
+            assertFalse(Model.JSON.writeValueAsString(registered).contains("fixture-source-acl-secret"));
             var pg = registry.save(null, Model.JSON.valueToTree(Map.of("id", "pg", "name", "PostgreSQL",
                     "product", "POSTGRESQL", "endpoint", "jdbc:postgresql://warehouse.example/landing",
                     "username", "writer", "credential", "fixture-pg-credential")));
@@ -51,8 +55,10 @@ class RocketSourceConnectionBindingTest {
             assertEquals("primary", task.source.rocketmq.cluster);
             assertEquals("broker-a", task.source.rocketmq.broker);
             assertEquals("LATEST", task.source.rocketmq.start);
-            assertNull(task.source.password);
+            assertEquals("rocket-reader", task.source.username);
+            assertEquals("fixture-source-acl-secret", task.source.password);
             var portable = ConnectionTaskBindings.referenceTemplate(resolved);
+            assertFalse(Model.JSON.writeValueAsString(portable).contains("fixture-source-acl-secret"));
             assertEquals(draft.at("/source/rocketmq"), portable.at("/source/rocketmq"));
             assertEquals(resolved, ConnectionTaskBindings.materializeReferences(portable, null, registry));
 

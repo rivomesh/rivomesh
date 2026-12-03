@@ -39,10 +39,10 @@ final class RedisStreamExplorer {
         return name != null && STREAM_NAME.matcher(name).matches();
     }
 
-    static Jedis connect(ConnectionRegistry.Definition definition) {
+    static URI address(String endpoint) {
         URI uri;
         try {
-            uri = URI.create(definition.endpoint());
+            uri = URI.create(endpoint);
         } catch (IllegalArgumentException invalid) {
             throw rejected("PROFILE_MISMATCH");
         }
@@ -56,6 +56,15 @@ final class RedisStreamExplorer {
                 || path == null || !path.isEmpty() && !path.matches("/[0-9]{1,5}")) {
             throw rejected("PROFILE_MISMATCH");
         }
+        return uri;
+    }
+
+    static Jedis connect(ConnectionRegistry.Definition definition) {
+        URI uri = address(definition.endpoint());
+        String host = uri.getHost();
+        int port = uri.getPort();
+        String path = uri.getRawPath();
+        String scheme = uri.getScheme();
         String username = definition.username();
         String password = definition.credential();
         if (!username.isEmpty() && password == null) throw rejected("AUTHENTICATION_REJECTED");

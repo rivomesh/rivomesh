@@ -1,0 +1,129 @@
+package io.github.rivomesh;
+
+import io.github.rivomesh.cdc.SourceColumnFailure;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Frames the coordinator's ordered, unbatched JSON stream. */
+final class GaussDbCnDecoding {
+    private static final Pattern BEGIN = Pattern.compile("BEGIN CSN: ([1-9][0-9]{0,19}) first_lsn: [0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}");
+    private static final Pattern COMMIT = Pattern.compile("COMMIT XID: ([1-9][0-9]{0,19})");
+    private static final int MAX_FRAME_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_TRANSACTION_BYTES = 32 * 1024 * 1024;
+    private static final Set<String> QUOTED = Set.of("text", "varchar", "character varying", "json", "jsonb",
+            "timestamp", "timestamptz", "timestamp without time zone", "timestamp with time zone", "nvarchar2");
+    private static final Set<String> ARRAYS = Set.of("text[]", "_text");
+
+    private final int maximumChanges;
+    private final List<GaussDbSqlDecoding.Change> changes = new ArrayList<>();
+    private long currentCsn, lastCsn;
+    private int transactionBytes;
+
+    GaussDbCnDecoding(int maximumChanges) {
+        this.maximumChanges = maximumChanges;
+    }
+
+    record Commit(String xid, long csn, List<GaussDbSqlDecoding.Change> changes) {}
+
+    static long csn(String value) {
+        if (value == null || !value.matches("[1-9][0-9]{0,19}"))
+            throw invalid("GAUSSDB_CDC_CSN_INVALID");
+        try {
+            return Long.parseUnsignedLong(value);
+        } catch (NumberFormatException ignored) {
+            throw invalid("GAUSSDB_CDC_CSN_INVALID");
+        }
+    }
+
+    static long snapshotCsn(String hexadecimal) {
+        if (hexadecimal == null || !hexadecimal.matches("[0-9A-Fa-f]{1,16}"))
+            throw invalid("GAUSSDB_CDC_SNAPSHOT_CSN_UNAVAILABLE");
+        long csn = Long.parseUnsignedLong(hexadecimal, 16);
+        if (Long.compareUnsigned(csn, 1) <= 0) throw invalid("GAUSSDB_CDC_SNAPSHOT_CSN_UNAVAILABLE");
+        return csn;
+    }
+
+    Commit accept(ByteBuffer bytes, long wirePosition) throws IOException {
+        int size = bytes.remaining();
+        if (size == 0 || size > MAX_FRAME_BYTES) throw invalid("GAUSSDB_CDC_FRAME_INVALID");
+        // The documented unbatched heartbeat has a tag followed by three eight-byte fields.
+        if (size == 25 && bytes.get(bytes.position()) == 'h') return null;
+        String data;
+        try {
+            data = StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
+        } catch (CharacterCodingException error) {
+            throw new IOException("GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8", error);
+        }
+        var begin = BEGIN.matcher(data);
+        if (begin.matches()) {
+            long next = csn(begin.group(1));
+            if (currentCsn != 0 || Long.compareUnsigned(next, lastCsn) <= 0)
+                throw invalid("GAUSSDB_CDC_CSN_ORDER_INVALID");
+            currentCsn = next;
+            return null;
+        }
+        if (currentCsn == 0) throw invalid("GAUSSDB_CDC_TRANSACTION_INVALID");
+        var commit = COMMIT.matcher(data);
+        if (commit.matches()) {
+            if (wirePosition != currentCsn) throw invalid("GAUSSDB_CDC_COMMIT_CSN_MISMATCH");
+            var result = new Commit(commit.group(1), currentCsn, List.copyOf(changes));
+            lastCsn = currentCsn;
+            currentCsn = 0;
+            transactionBytes = 0;
+            changes.clear();
+            return result;
+        }
+        transactionBytes += size;
+        if (changes.size() == maximumChanges || transactionBytes > MAX_TRANSACTION_BYTES)
+            throw invalid("GAUSSDB_CDC_TRANSACTION_TOO_LARGE");
+        var row = GaussDbSqlDecoding.change(data);
+        changes.add(new GaussDbSqlDecoding.Change(row.relation(), row.operation(),
+                values(row.relation(),row.columns()),values(row.relation(),row.oldKeys())));
+        return null;
+    }
+
+    private static List<GaussDbSqlDecoding.Column> values(String relation,List<GaussDbSqlDecoding.Column> columns) {
+        return columns.stream().map(column -> {
+            String value=column.value(),type=column.type();
+            try {
+                if (QUOTED.contains(type) || ARRAYS.contains(type) && value!=null
+                        && !(value.startsWith("{") || value.startsWith("["))) value=textValue(value);
+            } catch (IllegalStateException invalid) {
+                int dot=relation.indexOf('.');
+                throw new SourceColumnFailure(invalid.getMessage(),
+                        new SourceColumnFailure.Detail(dot>0?relation.substring(0,dot):null,relation.substring(dot+1),
+                                column.name(),null,null,null,type),invalid);
+            }
+            return new GaussDbSqlDecoding.Column(column.name(),type,value);
+        }).toList();
+    }
+
+    static String textValue(String input) {
+        if (input == null) return null;
+        boolean escapes = input.startsWith("E'");
+        int from = escapes ? 2 : 1;
+        if (!(escapes || input.startsWith("'")) || input.length() <= from || !input.endsWith("'"))
+            throw invalid("GAUSSDB_CDC_CN_TEXT_FORMAT_UNSUPPORTED");
+        var value = new StringBuilder(input.length() - from - 1);
+        for (int i = from; i < input.length() - 1; i++) {
+            char ch = input.charAt(i);
+            if (ch == '\'' || escapes && ch == '\\') {
+                if (i + 1 >= input.length() - 1 || input.charAt(++i) != ch)
+                    throw invalid("GAUSSDB_CDC_CN_TEXT_FORMAT_UNSUPPORTED");
+            }
+            value.append(ch);
+        }
+        return value.toString();
+    }
+
+    static IllegalStateException invalid(String code) {
+        return new IllegalStateException(code);
+    }
+}

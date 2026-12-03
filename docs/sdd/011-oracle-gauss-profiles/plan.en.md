@@ -1,0 +1,23 @@
+# Oracle, openGauss and distributed GaussDB
+
+Qualify saved connections and external journal storage, then test source and destination recovery by database profile.
+
+## Commercial GaussDB CDC
+
+| Profile | First native test | Acceptance scope |
+|---|---|---|
+| openGauss 7.0.0-RC3 | Run the existing PG-compatible pgoutput fixture | RivoMesh snapshots, journaling and original-slot recovery |
+| GaussDB hybrid-cloud Developer Edition | Retain JDBC snapshot, catalog and destination coverage | Huawei lists logical decoding, primary/standby and disaster recovery as unavailable in this edition |
+| Commercial centralized | Confirm the exact build, primary DN, SSL, logical WAL and replication grants. Observe `mppdb_decoding` on a dedicated fixture slot | Native event decoding, the snapshot boundary, journal-first acknowledgement, failover and expired-position handling |
+| Commercial distributed | Start with direct primary DN decoding per V2.0-10.x. Record GTM mode, transparent multi-write mode, shards and available SSL/API endpoints | Verify completeness across shards, order, original-position replay, primary changes and topology changes on a real CN/DN deployment |
+
+[Huawei Developer Edition FAQ](https://www.huaweicloud.com/intl/zh-cn/product/gaussdb/download.html) · [Centralized SQL decoding](https://support.huaweicloud.com/centralized-devg-v10-gaussdb/gaussdb-42-0459.html) · [Distributed SQL decoding](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v10-gaussdb/gaussdb-12-0403.html) · [openGauss wal2json](https://docs.opengauss.org/en/docs/latest-lite/extension_reference/extension_reference/server/wal2json.html)
+
+1. **Observe the native protocol.** On a disposable database and dedicated slot, generate committed and rolled-back DML. Capture transaction boundaries, key values and before images. Repeat `pg_logical_slot_peek_changes` and compare the confirmed slot position. Verify the build's slot advancement function or stream acknowledgement only after journaling the whole transaction and its ending position. Advance and drop only a dedicated test or task slot. [Logical replication functions](https://support.huaweicloud.com/intl/zh-cn/distributed-ref-v10-gaussdb/gaussdb-08-0075.html)
+2. **Define native positions.** Keep the `GAUSSDB` product ID. Reuse the `SourceAdapter` contract, journal and destination receipts. Qualify the decoder and position format per GaussDB version, plugin and topology. Bind centralized capture to its source, database, slot and local LSN. For direct DN capture, persist stable shard identities and their individual positions. Release a cross-shard transaction after observing all its fragments and proving the required ordering under that build. Compare each DN's LSN within that DN.
+3. **Qualify CN decoding independently.** Distributed V2.0-10.x documents CN strong-consistency decoding as disabled by default. Validate the exact GTM profile and service grants, slot lifecycle, CSN order and coordinator recovery when the deployment offers that path. [Distributed decoding overview](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v10-gaussdb/gaussdb-12-0401.html) · [Decoding options](https://support.huaweicloud.com/distributed-devg-v10-gaussdb/gaussdb-12-0402.html)
+4. **Accept against native failure cases.** Reconcile a dataset with application sequence IDs and cross-shard invariants. Test writes during the snapshot boundary, idle shards, rollbacks, cross-shard commits, process loss around journal and acknowledgement, unknown commit outcomes, DN/CN outages, original-slot replay, missing slots, expired WAL, topology changes and DDL boundaries. Qualify scale changes against that version's slot behavior. Pause for audited recovery when shard identity or log continuity cannot be established.
+
+Before using a public-cloud trial, confirm its topology, access to the required endpoints, logical WAL settings and replication grants. The design is documented here. OG-04 tracks native commercial acceptance.
+
+OG-11 verifies centralized SQL LSN transaction framing against the documented record format. The simulated slot advances after durable journaling. After a lost acknowledgement, replay must reach the original commit LSN before continuing. Before enabling capture on a real instance, qualify exclusive slot ownership, source identity, the observed `confirmed_flush`, complete update and delete before images, and how the plugin emits NULLs, generated columns and DDL. Qualify distributed CSNs, cross-DN assembly and the snapshot cut independently. [Centralized logical replication functions](https://support.huaweicloud.com/intl/en-us/centralized-ref-v10-gaussdb/gaussdb-38-0076.html)

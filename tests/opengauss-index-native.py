@@ -173,6 +173,7 @@ def main():
     parser.add_argument('--huawei-developer', action='store_true',
                         help='Use the Huawei developer binary in a local image accepting /run/secrets/db-password and /data')
     parser.add_argument('--table-route', action='store_true', help='Verify a renamed table and default route on Huawei Developer B')
+    parser.add_argument('--external-journal', action='store_true', help='Store the journal in the native target database with its explicit product profile')
     parser.add_argument('--relay-image', default='python:3.13-slim')
     parser.add_argument('--output', type=Path, required=True)
     options = parser.parse_args()
@@ -181,7 +182,8 @@ def main():
     if os.sep in options.java:
         options.java = str(Path(options.java).resolve(strict=True))
     options.gauss_version = options.gauss_version or ('507.0.T1' if options.huawei_developer else '7.0.0-RC3')
-    prefix = 'rm3_sink_' if options.huawei_developer else 'rm_sink_'
+    prefix = 'rm_sink_'
+    target_product = 'GAUSSDB' if options.huawei_developer else 'OPENGAUSS'
     artifact, output = options.artifact.resolve(), options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, RM_INDEX_SOURCE_PASSWORD='Ri9!' + secrets.token_hex(20),
@@ -209,9 +211,19 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rivomesh-opengauss-index-') as directory:
         directory = Path(directory)
         profile = directory / 'compose.json'
-        source_port, target_port, *relay_ports = loopback_ports(4 if options.huawei_developer and not options.table_route else 2)
+        source_port, target_port, *extra_ports = loopback_ports(5 if options.huawei_developer and not options.table_route else 2)
+        postgres_port = extra_ports[0] if extra_ports else None
+        relay_ports = extra_ports[1:]
         jdbc_ports = relay_ports or [target_port]
         document = {'services': compose_services(options,source_port,target_port,directory)}
+        if postgres_port:
+            document['services']['postgres'] = {
+                'image': 'postgres:17', 'pull_policy': 'never',
+                'environment': {'POSTGRES_PASSWORD': '${RM_INDEX_SOURCE_PASSWORD}'},
+                'ports': [f'127.0.0.1:{postgres_port}:5432'],
+                'healthcheck': {'test': ['CMD', 'pg_isready', '-U', 'postgres', '-h', '127.0.0.1'],
+                                'interval': '2s', 'timeout': '5s', 'retries': 45},
+            }
         if options.huawei_developer:
             for name, port in zip(('relay-a', 'relay-b'), relay_ports):
                 document['services'][name] = {
@@ -290,6 +302,7 @@ def main():
                 INSERT INTO route_source.orders VALUES(1,'first@example.test');
                 INSERT INTO route_source.fallback VALUES(1,'initial');''')
             config = pipeline_configuration(source_port, jdbc_ports, 'route_source', 'route_default')
+            config['targets'][0]['product'] = target_product
             config['source']['expectedVersion'] = report['versions']['source']
             config['targets'][0]['tableRoutes'] = [{
                 'sourceDatabase': 'route_source', 'sourceTable': 'orders',
@@ -368,13 +381,25 @@ def main():
             report.pop('lastObservedRouteProbe', None)
             observed('Same target data and local journal preserve the generation, snapshots and native OIDs through restart')
 
+        def pipeline(database, schema):
+            task = pipeline_configuration(source_port, jdbc_ports, database, schema)
+            task['targets'][0]['product'] = target_product
+            if options.external_journal:
+                task['journal'] = dict(mode='EXTERNAL', product=target_product,
+                    url=task['targets'][0]['url'], username='sync_test',
+                    password='${RM_INDEX_TARGET_PASSWORD}', namespace='sync_log')
+            return task
+
         try:
-            for name in [options.mysql_image, options.gauss_image] + ([options.relay_image] if relay_ports else []):
+            images = [options.mysql_image, options.gauss_image]
+            if relay_ports: images.append(options.relay_image)
+            if postgres_port: images.append('postgres:17')
+            for name in images:
                 image, arch = execute('docker', 'image', 'inspect', '-f',
                                       '{{.Id}}|{{.Architecture}}', name).stdout.strip().split('|')
                 report['images'][name] = {'id': image, 'architecture': arch}
             compose_created = True
-            compose('up', '-d', '--wait', '--wait-timeout', '200', timeout=225)
+            compose('up', '-d', '--wait', '--wait-timeout', '320', timeout=345)
             assert compose('port','source','3306').stdout.strip() == f'127.0.0.1:{source_port}'
             assert compose('port','target','5432').stdout.strip() == f'127.0.0.1:{target_port}'
             native_container = compose('ps', '-q', 'target').stdout.strip()
@@ -430,10 +455,14 @@ def main():
             assert source_duplicate.returncode != 0 and 'ERROR 1062' in source_duplicate.stderr
             observed('Source MySQL continues enforcing UNIQUE(email) while accepting multiple SQL NULLs')
             config = directory / 'sales.yml'
-            config.write_text(json.dumps(pipeline_configuration(source_port,jdbc_ports,'sales','replica')))
+            sales_task = pipeline('sales','replica')
+            if options.huawei_developer:
+                sales_task['targets'][0]['product'] = 'GAUSSDB_DEVELOPER'
+                if options.external_journal:
+                    sales_task['journal']['product'] = 'GAUSSDB_DEVELOPER'
+            config.write_text(json.dumps(sales_task))
             blocked_config = directory / 'blocked.yml'
-            blocked_config.write_text(json.dumps(pipeline_configuration(
-                source_port,jdbc_ports,'prefix_scope','blocked_replica')))
+            blocked_config.write_text(json.dumps(pipeline('prefix_scope','blocked_replica')))
 
             def check(file):
                 result = execute(*program, 'check', str(file), env=environment, cwd=directory, checked=False)
@@ -501,6 +530,8 @@ def main():
             assert catalog_rows(gauss, prefix) == indexes
             observed('Original Gauss data keeps the native receipt, completed snapshot and physical index OIDs')
 
+            if options.huawei_developer:
+                config.write_text(json.dumps(pipeline('sales','replica')))
             worker = start_worker(config, 'worker-reopen.log')
             final_rows = ['1|10|second@example.test|1|2','2|10|third@example.test|9|8','3|10|<null>|3|4']
             required(lambda: native_rows() == final_rows, 'Receipt continuation after restart')
@@ -510,6 +541,11 @@ def main():
             assert snapshot() == original_snapshot and catalog_rows(gauss, prefix) == indexes
             evidence('native-resume', {'snapshot':original_snapshot,'first':first,'second':second,'rows':final_rows})
             observed('Worker reopens the original journal and advances exactly one native transaction without creating indexes')
+            if options.huawei_developer:
+                observed('Legacy Developer configuration resumes with the unified GAUSSDB identifier')
+            if options.external_journal:
+                assert gauss("SELECT COUNT(*) FROM sync_log.rm_job WHERE pipeline_id='gauss-index-sales'").stdout.strip() == '1'
+                observed('The explicit ' + target_product + ' journal retains the original task history across database restart')
 
             if relay_ports:
                 reopen_log = (output/'worker-reopen.log').read_text()
@@ -522,7 +558,11 @@ def main():
                 after_relay = receipt()
                 relay_b_after = compose('logs', 'relay-b').stdout.count('RELAY_CONNECTED')
                 assert worker.poll() is None and relay_b_after > relay_b_before
-                assert after_relay['sequence'] == second['sequence'] + 1 and after_relay['epoch'] == second['epoch']
+                assert after_relay['sequence'] == second['sequence'] + 1
+                if options.external_journal:
+                    assert after_relay['epoch'] >= second['epoch']
+                else:
+                    assert after_relay['epoch'] == second['epoch']
                 assert after_relay['digest'] != second['digest']
                 assert snapshot() == original_snapshot and catalog_rows(gauss, prefix) == indexes
                 evidence('endpoint-resume', {'model': 'TWO_RELAYS_ONE_STANDALONE_GAUSS',
@@ -553,8 +593,7 @@ def main():
                     (8,JSON_OBJECT('tag','survivor'));
             """)
             keyless_config = directory / 'keyless.yml'
-            keyless_config.write_text(json.dumps(pipeline_configuration(
-                source_port, jdbc_ports, 'keyless_source', 'keyless_copy')))
+            keyless_config.write_text(json.dumps(pipeline('keyless_source', 'keyless_copy')))
             worker = start_worker(keyless_config, 'worker-keyless.log')
 
             def keyless_rows():
@@ -592,6 +631,62 @@ def main():
                 report['gsiFixtureSha256'] = hashlib.sha256(fixture.read_bytes()).hexdigest()
                 observed('The sink writes modeled business GSI as a native ordinary index and refuses both identity cases')
                 observed('The structure reader shows the modeled email index as nonunique and preserves composite key order')
+                snapshot_task = pipeline_configuration(source_port, [target_port], 'replica', 'gauss_snapshot_mysql')
+                snapshot_task.update(pipelineId='gauss-snapshot-source', sourceTables={'replica': ['customers']})
+                snapshot_task['source'] = dict(type='GAUSSDB', clusterId='gauss-capture', database='sync_test',
+                    username='sync_test', password='${RM_INDEX_TARGET_PASSWORD}', expectedVersion='507.0.T1',
+                    postgresql=dict(url=f'jdbc:postgresql://127.0.0.1:{target_port}/sync_test?sslmode=disable'))
+                snapshot_task['targets'] = [dict(id='mysql', product='MYSQL', syncMode='SNAPSHOT_ONLY',
+                    url=f'jdbc:mysql://127.0.0.1:{source_port}/?sslMode=DISABLED&allowPublicKeyRetrieval=true',
+                    username='root', password='${RM_INDEX_SOURCE_PASSWORD}', metadataSchema='gauss_snapshot_meta',
+                    mappings={'replica': 'gauss_snapshot_mysql'})]
+                snapshot_task['journal'] = dict(mode='LOCAL', path='gauss-source-journal')
+                snapshot_config = directory / 'gauss-source.yml'
+                snapshot_config.write_text(json.dumps(snapshot_task))
+                execute(*program,'check',str(snapshot_config),env=environment,cwd=directory,timeout=50)
+                execute(*program,'run',str(snapshot_config),env=environment,cwd=directory,timeout=100)
+                assert mysql("SELECT concat_ws('|',tenant_id,customer_id,COALESCE(email,'<null>'),tier,region) "
+                             "FROM gauss_snapshot_mysql.customers ORDER BY tenant_id,customer_id;").stdout.strip().splitlines() == final_rows
+                execute(*program,'run',str(snapshot_config),env=environment,cwd=directory,timeout=50)
+                assert mysql("SELECT count(*) FROM gauss_snapshot_mysql.customers").stdout.strip() == str(len(final_rows))
+                observed('GaussDB source snapshots native BIGINT, nullable text and composite keys into MySQL and reopens without duplicates')
+                snapshot_task['targets'][0]['syncMode'] = 'SNAPSHOT_AND_INCREMENTAL'
+                snapshot_config.write_text(json.dumps(snapshot_task))
+                rejected = execute(*program, 'check', str(snapshot_config), env=environment, cwd=directory, checked=False)
+                assert rejected.returncode != 0 and 'GAUSSDB_SOURCE_SNAPSHOT_ONLY' in rejected.stderr
+                observed('GaussDB Developer source rejects incremental capture before starting')
+                gauss("""
+                    CREATE TABLE replica.character_types (
+                        id INT PRIMARY KEY, by_bytes VARCHAR(8), by_alias VARCHAR2(12),
+                        by_characters NVARCHAR2(8), large_text CLOB
+                    );
+                    INSERT INTO replica.character_types VALUES
+                        (1,'高高','高高高高','高高高高高高高高',repeat('文',2000)::clob);
+                    GRANT SELECT ON replica.character_types TO sync_test;
+                """)
+                too_long = gauss("INSERT INTO replica.character_types(id,by_bytes) VALUES (2,'高高高');", checked=False)
+                assert too_long.returncode != 0 and 'value too long' in too_long.stderr
+                snapshot_task.update(pipelineId='gauss-character-types', sourceTables={'replica': ['character_types']},
+                                     journal=dict(mode='LOCAL', path='gauss-character-journal'))
+                snapshot_task['targets'] = [dict(id='pg', product='POSTGRESQL', syncMode='SNAPSHOT_ONLY',
+                    url=f'jdbc:postgresql://127.0.0.1:{postgres_port}/postgres',
+                    username='postgres', password='${RM_INDEX_SOURCE_PASSWORD}', metadataSchema='gauss_type_meta',
+                    mappings={'replica': 'gauss_type_copy'})]
+                snapshot_config.write_text(json.dumps(snapshot_task))
+                execute(*program, 'run', str(snapshot_config), env=environment, cwd=directory, timeout=100)
+                types = compose('exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-qAt', '-c', """
+                    SELECT column_name, data_type, character_maximum_length
+                    FROM information_schema.columns WHERE table_schema='gauss_type_copy' AND table_name='character_types' AND column_name<>'id'
+                    ORDER BY ordinal_position;
+                    SELECT length(by_bytes),octet_length(by_bytes),length(by_alias),octet_length(by_alias),
+                           length(by_characters),octet_length(by_characters),length(large_text)
+                    FROM gauss_type_copy.character_types;
+                """).stdout.strip().splitlines()
+                assert types == ['by_bytes|character varying|8','by_alias|character varying|12',
+                                 'by_characters|character varying|8','large_text|text|','2|6|4|12|8|24|2000'], types
+                observed('GaussDB VARCHAR, VARCHAR2, NVARCHAR2 and CLOB keep their declared PostgreSQL shapes and multilingual data')
+
+
             report['status'] = 'PASS'
         except Exception as failure:
             detail = str(failure)

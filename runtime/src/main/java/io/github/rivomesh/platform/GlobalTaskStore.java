@@ -604,6 +604,9 @@ final class GlobalTaskStore {
     }
     Map<String,Object> page(String after,int limit,AccessControl.Principal supplied)throws Exception{return page(after,limit,null,null,supplied,null);}
     Map<String,Object> page(String after,int limit,String owner,String task,AccessControl.Principal supplied,RowView view)throws Exception{
+        return page(after,limit,owner,task,supplied,view,null);
+    }
+    Map<String,Object> page(String after,int limit,String owner,String task,AccessControl.Principal supplied,RowView view,TaskListFilter listFilter)throws Exception{
         if(after==null||!after.isEmpty()&&!after.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||limit<1||limit>50)throw new IllegalArgumentException("TASK_CURSOR_INVALID");
         try(Connection c=db.connect()){
             c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);AccessControl.Principal actor=access.authorize(c,supplied,false);root(c,false);
@@ -611,13 +614,25 @@ final class GlobalTaskStore {
             grants(filter,parameters,"task_id",actor.taskIds);grants(filter,parameters,"owner_id",actor.nodeIds);
             if(owner!=null){filter.append(" AND owner_id=?");parameters.add(owner);}
             if(task!=null){filter.append(" AND task_id=?");parameters.add(task);}
-            long total;try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("task_authority")+" WHERE "+filter,parameters.toArray());ResultSet r=p.executeQuery()){r.next();total=r.getLong(1);}
-            List<Object> selection=new ArrayList<>(parameters);selection.add(after);selection.add(limit+1);List<Map<String,Object>> rows=new ArrayList<>();
-            try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("task_authority")+" WHERE "+filter+" AND task_id>? ORDER BY task_id LIMIT ?",selection.toArray());ResultSet r=p.executeQuery()){
+            boolean filtered = listFilter != null && listFilter.filtered();
+            long total = 0;
+            if (!filtered)
+                try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("task_authority")+" WHERE "+filter,parameters.toArray());ResultSet r=p.executeQuery()){r.next();total=r.getLong(1);}
+            List<Object> selection=new ArrayList<>(parameters);
+            if (!filtered) { selection.add(after); selection.add(limit + 1); }
+            List<Map<String,Object>> rows=new ArrayList<>();
+            String order = filtered ? " ORDER BY task_id" : " AND task_id>? ORDER BY task_id LIMIT ?";
+            try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("task_authority")+" WHERE "+filter+order,selection.toArray());ResultSet r=p.executeQuery()){
                 while(r.next()){
                     Record record=row(r);
                     if(!cipher.matches(recordPurpose(record),r.getString("record_hash")))throw new TaskService.Conflict("GLOBAL_TASK_RECORD_INVALID");
-                    Map<String,Object> row=view==null?new LinkedHashMap<>():view.read(c,record,actor);row.put("id",record.id);row.put("ownerNodeId",record.owner);row.put("revision",record.revision);row.put("configurationVersion",record.configurationVersion);row.put("activeConfigurationVersion",record.activeConfigurationVersion);rows.add(row);
+                    Map<String,Object> row=view==null?new LinkedHashMap<>():view.read(c,record,actor);row.put("id",record.id);row.put("ownerNodeId",record.owner);row.put("revision",record.revision);row.put("configurationVersion",record.configurationVersion);row.put("activeConfigurationVersion",record.activeConfigurationVersion);
+                    if (filtered) {
+                        if (!listFilter.matches(row)) continue;
+                        total++;
+                        if (record.id.compareTo(after) <= 0 || rows.size() > limit) continue;
+                    }
+                    rows.add(row);
                 }
             }
             boolean more=rows.size()>limit;if(more)rows.remove(rows.size()-1);Map<String,Object> result=new LinkedHashMap<>();result.put("tasks",rows);result.put("total",total);result.put("next",more?rows.get(rows.size()-1).get("id"):null);result.put("authority","SHARED");result.put("observedAt",java.time.Instant.ofEpochMilli(db.now(c)).toString());c.commit();return result;

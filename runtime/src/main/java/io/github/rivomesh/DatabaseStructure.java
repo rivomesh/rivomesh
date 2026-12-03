@@ -1,8 +1,10 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 import io.github.rivomesh.cdc.AnalyticalStructure;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.Gbase8sProfile;
+import io.github.rivomesh.cdc.RedisKeyValueSource;
 import io.github.rivomesh.cdc.SqlServerSinkProfile;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.sql.Connection;
@@ -42,9 +44,10 @@ public final class DatabaseStructure {
 
     private record Endpoint(TargetProduct product, List<String> namespaces, PipelineConfig.Target target,
                             List<String> selectedTables) {
-        boolean available() {
-            return !product.messaging();
-        }
+        boolean mongo() { return product == TargetProduct.MONGODB; }
+        boolean redisSource() { return product == TargetProduct.REDIS && target == null; }
+        boolean hbaseSource() { return product == TargetProduct.HBASE && target == null; }
+        boolean available() { return mongo() || redisSource() || hbaseSource() || (product == TargetProduct.OPENSEARCH || product == TargetProduct.QDRANT || product == TargetProduct.APACHE_AGE || product == TargetProduct.PARQUET) && target == null || product.jdbcSink() || product.materialized(); }
 
         Map<String,Object> summary() {
             Map<String,Object> values = new LinkedHashMap<>();
@@ -80,14 +83,52 @@ public final class DatabaseStructure {
                 throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
         }
 
+        if (endpoint.mongo()) return mongoStructure(config, selection, endpoint.target(), result);
+        if (endpoint.redisSource()) {
+            try (var sourceAdapter = new RedisKeyValueSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "REDIS STRING SNAPSHOT",
+                        sourceAdapter.position().getPayload().get("database"));
+            }
+        }
+        if (endpoint.product() == TargetProduct.PARQUET && endpoint.target() == null) {
+            try (var sourceAdapter = new ParquetSnapshotSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "PARQUET FILE", selection.namespace());
+            }
+        }
+        if (endpoint.product() == TargetProduct.APACHE_AGE && endpoint.target() == null) {
+            try (var sourceAdapter = new ApacheAgeSnapshotSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "AGE GRAPH", selection.namespace());
+            }
+        }
+        if (endpoint.product() == TargetProduct.QDRANT && endpoint.target() == null) {
+            try (var sourceAdapter = new QdrantSnapshotSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "QDRANT COLLECTION", selection.namespace());
+            }
+        }
+        if (endpoint.product() == TargetProduct.OPENSEARCH && endpoint.target() == null) {
+            try (var sourceAdapter = new OpenSearchSnapshotSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "OPENSEARCH INDEX", selection.namespace());
+            }
+        }
+        if (endpoint.hbaseSource()) {
+            try (var sourceAdapter = new HBaseSnapshotSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "HBASE CELL SNAPSHOT", selection.namespace());
+            }
+        }
         if (endpoint.product().materialized()) {
             result.put("catalog", selection.namespace());
             result.put("namespace", selection.namespace());
+            var analytical = analyticalEndpoint(config, endpoint);
             if (selection.table() == null) {
-                var tables = AnalyticalStructure.tables(endpoint.target(), selection.namespace(), selection.after(), PAGE_SIZE + 1);
+                List<String> tables;
+                if (endpoint.selectedTables().isEmpty())
+                    tables = AnalyticalStructure.tables(analytical, selection.namespace(), selection.after(), PAGE_SIZE + 1);
+                else tables = config.sourceTables.getOrDefault(selection.namespace(), List.of()).stream()
+                        .filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
+                        .sorted().limit(PAGE_SIZE + 1).toList();
                 putPage(result, tables);
             } else {
-                result.put("table", AnalyticalStructure.describe(endpoint.target(), selection.namespace(), selection.table()));
+                result.put("table", AnalyticalStructure.describe(analytical, selection.namespace(), selection.table()));
             }
             result.put("observedAt", Instant.now().toString());
             return result;
@@ -95,8 +136,10 @@ public final class DatabaseStructure {
         try (Connection connection = connect(config, endpoint)) {
             TargetProduct product = endpoint.product();
             limitNetworkWait(connection, product);
-            var scope = Names.at(connection, product, selection.namespace());
-            result.put("catalog", product == TargetProduct.GBASE_8S ? selection.namespace() : scope.catalog());
+            String scopeName = product == TargetProduct.GBASE_8S && endpoint.target() == null
+                    ? config.source.database : selection.namespace();
+            var scope = Names.at(connection, product, scopeName);
+            result.put("catalog", product == TargetProduct.GBASE_8S ? scopeName : scope.catalog());
             result.put("schema", product == TargetProduct.GBASE_8S ? null : scope.schema());
             result.put("namespace", selection.namespace());
             if (selection.table() == null) {
@@ -127,7 +170,79 @@ public final class DatabaseStructure {
         if (page.size() > PAGE_SIZE) result.put("next", page.get(PAGE_SIZE - 1));
     }
 
+    private static Map<String,Object> projectedStructure(Selection selection, Map<String,Object> result,
+                                                          List<io.github.rivomesh.cdc.TableSchema> schemas,
+                                                          String type, String catalog) {
+        result.put("catalog", catalog);
+        result.put("namespace", selection.namespace());
+        var tables = schemas.stream().filter(table -> table.database.equals(selection.namespace())).toList();
+        if (selection.table() == null) {
+            putPage(result, tables.stream().map(table -> table.name)
+                    .filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
+                    .sorted().limit(PAGE_SIZE + 1L).toList());
+        } else {
+            var table = tables.stream().filter(item -> item.name.equals(selection.table())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("STRUCTURE_TABLE_NOT_CONFIGURED"));
+            var columns = new ArrayList<Map<String,Object>>();
+            for (var column : table.columns)
+                columns.add(Map.of("name", column.name, "type", column.type.name(),
+                        "nullable", column.nullable ? "YES" : "NO", "position", columns.size() + 1));
+            result.put("table", Map.of("name", table.name, "type", type,
+                    "columns", columns, "primaryKeys", List.of(Map.of("name", "PRIMARY", "column", table.primaryKey.getFirst(), "position", 1)),
+                    "foreignKeys", List.of(), "constraints", List.of(), "indexes", List.of()));
+        }
+        result.put("observedAt", Instant.now().toString());
+        return result;
+    }
+
+    private static Map<String,Object> mongoStructure(PipelineConfig config, Selection selection, PipelineConfig.Target endpoint, Map<String,Object> result) {
+        var selected = config.sourceTables.getOrDefault(selection.namespace(), List.of());
+        result.put("catalog", selection.namespace());
+        result.put("namespace", selection.namespace());
+        if (endpoint != null && endpoint.metadataSchema.equals(selection.table()))
+            throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
+        try (var client = io.github.rivomesh.cdc.MongoConnections.open(endpoint == null ? config.source.jdbc.url : endpoint.url,
+                endpoint == null ? config.source.username : endpoint.username,
+                endpoint == null ? config.source.password : endpoint.password, 10_000)) {
+            var database = client.getDatabase(selection.namespace());
+            if (selection.table() == null) {
+                var names = new TreeSet<String>();
+                var filter = endpoint == null ? com.mongodb.client.model.Filters.in("name", selected)
+                        : com.mongodb.client.model.Filters.ne("name", endpoint.metadataSchema);
+                try (var cursor = database.listCollections(org.bson.BsonDocument.class).filter(filter)
+                        .maxTime(5, java.util.concurrent.TimeUnit.SECONDS).iterator()) {
+                    while (cursor.hasNext()) {
+                        var entry = cursor.next();
+                        String name = entry.getString("name").getValue();
+                        if ("collection".equals(entry.getString("type").getValue())
+                                && io.github.rivomesh.cdc.MongoConnections.applicationCollection(name)
+                                && (selection.after() == null || name.compareTo(selection.after()) > 0)) names.add(name);
+                        if (names.size() > PAGE_SIZE + 1) names.pollLast();
+                    }
+                }
+                putPage(result, List.copyOf(names));
+            } else {
+                var item = database.listCollections(org.bson.BsonDocument.class)
+                        .filter(com.mongodb.client.model.Filters.eq("name", selection.table()))
+                        .maxTime(5, java.util.concurrent.TimeUnit.SECONDS).first();
+                if (item == null || !"collection".equals(item.getString("type").getValue()))
+                    throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
+                result.put("table", Map.of("name", selection.table(), "type", "COLLECTION",
+                        "columns", endpoint == null ? List.of(Map.of("name", "_id", "type", "BSON", "nullable", "NO"))
+                                : List.of(Map.of("name", "_id", "type", "BSON String", "nullable", "NO"),
+                                        Map.of("name", "row", "type", "BSON Document", "nullable", "NO")),
+                        "primaryKeys", List.of(), "foreignKeys", List.of(), "constraints", List.of(), "indexes", List.of(),
+                        "unavailable", List.of("columns", "primaryKeys", "foreignKeys", "constraints", "indexes")));
+            }
+        }
+        result.put("observedAt", Instant.now().toString());
+        return result;
+    }
+
     private static Endpoint source(PipelineConfig config) {
+        if (MongoSnapshotSource.TYPE.equals(config.effectiveSourceType()))
+            return new Endpoint(TargetProduct.MONGODB, config.databases, null, config.sourceTables.entrySet().stream()
+                    .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList());
         TargetProduct product = TargetProduct.valueOf(config.effectiveSourceType());
         List<String> selected = switch (product) {
             case ORACLE -> config.source.oracle.tables;
@@ -136,11 +251,25 @@ public final class DatabaseStructure {
         };
         List<String> namespaces = selected.isEmpty() ? config.databases.stream().sorted().toList()
                 : selected.stream().map(name -> name.substring(0, name.indexOf('.'))).distinct().sorted().toList();
+        if (!config.sourceTables.isEmpty())
+            selected = config.sourceTables.entrySet().stream()
+                    .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
         return new Endpoint(product, namespaces, null, selected);
     }
 
     private static Endpoint target(PipelineConfig.Target target) {
         return new Endpoint(target.product, target.routing().namespaces().stream().sorted().toList(), target, List.of());
+    }
+
+    private static PipelineConfig.Target analyticalEndpoint(PipelineConfig config, Endpoint endpoint) {
+        if (endpoint.target() != null) return endpoint.target();
+        var source = new PipelineConfig.Target();
+        source.product = endpoint.product();
+        source.url = config.source.jdbc.url;
+        source.username = config.source.username;
+        source.password = config.source.password == null ? "" : config.source.password;
+        if (source.product == TargetProduct.HIVE) source.hive = new PipelineConfig.Hive();
+        return source;
     }
 
     private static Connection connect(PipelineConfig config, Endpoint endpoint) throws Exception {
@@ -149,6 +278,7 @@ public final class DatabaseStructure {
             var connection = JdbcConnections.open(PipelineConfig.driver(target.product), target.url, target.username, target.password);
             try {
                 if (target.product.explicitGaussProduct()) GaussTargetProfile.check(connection, target.product);
+                if (target.product.mppPostgres()) AnalyticalJdbcProfile.verify(connection, target.product);
                 return connection;
             } catch (SQLException | RuntimeException error) {
                 try { connection.close(); } catch (SQLException close) { error.addSuppressed(close); }
@@ -158,6 +288,9 @@ public final class DatabaseStructure {
         var source = config.source;
         return switch (endpoint.product()) {
             case MYSQL -> new SourceSelector(config.source).select(null, "").connect();
+            case POLARDB, MARIADB, PERCONA_SERVER, TIDB, OCEANBASE -> CatalogSnapshotSource.open(config);
+            case GBASE_8C, GBASE_8S, GREENPLUM, CLOUDBERRY, SAP_HANA -> JdbcConnections.open(PipelineConfig.driver(endpoint.product()),
+                    source.jdbc.url, source.username, source.password);
             case POSTGRESQL -> JdbcConnections.open("org.postgresql.Driver", source.postgresql.url, source.username, source.password);
             case ORACLE -> source.oracle.pdb.connect();
             case SQLSERVER -> JdbcConnections.open(SqlServerSinkProfile.DRIVER, source.sqlserver.url, source.username, source.password);
@@ -181,7 +314,7 @@ public final class DatabaseStructure {
             }
             // These drivers can omit the catalog on rows confined to the connected database.
             return new Names(connection.getCatalog(), namespace,
-                    product.gaussFamily() || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C);
+                    product.gaussFamily() || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C || product == TargetProduct.SAP_HANA);
         }
 
         boolean matches(ResultSet row, String catalogField, String schemaField) throws SQLException {
@@ -205,6 +338,7 @@ public final class DatabaseStructure {
     private static boolean internal(Endpoint endpoint, String table) {
         if (endpoint.target() == null) return false;
         if (TargetOwnership.reserved(table)) return true;
+        if (endpoint.product() == TargetProduct.STARROCKS && table.startsWith("_rm_")) return true;
         return endpoint.product() == TargetProduct.GBASE_8S && Gbase8sProfile.reservedReceiptName(table);
     }
 
@@ -363,7 +497,7 @@ public final class DatabaseStructure {
     private static List<Map<String,Object>> constraints(Connection connection, Names scope, TargetProduct product, String table,
                                                          List<String> unavailable) throws SQLException {
         String sql = switch (product) {
-            case MYSQL, OCEANBASE, POSTGRESQL, SQLSERVER, GAUSS, OPENGAUSS, GAUSSDB, KINGBASE, GBASE_8C -> """
+            case MYSQL, POLARDB, MARIADB, PERCONA_SERVER, TIDB, OCEANBASE, POSTGRESQL, SQLSERVER, GAUSS, OPENGAUSS, GAUSSDB, KINGBASE, GBASE_8C, GREENPLUM, CLOUDBERRY -> """
                     SELECT constraint_name,constraint_type FROM information_schema.table_constraints
                     WHERE table_schema=? AND table_name=? AND constraint_type IN ('CHECK','UNIQUE')
                     ORDER BY constraint_name

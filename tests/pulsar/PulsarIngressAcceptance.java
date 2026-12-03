@@ -51,6 +51,7 @@ public final class PulsarIngressAcceptance {
             await(() -> admin.clusters().getClusters().contains("standalone"), "Pulsar broker");
             admin.namespaces().setNamespaceReplicationClusters("public/default", Set.of("standalone"));
             admin.topics().createNonPartitionedTopic(TOPIC, Map.of(PulsarIngressTransport.TOPIC_INSTANCE, INSTANCE));
+            admin.topics().createNonPartitionedTopic("persistent://public/default/vendor-acceptance");
             var policies = admin.topicPolicies();
             policies.setRetention(TOPIC, new RetentionPolicies(-1, -1));
             policies.setMessageTTL(TOPIC, 0);

@@ -24,7 +24,7 @@ MySQL 是数据权威源。同步期间目标仅由同步服务写入，业务�
 
 ## 启动前审阅索引计划
 
-新建 openGauss 目标使用 `product: OPENGAUSS`。旧 `GAUSS` 配置先核对实际引擎及原任务回执，再沿原位点恢复。在已验收的单机兼容档案中，新任务使用 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。使用旧回执的任务须保留原业务 Schema、管理 Schema 和日志。计划重建时，给新任务分配独立命名空间并校验原切点。商用分布式 GaussDB 的目标写入与日志迁移需实际拓扑验收。
+新建 openGauss 目标使用 `product: OPENGAUSS`。华为 GaussDB 统一使用 `product: GAUSSDB`。JDBC 核对实际拓扑，验证过的 507.0.T1 构建 abb74b87 B 兼容单机可写，商用分布式协调节点提供目录检查。旧 `GAUSS` 配置先核对实际引擎及原任务回执，再沿原位点恢复。在已验收的单机兼容档案中，新任务使用 `rm_sink_job`、`rm_sink_table` 和 `_rivomesh_owner`。使用旧回执的任务须保留原业务 Schema、管理 Schema 和日志。计划重建时，给新任务分配独立命名空间并校验原切点。商用分布式 GaussDB 的目标写入与日志迁移需实际拓扑验收。
 
 在控制台执行**检查连接与对象**，然后展开该次操作的**检查结果与操作详情**。CLI 的 `check` 命令返回同一份 `gaussIndexReview`。预检读取映射到 Gauss 目标的 MySQL 和 PostgreSQL 源索引元数据。Oracle 源的次级索引检查返回 `SOURCE_INDEX_METADATA_UNAVAILABLE`。
 
@@ -246,3 +246,14 @@ python3 tests/gauss/distributed-baseline-model.py \
 Doris目标的业务UNIQUE/GSI转换为非唯一倒排索引，内部UNIQUE KEY只保护源行身份；不等于GaussDB普通B树，也不保留业务唯一性、排序规则或全局路由。类型、布局和接管限制见[Doris手册](doris.md)。
 
 任务向导的映射预览会显示实际路由后的索引去向。PostgreSQL 源可勾选 **采集 PostgreSQL 二级索引供目标审核**。分布式 GaussDB 仍按源目录给出转换计划，并在目标环境单独核对分布键、全局索引及回执。
+
+## GaussDB 字符类型映射到 PostgreSQL
+
+| GaussDB 声明 | PostgreSQL 声明 | GaussDB 默认长度口径 | PostgreSQL 长度口径 |
+|---|---|---|---|
+| `VARCHAR(n)` | `VARCHAR(n)` | 字节 | 字符 |
+| `VARCHAR2(n)` | `VARCHAR(n)` | 字节，`VARCHAR` 的别名 | 字符 |
+| `NVARCHAR2(n)` | `VARCHAR(n)` | 字符 | 字符 |
+| `CLOB` | `TEXT` | 大文本 | 无声明长度 |
+
+界面中的 PostgreSQL 格式与全量迁移建表保留声明中的 `n`。对于源端按字节计数的列，界面提示长度语义差异。以 UTF-8 为例，源端 `VARCHAR(8)` 可保存两个三字节汉字，而目标端 `VARCHAR(8)` 可接受八个汉字。GaussDB 在支持的兼容模式下可以显式指定长度单位。产品按目录返回的声明处理。 [华为字符类型](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0008.html) · [华为类型映射](https://support.huaweicloud.com/productdesc-drs/drs_01_0365.html) · [PostgreSQL 字符类型](https://www.postgresql.org/docs/17/datatype-character.html)

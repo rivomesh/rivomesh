@@ -81,7 +81,8 @@ public final class MessageSink implements SinkAdapter {
             if (transportProgress == null && incrementalOnly
                     && (opened instanceof ArtemisMessagePublisher || opened instanceof MessagePublishers.JetStream
                         || opened instanceof ClassicMessagePublisher || opened instanceof PulsarMessagePublisher
-                        || opened instanceof RocketMessagePublisher || kafkaAppend)
+                        || opened instanceof RocketMessagePublisher || opened instanceof RabbitStreamMessagePublisher
+                        || opened instanceof RabbitSuperStreamMessagePublisher || kafkaAppend)
                     && store instanceof JdbcPublicationStore jdbc) {
                 offlineStart = jdbc.introducedOfflineStart(activeEpoch);
             }

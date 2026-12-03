@@ -1,0 +1,28 @@
+formatVersion: 1
+pipelineId: gaussdb-snapshot
+nodeId: worker-1
+source:
+  type: GAUSSDB
+  clusterId: gaussdb-primary
+  database: sales_db
+  username: snapshot_reader
+  password: ${GAUSSDB_SOURCE_PASSWORD}
+  expectedVersion: 507.0.T1
+  postgresql:
+    url: "jdbc:postgresql://gaussdb.example:5432/sales_db?sslmode=verify-full"
+databases: [sales]
+sourceTables:
+  sales: [orders]
+journal:
+  mode: LOCAL
+  path: data/gaussdb-snapshot
+targets:
+  - id: reporting
+    product: POSTGRESQL
+    url: "jdbc:postgresql://postgres.example:5432/reporting?sslmode=verify-full"
+    username: sync_writer
+    password: ${POSTGRESQL_TARGET_PASSWORD}
+    syncMode: SNAPSHOT_ONLY
+    metadataSchema: sync_meta
+    mappings:
+      sales: sales_copy

@@ -7,6 +7,7 @@ import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.PostgresTruncateProof;
 import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.SourceColumnFailure;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
 import org.postgresql.PGConnection;
@@ -202,12 +203,13 @@ public final class PostgresqlCdcSource implements SourceAdapter {
         boolean gaussDriver = GAUSS_DRIVER.equals(driver);
         if (!DRIVER.equals(driver) && !gaussDriver) return;
         try (Connection c = jdbc.open(driver, url, username, password); Statement st = c.createStatement()) {
-            if (gaussDriver) {
-                try (ResultSet identity = st.executeQuery("SELECT pg_catalog.version()")) {
-                    if (!identity.next()) throw invalid("GAUSS_SERVER_IDENTITY_UNAVAILABLE");
-                    String version = identity.getString(1).toLowerCase(java.util.Locale.ROOT);
-                    if (version.contains("opengauss") || version.contains("gaussdb")) return;
-                }
+            try (ResultSet identity = st.executeQuery("SELECT pg_catalog.version()")) {
+                if (!identity.next()) throw invalid("POSTGRESQL_SERVER_IDENTITY_UNAVAILABLE");
+                String version = identity.getString(1).toLowerCase(java.util.Locale.ROOT);
+                if (gaussDriver && (version.contains("opengauss") || version.contains("gaussdb"))) return;
+                // Greenplum 6 is a different engine and has no pg_control_system() catalog function.
+                // The current PostgreSQL source requires a release with that function and logical WAL.
+                if (version.matches("(?s).*\\bgreenplum database 6[.]25[.]3(?:[ )]|$).*")) return;
             }
             try (ResultSet r = st.executeQuery("SELECT current_database(),system_identifier::text FROM pg_catalog.pg_control_system()")) {
                 if (r.next() && config.database.equals(r.getString(1)) && systemId.equals(r.getString(2)))
@@ -387,26 +389,31 @@ public final class PostgresqlCdcSource implements SourceAdapter {
         table.name=name;
         table.sourceEngine="POSTGRESQL";
         try(PreparedStatement p=c.prepareStatement("SELECT a.attname,a.atttypid::text,a.atttypmod,a.attnotnull,"
-                +"a.attgenerated,pg_get_expr(d.adbin,d.adrelid) FROM pg_attribute a "
+                +"a.attgenerated,pg_get_expr(d.adbin,d.adrelid),pg_catalog.format_type(a.atttypid,a.atttypmod) FROM pg_attribute a "
                 +"LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum "
                 +"WHERE a.attrelid=?::oid AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum")){
             p.setString(1,oid);
             try(ResultSet r=p.executeQuery()){
                 while(r.next()){
                     TableSchema.Column column=new TableSchema.Column();
-                    String generated=r.getString(5);
-                    if(!generated.isEmpty()){
-                        if(majorVersion<18||!"s".equals(generated)||r.getString(6)==null)
-                            throw invalid("POSTGRESQL_GENERATED_COLUMN_REQUIRES_PLAN");
-                        column.generationKind="STORED";
-                        column.generationExpression=r.getString(6);
-                    }
                     column.name=r.getString(1);
                     column.nullable=!r.getBoolean(4);
                     String type=r.getString(2);
                     int modifier=r.getInt(3);
                     column.sourceType=type;
-                    configureType(column,Integer.parseUnsignedInt(type),modifier);
+                    var detail=new SourceColumnFailure.Detail(schema,name,column.name,r.getString(7),type,modifier,null);
+                    String generated=r.getString(5);
+                    if(!generated.isEmpty()){
+                        if(majorVersion<18||!"s".equals(generated)||r.getString(6)==null)
+                            throw new SourceColumnFailure("POSTGRESQL_GENERATED_COLUMN_REQUIRES_PLAN",detail,null);
+                        column.generationKind="STORED";
+                        column.generationExpression=r.getString(6);
+                    }
+                    try {
+                        configureType(column,Integer.parseUnsignedInt(type),modifier);
+                    } catch (IllegalStateException unsupported) {
+                        throw new SourceColumnFailure(unsupported.getMessage(),detail,unsupported);
+                    }
                     table.columns.add(column);
                     table.properties.put("pg.oid."+column.name,type);
                     table.properties.put("pg.modifier."+column.name,Integer.toString(modifier));
@@ -425,7 +432,7 @@ public final class PostgresqlCdcSource implements SourceAdapter {
         return table;
     }
 
-    private static void configureType(TableSchema.Column column,int oid,int modifier){
+    static void configureType(TableSchema.Column column,int oid,int modifier){
         switch(oid){
             case 16:column.type=TableSchema.Type.BOOLEAN;break;
             case 17:column.type=TableSchema.Type.BYTES;break;
@@ -510,12 +517,23 @@ public final class PostgresqlCdcSource implements SourceAdapter {
         sql.execute("SET LOCAL extra_float_digits TO 3");
     }
 
+    static String validateSqlAsciiUtf8(String textExpression) {
+        // Force the server to validate the bytes before the JDBC driver decodes the text.
+        return "pg_catalog.convert_from(pg_catalog.convert_to(" + textExpression + ",'SQL_ASCII'),'UTF8')";
+    }
+
     static Snapshot snapshotRows(Connection read,TableSchema table,SourcePosition baseline,
                                  boolean ownsConnection)throws Exception{
+        return snapshotRows(read, table, baseline, ownsConnection, false);
+    }
+
+    static Snapshot snapshotRows(Connection read,TableSchema table,SourcePosition baseline,
+                                 boolean ownsConnection,boolean sqlAscii)throws Exception{
         StringBuilder query=new StringBuilder("SELECT ");
         for(TableSchema.Column column:table.columns){
             if(query.length()>7)query.append(',');
-            query.append(PostgresqlTargetProtocol.quote(column.name)).append("::text");
+            String expression = PostgresqlTargetProtocol.quote(column.name) + "::text";
+            query.append(sqlAscii ? validateSqlAsciiUtf8(expression) : expression);
         }
         query.append(" FROM ").append(PostgresqlTargetProtocol.quote(table.database)).append('.').append(PostgresqlTargetProtocol.quote(table.name));
         PreparedStatement select=read.prepareStatement(query.toString());

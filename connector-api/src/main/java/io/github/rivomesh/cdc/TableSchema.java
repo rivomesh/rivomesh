@@ -3,6 +3,7 @@ package io.github.rivomesh.cdc;
 import java.util.*;
 
 public final class TableSchema {
+    public static final String GAUSSDB_DEFAULT_REPLICA_IDENTITY = "gaussdb.defaultPrimaryKeyIdentity";
     public enum Type { BOOLEAN,INT64,UINT64,DECIMAL,FLOAT32,FLOAT64,STRING,BYTES,DATE,TIME,DATETIME,TIMESTAMP,JSON,GEOMETRY }
     public static final class Column {
         public String name,sourceType,charset,collation,generationKind,generationExpression,defaultExpression;

@@ -16,6 +16,7 @@
     connectionMetricsNoChange: '至少需要两次观测才能计算计数增量。',
     connectionMetricsNoValues: '所选时间内没有可绘制的指标值。',
     connectionMetricsGaps: '图表中的空白表示该小时没有可绘制的观测值。',
+    connectionMetricsFlat: '有效观测值始终为',
     connectionMetricsTable: '每小时明细', connectionMetricsHour: '小时（UTC）',
     connectionMetricsAverage: '平均值', connectionMetricsMinimum: '最小值', connectionMetricsMaximum: '最大值',
     connectionMetricsLastValue: '末次观测值', connectionMetricsSamples: '样本数',
@@ -31,6 +32,7 @@
     connectionMetricsNoChange: 'Counter change requires at least two observations.',
     connectionMetricsNoValues: 'No values are available to plot in this time range.',
     connectionMetricsGaps: 'Gaps mark hours without a value to plot.',
+    connectionMetricsFlat: 'All plotted values are',
     connectionMetricsTable: 'Hourly values', connectionMetricsHour: 'Hour (UTC)',
     connectionMetricsAverage: 'Average', connectionMetricsMinimum: 'Minimum', connectionMetricsMaximum: 'Maximum',
     connectionMetricsLastValue: 'Last observation', connectionMetricsSamples: 'Samples',
@@ -199,6 +201,7 @@
     const minimumScaled = minimum / verticalRange;
     const step = maximum / verticalRange - minimumScaled;
     const figure = element('figure', null, 'connection-metrics-chart');
+    if (step === 0) figure.dataset.flat = '';
     const label = t(counter ? 'connectionMetricsHourlyChange' : 'connectionMetricsHourlyAverage');
     const chart = element('div', null, 'connection-metrics-chart-frame');
     chart.setAttribute('aria-hidden', 'true');
@@ -211,11 +214,14 @@
       const magnitude = Math.abs(value);
       return (magnitude !== 0 && (magnitude < 0.001 || magnitude >= 1e15) ? format.scientific : format.scale).format(value);
     };
-    const gridLines = step === 0 ? [(top + bottom) / 2] : [top, (top + bottom) / 2, bottom];
-    for (const y of gridLines) svg.append(svgElement('line', {x1: 0, y1: y, x2: width, y2: y,
-      class: 'connection-metrics-gridline', 'vector-effect': 'non-scaling-stroke'}));
-    scale.append(element('span', axisValue(maximum)));
-    if (step !== 0) scale.append(element('span', axisValue(minimum)));
+    const axisTicks = step === 0 ? [[(top + bottom) / 2, maximum]] : [
+      [top, maximum], [(top + bottom) / 2, maximum / 2 + minimum / 2], [bottom, minimum]
+    ];
+    for (const [y, tick] of axisTicks) {
+      svg.append(svgElement('line', {x1: 0, y1: y, x2: width, y2: y,
+        class: 'connection-metrics-gridline', 'vector-effect': 'non-scaling-stroke'}));
+      scale.append(element('span', axisValue(tick)));
+    }
 
     const commands = [];
     for (let i = 0; i < rows.length; i++) {
@@ -237,6 +243,11 @@
     area.append(svg, timeAxis);
     chart.append(scale, area);
     figure.append(element('figcaption', axisUnit ? `${label} (${axisUnit}, UTC)` : `${label} (UTC)`), chart);
+    if (step === 0) {
+      const flat = rows.find(row => row.value !== null).value;
+      figure.append(element('span', t('connectionMetricsFlat') + ' ' + display(flat, format, unit, quantity),
+        'connection-metrics-flat-value'));
+    }
     return figure;
   }
 
@@ -310,7 +321,8 @@
       if (options.summary !== false) panel.append(renderSummary(rows, observed, counter, format, unit, quantity));
       if (values.length > 0) {
         panel.append(renderChart(rows, values, counter, format, unit, quantity));
-        if (values.length < rows.length) panel.append(element('p', t('connectionMetricsGaps'), 'connection-metrics-note'));
+        if (values.length < rows.length) panel.append(element('p', t('connectionMetricsGaps'),
+          'connection-metrics-note connection-metrics-gap-key'));
       } else {
         const onlyBaselines = counter && rows.every(row => !row.bucket || baselineOnly(row.bucket));
         const message = t(onlyBaselines ? 'connectionMetricsNoChange' : 'connectionMetricsNoValues');

@@ -4,6 +4,7 @@ import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.admin.RecordsToDelete;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
@@ -57,7 +58,13 @@ public final class KafkaIngressAcceptance {
             var topics = List.of(new NewTopic(INPUT, 2, (short) 1), new NewTopic(OUTPUT, 2, (short) 1),
                     new NewTopic("retention", 2, (short) 1));
             topics.forEach(topic -> topic.configs(Map.of("cleanup.policy", "delete", "retention.ms", "-1")));
-            admin.createTopics(topics).all().get(15, TimeUnit.SECONDS);
+            var acceptance = new NewTopic("vendor-acceptance", 1, (short) 1).configs(Map.of(
+                    "cleanup.policy", "delete", "retention.ms", "-1", "retention.bytes", "-1",
+                    "min.insync.replicas", "1", "unclean.leader.election.enable", "false",
+                    "max.message.bytes", "1052672"));
+            var allTopics = new ArrayList<>(topics);
+            allTopics.add(acceptance);
+            admin.createTopics(allTopics).all().get(15, TimeUnit.SECONDS);
         }
     }
 
@@ -196,8 +203,47 @@ public final class KafkaIngressAcceptance {
                             Codec.JSON.readTree(response.body()).path("code").asText()), "Invalid credentials accepted: " + response.body());
                 }
             }
+            for (String id : List.of("destination-good", "destination-rejected")) {
+                boolean valid = id.endsWith("good");
+                String credential = valid ? "catalog-fixture" : "incorrect-fixture";
+                var definition = Map.of("id", id, "name", id, "product", "KAFKA", "endpoint", "kafka://kafka:9094",
+                        "roles", Map.of("SINK", Map.of("username", "catalog", "credential", credential, "kafka", profile)));
+                var saved = request(http, "POST", "/api/connections", token, Codec.encode(definition));
+                require(saved.statusCode() == 201 && !saved.body().contains(credential),
+                        "Kafka destination save failed: " + saved.statusCode());
+                String revision = Codec.JSON.readTree(saved.body()).path("revision").asText();
+                var tested = request(http, "POST", "/api/connections/" + id + "/test", token,
+                        Codec.encode(Map.of("expectedRevision", revision, "role", "SINK")));
+                require(tested.statusCode() == 200 && !tested.body().contains(credential), "Kafka destination probe failed");
+                var observation = Codec.JSON.readTree(tested.body()).path("lastTest");
+                require("SINK".equals(observation.path("role").asText()) && (valid ? "CONNECTION_REACHABLE"
+                        : "CONNECTION_AUTHENTICATION_FAILED").equals(observation.path("code").asText()),
+                        "Kafka destination probe returned an unexpected status");
+            }
+            var destination = new PipelineConfig.Target();
+            destination.id = "secure-publication";
+            destination.product = TargetProduct.KAFKA;
+            destination.url = "kafka://kafka:9094";
+            destination.username = "catalog";
+            destination.password = "catalog-fixture";
+            destination.messaging = new PipelineConfig.Messaging();
+            destination.messaging.topic = "secure-native-publication";
+            destination.messaging.securityProtocol = "SASL_SSL";
+            destination.messaging.tlsTrustCertsFilePath = "/fixture/kafka.pem";
+            var message = new ConfirmedPublisher.Message();
+            message.destination = "test";
+            message.body = new byte[] {42};
+            try (var publisher = MessagePublishers.open(destination, null)) {
+                publisher.prepare(java.util.Set.of(message.destination));
+                publisher.publish(List.of(message));
+            }
+            var partition = new TopicPartition(destination.messaging.topic, 0);
+            try (var admin = Admin.create(BOOTSTRAP)) {
+                require(admin.listOffsets(Map.of(partition, OffsetSpec.latest())).all().get(10, TimeUnit.SECONDS)
+                        .get(partition).offset() == 1L, "Kafka SASL_SSL publisher did not receive a native offset");
+            }
         }
-        System.out.println("KAFKA_SOURCE_ROLE_SASL_SSL_NATIVE_CATALOG_OK");
+        System.out.println("KAFKA_SOURCE_ROLE_SASL_SSL_NATIVE_CATALOG_AND_DESTINATION_PROBE_OK");
     }
 
     private static HttpResponse<String> request(HttpClient http, String method, String path, String token, String body)

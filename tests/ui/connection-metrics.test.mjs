@@ -77,6 +77,18 @@ test('counter history shows baseline, zero change and exact large decimal totals
   assert.doesNotMatch(host.querySelector('.connection-metrics-trace').getAttribute('d'), /NaN|Infinity/);
 });
 
+test('a flat zero series labels measured values and leaves missing hours as gaps', context => {
+  const {host, metrics} = setup(context);
+  metrics.render(host, {kind: 'GAUGE', from: hour(7), to: hour(10),
+    buckets: [gauge(hour(7), 0), gauge(hour(9), 0)]}, {label: 'Backlog'});
+  assert.equal(host.querySelector('.connection-metrics-chart[data-flat] .connection-metrics-flat-value').textContent,
+    'All plotted values are 0');
+  assert.equal(host.querySelector('.connection-metrics-trace').getAttribute('d').match(/M/g).length, 2);
+  assert.match(host.querySelector('.connection-metrics-gap-key').textContent, /Gaps mark hours/);
+  assert.deepEqual([...host.querySelectorAll('tbody tr')].map(row => row.children[1].textContent),
+    ['0', 'No observations', '0']);
+});
+
 test('an empty history and a baseline-only counter have distinct accessible states', context => {
   const {host, metrics} = setup(context);
   metrics.render(host, {kind: 'GAUGE', from: hour(7), to: hour(9), buckets: []});

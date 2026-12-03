@@ -10,3 +10,5 @@
 - WG-08 · Run preflight on the selected Ratis executor, identify that executor and report routing failures.
 - WG-09 · Show persisted source scope, destinations, modes and start positions.
 - WG-10 · Compare pinned and current connection revisions and provide a direct path to binding review.
+- WG-11 · Test message source and destination connections independently and use saved Kafka destination security settings at runtime.
+- WG-12 · Show one RabbitMQ product in Connections, the task wizard and connector capabilities. The selected protocol determines applicable connections and settings. AMQP supports independent source and destination roles, including on existing connections.

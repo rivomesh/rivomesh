@@ -10,3 +10,5 @@
 - [x] T-WG-08 · Preflight on the executor · P1
 - [x] T-WG-09 · Persisted task configuration summary · P1
 - [x] T-WG-10 · Connection revision reminders · P1
+- [x] T-WG-11 · Message destination connection tests and Kafka security parameters · P1
+- [x] T-WG-12 · RabbitMQ product and protocol selection · P1

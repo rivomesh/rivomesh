@@ -17,9 +17,15 @@ public final class Config {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public PostgresqlSource postgresql;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public GaussDbCdc gaussdbCdc;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public OracleSource oracle;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public SqlServerSource sqlserver;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public Db2Source db2;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public JdbcSource jdbc;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public KafkaSource kafka;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -30,6 +36,10 @@ public final class Config {
         public NatsJetStreamSource natsJetStream;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public RabbitQueueSource rabbitQueue;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public EmqxSource emqx;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public IbmMqSource ibmMq;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public RocketMqSource rocketmq;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -104,6 +114,17 @@ public final class Config {
         public java.util.List<String> endpoints = new java.util.ArrayList<>();
     }
 
+    public static final class IbmMqSource {
+        public String url;
+        public String queue;
+        public int maxMessageBytes = 256 * 1024;
+    }
+    public static final class EmqxSource {
+        public String url;
+        public String topic;
+        public int maxMessageBytes = 256 * 1024;
+        public int sessionExpirySeconds = 86400;
+    }
     public static final class RabbitQueueSource {
         public String url, adminUrl, queue;
     }
@@ -118,6 +139,10 @@ public final class Config {
         public String host, stream, consumer;
         public String vhost = "/";
         public int port = 5552, maxMessageBytes = 256 * 1024;
+        public boolean tls;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public int superStreamPartitions;
+        public java.util.List<String> additionalEndpoints = new java.util.ArrayList<>();
     }
 
     public static final class ArtemisSource {
@@ -140,6 +165,22 @@ public final class Config {
         public boolean commonCutValidation;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String startLsn,startSlot,startSystemId,startTimeline;
+    }
+
+    public static final class GaussDbCdc {
+        public String profile, slot, startLsn;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String nodeName, startCsn;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public Integer replicationPort;
+    }
+
+    public static final class JdbcSource {
+        public String url;
+    }
+
+    public static final class Db2Source {
+        public String url;
     }
 
     public static final class SqlServerSource {
@@ -168,10 +209,10 @@ public final class Config {
 
         Connection connect()throws Exception{
             String endpoint=env(url,environment),user=env(username,environment);
-            if(endpoint==null||!endpoint.startsWith("jdbc:oracle:thin:@//"))
+            if(!OracleJdbcAddress.isValid(endpoint))
                 throw new IllegalArgumentException("ORACLE_THIN_SERVICE_URL_REQUIRED");
             if(user==null||user.trim().isEmpty())throw new IllegalArgumentException("ORACLE_USER_REQUIRED");
-            return JdbcConnections.open("oracle.jdbc.OracleDriver",endpoint,user,env(password,environment));
+            return JdbcConnections.open("oracle.jdbc.OracleDriver",OracleTcpsAddress.withRequiredIdentity(endpoint),user,env(password,environment));
         }
     }
 

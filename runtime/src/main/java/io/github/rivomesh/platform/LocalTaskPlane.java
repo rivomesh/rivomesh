@@ -71,9 +71,10 @@ final class LocalTaskPlane implements TaskControlPlane {
             case VALIDATION_DIFFERENCES:return tasks.validationDifferences(r.taskId,r.reportId,r.target,r.tableId,r.after,r.limit,r.identityHash,actor,r.adoptedEvidence);
             case REPAIR_PLAN:return tasks.repairPlan(r.taskId,r.reportId,r.planId,actor);
             case CAPTURE_RECOVERY:return tasks.captureRecovery(r.taskId,actor);
-            case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:return tasks.reviewNativeDdl(r,actor);
+            case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:case GAUSS_DDL_REVIEW:return tasks.reviewNativeDdl(r,actor);
             case CAPTURE_EXCLUSIONS:return tasks.captureExclusions(r.taskId,r.cursor,r.limit,actor);
             case DIAGNOSTICS:return tasks.workerDiagnostics(r,actor);
+            case DIAGNOSTIC_BUNDLE:return tasks.taskDiagnosticBundle(r,actor);
             case STRUCTURE:return tasks.databaseStructure(r, actor);
             case FAILURE_EVIDENCE_SUMMARY:return tasks.failureEvidence(r.taskId,r.reference,null,0,1,actor);
             case FAILURE_EVIDENCE_EVENTS:return tasks.failureEvidence(r.taskId,r.reference,r.action,Integer.parseInt(r.cursor),r.limit,actor);

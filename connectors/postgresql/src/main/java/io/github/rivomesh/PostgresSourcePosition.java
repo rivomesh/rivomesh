@@ -8,7 +8,7 @@ import java.util.Map;
 final class PostgresSourcePosition {
     static final String TYPE="POSTGRESQL";
     private static final String TRANSACTION_PREFIX="pg:";
-    private final String sourceId, systemId, timeline, slot;
+    private final String type, sourceId, systemId, timeline, slot;
     private final Map<String,Long> ancestors;
 
     PostgresSourcePosition(String sourceId,String systemId,String timeline,String slot){
@@ -16,6 +16,11 @@ final class PostgresSourcePosition {
     }
 
     PostgresSourcePosition(String sourceId,String systemId,String timeline,String slot,Map<String,Long> ancestors){
+        this(TYPE,sourceId,systemId,timeline,slot,ancestors);
+    }
+
+    PostgresSourcePosition(String type,String sourceId,String systemId,String timeline,String slot,Map<String,Long> ancestors){
+        this.type=type;
         this.sourceId=sourceId;
         this.systemId=systemId;
         this.timeline=timeline;
@@ -29,11 +34,11 @@ final class PostgresSourcePosition {
         payload.put("timeline",timeline);
         payload.put("slot",slot);
         payload.put("lsn",format(lsn));
-        return new SourcePosition(1,TYPE,sourceId,payload);
+        return new SourcePosition(1,type,sourceId,payload);
     }
 
     long lsn(SourcePosition position){
-        if(position==null||position.getFormatVersion()!=1||!TYPE.equals(position.getSourceType())
+        if(position==null||position.getFormatVersion()!=1||!type.equals(position.getSourceType())
                 ||!sourceId.equals(position.getSourceId()))throw invalid("POSTGRESQL_POSITION_IDENTITY_MISMATCH");
         Map<String,String> fields=position.getPayload();
         if(!systemId.equals(fields.get("systemId"))||!slot.equals(fields.get("slot")))
@@ -47,6 +52,8 @@ final class PostgresSourcePosition {
         }
         return lsn;
     }
+
+    boolean openGauss(){return "OPENGAUSS".equals(type);}
 
     String validationMessagePrefix(){return "rivomesh.validation."+slot;}
 

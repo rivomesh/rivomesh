@@ -86,6 +86,41 @@
         "SQL-02"
       ],
       "verification": "docs/sdd/009-native-sql-workspace/acceptance.md"
+    },
+    {
+      "id": "SQL-06",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "查询默认行数和字段详情",
+        "en": "Default query cap and cell details"
+      },
+      "acceptance": {
+        "zh-CN": "单条普通 SELECT 默认在数据库限制为 100 行，保留显式分页与写入。JSON 和文本结果可打开详情并提示裁剪。",
+        "en": "Cap an ordinary single SELECT at 100 rows in the database, preserve explicit paging and writes, and open JSON and text details with clipping feedback."
+      },
+      "dependsOn": [
+        "SQL-01"
+      ],
+      "verification": "tests/connection-workspace-native.py"
+    },
+    {
+      "id": "SQL-07",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "发现数据库与隐藏系统对象",
+        "en": "Database discovery and system object visibility"
+      },
+      "acceptance": {
+        "zh-CN": "按已保存的账号发现数据库及当前会话使用的库，切换数据库时同步更新目录和 SQL 执行范围。对象树按产品隐藏系统对象并保留业务对象。",
+        "en": "Discover databases and the current session database for the saved account. Keep browsing and SQL execution in the selected database and hide known system objects while retaining application objects."
+      },
+      "dependsOn": [
+        "SQL-02",
+        "SQL-03"
+      ],
+      "verification": "tests/connection-workspace-native.py"
     }
   ]
 }

@@ -101,6 +101,8 @@ java -cp 'rivomesh.jar:ojdbc11.jar' tests/oracle/AdbFreeQualification.java \
 
 ## Oracle 同步任务
 
+保存连接时，连接指定 PDB 请填写服务名，CDB 根也可使用监听器已配置的 SID。TCP 服务地址可填写有序入口，例如 `jdbc:oracle:thin:@//db1:1521,db2:1522/FREEPDB1`。每个入口应指向预期数据库与容器。根和 PDB 各自保存为一个源连接。使用单 DNS 主机的 TCPS 前，先验证部署节点的信任配置。
+
 按 [V1 样例](../../config/oracle-source-v1.yml) 设置 `source.type: ORACLE`。首批实验档案为 ARM64 Oracle 26ai Free 23.26.4.0.0 到 PostgreSQL 17.12。显式列出大写源 OWNER 和表、目标 schema 映射及单一可写 PDB。CDB 根账号除上文归档和 LogMiner 权限外，还需读取 `V_$TRANSACTION`、`V_$PDB_INCARNATION`。每张源表启用全列补充日志。PDB 账号读取表、元数据和共同 Flashback SCN。
 
 ```sh

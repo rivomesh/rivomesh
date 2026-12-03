@@ -58,11 +58,7 @@ public final class ClickHouseHttpClient implements AutoCloseable {
         if(body==null||body.length==0||body.length>requestLimit)throw failure("CLICKHOUSE_REQUEST_LIMIT",false,null);
         HttpURLConnection connection=(HttpURLConnection)destination.openConnection();
         try{
-            connection.setConnectTimeout(connectTimeout);connection.setReadTimeout(requestTimeout);connection.setInstanceFollowRedirects(false);
-            connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(body.length);
-            connection.setRequestProperty("Authorization",authorization);connection.setRequestProperty("Content-Type","application/octet-stream");connection.setRequestProperty("Accept-Encoding","identity");
-            if(closeConnectionAfterRequest)connection.setRequestProperty("Connection","close");
-            try(OutputStream output=connection.getOutputStream()){output.write(body);}
+            send(connection, body);
             int status=connection.getResponseCode();
             if(status>=300&&status<400)throw failure("CLICKHOUSE_REDIRECT_REQUIRES_PLAN",false,null);
             byte[] result=response(status>=400?connection.getErrorStream():connection.getInputStream());
@@ -82,6 +78,39 @@ public final class ClickHouseHttpClient implements AutoCloseable {
         }catch(IOException unavailable){throw failure("CLICKHOUSE_CONNECTION_RETRY",true,unavailable);}
         finally{connection.disconnect();}
     }
+    private void send(HttpURLConnection connection, byte[] body) throws IOException {
+        connection.setConnectTimeout(connectTimeout);connection.setReadTimeout(requestTimeout);connection.setInstanceFollowRedirects(false);
+        connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(body.length);
+        connection.setRequestProperty("Authorization",authorization);connection.setRequestProperty("Content-Type","application/octet-stream");connection.setRequestProperty("Accept-Encoding","identity");
+        if(closeConnectionAfterRequest)connection.setRequestProperty("Connection","close");
+        try(OutputStream output=connection.getOutputStream()){output.write(body);}
+    }
+
+    /** Streams a single read. The consumer validates the complete JSON document before accepting it. */
+    public InputStream snapshot(String select) throws Exception {
+        byte[] body = (select + " FORMAT JSONCompact").getBytes(StandardCharsets.UTF_8);
+        if (body.length > requestLimit) throw failure("CLICKHOUSE_REQUEST_LIMIT", false, null);
+        var connection = (HttpURLConnection) workspaceEndpoint.openConnection();
+        try {
+            send(connection, body);
+            int status = connection.getResponseCode();
+            String code = connection.getHeaderField("X-ClickHouse-Exception-Code");
+            if (status != 200 || code != null && !"0".equals(code))
+                throw failure("CLICKHOUSE_SNAPSHOT_REJECTED", status == 408 || status >= 500, null);
+            String format = connection.getHeaderField("X-ClickHouse-Format");
+            if (format != null && !"JSONCompact".equals(format))
+                throw failure("CLICKHOUSE_RESPONSE_INVALID", false, null);
+            return new FilterInputStream(connection.getInputStream()) {
+                @Override public void close() throws IOException {
+                    try { super.close(); } finally { connection.disconnect(); }
+                }
+            };
+        } catch (Exception rejected) {
+            connection.disconnect();
+            throw rejected;
+        }
+    }
+
     private boolean retryKeeperCode(String code){
         // Native table availability and quorum outcomes.
         return keeperReplicas>0&&Set.of("242","254","285","286","289","319","999").contains(code);

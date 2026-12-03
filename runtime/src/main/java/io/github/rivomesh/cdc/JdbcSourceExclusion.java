@@ -18,7 +18,7 @@ final class JdbcSourceExclusion {
 
     static void verify(JdbcJournal journal, Connection c) throws SQLException {
         try (PreparedStatement p = c.prepareStatement("SELECT operation_id FROM " + journal.table("source_exclusion")
-                + " WHERE pipeline_id=? LIMIT 1")) {
+                + " WHERE pipeline_id=?"+journal.limit("1"))) {
             p.setString(1, journal.settings.pipelineId);
             try (ResultSet rows = p.executeQuery()) {
                 if (!rows.next()) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST");
@@ -28,7 +28,7 @@ final class JdbcSourceExclusion {
             throw failure;
         }
         try (PreparedStatement p = c.prepareStatement("SELECT operation_id FROM " + journal.table("source_gap")
-                + " WHERE pipeline_id=? LIMIT 1")) {
+                + " WHERE pipeline_id=?"+journal.limit("1"))) {
             p.setString(1, journal.settings.pipelineId);
             try (ResultSet rows = p.executeQuery()) {
                 if (!rows.next()) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST");
@@ -83,7 +83,7 @@ final class JdbcSourceExclusion {
         String next = null;
         try (PreparedStatement p = c.prepareStatement("SELECT operation_id,receipt,receipt_hash FROM "
                 + journal.table("source_exclusion") + " WHERE pipeline_id=? AND operation_id>?"
-                + " ORDER BY operation_id LIMIT ?")) {
+                + " ORDER BY operation_id"+journal.limit("?"))) {
             p.setString(1,journal.settings.pipelineId);
             p.setString(2,after);
             p.setInt(3,limit+1);
@@ -170,7 +170,7 @@ final class JdbcSourceExclusion {
         try (PreparedStatement p = c.prepareStatement("SELECT gap.after_seq,gap.receipt_hash,receipt.receipt_hash FROM "
                 + journal.table("source_gap") + " gap LEFT JOIN " + journal.table("source_exclusion") + " receipt"
                 + " ON receipt.pipeline_id=gap.pipeline_id AND receipt.operation_id=gap.operation_id"
-                + " WHERE gap.pipeline_id=? AND gap.subscription_id=? ORDER BY gap.after_seq,gap.operation_id LIMIT 1")) {
+                + " WHERE gap.pipeline_id=? AND gap.subscription_id=? ORDER BY gap.after_seq,gap.operation_id"+journal.limit("1"))) {
             p.setString(1, journal.settings.pipelineId);
             p.setString(2, subscription);
             try (ResultSet rows = p.executeQuery()) {

@@ -245,3 +245,301 @@ parquet.png — Apache Parquet project site icon
 
 minio.png — MinIO official brand icon
   Artwork https://cdn.prod.website-files.com/681c8426519d8db8f867c1e8/688a35cded1aa356c351871e_minio-logo-webclip.png
+
+neo4j.png — Neo4j
+  Homepage https://neo4j.com/
+  Artwork  https://neo4j.com/favicon-194x194.png?v=bOXynyJWa61
+
+nebulagraph.png — NebulaGraph
+  Homepage https://www.nebula-graph.io/
+  Artwork  https://framerusercontent.com/images/KAMMnft1Qu5IeTvDp0a8tmLTQf4.svg
+
+apache-age.png — Apache AGE
+  Homepage https://age.apache.org/
+  Artwork  https://age.apache.org/img/favicon.png
+
+hugegraph.png — Apache HugeGraph
+  Homepage https://hugegraph.apache.org/
+  Artwork  https://hugegraph.apache.org/img/logo.svg
+
+solr.png — Apache Solr
+  Homepage https://solr.apache.org/
+  Artwork  https://www.apache.org/logos/originals/solr.svg
+
+meilisearch.png — Meilisearch
+  Homepage https://www.meilisearch.com/
+  Artwork  https://www.meilisearch.com/favicon.ico
+
+typesense.png — Typesense
+  Homepage https://typesense.org/
+  Artwork  https://typesense.org/favicon.png
+
+vespa.png — Vespa
+  Homepage https://vespa.ai/
+  Artwork  https://vespa.ai/vespa-content/uploads/2025/09/vespa-logo-green-rgb.svg
+
+milvus.png — Milvus
+  Homepage https://milvus.io/
+  Artwork  https://milvus.io/favicon.ico
+
+qdrant.png — Qdrant
+  Homepage https://qdrant.tech/
+  Artwork  https://qdrant.tech/favicon.ico
+
+weaviate.png — Weaviate
+  Homepage https://weaviate.io/
+  Artwork  https://weaviate.io/img/favicon.ico
+
+pinecone.png — Pinecone
+  Homepage https://www.pinecone.io/
+  Artwork  https://www.pinecone.io/favicon.ico?favicon.3h22rnse5hgll.ico
+
+chroma.png — Chroma
+  Homepage https://www.trychroma.com/
+  Artwork  https://www.trychroma.com/img/favicon.ico
+
+lancedb.png — LanceDB
+  Homepage https://lancedb.com/
+  Artwork  https://cdn.prod.website-files.com/69a866b324926425eccc4cf5/69c7084d292e7ccbe0914e87_favicon%20-%20256x256.png
+
+Evaluation catalog artwork
+Brand and service artwork identifies the listed products.
+Source artwork from Simple Icons (https://github.com/simple-icons/simple-icons), Logos (https://github.com/gilbarbara/logos), GitHub project avatars, and site favicons. Product names and marks belong to their respective owners. Assets are served locally as PNGs.
+
+assessments/algolia.png | Algolia | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/algolia.svg
+assessments/amazon-aurora.png | Amazon Aurora | https://github.com/gilbarbara/logos/blob/main/logos/aws-aurora.svg
+assessments/amazon-documentdb.png | Amazon DocumentDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-documentdb.svg
+assessments/amazon-dynamodb.png | Amazon DynamoDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-dynamodb.svg
+assessments/amazon-kinesis.png | Amazon Kinesis | https://github.com/gilbarbara/logos/blob/main/logos/aws-kinesis.svg
+assessments/amazon-msk.png | Amazon MSK | https://github.com/gilbarbara/logos/blob/main/logos/aws-msk.svg
+assessments/amazon-neptune.png | Amazon Neptune | https://github.com/gilbarbara/logos/blob/main/logos/aws-neptune.svg
+assessments/amazon-redshift.png | Amazon Redshift | https://github.com/gilbarbara/logos/blob/main/logos/aws-redshift.svg
+assessments/amazon-s3.png | Amazon S3, Amazon S3 Vectors | https://github.com/gilbarbara/logos/blob/main/logos/aws-s3.svg
+assessments/amazon-sns.png | Amazon SNS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sns.svg
+assessments/amazon-sqs.png | Amazon SQS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sqs.svg
+assessments/amazon-timestream-for-influxdb.png | Amazon Timestream for InfluxDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-timestream.svg
+assessments/analyticdb.png | AnalyticDB, MaxCompute, Tair, Lindorm, Alibaba Cloud OpenSearch, Alibaba Cloud OSS, Alibaba Cloud DashVector, Alibaba Cloud IoT Platform, Alibaba Cloud SLS | https://www.google.com/s2/favicons?domain=help.aliyun.com&sz=128
+assessments/apache-arrow-ipc.png | Apache Arrow IPC | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachearrow.svg
+assessments/apache-avro.png | Apache Avro | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apacheavro.svg
+assessments/apache-cassandra.png | Apache Cassandra | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachecassandra.svg
+assessments/apache-druid.png | Apache Druid | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachedruid.svg
+assessments/apache-hudi.png | Apache Hudi | https://www.google.com/s2/favicons?domain=hudi.apache.org&sz=128
+assessments/apache-ignite.png | Apache Ignite | https://www.google.com/s2/favicons?domain=ignite.apache.org&sz=128
+assessments/apache-iotdb.png | Apache IoTDB | https://www.google.com/s2/favicons?domain=iotdb.apache.org&sz=128
+assessments/apache-kvrocks.png | Apache Kvrocks | https://www.google.com/s2/favicons?domain=kvrocks.apache.org&sz=128
+assessments/apache-kylin.png | Apache Kylin | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachekylin.svg
+assessments/apache-orc.png | Apache ORC | https://www.google.com/s2/favicons?domain=orc.apache.org&sz=128
+assessments/apache-ozone.png | Apache Ozone | https://www.google.com/s2/favicons?domain=ozone.apache.org&sz=128
+assessments/apache-pinot.png | Apache Pinot | https://www.google.com/s2/favicons?domain=docs.pinot.apache.org&sz=128
+assessments/arangodb.png | ArangoDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/arangodb.svg
+assessments/arcadedb.png | ArcadeDB | https://www.google.com/s2/favicons?domain=docs.arcadedb.com&sz=128
+assessments/aveva-pi-system.png | AVEVA PI System | https://www.google.com/s2/favicons?domain=docs.aveva.com&sz=128
+assessments/aws-cloudwatch-logs.png | AWS CloudWatch Logs | https://github.com/gilbarbara/logos/blob/main/logos/aws-cloudwatch.svg
+assessments/azure-sql-database.png | Azure SQL Database, Azure Service Bus, Azure Event Hubs, Azure Cosmos DB, Azure AI Search, Azure Blob Storage, Azure Data Lake Storage, Azure Monitor Logs | https://github.com/gilbarbara/logos/blob/main/logos/microsoft-azure.svg
+assessments/bacnet.png | BACnet | https://www.google.com/s2/favicons?domain=bacnet.org&sz=128
+assessments/baidu-ai-cloud-bos.png | Baidu AI Cloud BOS, Baidu AI Cloud VectorDB | https://www.google.com/s2/favicons?domain=cloud.baidu.com&sz=128
+assessments/byconity.png | ByConity | https://github.com/ByConity.png?size=128
+assessments/bytehouse.png | ByteHouse, Volcengine TOS, Volcengine VikingDB | https://www.google.com/s2/favicons?domain=www.volcengine.com&sz=128
+assessments/ceph-rgw.png | Ceph RGW | https://www.google.com/s2/favicons?domain=docs.ceph.com&sz=128
+assessments/citus.png | Citus | https://www.google.com/s2/favicons?domain=docs.citusdata.com&sz=128
+assessments/cloudflare-vectorize.png | Cloudflare Vectorize | https://www.google.com/s2/favicons?domain=developers.cloudflare.com&sz=128
+assessments/cnosdb.png | CnosDB | https://www.google.com/s2/favicons?domain=docs.cnosdb.com&sz=128
+assessments/cockroachdb.png | CockroachDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/cockroachlabs.svg
+assessments/confluent-cloud.png | Confluent Cloud | https://www.google.com/s2/favicons?domain=docs.confluent.io&sz=128
+assessments/couchbase.png | Couchbase | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/couchbase.svg
+assessments/couchdb.png | CouchDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachecouchdb.svg
+assessments/databend.png | Databend | https://www.google.com/s2/favicons?domain=docs.databend.com&sz=128
+assessments/databricks-sql.png | Databricks SQL | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/databricks.svg
+assessments/delta-lake.png | Delta Lake | https://www.google.com/s2/favicons?domain=docs.delta.io&sz=128
+assessments/dgraph.png | Dgraph | https://www.google.com/s2/favicons?domain=docs.dgraph.io&sz=128
+assessments/dingtalk.png | DingTalk | https://www.google.com/s2/favicons?domain=open.dingtalk.com&sz=128
+assessments/dolphindb.png | DolphinDB | https://www.google.com/s2/favicons?domain=docs.dolphindb.com&sz=128
+assessments/dragonfly.png | Dragonfly | https://www.google.com/s2/favicons?domain=www.dragonflydb.io&sz=128
+assessments/duckdb.png | DuckDB | https://github.com/gilbarbara/logos/blob/main/logos/duckdb-icon.svg
+assessments/easysearch.png | Easysearch | https://www.google.com/s2/favicons?domain=easysearch.cn&sz=128
+assessments/eclipse-ditto.png | Eclipse Ditto | https://www.google.com/s2/favicons?domain=eclipse.dev&sz=128
+assessments/eclipse-mosquitto.png | Eclipse Mosquitto | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/eclipsemosquitto.svg
+assessments/falkordb.png | FalkorDB | https://www.google.com/s2/favicons?domain=docs.falkordb.com&sz=128
+assessments/feishu.png | Feishu | https://www.google.com/s2/favicons?domain=open.feishu.cn&sz=128
+assessments/firebird.png | Firebird | https://www.google.com/s2/favicons?domain=firebirdsql.org&sz=128
+assessments/galaxybase.png | Galaxybase | https://www.google.com/s2/favicons?domain=www.galaxybase.com&sz=128
+assessments/github.png | GitHub | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/github.svg
+assessments/gitlab.png | GitLab | https://github.com/gilbarbara/logos/blob/main/logos/gitlab-icon.svg
+assessments/google-cloud-spanner.png | Google Cloud Spanner, Google Cloud Pub/Sub, Google BigQuery, Google Cloud Firestore, Google Cloud Bigtable, Google Cloud Storage, Google Vertex AI Vector Search, Google Cloud Logging | https://github.com/gilbarbara/logos/blob/main/logos/google-cloud.svg
+assessments/grafana-loki.png | Grafana Loki, Grafana Tempo | https://github.com/gilbarbara/logos/blob/main/logos/grafana.svg
+assessments/graphdb.png | GraphDB | https://www.google.com/s2/favicons?domain=graphdb.ontotext.com&sz=128
+assessments/graphql.png | GraphQL | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/graphql.svg
+assessments/graylog.png | Graylog | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/graylog.svg
+assessments/greatdb.png | GreatDB | https://www.google.com/s2/favicons?domain=www.greatdb.com&sz=128
+assessments/grpc.png | gRPC | https://www.google.com/s2/favicons?domain=grpc.io&sz=128
+assessments/h2-database.png | H2 Database | https://www.google.com/s2/favicons?domain=h2database.com&sz=128
+assessments/hadoop-hdfs.png | Hadoop HDFS | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachehadoop.svg
+assessments/hazelcast.png | Hazelcast | https://www.google.com/s2/favicons?domain=docs.hazelcast.com&sz=128
+assessments/hivemq.png | HiveMQ | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/hivemq.svg
+assessments/hsqldb.png | HSQLDB | https://www.google.com/s2/favicons?domain=hsqldb.org&sz=128
+assessments/hstreamdb.png | HStreamDB | https://github.com/hstreamdb.png?size=128
+assessments/infinispan.png | Infinispan | https://www.google.com/s2/favicons?domain=infinispan.org&sz=128
+assessments/infinity.png | Infinity | https://github.com/infiniflow.png?size=128
+assessments/influxdb.png | InfluxDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/influxdb.svg
+assessments/informix.png | Informix, IBM Netezza | https://www.google.com/s2/favicons?domain=www.ibm.com&sz=128
+assessments/ivorysql.png | IvorySQL | https://www.google.com/s2/favicons?domain=www.ivorysql.org&sz=128
+assessments/jaeger.png | Jaeger | https://www.google.com/s2/favicons?domain=www.jaegertracing.io&sz=128
+assessments/janusgraph.png | JanusGraph | https://www.google.com/s2/favicons?domain=docs.janusgraph.org&sz=128
+assessments/jira.png | Jira | https://github.com/gilbarbara/logos/blob/main/logos/jira.svg
+assessments/kaiwudb.png | KaiwuDB | https://www.google.com/s2/favicons?domain=www.kaiwudb.com&sz=128
+assessments/keydb.png | KeyDB, FoundationDB | https://www.google.com/s2/favicons?domain=docs.keydb.dev&sz=128
+assessments/kingdee-cloud-cosmic.png | Kingdee Cloud Cosmic | https://www.google.com/s2/favicons?domain=developer.kingdee.com&sz=128
+assessments/kinghistorian.png | KingHistorian | https://www.google.com/s2/favicons?domain=www.kingview.com&sz=128
+assessments/lorawan.png | LoRaWAN | https://www.google.com/s2/favicons?domain=lora-alliance.org&sz=128
+assessments/manticore-search.png | Manticore Search | https://www.google.com/s2/favicons?domain=manual.manticoresearch.com&sz=128
+assessments/matrixone.png | MatrixOne | https://www.google.com/s2/favicons?domain=docs.matrixorigin.cn&sz=128
+assessments/memgraph.png | Memgraph | https://www.google.com/s2/favicons?domain=memgraph.com&sz=128
+assessments/microsoft-dynamics-365.png | Microsoft Dynamics 365, Microsoft SharePoint | https://www.google.com/s2/favicons?domain=learn.microsoft.com&sz=128
+assessments/modbus-tcp.png | Modbus TCP, Modbus RTU | https://www.google.com/s2/favicons?domain=www.modbus.org&sz=128
+assessments/mogdb.png | MogDB | https://www.google.com/s2/favicons?domain=docs.mogdb.io&sz=128
+assessments/neon.png | Neon | https://github.com/gilbarbara/logos/blob/main/logos/neon-icon.svg
+assessments/nsq.png | NSQ | https://www.google.com/s2/favicons?domain=nsq.io&sz=128
+assessments/odata.png | OData | https://www.google.com/s2/favicons?domain=www.odata.org&sz=128
+assessments/opc-ua.png | OPC UA, OPC DA | https://www.google.com/s2/favicons?domain=opcfoundation.org&sz=128
+assessments/opengemini.png | openGemini | https://www.google.com/s2/favicons?domain=opengemini.org&sz=128
+assessments/openobserve.png | OpenObserve | https://www.google.com/s2/favicons?domain=openobserve.ai&sz=128
+assessments/opentelemetry.png | OpenTelemetry | https://github.com/gilbarbara/logos/blob/main/logos/opentelemetry-icon.svg
+assessments/opentenbase.png | OpenTenBase | https://github.com/OpenTenBase.png?size=128
+assessments/oracle-erp-cloud.png | Oracle ERP Cloud | https://github.com/gilbarbara/logos/blob/main/logos/oracle.svg
+assessments/oushudb.png | OushuDB | https://www.google.com/s2/favicons?domain=www.oushu.com&sz=128
+assessments/panwei-database.png | Panwei Database | https://www.google.com/s2/favicons?domain=www.chinamobile.com&sz=128
+assessments/polardb-x.png | PolarDB-X | https://www.google.com/s2/favicons?domain=doc.polardbx.com&sz=128
+assessments/presto.png | Presto | https://github.com/gilbarbara/logos/blob/main/logos/presto-icon.svg
+assessments/progress-openedge.png | Progress OpenEdge | https://www.google.com/s2/favicons?domain=docs.progress.com&sz=128
+assessments/prometheus.png | Prometheus | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/prometheus.svg
+assessments/pspace.png | pSpace | https://www.google.com/s2/favicons?domain=www.sunwayland.com.cn&sz=128
+assessments/questdb.png | QuestDB | https://www.google.com/s2/favicons?domain=questdb.com&sz=128
+assessments/ravendb.png | RavenDB | https://www.google.com/s2/favicons?domain=docs.ravendb.net&sz=128
+assessments/redpanda.png | Redpanda | https://www.google.com/s2/favicons?domain=docs.redpanda.com&sz=128
+assessments/rocksdb.png | RocksDB | https://github.com/gilbarbara/logos/blob/main/logos/rocksdb.svg
+assessments/salesforce.png | Salesforce | https://github.com/gilbarbara/logos/blob/main/logos/salesforce.svg
+assessments/sap-ase.png | SAP ASE, SAP BW | https://www.google.com/s2/favicons?domain=help.sap.com&sz=128
+assessments/sap-s-4hana.png | SAP S/4HANA | https://github.com/gilbarbara/logos/blob/main/logos/sap.svg
+assessments/scylladb.png | ScyllaDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/scylladb.svg
+assessments/seeyon-oa.png | Seeyon OA | https://www.google.com/s2/favicons?domain=www.seeyon.com&sz=128
+assessments/sequoiadb.png | SequoiaDB | https://www.google.com/s2/favicons?domain=doc.sequoiadb.com&sz=128
+assessments/servicenow.png | ServiceNow | https://www.google.com/s2/favicons?domain=developer.servicenow.com&sz=128
+assessments/siemens-s7.png | Siemens S7 | https://www.google.com/s2/favicons?domain=plc4x.apache.org&sz=128
+assessments/singlestore.png | SingleStore | https://www.google.com/s2/favicons?domain=docs.singlestore.com&sz=128
+assessments/snowflake.png | Snowflake | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/snowflake.svg
+assessments/solace-pubsub.png | Solace PubSub+ | https://www.google.com/s2/favicons?domain=docs.solace.com&sz=128
+assessments/sphinx.png | Sphinx | https://www.google.com/s2/favicons?domain=sphinxsearch.com&sz=128
+assessments/splunk.png | Splunk | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/splunk.svg
+assessments/sqlite.png | SQLite | https://github.com/gilbarbara/logos/blob/main/logos/sqlite.svg
+assessments/sundb.png | SUNDB | https://www.google.com/s2/favicons?domain=www.csii.com.cn&sz=128
+assessments/surrealdb.png | SurrealDB | https://www.google.com/s2/favicons?domain=surrealdb.com&sz=128
+assessments/taurusdb.png | TaurusDB, GaussDB(DWS), Huawei Cloud OBS, Huawei Cloud GES, Huawei Cloud LTS | https://www.google.com/s2/favicons?domain=support.huaweicloud.com&sz=128
+assessments/tchouse.png | TCHouse, Tencent Cloud COS, Tencent Cloud VectorDB, Tencent Cloud CLS | https://www.google.com/s2/favicons?domain=cloud.tencent.com&sz=128
+assessments/tdengine.png | TDengine | https://www.google.com/s2/favicons?domain=docs.tdengine.com&sz=128
+assessments/teledb.png | TeleDB | https://www.google.com/s2/favicons?domain=www.ctyun.cn&sz=128
+assessments/teradata.png | Teradata | https://www.google.com/s2/favicons?domain=docs.teradata.com&sz=128
+assessments/thingsboard.png | ThingsBoard | https://www.google.com/s2/favicons?domain=thingsboard.io&sz=128
+assessments/tibco-ems.png | TIBCO EMS | https://www.google.com/s2/favicons?domain=docs.tibco.com&sz=128
+assessments/tigergraph.png | TigerGraph | https://www.google.com/s2/favicons?domain=docs.tigergraph.com&sz=128
+assessments/timescaledb.png | TimescaleDB | https://www.google.com/s2/favicons?domain=docs.timescale.com&sz=128
+assessments/trino.png | Trino | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/trino.svg
+assessments/ultipa.png | Ultipa | https://www.google.com/s2/favicons?domain=www.ultipa.com&sz=128
+assessments/valkey.png | Valkey | https://www.google.com/s2/favicons?domain=valkey.io&sz=128
+assessments/vastbase.png | Vastbase | https://www.google.com/s2/favicons?domain=www.vastdata.com.cn&sz=128
+assessments/vearch.png | Vearch | https://www.google.com/s2/favicons?domain=vearch.github.io&sz=128
+assessments/vectorchord.png | VectorChord | https://github.com/tensorchord.png?size=128
+assessments/vernemq.png | VerneMQ | https://www.google.com/s2/favicons?domain=docs.vernemq.com&sz=128
+assessments/vertica.png | Vertica | https://www.google.com/s2/favicons?domain=docs.vertica.com&sz=128
+assessments/victoriametrics.png | VictoriaMetrics | https://www.google.com/s2/favicons?domain=docs.victoriametrics.com&sz=128
+assessments/vitess.png | Vitess | https://www.google.com/s2/favicons?domain=vitess.io&sz=128
+assessments/weaver-oa.png | Weaver OA | https://www.google.com/s2/favicons?domain=www.weaver.com.cn&sz=128
+assessments/xugudb.png | XuGuDB | https://www.google.com/s2/favicons?domain=docs.xugudb.com&sz=128
+assessments/ymatrix.png | YMatrix | https://www.google.com/s2/favicons?domain=ymatrix.cn&sz=128
+assessments/yonyou-nc-ncc.png | Yonyou NC / NCC | https://www.google.com/s2/favicons?domain=www.yonyou.com&sz=128
+assessments/yugabytedb.png | YugabyteDB | https://github.com/gilbarbara/logos/blob/main/logos/yugabyte-icon.svg
+assessments/zilliz-cloud.png | Zilliz Cloud | https://www.google.com/s2/favicons?domain=docs.zilliz.com&sz=128
+assessments/zincsearch.png | ZincSearch | https://github.com/zincsearch.png?size=128
+
+assessments/aws-iot-core.png | AWS IoT Core | https://icon.icepanel.io/AWS/svg/Internet-of-Things/IoT-Core.svg (AWS Architecture Icons: https://aws.amazon.com/architecture/icons/)
+assessments/deep-lake.png | Deep Lake | https://i.postimg.cc/rsjcWc3S/deeplake-logo.png (linked from https://github.com/activeloopai/deeplake)
+assessments/excel.png | Excel | https://res-1.cdn.office.net/files/fabric-cdn-prod_20230815.002/assets/brand-icons/product/svg/excel_48x1.svg
+assessments/goldendb.png | GoldenDB | https://www.goldendb.com/frontImages/logo.ico
+assessments/greatsql.png | GreatSQL | https://greatsql.cn/template/greatdb/images/logo.png
+assessments/gstore.png | gStore | https://www.gstore.cn/pcsite/favicon.ico
+assessments/hashdata.png | HashData | https://www.hashdata.cn/image/header_logo.png
+assessments/json.png | JSON | https://www.json.org/img/json160.gif
+assessments/kingdee-cloud-galaxy.png | Kingdee Cloud Galaxy | https://www.kingdee.com/r/cms/www/default/2025Assets/img2025/logo.png (vendor brand mark)
+assessments/selectdb.png | SelectDB | https://docs.selectdb.com/img/logo.svg
+assessments/sqlite-vec.png | sqlite-vec | https://alexgarcia.xyz/sqlite-vec/logo.light.svg
+assessments/tugraph.png | TuGraph | https://github.com/TuGraph-family.png?size=128 (project organization https://github.com/TuGraph-family)
+assessments/uxdb.png | UXDB | https://www.uxdb.net.cn/upload/uxdb-logo.webp
+assessments/wecom.png | WeCom | https://wwcdn.weixin.qq.com/node/wwnl/wwnl/style/images/independent/favicon/favicon_48h$c976bd14.png
+assessments/yonyou-bip.png | Yonyou BIP | https://www.yonyou.com/favicon.png (vendor brand mark)
+
+Additional product marks and connector pictograms
+
+assessments/antdb.png | AntDB | AsiaInfo AntDB product mark from the investor presentation, page 8 | https://asiainfo.irasia.com/v2/en/ir/presentations/pre2303.pdf#page=8
+assessments/apache-qpid-broker-j.png | Apache Qpid Broker-J | Apache Qpid Broker-J management console favicon | https://github.com/apache/qpid-broker-j/blob/main/broker-plugins/management-http/src/main/java/resources/images/qpid-favicon.png
+assessments/coap.png | CoAP | Lucide router pictogram, not a brand mark | https://lucide.dev/icons/router
+assessments/ftp-ftps.png | FTP / FTPS | Lucide folder-sync pictogram, not a brand mark | https://lucide.dev/icons/folder-sync
+assessments/havenask.png | Havenask | Favicon used by the Havenask project site https://havenask.net/ | https://img.alicdn.com/imgextra/i1/O1CN016ftctJ1jj43ncBc8T_!!6000000004583-2-tps-482-480.png
+assessments/http-rest-api.png | HTTP / REST API | Lucide network pictogram, not a brand mark | https://lucide.dev/icons/network
+assessments/json-lines-ndjson.png | JSON Lines / NDJSON | Lucide file-json-2 pictogram, not a brand mark | https://lucide.dev/icons/file-json-2
+assessments/leveldb.png | LevelDB | Lucide database pictogram, not a brand mark | https://lucide.dev/icons/database
+assessments/lightdb.png | LightDB | Hundsun LIGHT mark from the LightDB technical whitepaper, page 1 | https://www.hs.net/home/openapi/sharedirs_new/openportal/upload/image/ueditor/20210419/20210419160531000038.pdf#page=1
+assessments/local-file-system.png | Local File System | Lucide folder-open pictogram, not a brand mark | https://lucide.dev/icons/folder-open
+assessments/nfs-smb.png | NFS / SMB | Lucide folder-tree pictogram, not a brand mark | https://lucide.dev/icons/folder-tree
+assessments/pgvector.png | pgvector | PostgreSQL elephant mark, used here for the PostgreSQL extension pgvector | https://www.postgresql.org/about/press/presskit17/
+assessments/sftp.png | SFTP | Lucide folder-lock pictogram, not a brand mark | https://lucide.dev/icons/folder-lock
+assessments/sinodb.png | SinoDB | Sinoregal vendor wordmark as listed for SinoDB by AnyLine | https://cdn.anyline.org/img/logo/sinoregal.png
+assessments/soap-web-service.png | SOAP Web Service | Lucide workflow pictogram, not a brand mark | https://lucide.dev/icons/workflow
+assessments/sse.png | SSE | Lucide radio-tower pictogram, not a brand mark | https://lucide.dev/icons/radio-tower
+assessments/syslog.png | Syslog | Lucide scroll-text pictogram, not a brand mark | https://lucide.dev/icons/scroll-text
+assessments/tcp-socket.png | TCP Socket | Lucide cable pictogram, not a brand mark | https://lucide.dev/icons/cable
+assessments/txt-tsv.png | TXT / TSV | Lucide table-2 pictogram, not a brand mark | https://lucide.dev/icons/table-2
+assessments/webhook.png | Webhook | Lucide webhook pictogram, not a brand mark | https://lucide.dev/icons/webhook
+assessments/websocket.png | WebSocket | Lucide plug-zap pictogram, not a brand mark | https://lucide.dev/icons/plug-zap
+assessments/xml.png | XML | Lucide file-code-2 pictogram, not a brand mark | https://lucide.dev/icons/file-code-2
+
+Pictograms adapted from Lucide Static 0.468.0 (https://lucide.dev/license).
+The original drawings were colored and rasterized for the product catalog.
+
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Feather license for portions used by Lucide (https://github.com/feathericons/feather).
+
+The MIT License (MIT)
+
+Copyright (c) 2013-2023 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

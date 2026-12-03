@@ -2,6 +2,7 @@
 window.RivomeshRecovery=(()=>{
  const bridge=window.RivomeshConfiguration,{api,can,t,notify,refresh,requestId}=bridge;
  let dialog=null,ticket=0;
+ let lastLedgerTarget=null;
  const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
  const label=(tag,key)=>{const e=text(tag,t(key));e.dataset.recoveryLabel=key;return e;};
  const active=()=>Boolean(bridge.session()?.recoverySkip&&can('TASK_CONFIG'));
@@ -706,10 +707,14 @@ window.RivomeshRecovery=(()=>{
   }
   if(task.formatVersion!==1)return;
   if(task.status?.hasGaps){const verified=task.status.hasOpenGaps===false;const warning=text('section','','callout '+(verified?'info':'warning')+' data-gap-warning');warning.append(label('strong',verified?'gapVerifiedHistory':'recoverySkipped'),label('p',verified?'gapVerificationHistorical':'recoveryGapWarning'));if(task.status.openGapCount!=null)warning.append(text('p',t('gapOpen')+': '+task.status.openGapCount+' · '+t('gapVerifiedAtCut')+': '+task.status.verifiedGapCount+(task.status.gapCountLimited?' +':'')));root.append(warning);}
-  if(!active())return;const section=text('section','','recovery-ledger');section.append(label('h2','recoveryLedgerTitle'),label('p','recoveryLedgerHelp'));
+  if(!active()){lastLedgerTarget=null;return;}
+  const section=text('section','','recovery-ledger'),intro=label('p','recoveryLedgerHelp');
+  intro.className='subtle';
+  section.append(label('h2','recoveryLedgerTitle'),intro);
+  const operations=text('div','','recovery-ledger-operations');
   for(const op of (task.operations||[]).slice(-8).reverse()){
    if(op.action!=='COMPENSATION_PLAN'||op.status!=='SUCCEEDED'||op.result?.code!=='COMPENSATION_PLAN_READY'||!/^[0-9a-f]{64}$/.test(op.result.hash||''))continue;
-   const review=label('button','compensationReview');review.onclick=()=>openCompensation(currentTask(task),op.result);section.append(review);
+   const review=label('button','compensationReview');review.onclick=()=>openCompensation(currentTask(task),op.result);operations.append(review);
   }
   for(const op of task.operations||[]){
    if(!['COMPENSATION_PLAN','COMPENSATION_EXECUTE','CORRECTION_EXECUTE'].includes(op.action)
@@ -724,28 +729,55 @@ window.RivomeshRecovery=(()=>{
     try{await submitRecovery(task,'RECOVERY_CANCEL',null,-1,op.id,()=>active(),attempt,'parentRequestId');}
     catch(error){cancel.disabled=false;notify(error.message);}
    };
-   section.append(cancel);
+   operations.append(cancel);
   }
   const select=document.createElement('select');select.setAttribute('aria-label',t('subscriptions'));
-  const destinations=task.destinations||task.status?.subscriptions||[];
+  const destinations=task.destinations?.length?task.destinations:task.status?.subscriptions||[];
   for(const destination of destinations){const option=text('option',destination.id);option.value=destination.id;select.append(option);}
+  if(lastLedgerTarget?.task===task.id&&destinations.some(destination=>destination.id===lastLedgerTarget.target)){
+   select.value=lastLedgerTarget.target;
+  }
   const plans=label('button','recoveryPlanHistory'),gaps=label('button','recoveryGapsTitle');
-  plans.disabled=gaps.disabled=!select.options.length;
+  plans.disabled=gaps.disabled=select.disabled=!select.options.length;
   plans.onclick=()=>openPage(currentTask(task),select.value,false);
   gaps.onclick=()=>openPage(currentTask(task),select.value,true);
+  const toolbar=text('div','','recovery-ledger-toolbar'),field=text('label','','recovery-ledger-target');
+  field.append(label('span','recoveryLedgerTarget'),select);
+  const actions=text('div','','recovery-ledger-actions');
+  actions.append(plans,gaps);toolbar.append(field,actions);
   const scope=text('p','','subtle');scope.setAttribute('role','status');
   const showScope=()=>{
    const target=destinations.find(destination=>destination.id===select.value);
    scope.replaceChildren();
    if(target?.kafkaSkipAvailable)scope.append(label('span','recoverySkipKafkaWorkflow'));
    else if(target?.transactionSkipAvailable===false)scope.append(label('span','recoverySkipHistoryOnly'));
+   else if(!target)scope.append(label('span','recoveryNoTargets'));
   };
-  select.onchange=showScope;showScope();section.append(select,plans,gaps,scope);
-  for(const op of (task.operations||[]).slice(-8).reverse())if(op.skipPlanId){const button=text('button',t('recoveryViewPlan')+' · '+op.skipPlanId,'quiet');button.onclick=()=>openPlan(currentTask(task),op.skipPlanId);section.append(button);}for(const op of (task.operations||[]).slice(-8).reverse())if(op.gapPlanId){const button=text('button',t('gapVerificationTitle')+' · '+op.gapPlanId,'quiet');button.onclick=()=>openVerificationPlan(currentTask(task),op.gapPlanId);section.append(button);if(op.status==='PENDING'){const cancel=label('button','gapCancel');cancel.disabled=op.cancelRequested;cancel.onclick=async()=>{try{await submitRecovery(currentTask(task),'GAP_VERIFY_CANCEL',null,-1,null,()=>active());}catch(error){notify(error.message);}};section.append(cancel);}}root.append(section);
+  select.onchange=()=>{lastLedgerTarget={task:task.id,target:select.value};showScope();};
+  showScope();section.append(toolbar,scope);
+  for(const op of (task.operations||[]).slice(-8).reverse()){
+   if(op.skipPlanId){
+    const button=text('button',t('recoveryViewPlan')+' · '+op.skipPlanId,'quiet');
+    button.onclick=()=>openPlan(currentTask(task),op.skipPlanId);operations.append(button);
+   }
+   if(op.gapPlanId){
+    const button=text('button',t('gapVerificationTitle')+' · '+op.gapPlanId,'quiet');
+    button.onclick=()=>openVerificationPlan(currentTask(task),op.gapPlanId);operations.append(button);
+    if(op.status==='PENDING'){
+     const cancel=label('button','gapCancel');cancel.disabled=op.cancelRequested;
+     cancel.onclick=async()=>{try{await submitRecovery(currentTask(task),'GAP_VERIFY_CANCEL',null,-1,null,()=>active());}catch(error){notify(error.message);}};
+     operations.append(cancel);
+    }
+   }
+  }
+  if(operations.children.length)section.append(operations);
+  root.append(section);
  }
  bridge.register(
-  {recoveryMessageMustReplay:'已保留消息跳过审批。按同一事件 ID 重试，处理可能已收到的原生通知。'},
-  {recoveryMessageMustReplay:'The message skip approval is retained. Retry the same event ID to recover a potentially delivered notice.'}
+  {recoveryMessageMustReplay:'已保留消息跳过审批。按同一事件 ID 重试，处理可能已收到的原生通知。',
+   recoveryLedgerTarget:'恢复目标',recoveryNoTargets:'暂无可查看恢复记录的目标。'},
+  {recoveryMessageMustReplay:'The message skip approval is retained. Retry the same event ID to recover a potentially delivered notice.',
+   recoveryLedgerTarget:'Recovery destination',recoveryNoTargets:'There are no destinations with recovery history to inspect.'}
  );
  bridge.register({
   cancelRecoveryRequest:'请求取消恢复操作',cancelRecoveryPending:'正在确认取消结果',recovery_cancel:'取消恢复操作',
