@@ -23,6 +23,7 @@
 | AC-PE-19 | Use the native PostgreSQL profile to verify the historical slot, transaction start and original journal reuse. Reject starts whose history cannot be proven. Verify recovery or replay against native fault positions and destination receipts. | DONE |
 | AC-PE-20 | Use independent Controller, Agent and Worker processes to check external module eligibility, reject execution on an agent with a missing or incompatible module, and resume the original journal, physical target and receipts after upgrade. Record the empty runtime diff for the external module. | DONE |
 | AC-PE-21 | Export keyed PostgreSQL tables to local Parquet with column types and nulls preserved. Verify atomic publication, restart against the same file, SQL workspace readback, and compatibility with the document profile using both local and PostgreSQL journals. | DONE |
+| AC-PE-22 | Use an independent CSV Provider with one core artifact for bidirectional PostgreSQL snapshots, saved connections, read-only file queries and task bindings. Verify nulls and escaping, visibility, an unknown commit outcome and restart with local and PostgreSQL journals. Verify behavior without the provider and an empty runtime diff across integration. | DONE |
 
 ## Evidence
 
@@ -144,10 +145,28 @@ Stage 3 source reached `main` at `dfa0803`. The candidate JAR SHA-256 was `67d9b
 - The external PostgreSQL Text provider used a local journal under Ratis control. Rolling the original executor without its provider held the position and receipt. Restoring the same provider preserved the configuration version and file digest and resumed delivery from the original Worker journal. Automatic takeover with a replicated journal was verified with the built-in PostgreSQL target. [Ratis provider acceptance](../../../tests/ratis-worker-recovery.py)
 - The PE-21 package at the same SHA-256 also passed 27 Chrome checks, native CDC recovery through a separate Agent and 29 release configuration examples.
 
-The disposable Minikube cluster could not start at 99% Docker virtual disk usage. The full candidate gate still requires evidence for both native and Helm CSI deployments. Commercial database and messaging scopes remain in their individual SDD acceptance records. [Release gate](../../en/release-inventory.md#candidate-functionality-gate)
+During the PE-21 run, 99% Docker virtual disk usage prevented the disposable Minikube cluster from starting. The PE-21 artifact lacked native and Helm CSI evidence at that point. The following section records full acceptance for the subsequent GaussDB hotfix artifact. Commercial database and messaging scopes remain in their individual SDD acceptance records. [Release gate](../../en/release-inventory.md#candidate-functionality-gate)
 
 ### 2026-12-03 GaussDB drop-column fix and CSI release verification
 
 The candidate JAR SHA-256 is `ba6537f50608877a29451267af2ece96259662d9d5e43b60b3e628236a3187e6`. The development instance verified a DDL-only transaction from centralized GaussDB that drops one column from each of two tables. Automatic replay resumed from the existing journal position, updated PostgreSQL schemas and receipts, and continued CDC until the backlog was empty. Destination primary keys and the existing task configuration version were retained. All 12 focused Java tests and 315 console tests passed.
 
 The same JAR passed native manifest and Helm deployment on an isolated single-node Minikube cluster. Both verified dynamic CSI volume provisioning, remount after scaling to zero, configuration rollout and Secret rotation. Replacing the candidate and PE-21 images in both directions resumed CDC with the original snapshot and position without manual start. The packaged console passed 27 Chrome checks, and the separate Agent passed native CDC recovery. All 29 configuration examples and the candidate functionality gate passed. [CSI fixture](../../../tests/kubernetes-csi-runtime.py) · [Candidate functionality gate](../../../tests/release-evidence-gate.py)
+
+## PE-22 · Independent CSV snapshot connector
+
+The Java 21 core JAR SHA-256 is `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`. The standalone Provider was built outside the repository against the public connector API. Its JAR SHA-256 is `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`. The core packages the extension contract and discovers the CSV implementation in the external JAR at startup.
+
+- PostgreSQL 17.12 verified snapshots in both directions with a local H2 journal and a separate PostgreSQL journal database. The tasks pinned saved source, destination, and journal connection revisions. All four snapshots verified Unicode, delimiters, quotes, newlines, empty strings, NULL and literal `\N`. CLI preflight rejected duplicate keys before creation of the destination schema. [Native acceptance fixture](../../../tests/csv-native.py)
+- The controlled interruption left a complete CSV file visible with the journal receipt pending. A second JVM reused the same journal, snapshot, file identity and SHA-256, moving the receipt from `BUILDING` to `COMPLETE`. Both local and separate PostgreSQL journals passed. [Publication recovery fixture](../../../tests/csv/CsvPublicationNative.java)
+- The same core started with and without the external module. Source and target preflight returned `SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED` in its absence. Restoring the module retained the native snapshot receipts and file digests. The catalog showed Verified for the source, target, connection setup, SQL workspace and journal capabilities. The SQL workspace previewed files from the saved dataset and refused cross-directory object notation. [Native acceptance fixture](../../../tests/csv-native.py)
+- The same core passed the established connector regressions. PostgreSQL 17.12 to Redis Streams 8.0.2 recovered from the hotfix artifact `ba6537f5…`, preserving the configuration fingerprint, journal generation, replication slot and five existing Redis records as acknowledgment advanced from 1 to 2. Existing relational and document Parquet snapshots, both journal backends, and recovery after publication also passed. [PostgreSQL historical start](../../../tests/postgresql-historical-start.py) · [Parquet regression](../../../tests/parquet-relational-native.py)
+- Chrome 158 used the packaged console to create a CSV connection, load its same-origin logo, and save both import and export tasks in the wizard. The workspace ran a bounded preview on a selected file. [Browser fixture](../../../tests/ui/browser-file-provider.mjs)
+
+### Empty runtime diff for CSV integration
+
+Commit `271925dbee785c5220ec898b0974584805ac2f84` freezes the generic mounted-file extension. Integration commit `4d4b67a7f40615d2992d3be6f8f2639b4e60e960` adds only 11 files under `connectors/examples/csv-file-provider/`. Both Git trees report `d244c57d31ada0bd36fd9edfa22166acb40ac7e0` for `runtime/` and `6379d2e3b9124e40d75bc32ec689feb7eaad2a84` for `connector-api/`. The following command returns 0 with empty output.
+
+```sh
+git diff --exit-code 271925dbee785c5220ec898b0974584805ac2f84 4d4b67a7f40615d2992d3be6f8f2639b4e60e960 -- runtime/ connector-api/
+```

@@ -39,3 +39,19 @@ Verify the operator path from saved connections through task creation, preview, 
 3. Use the prepared PostgreSQL logical slot as the representative historical starting point. Verify journal reuse, refusal at the proven retention boundary, and recovery or replay against native fault positions and receipts.
 4. Exercise capability mismatch, Worker fencing and rolling upgrades with the existing external ClickHouse profile in an isolated multi-node deployment. Retain artifact hashes and evidence that external module assembly leaves the runtime tree unchanged.
 5. Record the tested versions, topologies, settings and recovery boundaries. Files, API and SaaS, graphs and vectors, time series, industrial and observability semantics advance through independent capability slices.
+
+## PE-22 CSV snapshot delivery
+
+1. Freeze the shared contracts for saved connections, read-only catalogs and queries, source snapshots, and file publication. Verify that the core artifact retains durable identities for existing PostgreSQL and Parquet tasks. Then build and load the independent CSV Provider and compare the core JAR SHA-256 and `runtime/` tree in both assemblies.
+2. Use native PostgreSQL and isolated local directories to exercise both directions. Read UTF-8 CSV with a header and a stable first-column key. Cover nulls, empty strings, quotes, delimiters, newlines, and duplicate keys. Exercise saved connection catalogs and single-file previews, and pin the connection revisions on the tasks.
+3. Exercise both directions with local and external PostgreSQL journals. Keep the file invisible until complete. Interrupt between file publication and receipt commit, then verify reuse of the published file and completion of the receipt on the original task and journal. Remove the Provider and verify an actionable failure with the original progress retained. Restore the Provider and verify restart from the original position.
+
+The first profile, `CSV_UTF8_V1`, uses a local mount under `RIVOMESH_CSV_ROOT`. Import maps headers to text columns and uses the first column as the primary key. Export writes text cells with the single PostgreSQL primary key first. Unquoted `\N` represents NULL, quoted `"\N"` remains literal text, and an empty string stays empty. Limits are 32 MiB per file, 128 KiB per row, 256 columns, and 2,048 UTF-8 bytes per key. Publication uses a hard link on the same filesystem.
+
+## Candidates for the next extension batch
+
+- For graphs, start with Apache AGE 1.6.0, its PostgreSQL 16 graph snapshot and single-transaction publication fixture. Check vertex and edge identity, properties and destination endpoint mapping. [Apache AGE](../../../tests/apache-age/ApacheAgeSnapshotNative.java)
+- For search, start with OpenSearch 2.19.3 and its bidirectional document snapshots, native document IDs, publication alias and batch receipts. [OpenSearch](../../../tests/opensearch/OpenSearchSnapshotNative.java)
+- For vector storage, start with Qdrant 1.16.3 and its bidirectional snapshot fixture for single-node, single dense Float32 vectors with the Dot metric. Check point IDs, vectors and payloads. [Qdrant](../../../tests/qdrant/QdrantSnapshotNative.java)
+
+Rerun the qualified full snapshots, local and PostgreSQL journals, and workspaces before evaluating independent role contracts and compatibility. Product badges retain their existing qualified versions, roles and modes.

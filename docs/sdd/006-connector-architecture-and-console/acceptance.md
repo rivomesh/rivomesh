@@ -23,6 +23,7 @@
 | AC-PE-19 | 通过 PostgreSQL 原生档案核对历史槽、事务起点与原日志复用，验证无法证明历史覆盖时拒绝启动。用原生故障位置和目标回执验证故障后的续传或重放。 | DONE |
 | AC-PE-20 | 用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。 | DONE |
 | AC-PE-21 | 将 PostgreSQL 带主键的关系表全量写入本地 Parquet，保留列类型与空值。使用本地和 PostgreSQL 持久日志验证原子发布、失败后原文件续传和 SQL 工作区回读，并复验原文档档案。 | DONE |
+| AC-PE-22 | 独立 CSV Provider 通过同一核心制品完成 PostgreSQL 双向全量、保存连接、只读文件查询和任务绑定。用本地与 PostgreSQL 日志验证空值与转义、可见性、提交结果未知和重启续传。核对缺插件行为和接入前后的 runtime 零差异。 | DONE |
 
 ## 实测记录
 
@@ -144,10 +145,28 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 - Ratis 控制面上的外部 PostgreSQL Text Provider 使用本地日志。滚动替换原执行节点时，缺少模块会保持位点和回执。装回相同插件后，存储配置的版本与文件摘要一致，原 Worker 日志继续投递。使用复制日志的自动接管验收采用内置 PostgreSQL 目标档案。 [Ratis Provider 验收](../../../tests/ratis-worker-recovery.py)
 - PE-21 发布包也以同一 SHA-256 通过 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个发行配置示例。
 
-Kubernetes 的隔离 Minikube 集群因 Docker 虚拟磁盘使用率 99% 未启动。完整候选门禁仍需原生和 Helm 两种 CSI 部署证据。商用数据库及消息系统的验收状态仍以对应 SDD 的档案范围为准。 [发行门禁](../../zh-CN/release-inventory.md#候选包功能验收)
+验收 PE-21 制品时，Docker 虚拟磁盘使用率达到 99%，隔离 Minikube 未能启动。该制品当时缺少原生和 Helm 两种 CSI 部署证据。后续 GaussDB 热修制品的完整验收见下节。商用数据库及消息系统的验收状态仍以对应 SDD 的档案范围为准。 [发行门禁](../../zh-CN/release-inventory.md#候选包功能验收)
 
 ### 2026-12-03 GaussDB 删列修复与 CSI 发布验收
 
 候选 JAR SHA-256 为 `ba6537f50608877a29451267af2ece96259662d9d5e43b60b3e628236a3187e6`。开发实例验证了集中式 GaussDB 源端同一笔纯 DDL 事务对两张表各删除一列。自动处理从原日志断点重放到 PostgreSQL，目标结构和回执更新后继续增量同步，待应用事务归零。目标主键和原任务配置版本保留。Java 定向回归 12 项和控制台 315 项通过。
 
 同一候选 JAR 在隔离的单节点 Minikube 上通过原生部署和 Helm 部署。两个部署均验证动态 CSI 卷、缩容后重挂原卷、配置滚动和 Secret 轮换。用上述候选和 PE-21 制品互换镜像，从原快照和 CDC 位点继续，无需手动启动。打包控制台的 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个配置示例通过，同一候选的功能发行门禁通过。 [CSI 夹具](../../../tests/kubernetes-csi-runtime.py) · [候选包功能门禁](../../../tests/release-evidence-gate.py)
+
+## PE-22 · 独立 CSV 全量连接器
+
+Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。独立 Provider 在仓库外使用公开连接器 API 构建，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。
+
+- PostgreSQL 17.12 实测 CSV 双向全量。两种方向分别使用本地 H2 和独立 PostgreSQL 日志数据库，保存并绑定实际的源、目标和日志连接修订。四个任务均完成快照，回读 Unicode、分隔符、引号、换行、空字符串、NULL 和字面 `\N`。重复键在 CLI 预检时拒绝，目标 Schema 保持未创建。[原生验收夹具](../../../tests/csv-native.py)
+- 受控中断发生在完整 CSV 文件可见后、日志回执落库前。第二个 JVM 从同一日志与快照续传，复用相同文件身份及 SHA-256，从 `BUILDING` 补记为 `COMPLETE`。本地与独立 PostgreSQL 日志各通过一次。[文件发布恢复夹具](../../../tests/csv/CsvPublicationNative.java)
+- 同一核心以有无外部模块两种方式启动。缺插件时，源端与目标端预检都返回 `SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED`。装回模块后保留原生快照回执和文件指纹。连接器目录对源、目标、连接、SQL 工作区和日志能力均展示「已验证」。SQL 工作区按已绑定目录预览单文件，拒绝跨目录对象写法。[原生验收夹具](../../../tests/csv-native.py)
+- 相同核心制品通过已有链路回归。PostgreSQL 17.12 → Redis Streams 8.0.2 从热修制品 `ba6537f5…` 升级后沿用原配置指纹、日志代次和复制槽，保留五条 Redis 原生记录，目标确认从 1 续至 2。原 Parquet 文档、关系表全量、两种日志和发布后恢复同样通过。[PostgreSQL 历史起点](../../../tests/postgresql-historical-start.py) · [Parquet 回归](../../../tests/parquet-relational-native.py)
+- Chrome 158 从打包控制台创建 CSV 连接，加载同源 Logo，并在向导里分别保存导入和导出任务。SQL 工作区对选定文件执行有限行预览。[浏览器夹具](../../../tests/ui/browser-file-provider.mjs)
+
+### CSV 接入的 runtime 零差异
+
+提交 `271925dbee785c5220ec898b0974584805ac2f84` 冻结通用挂载文件扩展点。接入提交 `4d4b67a7f40615d2992d3be6f8f2639b4e60e960` 只增加 `connectors/examples/csv-file-provider/` 下的 11 个文件。两棵 Git 树的 `runtime/` 均为 `d244c57d31ada0bd36fd9edfa22166acb40ac7e0`，`connector-api/` 均为 `6379d2e3b9124e40d75bc32ec689feb7eaad2a84`。以下命令返回 0 且无差异输出。
+
+```sh
+git diff --exit-code 271925dbee785c5220ec898b0974584805ac2f84 4d4b67a7f40615d2992d3be6f8f2639b4e60e960 -- runtime/ connector-api/
+```

@@ -111,7 +111,7 @@ TongTech offers installation downloads through its support center. Standalone AD
 |---|---|
 | Apache Iceberg | Distinguish append-only and row-change semantics in snapshots and incremental scans. Evaluate commits, partition handling, row changes and recovery after retry. [Iceberg writes](https://iceberg.apache.org/docs/latest/flink-writes/) |
 | Apache Paimon | Snapshots, incremental reads, changelog completeness, primary-key writes, partitions and commit recovery. [Paimon data files](https://paimon.apache.org/docs/master/concepts/spec/datafile/) |
-| CSV | Evaluate encoding, quotation, nulls and recovery for bulk imports and exports. [CSV](https://www.rfc-editor.org/rfc/rfc4180) |
+| CSV · `CSV_UTF8_V1` | Verified bidirectional full snapshots between locally mounted CSV and PostgreSQL 17.12. Saved file connections support file discovery, SQL previews and task bindings, with local and external PostgreSQL journals. Exports publish atomically after sealing and reuse the original file after a receipt interruption. The standalone Provider supports files up to 32 MiB. [Acceptance](../sdd/006-connector-architecture-and-console/acceptance.en.md#pe-22--independent-csv-snapshot-connector) |
 | MinIO | S3-compatible object reads and batch uploads. Qualify storage, formats and lake table commits independently against a local deployment. [MinIO API](https://docs.min.io/aistor/developers/s3-api-compatibility/) |
 
 ## Graph, search, and vector storage

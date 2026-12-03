@@ -23,3 +23,4 @@
 - [x] T-PE-19 · Historical starting point and failure receipts · P0 · DONE · PE-13, PE-16
 - [x] T-PE-20 · Rolling external provider assembly · P0 · DONE · PE-15, PE-16
 - [x] T-PE-21 · Relational snapshots to Parquet · P1 · DONE · PE-16, PE-20
+- [x] T-PE-22 · Independent CSV snapshot connector · P1 · DONE · PE-16, PE-20, PE-21

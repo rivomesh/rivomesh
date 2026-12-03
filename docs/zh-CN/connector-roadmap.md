@@ -111,7 +111,7 @@ Db2 源连接使用「源端」用途，填写数据库和业务 Schema 后选�
 |---|---|
 | Apache Iceberg | 快照与增量扫描区别追加和行级变更。写入侧评估提交、分区、更新删除和重试可见性。[Iceberg 写入](https://iceberg.apache.org/docs/latest/flink-writes/) |
 | Apache Paimon | 评估快照、增量读取与变更日志。写入侧先验证主键表、分区和提交恢复。[Paimon 数据文件](https://paimon.apache.org/docs/master/concepts/spec/datafile/) |
-| CSV | 评估批量导入导出的编码、引号、空值和故障恢复。[CSV](https://www.rfc-editor.org/rfc/rfc4180) |
+| CSV · `CSV_UTF8_V1` | 已验证本地挂载 CSV 与 PostgreSQL 17.12 双向全量。保存文件连接后可浏览文件、预览 SQL 和绑定任务，支持本地及独立 PostgreSQL 日志。导出文件在封存后原子发布，回执中断后复用原文件。通过独立 Provider 提供，文件上限 32 MiB。[验收](../sdd/006-connector-architecture-and-console/acceptance.md#pe-22--独立-csv-全量连接器) |
 | MinIO | 评估兼容 S3 的对象读取和批次上传。区分存储访问、文件格式和湖仓表提交，可在本地部署验收。[MinIO API](https://docs.min.io/aistor/developers/s3-api-compatibility/) |
 
 ## 图数据库、搜索与向量存储

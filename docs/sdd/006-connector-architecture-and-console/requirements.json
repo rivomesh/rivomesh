@@ -417,6 +417,25 @@
         "PE-20"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-22",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "独立 CSV 全量连接器",
+        "en": "Independent CSV snapshot connector"
+      },
+      "acceptance": {
+        "zh-CN": "独立 CSV Provider 通过同一核心制品完成 PostgreSQL 双向全量、保存连接、只读文件查询和任务绑定。用本地与 PostgreSQL 日志验证空值与转义、可见性、提交结果未知和重启续传。核对缺插件行为和接入前后的 runtime 零差异。",
+        "en": "Use an independent CSV Provider with one core artifact for bidirectional PostgreSQL snapshots, saved connections, read-only file queries and task bindings. Verify nulls and escaping, visibility, an unknown commit outcome and restart with local and PostgreSQL journals. Verify behavior without the provider and an empty runtime diff across integration."
+      },
+      "dependsOn": [
+        "PE-16",
+        "PE-20",
+        "PE-21"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }
