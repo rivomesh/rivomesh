@@ -5,6 +5,7 @@ import com.rabbitmq.client.ShutdownSignalException;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.MessagePublishers;
+import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.IbmMqMessagePublisher;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.transport.classic.ClassicTransport;
@@ -25,6 +26,7 @@ final class MessageDestinationConnection {
     private MessageDestinationConnection() {}
 
     static boolean supports(String product) {
+        if (MessageConnectors.externalProduct(product)) return MessageConnectors.find(product).problem() == null;
         try {
             return destinationProduct(product).messaging();
         } catch (IllegalArgumentException unknown) {
@@ -34,6 +36,14 @@ final class MessageDestinationConnection {
 
     static String observe(ConnectionRegistry.Definition login) {
         try {
+            if (MessageConnectors.externalProduct(login.product())) {
+                var entry = MessageConnectors.require(login.product());
+                var settings = new io.github.rivomesh.api.ConnectorProvider.Settings(login.endpoint(),login.username(),
+                        login.credential(),null,java.util.List.of(),java.util.Set.of(),java.util.Map.of(),
+                        CONNECT_TIMEOUT_MILLIS,REQUEST_TIMEOUT_MILLIS,false);
+                MessageConnectors.probe(entry,settings);
+                return "CONNECTION_REACHABLE";
+            }
             if ("RABBITMQ_STREAM".equals(login.product())) return ConnectionRegistry.rabbitStreamObservation(login);
             if ("IBM_MQ".equals(login.product())) {
                 IbmMqMessagePublisher.probe(login.endpoint(), login.username(), login.credential());
@@ -109,6 +119,8 @@ final class MessageDestinationConnection {
     }
 
     private static String classify(Exception failure) {
+        if (failure instanceof SyncFailure sync && "MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE".equals(sync.code))
+            return sync.code;
         boolean network = false, profile = false;
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof SSLException || cause instanceof org.apache.kafka.common.errors.SslAuthenticationException)

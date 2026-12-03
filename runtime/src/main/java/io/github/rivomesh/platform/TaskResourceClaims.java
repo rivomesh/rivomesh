@@ -31,6 +31,12 @@ final class TaskResourceClaims {
         var claims = new TreeMap<String, Integer>();
         namespaces(claims, hash, task.spaces(false), BUSINESS);
         namespaces(claims, hash, task.metadataSpaces(), METADATA);
+        for (var target : task.pipeline.targets) {
+            if (target.product != io.github.rivomesh.cdc.TargetProduct.PROVIDED_MESSAGE) continue;
+            var provider = io.github.rivomesh.cdc.MessageConnectors.require(target.productId());
+            add(claims,hash,"message-provider\n"+target.productId()+"\n"
+                    +provider.provider().destinationKey(target.providedMessageSettings(provider)),BUSINESS);
+        }
         var source = task.mysqlCapture();
         if (source != null) {
             if (!"default".equals(source.clusterId)) {

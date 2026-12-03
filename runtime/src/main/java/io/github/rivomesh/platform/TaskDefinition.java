@@ -34,7 +34,7 @@ public final class TaskDefinition {
         jobId=pipeline.pipelineId;
         source=pipeline.source;
         PipelineConfig.Target first=pipeline.targets.getFirst();
-        targetType=pipeline.targets.size()>1?"MULTIPLE":first.product.name();
+        targetType=pipeline.targets.size()>1?"MULTIPLE":first.productId();
         targetSchema=pipeline.targets.size()>1?pipeline.targets.size()+" targets":String.join(",",first.mappings.values());
     }
     static TaskDefinition parse(String value,Path directory,Path platformData)throws Exception{
@@ -74,7 +74,7 @@ public final class TaskDefinition {
     List<Map<String,Object>> destinations(String generation){
         List<Map<String,Object>> result=new ArrayList<>();
         for(PipelineConfig.Target destination:pipeline.targets){
-            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.product.name());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL");
+            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.productId());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL");
             if(!destination.tableRoutes.isEmpty()){
                 row.put("tableRoutes",List.copyOf(destination.tableRoutes));
                 row.put("explicitTablesOnly",destination.explicitTablesOnly);

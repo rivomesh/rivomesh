@@ -10,8 +10,13 @@
 | AC-PE-06 | 在单机和 Ratis 用三种账号角色检查全部入口。覆盖数据流、连接、节点、能力、查询、账号、审计、恢复和帮助。核对中英文、深浅色、窄屏、键盘与减少动画。 | DONE |
 | AC-PE-07 | 集中制品路径并迁移至 runtime。核对 Maven、Docker、Linux、Helm、原生 Kubernetes、测试和文档。使用已存在任务验证启动和原断点续传。 | DONE |
 | AC-PE-08 | 为已验收的路由变更、目标接入及恢复档案提供可发现的操作入口。按版本、角色和部署验证预检、审批、重启后回执及受限档案说明。 | DONE |
+| AC-PE-09 | 核对产品、档案、角色和实测证据，记录当前源码树、制品摘要、配置指纹、原生位点、日志和目标回执的对照方法。 | DONE |
+| AC-PE-10 | 同一注册表发现内置和外部消息目标。使用原 V1 配置、H2 日志和 NATS JetStream 原生回执验证内置迁移和重启续传，冻结通过验收的核心树及 JAR。 | DONE |
+| AC-PE-11 | 以同一核心 JAR 验证有无外部 Provider。验证新产品、独有字段、同源 Logo、CLI 预检、托管连接绑定、独立 Worker、断线重启和缺失依赖行为。核心冻结后接入外部产品的 runtime 路径差异为空。 | DONE |
 
 ## 实测记录
+
+PE-09 的改造前树为 `66a8f73`，`runtime/` 树为 `31de6bb60bed1f8374b7d65cee07686f6d1ac8af`，已部署制品 SHA-256 为 `cdce2718d11809d314fa10bb82dd8a6717484447b56f3b035297a615067246bd`。已记录 9 条已有任务的确认序号和连接绑定。定向 Java 21 回归通过 123 项、跳过 1 项，控制台通过 315 项，原制品通过检查。SDD 检查已有失败为英文兼容档案缺少 `OSCAR`。
 
 基线使用 Chrome 管理员会话检查当前单机开发容器。复现单机暂停文案误用共享范围，以及 SQL Server 目标缺少事务跳过的适用条件说明。
 
@@ -30,3 +35,23 @@ PE-06 的 Chrome 工作台夹具通过单机和 Ratis、ADMIN/OPERATOR/VIEWER、
 PE-07 将运行应用目录迁移至 `runtime/`。Maven 制品坐标和容器入口保持兼容。JDK 21 构建、制品检查、Docker 源码构建、非 root 容器重启和 Linux 前台命令实测通过。制品解析器通过默认与两种外置 JDBC 档案检查。开发容器使用 `9f61e02fb3c5d8966be09d546cb646d07a733dcb35506f004a9b542c9c6168f3`，比对原两条任务的断点与连接绑定。隔离 Kubernetes v1.31.0 使用 hostpath CSI，Helm 和原生清单各通过 5 项，包括同 PVC 的制品升级。两种安装方式均复用原卷和快照，租约从 2 推进至 3，PostgreSQL CDC 从原 LSN 继续，无需手动启动。 [制品解析器](../../../build/runtime_artifact.py) · [部署检查](../../../tests/deployment-check.py) · [CSI 升级夹具](../../../tests/kubernetes-csi-runtime.py)
 
 PE-08 在制品 `9f61e02fb3c5d8966be09d546cb646d07a733dcb35506f004a9b542c9c6168f3` 验证两类高级操作。PostgreSQL 17.12 跨库路由由 Chrome 通过三节点 Ratis 的纯投票节点进入。VIEWER 和 OPERATOR 可以打开任务，管理入口只对 ADMIN 展示。管理员查看签名预检，确认停写后提交。所属节点强制终止并重开后，浏览器从操作历史读取同一个提交回执，数据从原切点写入候选库。单机 Redis Streams 8.0.2 从任务详情新增目标，预检读取原起点 1。H2 提交后强制终止 Controller，重开后 Chrome 读取新增目标和唯一回执，相同请求重放保持一个操作，两条实际 Redis 流继续至序号 3。两个档案使用合成 MySQL GTID 和真实目标服务。其他产品的限制仍以各自兼容矩阵及离线手册为准。 [Chrome 路由与新增夹具](../../../tests/ui/browser-managed-route.mjs) · [跨库实测](../../../tests/postgres-cross-database-route.py) · [Redis 实测](../../../tests/local-redis-target-addition.py)
+
+## 阶段 0 和 1 的验收
+
+- **候选盘点**。只读核对工作簿 233 条、13 类，与控制台评估目录按工作簿序号对照，并汇入服务端逐角色档案。工作簿条目沿用评估状态，另记录 77 个已有能力或规划目录条目。脚本保留来源、名称差异和每个角色的证据。 [盘点脚本](../../../tests/connector-candidate-inventory.py)
+- **内置兼容**。用改造前的 JAR 先运行真实 MySQL 8.4.13 → NATS JetStream 2.11.8 任务，再以新核心接手同一个 H2 日志和同一流。对照 V1 指纹、原生流身份、MySQL GTID、日志代次、订阅回执及 `NATS_V1` 进度。旧回执仍可读，确认序号从 1 续至 2。 [存量兼容夹具](../../../tests/message-connector-legacy.py)
+- **外部纵向实测**。将独立 Provider 源码复制到仓库外，用公开 API 制品构建 JAR。用同一核心做有无插件启动、CLI 预检和运行、Chrome 创建连接并绑定任务、Logo 同源加载和独立 Worker。接收端持久化后丢失一次确认，Worker 用同一事件 ID 重试，重启后确认序号从 1 续至 2。移除模块后已保存任务保留，控制台和 Worker 报 `MESSAGE_CONNECTOR_NOT_INSTALLED`，装回后沿用序号 2。缺 SDK 报 `MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE`，缺 PNG 时 Chrome 显示通用图标。超出当前档案的仅全量模式在 CLI 预检和 Worker 都明确拒绝。 [外部验收夹具](../../../tests/message-connector-external.py) · [Chrome 夹具](../../../tests/ui/browser-message-provider.mjs) · [作者示例](../../../connectors/examples/http-receipt-provider/README.md)
+- **执行节点装配**。Controller 载入 Provider，独立 Agent 先用同一核心但不加载 Provider。指定该 Agent 创建任务，其执行记录报告 `MESSAGE_CONNECTOR_NOT_INSTALLED`。让 Agent 加载相同 Provider 后重试创建，Agent 接受任务。通过 JDBC 共享控制模式实测。 [Agent 验收入口](../../../tests/message-connector-external.py)
+- **回归**。Java 21 定向回归通过 127 项，缺独立数据库夹具的既有用例跳过 1 项。控制台 315 项通过。打包 JAR 通过制品检查，注册和配置测试覆盖重复产品 ID、SPI 不兼容及未知字段。SDD 006 的追踪关系和中英文任务、规格、验收行通过检查。全库 SDD 检查仍在原有兼容文档的英文 `OSCAR` 处失败。 [制品检查](../../../tests/verify-artifact.py) · [SDD 检查](../../../tests/sdd-check.py)
+
+### runtime 零 diff 基线
+
+以 `66a8f73` 为起点，在独立 Git 索引加入阶段 1 的核心改造。纳入根 `pom.xml`、`connector-api/`、`runtime/` 和内置 `connectors/nats-jetstream/`。核心树冻结为 `fab9f8df680fbb0feb90e71057e241fd157b5969`，外部模块目录在该树中不存在。重新冻结包含缺插件诊断修正。验收所用核心 JAR 的 SHA-256 为 `65eabb1ec2349cf75068f77a22f04459b22cd18175a0780f2d50d2b29c3eacbd`。
+
+再从冻结树建立第二个索引，只加入 `connectors/examples/http-receipt-provider/` 并重新登记实际工作树的 `runtime/`。接入树为 `234c2785e160b80c1212b47da63eb73cb26bf1f9`，两棵树的 `runtime/` 子树均为 `4acefd43d3365e08ba2b5a57a5a136a3172a7c36`。下列命令返回 0 且没有差异输出。全树的差异只包含外部模块的 POM、Java 类、ServiceLoader 声明、Logo 和 README。
+
+```sh
+git diff --exit-code fab9f8df680fbb0feb90e71057e241fd157b5969 234c2785e160b80c1212b47da63eb73cb26bf1f9 -- runtime/
+```
+
+验收覆盖 MySQL 到外部 HTTP 确认接收器、本地 H2 日志和单控制端独立 Worker。外部档案中的 PostgreSQL 来源、其他消息产品、生产多副本、容器滚动升级和 Ratis 自动分配另行验收。

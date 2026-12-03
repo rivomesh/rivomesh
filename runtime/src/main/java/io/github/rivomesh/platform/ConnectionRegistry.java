@@ -16,6 +16,7 @@ import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
 import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.cdc.MessageConnectors;
 
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 
@@ -107,6 +108,11 @@ final class ConnectionRegistry implements AutoCloseable {
         for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET"))
             PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
                     .addFirst(Map.of("role", "SQL", "status", "SAP_HANA".equals(product) || "OSCAR".equals(product) ? "AVAILABLE" : "VERIFIED"));
+        for (var connector : MessageConnectors.entries()) {
+            String id = connector.profile().product();
+            if (MessageConnectors.externalProduct(id))
+                PRODUCT_ROLES.put(id,List.of(Map.of("role","SINK","status",connector.problem()==null?"AVAILABLE":"PLANNED")));
+        }
     }
 
     enum Role { SOURCE, SINK, SQL }
@@ -498,6 +504,10 @@ final class ConnectionRegistry implements AutoCloseable {
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles);
+        if (MessageConnectors.externalProduct(product)) {
+            var login = changed.forRole(Role.SINK);
+            MessageConnectors.require(product).provider().validateConnection(login.endpoint(),login.username(),login.credential());
+        }
         if ("KAFKA".equals(product)) {
             if (roles.containsKey(Role.SOURCE)) validateKafkaRole(changed, prior, request, Role.SOURCE);
             if (roles.containsKey(Role.SINK) && roles.get(Role.SINK).kafka() != null)
@@ -1476,12 +1486,17 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     static List<Map<String, Object>> products() {
-        return PRODUCT_ROLES.entrySet().stream().map(product -> Map.<String, Object>of(
-                "id", product.getKey(), "roles", List.copyOf(product.getValue()),
-                "connectionProbe", probeCapability(product.getKey()),
-                "connectionProbeRoles", probeRoles(product.getKey(), product.getValue()),
-                "connectionPreflight", ConnectionRoleChecks.supports(product.getKey()) ? "LOCAL_JDBC" : "UNAVAILABLE",
-                "connectionExplorer", ConnectionExplorer.capability(product.getKey()))).toList();
+        return PRODUCT_ROLES.entrySet().stream().map(product -> {
+            String id = product.getKey();
+            Map<String,Object> view = new LinkedHashMap<>(Map.of(
+                    "id",id,"roles",List.copyOf(product.getValue()),"connectionProbe",probeCapability(id),
+                    "connectionProbeRoles",probeRoles(id,product.getValue()),
+                    "connectionPreflight",ConnectionRoleChecks.supports(id)?"LOCAL_JDBC":"UNAVAILABLE",
+                    "connectionExplorer",ConnectionExplorer.capability(id)));
+            var connector = MessageConnectors.find(id);
+            if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));
+            return view;
+        }).toList();
     }
 
     private static List<String> probeRoles(String product, List<Map<String, String>> roles) {
@@ -1492,6 +1507,8 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static String probeCapability(String product) {
+        if (MessageConnectors.externalProduct(product))
+            return MessageDestinationConnection.supports(product) ? "LOCAL_MESSAGE_PROVIDER" : "UNAVAILABLE";
         if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
         if (rabbitAmqp(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";
         if ("KAFKA".equals(product)) return "LOCAL_KAFKA_SOURCE";
@@ -1801,6 +1818,14 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if (MessageConnectors.externalProduct(product)) {
+            var address = java.net.URI.create(endpoint);
+            if (address.getScheme()==null || address.getHost()==null || address.getRawUserInfo()!=null
+                    || address.getRawQuery()!=null || address.getRawFragment()!=null
+                    || ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            return;
+        }
         if ("OSCAR".equals(product)) OscarCatalog.database(endpoint);
         if (NativeDataWorkspace.supports(product)) NativeDataWorkspace.validateEndpoint(product, endpoint);
         String prefix = ENDPOINTS.get(product);

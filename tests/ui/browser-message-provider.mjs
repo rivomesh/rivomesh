@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {launchChrome,waitFor} from './chromium.mjs';
+
+const [binary,origin,receiver,output,mode]=process.argv.slice(2);
+const product='RIVOMESH_HTTP_RECEIPT';
+const token=process.env.RM_PROVIDER_BROWSER_TOKEN;
+assert(binary&&origin&&token);
+const profile=await mkdtemp(join(tmpdir(),'rivomesh-provider-chrome-'));
+const browser=await launchChrome(binary,profile);
+const {cdp,evaluate}=browser;
+const wait=(script,label)=>waitFor(()=>evaluate(script),label,20);
+try{
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+  await cdp('Page.navigate',{url:origin});
+  await wait('document.querySelector("#login-dialog")?.open','provider console login');
+  await evaluate(`document.querySelector('#token').value=${JSON.stringify(token)};document.querySelector('#token').form.requestSubmit()`);
+  await wait('!document.querySelector("#login-dialog").open && !document.querySelector("#new-task").disabled','administrator session');
+  if(mode==='missingLogo'){
+    await evaluate('document.querySelector("#adapters-nav").click()');
+    await wait(`(()=>{
+      const card=document.querySelector('[data-adapter-product="${product}"]');
+      return card?.textContent.includes('HTTP Receipt Receiver')&&
+        !!card.querySelector('.connection-mark-neutral svg')&&!card.querySelector('img');
+    })()`,'category mark with the plugin logo removed');
+    console.log('BROWSER_PROVIDER_LOGO_FALLBACK');
+  }else{
+    await evaluate(`(()=>{
+      document.querySelector('#new-task').click();
+      const form=document.querySelector('#create-form').elements;
+      form.sourceType.value='MYSQL';form.sourceType.dispatchEvent(new Event('change'));
+      form.jobId.value='provided-target';form.clusterId.value='fixture';form.sourceDatabase.value='fixture';
+    })()`);
+    await wait('!!document.querySelector("#wizard-source-connections option[value=fixture-source]")','saved source connection');
+    await evaluate(`(()=>{
+      const source=document.querySelector('#wizard-source-connections select');
+      source.value='fixture-source';source.dispatchEvent(new Event('change'));
+      document.querySelector('#next-step').click();
+      const form=document.querySelector('#create-form').elements;
+      form.targetType.value='${product}';form.targetType.dispatchEvent(new Event('change'));
+      form.targetSchema.value='orders';
+    })()`);
+    await wait(`(()=>{
+      const option=document.querySelector('[data-connector-option=receiptNamespace]');
+      const icon=document.querySelector('#step-1 .connection-product-picker button img[src*="/connector-logo/${product}/"]');
+      return document.querySelector('#step-1:not(.hidden)')&&option?.required&&icon?.complete&&icon.naturalWidth>0
+        &&new URL(icon.src).origin===location.origin;
+    })()`,'external option, target selection and same-origin packaged logo');
+    await evaluate(`(()=>{
+      document.querySelector('[data-connector-option=receiptNamespace]').value='managed-test';
+      document.querySelector('#wizard-target-connection [data-wizard-create-connection]').click();
+      const editor=document.querySelector('#connection-form'), fields=editor.elements;
+      fields.connectionId.value='fixture-receiver';fields.name.value='Receipt receiver';
+      fields.endpoint.value=${JSON.stringify(receiver)};
+      editor.requestSubmit();
+    })()`);
+    await wait(`!document.querySelector('#connection-dialog').open &&
+      document.querySelector('#wizard-target-connection select').value==='fixture-receiver'`,'connection saved and selected');
+    await evaluate('document.querySelector("#next-step").click()');
+    await wait(`(()=>{
+      const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
+      return plan.targets[0].product===${JSON.stringify(product)}&&plan.targets[0].connectorOptions.receiptNamespace==='managed-test'
+        &&plan.connectionBindings.targets['target-1'].id==='fixture-receiver';
+    })()`,'review shows provider option and saved binding');
+    const screenshot=await cdp('Page.captureScreenshot',{format:'png'});
+    await writeFile(output,Buffer.from(screenshot.data,'base64'));
+    await evaluate('document.querySelector("#save-task").click()');
+    await wait(`!document.querySelector('#create-dialog').open&&
+      [...document.querySelectorAll('.task-card')].some(card=>card.textContent.includes('provided-target'))`,'task saved from browser wizard');
+    console.log('BROWSER_PROVIDER_TASK_SAVED');
+  }
+}catch(error){
+  const diagnostics=await evaluate(`({
+    taskError:document.querySelector('#create-error')?.textContent,
+    connectionError:document.querySelector('#connection-error')?.textContent,
+    taskOpen:document.querySelector('#create-dialog')?.open,
+    connectionOpen:document.querySelector('#connection-dialog')?.open,
+    targetProduct:document.querySelector('[name=targetType]')?.value,
+    invalid:[...document.querySelectorAll('#create-form :invalid')].map(field=>field.name||field.dataset.field||field.dataset.connectorOption)
+  })`);
+  throw new Error(error.message+' '+JSON.stringify(diagnostics),{cause:error});
+}finally{
+  await browser.closeGracefully();
+  await rm(profile,{recursive:true,force:true});
+}

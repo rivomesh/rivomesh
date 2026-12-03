@@ -45,7 +45,7 @@ final class NatsIngressStream implements AutoCloseable {
         stream = source.natsJetStream.stream;
         this.durable = durable;
         this.generation = generation;
-        connection = MessagePublishers.JetStream.connect(target, options);
+        connection = JetStreamPublisher.connect(MessagePublishers.jetStreamSettings(target, options));
         try {
             var js = JetStreamOptions.builder().requestTimeout(TIMEOUT).build();
             management = connection.jetStreamManagement(js);

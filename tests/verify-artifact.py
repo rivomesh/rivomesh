@@ -29,6 +29,10 @@ if os.environ.get('RIVOMESH_RELEASE_MANIFEST'):
     snapshot_sources=json.loads(source_path.read_text())
 with zipfile.ZipFile(artifact) as jar:
     names = jar.namelist()
+    providers = jar.read("META-INF/services/io.github.rivomesh.api.ConnectorProvider").decode().splitlines()
+    assert providers.count("io.github.rivomesh.cdc.JetStreamProvider") == 1, "Built-in JetStream Provider registration differs"
+    assert "io/github/rivomesh/cdc/JetStreamProvider.class" in names, "Built-in JetStream Provider missing"
+    assert jar.read("META-INF/rivomesh/nats/logo.png").startswith(b"\x89PNG\r\n\x1a\n"), "Provider logo missing or malformed"
     namespace = 'io/github/rivomesh/'
     legacy_namespace = 'io/' + 'rivomesh/'
     assert len(names) == len(set(names)), "Duplicate ZIP entries"

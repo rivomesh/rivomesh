@@ -172,6 +172,67 @@
         "RT-08"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-09",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接器扩展基线与候选盘点",
+        "en": "Connector extension baseline and inventory"
+      },
+      "acceptance": {
+        "zh-CN": "核对产品、档案、角色和实测证据，记录当前源码树、制品摘要、配置指纹、原生位点、日志和目标回执的对照方法。",
+        "en": "Reconcile products, profiles, roles and verification evidence. Record the source tree, artifact digest and the comparison procedure for configuration fingerprints, native positions, journals and destination receipts."
+      },
+      "dependsOn": [
+        "PE-03"
+      ],
+      "related": [
+        "CW-05"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-10",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "消息目标公共契约和内置迁移",
+        "en": "Message destination contract and built-in migration"
+      },
+      "acceptance": {
+        "zh-CN": "同一注册表发现内置和外部消息目标。使用原 V1 配置、H2 日志和 NATS JetStream 原生回执验证内置迁移和重启续传，冻结通过验收的核心树及 JAR。",
+        "en": "Discover built-in and external message destinations in one registry. Verify migration and restart with the original V1 configuration, H2 journal and native NATS JetStream receipts, then freeze the accepted core tree and JAR."
+      },
+      "dependsOn": [
+        "PE-09"
+      ],
+      "related": [
+        "CW-07"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-11",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "外部消息目标纵向验收",
+        "en": "External message destination acceptance"
+      },
+      "acceptance": {
+        "zh-CN": "以同一核心 JAR 验证有无外部 Provider。验证新产品、独有字段、同源 Logo、CLI 预检、托管连接绑定、独立 Worker、断线重启和缺失依赖行为。核心冻结后接入外部产品的 runtime 路径差异为空。",
+        "en": "Use the identical core JAR with and without an external Provider. Verify a new product, custom fields, a same-origin logo, CLI preflight, managed bindings, an independent worker, restart recovery and missing dependencies. The runtime path is identical between the frozen core and external integration trees."
+      },
+      "dependsOn": [
+        "PE-10"
+      ],
+      "related": [
+        "CW-05",
+        "CW-07"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

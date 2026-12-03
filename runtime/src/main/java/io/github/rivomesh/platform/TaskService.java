@@ -3947,7 +3947,7 @@ public final class TaskService implements AutoCloseable {
             subscriptions.put(delivery.path("id").asText(),delivery);
         for (var target : entry.config.pipeline.targets) {
             var summary = new LinkedHashMap<String,Object>();
-            summary.put("product",target.product.name());
+            summary.put("product",target.productId());
             var delivery = subscriptions.get(target.id);
             if (delivery != null) {
                 for (String key : List.of("acknowledged","appliedSequence","coveredSequence","errorSequence","backlog","pendingTransactions")) {
@@ -4629,6 +4629,9 @@ public final class TaskService implements AutoCloseable {
         if (error instanceof IllegalStateException && "POLARDB_PRIMARY_ENDPOINT_REQUIRED".equals(error.getMessage()))
             return error.getMessage();
         if(error instanceof SyncFailure)return ((SyncFailure)error).code;
+        if (error instanceof IllegalArgumentException
+                && io.github.rivomesh.cdc.MessageConnectors.configurationCode(error.getMessage()))
+            return error.getMessage();
         if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
                 && error.getMessage() != null && error.getMessage().matches("(?:OPENSEARCH|QDRANT|AGE|PARQUET|(?:HBASE|SAP_HANA)_(?:SOURCE|REST))_[A-Z0-9_]+"))
             return error.getMessage();

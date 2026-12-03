@@ -6,6 +6,7 @@ import io.github.rivomesh.api.ConnectorCapability.Profile;
 import io.github.rivomesh.api.ConnectorCapability.Role;
 import io.github.rivomesh.api.ConnectorCapability.Status;
 import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.cdc.MessageConnectors;
 
 import java.util.*;
 
@@ -270,6 +271,21 @@ public final class AdapterCatalog {
                 "Doris 4.1.3 已验证经 FE SQL 端口读取 OLAP 表的全量同步到 PostgreSQL 17.12。");
         sourceVerified(rows, "CLICKHOUSE", "ClickHouse 25.8.33.6 MergeTree full load over HTTP to PostgreSQL 17.12.",
                 "ClickHouse 25.8.33.6 已验证通过 HTTP 将 MergeTree 表全量同步到 PostgreSQL 17.12。");
+        for (var connector : MessageConnectors.entries()) {
+            String product = connector.profile().product();
+            if (MessageConnectors.externalProduct(product)) {
+                if (rows.stream().anyMatch(row -> product.equals(row.get("id"))))
+                    throw new IllegalStateException("MESSAGE_CONNECTOR_PRODUCT_RESERVED " + product);
+                add(rows,product,Role.SINK,connector.problem()==null ? Status.AVAILABLE : Status.PLANNED,
+                        "Configured provider profile " + connector.profile().profile() + ". Confirmed message delivery.",
+                        "已装配档案 " + connector.profile().profile() + "，按消息确认回执推进。");
+            }
+            for (var row : rows) if (product.equals(row.get("id"))) {
+                row.put("name",connector.profile().name());
+                row.put("category","MESSAGING");
+                if (connector.logoUrl()!=null) row.put("logo",connector.logoUrl());
+            }
+        }
         return rows;
     }
 

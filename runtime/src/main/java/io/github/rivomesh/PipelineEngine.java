@@ -925,7 +925,7 @@ public final class PipelineEngine implements AutoCloseable {
         if(target.product.messaging()){
             if("KAFKA".equals(config.effectiveSourceType()))KafkaRawSink.check(config,target);
             else MessagePublishers.check(target);
-            return target.product.name();
+            return target.productId();
         }
         try(Connection c=JdbcConnections.open(PipelineConfig.driver(target.product),target.url,target.username,target.password)){
             if(target.tableRoutes.stream().anyMatch(TableRouting.Rule::sharded)

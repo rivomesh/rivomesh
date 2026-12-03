@@ -144,6 +144,18 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(!path.startsWith("/api/")) {
                 if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
+                if (path.startsWith("/connector-logo/")) {
+                    String[] parts = path.split("/");
+                    var entry = parts.length == 4 ? io.github.rivomesh.cdc.MessageConnectors.find(parts[2]) : null;
+                    if (entry == null || !path.equals(entry.logoUrl())) { error(exchange,404,"ASSET_NOT_FOUND");return; }
+                    var body = entry.logo().bytes();
+                    headers.set("Content-Type","image/png");
+                    headers.set("Cache-Control","public, max-age=31536000, immutable");
+                    headers.set("ETag","\""+entry.logo().digest()+"\"");
+                    exchange.sendResponseHeaders(200,body.length);
+                    exchange.getResponseBody().write(body);
+                    return;
+                }
                 String resource=switch(path) {
                     case "/" -> "index.html";
                     case "/app.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
@@ -1285,7 +1297,7 @@ public final class ConsoleServer implements AutoCloseable {
             boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||"PULSAR_LISTENER_NAME_INVALID".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|GAUSSDB_CDC|HANDOFF|KAFKA_RECOVERY|KAFKA_NOTICE|KAFKA_PHYSICAL_RECEIPT|MATERIALIZED_RECOVERY|MYSQL_DDL|ORACLE_DDL|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_ADVICE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
                     ||(exchange.getRequestURI().getPath().startsWith("/api/accounts")
                     || exchange.getRequestURI().getPath().equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP)_[A-Z_]+"));
-            error(exchange,400,known?message:"REQUEST_INVALID");
+            error(exchange,400,known||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)?message:"REQUEST_INVALID");
         }
         catch(com.fasterxml.jackson.core.JsonProcessingException e){error(exchange,400,"CONFIG_INVALID");}
         catch(Exception e){error(exchange,500,TaskService.safeCode(e));}

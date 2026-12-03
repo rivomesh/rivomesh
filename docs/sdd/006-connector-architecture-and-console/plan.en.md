@@ -8,3 +8,14 @@
 6. Walk through ordinary and advanced controls on standalone and Ratis in Chrome. Check visual components, text, accessibility and responsive layout against the website brand guidelines.
 
 Verify the operator path from saved connections through task creation, preview, start, diagnostics and receipts. Verify the release path from packaging through resuming an existing bound task at its journal and destination positions.
+
+## Message destination extension
+
+1. PE-09 records `66a8f73` and the existing deployment artifact. Reconcile workbook row, product, protocol, role and verified profile. Record connection revisions, fingerprints, native source positions, journal generation, destination identities and receipts.
+2. PE-10 migrates built-in NATS JetStream to the Provider contract and startup registry. The provider owns protocol, probes and resource identity. The runtime owns leases, delivery order, journals and acknowledgments. Freeze the core and artifact after checking V1 configuration and native `NATS_V1` progress.
+3. PE-11 packages an external module independently, loading it through the startup classpath and `META-INF/services`. Verify both launch modes on the same core JAR, same-origin branding and recovery. Record the frozen and integrated trees, the `runtime/` diff and core SHA-256 from both launches.
+
+## Dependencies and acceptance for later stages
+
+- Stage 2 · Extract database destinations and message sources separately. Start with the existing PostgreSQL module and `ConversionPlan`. Keep catalog probes, JDBC type mapping, physical identity and native receipts in the module. The core continues to coordinate transactions and recovery. A message source uses `SourceAdapter` for native positions and acknowledges after the complete transaction and position are durable. Verify original-position restart, redelivery and expired positions.
+- Stage 3 · Migrate analytical writers, document and key-value targets, historical starts and external journals by verified profile. Verify journal durability, fencing, independent subscriptions, retention and recovery. For multi-node assembly, verify module eligibility on controllers and agents, placement rejection and rolling upgrades. Update the catalog and compatibility guides by product role.

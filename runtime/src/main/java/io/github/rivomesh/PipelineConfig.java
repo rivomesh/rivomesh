@@ -3,6 +3,7 @@ package io.github.rivomesh;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.cdc.*;
+import io.github.rivomesh.api.ConnectorProvider;
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
 import java.net.URI;
@@ -69,7 +70,49 @@ public final class PipelineConfig {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public Qdrant qdrant;
         public String id,url,username,password,metadataSchema=JdbcSink.DEFAULT_METADATA_NAMESPACE;
+        @com.fasterxml.jackson.annotation.JsonIgnore
         public TargetProduct product;
+        private String providerProduct;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public JsonNode connectorOptions;
+
+        @com.fasterxml.jackson.annotation.JsonGetter("product")
+        public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.name(); }
+
+        @com.fasterxml.jackson.annotation.JsonSetter("product")
+        public void setProductId(String value) {
+            providerProduct = null;
+            product = null;
+            if (value == null) return;
+            if (!MessageConnectors.productId(value) || "PROVIDED_MESSAGE".equals(value))
+                throw new IllegalArgumentException("TARGET_PRODUCT_INVALID");
+            try { product = TargetProduct.fromName(value); }
+            catch (IllegalArgumentException unknown) {
+                providerProduct = value;
+                product = TargetProduct.PROVIDED_MESSAGE;
+            }
+        }
+
+        public Map<String,String> normalizedConnectorOptions(MessageConnectors.Entry entry) {
+            var supplied = new TreeMap<String,String>();
+            if (connectorOptions != null) {
+                if (!connectorOptions.isObject() || connectorOptions.size() > 32)
+                    throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_INVALID");
+                var fields = connectorOptions.fields();
+                while (fields.hasNext()) {
+                    var field = fields.next();
+                    if (!field.getValue().isTextual()) throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_INVALID");
+                    supplied.put(field.getKey(), field.getValue().textValue());
+                }
+            }
+            return MessageConnectors.options(entry,supplied);
+        }
+
+        public ConnectorProvider.Settings providedMessageSettings(MessageConnectors.Entry entry) {
+            return new ConnectorProvider.Settings(url,username,password,null,List.of(),
+                    Set.copyOf(mappings.values()),normalizedConnectorOptions(entry),
+                    messaging.connectTimeoutMillis,messaging.requestTimeoutMillis,messaging.autoCreate);
+        }
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public SyncMode syncMode;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -169,7 +212,7 @@ public final class PipelineConfig {
     public static final class KafkaNotice {
         public String controlTopic,clusterSha256,topicId,reservationId;
     }
-    private static ObjectMapper yaml(){return new ObjectMapper(new YAMLFactory());}
+    private static ObjectMapper yaml(){return new ObjectMapper(YAMLFactory.builder().enable(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION).build());}
     public static boolean hasCurrentFormat(JsonNode document) {
         return document != null && document.isObject()
                 && document.path("formatVersion").isInt()
@@ -374,6 +417,10 @@ public final class PipelineConfig {
         Set<KafkaPhysicalReceipt.Topic> fixedBusinessTopics=new HashSet<>(),fixedControlTopics=new HashSet<>();
         for(Target t:targets){
             if(t==null)throw new IllegalArgumentException("TARGET_REQUIRED");id(t.id);if(!ids.add(t.id))throw new IllegalArgumentException("DUPLICATE_TARGET_ID");
+            if (t.product == TargetProduct.PROVIDED_MESSAGE)
+                validateProvidedMessage(t,destinations);
+            else if (t.connectorOptions != null)
+                throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTIONS_ON_LEGACY_TARGET");
             if (t.product == TargetProduct.GAUSSDB && !Set.of("MYSQL","GAUSSDB","POSTGRESQL").contains(effectiveSourceType()))
                 throw new IllegalArgumentException("GAUSSDB_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             if (t.product == TargetProduct.IBM_DB2 && (!Set.of("MYSQL","POSTGRESQL",Db2SnapshotSource.TYPE).contains(effectiveSourceType())
@@ -696,8 +743,36 @@ public final class PipelineConfig {
             throw new IllegalArgumentException("SHARD_BUCKET_ASSIGNMENT_INCOMPLETE");
     }
 
+    private void validateProvidedMessage(Target target, Set<String> destinations) {
+        var provider = MessageConnectors.require(target.productId());
+        if (!Set.of("MYSQL","POSTGRESQL").contains(effectiveSourceType())
+                || target.effectiveSyncMode() != SyncMode.SNAPSHOT_AND_INCREMENTAL
+                || !"LOCAL".equals(journal.mode) || target.reuseBusinessStructure()
+                || target.mappings == null || target.mappings.isEmpty()
+                || !target.tableRoutes.isEmpty() || target.explicitTablesOnly)
+            throw new IllegalArgumentException("MESSAGE_CONNECTOR_PROFILE_UNSUPPORTED");
+        if (target.messaging == null) target.messaging = new Messaging();
+        var allowed = new Messaging();
+        allowed.connectTimeoutMillis = target.messaging.connectTimeoutMillis;
+        allowed.requestTimeoutMillis = target.messaging.requestTimeoutMillis;
+        allowed.maxMessageBytes = target.messaging.maxMessageBytes;
+        allowed.autoCreate = target.messaging.autoCreate;
+        if (!Codec.encode(allowed).equals(Codec.encode(target.messaging)))
+            throw new IllegalArgumentException("MESSAGE_CONNECTOR_LEGACY_OPTIONS_UNSUPPORTED");
+
+        provider.provider().validateConnection(target.url,target.username,target.password);
+        var settings = target.providedMessageSettings(provider);
+        provider.provider().validate(settings);
+        String key = provider.provider().destinationKey(settings);
+        if (key == null || key.isBlank() || key.length() > 4096)
+            throw new IllegalArgumentException("MESSAGE_CONNECTOR_RESOURCE_INVALID");
+        if (!destinations.add(target.productId()+"\0"+key))
+            throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
+    }
+
     private static void validateMessaging(Target target){
         Messaging m=target.messaging;if(m==null||m.endpoints==null||m.connectTimeoutMillis<100||m.connectTimeoutMillis>120000||m.requestTimeoutMillis<100||m.requestTimeoutMillis>120000||m.maxMessageBytes<1024||m.maxMessageBytes>16*1024*1024||m.replicas<1||m.replicas>5)throw new IllegalArgumentException("MESSAGING_CONFIG_INVALID");
+        if (target.product == TargetProduct.PROVIDED_MESSAGE) return;
         if (target.product == TargetProduct.IBM_MQ) {
             IbmMqMessagePublisher.validate(target);
             return;
@@ -1095,7 +1170,7 @@ public final class PipelineConfig {
                             .thenComparing(TableRouting.Rule::sourceTable)).toList()));
         if(includeTableRoutes&&!routes.isEmpty())identity.put("targetTableRoutes",routes);
         // Keep the recorded standalone Huawei receipt identity when reading a task created before the product merge.
-        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
+        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.product==TargetProduct.PROVIDED_MESSAGE?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
     }
     public List<String> subscribers(){List<String> ids=new ArrayList<>();for(Target target:targets)ids.add(target.id);return ids;}
     public boolean onlySnapshots() {

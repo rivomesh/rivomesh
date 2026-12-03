@@ -8,6 +8,7 @@ import java.util.TimeZone;
 public final class Main {
     private Main() {}
     public static void main(String[] args) throws Exception {
+        io.github.rivomesh.cdc.MessageConnectors.entries();
         ManagedWorkerLifetime.monitorController();
         io.github.rivomesh.platform.JvmTelemetry.startManagedWorkerSampler();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));

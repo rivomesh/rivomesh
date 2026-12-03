@@ -83,7 +83,7 @@ public final class JetStreamReservedRoutes {
         var bounded = Codec.decode(Codec.encode(target), PipelineConfig.Target.class);
         bounded.messaging.connectTimeoutMillis = Math.min(step, target.messaging.connectTimeoutMillis);
         bounded.messaging.requestTimeoutMillis = Math.min(step, target.messaging.requestTimeoutMillis);
-        try (var nativeTarget = new MessagePublishers.JetStream(bounded, null)) {
+        try (var nativeTarget = new JetStreamPublisher(MessagePublishers.jetStreamSettings(bounded, bounded.messaging), null)) {
             try {
                 nativeTarget.management.getStreamInfo(route.stream);
                 return BROKER_STREAM;

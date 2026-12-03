@@ -3190,6 +3190,9 @@ function renderMappingPreview(root,result){
  if(indexes)root.append(indexes);
 }
 Object.assign(messages.zh,{
+ MESSAGE_CONNECTOR_NOT_INSTALLED:'任务需要的消息目标连接器未安装。请将对应 JAR 加入控制端和执行节点的 classpath，然后重启。',
+ MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE:'消息目标连接器缺少兼容的依赖。请核对其 SDK 版本与执行节点的 classpath。',
+ CONNECTOR_SPI_VERSION_UNSUPPORTED:'消息目标连接器与当前核心版本不兼容。请安装兼容的连接器版本。',
  REDIS_SOURCE_KEY_LIMIT:'选中的 Redis 逻辑库超过 10,000 个键。请选择较小的源库。',
  REDIS_SOURCE_SCAN_LIMIT:'Redis 键空间扫描超出安全上限。请选择键空间较小的逻辑库。',
  REDIS_SOURCE_ROW_LIMIT:'存在超过 512 字节的键名或超过 256 KiB 的值。请选用大小符合要求的源库。',
@@ -3210,6 +3213,9 @@ Object.assign(messages.zh,{
  WIZARD_DESTINATION_CHECK_FAILED:'无法核查目标。请检查连接、资源和权限。'
 });
 Object.assign(messages.en,{
+ MESSAGE_CONNECTOR_NOT_INSTALLED:'This task requires a message connector that is missing. Add its JAR to the controller and executor classpaths, then restart.',
+ MESSAGE_CONNECTOR_DEPENDENCY_UNAVAILABLE:'The message connector needs a compatible dependency. Verify its SDK version and the executor classpath.',
+ CONNECTOR_SPI_VERSION_UNSUPPORTED:'The message connector requires a different core SPI version. Install a compatible connector version.',
  REDIS_SOURCE_KEY_LIMIT:'The Redis logical database contains more than 10,000 keys. Choose a smaller source database.',
  REDIS_SOURCE_SCAN_LIMIT:'The Redis key scan exceeded its iteration limit. Choose a logical database with a smaller keyspace.',
  REDIS_SOURCE_ROW_LIMIT:'A Redis key exceeds 512 bytes or a value exceeds 256 KiB. Choose a source database within these limits.',
@@ -4153,13 +4159,13 @@ function renderAdapters(){
  const visibleProducts=[];
  const terms=query.split(/\s+/).filter(Boolean);
  for(const [id,roles] of products){
-  const candidate=plans.get(id)||assessments.get(id),category=candidate?.category||adapterCategoryOf(id);
+  const candidate=plans.get(id)||assessments.get(id),category=roles.find(role=>role.category)?.category||candidate?.category||adapterCategoryOf(id);
   if(adapterCategory!=='ALL'&&adapterCategory!==category)continue;
   const matches=roles.filter(adapter=>(statusFilter==='ALL'||adapter.status===statusFilter)
     &&(roleFilter==='ALL'||adapter.role===roleFilter));
   if(!matches.length)continue;
   const productLabel=window.RivomeshConnections?.productLabel(id);
-  const name=(lang==='zh'?candidate?.nameZh:null)||candidate?.name||productLabel||id;
+  const name=(lang==='zh'?candidate?.nameZh:null)||candidate?.name||roles.find(role=>role.name)?.name||productLabel||id;
   const searchText=[name,id,candidate?.name,candidate?.nameZh,productLabel,t('adapterCategory_'+category),
    candidate?.description,candidate?.descriptionZh,...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
    .filter(Boolean).join(' ').toLowerCase();
@@ -4177,7 +4183,7 @@ function renderAdapters(){
   const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
   box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
   if(plans.has(id))box.dataset.adapterRoadmap='';
-  const mark=candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id);
+  const mark=candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id,roles.find(role=>role.logo)?.logo);
   const heading=text('div','','adapter-card-heading'),identity=text('div','');
   identity.append(text('strong',name),text('span',t('adapterCategory_'+category),'adapter-category-label'));
   if(mark)heading.append(mark);
@@ -4484,7 +4490,13 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
  if(!f.businessStructurePolicy.disabled&&f.businessStructurePolicy.value==='USE_EXISTING')targets[0].businessStructurePolicy='USE_EXISTING';
  Object.assign(targets[0],tableRoutesFromForm($('primary-table-routes'),mappings));
  document.querySelectorAll('#extra-targets .target-settings').forEach(card=>{const value=field=>card.querySelector('[data-field="'+field+'"]').value,rows={};card.querySelectorAll('.mapping-fields input').forEach(input=>rows[input.dataset.database]=input.value.trim());targets.push({id:value('id').trim(),product:value('product'),metadataSchema:value('metadataSchema').trim(),mappings:rows,uniquePolicy:value('uniquePolicy')});if(value('syncMode')!=='SNAPSHOT_AND_INCREMENTAL')targets.at(-1).syncMode=value('syncMode');if(value('businessStructurePolicy')==='USE_EXISTING')targets.at(-1).businessStructurePolicy='USE_EXISTING';Object.assign(targets.at(-1),tableRoutesFromForm(card.querySelector('.table-routes'),rows));});
- targets.forEach((target,index)=>{if(target.product==='GBASE_8S')target.metadataSchema=Object.values(target.mappings)[0];if(target.product==='DM'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.dm={acknowledgeTextConversions:root.querySelector('[data-field=dmAcknowledgement]').checked};}if(target.product==='HIVE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.hive=hiveSettingsFromForm(root,target.syncMode==='INCREMENTAL_ONLY');}if(target.product==='CLICKHOUSE')target.clickhouse=clickHouseSettingsFromForm(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1]);if(target.product==='DORIS')target.doris=dorisSettingsFromForm(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.syncMode==='INCREMENTAL_ONLY');if(target.product==='GBASE_8A'&&target.syncMode==='INCREMENTAL_ONLY'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.gbase8a={exportBaseline:{file:root.querySelector('[data-field=gbase8aBaselineFile]').value.trim(),sha256:root.querySelector('[data-field=gbase8aBaselineSha256]').value.trim().toLowerCase()}};}if(target.product==='QDRANT'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.qdrant={dimensions:root.querySelector('[data-field=qdrantDimensions]').valueAsNumber};}if(messagingProduct(target.product))target.messaging=messageSettings(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.product);});
+ targets.forEach((target,index)=>{if(target.product==='GBASE_8S')target.metadataSchema=Object.values(target.mappings)[0];if(target.product==='DM'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.dm={acknowledgeTextConversions:root.querySelector('[data-field=dmAcknowledgement]').checked};}if(target.product==='HIVE'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.hive=hiveSettingsFromForm(root,target.syncMode==='INCREMENTAL_ONLY');}if(target.product==='CLICKHOUSE')target.clickhouse=clickHouseSettingsFromForm(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1]);if(target.product==='DORIS')target.doris=dorisSettingsFromForm(index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1],target.syncMode==='INCREMENTAL_ONLY');if(target.product==='GBASE_8A'&&target.syncMode==='INCREMENTAL_ONLY'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.gbase8a={exportBaseline:{file:root.querySelector('[data-field=gbase8aBaselineFile]').value.trim(),sha256:root.querySelector('[data-field=gbase8aBaselineSha256]').value.trim().toLowerCase()}};}if(target.product==='QDRANT'){const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];target.qdrant={dimensions:root.querySelector('[data-field=qdrantDimensions]').valueAsNumber};}if(messagingProduct(target.product)){
+  const root=index===0?$('primary-messaging'):document.querySelectorAll('#extra-targets .messaging-settings')[index-1];
+  target.messaging=messageSettings(root,target.product);
+  if(providedMessage(target.product))target.connectorOptions=Object.fromEntries(
+   [...root.querySelectorAll('[data-connector-option]')].filter(field=>field.value.trim())
+    .map(field=>[field.dataset.connectorOption,field.value.trim()]));
+ }});
  const journal={mode:f.journalMode.value,maxBytes:Number(f.journalMaxMiB.value)*1024*1024,namespace:'sync_log'};if(journal.mode==='EXTERNAL')Object.assign(journal,{product:f.journalProduct.value,namespace:f.journalNamespace.value.trim()});
  if(f.automaticFailover.checked&&automaticFailoverAvailable())
   Object.assign(journal,{replicateLocalJournal:true,automaticFailover:true});
@@ -5318,7 +5330,8 @@ function addTarget(){
 Object.assign(messages.zh,{targetSchema:'目标 schema / database / 消息命名空间',jdbcUrl:'连接地址 / JDBC URL',kafkaSecurity:'Kafka 连接认证',kafkaMechanism:'Kafka SASL 机制',messageTopic:'Kafka 专用 Topic',messageStream:'持久 Stream 名称',messageToken:'NATS 访问令牌（可选）',messageReplicas:'Broker 副本数',messageMaxKiB:'单条消息上限（KiB）',messageHelp:'消息目标使用确认后至少一次投递。消费者必须按事件 ID 去重，按事务边界与计数重组；暂停不能撤回在途消息。',previewScope:'数据库迁移与同步',RABBIT_UNROUTABLE:'RabbitMQ 未找到路由队列，投递已暂停。检查队列后恢复此目标。',BROKER_AUTHENTICATION_REJECTED:'Broker 拒绝认证，请检查凭据。',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream 所有权、持久化或保留策略不符，需要调整配置。'});
 Object.assign(messages.en,{targetSchema:'Target schema / database / message namespace',jdbcUrl:'Connection / JDBC URL',kafkaSecurity:'Kafka security protocol',kafkaMechanism:'Kafka SASL mechanism',messageTopic:'Dedicated Kafka topic',messageStream:'Durable stream name',messageToken:'NATS token (optional)',messageReplicas:'Broker replicas',messageMaxKiB:'Maximum message size (KiB)',messageHelp:'Confirmed at-least-once events. Consumers must deduplicate event IDs and assemble transaction boundaries/counts. Pause cannot retract in-flight messages.',previewScope:'Database migration and synchronization',RABBIT_UNROUTABLE:'RabbitMQ returned an unroutable publication. Repair the queue and resume this target.',BROKER_AUTHENTICATION_REJECTED:'Broker authentication was rejected. Check credentials.',JETSTREAM_CONFIGURATION_REQUIRES_PLAN:'JetStream ownership, persistence or retention differs; review its configuration.'});
 function makeSelect(label,field,values){const box=text('label'),span=text('span',t(label)),select=document.createElement('select');span.dataset.i18n=label;select.dataset.field=field;values.forEach(value=>{const option=text('option',value);option.value=value;select.append(option);});box.append(span,select);return box;}
-function messagingProduct(product){return ['EMQX','IBM_MQ','RABBITMQ','RABBITMQ_STREAM','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product);}
+function providedMessage(product){const profile=window.RivomeshConnections?.messageConnector(product);return profile?.external&&profile.available?profile:null;}
+function messagingProduct(product){return Boolean(providedMessage(product))||['EMQX','IBM_MQ','RABBITMQ','RABBITMQ_STREAM','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product);}
 function rocketControllers(input){
  const inputValue=input.value.trim();
  return inputValue?inputValue.split(',').map(endpoint=>endpoint.trim()):[];
@@ -5334,7 +5347,9 @@ function refreshRocketControllers(root){
  input.setCustomValidity(valid?'':t('ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID'));
  copies.min=copies.max=copies.value=endpoints.length?'2':'1';
 }
-function messageSettings(root,product){const value=name=>root.querySelector('[data-field='+name+']').value,result={replicas:Number(value('replicas')),maxMessageBytes:Number(value('maxKiB'))*1024,autoCreate:wizardSource()!=='KAFKA'};if(product==='EMQX')Object.assign(result,{topic:value('topic').trim(),autoCreate:false,replicas:1});if(product==='IBM_MQ')Object.assign(result,{stream:value('stream').trim(),autoCreate:false,replicas:1});if(product==='NATS_JETSTREAM')Object.assign(result,{stream:value('stream').trim()});if(product==='REDIS_STREAMS')result.stream=value('stream').trim();if(product==='RABBITMQ_STREAM'){const partitions=value('superStreamPartitions');Object.assign(result,{stream:value('stream').trim(),autoCreate:false,replicas:1,...(partitions?{superStreamPartitions:Number(partitions)}:{})});}if(product==='PULSAR')Object.assign(result,{topic:value('topic').trim(),adminUrl:value('adminUrl').trim(),cluster:value('cluster').trim()});if(product==='ACTIVEMQ_CLASSIC')Object.assign(result,{stream:value('stream').trim(),broker:value('broker').trim(),adminUrl:value('adminUrl').trim()});if(product==='ACTIVEMQ_ARTEMIS')Object.assign(result,{stream:value('stream').trim(),broker:value('broker').trim()});if(product==='ROCKETMQ'){
+function messageSettings(root,product){const value=name=>root.querySelector('[data-field='+name+']').value;
+ if(providedMessage(product))return {maxMessageBytes:Number(value('maxKiB'))*1024};
+ const result={replicas:Number(value('replicas')),maxMessageBytes:Number(value('maxKiB'))*1024,autoCreate:wizardSource()!=='KAFKA'};if(product==='EMQX')Object.assign(result,{topic:value('topic').trim(),autoCreate:false,replicas:1});if(product==='IBM_MQ')Object.assign(result,{stream:value('stream').trim(),autoCreate:false,replicas:1});if(product==='NATS_JETSTREAM')Object.assign(result,{stream:value('stream').trim()});if(product==='REDIS_STREAMS')result.stream=value('stream').trim();if(product==='RABBITMQ_STREAM'){const partitions=value('superStreamPartitions');Object.assign(result,{stream:value('stream').trim(),autoCreate:false,replicas:1,...(partitions?{superStreamPartitions:Number(partitions)}:{})});}if(product==='PULSAR')Object.assign(result,{topic:value('topic').trim(),adminUrl:value('adminUrl').trim(),cluster:value('cluster').trim()});if(product==='ACTIVEMQ_CLASSIC')Object.assign(result,{stream:value('stream').trim(),broker:value('broker').trim(),adminUrl:value('adminUrl').trim()});if(product==='ACTIVEMQ_ARTEMIS')Object.assign(result,{stream:value('stream').trim(),broker:value('broker').trim()});if(product==='ROCKETMQ'){
  const endpoints=rocketControllers(root.querySelector('[data-field=rocketmqControllerEndpoints]'));
  Object.assign(result,{topic:value('topic').trim(),cluster:value('cluster').trim(),broker:value('broker').trim(),minimumRetentionHours:Number(value('minimumRetentionHours')),replicas:endpoints.length?2:1});
  if(endpoints.length)result.rocketmqControllerEndpoints=endpoints;
@@ -5509,12 +5524,19 @@ Object.assign(messages.en,{
  RABBIT_STREAM_TARGET_ALREADY_OWNED:'The target stream has another publication history. Ask the broker administrator for a dedicated empty stream.',
  RABBIT_STREAM_TARGET_ORIGIN_EXPIRED:'The first stream record is past retention. Ask the broker administrator to restore its history, or plan a rebuild with RivoMesh operations.'
 });
+document.addEventListener('rivomesh-connector-catalog',()=>{if($('create-dialog').open)wizardMode();});
 function targetMode(card){
  const f=$('create-form').elements,select=card?card.querySelector('[data-field=product]'):f.targetType;
+ for(const row of window.RivomeshConnections?.messageConnectorProducts()||[]){
+  if([...select.options].some(option=>option.value===row.id))continue;
+  const option=text('option',row.messageConnector.name);
+  option.value=row.id;select.append(option);
+ }
  const gaussMode=wizardGaussMode(),gaussIncremental=['CENTRALIZED_B','CN_INCREMENTAL'].includes(gaussMode),gaussFull=['CENTRALIZED_B_FULL','CN_FULL'].includes(gaussMode),gaussDn=gaussMode==='DISTRIBUTED';
  const type=wizardSource(),allowed=['POSTGRESQL','ORACLE'].includes(type)?['POSTGRESQL','MYSQL',...mysqlVariantProducts,'OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','OPENGAUSS','GAUSSDB','KINGBASE','DM','GBASE_8C','ORACLE','SQLSERVER']:null;
  for(const option of select.options){
   const sharedMessaging=messagingProduct(option.value);
+  if(providedMessage(option.value)){option.disabled=!['MYSQL','POSTGRESQL'].includes(type);continue;}
   option.disabled=mppTargets.has(option.value)||['STARROCKS','MONGODB','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(option.value)?type!=='POSTGRESQL':['DORIS','CLICKHOUSE','STARROCKS'].includes(type)&&(analyticalAdapters.has(option.value)||sharedMessaging)?true:gaussDn?!['REDIS_STREAMS','KAFKA','NATS_JETSTREAM'].includes(option.value):gaussIncremental||gaussFull?option.value!=='POSTGRESQL':option.value==='IBM_DB2'?!['MYSQL','POSTGRESQL','IBM_DB2'].includes(type):type==='IBM_DB2'?!['MYSQL','POSTGRESQL'].includes(option.value):['MONGODB','REDIS','HBASE','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(type)?option.value!=='POSTGRESQL':['EMQX','IBM_MQ'].includes(option.value)?type!=='MYSQL':option.value==='RABBITMQ_STREAM'?!['MYSQL','POSTGRESQL','ORACLE','SQLSERVER','ROCKETMQ'].includes(type):messageSource(type)?option.value!=='POSTGRESQL'&&(!['KAFKA','NATS_JETSTREAM','ROCKETMQ'].includes(type)||option.value!=='KAFKA')
    :type==='OPENGAUSS'?!['POSTGRESQL','MYSQL','OPENGAUSS'].includes(option.value)
      :type==='GAUSSDB'?!['POSTGRESQL','MYSQL','OPENGAUSS','GAUSSDB'].includes(option.value)
@@ -5584,8 +5606,8 @@ function targetMode(card){
  if(['EMQX','IBM_MQ','ROCKETMQ','RABBITMQ_STREAM','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product))replicaCount.value='1';
  if(product==='ROCKETMQ')refreshRocketControllers(root);
  root.querySelector('[data-field=rocketmqControllerEndpoints]').oninput=()=>refreshRocketControllers(root);
- const adminCaption=root.querySelector('[data-field=adminUrl]').previousElementSibling;adminCaption.dataset.i18n=product==='ACTIVEMQ_CLASSIC'?'classicAdmin':product==='RABBITMQ'?'rabbitAdmin':'pulsarAdmin';adminCaption.textContent=t(adminCaption.dataset.i18n);const help=root.querySelector('p');help.dataset.i18n=product==='DM'?'dmHelp':product==='GBASE_8S'?'gbase8sHelp':product==='GBASE_8C'?'gbase8cHelp':product==='KINGBASE'?'kingbaseHelp':product==='HIVE'?'hiveHelp':product==='OCEANBASE'?'oceanBaseHelp':product==='DORIS'?'dorisHelp':product==='CLICKHOUSE'?'clickHouseHelp':product==='ACTIVEMQ_CLASSIC'?'classicHelp':product==='ACTIVEMQ_ARTEMIS'?'artemisHelp':product==='ROCKETMQ'?'rocketHelp':product==='RABBITMQ_STREAM'?'rabbitNativeTargetHelp':product==='EMQX'?'emqxTargetHelp':product==='IBM_MQ'?'ibmMqTargetHelp':'messageHelp';help.textContent=t(help.dataset.i18n);root.classList.toggle('hidden',!messaging&&!doris&&product!=='CLICKHOUSE'&&product!=='OCEANBASE'&&product!=='KINGBASE'&&product!=='GBASE_8C'&&product!=='GBASE_8S'&&product!=='QDRANT'&&!hive&&!dm);help.hidden=product==='QDRANT';root.querySelectorAll('input,select').forEach(input=>{
-   const field=input.dataset.field;let visible=messaging;
+ const adminCaption=root.querySelector('[data-field=adminUrl]').previousElementSibling;adminCaption.dataset.i18n=product==='ACTIVEMQ_CLASSIC'?'classicAdmin':product==='RABBITMQ'?'rabbitAdmin':'pulsarAdmin';adminCaption.textContent=t(adminCaption.dataset.i18n);const help=root.querySelector('p');help.dataset.i18n=product==='DM'?'dmHelp':product==='GBASE_8S'?'gbase8sHelp':product==='GBASE_8C'?'gbase8cHelp':product==='KINGBASE'?'kingbaseHelp':product==='HIVE'?'hiveHelp':product==='OCEANBASE'?'oceanBaseHelp':product==='DORIS'?'dorisHelp':product==='CLICKHOUSE'?'clickHouseHelp':product==='ACTIVEMQ_CLASSIC'?'classicHelp':product==='ACTIVEMQ_ARTEMIS'?'artemisHelp':product==='ROCKETMQ'?'rocketHelp':product==='RABBITMQ_STREAM'?'rabbitNativeTargetHelp':product==='EMQX'?'emqxTargetHelp':product==='IBM_MQ'?'ibmMqTargetHelp':'messageHelp';help.textContent=t(help.dataset.i18n);root.classList.toggle('hidden',!messaging&&!doris&&product!=='CLICKHOUSE'&&product!=='OCEANBASE'&&product!=='KINGBASE'&&product!=='GBASE_8C'&&product!=='GBASE_8S'&&product!=='QDRANT'&&!hive&&!dm);help.hidden=product==='QDRANT';root.querySelectorAll('input[data-field],select[data-field]').forEach(input=>{
+   const field=input.dataset.field;let visible=messaging&&!providedMessage(product);
    if(field==='stream'){
     visible=['RABBITMQ_STREAM','NATS_JETSTREAM','REDIS_STREAMS','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','IBM_MQ'].includes(product);
     if(product==='IBM_MQ')input.pattern='[A-Z][A-Z0-9_.\\-]{0,47}';else input.removeAttribute('pattern');
@@ -5607,6 +5629,24 @@ function targetMode(card){
    if(field==='saslMechanism')visible=product==='KAFKA'&&root.querySelector('[data-field=securityProtocol]').value.startsWith('SASL_');
    if(field.startsWith('doris'))visible=doris;if(field.startsWith('hive'))visible=hive;if(field==='dmAcknowledgement')visible=dm;if(field==='qdrantDimensions')visible=product==='QDRANT';if(field==='keeperReplicas')visible=clickhouse;if(field==='maxKiB')visible=messaging||doris||hive;input.disabled=!visible;input.parentElement.classList.toggle('hidden',!visible);
  });
+ const provider=providedMessage(product);
+ let providerFields=root.querySelector('[data-message-connector-options]');
+ if(providerFields?.dataset.product!==product){providerFields?.remove();providerFields=null;}
+ if(provider&&!providerFields){
+  providerFields=text('div');
+  providerFields.dataset.messageConnectorOptions='';
+  providerFields.dataset.product=product;
+  for(const option of provider.options||[]){
+   const input=text('input');
+   input.dataset.connectorOption=option.key;
+   input.value=option.defaultValue??'';
+   input.required=option.required;input.maxLength=2048;
+   const label=text('label');
+   label.append(text('span',lang==='zh'?option.labelZh:option.label),input);
+   providerFields.append(label);
+  }
+  root.append(providerFields);
+ }
  root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging||['GBASE_8S','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product);
  if(['REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product))metadata.value='sync_meta';
  metadata.parentElement.classList.toggle('hidden',metadata.disabled);
@@ -5658,12 +5698,13 @@ function targetMode(card){
  }
  const changesOnlyRequired=gaussIncremental||gaussDn||messageSource(source)||['RABBITMQ_STREAM','EMQX','IBM_MQ'].includes(product);
  const snapshotOnly=['HBASE','REDIS','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(source)||['STARROCKS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product)||!(gaussIncremental||gaussFull||gaussDn)&&(['GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY'].includes(source)||catalogSnapshotProducts.has(source)&&!['PERCONA_SERVER','MONGODB'].includes(source));
- if(snapshotOnly)syncMode.value='SNAPSHOT_ONLY';
+ if(provider)syncMode.value='SNAPSHOT_AND_INCREMENTAL';
+ else if(snapshotOnly)syncMode.value='SNAPSHOT_ONLY';
  else if(gaussFull)syncMode.value='SNAPSHOT_AND_INCREMENTAL';
  else if(changesOnlyRequired)syncMode.value='INCREMENTAL_ONLY';
  else if(!changesOnlySupported&&syncMode.value==='INCREMENTAL_ONLY')syncMode.value='SNAPSHOT_AND_INCREMENTAL';
  for(const option of syncMode.options){
-  option.disabled=snapshotOnly?option.value!=='SNAPSHOT_ONLY':gaussFull?option.value!=='SNAPSHOT_AND_INCREMENTAL':changesOnlyRequired?option.value!=='INCREMENTAL_ONLY':option.value==='INCREMENTAL_ONLY'&&!changesOnlySupported;
+  option.disabled=provider?option.value!=='SNAPSHOT_AND_INCREMENTAL':snapshotOnly?option.value!=='SNAPSHOT_ONLY':gaussFull?option.value!=='SNAPSHOT_AND_INCREMENTAL':changesOnlyRequired?option.value!=='INCREMENTAL_ONLY':option.value==='INCREMENTAL_ONLY'&&!changesOnlySupported;
   option.dataset.i18n='mode_'+option.value;
   option.textContent=t(option.dataset.i18n);
  }

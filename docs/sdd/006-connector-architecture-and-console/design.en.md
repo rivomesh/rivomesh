@@ -30,6 +30,14 @@ The permission checks, task revisions, action requests and asynchronous results 
 
 Start with saved connections, let the user choose source and destination, and select the data scope independently. Preview type, index, routing and permission changes. Collect current actions, redacted exports and historical receipts in task details. Explain restrictions for the deployed profile and selected destination.
 
+## Startup-discovered message destinations
+
+Built-in NATS JetStream and external message destinations share `ConnectorProvider` and `ConfirmedPublisher`. The provider declares a product, profile, task options and packaged logo. It validates settings, performs read-only probes, identifies physical destinations and confirms publication. The runtime owns journal generations, leases, event order, checkpoints and subscription advancement. NATS keeps its V1 configuration, stream identity and `NATS_V1` receipts.
+
+External destinations store an open product ID in V1 `product`. Product-specific fields are checked through `connectorOptions`. Options declared as part of physical identity contribute to the fingerprint. Credentials use existing connection bindings and worker projections. The first external profile accepts MySQL or PostgreSQL snapshot and incremental input with a local H2 journal. Connection selection, the task wizard and the capabilities page use the startup registry. Logos come from the provider's own JAR and use same-origin PNG URLs with content digests. Missing images use the generic icon.
+
+Deploy these JARs on a trusted classpath. Use matching provider and dependency versions on the Controller and the executing Agent. Workers inherit the executor classpath. Without a provider, saved configuration is retained and the task reports `MESSAGE_CONNECTOR_NOT_INSTALLED`. Check the provider and SDK versions on each participating process before a rolling upgrade. Stage 1 exercised a standalone Controller with an independent Worker.
+
 ## Acceptance layers
 
 1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.

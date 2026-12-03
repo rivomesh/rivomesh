@@ -79,7 +79,7 @@ public final class MessageSink implements SinkAdapter {
             }
             var offlineStart = JdbcPublicationStore.OfflineStart.UNPROVEN;
             if (transportProgress == null && incrementalOnly
-                    && (opened instanceof ArtemisMessagePublisher || opened instanceof MessagePublishers.JetStream
+                    && (opened instanceof ArtemisMessagePublisher || opened.supportsOfflineStart()
                         || opened instanceof ClassicMessagePublisher || opened instanceof PulsarMessagePublisher
                         || opened instanceof RocketMessagePublisher || opened instanceof RabbitStreamMessagePublisher
                         || opened instanceof RabbitSuperStreamMessagePublisher || kafkaAppend)
@@ -113,8 +113,8 @@ public final class MessageSink implements SinkAdapter {
                 opened.require(fresh);
             } else if (!fresh.isEmpty()) {
                 if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
-                        && opened instanceof MessagePublishers.JetStream jetStream) {
-                    jetStream.prepareOfflineStart();
+                        && opened.supportsOfflineStart()) {
+                    opened.prepareNewAtRetainedCut();
                 } else if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
                         && opened instanceof ClassicMessagePublisher classic) {
                     classic.prepareOfflineStart();

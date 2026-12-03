@@ -111,7 +111,7 @@ public final class DestinationReceiptReview {
             }
             case NATS_JETSTREAM -> {
                 String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new MessagePublishers.JetStream(target,binding)){
+                try(var publisher=new JetStreamPublisher(MessagePublishers.jetStreamSettings(target, target.messaging), binding)){
                     publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
                 }
             }

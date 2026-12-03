@@ -10,3 +10,6 @@
 - [x] T-PE-06 · Page review, capability guidance and operation discovery · P1 · DONE · PE-02, PE-05
 - [x] T-PE-07 · Runtime directory migration and distribution verification · P1 · DONE · PE-04
 - [x] T-PE-08 · Console acceptance for existing advanced operations · P1 · DONE · PE-02, PE-03
+- [x] T-PE-09 · Connector extension baseline and inventory · P0 · DONE · PE-03
+- [x] T-PE-10 · Message destination contract and built-in migration · P0 · DONE · PE-09
+- [x] T-PE-11 · External message destination acceptance · P0 · DONE · PE-10

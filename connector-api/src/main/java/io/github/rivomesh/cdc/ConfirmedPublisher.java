@@ -17,6 +17,9 @@ public interface ConfirmedPublisher extends AutoCloseable {
     /** Restore the last durable native confirmation before resource preparation or any writes. */
     default void resumeProgress(String progress)throws Exception{if(progress!=null)throw new IllegalStateException("PUBLICATION_TRANSPORT_PROGRESS_UNSUPPORTED");}
     default boolean requiresProgress(){return false;}
+    /** Separately admitted introduction of a new destination at a retained task position. */
+    default boolean supportsOfflineStart(){return false;}
+    default void prepareNewAtRetainedCut()throws Exception{throw new IllegalStateException("PUBLICATION_OFFLINE_START_UNSUPPORTED");}
     default String confirmedProgress()throws Exception{return null;}
     default void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         throw new IllegalStateException("PUBLICATION_RETAINED_RECEIPT_UNSUPPORTED");
