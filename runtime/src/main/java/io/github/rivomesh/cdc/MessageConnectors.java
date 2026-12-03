@@ -20,7 +20,7 @@ public final class MessageConnectors {
     public record Entry(ConnectorProvider provider, ConnectorProvider.Profile profile, String origin,
                         Logo logo, String problem) {
         public String logoUrl() {
-            return logo == null ? null : "/connector-logo/" + profile.product() + "/" + logo.digest() + ".png";
+            return MessageConnectors.logoUrl(profile.product(), logo);
         }
     }
 
@@ -41,8 +41,18 @@ public final class MessageConnectors {
         return entry;
     }
 
+    static String logoUrl(String product, Logo logo) {
+        return logo == null ? null : "/connector-logo/" + product + "/" + logo.digest() + ".png";
+    }
+
+    static boolean validOptionKey(String key) {
+        return key != null && key.matches("[a-z][a-zA-Z0-9]{0,47}")
+                && !key.toLowerCase(Locale.ROOT).matches(".*(secret|credential|password|token).*");
+    }
+
     public static boolean configurationCode(String code) {
-        return code != null && code.matches("CONNECTOR_SPI_VERSION_UNSUPPORTED|MESSAGE_CONNECTOR_(?:"
+        return code != null && code.matches("CONNECTOR_SPI_VERSION_UNSUPPORTED|MESSAGE_SOURCE_PROVIDER_NOT_INSTALLED|"
+                + "JDBC_TARGET_(?:PROVIDER_NOT_INSTALLED|ENDPOINT_INVALID|OPTION_INVALID|OPTION_REQUIRED|OPTION_UNKNOWN|PROFILE_UNSUPPORTED|IDENTITY_UNAVAILABLE)|MESSAGE_CONNECTOR_(?:"
                 + "NOT_INSTALLED|OPTION_INVALID|OPTION_REQUIRED|OPTION_UNKNOWN|OPTIONS_ON_LEGACY_TARGET|"
                 + "LEGACY_OPTIONS_UNSUPPORTED|PROFILE_UNSUPPORTED|RESOURCE_INVALID)");
     }
@@ -63,9 +73,7 @@ public final class MessageConnectors {
                 throw new IllegalStateException("MESSAGE_CONNECTOR_PRODUCT_RESERVED " + id);
             Set<String> options = new HashSet<>();
             for (var option : profile.options()) {
-                if (option.key() == null || !option.key().matches("[a-z][a-zA-Z0-9]{0,47}")
-                        || option.key().toLowerCase(Locale.ROOT).matches(".*(secret|credential|password|token).*")
-                        || !options.add(option.key()))
+                if (!validOptionKey(option.key()) || !options.add(option.key()))
                     throw new IllegalStateException("MESSAGE_CONNECTOR_DESCRIPTOR_INVALID");
             }
             String origin = provider.getClass().getName();
@@ -82,17 +90,21 @@ public final class MessageConnectors {
     }
 
     public static Map<String,String> options(Entry entry, Map<String,String> supplied) {
+        return options(entry.profile().options(), supplied, "MESSAGE_CONNECTOR");
+    }
+
+    public static Map<String,String> options(List<ConnectorProvider.Option> options, Map<String,String> supplied, String prefix) {
         var result = new TreeMap<String,String>();
-        for (var option : entry.profile().options()) {
+        for (var option : options) {
             String value = supplied.getOrDefault(option.key(),option.defaultValue());
             if (value == null) {
-                if (option.required()) throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_REQUIRED");
+                if (option.required()) throw new IllegalArgumentException(prefix + "_OPTION_REQUIRED");
             } else if (value.isBlank() || value.length() > 2048 || value.chars().anyMatch(Character::isISOControl)) {
-                throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_INVALID");
+                throw new IllegalArgumentException(prefix + "_OPTION_INVALID");
             } else result.put(option.key(),value);
         }
         if (!result.keySet().containsAll(supplied.keySet()))
-            throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_UNKNOWN");
+            throw new IllegalArgumentException(prefix + "_OPTION_UNKNOWN");
         return Collections.unmodifiableMap(result);
     }
 
@@ -124,7 +136,7 @@ public final class MessageConnectors {
                 "The installed message connector needs a compatible SDK",missing,null,0,null);
     }
 
-    private static Logo loadLogo(ConnectorProvider provider, String resource) {
+    static Logo loadLogo(Object provider, String resource) {
         if (resource == null || !resource.startsWith("META-INF/rivomesh/") || !resource.endsWith(".png")
                 || resource.contains("..") || resource.contains("\\")) return null;
         var source = provider.getClass().getProtectionDomain().getCodeSource();

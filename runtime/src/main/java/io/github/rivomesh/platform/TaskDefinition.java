@@ -126,7 +126,9 @@ public final class TaskDefinition {
     Map<String,Set<String>> spaces(boolean metadata){
         Map<String,Set<String>> result=new HashMap<>();
         for(PipelineConfig.Target t:pipeline.targets){
-            Set<String> names=result.computeIfAbsent(destination(t.url),key->new HashSet<>());
+            Set<String> names=result.computeIfAbsent(t.providedJdbc()
+                    ? t.jdbcPolicy().entry().provider().destinationKey(t.url) : destination(t.url),
+                    key->new HashSet<>());
             if(t.product==TargetProduct.KAFKA){
                 Set<String> topics=new HashSet<>();
                 topics.add("kafka-topic:"+t.messaging.topic);

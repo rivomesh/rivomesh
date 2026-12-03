@@ -39,7 +39,7 @@ class ProjectionPreviewTest {
         assertEquals("sales", rows.get(0).path("targetTable").asText());
         var postgresRouting = postgres.routing();
         var writerPlan = TargetConversion.plan(postgres.id, postgres.product, postgres.uniquePolicy, postgresRouting,
-                source, postgresRouting.resolve(source));
+                source, postgresRouting.resolve(source), postgres.jdbcPolicy());
         assertEquals(writerPlan.version(), rows.get(0).path("conversionPlanVersion").asInt());
         assertEquals(source.version, rows.get(0).path("sourceSchemaVersion").asInt());
         assertEquals(writerPlan.digest(), rows.get(0).path("conversionPlanSha256").asText());

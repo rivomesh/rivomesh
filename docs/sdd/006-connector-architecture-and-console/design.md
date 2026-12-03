@@ -38,6 +38,14 @@
 
 这些 JAR 由部署方放在可信 classpath 上。Controller 与负责执行的 Agent 使用相同的 Provider 和依赖版本，Worker 继承执行进程的 classpath。模块移除后，已保存配置保留，任务报告 `MESSAGE_CONNECTOR_NOT_INSTALLED`。滚动更新时先确认所有相关进程的模块和 SDK 版本；阶段 1 的实测部署采用独立 Worker 的单控制端模式。
 
+## 事务 JDBC 与消息源的角色契约
+
+`JdbcTargetProvider` 通过 `ServiceLoader` 声明事务引擎、产品身份、配置项和 Logo。Provider 负责端点校验、只读目录和数据库标识、回执布局检查及类型映射。控制面保留连接修订和权限，`JdbcSink` 继续把业务写入与回执放在同一数据库事务。控制台预览和建表取同一套类型策略。影响物理结构的配置计入新档案的指纹。内置 PostgreSQL 的 V1 指纹和回执保持兼容。
+
+外部 JDBC 配置保存产品 ID 和 `connectorKind: JDBC`，以便缺插件时明确诊断。首个引擎档案采用 PostgreSQL，外部档案验证主库、数据库编码和专属类型选项。其目录开放数据库及有权限的 Schema。SQL 工作区及外置日志有独立资格条件。
+
+`MessageSourceProvider` 接收现有 V1 配置的登录与采集选项，通过 `SourceAdapter` 输出事务和原生位点。NATS JetStream 在写入日志的宿主回调成功返回后确认原消息。写日志失败时 Broker 可以重投，流实例、消费者和原有序号继续用于恢复校验。源配置修订创建新的适配器实例。
+
 ## 验收层次
 
 1. 各模块执行稳定的公共夹具。源验证快照到增量、边界、重连和历史丢失，目标验证回执、目标身份、重复投递和确认丢失，日志验证原子提交、独立订阅和写入围栏。

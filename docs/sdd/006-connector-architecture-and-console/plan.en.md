@@ -19,3 +19,9 @@ Verify the operator path from saved connections through task creation, preview, 
 
 - Stage 2 · Extract database destinations and message sources separately. Start with the existing PostgreSQL module and `ConversionPlan`. Keep catalog probes, JDBC type mapping, physical identity and native receipts in the module. The core continues to coordinate transactions and recovery. A message source uses `SourceAdapter` for native positions and acknowledges after the complete transaction and position are durable. Verify original-position restart, redelivery and expired positions.
 - Stage 3 · Migrate analytical writers, document and key-value targets, historical starts and external journals by verified profile. Verify journal durability, fencing, independent subscriptions, retention and recovery. For multi-node assembly, verify module eligibility on controllers and agents, placement rejection and rolling upgrades. Update the catalog and compatibility guides by product role.
+
+## Stage 2 implementation
+
+1. Use stage 1 commit `f71b0fa` and its accepted core JAR as the previous worker baseline. Retain existing task configuration, H2 journals, PostgreSQL receipts, and NATS native positions and durable consumers.
+2. PE-12 moves PostgreSQL catalog access, probes, identity, receipt layout and type mapping behind the JDBC destination Provider. Exercise an independently built compatible profile on the shared transactional writer. Freeze the core, add the module, and compare the `runtime/` trees and core JAR.
+3. PE-13 moves JetStream pull delivery, native positions and acknowledgments to the NATS module. Keep the V1 configuration and use the source SPI for CLI, saved connection tests and catalog access. Exercise journal refusal, redelivery, worker takeover and retention gaps.

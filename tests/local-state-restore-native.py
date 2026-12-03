@@ -29,6 +29,7 @@ def checked_gtid(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", type=Path, required=True)
+    parser.add_argument("--previous", type=Path, help="Start the original task on this older core before restoring on the candidate")
     parser.add_argument("--java", type=Path, required=True, help="Executable from a Java 21 JDK")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-image", default="mysql:8.4")
@@ -38,6 +39,8 @@ def main():
     args = parser.parse_args()
     artifact, java = (path.resolve(strict=True) for path in (args.artifact, args.java))
     archive_sha = digest(artifact)
+    previous = args.previous.resolve(strict=True) if args.previous else artifact
+    previous_sha = digest(previous)
     javac = java.with_name("javac")
     if not javac.is_file():
         parser.error("--java must come from a JDK with javac")
@@ -49,7 +52,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     project = "rivomesh-local-restore-" + uuid.uuid4().hex[:10]
     manifest = {
-        "status": "FAIL", "checks": [], "artifactSha256": archive_sha,
+        "status": "FAIL", "checks": [], "artifactSha256": archive_sha, "previousArtifactSha256": previous_sha,
         "fixtureSha256": digest(Path(__file__)), "workerLauncherSha256": digest(supervisor_source),
         "runtime": java_version.strip().splitlines(),
         "journal": "LOCAL H2", "sourceImage": args.source_image, "targetImage": args.target_image,
@@ -149,16 +152,17 @@ def main():
         java_command = [*java_options, "-jar", artifact]
         supervisor = [*java_options, "-cp", os.pathsep.join(map(str, (artifact, classes))),
                       "io.github.rivomesh.cdc.LocalRestoreWorker"]
-
         def cli(action, task, *extra, check=True):
             return subprocess.run([*java_command, action, task, *map(str, extra)], cwd=root, env=environment,
                                   text=True, capture_output=True, check=check, timeout=40)
 
-        def start(task):
+        def start(task, worker_artifact=artifact):
             nonlocal worker
             assert worker is None
+            worker_command = [*java_options, "-cp", os.pathsep.join(map(str, (worker_artifact, classes))),
+                              "io.github.rivomesh.cdc.LocalRestoreWorker"]
             with (root / "worker.log").open("ab") as log:
-                worker = subprocess.Popen([*supervisor, "run", task], cwd=root, env=environment, stdin=subprocess.PIPE,
+                worker = subprocess.Popen([*worker_command, "run", task], cwd=root, env=environment, stdin=subprocess.PIPE,
                                           stdout=log, stderr=subprocess.STDOUT)
 
         def stop(verify=True):
@@ -377,7 +381,7 @@ def main():
                 cli("check", live)
                 assert postgres("SELECT to_regnamespace('restore_meta') IS NULL") == "t"
                 installed = postgres("SELECT 'replica.items'::regclass::oid || ':' || 'replica.operator_note_idx'::regclass::oid")
-            start(live)
+            start(live, previous)
             snapshot_rows = source_rows()
             wait(lambda: target_rows() == snapshot_rows, "finishing native snapshots")
             if args.use_existing_structure:
@@ -470,7 +474,7 @@ def main():
             assert mysql(f"SELECT GTID_SUBSET({checked_gtid(saved['position']['payload']['gtidSet'])},{captured}),"
                          f"GTID_SUBSET({checked_gtid(offline_gtid)},{captured})") == "1\t1"
             assert target_identity() == pg_identity and digest(live_path) == digest(journal_backup)
-            assert digest(artifact) == archive_sha
+            assert digest(artifact) == archive_sha and digest(previous) == previous_sha
             manifest["restored"] = {"journal": after, "target": delivered, "offlineGtid": offline_gtid,
                                     "postgresIdentity": pg_identity}
             passed("Exact saved MySQL GTID resumes once with original snapshot, generation and PostgreSQL identity")

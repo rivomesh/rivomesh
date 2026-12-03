@@ -33,6 +33,13 @@ with zipfile.ZipFile(artifact) as jar:
     assert providers.count("io.github.rivomesh.cdc.JetStreamProvider") == 1, "Built-in JetStream Provider registration differs"
     assert "io/github/rivomesh/cdc/JetStreamProvider.class" in names, "Built-in JetStream Provider missing"
     assert jar.read("META-INF/rivomesh/nats/logo.png").startswith(b"\x89PNG\r\n\x1a\n"), "Provider logo missing or malformed"
+    for interface, implementation in (
+            ("JdbcTargetProvider", "io.github.rivomesh.PostgresqlTargetProvider"),
+            ("MessageSourceProvider", "io.github.rivomesh.cdc.JetStreamSourceProvider"),
+    ):
+        services = jar.read(f"META-INF/services/io.github.rivomesh.api.{interface}").decode().splitlines()
+        assert services.count(implementation) == 1, f"Missing or duplicate provider for {interface}"
+        assert implementation.replace(".", "/") + ".class" in names, f"Missing provider class for {interface}"
     namespace = 'io/github/rivomesh/'
     legacy_namespace = 'io/' + 'rivomesh/'
     assert len(names) == len(set(names)), "Duplicate ZIP entries"

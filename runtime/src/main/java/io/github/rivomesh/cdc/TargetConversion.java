@@ -9,11 +9,13 @@ final class TargetConversion {
     private TargetConversion() {}
 
     static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
-                               TableRouting routing, TableSchema schema, TableRouting.Destination destination) {
+                               TableRouting routing, TableSchema schema, TableRouting.Destination destination,
+                               JdbcTargets.Policy policy) {
         var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
                 Codec.sha256(Codec.encode(schema)));
-        var target = new ConversionPlan.Destination(targetId, product.name(), destination.namespace(), destination.table());
-        var columns = schema.columns.stream().map(column -> column(product, column)).toList();
+        String productId = policy == null ? product.name() : policy.entry().profile().product();
+        var target = new ConversionPlan.Destination(targetId, productId, destination.namespace(), destination.table());
+        var columns = schema.columns.stream().map(column -> column(product, column, policy)).toList();
         return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
                 uniquePolicy.name(), partition(routing, schema), columns);
     }
@@ -29,12 +31,14 @@ final class TargetConversion {
         return bucket == null ? null : new ConversionPlan.Partition(bucket.key(), List.of(), bucket.count(), bucket.bucket());
     }
 
-    static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column) {
+    static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy) {
         String name = column.name;
         try {
             if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
             if (product == TargetProduct.STARROCKS) name = StarRocksSnapshotSink.businessIdentifier(name);
-            return new ConversionPlan.Column(column.name, name, type(product, column), column.nullable, null);
+            String type = type(product, column);
+            if (policy != null) type = policy.type(column, type);
+            return new ConversionPlan.Column(column.name, name, type, column.nullable, null);
         } catch (IllegalArgumentException blocked) {
             return new ConversionPlan.Column(column.name, name, null, column.nullable, reason(blocked));
         }

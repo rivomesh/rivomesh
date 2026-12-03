@@ -4,7 +4,7 @@ import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.EmqxCdcSource;
 import io.github.rivomesh.cdc.IbmMqCdcSource;
 import io.github.rivomesh.cdc.KafkaCdcSource;
-import io.github.rivomesh.cdc.NatsJetStreamCdcSource;
+import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
 import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.PulsarCdcSource;
@@ -91,7 +91,7 @@ final class PipelineSources {
             case "RABBITMQ_STREAM":RabbitStreamCdcSource.validate(config);break;
             case "ACTIVEMQ_ARTEMIS":ArtemisCdcSource.validate(config);break;
             case "ACTIVEMQ_CLASSIC":ClassicCdcSource.validate(config);break;
-            case "NATS_JETSTREAM":NatsJetStreamCdcSource.validate(config);break;
+            case "NATS_JETSTREAM":NatsSourceBinding.validate(config);break;
             case "RABBITMQ_QUEUE":RabbitMqQueueCdcSource.validate(config);break;
             case "ROCKETMQ":RocketMqCdcSource.validate(config);break;
             default:throw new IllegalArgumentException("SOURCE_ADAPTER_UNAVAILABLE");
@@ -132,7 +132,7 @@ final class PipelineSources {
                     ? new RabbitStreamCdcSource(config,generation) : new RabbitSuperStreamCdcSource(config,generation);
             case "ACTIVEMQ_ARTEMIS":return new ArtemisCdcSource(config,generation);
             case "ACTIVEMQ_CLASSIC":return new ClassicCdcSource(config,generation);
-            case "NATS_JETSTREAM":return new NatsJetStreamCdcSource(config,generation);
+            case "NATS_JETSTREAM":return NatsSourceBinding.open(config,generation);
             case "RABBITMQ_QUEUE":return new RabbitMqQueueCdcSource(config,generation);
             case "ROCKETMQ":return new RocketMqCdcSource(config,generation);
             default:throw new IllegalArgumentException("SOURCE_ADAPTER_UNAVAILABLE");

@@ -1,7 +1,7 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.Config;
-import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.ConnectorProvider;
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.SyncFailure;
 import io.nats.client.Connection;
 import io.nats.client.JetStreamApiException;
@@ -33,19 +33,13 @@ final class NatsIngressStream implements AutoCloseable {
 
     record Stream(String instance, long first, long last) {}
 
-    NatsIngressStream(Config.Source source, String durable, String generation) throws Exception {
-        var target = new PipelineConfig.Target();
-        target.url = source.natsJetStream.url;
-        target.username = source.username;
-        target.password = source.password;
-        var options = new PipelineConfig.Messaging();
-        options.endpoints.addAll(source.natsJetStream.endpoints);
-        options.connectTimeoutMillis = 3_000;
-        if (source.username == null || source.username.isEmpty()) options.token = source.password;
-        stream = source.natsJetStream.stream;
+    NatsIngressStream(MessageSourceProvider.Login login, String stream, String durable, String generation) throws Exception {
+        String token = login.username() == null || login.username().isEmpty() ? login.credential() : null;
+        this.stream = stream;
         this.durable = durable;
         this.generation = generation;
-        connection = JetStreamPublisher.connect(MessagePublishers.jetStreamSettings(target, options));
+        connection = JetStreamPublisher.connect(new ConnectorProvider.Settings(login.endpoint(), login.username(),
+                login.credential(), token, login.fallbackEndpoints(), java.util.Set.of(), Map.of(), 3_000, 4_000, false));
         try {
             var js = JetStreamOptions.builder().requestTimeout(TIMEOUT).build();
             management = connection.jetStreamManagement(js);

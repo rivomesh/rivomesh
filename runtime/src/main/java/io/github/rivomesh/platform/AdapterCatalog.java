@@ -286,6 +286,18 @@ public final class AdapterCatalog {
                 if (connector.logoUrl()!=null) row.put("logo",connector.logoUrl());
             }
         }
+        for (var connector : io.github.rivomesh.cdc.JdbcTargets.entries()) {
+            String product = connector.profile().product();
+            if (!io.github.rivomesh.cdc.JdbcTargets.external(product)) continue;
+            if (rows.stream().anyMatch(row -> product.equals(row.get("id"))))
+                throw new IllegalStateException("JDBC_TARGET_PRODUCT_RESERVED " + product);
+            var row = add(rows, product, Role.SINK, connector.problem() == null ? Status.AVAILABLE : Status.PLANNED,
+                    "Configured transactional JDBC profile " + connector.profile().id() + ".",
+                    "已装配事务型 JDBC 档案 " + connector.profile().id() + "。");
+            row.put("name", connector.profile().name());
+            row.put("category", "RELATIONAL");
+            if (connector.logoUrl() != null) row.put("logo", connector.logoUrl());
+        }
         return rows;
     }
 

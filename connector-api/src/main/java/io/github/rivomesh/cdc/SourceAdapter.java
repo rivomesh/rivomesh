@@ -9,6 +9,9 @@ import java.util.*;
  */
 public interface SourceAdapter extends AutoCloseable {
     interface Receiver {
+        /** Returns after the transaction and source position reach the host's required journal durability.
+         * A source may acknowledge the original delivery after successful return. A thrown exception leaves it unacknowledged.
+         */
         void committed(SourceTransaction transaction)throws Exception;
         /** Allow queued old-schema transactions to drain before the source reports a schema boundary. */
         default void awaitAcknowledged(SourcePosition position)throws Exception{}

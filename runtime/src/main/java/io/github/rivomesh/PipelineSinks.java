@@ -46,7 +46,7 @@ public final class PipelineSinks {
                     target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY);
         }
         var settings = config.targetSettings(target,generation);
-        boolean selectableLayout = target.product == TargetProduct.DM || target.product == TargetProduct.GBASE_8S
+        boolean selectableLayout = target.providedJdbc() || target.product == TargetProduct.DM || target.product == TargetProduct.GBASE_8S
                 || target.product == TargetProduct.GAUSS || target.product == TargetProduct.GAUSSDB
                 || target.product == TargetProduct.OCEANBASE;
         if (selectableLayout && (acknowledged > 0 || journal.hasTargetSnapshotReceipt(target.id)))

@@ -26,6 +26,7 @@ public final class JdbcSink implements SinkAdapter {
     public static final class Settings {
         public String id,pipelineId,generation,fingerprint,driver,url,username="",password="",metadataSchema=DEFAULT_METADATA_NAMESPACE;
         public TargetProduct product;
+        public JdbcTargets.Policy jdbcPolicy;
         public java.nio.file.Path dmJournalDirectory;
         public String dmJournalNamespace;
         public boolean acknowledgeTextConversions,postgresExistingForeignKeys,incrementalOnly;
@@ -122,6 +123,8 @@ public final class JdbcSink implements SinkAdapter {
     private Connection connect()throws SQLException{
         Connection c=JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
         try{
+            if (settings.jdbcPolicy != null && JdbcTargets.external(settings.jdbcPolicy.entry().profile().product()))
+                settings.jdbcPolicy.entry().provider().inspect(c);
             if (settings.product.mysqlVariant()) {
                 MysqlVariantProfile.verify(c, settings.product);
                 MysqlVariantProfile.configureWriter(c, settings.product);
@@ -211,6 +214,8 @@ public final class JdbcSink implements SinkAdapter {
             if (observeOceanBaseLayout(connection,settings,false)!=oceanBaseLayout)
                 throw new IllegalStateException("OCEANBASE_TARGET_LAYOUT_CHANGED");
         }
+        else if (settings.jdbcPolicy != null)
+            settings.jdbcPolicy.entry().provider().checkReceiptLayout(connection, settings.metadataSchema);
         else requireCurrentLayout(connection,settings.product,settings.metadataSchema,routing.namespaces(),openGauss);
     }
     private static OceanBaseTargetLayout.Layout observeOceanBaseLayout(Connection connection, Settings settings,
@@ -264,6 +269,10 @@ public final class JdbcSink implements SinkAdapter {
         if (settings.product==TargetProduct.GAUSSDB
                 || settings.product==TargetProduct.GAUSS&&!PostgresTargetObjectMigration.openGauss(connection)) {
             GaussLegacyTargetLayout.select(connection,settings);
+            return;
+        }
+        if (settings.jdbcPolicy != null) {
+            settings.jdbcPolicy.entry().provider().checkReceiptLayout(connection, settings.metadataSchema);
             return;
         }
         checkReceiptLayout(connection,settings.product,settings.metadataSchema,settings.routing());
@@ -961,7 +970,7 @@ public final class JdbcSink implements SinkAdapter {
         return mysql()&&"ORACLE".equals(table.sourceEngine);
     }
     private String type(TableSchema.Column col){
-        return TargetConversion.column(settings.product,col).requireType();
+        return TargetConversion.column(settings.product,col,settings.jdbcPolicy).requireType();
     }
     static String columnType(TargetProduct product,TableSchema.Column col){
         if(product==TargetProduct.IBM_DB2)return Db2Profile.type(col);
@@ -998,7 +1007,7 @@ public final class JdbcSink implements SinkAdapter {
     private String columnDefinitions(TableSchema table){
         var destination=route(table);
         if(TargetOwnership.reserved(destination.table()))throw new IllegalArgumentException("RESERVED_TARGET_TABLE_NAME");
-        var plan=TargetConversion.plan(settings.id,settings.product,settings.uniquePolicy,routing,table,destination);
+        var plan=TargetConversion.plan(settings.id,settings.product,settings.uniquePolicy,routing,table,destination,settings.jdbcPolicy);
         List<String> definitions=new ArrayList<>();
         for(int i=0;i<plan.columns().size();i++){
             var column=plan.columns().get(i);

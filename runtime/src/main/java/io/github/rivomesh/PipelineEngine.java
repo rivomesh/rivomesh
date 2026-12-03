@@ -951,6 +951,9 @@ public final class PipelineEngine implements AutoCloseable {
                         JdbcSink.requireOracleBaseline(c);
                     yield profile;
                 }
+                case POSTGRESQL -> target.providedJdbc()
+                        ? target.productId() + " " + target.jdbcPolicy().entry().provider().inspect(c).version()
+                        : c.getMetaData().getDatabaseProductName();
                 case GAUSS -> "ORACLE".equals(config.effectiveSourceType())
                         ?OpenGaussOracleProfile.check(c):c.getMetaData().getDatabaseProductName();
                 case OPENGAUSS -> {

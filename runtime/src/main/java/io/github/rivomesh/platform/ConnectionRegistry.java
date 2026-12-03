@@ -10,13 +10,14 @@ import io.github.rivomesh.OracleTcpsAddress;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.KafkaCdcSource;
-import io.github.rivomesh.cdc.NatsJetStreamCdcSource;
+import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.PulsarCdcSource;
 import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
 import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
+import io.github.rivomesh.cdc.JdbcTargets;
 
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 
@@ -112,6 +113,12 @@ final class ConnectionRegistry implements AutoCloseable {
             String id = connector.profile().product();
             if (MessageConnectors.externalProduct(id))
                 PRODUCT_ROLES.put(id,List.of(Map.of("role","SINK","status",connector.problem()==null?"AVAILABLE":"PLANNED")));
+        }
+        for (var connector : JdbcTargets.entries()) {
+            String id = connector.profile().product();
+            if (JdbcTargets.external(id))
+                PRODUCT_ROLES.put(id, List.of(Map.of("role", "SINK",
+                        "status", connector.problem() == null ? "AVAILABLE" : "PLANNED")));
         }
     }
 
@@ -599,8 +606,9 @@ final class ConnectionRegistry implements AutoCloseable {
         boolean classicSource = "ACTIVEMQ_CLASSIC".equals(defined.product) && role == Role.SOURCE;
         boolean mqttOrMqiSource = Set.of("EMQX", "IBM_MQ").contains(defined.product) && role == Role.SOURCE;
         boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
+        boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(defined.product);
         if (!kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
-                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
+                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !jdbcDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         Definition login = role == null ? defined : defined.forRole(role);
 
@@ -608,6 +616,7 @@ final class ConnectionRegistry implements AutoCloseable {
         ProbeResult result = observe(() -> {
             if (NativeDataWorkspace.supports(login.product)) return new ProbeResult(NativeDataWorkspace.probe(login));
             if ("CLICKHOUSE".equals(login.product)) return clickHouseObservation(login);
+            if (jdbcDestination) return jdbcTargetObservation(login);
             if (messageDestination || mqttOrMqiSource) return new ProbeResult(MessageDestinationConnection.observe(login));
             if (kafkaSource) return new ProbeResult(kafkaObservation(login));
             if (redisSource) return new ProbeResult(redisObservation(login));
@@ -968,6 +977,24 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
+    static Connection openJdbcTarget(Definition definition) throws SQLException {
+        var entry = JdbcTargets.require(definition.product);
+        return JdbcConnections.open(PipelineConfig.driver(entry.engine()), definition.endpoint,
+                definition.username, definition.credential, ConnectionExplorer.timeoutProperties(entry.engine().name()));
+    }
+
+    private static ProbeResult jdbcTargetObservation(Definition definition) {
+        try (var connection = openJdbcTarget(definition)) {
+            connection.setReadOnly(true);
+            var database = JdbcTargets.require(definition.product).provider().inspect(connection);
+            return new ProbeResult("CONNECTION_REACHABLE", database.version());
+        } catch (SQLException failure) {
+            return new ProbeResult(jdbcError(JdbcTargets.require(definition.product).engine(), failure));
+        } catch (IllegalStateException invalid) {
+            return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+        }
+    }
+
     private static ProbeResult jdbcObservation(Definition connection) {
         if ("OSCAR".equals(connection.product)) {
             try (var database = OscarCatalog.open(connection)) {
@@ -1173,7 +1200,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static String natsObservation(Definition login) {
         try {
-            NatsJetStreamCdcSource.probeConnection(natsSource(login));
+            NatsSourceBinding.probeConnection(natsSource(login));
             return "CONNECTION_REACHABLE";
         } catch (io.nats.client.JetStreamApiException rejected) {
             return rejected.getErrorCode() == 401 || rejected.getErrorCode() == 403
@@ -1194,7 +1221,7 @@ final class ConnectionRegistry implements AutoCloseable {
     private static void validateNatsSource(Definition changed, Definition prior, JsonNode request) {
         var login = changed.forRole(Role.SOURCE);
         var configured = natsSource(login);
-        NatsJetStreamCdcSource.validateConnection(configured);
+        NatsSourceBinding.validateConnection(configured);
         if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
         boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
                 ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
@@ -1495,6 +1522,8 @@ final class ConnectionRegistry implements AutoCloseable {
                     "connectionExplorer",ConnectionExplorer.capability(id)));
             var connector = MessageConnectors.find(id);
             if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));
+            var jdbc = JdbcTargets.find(id);
+            if (jdbc != null && JdbcTargets.external(id)) view.put("jdbcConnector", JdbcTargets.describe(jdbc));
             return view;
         }).toList();
     }
@@ -1507,6 +1536,8 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static String probeCapability(String product) {
+        if (JdbcTargets.external(product))
+            return JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
         if (MessageConnectors.externalProduct(product))
             return MessageDestinationConnection.supports(product) ? "LOCAL_MESSAGE_PROVIDER" : "UNAVAILABLE";
         if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
@@ -1818,6 +1849,12 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if (JdbcTargets.external(product)) {
+            if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            JdbcTargets.require(product).provider().validateEndpoint(endpoint);
+            return;
+        }
         if (MessageConnectors.externalProduct(product)) {
             var address = java.net.URI.create(endpoint);
             if (address.getScheme()==null || address.getHost()==null || address.getRawUserInfo()!=null

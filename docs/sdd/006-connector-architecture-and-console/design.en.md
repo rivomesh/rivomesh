@@ -38,6 +38,14 @@ External destinations store an open product ID in V1 `product`. Product-specific
 
 Deploy these JARs on a trusted classpath. Use matching provider and dependency versions on the Controller and the executing Agent. Workers inherit the executor classpath. Without a provider, saved configuration is retained and the task reports `MESSAGE_CONNECTOR_NOT_INSTALLED`. Check the provider and SDK versions on each participating process before a rolling upgrade. Stage 1 exercised a standalone Controller with an independent Worker.
 
+## Transactional JDBC and message source roles
+
+A `JdbcTargetProvider` declares its transactional engine, product identity, options and logo through `ServiceLoader`. The provider owns endpoint validation, read-only catalogs, database identity, receipt layout checks and type mapping. The controller owns connection revisions and access. `JdbcSink` commits business data and its receipt together. Projection previews and table creation use the same type policy. Physical options contribute to the new profile's fingerprint. Built-in PostgreSQL keeps its V1 fingerprint and receipt format.
+
+External JDBC configurations retain the product ID and `connectorKind: JDBC` for missing-provider diagnostics. The first engine profile uses PostgreSQL. Its external profile verifies the primary database, encoding and profile-specific type option. Catalog browsing exposes the current database and visible schemas. SQL workspace and external journals have their own qualification requirements.
+
+A `MessageSourceProvider` receives login and capture settings derived from V1 configuration and yields complete transactions and native positions through `SourceAdapter`. NATS JetStream acknowledges the original delivery after the host journal callback succeeds. The broker can redeliver after journal refusal. Stream identity, consumer identity and sequence remain part of restart validation. A source configuration change creates a new adapter instance.
+
 ## Acceptance layers
 
 1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.

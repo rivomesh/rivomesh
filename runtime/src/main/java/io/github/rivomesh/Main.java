@@ -9,6 +9,8 @@ public final class Main {
     private Main() {}
     public static void main(String[] args) throws Exception {
         io.github.rivomesh.cdc.MessageConnectors.entries();
+        io.github.rivomesh.cdc.MessageSources.initialize();
+        io.github.rivomesh.cdc.JdbcTargets.entries();
         ManagedWorkerLifetime.monitorController();
         io.github.rivomesh.platform.JvmTelemetry.startManagedWorkerSampler();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));

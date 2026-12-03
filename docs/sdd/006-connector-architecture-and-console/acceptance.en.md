@@ -13,6 +13,8 @@
 | AC-PE-09 | Reconcile products, profiles, roles and verification evidence. Record the source tree, artifact digest and the comparison procedure for configuration fingerprints, native positions, journals and destination receipts. | DONE |
 | AC-PE-10 | Discover built-in and external message destinations in one registry. Verify migration and restart with the original V1 configuration, H2 journal and native NATS JetStream receipts, then freeze the accepted core tree and JAR. | DONE |
 | AC-PE-11 | Use the identical core JAR with and without an external Provider. Verify a new product, custom fields, a same-origin logo, CLI preflight, managed bindings, an independent worker, restart recovery and missing dependencies. The runtime path is identical between the frozen core and external integration trees. | DONE |
+| AC-PE-12 | Use a shared transactional JDBC writer with built-in PostgreSQL and an independent compatible profile. Verify module-owned configuration, read-only catalogs, physical identity and type mapping. Resume an existing task across core artifacts with the same fingerprint, journal and receipts. Verify CLI, console binding and worker restart on the same core with the external profile and no runtime diff. | PARTIAL |
+| AC-PE-13 | Load the migrated NATS JetStream source module through ServiceLoader. Acknowledge only after the transaction and native position become durable. Replace the previous worker with the new core on the original journal, consumer and destination. Exercise redelivery, retention loss and saved source connections. | PARTIAL |
 
 ## Evidence
 

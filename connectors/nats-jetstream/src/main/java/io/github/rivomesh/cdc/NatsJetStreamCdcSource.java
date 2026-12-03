@@ -1,7 +1,6 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.Config;
-import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.net.URI;
@@ -13,68 +12,47 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class NatsJetStreamCdcSource implements SourceAdapter {
+final class NatsJetStreamCdcSource implements SourceAdapter {
     private static final String DATABASE = "jetstream";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
-    private final Config.Source source;
-    private final Config.NatsJetStreamSource settings;
-    private final String generation, consumer, owner;
+    private final MessageSourceProvider.Login login;
+    private final String sourceId, stream, start, generation, consumer, owner;
     private NatsSourcePosition origin;
     private volatile Capture capture;
 
-    public NatsJetStreamCdcSource(PipelineConfig config, String generation) {
-        source = config.source;
-        settings = source.natsJetStream;
+    NatsJetStreamCdcSource(MessageSourceProvider.Settings settings, String pipelineId, String generation) {
+        login = settings.login();
+        sourceId = settings.sourceId();
+        stream = settings.options().get("stream");
+        start = settings.options().get("start");
         this.generation = generation;
-        owner = Codec.sha256(config.pipelineId + "\u0000" + generation);
-        consumer = settings.durable + "_" + owner;
+        owner = Codec.sha256(pipelineId + "\u0000" + generation);
+        consumer = settings.options().get("durable") + "_" + owner;
     }
 
-    public static void validate(PipelineConfig config) {
-        var source = config.source;
-        var settings = source.natsJetStream;
-        if (settings == null || settings.stream == null || !settings.stream.matches("[A-Za-z][A-Za-z0-9_-]{0,62}")
-                || settings.durable == null || !settings.durable.matches("[A-Za-z][A-Za-z0-9_-]{0,62}")
-                || settings.start == null || !Set.of("EARLIEST", "LATEST").contains(settings.start)
-                || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || source.healthCheckMillis < 100 || config.maxTransactionRows < 1 || !config.databases.equals(List.of(DATABASE)))
+    static void validate(MessageSourceProvider.Settings settings) {
+        var options = settings.options();
+        if (!options.keySet().equals(Set.of("stream", "durable", "start"))
+                || !options.get("stream").matches("[A-Za-z][A-Za-z0-9_-]{0,62}")
+                || !options.get("durable").matches("[A-Za-z][A-Za-z0-9_-]{0,62}")
+                || !Set.of("EARLIEST", "LATEST").contains(options.get("start"))
+                || settings.sourceId() == null || !settings.sourceId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))
             throw new IllegalArgumentException("NATS_SOURCE_CONFIG_INVALID");
-        validateConnection(source);
-        for (PipelineConfig.Target target : config.targets) {
-            if (target == null || (target.product != TargetProduct.POSTGRESQL && target.product != TargetProduct.KAFKA)
-                    || target.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY
-                    || target.postgresExistingForeignKeys || target.tableRoutes == null || !target.tableRoutes.isEmpty()
-                    || target.explicitTablesOnly)
-                throw new IllegalArgumentException("NATS_SOURCE_TARGET_PROFILE_UNAVAILABLE");
-        }
+        validateLogin(settings.login());
     }
 
-    public static void validateConnection(Config.Source source) {
-        var settings = source.natsJetStream;
-        if (settings == null || settings.endpoints == null || settings.endpoints.size() > 19)
+    static void validateLogin(MessageSourceProvider.Login login) {
+        if (login.fallbackEndpoints().size() > 19)
             throw new IllegalArgumentException("NATS_SOURCE_CONFIG_INVALID");
-        if (source.username != null && !source.username.isEmpty() && (source.username.isBlank() || source.password == null))
+        if (login.username() != null && !login.username().isEmpty()
+                && (login.username().isBlank() || login.credential() == null))
             throw new IllegalArgumentException("NATS_SOURCE_CREDENTIAL_REQUIRED");
-        String scheme = endpoint(settings.url);
+        String scheme = endpoint(login.endpoint());
         var addresses = new HashSet<String>();
-        addresses.add(settings.url);
-        for (String address : settings.endpoints) {
+        addresses.add(login.endpoint());
+        for (String address : login.fallbackEndpoints()) {
             if (!scheme.equals(endpoint(address)) || !addresses.add(address))
                 throw new IllegalArgumentException("NATS_SOURCE_ENDPOINT_INVALID");
-        }
-    }
-
-    public static void probeConnection(Config.Source source) throws Exception {
-        validateConnection(source);
-        try (var transport = new NatsIngressStream(source, null, null)) {
-            transport.checkAccount();
-        }
-    }
-
-    public static List<String> listStreams(Config.Source source) throws Exception {
-        validateConnection(source);
-        try (var transport = new NatsIngressStream(source, null, null)) {
-            return transport.streamNames();
         }
     }
 
@@ -99,7 +77,7 @@ public final class NatsJetStreamCdcSource implements SourceAdapter {
 
     @Override public boolean hasRelationalSnapshot() { return false; }
 
-    private NatsIngressStream open() throws Exception { return new NatsIngressStream(source, consumer, owner); }
+    private NatsIngressStream open() throws Exception { return new NatsIngressStream(login, stream, consumer, owner); }
 
     private static TableSchema table() {
         var table = new TableSchema();
@@ -138,8 +116,8 @@ public final class NatsJetStreamCdcSource implements SourceAdapter {
     @Override public SourcePosition position() throws Exception {
         try (var transport = open()) {
             var stream = transport.stream();
-            long start = "LATEST".equals(settings.start) ? stream.last() : stream.first() - 1;
-            return new NatsSourcePosition(source.clusterId, settings.stream, consumer, stream.instance(), start, start, "").encode();
+            long initialSequence = "LATEST".equals(start) ? stream.last() : stream.first() - 1;
+            return new NatsSourcePosition(sourceId, this.stream, consumer, stream.instance(), initialSequence, initialSequence, "").encode();
         } catch (Exception failure) {
             throw NatsIngressStream.failure(failure);
         }
@@ -183,7 +161,7 @@ public final class NatsJetStreamCdcSource implements SourceAdapter {
     }
 
     private NatsSourcePosition decode(SourcePosition position) {
-        return NatsSourcePosition.decode(position, source.clusterId, settings.stream, consumer);
+        return NatsSourcePosition.decode(position, sourceId, stream, consumer);
     }
 
     @Override public boolean includes(SourcePosition captured, String transactionId) {
@@ -262,7 +240,7 @@ public final class NatsJetStreamCdcSource implements SourceAdapter {
                     for (var message : fetched) {
                         if (closed.get()) return;
                         var nativeMetadata = message.metaData();
-                        if (!settings.stream.equals(nativeMetadata.getStream()) || !consumer.equals(nativeMetadata.getConsumer()))
+                        if (!stream.equals(nativeMetadata.getStream()) || !consumer.equals(nativeMetadata.getConsumer()))
                             throw new IllegalStateException("NATS_SOURCE_RECORD_IDENTITY_CHANGED");
                         transport.validateRetained(durable, transport.stream());
                         transport.validateConsumer(durable, transport.consumer());

@@ -87,7 +87,7 @@ public final class NatsIngressAcceptance {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicReference<SourceTransaction> first = new AtomicReference<>();
         SourcePosition capture;
-        try (var source = new NatsJetStreamCdcSource(config, generation); var connection = connection()) {
+        try (var source = NatsSourceBinding.open(config, generation); var connection = connection()) {
             var management = connection.jetStreamManagement();
             source.validateFailover(null, List.of());
             capture = source.position();
@@ -121,7 +121,7 @@ public final class NatsIngressAcceptance {
                         "JetStream acknowledged the failed callback");
             }
         }
-        try (var source = new NatsJetStreamCdcSource(config, generation); var connection = connection()) {
+        try (var source = NatsSourceBinding.open(config, generation); var connection = connection()) {
             source.validateFailover(capture, List.of(capture));
             var replay = new AtomicReference<SourceTransaction>();
             var management = connection.jetStreamManagement();
@@ -207,10 +207,12 @@ public final class NatsIngressAcceptance {
     private static void retention() throws Exception {
         var config = config();
         config.source.natsJetStream.durable = "retention";
-        try (var source = new NatsJetStreamCdcSource(config, "retention"); var connection = connection()) {
+        try (var source = NatsSourceBinding.open(config, "retention"); var connection = connection()) {
             var original = source.position();
             config.source.natsJetStream.start = "LATEST";
-            require("2".equals(source.position().getPayload().get("last")), "LATEST rewound");
+            try (var latest = NatsSourceBinding.open(config, "retention")) {
+                require("2".equals(latest.position().getPayload().get("last")), "LATEST rewound");
+            }
             connection.jetStreamManagement().deleteMessage(STREAM, 1, false);
             try {
                 source.validateFailover(original, List.of());

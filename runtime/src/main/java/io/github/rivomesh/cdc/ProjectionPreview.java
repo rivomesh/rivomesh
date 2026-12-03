@@ -36,7 +36,7 @@ public final class ProjectionPreview {
                     truncated = true;
                     break targets;
                 }
-                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination);
+                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination, target.jdbcPolicy());
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());

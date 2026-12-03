@@ -30,7 +30,7 @@ def task(relay_kafka):
     return config
 
 
-def fixture(home, artifact, overlay, relay_kafka):
+def fixture(home, artifact, overlay, relay_kafka, previous=None):
     mounts = [f"{home}:/fixture", f"{artifact}:/app/rivomesh.jar:ro"]
     classpath = "/fixture/classes:/app/rivomesh.jar"
     if overlay:
@@ -68,16 +68,18 @@ def fixture(home, artifact, overlay, relay_kafka):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
+    parser.add_argument("--previous", type=Path, help="Use the older core for the first worker")
     parser.add_argument("--overlay", type=Path)
     parser.add_argument("--relay-kafka", action="store_true")
     parser.add_argument("--javac", default=shutil.which("javac"))
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
     overlay = args.overlay.resolve(strict=True) if args.overlay else None
+    previous = args.previous.resolve(strict=True) if args.previous else None
     with tempfile.TemporaryDirectory(prefix="rivomesh-nats-ingress-") as directory:
         home = Path(directory)
         config = home / "compose.json"
-        config.write_text(json.dumps(fixture(home, artifact, overlay, args.relay_kafka)), encoding="utf-8")
+        config.write_text(json.dumps(fixture(home, artifact, overlay, args.relay_kafka, previous)), encoding="utf-8")
         task_config = task(args.relay_kafka)
         (home / "task.yml").write_text(json.dumps(task_config), encoding="utf-8")
         (home / "successor.yml").write_text(json.dumps(task_config | {"nodeId": "nats-successor"}), encoding="utf-8")

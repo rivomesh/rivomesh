@@ -405,13 +405,16 @@ function rabbitProtocolLabel(protocol){
  return t(protocol==='AMQP'?'connectionRabbitAmqp':'connectionRabbitStream');
 }
 function productLabel(product){
- const provider=messageConnector(product);
+ const provider=messageConnector(product)||jdbcConnector(product);
  if(provider?.name)return provider.name;
  const key='connectionProduct_'+product,label=t(key);
  return label!==key?label:Object.hasOwn(names,product)?names[product]:product;
 }
 function messageConnector(product){return catalog?.find(row=>row.id===product)?.messageConnector;}
-function messageConnectorProducts(){return (catalog||[]).filter(row=>row.messageConnector?.external&&row.messageConnector.available);}
+function jdbcConnector(product){return catalog?.find(row=>row.id===product)?.jdbcConnector;}
+function providedTargetProducts(){
+ return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector].some(profile=>profile?.external&&profile.available));
+}
 function endpointHelp(){
  const field=$('connection-endpoint-help');
  const rabbit=rabbitProtocol(fields.product.value);
@@ -581,7 +584,7 @@ function providerImage(product,url,box,fallback){
  image.addEventListener('error',()=>box.replaceWith(fallback()),{once:true});
  box.append(image);return box;
 }
-function brandMark(product,logo=messageConnector(product)?.logo){
+function brandMark(product,logo=(messageConnector(product)||jdbcConnector(product))?.logo){
  const provider=providerImage(product,logo,text('span','','connection-mark'),()=>brandMark(product,''));
  if(provider)return provider;
  if(!Object.hasOwn(marks,product)){
@@ -601,7 +604,7 @@ function brandMark(product,logo=messageConnector(product)?.logo){
 const productPickers=new WeakMap();
 let productPickerId=0;
 
-function productIcon(product,logo=messageConnector(product)?.logo){
+function productIcon(product,logo=(messageConnector(product)||jdbcConnector(product))?.logo){
  const box=text('span','','connection-product-icon');
  box.setAttribute('aria-hidden','true');
  const provider=providerImage(product,logo,box,()=>productIcon(product,''));
@@ -1455,7 +1458,7 @@ async function loadWizardConnections(after=null){
    state.next=page.next||null;
    if(!catalog&&Array.isArray(profiles)){
     catalog=profiles;
-    if(messageConnectorProducts().length)document.dispatchEvent(new Event('rivomesh-connector-catalog'));
+    if(providedTargetProducts().length)document.dispatchEvent(new Event('rivomesh-connector-catalog'));
    }
    if(catalog?.some(product=>product.connectionExplorerRouting==='RATIS_EXECUTOR'))void loadProbeNodes();
   }
@@ -2089,7 +2092,7 @@ function clear(){
  $('connection-list').replaceChildren();$('connection-message').textContent='';
 }
 window.RivomeshConnections={render,setVisible,clear,brandMark,decorateProduct,replacementFor,productLabel,productIcon,rabbitProtocol,rabbitProtocolLabel,openSourceRepair,
- messageConnector,messageConnectorProducts,
+ messageConnector,jdbcConnector,providedTargetProducts,
  beginWizard,endWizard,syncWizard,syncWizardRouteChooser,wizardSourceVersion,checkWizardSource,wizardGaussSource,loadWizardGaussSource,
  wizardGaussProvision,provisionGaussSlot,expandGaussScope,changeWizardScope,renderSourceScope,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
 render();

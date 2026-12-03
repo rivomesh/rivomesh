@@ -146,12 +146,15 @@ public final class ConsoleServer implements AutoCloseable {
                 if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
                 if (path.startsWith("/connector-logo/")) {
                     String[] parts = path.split("/");
-                    var entry = parts.length == 4 ? io.github.rivomesh.cdc.MessageConnectors.find(parts[2]) : null;
-                    if (entry == null || !path.equals(entry.logoUrl())) { error(exchange,404,"ASSET_NOT_FOUND");return; }
-                    var body = entry.logo().bytes();
+                    var message = parts.length == 4 ? io.github.rivomesh.cdc.MessageConnectors.find(parts[2]) : null;
+                    var jdbc = parts.length == 4 ? io.github.rivomesh.cdc.JdbcTargets.find(parts[2]) : null;
+                    var logo = message != null && path.equals(message.logoUrl()) ? message.logo()
+                            : jdbc != null && path.equals(jdbc.logoUrl()) ? jdbc.logo() : null;
+                    if (logo == null) { error(exchange,404,"ASSET_NOT_FOUND");return; }
+                    var body = logo.bytes();
                     headers.set("Content-Type","image/png");
                     headers.set("Cache-Control","public, max-age=31536000, immutable");
-                    headers.set("ETag","\""+entry.logo().digest()+"\"");
+                    headers.set("ETag","\""+logo.digest()+"\"");
                     exchange.sendResponseHeaders(200,body.length);
                     exchange.getResponseBody().write(body);
                     return;

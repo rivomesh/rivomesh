@@ -75,6 +75,8 @@ public final class PipelineConfig {
         private String providerProduct;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public JsonNode connectorOptions;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String connectorKind;
 
         @com.fasterxml.jackson.annotation.JsonGetter("product")
         public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.name(); }
@@ -89,23 +91,38 @@ public final class PipelineConfig {
             try { product = TargetProduct.fromName(value); }
             catch (IllegalArgumentException unknown) {
                 providerProduct = value;
-                product = TargetProduct.PROVIDED_MESSAGE;
+                var jdbc = JdbcTargets.find(value);
+                product = jdbc == null ? TargetProduct.PROVIDED_MESSAGE : jdbc.engine();
             }
         }
 
         public Map<String,String> normalizedConnectorOptions(MessageConnectors.Entry entry) {
+            return MessageConnectors.options(entry, optionFields("MESSAGE_CONNECTOR"));
+        }
+
+        private Map<String,String> optionFields(String prefix) {
             var supplied = new TreeMap<String,String>();
             if (connectorOptions != null) {
                 if (!connectorOptions.isObject() || connectorOptions.size() > 32)
-                    throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_INVALID");
+                    throw new IllegalArgumentException(prefix + "_OPTION_INVALID");
                 var fields = connectorOptions.fields();
                 while (fields.hasNext()) {
                     var field = fields.next();
-                    if (!field.getValue().isTextual()) throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTION_INVALID");
+                    if (!field.getValue().isTextual()) throw new IllegalArgumentException(prefix + "_OPTION_INVALID");
                     supplied.put(field.getKey(), field.getValue().textValue());
                 }
             }
-            return MessageConnectors.options(entry,supplied);
+            return supplied;
+        }
+
+        public boolean providedJdbc() { return providerProduct != null && product != TargetProduct.PROVIDED_MESSAGE; }
+
+        public JdbcTargets.Policy jdbcPolicy() {
+            if (product != TargetProduct.POSTGRESQL) return null;
+            var entry = JdbcTargets.require(productId());
+            if (!providedJdbc()) return new JdbcTargets.Policy(entry, Map.of());
+            return new JdbcTargets.Policy(entry, MessageConnectors.options(entry.profile().options(),
+                    optionFields("JDBC_TARGET"), "JDBC_TARGET"));
         }
 
         public ConnectorProvider.Settings providedMessageSettings(MessageConnectors.Entry entry) {
@@ -417,7 +434,14 @@ public final class PipelineConfig {
         Set<KafkaPhysicalReceipt.Topic> fixedBusinessTopics=new HashSet<>(),fixedControlTopics=new HashSet<>();
         for(Target t:targets){
             if(t==null)throw new IllegalArgumentException("TARGET_REQUIRED");id(t.id);if(!ids.add(t.id))throw new IllegalArgumentException("DUPLICATE_TARGET_ID");
-            if (t.product == TargetProduct.PROVIDED_MESSAGE)
+            if (t.connectorKind != null && !"JDBC".equals(t.connectorKind))
+                throw new IllegalArgumentException("JDBC_TARGET_PROFILE_UNSUPPORTED");
+            if (t.providedJdbc())
+                validateProvidedJdbc(t);
+            else if ("JDBC".equals(t.connectorKind))
+                throw new IllegalArgumentException(t.providerProduct == null
+                        ? "JDBC_TARGET_PROFILE_UNSUPPORTED" : "JDBC_TARGET_PROVIDER_NOT_INSTALLED");
+            else if (t.product == TargetProduct.PROVIDED_MESSAGE)
                 validateProvidedMessage(t,destinations);
             else if (t.connectorOptions != null)
                 throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTIONS_ON_LEGACY_TARGET");
@@ -743,6 +767,19 @@ public final class PipelineConfig {
             throw new IllegalArgumentException("SHARD_BUCKET_ASSIGNMENT_INCOMPLETE");
     }
 
+    private void validateProvidedJdbc(Target target) {
+        if (!Set.of("MYSQL", "POSTGRESQL").contains(effectiveSourceType())
+                || target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
+                || !"LOCAL".equals(journal.mode) || journal.replicateLocalJournal
+                || target.reuseBusinessStructure() || target.postgresExistingForeignKeys
+                || target.tableRoutes == null || !target.tableRoutes.isEmpty() || target.explicitTablesOnly)
+            throw new IllegalArgumentException("JDBC_TARGET_PROFILE_UNSUPPORTED");
+        var policy = target.jdbcPolicy();
+        policy.entry().provider().validateEndpoint(target.url);
+        policy.entry().provider().validateOptions(policy.options());
+        target.connectorKind = "JDBC";
+    }
+
     private void validateProvidedMessage(Target target, Set<String> destinations) {
         var provider = MessageConnectors.require(target.productId());
         if (!Set.of("MYSQL","POSTGRESQL").contains(effectiveSourceType())
@@ -932,7 +969,7 @@ public final class PipelineConfig {
     }
     @com.fasterxml.jackson.annotation.JsonIgnore
     KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
-    public JdbcSink.Settings targetSettings(Target target,String generation){JdbcSink.Settings s=new JdbcSink.Settings();s.id=target.id;s.pipelineId=pipelineId;s.generation=generation;s.fingerprint=fingerprint();s.driver=driver(target.product);s.product=target.product;if(target.product==TargetProduct.DM&&"LOCAL".equals(journal.mode)){s.dmJournalDirectory=localDirectory();s.dmJournalNamespace=journal.namespace;}s.incrementalOnly=target.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY;s.reuseBusinessStructure=target.reuseBusinessStructure();s.url=target.url;s.username=target.username;s.password=target.password;s.metadataSchema=target.metadataSchema;s.uniquePolicy=target.uniquePolicy;s.postgresExistingForeignKeys=target.postgresExistingForeignKeys;s.acknowledgeTextConversions=target.dm!=null&&target.dm.acknowledgeTextConversions;s.databases=new TreeMap<>(target.mappings);s.tableRoutes=List.copyOf(target.tableRoutes);s.explicitTablesOnly=target.explicitTablesOnly;return s;}
+    public JdbcSink.Settings targetSettings(Target target,String generation){JdbcSink.Settings s=new JdbcSink.Settings();s.id=target.id;s.pipelineId=pipelineId;s.generation=generation;s.fingerprint=fingerprint();s.driver=driver(target.product);s.product=target.product;s.jdbcPolicy=target.jdbcPolicy();if(target.product==TargetProduct.DM&&"LOCAL".equals(journal.mode)){s.dmJournalDirectory=localDirectory();s.dmJournalNamespace=journal.namespace;}s.incrementalOnly=target.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY;s.reuseBusinessStructure=target.reuseBusinessStructure();s.url=target.url;s.username=target.username;s.password=target.password;s.metadataSchema=target.metadataSchema;s.uniquePolicy=target.uniquePolicy;s.postgresExistingForeignKeys=target.postgresExistingForeignKeys;s.acknowledgeTextConversions=target.dm!=null&&target.dm.acknowledgeTextConversions;s.databases=new TreeMap<>(target.mappings);s.tableRoutes=List.copyOf(target.tableRoutes);s.explicitTablesOnly=target.explicitTablesOnly;return s;}
     public static ClickHouseHttpClient.Settings clickHouseHttp(Target target){ClickHouse o=target.clickhouse==null?new ClickHouse():target.clickhouse;ClickHouseHttpClient.Settings s=new ClickHouseHttpClient.Settings();s.url=target.url;s.username=target.username;s.password=target.password;s.connectTimeoutMillis=o.connectTimeoutMillis;s.requestTimeoutMillis=o.requestTimeoutMillis;s.maximumRequestBytes=o.maximumRequestBytes;s.maximumResponseBytes=o.maximumResponseBytes;s.keeperReplicas=o.keeperReplicas;return s;}
     public ClickHouseMaterializer.Settings clickHouseSettings(Target target,String generation){ClickHouseMaterializer.Settings s=new ClickHouseMaterializer.Settings();s.http=clickHouseHttp(target);s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.clickhouse==null||target.clickhouse.autoCreate;s.secondaryIndexes=target.clickhouse==null?ClickHouseIndexPlan.Mode.NONE:target.clickhouse.secondaryIndexes;s.backupBaseline=target.clickhouse==null?null:target.clickhouse.backupBaseline;return s;}
     Gbase8aMaterializer.Settings gbase8aSettings(Target target,String generation){
@@ -1170,7 +1207,14 @@ public final class PipelineConfig {
                             .thenComparing(TableRouting.Rule::sourceTable)).toList()));
         if(includeTableRoutes&&!routes.isEmpty())identity.put("targetTableRoutes",routes);
         // Keep the recorded standalone Huawei receipt identity when reading a task created before the product merge.
-        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.product==TargetProduct.PROVIDED_MESSAGE?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
+        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
+            var policy=t.jdbcPolicy();
+            output.put("connectorProfile",policy.entry().profile().id());
+            var options=new TreeMap<>(policy.options());
+            policy.entry().profile().options().stream().filter(option->!option.physicalIdentity())
+                    .forEach(option->options.remove(option.key()));
+            output.put("connectorOptions",options);
+        }outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
     }
     public List<String> subscribers(){List<String> ids=new ArrayList<>();for(Target target:targets)ids.add(target.id);return ids;}
     public boolean onlySnapshots() {

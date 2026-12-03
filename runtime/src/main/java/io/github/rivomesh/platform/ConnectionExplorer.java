@@ -5,7 +5,7 @@ import io.github.rivomesh.OracleTcpsAddress;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.KafkaTopicMetadata;
-import io.github.rivomesh.cdc.NatsJetStreamCdcSource;
+import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.OceanBaseProfile;
 import io.github.rivomesh.cdc.HBaseRest;
 import io.github.rivomesh.cdc.ApacheAgeJdbc;
@@ -132,7 +132,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static boolean supports(String product) {
-        return "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
+        return io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
                 || "DORIS".equals(product) || "STARROCKS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
     }
 
@@ -142,6 +142,8 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static String capability(String product) {
+        if (io.github.rivomesh.cdc.JdbcTargets.external(product))
+            return io.github.rivomesh.cdc.JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
         if ("REDIS_STREAMS".equals(product)) return "LOCAL_REDIS_STREAMS";
         if ("KAFKA".equals(product)) return "LOCAL_KAFKA_TOPICS";
         if ("NATS_JETSTREAM".equals(product)) return "LOCAL_NATS_STREAMS";
@@ -187,6 +189,27 @@ final class ConnectionExplorer implements AutoCloseable {
 
     private Page browse(ConnectionRegistry.Definition definition, String executor, String catalog, String schema,
                         String table, String after, int limit, ConnectionRegistry.Role role) {
+        if (io.github.rivomesh.cdc.JdbcTargets.external(definition.product())) {
+            if (role != null && role != ConnectionRegistry.Role.SINK)
+                throw new TaskService.Conflict("CONNECTION_EXPLORER_PROFILE_UNAVAILABLE");
+            if (schema != null || table != null || limit < 1 || limit > PAGE_LIMIT || !BrowseSelection.identifier(after) || !BrowseSelection.identifier(catalog)) throw invalid();
+            return execute(() -> {
+                var provider = io.github.rivomesh.cdc.JdbcTargets.require(definition.product()).provider();
+                try (var connection = ConnectionRegistry.openJdbcTarget(definition)) {
+                    connection.setReadOnly(true);
+                    String database = provider.inspect(connection).name();
+                    if (catalog == null) {
+                        var items = after == null || database.compareTo(after) > 0
+                                ? List.of(new Item(database, null, null)) : List.<Item>of();
+                        return page(definition, executor, Kind.CATALOG, items, limit);
+                    }
+                    if (!database.equals(catalog)) throw invalid();
+                    var items = provider.schemas(connection, after, limit + 1).stream()
+                            .map(name -> new Item(name, null, null)).toList();
+                    return page(definition, executor, Kind.SCHEMA, items, limit);
+                }
+            });
+        }
         if ("PARQUET".equals(definition.product())) {
             var selection = new BrowseSelection(catalog, schema, table, after, limit);
             selection.validate();
@@ -291,7 +314,7 @@ final class ConnectionExplorer implements AutoCloseable {
             if (catalog != null || schema != null || table != null || limit < 1 || limit > PAGE_LIMIT
                     || after != null && !natsStream(after)) throw invalid();
             return execute(() -> {
-                var streams = NatsJetStreamCdcSource.listStreams(ConnectionRegistry.natsSource(definition.forRole(role)));
+                var streams = NatsSourceBinding.listStreams(ConnectionRegistry.natsSource(definition.forRole(role)));
                 if (streams.size() > 1024) throw new TaskService.Conflict("CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE");
                 var items = streams.stream().filter(ConnectionExplorer::natsStream).distinct().sorted()
                         .filter(name -> after == null || name.compareTo(after) > 0).limit(limit + 1L)

@@ -13,3 +13,5 @@
 - [x] T-PE-09 · 连接器扩展基线与候选盘点 · P0 · DONE · PE-03
 - [x] T-PE-10 · 消息目标公共契约和内置迁移 · P0 · DONE · PE-09
 - [x] T-PE-11 · 外部消息目标纵向验收 · P0 · DONE · PE-10
+- [ ] T-PE-12 · 事务型 JDBC 目标扩展 · P0 · PARTIAL · PE-04, PE-11
+- [ ] T-PE-13 · 消息源采集与确认契约 · P0 · PARTIAL · PE-11
