@@ -2,6 +2,8 @@ package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.GaussTargetProfile;
+import io.github.rivomesh.cdc.TargetProduct;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -109,14 +111,26 @@ public final class DistributedSavedCatalogModel {
             require(view.path("type").asText().equals("VIEW") && !view.hasNonNull("viewDefinition")
                     && textItems(view.path("unavailable")).contains("viewDefinition"), view);
 
-            try (var plain = explorer(null); var dataNode = explorer("model_dn1")) {
+            try (var plain = explorer(null); var unknownNode = explorer("model_unknown"); var dataNode = explorer("model_dn1")) {
                 denied("CONNECTION_EXPLORER_PROFILE_MISMATCH", () -> relation(plain, definition, "orders", ConnectionCatalog.Format.NATIVE));
-                denied("CONNECTION_EXPLORER_PROFILE_MISMATCH", () -> relation(dataNode, definition, "orders", ConnectionCatalog.Format.NATIVE));
+                denied("CONNECTION_EXPLORER_PROFILE_MISMATCH", () -> relation(unknownNode, definition, "orders", ConnectionCatalog.Format.NATIVE));
+                var dataNodeRelation = relation(dataNode, definition, "orders", ConnectionCatalog.Format.NATIVE);
+                require(distribution(dataNodeRelation).path("state").asText().equals("OBSERVED"), dataNodeRelation);
+                require(indexKinds(dataNodeRelation).contains("GLOBAL_SECONDARY"), dataNodeRelation);
+            }
+            try (var dataNode = model(DriverManager.getConnection(address, username, secret), "model_dn1")) {
+                try {
+                    GaussTargetProfile.check(dataNode, TargetProduct.GAUSSDB);
+                    throw new AssertionError("A direct DN is ineligible for the GaussDB target profile");
+                } catch (IllegalStateException refusal) {
+                    require(GaussTargetProfile.COORDINATOR_REQUIRED.equals(refusal.getMessage()), refusal);
+                }
             }
             System.out.println(Codec.encode(Map.of("status", "PASS", "evidence", "HUAWEI_DOCUMENTATION_POSTGRESQL_MODEL",
                     "indexKinds", kinds, "distribution", nativeDistribution, "readOnlyTransaction", true,
                     "visibilityCases", List.of("partial-column", "private-view-definition", "invisible-table", "invisible-schema",
-                            "other-database", "row-preview-unavailable", "native-postgresql-rejected", "data-node-rejected"),
+                            "other-database", "row-preview-unavailable", "native-postgresql-rejected", "unknown-node-rejected",
+                            "data-node-structure", "data-node-target-rejected"),
                     "postgresqlProjection", projection, "invalidDistributionRuleDetected", true,
                     "orderedDistributionKeys", textItems(multiple.path("columns")), "replicatedPlacement", replicated)));
         }
