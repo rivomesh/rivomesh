@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.GaussDbDdlBatch;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineConfig;
@@ -7,6 +8,7 @@ import io.github.rivomesh.api.SourcePosition;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,11 +26,16 @@ public final class JdbcGaussDdlReplay {
                        String boundaryDigest, String checkpointBeforeDigest, String checkpointAfterDigest,
                        String schemaBefore, String schemaAfter,
                        GaussDbDdlBatch.Change change, GaussDbDdlBatch.Rows rows,
-                       Map<String,JdbcSink.GaussDdlDestination> destinations) {
+                       Map<String,JdbcSink.GaussDdlDestination> destinations,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<ColumnPlan> columnBatch) {
         public String digest() { return hash(this); }
     }
 
-    record Intent(String request, Plan plan, TableSchema before, TableSchema after, SourcePosition position, boolean automatic) {}
+    public record ColumnPlan(GaussDbDdlBatch.Change change, String schemaBefore, String schemaAfter,
+                             String snapshotId, JdbcSink.GaussDdlDestination destination) {}
+
+    record Intent(String request, Plan plan, TableSchema before, TableSchema after, SourcePosition position, boolean automatic,
+                  @JsonInclude(JsonInclude.Include.NON_NULL) List<GaussDbDdlBatch.ColumnChange> columns) {}
     private record Stored(Intent intent, boolean applied) {}
 
     private JdbcGaussDdlReplay() {}
@@ -64,6 +71,7 @@ public final class JdbcGaussDdlReplay {
     private static Map<String,Object> operate(PipelineConfig config, long failureGeneration,
                                              String approved, String request, boolean automatic, Runnable authorize) throws Exception {
         require(supports(config),"PROFILE_UNSUPPORTED");
+        if (automatic) require(config.automaticGaussDdl(),"APPROVAL_REQUIRED");
         boolean applying = automatic || approved != null;
         var target = config.targets.getFirst();
         try (var journal = new JdbcJournal(config.existingJournalSettings()); var db = journal.connect()) {
@@ -114,21 +122,26 @@ public final class JdbcGaussDdlReplay {
                 }
                 JdbcMysqlSchemaMigration.requireDrained(db,journal,List.of(target),sequence,state,"GAUSSDB_DDL");
                 var history = journal.currentSchemas(db);
-                var transition = GaussDbDdlBatch.inspect(config,generation,checkpoint,history);
-                var snapshot = snapshot(journal,db,target,transition.before());
-                try (var remote = openTarget(target)) {
-                    JdbcMysqlSchemaMigration.ddlSession(remote,false);
-                    var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,generation),remote);
-                    require(!sink.reviewedMysqlDdlApplied(remote,transition.before(),transition.after()),"TARGET_CUT_CHANGED");
-                    var destination = sink.reviewGaussDdl(remote,transition.before(),transition.after(),snapshot,sequence,
-                            false,false,transition.change(),transition.rows());
-                    var plan = new Plan(config.pipelineId,config.fingerprint(),generation,(long)state.get("epoch"),
-                            failureGeneration,sequence,snapshot.snapshotId,cursor(checkpoint),cursor(transition.position()),
-                            transition.transactionDigest(),hash(checkpoint),hash(transition.position()),
-                            hash(transition.before()),hash(transition.after()),
-                            transition.change(),transition.rows(),Map.of(target.id,destination));
-                    intent = new Intent(request,plan,transition.before(),transition.after(),transition.position(),automatic);
-                    remote.rollback();
+                var batch = GaussDbDdlBatch.inspectHistoricalBatch(config,generation,checkpoint,history);
+                if (batch != null) {
+                    intent = planHistoricalBatch(db,journal,config,target,state,sequence,failureGeneration,checkpoint,batch,request,automatic);
+                } else {
+                    var transition = GaussDbDdlBatch.inspect(config,generation,checkpoint,history);
+                    var snapshot = snapshot(journal,db,target,transition.before());
+                    try (var remote = openTarget(target)) {
+                        JdbcMysqlSchemaMigration.ddlSession(remote,false);
+                        var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,generation),remote);
+                        require(!sink.reviewedMysqlDdlApplied(remote,transition.before(),transition.after()),"TARGET_CUT_CHANGED");
+                        var destination = sink.reviewGaussDdl(remote,transition.before(),transition.after(),snapshot,sequence,
+                                false,false,transition.change(),transition.rows(),null);
+                        var plan = new Plan(config.pipelineId,config.fingerprint(),generation,(long)state.get("epoch"),
+                                failureGeneration,sequence,snapshot.snapshotId,cursor(checkpoint),cursor(transition.position()),
+                                transition.transactionDigest(),hash(checkpoint),hash(transition.position()),
+                                hash(transition.before()),hash(transition.after()),
+                                transition.change(),transition.rows(),Map.of(target.id,destination),null);
+                        intent = new Intent(request,plan,transition.before(),transition.after(),transition.position(),automatic,null);
+                        remote.rollback();
+                    }
                 }
             }
             if (!applying) {
@@ -149,6 +162,32 @@ public final class JdbcGaussDdlReplay {
             }
             return finish(db,journal,config,target,intent,authorize);
         }
+    }
+
+    private static Intent planHistoricalBatch(Connection db, JdbcJournal journal, PipelineConfig config,
+                                            PipelineConfig.Target target, Map<String,Object> state, long sequence,
+                                            long failureGeneration, SourcePosition checkpoint, GaussDbDdlBatch.HistoricalBatch batch,
+                                            String request, boolean automatic) throws Exception {
+        String generation = (String)state.get("generation");
+        var plans = new ArrayList<ColumnPlan>();
+        var relations = new java.util.HashSet<String>();
+        try (var remote = openTarget(target)) {
+            JdbcMysqlSchemaMigration.ddlSession(remote,false);
+            var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,generation),remote);
+            for (var member : batch.columns()) {
+                var snapshot = snapshot(journal,db,target,member.before());
+                require(!sink.reviewedMysqlDdlApplied(remote,member.before(),member.after()),"TARGET_CUT_CHANGED");
+                var destination = sink.reviewGaussDdl(remote,member.before(),member.after(),snapshot,sequence,
+                        false,false,member.change(),null,null);
+                require(relations.add(destination.relation()),"TARGET_SCOPE_INVALID");
+                plans.add(new ColumnPlan(member.change(),hash(member.before()),hash(member.after()),snapshot.snapshotId,destination));
+            }
+            remote.rollback();
+        }
+        var plan = new Plan(config.pipelineId,config.fingerprint(),generation,(long)state.get("epoch"),
+                failureGeneration,sequence,null,cursor(checkpoint),cursor(batch.position()),batch.transactionDigest(),
+                hash(checkpoint),hash(batch.position()),null,null,null,null,Map.of(),List.copyOf(plans));
+        return new Intent(request,plan,null,null,batch.position(),automatic,batch.columns());
     }
 
     private static Map<String,Object> finish(Connection db, JdbcJournal journal, PipelineConfig config,
@@ -172,37 +211,41 @@ public final class JdbcGaussDdlReplay {
         require(plan.checkpointBeforeDigest().equals(hash(checkpoint)),"CAPTURE_CUT_CHANGED");
         JdbcMysqlSchemaMigration.requireDrained(db,journal,List.of(target),plan.sequence(),state,"GAUSSDB_DDL");
         var history = journal.currentSchemas(db);
-        require(history.stream().anyMatch(table -> hash(table).equals(plan.schemaBefore())),"CAPTURE_CUT_CHANGED");
-        var snapshot = snapshot(journal,db,target,intent.before());
-        require(plan.snapshotId().equals(snapshot.snapshotId),"SNAPSHOT_INCOMPLETE");
-        authorize.run();
+        if (intent.columns() != null) {
+            finishHistoricalBatch(db,journal,config,target,checkpoint,history,intent,authorize);
+        } else {
+            require(history.stream().anyMatch(table -> hash(table).equals(plan.schemaBefore())),"CAPTURE_CUT_CHANGED");
+            var snapshot = snapshot(journal,db,target,intent.before());
+            require(plan.snapshotId().equals(snapshot.snapshotId),"SNAPSHOT_INCOMPLETE");
+            authorize.run();
 
-        try (var remote = openTarget(target); var guard = new RepairConnectionGuard(remote,30_000)) {
-            JdbcMysqlSchemaMigration.ddlSession(remote,false);
-            var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,plan.generation()),remote);
-            boolean completed = sink.reviewedMysqlDdlApplied(remote,intent.before(),intent.after());
-            var destination=sink.reviewGaussDdl(remote,intent.before(),intent.after(),snapshot,plan.sequence(),
-                    true,completed,plan.change(),plan.rows());
-            require(hash(plan.destinations().get(target.id)).equals(hash(destination)),"TARGET_CUT_CHANGED");
-            if (!completed) {
-                var rechecked = GaussDbDdlBatch.inspect(config,plan.generation(),checkpoint,history);
-                require(plan.boundaryDigest().equals(rechecked.transactionDigest()) && plan.rows().equals(rechecked.rows())
-                        && plan.checkpointAfterDigest().equals(hash(rechecked.position()))
-                        && plan.schemaAfter().equals(hash(rechecked.after())),"SOURCE_CUT_CHANGED");
-                PostgresUniqueRestoreEvidence.requireSafeDdlSession(remote,"GAUSSDB_DDL");
-                authorize.run();
-                sink.applyGaussDdl(remote,intent.before(),intent.after(),destination,plan.change());
-                require(plan.rows().equals(GaussDbDdlBatch.rows(remote,destination.relation(),
-                        intent.after().primaryKey.getFirst(),plan.change(),true)),"BACKFILL_UNVERIFIED");
-                guard.verify();
-                authorize.run();
-                remote.commit();
-            } else remote.rollback();
+            try (var remote = openTarget(target); var guard = new RepairConnectionGuard(remote,30_000)) {
+                JdbcMysqlSchemaMigration.ddlSession(remote,false);
+                var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,plan.generation()),remote);
+                boolean completed = sink.reviewedMysqlDdlApplied(remote,intent.before(),intent.after());
+                var destination=sink.reviewGaussDdl(remote,intent.before(),intent.after(),snapshot,plan.sequence(),
+                        true,completed,plan.change(),plan.rows(),null);
+                require(hash(plan.destinations().get(target.id)).equals(hash(destination)),"TARGET_CUT_CHANGED");
+                if (!completed) {
+                    var rechecked = GaussDbDdlBatch.inspect(config,plan.generation(),checkpoint,history);
+                    require(plan.boundaryDigest().equals(rechecked.transactionDigest()) && plan.rows().equals(rechecked.rows())
+                            && plan.checkpointAfterDigest().equals(hash(rechecked.position()))
+                            && plan.schemaAfter().equals(hash(rechecked.after())),"SOURCE_CUT_CHANGED");
+                    PostgresUniqueRestoreEvidence.requireSafeDdlSession(remote,"GAUSSDB_DDL");
+                    authorize.run();
+                    sink.applyGaussDdl(remote,intent.before(),intent.after(),destination,plan.change());
+                    require(plan.rows().equals(GaussDbDdlBatch.rows(remote,destination.relation(),
+                            intent.after().primaryKey.getFirst(),plan.change(),true)),"BACKFILL_UNVERIFIED");
+                    guard.verify();
+                    authorize.run();
+                    remote.commit();
+                } else remote.rollback();
+            }
+
+            JdbcJournal.execute(db,"INSERT INTO "+journal.table("schema")
+                            +" (pipeline_id,table_id,schema_version,payload,payload_hash) VALUES (?,?,?,?,?)",
+                    plan.pipelineId(),intent.after().id,intent.after().version,Codec.encode(intent.after()),plan.schemaAfter());
         }
-
-        JdbcJournal.execute(db,"INSERT INTO "+journal.table("schema")
-                        +" (pipeline_id,table_id,schema_version,payload,payload_hash) VALUES (?,?,?,?,?)",
-                plan.pipelineId(),intent.after().id,intent.after().version,Codec.encode(intent.after()),plan.schemaAfter());
         JdbcJournal.execute(db,"UPDATE "+journal.table("job")
                         +" SET captured=?,run_state=?,error_code=?,error_generation=? WHERE pipeline_id=?",
                 Codec.encode(intent.position()),intent.automatic() ? "RUNNING" : "PAUSED",intent.automatic() ? null : APPLIED,
@@ -212,6 +255,82 @@ public final class JdbcGaussDdlReplay {
         authorize.run();
         db.commit();
         return receipt("APPLIED",intent);
+    }
+
+    private static void finishHistoricalBatch(Connection db, JdbcJournal journal, PipelineConfig config,
+                                             PipelineConfig.Target target, SourcePosition checkpoint,
+                                             List<TableSchema> history, Intent intent, Runnable authorize) throws Exception {
+        var plan = intent.plan();
+        var members = intent.columns();
+        authorize.run();
+        try (var remote = openTarget(target); var guard = new RepairConnectionGuard(remote,30_000)) {
+            JdbcMysqlSchemaMigration.ddlSession(remote,false);
+            var sink = JdbcSink.reviewedMysqlDdl(config.targetSettings(target,plan.generation()),remote);
+            Boolean completed = null;
+            var destinations = new ArrayList<JdbcSink.GaussDdlDestination>();
+            for (int index = 0; index < members.size(); index++) {
+                var member = members.get(index);
+                var approved = plan.columnBatch().get(index);
+                require(history.stream().anyMatch(table -> hash(table).equals(approved.schemaBefore())),"CAPTURE_CUT_CHANGED");
+                var snapshot = snapshot(journal,db,target,member.before());
+                require(approved.snapshotId().equals(snapshot.snapshotId),"SNAPSHOT_INCOMPLETE");
+                boolean done = sink.reviewedMysqlDdlApplied(remote,member.before(),member.after());
+                require(completed == null || completed == done,"TARGET_CUT_CHANGED");
+                completed = done;
+                var destination = sink.reviewGaussDdl(remote,member.before(),member.after(),snapshot,plan.sequence(),
+                        true,done,member.change(),approved.destination().constantRows(),approved.destination());
+                require(approved.destination().equals(destination),"TARGET_CUT_CHANGED");
+                destinations.add(destination);
+            }
+            if (!Boolean.TRUE.equals(completed)) {
+                var observed = GaussDbDdlBatch.inspectHistoricalBatch(config,plan.generation(),checkpoint,history);
+                require(observed != null && plan.boundaryDigest().equals(observed.transactionDigest())
+                        && plan.checkpointAfterDigest().equals(hash(observed.position()))
+                        && hash(members).equals(hash(observed.columns())),"SOURCE_CUT_CHANGED");
+                PostgresUniqueRestoreEvidence.requireSafeDdlSession(remote,"GAUSSDB_DDL");
+                for (int index = 0; index < members.size(); index++) {
+                    var member = members.get(index);
+                    var destination = destinations.get(index);
+                    authorize.run();
+                    sink.applyGaussDdl(remote,member.before(),member.after(),destination,member.change());
+                    if (member.change().constantAddition())
+                        require(destination.constantRows().equals(GaussDbDdlBatch.rows(remote,destination.relation(),
+                                member.after().primaryKey.getFirst(),member.change(),true)),"BACKFILL_UNVERIFIED");
+                }
+                guard.verify();
+                authorize.run();
+                remote.commit();
+            } else remote.rollback();
+        }
+        for (int index = 0; index < members.size(); index++) {
+            var after = members.get(index).after();
+            JdbcJournal.execute(db,"INSERT INTO "+journal.table("schema")
+                            +" (pipeline_id,table_id,schema_version,payload,payload_hash) VALUES (?,?,?,?,?)",
+                    plan.pipelineId(),after.id,after.version,Codec.encode(after),plan.columnBatch().get(index).schemaAfter());
+        }
+    }
+
+    private static boolean validIntentSchemas(Intent intent) {
+        var plan = intent.plan();
+        if (intent.columns()==null) return plan.columnBatch()==null && intent.before()!=null && intent.after()!=null
+                && hash(intent.before()).equals(plan.schemaBefore()) && hash(intent.after()).equals(plan.schemaAfter());
+        if (plan.columnBatch()==null || plan.columnBatch().size()!=intent.columns().size() || intent.columns().isEmpty()) return false;
+        for (int index = 0; index < intent.columns().size(); index++) {
+            var member = intent.columns().get(index);
+            var approved = plan.columnBatch().get(index);
+            boolean hasProof;
+            if (member.change().columnDefault() != null) hasProof = validHash(approved.destination().defaultBeforeHash());
+            else if (member.change().varcharWidening()) hasProof = validHash(approved.destination().varcharBeforeHash());
+            else hasProof = member.change().constantAddition() && approved.destination().constantRows() != null;
+            if (!hasProof || !member.change().equals(approved.change())
+                    || !hash(member.before()).equals(approved.schemaBefore()) || !hash(member.after()).equals(approved.schemaAfter()))
+                return false;
+        }
+        return true;
+    }
+
+    private static boolean validHash(String value) {
+        return value != null && value.matches("[0-9a-f]{64}");
     }
 
     private static Journal.SnapshotState snapshot(JdbcJournal journal, Connection db, PipelineConfig.Target target,
@@ -234,7 +353,7 @@ public final class JdbcGaussDdlReplay {
                 var intent=Codec.decode(json,Intent.class);
                 var plan=intent.plan();
                 require(plan.pipelineId().equals(journal.settings.pipelineId) && plan.failureGeneration()==generation
-                        && plan.schemaBefore().equals(hash(intent.before())) && plan.schemaAfter().equals(hash(intent.after()))
+                        && validIntentSchemas(intent)
                         && plan.checkpointAfter().equals(cursor(intent.position()))
                         && plan.boundaryDigest().equals(intent.position().getPayload().get("approvedDdl"))
                         && plan.checkpointAfterDigest().equals(hash(intent.position())),"INTENT_CHANGED");

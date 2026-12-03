@@ -6,6 +6,7 @@ import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.TableSchema;
 
 import java.sql.Connection;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -34,16 +35,53 @@ public final class GaussDbDdlBatch {
             + "\\s+IS\\s+'((?:[^'\\p{Cntrl}]|''){0,1024})'");
     private static final Pattern TABLE_COMMENT = sql("COMMENT\\s+ON\\s+TABLE\\s+" + TABLE
             + "\\s+IS\\s+(?:NULL|'(?:[^'\\p{Cntrl}]|''){0,1024}')");
+    private static final Pattern ADD_BIGINT_DEFAULT = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
+            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(?:int8|bigint)\\s+"
+            + "(?:NOT\\s+NULL\\s+DEFAULT\\s+(-?[0-9]{1,19})|DEFAULT\\s+(-?[0-9]{1,19})\\s+NOT\\s+NULL)");
+    private static final Pattern ALTER_INTEGER_DEFAULT = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
+            + "\\s+(?:SET\\s+DEFAULT\\s+([+-]?[0-9]{1,19})|DROP\\s+DEFAULT)");
+    private static final String VARCHAR = "(?:pg_catalog\\s*\\.\\s*)?(?:\"varchar\"|varchar|character\\s+varying)";
+    private static final String WIDTH = "\\s*\\(\\s*([1-9][0-9]{0,3})\\s*\\)";
+    private static final Pattern ALTER_VARCHAR = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
+            + "\\s+(?:SET\\s+DATA\\s+)?TYPE\\s+" + VARCHAR + WIDTH
+            + "(?:\\s+USING\\s*\\(\\s*" + ID + "\\s*\\)\\s*::\\s*" + VARCHAR + WIDTH + ")?");
+    private static final int MAX_BATCH_STATEMENTS = 32;
     private static final int MAX_ROWS = 10_000;
 
     public record Change(String schema, String table, String baseColumn, String column, int width,
                          String index, String formerConstraint, String comment,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) String nullableType) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String nullableType,
+                         @JsonInclude(JsonInclude.Include.NON_NULL)
+                         @com.fasterxml.jackson.databind.annotation.JsonSerialize(using=com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+                         Long defaultInteger,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ColumnDefault columnDefault) {
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType, Long defaultInteger) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,null);
+        }
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,null);
+        }
         public boolean nullableAddition() { return nullableType != null; }
+        public boolean constantAddition() { return defaultInteger != null; }
+        public boolean varcharWidening() { return width > 0 && baseColumn == null && !nullableAddition(); }
+        Change withComment(String value) {
+            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault);
+        }
+    }
+    public record ColumnDefault(@JsonInclude(JsonInclude.Include.NON_NULL) String integerValue) {
+        public ColumnDefault {
+            if (integerValue != null && !Long.toString(Long.parseLong(integerValue)).equals(integerValue))
+                throw rejected("BATCH_UNSUPPORTED");
+        }
     }
     public record Rows(int count, String digest) {}
     public record Transition(Change change, TableSchema before, TableSchema after,
                              SourcePosition position, Rows rows, String transactionDigest) {}
+
+    public record ColumnChange(Change change, TableSchema before, TableSchema after) {}
+    public record HistoricalBatch(List<ColumnChange> columns, SourcePosition position, String transactionDigest) {}
 
     private GaussDbDdlBatch() {}
 
@@ -82,6 +120,148 @@ public final class GaussDbDdlBatch {
         }
     }
 
+    /**
+     * Derive the schema at the retained DDL boundary from the recorded schema and the original transaction.
+     * A live catalog read can include later DDL, including changes to other columns on the same table.
+     */
+    public static HistoricalBatch inspectHistoricalBatch(PipelineConfig config, String generation, SourcePosition checkpoint,
+                                                     List<TableSchema> history) throws Exception {
+        require(supports(config),"PROFILE_UNSUPPORTED");
+        try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
+            source.requireIdentity(db);
+            var slot = source.slot(db);
+            long cut = source.lsn(checkpoint);
+            var commit = readBoundary(config,slot,cut);
+            var changes = historicalChanges(commit,config.sourceTables);
+            if (changes.isEmpty()) return null;
+            require(slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows),"ROW_STREAM_UNVERIFIED");
+            var columns = historicalTransitions(changes,history);
+            var position = source.position(commit.lsn());
+            var payload = new TreeMap<>(position.getPayload());
+            payload.put("approvedDdl",commit.digest());
+            return new HistoricalBatch(columns,new SourcePosition(position.getFormatVersion(),position.getSourceType(),
+                    position.getSourceId(),payload),commit.digest());
+        }
+    }
+
+    static List<ColumnChange> historicalTransitions(List<Change> changes, List<TableSchema> history) {
+        var columns = new ArrayList<ColumnChange>();
+        for (var change : changes) {
+            var before = history.stream().filter(t -> change.schema().equals(t.database) && change.table().equals(t.name))
+                    .findFirst().orElseThrow(() -> rejected("TABLE_NOT_CAPTURED"));
+            require("GAUSSDB".equals(before.sourceEngine) && before.primaryKey.size()==1, "CATALOG_CHANGED");
+            var after = Codec.decode(Codec.encode(before),TableSchema.class);
+            if (change.columnDefault() != null) verifyIntegerDefault(before,change);
+            else if (change.varcharWidening()) widenVarchar(after,change);
+            else appendConstantColumn(after,change);
+            // The GaussDB capture schema models row images. The target default itself is verified
+            // against the PostgreSQL catalog, and the schema version fences the migration receipt.
+            after.version = Math.addExact(before.version,1);
+            after.validate();
+            columns.add(new ColumnChange(change,before,after));
+        }
+        return List.copyOf(columns);
+    }
+
+    private static void appendConstantColumn(TableSchema after, Change change) {
+        require(after.columns.stream().noneMatch(col -> change.column().equals(col.name)), "CATALOG_CHANGED");
+        var added = new TableSchema.Column();
+        added.name = change.column();
+        added.sourceType = "20";
+        added.nullable = false;
+        PostgresqlCdcSource.configureType(added,20,-1);
+        after.properties.put("pg.oid."+added.name,"20");
+        after.properties.put("pg.modifier."+added.name,"-1");
+        after.columns.add(added);
+    }
+
+    private static void verifyIntegerDefault(TableSchema before, Change change) {
+        var column = before.columns.stream().filter(candidate -> candidate.name.equals(change.column()))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        String oid = before.properties.getOrDefault("pg.oid."+column.name,"");
+        require(column.type == TableSchema.Type.INT64 && column.generationKind == null
+                && List.of("20","21","23").contains(oid), "DEFAULT_TYPE_UNSUPPORTED");
+        String literal = change.columnDefault().integerValue();
+        if (literal == null) return;
+        long value = Long.parseLong(literal);
+        require(switch (oid) {
+            case "21" -> value >= Short.MIN_VALUE && value <= Short.MAX_VALUE;
+            case "23" -> value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE;
+            default -> true;
+        }, "DEFAULT_TYPE_UNSUPPORTED");
+    }
+
+    private static void widenVarchar(TableSchema after, Change change) {
+        var column = after.columns.stream().filter(candidate -> candidate.name.equals(change.column()))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        require(column.type == TableSchema.Type.STRING && column.generationKind == null
+                && "GAUSSDB_VARCHAR_BYTE_LENGTH".equals(column.sourceType)
+                && "1043".equals(after.properties.get("pg.oid."+column.name))
+                && Long.toString(column.length+4).equals(after.properties.get("pg.modifier."+column.name))
+                && column.length > 0 && column.length < change.width(), "VARCHAR_WIDENING_UNSUPPORTED");
+        column.length = change.width();
+        after.properties.put("pg.modifier."+column.name,Integer.toString(change.width()+4));
+    }
+
+    static List<Change> historicalChanges(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> tables) throws Exception {
+        if (commit.mixed() || commit.frames().isEmpty() || commit.frames().size()>MAX_BATCH_STATEMENTS) return List.of();
+        var changes = new TreeMap<String,Change>();
+        for (var frame : commit.frames()) {
+            String statement = Codec.JSON.readTree(frame.data()).path("TDDL").asText();
+            if (statement.length() > 8192) return List.of();
+            var add = ADD_BIGINT_DEFAULT.matcher(statement);
+            if (add.matches() && ordinaryIdentifier(add.group(1),add.group(2),add.group(3))) {
+                Long value;
+                try { value = Long.valueOf(add.group(4) == null ? add.group(5) : add.group(4)); }
+                catch (NumberFormatException range) { return List.of(); }
+                var change = new Change(add.group(1),add.group(2),null,add.group(3),0,null,null,null,null,value);
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var alter = ALTER_INTEGER_DEFAULT.matcher(statement);
+            if (alter.matches() && ordinaryIdentifier(alter.group(1),alter.group(2),alter.group(3))) {
+                String value;
+                try { value = alter.group(4) == null ? null : Long.toString(Long.parseLong(alter.group(4))); }
+                catch (NumberFormatException range) { return List.of(); }
+                var change = new Change(alter.group(1),alter.group(2),null,alter.group(3),0,null,null,null,null,
+                        null,new ColumnDefault(value));
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var varchar = ALTER_VARCHAR.matcher(statement);
+            if (varchar.matches() && ordinaryIdentifier(varchar.group(1),varchar.group(2),varchar.group(3))) {
+                int width = Integer.parseInt(varchar.group(4));
+                if (width>4000 || varchar.group(5)!=null
+                        && (!varchar.group(3).equals(varchar.group(5)) || !varchar.group(4).equals(varchar.group(6)))) return List.of();
+                var change = new Change(varchar.group(1),varchar.group(2),null,varchar.group(3),width,null,null,null,null);
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var comment = COMMENT.matcher(statement);
+            if (!comment.matches()) {
+                var tableComment = TABLE_COMMENT.matcher(statement);
+                if (tableComment.matches() && excludedTable(tables,tableComment.group(1),tableComment.group(2))) continue;
+                return List.of();
+            }
+            if (excludedTable(tables,comment.group(1),comment.group(2))) continue;
+            String table = comment.group(1)+"."+comment.group(2);
+            var change = changes.get(table);
+            if (change==null || (!change.constantAddition() && !change.varcharWidening()) || change.comment()!=null
+                    || !change.column().equals(comment.group(3))) return List.of();
+            changes.put(table,change.withComment(comment.group(4).replace("''","'")));
+        }
+        return List.copyOf(changes.values());
+    }
+
+    private static boolean ordinaryIdentifier(String schema, String table, String column) {
+        return schema.matches(ID) && table.matches(ID) && column.matches(ID);
+    }
+
+    private static boolean excludedTable(Map<String,List<String>> tables, String schema, String table) {
+        return !tables.isEmpty() && schema.matches(ID) && table.matches(ID)
+                && !tables.getOrDefault(schema,List.of()).contains(table);
+    }
+
     static boolean outsideCaptureScope(GaussDbSqlDecoding.DdlCommit commit, Map<String, List<String>> tables) {
         if (tables.isEmpty() || commit.mixed() || commit.frames().isEmpty()) return false;
         for (var frame : commit.frames()) {
@@ -95,8 +275,7 @@ public final class GaussDbDdlBatch {
                 if (!comment.matches()) return false;
             }
             String schema = comment.group(1), table = comment.group(2);
-            if (!schema.matches(ID) || !table.matches(ID)
-                    || tables.getOrDefault(schema,List.of()).contains(table)) return false;
+            if (!excludedTable(tables,schema,table)) return false;
         }
         return true;
     }
@@ -220,7 +399,7 @@ public final class GaussDbDdlBatch {
 
     /** Copies neither source rows nor SQL into the plan. Exact primary keys, values and expected backfill are hashed. */
     public static Rows rows(Connection db, String relation, String primaryKey, Change change, boolean added) throws Exception {
-        if (change.nullableAddition()) return nullableRows(db,relation,primaryKey,change.column(),added);
+        if (change.nullableAddition() || change.constantAddition()) return additionRows(db,relation,primaryKey,change,added);
         var observed = new TreeMap<String,List<String>>();
         var folded = new HashSet<String>();
         try (var query = db.createStatement()) {
@@ -243,13 +422,15 @@ public final class GaussDbDdlBatch {
         return new Rows(observed.size(), Codec.sha256(Codec.encode(observed)));
     }
 
-    private static Rows nullableRows(Connection db, String relation, String primaryKey, String column, boolean added) throws Exception {
+    private static Rows additionRows(Connection db, String relation, String primaryKey, Change change, boolean added) throws Exception {
+        String column = quote(change.column());
+        String expected = change.nullableAddition() ? column+" IS NULL" : column+" IS NOT DISTINCT FROM ("+change.defaultInteger()+")::bigint";
         var keys = new java.util.TreeSet<String>();
         try (var query = db.createStatement()) {
             query.setMaxRows(MAX_ROWS+1);
             query.setQueryTimeout(10);
             try (var rows = query.executeQuery("SELECT "+quote(primaryKey)
-                    +(added ? ","+quote(column)+" IS NULL" : "")+" FROM "+relation)) {
+                    +(added ? ","+expected : "")+" FROM "+relation)) {
                 while (rows.next()) {
                     String key = rows.getString(1);
                     require(key != null && key.length() <= 128 && keys.size() < MAX_ROWS

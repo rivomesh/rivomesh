@@ -162,7 +162,9 @@ public final class PipelineEngine implements AutoCloseable {
                 List<TableSchema> existing=journal.schemas();
                 phase=Phase.SOURCE_DISCOVERY;
                 List<TableSchema> discovered=source instanceof OracleCdcSource oracle
-                        ?oracle.discoverForReplay(journal,existing):source.discover();
+                        ? oracle.discoverForReplay(journal,existing)
+                        : source instanceof GaussDbCdcSource gauss && captured != null && JdbcGaussDdlReplay.supports(config)
+                        ? gauss.discoverForReplay(journal,existing) : source.discover();
                 Map<String,TableSchema> schemas=new LinkedHashMap<>();
                 for(TableSchema table:discovered)schemas.put(table.id,table);
                 phase=Phase.DDL;

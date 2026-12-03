@@ -247,6 +247,7 @@ public final class CaptureRecoveryReview {
                 report.put("postgresTruncateReviewAvailable",true);
             if (io.github.rivomesh.cdc.JdbcGaussDdlReplay.canReview(config,(String) before.get("errorCode"))) {
                 report.put("gaussDdlReviewAvailable",true);
+                report.put("gaussDdlPolicy",config.automaticGaussDdl() ? "AUTO" : "REVIEW");
                 if (checkpoint != null && "DDL".equals(phase) && !"CLAIMED".equals(before.get("captureLeaseState"))) {
                     try {
                         var ddl = GaussDbDdlBatch.observeBoundary(config,(String)before.get("generation"),checkpoint);
@@ -254,6 +255,7 @@ public final class CaptureRecoveryReview {
                         report.put("blockedGaussDdl",ddl);
                     } catch (Exception unavailable) {
                         report.put("blockedGaussDdlUnavailable",true);
+                        report.put("blockedGaussDdlCode",PipelineEngine.sourceErrorCode(unavailable));
                     }
                 }
             }

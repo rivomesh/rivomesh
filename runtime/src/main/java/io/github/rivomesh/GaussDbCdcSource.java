@@ -6,6 +6,7 @@ import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.GaussDbTextArray;
+import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceColumnFailure;
@@ -383,6 +384,24 @@ final class GaussDbCdcSource implements SourceAdapter {
 
     @Override public List<TableSchema> discover() throws SQLException {
         return discover(coordinator(config.source));
+    }
+
+    List<TableSchema> discoverForReplay(JdbcJournal journal, List<TableSchema> history) throws Exception {
+        if (!GaussDbDdlBatch.supports(config) || history.isEmpty()) return discover();
+        var relations = new LinkedHashMap<String,TableSchema>();
+        for (var table : history) {
+            if (!type().equals(table.sourceEngine)
+                    || !config.sourceTables.getOrDefault(table.database,List.of()).contains(table.name))
+                throw rejected("GAUSSDB_CDC_RELATION_SCOPE_CHANGED");
+            var snapshot = journal.snapshot("source",table.id);
+            if (snapshot == null || !"COMPLETE".equals(snapshot.state)) return discover();
+            lsn(snapshot.baseline);
+            relations.put(table.database+"."+table.name,table);
+        }
+        if (relations.size() != config.sourceTables.values().stream().mapToInt(List::size).sum())
+            throw rejected("GAUSSDB_CDC_RELATION_SCOPE_CHANGED");
+        tables = Map.copyOf(relations);
+        return List.copyOf(relations.values());
     }
 
     // Reproduce catalog type admission only for old failure records that have no column evidence.
@@ -874,8 +893,13 @@ final class GaussDbCdcSource implements SourceAdapter {
                     String replayDdl = confirmed == durable ? null : approvedDdl;
                     durable = GaussDbSqlDecoding.apply(frames, confirmed, durable, config.maxTransactionRows,
                             centralizedB(config.source), replayDdl,
-                            (cut,ddl) -> GaussDbDdlBatch.outsideCaptureScope(ddl,config.sourceTables)
-                                    && slot.noSelectedRowsAtDdl(cut,ddl,config.maxTransactionRows), transaction -> {
+                            (cut,ddl) -> {
+                                if (GaussDbDdlBatch.outsideCaptureScope(ddl,config.sourceTables)
+                                        && slot.noSelectedRowsAtDdl(cut,ddl,config.maxTransactionRows)) return true;
+                                // The replay planner requires prior transactions to be applied.
+                                receiver.awaitAcknowledged(position(cut));
+                                return false;
+                            }, transaction -> {
                         if (closing) throw new InterruptedException("CAPTURE_DELIVERY_CANCELLED");
                         SourceTransaction projected;
                         try { projected = project(transaction); }

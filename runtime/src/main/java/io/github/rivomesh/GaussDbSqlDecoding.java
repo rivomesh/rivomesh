@@ -30,7 +30,7 @@ final class GaussDbSqlDecoding {
         String digest() { return Codec.sha256(Codec.encode(this)); }
     }
 
-    static final class DdlBlocked extends IOException {
+    static final class DdlBlocked extends Exception {
         private final DdlCommit commit;
 
         DdlBlocked(DdlCommit commit) {

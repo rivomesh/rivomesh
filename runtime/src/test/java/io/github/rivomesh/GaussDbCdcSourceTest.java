@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -85,6 +86,14 @@ final class GaussDbCdcSourceTest {
         target.businessStructurePolicy = PipelineConfig.BusinessStructurePolicy.CREATE_IF_MISSING;
         config.validate();
         assertTrue(config.gaussDbFullAndIncremental());
+        assertTrue(config.automaticGaussDdl());
+        String fingerprint = config.fingerprint();
+        config.gaussDdlPolicy = PipelineConfig.GaussDdlPolicy.REVIEW;
+        config.validate();
+        assertFalse(config.automaticGaussDdl());
+        assertEquals(fingerprint,config.fingerprint());
+        config.gaussDdlPolicy = PipelineConfig.GaussDdlPolicy.AUTO;
+        assertTrue(config.automaticGaussDdl());
         target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
         assertEquals("GAUSSDB_CDC_REQUIRES_EXISTING_POSTGRES_TARGET",
                 assertThrows(IllegalArgumentException.class, config::validate).getMessage());

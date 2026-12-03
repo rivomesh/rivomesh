@@ -27,6 +27,15 @@ public final class PipelineConfig {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public com.fasterxml.jackson.databind.node.ObjectNode connectionBindings;
 
+    public enum GaussDdlPolicy { AUTO, REVIEW }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public GaussDdlPolicy gaussDdlPolicy;
+
+    public boolean automaticGaussDdl() {
+        return gaussDdlPolicy != GaussDdlPolicy.REVIEW;
+    }
+
     public Storage journal=new Storage();
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
     public boolean kafkaHistoryFromFirstSend;
@@ -333,6 +342,8 @@ public final class PipelineConfig {
                     throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
         }
         PipelineSources.validate(this);
+        if (gaussDdlPolicy != null && !gaussDbHistoricalStart())
+            throw new IllegalArgumentException("GAUSSDB_DDL_PROFILE_UNSUPPORTED");
         if(mysqlStartGtidSet!=null){
             if(!"MYSQL".equals(effectiveSourceType())||source.expectedVersion==null
                     ||!source.expectedVersion.matches("8[.]4(?:[.][0-9]{1,3})?")

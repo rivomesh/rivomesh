@@ -3298,7 +3298,7 @@ public final class TaskService implements AutoCloseable {
 
     private static boolean automaticGaussDdlDue(Entry entry) {
         var status = entry.database;
-        return entry.statusAvailable && "ERROR".equals(status.get("run_state"))
+        return entry.config.pipeline.automaticGaussDdl() && entry.statusAvailable && "ERROR".equals(status.get("run_state"))
                 && status.get("error_count") instanceof Number generation
                 && JdbcGaussDdlReplay.canReview(entry.config.pipeline,(String)status.get("error_code"))
                 && (generation.longValue() != entry.gaussDdlGeneration
@@ -3457,6 +3457,8 @@ public final class TaskService implements AutoCloseable {
             row.put("ratisHandoff", true);
         }
         row.put("sourceType",e.config.sourceType());
+        if (JdbcGaussDdlReplay.supports(e.config.pipeline))
+            row.put("gaussDdlPolicy",e.config.pipeline.automaticGaussDdl() ? "AUTO" : "REVIEW");
         if (gaussDnRiskActive(e,c)) row.put("gaussDnRiskAcceptedAt",c.gaussDnRisk.acceptedAt());
         if (GaussDbCnSlots.supportsPermissionRisk(e.config.pipeline) && e.statusAvailable
                 && !"ARCHIVED".equals(c.desired) && e.database.get("error_count") instanceof Number generation

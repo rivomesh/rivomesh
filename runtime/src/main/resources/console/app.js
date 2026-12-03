@@ -1307,6 +1307,12 @@ Object.assign(messages.zh,{
  oracleArchiveWindow:'归档区间',oracleDecodedSqlDigest:'SQL 文本摘要',
  oracleArchiveAddNullableColumn:'归档中的可空列新增',oracleArchiveOperationUnavailable:'无法从保留归档重新核对该操作。',
  gaussDdlReview:'审阅 GaussDB DDL',gaussDdlApply:'应用已审阅 DDL',
+ gaussDdlPolicy:'GaussDB 结构变更处理',gaussDdlPolicyAuto:'自动同步并继续',gaussDdlPolicyReview:'暂停并等待审阅',
+ gaussDdlPolicyHelp:'默认自动重放已验证的 DDL。无法验证的事务会保留原断点。',
+ gaussDdlBatchTitle:'同一事务内的列变更',
+ gaussDdlSetDefault:'设置默认值',gaussDdlDropDefault:'移除默认值',gaussDdlWidenVarchar:'扩宽至',
+ GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED:'当前只能重放普通整数列的常量默认值变更。请核对列类型和整数范围。',
+ GAUSSDB_DDL_VARCHAR_WIDENING_UNSUPPORTED:'仅支持从原断点扩宽普通 VARCHAR 列。请核对记录的列类型和长度。',
  gaussDdlBoundary:'断点处的 GaussDB 结构变更',gaussDdlStatements:'DDL 条目',gaussDdlMixed:'同时包含行变更',
  gaussDdlBoundaryUnavailable:'当前无法从原断点重读 DDL。可下载诊断日志查看 Worker 记录。',
  gaussDdlConfirm:'批准目标迁移并更新已验证的断点，随后手动恢复任务。',
@@ -1362,6 +1368,12 @@ Object.assign(messages.en,{
  oracleArchiveWindow:'Archive interval',oracleDecodedSqlDigest:'SQL text digest',
  oracleArchiveAddNullableColumn:'Archived addition of a nullable column',oracleArchiveOperationUnavailable:'The archived operation could not be reverified.',
  gaussDdlReview:'Review GaussDB DDL',gaussDdlApply:'Apply reviewed DDL',
+ gaussDdlPolicy:'GaussDB schema change policy',gaussDdlPolicyAuto:'Automatically replay and continue',gaussDdlPolicyReview:'Pause for review',
+ gaussDdlPolicyHelp:'Verified DDL is replayed automatically by default. An unverified transaction keeps the original checkpoint.',
+ gaussDdlBatchTitle:'Column changes in the same transaction',
+ gaussDdlSetDefault:'Set default to',gaussDdlDropDefault:'Drop default',gaussDdlWidenVarchar:'Widen to',
+ GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED:'Only constant default changes on ordinary integer columns can be replayed. Check the column type and integer range.',
+ GAUSSDB_DDL_VARCHAR_WIDENING_UNSUPPORTED:'Only widening ordinary VARCHAR columns from the original checkpoint is supported. Check the recorded column type and length.',
  gaussDdlBoundary:'GaussDB schema changes at the checkpoint',gaussDdlStatements:'DDL records',gaussDdlMixed:'Includes row changes',
  gaussDdlBoundaryUnavailable:'Cannot read DDL at the retained checkpoint. Download diagnostics for recorded Worker events.',
  gaussDdlConfirm:'Approve the destination migration and the verified checkpoint. Resume the task after it completes.',
@@ -1546,8 +1558,17 @@ function showDdlApproval(content,dialog,task,report){
        ||!Object.keys(cuts[i]?.destinations??{}).length||((plan.relationCuts)&&cuts[i].relationOid!==relation.relationOid))))
     throw new Error(t('mysqlDdlPlanChanged'));
    if(!truncate&&!plan.destinations)throw new Error(t('mysqlDdlPlanChanged'));
-   if(gauss&&(!plan.change?.schema||!plan.change.table||!plan.change.column||!Number.isSafeInteger(plan.change.width)
-      ||!Number.isSafeInteger(plan.rows?.count)||!plan.checkpointBefore||!plan.checkpointAfter))
+   const gaussBatch=gauss?plan.columnBatch:null;
+   if(gaussBatch&&(!Array.isArray(gaussBatch)||!gaussBatch.length||gaussBatch.some(member=>
+    !member.change?.schema||!member.change.table||!member.change.column||!member.destination?.relation
+    ||(member.change.columnDefault
+     ? !/^[a-f0-9]{64}$/.test(member.destination.defaultBeforeHash||'')
+       ||(member.change.columnDefault.integerValue!=null&&!/^-?[0-9]{1,19}$/.test(member.change.columnDefault.integerValue))
+     : member.destination.varcharBeforeHash
+     ? !/^[a-f0-9]{64}$/.test(member.destination.varcharBeforeHash)||!Number.isSafeInteger(member.change.width)||member.change.width<1
+     : !Number.isSafeInteger(member.destination.constantRows?.count)))))throw new Error(t('mysqlDdlPlanChanged'));
+   if(gauss&&(!plan.checkpointBefore||!plan.checkpointAfter||!gaussBatch&&(!plan.change?.schema||!plan.change.table||!plan.change.column||!Number.isSafeInteger(plan.change.width)
+      ||!Number.isSafeInteger(plan.rows?.count))))
     throw new Error(t('mysqlDdlPlanChanged'));
    if(oracle&&(!/^[1-9][0-9]{0,19}$/.test(plan.eventScn)||!/^[1-9][0-9]{0,19}$/.test(plan.closedScn)
        ||BigInt(plan.eventScn)>BigInt(plan.closedScn)))throw new Error(t('mysqlDdlPlanChanged'));
@@ -1559,14 +1580,23 @@ function showDdlApproval(content,dialog,task,report){
      const table=relation.recordedNamespace+'.'+relation.recordedRelation;
      destinations.append(text('li',table+' · '+Object.keys(cuts[i].destinations).join(', ')));
     }
+   }else if(gaussBatch){
+    for(const {change,destination} of gaussBatch){
+     const value=change.columnDefault?.integerValue;
+     const operation=change.columnDefault?(value==null?t('gaussDdlDropDefault'):t('gaussDdlSetDefault')+' '+value)
+      :destination.varcharBeforeHash?t('gaussDdlWidenVarchar')+' VARCHAR('+change.width+')'
+      :'BIGINT NOT NULL DEFAULT '+change.defaultInteger;
+     const rows=destination.constantRows?' · '+t('gaussDdlBackfill')+' '+destination.constantRows.count:'';
+     destinations.append(text('li',change.schema+'.'+change.table+' · '+change.column+' '+operation+' → '+destination.relation+rows));
+    }
    }else{
     for(const [id,target] of Object.entries(plan.destinations)){
      const projection=target.index?' · '+t(target.index.unique?'mysqlDdlUnique':'mysqlDdlOrdinary')+' '+target.index.targetName+(target.renamedIndex?' → '+target.renamedIndex.targetName:''):'';
      destinations.append(text('li',id+' · '+target.relation+projection));
     }
    }
-   const gaussType=gauss?(plan.change.width?'VARCHAR('+plan.change.width+')':plan.change.nullableType?.toUpperCase()):'';
-   const change=truncate?'TRUNCATE':oracle?plan.column+' '+oracleColumnType(plan):gauss?plan.change.column+' '+gaussType+(plan.change.nullableType?' NULL':' NOT NULL'):plan.index?t(plan.index.renameTo?'mysqlDdlIndexRename':plan.index.drop?'mysqlDdlIndexDrop':'mysqlDdlIndexAdd')+' · '
+   const gaussType=gauss&&!gaussBatch?(plan.change.width?'VARCHAR('+plan.change.width+')':plan.change.nullableType?.toUpperCase()):'';
+   const change=truncate?'TRUNCATE':oracle?plan.column+' '+oracleColumnType(plan):gaussBatch?t('gaussDdlBatchTitle'):gauss?plan.change.column+' '+gaussType+(plan.change.nullableType?' NULL':' NOT NULL'):plan.index?t(plan.index.renameTo?'mysqlDdlIndexRename':plan.index.drop?'mysqlDdlIndexDrop':'mysqlDdlIndexAdd')+' · '
     +t(plan.index.sourceUnique?'mysqlDdlUnique':'mysqlDdlOrdinary')+' '+plan.index.name
     +(plan.index.renameTo?' → '+plan.index.renameTo:'')+' ('+plan.index.columns.join(', ')+')'
     :plan.column+' '+plan.mysqlType;
@@ -1589,11 +1619,11 @@ function showDdlApproval(content,dialog,task,report){
    };
    const title=truncate
     ?(relations.length===1?relations[0].recordedNamespace+'.'+relations[0].recordedRelation+' · ':'')+change
-    :(gauss?plan.change.schema+'.'+plan.change.table:(oracle?plan.owner:plan.database)+'.'+plan.table)+' · '+change;
+    :gaussBatch?change:(gauss?plan.change.schema+'.'+plan.change.table:(oracle?plan.owner:plan.database)+'.'+plan.table)+' · '+change;
    const position=truncate?'LSN '+plan.event.transactionFinalLsn
     :oracle?'SCN '+plan.eventScn+' · '+t('oracleClosedScn')+' '+plan.closedScn:gauss?'LSN '+plan.checkpointBefore+' → '+plan.checkpointAfter:plan.sourceGtid;
    details.replaceChildren(text('p',title),text('p',position),destinations,text('code',sha256),label,apply);
-   if(gauss){
+   if(gauss&&!gaussBatch){
     details.insertBefore(text('p',t('gaussDdlBackfill')+' · '+plan.rows.count),destinations);
     if(plan.change.formerConstraint)details.insertBefore(text('p',t('gaussDdlFormerConstraint')+' · '+plan.change.formerConstraint),destinations);
    }
@@ -1644,11 +1674,16 @@ async function openCaptureRecovery(task){
     for(const item of ddl.examples)statements.append(text('li',item.format+' · '+item.operation+' '+item.kind));
     section.append(text('p','LSN '+ddl.commitLsn+' · '+t('gaussDdlStatements')+' '+ddl.statements
      +(ddl.mixed?' · '+t('gaussDdlMixed'):'')),statements);
-   }else section.append(text('p',t('gaussDdlBoundaryUnavailable')));
+   }else{
+    section.append(text('p',t('gaussDdlBoundaryUnavailable')));
+    if(report.blockedGaussDdlCode)section.append(text('p',explain(report.blockedGaussDdlCode)));
+   }
    content.append(section);
   }
   showPostgresRelationEvent(content,report.blockedRelationEvent,report.blockedRelationCatalog);
   showPostgresTruncateEvent(content,report.blockedTruncateEvent,report.blockedTruncateCatalog);
+  if(report.gaussDdlPolicy)content.append(text('p',t('gaussDdlPolicy')+' · '+
+   t(report.gaussDdlPolicy==='REVIEW'?'gaussDdlPolicyReview':'gaussDdlPolicyAuto'),'subtle'));
   showDdlApproval(content,dialog,task,report);
   const boundary=report.nextTransactionHeaders;
   if(boundary?.scope==='BINLOG_HEADERS_ONLY'){
@@ -2591,6 +2626,8 @@ function renderPipelineFault(root,task){
   :stage==='SOURCE_CONNECT'&&task.sourceType&&task.sourceType!=='MYSQL'?'sourceConnectHelp':'faultHelp_'+stage;
  const card=text('section','','callout warning pipeline-failure');
  card.append(text('strong',t(dnPermission?'gaussCnDnPermissionTitle':gaussLsnSlot?'gaussLsnSlotFaultTitle':gaussSlotAhead?'diagnosticsGaussSlotBlocked':'fault_'+stage)),text('p',t(help)));
+ if(task.gaussDdlPolicy&&stage==='DDL')card.append(text('p',t('gaussDdlPolicy')+' · '+
+  t(task.gaussDdlPolicy==='REVIEW'?'gaussDdlPolicyReview':'gaussDdlPolicyAuto'),'subtle'));
  if(gaussLsnSlot)appendGaussLsnSlotCheck(card);
  if(dnPermission){
   const sql=text('pre');
@@ -4454,6 +4491,7 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
  const mysqlStartGtidSet=f.mysqlStartGtidSet.value.trim();
  const sourceTables=window.RivomeshConnections?.wizardSelectedTables();
  return {formatVersion:1,pipelineId:f.jobId.value.trim(),nodeId:'console-worker',source,databases:dbs,targets,journal,...wizardRuntimeSettings(f),
+         ...(gaussDdlPolicyAvailable()?{gaussDdlPolicy:f.gaussDdlPolicy.value}:{}),
          ...(sourceTables&&Object.keys(sourceTables).length?{sourceTables}:{}),
          ...(source.type==='MYSQL'&&mysqlStartGtidSet?{mysqlStartGtidSet}:{})};}
 function connectionBindingsForCreate(){const bindings=window.RivomeshConnections?.wizardBinding();return bindings?{bindings}:{};}
@@ -4544,6 +4582,8 @@ function renderTaskPlan(root,config,bindings,includeRuntime=false){
   :['PULSAR','RABBITMQ_STREAM'].includes(type)?t('wizardStartEarliest')
   :message?t('wizardStartQueue'):t('wizardStartDefault'));
  lines.push([t('wizardStartupPosition'),source.gaussdbCdc?.slot?source.gaussdbCdc.slot+' · '+startLabel:startLabel]);
+ if(config.gaussDdlPolicy)lines.push([t('gaussDdlPolicy'),
+  t(config.gaussDdlPolicy==='REVIEW'?'gaussDdlPolicyReview':'gaussDdlPolicyAuto')]);
  for(const target of config.targets||[config.target].filter(Boolean)){
   const id=target.product||target.type||'';
   const details=[product(id),bindings?.targets?.[target.id]?.id,t('mode_'+(target.syncMode||'SNAPSHOT_AND_INCREMENTAL'))];
@@ -4578,7 +4618,7 @@ function renderTaskPlan(root,config,bindings,includeRuntime=false){
 function renderWizardPlan(config){
  renderTaskPlan($('wizard-plan-summary'),config,connectionBindingsForCreate().bindings,true);
 }
-function showStep(){resetWizardProjection();const advice=wizardAdviceConnections();$('wizard-advice').classList.toggle('hidden',!session?.workspaceAdviceAvailable||!advice.source||!advice.sink);$('create-dialog-body').scrollTop=0;[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1){mappingFields();window.RivomeshConnections?.syncWizard();}if(step===2){const config=configFromForm();renderWizardPlan(config);const plan=maskPlan({...config,...connectionBindingPreview()});$('plan-preview').textContent=JSON.stringify(taskPlacementEnabled()?{...ownerSelection(),config:plan}:plan,null,2);}}
+function showStep(){updateGaussDdlPolicy();resetWizardProjection();const advice=wizardAdviceConnections();$('wizard-advice').classList.toggle('hidden',!session?.workspaceAdviceAvailable||!advice.source||!advice.sink);$('create-dialog-body').scrollTop=0;[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1){mappingFields();window.RivomeshConnections?.syncWizard();}if(step===2){const config=configFromForm();renderWizardPlan(config);const plan=maskPlan({...config,...connectionBindingPreview()});$('plan-preview').textContent=JSON.stringify(taskPlacementEnabled()?{...ownerSelection(),config:plan}:plan,null,2);}}
 function notifyPlacement(task){
  if(task.action!=='CREATE'||!task.requestId){notify(t(globalTasks()?'accepted':'created'));return;}
  const message=$('notice'),receipt=text('button',t('ratisNodeCommandReceipt'),'quiet');
@@ -5073,6 +5113,16 @@ $('create-form').elements.journalProduct.onchange=()=>{
  $('create-form').elements.journalNamespace.value='sync_log';
  window.RivomeshConnections?.syncWizard();
 };
+function gaussDdlPolicyAvailable(){
+ const fields=$('create-form').elements;
+ return wizardGaussMode()==='CENTRALIZED_B_FULL'&&fields.targetType.value==='POSTGRESQL'
+  &&fields.journalMode.value==='LOCAL'&&!$('extra-targets').childElementCount;
+}
+function updateGaussDdlPolicy(){
+ const available=gaussDdlPolicyAvailable();
+ $('gauss-ddl-policy-fields').hidden=!available;
+ $('create-form').elements.gaussDdlPolicy.disabled=!available;
+}
 function automaticFailoverAvailable(){
  const form=$('create-form').elements;
  return Boolean(session?.ratisTaskCommands)&&wizardSource()==='MYSQL'&&form.journalMode.value==='LOCAL'
@@ -5082,6 +5132,7 @@ function automaticFailoverAvailable(){
     &&card.querySelector('[data-field=syncMode]').value==='SNAPSHOT_AND_INCREMENTAL');
 }
 function updateAutomaticFailover(){
+ updateGaussDdlPolicy();
  const available=automaticFailoverAvailable(),field=$('create-form').elements.automaticFailover;
  $('automatic-failover-options').classList.toggle('hidden',!available);
  field.disabled=!available;

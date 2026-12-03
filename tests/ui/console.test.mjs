@@ -918,12 +918,24 @@ test('Oracle '+(oracleType??'NUMBER')+' column approval checks the original SCN 
 });
 }
 
-test('GaussDB replay shows the exact LSNs, column and target index before submitting a pinned approval',async()=>{
+for(const kind of ['index','add','setDefault','dropDefault','widen'])test('GaussDB DDL review pins the LSN for '+kind,async()=>{
  const task={id:'gauss-ddl',revision:'c8929b74-5992-49b3-9afc-9512d0aad56f',formatVersion:1,sourceType:'GAUSSDB',
   workerState:'ERROR',desired:'RUNNING',statusAvailable:true,operations:[],destinations:[],
   status:{run_state:'ERROR',error_stage:'DDL',error_code:'GAUSSDB_DDL_REQUIRES_PLAN'}};
  const ui=setup([task]),original=ui.w.fetch,sha256='b'.repeat(64);
  const scope={expectedRevision:task.revision,failureGeneration:4};
+ const batch=kind!=='index';
+ const defaultChange=kind==='setDefault'||kind==='dropDefault';
+ const columnBatch=defaultChange?[{
+  change:{schema:'ai_gateway',table:'tokenhub_api_key',column:'rpm',columnDefault:kind==='setDefault'?{integerValue:'10'}:{}},
+  destination:{relation:'ai_gateway_2.tokenhub_api_key',defaultBeforeHash:'c'.repeat(64)}
+ }]:kind==='widen'?[{
+  change:{schema:'ai_gateway',table:'tokenhub_route',column:'route_code',width:100},
+  destination:{relation:'ai_gateway_2.tokenhub_route',varcharBeforeHash:'c'.repeat(64)}
+ }]:['tokenhub_provider','tokenhub_route'].map((table,index)=>({
+  change:{schema:'ai_gateway',table,column:'config_version',defaultInteger:'1',width:0},
+  destination:{relation:'ai_gateway_2.'+table,constantRows:{count:index===0?2:9}}
+ }));
  ui.w.fetch=async(path,options)=>{
   if(path.endsWith('/capture-recovery'))return {ok:true,status:200,json:async()=>({
    sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',affectedSubscriptions:['pg'],actions:[],
@@ -932,8 +944,8 @@ test('GaussDB replay shows the exact LSNs, column and target index before submit
   ui.calls.push({path,...options});
   return {ok:true,status:200,json:async()=>path.endsWith('/review')?{
    sha256,plan:{failureGeneration:4,checkpointBefore:'f02/c5936b0',checkpointAfter:'f02/c59a518',
-    change:{schema:'ai_gateway',table:'tokenhub_provider',column:'provider_code_lower',width:50,formerConstraint:'uk_provider_code'},
-    rows:{count:2},destinations:{pg:{relation:'ai_gateway_2.tokenhub_provider',index:{targetName:'rm_lower',unique:false}}}}
+    ...(batch?{destinations:{},columnBatch}:{change:{schema:'ai_gateway',table:'tokenhub_provider',column:'provider_code_lower',width:50,formerConstraint:'uk_provider_code'},
+     rows:{count:2},destinations:{pg:{relation:'ai_gateway_2.tokenhub_provider',index:{targetName:'rm_lower',unique:false}}}})}
   }:task};
  };
  try{
@@ -942,8 +954,18 @@ test('GaussDB replay shows the exact LSNs, column and target index before submit
   const dialog=ui.d.querySelector('dialog.failure-review-dialog');
   [...dialog.querySelectorAll('button')].find(button=>button.textContent==='审阅 GaussDB DDL').click();await flush();
   assert.match(dialog.textContent,/f02\/c5936b0 → f02\/c59a518/);
-  assert.match(dialog.textContent,/provider_code_lower VARCHAR\(50\) NOT NULL/);
-  assert.match(dialog.textContent,/rm_lower/);
+  if(defaultChange){
+   assert.ok(dialog.textContent.includes('tokenhub_api_key · rpm '+(kind==='setDefault'?'设置默认值 10':'移除默认值')));
+   assert.doesNotMatch(dialog.textContent,/核对的回填行数/);
+  }else if(kind==='widen'){
+   assert.match(dialog.textContent,/tokenhub_route · route_code 扩宽至 VARCHAR\(100\)/);
+  }else if(batch){
+   assert.match(dialog.textContent,/tokenhub_provider · config_version BIGINT NOT NULL DEFAULT 1/);
+   assert.match(dialog.textContent,/tokenhub_route · config_version BIGINT NOT NULL DEFAULT 1/);
+  }else{
+   assert.match(dialog.textContent,/provider_code_lower VARCHAR\(50\) NOT NULL/);
+   assert.match(dialog.textContent,/rm_lower/);
+  }
   const apply=[...dialog.querySelectorAll('button')].find(button=>button.textContent==='应用已审阅 DDL');
   assert.equal(apply.disabled,true);
   dialog.querySelector('input[type=checkbox]').click();apply.click();await flush();
@@ -4346,9 +4368,10 @@ test('GaussDB wizard chooses a database and multiple schemas and scopes sink and
 });
 
 test('GaussDB wizard detects topology, translates modes, and fills a dedicated slot and DN name', async()=>{
- for(const [topology,mode,scope,syncMode,product] of [
+ for(const [topology,mode,scope,syncMode,product,manualReview] of [
   ['CENTRALIZED','INCREMENTAL','TABLES','INCREMENTAL_ONLY','POSTGRESQL'],
   ['CENTRALIZED','FULL_AND_INCREMENTAL','NAMESPACE','SNAPSHOT_AND_INCREMENTAL','POSTGRESQL'],
+  ['CENTRALIZED','FULL_AND_INCREMENTAL','NAMESPACE','SNAPSHOT_AND_INCREMENTAL','POSTGRESQL',true],
   ['DISTRIBUTED','INCREMENTAL','TABLES','INCREMENTAL_ONLY','POSTGRESQL'],
   ['DISTRIBUTED','FULL_AND_INCREMENTAL','NAMESPACE','SNAPSHOT_AND_INCREMENTAL','POSTGRESQL'],
   ['DISTRIBUTED_DN','INCREMENTAL','DATABASE','INCREMENTAL_ONLY','REDIS_STREAMS']]){
@@ -4511,6 +4534,13 @@ test('GaussDB wizard detects topology, translates modes, and fills a dedicated s
    assert.equal(ui.root('step-1').classList.contains('hidden'),false);
    assert.equal(f.targetType.value,product);
    assert.equal(f.syncMode.value,syncMode);
+   const canSetPolicy=topology==='CENTRALIZED'&&mode==='FULL_AND_INCREMENTAL';
+   assert.equal(f.gaussDdlPolicy.disabled,!canSetPolicy);
+   if(canSetPolicy){
+    assert.equal(f.gaussDdlPolicy.value,'AUTO');
+    assert.equal(ui.root('gauss-ddl-policy-fields').hidden,false);
+    if(manualReview)ui.change(f.gaussDdlPolicy,'REVIEW');
+   }
    if(scope==='DATABASE'){
     assert.deepEqual(ui.requests.slice(cutoff).map(request=>[request.schema,request.after]),[
      [undefined,undefined],['sales',undefined],['sales','orders']]);
@@ -4523,6 +4553,7 @@ test('GaussDB wizard detects topology, translates modes, and fills a dedicated s
    assert.match(ui.root('wizard-plan-summary').textContent,cluster?/rm_orders.*2014/:/rm_orders.*0\/100/);
    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
    const payload=JSON.parse(ui.calls.find(call=>call.path==='/api/v1/tasks'&&call.method==='POST').body);
+   assert.equal(payload.config.gaussDdlPolicy,canSetPolicy?(manualReview?'REVIEW':'AUTO'):undefined);
    assert.equal(payload.config.source.expectedVersion,'505.2.1.SPC0800');
    assert.deepEqual(payload.config.source.gaussdbCdc,{profile:cluster?'DISTRIBUTED_CN_CSN_EXPERIMENTAL':distributed
     ?'DISTRIBUTED_DN_SQL_LSN_EXPERIMENTAL':'CENTRALIZED_B_SQL_LSN_EXPERIMENTAL',slot:'rm_orders',

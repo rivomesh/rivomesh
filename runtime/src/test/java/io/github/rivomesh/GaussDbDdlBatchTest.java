@@ -1,6 +1,8 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.PipelineFailure;
+import io.github.rivomesh.cdc.TableSchema;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -38,6 +40,9 @@ final class GaussDbDdlBatchTest {
         var original = assertThrows(GaussDbSqlDecoding.DdlBlocked.class, () ->
                 GaussDbSqlDecoding.apply(ddl,0x10,0x10,20,true,
                         txn -> persisted.add(txn.commitLsn()),lsn -> {advanced.add(lsn);return lsn;}));
+        var failure = new PipelineFailure(PipelineFailure.Phase.DDL,original);
+        assertFalse(PipelineEngine.canRetry(failure,PipelineFailure.Phase.DDL,true));
+        assertEquals("GAUSSDB_DDL_REQUIRES_PLAN",PipelineEngine.sourceErrorCode(failure));
         assertTrue(persisted.isEmpty());
         assertTrue(advanced.isEmpty());
 
@@ -110,6 +115,116 @@ final class GaussDbDdlBatchTest {
                 frames(List.of("ALTER TABLE app.orders ADD COLUMN seen bool DEFAULT FALSE")),0x10,20)));
         assertFalse(Codec.encode(GaussDbDdlBatch.parse(GaussDbDdlBatch.firstDdl(frames(SQL),0x10,20)))
                 .contains("nullableType"));
+    }
+
+    @Test void derivesTheTwoTableConstantDefaultBatchAtTheJournalCut() throws Exception {
+        var commit = GaussDbDdlBatch.firstDdl(frames(List.of(
+                "ALTER TABLE app.providers ADD COLUMN config_version pg_catalog.int8 NOT NULL DEFAULT 1",
+                "ALTER TABLE app.routes ADD COLUMN config_version bigint DEFAULT 1 NOT NULL",
+                "COMMENT ON COLUMN app.providers.config_version IS 'version with ''quotes'''",
+                "COMMENT ON COLUMN app.routes.config_version IS 'version'")),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of());
+        assertEquals(List.of("providers","routes"),changes.stream().map(GaussDbDdlBatch.Change::table).toList());
+        assertEquals("version with 'quotes'",changes.getFirst().comment());
+        var old = List.of(schema("providers"),schema("routes"));
+        var transition = GaussDbDdlBatch.historicalTransitions(changes,old);
+        for (var entry : transition) {
+            var before = entry.before();
+            var after = entry.after();
+            assertEquals(1L,entry.change().defaultInteger());
+            assertEquals(1,before.columns.size());
+            assertEquals(before.version+1, after.version);
+            assertEquals("config_version",after.columns.getLast().name);
+            assertEquals(TableSchema.Type.INT64,after.columns.getLast().type);
+            assertFalse(after.columns.getLast().nullable);
+            assertEquals("20",after.properties.get("pg.oid.config_version"));
+        }
+        assertEquals(changes.getFirst(),Codec.decode(Codec.encode(changes.getFirst()),GaussDbDdlBatch.Change.class));
+    }
+
+    @Test void doesNotPartiallyApplyUnknownStatementsOrMismatchedComments() throws Exception {
+        String add = "ALTER TABLE app.orders ADD COLUMN config_version bigint NOT NULL DEFAULT 1";
+        for (var batch : List.of(List.of(add, "DROP TABLE app.other"),
+                List.of(add, "COMMENT ON COLUMN app.orders.wrong_column IS 'bad'"),
+                List.of(add, add),
+                List.of("ALTER TABLE app.orders ADD COLUMN config_version bigint NOT NULL DEFAULT nextval('seq')"),
+                List.of("ALTER TABLE app.orders ADD COLUMN config_version bigint NOT NULL DEFAULT 9223372036854775808"))) {
+            assertTrue(GaussDbDdlBatch.historicalChanges(GaussDbDdlBatch.firstDdl(frames(batch),0x10,20),Map.of()).isEmpty());
+        }
+    }
+
+    @Test void derivesAnIntegerDefaultChangeFromTheRetainedStatementAndSchema() throws Exception {
+        var before = schema("api_keys");
+        before.properties.put("pg.oid.id","23");
+        for (String action : List.of("SET DEFAULT +10","SET DEFAULT -2147483648","DROP DEFAULT")) {
+            var commit = GaussDbDdlBatch.firstDdl(frames(List.of("ALTER TABLE app.api_keys ALTER COLUMN id "+action)),0x10,20);
+            var change = GaussDbDdlBatch.historicalChanges(commit,Map.of()).getFirst();
+            String expected = action.startsWith("DROP") ? null : Long.toString(Long.parseLong(action.split(" ")[2]));
+            assertEquals(expected,change.columnDefault().integerValue());
+            assertEquals(change,Codec.decode(Codec.encode(change),GaussDbDdlBatch.Change.class));
+            var after = GaussDbDdlBatch.historicalTransitions(List.of(change),List.of(before)).getFirst().after();
+            assertEquals(before.version+1,after.version);
+            assertEquals(Codec.encode(before.columns),Codec.encode(after.columns));
+        }
+
+        var large = GaussDbDdlBatch.firstDdl(frames(List.of("ALTER TABLE app.api_keys ALTER COLUMN id SET DEFAULT 2147483648")),0x10,20);
+        assertEquals("GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED",assertThrows(IllegalStateException.class,() ->
+                GaussDbDdlBatch.historicalTransitions(GaussDbDdlBatch.historicalChanges(large,Map.of()),List.of(before))).getMessage());
+        var expression = GaussDbDdlBatch.firstDdl(frames(List.of("ALTER TABLE app.api_keys ALTER COLUMN id SET DEFAULT 1+2")),0x10,20);
+        assertTrue(GaussDbDdlBatch.historicalChanges(expression,Map.of()).isEmpty());
+    }
+
+    @Test void widensVarcharWithItsColumnCommentAndIgnoresOnlyExcludedTableComments() throws Exception {
+        String widen = "ALTER TABLE app.orders ALTER COLUMN code SET DATA TYPE pg_catalog.\"varchar\"(100) "
+                + "USING (code)::character varying(100)";
+        String excluded = "COMMENT ON TABLE app.notes IS 'outside this task'";
+        var commit = GaussDbDdlBatch.firstDdl(frames(List.of(widen,excluded,
+                "COMMENT ON COLUMN app.orders.code IS 'code with ''quotes'''")),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of("app",List.of("orders")));
+        assertEquals(1,changes.size());
+        assertTrue(changes.getFirst().varcharWidening());
+        assertEquals("code with 'quotes'",changes.getFirst().comment());
+
+        var before = schema("orders");
+        addVarchar(before,"code",50);
+        var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(before)).getFirst().after();
+        assertEquals(50,before.columns.getLast().length);
+        assertEquals(100,after.columns.getLast().length);
+        assertEquals("104",after.properties.get("pg.modifier.code"));
+        assertEquals(before.version+1,after.version);
+        assertTrue(GaussDbDdlBatch.historicalChanges(commit,Map.of("app",List.of("orders","notes"))).isEmpty());
+        assertTrue(GaussDbDdlBatch.historicalChanges(commit,Map.of()).isEmpty());
+        var otherColumn = GaussDbDdlBatch.firstDdl(frames(List.of(widen.replace("(code)","(other)"))),0x10,20);
+        assertTrue(GaussDbDdlBatch.historicalChanges(otherColumn,Map.of()).isEmpty());
+        before.columns.getLast().length=120;
+        before.properties.put("pg.modifier.code","124");
+        assertEquals("GAUSSDB_DDL_VARCHAR_WIDENING_UNSUPPORTED",assertThrows(IllegalStateException.class,
+                () -> GaussDbDdlBatch.historicalTransitions(changes,List.of(before))).getMessage());
+    }
+
+    private static void addVarchar(TableSchema table, String name, int width) {
+        var column = new TableSchema.Column();
+        column.name = name;
+        column.type = TableSchema.Type.STRING;
+        column.sourceType = "GAUSSDB_VARCHAR_BYTE_LENGTH";
+        column.length = width;
+        table.columns.add(column);
+        table.properties.put("pg.oid."+name,"1043");
+        table.properties.put("pg.modifier."+name,Integer.toString(width+4));
+    }
+
+    private static TableSchema schema(String name) {
+        var table = new TableSchema();
+        table.id = name;
+        table.database = "app";
+        table.name = name;
+        table.sourceEngine = "GAUSSDB";
+        var id = new TableSchema.Column();
+        id.name = "id";
+        id.type = TableSchema.Type.INT64;
+        table.columns.add(id);
+        table.primaryKey.add(id.name);
+        return table;
     }
 
     @Test void acknowledgesExcludedCommentsOnlyAfterTheCompanionCheck() throws Exception {

@@ -1476,12 +1476,18 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
 
-    record GaussDdlDestination(String relation, String identity, IndexPolicy.Decision index) {}
+    record GaussDdlDestination(String relation, String identity, IndexPolicy.Decision index,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               io.github.rivomesh.GaussDbDdlBatch.Rows constantRows,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String defaultBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String varcharBeforeHash) {}
 
     GaussDdlDestination reviewGaussDdl(Connection c, TableSchema before, TableSchema after,
                                       Journal.SnapshotState original, long sequence, boolean applying,
                                       boolean completed, io.github.rivomesh.GaussDbDdlBatch.Change change,
-                                      io.github.rivomesh.GaussDbDdlBatch.Rows sourceRows) throws Exception {
+                                      io.github.rivomesh.GaussDbDdlBatch.Rows sourceRows, GaussDdlDestination approved) throws Exception {
         if (routing.shards(before) != null || routing.bucket(before) != null || !includes(before)
                 || before.primaryKey.size() != 1)
             throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
@@ -1494,10 +1500,28 @@ public final class JdbcSink implements SinkAdapter {
                 || original.rows != snapshot.rows || original.nextPart != snapshot.nextPart)
             throw new IllegalStateException("GAUSSDB_DDL_SNAPSHOT_INCOMPLETE");
         validateShape(c,completed ? after : before);
-        IndexPolicy.Decision projection = change.nullableAddition() ? null : reviewGaussDdlIndex(c,before,after,change,completed);
-        var targetData = io.github.rivomesh.GaussDbDdlBatch.rows(c,table(before),before.primaryKey.getFirst(),change,completed);
-        if (!sourceRows.equals(targetData)) throw new IllegalStateException("GAUSSDB_DDL_BACKFILL_UNVERIFIED");
-        if (completed) verifyGaussDdlColumn(c,after,change);
+        IndexPolicy.Decision projection = null;
+        io.github.rivomesh.GaussDbDdlBatch.Rows constantRows = null;
+        String defaultBeforeHash = null;
+        String varcharBeforeHash = null;
+        if (change.columnDefault() != null) {
+            String expression = gaussDdlColumnDefault(c,before,change.column());
+            if (completed) {
+                verifyGaussDefault(change.columnDefault(),expression);
+                defaultBeforeHash = approved.defaultBeforeHash();
+            } else defaultBeforeHash = Codec.sha256(Codec.encode(expression));
+        } else if (change.varcharWidening()) {
+            String evidence = gaussDdlVarcharEvidence(c,completed ? after : before,change,completed);
+            varcharBeforeHash = completed ? approved.varcharBeforeHash() : evidence;
+        } else {
+            if (!change.nullableAddition() && !change.constantAddition())
+                projection = reviewGaussDdlIndex(c,before,after,change,completed);
+            var targetData = io.github.rivomesh.GaussDbDdlBatch.rows(c,table(before),before.primaryKey.getFirst(),change,completed);
+            if ((!change.constantAddition() || sourceRows != null) && !targetData.equals(sourceRows))
+                throw new IllegalStateException("GAUSSDB_DDL_BACKFILL_UNVERIFIED");
+            if (change.constantAddition()) constantRows = targetData;
+            if (completed) verifyGaussDdlColumn(c,after,change);
+        }
         try (var query = c.prepareStatement("""
                 SELECT oid::text,(SELECT system_identifier::text FROM pg_control_system()),
                        (SELECT oid::text FROM pg_database WHERE datname=current_database())
@@ -1508,7 +1532,8 @@ public final class JdbcSink implements SinkAdapter {
                 if (!row.next()) throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
                 var identity = Arrays.asList(row.getString(1),row.getString(2),row.getString(3),
                         target.transactionId,target.transactionHash);
-                return new GaussDdlDestination(table(before),Codec.sha256(Codec.encode(identity)),projection);
+                return new GaussDdlDestination(table(before),Codec.sha256(Codec.encode(identity)),projection,constantRows,
+                        defaultBeforeHash,varcharBeforeHash);
             }
         }
     }
@@ -1547,16 +1572,71 @@ public final class JdbcSink implements SinkAdapter {
     private void verifyGaussDdlColumn(Connection c, TableSchema after,
                                       io.github.rivomesh.GaussDbDdlBatch.Change change) throws Exception {
         try (var query = c.prepareStatement("""
-                SELECT a.attnotnull, NOT a.atthasdef AND a.attgenerated='' AND a.attidentity='',
-                       col_description(a.attrelid,a.attnum)
-                FROM pg_attribute a WHERE a.attrelid=to_regclass(?) AND a.attname=? AND NOT a.attisdropped
+                SELECT a.attnotnull, a.attgenerated='' AND a.attidentity='',
+                       col_description(a.attrelid,a.attnum), pg_get_expr(d.adbin,d.adrelid)
+                FROM pg_attribute a
+                LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                WHERE a.attrelid=to_regclass(?) AND a.attname=? AND NOT a.attisdropped
                 """)) {
             query.setString(1, table(after));
             query.setString(2, change.column());
             try (var row = query.executeQuery()) {
                 if (!row.next() || row.getBoolean(1) == change.nullableAddition() || !row.getBoolean(2)
-                        || !Objects.equals(change.comment(),row.getString(3)))
+                        || !Objects.equals(change.comment(),row.getString(3))
+                        || !gaussDdlDefaultMatches(change.defaultInteger(),row.getString(4)))
                     throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            }
+        }
+    }
+
+    private static boolean gaussDdlDefaultMatches(Long value, String expression) {
+        if (value == null || expression == null) return value == null && expression == null;
+        String expected = value.toString();
+        return expression.equals(expected) || expression.equals("("+expected+")::bigint")
+                || expression.equals("'"+expected+"'::bigint") || expression.equals("'"+expected+"'::integer")
+                || expression.equals("'"+expected+"'::smallint") || expression.equals("("+expected+")");
+    }
+
+    private String gaussDdlColumnDefault(Connection c, TableSchema table, String column) throws SQLException {
+        try (var query = c.prepareStatement("""
+                SELECT pg_get_expr(d.adbin,d.adrelid)
+                FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                WHERE a.attrelid=to_regclass(?) AND a.attname=? AND a.attnum>0 AND NOT a.attisdropped
+                  AND a.attgenerated='' AND a.attidentity='' AND a.atttypid IN (20,21,23)
+                """)) {
+            query.setString(1,table(table));
+            query.setString(2,column);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new IllegalStateException("GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED");
+                return row.getString(1);
+            }
+        }
+    }
+
+    private static void verifyGaussDefault(io.github.rivomesh.GaussDbDdlBatch.ColumnDefault change, String expression) {
+        Long value = change.integerValue() == null ? null : Long.valueOf(change.integerValue());
+        if (!gaussDdlDefaultMatches(value,expression))
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private String gaussDdlVarcharEvidence(Connection c, TableSchema table, io.github.rivomesh.GaussDbDdlBatch.Change change,
+                                           boolean widened) throws SQLException {
+        try (var query = c.prepareStatement("""
+                SELECT a.atttypmod,col_description(a.attrelid,a.attnum),
+                       a.attnum,a.attcollation::text,pg_get_expr(d.adbin,d.adrelid)
+                FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                WHERE a.attrelid=to_regclass(?) AND a.attname=? AND a.attnum>0 AND NOT a.attisdropped
+                  AND a.attgenerated='' AND a.attidentity='' AND a.atttypid=1043
+                """)) {
+            query.setString(1,table(table));
+            query.setString(2,change.column());
+            try (var row = query.executeQuery()) {
+                long modifier = table.columns.get(table.column(change.column())).length+4;
+                if (!row.next() || row.getInt(1)!=modifier || widened && change.comment()!=null
+                        && !change.comment().equals(row.getString(2)))
+                    throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+                return Codec.sha256(Codec.encode(Arrays.asList(row.getInt(1),row.getString(2),row.getInt(3),
+                        row.getString(4),row.getString(5))));
             }
         }
     }
@@ -1565,13 +1645,39 @@ public final class JdbcSink implements SinkAdapter {
                        io.github.rivomesh.GaussDbDdlBatch.Change change) throws Exception {
         RepairDependencies.verify(c,settings.product,destination(before),targetName(before),table(before));
         String table = table(before), column = q(change.column());
+        if (change.varcharWidening()) {
+            try (var sql = c.createStatement()) {
+                sql.execute("SET LOCAL standard_conforming_strings TO on");
+                sql.execute("ALTER TABLE ONLY " + table + " ALTER COLUMN " + column + " TYPE " + type(after.columns.get(after.column(change.column()))));
+                if (change.comment()!=null)
+                    sql.execute("COMMENT ON COLUMN " + table + "." + column + " IS '" + change.comment().replace("'","''") + "'");
+            }
+            gaussDdlVarcharEvidence(c,after,change,true);
+            validateShape(c,after);
+            updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
+        if (change.columnDefault() != null) {
+            String value = change.columnDefault().integerValue();
+            try (var sql = c.createStatement()) {
+                sql.execute("ALTER TABLE ONLY " + table + " ALTER COLUMN " + column
+                        + (value == null ? " DROP DEFAULT" : " SET DEFAULT '"+value+"'"));
+            }
+            verifyGaussDefault(change.columnDefault(),gaussDdlColumnDefault(c,after,change.column()));
+            validateShape(c,after);
+            updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
         try (var sql = c.createStatement()) {
             sql.execute("SET LOCAL standard_conforming_strings TO on");
-            sql.execute("ALTER TABLE ONLY " + table + " ADD COLUMN " + column + " " + type(after.columns.getLast()));
-            if (!change.nullableAddition()) {
+            String defaultClause = change.constantAddition() ? " DEFAULT ("+change.defaultInteger()+")::bigint NOT NULL" : "";
+            sql.execute("ALTER TABLE ONLY " + table + " ADD COLUMN " + column + " " + type(after.columns.getLast())+defaultClause);
+            if (!change.nullableAddition() && !change.constantAddition()) {
                 sql.executeUpdate("UPDATE ONLY " + table + " SET " + column + "=pg_catalog.translate(" + q(change.baseColumn())
                         + ",'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')");
                 sql.execute("ALTER TABLE ONLY " + table + " ALTER COLUMN " + column + " SET NOT NULL");
+            }
+            if (change.comment() != null) {
                 sql.execute("COMMENT ON COLUMN " + table + "." + column + " IS '"
                         + change.comment().replace("'","''") + "'");
             }
