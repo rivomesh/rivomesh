@@ -339,8 +339,9 @@ final class NativeDataWorkspace {
         var scoped = WorkspaceSelectLimit.parquetSelect(input, limit);
         var file = ParquetFiles.file(ParquetFiles.directory(definition.endpoint()), scoped.object());
         try (var db = ParquetFiles.engine(); var sql = db.createStatement()) {
-            try (var checked = ParquetFiles.select(db, file)) { }
-            sql.execute("CREATE TEMP TABLE " + io.github.rivomesh.Sql.pg(scoped.object()) + " AS SELECT * FROM read_parquet("
+            ParquetFiles.checkFileSize(file);
+            // The scoped parser admits only lowercase ASCII letters, digits and underscores in the file name.
+            sql.execute("CREATE TEMP TABLE \"" + scoped.object() + "\" AS SELECT * FROM read_parquet("
                     + ParquetFiles.literal(file) + ")");
             sql.execute("SET enable_external_access=false");
             try (var result = sql.executeQuery(scoped.statement().sql())) {

@@ -22,6 +22,7 @@
 | AC-PE-18 | MongoDB 文档目标通过独立 Provider 执行预检、BSON 转换和事务写入。复验已限定副本集的原生文档身份、提交回执、结果未知、重试和跨制品恢复。 | DONE |
 | AC-PE-19 | 通过 PostgreSQL 原生档案核对历史槽、事务起点与原日志复用，验证无法证明历史覆盖时拒绝启动。用原生故障位置和目标回执验证故障后的续传或重放。 | DONE |
 | AC-PE-20 | 用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。 | DONE |
+| AC-PE-21 | 将 PostgreSQL 带主键的关系表全量写入本地 Parquet，保留列类型与空值。使用本地和 PostgreSQL 持久日志验证原子发布、失败后原文件续传和 SQL 工作区回读，并复验原文档档案。 | DONE |
 
 ## 实测记录
 
@@ -126,3 +127,7 @@ Java 21 的运行时测试统计为 1,067 项，跳过 31 项，0 失败。控�
 运行时代码冻结在 `24490f75c5ed71baebf798b6d1a115bea5be9a9e`。在隔离 Git 索引中加入或移除独立 ClickHouse 模块时，两侧 `runtime/` 树均为 `59dd27be9bcc6df9912a634a70cff36f45e70416`，仅示例模块的六个文件有差异。核心制品检查也确认示例 Provider 类位于外置 JAR。滚动验收使用同一已注册 JDBC Agent 和原 H2 数据目录。跨 Agent 迁移、Ratis 插件滚动、MongoDB 多成员选举、ClickHouse Keeper 及其他历史起点仍须按各自档案验收。
 
 全库 SDD 检查通过。中英文源端兼容矩阵补齐 OSCAR、达梦和金仓，沿用原产品档案与验收状态。Java 21 `mvn verify` 通过，运行时 1,068 项测试中 31 项跳过，0 失败、0 错误。控制台 315 项测试及制品检查通过。使用同一候选还复验了 PostgreSQL 外部日志的连接检查、事务原子性、旧租约围栏和原 Worker 断点续传。 [外部日志复验](../../../tests/postgresql-journal-provider.py)
+
+## PE-21 · 关系表全量写入 Parquet
+
+Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575fdfc2b92bea87818823`。PostgreSQL 17.12 与 DuckDB 1.5.6 实测本地日志及独立 PostgreSQL 日志。全量导出并回读复合主键、UTF-8、空值、布尔、浮点、38 位定精度小数、日期、无时区时间戳、二进制和 JSON 文本。文件在最后一批到账前不可见。模拟文件发布后、回执写入前中断，重启沿用同一文件和摘要并补齐回执。SQL 工作区通过实际保存的 Parquet 连接读取两种日志档案的输出，核对 64 字符文件名和单文件查询约束。原文档源端、目标端与重启验收一并通过。 [原生验收](../../../tests/parquet-relational-native.py)

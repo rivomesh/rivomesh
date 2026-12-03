@@ -103,7 +103,7 @@ final class WorkspaceSelectLimit {
     }
 
     static ScopedSelect parquetSelect(String sql, int limit) {
-        return scopedSelect(sql, limit, "PARQUET", io.github.rivomesh.cdc.ParquetFiles::identifier);
+        return scopedSelect(sql, limit, "PARQUET", io.github.rivomesh.cdc.ParquetFiles::fileIdentifier);
     }
 
     private static ScopedSelect scopedSelect(String sql, int limit, String product, java.util.function.Predicate<String> allowed) {

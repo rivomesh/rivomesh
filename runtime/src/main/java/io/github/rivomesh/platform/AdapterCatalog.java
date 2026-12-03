@@ -176,8 +176,8 @@ public final class AdapterCatalog {
                 "DuckDB 1.5.6 reads mounted document Parquet files into PostgreSQL 17.12. Verified original IDs and JSON, single-file SELECT and restart with both journals.",
                 "已用 DuckDB 1.5.6 验证挂载目录中的文档 Parquet 全量至 PostgreSQL 17.12，保留原 ID 和 JSON，支持单文件 SELECT 及两种日志重启恢复。");
         var parquetTarget = add(rows, "PARQUET", Role.SINK, Status.VERIFIED,
-                "PostgreSQL 17.12 document tables to mounted Parquet files. Verified atomic publication, native file readback and recovery with both journals.",
-                "已验证 PostgreSQL 17.12 文档表全量写入挂载目录中的 Parquet 文件、完整文件原子发布、原生读回及两种日志恢复。");
+                "PostgreSQL 17.12 document and keyed relational tables to mounted Parquet files. The full-load profile preserves supported column types and nulls, with atomic publication and recovery using either journal.",
+                "PostgreSQL 17.12 文档表和带主键的关系表可全量写入挂载目录中的 Parquet 文件，保留支持的列类型和空值。支持完整文件原子发布、原生回读及两种日志恢复。");
         for (var row : List.of(searchSource, searchTarget, vectorSource, vectorTarget,
                 ageSource, ageTarget, parquetSource, parquetTarget)) {
             operational(row, Status.VERIFIED, null);

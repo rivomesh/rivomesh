@@ -50,7 +50,7 @@
 | OpenSearch 2.19.3 | 已验证选中实体索引的全量到 PostgreSQL 17.12，保留原文档 ID 和 JSON。 | 已验证 PostgreSQL 文档表全量、批次回执恢复和封存后发布查询别名。源表包含文本主键 `doc_id` 和非空 JSONB 对象列 `document`，沿用 PostgreSQL 源发布及完整行镜像要求。两端任务支持本地日志或独立 PostgreSQL 日志连接。工作区支持单索引只读 SELECT、索引列表和文档预览。 |
 | Qdrant 1.16.3 | 已验证单节点、单稠密 Float32 向量及 Dot 度量全量到 PostgreSQL 17.12。全量期间暂停源集合写入。 | 已验证 PostgreSQL 源到 Qdrant 全量、点位和载荷读回及集合别名发布。源表使用文本主键 `point_id` 和非空 JSONB 列 `vector`、`payload`。支持本地和独立 PostgreSQL 日志，连接可保存各用途的 API Key，数据工作区支持列集合和预览点位。 |
 | Apache AGE 1.6.0 | 已验证 PostgreSQL 16 上的整图快照到 PostgreSQL 17.12。保留顶点、边、属性和原图 ID。 | 已验证 `graph_entities` 全量到专用图，单事务发布，AGE 分配新 ID 并保留边的方向和端点。目标最多 5,000 个图实体。两种日志存储均已验证。 |
-| Apache Parquet / DuckDB 1.5.6 | 已验证从执行节点 `RIVOMESH_PARQUET_ROOT` 下读取选定文件，连接地址为 `parquet://local/<目录名>`。文件使用 UTF8 字符串列 `record_id` 和 `document`，后者保存 JSON 对象。工作区可列出文件并执行单文件只读 SELECT。 | 已验证 PostgreSQL 文档表全量，源表使用文本主键 `record_id` 和非空 JSONB 列 `document`。完整文件以 `<前缀>__<表名>.parquet` 发布。两端支持本地日志和独立 PostgreSQL 日志库，目标目录所在的文件系统需支持硬链接。 |
+| Apache Parquet / DuckDB 1.5.6 | 已验证从执行节点 `RIVOMESH_PARQUET_ROOT` 下读取选定文件，连接地址为 `parquet://local/<目录名>`。文件使用 UTF8 字符串列 `record_id` 和 `document`，后者保存 JSON 对象。工作区可列出文件并执行单文件只读 SELECT。 | 已验证 PostgreSQL 17.12 文档表及带主键的关系表全量。关系档案保留列名、空值、布尔、整数、有限浮点数、定精度小数、日期、无时区时间戳、二进制与文本，JSON 保存为 UTF-8 文本。小数支持 1–38 位精度和非负小数位。完整文件发布为 `<前缀>__<表名>.parquet`，可在 SQL 工作区回读。支持本地日志及独立 PostgreSQL 日志库。目标目录须支持硬链接。 |
 | Elasticsearch | 评估一致性导出及增量接口。 | 验证映射、文档 ID、逐条失败和重放。 [Elasticsearch Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
 
 ## 更多消息系统

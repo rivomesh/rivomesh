@@ -28,6 +28,10 @@ public final class ParquetFiles {
         return value != null && value.matches("[a-z][a-z0-9_]{0,62}") && !value.startsWith("rivo_parquet_");
     }
 
+    public static boolean fileIdentifier(String value) {
+        return value != null && value.matches("[a-z][a-z0-9_]{0,63}") && !value.startsWith("rivo_parquet_");
+    }
+
     public static String dataset(String endpoint) {
         if (endpoint == null || !endpoint.startsWith("parquet://local/")) throw invalid();
         String name = endpoint.substring("parquet://local/".length());
@@ -47,7 +51,7 @@ public final class ParquetFiles {
     }
 
     public static Path file(Path root, String name) {
-        if (!identifier(name)) throw invalid();
+        if (!fileIdentifier(name)) throw invalid();
         var file = root.resolve(name + ".parquet");
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
             throw new IllegalStateException("PARQUET_FILE_NOT_VISIBLE");
@@ -58,7 +62,7 @@ public final class ParquetFiles {
         try (var stream = Files.list(root)) {
             return stream.filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
                     .map(Path::getFileName).map(Path::toString).filter(name -> name.endsWith(".parquet"))
-                    .map(name -> name.substring(0, name.length() - 8)).filter(ParquetFiles::identifier).sorted().toList();
+                    .map(name -> name.substring(0, name.length() - 8)).filter(ParquetFiles::fileIdentifier).sorted().toList();
         }
     }
 
@@ -69,8 +73,12 @@ public final class ParquetFiles {
         return db;
     }
 
-    public static java.sql.PreparedStatement select(Connection db, Path path) throws Exception {
+    public static void checkFileSize(Path path) throws IOException {
         if (Files.size(path) > MAX_FILE_BYTES) throw new IllegalStateException("PARQUET_FILE_LIMIT");
+    }
+
+    public static java.sql.PreparedStatement select(Connection db, Path path) throws Exception {
+        checkFileSize(path);
         var check = db.prepareStatement("SELECT * FROM read_parquet(?) LIMIT 0");
         try (check) {
             check.setString(1, path.toString());

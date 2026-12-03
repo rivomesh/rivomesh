@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Publishes a complete document Parquet file with an atomic no-replace link. */
+/** Publishes a complete Parquet file with an atomic no-replace link. */
 public final class ParquetSnapshotSink implements SinkAdapter {
     private final PipelineConfig.Target target;
     private final PublicationStore store;
@@ -29,11 +29,16 @@ public final class ParquetSnapshotSink implements SinkAdapter {
 
     public static boolean prefix(String value) { return value != null && value.matches("[a-z][a-z0-9]{0,30}"); }
 
+    public static boolean documentTable(TableSchema table) {
+        return List.of("record_id").equals(table.primaryKey) && table.columns.size() == 2
+                && table.columns.stream().anyMatch(c -> c.name.equals("record_id") && c.type == TableSchema.Type.STRING)
+                && table.columns.stream().anyMatch(c -> c.name.equals("document") && c.type == TableSchema.Type.JSON && !c.nullable);
+    }
+
     public static void validateTable(TableSchema table) {
-        if (!table.name.matches("[a-z][a-z0-9_]{0,30}") || !List.of("record_id").equals(table.primaryKey) || table.columns.size() != 2
-                || table.columns.stream().noneMatch(c -> c.name.equals("record_id") && c.type == TableSchema.Type.STRING)
-                || table.columns.stream().noneMatch(c -> c.name.equals("document") && c.type == TableSchema.Type.JSON && !c.nullable))
-            throw blocked("PARQUET_TARGET_DOCUMENT_TABLE_REQUIRED");
+        if (!table.name.matches("[a-z][a-z0-9_]{0,30}"))
+            throw new IllegalArgumentException("PARQUET_TARGET_TABLE_NAME_INVALID");
+        if (!documentTable(table)) ParquetRelationalRows.validate(table);
     }
 
     public static String check(PipelineConfig.Target target, List<TableSchema> tables) throws Exception {
@@ -142,6 +147,12 @@ public final class ParquetSnapshotSink implements SinkAdapter {
     private void buildFile(TableSchema table, Journal.SnapshotState snapshot, Path output) throws Exception {
         Path temporary = Files.createTempFile(control, ".publish_", ".parquet");
         try (var db = ParquetFiles.engine(); var ddl = db.createStatement()) {
+            if (!documentTable(table)) {
+                buildRelational(table, snapshot, db, temporary);
+                ParquetFiles.force(temporary);
+                ParquetFiles.link(output, temporary);
+                return;
+            }
             ddl.execute("CREATE TABLE documents (record_id VARCHAR PRIMARY KEY, \"document\" VARCHAR NOT NULL)");
             long bytes = 0, rows = 0;
             int id = table.column("record_id"), document = table.column("document");
@@ -171,6 +182,23 @@ public final class ParquetSnapshotSink implements SinkAdapter {
         } catch (FileAlreadyExistsException ignored) {
             // A contender's sealed file is verified by its checksum before publication.
         } finally { Files.deleteIfExists(temporary); }
+    }
+
+    private void buildRelational(TableSchema table, Journal.SnapshotState snapshot,
+                                 java.sql.Connection db, Path output) throws Exception {
+        try (var writer = new ParquetRelationalRows(db, table)) {
+            long bytes = 0;
+            long rows = 0;
+            for (int index = 0; index < snapshot.nextPart; index++) {
+                String data = read(part(table, snapshot.snapshotId, index), ParquetFiles.MAX_FILE_BYTES);
+                if (data == null) throw blocked("PARQUET_TARGET_PART_MISSING");
+                bytes += data.getBytes(StandardCharsets.UTF_8).length;
+                if (bytes > ParquetFiles.MAX_FILE_BYTES) throw blocked("PARQUET_FILE_LIMIT");
+                rows += writer.append(data);
+            }
+            if (rows != snapshot.rows) throw blocked("PARQUET_TARGET_MANIFEST_CHANGED");
+            writer.export(output);
+        }
     }
 
     private Path destination(TableSchema schema) { return root.resolve(prefix + "__" + schema.name + ".parquet"); }

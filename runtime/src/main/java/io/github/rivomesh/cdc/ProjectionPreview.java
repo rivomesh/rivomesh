@@ -90,7 +90,7 @@ public final class ProjectionPreview {
             try { provider.validateTable(target.statefulSettings(null, null), source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (product == TargetProduct.PARQUET) {
-            row.put("kind", "DOCUMENT_COLUMNS");
+            row.put("kind", ParquetSnapshotSink.documentTable(source) ? "DOCUMENT_COLUMNS" : "RELATIONAL_COLUMNS");
             row.put("targetTable", destination.namespace() + "__" + destination.table() + ".parquet");
             try { ParquetSnapshotSink.validateTable(source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }

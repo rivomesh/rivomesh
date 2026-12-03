@@ -22,3 +22,4 @@
 - [x] T-PE-18 · MongoDB 文档目标迁移 · P0 · DONE · PE-12, PE-17
 - [x] T-PE-19 · 专用历史起点与故障回执 · P0 · DONE · PE-13, PE-16
 - [x] T-PE-20 · 多节点外部模块滚动装配 · P0 · DONE · PE-15, PE-16
+- [x] T-PE-21 · 关系表全量写入 Parquet · P1 · DONE · PE-16, PE-20

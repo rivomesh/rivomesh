@@ -8,6 +8,7 @@ import io.github.rivomesh.cdc.ParquetFiles;
 import io.github.rivomesh.cdc.ParquetSnapshotSink;
 import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.cdc.TableSchema;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -33,6 +34,7 @@ public final class ParquetSnapshotNative {
         for (String log : new String[] {null, args[2]}) {
             source(args[1], log);
             sink(args[0], log);
+            if (args.length > 3 && "relational".equals(args[3])) relationalSink(args[0], log);
         }
         System.out.println("PARQUET_NATIVE_READ_WRITE_ATOMIC_PUBLICATION_AND_JOURNAL_RECOVERY_VERIFIED");
     }
@@ -123,72 +125,135 @@ public final class ParquetSnapshotNative {
             }
             if (count != 3) throw new AssertionError("incorrect native Parquet rows");
         }
-        replayPublication(config, ns, prefix + "retry", log);
+        try (var adapter = PipelineSources.open(config, "fixture")) {
+            var schema = adapter.discover().getFirst();
+            var row = schema.column("record_id") == 0
+                    ? List.of(Cell.value("id-1"), Cell.value(JSON))
+                    : List.of(Cell.value(JSON), Cell.value("id-1"));
+            replayPublication(config, schema, ns, prefix + "retry", log, row);
+        }
     }
 
-    private static void replayPublication(PipelineConfig config, String schema, String prefix, String log) throws Exception {
-        try (var source = PipelineSources.open(config, "fixture")) {
-            var table = source.discover().getFirst();
-            config.pipelineId += "_retry";
-            config.journal.namespace = config.pipelineId + "_journal";
-            if (log == null) config.journal.path = Files.createTempDirectory("rivo-parquet-retry").toString();
-            config.prepareLocalDirectory();
-            var target = destination(TargetProduct.PARQUET, EXPORT, schema, prefix);
-            config.targets = List.of(target);
-            String fingerprint = config.fingerprint();
-            var snapshot = new Journal.SnapshotState();
-            snapshot.tableId = table.id;
-            snapshot.snapshotId = UUID.randomUUID().toString();
-            snapshot.schemaVersion = table.version;
-            snapshot.state = "COMPLETE";
-            snapshot.nextPart = 1;
-            snapshot.rows = 1;
-            var part = new Journal.SnapshotPart();
-            part.part = 0;
-            part.rows = List.of(table.column("record_id") == 0
-                    ? List.of(Cell.value("id-1"), Cell.value(JSON))
-                    : List.of(Cell.value(JSON), Cell.value("id-1")));
-            try (var journal = new JdbcJournal(config.journalSettings())) {
-                journal.initialize(fingerprint, null, config.subscribers());
-                var first = journal.claim("interrupted", 60_000, fingerprint);
-                var store = new JdbcPublicationStore(journal, target.id, first);
-                var interrupted = (PublicationStore) Proxy.newProxyInstance(PublicationStore.class.getClassLoader(),
-                        new Class<?>[] {PublicationStore.class}, (proxy, method, args) -> {
-                            if ("finish".equals(method.getName())) throw new IllegalStateException(INTERRUPTED);
-                            try { return method.invoke(store, args); }
-                            catch (InvocationTargetException failure) { throw failure.getCause(); }
-                        });
-                var root = ParquetFiles.directory(EXPORT);
-                try (var worker = new ParquetSnapshotSink(target, interrupted, fingerprint)) {
-                    worker.activate(first.epoch);
-                    worker.prepare(first.epoch, table);
-                    worker.beginSnapshot(first.epoch, table, snapshot);
-                    worker.snapshotPart(first.epoch, table, snapshot.snapshotId, part);
-                    if (Files.exists(root.resolve(prefix + "__docs.parquet")))
-                        throw new AssertionError("partial file was visible");
-                    try {
-                        worker.finishSnapshot(first.epoch, table, snapshot);
-                        throw new AssertionError("expected interruption before receipt");
-                    } catch (IllegalStateException failure) {
-                        if (!INTERRUPTED.equals(failure.getMessage())) throw failure;
-                    }
-                }
-                var path = ParquetFiles.file(root, prefix + "__docs");
-                String digest = ParquetFiles.digest(path);
-                if (!"BUILDING".equals(store.snapshot(table.id).state)) throw new AssertionError("receipt committed early");
-                journal.release(first);
-                var recovered = journal.claim("recovered", 60_000, fingerprint);
-                var next = new JdbcPublicationStore(journal, target.id, recovered);
-                try (var worker = new ParquetSnapshotSink(target, next, fingerprint)) {
-                    worker.activate(recovered.epoch);
-                    worker.prepare(recovered.epoch, table);
-                    worker.beginSnapshot(recovered.epoch, table, snapshot);
-                    worker.finishSnapshot(recovered.epoch, table, snapshot);
-                }
-                if (!"COMPLETE".equals(next.snapshot(table.id).state) || !digest.equals(ParquetFiles.digest(path)))
-                    throw new AssertionError("file publication was not recovered");
-                journal.release(recovered);
+    private static void relationalSink(String source, String log) throws Exception {
+        String ns = key(), prefix = ns.replace("_", "");
+        String table = ns + ".orders";
+        try (var db = pg(source); var sql = db.createStatement()) {
+            sql.execute("CREATE SCHEMA " + ns);
+            sql.execute("CREATE TABLE " + table + " (id bigint, item text, amount numeric(38,4), paid boolean, "
+                    + "shipping date, ordered timestamp, attachment bytea, extra jsonb, ratio real, score double precision, "
+                    + "PRIMARY KEY (id, item))");
+            sql.execute("ALTER TABLE " + table + " REPLICA IDENTITY FULL");
+            sql.execute("CREATE PUBLICATION " + ns + " FOR TABLE " + table);
+            sql.execute("INSERT INTO " + table + " VALUES "
+                    + "(2,'第二笔',NULL,false,NULL,NULL,NULL,NULL,NULL,NULL), "
+                    + "(1,'验收',1234567890123456789012345678901234.5678,true,'2026-12-03',"
+                    + "'2026-12-03 08:09:10.123456',decode('00ff','hex'),'{\"k\":1}',0.125,1.5)");
+        }
+        var config = config(ns, log);
+        config.source.type = "POSTGRESQL";
+        config.source.database = "source";
+        config.source.postgresql = new Config.PostgresqlSource();
+        config.source.postgresql.url = source;
+        config.source.postgresql.publication = ns;
+        config.source.postgresql.slotPrefix = ns;
+        config.databases = List.of(ns);
+        config.sourceTables.put(ns, List.of("orders"));
+        config.targets.add(destination(TargetProduct.PARQUET, EXPORT, ns, prefix));
+        check(config);
+        run(config);
+        var output = ParquetFiles.file(ParquetFiles.directory(EXPORT), prefix + "__orders");
+        String digest = ParquetFiles.digest(output);
+        run(config);
+        if (!digest.equals(ParquetFiles.digest(output))) throw new AssertionError("relational file changed on restart");
+        try (var db = ParquetFiles.engine(); var sql = db.prepareStatement(
+                "SELECT *, typeof(amount), typeof(shipping), typeof(ordered), typeof(attachment), hex(attachment) "
+                + "FROM read_parquet(?) ORDER BY id")) {
+            sql.setString(1, output.toString());
+            try (var rows = sql.executeQuery()) {
+                if (!rows.next() || rows.getLong("id") != 1 || !"验收".equals(rows.getString("item"))
+                        || !"1234567890123456789012345678901234.5678".equals(rows.getBigDecimal("amount").toPlainString())
+                        || !rows.getBoolean("paid") || !"2026-12-03".equals(rows.getString("shipping"))
+                        || !"2026-12-03T08:09:10.123456".equals(rows.getObject("ordered", java.time.LocalDateTime.class).toString())
+                        || !"00FF".equals(rows.getString(15))
+                        || !io.github.rivomesh.cdc.Codec.JSON.readTree(rows.getString("extra")).path("k").isInt()
+                        || rows.getFloat("ratio") != 0.125f || rows.getDouble("score") != 1.5
+                        || !"DECIMAL(38,4)".equals(rows.getString(11)) || !"DATE".equals(rows.getString(12))
+                        || !"TIMESTAMP".equals(rows.getString(13)) || !"BLOB".equals(rows.getString(14)))
+                    throw new AssertionError("typed relational Parquet values");
+                if (!rows.next() || rows.getLong("id") != 2 || rows.getBigDecimal("amount") != null
+                        || rows.getString("shipping") != null || rows.getString("ordered") != null
+                        || rows.getString(15) != null || rows.next())
+                    throw new AssertionError("relational Parquet nulls or row count");
             }
+        }
+        try (var adapter = PipelineSources.open(config, "fixture")) {
+            var schema = adapter.discover().getFirst();
+            var values = java.util.Map.of("id", "1", "item", "验收", "paid", "true", "amount", "1.2345");
+            var row = schema.columns.stream().map(column -> Cell.value(values.get(column.name))).toList();
+            replayPublication(config, schema, ns, prefix + "retry", log, row);
+        }
+        System.out.println("PARQUET_RELATIONAL_READBACK " + prefix + "__orders");
+    }
+
+    private static void replayPublication(PipelineConfig config, TableSchema table, String schema, String prefix,
+                                          String log, List<Cell> row) throws Exception {
+        config.pipelineId += "_retry";
+        config.journal.namespace = config.pipelineId + "_journal";
+        if (log == null) config.journal.path = Files.createTempDirectory("rivo-parquet-retry").toString();
+        config.prepareLocalDirectory();
+        var target = destination(TargetProduct.PARQUET, EXPORT, schema, prefix);
+        config.targets = List.of(target);
+        String fingerprint = config.fingerprint();
+        var snapshot = new Journal.SnapshotState();
+        snapshot.tableId = table.id;
+        snapshot.snapshotId = UUID.randomUUID().toString();
+        snapshot.schemaVersion = table.version;
+        snapshot.state = "COMPLETE";
+        snapshot.nextPart = 1;
+        snapshot.rows = 1;
+        var part = new Journal.SnapshotPart();
+        part.part = 0;
+        part.rows = List.of(row);
+        try (var journal = new JdbcJournal(config.journalSettings())) {
+            journal.initialize(fingerprint, null, config.subscribers());
+            var first = journal.claim("interrupted", 60_000, fingerprint);
+            var store = new JdbcPublicationStore(journal, target.id, first);
+            var interrupted = (PublicationStore) Proxy.newProxyInstance(PublicationStore.class.getClassLoader(),
+                    new Class<?>[] {PublicationStore.class}, (proxy, method, args) -> {
+                        if ("finish".equals(method.getName())) throw new IllegalStateException(INTERRUPTED);
+                        try { return method.invoke(store, args); }
+                        catch (InvocationTargetException failure) { throw failure.getCause(); }
+                    });
+            var root = ParquetFiles.directory(EXPORT);
+            try (var worker = new ParquetSnapshotSink(target, interrupted, fingerprint)) {
+                worker.activate(first.epoch);
+                worker.prepare(first.epoch, table);
+                worker.beginSnapshot(first.epoch, table, snapshot);
+                worker.snapshotPart(first.epoch, table, snapshot.snapshotId, part);
+                if (Files.exists(root.resolve(prefix + "__" + table.name + ".parquet")))
+                    throw new AssertionError("partial file was visible");
+                try {
+                    worker.finishSnapshot(first.epoch, table, snapshot);
+                    throw new AssertionError("expected interruption before receipt");
+                } catch (IllegalStateException failure) {
+                    if (!INTERRUPTED.equals(failure.getMessage())) throw failure;
+                }
+            }
+            var path = ParquetFiles.file(root, prefix + "__" + table.name);
+            String digest = ParquetFiles.digest(path);
+            if (!"BUILDING".equals(store.snapshot(table.id).state)) throw new AssertionError("receipt committed early");
+            journal.release(first);
+            var recovered = journal.claim("recovered", 60_000, fingerprint);
+            var next = new JdbcPublicationStore(journal, target.id, recovered);
+            try (var worker = new ParquetSnapshotSink(target, next, fingerprint)) {
+                worker.activate(recovered.epoch);
+                worker.prepare(recovered.epoch, table);
+                worker.beginSnapshot(recovered.epoch, table, snapshot);
+                worker.finishSnapshot(recovered.epoch, table, snapshot);
+            }
+            if (!"COMPLETE".equals(next.snapshot(table.id).state) || !digest.equals(ParquetFiles.digest(path)))
+                throw new AssertionError("file publication was not recovered");
+            journal.release(recovered);
         }
     }
 

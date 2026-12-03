@@ -399,6 +399,24 @@
         "PE-16"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-21",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "关系表全量写入 Parquet",
+        "en": "Relational snapshots to Parquet"
+      },
+      "acceptance": {
+        "zh-CN": "将 PostgreSQL 带主键的关系表全量写入本地 Parquet，保留列类型与空值。使用本地和 PostgreSQL 持久日志验证原子发布、失败后原文件续传和 SQL 工作区回读，并复验原文档档案。",
+        "en": "Export keyed PostgreSQL tables to local Parquet with column types and nulls preserved. Verify atomic publication, restart against the same file, SQL workspace readback, and compatibility with the document profile using both local and PostgreSQL journals."
+      },
+      "dependsOn": [
+        "PE-16",
+        "PE-20"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }
