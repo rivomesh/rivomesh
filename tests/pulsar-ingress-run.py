@@ -46,6 +46,11 @@ def fixture(home, artifact, overlay):
         "worker": app | {"entrypoint": java + ["io.github.rivomesh.Main", "run", "/fixture/task.yml"]},
         "successor": app | {"entrypoint": java + ["io.github.rivomesh.Main", "run", "/fixture/successor.yml"]},
         "probe": app | {"entrypoint": java + [PROBE]},
+        "vendor": app | {"entrypoint": java + ["io.github.rivomesh.transport.pulsar.VendorPulsarAcceptance"],
+                         "environment": {"RIVOMESH_PULSAR_ENDPOINT": "pulsar://pulsar:6650",
+                                         "RIVOMESH_PULSAR_TEST_TOPIC": "persistent://public/default/vendor-acceptance",
+                                         "RIVOMESH_PULSAR_TEST_SUBSCRIPTION": "rivomesh-vendor-probe",
+                                         "RIVOMESH_PULSAR_TEST_EVENT": "retained-pulsar-message"}},
     }, "volumes": {"pulsar": {}, "postgres": {}}}
 
 
@@ -65,7 +70,8 @@ def main():
         (home / "successor.yml").write_text(json.dumps(task() | {"nodeId": "pulsar-successor"}), encoding="utf-8")
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
         subprocess.run([args.javac, "-cp", compile_path, "-d", str(home / "classes"),
-                        str(ROOT / "tests/pulsar/PulsarIngressAcceptance.java")], check=True, timeout=35)
+                        str(ROOT / "tests/pulsar/PulsarIngressAcceptance.java"),
+                        str(ROOT / "tests/pulsar/VendorPulsarAcceptance.java")], check=True, timeout=35)
         compose = ["docker", "compose", "-p", "rivomesh-dw08p-" + secrets.token_hex(4), "-f", str(config)]
 
         def run(*phase):
@@ -74,9 +80,21 @@ def main():
         def probe(*phase):
             run("run", "--rm", "probe", *phase)
 
+        def vendor(*phase):
+            result = subprocess.run([*compose, "run", "--rm", "vendor", *phase], check=False, timeout=90,
+                                    capture_output=True, text=True)
+            print(result.stdout, end="", flush=True)
+            if result.returncode != 0:
+                print(result.stderr, end="", flush=True)
+                result.check_returncode()
+            return result.stdout
+
         try:
             run("up", "-d", "pulsar", "postgres")
             probe("initialize")
+            produced = vendor("publish")
+            native_id = next(line.split()[1] for line in produced.splitlines() if line.startswith("VENDOR_PULSAR_PUBLISHED_ID "))
+            vendor("rollback", native_id)
             probe("seed", "1")
             probe("receipt")
             run("up", "-d", "worker")
@@ -88,6 +106,8 @@ def main():
             run("restart", "pulsar")
             run("up", "-d", "postgres", "successor")
             probe("verify", "2")
+            vendor("consume", native_id)
+            vendor("confirmed")
             probe("identity")
             print("PULSAR_4_0_14_POSTGRESQL_17_12_WORKER_TAKEOVER_OK")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):

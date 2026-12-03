@@ -720,3 +720,95 @@ java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar resume-pipeline config/
 H2页缓存配置为每个已打开日志4MiB，另有表/索引元数据和连接线程开销；Worker堆、共享控制库连接和账号/审计状态单独占用内存。Docker、Linux和Helm控制器默认最大堆调整为512MiB；Helm可用`controllerHeapMiB`配置。按已初始化LOCAL日志数、表数量和实测堆占用规划容量；`maxTasks`是任务数量限制。大量日志可使用外部事务日志配置。
 
 事务证据审阅采用可选控制协议5，支持管理员保存历史证据、原始/规范化事件分页及表格镜像；启用/升级及四类部署示例见[审阅手册](failure-review.md)。默认旧档案不自动升级。手工跳过、补偿和缺口台账仍未完成。
+
+## openGauss 源与恢复
+
+首个原生源档案使用 openGauss 7.0.0-RC3 单可写主库、PG 兼容模式和 UTF-8。使用内置 Gauss JDBC、显式发布和持久化 `pgoutput` 逻辑槽。RivoMesh 记录系统标识、时间线、数据库、逻辑槽和已确认 LSN。重启时沿用原库和原槽位。
+
+1. 设置 `wal_level=logical` 和 `enable_subscription=on`，并在 `pg_hba.conf` 中允许专用采集账号建立复制会话。按数据库要求重启使相关设置生效。
+2. 给采集账号授予 `REPLICATION`、Schema 的 USAGE 和发布表的 SELECT。为勾选范围建立显式发布。每张表设置 `ALTER TABLE sales.orders REPLICA IDENTITY FULL`。发布包含 INSERT、UPDATE、DELETE 和 TRUNCATE，以识别并拦截未经审阅的 TRUNCATE。
+3. 在「连接」中保存 openGauss 地址并启用源端。新建任务时选择对应的连接、数据库、发布以及一致的 Schema 或表范围。给该任务保留专用槽名前缀。YAML 使用 `source.type: OPENGAUSS` 以及 `source.postgresql.url`、`publication` 和 `slotPrefix`。
+4. 启动前运行检查。分区表、生成列、指定历史起点、自动切主和自动重放 DDL 需要单独档案。同产品的目标和外部日志应使用不同业务库。
+
+在「连接 → 检查源端条件」中，主库状态、PG 兼容模式、UTF8、WAL 级别和逻辑订阅开关会逐项显示。失败项给出处理角色、验证 SQL 和修改示例。数据库运维修改 `wal_level` 或 `enable_subscription` 后需安排数据库重启。已有业务库使用其他兼容模式时，DBA 需先规划迁移，连接管理员再更新连接。完成修改后点击「重新检查」。选表读取权限、发布和实际增量采集应继续在同步任务中验证。
+
+全量通过导出的快照确定每张表的读取边界。导入快照后移除辅助槽。完整事务写入日志后才向源确认位置。原逻辑槽或所需 WAL 缺失时，保留原日志和目标回执，按原库恢复或设计新的全量基线。
+
+通过 `python3 tests/opengauss-source-native.py --artifact /path/to/rivomesh.jar --output target/opengauss-source-native` 复验导出快照、精确数值、无主键重复行、主键变更、原存储重启及逻辑槽缺失拒绝续传。 加 `--fanout` 可复验同时写 PostgreSQL、MySQL 和 openGauss。
+
+[openGauss 逻辑解码](https://docs.opengauss.org/en/docs/latest/database_om_guide/logical_decoding_overview.html) · [CREATE PUBLICATION](https://docs.opengauss.org/en/docs/latest/sql_reference/create_publication.html)
+
+## 集中式 GaussDB 增量实验档案
+
+已有集中式商用实例，且具备独立测试库时，可以通过 V1 YAML 使用 `CENTRALIZED_SQL_LSN_EXPERIMENTAL`。此档案基于华为 10.x 的 `mppdb_decoding` SQL LSN 接口，代码通过模拟 JDBC 故障恢复测试。商用集中式实库验收完成前，仅用于受控验证。分布式 GaussDB 通过「连接」检查时会单独报告登录、数据库范围和采集支持。
+
+- 连接集中式可写节点，使用 PG 模式、UTF8、逻辑 WAL 和专用复制账号。把数据库版本输出中的 Kernel 版本填入 `source.expectedVersion`。使用 `source.type: GAUSSDB`、`source.topology: SINGLE`、`source.postgresql.url`，以及 `source.gaussdbCdc.profile: CENTRALIZED_SQL_LSN_EXPERIMENTAL`。
+- 由 DBA 在已经准备好的测试库中建立任务独占的 LSN 槽，例如 `SELECT * FROM pg_create_logical_replication_slot('rm_orders', 'mppdb_decoding', 0);`。把原槽名及返回的起点填入 `source.gaussdbCdc.slot` 和 `source.gaussdbCdc.startLsn`。每个目标使用消息产品与 `syncMode: INCREMENTAL_ONLY`。重复启动使用同一日志、同一任务配置和同一逻辑槽。
+- 使用 `sourceTables` 显式选择常规行存表。选中的表需要主键、`REPLICA IDENTITY FULL` 和非空列，当前档案接收小整数、整数、长整数、布尔、VARCHAR 与 TEXT。验证期间冻结源库 DDL，包含 TRUNCATE。遇到不支持的记录、缺失旧像或槽领先于持久位点时会暂停并保留日志。
+- 首次检查只读取目录与槽状态。启动后先将完整事务和位点持久化，再验证数据库槽的确认结果。连接中断后先重放未确认的提交，确认丢失不会重复写入任务日志。实例标识、数据库、槽、内核构建或时间线改变时暂停，需要 DBA 核实原始日志或建立新基线。
+
+[华为集中式逻辑复制函数](https://support.huaweicloud.com/intl/en-us/centralized-ref-v10-gaussdb/gaussdb-38-0076.html) · [GaussDB 兼容模式](https://support.huaweicloud.com/intl/en-us/centralized-devg-v10-gaussdb/gaussdb-42-0050.html)
+
+### 集中式 B 兼容 GaussDB 到 PostgreSQL
+
+`CENTRALIZED_B_SQL_LSN_EXPERIMENTAL` 适用于 `505.2.1.SPC0800` 集中式 B/UTF8 主库。此档案在本地验证，商用 GaussDB 原生解码和确认行为待实库验收。使用单独的任务和日志目录，避免与已有全量任务共享表归属和位点。
+
+- 源端配置沿用上节的专用 `mppdb_decoding` LSN 槽、`sourceTables` 和原始 `startLsn`，使用新的档案名和指定内核版本。DBA 准备有主键、`REPLICA IDENTITY FULL` 的常规行存测试表，测试表需要完整行可见性。
+- PostgreSQL 先建好相同主键和字段的空目标表，任务设置 `syncMode: INCREMENTAL_ONLY` 和 `businessStructurePolicy: USE_EXISTING`。创建槽之前确保所选源表为空，并将源表写入保持暂停，直到任务验证空源表和空目标表及其基线回执。随后可在测试表验证插入、更新、删除及 Worker 重启。已有数据的基线切换需要独立流程。
+- 在原有整数、布尔和文本字段基础上，增加 `TINYINT`、JSON/JSONB、时间戳和可空列。更新、删除需要完整旧行。对目标执行恢复时，保留原始日志、目标回执和逻辑槽。槽确认仅在事务持久化后推进。
+- 在向导选择「仅增量 · 集中式 B（实验）」，或使用下方 V1 YAML。
+
+```yaml
+source:
+  type: GAUSSDB
+  topology: SINGLE
+  expectedVersion: 505.2.1.SPC0800
+  gaussdbCdc:
+    profile: CENTRALIZED_B_SQL_LSN_EXPERIMENTAL
+    slot: rm_gauss_test
+    startLsn: "0/12345678"
+sourceTables:
+  test_schema: [events]
+targets:
+  - id: postgres
+    product: POSTGRESQL
+    syncMode: INCREMENTAL_ONLY
+    businessStructurePolicy: USE_EXISTING
+    mappings:
+      test_schema: replica_schema
+```
+
+### 集中式首次全量后继续增量
+
+在 GaussDB 源端选择「全量和增量 · 集中式 B（实验）」，或沿用上方档案并将所有 PostgreSQL 目标设为 `SNAPSHOT_AND_INCREMENTAL`。在暂停选中表的写入后准备新任务独占的空槽。首次启动前，目标表应为空或由任务创建。Worker 在读取前后确认槽仍处于原 LSN、WAL 已刷盘且没有选中表的变更。全部快照完成并保存切点后才开始确认增量。恢复写入应等到全量任务已建立该切点。已有全量任务的接管使用独立迁移流程。
+
+### 分布式 GaussDB 协调节点 CSN（实验）
+
+在 GaussDB 向导选择已保存的 CN 连接，选择「仅增量」或「全量和增量」。该档案适用于 505.2.1.SPC0800、GTM-lite、逻辑 WAL 的 UTF8 分布式实例。RivoMesh 用 SQL 端口读取目录和快照，连接同一主机的复制端口读取 CN 流。连接配置多个地址时，CN 增量固定使用第一个地址。复制端口默认使用 SQL 端口加 1，可覆盖。
+
+由 DBA 在对应数据库的 CN 上为本任务准备独占 CSN 槽，例如 `SELECT * FROM pg_create_logical_replication_slot('rm_orders_cn','mppdb_decoding',1);`。向导列出当前库的空闲候选槽，即使 CN 的 `confirmed_csn` 为空。各主 DN 均有空闲同名槽且初始 CSN 为相同的非零十进制值时，向导自动带入该值。采集账号需要连接复制端口，并通过 CN 执行固定的只读 DN 槽位查询。请 DBA 按实例权限模型审核这项权限。
+
+- 所选表需要主键、完整行可见性及 `REPLICA IDENTITY FULL`。用于 PostgreSQL 目标。在首次校验仅增量的空源表、空目标表和专用槽期间暂停所选表写入。全量和增量用同一 CN 的只读事务读取所有表，以导出的快照 CSN 确定增量边界。
+- YAML 使用 `source.gaussdbCdc.profile: DISTRIBUTED_CN_CSN_EXPERIMENTAL`、`slot` 和 `startCsn`（带引号的十进制值）。不同的复制端口通过可选 `replicationPort` 配置。增量使用 PostgreSQL 的 `INCREMENTAL_ONLY` 和 `USE_EXISTING`，全量和增量使用 `SNAPSHOT_AND_INCREMENTAL`。
+- Worker 先保存完整事务和 CSN，之后向 CN 发送确认。恢复时校验所有主 DN 槽位和 CN 连接身份。跨 CN 切换、集群扩缩容、表结构变更和其他内核版本需分别验收。
+
+[华为分布式逻辑解码](https://support.huaweicloud.com/intl/en-us/fg-gaussdb-dist-v8/gaussdb-18-0032.html) · [华为 JDBC 流式复制示例](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v3-gaussdb/gaussdb-12-0068.html)
+
+### 分布式 GaussDB 直连 DN（实验）
+
+每个任务只绑定一个主 DN。将源地址设为直连该 DN 的 JDBC 地址，配置 `source.gaussdbCdc.profile: DISTRIBUTED_DN_SQL_LSN_EXPERIMENTAL`，并填写 `nodeName`、该节点专用的 `slot` 和原始 `startLsn`。显式选择源表，目标使用各 DN 独立的消息资源与 `INCREMENTAL_ONLY`。节点名、数据库、槽、构建、时间线和本节点 LSN 都参与恢复校验。DN 之间的 LSN 无法比较。直连档案输出各 DN 的局部事务，跨 DN 的事务合并和全局排序需要独立验证。商用 DN 原生解码与故障恢复待实库验收。
+
+[华为分布式逻辑解码](https://support.huaweicloud.com/intl/en-us/fg-gaussdb-dist-v8/gaussdb-18-0032.html) · [华为分布式逻辑复制函数](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0391.html)
+
+## Oracle 和 openGauss 外部同步日志
+
+在任务向导选择外部同步日志、日志产品，以及启用目标角色的已保存连接。YAML 使用 `journal.mode: EXTERNAL`、`journal.product: ORACLE` 或 `OPENGAUSS`，并指定专用 `journal.namespace`。Ratis 控制状态使用独立存储。
+
+- **Oracle。** 预建 AL32UTF8 PDB 的专用日志账号，授予 CREATE SESSION、CREATE TABLE 及所需表空间配额。日志命名空间填写该账号的大写 Schema。连接特定 PDB 时填写服务名。TCP 地址也支持 SID 和逗号分隔的多个服务入口。TCPS 使用 JVM 信任配置校验 DNS 主机身份。同步日志已在 Oracle Free 23.26.4.0.0 实测。
+- **openGauss。** 日志账号需能在独立 Schema 下创建和写入日志表。同步日志已在 openGauss 7.0.0-RC3 实测，新任务使用显式 `OPENGAUSS`。已有任务仍可读取原 `GAUSS` YAML。
+
+恢复时同时核对原日志 Schema、源日志保留范围和目标回执。Oracle 或 openGauss 作源时，同产品的外部日志请放在另一 PDB 或数据库。预检读取连接和配置，在实际部署中执行任务验证配额、权限和恢复。
+
+华为分布式 GaussDB 可做身份与目录检查。PostgreSQL 分布模型覆盖哈希键和回执约束。商用 CN/DN 环境仍需分别验收原生源、目标和日志。
+
+[Oracle JDBC 地址](https://docs.oracle.com/en/database/oracle/oracle-database/26/jjdbc/data-sources-and-URLs.html) · [GaussDB 分布式逻辑解码](https://support.huaweicloud.com/eu/fg-gaussdb-dist-v8/gaussdb-18-0033.html)

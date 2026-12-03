@@ -75,11 +75,11 @@ final class NodeDirectory implements AutoCloseable {
         if(Files.exists(file)){id=new String(PrivateFiles.read(file,100),StandardCharsets.US_ASCII).trim();if(!id.matches("local-[a-f0-9-]{36}"))throw new IOException("NODE_ID_INVALID");}
         else{id="local-"+UUID.randomUUID();PrivateFiles.write(file,id.getBytes(StandardCharsets.US_ASCII));}return id;
     }
-    private static String version()throws IOException{
+    static String version()throws IOException{
         Properties p=new Properties();try(InputStream in=NodeDirectory.class.getResourceAsStream("/META-INF/maven/io.github.rivomesh/rivomesh-app/pom.properties")){if(in!=null)p.load(in);}return p.getProperty("version","DEVELOPMENT");
     }
     private static String cachedArtifact;
-    private static synchronized String artifact()throws Exception{
+    static synchronized String artifact()throws Exception{
         if(cachedArtifact!=null)return cachedArtifact;
         Path code=Paths.get(NodeDirectory.class.getProtectionDomain().getCodeSource().getLocation().toURI());if(!Files.isRegularFile(code))return cachedArtifact="DEVELOPMENT";
         MessageDigest digest=MessageDigest.getInstance("SHA-256");try(InputStream in=Files.newInputStream(code)){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)digest.update(buffer,0,n);}

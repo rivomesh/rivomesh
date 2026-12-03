@@ -6,7 +6,7 @@ import java.util.*;
 /** Explicit 8c profile: 8a/8s are different products, not aliases of this adapter. */
 public final class Gbase8cProfile {
     private Gbase8cProfile(){}
-    public static Map<String,String> check(Connection connection)throws SQLException{
+    public static Map<String,String> observe(Connection connection)throws SQLException{
         String product=connection.getMetaData().getDatabaseProductName(),version,mode,encoding;
         try(Statement sql=connection.createStatement()){
             sql.setQueryTimeout(10);
@@ -23,6 +23,14 @@ public final class Gbase8cProfile {
                 if(!rows.next())throw new SQLException("GBASE8C_ENCODING_UNAVAILABLE","0A000");encoding=rows.getString(1);
                 if(!"UTF8".equalsIgnoreCase(encoding))throw new IllegalArgumentException("GBASE8C_UTF8_REQUIRED");
             }
+        }
+        return Map.of("product",product,"version",version,"mode",mode,"encoding",encoding);
+    }
+
+    public static Map<String,String> check(Connection connection)throws SQLException{
+        var result = new LinkedHashMap<>(observe(connection));
+        try (Statement sql=connection.createStatement()) {
+            sql.setQueryTimeout(10);
             sql.execute("SET TIME ZONE 'UTC'");
             sql.execute("SET synchronous_commit = on");
             sql.execute("SET standard_conforming_strings = on");
@@ -36,7 +44,7 @@ public final class Gbase8cProfile {
                 if(!rows.next()||!"off".equalsIgnoreCase(rows.getString(1)))throw new SQLTransientConnectionException("GBASE8C_WRITABLE_PRIMARY_REQUIRED","08006");
             }
         }
-        Map<String,String> result=new LinkedHashMap<>();result.put("product",product);result.put("version",version);result.put("mode",mode);result.put("encoding",encoding);result.put("synchronousCommit","on");return result;
+        result.put("synchronousCommit","on");return result;
     }
     static void validate(String product,String version,String mode){
         validateProduct(product,version);

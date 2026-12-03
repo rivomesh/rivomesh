@@ -238,12 +238,24 @@ final class SqlServerCdcSource implements SourceAdapter {
         return validLsn(binaryScalar(connection, "SELECT sys.fn_cdc_get_max_lsn()"));
     }
 
+    record RetentionEvidence(String table, String captureInstance, String checkpointLsn, String nextLsn, String minimumLsn) {}
+
+    static final class RetentionGap extends IllegalStateException {
+        final RetentionEvidence evidence;
+
+        RetentionGap(RetentionEvidence evidence) {
+            super("SQLSERVER_CDC_RETENTION_GAP");
+            this.evidence = evidence;
+        }
+    }
+
     private void requireHistory(Connection connection, Catalog bound, String from, String high) throws SQLException {
         require(from.compareTo(high) <= 0, "SQLSERVER_CDC_POSITION_AHEAD_OF_CAPTURE");
         String next = validLsn(binaryScalar(connection, "SELECT sys.fn_cdc_increment_lsn(?)", HEX.parseHex(from)));
         for (Capture capture : all(bound.fence, bound.tables)) {
             String min = validLsn(binaryScalar(connection, "SELECT sys.fn_cdc_get_min_lsn(?)", capture.name));
-            require(next.compareTo(min) >= 0, "SQLSERVER_CDC_RETENTION_GAP");
+            if (next.compareTo(min) < 0)
+                throw new RetentionGap(new RetentionEvidence(capture.table, capture.name, from, next, min));
             try (PreparedStatement statement = query(connection,
                     "SELECT TOP(1) 1 FROM cdc.ddl_history WHERE object_id=? AND ddl_lsn>?",
                     capture.captureId, HEX.parseHex(from)); ResultSet rows = statement.executeQuery()) {

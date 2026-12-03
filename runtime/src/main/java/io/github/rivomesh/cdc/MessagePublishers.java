@@ -16,7 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MessagePublishers {
     private MessagePublishers(){}
     public static ConfirmedPublisher open(PipelineConfig.Target target,String binding)throws Exception{
-        try{if(target.product==TargetProduct.RABBITMQ)return new Rabbit(target,binding);if(target.product==TargetProduct.NATS_JETSTREAM)return new JetStream(target,binding);if(target.product==TargetProduct.KAFKA)return new KafkaMessagePublisher(target,binding);if(target.product==TargetProduct.REDIS_STREAMS)return new RedisMessagePublisher(target,binding);if(target.product==TargetProduct.PULSAR)return new PulsarMessagePublisher(target,binding);if(target.product==TargetProduct.ROCKETMQ)return new RocketMessagePublisher(target,binding);if(target.product==TargetProduct.ACTIVEMQ_ARTEMIS)return new ArtemisMessagePublisher(target,binding);if(target.product==TargetProduct.ACTIVEMQ_CLASSIC)return new ClassicMessagePublisher(target,binding);throw new IllegalArgumentException("MESSAGE_PRODUCT_NOT_ENABLED");}
+        try{
+            if(target.product==TargetProduct.IBM_MQ)return new IbmMqMessagePublisher(target);
+            if(target.product==TargetProduct.EMQX)return new EmqxMessagePublisher(target,binding);
+            if(target.product==TargetProduct.RABBITMQ_STREAM)return target.messaging.superStreamPartitions == 0
+                    ? new RabbitStreamMessagePublisher(target,binding) : new RabbitSuperStreamMessagePublisher(target,binding);
+            if(target.product==TargetProduct.RABBITMQ)return new Rabbit(target,binding);if(target.product==TargetProduct.NATS_JETSTREAM)return new JetStream(target,binding);if(target.product==TargetProduct.KAFKA)return new KafkaMessagePublisher(target,binding);if(target.product==TargetProduct.REDIS_STREAMS)return new RedisMessagePublisher(target,binding);if(target.product==TargetProduct.PULSAR)return new PulsarMessagePublisher(target,binding);if(target.product==TargetProduct.ROCKETMQ)return new RocketMessagePublisher(target,binding);if(target.product==TargetProduct.ACTIVEMQ_ARTEMIS)return new ArtemisMessagePublisher(target,binding);if(target.product==TargetProduct.ACTIVEMQ_CLASSIC)return new ClassicMessagePublisher(target,binding);throw new IllegalArgumentException("MESSAGE_PRODUCT_NOT_ENABLED");}
         catch(Exception e){throw classify(e);}
     }
     private static Exception classify(Exception error){
@@ -27,6 +32,22 @@ public final class MessagePublishers {
     public static String binding(String pipeline,String subscription,String generation){return "rivomesh:"+Codec.sha256(pipeline+":"+subscription+":"+generation);}
     /** Connections and capability reads; Artemis also uses an ephemeral management reply channel. No business resources are created. */
     public static void check(PipelineConfig.Target target)throws Exception{
+        if(target.product==TargetProduct.IBM_MQ){
+            try (var publisher = new IbmMqMessagePublisher(target)) { publisher.require(java.util.Set.of()); }
+            return;
+        }
+        if(target.product==TargetProduct.EMQX){EmqxMessagePublisher.check(target);return;}
+        if(target.product==TargetProduct.RABBITMQ_STREAM){
+            var settings=RabbitStreamMessagePublisher.settings(target.url,target.username,target.password,target.messaging.stream,
+                    target.messaging.maxMessageBytes);
+            var names = target.messaging.superStreamPartitions == 0 ? List.of(settings.stream())
+                    : RabbitSuperStreamMessagePublisher.verifyTopology(settings, target.messaging.superStreamPartitions);
+            for (String name : names)
+                try (var wire = new io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress(settings.forStream(name))) {
+                    wire.extent();
+                }
+            return;
+        }
         if(target.product==TargetProduct.PULSAR){PulsarMessagePublisher.check(target);return;}
         if(target.product==TargetProduct.ROCKETMQ){RocketMessagePublisher.check(target);return;}
         if(target.product==TargetProduct.ACTIVEMQ_ARTEMIS){ArtemisMessagePublisher.check(target);return;}

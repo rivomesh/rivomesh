@@ -80,8 +80,43 @@ public final class ProjectionPreview {
         if (product.messaging()) {
             row.put("kind", "MESSAGE_IMAGES");
             row.put("channel", MessageSink.channel(destination.namespace(), source, destination.table()));
+        } else if (product == TargetProduct.REDIS) {
+            row.put("kind", "KEY_VALUE_COLUMNS");
+            try { RedisKeyValueSink.validateTable(source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (product == TargetProduct.MONGODB) {
+            row.put("kind", "DOCUMENT_COLUMNS");
+            try { MongoTransactionalSink.validateTable(target, source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (product == TargetProduct.PARQUET) {
+            row.put("kind", "DOCUMENT_COLUMNS");
+            row.put("targetTable", destination.namespace() + "__" + destination.table() + ".parquet");
+            try { ParquetSnapshotSink.validateTable(source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (product == TargetProduct.APACHE_AGE) {
+            row.put("kind", "DOCUMENT_COLUMNS");
+            row.put("targetTable", "graph_entities");
+            try { ApacheAgeSnapshotSink.validateTable(source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (product == TargetProduct.QDRANT) {
+            row.put("kind", "DOCUMENT_COLUMNS");
+            row.put("targetTable", destination.namespace() + "__" + destination.table());
+            try { QdrantSnapshotSink.validateTable(source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (product == TargetProduct.OPENSEARCH) {
+            row.put("kind", "DOCUMENT_COLUMNS");
+            row.put("targetTable", destination.namespace() + "__" + destination.table());
+            try { OpenSearchSnapshotSink.validateTable(source); }
+            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (product.materialized()) {
             row.put("kind", "MATERIALIZED_COLUMNS");
+            if (product == TargetProduct.STARROCKS) {
+                try {
+                    StarRocksSnapshotSink.businessIdentifier(destination.table());
+                } catch (IllegalArgumentException blocked) {
+                    row.put("reason", TargetConversion.reason(blocked));
+                }
+            }
             if (product == TargetProduct.GBASE_8A) {
                 try {
                     row.put("targetNamespace", Gbase8aMaterializer.identifier(destination.namespace()));

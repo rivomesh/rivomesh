@@ -26,7 +26,11 @@ java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
 
 `check` returns `dmStoragePlans`. JSON and precision>38decimals require `dm.acknowledgeTextConversions: true`; the wizard explains and requires this acknowledgement. Advanced configurations containing only native types may keep the default false. Acknowledgement does not change layout identity or permit pretending an existing layout is another type.
 
-Linux, Docker, Helm and native Kubernetes share the task document; manifests do not deploy DM itself. DM is unavailable as a journal backend. `journal.product: DM` is rejected. LOCAL Journal supports same-host recovery; cross-host workers use supported external PostgreSQL/openGauss/MySQL journals.
+Linux, Docker, Helm and native Kubernetes share the task document. The manifests expect an existing DM instance.
+
+As a source, select DM and its database and schemas from the saved source connection. Set every destination to Snapshot only. YAML uses `source.type: DM`, `source.jdbc.url`, `source.database`, `databases` for the schema list and `targets[].syncMode: SNAPSHOT_ONLY`. The native JDBC reader takes a consistent snapshot per table. DM source change capture is pending.
+
+For an external journal, select DM in Targets and Log and bind a saved destination-role connection. Set `journal.mode: EXTERNAL`, `journal.product: DM` and a dedicated `journal.namespace`. The journal account needs native profile metadata access and permission to create and read/write its journal tables. A DBA can prepare the journal schema. Native DM 8.1.4.80 testing covered large Unicode payloads, MySQL change delivery and Worker restart using the original DM journal.
 
 ## Adopt existing tables for changes-only delivery
 

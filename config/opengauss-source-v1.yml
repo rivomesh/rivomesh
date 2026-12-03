@@ -1,0 +1,29 @@
+formatVersion: 1
+pipelineId: opengauss-to-postgresql
+nodeId: worker-1
+source:
+  type: OPENGAUSS
+  clusterId: opengauss-primary
+  expectedVersion: 7.0.0-RC3
+  database: business
+  username: capture
+  password: "${OPENGAUSS_PASSWORD}"
+  postgresql:
+    url: jdbc:postgresql://opengauss.example:5432/business
+    publication: rivomesh_orders
+    slotPrefix: rm_orders
+databases: [sales]
+sourceTables:
+  sales: [orders]
+journal:
+  mode: LOCAL
+  path: data/journal/opengauss
+targets:
+  - id: warehouse
+    product: POSTGRESQL
+    url: jdbc:postgresql://postgresql.example:5432/warehouse
+    username: sync_writer
+    password: "${POSTGRES_PASSWORD}"
+    metadataSchema: sync_meta
+    mappings:
+      sales: replica

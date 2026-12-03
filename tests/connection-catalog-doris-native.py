@@ -26,7 +26,7 @@ def main():
     with args.artifact.open("rb") as artifact:
         report = {"status": "FAIL", "artifactSha256": hashlib.file_digest(artifact, "sha256").hexdigest(), "checks": []}
     name = "rivomesh-catalog-doris-" + secrets.token_hex(4)
-    token, credential, limited = ("Riv8!" + secrets.token_hex(16) for _ in range(3))
+    token, credential, limited, writer_password = ("Riv8!" + secrets.token_hex(16) for _ in range(4))
     environment = os.environ | {"RM_DORIS_CATALOG_TOKEN": token}
 
     def docker(*command, statement=None, check=True):
@@ -82,10 +82,12 @@ CREATE TABLE catalog_second.filtered(id BIGINT NOT NULL)
   DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
 CREATE USER 'catalog_reader'@'%' IDENTIFIED BY '{credential}';
 CREATE USER 'catalog_viewer'@'%' IDENTIFIED BY '{limited}';
+CREATE USER 'catalog_writer'@'%' IDENTIFIED BY '{writer_password}';
 GRANT SELECT_PRIV ON internal.catalog_analytical.* TO 'catalog_reader'@'%';
 GRANT SHOW_VIEW_PRIV ON internal.catalog_analytical.event_view TO 'catalog_reader'@'%';
 GRANT SELECT_PRIV ON internal.catalog_second.filtered TO 'catalog_reader'@'%';
 GRANT SELECT_PRIV ON internal.catalog_analytical.event_view TO 'catalog_viewer'@'%';
+GRANT LOAD_PRIV ON internal.catalog_analytical.events TO 'catalog_writer'@'%';
 """)
         endpoint = docker("port", name, "9030/tcp").stdout.splitlines()[0].strip()
         with tempfile.TemporaryDirectory(prefix="rivomesh-doris-catalog-") as directory:
@@ -109,7 +111,7 @@ GRANT SELECT_PRIV ON internal.catalog_analytical.event_view TO 'catalog_viewer'@
                     response = rejected
                 with response:
                     encoded = response.read()
-                    assert not any(value.encode() in encoded for value in (token, credential, limited))
+                    assert not any(value.encode() in encoded for value in (token, credential, limited, writer_password))
                     return response.status, json.loads(encoded)
 
             def pin(ident, user, password):
@@ -183,6 +185,23 @@ GRANT SELECT_PRIV ON internal.catalog_analytical.event_view TO 'catalog_viewer'@
                     assert relation(authorized, "events", schema="public")[0] == 400
                     assert relation(authorized, "events", revision="stale")[0] == 409
                     record("View SQL needs SHOW VIEW and hidden objects, stale revisions and incorrect scope are denied")
+                    status, visible = request(path + "/sql-databases?" + urlencode(binding))
+                    assert status == 200 and visible["databases"] == ["catalog_analytical", "catalog_second"], visible
+
+                    def execute(connection, statement):
+                        route, pinned = connection
+                        return request(route + "/sql", pinned | {"database": "catalog_analytical", "sql": statement, "limit": 2})
+
+                    status, result = execute(authorized, "SELECT current_user() AS actor, database() AS selected_database")
+                    assert status == 200 and result["automaticLimit"] == 100, result
+                    actor, database = result["results"][0]["rows"][0]
+                    assert "catalog_reader" in actor and database == "catalog_analytical", result
+                    assert execute(authorized, "INSERT INTO events (id,note) VALUES (1,'denied')")[0] == 422
+                    writer = pin("writer", "catalog_writer", writer_password)
+                    assert execute(writer, "INSERT INTO events (id,note) VALUES (2,'allowed')")[0] == 200
+                    status, persisted = execute(authorized, "SELECT id,note FROM events WHERE id=2")
+                    assert status == 200 and persisted["results"][0]["rows"] == [["2", "allowed"]], persisted
+                    record("Saved Doris accounts control SQL access, native database selection, and writes that are visible after reconnect")
                     report["status"] = "PASS"
                 finally:
                     runtime.terminate()
@@ -193,7 +212,7 @@ GRANT SELECT_PRIV ON internal.catalog_analytical.event_view TO 'catalog_viewer'@
                         runtime.wait(timeout=5)
                     if report["status"] != "PASS":
                         details = (fixture / "runtime.log").read_text()[-4000:]
-                        for secret in (token, credential, limited):
+                        for secret in (token, credential, limited, writer_password):
                             details = details.replace(secret, "[REDACTED]")
                         print(details)
     finally:

@@ -12,9 +12,14 @@ final class PipelineBackend {
         try(JdbcJournal journal=new JdbcJournal(c.existingJournalSettings())){
             try{journal.verifyIdentity(c.fingerprint(),c.subscribers());}
             catch(SQLException missing){
-                // The connection succeeded; a qualified metadata read can still report an absent MySQL database.
-                // Do not swallow connection/default-catalog errors or the broad 42000 SQLState.
-                if("EXTERNAL".equals(c.journal.mode)&&c.journal.product==TargetProduct.MYSQL&&missing.getErrorCode()==1049&&"42000".equals(missing.getSQLState()))return Collections.emptyMap();throw missing;
+                // The connection succeeded. These errors identify a missing journal object or namespace
+                // during the first qualified metadata read.
+                if ("EXTERNAL".equals(c.journal.mode) && (
+                        c.journal.product!=null && c.journal.product.mysqlDialect() && missing.getErrorCode()==1049 && "42000".equals(missing.getSQLState())
+                        || c.journal.product==TargetProduct.ORACLE && missing.getErrorCode()==942
+                        || c.journal.product==TargetProduct.DM && DmProfile.missingTable(missing)
+                        || c.journal.product==TargetProduct.IBM_DB2 && Db2Profile.missingTable(missing))) return Collections.emptyMap();
+                throw missing;
             }
             Map<String,Object> status=journal.status(),preview=journal.snapshotSummary(100);status.putAll(preview);
             if(c.journal.managedWriter)status.remove("writerPlacement");
@@ -40,7 +45,7 @@ final class PipelineBackend {
                     minimum=Math.min(minimum,covered);
                     sub.put("pendingTransactions",Long.toString(captured-covered));
                 }
-                sub.put("progressSemantics",target.product.messaging()?"BROKER_ACCEPTED":target.product.materialized()?"MATERIALIZER_ACKNOWLEDGED":"SQL_COMMITTED");
+                sub.put("progressSemantics",target.product.messaging()?"BROKER_ACCEPTED":(target.product.materialized()||target.product==TargetProduct.OPENSEARCH||target.product==TargetProduct.QDRANT||target.product==TargetProduct.APACHE_AGE||target.product==TargetProduct.PARQUET)?"MATERIALIZER_ACKNOWLEDGED":target.product==TargetProduct.MONGODB?"DOCUMENT_COMMITTED":target.product==TargetProduct.REDIS?"KEY_VALUE_COMMITTED":"SQL_COMMITTED");
             }
             status.put("captured_sequence",Long.toString(captured));status.put("covered_sequence",Long.toString(minimum));status.put("pending_transactions",captured-minimum);status.put("node_id",status.get("owner"));status.put("error_code",status.get("errorCode"));status.put("error_count",status.get("errorGeneration"));
             if(status.containsKey("errorStage"))status.put("error_stage",status.get("errorStage"));
@@ -50,7 +55,12 @@ final class PipelineBackend {
             status.put("phase",snapshotComplete?Journal.SNAPSHOT_DONE:totalSnapshots==0?"DISCOVERY":!preview.get("table_count").equals(preview.get("completed_tables"))?"SNAPSHOT":!targetsReady||c.onlySnapshots()?"TARGET_SNAPSHOT":((Number)status.get("pending_transactions")).longValue()>0?"CATCHUP":"STREAMING");
             SourcePosition position=journal.captured();
             if(position!=null){
-                status.put("sourcePosition",position);
+                if ("MONGODB".equals(position.getSourceType()) && position.getPayload().containsKey("resumeToken")) {
+                    var summary = new TreeMap<>(position.getPayload());
+                    summary.put("resumeTokenSha256", Codec.sha256(summary.remove("resumeToken")));
+                    status.put("sourcePosition", new SourcePosition(position.getFormatVersion(), position.getSourceType(),
+                            position.getSourceId(), summary));
+                } else status.put("sourcePosition",position);
                 if("MYSQL".equals(position.getSourceType()))status.put("capture_gtid",position.getPayload().get("gtidSet"));
                 if("POSTGRESQL".equals(position.getSourceType()))status.put("capture_lsn",position.getPayload().get("lsn"));
                 if("ORACLE".equals(position.getSourceType()))status.put("capture_scn",position.getPayload().get("scn"));

@@ -29,6 +29,12 @@ PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 已分别通过 8 种消息目标�
 
 ## 配置与界面
 
+在「连接」和任务向导选择 **RabbitMQ**，再选 **AMQP 队列** 或 **原生 Stream**。每条连接可开启一个或两个角色，按需为源端和目标端分别设置账号。AMQP 消费使用源端角色的管理 API 设置。具体队列或 Stream 在任务中指定。现有 V1 YAML 的适配器标识继续有效。
+
+在「连接」启用所需角色后，可以分别测试源端和目标端。九种消息目标都提供「测试目标端登录」。测试使用该角色的凭据，并记录执行节点和连接修订。RocketMQ 检查 NameServer 是否发现 Broker，Pulsar 验证二进制连接，ActiveMQ Classic 验证 OpenWire 登录。Redis Streams、NATS JetStream 和 Artemis 还检查相应的服务能力。测试期间不创建业务 Topic、队列或消费组。选定资源后，在任务预检中继续核对权限和资源配置。
+
+Kafka 目标连接可以保存安全协议、SASL 机制、备用 Broker 及 SSL/SASL_SSL 的 CA PEM 路径。CA 文件应挂载到执行节点的相同绝对路径。选择「在任务中配置」可保留旧任务中的 Kafka 安全参数。启用连接级设置后，绑定到该修订的任务使用连接参数，Topic 和路由仍在任务中配置。ActiveMQ 连接可保存使用 JVM 信任库的 `activemqs://`（Classic）和 `artemiss://`（Artemis）地址。
+
 新建 任务时选择对应消息产品，逐个源 database 填写消息命名空间；可添加其他消息或数据库目标。界面提供 Topic、Stream、Kafka 认证协议/SASL 机制、令牌、副本数和消息上限，预览遮蔽密码/令牌，保存后仍需检查和启动。多地址、高级部署通过 YAML 导入。命名空间只能使用字母开头的字母、数字和下划线，最多 63 个字符。
 
 `url` 和 `messaging.endpoints` 不允许内嵌用户信息或查询参数。用户名/密码使用独立字段；NATS 可以选择 `messaging.token`。密码/令牌可引用 `${ENV_NAME}`，不放入事件或状态响应。检查只建立连接/查询能力，不创建队列、Stream 或复制连接。
@@ -234,6 +240,34 @@ python3 tests/rabbit-quorum-run.py --artifact runtime/target/rivomesh-app-0.1.0-
 
 400 行恢复档案在 RabbitMQ 仅剩一个副本时暂存一笔 PostgreSQL 事务，恢复多数派后核对消息字节。运行时附加 `--source POSTGRESQL --inter-node-tls --recovery-load-rows 400 --limited-cpus 1`，也可将 CPU 配额设为 `2`。本机恢复耗时包含副本启动，分别记录 Broker 确认和消费者落盘、核对及 ACK。 [实测记录](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
 
+#### IBM MQ 原生队列收发
+
+IBM MQ 本地队列提供两个仅增量档案，**IBM MQ → PostgreSQL** 和 **MySQL → IBM MQ**。请将 IBM MQ Java 客户端 `com.ibm.mq.allclient.jar` 和其依赖安装到控制台及执行节点的 classpath。RivoMesh 发行包与镜像不内置此 SDK。开发容器从 `deploy/development/drivers` 挂载。Linux 用 `java -cp 'rivomesh-app.jar:drivers/*' io.github.rivomesh.Main serve platform.yml` 启动。Docker 和 Kubernetes 可把驱动目录以只读卷挂载，并通过同一 classpath 语法启动。
+
+在「连接」启用 IBM MQ 的源端、目标端或两种能力。地址 `ibmmq://host:1414/QM1/APP.SVRCONN` 依次包含主机、端口、队列管理器和通道。通过连接表单保存 MQCSP 用户和密码，可为两个角色设置独立凭据。TLS 用 `ibmmqs://host:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example`。证书由执行节点 JVM 信任库验证，`peerName` 是 URL 编码后的对端证书 DN。连接测试验证登录和 TLS。本机原生链路已通过 TCP 和 TLS 的双向同步、同卷 Broker 重启续传及错误对端 DN 拒绝。
+
+请 IBM MQ 管理员预建任务专用的持久本地队列，并把队列描述 `DESCR` 设置为 `rivomesh:<新的随机 UUID>`。恢复原存储时保留原标识，重建队列时使用新标识。源角色需要队列管理器 `connect`、`inq` 和队列 `get`、`inq` 权限，目标角色需要队列管理器 `connect`、`inq` 和队列 `put`、`inq` 权限。已在 IBM MQ 9.4.5.1 和隔离 LDAP 实测同一连接的独立收发账号及权限隔离。任务配置分别使用 `source.ibmMq.queue` 和 `targets[].messaging.stream`，目标设置 `autoCreate: false`。
+
+源端从队列获取带原生消息 ID 的持久未过期消息，写入并保留同步日志后执行 MQCMIT。PostgreSQL 默认追加原始字节、MQ 格式、CCSID 和原生消息 ID，原消息重投按稳定 ID 去重。目标的 JSON 事件存为持久 MQSTR（UTF-8），MQCMIT 成功后推进发布位点。提交结果丢失时可能重投，消费者可按 JSON 事件 `id` 去重。
+
+Worker 会核对队列管理器标识、队列创建时间和队列描述。发现同名替换或标记缺失时保留位点。请管理员恢复原队列和数据卷并核对离线缺口后再恢复任务。原数据卷备份可能不包含较新的消息，多实例接管、复制故障域、独立生产 ACL 和备份回滚策略需要另行验收。 [原生端到端测试](../../tests/ibm-mq-pipeline-native.py)
+
+#### 从 EMQX MQTT 持久会话落库
+
+使用 EMQX 5.8.8 单 Broker，开启 `durable_sessions.enable = true`，使用单节点发现策略（`EMQX_CLUSTER__DISCOVERY_STRATEGY=singleton`），并保留原 Broker 数据目录。在「连接」选择 **EMQX (MQTT)**，开启源端能力，填写有目标主题订阅权限的账号和 `mqtt://host:1883` 或 `mqtts://host:8883`。MQTTS 用执行节点的 JVM 信任库并校验证书主机名。连接测试校验登录，任务启动校验 QoS 1 订阅。
+
+在同步任务中选择一个明确的 Topic，填写离线会话保留时间（60–604800 秒，默认 86400 秒）和单条消息大小上限（默认 256 KiB，最高 1 MiB）。目标选择 PostgreSQL 和仅增量，映射 `emqx` 到业务 Schema。任务首次订阅成功后开始采集。发布者使用 MQTT 5 QoS 1，关闭 Retain 和消息过期时间，并给每条消息设置一个全局唯一的用户属性 `rivomesh-event-id`。重投同一消息时沿用原 ID 和内容。
+
+原始消息字节写入目标 `messages.message_value`（`BYTEA`），同时保存源标识、Client ID、Topic 和事件 ID。同步日志持久化后才发送 PUBACK。同一 ID 重投只落一行。重复 ID 携带不同内容会暂停采集并保留原位点。恢复沿用原 Client ID 和持久订阅。出现 `EMQX_SOURCE_SESSION_LOST` 时，请让 EMQX 管理员恢复原持久会话存储并核对离线缺口，再恢复任务。共享订阅、通配符和多 Broker 接管未进行本档案验证。 [原生验收](../../tests/emqx-source-native.py)
+
+#### 写入 EMQX MQTT 目标
+
+在「连接」添加 **EMQX (MQTT)**，开启目标端能力并保存有发布权限的用户名与密码。连接地址使用 `mqtt://broker.example:1883` 或 `mqtts://broker.example:8883`。MQTTS 使用执行节点的 JVM 信任库，并校验证书主机名。私有 CA 需由执行节点管理员加入对应信任库。
+
+创建 MySQL 增量任务，选择 EMQX 目标连接，填写一个固定主题，例如 `rivomesh/orders/changes`。V1 YAML 对应 `product: EMQX`、`syncMode: INCREMENTAL_ONLY`、`messaging.topic` 和 `messaging.autoCreate: false`。启动任务前先建立匹配的 MQTT 订阅。Broker 返回无匹配订阅时，RivoMesh 保留同步日志位点并自动重试。
+
+RivoMesh 以 QoS 1 发布非保留的 JSON 事件信封，Broker 返回成功 PUBACK 后推进目标位点。PUBACK 表示 Broker 接收，消费端的业务处理确认由其自身管理。重放可能重复，下游可按 MQTT 用户属性 `rivomesh-event-id` 或 JSON 的 `id` 去重。已验收 MySQL 8.4.13 到 EMQX 5.8.8，并在 Broker 和 Worker 重启后补发原日志。 [原生测试](../../tests/emqx-target-native.py)
+
 #### 读取 RabbitMQ Stream 源
 
 通过 V1 YAML 配置 `RABBITMQ_STREAM` 数据源。在单个 RabbitMQ 4.3 Broker 中预建 Stream，启用 RabbitMQ Stream 插件，并将 Broker 公布的 Stream 地址与 Worker 配置的主机和端口保持一致。此档案从专用网络直连 Stream，把原始消息追加到 PostgreSQL。 [RabbitMQ Stream 与位点跟踪](https://www.rabbitmq.com/docs/streams)
@@ -264,9 +298,61 @@ targets:
     mappings: {rabbitmq: inbox}
 ```
 
-首次启动从最早仍保留的消息开始。Worker 先把消息及位点写入同步日志，再在 Broker 保存具名消费位点。PostgreSQL 保存消息字节、Stream 名称、位点和 Broker 数据块时间。重启时保留原 Stream 存储和同步日志，并设置足够的消息保留期，覆盖最后一条已落盘消息。如果 Broker 位点超前、所需消息不再保留，或者同一位点读取的内容已变化，Worker 会拒绝续传。恢复原 Stream 和同步日志后再启动。TLS、Super Stream 和多 Broker 故障切换需要另行验证。
+首次启动从最早仍保留的消息开始。Worker 先把消息及位点写入同步日志，再在 Broker 保存具名消费位点。PostgreSQL 保存消息字节、Stream 名称、位点和 Broker 数据块时间。重启时保留原 Stream 存储和同步日志，并设置足够的消息保留期，覆盖最后一条已落盘消息。如果 Broker 位点超前、所需消息不再保留，或者同一位点读取的内容已变化，Worker 会拒绝续传。恢复原 Stream 和同步日志后再启动。
 
 原生验收使用 RabbitMQ 4.3.8、Stream 客户端 1.13.1 和 PostgreSQL 17.12，核验 Broker 具名位点、Broker 和控制器重启后续传，以及保留消息丢失时拒绝接入替换 Stream。 [原生测试](../../tests/rabbit-stream-source-native.py)
+
+#### 写入 RabbitMQ Stream 原生目标
+
+MySQL、PostgreSQL、Oracle、SQL Server 和 RocketMQ 源可通过仅增量档案写入 RabbitMQ 4.3.8 Stream。请 Broker 管理员启用 Stream 插件，预建任务独占的空 Stream。保存连接时填写 Broker 公布的主机和端口，例如 `rabbitmq-stream://broker.example:5552/%2F`，开启目标端能力并使用有读写权限的账号。读权限用于核对原流与已确认消息。
+
+在任务向导中选择 **RabbitMQ** 和 **原生 Stream**并填写预建的 Stream 名称。V1 YAML 使用 `product: RABBITMQ_STREAM`、`syncMode: INCREMENTAL_ONLY`、`messaging.stream` 与 `messaging.autoCreate: false`。原生协议确认发布，消息保留 RivoMesh 事务事件和稳定事件 ID。消费端可以用 AMQP 消息 ID 或 `rivomesh_event_id` 属性去重。
+
+保留原 Broker 存储和从第一条事件开始的历史。原始记录缺失、同名流替换、历史到期或已确认内容变化时会停止投递，保留原日志回执。请为每个任务独立预建 Stream，不要让其他发布者写入同一个 Stream。 [RabbitMQ Streams](https://www.rabbitmq.com/docs/streams)
+
+MySQL 8.4.13 原生测试验证了跳过现有行、发布带事务事件的新增、更新和删除，以及原 Broker 与 Worker 重启后补发同步日志中的事务。[原生测试](../../tests/rabbit-stream-target-native.py)
+
+PostgreSQL 17 或 18 作为源时，创建任务前先配置发布。Worker 使用 pgoutput，重启时沿用原复制槽。使用预先准备的历史起点时，须同时提供复制槽、LSN、系统标识和时间线。事务写入同步日志后，PostgreSQL 源才确认 WAL。Stream 投递另有回执。原复制槽丢失时，任务停在已保存的源位点和目标回执。[PostgreSQL 源配置](postgresql-source.md) · [原生测试](../../tests/rabbit-stream-target-native.py)
+
+SQL Server 作为源时，为源库、业务表和采集边界表启用 CDC，并保持 SQL Server Agent 运行。从历史位置启动时，同时提供仍在保留窗口内的提交 LSN 和原数据库 GUID。CDC 保留窗口超过已保存的 LSN 后，采集停止，Broker 已确认的消息继续保存在 Stream 中。[SQL Server 源端配置](sqlserver.md) · [原生测试](../../tests/rabbit-stream-target-native.py)
+
+Oracle 作为源时，配置 CDB 根容器和 PDB 连接，并启用归档与所需的补充日志。Stream 事件保留 Oracle 提交 SCN 和 XID，并从任务的增量起点接收变更。同一任务的 SQL 目标可以选择全量加增量，Broker 离线时仍可消费同步日志中的变更。[Oracle 源端配置](oracle-source.md) · [原生测试](../../tests/oracle-source-probe.py)
+
+#### 使用 TLS 连接原生 Stream
+
+在「连接」选择 RabbitMQ 和原生 Stream，填写 `rabbitmq-stream+tls://broker.example:5551/%2F`。Broker 配置 TLS 监听器及公布的 TLS 地址。每个地址都必须与 Broker 证书中的 DNS 或 IP SAN 匹配。执行节点默认使用 JVM 信任库。使用私有 CA 时，在控制节点及可能执行任务的 Worker 或 Agent 挂载 CA PEM，并设置环境变量 `RIVOMESH_RABBIT_STREAM_CA_PEM` 指向各自可读的文件。直接使用源端 YAML 时，配置 `rabbitStream.tls: true` 和 TLS 端口。 [RabbitMQ Stream TLS 配置](https://www.rabbitmq.com/docs/stream#tls-support) · [源端夹具](../../tests/rabbit-stream-source-native.py) · [目标端夹具](../../tests/rabbit-stream-target-native.py)
+
+#### 原生 Stream 三 Broker 切换
+
+在三 Broker 集群预建含三个副本的专用 Stream。在「连接」填写各 Broker 公布的地址，用英文逗号分隔且不加空格。所有地址使用同一 vhost 和协议。直接使用源端 YAML 时，首个 Broker 写在 `rabbitStream.host` 和 `rabbitStream.port`，其余 URI 写入 `rabbitStream.additionalEndpoints`。目标端 YAML 的 `url` 填逗号分隔的地址。选主后 Worker 会核对原 Stream 的保留位点或发布回执，再继续推进。本机 Docker 验收让原主节点保持离线，并重启 Worker 验证续传。跨物理主机的独立存储故障需要按部署环境验收。 [RabbitMQ Stream 可用性](https://www.rabbitmq.com/docs/streams#availability) · [源端测试](../../tests/rabbit-stream-source-native.py) · [目标端测试](../../tests/rabbit-stream-target-native.py)
+
+#### 在 Docker 中模拟跨主机故障
+
+使用三台 RabbitMQ 4.3.8 容器，每台挂载独立命名卷，共用专用桥接网络。验收先断开原分区主节点的容器网卡，同时保留其进程和卷。其余两台 Broker 重新选主，源端核对落库行和分区位点，目标端核对增量事务和原发布回执。重新接入原主节点并确认三个分区都恢复副本后，突然停止当前主节点，再检验使用已恢复节点组成的多数派能否继续同步。
+
+在仓库根目录运行。源端测试需要 PostgreSQL 的 `initdb` 和 `pg_ctl`，`PG_BIN` 为对应的可执行文件目录。
+
+```bash
+JAR=runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+python3 tests/rabbit-stream-source-native.py --cluster --super-stream --simulate-hosts \
+  --artifact "$JAR" --pg-bin "$PG_BIN" --output /tmp/rivomesh-rabbit-source
+python3 tests/rabbit-stream-target-native.py --cluster --super-stream --simulate-hosts \
+  --artifact "$JAR"
+```
+
+测试容器统一使用 12 秒节点心跳窗口，以缩短故障注入的等待时间。该数值仅属于本机验收配置。
+
+本档案覆盖容器网卡隔离、单节点掉线、独立卷和顺序故障。物理主机、底层存储故障及持续生产负载按部署环境分别验收。
+
+#### 使用预建 Super Stream
+
+管理员先在对应 vhost 创建 Super Stream，例如运行 `rabbitmq-streams add_super_stream orders --partitions 3`。创建同步任务时，在 RabbitMQ 原生 Stream 源或目标填写逻辑名称 `orders` 和分区数 `3`。V1 YAML 的字段为源端 `source.rabbitStream.superStreamPartitions`、目标端 `messaging.superStreamPartitions`。支持 2 到 8 个固定分区。物理分区沿用 RabbitMQ 默认命名 `orders-0`、`orders-1` 等。
+
+- 作为源时，每个分区从最早保留的消息开始，重启后从各自的日志位点继续。PostgreSQL 的 `stream_name` 列保留物理分区名，同一 offset 在不同分区可以同时存在。
+- 作为目标时，使用专用的空 Super Stream。增量事务按事务 ID 计算分区，一个事务的 BEGIN、ROW 和 COMMIT 始终进入同一分区，字段结构事件会写到所有分区。分区内有序，跨分区没有全局顺序。下游可按稳定事件 ID 对故障重放去重。
+- 同步期间保持分区数、物理分区和目标历史。若报 `RABBIT_STREAM_SOURCE_SUPER_STREAM_PARTITIONS_CHANGED` 或 `RABBIT_STREAM_TARGET_SUPER_STREAM_PARTITIONS_CHANGED`，请 RabbitMQ 管理员核对 vhost、原 Super Stream 的分区绑定及副本，再恢复原拓扑和存储。需要改变分区布局时，使用新任务和独立资源做切换，保留旧任务位点直至校验完成。
+
+[官方 Super Stream 指南](https://www.rabbitmq.com/docs/streams#super-streams)
 
 #### RabbitMQ 回执流
 

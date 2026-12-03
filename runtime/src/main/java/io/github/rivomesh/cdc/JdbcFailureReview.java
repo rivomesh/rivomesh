@@ -112,7 +112,7 @@ final class JdbcFailureReview {
             // Read-only inspection of a pre-diagnostic journal does not run migration DDL.
             if(!"42S02".equals(missing.getSQLState())&&!"42P01".equals(missing.getSQLState())&&missing.getErrorCode()!=1146)throw missing;
             c.rollback(point);
-        }finally{c.releaseSavepoint(point);}
+        }finally{if(!journal.oracle())c.releaseSavepoint(point);}
     }
     private static void checkLength(long bytes,long limit){if(bytes<0)throw new IllegalStateException("FAILURE_PAYLOAD_SIZE_INVALID");if(bytes>limit)throw new IllegalStateException("FAILURE_REVIEW_TOO_LARGE");}
     private static String bounded(Reader reader,long maximumBytes)throws Exception{

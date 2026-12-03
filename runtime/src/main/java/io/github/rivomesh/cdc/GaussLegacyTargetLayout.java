@@ -64,7 +64,15 @@ final class GaussLegacyTargetLayout {
             if (hasDistributedCatalog(db)) throw failure(UNSUPPORTED);
             return Engine.POSTGRESQL;
         }
-        if (!version.startsWith("gaussdb (GaussDB Kernel 507.0.T1 build abb74b87)")) throw failure(UNSUPPORTED);
+        return developerEngine(db, version);
+    }
+
+    static boolean developerBuild(String version) {
+        return version.startsWith("gaussdb (GaussDB Kernel 507.0.T1 build abb74b87)");
+    }
+
+    static Engine developerEngine(Connection db, String version) throws SQLException {
+        if (!developerBuild(version)) throw failure(UNSUPPORTED);
         try (var statement = db.createStatement()) {
             statement.setQueryTimeout(5);
             try (var rows = statement.executeQuery("SELECT datcompatibility FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()")) {
@@ -84,7 +92,10 @@ final class GaussLegacyTargetLayout {
                     throw failure(TOPOLOGY);
             }
         } catch (SQLException unavailable) {
-            throw new IllegalStateException(TOPOLOGY, unavailable);
+            String state = unavailable.getSQLState();
+            if (state != null && (state.startsWith("42") || "0A000".equals(state)))
+                throw new IllegalStateException(TOPOLOGY, unavailable);
+            throw unavailable;
         }
         return Engine.HUAWEI_DEVELOPER_B;
     }
@@ -102,13 +113,15 @@ final class GaussLegacyTargetLayout {
     }
 
     static Selection select(Connection db, JdbcSink.Settings settings) throws SQLException {
-        Engine engine = engine(db);
+        Engine engine = settings.product == TargetProduct.GAUSSDB
+                ? developerEngine(db, GaussTargetProfile.serverVersion(db)) : engine(db);
         Set<String> destinations = Set.copyOf(settings.routing().namespaces());
         var relations = new LinkedHashMap<>(inventory(db, settings.metadataSchema, engine, false));
         for (String destination : destinations) relations.putAll(inventory(db, destination, engine, true));
         boolean legacy = relations.keySet().stream().anyMatch(relation -> layout(relation.name()) == Naming.LEGACY);
         if (legacy && relations.keySet().stream().anyMatch(relation -> layout(relation.name()) == Naming.CURRENT))
             throw failure(MIXED);
+        if (legacy && settings.product == TargetProduct.GAUSSDB) throw failure(INVALID);
         var naming = legacy ? Naming.LEGACY : Naming.CURRENT;
         var job = new Relation(settings.metadataSchema, naming.receipt("job"));
         var table = new Relation(settings.metadataSchema, naming.receipt("table"));

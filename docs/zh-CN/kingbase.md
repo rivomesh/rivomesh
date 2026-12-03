@@ -26,7 +26,11 @@ java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/kingbase-
 
 ## 数据、索引与恢复
 
-业务变更与目标断点在同一事务提交，管理行锁和递增 epoch 隔离旧 Worker；不确定提交后重读目标断点，重放不会仅凭采集位点猜测成功。不同目标独立确认，不提供全局原子提交。可选本地日志用于同机恢复，跨机 Worker 接管使用已支持的 PostgreSQL/openGauss/MySQL 外部日志。金仓日志后端尚未验收，配置会拒绝 `journal.product: KINGBASE`。
+业务变更与目标断点在同一事务提交，管理行锁和递增 epoch 隔离旧 Worker。不确定提交后重读目标断点。各目标独立确认。
+
+作为源端时，请从保存的金仓源端连接选择数据库和 Schema，将所有目标设为「仅全量」。YAML 对应 `source.type: KINGBASE`、`source.jdbc.url`、`source.database`、用于填写 Schema 列表的 `databases` 和 `targets[].syncMode: SNAPSHOT_ONLY`。原生 JDBC 按表读取一致性快照，源端原生增量采集待适配。
+
+在新任务的「目标与日志」中选择「外部数据库」和 KingbaseES，绑定已保存的目标角色连接，给日志使用独立 Schema。YAML 对应 `journal.mode: EXTERNAL`、`journal.product: KINGBASE` 和 `journal.namespace`。连接使用金仓 JDBC 驱动，账号需能读取数据库兼容模式和编码，并在日志 Schema 中创建和读写表。可由管理员预建 Schema 并将其授权给日志账号。Worker 核对 PG/UTF8 和可写状态，并启用同步提交。金仓 V009R001C001B0025 在 JDK 21 本机单实例验证了日志重复回放、原数据卷重启、消费位点和旧 Worker 写入拒绝。生产集群的切换、跨主机存储恢复和已有日志库迁移另行验收。 [实测脚本](../../tests/kingbase-external-jdbc-native.py)
 
 无主键表增加 `_rivomesh_row_id` 保存重复行重数；生成列支持范围沿用源适配器，写入普通目标列。UINT64→DECIMAL(20,0)，DECIMAL 保留声明精度，JSON→JSONB，二进制→BYTEA，微秒时间→TIMESTAMP(6)，MySQL 带符号/超24小时时长→INTERVAL。不能自动等同迁移过程、触发器、外键、分区布局和任意生成表达式。
 

@@ -101,6 +101,8 @@ The local harness tests cover input and session identity validation and scoped c
 
 ## Oracle pipeline
 
+For saved connections, use a service name to address a specific PDB. The CDB root also accepts a configured listener SID. TCP service URLs may contain an ordered host list, such as `jdbc:oracle:thin:@//db1:1521,db2:1522/FREEPDB1`. Each endpoint must lead to the expected database and container. Use the root and PDB as separate saved source connections. Verify the deployment trust configuration before using single-DNS-host TCPS.
+
 Use [the V1 example](../../config/oracle-source-v1.yml) with `source.type: ORACLE`. The first experimental profile uses Oracle 26ai Free 23.26.4.0.0 on ARM64 and PostgreSQL 17.12. Declare uppercase source owners and tables, owner-to-destination schemas and one writable PDB. The root account additionally needs read access to `V_$TRANSACTION` and `V_$PDB_INCARNATION`, plus the archive and LogMiner permissions above. Use all-column supplemental logging for each selected table. The PDB account reads the selected tables, their metadata and the common Flashback SCN.
 
 ```sh

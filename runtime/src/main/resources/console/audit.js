@@ -9,11 +9,12 @@ function node(tag,value){const element=document.createElement(tag);element.textC
 function current(ticket){return state&&state.generation===ticket&&bridge.can('AUDIT_READ');}
 function auditPath(){return state.scope==='cluster'?'/cluster/audit':'/audit';}
 function render(){
- $('audit-nav').disabled=!bridge.can('AUDIT_READ');if(!bridge.can('AUDIT_READ')&&state){close();return;}
+ $('audit-nav').disabled=!bridge.can('AUDIT_READ');if(!bridge.can('AUDIT_READ')&&state){bridge.openPage('tasks');return;}
  document.querySelectorAll('[data-audit-i18n]').forEach(element=>element.textContent=t(element.dataset.auditI18n));
  const page=state?.page,busy=Boolean(state?.busy);$('audit-reload').disabled=busy||!state;$('audit-export').disabled=busy||!page;$('audit-next').disabled=busy||page?.next==null;
  $('audit-scope-row').classList.toggle('hidden',!bridge.session()?.ratisTaskCommands);$('audit-scope').disabled=busy||!state;
  if(state)$('audit-scope').value=state.scope;
+ $('audit-proof-panel').hidden=!page;
  $('audit-window').textContent=page?t('auditWindow')+': '+page.after+' → '+page.through+(page.retentionEvents==null?'':' · '+t('auditRetained')+': '+page.retentionEvents):'';
  $('audit-proof').textContent=page?JSON.stringify({storeId:page.storeId,anchorSequence:page.anchorSequence,anchorHash:page.anchorHash,after:page.after,previousHash:page.previousHash,through:page.through,throughHash:page.throughHash,lastSequence:page.lastSequence,lastHash:page.lastHash,next:page.next},null,2):'';
  const root=$('audit-events');root.replaceChildren();if(!page)return;
@@ -27,8 +28,14 @@ async function load(next=false){
  catch(error){if(current(ticket))$('audit-error').textContent=error.message;}
  finally{if(current(ticket)){state.busy=false;render();}}
 }
-function close(){generation++;state=null;$('audit-events').replaceChildren();$('audit-proof').textContent='';$('audit-window').textContent='';$('audit-error').textContent='';$('audit-dialog').close();}
-async function open(){if(!bridge.can('AUDIT_READ'))return;state={generation:++generation,page:null,busy:false,scope:bridge.session()?.ratisTaskCommands?'cluster':'local'};bridge.showManagedDialog($('audit-dialog'));await load();}
+function close(){generation++;state=null;$('audit-events').replaceChildren();$('audit-proof').textContent='';$('audit-window').textContent='';$('audit-error').textContent='';$('audit-proof-panel').open=false;$('audit-proof-panel').hidden=true;}
+async function open(){
+ if(!bridge.can('AUDIT_READ'))return;
+ bridge.openPage('audit');
+ if(state)return;
+ state={generation:++generation,page:null,busy:false,scope:bridge.session()?.ratisTaskCommands?'cluster':'local'};
+ await load();
+}
 async function exportPage(){
  if(!state||state.busy||!state.page||!bridge.can('AUDIT_READ'))return;const ticket=state.generation,page=state.page;state.busy=true;render();$('audit-error').textContent='';
  try{const exported=await bridge.api(auditPath()+'/export?after='+page.after+'&through='+page.through+'&limit=100');if(!current(ticket))return;
@@ -37,7 +44,7 @@ async function exportPage(){
  }catch(error){if(current(ticket))$('audit-error').textContent=error.message;}
  finally{if(current(ticket)){state.busy=false;render();}}
 }
-$('audit-nav').onclick=open;$('audit-close').onclick=close;$('audit-dialog').addEventListener('cancel',event=>{event.preventDefault();close();});$('audit-reload').onclick=()=>load();$('audit-next').onclick=()=>load(true);$('audit-export').onclick=exportPage;
+$('audit-nav').onclick=open;$('audit-reload').onclick=()=>load();$('audit-next').onclick=()=>load(true);$('audit-export').onclick=exportPage;
 $('audit-scope').onchange=()=>{if(!state||state.busy)return;state={generation:++generation,page:null,busy:false,scope:$('audit-scope').value};load();};
 window.RivomeshAudit={close,render,translate:render};render();
 })();

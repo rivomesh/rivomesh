@@ -2,8 +2,8 @@
 'use strict';
 const bridge=window.RivomeshConfiguration;if(!bridge)return;
 const {api,can,t,explain,notify,refresh,requestId}=bridge,$=id=>document.getElementById(id),dialog=$('configuration-dialog');
-bridge.register({configuration:'配置和历史',configurationHelp:'已保存的凭据不会显示。先停止任务，预览变化后保存，再检查连接并显式启动或恢复。',configurationHistory:'已提交版本',previewConfiguration:'预览变化',saveConfiguration:'保存新版本',restoreConfiguration:'恢复为此版本',previewRestore:'查看恢复差异',moreVersions:'更多版本',reloadConfiguration:'放弃修改并重读',advancedConfiguration:'高级 JSON 配置',advancedConfigurationHelp:'保留凭据引用即可沿用原值。映射和日志位置等语义变化需要迁移；你本次输入的新凭据在高级配置中可见。',configurationSource:'源连接',configurationTarget:'目标连接',configurationUsername:'用户名',configurationPassword:'密码',configurationToken:'访问令牌',keepCredential:'保留当前值',replaceCredential:'替换',clearCredential:'清空',configurationChunk:'全量分块行数',configurationPoll:'增量轮询间隔（毫秒）',configurationRetry:'重试间隔（毫秒）',configurationReady:'此任务已停止或暂停，可保存配置；原同步断点保留。',configurationRunning:'可以查看和准备修改；保存前请先停止本地任务或完成暂停。',configurationSaved:'配置已提交。检查连接后再显式启动或恢复。',configurationRatisQueued:'配置变更正在等待所属节点应用。可在节点目录查询命令回执。',configurationRestoreSelected:'将恢复版本：',configurationNoChanges:'配置内容没有变化。',configurationNoHistory:'此任务尚无托管版本；首次保存会保留当前配置作为基线。',configurationChanges:'变化路径：',configurationCanApply:'可保留当前断点应用。',configurationMigration:'这些变化需要迁移计划，不能直接覆盖当前任务。',configurationJsonInvalid:'高级配置必须是合法的 JSON 对象。',configurationHistoryFailed:'版本历史暂不可读，可重读后重试。',CREATE:'创建',EDIT_CONFIG:'修改配置',RESTORE_CONFIG:'恢复配置',IMPORT_BASELINE:'导入原配置基线',CONFIG_UPDATED:'配置已更新',CONFIG_STOP_REQUIRED:'本地 Worker 仍在运行，请先停止或完成暂停。',TASK_BUSY:'控制器正在处理该任务，请稍后重试。',CONFIG_MIGRATION_REQUIRED:'同步身份或日志位置改变，需要迁移计划，原断点未重置。',CONFIG_TASK_ID_CHANGED:'当前任务ID不能直接更改，请建立独立迁移任务。',CONFIG_SECRET_REFERENCE_CHANGED:'凭据引用已失效或移位，请重新读取配置。',CONFIG_HISTORY_CHANGED:'版本历史或控制器会话已改变，请重新读取历史。',CONFIG_VERSION_CORRUPT:'已提交的配置版本损坏，请恢复正确的版本备份；任务不会回退到旧文件。',CONFIG_PROJECTION_PENDING:'配置已提交，任务文件投影等待修复；请检查持久目录空间与权限。',WORKER_STOP_UNCONFIRMED:'旧 Worker 尚未确认停止，配置更新和接管仍被阻止。'},
-{configuration:'Configuration & history',configurationHelp:'Saved credentials remain hidden. Stop the task, preview changes, save, then check connections and explicitly start or resume.',configurationHistory:'Committed revisions',previewConfiguration:'Preview changes',saveConfiguration:'Save new revision',restoreConfiguration:'Restore this revision',previewRestore:'Review restore changes',moreVersions:'More revisions',reloadConfiguration:'Discard changes and reload',advancedConfiguration:'Advanced JSON configuration',advancedConfigurationHelp:'Keep credential references to retain current values. Mapping/journal identity changes require migration. Newly entered credentials are visible in advanced configuration.',configurationSource:'Source connection',configurationTarget:'Target connection',configurationUsername:'Username',configurationPassword:'Password',configurationToken:'Access token',keepCredential:'Keep current value',replaceCredential:'Replace',clearCredential:'Clear',configurationChunk:'Snapshot chunk rows',configurationPoll:'CDC poll interval (ms)',configurationRetry:'Retry delay (ms)',configurationReady:'Task stopped/paused. Changes can retain the current checkpoints.',configurationRunning:'You may inspect and prepare changes. Stop the local worker or complete pause before saving.',configurationSaved:'Configuration committed. Check connections, then explicitly start or resume.',configurationRatisQueued:'Configuration change is waiting for the owner. Check the command receipt in the node registry.',configurationRestoreSelected:'Restore revision: ',configurationNoChanges:'No configuration changes.',configurationNoHistory:'No managed revisions yet. The first save preserves the loaded configuration as a baseline.',configurationChanges:'Changed paths: ',configurationCanApply:'Can apply while retaining checkpoints.',configurationMigration:'These changes need a migration plan; the current task cannot be overwritten.',configurationJsonInvalid:'Advanced configuration must be a valid JSON object.',configurationHistoryFailed:'History is temporarily unavailable. Reload to retry.',CREATE:'Created',EDIT_CONFIG:'Edited configuration',RESTORE_CONFIG:'Restored configuration',IMPORT_BASELINE:'Imported baseline',CONFIG_UPDATED:'Configuration updated',CONFIG_STOP_REQUIRED:'The local worker is still running. Stop it or complete pause first.',TASK_BUSY:'The controller is processing this task. Retry shortly.',CONFIG_MIGRATION_REQUIRED:'Synchronization identity or journal location changed. A migration plan is required; checkpoints were not reset.',CONFIG_TASK_ID_CHANGED:'Task IDs cannot be changed in place. Create a separate migration task.',CONFIG_SECRET_REFERENCE_CHANGED:'Credential references expired or moved. Reload the configuration.',CONFIG_HISTORY_CHANGED:'History or the controller session changed. Reload history.',CONFIG_VERSION_CORRUPT:'The committed revision is damaged. Restore the correct backup; the task will not fall back to an older file.',CONFIG_PROJECTION_PENDING:'Configuration committed; file projections need repair. Check persistent storage space and permissions.',WORKER_STOP_UNCONFIRMED:'The previous worker has not confirmed stopping. Configuration updates/takeover remain blocked.'});
+bridge.register({configuration:'配置和历史',configurationHistory:'已提交版本',previewConfiguration:'预览变化',saveConfiguration:'保存新版本',restoreConfiguration:'恢复为此版本',previewRestore:'查看恢复差异',moreVersions:'更多版本',reloadConfiguration:'放弃修改并重读',advancedConfiguration:'高级 JSON 配置',advancedConfigurationHelp:'保留凭据引用即可沿用原值。映射和日志位置等语义变化需要迁移；你本次输入的新凭据在高级配置中可见。',configurationSource:'源连接',configurationTarget:'目标连接',configurationUsername:'用户名',configurationPassword:'密码',configurationToken:'访问令牌',keepCredential:'保留当前值',replaceCredential:'替换',clearCredential:'清空',configurationChunk:'全量分块行数',configurationPoll:'增量轮询间隔（毫秒）',configurationRetry:'重试间隔（毫秒）',configurationReady:'此任务已停止或暂停，可保存配置；原同步断点保留。',configurationRunning:'可以查看和准备修改；保存前请先停止本地任务或完成暂停。',configurationSaved:'配置已提交。检查连接后再显式启动或恢复。',configurationRatisQueued:'配置变更正在等待所属节点应用。可在节点目录查询命令回执。',configurationRestoreSelected:'将恢复版本：',configurationNoChanges:'配置内容没有变化。',configurationNoHistory:'此任务尚无托管版本；首次保存会保留当前配置作为基线。',configurationChanges:'变化路径：',configurationCanApply:'可保留当前断点应用。',configurationMigration:'这些变化需要迁移计划，不能直接覆盖当前任务。',configurationJsonInvalid:'高级配置必须是合法的 JSON 对象。',configurationHistoryFailed:'版本历史暂不可读，可重读后重试。',CREATE:'创建',EDIT_CONFIG:'修改配置',RESTORE_CONFIG:'恢复配置',IMPORT_BASELINE:'导入原配置基线',CONFIG_UPDATED:'配置已更新',CONFIG_STOP_REQUIRED:'本地 Worker 仍在运行，请先停止或完成暂停。',TASK_BUSY:'控制器正在处理该任务，请稍后重试。',CONFIG_MIGRATION_REQUIRED:'同步身份或日志位置改变，需要迁移计划，原断点未重置。',CONFIG_TASK_ID_CHANGED:'当前任务ID不能直接更改，请建立独立迁移任务。',CONFIG_SECRET_REFERENCE_CHANGED:'凭据引用已失效或移位，请重新读取配置。',CONFIG_HISTORY_CHANGED:'版本历史或控制器会话已改变，请重新读取历史。',CONFIG_VERSION_CORRUPT:'已提交的配置版本损坏，请恢复正确的版本备份；任务不会回退到旧文件。',CONFIG_PROJECTION_PENDING:'配置已提交，任务文件投影等待修复；请检查持久目录空间与权限。',WORKER_STOP_UNCONFIRMED:'旧 Worker 尚未确认停止，配置更新和接管仍被阻止。'},
+{configuration:'Configuration & history',configurationHistory:'Committed revisions',previewConfiguration:'Preview changes',saveConfiguration:'Save new revision',restoreConfiguration:'Restore this revision',previewRestore:'Review restore changes',moreVersions:'More revisions',reloadConfiguration:'Discard changes and reload',advancedConfiguration:'Advanced JSON configuration',advancedConfigurationHelp:'Keep credential references to retain current values. Mapping/journal identity changes require migration. Newly entered credentials are visible in advanced configuration.',configurationSource:'Source connection',configurationTarget:'Target connection',configurationUsername:'Username',configurationPassword:'Password',configurationToken:'Access token',keepCredential:'Keep current value',replaceCredential:'Replace',clearCredential:'Clear',configurationChunk:'Snapshot chunk rows',configurationPoll:'CDC poll interval (ms)',configurationRetry:'Retry delay (ms)',configurationReady:'Task stopped/paused. Changes can retain the current checkpoints.',configurationRunning:'You may inspect and prepare changes. Stop the local worker or complete pause before saving.',configurationSaved:'Configuration committed. Check connections, then explicitly start or resume.',configurationRatisQueued:'Configuration change is waiting for the owner. Check the command receipt in the node registry.',configurationRestoreSelected:'Restore revision: ',configurationNoChanges:'No configuration changes.',configurationNoHistory:'No managed revisions yet. The first save preserves the loaded configuration as a baseline.',configurationChanges:'Changed paths: ',configurationCanApply:'Can apply while retaining checkpoints.',configurationMigration:'These changes need a migration plan; the current task cannot be overwritten.',configurationJsonInvalid:'Advanced configuration must be a valid JSON object.',configurationHistoryFailed:'History is temporarily unavailable. Reload to retry.',CREATE:'Created',EDIT_CONFIG:'Edited configuration',RESTORE_CONFIG:'Restored configuration',IMPORT_BASELINE:'Imported baseline',CONFIG_UPDATED:'Configuration updated',CONFIG_STOP_REQUIRED:'The local worker is still running. Stop it or complete pause first.',TASK_BUSY:'The controller is processing this task. Retry shortly.',CONFIG_MIGRATION_REQUIRED:'Synchronization identity or journal location changed. A migration plan is required; checkpoints were not reset.',CONFIG_TASK_ID_CHANGED:'Task IDs cannot be changed in place. Create a separate migration task.',CONFIG_SECRET_REFERENCE_CHANGED:'Credential references expired or moved. Reload the configuration.',CONFIG_HISTORY_CHANGED:'History or the controller session changed. Reload history.',CONFIG_VERSION_CORRUPT:'The committed revision is damaged. Restore the correct backup; the task will not fall back to an older file.',CONFIG_PROJECTION_PENDING:'Configuration committed; file projections need repair. Check persistent storage space and permissions.',WORKER_STOP_UNCONFIRMED:'The previous worker has not confirmed stopping. Configuration updates/takeover remain blocked.'});
 bridge.register({applyRouteCutover:'切换目标表路由',configurationRouteQueued:'路由切换已受理。请在任务详情核对结果。',
  configurationRouteHelp:'此操作会移动已有目标表并保留同步位点。切换后任务保持停止。',
  configurationHashReshapeDrain:'调整分区前请结束业务事务，暂停目标库的业务读写和结构变更，直到切换完成。',
@@ -353,9 +353,11 @@ const additionReasonGroups={
 };
 bridge.register({
  configurationBoundAccount:'在连接页面维护账号和凭证',
- configurationPlanHeading:'当前配置',configurationScopeMigration:'更改已运行任务的范围、映射或起点前，请先预览变化并按迁移流程验证已有位点。',
+ configurationPlanHeading:'当前配置',configurationShowHistory:'查看版本历史',configurationScopeMigration:'更改已运行任务的范围、映射或起点前，请先预览变化并按迁移流程验证已有位点。',
  configurationRevisionReview:'连接修订',configurationRevisions:'任务使用的连接修订',
  configurationRevisionCurrent:'任务使用',configurationRevisionLatest:'连接当前修订',
+ configurationRevisionIds:'修订标识',configurationRevisionMatches:'已使用当前修订',
+ configurationRevisionChanged:'有新修订',
  configurationRevisionUnavailable:'无法核查最新修订',configurationRevisionIncompatible:'当前连接修订的产品或角色不符',
  configurationRevisionMissing:'当前连接已不可用',configurationRevisionReviewLatest:'预览改绑到新修订',
  configurationRevisionStopFirst:'请先停止或暂停任务，再预览改绑。',
@@ -367,6 +369,10 @@ bridge.register({
  configurationBindingNoMatch:'当前没有适用于此角色和产品的已保存连接。',
  configurationBindingReview:'预览连接变更',configurationBindingSave:'保存连接绑定',
  configurationBindingReset:'清除待更换的选择',configurationBindingManualPending:'请先保存或放弃当前任务配置的修改，再更换已保存的连接。',
+ configurationGaussRepairHelp:'选择 JDBC 地址与当前连接相同的 GaussDB 源连接，或手动填写 DBA 提供的采集账号和密码。保存连接绑定后，先检查连接与对象，再恢复任务。',
+ configurationGaussRepairCreate:'手动填写新采集账号',
+ configurationGaussRepairSelected:'新连接已保存并选中。请预览连接变更，再保存到任务。',
+ configurationGaussRepairArchived:'任务已归档。请先恢复为停止状态，再配置源端连接。',
  configurationBindingOraclePair:'请选择两个不同的 Oracle 源连接，分别用于根库和 PDB。',
  configurationOpenGaussBinding:'改用 openGauss 档案',
  configurationOpenGaussHelp:'可选择与现有目标 JDBC 地址完全相同的 openGauss 目标连接。预览和保存都会核对数据库引擎。',
@@ -375,9 +381,11 @@ bridge.register({
  CONNECTION_GAUSS_DATABASE_REQUIRED:'现有目标的 JDBC 地址需要明确指定数据库，才能改用 openGauss 档案。'
 },{
  configurationBoundAccount:'Manage the account and credentials on the Connections page',
- configurationPlanHeading:'Current configuration',configurationScopeMigration:'Before changing scope, mappings or start positions on an existing task, preview the change and validate its checkpoints through the migration workflow.',
+ configurationPlanHeading:'Current configuration',configurationShowHistory:'View revision history',configurationScopeMigration:'Before changing scope, mappings or start positions on an existing task, preview the change and validate its checkpoints through the migration workflow.',
  configurationRevisionReview:'Connection revisions',configurationRevisions:'Pinned connection revisions',
  configurationRevisionCurrent:'Task uses',configurationRevisionLatest:'Current saved revision',
+ configurationRevisionIds:'Revision IDs',configurationRevisionMatches:'Using current revision',
+ configurationRevisionChanged:'New revision available',
  configurationRevisionUnavailable:'Latest revision could not be checked',configurationRevisionIncompatible:'The saved revision has an incompatible product or role',
  configurationRevisionMissing:'The saved connection is unavailable',configurationRevisionReviewLatest:'Review binding to the newer revision',
  configurationRevisionStopFirst:'Stop or pause the task before reviewing the binding change.',
@@ -389,6 +397,10 @@ bridge.register({
  configurationBindingNoMatch:'No saved connections match this product and role.',
  configurationBindingReview:'Preview connection changes',configurationBindingSave:'Save connection bindings',
  configurationBindingReset:'Clear pending selections',configurationBindingManualPending:'Save or discard the current task configuration edits before changing saved connections.',
+ configurationGaussRepairHelp:'Choose a GaussDB source connection with the current JDBC address, or enter the capture account and password from your DBA. After saving the binding, check connections and objects before resuming.',
+ configurationGaussRepairCreate:'Enter new capture credentials',
+ configurationGaussRepairSelected:'The new connection is saved and selected. Preview the binding change and save it to the pipeline.',
+ configurationGaussRepairArchived:'The pipeline is archived. Restore it to the stopped state before configuring its source connection.',
  configurationBindingOraclePair:'Choose two distinct Oracle source connections for the root and the PDB.',
  configurationOpenGaussBinding:'Switch to the openGauss profile',
  configurationOpenGaussHelp:'Choose an openGauss destination connection with the same JDBC URL. Preview and save both verify the database engine.',
@@ -412,6 +424,7 @@ bridge.register({
   configurationAdditionProfiles:'支持外部 PostgreSQL 日志与原 PostgreSQL 目标共用数据库和账号的 MySQL 任务。单机本地日志另支持独立 Redis Streams 档案。集群应用还取决于任务所属节点和消息产品档案，以预检结果为准。',
   configurationAdditionStopFirst:'当前任务尚未停止。请先停止，等待 Worker 退出，然后重新预检。',
   configurationReviewRoutes:'调整表路由',
+  configurationRouteGuide:'表路由迁移指引',
   configurationRouteInstructions:'先处理积压、失败事务和待核对的跳过记录，再停止任务。在目标的表路由中填写新位置，预检数据和位点。确认后从操作历史核对提交结果。',
   configurationRouteProfiles:'跨库预检适用于原日志和目标同库的 MySQL → PostgreSQL 单表路由。集群支持的分桶扩容另有预检。其他路由组织方式请查看手册，选择与当前日志和目标匹配的迁移流程。',
   configurationRouteManual:'查看表路由和迁移档案',
@@ -425,6 +438,7 @@ bridge.register({
   configurationAdditionProfiles:'Supported MySQL tasks use an external PostgreSQL journal that shares the database and account with the original PostgreSQL destinations. Standalone local journals also support a dedicated Redis Streams profile. Cluster apply depends on the task owner and broker profile. Check the preview for the result.',
   configurationAdditionStopFirst:'The task is not fully stopped. Stop it, wait for the Worker to exit, then run the preview again.',
   configurationReviewRoutes:'Change table routing',
+  configurationRouteGuide:'Table route migration guide',
   configurationRouteInstructions:'Resolve pending delivery, failed transactions and gaps awaiting verification before stopping the task. Set the new location in the destination table route. Review the data and its checkpoint, then use operation history to verify the result after applying.',
   configurationRouteProfiles:'Cross-database review covers a single MySQL to PostgreSQL table route with the original journal and destination in the same database. Cluster bucket expansion has its own review. See the manual for the procedure that matches your journal and destination.',
   configurationRouteManual:'Read the table routing and migration profiles',
@@ -500,6 +514,17 @@ function mayApplyAddition(){const task=currentTask();return Boolean(state?.addit
 function refreshState(){if(!state)return;$('configuration-controls').disabled=state.saving||!state.document;$('configuration-state').textContent=t(stopped()?'configurationReady':'configurationRunning');$('configuration-save').disabled=!can('TASK_CONFIG')||!stopped()||!state.validated||state.migration&&!state.routeCutover&&!mayApplyAddition()||state.saving||Boolean(state.bindingChange)&&!mayEditBindings();$('configuration-check').disabled=state.saving||!state.document;$('configuration-reload').disabled=state.saving;refreshBindingState();
  $('configuration-export-references').classList.toggle('hidden',!referenceExportAvailable());
  const task=currentTask();
+ if(state.section==='source-repair'){
+  const archived=task.desired==='ARCHIVED';
+  if(archived)$('configuration-state').textContent=t('configurationGaussRepairArchived');
+  sourceRepairStop.dataset.configI18n=archived?'restore_archived_task':'taskStopIntent';
+  sourceRepairStop.textContent=t(sourceRepairStop.dataset.configI18n);
+  sourceRepairStop.hidden=stopped()||!can('TASK_CONTROL')||(archived&&!bridge.canRestoreArchivedTask?.());
+  sourceRepairStop.disabled=state.saving||state.stopping||Boolean(task.operations?.some(op=>op.status==='PENDING'))
+   ||archived&&task.workerState!=='STOPPED';
+  const editor=state.bindingEditor;
+  if(editor&&!state.stopping&&stopped()&&!editor.loaded&&!editor.loading&&!editor.error)void loadBindingCatalog();
+ }
  $('configuration-addition-stop').hidden=state.section!=='addition'||task.desired==='STOPPED'&&task.workerState==='STOPPED';
  const readPending=state.saving||state.mappingPending||!state.revision;
  $('configuration-mapping-check').disabled=readPending;
@@ -610,8 +635,47 @@ const bindingReset=bindingButton('configurationBindingReset');
 bindingActions.append(bindingLoad,bindingReview,bindingReset);
 bindingSection.append(bindingHeading,bindingHelp,bindingFields,bindingNote,bindingActions,bindingError);
 revisionPanel.after(bindingSection);
+const sourceRepairStop=bindingButton('taskStopIntent');
+sourceRepairStop.id='configuration-repair-stop';
+sourceRepairStop.hidden=true;
+$('configuration-state').after(sourceRepairStop);
+const sourceRepairCreate=bindingButton('configurationGaussRepairCreate');
+sourceRepairCreate.hidden=true;
+bindingActions.prepend(sourceRepairCreate);
+sourceRepairStop.onclick=async()=>{
+ if(state?.section!=='source-repair'||sourceRepairStop.hidden||sourceRepairStop.disabled)return;
+ const model=state,task=currentTask();
+ model.stopping=true;refreshState();
+ try{
+  const result=await bridge.command(task,task.desired==='ARCHIVED'?'RESTORE_ARCHIVED_TASK':'STOP');
+  if(result&&state===model)await open(result.id===task.id&&result.revision?result:currentTask(),model.section);
+ }finally{
+  if(state===model){model.stopping=false;refreshState();}
+ }
+};
+sourceRepairCreate.onclick=async()=>{
+ if(state?.section!=='source-repair'||sourceRepairCreate.disabled)return;
+ const model=state,editor=model.bindingEditor,slot=editor.slots[0];
+ editor.error='';editor.openingSource=true;refreshBindingState();
+ try{
+  await window.RivomeshConnections.openSourceRepair(slot.endpoint,model.document.source.database,
+   ()=>state===model, saved=>{
+    if(state!==model)return;
+    const entry=connectionEntry(saved);
+    if(!matchesBinding(slot,entry))return;
+    editor.catalog.set(entry.id,entry);editor.loaded=true;
+    slot.selection=bindingReference(entry,slot.role);
+    editor.sourceCreated=true;
+    dirty();renderBindingOptions();slot.select.focus();
+   });
+ }catch(error){
+  if(state===model)editor.error=error.message;
+ }finally{
+  if(state===model){editor.openingSource=false;refreshBindingState();}
+ }
+};
 
-function mayEditBindings(){return Boolean(state?.bindingEditor)&&can('TASK_CONFIG')&&can('ACCOUNT_ADMIN')&&stopped();}
+function mayEditBindings(){return Boolean(state?.bindingEditor)&&!state.stopping&&can('TASK_CONFIG')&&can('ACCOUNT_ADMIN')&&stopped();}
 function hasManualDraft(){return $('configuration-document').value!==state.initialDocument||state.restore||state.backup||state.imported;}
 function bindingReference(value,role){
  if(!value||typeof value.id!=='string'||!value.id||typeof value.revision!=='string'||!value.revision
@@ -619,11 +683,13 @@ function bindingReference(value,role){
  return {id:value.id,revision:value.revision,role};
 }
 function openGaussUpgrade(slot,entry){
- return slot.product==='GAUSS'&&entry?.product==='OPENGAUSS'
+ return slot.product==='GAUSSDB_DEVELOPER'&&entry?.product==='GAUSSDB'
+  ||slot.product==='GAUSS'&&entry?.product==='OPENGAUSS'
   &&Boolean(slot.endpoint)&&entry.endpoint===slot.endpoint;
 }
 function matchesBinding(slot,entry){
- return entry?.roles.includes(slot.role)&&(entry.product===slot.product||openGaussUpgrade(slot,entry));
+ return entry?.roles.includes(slot.role)&&(entry.product===slot.product||openGaussUpgrade(slot,entry))
+  &&(!slot.sourceRepair||!slot.endpoint||slot.endpoint===entry.endpoint);
 }
 function newBindingSlot(editor,key,label,product,role,prior,subscription=null,endpoint=null){
  const group=element('div'),field=element('label'),title=element('span'),select=element('select');
@@ -636,6 +702,7 @@ function newBindingSlot(editor,key,label,product,role,prior,subscription=null,en
   if(state?.bindingEditor!==editor||!mayEditBindings()||state.saving||hasManualDraft())return;
   const selected=editor.catalog.get(select.value);
   slot.selection=matchesBinding(slot,selected)?bindingReference(selected,role):null;
+  editor.sourceCreated=false;
   dirty();renderBindingOptions();
  };
  field.append(title,select);group.append(field,details);
@@ -650,24 +717,35 @@ function initializeBindings(data){
  const prior=config.connectionBindings??data.connectionBindings??{};
  const editor={slots:[],catalog:new Map(),pinned:new Map(),loaded:false,loading:false,next:null,error:''};
  const source=String(config.source.type??'MYSQL').toUpperCase();
- if(['MYSQL','POSTGRESQL','SQLSERVER','ORACLE','KAFKA','REDIS_STREAMS','PULSAR','NATS_JETSTREAM','RABBITMQ_QUEUE','RABBITMQ_STREAM','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(source)){
-  newBindingSlot(editor,'source',source==='ORACLE'?'configurationOraclePdb':'configurationSource',source,'SOURCE',prior.source);
+ const sourceRepair=state.section==='source-repair';
+ if(sourceRepair&&source!=='GAUSSDB')return;
+ if(['MYSQL','POSTGRESQL','GAUSSDB','SQLSERVER','ORACLE','POLARDB','MARIADB','PERCONA_SERVER','TIDB','DORIS','CLICKHOUSE','KAFKA','REDIS_STREAMS','PULSAR','NATS_JETSTREAM','RABBITMQ_QUEUE','RABBITMQ_STREAM','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(source)){
+  const url=config.source.postgresql?.url;
+  const endpoint=source==='GAUSSDB'&&typeof url==='string'&&url.startsWith('jdbc:')?url:null;
+  newBindingSlot(editor,'source',source==='ORACLE'?'configurationOraclePdb':'configurationSource',source,'SOURCE',prior.source,null,endpoint);
+  editor.slots.at(-1).sourceRepair=sourceRepair;
   if(source==='ORACLE')newBindingSlot(editor,'oracleRoot','configurationOracleRoot',source,'SOURCE',prior.oracleRoot);
  }
- for(const target of config.targets){
+ for(const target of sourceRepair?[]:config.targets){
   if(typeof target?.id!=='string'||typeof target.product!=='string')continue;
   newBindingSlot(editor,'target','configurationTarget',target.product,'SINK',prior.targets?.[target.id],target.id,
    typeof target.url==='string'?target.url:null);
  }
- if(config.journal?.mode==='EXTERNAL'&&['POSTGRESQL','MYSQL'].includes(config.journal.product)){
+ if(!sourceRepair&&config.journal?.mode==='EXTERNAL'&&['POSTGRESQL','MYSQL','POLARDB','MARIADB','PERCONA_SERVER','TIDB'].includes(config.journal.product)){
   newBindingSlot(editor,'journal','connectionJournalChoice',config.journal.product,'SINK',prior.journal);
  }
  if(!editor.slots.length)return;
  state.bindingEditor=editor;
  bindingSection.classList.remove('hidden');
- if(state.section==='bindings')bindingSection.open=true;
+ if(sourceRepair){
+  $('configuration-plan').before(bindingSection);
+  bindingHeading.firstElementChild.dataset.configI18n='configurationSource';
+  bindingHelp.firstElementChild.dataset.configI18n='configurationGaussRepairHelp';
+  translate();
+ }
+ if(sourceRepair||state.section==='bindings')bindingSection.open=true;
  renderBindingOptions();
- void loadPinnedRevisions(editor);
+ if(!sourceRepair)void loadPinnedRevisions(editor);
 }
 function connectionEntry(row){
  if(typeof row?.id!=='string'||typeof row.revision!=='string'||typeof row.product!=='string')return null;
@@ -700,18 +778,29 @@ function renderConnectionRevisions(){
  if(!slots.length){revisionPanel.replaceChildren();return;}
  const title=element('h3');title.append(caption('configurationRevisions'));
  const list=element('ul');
+ const expanded=new Set([...revisionPanel.querySelectorAll('details[open]')].map(row=>row.dataset.revisionSlot));
  for(const slot of slots){
   const result=editor.pinned.get(slot.prior.id),entry=result?.entry;
   const usable=matchesBinding(slot,entry),changed=usable&&entry.revision!==slot.prior.revision;
   const item=element('li'),key=element('strong',t(slot.label)+(slot.subscription===null?'':' · '+slot.subscription));
+  const head=element('div',null,'configuration-revision-heading');
+  const status=!entry?result?.error||'pending':!usable?'configurationRevisionIncompatible'
+   :changed?'configurationRevisionChanged':'configurationRevisionMatches';
+  head.append(key,element('span',t(status),usable&&!changed?'badge good':'badge'));
+  item.append(head,element('p',entry?.name||slot.prior.id,'subtle'));
+
+  const details=element('details',null,'configuration-revision-ids');
+  details.dataset.revisionSlot=slot.subscription===null?slot.key:slot.key+':'+slot.subscription;
+  details.open=expanded.has(details.dataset.revisionSlot);
   const current=element('p',t('configurationRevisionCurrent')+' · ','subtle');
   current.append(element('code',slot.prior.id+' · '+slot.prior.revision));
-  const latest=element('p',entry?t('configurationRevisionLatest')+' · ':t(result?.error||'pending'),'subtle');
-  if(entry){
+  details.append(element('summary',t('configurationRevisionIds')),current);
+  if(entry&&entry.revision!==slot.prior.revision){
+   const latest=element('p',t('configurationRevisionLatest')+' · ','subtle');
    latest.append(element('code',entry.revision));
-   if(!usable)latest.append(' · '+t('configurationRevisionIncompatible'));
+   details.append(latest);
   }
-  item.append(key,current,latest);
+  item.append(details);
   if(changed){
    const action=bindingButton('configurationRevisionReviewLatest');
    action.dataset.previewConnectionRevision=slot.subscription||slot.key;
@@ -738,7 +827,8 @@ function renderBindingOptions(){
  for(const slot of editor.slots){
   const role=t(slot.role==='SOURCE'?'configurationBindingSourceRole':'configurationBindingSinkRole');
   slot.title.textContent=t(slot.label)+(slot.subscription===null?'':' · '+slot.subscription);
-  const entries=[...editor.catalog.values()].filter(entry=>matchesBinding(slot,entry));
+  const entries=[...editor.catalog.values()].filter(entry=>matchesBinding(slot,entry)
+   &&(!slot.sourceRepair||entry.id!==slot.prior?.id||entry.revision!==slot.prior.revision));
   const keep=element('option',t('configurationBindingKeep'));keep.value='';
   const options=entries.map(entry=>{
    const profile=openGaussUpgrade(slot,entry)?` · ${t('configurationOpenGaussBinding')}`:'';
@@ -787,7 +877,10 @@ function refreshBindingState(){
  bindingLoad.disabled=!allowed||editor.loading;
  bindingReview.disabled=!allowed||!pending||!valid||editor.loading;
  bindingReset.disabled=!allowed||!editor.slots.some(slot=>slot.selection)||editor.loading;
- bindingNote.textContent=draft?t('configurationBindingManualPending'):valid?'':t('configurationBindingOraclePair');
+ sourceRepairCreate.hidden=state.section!=='source-repair'||!editor.slots[0].endpoint||!window.RivomeshConnections?.openSourceRepair;
+ sourceRepairCreate.disabled=!allowed||editor.loading||editor.openingSource;
+ bindingNote.textContent=draft?t('configurationBindingManualPending')
+  :!valid?t('configurationBindingOraclePair'):editor.sourceCreated&&pending?t('configurationGaussRepairSelected'):'';
  bindingError.textContent=editor.error;
  renderConnectionRevisions();
 }
@@ -920,14 +1013,31 @@ function showPreview(result){
 }
 function renderHistory(items,append){const root=$('configuration-history');if(!append)root.replaceChildren();if(!items.length&&!root.children.length)root.append(element('p',t('configurationNoHistory'),'subtle'));for(const version of items){const row=element('article',null,'configuration-version'),description=element('p',t(version.action)+' · '+(version.createdAt?new Date(version.createdAt).toLocaleString():'')+(version.actorId?' · '+version.actorId:'')),id=element('code',version.version),button=element('button',t('previewRestore'));button.type='button';button.dataset.configI18n='previewRestore';button.onclick=async()=>{if(!state||state.saving)return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/restore/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:version.reference,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.restore=version;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};if(version.active)row.append(element('strong',t('configurationActive'),'badge good'));if(version.desired)row.append(element('span',t('configurationDesired'),'badge'));row.append(description,id,button);root.append(row);}}
 async function history(append=false){if(!state)return;const g=state.generation,cursor=append?state.cursor:null;try{const data=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/history'+(cursor?'?cursor='+encodeURIComponent(cursor):''));if(!current(g))return;state.cursor=data.nextCursor;renderHistory(data.versions||[],append);$('configuration-more').classList.toggle('hidden',!state.cursor);}catch(error){if(current(g))$('configuration-history').textContent=t('configurationHistoryFailed')+' '+error.message;}}
-function clear(){state=null;generation++;if(!$('configuration-addition-guidance').hidden)$('configuration-advanced').open=false;$('configuration-addition-guidance').hidden=true;$('configuration-route-guidance').hidden=true;rekeyPanel.open=false;rekeyPanel.classList.add('hidden');$('configuration-bucket-expansion-help').hidden=true;rekeyFields.forEach(input=>input.value='');clearRekeyPreview();bindingSection.open=false;bindingSection.classList.add('hidden');revisionPanel.hidden=true;revisionPanel.replaceChildren();$('configuration-plan').hidden=true;$('configuration-plan-summary').replaceChildren();bindingFields.replaceChildren();bindingNote.textContent='';bindingError.textContent='';$('configuration-backup-key').value='';$('configuration-backup-file').value='';$('configuration-import-file').value='';$('configuration-backup').open=false;$('configuration-document').value='';$('configuration-fields').replaceChildren();$('configuration-history').replaceChildren();$('configuration-preview').replaceChildren();$('configuration-mapping-preview').replaceChildren();$('configuration-cross-route-preview').replaceChildren();$('configuration-mapping-check').disabled=true;$('configuration-cross-route-check').disabled=true;$('configuration-cross-route-check').classList.add('hidden');$('configuration-error').textContent='';$('configuration-more').classList.add('hidden');$('configuration-preview').classList.add('hidden');$('configuration-controls').disabled=false;}
+function clear(){
+ state=null;generation++;
+ delete dialog.dataset.sourceRepair;
+ sourceRepairStop.hidden=true;
+ sourceRepairCreate.hidden=true;
+ bindingHeading.firstElementChild.dataset.configI18n='configurationBindings';
+ bindingHelp.firstElementChild.dataset.configI18n='configurationBindingHelp';
+ revisionPanel.after(bindingSection);
+ $('configuration-check').hidden=false;
+ if(!$('configuration-addition-guidance').hidden)$('configuration-advanced').open=false;
+ $('configuration-addition-guidance').hidden=true;
+ const routeGuide=$('configuration-route-guidance');
+ routeGuide.hidden=true;
+ routeGuide.open=false;
+ rekeyPanel.open=false;rekeyPanel.classList.add('hidden');$('configuration-bucket-expansion-help').hidden=true;rekeyFields.forEach(input=>input.value='');clearRekeyPreview();bindingSection.open=false;bindingSection.classList.add('hidden');revisionPanel.hidden=true;revisionPanel.replaceChildren();$('configuration-plan').hidden=true;$('configuration-plan-summary').replaceChildren();bindingFields.replaceChildren();bindingNote.textContent='';bindingError.textContent='';$('configuration-backup-key').value='';$('configuration-backup-file').value='';$('configuration-import-file').value='';$('configuration-backup').open=false;$('configuration-document').value='';$('configuration-fields').replaceChildren();$('configuration-history').replaceChildren();$('configuration-preview').replaceChildren();$('configuration-mapping-preview').replaceChildren();$('configuration-cross-route-preview').replaceChildren();$('configuration-mapping-check').disabled=true;$('configuration-cross-route-check').disabled=true;$('configuration-cross-route-check').classList.add('hidden');$('configuration-error').textContent='';$('configuration-more').classList.add('hidden');$('configuration-preview').classList.add('hidden');$('configuration-controls').disabled=false;}
 function close(){window.RivomeshConnectionBatch?.close();clear();dialog.close();}
 async function open(task,section=null){
  if(!can('TASK_CONFIG')||section&&!can('ACCOUNT_ADMIN'))return;
  clear();
  const g=++generation;
  state={id:task.id,task,generation:g,saving:false,validated:false,section};
- $('configuration-title').textContent=t('configuration')+' · '+task.id;
+ $('configuration-title').textContent=t(section==='source-repair'?'gaussRepairSource':'configuration')+' · '+task.id;
+ $('configuration-check').hidden=section==='source-repair';
+ if(section==='source-repair')dialog.dataset.sourceRepair='';
+ refreshState();
  $('configuration-addition-guidance').hidden=section!=='addition';
  $('configuration-route-guidance').hidden=section!=='routes';
  if(section==='addition')$('configuration-advanced').open=true;
@@ -948,7 +1058,7 @@ async function open(task,section=null){
   $('configuration-document').value=state.initialDocument;
   initializeBindings(data);
   refreshState();
-  await history();
+  if(section!=='source-repair')await history();
  }catch(error){if(current(g))$('configuration-error').textContent=error.message;}
 }
 function renderSavedPlan(){
@@ -959,6 +1069,11 @@ function renderSavedPlan(){
 }
 function translate(){$('configuration-route-manual').href='/operations/'+document.documentElement.lang+'/pipeline.md';dialog.querySelectorAll('[data-config-i18n]').forEach(node=>node.textContent=t(node.dataset.configI18n));dialog.querySelectorAll('[data-config-placeholder]').forEach(node=>node.placeholder=t(node.dataset.configPlaceholder));dialog.querySelectorAll('[data-configuration-target]').forEach(node=>node.textContent=t('configurationTarget')+' · '+node.dataset.configurationTarget);if(state)$('configuration-title').textContent=t('configuration')+' · '+state.id;$('configuration-save').textContent=t(saveLabel());renderSavedPlan();renderBindingOptions();refreshState();window.RivomeshConnectionBatch?.translate();}
 $('configuration-close').onclick=close;dialog.addEventListener('cancel',clear);$('configuration-reload').onclick=()=>{const task=currentTask();if(task)open(task,state.section);};$('configuration-more').onclick=()=>history(true);
+$('configuration-show-history').onclick=()=>{
+ const heading=$('configuration-history-heading');
+ heading.focus({preventScroll:true});
+ heading.scrollIntoView?.({block:'start'});
+};
 $('configuration-document').addEventListener('input',()=>{if(!state||state.saving)return;dirty();try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();state.document=value;state.base=clone(value);fields();}catch(error){$('configuration-error').textContent=t('configurationJsonInvalid');$('configuration-fields').querySelectorAll('input,select').forEach(input=>input.disabled=true);}});
 $('configuration-check').onclick=async()=>{if(!state?.document||state.saving)return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(t('configurationJsonInvalid'));const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:value,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.document=value;state.restore=null;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};
 async function runDraftReview(path,root,render){

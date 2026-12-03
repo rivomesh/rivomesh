@@ -2,8 +2,10 @@ package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.Config;
+import io.github.rivomesh.GaussDbCnSlots;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.OracleJdbcAddress;
 import io.github.rivomesh.OracleTcpsAddress;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.GaussTargetProfile;
@@ -14,6 +16,8 @@ import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
 import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
+
+import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +30,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLTimeoutException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -33,6 +38,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -56,40 +62,54 @@ final class ConnectionRegistry implements AutoCloseable {
     private static final int MAX_RECORD_BYTES = 128 * 1024;
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     private static final Map<String, String> ENDPOINTS = Map.ofEntries(
-            Map.entry("MYSQL", "jdbc:mysql://"), Map.entry("POSTGRESQL", "jdbc:postgresql://"),
+            Map.entry("MYSQL", "jdbc:mysql://"),
+            Map.entry("POLARDB", "jdbc:mysql://"), Map.entry("MARIADB", "jdbc:mysql://"), Map.entry("PERCONA_SERVER", "jdbc:mysql://"), Map.entry("TIDB", "jdbc:mysql://"), Map.entry("POSTGRESQL", "jdbc:postgresql://"),
             Map.entry("ORACLE", "jdbc:oracle:thin:@"), Map.entry("SQLSERVER", "jdbc:sqlserver://"),
             Map.entry("OPENGAUSS", "jdbc:postgresql://"),
             Map.entry("GAUSSDB", "jdbc:postgresql://"), Map.entry("KINGBASE", "jdbc:kingbase8://"),
             Map.entry("DM", "jdbc:dm://"), Map.entry("OCEANBASE", "jdbc:mysql://"),
-            Map.entry("GBASE_8A", "jdbc:gbase://"), Map.entry("GBASE_8C", "jdbc:gbase8c://"),
+            Map.entry("IBM_DB2", "jdbc:db2://"),
+            Map.entry("OSCAR", "jdbc:oscar://"), Map.entry("GBASE_8A", "jdbc:gbase://"), Map.entry("GBASE_8C", "jdbc:gbase8c://"),
             Map.entry("GBASE_8S", "jdbc:gbasedbt-sqli://"), Map.entry("HIVE", "jdbc:hive2://"),
             Map.entry("RABBITMQ", "amqps?://"), Map.entry("NATS_JETSTREAM", "nats://|tls://"),
             Map.entry("RABBITMQ_QUEUE", "amqps?://"),
-            Map.entry("RABBITMQ_STREAM", "rabbitmq-stream://"),
+            Map.entry("RABBITMQ_STREAM", "rabbitmq-stream(?:\\+tls)?://"),
             Map.entry("KAFKA", "kafka://"), Map.entry("REDIS_STREAMS", "rediss?://"),
             Map.entry("PULSAR", "pulsar(?:\\+ssl)?://"), Map.entry("ROCKETMQ", "rocketmq://"),
-            Map.entry("ACTIVEMQ_ARTEMIS", "artemis://"), Map.entry("ACTIVEMQ_CLASSIC", "activemq://"),
-            Map.entry("CLICKHOUSE", "https?://"), Map.entry("DORIS", "jdbc:mysql://"));
-    private static final Pattern ORACLE_ENDPOINT = Pattern.compile(
-            "jdbc:oracle:thin:@(?://[^/\\s@]+/[A-Za-z0-9._-]+|[^:\\s@]+:[0-9]{1,5}:[A-Za-z0-9._-]+)");
-
+            Map.entry("ACTIVEMQ_ARTEMIS", "artemiss?://"), Map.entry("ACTIVEMQ_CLASSIC", "activemqs?://"),
+            Map.entry("EMQX", "mqtts?://"), Map.entry("IBM_MQ", "ibmmqs?://"),
+            Map.entry("CLICKHOUSE", "https?://"), Map.entry("DORIS", "jdbc:mysql://"),
+            Map.entry("SAP_HANA", "jdbc:sap://"), Map.entry("STARROCKS", "jdbc:mysql://"),
+            Map.entry("GREENPLUM", "jdbc:postgresql://"), Map.entry("CLOUDBERRY", "jdbc:postgresql://"),
+            Map.entry("REDIS", "rediss?://"), Map.entry("MONGODB", "mongodb(?:\\+srv)?://"),
+            Map.entry("HBASE", "https?://"), Map.entry("OPENSEARCH", "https?://"), Map.entry("QDRANT", "https?://"), Map.entry("APACHE_AGE", "jdbc:postgresql://"), Map.entry("PARQUET", "parquet://local/"));
     private static final Pattern REPORTED_VERSION = Pattern.compile("(?im)(?:^|\\bVersion +)([0-9]{1,3}(?:[.][0-9]{1,8}){1,4})(?![.0-9])");
-    private static final Set<String> JDBC_PROBES = Set.of("MYSQL", "POSTGRESQL", "ORACLE", "SQLSERVER",
-            "OPENGAUSS", "GAUSSDB", "KINGBASE", "DM", "OCEANBASE", "GBASE_8C", "GBASE_8S");
+    private static final Set<String> JDBC_PROBES = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "ORACLE", "SQLSERVER",
+            "OPENGAUSS", "GAUSSDB", "KINGBASE", "DM", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE", "OSCAR", "IBM_DB2", "DORIS", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "APACHE_AGE");
     private static final Map<String, List<Map<String, String>>> PRODUCT_ROLES = new LinkedHashMap<>();
 
     static {
         for (var row : AdapterCatalog.entries()) {
             String product = row.get("id");
             if (!ENDPOINTS.containsKey(product)
-                    || "PLANNED".equals(row.get("status")) && !"GAUSSDB".equals(product)) continue;
+                    || "PLANNED".equals(row.get("status"))) continue;
             var role = new LinkedHashMap<>(row);
             role.remove("id");
-            PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>()).add(Map.copyOf(role));
+            var profile = Map.copyOf(role);
+            PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>()).add(profile);
+            if (rabbitAmqp(product)) {
+                String otherAmqpId = "RABBITMQ".equals(product) ? "RABBITMQ_QUEUE" : "RABBITMQ";
+                PRODUCT_ROLES.computeIfAbsent(otherAmqpId, ignored -> new ArrayList<>()).add(profile);
+            }
         }
+        for (String product : List.of("IBM_DB2", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE"))
+            PRODUCT_ROLES.get(product).addFirst(Map.of("role", "SQL", "status", "AVAILABLE"));
+        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET"))
+            PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
+                    .addFirst(Map.of("role", "SQL", "status", "SAP_HANA".equals(product) || "OSCAR".equals(product) ? "AVAILABLE" : "VERIFIED"));
     }
 
-    enum Role { SOURCE, SINK }
+    enum Role { SOURCE, SINK, SQL }
 
     record KafkaSourceSettings(List<String> additionalBootstrapServers, String securityProtocol,
                                String saslMechanism, String tlsTrustCertsFilePath) {
@@ -167,17 +187,27 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     record ProbeObservation(String status, String code, String nodeId, String observedAt, String revision, long elapsedMillis,
-                            Role role, String serverVersion) {}
+                            Role role, String serverVersion,
+                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                            String serverTopology) {}
 
     record Definition(String id, String revision, String name, String product, String endpoint, String username,
                       String credential, String createdAt, String updatedAt, ProbeObservation lastTest,
-                      Map<Role, RoleSettings> roles) {
+                      Map<Role, RoleSettings> roles,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                      String archivedAt) {
         Definition(String id, String revision, String name, String product, String endpoint, String username,
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest) {
             this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, null);
         }
 
+        Definition(String id, String revision, String name, String product, String endpoint, String username,
+                   String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles) {
+            this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, roles, null);
+        }
+
         Definition {
+            product = TargetProduct.canonicalName(product);
             if (roles != null) roles = Map.copyOf(roles);
         }
 
@@ -196,7 +226,7 @@ final class ConnectionRegistry implements AutoCloseable {
             return new Definition(id, revision, name, product, endpoint,
                     settings.username == null ? username : settings.username,
                     settings.credential == null ? credential : settings.credential,
-                    createdAt, updatedAt, lastTest, roles);
+                    createdAt, updatedAt, lastTest, roles, archivedAt);
         }
 
         Map<String, Object> view() {
@@ -204,6 +234,7 @@ final class ConnectionRegistry implements AutoCloseable {
                     "product", product, "endpoint", endpoint, "username", username, "credentialConfigured", credential != null,
                     "createdAt", createdAt, "updatedAt", updatedAt, "status", lastTest == null ? "UNTESTED" : lastTest.status));
             if (lastTest != null) view.put("lastTest", lastTest);
+            if (archivedAt != null) view.put("archivedAt", archivedAt);
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
             enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential)));
             view.put("roles", enabled);
@@ -212,6 +243,34 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     record Page(List<Map<String, Object>> connections, String next) {}
+    record Filters(String query, String product, Role role, String status, String archive) {
+        static Filters read(Map<String, String> fields) {
+            String query = fields.getOrDefault("q", "").trim().toLowerCase(Locale.ROOT);
+            String product = fields.get("product");
+            String role = fields.get("role");
+            String status = fields.get("status");
+            String archive = fields.getOrDefault("archive", "ACTIVE");
+            if (query.length() > 128 || query.chars().anyMatch(Character::isISOControl)
+                    || product != null && !product.matches("[A-Z][A-Z0-9_]{0,31}")
+                    || role != null && !Set.of("SOURCE", "SINK", "SQL").contains(role)
+                    || status != null && !Set.of("UNTESTED", "REACHABLE", "FAILED").contains(status)
+                    || !Set.of("ACTIVE", "ARCHIVED", "ALL").contains(archive))
+                throw new IllegalArgumentException("CONNECTION_PAGE_INVALID");
+            return new Filters(query, product, role == null ? null : Role.valueOf(role), status, archive);
+        }
+
+        boolean matches(Definition entry, ProbeObservation observation, boolean includeEndpoint) {
+            if ("ACTIVE".equals(archive) && entry.archivedAt != null || "ARCHIVED".equals(archive) && entry.archivedAt == null
+                    || product != null && !product.equals(entry.product)
+                    || role != null && !entry.enabledRoles().containsKey(role)
+                    || status != null && !status.equals(observation == null ? "UNTESTED" : observation.status()))
+                return false;
+            if (query.isEmpty()) return true;
+            String text = entry.id + " " + entry.name + " " + entry.product + (includeEndpoint ? " " + entry.endpoint : "");
+            String searchable = text.toLowerCase(Locale.ROOT).replace('_', ' ');
+            return java.util.Arrays.stream(query.split("\\s+")).allMatch(term -> searchable.contains(term.replace('_', ' ')));
+        }
+    }
     record StatusAccess(String revision, List<String> connections) {
         StatusAccess { connections = List.copyOf(connections); }
     }
@@ -238,21 +297,39 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     Page page(String after, int limit) throws IOException {
+        return page(after, limit, Filters.read(Map.of()));
+    }
+
+    synchronized Page page(String after, int limit, Filters filters) throws IOException {
         if (!after.isEmpty()) requireId(after);
         if (limit < 1 || limit > 50) throw new IllegalArgumentException("CONNECTION_PAGE_INVALID");
         authorizeStore.run();
         List<Definition> matches = new ArrayList<>();
         if (ratis != null) {
-            for (var item : ratis.scan(PREFIX, after.isEmpty() ? "" : PREFIX + after, limit + 1))
-                matches.add(decode(item.key().substring(PREFIX.length()), item.value().value()));
+            String cursor = after.isEmpty() ? "" : PREFIX + after;
+            int batchSize = limit + 1;
+            while (matches.size() <= limit) {
+                var batch = ratis.scan(PREFIX, cursor, batchSize);
+                for (var item : batch) {
+                    Definition entry = decode(item.key().substring(PREFIX.length()), item.value().value());
+                    if (filters.matches(entry, entry.lastTest, true)) matches.add(entry);
+                    if (matches.size() > limit) break;
+                }
+                if (batch.size() < batchSize) break;
+                cursor = batch.getLast().key();
+            }
         } else if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             try (var paths = Files.list(directory)) {
                 List<String> ids = paths.map(Path::getFileName).map(Path::toString)
                         .filter(name -> name.endsWith(".connection"))
                         .map(name -> name.substring(0, name.length() - ".connection".length()))
                         .filter(id -> ID.matcher(id).matches() && id.compareTo(after) > 0)
-                        .sorted().limit(limit + 1L).toList();
-                for (String id : ids) matches.add(readLocal(id));
+                        .sorted().toList();
+                for (String id : ids) {
+                    Definition entry = readLocal(id);
+                    if (filters.matches(entry, entry.lastTest, true)) matches.add(entry);
+                    if (matches.size() > limit) break;
+                }
             }
         }
         int end = Math.min(limit, matches.size());
@@ -299,6 +376,10 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     Page statusPage(String accountKey, String after, int limit, Set<String> allowedNodes) throws IOException {
+        return statusPage(accountKey, after, limit, allowedNodes, Filters.read(Map.of()));
+    }
+
+    Page statusPage(String accountKey, String after, int limit, Set<String> allowedNodes, Filters filters) throws IOException {
         if (!after.isEmpty()) requireId(after);
         if (limit < 1 || limit > 50) throw new IllegalArgumentException("CONNECTION_PAGE_INVALID");
         var access = statusAccess(accountKey);
@@ -309,16 +390,18 @@ final class ConnectionRegistry implements AutoCloseable {
             if (id.compareTo(after) <= 0) continue;
             var definition = read(id).definition();
             if (definition == null) continue;
+            var observation = definition.lastTest();
+            boolean visibleObservation = observation != null && (allowedNodes == null || allowedNodes.contains(observation.nodeId()));
+            if (!filters.matches(definition, visibleObservation ? observation : null, false)) continue;
             if (rows.size() == limit) {
                 more = true;
                 break;
             }
-            var observation = definition.lastTest();
-            boolean visibleObservation = observation != null && (allowedNodes == null || allowedNodes.contains(observation.nodeId()));
             var row = new LinkedHashMap<String, Object>(Map.of("id", id, "product", definition.product(), "name", definition.name(),
                     "roles", definition.enabledRoles().keySet().stream().sorted().toList(),
                     "status", visibleObservation ? observation.status() : "UNTESTED"));
             if (visibleObservation) row.put("lastTest", observation);
+            if (definition.archivedAt != null) row.put("archivedAt", definition.archivedAt);
             rows.add(row);
             last = id;
         }
@@ -365,6 +448,24 @@ final class ConnectionRegistry implements AutoCloseable {
         return entry;
     }
 
+    synchronized Map<String, Object> setArchived(String id, JsonNode request, boolean archived) throws IOException {
+        requireId(id);
+        if (!request.isObject() || request.size() != 1)
+            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String expected = text(request, "expectedRevision", 36, false);
+        authorizeStore.run();
+        Current current = read(id);
+        Definition prior = require(current);
+        if (!prior.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (archived == (prior.archivedAt != null)) return prior.view();
+        // Catalog visibility does not invalidate the revision pinned by existing tasks.
+        var updated = new Definition(id, prior.revision, prior.name, prior.product, prior.endpoint, prior.username,
+                prior.credential, prior.createdAt, prior.updatedAt, prior.lastTest, prior.roles,
+                archived ? Instant.now().toString() : null);
+        store(updated, current.revision, "CONNECTION_REVISION_CHANGED");
+        return updated.view();
+    }
+
     synchronized Map<String, Object> save(String id, JsonNode request) throws IOException {
         boolean create = id == null;
         Set<String> allowed = new HashSet<>(List.of("name", "endpoint", "username", "credential", "roles"));
@@ -380,9 +481,10 @@ final class ConnectionRegistry implements AutoCloseable {
         if (create && prior != null) throw new TaskService.Conflict("CONNECTION_EXISTS");
         if (!create && !require(current).revision.equals(text(request, "expectedRevision", 36, false)))
             throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (prior != null && prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
 
         String name = text(request, "name", 120, false);
-        String product = create ? text(request, "product", 32, false) : prior.product;
+        String product = create ? TargetProduct.canonicalName(text(request, "product", 32, false)) : prior.product;
         String endpoint = text(request, "endpoint", 4096, false);
         if ("ORACLE".equals(product)) endpoint = OracleTcpsAddress.withRequiredIdentity(endpoint);
         String username = text(request, "username", 256, true);
@@ -392,21 +494,36 @@ final class ConnectionRegistry implements AutoCloseable {
                 && (!endpoint.equals(prior.endpoint) || !username.equals(prior.username)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         Map<Role, RoleSettings> roles = readRoles(product, request.get("roles"), prior);
-        if ("ORACLE".equals(product) && OracleTcpsAddress.isValid(endpoint) && roles.containsKey(Role.SOURCE))
-            throw new IllegalArgumentException("CONNECTION_ORACLE_TCPS_DESTINATION_ONLY");
         if (prior != null) protectRoleCredentials(prior, endpoint, username, credential, roles, request);
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles);
-        if ("KAFKA".equals(product) && roles.containsKey(Role.SOURCE)) validateKafkaSource(changed, prior, request);
+        if ("KAFKA".equals(product)) {
+            if (roles.containsKey(Role.SOURCE)) validateKafkaRole(changed, prior, request, Role.SOURCE);
+            if (roles.containsKey(Role.SINK) && roles.get(Role.SINK).kafka() != null)
+                validateKafkaRole(changed, prior, request, Role.SINK);
+        }
         if ("REDIS_STREAMS".equals(product) && roles.containsKey(Role.SOURCE))
             RedisStreamsCdcSource.validateEndpoint(endpoint);
         if ("PULSAR".equals(product) && roles.containsKey(Role.SOURCE)) validatePulsarSource(changed, prior, request);
         if ("NATS_JETSTREAM".equals(product) && roles.containsKey(Role.SOURCE)) validateNatsSource(changed, prior, request);
-        if ("RABBITMQ_QUEUE".equals(product) && roles.containsKey(Role.SOURCE)) validateRabbitQueueSource(changed, prior, request);
+        if (rabbitAmqp(product) && roles.containsKey(Role.SOURCE)) validateRabbitQueueSource(changed, prior, request);
         if ("RABBITMQ_STREAM".equals(product) && roles.containsKey(Role.SOURCE)) rabbitStreamSource(changed.forRole(Role.SOURCE));
+        if ("RABBITMQ_STREAM".equals(product) && roles.containsKey(Role.SINK)) rabbitStreamSource(changed.forRole(Role.SINK));
+        if ("IBM_MQ".equals(product)) {
+            for (Role role : roles.keySet()) {
+                var login = changed.forRole(role);
+                IbmMqAddress.validateLogin(login.endpoint(), login.username(), login.credential());
+            }
+        }
+        if ("EMQX".equals(product)) {
+            for (Role role : roles.keySet()) {
+                var login = changed.forRole(role);
+                io.github.rivomesh.cdc.EmqxMessagePublisher.validateConnection(login.endpoint(), login.username(), login.credential());
+            }
+        }
         if ("ROCKETMQ".equals(product) && roles.containsKey(Role.SOURCE))
-            RocketMqCdcSource.validateConnection(rocketSource(changed.forRole(Role.SOURCE)));
+            validateRocketSource(changed, prior, request);
         if ("ACTIVEMQ_ARTEMIS".equals(product) && roles.containsKey(Role.SOURCE))
             io.github.rivomesh.cdc.ArtemisCdcSource.validateConnection(artemisSource(changed.forRole(Role.SOURCE)));
         if ("ACTIVEMQ_CLASSIC".equals(product) && roles.containsKey(Role.SOURCE))
@@ -465,18 +582,23 @@ final class ConnectionRegistry implements AutoCloseable {
         boolean redisSource = "REDIS_STREAMS".equals(defined.product) && role == Role.SOURCE;
         boolean pulsarSource = "PULSAR".equals(defined.product) && role == Role.SOURCE;
         boolean natsSource = "NATS_JETSTREAM".equals(defined.product) && role == Role.SOURCE;
-        boolean rabbitQueue = "RABBITMQ_QUEUE".equals(defined.product) && role == Role.SOURCE;
+        boolean rabbitQueue = rabbitAmqp(defined.product) && role == Role.SOURCE;
         boolean rabbitStream = "RABBITMQ_STREAM".equals(defined.product) && role == Role.SOURCE;
         boolean rocketSource = "ROCKETMQ".equals(defined.product) && role == Role.SOURCE;
         boolean artemisSource = "ACTIVEMQ_ARTEMIS".equals(defined.product) && role == Role.SOURCE;
         boolean classicSource = "ACTIVEMQ_CLASSIC".equals(defined.product) && role == Role.SOURCE;
+        boolean mqttOrMqiSource = Set.of("EMQX", "IBM_MQ").contains(defined.product) && role == Role.SOURCE;
+        boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
         if (!kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
-                && !artemisSource && !classicSource && !JDBC_PROBES.contains(defined.product))
+                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         Definition login = role == null ? defined : defined.forRole(role);
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
+            if (NativeDataWorkspace.supports(login.product)) return new ProbeResult(NativeDataWorkspace.probe(login));
+            if ("CLICKHOUSE".equals(login.product)) return clickHouseObservation(login);
+            if (messageDestination || mqttOrMqiSource) return new ProbeResult(MessageDestinationConnection.observe(login));
             if (kafkaSource) return new ProbeResult(kafkaObservation(login));
             if (redisSource) return new ProbeResult(redisObservation(login));
             if (pulsarSource) return new ProbeResult(pulsarObservation(login));
@@ -490,7 +612,7 @@ final class ConnectionRegistry implements AutoCloseable {
         String code = result.code();
         ProbeObservation observation = new ProbeObservation(code.equals("CONNECTION_REACHABLE") ? "REACHABLE" : "FAILED",
                 code, executor, Instant.now().toString(), expected,
-                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), role, result.serverVersion());
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), role, result.serverVersion(), result.serverTopology());
         synchronized (this) {
             guard.check();
             authorizeStore.run();
@@ -498,31 +620,295 @@ final class ConnectionRegistry implements AutoCloseable {
             Definition latest = require(current);
             if (!latest.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
             var tested = new Definition(id, expected, latest.name, latest.product, latest.endpoint, latest.username,
-                    latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles);
+                    latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles, latest.archivedAt);
             store(tested, current.revision, "CONNECTION_TEST_SUPERSEDED");
             return tested;
         }
     }
 
     Map<String, Object> preflight(String id, JsonNode request, String executor) throws IOException {
-        if (!request.isObject() || request.size() != 2) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        boolean journal = request.has("journalNamespace");
+        if (!request.isObject() || request.size() != (journal ? 3 : 2))
+            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
         String expected = text(request, "expectedRevision", 36, false);
         Role role = role(text(request, "role", 6, false));
+        String namespace = journal ? text(request, "journalNamespace", 63, false) : null;
         Definition defined = binding(id, expected);
+        if (journal && (role != Role.SINK || !Set.of("POLARDB", "OCEANBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY").contains(defined.product)
+                || !namespace.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")))
+            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
         RoleSettings settings = defined.roleSettings(role);
         if (!ConnectionRoleChecks.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_ROLE_PROFILE_UNAVAILABLE");
         var login = defined.forRole(role);
-        var checks = observe(() -> roleChecks(login, role, settings), () -> failedLogin("CONNECTION_TIMEOUT"));
+        var checks = observe(() -> roleChecks(login, role, settings, namespace), () -> failedLogin("CONNECTION_TIMEOUT"));
         binding(id, expected);
-        return Map.of("role", role, "nodeId", executor, "revision", expected, "observedAt", Instant.now().toString(), "checks", checks);
+        Map<String, Object> result = new LinkedHashMap<>(Map.of("role", role, "nodeId", executor, "revision", expected,
+                "observedAt", Instant.now().toString(), "checks", checks));
+        if (journal) result.put("journalNamespace", namespace);
+        return result;
+    }
+
+    Map<String, Object> gaussSourceOptions(String id, JsonNode request) throws IOException {
+        if (!request.isObject() || request.size() != 1) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String revision = text(request, "expectedRevision", 36, false);
+        var definition = binding(id, revision);
+        if (!"GAUSSDB".equals(definition.product)) throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
+        var options = observe(() -> readGaussSourceOptions(definition.forRole(Role.SOURCE)),
+                () -> { throw new TaskService.Conflict("CONNECTION_TIMEOUT"); });
+        binding(id, revision);
+        return options;
+    }
+
+    Map<String,Object> provisionGaussSlot(String id, JsonNode request, ProbeGuard guard) throws IOException {
+        if (!request.isObject() || request.size() != 5) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String revision = text(request, "expectedRevision", 36, false);
+        String database = text(request, "database", 128, false);
+        String topology = text(request, "topology", 32, false);
+        String mode = text(request, "mode", 32, false);
+        String slot = GaussDbSlotProvision.slotName(text(request, "requestId", 35, false));
+        if (!Set.of("CENTRALIZED", "DISTRIBUTED", "DISTRIBUTED_DN").contains(topology)
+                || !Set.of("INCREMENTAL", "FULL_AND_INCREMENTAL").contains(mode))
+            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        var definition = binding(id, revision);
+        if (!"GAUSSDB".equals(definition.product)) throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
+        var login = definition.forRole(Role.SOURCE);
+        return observe(() -> {
+            String pinned = GaussDbCnSlots.coordinatorUrl(login.endpoint);
+            try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.GAUSSDB), pinned,
+                    login.username.isEmpty() ? null : login.username, login.credential,
+                    Map.of("loginTimeout", "5", "connectTimeout", "5", "socketTimeout", "15"))) {
+                return GaussDbSlotProvision.provision(connection, database, topology, mode, slot,
+                        () -> inspectGaussSource(connection, login, !pinned.equals(login.endpoint), true, false),
+                        () -> { guard.check(); binding(id, revision); });
+            } catch (SQLException failure) {
+                return Map.of("slot", slot, "issue", jdbcError(TargetProduct.GAUSSDB, failure));
+            }
+        }, () -> Map.of("slot", slot, "issue", "GAUSSDB_SLOT_CREATE_UNCONFIRMED"), 20);
+    }
+
+    private static Map<String, Object> readGaussSourceOptions(Definition login) {
+        String pinnedUrl = GaussDbCnSlots.coordinatorUrl(login.endpoint);
+        boolean multipleAddresses = !pinnedUrl.equals(login.endpoint);
+        try {
+            return readGaussSourceOptions(login, pinnedUrl, multipleAddresses, true);
+        } catch (TaskService.Conflict firstFailure) {
+            if (!multipleAddresses || !Set.of("CONNECTION_NETWORK_UNAVAILABLE", "CONNECTION_TIMEOUT").contains(firstFailure.getMessage()))
+                throw firstFailure;
+            // Other configured endpoints can still serve catalog reads and full snapshots.
+            return readGaussSourceOptions(login, login.endpoint, true, false);
+        }
+    }
+
+    private static Map<String, Object> readGaussSourceOptions(Definition login, String sqlUrl,
+                                                            boolean multipleAddresses, boolean pinnedReachable) {
+        try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.GAUSSDB), sqlUrl,
+                login.username.isEmpty() ? null : login.username, login.credential, ConnectionExplorer.timeoutProperties("GAUSSDB"))) {
+            return inspectGaussSource(connection, login, multipleAddresses, pinnedReachable, true);
+        } catch (SQLException failure) {
+            throw new TaskService.Conflict(jdbcError(TargetProduct.GAUSSDB, failure));
+        } catch (TaskService.Conflict conflict) {
+            throw conflict;
+        } catch (IllegalArgumentException | IllegalStateException mismatch) {
+            throw new TaskService.Conflict("CONNECTION_PROFILE_MISMATCH");
+        }
+    }
+
+    private static Map<String,Object> inspectGaussSource(Connection connection, Definition login,
+                                                          boolean multipleAddresses, boolean pinnedReachable,
+                                                          boolean inventory) throws SQLException {
+        var profile = GaussTargetProfile.observe(connection, TargetProduct.GAUSSDB);
+        String topology = profile.get("topology");
+        var result = new LinkedHashMap<String, Object>();
+        result.put("revision", login.revision);
+        result.put("topology", topology);
+        if (profile.containsKey("dataNode")) result.put("nodeName", profile.get("dataNode"));
+        boolean directDn = "DISTRIBUTED_DN".equals(topology);
+        boolean coordinator = "DISTRIBUTED".equals(topology);
+        boolean centralized = "CENTRALIZED".equals(topology);
+        try (var query = connection.createStatement()) {
+            query.setQueryTimeout(5);
+            boolean decoding;
+            try (var row = query.executeQuery("""
+                    SELECT pg_catalog.current_database(), pg_catalog.current_setting('sql_compatibility'),
+                           pg_catalog.current_setting('server_encoding'), pg_catalog.pg_is_in_recovery(),
+                           pg_catalog.current_setting('wal_level'), pg_catalog.current_setting('client_encoding')
+                    """)) {
+                if (!row.next()) throw new TaskService.Conflict("GAUSSDB_CDC_ENGINE_UNAVAILABLE");
+                result.put("database", row.getString(1));
+                String mode = row.getString(2);
+                String encoding = row.getString(3);
+                result.put("databaseEncoding", encoding);
+                boolean writable = !row.getBoolean(4) && !row.wasNull();
+                String wal = row.getString(5);
+                boolean supported = GaussTargetProfile.supportsDistributedSnapshot(profile)
+                        || GaussTargetProfile.supportsCentralizedSnapshot(profile, mode, encoding, !writable)
+                        || directDn && profile.get("version").contains("Kernel " + GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL + " ");
+                result.put("snapshot", "STANDALONE".equals(topology) || supported && !directDn);
+                String issue = gaussCaptureIssue(centralized, directDn || coordinator, supported, writable, mode, encoding, wal);
+                if (issue == null && "SQL_ASCII".equals(encoding) && !"UTF8".equals(row.getString(6)))
+                    issue = "GAUSSDB_CDC_CLIENT_UTF8_REQUIRED";
+                decoding = issue == null;
+                if (issue != null) result.put("cnIssue", issue);
+            }
+            if (multipleAddresses) {
+                if (coordinator && pinnedReachable) result.put("cnPinnedFirstAddress", true);
+                else {
+                    decoding = false;
+                    result.put("cnIssue", pinnedReachable ? "GAUSSDB_CDC_SINGLE_ADDRESS_REQUIRED"
+                            : "GAUSSDB_CDC_CN_FIRST_ADDRESS_UNAVAILABLE");
+                }
+            }
+            if (decoding && coordinator) {
+                try (var row = query.executeQuery("""
+                        SELECT pg_catalog.current_setting('enable_gtm_free'),
+                               pg_catalog.current_setting('gtm_option'),
+                               (SELECT setting FROM pg_catalog.pg_settings WHERE name='logical_decode_options_default'),
+                               pg_catalog.current_setting('port')::integer
+                        """)) {
+                    decoding = row.next() && "off".equals(row.getString(1)) && "1".equals(row.getString(2));
+                    if (!decoding) result.put("cnIssue", "GAUSSDB_CDC_CN_GTM_LITE_REQUIRED");
+                    else if (row.getString(3) != null && GaussTargetProfile.coordinatorDecodingDisabled(row.getString(3))) {
+                        decoding = false;
+                        result.put("cnIssue", "GAUSSDB_CDC_CN_DECODING_DISABLED");
+                    }
+                    if (decoding) result.put("sqlPort", row.getInt(4));
+                } catch (SQLException failure) {
+                    decoding = false;
+                    result.put("cnIssue", "GAUSSDB_SLOT_PROBE_CN_SETTINGS_UNAVAILABLE");
+                }
+            }
+            result.put("incremental", decoding);
+            result.put("fullAndIncremental", decoding && (centralized || coordinator));
+            if (!decoding) return result;
+            result.put("positionKind", coordinator ? "CSN" : "LSN");
+            if (inventory) readGaussSlotOptions(query, coordinator, result);
+            var role = GaussDbSlotProvision.creationPrivilege(query);
+            if (role != null) {
+                result.put("slotCreatePermission", role);
+                if (!role) result.put("captureRoleIssue", "GAUSSDB_REPLICATION_ATTRIBUTE_MISSING");
+            }
+        }
+        return result;
+    }
+
+    private static final int GAUSS_SLOT_SCAN_LIMIT = 500;
+    private static final int GAUSS_SLOT_CANDIDATE_LIMIT = 50;
+
+    static String gaussCaptureIssue(boolean centralized, boolean distributed, boolean supported, boolean writable,
+                                    String mode, String encoding, String wal) {
+        if (!centralized && !distributed) return "GAUSSDB_SLOT_PROBE_PROFILE_UNSUPPORTED";
+        if (!writable) return "GAUSSDB_SLOT_PROBE_PRIMARY_REQUIRED";
+        if (!GaussTargetProfile.supportsCaptureEncoding(distributed, encoding)) return "GAUSSDB_SLOT_PROBE_UTF8_REQUIRED";
+        if (mode == null || !(centralized ? "B".equals(mode) : Set.of("B", "MYSQL", "PG").contains(mode)))
+            return centralized ? "GAUSSDB_SLOT_PROBE_CENTRALIZED_B_REQUIRED" : "GAUSSDB_SLOT_PROBE_COMPATIBILITY_UNSUPPORTED";
+        if (!supported) return "GAUSSDB_SLOT_PROBE_KERNEL_UNSUPPORTED";
+        if (!"logical".equals(wal)) return "GAUSSDB_SLOT_PROBE_LOGICAL_WAL_REQUIRED";
+        return null;
+    }
+
+    static String gaussSlotProblem(boolean coordinator, String confirmedCsn, String lsn, String restartLsn, boolean active) {
+        boolean csn = confirmedCsn != null && !"0".equals(confirmedCsn);
+        if (coordinator ? "0".equals(confirmedCsn) : csn)
+            return coordinator ? "GAUSSDB_SLOT_PROBE_FOUND_LSN" : "GAUSSDB_SLOT_PROBE_FOUND_CSN";
+        if (active) return "GAUSSDB_SLOT_PROBE_ACTIVE";
+        if (coordinator ? csn && !confirmedCsn.matches("[1-9][0-9]{0,19}")
+                : GaussDbSlotProvision.normalizedLsn(restartLsn) == null || GaussDbSlotProvision.normalizedLsn(lsn) == null)
+            return "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE";
+        return null;
+    }
+
+    private static void readGaussSlotOptions(Statement query, boolean coordinator, Map<String, Object> result) {
+        readGaussSlotOptions(query, coordinator, result, null);
+    }
+
+    static void readGaussSlotOptions(Statement query, boolean coordinator, Map<String, Object> result, String exactSlot) {
+        if (exactSlot != null && !exactSlot.matches("[a-z_][a-z0-9_]{0,62}"))
+            throw new IllegalArgumentException("GAUSSDB_CDC_CN_SLOT_INVALID");
+        var slots = new LinkedHashMap<String, String>();
+        var problems = new LinkedHashMap<String, String>();
+        boolean truncated = false;
+        try (var rows = query.executeQuery("""
+                SELECT slot_name::text, confirmed_csn::text, confirmed_flush::text, restart_lsn::text, active
+                FROM pg_catalog.pg_get_replication_slots()
+                WHERE plugin='mppdb_decoding' AND slot_type='logical' AND NOT coalesce(dummy_standby,false)
+                  AND datoid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database())
+                %s ORDER BY slot_name LIMIT %d
+                """.formatted(exactSlot == null ? "" : "AND slot_name='" + exactSlot + "'", GAUSS_SLOT_SCAN_LIMIT + 1))) {
+            int count = 0;
+            while (rows.next()) {
+                if (++count > GAUSS_SLOT_SCAN_LIMIT) { truncated = true; break; }
+                String name = rows.getString(1), csn = rows.getString(2), lsn = rows.getString(3);
+                if (name == null || !name.matches("[a-z_][a-z0-9_]{0,62}")) continue;
+                String issue = gaussSlotProblem(coordinator, csn, lsn, rows.getString(4), rows.getBoolean(5));
+                if (rows.wasNull() && issue == null) issue = "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE";
+                if (issue == null) slots.put(name, coordinator ? csn : lsn);
+                else problems.put(name, issue);
+            }
+        } catch (SQLException failure) {
+            result.put("slotError", gaussSlotSqlIssue(failure, false));
+            return;
+        }
+        var names = slots.keySet().stream().limit(GAUSS_SLOT_CANDIDATE_LIMIT).toList();
+        Map<String, GaussDbCnSlots.SlotObservation> observed = Map.of();
+        if (coordinator) {
+            try {
+                observed = GaussDbCnSlots.observeInitialCsns(query, names);
+            } catch (SQLException failure) {
+                result.put("cnIssue", gaussSlotSqlIssue(failure, true));
+            } catch (IllegalStateException invalid) {
+                result.put("cnIssue", "GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED");
+            }
+        }
+        var options = new ArrayList<Map<String, String>>();
+        for (String name : names) {
+            String position = slots.get(name);
+            var option = new LinkedHashMap<String, String>();
+            option.put("name", name);
+            if (!coordinator) option.put("lsn", position);
+            else {
+                var slot = observed.get(name);
+                String verified = slot == null ? null : slot.csn();
+                if (verified != null && (position == null || position.equals(verified))) option.put("csn", verified);
+                else {
+                    if (position != null) option.put("observedCsn", position);
+                    if (verified != null) problems.put(name, "GAUSSDB_SLOT_PROBE_CSN_MISMATCH");
+                    else if (slot != null && slot.issue() != null) problems.put(name, slot.issue());
+                }
+            }
+            options.add(option);
+        }
+        if (names.isEmpty() && !truncated) {
+            for (String issue : List.of("GAUSSDB_SLOT_PROBE_ACTIVE", "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE",
+                    "GAUSSDB_SLOT_PROBE_FOUND_CSN", "GAUSSDB_SLOT_PROBE_FOUND_LSN")) {
+                if (problems.containsValue(issue)) { result.put("slotIssue", issue); break; }
+            }
+        }
+        result.put("slots", options);
+        result.put("slotProblems", problems);
+        result.put("moreSlots", truncated || slots.size() > GAUSS_SLOT_CANDIDATE_LIMIT);
+    }
+
+    static String gaussSlotSqlIssue(SQLException failure, boolean dataNodes) {
+        String state = Objects.toString(failure.getSQLState(), "");
+        if ("42501".equals(state))
+            return dataNodes ? "GAUSSDB_CDC_CN_DN_CHECK_DENIED" : "GAUSSDB_SLOT_PROBE_CATALOG_DENIED";
+        if (Set.of("0A000", "42883", "42703", "42P01").contains(state))
+            return dataNodes ? "GAUSSDB_SLOT_PROBE_DN_UNSUPPORTED" : "GAUSSDB_SLOT_PROBE_CATALOG_UNSUPPORTED";
+        if ("57014".equals(state) || "CONNECTION_TIMEOUT".equals(jdbcError(TargetProduct.GAUSSDB, failure)))
+            return "GAUSSDB_SLOT_PROBE_TIMEOUT";
+        return dataNodes ? "GAUSSDB_SLOT_PROBE_DN_UNAVAILABLE" : "GAUSSDB_SLOT_CATALOG_UNAVAILABLE";
     }
 
     private <T> T observe(Callable<T> inspect, Supplier<T> timeout) {
+        return observe(inspect, timeout, 8);
+    }
+
+    private <T> T observe(Callable<T> inspect, Supplier<T> timeout, int seconds) {
         try {
             var attempt = probes.submit(inspect);
             try {
-                return attempt.get(8, TimeUnit.SECONDS);
+                return attempt.get(seconds, TimeUnit.SECONDS);
             } catch (TimeoutException expired) {
                 attempt.cancel(true);
                 return timeout.get();
@@ -531,6 +917,8 @@ final class ConnectionRegistry implements AutoCloseable {
                 Thread.currentThread().interrupt();
                 throw new ControlStore.Unavailable(interrupted);
             } catch (ExecutionException failed) {
+                if (failed.getCause() instanceof TaskService.Conflict conflict) throw conflict;
+                if (failed.getCause() instanceof SecurityException denied) throw denied;
                 throw new ControlStore.Unavailable(failed);
             }
         } catch (RejectedExecutionException busy) {
@@ -552,19 +940,94 @@ final class ConnectionRegistry implements AutoCloseable {
                 ConnectionExplorer.timeoutProperties(connection.product));
     }
 
-    private record ProbeResult(String code, String serverVersion) {
-        ProbeResult(String code) { this(code, null); }
+    private record ProbeResult(String code, String serverVersion, String serverTopology) {
+        ProbeResult(String code) { this(code, null, null); }
+        ProbeResult(String code, String serverVersion) { this(code, serverVersion, null); }
+    }
+
+    private static ProbeResult clickHouseObservation(Definition definition) {
+        try (var client = ClickHouseCatalog.connect(definition)) {
+            var rows = client.query("SELECT version()").path("data");
+            return rows.size() == 1 ? new ProbeResult("CONNECTION_REACHABLE", rows.get(0).path(0).asText())
+                    : new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+        } catch (io.github.rivomesh.SyncFailure rejected) {
+            return new ProbeResult(Set.of("CLICKHOUSE_HTTP_401", "CLICKHOUSE_HTTP_403", "CLICKHOUSE_SERVER_516").contains(rejected.code)
+                    ? "CONNECTION_AUTHENTICATION_REJECTED" : "CONNECTION_PROBE_FAILED");
+        } catch (Exception rejected) {
+            return new ProbeResult("CONNECTION_PROBE_FAILED");
+        }
     }
 
     private static ProbeResult jdbcObservation(Definition connection) {
+        if ("OSCAR".equals(connection.product)) {
+            try (var database = OscarCatalog.open(connection)) {
+                return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
+            } catch (SQLException failure) {
+                return new ProbeResult(jdbcError(null, failure));
+            } catch (TaskService.Conflict mismatch) {
+                return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+            }
+        }
+        if ("HIVE".equals(connection.product)) {
+            try (var client = new io.github.rivomesh.cdc.HiveSqlClient(connection.endpoint, connection.username,
+                    connection.credential, 5, 1024, 16384)) {
+                String version = client.runStatement("SELECT version()", (rows, count) ->
+                        rows != null && rows.next() ? rows.getString(1) : null);
+                return version == null ? new ProbeResult("CONNECTION_PROFILE_MISMATCH")
+                        : new ProbeResult("CONNECTION_REACHABLE", version.split("\\s", 2)[0]);
+            } catch (Exception failure) {
+                return new ProbeResult("CONNECTION_PROBE_FAILED");
+            }
+        }
+        if ("IBM_DB2".equals(connection.product)) {
+            try (var database = Db2Catalog.open(connection)) {
+                Db2Catalog.verify(database);
+                return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
+            } catch (SQLException rejected) {
+                return new ProbeResult(jdbcError(null, rejected));
+            } catch (TaskService.Conflict mismatch) {
+                return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+            }
+        }
         TargetProduct product = TargetProduct.valueOf(connection.product);
         try (var database = open(connection, product)) {
-            if (product.explicitGaussProduct()) GaussTargetProfile.check(database, product);
-            return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
+            if (product.explicitGaussProduct()) {
+                var identity=GaussTargetProfile.observe(database, product);
+                if (product==TargetProduct.OPENGAUSS) {
+                    var release=Pattern.compile("openGauss ([^ )]+)").matcher(identity.get("version"));
+                    return new ProbeResult("CONNECTION_REACHABLE",release.find()?release.group(1):null);
+                }
+                if (product==TargetProduct.GAUSSDB) {
+                    var release=Pattern.compile("GaussDB Kernel ([^ )]+)").matcher(identity.get("version"));
+                    return new ProbeResult("CONNECTION_REACHABLE",release.find()?release.group(1):null,
+                            identity.get("topology"));
+                }
+            }
+            String version = switch (product) {
+                case GBASE_8C -> io.github.rivomesh.cdc.Gbase8cProfile.observe(database).get("version");
+                case GBASE_8S -> {
+                    Gbase8sCatalog.verify(database);
+                    yield database.getMetaData().getDatabaseProductVersion();
+                }
+                case GBASE_8A -> {
+                    Gbase8aCatalog.verify(database);
+                    yield database.getMetaData().getDatabaseProductVersion();
+                }
+                case OCEANBASE -> io.github.rivomesh.cdc.OceanBaseProfile.observe(database).get("version");
+                case POLARDB, MARIADB, PERCONA_SERVER, TIDB, DORIS -> io.github.rivomesh.cdc.MysqlVariantProfile.verify(database, product);
+                case APACHE_AGE -> io.github.rivomesh.cdc.ApacheAgeJdbc.prepare(database);
+                case SAP_HANA, GREENPLUM, CLOUDBERRY, STARROCKS -> io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(database, product);
+                default -> serverVersion(database);
+            };
+            return new ProbeResult("CONNECTION_REACHABLE", version);
         } catch (SQLException rejected) {
             return new ProbeResult(jdbcError(product, rejected));
+        } catch (TaskService.Conflict mismatch) {
+            return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         } catch (IllegalArgumentException | IllegalStateException profile) {
-            return new ProbeResult(product.explicitGaussProduct() ? "CONNECTION_PROFILE_MISMATCH" : "CONNECTION_PROBE_FAILED");
+            return new ProbeResult(product.explicitGaussProduct() || product.mysqlVariant() || product == TargetProduct.DORIS
+                    || product == TargetProduct.OCEANBASE || product == TargetProduct.GBASE_8C
+                    || io.github.rivomesh.cdc.AnalyticalJdbcProfile.supports(product) ? "CONNECTION_PROFILE_MISMATCH" : "CONNECTION_PROBE_FAILED");
         }
     }
 
@@ -599,8 +1062,20 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     static Config.Source kafkaSource(Definition login) {
+        return kafkaConnection(login, Role.SOURCE);
+    }
+
+    static void checkKafkaConnection(Definition login, Role role) throws Exception {
+        if (role == Role.SINK && login.roleSettings(role).kafka() == null
+                && (!login.username.isEmpty() || login.credential != null))
+            throw new io.github.rivomesh.SyncFailure("CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED", "CONNECTION_PROBE",
+                    false, "A saved Kafka destination with credentials requires an explicit security protocol.");
+        KafkaCdcSource.probeConnection(kafkaConnection(login, role));
+    }
+
+    private static Config.Source kafkaConnection(Definition login, Role role) {
         var source = new Config.Source();
-        var configured = login.roleSettings(Role.SOURCE).kafka();
+        var configured = login.roleSettings(role).kafka();
         if (configured == null) configured = KafkaSourceSettings.DEFAULT;
         source.username = login.username;
         source.password = login.credential;
@@ -695,6 +1170,8 @@ final class ConnectionRegistry implements AutoCloseable {
                     ? "CONNECTION_AUTHORIZATION_FAILED" : "CONNECTION_PROBE_FAILED";
         } catch (javax.net.ssl.SSLException rejected) {
             return "CONNECTION_TLS_REJECTED";
+        } catch (io.nats.client.AuthenticationException rejected) {
+            return "CONNECTION_AUTHENTICATION_FAILED";
         } catch (IOException unavailable) {
             return "CONNECTION_NETWORK_UNAVAILABLE";
         } catch (IllegalArgumentException | IllegalStateException unavailable) {
@@ -818,39 +1295,40 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     static Config.Source rabbitStreamSource(Definition login) {
-        var address = java.net.URI.create(login.endpoint);
-        String host = address.getHost();
-        int port = address.getPort();
-        String rawPath = address.getRawPath();
-        if (!"rabbitmq-stream".equals(address.getScheme()) || host == null || !host.matches("[A-Za-z0-9][A-Za-z0-9.-]{0,253}")
-                || port == 0 || port > 65_535 || address.getRawUserInfo() != null || address.getRawQuery() != null
-                || address.getRawFragment() != null || !(rawPath.isEmpty() || rawPath.matches("/[^/]*"))
-                || login.username.isBlank() || login.credential == null)
+        List<io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint> endpoints;
+        try {
+            endpoints = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint.parseAll(login.endpoint);
+            if (login.username.isBlank() || login.credential == null) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException("CONNECTION_RABBIT_STREAM_PROFILE_INVALID");
-        String vhost = rawPath.isEmpty() || "/".equals(rawPath) ? "/" : address.getPath().substring(1);
-        if (vhost.isBlank() || vhost.length() > 128 || vhost.chars().anyMatch(Character::isISOControl))
-            throw new IllegalArgumentException("CONNECTION_RABBIT_STREAM_PROFILE_INVALID");
+        }
         var source = new Config.Source();
         source.username = login.username;
         source.password = login.credential;
         source.rabbitStream = new Config.RabbitStreamSource();
-        source.rabbitStream.host = host;
-        source.rabbitStream.port = port < 0 ? 5552 : port;
-        source.rabbitStream.vhost = vhost;
+        var endpoint = endpoints.getFirst();
+        source.rabbitStream.host = endpoint.host();
+        source.rabbitStream.port = endpoint.port();
+        source.rabbitStream.vhost = endpoint.vhost();
+        source.rabbitStream.tls = endpoint.tls();
+        source.rabbitStream.additionalEndpoints = endpoints.stream().skip(1)
+                .map(io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint::uri).toList();
         return source;
     }
 
-    private static String rabbitStreamObservation(Definition login) {
+    static String rabbitStreamObservation(Definition login) {
         var source = rabbitStreamSource(login);
         var profile = source.rabbitStream;
         var settings = new io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Settings(profile.host, profile.port,
-                profile.vhost, source.username, source.password, "rivomesh_connection_probe", profile.maxMessageBytes);
+                profile.vhost, source.username, source.password, "rivomesh_connection_probe", profile.maxMessageBytes, profile.tls,
+                profile.additionalEndpoints);
         try (var transport = new io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress(settings)) {
             transport.extent();
             return "CONNECTION_REACHABLE";
         } catch (io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Failure rejected) {
             return switch (rejected.code) {
                 case "RABBIT_STREAM_SOURCE_STREAM_NOT_FOUND" -> "CONNECTION_REACHABLE";
+                case "RABBIT_STREAM_SOURCE_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
                 default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
             };
         } catch (Exception unavailable) {
@@ -872,11 +1350,25 @@ final class ConnectionRegistry implements AutoCloseable {
         return source;
     }
 
+    private static void validateRocketSource(Definition changed, Definition prior, JsonNode request) {
+        var login = changed.forRole(Role.SOURCE);
+        var configured = rocketSource(login);
+        RocketMqCdcSource.validateConnection(configured);
+        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
+        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
+                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
+        var original = rocketSource(prior.forRole(Role.SOURCE)).rocketmq;
+        if (!explicitlyEntered && (!original.endpoints.equals(configured.rocketmq.endpoints)
+                || !original.cluster.equals(configured.rocketmq.cluster) || !original.broker.equals(configured.rocketmq.broker)))
+            throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
+    }
+
     private static String rocketSourceObservation(Definition login) {
         try {
             RocketMqCdcSource.probeConnection(rocketSource(login));
             return "CONNECTION_REACHABLE";
         } catch (io.github.rivomesh.SyncFailure rejected) {
+            if ("ROCKETMQ_SOURCE_ACCESS_REJECTED".equals(rejected.code)) return "ROCKETMQ_SOURCE_ACCESS_REJECTED";
             return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             return "CONNECTION_PROFILE_MISMATCH";
@@ -885,16 +1377,19 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static void validateKafkaSource(Definition changed, Definition prior, JsonNode request) {
-        var login = changed.forRole(Role.SOURCE);
-        KafkaCdcSource.validateConnection(kafkaSource(login));
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)) return;
-        var old = prior.forRole(Role.SOURCE);
-        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
+    private static void validateKafkaRole(Definition changed, Definition prior, JsonNode request, Role role) {
+        var login = changed.forRole(role);
+        var updated = kafkaConnection(login, role).kafka;
+        KafkaCdcSource.validateConnection(kafkaConnection(login, role));
+        if (role == Role.SINK && !updated.securityProtocol.startsWith("SASL_")
+                && (!login.username.isEmpty() || login.credential != null))
+            throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
+        if (prior == null || !prior.enabledRoles().containsKey(role)) return;
+        var old = prior.forRole(role);
+        boolean explicitlyEntered = changed.roleSettings(role).credential() == null
+                ? request.hasNonNull("credential") : request.path("roles").path(role.name()).hasNonNull("credential");
         if (login.credential == null || explicitlyEntered) return;
-        var previous = kafkaSource(old).kafka;
-        var updated = kafkaSource(login).kafka;
+        var previous = kafkaConnection(old, role).kafka;
         if (!previous.bootstrapServers.equals(updated.bootstrapServers)
                 || !previous.securityProtocol.equals(updated.securityProtocol)
                 || !previous.saslMechanism.equals(updated.saslMechanism)
@@ -902,19 +1397,65 @@ final class ConnectionRegistry implements AutoCloseable {
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
 
-    private static List<ConnectionRoleChecks.Check> roleChecks(Definition login, Role role, RoleSettings settings) {
+    private static List<ConnectionRoleChecks.Check> roleChecks(Definition login, Role role, RoleSettings settings,
+                                                                String journalNamespace) {
         TargetProduct product = TargetProduct.valueOf(login.product);
-        try (var connection = open(login, product)) {
-            try { connection.setNetworkTimeout(Runnable::run, 5000); }
-            catch (SQLFeatureNotSupportedException unsupported) { /* Read operations also have statement deadlines. */ }
-            try { connection.setReadOnly(true); }
-            catch (SQLFeatureNotSupportedException unsupported) { /* The observed statements are fixed SELECTs. */ }
+        try (var connection = product == TargetProduct.IBM_DB2 ? Db2Catalog.open(login) : open(login, product)) {
+            Map<String, String> gaussProfile = Map.of();
+            if (product.explicitGaussProduct()) {
+                try {
+                    gaussProfile = GaussTargetProfile.observe(connection, product);
+                } catch (SQLException failure) {
+                    return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(null, failure));
+                } catch (IllegalStateException mismatch) {
+                    return ConnectionRoleChecks.profileMismatch(connection, login.product);
+                }
+            }
+            String vendorVersion = null;
+            try {
+                switch (product) {
+                    case POLARDB -> vendorVersion = io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);
+                    case GBASE_8C -> vendorVersion = io.github.rivomesh.cdc.Gbase8cProfile.observe(connection).get("version");
+                    case OCEANBASE -> vendorVersion = io.github.rivomesh.cdc.OceanBaseProfile.observe(connection).get("version");
+                    case GREENPLUM, CLOUDBERRY -> vendorVersion = role == Role.SOURCE
+                            ? io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, product)
+                            : io.github.rivomesh.cdc.AnalyticalJdbcProfile.requireWritableCoordinator(connection, product);
+                    case STARROCKS -> vendorVersion = role == Role.SOURCE
+                            ? io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, product)
+                            : io.github.rivomesh.cdc.StarRocksSnapshotSink.verifyVersion(connection);
+                    case MARIADB, PERCONA_SERVER, TIDB, DORIS -> io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);
+                    case KINGBASE -> PgVendorCatalog.verify(connection, true);
+                    case DM -> DmCatalog.verify(connection);
+                    case IBM_DB2 -> Db2Catalog.verify(connection);
+                    default -> { }
+                }
+            } catch (IllegalStateException | IllegalArgumentException mismatch) {
+                return ConnectionRoleChecks.profileMismatch(connection, login.product);
+            } catch (SQLException failure) {
+                return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(product, failure));
+            }
+            // Huawei sessions can reject JDBC session setup even when fixed read-only probes work.
+            if (product != TargetProduct.DORIS && product != TargetProduct.STARROCKS && product != TargetProduct.TIDB && product != TargetProduct.OCEANBASE
+                    && product != TargetProduct.GBASE_8C
+                    && (product != TargetProduct.GAUSSDB || "STANDALONE".equals(gaussProfile.get("topology")))) {
+                try { connection.setNetworkTimeout(Runnable::run, 5000); }
+                catch (SQLFeatureNotSupportedException unsupported) { /* Read operations also have statement deadlines. */ }
+                try { connection.setReadOnly(true); }
+                catch (SQLFeatureNotSupportedException unsupported) { /* The observed statements are fixed SELECTs. */ }
+            }
+            if (journalNamespace != null) return ConnectionRoleChecks.inspectJournal(login.product, connection, journalNamespace, vendorVersion);
             ConnectionRoleChecks.Role checked = role == Role.SOURCE ? ConnectionRoleChecks.Role.SOURCE
                     : ConnectionRoleChecks.Role.DESTINATION;
-            return ConnectionRoleChecks.inspect(login.product, checked, connection, settings.database,
-                    settings.businessSchema, settings.managementSchema);
+            var checks = ConnectionRoleChecks.inspect(login.product, checked, connection, settings.database,
+                    settings.businessSchema, settings.managementSchema, gaussProfile);
+            if (vendorVersion == null) return checks;
+            var vendorChecks = new ArrayList<>(checks);
+            vendorChecks.add(1, ConnectionRoleChecks.vendorIdentity(login.product, vendorVersion));
+            return List.copyOf(vendorChecks);
         } catch (SQLException failure) {
             return failedLogin(jdbcError(product, failure));
+        } catch (IllegalArgumentException | IllegalStateException profile) {
+            return failedLogin("CONNECTION_PROFILE_MISMATCH");
         }
     }
 
@@ -930,7 +1471,7 @@ final class ConnectionRegistry implements AutoCloseable {
             return "CONNECTION_AUTHENTICATION_REJECTED";
         if (failure instanceof SQLTimeoutException || "HYT00".equals(state) || "HYT01".equals(state)) return "CONNECTION_TIMEOUT";
         if (state != null && state.startsWith("08")) return "CONNECTION_NETWORK_UNAVAILABLE";
-        if (product.explicitGaussProduct() && "0A000".equals(state)) return "CONNECTION_PROFILE_MISMATCH";
+        if (product != null && product.explicitGaussProduct() && "0A000".equals(state)) return "CONNECTION_PROFILE_MISMATCH";
         return "CONNECTION_PROBE_FAILED";
     }
 
@@ -938,21 +1479,36 @@ final class ConnectionRegistry implements AutoCloseable {
         return PRODUCT_ROLES.entrySet().stream().map(product -> Map.<String, Object>of(
                 "id", product.getKey(), "roles", List.copyOf(product.getValue()),
                 "connectionProbe", probeCapability(product.getKey()),
+                "connectionProbeRoles", probeRoles(product.getKey(), product.getValue()),
                 "connectionPreflight", ConnectionRoleChecks.supports(product.getKey()) ? "LOCAL_JDBC" : "UNAVAILABLE",
                 "connectionExplorer", ConnectionExplorer.capability(product.getKey()))).toList();
     }
 
+    private static List<String> probeRoles(String product, List<Map<String, String>> roles) {
+        String source = probeCapability(product);
+        return roles.stream().map(profile -> profile.get("role")).filter(role ->
+                "LOCAL_JDBC".equals(source) || "LOCAL_CLICKHOUSE".equals(source) || "LOCAL_DATA".equals(source) || ("SOURCE".equals(role) && source.endsWith("_SOURCE"))
+                        || ("SINK".equals(role) && MessageDestinationConnection.supports(product))).toList();
+    }
+
     private static String probeCapability(String product) {
-        if ("GAUSSDB".equals(product)) return "LOCAL_IDENTITY";
+        if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
+        if (rabbitAmqp(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";
         if ("KAFKA".equals(product)) return "LOCAL_KAFKA_SOURCE";
         if ("REDIS_STREAMS".equals(product)) return "LOCAL_REDIS_SOURCE";
         if ("PULSAR".equals(product)) return "LOCAL_PULSAR_SOURCE";
         if ("NATS_JETSTREAM".equals(product)) return "LOCAL_NATS_SOURCE";
-        if ("RABBITMQ_QUEUE".equals(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";
+        if ("EMQX".equals(product)) return "LOCAL_EMQX_SOURCE";
+        if ("IBM_MQ".equals(product)) return "LOCAL_IBM_MQ_SOURCE";
         if ("RABBITMQ_STREAM".equals(product)) return "LOCAL_RABBIT_STREAM_SOURCE";
         if ("ROCKETMQ".equals(product)) return "LOCAL_ROCKET_SOURCE";
         if ("ACTIVEMQ_ARTEMIS".equals(product) || "ACTIVEMQ_CLASSIC".equals(product)) return "LOCAL_ACTIVEMQ_SOURCE";
+        if ("CLICKHOUSE".equals(product)) return "LOCAL_CLICKHOUSE";
         return JDBC_PROBES.contains(product) ? "LOCAL_JDBC" : "UNAVAILABLE";
+    }
+
+    static boolean rabbitAmqp(String product) {
+        return "RABBITMQ".equals(product) || "RABBITMQ_QUEUE".equals(product);
     }
 
     static Role role(String value) {
@@ -974,6 +1530,10 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static Map<Role, RoleSettings> implicitRoles(String product) {
+        if ("IBM_DB2".equals(product)) return Map.of(Role.SQL, RoleSettings.SHARED);
+        if ("RABBITMQ".equals(product)) return Map.of(Role.SINK, RoleSettings.SHARED);
+        if ("RABBITMQ_QUEUE".equals(product) || "RABBITMQ_STREAM".equals(product))
+            return Map.of(Role.SOURCE, RoleSettings.SHARED);
         if (Set.of("PULSAR", "NATS_JETSTREAM", "ROCKETMQ", "ACTIVEMQ_ARTEMIS", "ACTIVEMQ_CLASSIC").contains(product))
             return Map.of(Role.SINK, RoleSettings.SHARED);
         return defaultRoles(product);
@@ -1015,22 +1575,27 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static Set<String> allowedRoleFields(String product, Role role) {
+        if (role == Role.SQL) return Set.of("username", "credential");
         if (role == Role.SOURCE) return switch (product) {
             case "KAFKA" -> Set.of("username", "credential", "kafka");
             case "MYSQL" -> Set.of("username", "credential", "database", "mysqlGroup", "expectedVersion");
-            case "POSTGRESQL", "ORACLE", "SQLSERVER" -> Set.of("username", "credential", "database", "expectedVersion");
+            case "POSTGRESQL", "OPENGAUSS", "GAUSSDB", "ORACLE", "SQLSERVER" -> Set.of("username", "credential", "database", "expectedVersion");
             case "REDIS_STREAMS" -> Set.of("username", "credential");
             case "PULSAR" -> Set.of("credential", "pulsar");
             case "NATS_JETSTREAM" -> Set.of("username", "credential", "natsJetStream");
-            case "RABBITMQ_QUEUE" -> Set.of("username", "credential", "rabbitQueue");
-            case "RABBITMQ_STREAM" -> Set.of("username", "credential");
-            case "ROCKETMQ" -> Set.of("rocketmq");
+            case "RABBITMQ", "RABBITMQ_QUEUE" -> Set.of("username", "credential", "rabbitQueue");
+            case "RABBITMQ_STREAM", "EMQX", "IBM_MQ" -> Set.of("username", "credential");
+            case "ROCKETMQ" -> Set.of("username", "credential", "rocketmq");
             case "ACTIVEMQ_ARTEMIS" -> Set.of("username", "credential", "artemis");
             case "ACTIVEMQ_CLASSIC" -> Set.of("username", "credential", "classic");
             default -> Set.of("username", "credential", "database");
         };
-        return "PULSAR".equals(product) ? Set.of("username", "credential", "businessSchema", "managementSchema", "listenerName")
-                : Set.of("username", "credential", "businessSchema", "managementSchema");
+        return switch (product) {
+            case "RABBITMQ_STREAM", "EMQX", "IBM_MQ" -> Set.of("username", "credential");
+            case "PULSAR" -> Set.of("username", "credential", "businessSchema", "managementSchema", "listenerName");
+            case "KAFKA" -> Set.of("username", "credential", "kafka");
+            default -> Set.of("username", "credential", "businessSchema", "managementSchema");
+        };
     }
 
     private static String sourceVersion(String product, JsonNode options, String previous) {
@@ -1038,6 +1603,8 @@ final class ConnectionRegistry implements AutoCloseable {
         if (value == null) return null;
         String pattern = switch (product) {
             case "MYSQL" -> "[1-9][0-9]{0,2}[.](?:0|[1-9][0-9]{0,2})(?:[.](?:0|[1-9][0-9]{0,3}))?";
+            case "OPENGAUSS" -> "7[.]0[.]0-RC3";
+            case "GAUSSDB" -> "507[.]0[.]T1|" + java.util.regex.Pattern.quote(GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL);
             case "POSTGRESQL" -> "(?:17|18)(?:[.][0-9]{1,3})?";
             case "ORACLE" -> "(?:19|21)(?:[.][0-9]{1,8}){4}|19|21|23[.]26(?:(?:[.][0-9]{1,8}){3})?";
             case "SQLSERVER" -> "(?:14|15|16|17)(?:[.][0-9]{1,8}){0,3}";
@@ -1234,14 +1801,17 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if ("OSCAR".equals(product)) OscarCatalog.database(endpoint);
+        if (NativeDataWorkspace.supports(product)) NativeDataWorkspace.validateEndpoint(product, endpoint);
         String prefix = ENDPOINTS.get(product);
         if (prefix == null || !endpoint.matches("(?:" + prefix + ")[^\\s]+")
                 || ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
             throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
-        if (product.equals("ORACLE") && !ORACLE_ENDPOINT.matcher(endpoint).matches() && !OracleTcpsAddress.isValid(endpoint)) {
+        if (product.equals("ORACLE") && !OracleJdbcAddress.isValid(endpoint)) {
             throw new IllegalArgumentException(OracleTcpsAddress.isTcps(endpoint)
                     ? "CONNECTION_ORACLE_TCPS_OPTIONS_UNSUPPORTED" : "CONNECTION_ORACLE_SERVICE_REQUIRED");
         }
+        if ("IBM_DB2".equals(product)) Db2Catalog.validateEndpoint(endpoint);
     }
 
     private static String text(JsonNode document, String field, int maximum, boolean optional) {

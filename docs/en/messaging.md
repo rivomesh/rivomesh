@@ -29,6 +29,12 @@ The console marks all eight targets **Verified** and shows the local multi-conta
 
 ## Configuration and UI
 
+Select **RabbitMQ** and then **AMQP queues** or **Native Stream** in Connections and in the task wizard. Enable either or both roles on a saved connection and give each role its own account when needed. For AMQP sources, configure the management API on the source role. The task still declares its queue or stream. The existing V1 YAML adapter IDs remain valid.
+
+After enabling the roles in Connections, test the source and destination independently. All nine message targets have a **Test destination login** action. It uses the credentials for that role and records the executor and connection revision. The checks cover RocketMQ NameServer broker discovery, the Pulsar binary handshake, and ActiveMQ Classic OpenWire login. Redis Streams, NATS JetStream and Artemis also check service capabilities. The test creates no business topics, queues or consumer groups. Use task preflight to check the permissions and configuration of the selected resources.
+
+A Kafka destination connection can save the security protocol, SASL mechanism, additional brokers and a CA PEM path for SSL or SASL_SSL. Mount the CA file at the same absolute path on the execution nodes. Select **Configure in the task** to keep the Kafka security settings of an existing task. When connection-level settings are enabled, tasks pinned to that revision use those settings. Topic and routing remain in the task. ActiveMQ connections accept the TLS schemes `activemqs://` for Classic and `artemiss://` for Artemis using the JVM trust store.
+
 Choose a message product in the new task wizard, map each source database to a message namespace and add other SQL/message destinations. The UI provides topic/stream, Kafka security/SASL mechanism, Pulsar admin/cluster, RocketMQ prefix/cluster/broker/retention, token, replica count and size limit, masks credentials, and saves a stopped configuration. Import YAML for multiple endpoints or advanced deployment settings. Namespaces start with a letter and contain only letters, digits and underscores, up to 63 characters.
 
 `url` and `messaging.endpoints` reject embedded credentials and query parameters. Use separate username/password fields or `messaging.token` for NATS. Passwords/tokens support `${ENV_NAME}` references and are excluded from events/status. Check opens connections and reads capabilities; it creates no business queues, streams or replication connection. Artemis uses a temporary non-durable management reply channel. Destination cards expose only product, mapping, consistency and consumer topic/stream names; connection URLs and credentials are excluded. A broker confirmation and the downstream consumer's business checkpoint are distinct.
@@ -234,6 +240,34 @@ Add `--inter-node-tls` to the command above to test three RabbitMQ 4.1.4 nodes w
 
 The 400-row recovery profile stages one additional PostgreSQL transaction while RabbitMQ has one live replica and verifies the same bytes after a majority returns. Pass `--source POSTGRESQL --inter-node-tls --recovery-load-rows 400 --limited-cpus 1` or set the quota to `2`. These local recovery measurements include broker restart and distinguish broker confirmation from durable consumer staging and ACK. [Measurements](../verification/README.md#rabbitmq-recovery-under-cpu-quotas)
 
+#### Capture from and publish to IBM MQ
+
+IBM MQ local queues support incremental-only **IBM MQ → PostgreSQL** and **MySQL → IBM MQ**. Install the IBM Java client `com.ibm.mq.allclient.jar` and its dependencies on the console and executor classpath. The RivoMesh release and container exclude this SDK. The development container mounts `deploy/development/drivers`. On Linux use `java -cp 'rivomesh-app.jar:drivers/*' io.github.rivomesh.Main serve platform.yml`. Docker and Kubernetes can mount the driver directory read-only and launch with the same classpath.
+
+Enable the source role, destination role or both on a saved IBM MQ connection. The address `ibmmq://host:1414/QM1/APP.SVRCONN` supplies host, port, queue manager and channel. Store MQCSP credentials in the connection and set a role-specific login when needed. TLS uses an address such as `ibmmqs://host:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example`. The executor JVM trust store verifies the certificate chain. Use the URL-encoded certificate peer DN for `peerName`. The connection probe checks login and TLS. Local native validation covered both directions over TCP and TLS, recovery after a broker restart on the original volume, and rejection of an incorrect peer DN.
+
+Have the IBM MQ administrator pre-create a dedicated persistent local queue and set its description `DESCR` to `rivomesh:<new random UUID>`. Preserve the marker when restoring the original store and assign a new marker to a rebuilt queue. The source role needs `connect` and `inq` on the queue manager and `get` and `inq` on the queue. The destination role needs `connect` and `inq` on the queue manager and `put` and `inq` on the queue. IBM MQ 9.4.5.1 with an isolated LDAP service verified separate accounts on one saved connection and queue-level permission isolation. Use `source.ibmMq.queue` and `targets[].messaging.stream` in the task. Set destination `autoCreate: false`.
+
+The source accepts persistent non-expiring messages with a native message ID and calls MQCMIT after durable journaling. PostgreSQL stores the original bytes, MQ format, CCSID and native ID. A redelivery with the same native ID produces a single row. The sink puts RivoMesh JSON events as persistent UTF-8 MQSTR messages and advances publication progress after MQCMIT. A lost commit response can cause replay. Consumers can deduplicate by JSON event `id`.
+
+The worker checks the queue manager identifier, creation time and queue marker. It holds progress if a queue is replaced or its marker is missing. Restore the original queue and data volume and review offline gaps before resuming. Older copies of the same volume may lack recent messages. Multi-instance takeover, replicated failure domains, separate production ACLs and stale backup recovery warrant separate qualification. [Native end-to-end test](../../tests/ibm-mq-pipeline-native.py)
+
+#### Land an EMQX MQTT durable session in PostgreSQL
+
+Use one EMQX 5.8.8 broker with `durable_sessions.enable = true` and singleton discovery (`EMQX_CLUSTER__DISCOVERY_STRATEGY=singleton`). Keep the broker's original data directory. Create an **EMQX (MQTT)** connection with the source role and an account authorized to subscribe to the topic. Set the endpoint to `mqtt://host:1883` or `mqtts://host:8883`. MQTTS uses the executor's JVM trust store and verifies the broker hostname. The connection test checks login. Starting the task checks the QoS 1 subscription.
+
+Choose one exact topic. Set the offline session expiry to 60–604800 seconds (default 86400) and the message size limit to at most 1 MiB (default 256 KiB). Choose an incremental-only PostgreSQL target and map `emqx` to the business schema. Capture starts with the task's successful subscription. Publishers use MQTT 5 QoS 1 without Retain or message expiry. Set one globally unique `rivomesh-event-id` MQTT user property per message and keep its ID and payload on retries.
+
+The destination stores the original bytes as `messages.message_value` (`BYTEA`), along with the source identity, client ID, topic and event ID. The worker sends PUBACK after the journal commits. Identical redeliveries produce a single row. Reusing an ID with a changed payload halts capture and retains the checkpoint. A restart uses the original client ID and durable subscription. If `EMQX_SOURCE_SESSION_LOST` occurs, have your EMQX administrator restore the original session storage and check for gaps before resuming. Shared subscriptions, wildcards and multi-broker failover are outside the verified profile. [Native test](../../tests/emqx-source-native.py)
+
+#### Publish to an EMQX MQTT destination
+
+Add **EMQX (MQTT)** in Connections, enable the destination role, and save credentials with permission to publish. Use `mqtt://broker.example:1883` or `mqtts://broker.example:8883`. MQTTS uses the executor JVM trust store and checks the hostname. The executor administrator can import a private CA into that trust store.
+
+Create a MySQL incremental task, select the saved EMQX destination, and enter a fixed topic such as `rivomesh/orders/changes`. In V1 YAML, set `product: EMQX`, `syncMode: INCREMENTAL_ONLY`, `messaging.topic` and `messaging.autoCreate: false`. Set up a matching MQTT subscription before starting the task. When the broker reports no matching subscription, RivoMesh preserves its journal checkpoint and retries automatically.
+
+RivoMesh publishes non-retained JSON envelopes at QoS 1 and advances the delivery checkpoint after a successful PUBACK. PUBACK confirms acceptance by the broker. A consumer separately confirms its business processing. On replay, consumers can deduplicate using the MQTT user property `rivomesh-event-id` or the JSON `id`. Native validation covered MySQL 8.4.13, EMQX 5.8.8 and replay after broker and Worker restart. [Native fixture](../../tests/emqx-target-native.py)
+
 #### Read a RabbitMQ Stream source
 
 Use the V1 YAML source type `RABBITMQ_STREAM` with a pre-created stream on one RabbitMQ 4.3 broker. Enable the RabbitMQ Stream plugin and ensure the advertised Stream endpoint matches the host and port configured for the Worker. This profile uses a direct Stream connection on a private network and appends raw messages to PostgreSQL. [RabbitMQ Streams and offset tracking](https://www.rabbitmq.com/docs/streams)
@@ -264,9 +298,61 @@ targets:
     mappings: {rabbitmq: inbox}
 ```
 
-The first run starts at the first available message. The Worker writes each message and its offset to the journal before storing the named offset on the broker. PostgreSQL receives the message bytes, stream name, offset and broker chunk time. Preserve both the journal and original stream storage when restarting. Set retention to keep the last durable message through outages. If the broker's offset runs ahead of the journal or the retained message is missing or different, the Worker refuses to continue. Restore the original log and journal together before resuming. TLS, superstreams and multi-broker failover have separate qualification requirements.
+The first run starts at the first available message. The Worker writes each message and its offset to the journal before storing the named offset on the broker. PostgreSQL receives the message bytes, stream name, offset and broker chunk time. Preserve both the journal and original stream storage when restarting. Set retention to keep the last durable message through outages. If the broker's offset runs ahead of the journal or the retained message is missing or different, the Worker refuses to continue. Restore the original log and journal together before resuming.
 
 The native fixture uses RabbitMQ 4.3.8, the 1.13.1 Stream client and PostgreSQL 17.12. It verifies the broker's named offset, resumption after broker and controller restart, and refusal of a replacement stream that lacks the retained message. [Native test](../../tests/rabbit-stream-source-native.py)
+
+#### Publish to a native RabbitMQ Stream
+
+For an incremental task with a MySQL, PostgreSQL, Oracle, SQL Server or RocketMQ source, enable the Stream plugin on RabbitMQ 4.3.8 and provision a dedicated empty stream. Use the same advertised hostname and port in the saved `rabbitmq-stream://broker.example:5552/%2F` connection. Enable the destination role and use an account with read and write access to the stream. Reading is required to verify the origin and prior confirmation.
+
+In the task wizard, select **RabbitMQ** and **Native Stream** as the destination and enter the existing stream name. V1 YAML uses `product: RABBITMQ_STREAM`, `syncMode: INCREMENTAL_ONLY`, `messaging.stream` and `messaging.autoCreate: false`. The stream stores Rivomesh envelopes and their stable event IDs with native publication acknowledgements. Consumers can use the AMQP message ID or the `rivomesh_event_id` application property to deduplicate replay.
+
+Keep the original broker store and the complete history from the first envelope. A missing origin, same-name replacement, advanced retention or a differing retained payload stops delivery with the previous journal receipt intact. Use a separate stream for each task and keep other publishers away from it. [RabbitMQ Streams](https://www.rabbitmq.com/docs/streams)
+
+On MySQL 8.4.13, the native test confirmed that existing rows were excluded, inserts, updates and deletes were published with transaction envelopes, and journaled transactions were replayed after the original RabbitMQ broker and Worker restarted. [Native test](../../tests/rabbit-stream-target-native.py)
+
+For PostgreSQL 17 or 18, configure the source publication before creating the task. The worker uses pgoutput and retains its original slot across restarts. With a prepared historical start, supply the slot, LSN, system ID and timeline together. The PostgreSQL source acknowledges WAL once the transaction is durable in the journal. Delivery to the stream has a separate receipt. If the logical slot is lost, the task stops at the saved source and destination positions. [PostgreSQL source configuration](postgresql-source.md) · [Native fixture](../../tests/rabbit-stream-target-native.py)
+
+For SQL Server, enable CDC on the source database and selected tables, keep SQL Server Agent running and include the capture fence table required by the source adapter. A prepared historical start requires a retained commit LSN and the original database GUID. If the retained CDC window moves past the saved LSN, capture stops. Delivery already confirmed by the broker remains available in the stream. [SQL Server source setup](sqlserver.md) · [Native fixture](../../tests/rabbit-stream-target-native.py)
+
+For Oracle, configure the CDB root and PDB connections and enable archived redo and the required supplemental logging. Stream events retain the Oracle commit SCN and XID. The Stream receives changes from the start of the incremental task. A sibling SQL target can keep its full-plus-incremental mode and process the same journal while the broker is offline. [Oracle source setup](oracle-source.md) · [Native fixture](../../tests/oracle-source-probe.py)
+
+#### Connect to Stream over TLS
+
+Select RabbitMQ and Native Stream, then use `rabbitmq-stream+tls://broker.example:5551/%2F` in the saved connection. Configure the broker's TLS listener and advertised TLS address. Every address must match a DNS or IP subject alternative name in the broker certificate. The executor uses its JVM trust store by default. For a private CA, mount the CA PEM on the Controller and every eligible Worker or Agent and set `RIVOMESH_RABBIT_STREAM_CA_PEM` to the executor-local path. The path is a deployment setting. Direct source YAML uses `rabbitStream.tls: true` and an explicit TLS port. [RabbitMQ Stream TLS configuration](https://www.rabbitmq.com/docs/stream#tls-support) · [Source fixture](../../tests/rabbit-stream-source-native.py) · [Destination fixture](../../tests/rabbit-stream-target-native.py)
+
+#### Fail over a replicated native Stream
+
+Pre-create the dedicated stream on three brokers with three replicas. Enter the advertised endpoints for all members in the saved connection, separated by commas without spaces. Use the same vhost and transport on each address. For direct source YAML, set the first broker in `rabbitStream.host` and `rabbitStream.port`, then list the other broker URIs under `rabbitStream.additionalEndpoints`. Direct target YAML uses the comma-separated `url`. After election the Worker verifies the retained offset or publication receipt against the original stream before advancing. The local Docker fixture stops the original writer and restarts the Worker while the writer remains offline. Qualify independent storage outages in the intended multi-host environment. [RabbitMQ Stream Availability](https://www.rabbitmq.com/docs/streams#availability) · [Source fixture](../../tests/rabbit-stream-source-native.py) · [Destination fixture](../../tests/rabbit-stream-target-native.py)
+
+#### Simulate multi-host failures in Docker
+
+Run three RabbitMQ 4.3.8 containers with separate named volumes on a dedicated bridge network. The fixture disconnects the original partition writer from the network while its process and volume remain up. The two reachable brokers elect a writer. The source test checks database rows and partition offsets. The destination test checks incremental transactions and broker receipts. The fixture then reconnects the original broker and waits for all three partitions to recover their replicas. It abruptly stops the current writer and verifies that the quorum using the recovered broker can continue.
+
+Run from the repository root. For the source test, set `PG_BIN` to the directory containing the PostgreSQL `initdb` and `pg_ctl` binaries.
+
+```bash
+JAR=runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+python3 tests/rabbit-stream-source-native.py --cluster --super-stream --simulate-hosts \
+  --artifact "$JAR" --pg-bin "$PG_BIN" --output /tmp/rivomesh-rabbit-source
+python3 tests/rabbit-stream-target-native.py --cluster --super-stream --simulate-hosts \
+  --artifact "$JAR"
+```
+
+The fixture uses a 12-second inter-node heartbeat window to shorten fault-injection runs. This setting belongs to the local test configuration.
+
+This profile covers container network isolation, losing one broker at a time, separate volumes, and sequential faults. Qualify physical hosts, underlying storage outages, and sustained production traffic in the intended deployment.
+
+#### Use a pre-created Super Stream
+
+Create the Super Stream in the configured vhost, for example `rabbitmq-streams add_super_stream orders --partitions 3`. In the task wizard, select RabbitMQ Native Stream and enter the logical name `orders` and partition count `3` on the source or destination. Set `source.rabbitStream.superStreamPartitions` or `messaging.superStreamPartitions` in V1 YAML. The profile covers two to eight fixed partitions with RabbitMQ's default names, such as `orders-0` and `orders-1`.
+
+- On a source, each partition starts at its earliest retained message. Restarts use each partition's own journaled offset. The PostgreSQL `stream_name` column stores the physical partition name, so offsets can coincide across partitions.
+- On a destination, use a dedicated, empty Super Stream. Incremental transactions are routed by transaction ID, so BEGIN, ROW and COMMIT stay in one partition. Schema envelopes go to all partitions. Ordering is partition-local. Consumers can deduplicate replay using stable event IDs.
+- Keep the original topology, partition storage and destination history. If the Worker reports `RABBIT_STREAM_SOURCE_SUPER_STREAM_PARTITIONS_CHANGED` or `RABBIT_STREAM_TARGET_SUPER_STREAM_PARTITIONS_CHANGED`, ask the RabbitMQ administrator to check the vhost, partition bindings and replicas, then restore the original topology and storage. To change partition layout, switch to a new task and separate resources, and retain the old checkpoints until validation completes.
+
+[Official Super Stream guide](https://www.rabbitmq.com/docs/streams#super-streams)
 
 #### RabbitMQ receipt stream
 

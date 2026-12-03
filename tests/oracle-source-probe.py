@@ -994,7 +994,8 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
     jetstream_name = 'RM_ORACLE_PARITY'
     jetstream_image = 'nats:2.11.8-alpine'
     rabbit = oracle + '-rabbit'
-    rabbit_image = 'rabbitmq:4.1.4-alpine'
+    rabbit_image = 'rabbitmq:4.3.8-alpine' if options.rabbit_stream else 'rabbitmq:4.1.4-alpine'
+    rabbit_stream_name = 'oracle_events'
     classic = oracle + '-classic'
     pulsar = oracle + '-pulsar'
     artemis = oracle + '-artemis'
@@ -1014,9 +1015,10 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
     env = dict(environment, POSTGRES_PASSWORD=secrets.token_urlsafe(32), RM_ORACLE_TEST_TOKEN=secrets.token_urlsafe(32))
     if options.ddl_apply_column or options.credential_rotation:
         env['RM_ORACLE_TEST_VIEWER']=secrets.token_urlsafe(32)
-    if options.rabbitmq:
+    if options.rabbitmq or options.rabbit_stream:
         env['RM_RABBIT_PASSWORD'] = secrets.token_urlsafe(32)
         env['RABBITMQ_DEFAULT_PASS'] = env['RM_RABBIT_PASSWORD']
+        env['RM_RABBIT_TEST_PASSWORD'] = env['RM_RABBIT_PASSWORD']
     if options.classic:
         env['RM_CLASSIC_ADMIN']=secrets.token_urlsafe(32)
         env['RM_CLASSIC_READER']=secrets.token_urlsafe(32)
@@ -1399,6 +1401,23 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
         events.sort(key=lambda item: (item[1].get('sequence') or 0, stage[item[1]['kind']],
                                       item[1].get('ordinal') or 0, item[0]))
         return events
+
+    def rabbit_stream_probe(action):
+        reader = Path(__file__).resolve().parent / 'rabbit/RabbitStreamFixture.java'
+        return execute(options.java, '-cp', str(options.artifact.resolve()), str(reader), rabbit_port,
+                       action, rabbit_stream_name, 'rabbit_fixture', env=env, checked=False, timeout=30)
+
+    def rabbit_stream_events():
+        result = rabbit_stream_probe('read')
+        result.check_returncode()
+        events = {}
+        for line in result.stdout.splitlines():
+            if not line.startswith('FIXTURE_EVENT '):
+                continue
+            raw = line.removeprefix('FIXTURE_EVENT ')
+            identifier = json.loads(raw)['id']
+            assert raw == events.setdefault(identifier, raw), 'Stream replay changed an existing event ID'
+        return [(identifier, json.loads(raw)) for identifier, raw in events.items()]
 
     def rabbit_diagnostics(*command):
         return execute('docker','exec','-u','rabbitmq',rabbit,'rabbitmq-diagnostics','-q',*command,
@@ -1875,16 +1894,28 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
             required(lambda:inspect_jetstream('ready').returncode==0,'JetStream target ready',60)
             version=execute('docker','exec',jetstream,'nats-server','--version').stdout.strip()
             (output/'jetstream-version.txt').write_text(version+'\n')
-        if options.rabbitmq:
+        if options.rabbitmq or options.rabbit_stream:
             with socket.socket() as reservation:
                 reservation.bind(('127.0.0.1',0))
                 rabbit_port=str(reservation.getsockname()[1])
-            execute('docker','run','-d','--name',rabbit,'-p',f'127.0.0.1:{rabbit_port}:5672',
-                    '-e','RABBITMQ_DEFAULT_USER=rabbit_fixture','-e','RABBITMQ_DEFAULT_PASS',
-                    '-e','RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=+S 2:2 +A 4',
-                    '-e','RABBITMQ_CTL_ERL_ARGS=+S 1:1 +A 2',rabbit_image,env=env)
+            rabbit_args = ['docker','run','-d','--name',rabbit,
+                           '-p',f'127.0.0.1:{rabbit_port}:{5552 if options.rabbit_stream else 5672}',
+                           '-e','RABBITMQ_DEFAULT_USER=rabbit_fixture','-e','RABBITMQ_DEFAULT_PASS',
+                           '-e','RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=+S 2:2 +A 4',
+                           '-e','RABBITMQ_CTL_ERL_ARGS=+S 1:1 +A 2']
+            if options.rabbit_stream:
+                native_config = output.resolve() / 'rabbit-stream.conf'
+                native_config.write_text('stream.listeners.tcp.1 = 5552\nstream.advertised_host = 127.0.0.1\n'
+                                         f'stream.advertised_port = {rabbit_port}\n')
+                rabbit_args += ['-v', f'{native_config}:/etc/rabbitmq/rabbitmq.conf:ro', rabbit_image,
+                                'sh','-ec','rabbitmq-plugins enable --offline rabbitmq_stream; exec rabbitmq-server']
+            else:
+                rabbit_args.append(rabbit_image)
+            execute(*rabbit_args, env=env)
             started_rabbit=True
             required(rabbit_reachable,'RabbitMQ target reachable through its host port',60)
+            if options.rabbit_stream:
+                required(lambda:rabbit_stream_probe('prepare').returncode==0, 'Native Stream provisioned',60)
             version=rabbit_diagnostics('server_version')
             version.check_returncode()
             (output/'rabbit-version.txt').write_text(version.stdout.strip()+'\n')
@@ -2041,6 +2072,11 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                                 url=f'amqp://127.0.0.1:{rabbit_port}',username='rabbit_fixture',
                                                 password='${RM_RABBIT_PASSWORD}',mappings={'RIVO_APP':'oracle_events'},
                                                 messaging=dict(queueType='quorum',replicas=1,autoCreate=True)))
+            if options.rabbit_stream:
+                pipeline['targets'].append(dict(id='rabbit_stream',product='RABBITMQ_STREAM',
+                    syncMode='INCREMENTAL_ONLY',url=f'rabbitmq-stream://127.0.0.1:{rabbit_port}/%2F',
+                    username='rabbit_fixture',password='${RM_RABBIT_PASSWORD}',mappings={'RIVO_APP':'oracle_events'},
+                    messaging=dict(stream=rabbit_stream_name,replicas=1,autoCreate=False)))
             if options.classic:
                 pipeline['targets'].append(dict(id='classic',product='ACTIVEMQ_CLASSIC',
                     url=f'activemq://127.0.0.1:{classic_wire_port}',username='admin',
@@ -2492,7 +2528,25 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                                                                   output/'image-archive.json'),
                              'Committed native before and after images delivered',90)
                     observed('Managed journal retains both changes in one source transaction and excludes rolled-back images')
-                stop_platform(force=True)
+                if options.rabbit_stream:
+                    stream_online = required(lambda:message_cut(rabbit_stream_events,'COMMIT',1),
+                                             'First archived Oracle transaction in the native Stream',75)
+                    assert all(not event['kind'].startswith('SNAPSHOT_') for _,event in stream_online)
+                    first_commit = next(event for _,event in stream_online
+                                        if event['kind']=='COMMIT' and event['totalChanges']>0)
+                    assert first_commit['position']['sourceType']=='ORACLE'
+                    assert first_commit['position']['payload']['xid']
+                    assert int(first_commit['position']['payload']['scn'])>=int(checkpoint['scn'])
+
+                    def stream_receipt(status):
+                        return next(item['acknowledged'] for item in status['subscriptions'] if item['id']=='rabbit_stream')
+
+                    required(lambda:stream_receipt(progress())>=first_commit['sequence'],
+                             'First native Stream transaction has a journal receipt',45)
+                    execute('docker','stop',rabbit)
+                    observed('RabbitMQ native Stream receives Oracle archived CDC with the original XID and SCN')
+                else:
+                    stop_platform(force=True)
                 if options.jetstream:
                     execute('docker','restart','--timeout','20',jetstream)
                     required(lambda:inspect_jetstream('ready').returncode==0,'JetStream restarts with the original volume',60)
@@ -2561,12 +2615,35 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                     write_images('offline')
                 rotate()
                 required_sql='SELECT "NOTE" FROM copy_app."RIVO_ORDERS" WHERE "ID"=4'
+                if options.rabbit_stream:
+                    required(lambda:target_sql(required_sql)=='offline'
+                             and target_sql('SELECT COUNT(*) FROM copy_app."RIVO_KEYLESS"')=='0',
+                             'Offline Stream does not block Oracle journal capture or the sibling SQL destination',90)
+                    downtime=progress()
+                    assert downtime['lastSequence']>stream_receipt(downtime)>=first_commit['sequence']
+                    assert int(downtime['capture_scn'])>int(first_commit['position']['payload']['scn'])
+                    stop_platform(force=True)
+                    execute('docker','start',rabbit)
+                    required(lambda:rabbit_stream_probe('ready').returncode==0, 'Original native Stream starts',60)
+                    assert rabbit_stream_events()==stream_online
                 start_platform(config,'worker-restart.log')
                 required(lambda:target_sql(required_sql)=='offline'
                          and target_sql('SELECT COUNT(*) FROM copy_app."RIVO_KEYLESS"')=='0',
                          'Oracle archive catch-up after SIGKILL',75)
                 assert snapshots==target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
-                observed('Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots')
+                if options.rabbit_stream:
+                    observed('The sibling PostgreSQL destination retains its rows and original snapshots across Worker restart')
+                    recovered = required(lambda:message_cut(rabbit_stream_events,'COMMIT',2),
+                                         'Native Stream replays the journaled Oracle transaction after restart',75)
+                    assert recovered[:len(stream_online)]==stream_online
+                    tail=[event for _,event in recovered[len(stream_online):] if event['kind']=='ROW']
+                    assert {event['change']['operation'] for event in tail}=={'INSERT','DELETE'}
+                    assert 'offline' in json.dumps(tail)
+                    required(lambda:stream_receipt(progress())>=downtime['lastSequence'],
+                             'Native Stream confirms the retained Oracle backlog',45)
+                    observed('RabbitMQ Stream and Worker restart replays journaled Oracle work with stable event IDs and no snapshots')
+                else:
+                    observed('Oracle offline archived work replays after Controller and Worker SIGKILL using the original snapshots')
                 if options.managed_image_journal:
                     required(lambda:oracle_image_journal.verify(target_sql,('SEED','MIDDLE','FINAL','PARTIAL','DELETE','NULLS'),
                                                                   output/'image-restarted.json'),
@@ -3501,7 +3578,9 @@ def main():
                         help='Verify Flashback and archived RAW byte values through restart')
     parser.add_argument('--kafka', action='store_true', help='Add Kafka to the Oracle CDC restart profile')
     parser.add_argument('--jetstream', action='store_true', help='Add native JetStream to the Oracle CDC restart profile')
-    parser.add_argument('--rabbitmq', action='store_true', help='Add native RabbitMQ to the Oracle CDC restart profile')
+    rabbit_modes = parser.add_mutually_exclusive_group()
+    rabbit_modes.add_argument('--rabbitmq', action='store_true', help='Add RabbitMQ queues to the Oracle CDC restart profile')
+    rabbit_modes.add_argument('--rabbit-stream', action='store_true', help='Verify native RabbitMQ Stream with Oracle archive CDC')
     parser.add_argument('--classic', action='store_true', help='Add native ActiveMQ Classic to the Oracle CDC restart profile')
     parser.add_argument('--pulsar', action='store_true', help='Add native Pulsar to the Oracle CDC restart profile')
     parser.add_argument('--artemis', action='store_true', help='Add Artemis Core to the Oracle CDC restart profile')
@@ -3570,7 +3649,7 @@ def main():
         parser.error('--oracle-memory expects a positive Docker memory limit such as 6g')
     if options.dev_container and (not options.pipeline or any((
             options.source_endpoint_failover, options.ddl_apply_column, options.redis, options.kafka, options.jetstream,
-            options.rabbitmq, options.classic, options.pulsar, options.artemis, options.rocketmq, options.clickhouse,
+            options.rabbitmq, options.rabbit_stream, options.classic, options.pulsar, options.artemis, options.rocketmq, options.clickhouse,
             options.mysql_target, options.oceanbase_target, options.kingbase_target, options.gauss_target,
             options.gbase8c_target, options.dm_target, options.doris_target, options.hive_target))):
         parser.error('--dev-container requires the Oracle-to-PostgreSQL pipeline without extra targets or listener profiles')
@@ -3615,9 +3694,12 @@ def main():
     if options.raw_values and (not options.pipeline or options.text_json or options.date_values
                                or options.virtual_columns or options.savepoint_pipeline or options.character_pipeline):
         parser.error('--raw-values uses the baseline Oracle --pipeline profile')
-    if (options.redis or options.kafka or options.jetstream or options.rabbitmq or options.classic or options.pulsar or options.artemis or options.rocketmq) and (not options.pipeline or options.text_json or options.date_values
+    if (options.redis or options.kafka or options.jetstream or options.rabbitmq or options.rabbit_stream or options.classic or options.pulsar or options.artemis or options.rocketmq) and (not options.pipeline or options.text_json or options.date_values
                                            or options.virtual_columns or options.savepoint_pipeline or options.character_pipeline):
         parser.error('Messaging destinations use the baseline Oracle --pipeline profile')
+    if options.rabbit_stream and any((options.redis, options.kafka, options.jetstream, options.classic, options.pulsar,
+                                      options.artemis, options.rocketmq, options.ddl_apply_column, options.credential_rotation)):
+        parser.error('--rabbit-stream exercises the RabbitMQ Stream and PostgreSQL destinations')
     if options.raw_evidence and not options.logminer:
         parser.error('--raw-evidence requires --logminer')
     if (options.source_restart or options.source_endpoint_failover or options.archive_file_loss) and (
@@ -3685,7 +3767,7 @@ def main():
               'sourceEndpointFailoverModel':options.source_endpoint_failover,
               'oceanbaseOracleSqlModel':options.oceanbase_oracle_sql_model,
               'managedImageJournal':options.managed_image_journal,
-              'redis': options.redis, 'kafka': options.kafka, 'jetstream': options.jetstream, 'rabbitmq':options.rabbitmq,
+              'redis': options.redis, 'kafka': options.kafka, 'jetstream': options.jetstream, 'rabbitmq':options.rabbitmq, 'rabbitStream':options.rabbit_stream,
               'classic':options.classic,
               'pulsar':options.pulsar,
               'artemis':options.artemis,
@@ -3977,8 +4059,9 @@ def main():
             reader=Path(__file__).resolve().parent/'nats/JetStreamFixtureReader.java'
             report.update(jetstreamVersion=(options.output/'jetstream-version.txt').read_text().strip(),
                           jetstreamReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),jetstreamReplicas=1)
-        if options.rabbitmq:
-            reader=Path(__file__).resolve().parent/'rabbit/ReplicatedRabbitAcceptance.java'
+        if options.rabbitmq or options.rabbit_stream:
+            reader_name='RabbitStreamFixture.java' if options.rabbit_stream else 'ReplicatedRabbitAcceptance.java'
+            reader=Path(__file__).resolve().parent/'rabbit'/reader_name
             report.update(rabbitVersion=(options.output/'rabbit-version.txt').read_text().strip(),
                           rabbitReaderSha256=hashlib.sha256(reader.read_bytes()).hexdigest(),rabbitReplicas=1)
         if options.classic:

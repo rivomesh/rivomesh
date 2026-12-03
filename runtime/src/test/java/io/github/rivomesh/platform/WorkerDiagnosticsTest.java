@@ -70,7 +70,60 @@ class WorkerDiagnosticsTest {
         assertFalse(Files.readString(directory.resolve("job.log.events")).contains("SENSITIVE_UPPERCASE_MESSAGE"));
     }
 
-    @Test void targetPagesFilterBeforePaginationAndDiscardFailureDetails()throws Exception{
+    @Test void captureFailuresRetainPublicGaussAndConnectionCodes() throws Exception {
+        Path log = directory.resolve("gauss.log");
+        for (String code : List.of(io.github.rivomesh.cdc.GaussTargetProfile.DISTRIBUTED_SOURCE_UNQUALIFIED,
+                "GAUSSDB_CDC_SLOT_PROFILE_MISMATCH", "SOURCE_CONNECTION_TIMEOUT")) {
+            WorkerDiagnostics.captureFailure(log, Phase.SOURCE_CONNECT, code);
+            var failure = event(WorkerDiagnostics.page(log, "", 1, null));
+            assertEquals(code, failure.get("code"));
+            assertEquals("SOURCE_CONNECT", failure.get("phase"));
+        }
+    }
+
+    @Test void retryRecordsHaveTheirOwnReasonAndBackoff() throws Exception {
+        Path log = directory.resolve("retry.log");
+        WorkerDiagnostics.captureFailure(log, Phase.SOURCE_CONNECT, "SOURCE_CONNECTION_TIMEOUT");
+        WorkerDiagnostics.observeRetry(log, "PIPELINE_RETRY PipelineFailure SOURCE_CONNECT SOURCE_CONNECTION_TIMEOUT 2000");
+        WorkerDiagnostics.observeRetry(log, "PIPELINE_RETRY Busy JOURNAL_STORAGE JOURNAL_BUSY 2000");
+        WorkerDiagnostics.observeRetry(log, "PIPELINE_RETRY PipelineFailure SOURCE_READ PRIVATE_PAYLOAD 2000");
+
+        var busy = event(WorkerDiagnostics.page(log, "", 1, null, "JOURNAL_STORAGE", null));
+        assertEquals("RETRY", busy.get("event"));
+        assertEquals("JOURNAL_BUSY", busy.get("code"));
+        assertEquals("2000", busy.get("retryDelayMillis"));
+        assertEquals("SOURCE_CONNECTION_TIMEOUT",
+                event(WorkerDiagnostics.page(log, "", 1, null, "SOURCE_CONNECT", null)).get("code"));
+        assertFalse(event(WorkerDiagnostics.page(log, "", 1, null)).containsKey("code"));
+        assertFalse(Files.readString(directory.resolve("retry.log.events")).contains("PRIVATE_PAYLOAD"));
+    }
+
+    @Test void legacyRetriesRecoverOnlyFromMatchingCompleteMarkers() throws Exception {
+        Path log = directory.resolve("legacy.log");
+        Path events = directory.resolve("legacy.log.events");
+        Files.writeString(events, """
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1a 2026-11-18T00:00:00Z CAPTURE_FAILURE SOURCE_CONNECT
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1b 2026-11-18T00:00:00.002Z RETRY -
+                ca32cedd-d7d6-46ca-93c3-5a12e31bed1c 2026-11-18T00:00:04Z RETRY -
+                """);
+        String raw = """
+                PIPELINE_DIAGNOSTIC SOURCE_CONNECT SOURCE_CONNECTION_TIMEOUT
+                PIPELINE_RETRY PipelineFailure
+                PIPELINE_RETRY Busy
+                """;
+        Files.writeString(log, raw);
+        assertEquals("SOURCE_CONNECTION_TIMEOUT", event(WorkerDiagnostics.page(log, "",
+                1, null, "SOURCE_CONNECT", "2026-11-18T00:00:00Z")).get("code"));
+        assertEquals("JOURNAL_BUSY", event(WorkerDiagnostics.page(log, "", 1, null, "JOURNAL_STORAGE", null)).get("code"));
+        assertEquals("SOURCE_CONNECTION_TIMEOUT", event(WorkerDiagnostics.page(log,
+                "ca32cedd-d7d6-46ca-93c3-5a12e31bed1c", 1, null)).get("code"));
+
+        Files.writeString(log, raw.replace("SOURCE_CONNECT", "SOURCE_READ"));
+        assertFalse(event(WorkerDiagnostics.page(log, "", 1, null)).containsKey("code"));
+        assertEquals(raw.replace("SOURCE_CONNECT", "SOURCE_READ"), Files.readString(log));
+    }
+
+    @Test void targetPagesFilterBeforePaginationAndKeepOnlyPublicFailureCodes()throws Exception{
         Path log=directory.resolve("job.log");
         WorkerDiagnostics.append(log,WorkerDiagnostics.Event.CAPTURE_READY,null);
         WorkerDiagnostics.observeTarget(log,"TARGET_PAUSED pg SECRET_FROM_FAILURE_CODE");
@@ -84,9 +137,12 @@ class WorkerDiagnosticsTest {
         String cursor=(String)page.get("nextCursor");
         Map<String,Object> prior=WorkerDiagnostics.page(log,cursor,1,"pg");
         assertEquals("TARGET_PAUSED",event(prior).get("event"));
+        assertFalse(event(prior).containsKey("code"));
         assertNull(prior.get("nextCursor"));
         assertFalse(Files.readString(log.resolveSibling("job.log.target-events")).contains("SECRET"));
-        assertEquals("TARGET_RETRYING",event(WorkerDiagnostics.page(log,"",1,"PG")).get("event"));
+        var retry = event(WorkerDiagnostics.page(log,"",1,"PG"));
+        assertEquals("TARGET_RETRYING",retry.get("event"));
+        assertEquals("TARGET_CONNECTION_RETRY",retry.get("code"));
         assertEquals("CAPTURE_READY",event(WorkerDiagnostics.page(log,"",1,null)).get("event"));
         assertEquals("DIAGNOSTICS_CURSOR_EXPIRED",assertThrows(TaskService.Conflict.class,
                 ()->WorkerDiagnostics.page(log,cursor,1,"PG")).getMessage());
@@ -116,5 +172,92 @@ class WorkerDiagnosticsTest {
 
     private static Map<?,?> event(Map<String,Object> page){
         return (Map<?,?>)((List<?>)page.get("events")).get(0);
+    }
+
+    @Test void bundleExportsSqlStateAndKnownContextWithoutRawMessages() throws Exception {
+        Path log = directory.resolve("task.log");
+        var sql = new java.sql.SQLException("jdbc:test://password@host SELECT customer_record","42501",77);
+        WorkerDiagnostics.recordFailure(log,"SOURCE_CONNECT","SOURCE_CONNECTION_PERMISSION_DENIED",null,sql);
+        WorkerDiagnostics.recordFailure(log,"TARGET_RETRYING","TARGET_WRITE_FAILED","former-target",sql);
+        WorkerDiagnostics.observeTarget(log,"TARGET_RETRYING current TARGET_WRITE_FAILED");
+        WorkerDiagnostics.observeFailure(log,"""
+                {"at":"2026-12-03T01:00:00Z","phase":"DDL","code":"PRIVATE_SECRET123",
+                 "message":"select secret_column","gaussDdl":{"commitLsn":"F02/C5A5838","statements":1,"mixed":false,
+                 "examples":[{"format":"TDDL","operation":"COMMENT","kind":"TABLE","sql":"COMMENT confidential"}]}}
+                """);
+        String exported = io.github.rivomesh.cdc.Codec.encode(WorkerDiagnostics.bundleEvents(log,java.util.Set.of("current")));
+        assertTrue(exported.contains("42501"));
+        assertTrue(exported.contains("vendorCode"));
+        assertTrue(exported.contains("F02/C5A5838"));
+        assertTrue(exported.contains("SOURCE_CONNECTION_PERMISSION_DENIED"));
+        assertTrue(exported.contains("TARGET_WRITE_FAILED"));
+        for (String privateValue : List.of("password","customer_record","secret_column","PRIVATE_SECRET123","confidential","former-target"))
+            assertFalse(exported.contains(privateValue),privateValue);
+    }
+
+    @Test void exportsGaussSlotPositionWithoutAnUnrelatedSqlState() throws Exception {
+        Path log = directory.resolve("gauss-csn.log");
+        WorkerDiagnostics.observeFailure(log, """
+                {"at":"2026-12-03T07:12:14Z","phase":"SOURCE_CONNECT","code":"GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL",
+                 "gaussSlotPosition":{"slot":"rm_dedicated","node":"dn2","requiredCsn":"9223372036854775810",
+                 "confirmedCsn":"9223372036854775811","configuredStart":true,"message":"private driver message"}}
+                """);
+        var context = WorkerDiagnostics.failureContexts(log, java.util.Set.of()).getFirst();
+        var position = context.path("gaussSlotPosition");
+        assertEquals("9223372036854775811", position.path("confirmedCsn").textValue());
+        assertEquals("dn2", position.path("node").textValue());
+        assertTrue(position.path("configuredStart").booleanValue());
+        assertFalse(context.toString().contains("private driver message"));
+        assertTrue(context.path("causes").isEmpty());
+    }
+
+    @Test void recoversOnlyTheMatchingTerminalConnectionStackFromLegacyLogs() throws Exception {
+        Path log = directory.resolve("sqlserver.log");
+        WorkerDiagnostics.captureFailure(log, Phase.SOURCE_CONNECT, "SOURCE_CONNECTION_TIMEOUT");
+        Files.writeString(log, """
+                Released prior worker
+                PIPELINE_DIAGNOSTIC SOURCE_CONNECT SOURCE_CONNECTION_TIMEOUT
+                Exception in thread "main" io.github.rivomesh.cdc.PipelineFailure: SOURCE_CONNECT
+                    at io.github.rivomesh.PipelineEngine.run(PipelineEngine.java:50)
+                Caused by: java.sql.SQLTimeoutException: do not expose this driver message
+                    at io.github.rivomesh.SqlServerCdcSource.requireHistory(SqlServerCdcSource.java:243)
+                """);
+        var page = WorkerDiagnostics.page(log, "", 1, null);
+        var detail = ((Map<?,?>)page.get("sourceConnectionFailures")).get(event(page).get("id"));
+        assertNotNull(detail);
+        assertTrue(detail.toString().contains("requireHistory"));
+        assertFalse(detail.toString().contains("driver message"));
+        assertFalse(detail.toString().contains("sqlState"));
+
+        WorkerDiagnostics.captureFailure(log, Phase.SOURCE_CONNECT, "SOURCE_CONNECTION_TIMEOUT");
+        assertFalse(WorkerDiagnostics.page(log, "", 1, null).containsKey("sourceConnectionFailures"));
+    }
+
+    @Test void showsRecordedSqlStateAndVendorCodeWithTheRelatedSourceEvent() throws Exception {
+        Path log = directory.resolve("source.log");
+        WorkerDiagnostics.recordFailure(log,"SOURCE_CONNECT","SOURCE_CONNECTION_UNAVAILABLE",null,
+                new java.sql.SQLException("private driver message","08001",77));
+        WorkerDiagnostics.captureFailure(log, Phase.SOURCE_CONNECT, "SOURCE_CONNECTION_UNAVAILABLE");
+        var page = WorkerDiagnostics.page(log,"",1,null);
+        var detail = ((Map<?,?>)page.get("sourceConnectionFailures")).get(event(page).get("id"));
+        assertNotNull(detail);
+        assertTrue(detail.toString().contains("08001"));
+        assertTrue(detail.toString().contains("77"));
+        assertFalse(detail.toString().contains("private driver message"));
+    }
+
+    @Test void exposesColumnEvidenceAndTheOriginalErrorCodeWithoutDriverMessages() throws Exception {
+        Path log=directory.resolve("schema.log");
+        var detail=new io.github.rivomesh.cdc.SourceColumnFailure.Detail("app","orders","orgs","text[]","1009",-1,null);
+        var failure=new io.github.rivomesh.cdc.SourceColumnFailure("GAUSSDB_CDC_COLUMN_TYPE_UNSUPPORTED",detail,
+                new IllegalStateException("connector-secret-text"));
+        WorkerDiagnostics.recordFailure(log,"SOURCE_DISCOVERY",failure.getMessage(),null,failure);
+        var context=WorkerDiagnostics.failureContexts(log,java.util.Set.of()).getFirst();
+        assertEquals("GAUSSDB_CDC_COLUMN_TYPE_UNSUPPORTED",context.path("code").asText());
+        assertEquals("orders",context.path("sourceColumn").path("table").asText());
+        assertEquals("text[]",context.path("sourceColumn").path("type").asText());
+        assertEquals("1009",context.path("sourceColumn").path("oid").asText());
+        assertFalse(context.toString().contains("connector-secret-text"));
+        assertEquals("POSTGRESQL_TYPE_UNSUPPORTED",WorkerDiagnostics.publicCode("POSTGRESQL_TYPE_UNSUPPORTED"));
     }
 }

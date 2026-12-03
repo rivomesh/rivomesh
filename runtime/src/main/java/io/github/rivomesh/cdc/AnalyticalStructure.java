@@ -14,6 +14,18 @@ import static io.github.rivomesh.cdc.ClickHouseMaterializer.literal;
 
 /** Live catalog reads through the same analytical clients used by materializers. */
 public final class AnalyticalStructure {
+    private static java.sql.Connection starRocks(PipelineConfig.Target target) throws Exception {
+        var connection = JdbcConnections.open(PipelineConfig.driver(target.product), target.url, target.username,
+                target.password, Map.of("connectTimeout", "5000", "socketTimeout", "12000", "enableQueryTimeouts", "false"));
+        try {
+            AnalyticalJdbcProfile.verify(connection, TargetProduct.STARROCKS);
+            return connection;
+        } catch (Exception failure) {
+            try { connection.close(); } catch (Exception close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+    }
+
     private static final int DETAILS = 256;
 
     private AnalyticalStructure() {}
@@ -49,6 +61,17 @@ public final class AnalyticalStructure {
                     yield List.copyOf(page);
                 }
             }
+            case STARROCKS -> {
+                try (var connection = starRocks(target); var query = connection.prepareStatement(
+                        tableQuery(after, limit, target.id == null ? "" : " AND LEFT(TABLE_NAME, 4) <> '_rm_'"))) {
+                    bind(query, parameters(namespace, after));
+                    List<String> tables = new ArrayList<>();
+                    try (var rows = query.executeQuery()) {
+                        while (rows.next()) tables.add(rows.getString(1));
+                    }
+                    yield tables;
+                }
+            }
             case GBASE_8A -> {
                 try (var connection = JdbcConnections.open(Gbase8aMaterializer.DRIVER, target.url, target.username, target.password);
                      var query = connection.prepareStatement(tableQuery(after, limit))) {
@@ -67,6 +90,30 @@ public final class AnalyticalStructure {
     public static Map<String,Object> describe(PipelineConfig.Target target, String namespace, String table) throws Exception {
         return switch (target.product) {
             case CLICKHOUSE -> describeClickHouse(target, namespace, table);
+            case STARROCKS -> {
+                try (var connection = starRocks(target)) {
+                    String type;
+                    try (var query = connection.prepareStatement(
+                            "SELECT TABLE_TYPE FROM information_schema.tables WHERE TABLE_SCHEMA=? AND TABLE_NAME=?")) {
+                        bind(query, new String[]{namespace, table});
+                        try (var rows = query.executeQuery()) {
+                            if (!rows.next()) throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
+                            type = rows.getString(1);
+                        }
+                    }
+                    List<Map<String, Object>> columns = new ArrayList<>();
+                    try (var query = connection.prepareStatement(columnQuery())) {
+                        bind(query, new String[]{namespace, table});
+                        try (var rows = query.executeQuery()) {
+                            while (rows.next()) add(columns, properties("name", rows.getString("COLUMN_NAME"),
+                                    "type", rows.getString("DATA_TYPE"), "nullable", rows.getString("IS_NULLABLE"),
+                                    "position", rows.getString("ORDINAL_POSITION")));
+                        }
+                    }
+                    yield result(table, type, columns, List.of(), List.of(),
+                            List.of("primaryKeys", "indexes", "foreignKeys", "constraints"));
+                }
+            }
             case DORIS -> {
                 try (var client = doris(target)) {
                     var objects = client.query("SELECT TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?",
@@ -168,8 +215,12 @@ public final class AnalyticalStructure {
     }
 
     private static String tableQuery(String after, int limit) {
+        return tableQuery(after, limit, "");
+    }
+
+    private static String tableQuery(String after, int limit, String visibility) {
         return "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=?"
-                + (after == null ? "" : " AND TABLE_NAME>?") + " ORDER BY TABLE_NAME LIMIT " + limit;
+                + (after == null ? "" : " AND TABLE_NAME>?") + visibility + " ORDER BY TABLE_NAME LIMIT " + limit;
     }
 
     private static String columnQuery() {

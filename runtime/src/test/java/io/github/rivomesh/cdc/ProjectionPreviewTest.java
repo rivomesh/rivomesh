@@ -28,7 +28,7 @@ class ProjectionPreviewTest {
         var clickhouse = target("ch", TargetProduct.CLICKHOUSE);
         var gbase = target("gb", TargetProduct.GBASE_8A);
         gbase.tableRoutes.add(new TableRouting.Rule("orders", "purchases", "Analytics", "Sales"));
-        var gaussdb = target("distributed", TargetProduct.GAUSSDB);
+        var gaussdb = target("gauss", TargetProduct.GAUSSDB);
         var result = Codec.JSON.valueToTree(ProjectionPreview.inspect(List.of(postgres, oracle, clickhouse, gbase, gaussdb),
                 List.of(source, table("orders", "excluded"))));
 
@@ -51,10 +51,10 @@ class ProjectionPreviewTest {
         assertEquals("sales", rows.get(5).path("targetTable").asText());
         assertEquals("label", rows.get(5).path("columns").get(1).path("target").asText());
         assertEquals("VARCHAR(200)", rows.get(5).path("columns").get(1).path("targetType").asText());
-        var unavailable = rows.get(7).path("columns").get(0);
-        assertEquals("UNAVAILABLE", unavailable.path("status").asText());
-        assertEquals("GAUSSDB_TARGET_WRITE_UNQUALIFIED", unavailable.path("reason").asText());
-        assertFalse(unavailable.has("targetType"));
+        var gaussColumn = rows.get(7).path("columns").get(0);
+        assertEquals("PLANNED", gaussColumn.path("status").asText());
+        assertEquals("DECIMAL(20,0)", gaussColumn.path("targetType").asText());
+        assertFalse(gaussColumn.has("reason"));
         assertFalse(result.toString().contains("private column default"));
     }
 

@@ -12,6 +12,10 @@
 | AC-WG-08 | Run preflight on the selected Ratis executor, identify that executor and report routing failures. | DONE |
 | AC-WG-09 | Show persisted source scope, destinations, modes and start positions. | DONE |
 | AC-WG-10 | Compare pinned and current connection revisions and provide a direct path to binding review. | DONE |
+| AC-WG-11 | Test message source and destination connections independently and use saved Kafka destination security settings at runtime. | DONE |
+| AC-WG-12 | Show one RabbitMQ product in Connections, the task wizard and connector capabilities. The selected protocol determines applicable connections and settings. AMQP supports independent source and destination roles, including on existing connections. | DONE |
+
+WG-11 · Browser and Java regressions cover role-specific actions, independent Kafka destination security settings, revision binding and credential masking. All eight destination connection probes passed on isolated brokers. Kafka 3.9.2 used a private CA for SASL_SSL login and native publication confirmation. Kafka, Redis 7.4.2, RabbitMQ 4.1.4, NATS 2.11.8, ActiveMQ Classic 5.19.12 and Artemis 2.57.0 rejected incorrect credentials. Pulsar 4.0.14 verified the binary connection, and RocketMQ 5.5.0 verified native NameServer broker discovery. [Operator guide](../../en/messaging.md)
 
 ## Verification
 
@@ -36,3 +40,5 @@ Artifact `7ba970623b768459d4a91628a11b0158e305cacce8d73bf81b01502ba1a114a1` is r
 - WG-10 · Chrome opened pinned connection revisions from task details. UI tests compared revisions, blocked binding changes for running tasks, and verified that review for a stopped task requires a separate save.
 - This round passed 10 targeted Java tests, 309 UI tests, 24 packaged Chrome checks, and native Redis preflight.
 - Updated the development container to `0534cee86b9602f08bc1c6fe5574fe0b3952d78f24fce9530da0bf1bd4fcb48e`. Health, bindings and checkpoints passed comparison for both existing tasks. WebKit 26.6 verified the saved task summary, pinned revisions, draft preflight and narrow layout against the development container.
+
+- WG-12 · UI regression covers the grouped product, protocol changes, role forms and connection filtering. Java regression covers both AMQP connection IDs, independent credentials, existing task references and new destination bindings. [Fixture](../../../tests/ui/console.test.mjs) Chrome verified the picker and protocol switch against the development container at a 390-pixel viewport. RabbitMQ 4.3.8 verified separate accounts on the same saved AMQP connection. [Native fixture](../../../tests/rabbit-stream-target-native.py)

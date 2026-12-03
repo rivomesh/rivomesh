@@ -5,3 +5,5 @@
 - SQL-03 · Verify write refusal for a read-only account, committed changes for a writer, and cross-database browsing in a native database and browser.
 - SQL-04 · Run queries and writes over a saved ClickHouse HTTP connection in the selected database and verify native grants and result limits.
 - SQL-05 · Run queries and writes over a saved HiveServer2 connection and verify native grants and result limits.
+- **SQL-06** Cap an ordinary single SELECT at 100 rows in the database, preserve explicit paging and writes, and open JSON and text details with clipping feedback.
+- **SQL-07** Discover databases and the current session database for the saved account. Keep browsing and SQL execution in the selected database and hide known system objects while retaining application objects.

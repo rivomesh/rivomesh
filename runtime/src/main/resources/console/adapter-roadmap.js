@@ -23,8 +23,8 @@ const candidates = [
   {
     id:'IBM_DB2', name:'IBM Db2', category:'RELATIONAL',
     icon:'ibm-db2.png', website:'https://www.ibm.com/products/db2',
-    zh:['优先评估 Db2 LUW 快照和 IBM Capture 变更表，其他平台单独验证。','评估 JDBC、MERGE、标识列和事务回执。'],
-    en:['Start with Db2 LUW snapshots and IBM Capture change tables. Qualify other platforms separately.','Evaluate JDBC, MERGE, identity columns and transaction receipts.']
+    zh:['Db2 LUW 全量快照、保存连接和 SQL 工作区已实测。','MySQL 全量和增量写入、外部日志及重启续传已实测。'],
+    en:['Db2 LUW snapshots, saved connections, and native SQL are verified.','MySQL snapshots, CDC, an external journal, and Worker restart are verified.']
   },
   {
     id:'MARIADB', name:'MariaDB', category:'RELATIONAL',
@@ -137,20 +137,20 @@ const candidates = [
   {
     id:'IBM_MQ', name:'IBM MQ', category:'MESSAGING',
     icon:'ibm-mq.png', website:'https://www.ibm.com/products/mq',
-    zh:['评估 JMS 客户端、持久订阅、确认和重投。','评估持久发送、消息标识以及提交后重连。'],
-    en:['Evaluate the JMS client, durable subscriptions, acknowledgment and redelivery.','Evaluate persistent publishing, message identity and recovery after commit.']
+    zh:['原生 MQI 源端已验证单 Queue Manager 持久队列、同步日志落盘后确认及原卷恢复。','原生 MQI 目标端已验证持久提交、积压补发及同名队列替换保护。'],
+    en:['Native MQI capture was verified against one queue manager, including persistent messages, journal-before-ACK and recovery on the original volume.','Native MQI delivery was verified for persistent commits, backlog recovery and detection of replaced queues.']
   },
   {
     id:'APUSIC_ADMQ', name:'Apusic ADMQ', nameZh:'金蝶天燕 Apusic ADMQ', category:'MESSAGING',
     icon:'apusic-admq.png', wide:true, website:'https://www.apusic.com/products',
-    zh:['按产品档案确认兼容协议，评估订阅、确认和恢复。','验证对应客户端的发送确认、去重与重连。'],
-    en:['Confirm protocol compatibility by profile. Evaluate subscriptions, acknowledgment and recovery.','Qualify publisher confirmation, deduplication and reconnection per client.']
+    zh:['Kafka 兼容档案有 SASL_SSL 和消费位点探针。原厂环境待验。','Kafka 探针检查 Topic 身份、发布回执和配置权限。其他协议单独验收。'],
+    en:['The Kafka profile has a SASL_SSL and offset probe. Vendor validation is pending.','The Kafka probe checks topic identity, publication receipt and config permissions. Qualify other protocols separately.']
   },
   {
     id:'PRIMETON_MQ', name:'Primeton MQ', nameZh:'普元 Primeton MQ', category:'MESSAGING',
     icon:'primeton-mq.png', wide:true, website:'https://help.primeton.com/pmq/',
-    zh:['按部署形态确认 AMQP 等实际协议、确认与重投。','验证消息路由、持久发送和重试语义。'],
-    en:['Confirm the deployed AMQP or other wire protocol, acknowledgments and redelivery.','Evaluate routing, persistent publication and retry semantics.']
+    zh:['厂商文档提供 PMQ JMS 客户端、TCP 入口、凭据与队列。源端需用原厂 Broker 验证手动确认和重投。','需用原厂 SDK 和 Broker 验证持久投递、回滚、重连和发布回执。'],
+    en:['The vendor documents a PMQ JMS client, TCP endpoint, credentials and queue. Verify manual acknowledgment and redelivery against a Primeton broker.','Verify persistent delivery, rollback, reconnection and receipts against the official client and broker.']
   },
   {
     id:'ICEBERG', name:'Apache Iceberg', category:'LAKEHOUSE',
@@ -203,8 +203,8 @@ const candidates = [
   {
     id:'EMQX', name:'EMQX (MQTT)', category:'MESSAGING',
     icon:'emqx.png', website:'https://www.emqx.com/en',
-    zh:['评估 QoS、持久会话、离线消息和共享订阅。','评估发布确认、主题路由、保留消息及重投。'],
-    en:['Evaluate QoS, persistent sessions, offline messages and shared subscriptions.','Evaluate publish confirmation, topic routing, retained messages and retries.']
+    zh:['官方 Broker 已通过 MQTT 5 密码认证、QoS 1 离线会话与手动确认协议预检。RivoMesh 采集待端到端验收。','官方 Broker 已通过 QoS 1 发布确认。RivoMesh 投递、TLS 和 Broker 重启恢复待验收。'],
+    en:['The official broker passed MQTT 5 password, QoS 1 offline session and manual ACK checks. RivoMesh capture awaits end-to-end qualification.','The official broker passed QoS 1 publish acknowledgment. RivoMesh delivery, TLS and broker restart recovery await qualification.']
   },
   {
     id:'CSV', name:'CSV', category:'LAKEHOUSE',
@@ -223,6 +223,90 @@ const candidates = [
     icon:'minio.png', website:'https://www.min.io/',
     zh:['评估通过对象目录读取文件、版本识别和重复发现。','评估对象上传、批次清单、重试去重和发布恢复。'],
     en:['Evaluate file discovery by object listing, version identity and duplicate discovery.','Evaluate object upload, batch manifests, idempotency and publication recovery.']
+  },
+  {
+    id:'NEO4J', name:'Neo4j', category:'GRAPH',
+    icon:'neo4j.png', website:'https://neo4j.com/',
+    zh:['评估一致性图导出及 CDC 位点续读。','评估节点和关系标识、约束与重放。'],
+    en:['Evaluate consistent graph exports and resumable CDC positions.','Evaluate node and relationship identity, constraints and replay.']
+  },
+  {
+    id:'NEBULAGRAPH', name:'NebulaGraph', category:'GRAPH',
+    icon:'nebulagraph.png', website:'https://www.nebula-graph.io/',
+    zh:['评估 Space 导出、分区扫描和变更接口。','评估顶点 ID、边类型、Rank 和批量重试。'],
+    en:['Evaluate graph space exports, partition scans and change interfaces.','Evaluate vertex IDs, edge types, ranks and bulk retries.']
+  },
+  {
+    id:'APACHE_AGE', name:'Apache AGE', category:'GRAPH',
+    icon:'apache-age.png', website:'https://age.apache.org/',
+    zh:['评估 PostgreSQL 扩展中的顶点、关系与快照。','评估图标签、属性类型及 Cypher 写入。'],
+    en:['Evaluate snapshots of vertices and edges in the PostgreSQL extension.','Evaluate graph labels, property types and Cypher writes.']
+  },
+  {
+    id:'HUGEGRAPH', name:'Apache HugeGraph', category:'GRAPH',
+    icon:'hugegraph.png', website:'https://hugegraph.apache.org/',
+    zh:['评估图结构和顶点、边的分页导出。','评估图模式、批量导入及失败后重试。'],
+    en:['Evaluate paged export of graph schema, vertices and edges.','Evaluate graph schema handling, bulk imports and retry after failure.']
+  },
+  {
+    id:'SOLR', name:'Apache Solr', category:'SEARCH',
+    icon:'solr.png', website:'https://solr.apache.org/', wide:true,
+    zh:['评估按唯一键导出索引文档。','评估字段映射、批量更新、删除与提交可见性。'],
+    en:['Evaluate export of indexed documents by unique key.','Evaluate field mapping, batch updates, deletes and commit visibility.']
+  },
+  {
+    id:'MEILISEARCH', name:'Meilisearch', category:'SEARCH',
+    icon:'meilisearch.png', website:'https://www.meilisearch.com/',
+    zh:['评估索引文档、设置和导出期间的一致性。','评估文档主键、异步任务状态与失败重放。'],
+    en:['Evaluate indexed documents, settings and consistency during export.','Evaluate document keys, asynchronous task status and failure replay.']
+  },
+  {
+    id:'TYPESENSE', name:'Typesense', category:'SEARCH',
+    icon:'typesense.png', website:'https://typesense.org/',
+    zh:['评估集合模式、文档导出和分批恢复。','评估批量导入的逐行结果及覆盖写入。'],
+    en:['Evaluate collection schemas, document exports and batch resume.','Evaluate per-row bulk import results and document upserts.']
+  },
+  {
+    id:'VESPA', name:'Vespa', category:'SEARCH',
+    icon:'vespa.png', website:'https://vespa.ai/', wide:true,
+    zh:['评估按命名空间导出文档和断点恢复。','评估索引与向量字段类型、文档变更及批量确认。'],
+    en:['Evaluate namespace-scoped document exports and resumable traversal.','Evaluate search and vector field types, document changes and batch acknowledgments.']
+  },
+  {
+    id:'MILVUS', name:'Milvus', category:'VECTOR',
+    icon:'milvus.png', website:'https://milvus.io/',
+    zh:['评估集合、分区、向量和标量字段的批量读取。','评估向量维度、主键、批量写入及可见性。'],
+    en:['Evaluate bulk reads of collections, partitions, vectors and scalar fields.','Evaluate vector dimensions, primary keys, bulk writes and visibility.']
+  },
+  {
+    id:'QDRANT', name:'Qdrant', category:'VECTOR',
+    icon:'qdrant.png', website:'https://qdrant.tech/',
+    zh:['评估点、命名向量和载荷的可续读分页。','评估点 ID、载荷映射、批量写入确认和删除。'],
+    en:['Evaluate resumable pagination of points, named vectors and payloads.','Evaluate point IDs, payload mapping, bulk write acknowledgment and deletes.']
+  },
+  {
+    id:'WEAVIATE', name:'Weaviate', category:'VECTOR',
+    icon:'weaviate.png', website:'https://weaviate.io/',
+    zh:['评估集合、租户、对象和向量的一致性读取。','评估 UUID、命名向量、引用和逐对象批量结果。'],
+    en:['Evaluate consistent reads of collections, tenants, objects and vectors.','Evaluate UUIDs, named vectors, references and per-object batch results.']
+  },
+  {
+    id:'PINECONE', name:'Pinecone', category:'VECTOR',
+    icon:'pinecone.png', website:'https://www.pinecone.io/',
+    zh:['评估索引类型、命名空间及可用的列表或导出方式。','评估向量 ID、元数据、写入确认及最终可见性。'],
+    en:['Evaluate index types, namespaces and available listing or export methods.','Evaluate vector IDs, metadata, write acknowledgment and eventual visibility.']
+  },
+  {
+    id:'CHROMA', name:'Chroma', category:'VECTOR',
+    icon:'chroma.png', website:'https://www.trychroma.com/',
+    zh:['评估租户和集合下的文档、向量及元数据读取。','评估文档 ID、向量维度、批量 upsert 和删除。'],
+    en:['Evaluate document, embedding and metadata reads across tenants and collections.','Evaluate document IDs, vector dimensions, bulk upserts and deletes.']
+  },
+  {
+    id:'LANCEDB', name:'LanceDB', category:'VECTOR',
+    icon:'lancedb.png', website:'https://lancedb.com/',
+    zh:['评估表版本、Arrow 类型和指定版本快照。','评估 schema 演进、按键合并和失败后的提交结果。'],
+    en:['Evaluate table versions, Arrow types and versioned snapshots.','Evaluate schema evolution, merge by key and commit outcomes after failure.']
   }
 ];
 

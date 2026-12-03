@@ -5,7 +5,7 @@
 }
 
 .connection-metrics-title {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-size: 15px;
 }
 
@@ -31,7 +31,8 @@
 }
 
 .connection-metrics-summary small {
-  margin-inline-start: 8px;
+  display: block;
+  margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
@@ -52,10 +53,25 @@
 }
 
 .connection-metrics-chart-frame {
-  --connection-metrics-plot-height: clamp(98px, 18vw, 144px);
+  --connection-metrics-plot-height: clamp(90px, 16vw, 128px);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
+}
+
+.connection-metrics-chart[data-flat] .connection-metrics-chart-frame {
+  --connection-metrics-plot-height: 60px;
+}
+
+.connection-metrics-flat-value {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: var(--control-radius);
+  background: var(--selected);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .connection-metrics-scale {
@@ -110,6 +126,19 @@
   margin: 8px 0;
 }
 
+.connection-metrics-gap-key {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.connection-metrics-gap-key::before {
+  content: "";
+  flex: 0 0 16px;
+  border-top: 1px dashed currentColor;
+  align-self: center;
+}
+
 .connection-metrics-table {
   margin: 10px 0 0;
 }
@@ -148,4 +177,90 @@
 
 .connection-metrics-missing {
   color: var(--muted);
+}
+
+.workspace-metrics-dialog {
+  width: min(680px, 94vw);
+}
+
+.workspace-metrics-scope {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+
+.workspace-metrics-collector {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.workspace-metrics-collector code {
+  font-weight: 400;
+}
+
+.workspace-metrics-retention {
+  max-width: 75ch;
+}
+
+.workspace-metrics-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 10px 14px;
+}
+
+.workspace-metrics-field {
+  min-width: 0;
+  margin: 0;
+}
+
+.workspace-metrics-field select {
+  display: block;
+}
+
+.workspace-metrics-assignment {
+  grid-column: 1 / -1;
+}
+
+.workspace-metrics-history-gap {
+  margin: 10px 0 0;
+}
+
+.workspace-metrics-history-gap:empty,
+.workspace-metrics-dialog [hidden] {
+  display: none;
+}
+
+.workspace-metrics-content {
+  min-width: 0;
+  margin-top: 18px;
+}
+
+.workspace-metrics-content .connection-metrics {
+  margin: 0;
+}
+
+.workspace-metrics-content .connection-metrics-summary > div {
+  flex: 1 1 11rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  padding: 9px 12px;
+}
+
+.workspace-metrics-content .connection-metrics-summary {
+  gap: 8px;
+}
+
+.workspace-metrics-content .connection-metrics-summary dd {
+  font-size: 17px;
+}
+
+@media (max-width: 520px) {
+  .workspace-metrics-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

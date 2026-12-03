@@ -52,7 +52,7 @@ final class ConfigurationDocuments {
     static String referenceYaml(JsonNode configuration, ConnectionRegistry registry) throws IOException {
         validate(configuration);
         ObjectNode template = ConnectionTaskBindings.referenceTemplate(configuration);
-        ObjectNode resolved = ConnectionTaskBindings.materializeReferences(template, null, registry);
+        ObjectNode resolved = ConnectionTaskBindings.materializeReferences(template, null, registry, true);
         ConnectionTaskBindings.requireSameEndpoints(configuration, resolved);
         String yaml = YAML.writeValueAsString(template);
         if (yaml.getBytes(StandardCharsets.UTF_8).length > 512 * 1024)

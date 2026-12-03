@@ -12,6 +12,10 @@
 | AC-WG-08 | 显式选择 Ratis 执行节点时在该节点预检，结果标明节点，无法运行时反馈原因。 | DONE |
 | AC-WG-09 | 已保存任务按源范围、目标映射、同步方式和起点回显。 | DONE |
 | AC-WG-10 | 对比任务绑定与当前连接修订，可直接进入受控改绑预览。 | DONE |
+| AC-WG-11 | 分别测试消息源和目标连接，并将保存的 Kafka 目标安全设置传入任务运行。 | DONE |
+| AC-WG-12 | 在连接、任务向导与连接器能力页统一展示 RabbitMQ。协议决定可选连接与配置项，AMQP 连接可独立启用两种角色，旧连接仍可使用。 | DONE |
+
+WG-11 · 浏览器和 Java 回归覆盖角色按钮、独立保存的 Kafka 目标安全设置、连接修订传参与凭据遮蔽。八种目标的连接测试均通过隔离 Broker 验证。Kafka 3.9.2 通过独立 CA 的 SASL_SSL 登录及原生发布确认。Kafka、Redis 7.4.2、RabbitMQ 4.1.4、NATS 2.11.8、ActiveMQ Classic 5.19.12 和 Artemis 2.57.0 均拒绝错误凭据。Pulsar 4.0.14 验证二进制连接，RocketMQ 5.5.0 验证 NameServer 的原生 Broker 发现。[操作说明](../../zh-CN/messaging.md)
 
 ## 实测
 
@@ -36,3 +40,5 @@
 - WG-10 · Chrome 从任务详情打开已绑定连接的修订。界面测试对比新旧修订，检查运行中无法改绑，并确认停止后可预览且需要另行保存。
 - 本轮通过 10 项 Java 专项测试、309 项界面测试、24 项打包 Chrome 检查和原生 Redis 预检。
 - 开发容器已更新到 `0534cee86b9602f08bc1c6fe5574fe0b3952d78f24fce9530da0bf1bd4fcb48e`。健康检查和两个已有任务的绑定与位点核对通过。WebKit 26.6 在开发容器中验证已有任务回显、连接修订、草稿预检和窄屏布局。
+
+- WG-12 · 界面回归验证三个入口的产品归并、协议切换、角色表单与连接过滤。Java 回归验证两种 AMQP 连接标识、独立凭据、原任务引用和新目标绑定。 [Fixture](../../../tests/ui/console.test.mjs) 开发容器中的 Chrome 验证了 390 像素宽度下的统一产品下拉和协议切换。RabbitMQ 4.3.8 实测同一 AMQP 连接用两个账号分别登录。 [Native fixture](../../../tests/rabbit-stream-target-native.py)

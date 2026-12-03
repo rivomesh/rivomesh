@@ -7,6 +7,8 @@ import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.KafkaTopicMetadata;
 import io.github.rivomesh.cdc.NatsJetStreamCdcSource;
 import io.github.rivomesh.cdc.OceanBaseProfile;
+import io.github.rivomesh.cdc.HBaseRest;
+import io.github.rivomesh.cdc.ApacheAgeJdbc;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.Connection;
@@ -94,7 +96,7 @@ final class ConnectionExplorer implements AutoCloseable {
 
     @FunctionalInterface
     private interface Read<T> {
-        T run(Connection connection) throws SQLException;
+        T run(Connection connection, Profile profile) throws SQLException;
     }
 
     private final Connector connector;
@@ -108,7 +110,8 @@ final class ConnectionExplorer implements AutoCloseable {
             });
 
     ConnectionExplorer() {
-        this(definition -> JdbcConnections.open(PipelineConfig.driver(TargetProduct.valueOf(definition.product())),
+        this(definition -> "IBM_DB2".equals(definition.product()) ? Db2Catalog.open(definition)
+                : JdbcConnections.open(PipelineConfig.driver(TargetProduct.valueOf(definition.product())),
                 definition.endpoint(), definition.username().isEmpty() ? null : definition.username(), definition.credential(),
                 timeoutProperties(definition.product())));
     }
@@ -129,13 +132,13 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static boolean supports(String product) {
-        return "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
-                || "DORIS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
+        return "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
+                || "DORIS".equals(product) || "STARROCKS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
     }
 
     static boolean previewSupported(String product) {
         Profile profile = Profile.find(product);
-        return profile != null && profile != Profile.GAUSSDB;
+        return profile != null && !Set.of(Profile.IBM_DB2, Profile.GREENPLUM, Profile.CLOUDBERRY, Profile.SAP_HANA).contains(profile);
     }
 
     static String capability(String product) {
@@ -144,6 +147,13 @@ final class ConnectionExplorer implements AutoCloseable {
         if ("NATS_JETSTREAM".equals(product)) return "LOCAL_NATS_STREAMS";
         if ("CLICKHOUSE".equals(product)) return "LOCAL_CLICKHOUSE";
         if ("DORIS".equals(product)) return "LOCAL_DORIS";
+        if ("STARROCKS".equals(product)) return "LOCAL_STARROCKS";
+        if ("MONGODB".equals(product)) return "LOCAL_MONGODB";
+        if ("HBASE".equals(product)) return "LOCAL_HBASE";
+        if ("OPENSEARCH".equals(product)) return "LOCAL_OPENSEARCH";
+        if ("QDRANT".equals(product)) return "LOCAL_QDRANT";
+        if ("APACHE_AGE".equals(product)) return "LOCAL_APACHE_AGE";
+        if ("PARQUET".equals(product)) return "LOCAL_PARQUET";
         if ("HIVE".equals(product)) return "LOCAL_HIVE";
         if ("KINGBASE".equals(product)) return "LOCAL_KINGBASE";
         if ("GBASE_8A".equals(product)) return "LOCAL_GBASE8A";
@@ -158,8 +168,9 @@ final class ConnectionExplorer implements AutoCloseable {
         String seconds = Integer.toString(QUERY_SECONDS);
         String millis = Integer.toString(QUERY_SECONDS * 1000);
         return switch (product) {
-            case "MYSQL", "OCEANBASE" -> Map.of("connectTimeout", millis, "socketTimeout", millis);
-            case "POSTGRESQL", "OPENGAUSS", "GAUSSDB", "KINGBASE", "GBASE_8C" -> Map.of("loginTimeout", seconds, "connectTimeout", seconds,
+            case "SAP_HANA" -> Map.of("connectTimeout", millis, "communicationTimeout", millis);
+            case "MYSQL", "OCEANBASE", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "STARROCKS" -> Map.of("connectTimeout", millis, "socketTimeout", millis);
+            case "POSTGRESQL", "OPENGAUSS", "GAUSSDB", "KINGBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY" -> Map.of("loginTimeout", seconds, "connectTimeout", seconds,
                     "socketTimeout", seconds);
             case "ORACLE" -> Map.of("oracle.net.CONNECT_TIMEOUT", millis, "oracle.jdbc.ReadTimeout", millis);
             case "DM" -> Map.of("connectTimeout", millis, "socketTimeout", millis);
@@ -176,6 +187,64 @@ final class ConnectionExplorer implements AutoCloseable {
 
     private Page browse(ConnectionRegistry.Definition definition, String executor, String catalog, String schema,
                         String table, String after, int limit, ConnectionRegistry.Role role) {
+        if ("PARQUET".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null || catalog != null && !"parquet".equals(catalog)) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.parquetCatalog(definition, selection), limit));
+        }
+        if ("APACHE_AGE".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null || catalog != null && !ApacheAgeJdbc.graphName(catalog)) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> {
+                try (var db = ApacheAgeJdbc.open(definition.endpoint(), definition.username(), definition.credential())) {
+                    var names = catalog == null ? ApacheAgeJdbc.graphs(db).stream().map(ApacheAgeJdbc.Graph::name).toList()
+                            : ApacheAgeJdbc.graphId(db, catalog) == null ? List.<String>of() : List.of("graph_entities");
+                    var items = names.stream().filter(name -> after == null || name.compareTo(after) > 0).limit(limit + 1L)
+                            .map(name -> new Item(name, kind == Kind.TABLE ? "TABLE" : null, null)).toList();
+                    return page(definition, executor, kind, items, limit);
+                }
+            });
+        }
+        if ("QDRANT".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null || catalog != null && !"collections".equals(catalog)) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.qdrantCatalog(definition, selection), limit));
+        }
+        if ("OPENSEARCH".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null || catalog != null && !"indices".equals(catalog)) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.openSearchCatalog(definition, selection), limit));
+        }
+        if ("HBASE".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null && (!HBaseRest.namespace(catalog) || "hbase".equals(catalog)
+                    || !HBaseRest.table(table) || after != null && !after.matches("[1-9][0-9]{0,8}"))) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
+            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.hbaseCatalog(definition, selection), limit));
+        }
+        if ("MONGODB".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.mongoCatalog(definition, selection), limit));
+        }
+        if ("OSCAR".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (table != null || schema != null && catalog == null) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : schema == null ? Kind.SCHEMA : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, OscarCatalog.browse(definition, selection, kind), limit));
+        }
         if (GbaseCatalog.supports(definition.product())) {
             boolean analytical = "GBASE_8A".equals(definition.product());
             var selection = new BrowseSelection(catalog, schema, table, after, limit);
@@ -192,6 +261,13 @@ final class ConnectionExplorer implements AutoCloseable {
             });
             return execute(() -> page(definition, executor, kind,
                     HiveCatalog.browse(definition, kind, catalog, table, after, limit + 1), limit));
+        }
+        if ("STARROCKS".equals(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            if (schema != null || table != null && catalog == null) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
+            return execute(() -> page(definition, executor, kind, StarRocksCatalog.browse(definition, selection, kind), limit));
         }
         if ("DORIS".equals(definition.product())) {
             Kind kind = DorisCatalog.kind(new BrowseSelection(catalog, schema, table, after, limit));
@@ -246,14 +322,14 @@ final class ConnectionExplorer implements AutoCloseable {
             }
         }
         Object position = cursor;
-        return execute(definition, profile, connection -> {
+        return execute(definition, profile, (connection, profileForNode) -> {
             List<Item> items;
-            if (!profile.mysqlDialect() && kind == Kind.CATALOG) {
-                String current = profile.catalog(connection);
+            if (!profileForNode.mysqlDialect() && kind == Kind.CATALOG) {
+                String current = profileForNode.catalog(connection);
                 items = after == null || current.compareTo(after) > 0 ? List.of(new Item(current, null, null)) : List.of();
             } else {
-                profile.requireCatalog(connection, scope.catalog());
-                items = items(connection, profile, profile.view(kind, scope, false), null, position, limit + 1);
+                profileForNode.requireCatalog(connection, scope.catalog());
+                items = items(connection, profileForNode, profileForNode.view(kind, scope, false), null, position, limit + 1);
             }
             return page(definition, executor, kind, items, limit);
         });
@@ -297,14 +373,14 @@ final class ConnectionExplorer implements AutoCloseable {
         }
         Profile profile = Profile.require(definition.product());
         Scope scope = Scope.validate(profile, selection.catalog(), selection.schema(), selection.table());
-        return execute(definition, profile, connection -> {
-            profile.requireCatalog(connection, scope.catalog());
-            var relations = items(connection, profile, profile.view(Kind.TABLE, scope, false), scope.table(), null, 1);
+        return execute(definition, profile, (connection, profileForNode) -> {
+            profileForNode.requireCatalog(connection, scope.catalog());
+            var relations = items(connection, profileForNode, profileForNode.view(Kind.TABLE, scope, false), scope.table(), null, 1);
             if (relations.isEmpty()) throw new IllegalArgumentException("CONNECTION_EXPLORER_TABLE_NOT_VISIBLE");
             ConnectionCatalog.Relation relation;
             try {
                 relation = ConnectionCatalog.read(connection, definition.product(), scope.catalog(), scope.schema(),
-                        scope.table(), relations.getFirst().type(), selection.format());
+                        scope.table(), relations.getFirst().type(), selection.format(), profileForNode == Profile.GAUSS_STANDALONE);
             } catch (IllegalArgumentException failed) {
                 if ("STRUCTURE_DETAIL_LIMIT".equals(failed.getMessage()))
                     throw new TaskService.Conflict("CONNECTION_EXPLORER_RESPONSE_TOO_LARGE");
@@ -343,22 +419,24 @@ final class ConnectionExplorer implements AutoCloseable {
 
     Preview preview(ConnectionRegistry.Definition definition, String executor, String catalog, String schema, String table,
                     int limit) {
-        if (List.of("REDIS_STREAMS", "KAFKA", "NATS_JETSTREAM", "CLICKHOUSE", "DORIS", "HIVE", "GAUSSDB").contains(definition.product())
+        if (List.of("REDIS_STREAMS", "KAFKA", "NATS_JETSTREAM", "CLICKHOUSE", "DORIS", "HIVE").contains(definition.product())
                 || GbaseCatalog.supports(definition.product()))
             throw new TaskService.Conflict("CONNECTION_EXPLORER_PREVIEW_UNAVAILABLE");
         Profile profile = Profile.require(definition.product());
         Scope scope = Scope.validate(profile, catalog, schema, table);
         if (scope.kind(profile) != Kind.COLUMN || limit < 1 || limit > ROW_LIMIT) throw invalid();
-        return execute(definition, profile, connection -> {
-            profile.requireCatalog(connection, scope.catalog());
-            var matches = items(connection, profile, profile.view(Kind.TABLE, scope, false), table, null, 1);
+        return execute(definition, profile, (connection, profileForNode) -> {
+            if (profileForNode == Profile.GAUSSDB)
+                throw new TaskService.Conflict("CONNECTION_EXPLORER_PREVIEW_UNAVAILABLE");
+            profileForNode.requireCatalog(connection, scope.catalog());
+            var matches = items(connection, profileForNode, profileForNode.view(Kind.TABLE, scope, false), table, null, 1);
             if (matches.isEmpty())
                 throw new IllegalArgumentException("CONNECTION_EXPLORER_TABLE_NOT_VISIBLE");
-            if (!profile.canPreview(matches.getFirst()))
+            if (!profileForNode.canPreview(matches.getFirst()))
                 throw new TaskService.Conflict("CONNECTION_EXPLORER_PREVIEW_UNAVAILABLE");
-            var columns = items(connection, profile, profile.view(Kind.COLUMN, scope, true), null, null, COLUMN_LIMIT + 1);
+            var columns = items(connection, profileForNode, profileForNode.view(Kind.COLUMN, scope, true), null, null, COLUMN_LIMIT + 1);
             if (columns.isEmpty()) throw new TaskService.Conflict("CONNECTION_EXPLORER_PREVIEW_UNAVAILABLE");
-            return previewRows(connection, profile, definition.revision(), executor, scope, columns, limit);
+            return previewRows(connection, profileForNode, definition.revision(), executor, scope, columns, limit);
         });
     }
 
@@ -409,16 +487,21 @@ final class ConnectionExplorer implements AutoCloseable {
                 } catch (SQLFeatureNotSupportedException unsupported) {
                     // Per-statement and request deadlines also apply.
                 }
-                profile.verify(connection);
+                Profile profileForNode = profile.verify(connection);
+                var product = TargetProduct.valueOf(definition.product());
+                if (product.mysqlVariant() && profile == Profile.MYSQL)
+                    io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);
+                // Db2 catalog reads consist of bounded SELECTs in auto-commit mode.
+                if (profileForNode == Profile.IBM_DB2) return read.run(connection, profileForNode);
                 connection.setAutoCommit(false);
-                String readOnly = profile.readOnlyTransaction();
+                String readOnly = product == TargetProduct.TIDB ? null : profileForNode.readOnlyTransaction();
                 if (readOnly != null) {
                     try (var transaction = connection.prepareStatement(readOnly)) {
                         transaction.setQueryTimeout(QUERY_SECONDS);
                         transaction.execute();
                     }
                 }
-                T result = read.run(connection);
+                T result = read.run(connection, profileForNode);
                 connection.rollback();
                 return result;
             } catch (SQLException failure) {
@@ -543,7 +626,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     private enum Profile {
-        MYSQL, OCEANBASE, POSTGRESQL, OPENGAUSS, GAUSSDB, ORACLE, SQLSERVER, KINGBASE, GBASE_8C, DM;
+        MYSQL, OCEANBASE, POSTGRESQL, OPENGAUSS, GAUSSDB, GAUSS_STANDALONE, ORACLE, SQLSERVER, KINGBASE, GBASE_8C, DM, IBM_DB2, GREENPLUM, CLOUDBERRY, SAP_HANA;
 
         private static final String SQLSERVER_RELATIONS = "o.type IN ('U', 'V') AND o.is_ms_shipped = 0";
         private static final String SQLSERVER_OBJECTS = "sys.objects AS o JOIN sys.schemas AS s ON s.schema_id = o.schema_id";
@@ -567,7 +650,7 @@ final class ConnectionExplorer implements AutoCloseable {
 
         static Profile find(String product) {
             return switch (product) {
-                case "MYSQL" -> MYSQL;
+                case "MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB" -> MYSQL;
                 case "OCEANBASE" -> OCEANBASE;
                 case "POSTGRESQL" -> POSTGRESQL;
                 case "OPENGAUSS" -> OPENGAUSS;
@@ -575,6 +658,10 @@ final class ConnectionExplorer implements AutoCloseable {
                 case "KINGBASE" -> KINGBASE;
                 case "GBASE_8C" -> GBASE_8C;
                 case "DM" -> DM;
+                case "IBM_DB2" -> IBM_DB2;
+                case "GREENPLUM" -> GREENPLUM;
+                case "CLOUDBERRY" -> CLOUDBERRY;
+                case "SAP_HANA" -> SAP_HANA;
                 case "ORACLE" -> ORACLE;
                 case "SQLSERVER" -> SQLSERVER;
                 default -> null;
@@ -587,13 +674,23 @@ final class ConnectionExplorer implements AutoCloseable {
             return profile;
         }
 
-        void verify(Connection connection) throws SQLException {
+        Profile verify(Connection connection) throws SQLException {
             try {
+                if (this == GAUSSDB) {
+                    var identity = GaussTargetProfile.observe(connection, TargetProduct.GAUSSDB);
+                    String topology = identity.get("topology");
+                    if ("UNCONFIRMED".equals(topology))
+                        throw new TaskService.Conflict("CONNECTION_EXPLORER_PROFILE_MISMATCH");
+                    return "STANDALONE".equals(topology) ? GAUSS_STANDALONE : GAUSSDB;
+                }
                 if (this == OPENGAUSS) GaussTargetProfile.check(connection, TargetProduct.OPENGAUSS);
-                if (this == GAUSSDB) GaussTargetProfile.check(connection, TargetProduct.GAUSSDB);
                 if (vendorPg()) PgVendorCatalog.verify(connection, this == KINGBASE);
                 if (this == DM) DmCatalog.verify(connection);
+                if (this == IBM_DB2) Db2Catalog.verify(connection);
+                if (this == GREENPLUM || this == CLOUDBERRY || this == SAP_HANA)
+                    io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, TargetProduct.valueOf(name()));
                 if (this == OCEANBASE) OceanBaseProfile.check(connection);
+                return this;
             } catch (IllegalArgumentException | IllegalStateException mismatch) {
                 throw new TaskService.Conflict("CONNECTION_EXPLORER_PROFILE_MISMATCH");
             }
@@ -611,18 +708,20 @@ final class ConnectionExplorer implements AutoCloseable {
             return switch (this) {
                 case SQLSERVER -> "TABLE".equals(table.type());
                 case OCEANBASE -> "BASE TABLE".equals(table.type());
-                case KINGBASE, GBASE_8C, DM, GAUSSDB -> false;
+                case KINGBASE, GBASE_8C, DM, GAUSSDB, IBM_DB2, GREENPLUM, CLOUDBERRY, SAP_HANA -> false;
                 default -> true;
             };
         }
 
         String catalog(Connection connection) throws SQLException {
+            if (this == IBM_DB2) return Db2Catalog.currentDatabase(connection);
             String name;
             String sql = switch (this) {
                 case ORACLE -> "SELECT SYS_CONTEXT('USERENV','CON_NAME') FROM dual";
                 case DM -> "SELECT SYS_CONTEXT('USERENV','DB_NAME') FROM DUAL";
                 case SQLSERVER -> "SELECT DB_NAME()";
-                case OPENGAUSS, GAUSSDB, KINGBASE, GBASE_8C -> "SELECT pg_catalog.current_database()";
+                case SAP_HANA -> "SELECT DATABASE_NAME FROM SYS.M_DATABASE";
+                case OPENGAUSS, GAUSSDB, GAUSS_STANDALONE, KINGBASE, GBASE_8C, GREENPLUM, CLOUDBERRY -> "SELECT pg_catalog.current_database()";
                 default -> null;
             };
             if (sql != null) {
@@ -645,11 +744,24 @@ final class ConnectionExplorer implements AutoCloseable {
         CatalogView view(Kind kind, Scope scope, boolean preview) {
             if (this == SQLSERVER) return sqlServerView(kind, scope, preview);
             if (this == DM) return dmView(kind, scope);
+            if (this == IBM_DB2) return db2View(kind, scope);
+            if (this == SAP_HANA) {
+                String business = "IS_SYSTEM_TABLE='FALSE' AND IS_TEMPORARY='FALSE' AND IS_USER_DEFINED_TYPE='FALSE'"
+                        + " AND TABLE_TYPE IN ('ROW', 'COLUMN')";
+                if (kind == Kind.SCHEMA)
+                    return new CatalogView("(SELECT DISTINCT SCHEMA_NAME FROM SYS.TABLES WHERE " + business + ") AS APP_SCHEMAS",
+                            "SCHEMA_NAME", "NULL", "NULL", List.of(), List.of());
+                if (kind == Kind.TABLE)
+                    return new CatalogView("SYS.TABLES", "TABLE_NAME", "'TABLE'", "NULL",
+                            List.of(match("SCHEMA_NAME"), business), List.of(scope.schema()));
+                return new CatalogView("SYS.TABLE_COLUMNS", "COLUMN_NAME", "DATA_TYPE_NAME", "POSITION",
+                        List.of(match("SCHEMA_NAME"), match("TABLE_NAME")), List.of(scope.schema(), scope.table()));
+            }
             if (kind == Kind.CATALOG) {
                 return new CatalogView("information_schema.schemata", "schema_name", "NULL", "NULL", List.of(), List.of());
             }
             if (kind == Kind.SCHEMA) {
-                if (this == OPENGAUSS || this == GAUSSDB || vendorPg()) {
+                if (this == OPENGAUSS || this == GAUSSDB || this == GAUSS_STANDALONE || vendorPg()) {
                     // The information_schema view requires owner-role membership, even for schemas granting USAGE.
                     return new CatalogView("pg_catalog.pg_namespace", "nspname", "NULL", "NULL", List.of(
                             "pg_catalog.has_schema_privilege(oid, 'USAGE')", "NOT pg_catalog.pg_is_other_temp_schema(oid)"), List.of());
@@ -662,7 +774,7 @@ final class ConnectionExplorer implements AutoCloseable {
             if (this == GAUSSDB) return gaussdbView(kind, scope);
             String selected = mysqlDialect() ? scope.catalog() : scope.schema();
             var filters = new ArrayList<>(List.of(match(this == ORACLE ? "owner" : "table_schema")));
-            if (this == OPENGAUSS || vendorPg()) filters.add("pg_catalog.has_schema_privilege(table_schema, 'USAGE')");
+            if (this == OPENGAUSS || this == GAUSS_STANDALONE || vendorPg()) filters.add("pg_catalog.has_schema_privilege(table_schema, 'USAGE')");
             if (kind == Kind.TABLE) {
                 return this == ORACLE
                         ? new CatalogView(ORACLE_TABLES, "object_name", "object_kind", "NULL", filters, List.of(selected))
@@ -676,7 +788,7 @@ final class ConnectionExplorer implements AutoCloseable {
                 filters.add("FIND_IN_SET('select', LOWER(privileges)) > 0");
                 filters.add("generation_expression = ''");
             }
-            if (preview && (this == POSTGRESQL || this == OPENGAUSS))
+            if (preview && (this == POSTGRESQL || this == OPENGAUSS || this == GAUSS_STANDALONE))
                 filters.add("pg_catalog.has_column_privilege(pg_catalog.format('%I.%I', table_schema, table_name), column_name, 'SELECT')");
             return new CatalogView(this == ORACLE ? "all_tab_columns" : "information_schema.columns", "column_name",
                     "data_type", this == ORACLE ? "column_id" : "ordinal_position", filters, List.of(selected, scope.table()));
@@ -736,13 +848,28 @@ final class ConnectionExplorer implements AutoCloseable {
                     List.of("owner=?", "table_name=?", "column_id IS NOT NULL"), List.of(scope.schema(), scope.table()));
         }
 
+        private CatalogView db2View(Kind kind, Scope scope) {
+            if (kind == Kind.SCHEMA)
+                return new CatalogView("SYSCAT.SCHEMATA", "SCHEMANAME", "NULL", "NULL",
+                        List.of("SCHEMANAME NOT LIKE 'SYS%'", "SCHEMANAME NOT IN ('NULLID','SQLJ')"), List.of());
+            if (kind == Kind.TABLE)
+                return new CatalogView("SYSCAT.TABLES", "TABNAME",
+                        "CASE TYPE WHEN 'V' THEN 'VIEW' WHEN 'S' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END",
+                        "NULL", List.of(match("TABSCHEMA"), "TYPE IN ('T','V','S')"), List.of(scope.schema()));
+            return new CatalogView("SYSCAT.COLUMNS", "COLNAME", "TYPENAME", "COLNO + 1",
+                    List.of(match("TABSCHEMA"), match("TABNAME")), List.of(scope.schema(), scope.table()));
+        }
+
         String binary(String expression) {
             return switch (this) {
                 case MYSQL, OCEANBASE -> "CAST(" + expression + " AS BINARY)";
-                case POSTGRESQL, OPENGAUSS, GAUSSDB, KINGBASE, GBASE_8C -> "CAST(" + expression + " AS text) COLLATE \"C\"";
+                case POSTGRESQL, OPENGAUSS, GAUSSDB, GAUSS_STANDALONE, KINGBASE, GBASE_8C, GREENPLUM, CLOUDBERRY -> "CAST(" + expression + " AS text) COLLATE \"C\"";
                 case ORACLE -> "NLSSORT(" + expression + ", 'NLS_SORT=BINARY')";
                 case SQLSERVER -> "CONVERT(varbinary(256), " + expression + ")";
-                case DM -> expression;
+                case DM, SAP_HANA -> expression;
+                // Keep bound names textual in JCC before applying bytewise comparison.
+                case IBM_DB2 -> ("?".equals(expression)
+                        ? "CAST(CAST(? AS VARCHAR(128))" : "CAST(" + expression) + " AS VARCHAR(128) FOR BIT DATA)";
             };
         }
 
@@ -761,7 +888,7 @@ final class ConnectionExplorer implements AutoCloseable {
 
         String limit(int limit) {
             return switch (this) {
-                case ORACLE, DM -> " FETCH FIRST " + limit + " ROWS ONLY";
+                case ORACLE, DM, IBM_DB2 -> " FETCH FIRST " + limit + " ROWS ONLY";
                 case SQLSERVER -> "";
                 default -> " LIMIT " + limit;
             };
@@ -793,13 +920,13 @@ final class ConnectionExplorer implements AutoCloseable {
             return switch (this) {
                 case MYSQL, OCEANBASE -> MYSQL_TEXT.contains(type.toLowerCase(Locale.ROOT))
                         ? "LEFT(CAST(" + field + " AS CHAR CHARACTER SET utf8mb4), " + cap + ")" : "NULL";
-                case POSTGRESQL, OPENGAUSS, KINGBASE, GBASE_8C -> POSTGRES_TEXT.contains(type)
+                case POSTGRESQL, OPENGAUSS, GAUSS_STANDALONE, KINGBASE, GBASE_8C -> POSTGRES_TEXT.contains(type)
                         ? "LEFT(CAST(" + field + " AS text), " + cap + ")" : "NULL";
                 case ORACLE -> oracleProjection(type, field, cap);
                 // The server can count UTF-16 units or full characters depending on the column collation.
                 case SQLSERVER -> SQLSERVER_TEXT.contains(type)
                         ? "LEFT(CONVERT(nvarchar(max), " + field + "), " + (CELL_LIMIT * 2 + 1) + ")" : "NULL";
-                case DM, GAUSSDB -> "NULL";
+                case DM, GAUSSDB, IBM_DB2, GREENPLUM, CLOUDBERRY, SAP_HANA -> "NULL";
             };
         }
 

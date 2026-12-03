@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.cdc.GaussDbCharacterType;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -87,7 +89,7 @@ final class OpenGaussCatalog {
     private OpenGaussCatalog() {}
 
     static ConnectionCatalog.Relation read(Connection connection, String catalog, String schema, String table,
-                                           String kind, ConnectionCatalog.Format format) throws SQLException {
+                                           String kind, ConnectionCatalog.Format format, boolean gaussDb) throws SQLException {
         var bounded = new ConnectionCatalog.TextLimit();
         boolean full, generatedDefault, generatedAttribute, identity;
         String comment, view;
@@ -119,7 +121,7 @@ final class OpenGaussCatalog {
                 String attributes = "a".equals(identityKind) || "d".equals(identityKind) ? "IDENTITY"
                         : isGenerated ? "GENERATED" : null;
                 var projection = format == ConnectionCatalog.Format.POSTGRESQL
-                        ? project(physical, rows.getString(8), rows.getString(9), rows.getString(10)) : null;
+                        ? project(physical, rows.getString(8), rows.getString(9), rows.getString(10), gaussDb) : null;
                 add(columns, new ConnectionCatalog.Column(rows.getString(1), bounded.read(physical), rows.getInt(3),
                         !rows.getBoolean(4), bounded.read(rows.getString(5)), isGenerated ? null : expression,
                         isGenerated ? expression : null, attributes, projection));
@@ -197,9 +199,16 @@ final class OpenGaussCatalog {
         items.add(item);
     }
 
-    static ConnectionCatalog.Projection project(String physical, String type, String namespace, String kind) {
+    static ConnectionCatalog.Projection project(String physical, String type, String namespace, String kind, boolean gaussDb) {
         if (physical == null || !"pg_catalog".equals(namespace) || !"b".equals(kind))
             return unsupported();
+        if (gaussDb) {
+            var character = GaussDbCharacterType.read(physical, type, namespace, kind);
+            if (character != null)
+                return character.reason() == null ? mapped(character.postgresType())
+                        : review(character.postgresType(), character.reason());
+            if (List.of("varchar", "varchar2", "nvarchar2").contains(type)) return unsupported();
+        }
         return switch (type) {
             case "bool", "int2", "int4", "int8", "float4", "float8", "bytea", "uuid" -> mapped(physical);
             case "int1" -> mapped("smallint");

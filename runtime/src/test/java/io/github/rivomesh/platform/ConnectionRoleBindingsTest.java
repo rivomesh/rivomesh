@@ -18,22 +18,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConnectionRoleBindingsTest {
     @TempDir Path directory;
 
+    @Test void ibmMqProbeReportsWhenTheOptionalDriverIsMissing() {
+        var login = new ConnectionRegistry.Definition("ibm-mq", "fixture", "IBM MQ", "IBM_MQ",
+                "ibmmq://127.0.0.1:1414/QM1/APP.SVRCONN", "app", "fixture", null, null, null);
+        assertEquals("IBM_MQ_SDK_UNAVAILABLE", MessageDestinationConnection.observe(login));
+    }
+
     @Test void catalogueProductsSaveAndReloadTheirDeclaredRolesWithWriteOnlyCredentials() throws Exception {
         var endpoints = Map.ofEntries(
                 Map.entry("MYSQL", "jdbc:mysql://db.example"), Map.entry("POSTGRESQL", "jdbc:postgresql://db.example/app"),
+                Map.entry("POLARDB", "jdbc:mysql://primary.example:3306/app"), Map.entry("MARIADB", "jdbc:mysql://db.example:3306/app"),
+                Map.entry("PERCONA_SERVER", "jdbc:mysql://db.example:3306/app"), Map.entry("TIDB", "jdbc:mysql://db.example:4000/app"),
                 Map.entry("ORACLE", "jdbc:oracle:thin:@//db.example:1521/app"), Map.entry("SQLSERVER", "jdbc:sqlserver://db.example;databaseName=app"),
                 Map.entry("OPENGAUSS", "jdbc:postgresql://db.example/app"), Map.entry("GAUSSDB", "jdbc:postgresql://db.example/app"),
                 Map.entry("KINGBASE", "jdbc:kingbase8://db.example/app"), Map.entry("DM", "jdbc:dm://db.example:5236"),
+                Map.entry("IBM_DB2", "jdbc:db2://db.example:50001/APPDB:sslConnection=true;"),
                 Map.entry("OCEANBASE", "jdbc:mysql://db.example:2881/app"), Map.entry("GBASE_8A", "jdbc:gbase://db.example/app"),
                 Map.entry("GBASE_8C", "jdbc:gbase8c://db.example/app"), Map.entry("GBASE_8S", "jdbc:gbasedbt-sqli://db.example/app"),
                 Map.entry("HIVE", "jdbc:hive2://db.example:10000/app"), Map.entry("DORIS", "jdbc:mysql://db.example:9030/app"),
+                Map.entry("OSCAR", "jdbc:oscar://db.example:2003/app"), Map.entry("SAP_HANA", "jdbc:sap://db.example:39015"),
+                Map.entry("STARROCKS", "jdbc:mysql://db.example:9030/app"),
+                Map.entry("GREENPLUM", "jdbc:postgresql://db.example/app"), Map.entry("CLOUDBERRY", "jdbc:postgresql://db.example/app"),
+                Map.entry("APACHE_AGE", "jdbc:postgresql://db.example/app"), Map.entry("HBASE", "https://db.example:8080"),
+                Map.entry("MONGODB", "mongodb://db.example:27017/app"), Map.entry("REDIS", "rediss://db.example:6380/4"),
+                Map.entry("OPENSEARCH", "https://db.example:9200"), Map.entry("QDRANT", "https://db.example:6333"),
+                Map.entry("PARQUET", "parquet://local/fixture"),
                 Map.entry("CLICKHOUSE", "https://db.example:8443"), Map.entry("KAFKA", "kafka://broker.example:9092"),
                 Map.entry("RABBITMQ", "amqps://broker.example:5671"), Map.entry("PULSAR", "pulsar+ssl://broker.example:6651"),
                 Map.entry("RABBITMQ_QUEUE", "amqps://broker.example:5671/%2F"),
                 Map.entry("RABBITMQ_STREAM", "rabbitmq-stream://broker.example:5552/%2F"),
                 Map.entry("NATS_JETSTREAM", "tls://broker.example:4222"), Map.entry("REDIS_STREAMS", "rediss://broker.example:6380/4"),
                 Map.entry("ROCKETMQ", "rocketmq://broker.example:9876"), Map.entry("ACTIVEMQ_CLASSIC", "activemq://broker.example:61616"),
-                Map.entry("ACTIVEMQ_ARTEMIS", "artemis://broker.example:61616"));
+                Map.entry("ACTIVEMQ_ARTEMIS", "artemis://broker.example:61616"), Map.entry("EMQX", "mqtts://broker.example:8883"),
+                Map.entry("IBM_MQ", "ibmmqs://broker.example:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example"));
         try (var registry = registry()) {
             var products = ConnectionRegistry.products();
             assertEquals(endpoints.keySet(), products.stream().map(row -> row.get("id")).collect(java.util.stream.Collectors.toSet()));
@@ -43,6 +60,7 @@ class ConnectionRoleBindingsTest {
                 var request = Model.JSON.createObjectNode().put("id", key).put("name", id)
                         .put("product", id).put("endpoint", endpoints.get(id));
                 if (!"ROCKETMQ".equals(id)) request.put("credential", "fixture-private-shared");
+                if (java.util.Set.of("RABBITMQ_STREAM", "EMQX", "IBM_MQ").contains(id)) request.put("username", "fixture");
                 var roles = request.putObject("roles");
                 for (var capability : product.path("roles")) {
                     String role = capability.path("role").asText();
@@ -56,8 +74,8 @@ class ConnectionRoleBindingsTest {
                             options.putObject("kafka").put("securityProtocol", "SASL_SSL");
                         }
                         case "PULSAR" -> options.putObject("pulsar").put("adminUrl", "https://broker.example:8443")
-                                .put("cluster", "fixture");
-                        case "RABBITMQ_QUEUE" -> {
+                                .put("cluster", "fixture").put("listenerName", "custom:pulsar-fixture/vpc-fixture/subnet-fixture");
+                        case "RABBITMQ", "RABBITMQ_QUEUE" -> {
                             options.put("username", "fixture");
                             options.putObject("rabbitQueue").put("adminUrl", "https://broker.example:15671");
                         }
@@ -83,7 +101,57 @@ class ConnectionRoleBindingsTest {
         }
     }
 
-    @Test void strictOracleTcpsCanBeSavedAndUsedByDestinationPipelines() throws Exception {
+    @Test void db2WorkspaceCredentialsCannotBeUsedAsSyncCredentialsOrTravelInTheUrl() throws Exception {
+        try (var registry = registry()) {
+            var request = object("""
+                    {"id":"db2-sql","name":"Db2 workspace","product":"IBM_DB2","username":"workspace",
+                     "endpoint":"jdbc:db2://db.example:50000/APPDB","roles":{"SQL":{}}}
+                    """);
+            String revision = registry.save(null, request).get("revision").toString();
+            var workspace = registry.binding("db2-sql", revision);
+            for (var role : java.util.List.of(SOURCE, SINK)) {
+                assertThrows(TaskService.Conflict.class, () -> workspace.forRole(role));
+            }
+            request.put("id", "db2-unsafe").put("endpoint", "jdbc:db2://db.example:50000/APPDB:sslConnection=true;user=app;");
+            assertEquals("CONNECTION_ENDPOINT_INVALID", assertThrows(IllegalArgumentException.class,
+                    () -> registry.save(null, request)).getMessage());
+        }
+    }
+
+    @Test void db2SavedSourceTargetAndJournalSelectTheirPinnedCredentials() throws Exception {
+        try (var registry = registry()) {
+            String source = registry.save(null, object("""
+                    {"id":"db2-source","name":"Db2 source","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50000/APPDB",
+                     "roles":{"SOURCE":{"username":"snapshot_reader","credential":"fixture-source"}}}
+                    """)).get("revision").toString();
+            String target = registry.save(null, object("""
+                    {"id":"db2-target","name":"Db2 target","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50000/DESTDB",
+                     "roles":{"SINK":{"username":"sink_writer","credential":"fixture-target"}}}
+                    """)).get("revision").toString();
+            String journal = registry.save(null, object("""
+                    {"id":"db2-log","name":"Db2 log","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50001/LOGDB:sslConnection=true;",
+                     "roles":{"SINK":{"username":"journal_writer","credential":"fixture-log"}}}
+                    """)).get("revision").toString();
+            var task = object("""
+                    {"formatVersion":1,"source":{"type":"IBM_DB2","database":"APPDB"},"databases":["SALES"],
+                     "targets":[{"id":"warehouse","product":"IBM_DB2"}],
+                     "journal":{"mode":"EXTERNAL","product":"IBM_DB2","namespace":"SYNC_LOG"}}
+                    """);
+            var pins = Model.JSON.valueToTree(Map.of(
+                    "source", Map.of("id", "db2-source", "revision", source),
+                    "targets", Map.of("warehouse", Map.of("id", "db2-target", "revision", target)),
+                    "journal", Map.of("id", "db2-log", "revision", journal)));
+            var bound = ConnectionTaskBindings.materialize(task, pins, registry);
+            assertEquals("jdbc:db2://db.example:50000/APPDB", bound.at("/source/db2/url").asText());
+            assertEquals("snapshot_reader", bound.at("/source/username").asText());
+            assertEquals("sink_writer", bound.at("/targets/0/username").asText());
+            assertEquals("journal_writer", bound.at("/journal/username").asText());
+            assertEquals("fixture-log", bound.at("/journal/password").asText());
+            assertEquals(journal, bound.at("/connectionBindings/journal/revision").asText());
+        }
+    }
+
+    @Test void strictOracleTcpsCanBeSavedForSourceAndDestinationPipelines() throws Exception {
         String endpoint = "jdbc:oracle:thin:@tcps://adb-free.example:1521/app_service"
                 + "?ssl_server_dn_match=true&oracle.net.ssl_allow_weak_dn_match=false";
         try (var registry = registry()) {
@@ -93,8 +161,7 @@ class ConnectionRoleBindingsTest {
             var saved = registry.save(null, input);
             assertEquals(endpoint, saved.get("endpoint"));
             input.put("id", "oracle-tls-source").putObject("roles").putObject("SOURCE");
-            assertEquals("CONNECTION_ORACLE_TCPS_DESTINATION_ONLY", assertThrows(IllegalArgumentException.class,
-                    () -> registry.save(null, input)).getMessage());
+            assertEquals(endpoint, registry.save(null, input).get("endpoint"));
         }
         var task = object("""
                 {"formatVersion":1,"pipelineId":"oracle-tcps","nodeId":"local-test","databases":["sales"],
@@ -215,27 +282,76 @@ class ConnectionRoleBindingsTest {
         }
     }
 
-    @Test void groupedProductsRetainDistinctGaussProfilesAndRejectUnqualifiedWriters() throws Exception {
+    @Test void kingbaseJournalUsesItsSavedDestinationCredentials() throws Exception {
+        try (var registry = registry()) {
+            String revision = registry.save(null, object("""
+                    {"id":"kingbase-log","name":"Kingbase log","product":"KINGBASE","endpoint":"jdbc:kingbase8://db.example:54321/logs",
+                     "roles":{"SINK":{"username":"journal_writer","credential":"fixture-journal-secret"}}}
+                    """)).get("revision").toString();
+            var task = object("""
+                    {"formatVersion":1,"source":{"type":"MYSQL"},"databases":["sales"],"targets":[{"id":"warehouse","product":"POSTGRESQL"}],
+                     "journal":{"mode":"EXTERNAL","product":"KINGBASE","namespace":"sync_log"}}
+                    """);
+            var bindings = Model.JSON.valueToTree(Map.of("journal", Map.of("id", "kingbase-log", "revision", revision)));
+            var result = ConnectionTaskBindings.materialize(task, bindings, registry);
+            assertEquals("jdbc:kingbase8://db.example:54321/logs", result.at("/journal/url").asText());
+            assertEquals("journal_writer", result.at("/journal/username").asText());
+            assertEquals("fixture-journal-secret", result.at("/journal/password").asText());
+            assertEquals(revision, result.at("/connectionBindings/journal/revision").asText());
+        }
+    }
+
+    @Test void kafkaDestinationInheritsPinnedTlsParameters() throws Exception {
+        try (var registry = registry()) {
+            String source = registry.save(null, object("""
+                    {"id":"orders","name":"Orders","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
+                     "roles":{"SOURCE":{"username":"reader"}}}
+                    """)).get("revision").toString();
+            String sink = registry.save(null, object("""
+                    {"id":"secure-kafka","name":"Secure Kafka","product":"KAFKA","endpoint":"kafka://kafka.example:9093",
+                     "roles":{"SINK":{"username":"publisher","credential":"publisher-password","kafka":{
+                       "securityProtocol":"SASL_SSL","saslMechanism":"SCRAM-SHA-256","tlsTrustCertsFilePath":"/trust/broker.pem",
+                       "additionalBootstrapServers":["secondary.example:9093"]}}}}
+                    """)).get("revision").toString();
+            var task = object("""
+                    {"formatVersion":1,"source":{"type":"MYSQL"},"databases":["sales"],
+                     "targets":[{"id":"kafka","product":"KAFKA","messaging":{"topic":"orders"}}]}
+                    """);
+            var bindings = Model.JSON.valueToTree(Map.of("source", Map.of("id", "orders", "revision", source),
+                    "targets", Map.of("kafka", Map.of("id", "secure-kafka", "revision", sink))));
+            var result = ConnectionTaskBindings.materialize(task, bindings, registry);
+            assertEquals("publisher-password", result.at("/targets/0/password").asText());
+            assertEquals("SASL_SSL", result.at("/targets/0/messaging/securityProtocol").asText());
+            assertEquals("SCRAM-SHA-256", result.at("/targets/0/messaging/saslMechanism").asText());
+            assertEquals("/trust/broker.pem", result.at("/targets/0/messaging/tlsTrustCertsFilePath").asText());
+            assertEquals("kafka://secondary.example:9093", result.at("/targets/0/messaging/endpoints/0").asText());
+            assertEquals("orders", result.at("/targets/0/messaging/topic").asText());
+        }
+    }
+
+    @Test void unifiedGaussDbKeepsLegacyBindingsAndUsesSeparateRoles() throws Exception {
         JsonNode products = Model.JSON.valueToTree(ConnectionRegistry.products());
         var byId = new java.util.HashMap<String, JsonNode>();
         for (JsonNode product : products) assertNull(byId.put(product.path("id").asText(), product));
-        assertEquals(2, byId.get("MYSQL").path("roles").size());
-        assertEquals("LOCAL_JDBC", byId.get("ORACLE").path("connectionPreflight").asText());
-        assertEquals("LOCAL_IDENTITY", byId.get("GAUSSDB").path("connectionProbe").asText());
-        assertEquals("PLANNED", byId.get("GAUSSDB").at("/roles/0/status").asText());
-        assertEquals("PARTIALLY_VERIFIED", byId.get("OPENGAUSS").at("/roles/0/status").asText());
-        assertFalse(byId.containsKey("GAUSS_POSTGRESQL"));
+        assertEquals(2, byId.get("GAUSSDB").path("roles").size());
+        assertEquals("LOCAL_JDBC", byId.get("GAUSSDB").path("connectionProbe").asText());
+        assertFalse(byId.containsKey("GAUSSDB_DEVELOPER"));
+        assertEquals("AVAILABLE", byId.get("OPENGAUSS").at("/roles/0/status").asText());
         try (var registry = registry()) {
-            var gaussDb = registry.save(null, object("""
-                    {"id":"gauss","name":"GaussDB","product":"GAUSSDB","endpoint":"jdbc:postgresql://gauss.example:5432/gauss"}
+            var saved = registry.save(null, object("""
+                    {"id":"gauss","name":"GaussDB","product":"GAUSSDB_DEVELOPER","username":"writer",
+                     "endpoint":"jdbc:postgresql://gauss.example:5432/gauss","roles":{"SINK":{}}}
                     """));
+            assertEquals("GAUSSDB", saved.get("product"));
             var task = object("""
-                    {"formatVersion":1,"targets":[{"id":"target","product":"GAUSSDB"}]}
+                    {"formatVersion":1,"targets":[{"id":"target","product":"GAUSSDB_DEVELOPER"}],
+                     "journal":{"mode":"EXTERNAL","product":"GAUSSDB_DEVELOPER"}}
                     """);
-            var bindings = Model.JSON.valueToTree(Map.of("targets", Map.of("target", Map.of("id", "gauss",
-                    "revision", gaussDb.get("revision")))));
-            assertEquals("CONNECTION_ROLE_UNAVAILABLE", assertThrows(TaskService.Conflict.class,
-                    () -> ConnectionTaskBindings.materialize(task, bindings, registry)).getMessage());
+            var pin = Map.of("id", "gauss", "revision", saved.get("revision"));
+            var bindings = Model.JSON.valueToTree(Map.of("targets", Map.of("target", pin), "journal", pin));
+            var bound = ConnectionTaskBindings.materialize(task, bindings, registry);
+            assertEquals("GAUSSDB", bound.at("/targets/0/product").asText());
+            assertEquals("GAUSSDB", bound.at("/journal/product").asText());
         }
     }
 

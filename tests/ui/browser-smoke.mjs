@@ -194,40 +194,85 @@ try{
   })()`));
   assert(await evaluate(`(async()=>{
     const filter=document.querySelector('[data-adapter-filter=NOSQL]');
+    const cards=()=>[...document.querySelectorAll('#adapter-list article')];
+    const products=()=>new Set(cards().map(card=>card.dataset.adapterProduct));
     filter.focus();filter.click();
-    const cards=[...document.querySelectorAll('#adapter-list article')];
-    if (cards.map(card=>card.dataset.adapterProduct).join(',')!=='HBASE,MONGODB' || document.activeElement!==filter ||
-        cards.some(card=>[...card.querySelectorAll('.badge')].map(item=>item.textContent).join(',')!=='Planned,Planned')) return false;
-    document.querySelector('[data-adapter-filter=SEARCH]').click();
-    if ([...document.querySelectorAll('#adapter-list article')].map(card=>card.dataset.adapterProduct).join(',')!==
-        'ELASTICSEARCH,OPENSEARCH') return false;
-    document.querySelector('[data-adapter-filter=LAKEHOUSE]').click();
-    if (!document.querySelector('[data-adapter-product=CSV] .adapter-format-mark') ||
-        document.querySelectorAll('#adapter-list article').length!==5) return false;
-    document.querySelector('[data-adapter-filter=ALL]').click();
+    if (!['HBASE','MONGODB','APACHE_CASSANDRA'].every(id=>products().has(id)) || document.activeElement!==filter) return false;
+    for (const [category, ids] of [
+      ['SEARCH',['ELASTICSEARCH','OPENSEARCH','SOLR','MANTICORE_SEARCH']],
+      ['GRAPH',['NEO4J','NEBULAGRAPH','APACHE_AGE','HUGEGRAPH','JANUSGRAPH']],
+      ['VECTOR',['MILVUS','QDRANT','WEAVIATE','PGVECTOR']],
+      ['LAKEHOUSE',['CSV','PARQUET','JSON_LINES_NDJSON']]
+    ]) {
+      document.querySelector('[data-adapter-filter='+category+']').click();
+      if (!ids.every(id=>products().has(id))) return false;
+    }
+    if (!document.querySelector('[data-adapter-product=CSV] .adapter-format-mark')) return false;
+    const status = document.querySelector('#adapter-status-filter');
+    status.value='ASSESSMENT';status.dispatchEvent(new Event('change',{bubbles:true}));
+    if (cards().length!==26 || cards().some(card=>card.dataset.adapterStatus!=='ASSESSMENT')) return false;
+    const search = document.querySelector('#adapter-search');
+    search.value='ndjson';search.dispatchEvent(new Event('input',{bubbles:true}));
+    if (cards().length!==1 || !products().has('JSON_LINES_NDJSON')) return false;
+    document.querySelector('#adapter-clear-filters').click();
     const study=document.querySelector('#adapter-roadmap-guide').getAttribute('href');
     const roadmap=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap]')];
     const marks=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap] .connection-mark img')];
-    const assets=await Promise.all(marks.map(mark=>fetch(mark.src)));
-    const products=await fetch('/api/connection-products').then(response=>response.json());
-    const containsCandidates=products.some(product=>roadmap.some(card=>card.dataset.adapterProduct===product.id));
-    return roadmap.length===37 && marks.length===36 && assets.every(asset=>asset.ok&&asset.headers.get('content-type')==='image/png') &&
-      (await fetch(study)).ok && !containsCandidates;
-  })()`));
-  passed('The capability page filters planned connectors, serves local logos and keeps candidates out of connection creation');
+    const assessments=cards().filter(card=>card.dataset.adapterStatus==='ASSESSMENT');
+    const images=[...new Set(marks.concat(assessments.flatMap(card=>[...card.querySelectorAll('img')])).map(mark=>mark.src))];
+    const assets=await Promise.all(images.map(url=>fetch(url)));
+    const connectionProducts=await fetch('/api/connection-products').then(response=>response.json());
+    const syncProducts=new Set(connectionProducts.filter(product=>product.roles.some(role=>['SOURCE','SINK'].includes(role.role)))
+      .map(product=>product.id));
+    const planned=roadmap.filter(card=>card.classList.contains('planned'));
+    const plannedProductsHidden=planned.every(card=>!syncProducts.has(card.dataset.adapterProduct));
+    const activeRoadmapProducts=roadmap.filter(card=>!card.classList.contains('planned'));
+    return roadmap.length===51 && marks.length===50 && assessments.length===233 &&
+      assessments.every(card=>card.querySelector('.adapter-assessment-description').textContent&&
+        card.querySelector('.connection-mark img')&&!syncProducts.has(card.dataset.adapterProduct)) &&
+      assets.every(asset=>asset.ok&&asset.headers.get('content-type')==='image/png') &&
+      (await fetch(study)).ok && plannedProductsHidden &&
+      ['IBM_MQ','EMQX'].every(id=>syncProducts.has(id)&&activeRoadmapProducts.some(card=>card.dataset.adapterProduct===id));
+  })()`), 'Planned connector cards and active profiles must match the connection API');
+  passed('The capability page filters planned connectors, serves local logos and exposes active IBM MQ and EMQX profiles');
   await evaluate('document.querySelector("#tasks-nav").click()');
   passed('The packaged console translates native capability scope and shows SQL and non-SQL recovery gates');
   assert(await evaluate(`(async()=>{
     const response=await fetch('/api/connection-products');
     if(!response.ok)return false;
     const products=await response.json(),gauss=products.find(product=>product.id==='GAUSSDB');
-    return gauss?.connectionExplorer==='LOCAL_GAUSSDB' && gauss.connectionExplorerPreview===false &&
-      gauss.connectionCatalogVerification==='DOCUMENTATION_MODEL' &&
-      gauss.connectionExplorerRoles.join(',')==='SINK' &&
-      gauss.connectionCatalogFormats.join(',')==='NATIVE,POSTGRESQL' &&
-      gauss.roles.some(role=>role.role==='SINK'&&role.status==='PLANNED');
+    return gauss?.connectionProbe==='LOCAL_JDBC' && gauss.connectionExplorer==='LOCAL_GAUSSDB' &&
+      gauss.connectionExplorerPreview===true && gauss.connectionCatalogFormats.join(',')==='NATIVE,POSTGRESQL' &&
+      ['SOURCE','SINK'].every(id=>gauss.roles.some(role=>role.role===id&&role.status==='AVAILABLE')) &&
+      !products.some(product=>product.id==='GAUSSDB_DEVELOPER');
   })()`));
-  passed('The authenticated product API advertises the modeled GaussDB catalog without admitting preview or writes');
+  passed('A single GaussDB product offers both the qualified snapshot source and destination');
+  await evaluate(`(()=>{
+    document.querySelector('#new-task').click();
+    const f=document.querySelector('#create-form').elements;
+    f.sourceType.value='GAUSSDB';f.sourceType.dispatchEvent(new Event('change'));
+  })()`);
+  assert(await evaluate(`(()=>{
+    const f=document.querySelector('#create-form').elements;
+    return f.sourceType.value==='GAUSSDB' && f.pgPublication.disabled &&
+      f.pgSlotPrefix.disabled && f.syncMode.value==='SNAPSHOT_ONLY' &&
+      [...f.syncMode.options].filter(option=>!option.disabled).length===1 &&
+      [...f.targetType.options].filter(option=>option.value==='GAUSSDB').length===1 &&
+      [...f.journalProduct.options].filter(option=>option.value==='GAUSSDB').length===1;
+  })()`));
+  await evaluate(`(()=>{
+    const f=document.querySelector('#create-form').elements;
+    f.sourceType.value='IBM_DB2';f.sourceType.dispatchEvent(new Event('change'));
+  })()`);
+  assert(await evaluate(`(()=>{
+    const f=document.querySelector('#create-form').elements;
+    return f.sourceType.value==='IBM_DB2' && !f.pgUrl.disabled && f.pgPublication.disabled
+      && f.syncMode.value==='SNAPSHOT_ONLY'
+      && [...f.targetType.options].some(option=>option.value==='IBM_DB2'&&!option.disabled)
+      && [...f.journalProduct.options].some(option=>option.value==='IBM_DB2');
+  })()`), 'Db2 is selectable as snapshot source, destination and external journal');
+  passed('The wizard exposes the Db2 snapshot source, destination and external journal');
+  await evaluate("document.querySelector('#close-create').click()");
   await screenshot('workspace-wide');
   await viewport(390,844);
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
@@ -424,7 +469,7 @@ try{
     document.querySelector('.task-card.selected')?.textContent.includes('browser-saved')`),'saved bindings create a stopped task');
   passed('Chrome creates role-specific saved connections within the wizard and saves both pinned bindings');
 
-  await evaluate("document.querySelector('#task-connection-revisions').click()");
+  await evaluate("document.querySelector('.task-card.selected').click(); document.querySelector('#task-connection-revisions').click()");
   await waitFor(()=>evaluate(`document.querySelector('#configuration-dialog').open &&
     document.querySelector('#configuration-bindings').open &&
     document.querySelector('.configuration-revisions')?.textContent.includes('browser-destination')`),
@@ -519,6 +564,12 @@ try{
   await waitFor(()=>evaluate("!document.querySelector('#connection-create').disabled"),'saved connection form available');
   await evaluate("document.querySelector('#connection-create').click()");
   await waitFor(()=>evaluate("document.querySelector('#connection-dialog').open"),'connection creation dialog');
+  assert(await evaluate(`(()=>{
+    const address=document.querySelector('#connection-dialog input[name="endpoint"]');
+    address.value='jdbc:postgresql://127.0.0.1:5432/postgres';
+    address.dispatchEvent(new Event('input'));
+    return document.querySelector('#connection-endpoint-help').textContent.includes('host.docker.internal');
+  })()`));
   await evaluate("document.querySelector('#connection-dialog .connection-product-toggle').click()");
   await cdp('Input.insertText',{text:'PostgreSQL'});
   assert(await evaluate(`(()=>{
@@ -530,6 +581,27 @@ try{
   assert(await evaluate("document.querySelector('#connection-dialog').open && document.activeElement.matches('.connection-product-toggle')"));
   await key('Escape',27);
   passed('Connection product search shows per-option icons and returns keyboard focus');
+  await evaluate("document.querySelector('#connection-create').click()");
+  await waitFor(()=>evaluate("document.querySelector('#connection-dialog').open"),'Db2 connection editor');
+  await evaluate("document.querySelector('#connection-dialog .connection-product-toggle').click()");
+  await cdp('Input.insertText',{text:'Db2'});
+  await waitFor(()=>evaluate("!!document.querySelector('#connection-dialog [data-product=IBM_DB2] img')"),'Db2 icon');
+  await evaluate("document.querySelector('#connection-dialog [data-product=IBM_DB2]').click()");
+  assert(await evaluate(`[...document.querySelectorAll('#connection-roles fieldset:not(.hidden)')]
+    .map(role=>role.dataset.connectionRole).join(',')==='SOURCE,SINK,SQL' &&
+    document.querySelector('#connection-roles [data-connection-role=SQL] [data-role-enabled]').checked`),
+  'Db2 offers the SQL workspace role');
+  await evaluate(`(()=>{
+    const form=document.querySelector('#connection-form');
+    form.elements.connectionId.value='browser-db2-workspace';
+    form.elements.name.value='Db2 workspace';
+    form.elements.endpoint.value='jdbc:db2://fixture.invalid:50000/APPDB';
+    form.elements.username.value='sql_reader';
+    form.requestSubmit();
+  })()`);
+  await waitFor(()=>evaluate("!!document.querySelector('[data-connection-card=browser-db2-workspace] [data-connection-action=query]')"),
+    'Db2 connection saved and available in the SQL workspace');
+  passed('The connection editor saves Db2 with an independent SQL workspace role');
   const query = '[data-connection-card="browser-destination"] [data-connection-action="query"]';
   await waitFor(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(query)}))`),'SQL workspace on a saved connection without a trust file');
   await evaluate(`document.querySelector(${JSON.stringify(query)}).click()`);
@@ -539,8 +611,10 @@ try{
   assert(await evaluate(`!document.querySelector('dialog[open]') &&
     !document.querySelector('#query-workspace-view input[type=password]') &&
     document.querySelector('#query-workspace-nav').getAttribute('aria-current')==='page'`));
+  assert(await evaluate(`document.querySelector('.sql-workspace-toolbar .connection-product-toggle img')
+    ?.src.endsWith('/postgresql.svg')`));
   const sqlLayout = await evaluate(`(()=>{
-    const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select,.sql-workspace-toolbar button')];
+    const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select:not([hidden]),.sql-workspace-toolbar button:not(.connection-product-option)')];
     const labels=[...view.querySelectorAll('[data-sql-i18n]')];
     const panel=view.querySelector('form'),editor=panel.querySelector('textarea');
     return {labels:labels.every(label=>label.textContent && label.textContent!==label.dataset.sqlI18n),

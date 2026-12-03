@@ -31,18 +31,19 @@ final class TaskResourceClaims {
         var claims = new TreeMap<String, Integer>();
         namespaces(claims, hash, task.spaces(false), BUSINESS);
         namespaces(claims, hash, task.metadataSpaces(), METADATA);
-        if ("MYSQL".equals(task.sourceType())) {
-            if (!"default".equals(task.source.clusterId)) {
-                add(claims, hash, "mysql-source\ncluster/" + task.source.clusterId + "\n" + task.source.serverId, SOURCE);
+        var source = task.mysqlCapture();
+        if (source != null) {
+            if (!"default".equals(source.clusterId)) {
+                add(claims, hash, "mysql-source\ncluster/" + source.clusterId + "\n" + source.serverId, SOURCE);
             }
-            for (var endpoint : task.endpoints()) {
+            for (var endpoint : source.endpoints()) {
                 add(claims, hash, "mysql-source\nendpoint/" + endpoint.host.toLowerCase(Locale.ROOT)
-                        + ":" + endpoint.port + "\n" + task.source.serverId, SOURCE);
+                        + ":" + endpoint.port + "\n" + source.serverId, SOURCE);
             }
         }
         if ("POSTGRESQL".equals(task.sourceType()) && task.source.postgresql.startSlot != null) {
-            var source = task.source.postgresql;
-            add(claims, hash, "postgresql-source\n" + source.startSystemId + "\n" + source.startSlot, SOURCE);
+            var postgres = task.source.postgresql;
+            add(claims, hash, "postgresql-source\n" + postgres.startSystemId + "\n" + postgres.startSlot, SOURCE);
         }
         if (claims.size() > MAX_PLAN) throw new IllegalArgumentException("RESOURCE_PLAN_LIMIT");
         return claims;

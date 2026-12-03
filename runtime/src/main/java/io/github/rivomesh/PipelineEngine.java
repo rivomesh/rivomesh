@@ -42,6 +42,7 @@ public final class PipelineEngine implements AutoCloseable {
         if(config.kafkaHistoryFromFirstSend!=(config.kafkaPhysicalGrant!=null&&config.kafkaPhysicalGrant.historyOrigin()!=null))
             throw new IllegalStateException("KAFKA_HISTORY_ORIGIN_MANAGED_GRANT_REQUIRED");
         config.prepareLocalDirectory();JdbcJournal localKeeper=null;
+        boolean checkpointRecoveryAttempted = false;
         try{while(!stopped)try{
             // Keep a LOCAL automatic server alive across Busy/PAUSED/reconnect loops.
             // Repeatedly closing the owning JVM's last connection churns its lock file
@@ -52,13 +53,50 @@ public final class PipelineEngine implements AutoCloseable {
         catch(InterruptedException end){if(!stopped)throw end;}
         catch(Exception failure){
             if(stopped)return;
-            if(!journalLeaseFailure(failure)&&!(failure instanceof JdbcJournal.PipelinePaused)){
-                Phase phase=PipelineFailure.phase(failure,Phase.JOURNAL_STORAGE);
-                System.err.println("PIPELINE_DIAGNOSTIC "+phase.name()+" "+sourceErrorCode(failure,phase,config.effectiveSourceType()));
+            String leaseCode = journalLeaseCode(failure);
+            boolean paused = failure instanceof JdbcJournal.PipelinePaused;
+            Phase phase = leaseCode != null || paused ? Phase.JOURNAL_STORAGE
+                    : PipelineFailure.phase(failure, Phase.JOURNAL_STORAGE);
+            String code = leaseCode != null ? leaseCode : paused ? "PIPELINE_PAUSED"
+                    : sourceErrorCode(failure, phase, config.effectiveSourceType());
+            if (!paused) FailureDiagnostics.emit(phase.name(),code,null,failure);
+            if (leaseCode == null && !paused) {
+                if (LocalJournalCheckpointRecovery.DAMAGED.equals(code) && localKeeper != null
+                        && !checkpointRecoveryAttempted && config.gaussDbFullAndIncremental()
+                        && GaussDbCdcSource.centralizedB(config.source)) {
+                    checkpointRecoveryAttempted = true;
+                    System.err.println("PIPELINE_DIAGNOSTIC " + phase.name() + " " + code);
+                    try {
+                        if (LocalJournalCheckpointRecovery.recover(config, localKeeper, this::confirmLocalJournalBoundary, () -> stopped)) {
+                            System.err.println(LocalJournalCheckpointRecovery.RECOVERED);
+                            continue;
+                        }
+                    } catch (InterruptedException cancelled) {
+                        if (stopped) return;
+                        throw cancelled;
+                    } catch (JdbcJournal.Busy occupied) {
+                        checkpointRecoveryAttempted = false;
+                        System.err.println("PIPELINE_RETRY Busy JOURNAL_STORAGE JOURNAL_BUSY " + config.retryDelayMillis);
+                        Thread.sleep(config.retryDelayMillis);
+                        continue;
+                    } catch (Exception recoveryFailure) {
+                        failure.addSuppressed(recoveryFailure);
+                        code = LocalJournalCheckpointRecovery.UNVERIFIED;
+                    }
+                }
+                System.err.println("PIPELINE_DIAGNOSTIC "+phase.name()+" "+code);
                 if(!canRetry(failure,phase,"LOCAL".equals(config.journal.mode)))throw failure;
             }
-            System.err.println("PIPELINE_RETRY "+failure.getClass().getSimpleName());Thread.sleep(config.retryDelayMillis);
+            System.err.println("PIPELINE_RETRY "+failure.getClass().getSimpleName()+" "+phase.name()+" "+code+" "+config.retryDelayMillis);
+            Thread.sleep(config.retryDelayMillis);
         }}finally{if(localKeeper!=null)localKeeper.close();}
+    }
+
+    private SourcePosition confirmLocalJournalBoundary(LocalJournalCheckpointRecovery.Boundary boundary) throws Exception {
+        boundary.requireReceipt(JdbcSink.readPostgresCheckpoint(config.targetSettings(config.targets.getFirst(), boundary.generation())));
+        try (var source = new GaussDbCdcSource(config, boundary.generation())) {
+            return source.confirmJournalRecoveryPosition(boundary.baseline(), boundary.transactionId());
+        }
     }
     private JdbcJournal.Settings runtimeJournalSettings(){
         return config.kafkaHistoryFromFirstSend?config.existingJournalSettings():config.journalSettings();
@@ -84,10 +122,11 @@ public final class PipelineEngine implements AutoCloseable {
             String fingerprint=config.fingerprint();
             journal.initialize(fingerprint,null,config.subscribers());
             Journal.Lease lease=journal.claim(owner,config.leaseMillis,fingerprint);
-            AtomicReference<Throwable> heartbeat=new AtomicReference<>();scheduler.scheduleAtFixedRate(()->{try{journal.heartbeat(lease,config.leaseMillis);}catch(Throwable e){heartbeat.compareAndSet(null,e);}},config.heartbeatMillis,config.heartbeatMillis,TimeUnit.MILLISECONDS);
+            AtomicReference<Throwable> heartbeat=new AtomicReference<>();
             Phase phase=Phase.SOURCE_CONNECT;
-            String sourceGeneration=(String)journal.status().get("generation");
-            try(SourceAdapter source=PipelineSources.open(config,sourceGeneration)){
+            try(var leased=openLeasedSource(scheduler,journal,lease,heartbeat)){
+                SourceAdapter source = leased.source();
+                String sourceGeneration = leased.generation();
                 phase=Phase.JOURNAL_STORAGE;
                 durability.retain(journal, lease);
                 SourcePosition captured=journal.captured();
@@ -106,7 +145,7 @@ public final class PipelineEngine implements AutoCloseable {
                     checked[0]=System.nanoTime();
                 }:null;
                 boolean historical=config.mysqlStartGtidSet!=null||config.sqlServerHistoricalStart()
-                        ||config.postgresHistoricalStart()||config.oracleHistoricalStart();
+                        ||config.postgresHistoricalStart()||config.oracleHistoricalStart()||config.gaussDbHistoricalStart();
                 SourcePosition headBeforeDiscovery=null;
                 if(config.mysqlStartGtidSet!=null&&captured==null){
                     phase=Phase.SOURCE_READ;
@@ -144,20 +183,33 @@ public final class PipelineEngine implements AutoCloseable {
                     if(source instanceof SqlServerCdcSource sqlServer)historicalStart=sqlServer.proveHistoricalStart();
                     else if(source instanceof OracleCdcSource oracle)historicalStart=oracle.proveHistoricalStart();
                     else if(source instanceof PostgresqlCdcSource postgres)historicalStart=postgres.proveHistoricalStart();
+                    else if(source instanceof GaussDbCdcSource)historicalStart=source.position();
                     else historicalStart=((MysqlCdcSource)source).proveHistoricalStart(config.mysqlStartGtidSet,headBeforeDiscovery);
                 }
                 phase=Phase.JOURNAL_STORAGE;
                 for(TableSchema table:schemas.values())journal.saveSchema(lease,table);
-                if(historical){
-                    historicalStarts=journal.subscriptionStarts(lease,historicalStart);
-                    if(historicalStarts.isEmpty())throw new IllegalStateException("TARGET_START_POSITION_MISSING");
-                    SourcePosition durableStart=historicalStarts.values().iterator().next();
-                    if(historicalStart!=null&&!historicalStart.equals(durableStart)
-                            ||historicalStarts.values().stream().anyMatch(start->!durableStart.equals(start)))
-                        throw new IllegalStateException("TARGET_START_POSITION_CHANGED");
-                    historicalStart=durableStart;
-                    if(captured==null){
-                        captured=durableStart;
+                if (historical) {
+                    if (captured == null && config.gaussDbFullAndIncremental()) {
+                        phase = Phase.SOURCE_SNAPSHOT;
+                        prepareGaussSnapshot(journal, lease, (GaussDbCdcSource) source, historicalStart, schemas.values(), heartbeat);
+                        phase = Phase.JOURNAL_STORAGE;
+                    }
+                    if (config.gaussDbPostgresHistoricalStart()) {
+                        // This start is part of the journal fingerprint. Relational targets use
+                        // the baseline receipt, with no separate publication-start checkpoint.
+                        if (!config.gaussDbFullAndIncremental())
+                            historicalStart = ((GaussDbCdcSource) source).configuredStart();
+                    } else {
+                        historicalStarts = journal.subscriptionStarts(lease, historicalStart);
+                        if (historicalStarts.isEmpty()) throw new IllegalStateException("TARGET_START_POSITION_MISSING");
+                        SourcePosition durableStart = historicalStarts.values().iterator().next();
+                        if (historicalStart != null && !historicalStart.equals(durableStart)
+                                || historicalStarts.values().stream().anyMatch(start -> !durableStart.equals(start)))
+                            throw new IllegalStateException("TARGET_START_POSITION_CHANGED");
+                        historicalStart = durableStart;
+                    }
+                    if (captured == null) {
+                        captured=historicalStart;
                         journal.baseline(lease,captured);
                         durability.retain(journal,lease);
                     }
@@ -216,7 +268,9 @@ public final class PipelineEngine implements AutoCloseable {
                         check(heartbeat,capture);
                         Journal.SnapshotState snapshot=journal.snapshot("source",table.id);
                         if(snapshot==null||!"COMPLETE".equals(snapshot.state)){
-                            if(historical){
+                            if(config.gaussDbFullAndIncremental()){
+                                throw new IllegalStateException("GAUSSDB_CDC_BASELINE_SNAPSHOT_MISSING");
+                            }else if(historical){
                                 snapshot=journal.beginSnapshot(lease,"source",table,historicalStart);
                                 journal.finishSnapshot(lease,snapshot);
                             }else{
@@ -258,7 +312,7 @@ public final class PipelineEngine implements AutoCloseable {
                     }
                 }finally{activeStream=null;topology=null;}
             }catch(Exception failure){
-                if(failure instanceof InterruptedException||journalLeaseFailure(failure))throw failure;
+                if(failure instanceof InterruptedException||journalLeaseCode(failure)!=null)throw failure;
                 boolean capacity=hasCapacityCause(failure);
                 Phase failedPhase=capacity?Phase.JOURNAL_STORAGE:PipelineFailure.phase(failure,phase);
                 if(!stopped&&!canRetry(failure,failedPhase,"LOCAL".equals(config.journal.mode))){
@@ -270,9 +324,60 @@ public final class PipelineEngine implements AutoCloseable {
                             PostgresTruncateEvidence.failedTruncate(failure),MysqlQueryEvidence.failedQuery(failure));}catch(JdbcJournal.Fenced ignored){/* a newer owner/control already decided */}catch(Exception save){failure.addSuppressed(save);}
                 }
                 throw new PipelineFailure(failedPhase,failure);
-            }finally{scheduler.shutdown();scheduler.awaitTermination(5,TimeUnit.SECONDS);journal.release(lease);}
+            }finally{
+                scheduler.shutdown();
+                try { scheduler.awaitTermination(5,TimeUnit.SECONDS); }
+                finally { journal.release(lease); }
+            }
         }finally{scheduler.shutdown();}
         return false;
+    }
+
+    private record LeasedSource(SourceAdapter source, String generation) implements AutoCloseable {
+        @Override public void close() throws Exception { source.close(); }
+    }
+
+    private LeasedSource openLeasedSource(ScheduledExecutorService scheduler, JdbcJournal journal,
+                                          Journal.Lease lease, AtomicReference<Throwable> heartbeat) throws Exception {
+        String generation;
+        try {
+            scheduler.scheduleAtFixedRate(() -> {
+                try { journal.heartbeat(lease, config.leaseMillis); }
+                catch (Throwable failure) { heartbeat.compareAndSet(null, failure); }
+            }, config.heartbeatMillis, config.heartbeatMillis, TimeUnit.MILLISECONDS);
+            generation = (String) journal.status().get("generation");
+        } catch (Exception failure) {
+            throw new PipelineFailure(Phase.JOURNAL_STORAGE, failure);
+        }
+        return new LeasedSource(PipelineSources.open(config, generation), generation);
+    }
+
+    private void prepareGaussSnapshot(JdbcJournal journal, Journal.Lease lease, GaussDbCdcSource source,
+                                      SourcePosition cut, Collection<TableSchema> tables,
+                                      AtomicReference<Throwable> heartbeat) throws Exception {
+        // position() has validated the start before any snapshot data can be saved.
+        for (TableSchema table : tables) {
+            check(heartbeat, null);
+            var completed = journal.snapshot("source", table.id);
+            boolean replace = config.gaussDbHistoricalStart() && GaussDbCdcSource.coordinator(config.source);
+            if (completed != null && "COMPLETE".equals(completed.state)) {
+                if (cut.equals(completed.baseline)) continue;
+                if (!replace) throw new IllegalStateException("TARGET_START_POSITION_CHANGED");
+            }
+            try (var rows = source.snapshot(table)) {
+                var snapshot = replace ? journal.beginUnpublishedSourceSnapshot(lease, table, cut)
+                        : journal.beginSnapshot(lease, "source", table, cut);
+                while (true) {
+                    check(heartbeat, null);
+                    var chunk = rows.next(config.chunkSize);
+                    if (chunk.isEmpty()) break;
+                    journal.appendSnapshot(lease, snapshot, snapshot.nextPart, chunk);
+                    durability.retain(journal, lease);
+                }
+                journal.finishSnapshot(lease, snapshot);
+            }
+        }
+        source.verifySnapshotCut();
     }
 
     private Map<String,SourcePosition> initialSubscriptionStarts(JdbcJournal journal,Journal.Lease lease,
@@ -341,7 +446,7 @@ public final class PipelineEngine implements AutoCloseable {
                     SubscriberFailure preparation=new SubscriberFailure();preparation.phase=SubscriberFailure.Phase.TARGET_ACTIVATE;
                     if(dispatcher==null)try{
                         if(sink==null){
-                            if(!target.product.messaging()&&!target.product.materialized()&&target.product!=TargetProduct.OCEANBASE){
+                            if(target.product.jdbcSink()&&target.product!=TargetProduct.OCEANBASE){
                                 var settings=config.targetSettings(target,generation);
                                 source.requireSeparateDatabase(settings.driver,settings.url,settings.username,settings.password);
                             }
@@ -419,11 +524,12 @@ public final class PipelineEngine implements AutoCloseable {
     }
 
     private static String errorCode(Exception failure){if(failure instanceof SyncFailure)return ((SyncFailure)failure).code;if(failure instanceof SQLException)return io.github.rivomesh.Sql.targetErrorCode((SQLException)failure);String message=failure.getMessage();return message!=null&&message.matches("[A-Z][A-Z0-9_]{1,120}")?message:"TARGET_PREPARE_ERROR";}
-    private static boolean journalLeaseFailure(Throwable failure) {
+    private static String journalLeaseCode(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof JdbcJournal.Busy || cause instanceof JdbcJournal.Fenced) return true;
+            if (cause instanceof JdbcJournal.Busy) return "JOURNAL_BUSY";
+            if (cause instanceof JdbcJournal.Fenced) return "JOURNAL_LEASE_LOST";
         }
-        return false;
+        return null;
     }
 
     static boolean canRetry(Throwable failure, Phase phase, boolean localJournal) {
@@ -441,24 +547,58 @@ public final class PipelineEngine implements AutoCloseable {
 
     private static boolean hasCapacityCause(Throwable failure){for(Throwable t=failure;t!=null;t=t.getCause())if(t instanceof JdbcJournal.Capacity)return true;return false;}
     static String sourceErrorCode(Throwable failure, Phase phase, String sourceType) {
+        if ((phase == Phase.JOURNAL_STORAGE || phase == Phase.JOURNAL_ACK) && LocalJournalCheckpointRecovery.missingLob(failure))
+            return LocalJournalCheckpointRecovery.DAMAGED;
+        String code = sourceErrorCode(failure);
+        if ("GAUSSDB".equals(sourceType) && phase.name().startsWith("SOURCE_")) {
+            SQLException sql = Sql.sqlCause(failure);
+            if (sql != null && "22021".equals(sql.getSQLState())) return "GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8";
+        }
         if (phase == Phase.SOURCE_CONNECT) {
             SQLException sql = Sql.sqlCause(failure);
             if (sql != null) {
                 String state = sql.getSQLState();
                 if (state != null && state.matches("28[A-Z0-9]{3}")) return "SOURCE_AUTHENTICATION_FAILED";
                 if ("ORACLE".equals(sourceType) && sql.getErrorCode() == 1017) return "SOURCE_AUTHENTICATION_FAILED";
+                if ("SOURCE_FAILED".equals(code) || phase.name().equals(code)) {
+                    if (sql instanceof java.sql.SQLTimeoutException || "HYT00".equals(state) || "HYT01".equals(state))
+                        return "SOURCE_CONNECTION_TIMEOUT";
+                    if ("57014".equals(state)) return "SOURCE_QUERY_INTERRUPTED";
+                    if ("42501".equals(state)) return "SOURCE_CONNECTION_PERMISSION_DENIED";
+                    if (state != null && state.matches("08[A-Z0-9]{3}")) return "SOURCE_CONNECTION_UNAVAILABLE";
+                }
             }
         }
-        return sourceErrorCode(failure);
+        return code;
     }
 
-    static String sourceErrorCode(Throwable failure){String result="SOURCE_FAILED";for(Throwable t=failure;t!=null;t=t.getCause()){if(t instanceof SyncFailure)return ((SyncFailure)t).code;if(t.getMessage()!=null&&t.getMessage().matches("[A-Z][A-Z0-9_]{1,120}"))result=t.getMessage();}return result;}
+    static String sourceErrorCode(Throwable failure){
+        String result="SOURCE_FAILED";
+        for(Throwable t=failure;t!=null;t=t.getCause()){
+            if(t instanceof SyncFailure sync)return sync.code;
+            if(t instanceof SourceColumnFailure column)return column.getMessage();
+            if(t.getMessage()!=null&&t.getMessage().matches("[A-Z][A-Z0-9_]{1,120}"))result=t.getMessage();
+        }
+        return result;
+    }
     public static Map<String,Object> check(PipelineConfig config)throws Exception{
         Map<String,Object> result=new LinkedHashMap<>();
         var permissions = new FlowPermissionReview();
         List<TableSchema> tables;
         try(SourceAdapter source=PipelineSources.open(config,"check")){
             tables = discoverForReview(source, permissions, false);
+            if (source instanceof MongoSnapshotSource mongo) mongo.checkChangeStream();
+            if (source instanceof RedisKeyValueSource redis) redis.checkRead();
+            if (source instanceof HBaseSnapshotSource hbase) hbase.checkRead(tables);
+            if (source instanceof OpenSearchSnapshotSource search) search.checkRead();
+            if (source instanceof QdrantSnapshotSource vector) vector.checkRead();
+            if (source instanceof ApacheAgeSnapshotSource graph) graph.checkRead();
+            if (source instanceof ParquetSnapshotSource files) files.checkRead();
+            if (source instanceof GaussDbCdcSource gauss) {
+                if (config.gaussDbPostgresHistoricalStart()) gauss.position();
+                else gauss.validateFailover(null,List.of());
+                result.put("gaussDbCdcProfile",gauss.profile());
+            }
             if(config.oracleHistoricalMessageProfile()&&source instanceof OracleCdcSource oracle){
                 if(config.oracleHistoricalStart()){
                     result.put("oracleHistoricalStart",oracle.proveHistoricalStart().getPayload().get("scn"));
@@ -525,7 +665,7 @@ public final class PipelineEngine implements AutoCloseable {
             }
             if ("POSTGRESQL".equals(source.type())) {
                 for (PipelineConfig.Target target : config.targets) {
-                    if (target.product.gaussFamily() && target.product != TargetProduct.GAUSSDB) {
+                    if (target.product.gaussFamily()) {
                         source.requireSeparateDatabase(PipelineConfig.driver(target.product), target.url, target.username, target.password);
                     }
                 }
@@ -543,20 +683,32 @@ public final class PipelineEngine implements AutoCloseable {
         }
         List<String> products=new ArrayList<>();
         for(PipelineConfig.Target target:config.targets){
-            if (target.product == TargetProduct.GAUSSDB) {
-                products.add(target.id + ": " + GaussTargetProfile.DISTRIBUTED_WRITE_UNQUALIFIED);
-                continue;
-            }
-            Object profile=switch(target.product){
+            Object profile;
+            try {
+                profile=switch(target.product){
                 case GBASE_8A -> "GBase 8a "+Gbase8aMaterializer.check(config.gbase8aSettings(target,"connection-check"));
                 case HIVE -> "Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check"));
+                case STARROCKS -> StarRocksSnapshotSink.check(target);
+                case OPENSEARCH -> OpenSearchSnapshotSink.check(target, tables);
+                case QDRANT -> QdrantSnapshotSink.check(target, tables);
+                case APACHE_AGE -> ApacheAgeSnapshotSink.check(target, tables);
+                case PARQUET -> ParquetSnapshotSink.check(target, tables);
+                case MONGODB -> checkMongoTarget(target, tables);
+                case REDIS -> checkRedisTarget(target, tables);
                 case DORIS -> "Doris "+DorisMaterializer.check(config.dorisSettings(target,"connection-check"));
                 case CLICKHOUSE -> "ClickHouse "+ClickHouseMaterializer.check(PipelineConfig.clickHouseHttp(target),target.metadataSchema,target.routing().namespaces());
-                default -> checkTarget(config, target, tables, permissions);
-            };
+                    default -> checkTarget(config, target, tables, permissions);
+                };
+            } catch (IllegalStateException blocked) {
+                if (target.product != TargetProduct.GAUSSDB
+                        || !GaussTargetProfile.DISTRIBUTED_WRITE_UNQUALIFIED.equals(blocked.getMessage())) throw blocked;
+                profile = blocked.getMessage();
+            }
             products.add(target.id+": "+profile);
         }
         result.put("targets",products);
+        if ("EXTERNAL".equals(config.journal.mode))
+            result.put("journal",JdbcJournal.inspectExternal(config.journalSettings()));
         if (permissions.present()) result.put("permissionReview", permissions.view());
         return result;
     }
@@ -570,6 +722,7 @@ public final class PipelineEngine implements AutoCloseable {
         try(SourceAdapter source=PipelineSources.open(config,"check")){
             var permissions = new FlowPermissionReview();
             List<TableSchema> tables = discoverForReview(source, permissions, true);
+            if (checkDraft && source instanceof MongoSnapshotSource mongo) mongo.checkChangeStream();
             failureScope="MAPPING";
             tableRoutes(config,tables,null);
             var projection = ProjectionPreview.inspect(config.targets,tables);
@@ -583,7 +736,8 @@ public final class PipelineEngine implements AutoCloseable {
         } catch (Exception failure) {
             if (!checkDraft || failure instanceof InterruptedException) throw failure;
             var checks=new ArrayList<DraftCheck>();
-            checks.add(new DraftCheck(config.effectiveSourceType(),failureScope,"BLOCKED",sourceErrorCode(failure),null,null));
+            String object = failure instanceof GaussDbCdcSource.TableProfileFailure table ? table.table : null;
+            checks.add(new DraftCheck(config.effectiveSourceType(),failureScope,"BLOCKED",sourceErrorCode(failure),object,null));
             for(PipelineConfig.Target target:config.targets)
                 checks.add(new DraftCheck(target.id, draftTargetScope(target), "UNCONFIRMED","WIZARD_PREREQUISITE_PENDING",null,null));
             return Map.of("wizardChecks",checks);
@@ -602,10 +756,11 @@ public final class PipelineEngine implements AutoCloseable {
     }
 
     private static final Set<String> MESSAGE_DRAFT_SOURCES=Set.of("KAFKA","REDIS_STREAMS","NATS_JETSTREAM","PULSAR","ROCKETMQ",
-            "RABBITMQ_QUEUE","RABBITMQ_STREAM","ACTIVEMQ_ARTEMIS","ACTIVEMQ_CLASSIC");
+            "RABBITMQ_QUEUE","RABBITMQ_STREAM","ACTIVEMQ_ARTEMIS","ACTIVEMQ_CLASSIC","EMQX","IBM_MQ");
     private static final Set<TargetProduct> DRAFT_PERMISSION_TARGETS=Set.of(TargetProduct.POSTGRESQL,TargetProduct.MYSQL,
-            TargetProduct.OPENGAUSS,TargetProduct.KINGBASE,TargetProduct.GBASE_8C,TargetProduct.OCEANBASE,
-            TargetProduct.SQLSERVER,TargetProduct.ORACLE);
+            TargetProduct.OPENGAUSS,TargetProduct.GAUSSDB,TargetProduct.KINGBASE,TargetProduct.GBASE_8C,TargetProduct.OCEANBASE,
+            TargetProduct.SQLSERVER,TargetProduct.ORACLE,TargetProduct.POLARDB,TargetProduct.MARIADB,
+            TargetProduct.PERCONA_SERVER,TargetProduct.TIDB);
 
     private static void previewDraftChecks(PipelineConfig config,SourceAdapter source,List<TableSchema> tables,
                                            FlowPermissionReview permissions,Map<String,Object> projection)throws InterruptedException{
@@ -621,9 +776,80 @@ public final class PipelineEngine implements AutoCloseable {
             }catch(Exception failure){
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
             }
+        }else if (source instanceof RedisKeyValueSource redis) {
+            try {
+                redis.checkRead();
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (SyncFailure failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",failure.code,null,null));
+            }
+        }else if (source instanceof ParquetSnapshotSource files) {
+            try {
+                files.checkRead();
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
+            }
+        }else if (source instanceof ApacheAgeSnapshotSource graph) {
+            try {
+                graph.checkRead();
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
+            }
+        }else if (source instanceof QdrantSnapshotSource vector) {
+            try {
+                vector.checkRead();
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
+            }
+        }else if (source instanceof OpenSearchSnapshotSource search) {
+            try {
+                search.checkRead();
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
+            }
+        }else if (source instanceof HBaseSnapshotSource hbase) {
+            try {
+                hbase.checkRead(tables);
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",sourceErrorCode(failure),null,null));
+            }
+        }else if (source instanceof MongoSnapshotSource && !config.onlySnapshots()) {
+            checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
         }else checks.add(permissionDraftCheck(type,"SOURCE_PRIVILEGES",permissions.draftSummary(null)));
         for(PipelineConfig.Target target:config.targets){
             String scope=draftTargetScope(target);
+            if (target.product == TargetProduct.STARROCKS || target.product == TargetProduct.MONGODB || target.product == TargetProduct.REDIS || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET) {
+                try {
+                    if (target.product == TargetProduct.MONGODB) checkMongoTarget(target, tables);
+                    else if (target.product == TargetProduct.REDIS) checkRedisTarget(target, tables);
+                    else if (target.product == TargetProduct.OPENSEARCH) OpenSearchSnapshotSink.check(target, tables);
+                    else if (target.product == TargetProduct.QDRANT) QdrantSnapshotSink.check(target, tables);
+                    else if (target.product == TargetProduct.APACHE_AGE) ApacheAgeSnapshotSink.check(target, tables);
+                    else if (target.product == TargetProduct.PARQUET) ParquetSnapshotSink.check(target, tables);
+                    else StarRocksSnapshotSink.check(target);
+                    checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception failure) {
+                    checks.add(new DraftCheck(target.id,scope,"BLOCKED",sourceErrorCode(failure),null,null));
+                }
+                continue;
+            }
             if(!target.product.messaging()&&!target.reuseBusinessStructure()&&!DRAFT_PERMISSION_TARGETS.contains(target.product)){
                 checks.add(new DraftCheck(target.id,scope,"UNCONFIRMED","WIZARD_TARGET_CHECK_UNAVAILABLE",null,null));
                 continue;
@@ -712,6 +938,7 @@ public final class PipelineEngine implements AutoCloseable {
                     yield profile;
                 }
                 case GBASE_8C -> Gbase8cProfile.check(c);
+                case GREENPLUM, CLOUDBERRY -> AnalyticalJdbcProfile.requireWritableCoordinator(c, target.product);
                 case SQLSERVER -> SqlServerSinkProfile.check(c);
                 case GBASE_8S -> Gbase8sProfile.check(c,target.metadataSchema);
                 case ORACLE -> {
@@ -729,7 +956,15 @@ public final class PipelineEngine implements AutoCloseable {
                     if ("ORACLE".equals(config.effectiveSourceType())) OpenGaussOracleProfile.check(c);
                     yield identity;
                 }
+                case GAUSSDB -> GaussTargetProfile.check(c, target.product);
+                case POLARDB -> {
+                    String version = MysqlVariantProfile.verify(c, target.product);
+                    MysqlVariantProfile.requirePolarDbPrimary(c);
+                    yield version;
+                }
+                case MARIADB, PERCONA_SERVER, TIDB -> MysqlVariantProfile.verify(c, target.product);
                 case KINGBASE -> KingbaseProfile.check(c);
+                case IBM_DB2 -> Db2Profile.check(c);
                 case DM -> {
                     var profile=DmProfile.check(c);
                     if(target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY)
@@ -748,18 +983,28 @@ public final class PipelineEngine implements AutoCloseable {
             if (target.product == TargetProduct.KINGBASE) permissions.kingbaseDestination(c, target, tables);
             if (target.product == TargetProduct.GBASE_8C) permissions.gbase8cDestination(c, target, tables);
             if (target.product == TargetProduct.SQLSERVER) permissions.sqlServerDestination(c, target, tables);
-            if (target.product == TargetProduct.MYSQL) permissions.mysqlDestination(c, target, tables);
+            if (target.product == TargetProduct.MYSQL || target.product.mysqlVariant()) permissions.mysqlDestination(c, target, tables);
             if (target.product == TargetProduct.OCEANBASE) permissions.oceanBaseDestination(c, target, tables);
             if (target.product == TargetProduct.ORACLE) permissions.oracleDestination(c, target, tables);
             return connectionProfile;
         }
     }
+    private static String checkRedisTarget(PipelineConfig.Target target, List<TableSchema> tables) throws SyncFailure {
+        for (var table : tables) if (target.includes(table)) RedisKeyValueSink.validateTable(table);
+        return RedisKeyValueSink.check(target);
+    }
+
+    private static String checkMongoTarget(PipelineConfig.Target target, List<TableSchema> tables) throws SyncFailure {
+        for (var table : tables) if (target.includes(table)) MongoTransactionalSink.validateTable(target, table);
+        return MongoTransactionalSink.check(target);
+    }
+
     private static void addIndexPreview(PipelineConfig config,List<TableSchema> tables,Map<String,Object> result) {
         List<Map<String,Object>> preview=new ArrayList<>();
         final int previewLimit=100;
         int remainingBytes=32*1024;
         targets: for(PipelineConfig.Target target:config.targets) {
-            if(target.reuseBusinessStructure()||target.product.gaussFamily()||target.product.messaging()||target.product.materialized())continue;
+            if(target.reuseBusinessStructure()||target.product.gaussFamily()||!target.product.jdbcSink())continue;
             TableRouting routing=target.routing();
             for(TableSchema table:tables) {
                 if(!routing.includes(table))continue;
@@ -779,5 +1024,7 @@ public final class PipelineEngine implements AutoCloseable {
         if(!preview.isEmpty())result.put("indexPlans",preview);
     }
 
-    @Override public void close(){stopped=true;SourceAdapter.Stream stream=activeStream;if(stream!=null)try{stream.close();}catch(Exception ignored){/* persisted source position remains unchanged */}}
+    void requestStop() { stopped = true; }
+
+    @Override public void close(){requestStop();SourceAdapter.Stream stream=activeStream;if(stream!=null)try{stream.close();}catch(Exception ignored){/* persisted source position remains unchanged */}}
 }

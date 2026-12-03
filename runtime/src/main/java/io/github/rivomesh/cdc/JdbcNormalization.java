@@ -75,7 +75,7 @@ final class JdbcNormalization {
         if(manifest==null||!Codec.encode(snapshot).equals(Codec.encode(manifest)))throw new IllegalStateException("SNAPSHOT_MANIFEST_CHANGED");
         try(Connection c=journal.connect()){
             c.setAutoCommit(false);Map<String,Object> job=journal.fence(c,lease);int next=0;boolean exists=false;
-            try(PreparedStatement p=c.prepareStatement("SELECT snapshot_id,next_part,run_state FROM "+t("identity_seed")+" WHERE pipeline_id=? AND table_id=? FOR UPDATE")){
+            try(PreparedStatement p=c.prepareStatement("SELECT snapshot_id,next_part,run_state FROM "+t("identity_seed")+" WHERE pipeline_id=? AND table_id=?"+journal.updateLock())){
                 p.setString(1,pipeline);p.setString(2,table.id);try(ResultSet rs=p.executeQuery()){if(rs.next()){
                     exists=true;if(!snapshot.snapshotId.equals(rs.getString(1)))throw new IllegalStateException("IDENTITY_REBASE_REQUIRES_PLAN");next=rs.getInt(2);if("COMPLETE".equals(rs.getString(3))){c.commit();return true;}
                 }}
@@ -101,7 +101,11 @@ final class JdbcNormalization {
         if(change.operation==Change.Operation.INSERT){change.rowId=Codec.sha256(change.eventId);return insertIdentity(c,table,change.rowId,change.after);}
         if(change.operation!=Change.Operation.UPDATE&&change.operation!=Change.Operation.DELETE)throw new IllegalStateException("DDL_PLAN_REQUIRED");
         String before=canonical(table,change.before);long oldBytes;
-        try(PreparedStatement p=c.prepareStatement("SELECT row_id,payload,payload_bytes FROM "+t("identity")+" WHERE pipeline_id=? AND table_id=? AND row_hash=? ORDER BY row_id LIMIT 1 FOR UPDATE")){
+        // The job row is already fenced and locked. Oracle disallows combining a row limit with FOR UPDATE.
+        String sql = "SELECT row_id,payload,payload_bytes FROM "+t("identity")
+                +" WHERE pipeline_id=? AND table_id=? AND row_hash=? ORDER BY row_id"+journal.limit("1")
+                +(journal.oracle()||journal.db2()?"":journal.updateLock());
+        try(PreparedStatement p=c.prepareStatement(sql)){
             p.setString(1,pipeline);p.setString(2,table.id);p.setString(3,Codec.sha256(before));try(ResultSet rs=p.executeQuery()){
                 if(!rs.next())throw new IllegalStateException("BEFORE_IMAGE_OCCURRENCE_MISSING");change.rowId=rs.getString(1);if(!before.equals(rs.getString(2)))throw new IllegalStateException("ROW_HASH_COLLISION");oldBytes=rs.getLong(3);
             }

@@ -29,7 +29,7 @@ try{
       .find(element=>['Configuration & history','配置和历史'].includes(element.textContent)&&!element.disabled)`;
     await poll(`document.querySelector('#task-detail .detail-title h3')?.textContent===${JSON.stringify(taskId)}
       && Boolean(${button})`,node+' configuration button');
-    await evaluate(`(${button}).click()`);
+    await evaluate(`document.querySelector('.task-card.selected').click(); (${button}).click()`);
     await poll('document.querySelector("#configuration-dialog")?.open && document.querySelectorAll("[data-configuration-secret]").length>=3',
       node+' configuration credential fields');
     assert(await evaluate('[...document.querySelectorAll("[data-configuration-secret]")].every(input=>!input.value&&input.type==="password")'));
@@ -40,8 +40,8 @@ try{
     assert(configuration[1].includes('$rivomeshSecret'));
     assert(privateText.every(value=>configuration.every(rendered=>!rendered.includes(value))),node+' configuration leaked private text');
     await evaluate('document.querySelector("#configuration-close").click(); document.querySelector("#audit-nav").click()');
-    await poll('document.querySelector("#audit-dialog")?.open && document.querySelector("#audit-events")?.childElementCount>0',node+' audit events');
-    const audit=await evaluate('document.querySelector("#audit-dialog").textContent');
+    await poll('document.querySelector("#audit-view:not(.hidden)") && document.querySelector("#audit-events")?.childElementCount>0',node+' audit events');
+    const audit=await evaluate('document.querySelector("#audit-view").textContent');
     assert(privateText.every(value=>!audit.includes(value)),node+' audit leaked private text');
     checks.push(node+' renders empty password inputs, opaque retain references and redacted audit');
   }

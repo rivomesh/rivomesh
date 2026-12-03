@@ -39,16 +39,17 @@ final class ConnectionCatalog {
     private ConnectionCatalog() {}
 
     static boolean supports(String product) {
-        return List.of("MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "OPENGAUSS", "GAUSSDB", "OCEANBASE", "CLICKHOUSE", "DORIS",
-                "HIVE", "KINGBASE", "GBASE_8C", "DM").contains(product) || GbaseCatalog.supports(product);
+        return List.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "SQLSERVER", "ORACLE", "OPENGAUSS", "GAUSSDB", "OCEANBASE", "CLICKHOUSE", "DORIS",
+                "HIVE", "KINGBASE", "GBASE_8C", "DM", "IBM_DB2").contains(product) || GbaseCatalog.supports(product);
     }
 
     static Relation read(Connection connection, String product, String catalog, String schema,
-                         String table, String kind, Format format) throws SQLException {
-        if (List.of("OPENGAUSS", "KINGBASE", "GBASE_8C").contains(product))
-            return OpenGaussCatalog.read(connection, catalog, schema, table, kind, format);
+                         String table, String kind, Format format, boolean standaloneGaussDb) throws SQLException {
+        if (standaloneGaussDb || List.of("OPENGAUSS", "KINGBASE", "GBASE_8C").contains(product))
+            return OpenGaussCatalog.read(connection, catalog, schema, table, kind, format, standaloneGaussDb);
         if ("GAUSSDB".equals(product)) return DistributedGaussCatalog.read(connection, catalog, schema, table, kind, format);
         if ("DM".equals(product)) return DmCatalog.read(connection, catalog, schema, table, kind, format);
+        if ("IBM_DB2".equals(product)) return Db2Catalog.read(connection, catalog, schema, table, kind, format);
         var target = TargetProduct.valueOf(product);
         boolean mysql = target.mysqlDialect();
         boolean sqlServer = "SQLSERVER".equals(product);

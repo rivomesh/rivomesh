@@ -6,6 +6,7 @@ import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.Journal;
 import io.github.rivomesh.cdc.KingbaseProfile;
@@ -119,7 +120,7 @@ public final class KingbaseExternalJdbcAcceptance {
     private static String snapshot(Connection connection) throws Exception {
         try (var query = connection.createStatement();
              var rows = query.executeQuery("SELECT snapshot_id,row_count,snapshot_state FROM "
-                     + Sql.pg(META) + "." + Sql.pg("rm3_sink_table"))) {
+                     + Sql.pg(META) + "." + Sql.pg("rm_sink_table"))) {
             require(rows.next() && rows.getLong(2) == 1 && "COMPLETE".equals(rows.getString(3)), "Snapshot changed");
             String id = rows.getString(1);
             require(!rows.next(), "Unexpected target snapshot receipt");
@@ -185,6 +186,23 @@ public final class KingbaseExternalJdbcAcceptance {
         part.rows = List.of(row(1));
         SourceTransaction first = transaction(model, settings.generation, 1, 2);
         SourceTransaction second = transaction(model, settings.generation, 2, 3);
+        JdbcJournal.Settings log = new JdbcJournal.Settings();
+        log.product = TargetProduct.KINGBASE;
+        log.driver = DRIVER;
+        log.url = url;
+        log.username = settings.username;
+        log.password = password;
+        log.namespace = "kb_fixture_journal";
+        log.pipelineId = NAME;
+        require(JdbcJournal.inspectExternal(log).get("product").toLowerCase(java.util.Locale.ROOT).contains("kingbase"),
+                "Expected native Kingbase journal");
+        Journal.Lease writer;
+        try (var journal = new JdbcJournal(log)) {
+            journal.initialize(settings.fingerprint, settings.generation, List.of("target"));
+            writer = journal.claim("worker-1", 30_000);
+            require(journal.append(writer, first) == 1 && journal.append(writer, first) == 1, "Journal replay advanced the tail");
+            journal.release(writer);
+        }
         SinkAdapter.Checkpoint saved;
         try (JdbcSink sink = new JdbcSink(settings)) {
             sink.activate(1);
@@ -219,6 +237,22 @@ public final class KingbaseExternalJdbcAcceptance {
             }
             System.out.println("KINGBASE_EXTERNAL_OUTAGE_ACCEPTED");
             signal(phase, "start");
+            try (var journal = new JdbcJournal(log)) {
+                journal.initialize(settings.fingerprint, settings.generation, List.of("target"));
+                var successor = journal.claim("worker-2", 30_000);
+                require(successor.epoch > writer.epoch && first.position.equals(journal.captured()), "Original journal checkpoint missing");
+                require(journal.read("target", 1).getFirst().transaction.id.equals(first.id), "Original queue entry missing");
+                try {
+                    journal.append(writer, second);
+                    throw new AssertionError("Stale journal writer was accepted");
+                } catch (JdbcJournal.Fenced rejected) {
+                    require(journal.append(successor, second) == 2, "New writer did not resume the native journal");
+                }
+                journal.acknowledge(successor, "target", 1);
+                require(journal.read("target", 1).getFirst().sequence == 2, "Journal subscriber checkpoint did not advance");
+                journal.release(successor);
+            }
+            System.out.println("KINGBASE_EXTERNAL_JOURNAL_REOPEN_AND_FENCING_ACCEPTED");
             SinkAdapter.Checkpoint reopened = sink.activate(2);
             require(reopened.epoch == 2 && reopened.sequence == saved.sequence
                     && reopened.transactionId.equals(saved.transactionId) && reopened.transactionHash.equals(saved.transactionHash),

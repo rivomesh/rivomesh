@@ -174,6 +174,14 @@ python3 tests/connection-catalog-gbase-native.py \
 
 Use one or both vendor JDBC paths. The fixture uses local ARM64 images and records the exact database build, image ID and artifact and driver hashes. It verified 8a `9.5.3.28.12509af275af` with JDBC `9.5.0.10-build1`, and 8s `GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d` with JDBC artifact `3.6.3.32`. To enable the catalog on a deployed executor, install the corresponding JDBC driver in that executor's classpath.
 
+### Connect to a database from Docker
+
+Connection checks, browsing and synchronization all open the configured address from the RivoMesh executor. On a shared Docker network use the database service name and container port. On Docker Desktop use `host.docker.internal` and the published host port. For example, with openGauss published on port 5432, save `jdbc:postgresql://host.docker.internal:5432/postgres` as an **openGauss** connection. Use the actual database name and the credentials for that database. After changing an address, re-enter its credential and run the connection test. In multi-node deployments, ensure every eligible executor can resolve and reach the selected address.
+
+If you see `CONNECTION_EXPLORER_NETWORK_UNAVAILABLE`, check which executor is browsing, DNS, the listening or published port and any firewall rules. `127.0.0.1` and `localhost` refer to the executor’s own network namespace. A profile mismatch after the address becomes reachable means the selected profile and the database identity need checking.
+
+Choose **GaussDB** for both topologies. Run a connection test to see the observed server version and topology. The qualified standalone profile (507.0.T1 abb74b87, compatibility B) supports snapshot sources, MySQL destinations and external journals. Choose **Snapshot only** for a GaussDB source. For an external journal select a separate schema and use a different database from a GaussDB source. Existing saved connections keep their IDs and revisions. See the [V1 example](../../config/gaussdb-source-v1.yml).
+
 ### Distributed GaussDB connection catalog
 
 In **Connections**, save the distributed GaussDB coordinator address, enable the destination role, and select **Browse structure**. Rivomesh verifies the Huawei kernel and the current coordinator. The catalog shows schemas, tables, views, and columns visible to the saved login in the connected database. Both formats show the distribution method, ordered distribution keys, and index classes. Column-level grants expose the authorized columns. Distribution keys and index details require table-level read access. The catalog labels distribution rules it cannot read or resolve. [Huawei distribution catalog](https://support.huaweicloud.com/intl/en-us/distributed-devg-v8-gaussdb/gaussdb-12-0980.html) · [Huawei index catalog](https://support.huaweicloud.com/eu/distributed-devg-v8-gaussdb/gaussdb-12-0944.html)
@@ -216,13 +224,19 @@ Run preflight from **Review plan** to see **Verified**, **Blocked**, or **Pendin
 
 Open **Configuration & history** to see the saved source scope, destination mappings, sync modes, table structure policies and configured start. See task status for current checkpoints. Open **Connection revisions** in task details to compare the task pins with the current connection revisions. After stopping or pausing the task, review a binding change and confirm the save separately. Follow the migration guidance when changing scope, routing or starting positions.
 
+Use **Browse database objects** on a connection, or open the object picker while creating a task. Follow the database and schema path and use the filter to narrow the current page. In a multi-select picker, use the checkboxes and **Apply selection** to update the task. Use **Browse database structure** in an existing task to inspect live columns, indexes and constraints within its configured scope.
+
 ### SQL workspace
 
-Open **SQL workspace** from the side navigation or from a saved connection. Select the connection, its source or destination account, and a database. The full-page object tree loads schemas, tables and views as you expand them. Open a table or view for columns, defaults, comments, indexes, constraints and available view definitions. Use **Generate SELECT** to insert a query for the selected object.
+Open **SQL workspace** from the sidebar or a saved connection. Search the connection picker by name, then choose its account and database. The object tree distinguishes catalogs, schemas, tables, views, columns, indexes and constraints. Its filter searches loaded objects. Insert a quoted identifier by selecting a field, or select an index or constraint to open its details. Object properties show comments, defaults, generated expressions, keys and view definitions supplied by the database, with notices for unavailable or truncated metadata. Generate a SELECT, copy a qualified object name or copy view SQL. Ctrl/⌘ + Enter runs the selection or the full editor contents if nothing is selected.
 
 Console administrators can execute SQL as the selected saved account. The database checks permission for queries, inserts, updates, deletes and DDL. The workspace uses the saved connection's transport settings. It opens a fresh session for each execution. Statements execute with the driver's default autocommit behavior. Use **Run SQL** or Ctrl/Command+Enter to run the selection or the editor contents. Results show a bounded row sample, affected rows or the database error. Audit events record the actor, connection ID and outcome without storing SQL or result rows.
 
-PostgreSQL, MySQL and SQL Server can list databases permitted for the selected account. Service-scoped connections such as Oracle show their connected service or PDB. Objects and indexes follow the catalog coverage of each product. Connections that only offer an object catalog can use the workspace for browsing.
+A single SELECT without an outer row limit gets a default of 100 rows in the database dialect. The workspace keeps explicit pagination and the original SQL for statements whose query boundary it cannot safely identify. The editor retains your input. Result text and JSON show a short preview. Select a cell to read or copy the returned value. An individual value can return up to 16 Ki UTF-16 code units, subject to the result budget. The details dialog indicates when the value was clipped.
+
+The database list comes from the server for the selected account. PostgreSQL, openGauss, GaussDB, Kingbase, GBase 8c, MySQL, OceanBase, GBase 8a, SQL Server, Doris and ClickHouse can discover multiple databases. The workspace starts in the server session's database when it appears in the list. Switching databases updates the tree and SQL execution scope. Switching accounts reloads the list. Oracle browses the saved service or PDB. Hive browses the database in the saved HiveServer2 connection. Objects and indexes follow the catalog coverage of each product. Connections that only offer an object catalog can use the workspace for browsing.
+
+The object tree and database picker hide each product's known system databases, schemas and relations. GaussDB and openGauss hide system schemas such as `dbe_lob`, `dbe_sql` and `gql_temp`, while keeping names such as `public` and `dbe_reports` available for application data. The database continues to enforce the selected account's native SQL permissions. [Huawei GaussDB system schemas](https://support.huaweicloud.com/intl/en-us/distributed-ref-v10-gaussdb/gaussdb-08-1409.html)
 
 ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified names in the selected database. The result grid uses `JSONCompact`. If a response exceeds 2 MiB, narrow the query or add `LIMIT`. Hive uses the default database from the saved binary HiveServer2 JDBC URL. For either engine, a write can succeed without a result set or an affected row count. Each engine enforces its configured authorization.
 
@@ -288,6 +302,8 @@ Use unique jobIds and distinct replication client serverIds on the same physical
 Unexpected exits restart with backoff; after five exits CRASH_LOOP requires repair and Start/retry. Saved running tasks recreate workers after controller restart using target checkpoints. Changed identity/connection configurations are not silently substituted.
 
 ## Where to perform an operation
+
+**Node registry** shows the operating mode, node cards and task observations. Expand **Technical details** for the node ID, Java runtime, CPU, artifact digest and cluster lease. Node timestamps use the browser time zone. **Accounts and grants**, **Security audit** and **Operations guide** open as separate pages. Leaving the accounts page clears unsaved credential fields.
 
 Open **Operations guide** in the sidebar for task, access, recovery, offline migration and deployment instructions. Each topic links to the matching manuals packaged with this application. A Dameng or analytics maintenance hold opens the relevant topic from task details.
 

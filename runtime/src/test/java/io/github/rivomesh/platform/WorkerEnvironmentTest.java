@@ -29,6 +29,20 @@ class WorkerEnvironmentTest {
         assertEquals("WORKER_ENVIRONMENT_DENIED",assertThrows(IllegalArgumentException.class,
                 ()->TaskWorker.Jvm.environment(parent,baseline+"source:\n  password: ${"+key+"}\n",Set.of())).getMessage());
     }
+    @Test void rabbitStreamCaIsAvailableOnlyToTlsWorkers() throws Exception {
+        String key = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV;
+        var parent = Map.of(key, "/fixture/ca.pem");
+        String header = "formatVersion: 1\npipelineId: stream-fixture\n";
+        String sink = header + "targets:\n - product: RABBITMQ_STREAM\n   url: rabbitmq-stream+tls://broker:5551\n";
+        String source = header + "source:\n type: RABBITMQ_STREAM\n rabbitStream:\n  tls: true\n";
+        assertEquals("/fixture/ca.pem", TaskWorker.Jvm.environment(parent, sink, Set.of()).get(key));
+        assertEquals("/fixture/ca.pem", TaskWorker.Jvm.environment(parent, source, Set.of()).get(key));
+        assertFalse(TaskWorker.Jvm.environment(parent, sink.replace("+tls", ""), Set.of()).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent, sink, Set.of(key)).containsKey(key));
+        assertThrows(IllegalArgumentException.class, () -> TaskWorker.Jvm.environment(parent,
+                source + " password: ${" + key + "}\n", Set.of()));
+    }
+
     @TempDir Path directory;
     public static final class Probe {
         public static void main(String[] args)throws Exception{

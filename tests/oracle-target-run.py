@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import subprocess
 import time
 
@@ -28,10 +29,13 @@ def main():
     parser.add_argument('--routed', action='store_true', help='Move the primary table into a separate pre-provisioned schema')
     parser.add_argument('--incremental-existing', action='store_true', help='Verify Oracle adoption of two preloaded routed tables')
     parser.add_argument('--shared', action='store_true', help='Migrate two subscriptions sharing the management schema')
+    parser.add_argument('--oracle-journal', action='store_true', help='Store the task journal in a dedicated Oracle PDB schema')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if not re.fullmatch("[A-Z][A-Z0-9_]{0,29}", args.pdb):
         parser.error("Expected an unquoted uppercase PDB name")
+    if args.oracle_journal and (args.legacy_artifact or args.incremental_existing):
+        parser.error('--oracle-journal exercises the current snapshot/CDC profile')
     if args.shared and not args.legacy_artifact:
         parser.error('--shared requires --legacy-artifact')
     if args.incremental_existing and (args.legacy_artifact or args.routed or args.shared):
@@ -265,8 +269,11 @@ def main():
                '--enforce-gtid-consistency=ON', '--binlog-format=ROW',
                '--binlog-row-image=FULL', '--binlog-transaction-compression=OFF')
         platform = ('--platform', args.oracle_platform) if args.oracle_platform else ()
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', 0))
+            listener_port = listener.getsockname()[1]
         docker('run', '-d', '--name', oracle, '--pull=never', *platform, '-e', 'ORACLE_PWD', '-e', 'ORACLE_PASSWORD',
-               '-p', '127.0.0.1::1521', '--memory=3g', '--cpus=2', '--shm-size=1g', args.image)
+               '-p', f'127.0.0.1:{listener_port}:1521', '--memory=3g', '--cpus=2', '--shm-size=1g', args.image)
         await_until(lambda: mysql_sql('SELECT VERSION();').startswith('8.4.'), 'MySQL startup')
         mysql_sql("""
             CREATE DATABASE sales DEFAULT CHARACTER SET utf8mb4;
@@ -310,6 +317,15 @@ def main():
                           url=f'jdbc:oracle:thin:@//127.0.0.1:{oracle_port}/{args.pdb}',username='RIVO_TARGET',
                           password='${RIVO_ORACLE_TARGET_PASSWORD}',metadataSchema='RIVO_META',
                           mappings={'sales':'RIVO_TARGET'})])
+        if args.oracle_journal:
+            oracle_sql(f'''
+                CREATE USER RIVO_JOURNAL IDENTIFIED BY "{password}" QUOTA 100M ON USERS;
+                GRANT CREATE SESSION, CREATE TABLE TO RIVO_JOURNAL;
+                ''')
+            config['journal'] = dict(mode='EXTERNAL', product='ORACLE',
+                url=config['targets'][0]['url'], username='RIVO_JOURNAL',
+                password='${RIVO_ORACLE_TARGET_PASSWORD}', namespace='RIVO_JOURNAL')
+            result['journalProduct'] = 'ORACLE'
         if args.incremental_existing:
             existing_baseline(config)
             result['status'] = 'PASS'
@@ -407,6 +423,11 @@ def main():
             assert layout('rm_sink_', '_rivomesh_owner') and not layout('rm3_sink_', '_rivomesh_owner_v3')
             checked('A new target uses the current receipt and ownership names')
         mysql_sql("UPDATE sales.items SET payload=JSON_OBJECT('n',2) WHERE id=2;")
+        if args.oracle_journal:
+            docker('restart', '--time', '15', oracle, timeout=90)
+            await_until(lambda: oracle_sql(
+                f"SELECT open_mode FROM v$pdbs WHERE name='{args.pdb}';", pdb=False) == 'READ WRITE',
+                'Original Oracle PDB reopens')
         start()
         third = second[:-1] + '2'
         await_until(lambda: oracle_sql(row)==third and oracle_sql(snaps)==snapshot_ids,'Original snapshots and CDC restart')
@@ -414,6 +435,10 @@ def main():
             await_until(lambda: oracle_sql(row.replace(items_table, 'RIVO_PEER."items"')) == third,
                         'Peer continues after migration from the shared checkpoint')
         checked('Worker restart preserves snapshot IDs and continues from the existing receipt')
+        if args.oracle_journal:
+            assert oracle_sql('SELECT COUNT(*) FROM RIVO_JOURNAL."rm_job";') == '1'
+            checked('The Oracle PDB journal reopens with the original storage and recovers the offline transaction')
+
         receipt = checkpoint('rm_sink_')
         before = oracle_sql(receipt)
         oracle_sql(f'ALTER TABLE {items_table} ADD CONSTRAINT RM_TEST_GUARD CHECK ("id"<10);')

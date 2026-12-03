@@ -84,7 +84,7 @@ public final class GaussDistributionReview {
                 target.password, CONNECTION_TIMEOUTS)) {
             connection.setReadOnly(true);
             connection.setAutoCommit(false);
-            var identity = GaussTargetProfile.check(connection, TargetProduct.GAUSSDB);
+            var identity = GaussTargetProfile.requireDistributed(connection);
             CatalogReview evidence;
             try (var source = PipelineSources.open(config, "gauss-distribution-review")) {
                 evidence = inspectCatalog(connection, target, source.discover());
@@ -118,6 +118,7 @@ public final class GaussDistributionReview {
             } catch (SQLException unavailable) {
                 report = failure(target, "COORDINATOR_UNAVAILABLE");
             }
+            if (report == null) continue;
             reports.add(report);
             bytesLeft -= encodedBytes(report) + 1;
         }
@@ -130,7 +131,7 @@ public final class GaussDistributionReview {
         db.setAutoCommit(false);
         try {
             try {
-                GaussTargetProfile.check(db, TargetProduct.GAUSSDB);
+                if ("STANDALONE".equals(GaussTargetProfile.check(db, TargetProduct.GAUSSDB).get("topology"))) return null;
             } catch (IllegalStateException rejected) {
                 return failure(target, "GAUSSDB_TARGET_ENGINE_MISMATCH".equals(rejected.getMessage())
                         ? "ENGINE_MISMATCH" : "COORDINATOR_UNAVAILABLE");

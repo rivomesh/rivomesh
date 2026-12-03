@@ -2,6 +2,8 @@ package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.*;
 import java.nio.file.Paths;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -38,8 +40,7 @@ final class PipelineMain {
         if(args.length==2&&args[0].equals("run")){
             if (config.journal.replicateLocalJournal) throw new IllegalArgumentException("DATA_REPLICA_RUNTIME_REQUIRED");
             try(PipelineEngine engine=new PipelineEngine(config)){
-                Thread hook=new Thread(engine::close,"v3-shutdown");Runtime.getRuntime().addShutdownHook(hook);
-                try{engine.run();}finally{try{Runtime.getRuntime().removeShutdownHook(hook);}catch(IllegalStateException ignored){/* shutdown */}}
+                runWithGracefulShutdown(engine::run, engine::requestStop);
             }
         }else if(args.length==2&&args[0].equals("check")){
             var result = PipelineEngine.check(config);
@@ -300,6 +301,10 @@ final class PipelineMain {
         else if(args.length==5&&args[0].equals("approve-postgres-truncate"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
                     PostgresTruncateRecovery.approve(config,Long.parseLong(args[2]),args[3],args[4])));
+        else if(args.length==3&&args[0].equals("plan-gaussdb-ddl"))
+            System.out.println(Codec.encode(JdbcGaussDdlReplay.review(config,Long.parseLong(args[2]))));
+        else if(args.length==5&&args[0].equals("apply-gaussdb-ddl"))
+            System.out.println(Codec.encode(JdbcGaussDdlReplay.apply(config,Long.parseLong(args[2]),args[3],args[4],()->{})));
         else if(args.length==3&&args[0].equals("plan-oracle-column"))
             System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
                     JdbcOracleColumnMigration.review(config,Long.parseLong(args[2]))));
@@ -380,5 +385,27 @@ final class PipelineMain {
                     "TARGET_ADDITION_REVIEW_CONFIG_INVALID",null,null,"Check that both configuration files are readable and valid.");
         }
         System.out.println(Codec.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(result));
+    }
+    @FunctionalInterface
+    interface WorkerRun {
+        void run() throws Exception;
+    }
+
+    static void runWithGracefulShutdown(WorkerRun run, Runnable requestStop) throws Exception {
+        var finished = new CountDownLatch(1);
+        Thread hook = new Thread(() -> {
+            requestStop.run();
+            // Keep the JVM alive while the run thread closes capture and releases its journal lease.
+            try { finished.await(12, TimeUnit.SECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        }, "v3-shutdown");
+        Runtime.getRuntime().addShutdownHook(hook);
+        try {
+            run.run();
+        } finally {
+            finished.countDown();
+            try { Runtime.getRuntime().removeShutdownHook(hook); }
+            catch (IllegalStateException ignored) { /* Shutdown is already in progress. */ }
+        }
     }
 }

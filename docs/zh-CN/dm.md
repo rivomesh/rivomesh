@@ -26,7 +26,11 @@ java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar status config/dm-v1.yml
 
 `check` 返回 `dmStoragePlans`。JSON和超38位小数需要 `dm.acknowledgeTextConversions: true`；向导明确展示此语义变化并要求确认。只含原生类型的高级配置可以保留默认false。确认选项不改变存储布局指纹，不允许把已有目标布局当成另一种类型继续。
 
-Linux、Docker、Helm和原生K8s共用该任务配置；清单不部署达梦数据库。达梦作为日志后端的配置尚未启用，`journal.product: DM`会拒绝；本地日志用于同机恢复，跨机Worker接管使用已支持的PostgreSQL/openGauss/MySQL外部日志。
+Linux、Docker、Helm 和原生 K8s 共用任务配置，部署时使用已有的达梦实例。
+
+作为源端时，请从保存的源端连接选择达梦数据库和 Schema，将所有目标设为「仅全量」。YAML 对应 `source.type: DM`、`source.jdbc.url`、`source.database`、用于填写 Schema 列表的 `databases` 和 `targets[].syncMode: SNAPSHOT_ONLY`。原生 JDBC 按表读取一致性快照，源端原生增量采集待适配。
+
+使用外部同步日志时，在「目标与日志」选择达梦并绑定已保存的目标角色连接。设置 `journal.mode: EXTERNAL`、`journal.product: DM` 和专用 `journal.namespace`。日志账号需要读取原生实例信息，并能在指定 Schema 中建表、读写。DBA 可提前准备日志 Schema。已在达梦 8.1.4.80 验证大 Unicode 内容、MySQL 增量同步以及沿用原达梦日志重启 Worker。
 
 ## 接管已有表后仅同步增量
 

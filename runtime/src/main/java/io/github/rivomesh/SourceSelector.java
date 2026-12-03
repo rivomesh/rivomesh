@@ -64,6 +64,8 @@ public final class SourceSelector {
     static Probe probe(Config.Source source, Config.Endpoint endpoint) throws SQLException {
         Probe probe = new Probe(); probe.endpoint = endpoint;
         try (Connection c = new MysqlSource(source, endpoint, null).connect(); Statement s = c.createStatement()) {
+            if ("PERCONA_SERVER".equals(source.type))
+                io.github.rivomesh.cdc.MysqlVariantProfile.verify(c, io.github.rivomesh.cdc.TargetProduct.PERCONA_SERVER);
             int major,minor,patch;
             try(ResultSet rs=s.executeQuery("SELECT VERSION()")){
                 rs.next();java.util.regex.Matcher version=java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)").matcher(rs.getString(1));

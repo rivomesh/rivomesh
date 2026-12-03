@@ -86,7 +86,7 @@ try {
  await waitFor(()=>browser.evaluate('/已保存|settings saved/.test(document.querySelector("#accounts-sessions-result").textContent)'),
   'policy saved from the console');
  accept('Admin changes the browser retention and both time limits through the packaged console');
- await browser.evaluate('document.querySelector("#accounts-close").click()');
+ await browser.evaluate('document.querySelector("#tasks-nav").click()');
  await browser.evaluate('document.querySelector("#logout").click()');
  await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'first logout');
  await waitFor(()=>browser.evaluate("(async()=> (await fetch('/api/session')).status===401)()"),

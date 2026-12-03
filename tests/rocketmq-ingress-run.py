@@ -61,6 +61,9 @@ def main():
     parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
     parser.add_argument("--overlay", type=Path)
     parser.add_argument("--javac", default=shutil.which("javac"))
+    parser.add_argument("--acl2", action="store_true", help="Enable the broker's ACL 2.0 profile")
+    parser.add_argument("--relay-kafka", action="store_true", help="Also deliver the RocketMQ events to Kafka")
+    parser.add_argument("--relay-stream", action="store_true", help="Also deliver to a pre-created native RabbitMQ Stream")
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
     overlay = args.overlay.resolve(strict=True) if args.overlay else None
@@ -68,11 +71,73 @@ def main():
         home = Path(directory)
         config = home / "compose.json"
         contents, java = fixture(home, artifact, overlay)
+        settings = task()
+        credentials = {}
+        if args.relay_kafka:
+            contents["services"]["kafka"] = {
+                "image": "apache/kafka:3.9.2",
+                "environment": {"CLUSTER_ID": "MkU3OEVBNTcwNTJENDM2Qk", "KAFKA_NODE_ID": "1",
+                                "KAFKA_PROCESS_ROLES": "broker,controller",
+                                "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka:9093",
+                                "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER",
+                                "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT",
+                                "KAFKA_INTER_BROKER_LISTENER_NAME": "PLAINTEXT",
+                                "KAFKA_LISTENERS": "PLAINTEXT://:9092,CONTROLLER://:9093",
+                                "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://kafka:9092",
+                                "KAFKA_AUTO_CREATE_TOPICS_ENABLE": "false",
+                                "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": "1", "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
+                                "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": "1", "KAFKA_HEAP_OPTS": "-Xms128m -Xmx320m -XX:ActiveProcessorCount=2"},
+                "volumes": ["kafka:/var/lib/kafka/data"]}
+            contents["volumes"]["kafka"] = {}
+            settings["targets"].append({"id": "relay", "product": "KAFKA", "syncMode": "INCREMENTAL_ONLY",
+                                        "url": "kafka://kafka:9092", "mappings": {"rocketmq": "landing"},
+                                        "messaging": {"topic": "rocket.relay", "autoCreate": True}})
+        if args.relay_stream:
+            secret = secrets.token_hex(24)
+            credentials["ROCKET_FIXTURE_RABBIT_SECRET"] = secret
+            contents["services"]["rabbitstream"] = {
+                "image": "rabbitmq:4.3.8-alpine", "hostname": "rabbitstream",
+                "environment": {"RABBITMQ_DEFAULT_USER": "fixture", "RABBITMQ_DEFAULT_PASS": secret,
+                                "RM_RABBIT_COOKIE": secrets.token_hex(24),
+                                "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS": "+S 2:2 +A 2 -rabbitmq_stream advertised_host rabbitstream"},
+                "entrypoint": ["sh", "-ec", """
+                    cookie=/var/lib/rabbitmq/.erlang.cookie
+                    if [ ! -s "$$cookie" ]; then
+                        umask 077
+                        printf '%s' "$$RM_RABBIT_COOKIE" > "$$cookie"
+                        chown rabbitmq:rabbitmq "$$cookie"
+                        chmod 400 "$$cookie"
+                    fi
+                    rabbitmq-plugins enable --offline rabbitmq_stream >/dev/null
+                    chmod 644 /etc/rabbitmq/enabled_plugins
+                    exec docker-entrypoint.sh rabbitmq-server
+                """],
+                "volumes": ["rabbitstream:/var/lib/rabbitmq"]}
+            contents["volumes"]["rabbitstream"] = {}
+            settings["targets"].append({"id": "stream", "product": "RABBITMQ_STREAM", "syncMode": "INCREMENTAL_ONLY",
+                                        "url": "rabbitmq-stream://rabbitstream:5552/%2F", "username": "fixture",
+                                        "password": "$" + "{ROCKET_FIXTURE_RABBIT_SECRET}",
+                                        "mappings": {"rocketmq": "landing"},
+                                        "messaging": {"stream": "rocket.relay", "autoCreate": False}})
+        acl_config = ""
+        if args.acl2:
+            identity = "rm_fixture_capture"
+            secret = secrets.token_hex(24)
+            credentials.update({"ROCKET_FIXTURE_ACCESS_KEY": identity, "ROCKET_FIXTURE_SECRET_KEY": secret})
+            settings["source"]["username"] = identity
+            settings["source"]["password"] = "$" + "{ROCKET_FIXTURE_SECRET_KEY}"
+            acl_config = ("\nauthenticationEnabled=true\nauthorizationEnabled=true\n"
+                          "authenticationMetadataProvider=org.apache.rocketmq.auth.authentication.provider.LocalAuthenticationMetadataProvider\n"
+                          "authorizationMetadataProvider=org.apache.rocketmq.auth.authorization.provider.LocalAuthorizationMetadataProvider\n"
+                          "initAuthenticationUser=" + json.dumps({"username": identity, "password": secret}) + "\n"
+                          "innerClientAuthenticationCredentials=" + json.dumps({"accessKey": identity, "secretKey": secret}) + "\n")
+        for service in ("worker", "successor", "probe"):
+            contents["services"][service]["environment"] = credentials
         config.write_text(json.dumps(contents), encoding="utf-8")
         properties = (ROOT / "tests/rocketmq-broker.properties").read_text(encoding="utf-8")
-        (home / "broker.properties").write_text(properties + "\nflushConsumerOffsetInterval=500\n", encoding="utf-8")
-        (home / "task.yml").write_text(json.dumps(task()), encoding="utf-8")
-        (home / "successor.yml").write_text(json.dumps(task() | {"nodeId": "rocket-successor"}), encoding="utf-8")
+        (home / "broker.properties").write_text(properties + "\nflushConsumerOffsetInterval=500\n" + acl_config, encoding="utf-8")
+        (home / "task.yml").write_text(json.dumps(settings), encoding="utf-8")
+        (home / "successor.yml").write_text(json.dumps(settings | {"nodeId": "rocket-successor"}), encoding="utf-8")
         (home / "platform.yml").write_text(json.dumps({"bind": "0.0.0.0", "port": 18080, "authToken": TOKEN,
                                                        "tasksDirectory": "tasks", "dataDirectory": "platform"}), encoding="utf-8")
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
@@ -86,39 +151,73 @@ def main():
         def probe(*phase):
             run("run", "--rm", "probe", *phase)
 
+        def status(worker, task_file):
+            response = subprocess.run([*compose, "exec", "-T", worker, *java, "io.github.rivomesh.Main",
+                                       "status", task_file], capture_output=True, text=True, timeout=15)
+            return json.loads(response.stdout) if response.returncode == 0 else None
+
         def captured():
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
-                status = subprocess.run([*compose, "exec", "-T", "worker", *java, "io.github.rivomesh.Main",
-                                         "status", "/fixture/task.yml"], capture_output=True, text=True, timeout=15)
-                if status.returncode == 0:
-                    journal = json.loads(status.stdout)
-                    if journal["lastSequence"] == 2:
-                        identity = ("rocket-ingress-fixture\0" + journal["generation"]).encode()
-                        return "rivomesh-ingress_" + hashlib.sha256(identity).hexdigest()
+                journal = status("worker", "/fixture/task.yml")
+                if journal and journal["lastSequence"] == 2:
+                    identity = ("rocket-ingress-fixture\0" + journal["generation"]).encode()
+                    return "rivomesh-ingress_" + hashlib.sha256(identity).hexdigest()
                 time.sleep(0.2)
             raise AssertionError("Original journal did not retain two RocketMQ captures")
 
+        def refuse_replacement():
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline:
+                journal = status("successor", "/fixture/successor.yml")
+                for subscription in journal.get("subscriptions", []) if journal else ():
+                    if subscription["id"] == "stream" and subscription.get("errorCode") == "RABBIT_STREAM_TARGET_ORIGIN_MISSING":
+                        assert subscription["acknowledged"] == 2, "Replacing the stream advanced the durable receipt"
+                        return
+                time.sleep(0.3)
+            raise AssertionError("RabbitMQ rejected history was not reflected in the journal")
+
+        relay = (["kafka"] if args.relay_kafka else []) + (["rabbitstream"] if args.relay_stream else [])
         try:
-            run("up", "-d", "rocketnamesrv", "rocketbroker", "postgres", "console")
+            run("up", "-d", "rocketnamesrv", "rocketbroker", "postgres", "console", *relay)
             probe("initialize")
             probe("seed", "1")
             probe("source-api", TOKEN)
             probe("receipt")
+            if args.relay_stream:
+                probe("stream-create")
             run("up", "-d", "worker")
             probe("verify", "1")
-            run("stop", "postgres")
+            if args.relay_kafka:
+                probe("relay", "1")
+            if args.relay_stream:
+                probe("stream-verify", "1")
+            run("stop", "postgres", *relay)
             probe("seed", "2")
             group = captured()
             probe("check-offset", group, "2")
             run("kill", "-s", "SIGKILL", "worker")
             run("restart", "rocketbroker")
             probe("check-offset", group, "2")
-            run("up", "-d", "postgres", "successor")
+            run("up", "-d", "postgres", "successor", *relay)
             probe("verify", "2")
+            if args.relay_kafka:
+                probe("relay", "2")
+                print("ROCKETMQ_5_5_0_KAFKA_3_9_2_RELAY_RECOVERED_OK")
+            if args.relay_stream:
+                probe("stream-verify", "2")
+                run("stop", "successor")
+                probe("stream-replace")
+                run("up", "-d", "successor")
+                probe("seed", "3")
+                refuse_replacement()
+                probe("stream-empty")
+                print("ROCKETMQ_5_5_0_RABBITMQ_4_3_8_NATIVE_STREAM_RECOVERY_AND_REPLACEMENT_REFUSAL_OK")
             print("ROCKETMQ_5_5_0_POSTGRESQL_17_12_NATIVE_OFFSET_AND_WORKER_TAKEOVER_OK")
+            if args.acl2:
+                print("ROCKETMQ_5_5_0_ACL2_NATIVE_OFFSET_AND_WORKER_TAKEOVER_OK")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, AssertionError):
-            subprocess.run([*compose, "logs", "--no-color", "--tail", "80", "rocketbroker", "rocketnamesrv", "worker", "successor", "console"], timeout=25)
+            subprocess.run([*compose, "logs", "--no-color", "--tail", "80", "rocketbroker", "rocketnamesrv", "worker", "successor", "console", *relay], timeout=25)
             raise
         finally:
             run("down", "-v", "--remove-orphans")

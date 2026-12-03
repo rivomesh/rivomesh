@@ -54,7 +54,11 @@ try{
     form.requestSubmit();
    })()`);
   }
-  await poll(`document.querySelector('#task-detail .detail-title h3')?.textContent===${quote(fixture.taskId)}`,'open managed task');
+  if(addition){
+   await poll("Boolean(document.querySelector('.task-card.selected'))",'pipeline list');
+   await evaluate("document.querySelector('.task-card.selected').click()");
+  }
+  await poll(`document.querySelector('#task-detail-page:not(.hidden) .detail-title h3')?.textContent===${quote(fixture.taskId)}`,'open managed task');
  }
  async function observeSubmission(action){
   await evaluate(`(()=>{

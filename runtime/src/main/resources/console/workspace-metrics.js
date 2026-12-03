@@ -87,7 +87,7 @@ function text(tag,value='',className=''){
  const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;
 }
 function chooser(labelKey,options){
- const label=text('label'),caption=text('span',t(labelKey)),select=text('select');
+ const label=text('label','','workspace-metrics-field'),caption=text('span',t(labelKey)),select=text('select');
  label.append(caption,select);
  for(const [value,key] of options){
   const item=text('option',t(key));item.value=value;item.dataset.metricLabel=key;select.append(item);
@@ -136,9 +136,14 @@ function render(){
  const coverage=response?.coverage==='OWNER_LOCAL'?' '+t(ownerCoverage.get(response.seriesProvenance)||'workspaceMetricsOwnerScope'):
   response?.coverage==='PRIOR_ASSIGNMENT'?' '+t('workspaceMetricsPriorScope'):
   response?.coverage==='NODE_LOCAL'?' '+t('workspaceMetricsNodeScope'):'';
- const scope=t('workspaceMetricsScope')+coverage;
- if(response?.nodeId)description.replaceChildren(t('workspaceMetricsCollector')+' ',text('code',response.nodeId),' · '+scope);
- else description.textContent=scope;
+ description.replaceChildren();
+ if(response?.nodeId){
+  const collector=text('span','','workspace-metrics-collector');
+  collector.append(t('workspaceMetricsCollector')+' ',text('code',response.nodeId));
+  description.append(collector);
+ }
+ const scope=text('span',t('workspaceMetricsScope')+coverage,'workspace-metrics-retention');
+ description.append(scope);
  for(const field of [metric,days]){
   field.caption.textContent=t(field.labelKey);
   for(const item of field.select.options)item.textContent=t(item.dataset.metricLabel);
@@ -170,16 +175,17 @@ function render(){
 }
 function open(path,parameters,name,scope){
  close();
- const dialog=text('dialog','','managed-dialog'),title=text('h2'),description=text('p','','subtle workspace-metrics-scope'),content=text('section');
+ const dialog=text('dialog','','managed-dialog workspace-metrics-dialog'),title=text('h2'),
+  description=text('div','','subtle workspace-metrics-scope'),content=text('section','','workspace-metrics-content');
  title.id='workspace-metrics-title';dialog.setAttribute('aria-labelledby',title.id);
  const exit=text('button','×','quiet');exit.type='button';exit.setAttribute('aria-label',t('connectionClose'));exit.onclick=close;
  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
  const metric=chooser('workspaceMetricsMetric',metrics[scope].map(([id])=>[id,id]));
  const days=chooser('workspaceMetricsPeriod',[[1,'connectionDay'],[7,'connectionWeek'],[30,'connectionMonth']]);
- const assignment=chooser('workspaceMetricsHistoryAssignment',[]),historyGap=text('p','','subtle');
- assignment.container=text('div');assignment.container.append(assignment.label);
+ const assignment=chooser('workspaceMetricsHistoryAssignment',[]),historyGap=text('p','','subtle workspace-metrics-history-gap');
+ assignment.container=text('div','','workspace-metrics-assignment');assignment.container.append(assignment.label);
  days.select.value='7';
- const fields=text('div','','form-grid');fields.append(metric.label,days.label,assignment.container);
+ const fields=text('div','','workspace-metrics-fields');fields.append(metric.label,days.label,assignment.container);
  bridge.layoutDialog(dialog,title,exit,[description,fields,historyGap,content]);document.body.append(dialog);
  const state={dialog,title,description,content,metric,days,assignment,historyGap,name,scope,status:null,response:null,version:0,
   priorAssignments:[],earlierAssignmentsOmitted:false,selection:''};

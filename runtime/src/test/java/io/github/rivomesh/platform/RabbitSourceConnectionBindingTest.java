@@ -58,6 +58,57 @@ class RabbitSourceConnectionBindingTest {
             var mismatch = assertThrows(TaskService.Conflict.class,
                     () -> ConnectionTaskBindings.materializeReferences(queueDefinition, streamPin, registry));
             assertEquals("CONNECTION_PRODUCT_MISMATCH", mismatch.getMessage());
+
+            var update = Model.JSON.createObjectNode().put("expectedRevision", (String) queue.get("revision"))
+                    .put("name", "Queue").put("endpoint", "amqps://queue.example:5671/main");
+            var updatedRoles = update.putObject("roles");
+            updatedRoles.putObject("SOURCE");
+            updatedRoles.putObject("SINK").put("username", "publisher").put("credential", "target-only-secret");
+            var updated = registry.save("queue", update);
+            assertEquals("RABBITMQ_QUEUE", updated.get("product"));
+            assertTrue(MessageDestinationConnection.supports("RABBITMQ_QUEUE"));
+            var mysql = registry.save(null, Model.JSON.valueToTree(Map.of("id", "mysql", "name", "MySQL",
+                    "product", "MYSQL", "endpoint", "jdbc:mysql://db.example:3306", "username", "reader",
+                    "roles", Map.of("SOURCE", Map.of()))));
+            ObjectNode mysqlToAmqp = Model.JSON.valueToTree(Map.of("formatVersion", 1, "pipelineId", "mysql-to-amqp",
+                    "source", Map.of("type", "MYSQL", "clusterId", "origin", "serverId", 174911),
+                    "databases", List.of("business"), "targets", List.of(Map.of("id", "amqp", "product", "RABBITMQ",
+                            "syncMode", "INCREMENTAL_ONLY", "mappings", Map.of("business", "orders")))));
+            ObjectNode mysqlToAmqpPins = Model.JSON.valueToTree(Map.of("source", Map.of("id", "mysql", "revision", mysql.get("revision")),
+                    "targets", Map.of("amqp", Map.of("id", "queue", "revision", updated.get("revision")))));
+            var resolvedAmqp = ConnectionTaskBindings.materializeReferences(mysqlToAmqp, mysqlToAmqpPins, registry);
+            assertEquals("RABBITMQ", resolvedAmqp.at("/targets/0/product").asText());
+            assertEquals("publisher", resolvedAmqp.at("/targets/0/username").asText());
+            assertFalse(Model.JSON.writeValueAsString(ConnectionTaskBindings.referenceTemplate(resolvedAmqp)).contains("target-only-secret"));
+        }
+    }
+
+    @Test void oneAmqpConnectionProvidesIndependentRolesAndRetainsQueueTaskReferences() throws Exception {
+        try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
+            var request = Model.JSON.createObjectNode().put("id", "amqp").put("name", "RabbitMQ")
+                    .put("product", "RABBITMQ").put("endpoint", "amqps://queue.example:5671/main");
+            var roles = request.putObject("roles");
+            roles.putObject("SOURCE").put("username", "reader").put("credential", "reader-secret")
+                    .putObject("rabbitQueue").put("adminUrl", "https://queue-admin.example:15671");
+            roles.putObject("SINK").put("username", "writer").put("credential", "writer-secret");
+            var saved = registry.save(null, request);
+            String revision = (String) saved.get("revision");
+            var task = draft("RABBITMQ_QUEUE", "rabbitQueue", Map.of("queue", "orders"));
+            var pg = registry.save(null, Model.JSON.valueToTree(Map.of("id", "pg", "name", "PostgreSQL",
+                    "product", "POSTGRESQL", "endpoint", "jdbc:postgresql://warehouse.example/landing",
+                    "username", "land", "credential", "pg-secret")));
+            var resolved = ConnectionTaskBindings.materializeReferences(task, pins("amqp", revision, pg.get("revision")), registry);
+            assertEquals("RABBITMQ_QUEUE", resolved.at("/source/type").asText());
+            assertEquals("reader", resolved.at("/source/username").asText());
+            assertEquals("https://queue-admin.example:15671", resolved.at("/source/rabbitQueue/adminUrl").asText());
+            assertEquals("writer", registry.binding("amqp", revision).forRole(ConnectionRegistry.Role.SINK).username());
+            assertFalse(Model.JSON.writeValueAsString(saved).contains("-secret"));
+            assertTrue(ConnectionRegistry.products().stream().filter(row -> row.get("id").equals("RABBITMQ"))
+                    .anyMatch(row -> row.get("connectionProbeRoles").equals(List.of("SINK", "SOURCE"))));
+
+            var legacy = registry.save(null, Model.JSON.valueToTree(Map.of("id", "legacy", "name", "Legacy",
+                    "product", "RABBITMQ", "endpoint", "amqps://queue.example:5671/main", "username", "writer")));
+            assertEquals(java.util.Set.of(ConnectionRegistry.Role.SINK), ((Map<?, ?>) legacy.get("roles")).keySet());
         }
     }
 

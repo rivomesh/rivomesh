@@ -33,6 +33,7 @@ final class TargetConversion {
         String name = column.name;
         try {
             if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
+            if (product == TargetProduct.STARROCKS) name = StarRocksSnapshotSink.businessIdentifier(name);
             return new ConversionPlan.Column(column.name, name, type(product, column), column.nullable, null);
         } catch (IllegalArgumentException blocked) {
             return new ConversionPlan.Column(column.name, name, null, column.nullable, reason(blocked));
@@ -44,9 +45,15 @@ final class TargetConversion {
         return switch (product) {
             case CLICKHOUSE -> ClickHouseRowBinary.type(column);
             case DORIS -> DorisRows.type(column);
+            case STARROCKS -> StarRocksSnapshotSink.type(column);
+            case MONGODB -> MongoSinkRows.type(column);
+            case OPENSEARCH -> column.name.equals("doc_id") ? "OpenSearch _id" : "JSON _source";
+            case PARQUET -> "Parquet UTF8";
+            case APACHE_AGE -> column.name.equals("properties") ? "agtype properties" : "AGE graph entity";
+            case QDRANT -> column.name.equals("vector") ? "Float32[]" : column.name.equals("point_id") ? "Qdrant Point ID" : "JSON payload";
+            case REDIS -> "JSON string";
             case HIVE -> HiveRows.type(column);
             case GBASE_8A -> Gbase8aMaterializer.type(column);
-            case GAUSSDB -> throw new IllegalArgumentException(GaussTargetProfile.DISTRIBUTED_WRITE_UNQUALIFIED);
             default -> JdbcSink.columnType(product, column);
         };
     }

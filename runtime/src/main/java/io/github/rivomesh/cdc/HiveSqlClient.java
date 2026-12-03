@@ -38,5 +38,15 @@ public final class HiveSqlClient implements AutoCloseable {
         }
     }
 
+    public HiveTransport.RowCursor openRows(String statement) throws Exception {
+        limit(statement);
+        try {
+            return client().openRows(statement);
+        } catch (Exception failure) {
+            close();
+            throw classified(failure);
+        }
+    }
+
     @Override public void close(){if(client!=null)try{client.close();}catch(Exception ignored){}finally{client=null;}}
 }

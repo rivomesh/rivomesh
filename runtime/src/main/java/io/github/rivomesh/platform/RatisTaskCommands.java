@@ -46,7 +46,8 @@ final class RatisTaskCommands implements AutoCloseable {
     private static final String AUTOMATIC_PLACEMENT = "automatic/";
     private static final String ROUTE_DECISIONS_PREFIX = "commands/route-decisions/";
     private static final String ROUTE_RECOVERY_PLACEMENT = "route-recovery/";
-    private static final Set<String> TASK_ACTIONS = Set.of("CHECK", "START", "STOP", "PAUSE", "RESUME", "RESUME_TARGET");
+    private static final Set<String> TASK_ACTIONS = Set.of("CHECK", "START", "STOP", "PAUSE", "RESUME", "RESUME_TARGET",
+            TaskRequest.ACCEPT_GAUSS_DN_RISK);
     private static final int PART_BYTES = 64 * 1024;
     private static final int MAX_PARTS = 32;
     private static final int MAX_RETRIES = 8;

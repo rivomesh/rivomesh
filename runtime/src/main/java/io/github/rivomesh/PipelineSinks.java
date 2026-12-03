@@ -12,6 +12,22 @@ public final class PipelineSinks {
             return new Gbase8aSink(settings,new JdbcPublicationStore(journal,target.id,lease));
         }
         if(target.product==TargetProduct.HIVE)return new HiveSink(config.hiveSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.hive.maxMessageBytes);
+        if(target.product==TargetProduct.REDIS)
+            return new RedisKeyValueSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,lease),
+                    acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id));
+        if(target.product==TargetProduct.MONGODB)
+            return new MongoTransactionalSink(target,generation,config.fingerprint(),new JdbcPublicationStore(journal,target.id,lease),
+                    acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id));
+        if(target.product==TargetProduct.PARQUET)
+            return new ParquetSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if(target.product==TargetProduct.APACHE_AGE)
+            return new ApacheAgeSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if(target.product==TargetProduct.QDRANT)
+            return new QdrantSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if(target.product==TargetProduct.OPENSEARCH)
+            return new OpenSearchSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
+        if(target.product==TargetProduct.STARROCKS)
+            return new StarRocksSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if(target.product==TargetProduct.DORIS)return new DorisSink(config.dorisSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.doris.maxMessageBytes);
         if(target.product==TargetProduct.CLICKHOUSE)return new ClickHouseSink(config.clickHouseSettings(target,generation),
                 new JdbcPublicationStore(journal,target.id,lease),target.clickhouse==null?4*1024*1024:target.clickhouse.maxMessageBytes,
@@ -31,7 +47,8 @@ public final class PipelineSinks {
         }
         var settings = config.targetSettings(target,generation);
         boolean selectableLayout = target.product == TargetProduct.DM || target.product == TargetProduct.GBASE_8S
-                || target.product == TargetProduct.GAUSS || target.product == TargetProduct.OCEANBASE;
+                || target.product == TargetProduct.GAUSS || target.product == TargetProduct.GAUSSDB
+                || target.product == TargetProduct.OCEANBASE;
         if (selectableLayout && (acknowledged > 0 || journal.hasTargetSnapshotReceipt(target.id)))
             return JdbcSink.existing(settings);
         return new JdbcSink(settings);

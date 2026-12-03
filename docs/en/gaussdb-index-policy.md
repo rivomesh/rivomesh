@@ -24,7 +24,7 @@ This topic covers openGauss/distributed GaussDB. Other adapters may also relax i
 
 ## Review the index plan before starting
 
-Use `product: OPENGAUSS` for a new openGauss destination. An existing `GAUSS` definition verifies the actual engine and the original receipt before resuming. In the qualified standalone compatibility profile, new tasks use `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. Retain the original business and management schemas and journal for an existing task. For a rebuild, give the new task a separate namespace and reconcile the source cut. Commercial distributed GaussDB writes and journal migration require qualification on the actual topology.
+Use `product: OPENGAUSS` for a new openGauss destination. Use `product: GAUSSDB` for Huawei GaussDB. The JDBC profile admits writes on the verified standalone B-mode build 507.0.T1 abb74b87 and reads the commercial distributed catalog. An existing `GAUSS` definition verifies the actual engine and the original receipt before resuming. In the qualified standalone compatibility profile, new tasks use `rm_sink_job`, `rm_sink_table` and `_rivomesh_owner`. Retain the original business and management schemas and journal for an existing task. For a rebuild, give the new task a separate namespace and reconcile the source cut. Commercial distributed GaussDB writes and journal migration require qualification on the actual topology.
 
 In the console, run **Check connections & objects**, then expand **Check results and operation details** for that operation. The CLI `check` command returns the same `gaussIndexReview` section. It reads MySQL and PostgreSQL source index metadata for mapped Gauss targets. Oracle source discovery reports `SOURCE_INDEX_METADATA_UNAVAILABLE` for secondary indexes.
 
@@ -247,3 +247,14 @@ The [verification record](../verification/README.md#local-gaussdb-distribution-m
 Doris business UNIQUE/GSI conversion uses nonunique inverted indexes; its internal UNIQUE KEY protects source row identity only. This is not GaussDB B-tree equivalence and does not preserve business uniqueness, collation or global routing. See the [Doris handbook](doris.md).
 
 The wizard previews index conversions against the effective table route. For a PostgreSQL source, select **Capture PostgreSQL secondary indexes for target review**. Distributed GaussDB plans use the source catalog. Qualify distribution keys, global indexes and receipts on the destination.
+
+## GaussDB character types in PostgreSQL
+
+| GaussDB declaration | PostgreSQL declaration | GaussDB default length unit | PostgreSQL length unit |
+|---|---|---|---|
+| `VARCHAR(n)` | `VARCHAR(n)` | Bytes | Characters |
+| `VARCHAR2(n)` | `VARCHAR(n)` | Bytes, as an alias of `VARCHAR` | Characters |
+| `NVARCHAR2(n)` | `VARCHAR(n)` | Characters | Characters |
+| `CLOB` | `TEXT` | Large text | No declared length |
+
+The PostgreSQL catalog view and snapshot-created tables preserve `n`. For byte-limited GaussDB columns, the catalog displays the difference in length semantics. A source `VARCHAR(8)` holds two three-byte Han characters in UTF-8, while the destination `VARCHAR(8)` can hold eight. GaussDB accepts explicit units in supported compatibility modes. Rivomesh uses the declaration reported by the catalog. [Huawei character types](https://support.huaweicloud.com/distributed-ref-v10-gaussdb/gaussdb-08-0008.html) · [Huawei migration mapping](https://support.huaweicloud.com/productdesc-drs/drs_01_0365.html) · [PostgreSQL character types](https://www.postgresql.org/docs/17/datatype-character.html)

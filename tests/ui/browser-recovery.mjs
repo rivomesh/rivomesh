@@ -58,6 +58,7 @@ try{
         &&!document.querySelector('#login-dialog')?.open
         &&document.querySelector('#task-detail .detail-title')?.textContent.includes(${quoted(taskId)});
     })()`,entry+' task with shared session');
+    await activate('.task-card.selected','open pipeline details');
     await evaluate(`if(!document.documentElement.lang.startsWith('zh'))document.querySelector('#language').click()`);
     assert(await evaluate("document.documentElement.lang.startsWith('zh')"));
   }

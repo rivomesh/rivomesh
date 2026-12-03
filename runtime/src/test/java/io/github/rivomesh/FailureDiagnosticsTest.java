@@ -17,7 +17,18 @@ class FailureDiagnosticsTest {
         SQLException pg = new SQLException("private PostgreSQL login detail", "28P01");
         assertEquals("SOURCE_AUTHENTICATION_FAILED", PipelineEngine.sourceErrorCode(pg, Phase.SOURCE_CONNECT, "POSTGRESQL"));
         SQLException network = new SQLException("private network detail", "08006");
-        assertEquals("SOURCE_FAILED", PipelineEngine.sourceErrorCode(network, Phase.SOURCE_CONNECT, "POSTGRESQL"));
+        assertEquals("SOURCE_CONNECTION_UNAVAILABLE", PipelineEngine.sourceErrorCode(network, Phase.SOURCE_CONNECT, "POSTGRESQL"));
+        var timeout = new PipelineFailure(Phase.SOURCE_CONNECT, new java.sql.SQLTimeoutException("private", "08006"));
+        assertEquals("SOURCE_CONNECTION_TIMEOUT", PipelineEngine.sourceErrorCode(timeout, Phase.SOURCE_CONNECT, "GAUSSDB"));
+        var permission = new SQLException("private grant error", "42501");
+        assertEquals("SOURCE_CONNECTION_PERMISSION_DENIED", PipelineEngine.sourceErrorCode(permission, Phase.SOURCE_CONNECT, "GAUSSDB"));
+        var slot = new SQLException("GAUSSDB_CDC_CN_DISCONNECTED", "08006");
+        assertEquals("GAUSSDB_CDC_CN_DISCONNECTED", PipelineEngine.sourceErrorCode(slot, Phase.SOURCE_CONNECT, "GAUSSDB"));
+    }
+
+    @Test void gaussEncodingErrorsHaveAnActionableCodeWithoutDriverData() {
+        var failure = new PipelineFailure(Phase.SOURCE_SNAPSHOT, new SQLException("invalid bytes", "22021"));
+        assertEquals("GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8", PipelineEngine.sourceErrorCode(failure, Phase.SOURCE_SNAPSHOT, "GAUSSDB"));
     }
 
     @Test void sqlDiagnosticsExposeOnlyStructuredCodesNotMessages()throws Exception{

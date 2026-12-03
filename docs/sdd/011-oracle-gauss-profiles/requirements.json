@@ -1,0 +1,216 @@
+{
+  "specId": "RM-SDD-011",
+  "version": "0.1",
+  "baseCommit": "87deb20",
+  "requirements": [
+    {
+      "id": "OG-01",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "Oracle 日志与连接参数",
+        "en": "Oracle journal and endpoint profiles"
+      },
+      "acceptance": {
+        "zh-CN": "可从保存的 Oracle 连接设置日志 Schema，并在原存储重启后从原断点恢复。",
+        "en": "Bind an Oracle journal schema through a saved connection and resume from its original position after a database restart."
+      },
+      "dependsOn": [],
+      "verification": "tests/oracle-target-run.py"
+    },
+    {
+      "id": "OG-02",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "openGauss 目标与日志",
+        "en": "openGauss destination and journal"
+      },
+      "acceptance": {
+        "zh-CN": "openGauss 日志和目标重启后恢复原任务代次、快照、回执与未投递事务。",
+        "en": "Reopen the original openGauss journal and destination with the same generation, snapshots, receipts and pending transactions."
+      },
+      "dependsOn": [],
+      "verification": "tests/opengauss-index-native.py"
+    },
+    {
+      "id": "OG-03",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "openGauss 源",
+        "en": "openGauss source"
+      },
+      "acceptance": {
+        "zh-CN": "验证 PG 模式单主的导出快照、pgoutput 增量、断点恢复及原槽缺失保护。",
+        "en": "Verify exported snapshots, pgoutput changes, original-position recovery and missing-slot protection on a PG-mode primary."
+      },
+      "dependsOn": [],
+      "verification": "tests/opengauss-source-native.py"
+    },
+    {
+      "id": "OG-04",
+      "status": "PARTIAL",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "分布式 GaussDB 档案",
+        "en": "Distributed GaussDB profiles"
+      },
+      "acceptance": {
+        "zh-CN": "以商用多 CN/DN 实例验证原生采集、分布写入、事务回执和日志恢复。",
+        "en": "Verify native capture, distributed writes, transactional receipts and journal recovery on a commercial multi-CN/DN instance."
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "OG-05",
+      "status": "PARTIAL",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "Oracle 扩展档案",
+        "en": "Additional Oracle profiles"
+      },
+      "acceptance": {
+        "zh-CN": "按版本补验目标写入、日志事务、Oracle Wallet 源端采集和真实主备恢复。",
+        "en": "Qualify Oracle destination writes and journal transactions by release, Wallet capture and native primary-standby recovery."
+      },
+      "dependsOn": [
+        "OG-01"
+      ]
+    },
+    {
+      "id": "OG-06",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "Docker 连接诊断与 GaussDB 开发版",
+        "en": "Docker connection diagnostics and GaussDB Developer"
+      },
+      "acceptance": {
+        "zh-CN": "从开发容器验证 openGauss 和 GaussDB 开发版连接及目录。GaussDB 开发版可写入并使用外部日志，保留原回执，地址中断后自动续传。",
+        "en": "Verify saved openGauss and GaussDB Developer connections and catalogs from Docker. Verify Developer writes, external journal recovery and automatic continuation at the original receipt after loss of one address."
+      },
+      "dependsOn": [],
+      "verification": "tests/opengauss-index-native.py"
+    },
+    {
+      "id": "OG-07",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "GaussDB 统一连接与仅全量源",
+        "en": "Unified GaussDB connection and snapshot source"
+      },
+      "acceptance": {
+        "zh-CN": "统一源、目标与日志产品标识。旧连接保留凭据和修订，旧任务沿原回执启动，单机全量源可选表并可重启。",
+        "en": "Unify source, destination and journal product IDs. Keep saved connection credentials and revisions, resume legacy receipt state, and run selected-table snapshots on the standalone source."
+      },
+      "dependsOn": [
+        "OG-06"
+      ],
+      "verification": "tests/opengauss-index-native.py"
+    },
+    {
+      "id": "OG-08",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "GaussDB 到 PostgreSQL 字符类型",
+        "en": "GaussDB character types in PostgreSQL"
+      },
+      "acceptance": {
+        "zh-CN": "目录投影与全量同步将 VARCHAR、VARCHAR2、NVARCHAR2 映射到等长度 VARCHAR，CLOB 映射到 TEXT，并说明字节和字符差异。",
+        "en": "Project and snapshot VARCHAR, VARCHAR2 and NVARCHAR2 into same-length PostgreSQL VARCHAR, and CLOB into TEXT. Explain byte and character units."
+      },
+      "dependsOn": [
+        "OG-06"
+      ],
+      "verification": "tests/opengauss-index-native.py"
+    },
+    {
+      "id": "OG-09",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "商用 GaussDB CDC 接入方案",
+        "en": "Commercial GaussDB CDC design"
+      },
+      "acceptance": {
+        "zh-CN": "按华为文档区分集中式、主 DN 采集和 CN 强一致解码，明确输出插件、事务边界、位点持久化和实库验收。",
+        "en": "Use Huawei documentation to separate centralized, direct-DN and coordinated CN decoding. Define the plugin, transaction boundary, durable positions and native acceptance."
+      },
+      "dependsOn": [
+        "OG-07"
+      ],
+      "verification": "docs/sdd/011-oracle-gauss-profiles/plan.md"
+    },
+    {
+      "id": "OG-10",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "openGauss 预检处理指引",
+        "en": "openGauss readiness remediation"
+      },
+      "acceptance": {
+        "zh-CN": "单独报告主库、兼容模式、编码、WAL 和订阅设置，并为失败项提供责任人、验证 SQL、修复示例和复检入口。",
+        "en": "Report primary, compatibility mode, encoding, WAL and subscription state individually. Show the owner, verification SQL, remediation example and retry for failed checks."
+      },
+      "dependsOn": [
+        "OG-03"
+      ],
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/ConnectionRoleChecksTest.java"
+    },
+    {
+      "id": "OG-11",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "集中式 GaussDB SQL CDC 协议核心",
+        "en": "Centralized GaussDB SQL CDC protocol core"
+      },
+      "acceptance": {
+        "zh-CN": "用华为集中式 LSN SQL 记录格式验证事务边界、持久化后确认、未提交事务保留及确认丢失重放。",
+        "en": "Use Huawei's centralized SQL LSN record format to test transaction boundaries, acknowledgement after persistence, incomplete transactions and replay after lost acknowledgement."
+      },
+      "dependsOn": [
+        "OG-09"
+      ],
+      "verification": "runtime/src/test/java/io/github/rivomesh/GaussDbSqlDecodingTest.java"
+    },
+    {
+      "id": "OG-12",
+      "status": "PARTIAL",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "集中式 GaussDB JDBC 采集档案",
+        "en": "Centralized GaussDB JDBC capture profile"
+      },
+      "acceptance": {
+        "zh-CN": "集中式商用 GaussDB 为仅增量消息目标读取原槽，校验完整行和持久化位点，并在实库验证同槽续传。",
+        "en": "Capture from the original slot on commercial centralized GaussDB for incremental messaging destinations, verify complete images and durable positions, and qualify same-slot recovery with the native engine."
+      },
+      "dependsOn": [
+        "OG-11"
+      ],
+      "verification": "runtime/src/test/java/io/github/rivomesh/GaussDbCdcSlotTest.java"
+    },
+    {
+      "id": "OG-13",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "分布式 GaussDB 预检归因",
+        "en": "Distributed GaussDB readiness diagnosis"
+      },
+      "acceptance": {
+        "zh-CN": "分布式 GaussDB 连接登录成功时单独显示采集支持限制，并提供 DBA 核查版本与拓扑的提示。",
+        "en": "Report distributed GaussDB capture support separately after successful sign-in. Give the DBA commands to check the version and topology."
+      },
+      "dependsOn": [
+        "OG-10"
+      ],
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/ConnectionRoleChecksTest.java"
+    }
+  ]
+}

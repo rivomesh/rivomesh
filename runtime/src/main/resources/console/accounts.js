@@ -69,10 +69,10 @@ function closeSessionSettings(){
  $('accounts-sessions-revoke').reset();
  $('accounts-sessions-result').textContent='';
 }
-function close(){generation++;state=null;erase();closeSessionSettings();$('accounts-oidc').open=false;$('accounts-oidc-form').reset();$('accounts-oidc-error').textContent='';$('accounts-list').replaceChildren();$('accounts-error').textContent='';$('accounts-mode').textContent='';$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-task-options').replaceChildren();$('account-extra-tasks').value='';$('account-node-ids').value='';$('account-id').value='';$('account-error').textContent='';$('accounts-activation-ack').checked=false;$('accounts-dialog').close();}
+function close(){generation++;state=null;erase();closeSessionSettings();$('accounts-oidc').open=false;$('accounts-oidc-form').reset();$('accounts-oidc-error').textContent='';$('accounts-list').replaceChildren();$('accounts-error').textContent='';$('accounts-mode').textContent='';$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-task-options').replaceChildren();$('account-extra-tasks').value='';$('account-node-ids').value='';$('account-id').value='';$('account-error').textContent='';$('accounts-activation-ack').checked=false;}
 function button(label,handler){const b=node('button',t(label));b.type='button';b.disabled=state.busy;b.onclick=handler;return b;}
 function render(){
- $('accounts-nav').textContent=t('accountsTitle');$('accounts-nav').disabled=!bridge.can('ACCOUNT_ADMIN');if(!bridge.can('ACCOUNT_ADMIN')&&state){close();return;}
+ $('accounts-nav').textContent=t('accountsTitle');$('accounts-nav').disabled=!bridge.can('ACCOUNT_ADMIN');if(!bridge.can('ACCOUNT_ADMIN')&&state){bridge.openPage('tasks');return;}
  document.querySelectorAll('[data-accounts-i18n]').forEach(e=>e.textContent=t(e.dataset.accountsI18n));if(!state)return;
  const managed=state.page?.mode==='MANAGED',busy=state.busy;$('accounts-mode').textContent=t(state.page?.authority==='SHARED'?'accountsSharedMode':managed?'accountsManagedMode':'accountsConfigMode');$('accounts-reload').disabled=busy;$('accounts-new').disabled=busy||!managed;$('accounts-activation').classList.toggle('hidden',managed||!state.page);$('accounts-activate').disabled=busy||!$('accounts-activation-ack').checked;$('accounts-activation-ack').disabled=busy;$('account-fields').disabled=busy;
  const root=$('accounts-list');root.replaceChildren();
@@ -143,6 +143,7 @@ function edit(action,user){
  $('account-node-scope').value=user?Array.isArray(user.nodeIds)?'SELECTED':'ALL':'SELECTED';$('account-node-ids').value=Array.isArray(user?.nodeIds)?user.nodeIds.join('\n'):!user?(bridge.session()?.nodeId||''):'';
  const known=bridge.tasks(),selected=new Set(user?.taskIds||[]),root=$('account-task-options');root.replaceChildren();for(const id of known){const label=node('label',''),input=node('input','');input.type='checkbox';input.value=id;input.checked=selected.has(id);input.onchange=preview;label.append(input,node('span',id));root.append(label);}$('account-extra-tasks').value=[...selected].filter(id=>!known.includes(id)).join('\n');
  $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-password-section').classList.toggle('hidden',action!=='PASSWORD');$('account-delete-help').classList.toggle('hidden',action!=='DELETE');$('account-form').classList.remove('hidden');grants();render();
+ $('account-edit-title').focus();
 }
 function populateSessionSettings(policy){
  state.sessionPolicy=policy||null;
@@ -242,8 +243,14 @@ $('accounts-oidc-form').onsubmit=async event=>{
  finally{if(current(ticket)){state.providerLoading=false;$('accounts-oidc-fields').disabled=false;}}
 };
 async function activate(){if(!state||state.busy||!$('accounts-activation-ack').checked)return;const ticket=state.ticket,payload=JSON.stringify({expectedRevision:state.page.revision});if(!state.activation||state.activation.body!==payload)state.activation={body:payload,key:bridge.requestId()};state.busy=true;render();try{const page=await bridge.api('/accounts/activate',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':state.activation.key},body:payload});if(current(ticket)){state.page=page;state.activation=null;}}catch(e){if(current(ticket))$('accounts-error').textContent=e.message;}finally{if(current(ticket)){state.busy=false;render();}}}
-async function open(){if(!bridge.can('ACCOUNT_ADMIN'))return;state={ticket:++generation,page:null,draft:null,busy:false};bridge.showManagedDialog($('accounts-dialog'));await load();}
-$('accounts-nav').onclick=open;$('accounts-close').onclick=close;$('accounts-dialog').addEventListener('cancel',event=>{event.preventDefault();close();});$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;$('account-cancel').onclick=cancel;
+async function open(){
+ if(!bridge.can('ACCOUNT_ADMIN'))return;
+ bridge.openPage('accounts');
+ if(state)return;
+ state={ticket:++generation,page:null,draft:null,busy:false};
+ await load();
+}
+$('accounts-nav').onclick=open;$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;$('account-cancel').onclick=cancel;
 $('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};$('account-node-scope').onchange=()=>{grants();preview();};$('account-node-ids').addEventListener('input',preview);for(const id of ['account-id','account-enabled','account-token','account-password','account-extra-tasks','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
 window.RivomeshAccounts={close,render,translate:render};render();
 })();

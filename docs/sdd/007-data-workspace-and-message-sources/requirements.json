@@ -219,6 +219,278 @@
         "PE-06"
       ],
       "verification": "docs/sdd/007-data-workspace-and-message-sources/acceptance.md"
+    },
+    {
+      "id": "DW-12",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RocketMQ 源端 ACL 2.0",
+        "en": "RocketMQ source ACL 2.0"
+      },
+      "acceptance": {
+        "zh-CN": "从保存的源连接读取 ACL 2.0 凭据，在 RocketMQ 5.5.0 验证错误凭据拒绝、日志先于位点确认及原存储接管。",
+        "en": "Use ACL 2.0 credentials from the saved source connection. Verify invalid-credential rejection, journal-before-offset acknowledgement and same-store takeover on RocketMQ 5.5.0."
+      },
+      "dependsOn": [
+        "DW-08"
+      ],
+      "verification": "tests/rocketmq-ingress-run.py"
+    },
+    {
+      "id": "DW-13",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RocketMQ 到 Kafka 转发",
+        "en": "RocketMQ to Kafka relay"
+      },
+      "acceptance": {
+        "zh-CN": "RocketMQ 源同时投递 PostgreSQL 与 Kafka，在目标离线、Broker 重启和 Worker 接管后保留原载荷和事件标识。",
+        "en": "Fan out a RocketMQ source to PostgreSQL and Kafka. Preserve the original payload and event identity across a destination outage, broker restart and Worker takeover."
+      },
+      "dependsOn": [
+        "DW-12"
+      ],
+      "verification": "tests/rocketmq-ingress-run.py"
+    },
+    {
+      "id": "DW-14",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RabbitMQ Stream 原生目标",
+        "en": "Native RabbitMQ Stream destination"
+      },
+      "acceptance": {
+        "zh-CN": "验证 RocketMQ 到预建 RabbitMQ Stream 的原生发布确认、原存储恢复、稳定事件标识，以及拒绝写入同名替换 Stream。",
+        "en": "Verify native publication acknowledgements, same-store recovery, stable event IDs and refusal to write to a same-name replacement when relaying RocketMQ to a pre-created RabbitMQ Stream."
+      },
+      "dependsOn": [
+        "DW-13"
+      ],
+      "verification": "tests/rocketmq-ingress-run.py"
+    },
+    {
+      "id": "DW-15",
+      "status": "DONE",
+      "priority": "P1",
+      "title": {
+        "zh-CN": "MySQL 到 RabbitMQ Stream",
+        "en": "MySQL to RabbitMQ Stream"
+      },
+      "acceptance": {
+        "zh-CN": "MySQL 8.4 到预建 Stream 可从当前位点开始同步。Broker 离线期间已写入日志的增量在原 Broker 和 Worker 重启后继续投递。",
+        "en": "Start a MySQL 8.4 task at the current position and deliver incremental changes to a pre-created Stream. Replay journaled changes from the outage after the original broker and Worker restart."
+      },
+      "dependsOn": [
+        "DW-14"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-16",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "PostgreSQL 到 RabbitMQ Stream",
+        "en": "PostgreSQL to RabbitMQ Stream"
+      },
+      "acceptance": {
+        "zh-CN": "验证 PostgreSQL 17/18 到预建 RabbitMQ Stream 的 pgoutput 增量、历史复制槽起点、目标离线后补发，以及原复制槽缺失时保留位点与回执。",
+        "en": "Verify pgoutput delivery from PostgreSQL 17/18 to a pre-created RabbitMQ Stream, prepared-slot starts, replay after an outage and retention of positions and receipts when the original slot is missing."
+      },
+      "dependsOn": [
+        "DW-15"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-17",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "SQL Server 到 RabbitMQ Stream",
+        "en": "SQL Server to RabbitMQ Stream"
+      },
+      "acceptance": {
+        "zh-CN": "验证 SQL Server 2022/2025 到预建 RabbitMQ Stream 的仅增量同步、历史 LSN、目标离线后补发和 CDC 保留缺口保护。",
+        "en": "Verify incremental delivery from SQL Server 2022/2025 to a pre-created RabbitMQ Stream, historical LSN startup, replay after a destination outage and refusal across a CDC retention gap."
+      },
+      "dependsOn": [
+        "DW-16"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-18",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Oracle 到 RabbitMQ Stream",
+        "en": "Oracle to RabbitMQ Stream"
+      },
+      "acceptance": {
+        "zh-CN": "验证 Oracle 归档变更仅增量投递到预建 RabbitMQ Stream，保留 SCN 和 XID，Broker 离线时继续采集并在重启后补发。",
+        "en": "Verify incremental delivery of Oracle archived changes to a pre-created RabbitMQ Stream, preservation of SCN and XID, and backlog replay after a broker outage and restart."
+      },
+      "dependsOn": [
+        "DW-17"
+      ],
+      "verification": "tests/oracle-source-probe.py"
+    },
+    {
+      "id": "DW-19",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RabbitMQ 原生 Stream TLS",
+        "en": "RabbitMQ native Stream TLS"
+      },
+      "acceptance": {
+        "zh-CN": "验证 TLS 专用 Stream 源端和目标端的证书及主机名校验、原位点恢复和积压补发。",
+        "en": "Verify certificate and hostname validation, original-position recovery and replay on the TLS-only Stream source and destination."
+      },
+      "dependsOn": [
+        "DW-18"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-20",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RabbitMQ 原生 Stream 三 Broker 切换",
+        "en": "Native RabbitMQ Stream three-broker failover"
+      },
+      "acceptance": {
+        "zh-CN": "验证三个副本的原生 Stream 在原主节点离线时自动切换，源端和目标端重启后继续使用原位点与原回执。",
+        "en": "Verify native Stream failover with three replicas and recovery from the original source offset and destination receipt after the Worker restarts while the original writer is offline."
+      },
+      "dependsOn": [
+        "DW-19"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-21",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "RabbitMQ Super Stream 分区与恢复",
+        "en": "RabbitMQ Super Stream partition routing and recovery"
+      },
+      "acceptance": {
+        "zh-CN": "验证三分区 Super Stream 的独立源位点、同一事务路由到同一目标分区、原生回执、重启补发，以及拒绝分区缺失和同名替换。",
+        "en": "Verify independent source offsets, single-partition transaction routing, native receipts, restart replay, and rejection of missing and replaced partitions on a three-partition Super Stream."
+      },
+      "dependsOn": [
+        "DW-20"
+      ],
+      "verification": "tests/rabbit-stream-target-native.py"
+    },
+    {
+      "id": "DW-22",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "EMQX MQTT 5 目标与回执恢复",
+        "en": "EMQX MQTT 5 destination and acknowledgment recovery"
+      },
+      "acceptance": {
+        "zh-CN": "验证保存的 EMQX 目标连接、MQTT 5 QoS 1、TLS 主机名拒绝、无匹配订阅时保留位点、Broker 与 Worker 重启后补发。",
+        "en": "Verify saved EMQX destinations, MQTT 5 QoS 1, TLS hostname rejection, retained progress when no subscription matches and replay after broker and Worker restarts."
+      },
+      "dependsOn": [
+        "DW-08"
+      ],
+      "verification": "tests/emqx-target-native.py"
+    },
+    {
+      "id": "DW-23",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "EMQX MQTT 5 持久会话源",
+        "en": "EMQX MQTT 5 durable-session source"
+      },
+      "acceptance": {
+        "zh-CN": "验证保存的 EMQX 源连接、日志先于 PUBACK、稳定事件 ID 去重、单 Broker 原持久会话重启续传，以及会话丢失时拒绝静默重建。",
+        "en": "Verify saved EMQX source connections, journal-before-PUBACK, deduplication by stable event ID, original durable session replay after broker restart, and refusal to silently recreate a lost session."
+      },
+      "dependsOn": [
+        "DW-22"
+      ],
+      "verification": "tests/emqx-source-native.py"
+    },
+    {
+      "id": "DW-24",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "IBM MQ 原厂 JMS 协议验收",
+        "en": "IBM MQ native JMS protocol qualification"
+      },
+      "acceptance": {
+        "zh-CN": "用 IBM 官方开发 Broker 和 JMS 客户端验证 MQI、错误凭据、持久提交、回滚重投、原数据卷重启和 TLS 对端身份。",
+        "en": "Use the official IBM development broker and JMS client to verify MQI, invalid credentials, persistent commit, rollback and redelivery, original-volume restart, and TLS peer identity."
+      },
+      "dependsOn": [
+        "DW-08"
+      ],
+      "verification": "tests/ibm-mq-jms-native.py"
+    },
+    {
+      "id": "DW-25",
+      "priority": "P1",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "托管消息子服务协议验收",
+        "en": "Managed messaging service protocol qualification"
+      },
+      "acceptance": {
+        "zh-CN": "核对 ApsaraMQ、华为云 DMS、腾讯云 TDMQ 和 Apusic ADMQ 的各子服务认证、发布回执、消费位点和原存储恢复。",
+        "en": "Qualify authentication, publish receipts, consumer positions and original-store recovery across ApsaraMQ, Huawei Cloud DMS, Tencent Cloud TDMQ and Apusic ADMQ service profiles."
+      },
+      "dependsOn": [
+        "DW-08"
+      ],
+      "verification": "tests/kafka/VendorKafkaAcceptance.java"
+    },
+    {
+      "id": "DW-26",
+      "priority": "P1",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "商用消息源与目标接入",
+        "en": "Commercial messaging source and destination integration"
+      },
+      "acceptance": {
+        "zh-CN": "基于原厂客户端验收 TongLINK/Q、BES MQ、InforSuite MQ、IBM MQ 和 Primeton MQ 的独立收发连接、端到端同步与原位点恢复。",
+        "en": "Qualify separate source and destination credentials, end-to-end synchronization and original-position recovery with native clients for TongLINK/Q, BES MQ, InforSuite MQ, IBM MQ and Primeton MQ."
+      },
+      "dependsOn": [
+        "DW-08"
+      ],
+      "verification": "tests/jms/VendorQueueAcceptance.java"
+    },
+    {
+      "id": "DW-27",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "IBM MQ 原生队列源端与目标端",
+        "en": "IBM MQ native queue source and destination"
+      },
+      "acceptance": {
+        "zh-CN": "验证保存的 IBM MQ 双向连接、原生持久收发、落日志后确认、原数据卷重启补发和同名队列替换保护。",
+        "en": "Verify saved IBM MQ source and sink connections, native persistent messaging, journal-first acknowledgment, replay after original-volume restart and refusal of replacement queues."
+      },
+      "dependsOn": [
+        "DW-24"
+      ],
+      "verification": "tests/ibm-mq-pipeline-native.py"
     }
   ]
 }

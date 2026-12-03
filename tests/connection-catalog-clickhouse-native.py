@@ -162,7 +162,8 @@ GRANT SELECT ON rm_catalog.orders_view TO catalog_reader;
                     status, result = execute(saved, "SELECT number AS value, CAST(NULL AS Nullable(String)) AS missing FROM numbers(3)")
                     assert status == 200 and result["results"] == [{
                         "columns": ["value", "missing"], "rows": [["0", None], ["1", None]],
-                        "affectedRows": None, "truncated": True}], result
+                        "affectedRows": None, "truncated": True, "detailColumns": [1], "truncatedCells": []}], result
+                    assert result["automaticLimit"] == 100, result
                     status, precise = execute(saved, "SELECT CAST('1234567890.123456789' AS Decimal(30,9)) AS amount")
                     assert status == 200 and precise["results"][0]["rows"] == [["1234567890.123456789"]], precise
                     status, denied = execute(saved, "INSERT INTO orders (id) VALUES (900)")

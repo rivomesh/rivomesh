@@ -296,13 +296,12 @@ try {
     }
     await evaluate("document.querySelector('#operations-nav').focus()");
     await key('Enter', 13);
-    const guide = '#operations-dialog[open]';
+    const guide = '#operations-view:not(.hidden)';
     await waitFor(() => evaluate("document.activeElement.matches('#operations-tasks summary')"), 'operations keyboard focus');
     await click('#operations-deployment summary');
     await click('#operations-migration summary');
     await click('#operations-analytical summary');
-    const operations = await checkedDialog(guide, 'operations guide');
-    if (width < 760) assert.ok(operations.scroll > 0, 'operations topics scroll inside the dialog');
+    await withinViewport(guide, 'operations guide page');
     const manual = await evaluate(`(() => {
       const link = document.querySelector('#operations-migration [data-operator-manual=dm]');
       return [link.getAttribute('href'), getComputedStyle(link).color, link.textContent];
@@ -311,23 +310,17 @@ try {
     assert.equal(manual[1], theme === 'dark' ? 'rgb(148, 188, 250)' : 'rgb(40, 89, 166)');
     assert.match(manual[2], language === 'en' ? /Dameng receipt/ : /达梦回执/);
     assert.ok(await evaluate(`fetch(${JSON.stringify(manual[0])}).then(r => r.text()).then(text => text.includes('apply-dm-target-layout'))`));
-    await key('Escape', 27);
-    await waitFor(() => evaluate("document.activeElement.id === 'operations-nav'"), 'operations focus restored');
     await click('#accounts-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#accounts-list .subscription-card'))"), 'account directory');
     await click('#accounts-sessions summary');
     await click('#accounts-oidc summary');
     await waitFor(() => evaluate("document.querySelector('#accounts-oidc-routes').textContent.includes('/auth/oidc/callback')"),
       'OIDC settings');
-    await checkedDialog('#accounts-dialog[open]', 'account, sessions and OIDC settings');
-    assert.equal(await evaluate("document.querySelector('#accounts-close').textContent"), language === 'en' ? 'Close' : '关闭');
-    await key('Escape', 27);
+    await withinViewport('#accounts-view:not(.hidden)', 'account, sessions and OIDC settings page');
 
     await click('#audit-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#audit-events table'))"), 'audit history');
-    await checkedDialog('#audit-dialog[open]', 'audit history');
-    assert.equal(await evaluate("document.querySelector('#audit-close').textContent"), language === 'en' ? 'Close' : '关闭');
-    await key('Escape', 27);
+    await withinViewport('#audit-view:not(.hidden)', 'audit history page');
 
     await click('#connections-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#connection-list article'))"), 'connection card');
@@ -436,12 +429,13 @@ try {
     await clickText(picker, 'orders');
     const useSchema = `${picker} [aria-label="${language === 'en' ? 'Use this object' : '使用此对象'} · reporting"]`;
     await waitFor(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(useSchema)}))`), 'schema choice');
-    await evaluate(`document.querySelector(${JSON.stringify(useSchema)}).focus()`);
-    await key('Enter', 13);
+    await click(useSchema);
     assert.deepEqual(browseRequests.at(-1), {catalog: 'orders', executorNodeId: 'remote-worker', limit: '20', revision, role: 'SOURCE'});
+    await clickText(picker, language === 'en' ? 'Apply selection' : '应用勾选');
     assert.ok(await evaluate(`document.querySelector('#create-dialog').open && !document.querySelector('${picker}')
       && document.activeElement.name === 'pgSchemas'
-      && document.activeElement.value.split(',').map(value => value.trim()).includes('reporting')`));
+      && document.activeElement.value.split(',').map(value => value.trim()).includes('reporting')`),
+      'Applying the selected schema closes the object picker and restores focus');
     await key('Escape', 27);
     await waitFor(() => evaluate("!document.querySelector('#create-dialog').open"), 'wizard Escape');
     const subscriptionsFit = await evaluate(`(() => {
@@ -451,6 +445,7 @@ try {
     assert.ok(subscriptionsFit, 'A long subscription name keeps task controls within the card');
     const configPath = '/api/tasks/' + task.id + '/configuration';
     replies.set(configPath, {revision, config: {...config, targets: [...config.targets, gaussTarget]}});
+    await activate('.task-card.selected');
     await clickText('#task-detail', language === 'en' ? 'Configuration & history' : '配置和历史');
     await waitFor(() => evaluate("!document.querySelector('#configuration-bindings').classList.contains('hidden')"), 'saved connection bindings');
     await click('#configuration-bindings > summary');
@@ -601,6 +596,7 @@ try {
           assert.match(nodeSummary, ratis ? /Apache Ratis/ : language === 'en' ? /Standalone/ : /单机模式/);
         }
         await activate('#tasks-nav');
+        await activate('.task-card.selected');
         const actions = await evaluate(`(() => {
           const detail = document.getElementById('task-detail');
           return {
@@ -620,14 +616,15 @@ try {
           for (const [id, content] of [['accounts', '#accounts-list .subscription-card'], ['audit', '#audit-events table']]) {
             await activate('#' + id + '-nav');
             await waitFor(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(content)}))`), caseName + ' ' + id);
-            await checkedDialog('#' + id + '-dialog[open]', caseName + ' ' + id + ' dialog');
+            await withinViewport('#' + id + '-view:not(.hidden)', caseName + ' ' + id + ' page');
             if (id === 'audit') {
               assert.equal(requestedRoutes.at(-1), ratis ? '/api/cluster/audit' : '/api/audit');
               assert.equal(await evaluate("document.querySelector('#audit-scope-row').classList.contains('hidden')"), !ratis);
             }
-            await key('Escape', 27);
-            await waitFor(() => evaluate(`document.activeElement.id === '${id}-nav'`), caseName + ' ' + id + ' focus restoration');
+            assert(await evaluate(`document.getElementById('${id}-nav').getAttribute('aria-current')==='page'`));
           }
+          await activate('#tasks-nav');
+          await activate('.task-card.selected');
           await activate('[data-worker-diagnostics]');
           await waitFor(() => evaluate("Boolean(document.querySelector('.worker-diagnostics[open] .dialog-content h3'))"),
             caseName + ' diagnostics timeline');
@@ -637,8 +634,7 @@ try {
         }
         await activate('#operations-nav');
         await waitFor(() => evaluate("document.activeElement.matches('#operations-tasks summary')"), caseName + ' keyboard help');
-        await key('Escape', 27);
-        await waitFor(() => evaluate("document.activeElement.id === 'operations-nav'"), caseName + ' help focus restoration');
+        await withinViewport('#operations-view:not(.hidden)', caseName + ' operations guide page');
         if (admin) {
           await activate('#query-workspace-nav');
           await waitFor(() => evaluate("!document.querySelector('#query-workspace-view').classList.contains('hidden')"),
@@ -699,7 +695,7 @@ try {
   })()`), true);
   await key('Enter', 13);
   await waitFor(() => evaluate("Boolean(document.querySelector('.selected[data-task-id=remote-orders]'))"), 'routed pipeline detail');
-  assert.equal(await evaluate('document.activeElement.dataset.taskId'), remoteId);
+  assert.equal(await evaluate('document.activeElement.id'), 'task-list-back');
   assert.equal(await evaluate("document.querySelector('.check-observation code').textContent"), longNode);
   assert.equal(await evaluate("document.querySelector('.check-observation time').dateTime"), statusTime);
   assert.equal(await evaluate("Boolean(document.querySelector('#task-detail [data-database-structure]'))"), false);

@@ -5,22 +5,34 @@ import java.util.*;
 
 /** MySQL-mode user tenant; an OceanBase target is never accepted from its wire version alone. */
 public final class OceanBaseProfile {
+    public static final String IDENTITY_SQL = "SELECT VERSION(),@@ob_compatibility_mode,effective_tenant_id()";
+    public static final String USER_TENANT_REQUIRED = "OCEANBASE_MYSQL_USER_TENANT_REQUIRED";
     private static final int PROBE_TIMEOUT_MILLIS = 10_000;
 
     private OceanBaseProfile(){}
 
     public static Map<String,String> check(Connection connection)throws SQLException{
+        var result = new LinkedHashMap<>(observe(connection));
+        // Weak reads can return a stale checkpoint after an uncertain commit.
+        try(ProbeTimeout ignored=limitNetworkTimeout(connection);Statement sql=connection.createStatement()){
+            sql.execute("SET ob_read_consistency='STRONG'");
+        }
+        result.put("readConsistency","STRONG");
+        return result;
+    }
+    public static Map<String,String> observe(Connection connection)throws SQLException{
         String version,mode;long tenant;
         try(ProbeTimeout ignored=limitNetworkTimeout(connection);Statement sql=connection.createStatement()){
-            try(ResultSet rows=sql.executeQuery("SELECT VERSION(),@@ob_compatibility_mode,effective_tenant_id()")){
+            try(ResultSet rows=sql.executeQuery(IDENTITY_SQL)){
                 if(!rows.next())throw new SQLException("OCEANBASE_IDENTITY_UNAVAILABLE","0A000");
                 version=rows.getString(1);mode=rows.getString(2);tenant=rows.getLong(3);
                 validate(version,mode,tenant);
             }
-            // Weak reads can return a stale checkpoint after an uncertain commit.
-            sql.execute("SET ob_read_consistency='STRONG'");
+        }catch(SQLException failure){
+            if(failure.getErrorCode()==1193)throw new IllegalArgumentException(USER_TENANT_REQUIRED,failure);
+            throw failure;
         }
-        Map<String,String> result=new LinkedHashMap<>();result.put("version",version);result.put("mode",mode);result.put("tenantId",Long.toString(tenant));result.put("readConsistency","STRONG");return result;
+        return Map.of("version",version,"mode",mode,"tenantId",Long.toString(tenant));
     }
     public static void requireOracleCollation(Connection connection)throws SQLException{
         // Oracle VARCHAR2 keys preserve case, trailing spaces and distinct Unicode encodings.
@@ -65,6 +77,6 @@ public final class OceanBaseProfile {
         };
     }
     static void validate(String version,String mode,long tenant){
-        if(version==null||version.length()>256||!version.toLowerCase(Locale.ROOT).contains("oceanbase")||!"MYSQL".equalsIgnoreCase(mode)||tenant<=1)throw new IllegalArgumentException("OCEANBASE_MYSQL_USER_TENANT_REQUIRED");
+        if(version==null||version.length()>256||!version.toLowerCase(Locale.ROOT).contains("oceanbase")||!"MYSQL".equalsIgnoreCase(mode)||tenant<=1)throw new IllegalArgumentException(USER_TENANT_REQUIRED);
     }
 }

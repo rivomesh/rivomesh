@@ -28,6 +28,18 @@ class GlobalTaskPlaneTest {
         fixture.backend.initialize("job");TaskRequest start=TaskRequest.of(TaskRequest.Kind.ACTION,"job");start.requestId="global_start_job";start.revision=(String)view(b).get("revision");start.action="START";b.invoke(start,fixture.admin());
         PlatformTest.await(()->{execution.cycle();publish();return fixture.workers.active.get()==1&&"SUCCEEDED".equals(fixture.status(start.requestId));});assertEquals(1,fixture.workers.starts.get());b.invoke(start,fixture.admin());execution.cycle();assertEquals(1,fixture.workers.starts.get());
     }
+    @Test void sharedListFiltersBeforeCountingVisibleTasks() throws Exception {
+        create();
+        execution.cycle();
+        publish();
+        TaskRequest request = TaskRequest.of(TaskRequest.Kind.LIST, null);
+        request.listFilter = TaskListFilter.read(Map.of("q", "JO", "desired", "STOPPED", "archive", "ACTIVE"));
+        var page = b.invoke(request, fixture.admin());
+        assertEquals(1L, page.get("total"));
+        assertEquals("job", ((Map<?, ?>) ((List<?>) page.get("tasks")).getFirst()).get("id"));
+        request.listFilter = TaskListFilter.read(Map.of("archive", "ARCHIVED"));
+        assertEquals(0L, b.invoke(request, fixture.admin()).get("total"));
+    }
     @Test void aUserGrantedTheOwnerCanUseAnotherEntryWithoutGrantingThatEntry()throws Exception{
         create();execution.cycle();publish();GlobalTaskStoreTest store=fixture.fixture;
         store.access.mutate("CREATE",null,Model.JSON.readTree("{\"expectedRevision\":\""+store.access.accounts().revision+"\",\"id\":\"viewer\",\"role\":\"VIEWER\",\"enabled\":true,\"nodeIds\":[\"a\"],\"taskIds\":[\"job\"],\"token\":\"global-plane-viewer-token-at-least-32\"}"),"global_create_viewer",fixture.admin());AccessControl.Principal viewer=AccountDirectory.authenticate(store.access.accounts(),"Bearer global-plane-viewer-token-at-least-32");
