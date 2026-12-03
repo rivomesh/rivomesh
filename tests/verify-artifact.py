@@ -29,6 +29,9 @@ if os.environ.get('RIVOMESH_RELEASE_MANIFEST'):
     snapshot_sources=json.loads(source_path.read_text())
 with zipfile.ZipFile(artifact) as jar:
     names = jar.namelist()
+    assert "io/github/rivomesh/example/clickhouse/AtomicClickHouseProvider.class" not in names, (
+        "The independent ClickHouse profile must remain outside the core artifact"
+    )
     providers = jar.read("META-INF/services/io.github.rivomesh.api.ConnectorProvider").decode().splitlines()
     assert providers.count("io.github.rivomesh.cdc.JetStreamProvider") == 1, "Built-in JetStream Provider registration differs"
     assert "io/github/rivomesh/cdc/JetStreamProvider.class" in names, "Built-in JetStream Provider missing"
@@ -36,6 +39,9 @@ with zipfile.ZipFile(artifact) as jar:
     for interface, implementation in (
             ("AnalyticalTargetProvider", "io.github.rivomesh.cdc.DorisTargetProvider"),
             ("AnalyticalTargetProvider", "io.github.rivomesh.cdc.ClickHouseTargetProvider"),
+            ("StatefulTargetProvider", "io.github.rivomesh.cdc.RedisTargetProvider"),
+            ("StatefulTargetProvider", "io.github.rivomesh.cdc.MongoTargetProvider"),
+            ("HistoricalStartProvider", "io.github.rivomesh.PostgresHistoricalStartProvider"),
             ("JournalStoreProvider", "io.github.rivomesh.PostgresqlJournalProvider"),
             ("JdbcTargetProvider", "io.github.rivomesh.PostgresqlTargetProvider"),
             ("MessageSourceProvider", "io.github.rivomesh.cdc.JetStreamSourceProvider"),

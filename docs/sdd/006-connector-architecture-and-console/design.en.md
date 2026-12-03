@@ -54,6 +54,14 @@ External profiles retain their open product IDs and `connectorKind: ANALYTICAL`.
 
 The PostgreSQL `JournalStoreProvider` is discovered for a dedicated storage role. It owns the primary observation, layout checks and table-name migration diagnostics. The shared relational journal retains atomic commits of capture data and position, fencing, independent subscriber acknowledgments and garbage collection. Existing external journal configurations, schemas, tables and receipts remain compatible.
 
+## Stage 3 · Key-value, documents and recovery
+
+Redis key-value and MongoDB document destinations are loaded through `StatefulTargetProvider`. Each provider validates its endpoints, mappings and types and creates its native destination adapter. Redis AOF confirmation and MongoDB majority transaction receipts retain distinct native semantics. The host checks the writer lease and records destination identity and progress through a limited interface. Product IDs, configuration fingerprints, row keys and receipt formats are retained.
+
+The PostgreSQL historical-start provider verifies the native slot and LSN at first start. An existing journal resumes at its durable position. Analytical targets can advertise native receipt verification. The host validates the durable cut and operation authority, while the product module checks its native receipt.
+
+Execution eligibility follows each node's available providers. Previously admitted configurations and destination claims stay bound while an unavailable module blocks that task. Eligible tasks on the node continue. Restoring the module allows the original journal and native receipt to be resumed.
+
 ## Acceptance layers
 
 1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.

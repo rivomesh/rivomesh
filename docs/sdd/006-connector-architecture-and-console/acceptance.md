@@ -18,6 +18,10 @@
 | AC-PE-14 | 将 Doris 的连接探测、类型映射、批次提交和原生回执接入分析目标 Provider。跨制品使用原本地日志、快照、目标及回执续传，并验证目标中断、批次重放和可见性。 | DONE |
 | AC-PE-15 | 用独立 ClickHouse Atomic 档案跑通 CLI 预检、托管绑定、原生写入和复用断点。使用同一核心 JAR 验证两种装配，接入模块前后 runtime 差异为空。 | DONE |
 | AC-PE-16 | 通过独立日志存储角色装配外部 PostgreSQL。复验旧制品写入的日志，覆盖事务和位点原子落盘、旧租约围栏、独立订阅、回收及重启续传。 | DONE |
+| AC-PE-17 | Redis 键值目标通过独立 Provider 执行预检、类型转换、写入与原生确认。跨制品复用 PostgreSQL 源的原位点、日志和 Redis 身份，覆盖全量、增量、删除、重放和旧租约围栏。 | DONE |
+| AC-PE-18 | MongoDB 文档目标通过独立 Provider 执行预检、BSON 转换和事务写入。复验已限定副本集的原生文档身份、提交回执、结果未知、重试和跨制品恢复。 | DONE |
+| AC-PE-19 | 通过 PostgreSQL 原生档案核对历史槽、事务起点与原日志复用，验证无法证明历史覆盖时拒绝启动。用原生故障位置和目标回执验证故障后的续传或重放。 | DONE |
+| AC-PE-20 | 用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。 | DONE |
 
 ## 实测记录
 
@@ -106,4 +110,19 @@ Doris 的旧快照 ID、目标回执哈希和元数据 tablet 身份跨制品保
 
 Java 21 的运行时测试统计为 1,067 项，跳过 31 项，0 失败。控制台 315 项 DOM 回归通过，最终核心 JAR 通过制品校验。SDD 006 追踪与状态核对通过。全库 SDD 脚本仍在既有的英文 `OSCAR` 兼容档案缺项退出。
 
-本批范围为单机 Doris 4.1.3、ClickHouse Atomic 25.8.33.6 和 PostgreSQL 17.12 日志。文档与 KV、其他历史起点、ClickHouse Keeper 及生产多节点滚动装配仍按后续批次验证。
+首批范围为单机 Doris 4.1.3、ClickHouse Atomic 25.8.33.6 和 PostgreSQL 17.12 日志。文档、KV、代表性历史起点及滚动装配见下节。
+
+## 阶段 3 后续批次验收
+
+旧 Worker 使用 `ca4939e` 阶段 3 首批核心，JAR SHA-256 为 `1ffc6daac6c0a98814857156b8f7bce11942478887d91aded1552b35138dc272`。候选核心 SHA-256 为 `67d9b3c9de089b11a669c5d540d61aaa5a86e479d709e7b3d9cea1f0065b68d6`。滚动验收三种装配模式使用相同候选核心，正常装配加载现有独立 ClickHouse JAR，其 SHA-256 为 `5f8ea7a7d10f20efaab529925150be1aee2a9a47ce661ca827ac35f39d829d38`。
+
+- **PE-17 Redis KV**。PostgreSQL 17.12 → Redis 7.4.2，旧 Worker 的确认从 1 续至 2，配置指纹、日志代次、快照和 Redis 原生身份保持一致。去除服务声明后的检查和 Worker 启动均拒绝执行，日志和目标确认点保持原样。另实测 AOF 强制重启、原生提交后丢失确认、重放、旧租约围栏和缺失回执阻断。同一候选制品复验 Redis Streams 8.0.2 的 TLS、ACL、AOF 和恢复。 [跨制品验收](../../../tests/redis-target-provider.py) · [Redis Streams TLS 夹具](../../../tests/redis-tls-run.py)
+- **PE-18 MongoDB 文档**。PostgreSQL 17.12 → MongoDB 8.0.38，在原副本集成员重启并更换 Worker 后继续沿用 PostgreSQL 逻辑复制槽，目标确认从 1 到 2。BSON 文档 ID、集合 UUID、快照回执和日志代次均保留。原生测试覆盖提交后丢失确认、单次补确认、旧租约围栏、事务回滚、同名集合替换拒绝和暂停围栏。 [MongoDB 跨制品验收](../../../tests/mongodb-target-provider.py)
+- **PE-19 历史起点与故障回执**。PostgreSQL 17.12 → Redis Streams 8.0.2 从原复制槽和日志续传，确认从 1 到 2，保留 5 条既有 Redis 记录和原指纹。候选制品也从新准备的合格历史槽启动。缺 Provider、谱系变化、起点过期及未确认位点被拒绝。ClickHouse 25.8.33.6 和 Doris 4.1.3 核对精确原生回执，拒绝不匹配的真实批次。删除目标原生提交回执后，核验与重开发布器均受阻，保留可见数据与订阅确认点。 [历史验收](../../../tests/postgresql-historical-start.py) · [原生故障回执验收](../../../tests/materialized-recovery-run.sh)
+- **PE-20 多节点滚动装配**。通过 JDBC 共享控制面的独立 Controller、Agent 和 Worker 对接 MySQL 8.4.13 与 ClickHouse 25.8.33.6。无插件时，自动分配不生成任务记录，显式分配无 Worker 配置。已有任务在无插件与 SPI 不兼容时都保持原位点并释放 Worker 槽位，同一 Agent 的内置任务继续确认。装回兼容插件后复用原 Agent 及 H2 日志，目标确认从 1 到 3，租约代次从 1 到 2，原生目标 UUID、配置版本、原有 7 条回执和快照仍在。两种本地配置篡改均被拒绝。 [滚动验收](../../../tests/analytical-provider-rolling.py)
+
+### 制品与范围
+
+运行时代码冻结在 `24490f75c5ed71baebf798b6d1a115bea5be9a9e`。在隔离 Git 索引中加入或移除独立 ClickHouse 模块时，两侧 `runtime/` 树均为 `59dd27be9bcc6df9912a634a70cff36f45e70416`，仅示例模块的六个文件有差异。核心制品检查也确认示例 Provider 类位于外置 JAR。滚动验收使用同一已注册 JDBC Agent 和原 H2 数据目录。跨 Agent 迁移、Ratis 插件滚动、MongoDB 多成员选举、ClickHouse Keeper 及其他历史起点仍须按各自档案验收。
+
+全库 SDD 检查通过。中英文源端兼容矩阵补齐 OSCAR、达梦和金仓，沿用原产品档案与验收状态。Java 21 `mvn verify` 通过，运行时 1,068 项测试中 31 项跳过，0 失败、0 错误。控制台 315 项测试及制品检查通过。使用同一候选还复验了 PostgreSQL 外部日志的连接检查、事务原子性、旧租约围栏和原 Worker 断点续传。 [外部日志复验](../../../tests/postgresql-journal-provider.py)

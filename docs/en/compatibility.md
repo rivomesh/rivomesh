@@ -21,7 +21,7 @@ The console and `GET /api/capabilities` report a status for each connector and r
 | `AVAILABLE` | Enabled with the native evidence listed below. The MySQL source and MySQL and PostgreSQL destinations use this label. |
 | `PARTIALLY_VERIFIED` | Listed versions and scenarios have evidence. Further modes or production topologies require qualification. |
 | `EXPERIMENTAL` | Implemented with bounded native profiles. Check the listed mode, data shapes and recovery scope at the site. |
-| `PLANNED` | The destination writer is pending. |
+| `PLANNED` | The synchronization capability for this role is pending. Connection and SQL workspace can have separate status. |
 
 ## Production qualification
 
@@ -60,6 +60,9 @@ Rivomesh is in first-release development. Native evidence identifies the candida
 | `NATS_JETSTREAM` 2.11.8 | `VERIFIED` | File-backed Limits stream and durable pull verified with simultaneous PostgreSQL 17.12 landing and Kafka 3.9.2 forwarding. The incremental-only Kafka subscription publishes Rivomesh V1 event envelopes with stable IDs for deduplication after retries. Verified journal-before-AckSync, redelivery, retained-history refusal, restart of both brokers on their original volumes and takeover by a new Worker. | [NATS source guide](nats-jetstream-source.md), [native relay fixture](../../tests/nats-ingress-run.py) |
 | `OPENGAUSS` 7.0.0-RC3 | `AVAILABLE` | PG/UTF8 single-primary exported snapshots and pgoutput, with original-slot recovery. | [Configuration](pipeline.md#opengauss-source-and-recovery) |
 | `GAUSSDB` 507.0.T1 | `AVAILABLE` | Standalone B-mode snapshot source on build abb74b87. Developer Edition disables WAL capture. | [V1 sample](../../config/gaussdb-source-v1.yml) |
+| `DM` 8.1.4.80 | `AVAILABLE` | Native UTF-8. JDBC per-table snapshots and restart are qualified. Set every destination to Snapshot only. | [Dameng source configuration](dm.md) |
+| `KINGBASE` V009R001C001B0025 | `AVAILABLE` | KingbaseES PG/UTF-8. JDBC per-table snapshots and restart are qualified. Set every destination to Snapshot only. | [KingbaseES source configuration](kingbase.md) |
+| `OSCAR` | `PLANNED` | The native JDBC connection, catalog and SQL workspace are available using the vendor driver. Snapshot, change capture, destination delivery and external journal profiles await native qualification. | [Connection scope](connector-roadmap.md#connection-and-recovery-qualification) |
 | `IBM_DB2` LUW 11.5 | `PARTIALLY_VERIFIED` | Repeatable-read snapshots to a separate Db2 database. Worker restart verified against the original external Db2 journal. Native CDC is pending. | [Connection scope](connector-roadmap.md#connection-and-recovery-qualification) |
 | `ORACLE` 19c 19.3.0.0.0 | `AVAILABLE` | The single-PDB profile covers Flashback, archived LogMiner and replay from the original SCN after process termination. | [Single-PDB evidence](../verification/first-release-connectors.json) |
 | `ORACLE` 21c XE 21.3.0.0.0 | `AVAILABLE` | The single-PDB profile covers Flashback, archived LogMiner and replay from the original SCN after process termination. | [Single-PDB evidence](../verification/first-release-connectors.json) |

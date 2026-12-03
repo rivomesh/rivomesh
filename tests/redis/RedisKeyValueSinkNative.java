@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit;
 
 /** PostgreSQL 17 and disposable, password-protected Redis 7.4 with an append-only file. */
 public final class RedisKeyValueSinkNative {
-    private static final String PASSWORD = "rivoRedisFixture";
+    private static final String PASSWORD = System.getenv()
+            .getOrDefault("RIVOMESH_REDIS_FIXTURE_PASSWORD", "rivoRedisFixture");
 
     public static void main(String[] args) throws Exception {
         String pg = args[0], redis = args[1], storage = args[2];
@@ -76,7 +77,7 @@ public final class RedisKeyValueSinkNative {
         try (var admin = redis(url)) {
             admin.configSet("appendfsync", "everysec");
             try {
-                RedisKeyValueSink.check(config.targets.getFirst());
+                StatefulTargets.probe("REDIS", config.statefulSettings(config.targets.getFirst(), "connection-check"));
                 throw new AssertionError("an unsafe AOF policy passed preflight");
             } catch (IllegalStateException expected) {
                 if (!"REDIS_TARGET_DURABILITY_REQUIRED".equals(expected.getMessage())) throw expected;
@@ -188,7 +189,7 @@ public final class RedisKeyValueSinkNative {
                 journal.release(first);
             }
             if (container != null) {
-                if (!"rivo-redis-target-verify".equals(container)) throw new IllegalArgumentException("Use the named disposable fixture.");
+                requireDisposableContainer(container);
                 runDocker("kill", "--signal", "KILL", container);
                 runDocker("start", container);
                 await(() -> {
@@ -199,6 +200,15 @@ public final class RedisKeyValueSinkNative {
             var second = journal.claim("second", 60_000);
             try (var sink = PipelineSinks.open(config, target, generation, journal, second, 0)) {
                 sink.activate(second.epoch);
+                try (var stale = PipelineSinks.open(config, target, generation, journal, first, 0)) {
+                    try {
+                        stale.activate(first.epoch);
+                        throw new AssertionError("the previous lease reacquired the Redis target");
+                    } catch (JdbcJournal.Fenced expected) {
+                        if (sink.checkpoint().epoch != second.epoch)
+                            throw new AssertionError("the stale worker changed the native fence");
+                    }
+                }
                 sink.prepare(second.epoch, table);
                 if (dispatcher(journal, second, sink, table).drain(1) != 1 || journal.subscriptions().getFirst().acknowledged != 1)
                     throw new AssertionError("commit was not recovered exactly once");
@@ -279,6 +289,21 @@ public final class RedisKeyValueSinkNative {
                         return output;
                     } catch (InvocationTargetException failure) { throw failure.getCause(); }
                 });
+    }
+
+    private static void requireDisposableContainer(String container) throws Exception {
+        if ("rivo-redis-target-verify".equals(container)) return;
+        if (!container.matches("rivo-redis-spi-kv-[a-f0-9]{8}"))
+            throw new IllegalArgumentException("Use a named disposable Redis fixture.");
+        Process inspect = new ProcessBuilder("docker", "inspect", "--format",
+                "{{ index .Config.Labels \"io.github.rivomesh.fixture\" }}", container).start();
+        if (!inspect.waitFor(10, TimeUnit.SECONDS)) {
+            inspect.destroyForcibly();
+            throw new AssertionError("could not inspect disposable Redis fixture");
+        }
+        String label = new String(inspect.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        if (inspect.exitValue() != 0 || !"redis-target-provider".equals(label))
+            throw new IllegalArgumentException("Use a labeled disposable Redis fixture.");
     }
 
     private static void runDocker(String... command) throws Exception {

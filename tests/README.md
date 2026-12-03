@@ -51,8 +51,18 @@ Run commands from the repository root with Eclipse Temurin 21 LTS. Fixture comma
 
 Test assets are grouped by service when they are shared across fixtures. Examples include [Hive settings](hive/), [Kafka fixtures](kafka/) and [Oracle fixtures](oracle/). Connector-level Java tests are beside their module sources under [connectors](../connectors/). For new source and destination changes, use shared contract tests and add a native profile for the affected engine boundary. [Repository layout](../docs/en/repository-layout.md)
 
+## Stage-three connector migration
 
-The PostgreSQL explicit-LSN regression uses `python3 tests/postgresql-historical-start.py --artifact <jar> --postgres-bin <bin> --output <new-directory>` with native PostgreSQL and Redis binaries.
+Use Java 21, a packaged previous core and a packaged candidate. Choose a new output directory for each fixture. The Redis and MongoDB runners create disposable PostgreSQL sources and authenticated destinations. The rolling fixture starts independent Controller and Agent JVMs and runs MySQL and ClickHouse in disposable containers.
+
+| Coverage | Fixture |
+|---|---|
+| Redis key-value upgrade and AOF recovery | [Redis target provider](redis-target-provider.py), with `--java`, `--previous`, `--core`, and `--output` |
+| MongoDB document upgrade and native receipt reconciliation | [MongoDB target provider](mongodb-target-provider.py), with `--java`, `--previous`, `--core`, and `--output` |
+| Agent eligibility and rolling assembly | [Analytical provider rolling](analytical-provider-rolling.py), with `--java`, `--previous`, `--core`, `--plugin`, and `--output` |
+| Exact native fault receipts | Set `RIVOMESH_TEST_ARTIFACT` to the project-relative JAR path and run `bash tests/materialized-recovery-run.sh clickhouse doris` |
+
+The PostgreSQL explicit-LSN regression uses `python3 tests/postgresql-historical-start.py --artifact <jar> --postgres-bin <bin> --output <new-directory>` with native PostgreSQL and Redis binaries. For an isolated PostgreSQL container, substitute `--postgres-image postgres:17.12` and use a local `psql`. Pass `--previous-artifact <jar>` to upgrade the same journal, slot and Redis receipts. Pass `--verify-missing-service` to check the stripped service fixture with the `zip` utility.
 
 ## Database structure fixtures
 

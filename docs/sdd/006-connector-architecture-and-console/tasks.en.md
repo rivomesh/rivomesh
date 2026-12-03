@@ -18,3 +18,7 @@
 - [x] T-PE-14 · Analytical destinations and Doris compatibility · P0 · DONE · PE-12
 - [x] T-PE-15 · Independent ClickHouse analytical profile · P0 · DONE · PE-14
 - [x] T-PE-16 · External PostgreSQL journal storage · P0 · DONE · PE-12, PE-13
+- [x] T-PE-17 · Redis key-value destination migration · P0 · DONE · PE-12, PE-14
+- [x] T-PE-18 · MongoDB document destination migration · P0 · DONE · PE-12, PE-17
+- [x] T-PE-19 · Historical starting point and failure receipts · P0 · DONE · PE-13, PE-16
+- [x] T-PE-20 · Rolling external provider assembly · P0 · DONE · PE-15, PE-16

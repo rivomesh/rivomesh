@@ -327,6 +327,78 @@
         "PE-13"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-17",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Redis 键值目标迁移",
+        "en": "Redis key-value destination migration"
+      },
+      "acceptance": {
+        "zh-CN": "Redis 键值目标通过独立 Provider 执行预检、类型转换、写入与原生确认。跨制品复用 PostgreSQL 源的原位点、日志和 Redis 身份，覆盖全量、增量、删除、重放和旧租约围栏。",
+        "en": "Use a standalone provider for Redis key-value preflight, conversion, writes and native acknowledgment. Upgrade on the original PostgreSQL position, journal and Redis identity, covering snapshots, CDC, deletion, replay and stale-lease fencing."
+      },
+      "dependsOn": [
+        "PE-12",
+        "PE-14"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-18",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "MongoDB 文档目标迁移",
+        "en": "MongoDB document destination migration"
+      },
+      "acceptance": {
+        "zh-CN": "MongoDB 文档目标通过独立 Provider 执行预检、BSON 转换和事务写入。复验已限定副本集的原生文档身份、提交回执、结果未知、重试和跨制品恢复。",
+        "en": "Use a standalone provider for MongoDB preflight, BSON conversion and transactional writes. Verify the native document identity, commit receipt, unknown outcome, retries and cross-artifact recovery on a qualified replica set."
+      },
+      "dependsOn": [
+        "PE-12",
+        "PE-17"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-19",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "专用历史起点与故障回执",
+        "en": "Historical starting point and failure receipts"
+      },
+      "acceptance": {
+        "zh-CN": "通过 PostgreSQL 原生档案核对历史槽、事务起点与原日志复用，验证无法证明历史覆盖时拒绝启动。用原生故障位置和目标回执验证故障后的续传或重放。",
+        "en": "Use the native PostgreSQL profile to verify the historical slot, transaction start and original journal reuse. Reject starts whose history cannot be proven. Verify recovery or replay against native fault positions and destination receipts."
+      },
+      "dependsOn": [
+        "PE-13",
+        "PE-16"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-20",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "多节点外部模块滚动装配",
+        "en": "Rolling external provider assembly"
+      },
+      "acceptance": {
+        "zh-CN": "用独立 Controller、Agent 和 Worker 验证外部模块的节点资格、拒绝无模块或不兼容节点的任务进入执行，以及升级后原日志、目标物理身份和回执续传。记录同核心外置模块接入的 runtime 零差异。",
+        "en": "Use independent Controller, Agent and Worker processes to check external module eligibility, reject execution on an agent with a missing or incompatible module, and resume the original journal, physical target and receipts after upgrade. Record the empty runtime diff for the external module."
+      },
+      "dependsOn": [
+        "PE-15",
+        "PE-16"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

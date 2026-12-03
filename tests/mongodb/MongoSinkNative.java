@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Disposable PostgreSQL 17 and authenticated MongoDB 8.0 replica set. */
 public final class MongoSinkNative {
-    private static final String PASSWORD = "rivoSinkFixture";
+    private static final String PASSWORD = System.getenv().getOrDefault("RIVOMESH_MONGO_FIXTURE_PASSWORD", "rivoSinkFixture");
 
     public static void main(String[] args) throws Exception {
         String pg = args[0], mongo = args[1], recovery = args[2], storage = args[3], writer = args[4];
@@ -158,7 +158,7 @@ public final class MongoSinkNative {
                 var interrupted = dispatcher(journal, first, failAfterCommit(sink), table);
                 if (interrupted.drain(1) != 0 || journal.subscriptions().getFirst().acknowledged != 0
                         || sink.checkpoint().sequence != 1)
-                    throw new AssertionError("did not leave a journal-ahead destination receipt");
+                    throw new AssertionError("destination receipt did not advance ahead of the journal");
                 var documents = db.getCollection(table.name, BsonDocument.class);
                 if (documents.countDocuments() != 1
                         || !"retained text".equals(documents.find(Filters.eq("row.id", 10L)).first()

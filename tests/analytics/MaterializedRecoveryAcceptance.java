@@ -40,7 +40,7 @@ public final class MaterializedRecoveryAcceptance {
             var target = config.targets.getFirst();
             var publication = new JdbcPublicationStore(journal, DESTINATION, lease);
             String snapshotReceipt;
-            try (var sink = PipelineSinks.open(config, target, generation, journal, lease)) {
+            try (var sink = PipelineSinks.open(config, target, generation, journal, lease, 0)) {
                 sink.activate(lease.epoch);
                 journal.saveSchema(lease, table);
                 var snapshot = journal.beginSnapshot(lease, "source", table, position(0));
@@ -210,6 +210,7 @@ public final class MaterializedRecoveryAcceptance {
         journal.resumePipeline(pause.errorGeneration);
         journal.resume(target.id,2);
         var lease=journal.claim("fixture-reopen",600_000);
+        long acknowledged=publication.checkpoint().sequence;
         if(interruptedCommit){
             var notice=skipped.receipt.nativeGapNotice;
             var uri=java.net.URI.create(target.url);
@@ -218,7 +219,7 @@ public final class MaterializedRecoveryAcceptance {
                 byte[] original=redis.dump(resource);
                 var confirmedId=new StreamEntryID(notice.transportProgress().split(":")[1]);
                 require(redis.xdel(resource,confirmedId)==1,"Could not remove the exact held skip notice");
-                try(var stillPaused=PipelineSinks.open(config,target,generation,journal,lease)){
+                try(var stillPaused=PipelineSinks.open(config,target,generation,journal,lease,acknowledged)){
                     var checkpoint=stillPaused.activate(lease.epoch);
                     require(checkpoint.sequence==2&&request.equals(checkpoint.skipOperation),"Missing native notice altered the local cut");
                     try{
@@ -230,7 +231,7 @@ public final class MaterializedRecoveryAcceptance {
                     }
                 }
                 require(redis.del(resource)==1,"Could not remove the held skip stream");
-                try(var stillPaused=PipelineSinks.open(config,target,generation,journal,lease)){
+                try(var stillPaused=PipelineSinks.open(config,target,generation,journal,lease,acknowledged)){
                     stillPaused.activate(lease.epoch);
                     try{
                         stillPaused.prepare(lease.epoch,table);
@@ -248,7 +249,7 @@ public final class MaterializedRecoveryAcceptance {
                 System.out.println("PASS REDIS_STREAMS refuses reopen without its exact committed skip notice and preserves both target cuts.");
             }
         }
-        try(var sink=PipelineSinks.open(config,target,generation,journal,lease)){
+        try(var sink=PipelineSinks.open(config,target,generation,journal,lease,acknowledged)){
             var checkpoint=sink.activate(lease.epoch);
             require(checkpoint.sequence==2&&request.equals(checkpoint.skipOperation),"Restart lost the durable gap");
             sink.prepare(lease.epoch,table);
@@ -283,7 +284,7 @@ public final class MaterializedRecoveryAcceptance {
             var lease=journal.claim("analytical-capacity",leaseMillis);
             var heartbeatFailure=new java.util.concurrent.atomic.AtomicReference<Exception>();
             try(var scheduler=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-                var sink=PipelineSinks.open(config,target,generation,journal,lease)){
+                var sink=PipelineSinks.open(config,target,generation,journal,lease,0)){
                 scheduler.scheduleAtFixedRate(()->{
                     try{journal.heartbeat(lease,leaseMillis);}
                     catch(Exception failure){heartbeatFailure.compareAndSet(null,failure);}

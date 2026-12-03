@@ -18,3 +18,7 @@
 - [x] T-PE-14 · 分析目标与 Doris 存量兼容 · P0 · DONE · PE-12
 - [x] T-PE-15 · 独立 ClickHouse 分析档案 · P0 · DONE · PE-14
 - [x] T-PE-16 · 外部 PostgreSQL 日志存储 · P0 · DONE · PE-12, PE-13
+- [x] T-PE-17 · Redis 键值目标迁移 · P0 · DONE · PE-12, PE-14
+- [x] T-PE-18 · MongoDB 文档目标迁移 · P0 · DONE · PE-12, PE-17
+- [x] T-PE-19 · 专用历史起点与故障回执 · P0 · DONE · PE-13, PE-16
+- [x] T-PE-20 · 多节点外部模块滚动装配 · P0 · DONE · PE-15, PE-16

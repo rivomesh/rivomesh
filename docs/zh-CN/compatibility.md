@@ -21,7 +21,7 @@
 | `AVAILABLE` | 已开放使用，列出的实库档案有证据。MySQL 源及 MySQL、PostgreSQL 目标使用该标记。 |
 | `PARTIALLY_VERIFIED` | 已验收指定版本和场景，仍有其他兼容模式或生产部署组合待验收。 |
 | `EXPERIMENTAL` | 已实现，已有表中限定实库档案，现场使用须核对模式、数据类型和恢复边界。 |
-| `PLANNED` | 写入适配尚未开放。 |
+| `PLANNED` | 对应角色的同步能力尚未开放。连接和 SQL 工作区可有各自的状态。 |
 
 ## 生产使用范围
 
@@ -60,6 +60,9 @@ Rivomesh 处于首版开发阶段。实库验收记录的是具体候选包、�
 | `NATS_JETSTREAM` 2.11.8 | `VERIFIED` | 文件持久化 Limits Stream 使用专用持久 Pull 消费者，实测同时落库 PostgreSQL 17.12 和转发 Kafka 3.9.2。Kafka 独立增量订阅发送 RivoMesh V1 事件信封，补投可用稳定事件 ID 去重。已验证先落日志再确认、重投、保留期拒绝、两端原数据卷重启和新 Worker 续传。 | [NATS 源指南](nats-jetstream-source.md)、[原生转发验收](../../tests/nats-ingress-run.py) |
 | `OPENGAUSS` 7.0.0-RC3 | `AVAILABLE` | PG/UTF8 单主，导出快照与 pgoutput，原逻辑槽续传。 | [配置](pipeline.md#opengauss-源与恢复) |
 | `GAUSSDB` 507.0.T1 | `AVAILABLE` | 构建 abb74b87，B 兼容单机，仅全量源端。开发版内核禁用 WAL 采集。 | [V1 样例](../../config/gaussdb-source-v1.yml) |
+| `DM` 8.1.4.80 | `AVAILABLE` | 原生 UTF-8，已验证 JDBC 按表全量和重启恢复。所有目标须设为「仅全量」。 | [达梦源端配置](dm.md) |
+| `KINGBASE` V009R001C001B0025 | `AVAILABLE` | 金仓 PG/UTF-8，已验证 JDBC 按表全量和重启恢复。所有目标须设为「仅全量」。 | [金仓源端配置](kingbase.md) |
+| `OSCAR` | `PLANNED` | 通过厂商驱动提供原生 JDBC 连接、目录查询及 SQL 工作区。全量、增量采集、目标投递和外部日志库档案待实库验收。 | [连接范围](connector-roadmap.md#连接参数与恢复验收) |
 | `IBM_DB2` LUW 11.5 | `PARTIALLY_VERIFIED` | 可重复读全量快照到独立 Db2 库，已用外部 Db2 日志验证重启。原生增量采集待适配。 | [连接范围](connector-roadmap.md#连接参数与恢复验收) |
 | `ORACLE` 19c 19.3.0.0.0 | `AVAILABLE` | 已实测单 PDB Flashback、归档 LogMiner、进程强制终止后沿原 SCN 重放。 | [单 PDB 验收记录](../verification/first-release-connectors.json) |
 | `ORACLE` 21c XE 21.3.0.0.0 | `AVAILABLE` | 已实测单 PDB Flashback、归档 LogMiner、进程强制终止后沿原 SCN 重放。 | [单 PDB 验收记录](../verification/first-release-connectors.json) |

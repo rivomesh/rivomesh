@@ -31,3 +31,11 @@ Verify the operator path from saved connections through task creation, preview, 
 1. Use commit `715e110` and the stage 2 artifact as the baseline for the local Doris journal and Stream Load receipts. Extract the analytical destination SPI and retain the receipt and recovery protocol of the existing qualified profile.
 2. After freezing the analytical extension points, deploy a ClickHouse Atomic profile from an independent module. Check custom fields, browser binding, core artifact identity, native receipts and the empty `runtime/` diff.
 3. Use a dedicated store role for external PostgreSQL journals. Preserve the original format for existing tasks and verify transaction boundaries, subscriber cursors, stale leases and retention. Track document and key-value destinations, historical recovery profiles and production rolling upgrades in later batches.
+
+## Stage 3 completion batch
+
+1. Use the frozen core and previously accepted local artifact from `ca4939e` as the existing-task baseline. Keep the V1 Redis key-value and MongoDB document configurations and durable protocols.
+2. Move Redis key-value and MongoDB document destinations into separate modules. Share discovery, preflight and host fencing while preserving each native acknowledgment. Verify snapshot, CDC, replay and recovery in isolated databases.
+3. Use the prepared PostgreSQL logical slot as the representative historical starting point. Verify journal reuse, refusal at the proven retention boundary, and recovery or replay against native fault positions and receipts.
+4. Exercise capability mismatch, Worker fencing and rolling upgrades with the existing external ClickHouse profile in an isolated multi-node deployment. Retain artifact hashes and evidence that external module assembly leaves the runtime tree unchanged.
+5. Record the tested versions, topologies, settings and recovery boundaries. Files, API and SaaS, graphs and vectors, time series, industrial and observability semantics advance through independent capability slices.
