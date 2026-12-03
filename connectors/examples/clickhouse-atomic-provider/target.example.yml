@@ -1,0 +1,10 @@
+id: target-1
+product: RIVOMESH_CH_ATOMIC
+connectorKind: ANALYTICAL
+url: http://clickhouse.example:8123
+username: rivomesh
+metadataSchema: sync_meta
+mappings:
+  source_database: destination_database
+connectorOptions:
+  indexPolicy: DATA_SKIPPING
