@@ -3,6 +3,8 @@ package io.github.rivomesh.platform;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.rivomesh.Config;
+import io.github.rivomesh.api.SnapshotFileProvider;
+import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -191,7 +193,8 @@ final class ConnectionTaskBindings {
             same(savedSource.path("classic"), resolvedSource.path("classic"), CLASSIC_CONNECTION_FIELDS.toArray(String[]::new));
         } else if ("IBM_DB2".equals(product)) {
             same(savedSource.path("db2"), resolvedSource.path("db2"), "url");
-        } else if (Set.of("KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
+        } else if (SnapshotFileProvider.KIND.equals(savedSource.path("connectorKind").asText())
+                || Set.of("KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
                         "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "OPENSEARCH", "QDRANT", "APACHE_AGE", "PARQUET").contains(product)) {
             same(savedSource.path("jdbc"), resolvedSource.path("jdbc"), "url");
         } else {
@@ -273,7 +276,11 @@ final class ConnectionTaskBindings {
         if (definition != null && !sourceType.equals(definition.product())
                 && !("RABBITMQ_QUEUE".equals(sourceType) && ConnectionRegistry.rabbitAmqp(definition.product())))
             throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
-        if ("ORACLE".equals(sourceType)) {
+        if (SnapshotFileProvider.KIND.equals(source.path("connectorKind").asText()) || SnapshotFiles.find(sourceType) != null) {
+            SnapshotFiles.require(sourceType);
+            source.put("connectorKind", SnapshotFileProvider.KIND);
+            urlSource(source, "jdbc", definition);
+        } else if ("ORACLE".equals(sourceType)) {
             bindOracle(source, definition, bindings.get("oracleRoot"), registry, provenance, existing, allowArchived);
         } else {
             switch (sourceType) {
@@ -344,6 +351,10 @@ final class ConnectionTaskBindings {
                 throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
             }
             if (!existing || explicitOpenGauss) target.put("product", product);
+            if (SnapshotFileProvider.KIND.equals(target.path("connectorKind").asText()) || SnapshotFiles.find(product) != null) {
+                SnapshotFiles.require(product);
+                target.put("connectorKind", SnapshotFileProvider.KIND);
+            }
             target.put("url", definition.endpoint());
             var settings = definition.roleSettings(SINK);
             if (!existing) targetDefaults(task, target, settings);

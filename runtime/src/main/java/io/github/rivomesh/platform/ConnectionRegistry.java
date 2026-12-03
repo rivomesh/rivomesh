@@ -19,6 +19,8 @@ import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.JdbcTargets;
 import io.github.rivomesh.cdc.AnalyticalTargets;
+import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.api.AnalyticalTargetProvider;
 
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
@@ -125,6 +127,13 @@ final class ConnectionRegistry implements AutoCloseable {
         for (var connector : AnalyticalTargets.entries()) {
             if (connector.external()) PRODUCT_ROLES.put(connector.profile().product(), List.of(Map.of("role","SINK",
                     "status",connector.problem() == null ? "AVAILABLE" : "PLANNED")));
+        }
+        for (var connector : SnapshotFiles.entries()) {
+            String source = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SOURCE);
+            String sink = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SINK);
+            PRODUCT_ROLES.put(connector.profile().product(),
+                    List.of(Map.of("role", "SOURCE", "status", source), Map.of("role", "SINK", "status", sink),
+                            Map.of("role", "SQL", "status", source)));
         }
     }
 
@@ -513,6 +522,8 @@ final class ConnectionRegistry implements AutoCloseable {
                 && (!endpoint.equals(prior.endpoint) || !username.equals(prior.username)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         Map<Role, RoleSettings> roles = readRoles(product, request.get("roles"), prior);
+        if (SnapshotFiles.find(product) != null && (!username.isEmpty() || credential != null))
+            throw new IllegalArgumentException("SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED");
         if (prior != null) protectRoleCredentials(prior, endpoint, username, credential, roles, request);
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
@@ -626,6 +637,13 @@ final class ConnectionRegistry implements AutoCloseable {
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
+            if (MountedFileWorkspace.supports(login.product)) {
+                try {
+                    return new ProbeResult("CONNECTION_REACHABLE", MountedFileWorkspace.probe(login, role));
+                } catch (Exception failure) {
+                    return new ProbeResult(MountedFileWorkspace.code(failure, login.product, "CONNECTION_PROBE_FAILED"));
+                }
+            }
             if (NativeDataWorkspace.supports(login.product)) return new ProbeResult(NativeDataWorkspace.probe(login));
             if ("CLICKHOUSE".equals(login.product)) return clickHouseObservation(login);
             if (jdbcDestination) return jdbcTargetObservation(login);
@@ -1558,6 +1576,8 @@ final class ConnectionRegistry implements AutoCloseable {
             if (jdbc != null && JdbcTargets.external(id)) view.put("jdbcConnector", JdbcTargets.describe(jdbc));
             var analytical = AnalyticalTargets.find(id);
             if (analytical != null && analytical.external()) view.put("analyticalConnector", AnalyticalTargets.describe(analytical));
+            var file = SnapshotFiles.find(id);
+            if (file != null) view.put("fileConnector", SnapshotFiles.describe(file));
             return view;
         }).toList();
     }
@@ -1577,6 +1597,8 @@ final class ConnectionRegistry implements AutoCloseable {
             return JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
         if (MessageConnectors.externalProduct(product))
             return MessageDestinationConnection.supports(product) ? "LOCAL_MESSAGE_PROVIDER" : "UNAVAILABLE";
+        if (SnapshotFiles.find(product) != null)
+            return MountedFileWorkspace.supports(product) ? "LOCAL_DATA" : "UNAVAILABLE";
         if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
         if (rabbitAmqp(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";
         if ("KAFKA".equals(product)) return "LOCAL_KAFKA_SOURCE";
@@ -1660,6 +1682,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static Set<String> allowedRoleFields(String product, Role role) {
+        if (SnapshotFiles.find(product) != null) return Set.of();
         if (role == Role.SQL) return Set.of("username", "credential");
         if (role == Role.SOURCE) return switch (product) {
             case "KAFKA" -> Set.of("username", "credential", "kafka");
@@ -1886,6 +1909,12 @@ final class ConnectionRegistry implements AutoCloseable {
     @Override public void close() { probes.shutdownNow(); }
 
     private static void validateEndpoint(String product, String endpoint) {
+        if (SnapshotFiles.find(product) != null) {
+            if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            SnapshotFiles.require(product).provider().validateConnection(endpoint);
+            return;
+        }
         if (AnalyticalTargets.external(product)) {
             if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");

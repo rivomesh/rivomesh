@@ -89,6 +89,16 @@ public final class ProjectionPreview {
             });
             try { provider.validateTable(target.statefulSettings(null, null), source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
+        } else if (target.providedFile()) {
+            row.put("kind", "RELATIONAL_COLUMNS");
+            var provider = SnapshotFiles.require(target.productId()).provider();
+            var settings = target.fileSettings(null);
+            try {
+                provider.validateTable(settings, source);
+                row.put("targetTable", provider.outputName(settings, source));
+            } catch (IllegalArgumentException blocked) {
+                row.put("reason", TargetConversion.reason(blocked));
+            }
         } else if (product == TargetProduct.PARQUET) {
             row.put("kind", ParquetSnapshotSink.documentTable(source) ? "DOCUMENT_COLUMNS" : "RELATIONAL_COLUMNS");
             row.put("targetTable", destination.namespace() + "__" + destination.table() + ".parquet");

@@ -64,6 +64,7 @@ final class TargetConversion {
             case STARROCKS -> StarRocksSnapshotSink.type(column);
             case OPENSEARCH -> column.name.equals("doc_id") ? "OpenSearch _id" : "JSON _source";
             case PARQUET -> "Parquet UTF8";
+            case PROVIDED_FILE -> "FILE_VALUE";
             case APACHE_AGE -> column.name.equals("properties") ? "agtype properties" : "AGE graph entity";
             case QDRANT -> column.name.equals("vector") ? "Float32[]" : column.name.equals("point_id") ? "Qdrant Point ID" : "JSON payload";
             case HIVE -> HiveRows.type(column);

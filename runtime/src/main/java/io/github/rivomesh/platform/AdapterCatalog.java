@@ -310,6 +310,27 @@ public final class AdapterCatalog {
             row.put("category","ANALYTICAL");
             if (connector.logoUrl()!=null) row.put("logo",connector.logoUrl());
         }
+        for (var connector : io.github.rivomesh.cdc.SnapshotFiles.entries()) {
+            String product = connector.profile().product();
+            if (rows.stream().anyMatch(row -> product.equals(row.get("id"))))
+                throw new IllegalStateException("SNAPSHOT_FILE_PRODUCT_RESERVED " + product);
+            for (var role : List.of(Role.SOURCE, Role.SINK)) {
+                var providerRole = io.github.rivomesh.api.SnapshotFileProvider.Role.valueOf(role.name());
+                var status = Status.valueOf(MountedFileWorkspace.status(connector, providerRole));
+                var row = add(rows, product, role, status,
+                        "Mounted file full snapshots using " + connector.profile().id() + ".",
+                        "通过 " + connector.profile().id() + " 同步挂载目录中的文件，仅全量。");
+                row.put("name", connector.profile().name());
+                row.put("category", "LAKEHOUSE");
+                if (connector.logoUrl() != null) row.put("logo", connector.logoUrl());
+                if (status != Status.PLANNED) {
+                    row.put("connectionSetup", status.name());
+                    row.put("sqlWorkspace", status.name());
+                    row.put("taskJournal", status.name());
+                    row.put("journalConnection", status.name());
+                }
+            }
+        }
         return rows;
     }
 

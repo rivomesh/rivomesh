@@ -211,6 +211,7 @@
     dataWorkspaceButton:'数据查询', dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
     dataWorkspace_REDIS:'只读 Redis 命令。使用 JSON 提交 scan、get、type、ttl、exists 或长度查询。扫描下一页时使用返回的 cursor。',
     dataWorkspace_MONGODB:'只读 MongoDB 查询。使用 collections 列出集合，或提交 {"operation":"find","collection":"名称","equals":{}} 查询文档。',
+    dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
     dataWorkspace_PARQUET:'使用 files 列出挂载文件，或执行 SELECT record_id, "document" FROM 文件名。FROM 中省略 .parquet 扩展名。',
     dataWorkspace_QDRANT:'使用 collections 列出向量集合或别名，使用 {"operation":"scroll","collection":"名称"} 预览向量和载荷，下一页可带上 next_offset。',
     dataWorkspace_OPENSEARCH:'OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {"operation":"search","index":"索引名"} 预览文档。',
@@ -250,6 +251,7 @@
     dataWorkspaceButton:'Data query', dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
     dataWorkspace_REDIS:'Read-only Redis commands. Submit scan, get, type, ttl, exists or a length command in JSON. Use the returned cursor to continue scanning.',
     dataWorkspace_MONGODB:'Read-only MongoDB queries. Use collections to list collections or submit {"operation":"find","collection":"name","equals":{}} to query documents.',
+    dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',
     dataWorkspace_PARQUET:'Use files to list mounted files, or SELECT record_id, "document" FROM filename without the .parquet extension.',
     dataWorkspace_QDRANT:'Use collections to list collections and aliases. Preview vectors and payloads with {"operation":"scroll","collection":"name"}, and use next_offset for the next page.',
     dataWorkspace_OPENSEARCH:'OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {"operation":"search","index":"name"} to preview documents.',
@@ -269,7 +271,7 @@
     }
     controls.execute.dataset.sqlI18n = nativeData ? 'dataWorkspaceRun' : 'sqlRun';
     controls.execute.textContent = t(controls.execute.dataset.sqlI18n);
-    controls.input.placeholder = nativeData ? dataOperations[selected.product] : '';
+    controls.input.placeholder = !nativeData ? '' : product.fileConnector ? dataOperations.PARQUET : dataOperations[selected.product];
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
     controls.execute.disabled = waitingForDatabase || !product?.nativeSql;
@@ -282,7 +284,7 @@
       compact: true, omitEmpty: true, searchLabel: 'sqlSearchConnections', emptyLabel: 'sqlNoMatchingConnections'
     });
     const mode = $('sql-execution-mode');
-    mode.textContent = product ? t(nativeData ? 'dataWorkspace_'+selected.product : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
+    mode.textContent = product ? t(nativeData ? product.fileConnector ? 'dataWorkspaceMountedFiles' : 'dataWorkspace_'+selected.product : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
   }
 
   function clearResult() {

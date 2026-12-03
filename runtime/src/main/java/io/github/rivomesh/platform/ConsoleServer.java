@@ -149,9 +149,11 @@ public final class ConsoleServer implements AutoCloseable {
                     var message = parts.length == 4 ? io.github.rivomesh.cdc.MessageConnectors.find(parts[2]) : null;
                     var jdbc = parts.length == 4 ? io.github.rivomesh.cdc.JdbcTargets.find(parts[2]) : null;
                     var analytical = parts.length == 4 ? io.github.rivomesh.cdc.AnalyticalTargets.find(parts[2]) : null;
+                    var file = parts.length == 4 ? io.github.rivomesh.cdc.SnapshotFiles.find(parts[2]) : null;
                     var logo = message != null && path.equals(message.logoUrl()) ? message.logo()
                             : jdbc != null && path.equals(jdbc.logoUrl()) ? jdbc.logo()
-                            : analytical != null && path.equals(analytical.logoUrl()) ? analytical.logo() : null;
+                            : analytical != null && path.equals(analytical.logoUrl()) ? analytical.logo()
+                            : file != null && path.equals(file.logoUrl()) ? file.logo() : null;
                     if (logo == null) { error(exchange,404,"ASSET_NOT_FOUND");return; }
                     var body = logo.bytes();
                     headers.set("Content-Type","image/png");
@@ -1302,7 +1304,8 @@ public final class ConsoleServer implements AutoCloseable {
             boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||"PULSAR_LISTENER_NAME_INVALID".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|GAUSSDB_CDC|HANDOFF|KAFKA_RECOVERY|KAFKA_NOTICE|KAFKA_PHYSICAL_RECEIPT|MATERIALIZED_RECOVERY|MYSQL_DDL|ORACLE_DDL|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_ADVICE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
                     ||(exchange.getRequestURI().getPath().startsWith("/api/accounts")
                     || exchange.getRequestURI().getPath().equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP)_[A-Z_]+"));
-            error(exchange,400,known||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)?message:"REQUEST_INVALID");
+            error(exchange,400,known||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
+                    || MountedFileWorkspace.errorCode(message) ? message : "REQUEST_INVALID");
         }
         catch(com.fasterxml.jackson.core.JsonProcessingException e){error(exchange,400,"CONFIG_INVALID");}
         catch(Exception e){error(exchange,500,TaskService.safeCode(e));}

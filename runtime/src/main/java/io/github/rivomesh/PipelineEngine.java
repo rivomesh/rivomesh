@@ -598,6 +598,7 @@ public final class PipelineEngine implements AutoCloseable {
             if (source instanceof QdrantSnapshotSource vector) vector.checkRead();
             if (source instanceof ApacheAgeSnapshotSource graph) graph.checkRead();
             if (source instanceof ParquetSnapshotSource files) files.checkRead();
+            if (PipelineFileSnapshots.selected(config)) PipelineFileSnapshots.checkSource(source, tables);
             if (source instanceof GaussDbCdcSource gauss) {
                 if (config.gaussDbPostgresHistoricalStart()) gauss.position();
                 else gauss.validateFailover(null,List.of());
@@ -691,6 +692,7 @@ public final class PipelineEngine implements AutoCloseable {
                 case QDRANT -> QdrantSnapshotSink.check(target, tables);
                 case APACHE_AGE -> ApacheAgeSnapshotSink.check(target, tables);
                 case PARQUET -> ParquetSnapshotSink.check(target, tables);
+                case PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
                 case MONGODB, REDIS -> checkStatefulTarget(config, target, tables);
                 case DORIS -> "Doris "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
                 case CLICKHOUSE -> target.productId()+" "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
@@ -780,9 +782,10 @@ public final class PipelineEngine implements AutoCloseable {
             } catch (SyncFailure failure) {
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",failure.code,null,null));
             }
-        }else if (source instanceof ParquetSnapshotSource files) {
+        }else if (source instanceof ParquetSnapshotSource || PipelineFileSnapshots.selected(config)) {
             try {
-                files.checkRead();
+                if (source instanceof ParquetSnapshotSource files) files.checkRead();
+                else PipelineFileSnapshots.checkSource(source, tables);
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
             } catch (InterruptedException interrupted) {
                 throw interrupted;
@@ -841,13 +844,14 @@ public final class PipelineEngine implements AutoCloseable {
                 }
                 continue;
             }
-            if (target.product == TargetProduct.STARROCKS || StatefulTargets.supports(target.productId()) || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET) {
+            if (target.product == TargetProduct.STARROCKS || StatefulTargets.supports(target.productId()) || target.product == TargetProduct.OPENSEARCH || target.product == TargetProduct.QDRANT || target.product == TargetProduct.APACHE_AGE || target.product == TargetProduct.PARQUET || target.providedFile()) {
                 try {
                     if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.product == TargetProduct.OPENSEARCH) OpenSearchSnapshotSink.check(target, tables);
                     else if (target.product == TargetProduct.QDRANT) QdrantSnapshotSink.check(target, tables);
                     else if (target.product == TargetProduct.APACHE_AGE) ApacheAgeSnapshotSink.check(target, tables);
                     else if (target.product == TargetProduct.PARQUET) ParquetSnapshotSink.check(target, tables);
+                    else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
                     else StarRocksSnapshotSink.check(target);
                     checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
                 } catch (InterruptedException interrupted) {

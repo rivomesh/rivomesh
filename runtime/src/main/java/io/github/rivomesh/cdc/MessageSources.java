@@ -15,6 +15,8 @@ public final class MessageSources {
 
     public static void initialize() {}
 
+    static boolean contains(String product) { return PROVIDERS.containsKey(product); }
+
     public static MessageSourceProvider require(String product) {
         var provider = PROVIDERS.get(product);
         if (provider == null) throw new IllegalArgumentException("MESSAGE_SOURCE_PROVIDER_NOT_INSTALLED");

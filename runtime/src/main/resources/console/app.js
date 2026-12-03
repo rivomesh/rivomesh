@@ -2795,7 +2795,8 @@ function renderTaskFlow(body,task){
    else if(status.phase==='STREAMING'&&acknowledged!=null&&capture[0]!=null&&acknowledged>=capture[0])state='flowCaughtUp';
   }
   const receipt=target.consistency==='AT_LEAST_ONCE_EVENTS'?'flowBrokerReceipt'
-   :target.consistency==='VERSIONED_MATERIALIZATION'?'flowMaterializedReceipt':'flowSqlReceipt';
+   :target.consistency==='VERSIONED_MATERIALIZATION'?'flowMaterializedReceipt'
+   :target.consistency==='ATOMIC_FILE_PUBLICATION'?'flowFileReceipt':'flowSqlReceipt';
   const stage=flowStage(target.id,state,receipt,counters,snapshotActive&&expectedSnapshots!=null
    &&snapshots!=null?snapshots+' / '+expectedSnapshots:null);
   stage.classList.add('flow-edge');stage.dataset.flowTarget=target.id;targets.append(stage);
@@ -3909,7 +3910,44 @@ Object.assign(messages.en,{
 });
 const mysqlVariantProducts=new Set(['POLARDB','MARIADB','PERCONA_SERVER','TIDB']);
 const catalogSnapshotProducts=new Set([...mysqlVariantProducts,'OCEANBASE','DORIS','CLICKHOUSE','GBASE_8A','HIVE','STARROCKS','MONGODB','HBASE','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET']);
+const catalogSnapshotProduct=product=>catalogSnapshotProducts.has(product)||Boolean(providedFile(product));
 const mppTargets=new Set(['GREENPLUM','CLOUDBERRY']);
+Object.assign(messages.zh,{
+ mountedFileReachable:'数据集可访问',mountedFileEndpoint:'挂载数据集地址',mountedFileEndpointHelp:'使用示例地址格式，并核对数据集目录已挂载到执行节点。无需账号或凭据。',
+ mountedFileSelected:'源文件范围',mountedFileSourceHelp:'在挂载目录中勾选要同步的文件。同步模式为仅全量，源文件在任务期间须保持原样。',
+ mountedFileTargetPrefix:'文件名前缀',mountedFileTargetHelp:'选择带主键的 PostgreSQL 表。每张表的全量文件完成后发布。',
+ SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED:'请在控制器和执行节点安装此文件连接器并重启。',
+ SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'挂载文件连接无需填写账号或凭据。',
+ SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'请选择一个源 Schema，并输入以小写字母开头的文件名前缀。',
+ SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED:'请输入对单个文件的 SELECT * FROM 文件名，或用 files 操作列出文件。',
+ flowFileReceipt:'文件发布回执',ATOMIC_FILE_PUBLICATION:'全量文件原子发布',
+ SNAPSHOT_FILE_ENDPOINT_INVALID:'请按示例填写执行节点挂载的数据集地址。',
+ SNAPSHOT_FILE_DATASET_NOT_ACCESSIBLE:'无法访问数据集目录。请检查执行节点的挂载路径和目录读写权限。',
+ SNAPSHOT_FILE_FILE_NOT_VISIBLE:'当前数据集目录中找不到该文件。请核对原文件和挂载路径。',
+ SNAPSHOT_FILE_SOURCE_FILE_CHANGED:'源文件内容已变化。请恢复任务读取的原文件后重试。',
+ SNAPSHOT_FILE_TARGET_FILE_EXISTS:'目标文件已存在。新任务请选用不同的文件名前缀。',
+ SNAPSHOT_FILE_TARGET_FILE_CHANGED:'目标文件内容与回执不一致。请检查挂载目录并恢复原文件。',
+ SNAPSHOT_FILE_TARGET_PRIMARY_KEY_REQUIRED:'请选择带主键的源表再导出。',
+ progress_FILE_PUBLISHED:'目标文件已发布并记录回执。'
+});
+Object.assign(messages.en,{
+ mountedFileReachable:'Dataset accessible',mountedFileEndpoint:'Mounted dataset address',mountedFileEndpointHelp:'Follow the example address and verify that the dataset directory is mounted on the executor. Leave credentials blank.',
+ mountedFileSelected:'Source files',mountedFileSourceHelp:'Select files in the mounted dataset. This is a full snapshot, so keep the original files unchanged during the task.',
+ mountedFileTargetPrefix:'Filename prefix',mountedFileTargetHelp:'Select PostgreSQL tables with primary keys. Each file is published after its full snapshot completes.',
+ SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED:'Install this file connector on the controller and execution node, then restart.',
+ SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'Mounted file connections use no credentials.',
+ SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'Choose one source schema and enter a filename prefix beginning with a lowercase letter.',
+ SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED:'Enter SELECT * FROM filename against a single file or use the files operation.',
+ flowFileReceipt:'File publication receipt',ATOMIC_FILE_PUBLICATION:'Atomic file publication',
+ SNAPSHOT_FILE_ENDPOINT_INVALID:'Use the example address format for a dataset mounted on the executor.',
+ SNAPSHOT_FILE_DATASET_NOT_ACCESSIBLE:'The dataset directory is inaccessible. Check the mount and directory permissions on the executor.',
+ SNAPSHOT_FILE_FILE_NOT_VISIBLE:'The dataset does not contain this file. Check the original file and mount.',
+ SNAPSHOT_FILE_SOURCE_FILE_CHANGED:'The source file changed. Restore the original file and retry.',
+ SNAPSHOT_FILE_TARGET_FILE_EXISTS:'The destination file already exists. Use a distinct filename prefix for a new task.',
+ SNAPSHOT_FILE_TARGET_FILE_CHANGED:'The destination file differs from its receipt. Check the mount and restore the original file.',
+ SNAPSHOT_FILE_TARGET_PRIMARY_KEY_REQUIRED:'Select source tables with primary keys for export.',
+ progress_FILE_PUBLISHED:'The destination file was published and acknowledged.'
+});
 Object.assign(messages.zh,{
  MPP_WRITABLE_UTF8_COORDINATOR_REQUIRED:'请选择支持写入的 UTF-8 协调节点连接。',
  MPP_WRITER_VERSION_UNSUPPORTED:'目标端和日志库目前已验收 Greenplum 6.25.3 与 Cloudberry 2.2.0。',
@@ -4215,7 +4253,8 @@ function renderAdapters(){
   const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
   box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
   if(plans.has(id))box.dataset.adapterRoadmap='';
-  const mark=candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id,roles.find(role=>role.logo)?.logo);
+  const logo=roles.find(role=>role.logo)?.logo;
+  const mark=logo?window.RivomeshConnections?.brandMark(id,logo):candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id);
   const heading=text('div','','adapter-card-heading'),identity=text('div','');
   identity.append(text('strong',name),text('span',t('adapterCategory_'+category),'adapter-category-label'));
   if(mark)heading.append(mark);
@@ -4346,11 +4385,13 @@ function kafkaSourceCredentials(f){
 function sourceConfiguration(f){
  const type=wizardSource(),source={clusterId:f.clusterId.value.trim()};
  const version=window.RivomeshConnections?.wizardSourceVersion().expected;
- if(type==='IBM_DB2'){
+ if(providedFile(type)){
+  Object.assign(source,{type,topology:'SINGLE',jdbc:{},connectorKind:'FILE_SNAPSHOT'});
+ }else if(type==='IBM_DB2'){
   Object.assign(source,{type,database:f.pgDatabase.value.trim(),topology:'SINGLE',db2:{}});
  }else if(['KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)){
   Object.assign(source,{type,database:f.pgDatabase.value.trim(),topology:'SINGLE',jdbc:{}});
- }else if(type==='REDIS'||catalogSnapshotProducts.has(type)){
+ }else if(type==='REDIS'||catalogSnapshotProduct(type)){
   Object.assign(source,{type,topology:'SINGLE',jdbc:{}});
   if(type==='PERCONA_SERVER')source.serverId=Number(f.serverId.value);
  }else if(type==='GAUSSDB'){
@@ -4531,6 +4572,7 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
    [...root.querySelectorAll('[data-connector-option]')].filter(field=>field.value.trim())
     .map(field=>[field.dataset.connectorOption,field.value.trim()]));
  }});
+ for(const target of targets)if(providedFile(target.product))target.connectorKind='FILE_SNAPSHOT';
  const journal={mode:f.journalMode.value,maxBytes:Number(f.journalMaxMiB.value)*1024*1024,namespace:'sync_log'};if(journal.mode==='EXTERNAL')Object.assign(journal,{product:f.journalProduct.value,namespace:f.journalNamespace.value.trim()});
  if(f.automaticFailover.checked&&automaticFailoverAvailable())
   Object.assign(journal,{replicateLocalJournal:true,automaticFailover:true});
@@ -5092,12 +5134,20 @@ function sourceDatabases(){
  if(messageSource(type))return [messageSourceCatalog[type][0]];
  if(type==='REDIS')return ['redis'];
  if(type==='ORACLE'||type==='SQLSERVER')return [...new Set((type==='ORACLE'?oracleTables():sqlServerTables()).map(table=>table.split('.')[0]))];
- return (catalogSnapshotProducts.has(type)?f.catalogSourceDatabases:['POSTGRESQL','OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)?f.pgSchemas:f.sourceDatabase).value.split(',').map(name=>name.trim()).filter(Boolean);
+ return (catalogSnapshotProduct(type)?f.catalogSourceDatabases:['POSTGRESQL','OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)?f.pgSchemas:f.sourceDatabase).value.split(',').map(name=>name.trim()).filter(Boolean);
 }
 function clearDraft(){window.RivomeshConnections?.endWizard();renderGaussFieldHelp(null);$('create-form').reset();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();$('primary-table-routes').replaceChildren();$('primary-table-routes').open=false;}
 function sourceMode(){
  const f=$('create-form').elements;
- for(const option of f.sourceType.options){
+ const select=f.sourceType;
+ const providers=window.RivomeshConnections?.providedFileProducts()||[];
+ for(const option of [...select.options])if(option.dataset.fileProvider&&!providers.some(row=>row.id===option.value))option.remove();
+ for(const row of providers){
+  if([...select.options].some(option=>option.value===row.id))continue;
+  const option=text('option',row.fileConnector.name);
+  option.value=row.id;option.dataset.fileProvider='true';select.append(option);
+ }
+ for(const option of select.options){
   option.disabled=option.value!=='MYSQL'&&!capabilities.some(entry=>entry.role==='SOURCE'&&entry.id===option.value&&['AVAILABLE','VERIFIED','EXPERIMENTAL','PARTIALLY_VERIFIED'].includes(entry.status));
  }
  if(!f.sourceType.value||f.sourceType.selectedOptions[0]?.disabled)f.sourceType.value='MYSQL';
@@ -5106,7 +5156,7 @@ function sourceMode(){
  if(type==='MYSQL')f.clusterId.removeAttribute('pattern');
  else f.clusterId.pattern='[A-Za-z0-9][A-Za-z0-9._-]{0,127}';
  document.querySelectorAll('[data-wizard-source]').forEach(section=>{
-  const active=section.dataset.wizardSource===type||section.dataset.wizardSource==='CATALOG_SNAPSHOT'&&catalogSnapshotProducts.has(type)||['OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)&&section.dataset.wizardSource==='POSTGRESQL';
+  const active=section.dataset.wizardSource===type||section.dataset.wizardSource==='CATALOG_SNAPSHOT'&&catalogSnapshotProduct(type)||['OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)&&section.dataset.wizardSource==='POSTGRESQL';
   section.classList.toggle('hidden',!active);
   section.querySelectorAll('input,textarea,select').forEach(input=>input.disabled=!active);
  });
@@ -5116,7 +5166,7 @@ function sourceMode(){
  }
  f.catalogSourceUrl.placeholder=defaultUrl(type);
  const addressCaption=f.catalogSourceUrl.closest('label').querySelector('span');
- addressCaption.dataset.i18n=type==='HBASE'?'hbaseRestEndpoint':type==='OPENSEARCH'?'openSearchEndpoint':type==='QDRANT'?'qdrantEndpoint':type==='PARQUET'?'parquetEndpoint':'sourceJdbc';
+ addressCaption.dataset.i18n=providedFile(type)?'mountedFileEndpoint':type==='HBASE'?'hbaseRestEndpoint':type==='OPENSEARCH'?'openSearchEndpoint':type==='QDRANT'?'qdrantEndpoint':type==='PARQUET'?'parquetEndpoint':'sourceJdbc';
  addressCaption.textContent=t(addressCaption.dataset.i18n);
  gaussSourceFields();
  const gaussMode=wizardGaussMode();
@@ -5138,7 +5188,7 @@ function sourceMode(){
  kafkaSourceCredentials(f);
  const requirements=$('source-requirements');
  $('wizard-message-review').hidden=!messageSource(type);
- requirements.dataset.i18n=(catalogSnapshotProducts.has(type)?type==='PERCONA_SERVER'?'perconaSourceRequirements':type==='MONGODB'?'mongoSourceRequirements':type==='HBASE'?'hbaseSourceRequirements':type==='OPENSEARCH'?'openSearchSourceRequirements':type==='QDRANT'?'qdrantSourceRequirements':type==='APACHE_AGE'?'ageSourceRequirements':type==='PARQUET'?'parquetSourceRequirements':'catalogSnapshotRequirements':messageSourceCatalog[type]?.[1])||({POSTGRESQL:'pgSourceRequirements',OPENGAUSS:'openGaussSourceRequirements',GAUSSDB:({CENTRALIZED_B:'gaussCentralizedIncrementalHelp',CENTRALIZED_B_FULL:'gaussCentralizedFullHelp',CN_FULL:'gaussCnFullHelp',CN_INCREMENTAL:'gaussCnIncrementalHelp',DISTRIBUTED:'gaussDistributedIncrementalHelp'})[gaussMode]||'gaussDbSourceRequirements',IBM_DB2:'db2SourceRequirements',REDIS:'redisKeySourceRequirements',KINGBASE:'kingbaseSnapshotRequirements',DM:'dmSnapshotRequirements',SAP_HANA:'hanaSnapshotRequirements',ORACLE:'oracleSourceRequirements',SQLSERVER:'sqlServerSourceRequirements'}[type]||'mysqlSourceRequirements');
+ requirements.dataset.i18n=(providedFile(type)?'mountedFileSourceHelp':catalogSnapshotProduct(type)?type==='PERCONA_SERVER'?'perconaSourceRequirements':type==='MONGODB'?'mongoSourceRequirements':type==='HBASE'?'hbaseSourceRequirements':type==='OPENSEARCH'?'openSearchSourceRequirements':type==='QDRANT'?'qdrantSourceRequirements':type==='APACHE_AGE'?'ageSourceRequirements':type==='PARQUET'?'parquetSourceRequirements':'catalogSnapshotRequirements':messageSourceCatalog[type]?.[1])||({POSTGRESQL:'pgSourceRequirements',OPENGAUSS:'openGaussSourceRequirements',GAUSSDB:({CENTRALIZED_B:'gaussCentralizedIncrementalHelp',CENTRALIZED_B_FULL:'gaussCentralizedFullHelp',CN_FULL:'gaussCnFullHelp',CN_INCREMENTAL:'gaussCnIncrementalHelp',DISTRIBUTED:'gaussDistributedIncrementalHelp'})[gaussMode]||'gaussDbSourceRequirements',IBM_DB2:'db2SourceRequirements',REDIS:'redisKeySourceRequirements',KINGBASE:'kingbaseSnapshotRequirements',DM:'dmSnapshotRequirements',SAP_HANA:'hanaSnapshotRequirements',ORACLE:'oracleSourceRequirements',SQLSERVER:'sqlServerSourceRequirements'}[type]||'mysqlSourceRequirements');
  requirements.textContent=t(requirements.dataset.i18n);
 }
 function wizardMode(){
@@ -5278,6 +5328,7 @@ function tableRoutesValid(){
 }
 const databaseMappingProducts=new Set(['MYSQL',...mysqlVariantProducts,'OCEANBASE','CLICKHOUSE','DORIS','HIVE','GBASE_8A','GBASE_8S','STARROCKS','MONGODB']);
 function targetNamespaceCaption(product){
+ if(providedFile(product))return 'mountedFileTargetPrefix';
  if(product==='REDIS')return 'redisTargetPrefix';
  if(product==='OPENSEARCH')return 'openSearchTargetPrefix';
  if(product==='QDRANT')return 'qdrantTargetPrefix';
@@ -5314,7 +5365,7 @@ function mappingFields(){
  for(const card of $('extra-targets').querySelectorAll('.target-settings'))
   mappingRows(card.querySelector('.mapping-fields'),dbs,card.querySelector('[data-field=product]').value);
 }
-function defaultUrl(product){if(providedAnalytical(product)?.engine==='CLICKHOUSE')return 'http://db.example:8123';if(providedJdbc(product))return 'jdbc:postgresql://db.example:5432/app';if(product==='PARQUET')return 'parquet://local/documents';if(product==='APACHE_AGE')return 'jdbc:postgresql://age.example:5432/graphs';if(product==='QDRANT')return 'https://qdrant.example:6333';if(product==='OPENSEARCH')return 'https://opensearch.example:9200';if(product==='SAP_HANA')return 'jdbc:sap://hana.example:30015';if(product==='HBASE')return 'https://hbase-rest.example:8080';if(product==='REDIS')return 'redis://127.0.0.1:6379/0';if(product==='MONGODB')return 'mongodb://127.0.0.1:27017/application?authSource=admin';if(product==='STARROCKS')return 'jdbc:mysql://127.0.0.1:9030/warehouse';if(['GREENPLUM','CLOUDBERRY'].includes(product))return 'jdbc:postgresql://127.0.0.1:5432/warehouse';if(mysqlVariantProducts.has(product))return 'jdbc:mysql://'+({MARIADB:'mariadb',TIDB:'tidb',PERCONA_SERVER:'percona',POLARDB:'polardb'}[product])+'.example:'+(product==='TIDB'?4000:3306)+'/';if(product==='IBM_DB2')return 'jdbc:db2://db2.example:50000/APPDB';if(product==='IBM_MQ')return 'ibmmq://broker.example:1414/QM1/APP.SVRCONN';if(product==='EMQX')return 'mqtts://broker.example:8883';if(product==='GBASE_8A')return 'jdbc:gbase://127.0.0.1:5258/warehouse';if(product==='ORACLE')return 'jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1';if(product==='SQLSERVER')return 'jdbc:sqlserver://127.0.0.1:1433;databaseName=warehouse;encrypt=true';if(product==='GBASE_8S')return 'jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y';if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='RABBITMQ_STREAM')return 'rabbitmq-stream://127.0.0.1:5552/%2F';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
+function defaultUrl(product){if(providedFile(product))return providedFile(product).endpointExample;if(providedAnalytical(product)?.engine==='CLICKHOUSE')return 'http://db.example:8123';if(providedJdbc(product))return 'jdbc:postgresql://db.example:5432/app';if(product==='PARQUET')return 'parquet://local/documents';if(product==='APACHE_AGE')return 'jdbc:postgresql://age.example:5432/graphs';if(product==='QDRANT')return 'https://qdrant.example:6333';if(product==='OPENSEARCH')return 'https://opensearch.example:9200';if(product==='SAP_HANA')return 'jdbc:sap://hana.example:30015';if(product==='HBASE')return 'https://hbase-rest.example:8080';if(product==='REDIS')return 'redis://127.0.0.1:6379/0';if(product==='MONGODB')return 'mongodb://127.0.0.1:27017/application?authSource=admin';if(product==='STARROCKS')return 'jdbc:mysql://127.0.0.1:9030/warehouse';if(['GREENPLUM','CLOUDBERRY'].includes(product))return 'jdbc:postgresql://127.0.0.1:5432/warehouse';if(mysqlVariantProducts.has(product))return 'jdbc:mysql://'+({MARIADB:'mariadb',TIDB:'tidb',PERCONA_SERVER:'percona',POLARDB:'polardb'}[product])+'.example:'+(product==='TIDB'?4000:3306)+'/';if(product==='IBM_DB2')return 'jdbc:db2://db2.example:50000/APPDB';if(product==='IBM_MQ')return 'ibmmq://broker.example:1414/QM1/APP.SVRCONN';if(product==='EMQX')return 'mqtts://broker.example:8883';if(product==='GBASE_8A')return 'jdbc:gbase://127.0.0.1:5258/warehouse';if(product==='ORACLE')return 'jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1';if(product==='SQLSERVER')return 'jdbc:sqlserver://127.0.0.1:1433;databaseName=warehouse;encrypt=true';if(product==='GBASE_8S')return 'jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y';if(product==='GBASE_8C')return 'jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30';if(product==='DM')return 'jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000';if(product==='KINGBASE')return 'jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30';if(product==='HIVE')return 'jdbc:hive2://127.0.0.1:10000/default';if(product==='OCEANBASE')return 'jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='DORIS')return 'jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000';if(product==='ACTIVEMQ_CLASSIC')return 'activemq://127.0.0.1:61616';if(product==='CLICKHOUSE')return 'http://127.0.0.1:8123';if(product==='ACTIVEMQ_ARTEMIS')return 'artemis://127.0.0.1:61616';if(product==='ROCKETMQ')return 'rocketmq://127.0.0.1:9876';if(product==='PULSAR')return 'pulsar://127.0.0.1:6650';if(product==='REDIS_STREAMS')return 'redis://127.0.0.1:6379/0';if(product==='KAFKA')return 'kafka://127.0.0.1:9092';if(product==='RABBITMQ')return 'amqp://127.0.0.1:5672';if(product==='RABBITMQ_STREAM')return 'rabbitmq-stream://127.0.0.1:5552/%2F';if(product==='NATS_JETSTREAM')return 'nats://127.0.0.1:4222';return product==='MYSQL'?'jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000':product==='POSTGRESQL'?'jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30':'jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30';}
 function addTarget(){
  const card=text('section','','target-settings'),header=text('header');
  const remove=text('button',t('removeTarget'),'quiet');
@@ -5367,6 +5418,7 @@ function makeSelect(label,field,values){const box=text('label'),span=text('span'
 function providedMessage(product){const profile=window.RivomeshConnections?.messageConnector(product);return profile?.external&&profile.available?profile:null;}
 function providedJdbc(product){const profile=window.RivomeshConnections?.jdbcConnector(product);return profile?.external&&profile.available?profile:null;}
 function providedAnalytical(product){const profile=window.RivomeshConnections?.analyticalConnector(product);return profile?.external&&profile.available?profile:null;}
+function providedFile(product){const profile=window.RivomeshConnections?.fileConnector(product);return profile?.external&&profile.available?profile:null;}
 function messagingProduct(product){return Boolean(providedMessage(product))||['EMQX','IBM_MQ','RABBITMQ','RABBITMQ_STREAM','NATS_JETSTREAM','KAFKA','REDIS_STREAMS','PULSAR','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(product);}
 function rocketControllers(input){
  const inputValue=input.value.trim();
@@ -5565,13 +5617,17 @@ function targetMode(card){
  const f=$('create-form').elements,select=card?card.querySelector('[data-field=product]'):f.targetType;
  for(const row of window.RivomeshConnections?.providedTargetProducts()||[]){
   if([...select.options].some(option=>option.value===row.id))continue;
-  const option=text('option',(row.messageConnector||row.jdbcConnector||row.analyticalConnector).name);
+  const option=text('option',(row.messageConnector||row.jdbcConnector||row.analyticalConnector||row.fileConnector).name);
   option.value=row.id;select.append(option);
  }
  const gaussMode=wizardGaussMode(),gaussIncremental=['CENTRALIZED_B','CN_INCREMENTAL'].includes(gaussMode),gaussFull=['CENTRALIZED_B_FULL','CN_FULL'].includes(gaussMode),gaussDn=gaussMode==='DISTRIBUTED';
  const type=wizardSource(),allowed=['POSTGRESQL','ORACLE'].includes(type)?['POSTGRESQL','MYSQL',...mysqlVariantProducts,'OCEANBASE','CLICKHOUSE','DORIS','HIVE','GAUSS','OPENGAUSS','GAUSSDB','KINGBASE','DM','GBASE_8C','ORACLE','SQLSERVER']:null;
  for(const option of select.options){
   const sharedMessaging=messagingProduct(option.value);
+  if(providedFile(type)||providedFile(option.value)){
+   option.disabled=providedFile(type)?option.value!=='POSTGRESQL':type!=='POSTGRESQL';
+   continue;
+  }
   if(providedAnalytical(option.value)){option.disabled=type!=='MYSQL';continue;}
   if(providedMessage(option.value)||providedJdbc(option.value)){option.disabled=!['MYSQL','POSTGRESQL'].includes(type);continue;}
   option.disabled=mppTargets.has(option.value)||['STARROCKS','MONGODB','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(option.value)?type!=='POSTGRESQL':['DORIS','CLICKHOUSE','STARROCKS'].includes(type)&&(analyticalAdapters.has(option.value)||sharedMessaging)?true:gaussDn?!['REDIS_STREAMS','KAFKA','NATS_JETSTREAM'].includes(option.value):gaussIncremental||gaussFull?option.value!=='POSTGRESQL':option.value==='IBM_DB2'?!['MYSQL','POSTGRESQL','IBM_DB2'].includes(type):type==='IBM_DB2'?!['MYSQL','POSTGRESQL'].includes(option.value):['MONGODB','REDIS','HBASE','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(type)?option.value!=='POSTGRESQL':['EMQX','IBM_MQ'].includes(option.value)?type!=='MYSQL':option.value==='RABBITMQ_STREAM'?!['MYSQL','POSTGRESQL','ORACLE','SQLSERVER','ROCKETMQ'].includes(type):messageSource(type)?option.value!=='POSTGRESQL'&&(!['KAFKA','NATS_JETSTREAM','ROCKETMQ'].includes(type)||option.value!=='KAFKA')
@@ -5585,7 +5641,7 @@ function targetMode(card){
   url.value=defaultUrl(select.value);
  }
  window.RivomeshConnections?.decorateProduct(select,{rabbitProfiles:true});
- const product=select.value,messaging=messagingProduct(product),jdbcProvider=providedJdbc(product),analyticalProvider=providedAnalytical(product),doris=product==='DORIS',hive=product==='HIVE',dm=product==='DM',clickhouse=product==='CLICKHOUSE',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
+ const product=select.value,messaging=messagingProduct(product),fileProvider=providedFile(product),jdbcProvider=providedJdbc(product),analyticalProvider=providedAnalytical(product),doris=product==='DORIS',hive=product==='HIVE',dm=product==='DM',clickhouse=product==='CLICKHOUSE',root=card?card.querySelector('.messaging-settings'):$('primary-messaging');
  if(select.dataset.configuredProduct&&select.dataset.configuredProduct!==product)resetTargetDraft(card,f,root);
  select.dataset.configuredProduct=product;
  const targetFields=card||$('step-1');
@@ -5684,8 +5740,8 @@ function targetMode(card){
   }
   root.append(providerFields);
  }
- root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=messaging||['GBASE_8S','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product);
- if(['REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product))metadata.value='sync_meta';
+ root.querySelector('[data-field=rabbitReceiptStream]').onchange=()=>targetMode(card);root.querySelector('[data-field=securityProtocol]').onchange=()=>targetMode(card);metadata.disabled=Boolean(fileProvider)||messaging||['GBASE_8S','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product);
+ if(fileProvider||['REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product))metadata.value='sync_meta';
  metadata.parentElement.classList.toggle('hidden',metadata.disabled);
  const caption=metadata.previousElementSibling;
  caption.dataset.i18n=product==='MONGODB'?'mongoReceiptCollection'
@@ -5694,7 +5750,7 @@ function targetMode(card){
  configureTableRoutes(card?card.querySelector('.table-routes'):$('primary-table-routes'),product);
  const syncMode=card?card.querySelector('[data-field=syncMode]'):f.syncMode;
  const businessStructure=card?card.querySelector('[data-field=businessStructurePolicy]'):f.businessStructurePolicy;
- businessStructure.disabled=['REDIS','HBASE','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(type)||!['POSTGRESQL','MYSQL'].includes(product);
+ businessStructure.disabled=Boolean(providedFile(type))||['REDIS','HBASE','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(type)||!['POSTGRESQL','MYSQL'].includes(product);
  businessStructure.onchange=()=>window.RivomeshConnections?.syncWizard();
  const structureField=businessStructure.closest('label');
  structureField.classList.toggle('hidden',messaging);
@@ -5712,7 +5768,7 @@ function targetMode(card){
   policyNote=text('small','','subtle');policyNote.dataset.wizardStructureNote='';
   structureField.append(policyNote);
  }
- policyNote.dataset.i18n=product==='REDIS'?'redisTargetHint':product==='MONGODB'?'mongoTargetHint':product==='STARROCKS'?'starRocksSnapshotTargetHint':product==='OPENSEARCH'?'openSearchTargetHint':product==='QDRANT'?'qdrantTargetHint':product==='APACHE_AGE'?'ageTargetHint':product==='PARQUET'?'parquetTargetHint':gaussIncremental?'gaussExistingTargetHint':businessStructure.disabled?'wizardStructureConnectorPolicy':'wizardStructurePolicyHelp';
+ policyNote.dataset.i18n=fileProvider?'mountedFileTargetHelp':product==='REDIS'?'redisTargetHint':product==='MONGODB'?'mongoTargetHint':product==='STARROCKS'?'starRocksSnapshotTargetHint':product==='OPENSEARCH'?'openSearchTargetHint':product==='QDRANT'?'qdrantTargetHint':product==='APACHE_AGE'?'ageTargetHint':product==='PARQUET'?'parquetTargetHint':gaussIncremental?'gaussExistingTargetHint':businessStructure.disabled?'wizardStructureConnectorPolicy':'wizardStructurePolicyHelp';
  policyNote.textContent=t(policyNote.dataset.i18n);
  for(const option of businessStructure.options){
   option.dataset.i18n='structurePolicy_'+option.value;
@@ -5734,7 +5790,7 @@ function targetMode(card){
   if(syncMode.value!=='SNAPSHOT_ONLY')syncMode.value=messaging?'INCREMENTAL_ONLY':'SNAPSHOT_AND_INCREMENTAL';
  }
  const changesOnlyRequired=gaussIncremental||gaussDn||messageSource(source)||['RABBITMQ_STREAM','EMQX','IBM_MQ'].includes(product);
- const snapshotOnly=['HBASE','REDIS','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(source)||['STARROCKS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product)||!(gaussIncremental||gaussFull||gaussDn)&&(['GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY'].includes(source)||catalogSnapshotProducts.has(source)&&!['PERCONA_SERVER','MONGODB'].includes(source));
+ const snapshotOnly=Boolean(fileProvider)||['HBASE','REDIS','SAP_HANA','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(source)||['STARROCKS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product)||!(gaussIncremental||gaussFull||gaussDn)&&(['GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY'].includes(source)||catalogSnapshotProduct(source)&&!['PERCONA_SERVER','MONGODB'].includes(source));
  if(providedMessage(product))syncMode.value='SNAPSHOT_AND_INCREMENTAL';
  else if(snapshotOnly)syncMode.value='SNAPSHOT_ONLY';
  else if(gaussFull)syncMode.value='SNAPSHOT_AND_INCREMENTAL';
@@ -5779,7 +5835,7 @@ function targetMode(card){
    ['GAUSS','OPENGAUSS'].includes(product)?'targetOpenGaussBaselineHint':'targetBaselineHint');
  }
  const uniquePolicy=card?card.querySelector('[data-field=uniquePolicy]'):f.uniquePolicy;
- const fixed=baseline||messaging||mppTargets.has(product)||['GBASE_8A','CLICKHOUSE','DORIS','HIVE','STARROCKS','MONGODB','REDIS'].includes(product);
+ const fixed=Boolean(fileProvider)||baseline||messaging||mppTargets.has(product)||['GBASE_8A','CLICKHOUSE','DORIS','HIVE','STARROCKS','MONGODB','REDIS'].includes(product);
  for(const option of uniquePolicy.options){
   option.dataset.i18n='uniquePolicy_'+option.value;option.textContent=t(option.dataset.i18n);
   option.disabled=fixed&&option.value==='PRESERVE';
@@ -5787,7 +5843,7 @@ function targetMode(card){
  if(fixed)uniquePolicy.value='DOWNGRADE_BUSINESS';
  uniquePolicy.disabled=messaging;
  const indexPolicy=uniquePolicy.closest('.wizard-target-index-policy');
- indexPolicy.hidden=messaging||['STARROCKS','MONGODB','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product);
+ indexPolicy.hidden=Boolean(fileProvider)||messaging||['STARROCKS','MONGODB','REDIS','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET'].includes(product);
  if(indexPolicy.hidden)indexPolicy.open=false;
 }
 
@@ -5860,7 +5916,7 @@ function validateStep(index){const f=$('create-form').elements;
    const validStart=!lsn&&!guid||/^(?:0x)?[0-9a-f]{20}$/i.test(lsn)&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(guid);
    f.sqlServerStartLsn.setCustomValidity(validStart?'':t('SQLSERVER_HISTORICAL_START_IDENTITY_REQUIRED'));
   }else if(!messageSource(type)){
-   const names=catalogSnapshotProducts.has(type)?f.catalogSourceDatabases:['POSTGRESQL','OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)?f.pgSchemas:f.sourceDatabase,parts=names.value.split(',').map(name=>name.trim());
+   const names=catalogSnapshotProduct(type)?f.catalogSourceDatabases:['POSTGRESQL','OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA'].includes(type)?f.pgSchemas:f.sourceDatabase,parts=names.value.split(',').map(name=>name.trim());
    names.setCustomValidity(parts.some(name=>!name)||new Set(parts).size!==parts.length?t('databaseListInvalid'):'');
    if(type==='MYSQL'){
     const gtid=f.mysqlStartGtidSet.value.trim();
@@ -5888,9 +5944,9 @@ function validateStep(index){const f=$('create-form').elements;
    }
   }
  }
- if(index===0&&catalogSnapshotProducts.has(wizardSource())){
+ if(index===0&&catalogSnapshotProduct(wizardSource())){
   const type=wizardSource(),address=f.catalogSourceUrl.value.trim();
-  f.catalogSourceUrl.setCustomValidity((['CLICKHOUSE','HBASE','OPENSEARCH','QDRANT'].includes(type)?/^https?:\/\//.test(address):address.startsWith(
+  f.catalogSourceUrl.setCustomValidity((providedFile(type)?Boolean(address):['CLICKHOUSE','HBASE','OPENSEARCH','QDRANT'].includes(type)?/^https?:\/\//.test(address):address.startsWith(
    {GBASE_8A:'jdbc:gbase://',HIVE:'jdbc:hive2://',MONGODB:'mongodb',APACHE_AGE:'jdbc:postgresql://',PARQUET:'parquet://local/'}[type]||'jdbc:mysql://'))?'':t('sourceJdbcInvalid'));
  }
  if(index===0&&gaussCapture){
@@ -5948,7 +6004,8 @@ function validateStep(index){const f=$('create-form').elements;
     ?historical+'_HISTORICAL_START_UNSUPPORTED_PROFILE'
     :input.value==='GBASE_8S'&&sourceDatabases().length!==1?'GBASE8S_ONE_LOGGED_DATABASE_REQUIRED'
     :input.value==='APACHE_AGE'&&(sourceDatabases().length!==1||!/^[a-z][a-z0-9_]{0,30}$/.test((card?card.querySelector('.mapping-fields input')?.value:f.targetSchema.value)?.trim()||''))?'AGE_TARGET_GRAPH_NAME_REQUIRED'
-    :['OPENSEARCH','QDRANT','PARQUET'].includes(input.value)&&(sourceDatabases().length!==1||!/^[a-z][a-z0-9]{0,30}$/.test((card?card.querySelector('.mapping-fields input')?.value:f.targetSchema.value)?.trim()||''))?input.value+'_TARGET_PREFIX_REQUIRED'
+    :(providedFile(input.value)||['OPENSEARCH','QDRANT','PARQUET'].includes(input.value))&&(sourceDatabases().length!==1
+     ||!(providedFile(input.value)?/^[a-z][a-z0-9_]{0,30}$/:/^[a-z][a-z0-9]{0,30}$/).test((card?card.querySelector('.mapping-fields input')?.value:f.targetSchema.value)?.trim()||''))?(providedFile(input.value)?'SNAPSHOT_FILE':input.value)+'_TARGET_PREFIX_REQUIRED'
     :clickHouseBaseline&&!directRoute?'CLICKHOUSE_BACKUP_BASELINE_PROFILE_UNSUPPORTED'
     :gbase8aBaseline&&!directRoute?'GBASE8A_SEALED_EXPORT_PROFILE_UNSUPPORTED'
     :hiveBaseline&&!directRoute?'HIVE_HDFS_BASELINE_PROFILE_UNSUPPORTED'

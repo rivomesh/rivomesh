@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
+import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.FailureDiagnostics;
 import io.github.rivomesh.GaussDbCnSlots;
 import java.io.*;
@@ -182,6 +183,14 @@ public interface TaskWorker {
             try{WorkerDiagnostics.append(log,event,phase);}
             catch(IOException unavailable){/* Preserve the existing private raw log and let the worker continue. */}
         }
+        private static void forwardMountRoot(SnapshotFiles.Entry entry, Map<String,String> parent,
+                                             Set<String> protectedNames, Map<String,String> target) {
+            if (entry == null || entry.problem() != null) return;
+            String root = entry.profile().environment();
+            if (parent.containsKey(root) && !WorkerSecretReferences.protectedName(root, protectedNames))
+                target.put(root, parent.get(root));
+        }
+
         static Map<String,String> environment(Map<String,String> parent,String yaml,Set<String> protectedNames)
                 throws IOException{return environment(parent,yaml,protectedNames,null);}
         static Map<String,String> environment(Map<String,String> parent,String yaml,Set<String> protectedNames,
@@ -205,6 +214,12 @@ public interface TaskWorker {
                         || java.util.stream.StreamSupport.stream(task.path("targets").spliterator(), false)
                                 .anyMatch(target -> "PARQUET".equals(target.path("product").asText())))
                     result.put(parquetRoot, parent.get(parquetRoot));
+            }
+            if (SnapshotFiles.entries().stream().anyMatch(entry -> parent.containsKey(entry.profile().environment()))) {
+                var task = WorkerSecretReferences.taskDocument(yaml);
+                forwardMountRoot(SnapshotFiles.find(task.path("source").path("type").asText()), parent, protectedNames, result);
+                for (var target : task.path("targets"))
+                    forwardMountRoot(SnapshotFiles.find(target.path("product").asText()), parent, protectedNames, result);
             }
             String rabbitAuthority = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV;
             if (parent.containsKey(rabbitAuthority) && !protectedNames.contains(rabbitAuthority)) {

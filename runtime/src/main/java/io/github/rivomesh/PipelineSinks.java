@@ -17,6 +17,10 @@ public final class PipelineSinks {
             return StatefulTargets.open(target.productId(), config.statefulSettings(target, generation),
                     new JdbcPublicationStore(journal, target.id, lease), allowBootstrap);
         }
+        if (target.providedFile()) {
+            var store = new JdbcPublicationStore(journal, target.id, lease);
+            return PipelineFileSnapshots.openTarget(target, config.fingerprint(), store);
+        }
         if(target.product==TargetProduct.PARQUET)
             return new ParquetSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if(target.product==TargetProduct.APACHE_AGE)

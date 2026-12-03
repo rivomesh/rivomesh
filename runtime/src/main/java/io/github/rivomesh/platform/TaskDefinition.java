@@ -106,7 +106,7 @@ public final class TaskDefinition {
     List<Map<String,Object>> destinations(String generation){
         List<Map<String,Object>> result=new ArrayList<>();
         for(PipelineConfig.Target destination:pipeline.targets){
-            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.productId());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL");
+            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.productId());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",destination.product==TargetProduct.PROVIDED_FILE?"ATOMIC_FILE_PUBLICATION":destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL");
             if(!destination.tableRoutes.isEmpty()){
                 row.put("tableRoutes",List.copyOf(destination.tableRoutes));
                 row.put("explicitTablesOnly",destination.explicitTablesOnly);
@@ -175,13 +175,16 @@ public final class TaskDefinition {
             else if(t.product==TargetProduct.ACTIVEMQ_CLASSIC)names.add("classic-publication:"+pipeline.pipelineId+":"+t.id);
             else if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS)names.add("artemis-publication:"+pipeline.pipelineId+":"+t.id);
             else names.addAll(t.routing().namespaces());
-            if(metadata&&!t.product.messaging())names.add(t.metadataSchema);
+            if(metadata&&!t.product.messaging()&&t.product!=TargetProduct.PROVIDED_FILE)names.add(t.metadataSchema);
         }
         return result;
     }
     Map<String,Set<String>> metadataSpaces(){
         Map<String,Set<String>> result=new HashMap<>();
-        for(PipelineConfig.Target target:pipeline.targets)if(!target.product.messaging())result.computeIfAbsent(destination(target.url),key->new HashSet<>()).add(target.metadataSchema);return result;
+        for (PipelineConfig.Target target : pipeline.targets)
+            if (!target.product.messaging() && target.product != TargetProduct.PROVIDED_FILE)
+                result.computeIfAbsent(destination(target.url), key -> new HashSet<>()).add(target.metadataSchema);
+        return result;
     }
     boolean overlaps(TaskDefinition other){Map<String,Set<String>> mine=spaces(false),all=spaces(true),theirs=other.spaces(false),theirAll=other.spaces(true);return intersects(mine,theirAll)||intersects(theirs,all);}
     private static boolean intersects(Map<String,Set<String>> a,Map<String,Set<String>> b){for(String destination:a.keySet())if(b.containsKey(destination))for(String name:a.get(destination))if(b.get(destination).contains(name))return true;return false;}

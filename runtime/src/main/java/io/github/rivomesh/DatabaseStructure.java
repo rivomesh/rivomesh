@@ -43,15 +43,18 @@ public final class DatabaseStructure {
     }
 
     private record Endpoint(TargetProduct product, List<String> namespaces, PipelineConfig.Target target,
-                            List<String> selectedTables) {
+                            List<String> selectedTables, String productId) {
+        Endpoint(TargetProduct product, List<String> namespaces, PipelineConfig.Target target, List<String> selectedTables) {
+            this(product, namespaces, target, selectedTables, product.name());
+        }
         boolean mongo() { return product == TargetProduct.MONGODB; }
         boolean redisSource() { return product == TargetProduct.REDIS && target == null; }
         boolean hbaseSource() { return product == TargetProduct.HBASE && target == null; }
-        boolean available() { return mongo() || redisSource() || hbaseSource() || (product == TargetProduct.OPENSEARCH || product == TargetProduct.QDRANT || product == TargetProduct.APACHE_AGE || product == TargetProduct.PARQUET) && target == null || product.jdbcSink() || product.materialized(); }
+        boolean available() { return product == TargetProduct.PROVIDED_FILE && target == null || mongo() || redisSource() || hbaseSource() || (product == TargetProduct.OPENSEARCH || product == TargetProduct.QDRANT || product == TargetProduct.APACHE_AGE || product == TargetProduct.PARQUET) && target == null || product.jdbcSink() || product.materialized(); }
 
         Map<String,Object> summary() {
             Map<String,Object> values = new LinkedHashMap<>();
-            values.put("product", product.name());
+            values.put("product", productId);
             values.put("namespaces", namespaces);
             values.put("available", available());
             if (target != null) values.put("id", target.id);
@@ -88,6 +91,11 @@ public final class DatabaseStructure {
             try (var sourceAdapter = new RedisKeyValueSource(config)) {
                 return projectedStructure(selection, result, sourceAdapter.discover(), "REDIS STRING SNAPSHOT",
                         sourceAdapter.position().getPayload().get("database"));
+            }
+        }
+        if (endpoint.product() == TargetProduct.PROVIDED_FILE && endpoint.target() == null) {
+            try (var sourceAdapter = PipelineFileSnapshots.openSource(config)) {
+                return projectedStructure(selection, result, sourceAdapter.discover(), "FILE SNAPSHOT", selection.namespace());
             }
         }
         if (endpoint.product() == TargetProduct.PARQUET && endpoint.target() == null) {
@@ -243,6 +251,11 @@ public final class DatabaseStructure {
         if (MongoSnapshotSource.TYPE.equals(config.effectiveSourceType()))
             return new Endpoint(TargetProduct.MONGODB, config.databases, null, config.sourceTables.entrySet().stream()
                     .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList());
+        if (PipelineFileSnapshots.selected(config)) {
+            var selected = config.sourceTables.entrySet().stream()
+                    .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
+            return new Endpoint(TargetProduct.PROVIDED_FILE, config.databases, null, selected, config.effectiveSourceType());
+        }
         TargetProduct product = TargetProduct.valueOf(config.effectiveSourceType());
         List<String> selected = switch (product) {
             case ORACLE -> config.source.oracle.tables;
@@ -258,7 +271,8 @@ public final class DatabaseStructure {
     }
 
     private static Endpoint target(PipelineConfig.Target target) {
-        return new Endpoint(target.product, target.routing().namespaces().stream().sorted().toList(), target, List.of());
+        return new Endpoint(target.product, target.routing().namespaces().stream().sorted().toList(), target,
+                List.of(), target.providedFile() ? target.productId() : target.product.name());
     }
 
     private static PipelineConfig.Target analyticalEndpoint(PipelineConfig config, Endpoint endpoint) {

@@ -45,7 +45,7 @@ final class PipelineBackend {
                     minimum=Math.min(minimum,covered);
                     sub.put("pendingTransactions",Long.toString(captured-covered));
                 }
-                sub.put("progressSemantics",target.product.messaging()?"BROKER_ACCEPTED":(target.product.materialized()||target.product==TargetProduct.OPENSEARCH||target.product==TargetProduct.QDRANT||target.product==TargetProduct.APACHE_AGE||target.product==TargetProduct.PARQUET)?"MATERIALIZER_ACKNOWLEDGED":target.product==TargetProduct.MONGODB?"DOCUMENT_COMMITTED":target.product==TargetProduct.REDIS?"KEY_VALUE_COMMITTED":"SQL_COMMITTED");
+                sub.put("progressSemantics",target.product==TargetProduct.PROVIDED_FILE?"FILE_PUBLISHED":target.product.messaging()?"BROKER_ACCEPTED":(target.product.materialized()||target.product==TargetProduct.OPENSEARCH||target.product==TargetProduct.QDRANT||target.product==TargetProduct.APACHE_AGE||target.product==TargetProduct.PARQUET)?"MATERIALIZER_ACKNOWLEDGED":target.product==TargetProduct.MONGODB?"DOCUMENT_COMMITTED":target.product==TargetProduct.REDIS?"KEY_VALUE_COMMITTED":"SQL_COMMITTED");
             }
             status.put("captured_sequence",Long.toString(captured));status.put("covered_sequence",Long.toString(minimum));status.put("pending_transactions",captured-minimum);status.put("node_id",status.get("owner"));status.put("error_code",status.get("errorCode"));status.put("error_count",status.get("errorGeneration"));
             if(status.containsKey("errorStage"))status.put("error_stage",status.get("errorStage"));

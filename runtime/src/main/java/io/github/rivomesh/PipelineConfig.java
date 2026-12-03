@@ -5,6 +5,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.cdc.*;
 import io.github.rivomesh.api.StatefulTargetProvider;
 import io.github.rivomesh.api.ConnectorProvider;
+import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
 import java.net.URI;
@@ -92,14 +93,15 @@ public final class PipelineConfig {
             providerProduct = null;
             product = null;
             if (value == null) return;
-            if (!MessageConnectors.productId(value) || "PROVIDED_MESSAGE".equals(value))
+            if (!MessageConnectors.productId(value) || "PROVIDED_MESSAGE".equals(value) || "PROVIDED_FILE".equals(value))
                 throw new IllegalArgumentException("TARGET_PRODUCT_INVALID");
             try { product = TargetProduct.fromName(value); }
             catch (IllegalArgumentException unknown) {
                 providerProduct = value;
                 var jdbc = JdbcTargets.find(value);
                 var analytical = AnalyticalTargets.find(value);
-                product = jdbc != null ? jdbc.engine() : analytical != null ? analytical.engine() : TargetProduct.PROVIDED_MESSAGE;
+                product = jdbc != null ? jdbc.engine() : analytical != null ? analytical.engine()
+                        : SnapshotFiles.find(value) != null ? TargetProduct.PROVIDED_FILE : TargetProduct.PROVIDED_MESSAGE;
             }
         }
 
@@ -120,6 +122,12 @@ public final class PipelineConfig {
                 }
             }
             return supplied;
+        }
+
+        public boolean providedFile() { return product == TargetProduct.PROVIDED_FILE; }
+
+        public SnapshotFileProvider.SinkSettings fileSettings(String fingerprint) {
+            return new SnapshotFileProvider.SinkSettings(url, id, fingerprint, mappings == null ? Map.of() : mappings);
         }
 
         public boolean providedJdbc() { return providerProduct != null && JdbcTargets.external(providerProduct); }
@@ -402,7 +410,8 @@ public final class PipelineConfig {
             boolean supported = Set.of("MYSQL","POSTGRESQL",OpenGaussCdcSource.TYPE,GaussDbSnapshotSource.TYPE,
                     Db2SnapshotSource.TYPE,"HIVE",MongoSnapshotSource.TYPE,RedisKeyValueSource.TYPE,HBaseSnapshotSource.TYPE,OpenSearchSnapshotSource.TYPE,QdrantSnapshotSource.TYPE,ApacheAgeSnapshotSource.TYPE,ParquetSnapshotSource.TYPE).contains(effectiveSourceType())
                     || VendorJdbcSnapshotSource.supports(effectiveSourceType())
-                    || CatalogSnapshotSource.supports(effectiveSourceType());
+                    || CatalogSnapshotSource.supports(effectiveSourceType())
+                    || PipelineFileSnapshots.selected(this);
             if (!supported || !sourceTables.keySet().equals(db))
                 throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
             for(List<String> names:sourceTables.values())
@@ -444,9 +453,16 @@ public final class PipelineConfig {
         Set<KafkaPhysicalReceipt.Topic> fixedBusinessTopics=new HashSet<>(),fixedControlTopics=new HashSet<>();
         for(Target t:targets){
             if(t==null)throw new IllegalArgumentException("TARGET_REQUIRED");id(t.id);if(!ids.add(t.id))throw new IllegalArgumentException("DUPLICATE_TARGET_ID");
-            if (t.connectorKind != null && !Set.of("JDBC","ANALYTICAL").contains(t.connectorKind))
+            if (t.connectorKind != null && !Set.of("JDBC", "ANALYTICAL", SnapshotFileProvider.KIND).contains(t.connectorKind))
                 throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
-            if (t.providedAnalytical())
+            if (t.providedFile())
+                PipelineFileSnapshots.validateTarget(this, t);
+            else if (SnapshotFileProvider.KIND.equals(t.connectorKind)) {
+                if (t.providerProduct == null || t.providedJdbc() || t.providedAnalytical())
+                    throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+                SnapshotFiles.require(t.productId());
+                throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+            } else if (t.providedAnalytical())
                 validateProvidedAnalytical(t);
             else if ("ANALYTICAL".equals(t.connectorKind))
                 throw new IllegalArgumentException(t.providerProduct == null || t.providedJdbc()
@@ -603,8 +619,8 @@ public final class PipelineConfig {
                                 ||schema.equalsIgnoreCase(t.metadataSchema))
                             throw new IllegalArgumentException("GBASE8A_TARGET_MAPPING_COLLISION");
                 }
-            }else if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){if(t.clickhouse==null)t.clickhouse=new ClickHouse();if(t.clickhouse.secondaryIndexes==null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.clickhouse.maxMessageBytes<1024||t.clickhouse.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");try(ClickHouseHttpClient ignored=new ClickHouseHttpClient(clickHouseHttp(t))){/* Local validation only. */}catch(Exception invalid){throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");}}else if(!t.providedAnalytical()){if(t.clickhouse!=null)throw new IllegalArgumentException("CLICKHOUSE_OPTIONS_ON_OTHER_TARGET");if(messaging)validateMessaging(t);else{url(t.product,t.url);if(t.messaging!=null)throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");}}
-            if((!messaging&&t.product!=TargetProduct.OPENSEARCH&&t.product!=TargetProduct.QDRANT&&t.product!=TargetProduct.PARQUET&&(t.username==null||t.username.isEmpty()))||t.uniquePolicy==null||t.mappings==null||t.mappings.isEmpty())throw new IllegalArgumentException("TARGET_CONFIG_INVALID");Sql.pg(t.metadataSchema);if(t.product==TargetProduct.CLICKHOUSE)ClickHouseMaterializer.q(t.metadataSchema);if(t.product==TargetProduct.DORIS)DorisMaterializer.databaseName(t.metadataSchema);if(t.product==TargetProduct.HIVE)HiveRows.name(t.metadataSchema);
+            }else if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){if(t.clickhouse==null)t.clickhouse=new ClickHouse();if(t.clickhouse.secondaryIndexes==null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.clickhouse.maxMessageBytes<1024||t.clickhouse.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");try(ClickHouseHttpClient ignored=new ClickHouseHttpClient(clickHouseHttp(t))){/* Local validation only. */}catch(Exception invalid){throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");}}else if(!t.providedAnalytical()){if(t.clickhouse!=null)throw new IllegalArgumentException("CLICKHOUSE_OPTIONS_ON_OTHER_TARGET");if(messaging)validateMessaging(t);else{if(!t.providedFile())url(t.product,t.url);if(t.messaging!=null)throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");}}
+            if((!messaging&&t.product!=TargetProduct.OPENSEARCH&&t.product!=TargetProduct.QDRANT&&t.product!=TargetProduct.PARQUET&&!t.providedFile()&&(t.username==null||t.username.isEmpty()))||t.uniquePolicy==null||t.mappings==null||t.mappings.isEmpty())throw new IllegalArgumentException("TARGET_CONFIG_INVALID");Sql.pg(t.metadataSchema);if(t.product==TargetProduct.CLICKHOUSE)ClickHouseMaterializer.q(t.metadataSchema);if(t.product==TargetProduct.DORIS)DorisMaterializer.databaseName(t.metadataSchema);if(t.product==TargetProduct.HIVE)HiveRows.name(t.metadataSchema);
             if (CatalogSnapshotSource.supports(effectiveSourceType()) && t.product != null && t.product.mysqlDialect()
                     && CatalogSnapshotSource.sameMysqlEndpoint(source.jdbc.url, t.url)
                     && java.util.stream.Stream.concat(t.mappings.values().stream(), java.util.stream.Stream.of(t.metadataSchema))
@@ -1087,6 +1103,10 @@ public final class PipelineConfig {
                 identity.put("gaussDbCdc",source.gaussdbCdc);
                 identity.put("gaussDbCdcKernel",source.expectedVersion);
             }
+        }else if (PipelineFileSnapshots.selected(this)) {
+            identity.put("sourceType", effectiveSourceType());
+            identity.put("sourceConnectorProfile", SnapshotFiles.require(effectiveSourceType()).profile().id());
+            identity.put("sourceUrl", source.jdbc.url);
         }else if(VendorJdbcSnapshotSource.supports(effectiveSourceType())||CatalogSnapshotSource.supports(effectiveSourceType())
                 ||"HIVE".equals(effectiveSourceType())||MongoSnapshotSource.TYPE.equals(effectiveSourceType())||RedisKeyValueSource.TYPE.equals(effectiveSourceType())||HBaseSnapshotSource.TYPE.equals(effectiveSourceType())||OpenSearchSnapshotSource.TYPE.equals(effectiveSourceType())||QdrantSnapshotSource.TYPE.equals(effectiveSourceType())||ApacheAgeSnapshotSource.TYPE.equals(effectiveSourceType())||ParquetSnapshotSource.TYPE.equals(effectiveSourceType())){
             identity.put("sourceType", effectiveSourceType());
@@ -1249,6 +1269,8 @@ public final class PipelineConfig {
             policy.entry().profile().options().stream().filter(option->!option.physicalIdentity())
                     .forEach(option->options.remove(option.key()));
             output.put("connectorOptions",options);
+        }else if(t.providedFile()){
+            output.put("connectorProfile", SnapshotFiles.require(t.productId()).profile().id());
         }else if(t.providedAnalytical()){
             var entry=AnalyticalTargets.require(t.productId());
             output.put("connectorProfile",entry.profile().id());

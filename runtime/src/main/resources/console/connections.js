@@ -405,7 +405,7 @@ function rabbitProtocolLabel(protocol){
  return t(protocol==='AMQP'?'connectionRabbitAmqp':'connectionRabbitStream');
 }
 function productLabel(product){
- const provider=messageConnector(product)||jdbcConnector(product)||analyticalConnector(product);
+ const provider=messageConnector(product)||jdbcConnector(product)||analyticalConnector(product)||fileConnector(product);
  if(provider?.name)return provider.name;
  const key='connectionProduct_'+product,label=t(key);
  return label!==key?label:Object.hasOwn(names,product)?names[product]:product;
@@ -413,13 +413,15 @@ function productLabel(product){
 function messageConnector(product){return catalog?.find(row=>row.id===product)?.messageConnector;}
 function jdbcConnector(product){return catalog?.find(row=>row.id===product)?.jdbcConnector;}
 function analyticalConnector(product){return catalog?.find(row=>row.id===product)?.analyticalConnector;}
+function fileConnector(product){return catalog?.find(row=>row.id===product)?.fileConnector;}
+function providedFileProducts(){return (catalog||[]).filter(row=>row.fileConnector?.external&&row.fileConnector.available);}
 function providedTargetProducts(){
- return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector,row.analyticalConnector].some(profile=>profile?.external&&profile.available));
+ return (catalog||[]).filter(row=>[row.messageConnector,row.jdbcConnector,row.analyticalConnector,row.fileConnector].some(profile=>profile?.external&&profile.available));
 }
 function endpointHelp(){
  const field=$('connection-endpoint-help');
  const rabbit=rabbitProtocol(fields.product.value);
- const help=rabbit?(rabbit==='AMQP'?'connectionRabbitAmqpEndpoint':'connectionRabbitStreamEndpoint')
+ const help=fileConnector(fields.product.value)?'mountedFileEndpointHelp':rabbit?(rabbit==='AMQP'?'connectionRabbitAmqpEndpoint':'connectionRabbitStreamEndpoint')
   :{SAP_HANA:'connectionHanaEndpointHelp',STARROCKS:'connectionStarRocksEndpointHelp',GREENPLUM:'connectionMppEndpointHelp',
     CLOUDBERRY:'connectionMppEndpointHelp',MONGODB:'connectionMongoEndpointHelp',HBASE:'connectionHbaseEndpointHelp',QDRANT:'connectionQdrantEndpointHelp',PARQUET:'parquetEndpointHelp',REDIS:'connectionRedisKeyEndpointHelp',
     OSCAR:'connectionOscarEndpointHelp',ORACLE:'connectionOracleEndpointHelp',OPENGAUSS:'connectionOpenGaussEndpointHelp',
@@ -437,7 +439,7 @@ function credentialFeedback(){
  const identityChanged=hasSaved&&(fields.endpoint.value.trim()!==selected.endpoint
   ||fields.username.value.trim()!==(selected.username||''));
  const needsCredential=identityChanged&&!fields.credential.value&&!clear;
- fields.credential.disabled=saving||clear;
+ fields.credential.disabled=saving||clear||Boolean(fileConnector(fields.product.value));
  fields.credential.placeholder=hasSaved&&!identityChanged&&!clear?t('connectionCredentialPresent'):'';
  const key=clear?'connectionCredentialRemoving':needsCredential?'connectionCredentialChanged':
   hasSaved&&!identityChanged?'connectionCredentialHelp':null;
@@ -456,12 +458,17 @@ function setInputs(){
  editName.hidden=!editName.textContent;
  $('connection-id-help').hidden=!selected;
  dialog.dataset.productFixed=String(Boolean(selected||wizardEditor||sourceRepairEditor));
- fields.endpoint.placeholder=hints[fields.product.value]
+ const mounted=Boolean(fileConnector(fields.product.value));
+ fields.endpoint.placeholder=fileConnector(fields.product.value)?.endpointExample||hints[fields.product.value]
   ||(analyticalConnector(fields.product.value)?.engine==='CLICKHOUSE'?'http://db.example:8123':'');
  endpointHelp();
 
  for(const control of fields){
   control.disabled=saving||control===fields.product&&Boolean(selected||wizardEditor||sourceRepairEditor);
+ }
+ for(const input of [fields.username,fields.credential]){
+  input.closest('label').hidden=mounted;
+  if(mounted)input.disabled=true;
  }
  fields.endpoint.readOnly=Boolean(sourceRepairEditor);
  credentialFeedback();
@@ -479,7 +486,7 @@ function setInputs(){
   group.querySelector('[data-role-status]').textContent=t(required?'connectionRoleRequired':
    enabled.checked?'connectionRoleEnabled':'connectionRoleDisabled');
   const roleFields=group.querySelector('[data-role-fields]');
-  roleFields.classList.toggle('hidden',!enabled.checked);
+  roleFields.classList.toggle('hidden',!enabled.checked||mounted);
   const clear=group.querySelector('[data-role-clear]');
   for(const input of roleFields.querySelectorAll('input')){
    const schema=input.closest('[data-sql-role]');
@@ -499,7 +506,7 @@ function setInputs(){
      ?t('connectionCredentialStored'):selected?.credentialConfigured?t('connectionRoleShared'):'';
    }
    if(schema)schema.classList.toggle('hidden',messageRole);
-   input.disabled=saving||!supported||!enabled.checked||Boolean(messageRole)||Boolean(unsupportedVersion)||input===pulsarListener&&!pulsar
+   input.disabled=mounted||saving||!supported||!enabled.checked||Boolean(messageRole)||Boolean(unsupportedVersion)||input===pulsarListener&&!pulsar
     ||input.dataset.roleValue==='credential'&&clear.checked;
   }
  }
@@ -586,7 +593,7 @@ function providerImage(product,url,box,fallback){
  image.addEventListener('error',()=>box.replaceWith(fallback()),{once:true});
  box.append(image);return box;
 }
-function brandMark(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product))?.logo){
+function brandMark(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product)||fileConnector(product))?.logo){
  const provider=providerImage(product,logo,text('span','','connection-mark'),()=>brandMark(product,''));
  if(provider)return provider;
  if(!Object.hasOwn(marks,product)){
@@ -606,7 +613,7 @@ function brandMark(product,logo=(messageConnector(product)||jdbcConnector(produc
 const productPickers=new WeakMap();
 let productPickerId=0;
 
-function productIcon(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product))?.logo){
+function productIcon(product,logo=(messageConnector(product)||jdbcConnector(product)||analyticalConnector(product)||fileConnector(product))?.logo){
  const box=text('span','','connection-product-icon');
  box.setAttribute('aria-hidden','true');
  const provider=providerImage(product,logo,box,()=>productIcon(product,''));
@@ -624,6 +631,7 @@ function productIcon(product,logo=(messageConnector(product)||jdbcConnector(prod
 }
 
 function productGroup(product){
+ if(fileConnector(product))return 'adapterCategory_LAKEHOUSE';
  if(brokers.has(product)||messageConnector(product)||product.startsWith('RABBITMQ_'))return 'connectionMessagingProducts';
  if(['MONGODB','HBASE','REDIS'].includes(product))return 'adapterCategory_NOSQL';
  if(product==='OPENSEARCH')return 'adapterCategory_SEARCH';
@@ -974,7 +982,8 @@ function render(){
   }
   if(entry.lastTest){
    const last=entry.lastTest;
-   const code=identityOnly&&last.code==='CONNECTION_REACHABLE'?'connectionIdentityVerified':last.code;
+   const code=last.code==='CONNECTION_REACHABLE'
+    ?fileConnector(entry.product)?'mountedFileReachable':identityOnly?'connectionIdentityVerified':last.code:last.code;
    const evidence=text('p',[
     last.role?t('connection_'+last.role):t('connectionTestShared'),
     last.serverTopology?t('gaussTopology_'+last.serverTopology):null,
@@ -1229,7 +1238,7 @@ form.onsubmit=async event=>{
  event.preventDefault();
  if(saving||!bridge.can('ACCOUNT_ADMIN'))return;
  const ticket=editorGeneration,prior=selected,fromWizard=wizardEditor,sourceRepair=sourceRepairEditor;
- const body={name:fields.name.value,endpoint:fields.endpoint.value,username:fields.username.value,
+ const body={name:fields.name.value,endpoint:fields.endpoint.value,username:fileConnector(fields.product.value)?'':fields.username.value,
   ...(prior?{expectedRevision:prior.revision}:{id:fields.connectionId.value,product:fields.product.value})};
  body.roles={};
  for(const group of roleForms){
@@ -1280,8 +1289,10 @@ form.onsubmit=async event=>{
  if(!Object.keys(body.roles).length){
   $('connection-error').textContent=t('CONNECTION_ROLES_INVALID');return;
  }
- if(fields.clearCredential.checked)body.credential=null;
- else if(fields.credential.value)body.credential=fields.credential.value;
+ if(!fileConnector(fields.product.value)){
+  if(fields.clearCredential.checked)body.credential=null;
+  else if(fields.credential.value)body.credential=fields.credential.value;
+ }
  saving=true;setInputs();$('connection-error').textContent='';
  try{
   const saved=await bridge.api(prior?'/connections/'+encodeURIComponent(prior.id):'/connections',
@@ -1495,10 +1506,11 @@ function extendValues(input,value,separator,distinct=value=>value){
  const values=splitValues(input,separator);
  return values.some(prior=>distinct(prior)===distinct(value))?input.value:[...values,value].join(separator===','?', ':'\n');
 }
-const relationalSourceCatalogs=new Set(['LOCAL_JDBC','LOCAL_GAUSSDB','LOCAL_DORIS','LOCAL_CLICKHOUSE','LOCAL_GBASE8C','LOCAL_GBASE8S','LOCAL_GBASE8A','LOCAL_HIVE','LOCAL_STARROCKS','LOCAL_MONGODB','LOCAL_HBASE','LOCAL_OPENSEARCH','LOCAL_QDRANT','LOCAL_APACHE_AGE','LOCAL_PARQUET']);
+const relationalSourceCatalogs=new Set(['LOCAL_JDBC','LOCAL_GAUSSDB','LOCAL_DORIS','LOCAL_CLICKHOUSE','LOCAL_GBASE8C','LOCAL_GBASE8S','LOCAL_GBASE8A','LOCAL_HIVE','LOCAL_STARROCKS','LOCAL_MONGODB','LOCAL_HBASE','LOCAL_OPENSEARCH','LOCAL_QDRANT','LOCAL_APACHE_AGE','LOCAL_PARQUET','LOCAL_MOUNTED_FILES']);
 const catalogSnapshotProducts=new Set(['POLARDB','MARIADB','PERCONA_SERVER','TIDB','OCEANBASE','DORIS','CLICKHOUSE','GBASE_8A','HIVE','STARROCKS','MONGODB','HBASE','OPENSEARCH','QDRANT','APACHE_AGE','PARQUET']);
-const usesCatalogScope=product=>product==='MYSQL'||catalogSnapshotProducts.has(product);
-const sourceDatabaseField=(f,product)=>catalogSnapshotProducts.has(product)?f.catalogSourceDatabases:f.sourceDatabase;
+const isCatalogSnapshot=product=>catalogSnapshotProducts.has(product)||Boolean(fileConnector(product)?.available);
+const usesCatalogScope=product=>product==='MYSQL'||isCatalogSnapshot(product);
+const sourceDatabaseField=(f,product)=>isCatalogSnapshot(product)?f.catalogSourceDatabases:f.sourceDatabase;
 function sourceCatalogFields(product){
  const f=$('create-form').elements;
  if(usesCatalogScope(product))return [null,sourceDatabaseField(f,product)];
@@ -1515,7 +1527,7 @@ function setupSourceCatalogField(field,selectOnly){
  if(field.name==='catalogSourceDatabases'){
   const caption=label.querySelector('span');
   const product=$('create-form').elements.sourceType.value;
-  caption.dataset.i18n=product==='OPENSEARCH'?'openSearchSelectedIndices':product==='QDRANT'?'qdrantSelectedCollections':product==='APACHE_AGE'?'ageSelectedGraphs':product==='PARQUET'?'parquetSelectedFiles':product==='HBASE'?'hbaseSourceNamespaces':'wizardSelectedSourceDatabases';
+  caption.dataset.i18n=fileConnector(product)?'mountedFileSelected':product==='OPENSEARCH'?'openSearchSelectedIndices':product==='QDRANT'?'qdrantSelectedCollections':product==='APACHE_AGE'?'ageSelectedGraphs':product==='PARQUET'?'parquetSelectedFiles':product==='HBASE'?'hbaseSourceNamespaces':'wizardSelectedSourceDatabases';
   caption.textContent=t(caption.dataset.i18n);
  }
  if(field.name==='pgSchemas'){
@@ -1532,14 +1544,14 @@ function syncSourceCatalogPickers(slot,profile){
  const listed=catalog?.find(entry=>entry.id===slot.product);
  const useCatalog=slot.product==='GAUSSDB'||relationalSourceCatalogs.has(listed?.connectionExplorer)
   &&(!listed.connectionExplorerRoles||listed.connectionExplorerRoles.includes('SOURCE'));
- const tableMode=configurableTableScope.has(slot.product)&&f.sourceScope.value==='TABLES';
+ const tableMode=usesTableScope(slot.product)&&f.sourceScope.value==='TABLES';
  const tableList=tableMode||['ORACLE','SQLSERVER'].includes(slot.product);
  const entireDatabase=slot.product==='GAUSSDB'&&f.sourceScope.value==='DATABASE';
  if(objects.name==='pgSchemas')objects.closest('label').hidden=entireDatabase;
  for(const field of [database,objects,fence].filter(Boolean))setupSourceCatalogField(field,useCatalog);
  if(database)installPicker(database.closest('label'),useCatalog?'wizardChooseSourceDatabase':null,
   button=>pickSource(slot,button,database));
- const caption=tableList?'wizardChooseSourceTables':database?'wizardChooseSourceSchema':'wizardChooseSourceDatabase';
+ const caption=fileConnector(slot.product)?'mountedFileSelected':tableList?'wizardChooseSourceTables':database?'wizardChooseSourceSchema':'wizardChooseSourceDatabase';
  installPicker(objects.closest('label'),useCatalog&&!entireDatabase?caption:null,button=>pickSource(slot,button,objects));
  if(fence)installPicker(fence.closest('label'),useCatalog?'wizardChooseFence':null,button=>pickSource(slot,button,fence));
  for(const field of [database,objects,fence].filter(Boolean)){
@@ -1583,6 +1595,7 @@ function sourceSelection(product,kind,scope,item,route=null){
  return value.split(/[,\n]/).filter(value=>value.trim()).length<=200?[[database,scope.catalog],[names,value]]:null;
 }
 const configurableTableScope=new Set([...catalogSnapshotProducts,'MYSQL','POSTGRESQL','OPENGAUSS','GAUSSDB','IBM_DB2','KINGBASE','DM','GBASE_8C','GBASE_8S','GREENPLUM','CLOUDBERRY','SAP_HANA']);
+const usesTableScope=product=>configurableTableScope.has(product)||Boolean(fileConnector(product)?.available);
 const catalogNamespaces=new Set([...catalogSnapshotProducts,'MYSQL','OCEANBASE','HIVE','GBASE_8A','GBASE_8S']);
 const baseTable=(item,product)=>product==='CLICKHOUSE'?/MergeTree$/.test(item.type||''):['BASE TABLE','TABLE','PARTITIONED TABLE'].includes(item.type);
 function sourceTableNamespace(product,scope){return usesCatalogScope(product)?scope.catalog:scope.schema;}
@@ -1592,7 +1605,7 @@ function wizardSelectedTables(){
   const resolved=wizard?.gaussScope;
   return resolved?.key===gaussScopeKey()?resolved.tables||null:null;
  }
- if(!configurableTableScope.has(f.sourceType.value)||f.sourceScope.value!=='TABLES')return null;
+ if(!usesTableScope(f.sourceType.value)||f.sourceScope.value!=='TABLES')return null;
  const tables=new Map();
  for(const {scope,item} of wizard?.sourceTables||[]){
   const name=sourceTableNamespace(f.sourceType.value,scope);
@@ -1603,11 +1616,11 @@ function wizardSelectedTables(){
 }
 function renderSourceScope(){
  const f=$('create-form').elements;
- const allowed=configurableTableScope.has(f.sourceType.value);
+ const allowed=usesTableScope(f.sourceType.value);
  const wholeScope=f.sourceScope.querySelector('option[value="NAMESPACE"]');
- wholeScope.dataset.i18n=f.sourceType.value==='APACHE_AGE'?'ageSelectedGraphs':catalogSnapshotProducts.has(f.sourceType.value)?'wizardWholeSourceDatabase':'wizardScopeNamespace';
+ wholeScope.dataset.i18n=f.sourceType.value==='APACHE_AGE'?'ageSelectedGraphs':isCatalogSnapshot(f.sourceType.value)?'wizardWholeSourceDatabase':'wizardScopeNamespace';
  wholeScope.textContent=t(wholeScope.dataset.i18n);
- const tablesOnly=['MONGODB','HBASE','OPENSEARCH','QDRANT','PARQUET'].includes(f.sourceType.value);
+ const tablesOnly=Boolean(fileConnector(f.sourceType.value))||['MONGODB','HBASE','OPENSEARCH','QDRANT','PARQUET'].includes(f.sourceType.value);
  wholeScope.hidden=tablesOnly;
  wholeScope.disabled=tablesOnly;
  if(tablesOnly)f.sourceScope.value='TABLES';
@@ -1626,7 +1639,7 @@ function pickSource(slot,anchor,field=null){
  const f=$('create-form').elements,product=slot.product;
  const [database,objects,fence]=sourceCatalogFields(product);
  if(product==='GAUSSDB'&&f.sourceScope.value==='DATABASE')field=database;
- const tableMode=configurableTableScope.has(product)&&f.sourceScope.value==='TABLES';
+ const tableMode=usesTableScope(product)&&f.sourceScope.value==='TABLES';
  if(!objects)return;
  const selectedCatalog=database?.value.trim();
  const scope=field&&field!==database&&selectedCatalog?{catalog:selectedCatalog}:undefined;
@@ -1714,7 +1727,7 @@ function targetUsesExisting(slot){
 }
 function installTargetNamespacePicker(slot,field,profile,existing=false){
  const caption=catalogNamespaces.has(slot.product)?'wizardChooseDatabase':'wizardChooseSchema';
- const enabled=profile&&!brokers.has(slot.product)&&!field.disabled;
+ const enabled=profile&&!fileConnector(slot.product)&&!brokers.has(slot.product)&&!field.disabled;
  field.readOnly=Boolean(enabled&&existing);
  installPicker(field.closest('label'),enabled?caption:null,
   button=>pickWizardObject(slot,'SINK',button,(kind,scope)=>{
@@ -2007,7 +2020,7 @@ function syncWizard(){
   if(product==='MYSQL')form.mysqlTopology.onchange();
  };
  const savedBroker=Object.hasOwn(savedBrokerProfiles,product);
- const controls=savedBroker?[]:catalogSnapshotProducts.has(product)?[form.catalogSourceUrl]:sources[product]||sources.MYSQL;
+ const controls=savedBroker?[]:isCatalogSnapshot(product)?[form.catalogSourceUrl]:sources[product]||sources.MYSQL;
  slot(source,'source',product,'connectionSourceChoice',product==='MYSQL'
   ?[...controls,form.sourcePort,form.mysqlTopology,form.mysqlGroupNodes]:controls,definition=>{if(!savedBroker)setSource(controls,definition);});
  if(product==='ORACLE'){
@@ -2094,7 +2107,7 @@ function clear(){
  $('connection-list').replaceChildren();$('connection-message').textContent='';
 }
 window.RivomeshConnections={render,setVisible,clear,brandMark,decorateProduct,replacementFor,productLabel,productIcon,rabbitProtocol,rabbitProtocolLabel,openSourceRepair,
- messageConnector,jdbcConnector,analyticalConnector,providedTargetProducts,
+ messageConnector,jdbcConnector,analyticalConnector,fileConnector,providedFileProducts,providedTargetProducts,
  beginWizard,endWizard,syncWizard,syncWizardRouteChooser,wizardSourceVersion,checkWizardSource,wizardGaussSource,loadWizardGaussSource,
  wizardGaussProvision,provisionGaussSlot,expandGaussScope,changeWizardScope,renderSourceScope,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
 render();

@@ -71,7 +71,7 @@ final class NativeSqlWorkspace {
         }
     }
 
-    static boolean supports(String product) { return PRODUCTS.contains(product); }
+    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product); }
 
     static boolean listsDatabases(String product) {
         return NativeDataWorkspace.supports(product) || "SAP_HANA".equals(product) || pathDatabase(product) || "OSCAR".equals(product) || "SQLSERVER".equals(product) || "CLICKHOUSE".equals(product);
@@ -83,6 +83,10 @@ final class NativeSqlWorkspace {
 
     DatabasePage databases(ConnectionRegistry.Definition definition) {
         String product = definition.product();
+        if (MountedFileWorkspace.supports(product)) {
+            String dataset = io.github.rivomesh.cdc.SnapshotFiles.require(product).profile().namespace();
+            return new DatabasePage(List.of(dataset), false, dataset);
+        }
         if (NativeDataWorkspace.supports(product) || "SAP_HANA".equals(product))
             return new DatabasePage(List.of(), false, null);
         acquire();
@@ -464,6 +468,11 @@ final class NativeSqlWorkspace {
 
     static ConnectionRegistry.Definition database(ConnectionRegistry.Definition definition, String database) {
         if (database == null) return definition;
+        if (MountedFileWorkspace.supports(definition.product())) {
+            if (!io.github.rivomesh.cdc.SnapshotFiles.require(definition.product()).profile().namespace().equals(database))
+                throw new IllegalArgumentException("SQL_WORKSPACE_DATABASE_UNSUPPORTED");
+            return definition;
+        }
         if (NativeDataWorkspace.supports(definition.product()) || "SAP_HANA".equals(definition.product()))
             throw new IllegalArgumentException("SQL_WORKSPACE_DATABASE_UNSUPPORTED");
         if (!selectableDatabase(database)) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");

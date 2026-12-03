@@ -24,8 +24,9 @@ final class PipelineSources {
 
     static void validate(PipelineConfig config) {
         String type=config.effectiveSourceType();
+        boolean mountedFiles = PipelineFileSnapshots.selected(config);
         if (config.source.jdbc != null && !VendorJdbcSnapshotSource.supports(type) && !CatalogSnapshotSource.supports(type)
-                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !OpenSearchSnapshotSource.TYPE.equals(type) && !QdrantSnapshotSource.TYPE.equals(type) && !ApacheAgeSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type))
+                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !OpenSearchSnapshotSource.TYPE.equals(type) && !QdrantSnapshotSource.TYPE.equals(type) && !ApacheAgeSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type) && !mountedFiles)
             throw new IllegalArgumentException("JDBC_OPTIONS_REQUIRE_VENDOR_SNAPSHOT_SOURCE");
         if(config.source.db2!=null&&!Db2SnapshotSource.TYPE.equals(type))
             throw new IllegalArgumentException("DB2_OPTIONS_REQUIRE_DB2_SOURCE");
@@ -59,6 +60,12 @@ final class PipelineSources {
             throw new IllegalArgumentException("EMQX_OPTIONS_REQUIRE_EMQX_SOURCE");
         if (config.source.ibmMq != null && !IbmMqCdcSource.TYPE.equals(type))
             throw new IllegalArgumentException("IBM_MQ_OPTIONS_REQUIRE_IBM_MQ_SOURCE");
+        if (config.source.connectorKind != null && !mountedFiles)
+            throw new IllegalArgumentException("SOURCE_CONNECTOR_KIND_INVALID");
+        if (mountedFiles) {
+            PipelineFileSnapshots.validateSource(config);
+            return;
+        }
         switch(type){
             case IbmMqCdcSource.TYPE:IbmMqCdcSource.validate(config);break;
             case "EMQX":EmqxCdcSource.validate(config);break;
@@ -99,6 +106,7 @@ final class PipelineSources {
     }
 
     static SourceAdapter open(PipelineConfig config,String generation)throws Exception {
+        if (PipelineFileSnapshots.selected(config)) return PipelineFileSnapshots.openSource(config);
         switch(config.effectiveSourceType()){
             case IbmMqCdcSource.TYPE:return new IbmMqCdcSource(config,generation);
             case "EMQX":return new EmqxCdcSource(config,generation);
@@ -160,7 +168,7 @@ final class PipelineSources {
                     && product != TargetProduct.OCEANBASE && !product.mysqlVariant() && !product.materialized() && !product.gaussFamily()
                     && product != TargetProduct.KINGBASE && product != TargetProduct.DM && product != TargetProduct.GBASE_8C
                     && product != TargetProduct.ORACLE && product != TargetProduct.SQLSERVER
-                    && product != TargetProduct.IBM_DB2 && product != TargetProduct.MONGODB && product != TargetProduct.REDIS && product != TargetProduct.OPENSEARCH && product != TargetProduct.QDRANT && product != TargetProduct.APACHE_AGE && product != TargetProduct.PARQUET && !product.mppPostgres() && !product.messaging()) {
+                    && product != TargetProduct.IBM_DB2 && product != TargetProduct.MONGODB && product != TargetProduct.REDIS && product != TargetProduct.OPENSEARCH && product != TargetProduct.QDRANT && product != TargetProduct.APACHE_AGE && product != TargetProduct.PARQUET && !target.providedFile() && !product.mppPostgres() && !product.messaging()) {
                 throw new IllegalStateException("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
             }
         }

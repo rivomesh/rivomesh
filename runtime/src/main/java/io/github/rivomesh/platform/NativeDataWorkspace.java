@@ -34,7 +34,7 @@ final class NativeDataWorkspace {
     private static final int QUERY_MILLIS = 5_000;
     private NativeDataWorkspace() {}
 
-    static boolean supports(String product) { return PRODUCTS.contains(product); }
+    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product); }
 
     static void validateEndpoint(String product, String endpoint) {
         try {
@@ -87,6 +87,7 @@ final class NativeDataWorkspace {
     }
 
     static NativeSqlWorkspace.Tabular execute(ConnectionRegistry.Definition definition, String input, int limit) throws SQLException {
+        if (MountedFileWorkspace.supports(definition.product())) return MountedFileWorkspace.execute(definition, input, limit);
         try {
             if ("OPENSEARCH".equals(definition.product()) && !input.stripLeading().startsWith("{"))
                 return openSearchSql(definition, input, limit);

@@ -235,7 +235,7 @@ final class WorkerDiagnostics {
 
     static String publicCode(String code) {
         if (code == null) return null;
-        return publicRetryCode(code) || PUBLIC_TARGET_CODES.contains(code)
+        return publicRetryCode(code) || PUBLIC_TARGET_CODES.contains(code) || MountedFileWorkspace.errorCode(code)
                 || code.matches("SQL_(?:[A-Z0-9]{5}|UNKNOWN)_-?[0-9]{1,10}|WORKER_EXIT_-?[0-9]{1,10}")
                 || Set.of("SOURCE_FAILED","JOURNAL_FAILED","CONTROL_FAILED","STORAGE_ERROR","CONFIG_INVALID",
                 "GAUSSDB_DDL_PROFILE_UNSUPPORTED","GAUSSDB_DDL_CAPTURE_CUT_CHANGED","GAUSSDB_DDL_SOURCE_CUT_CHANGED",

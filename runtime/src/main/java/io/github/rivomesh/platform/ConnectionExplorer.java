@@ -132,7 +132,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static boolean supports(String product) {
-        return io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
+        return MountedFileWorkspace.supports(product) || io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || "APACHE_AGE".equals(product) || "QDRANT".equals(product) || "OPENSEARCH".equals(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
                 || "DORIS".equals(product) || "STARROCKS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
     }
 
@@ -156,6 +156,7 @@ final class ConnectionExplorer implements AutoCloseable {
         if ("QDRANT".equals(product)) return "LOCAL_QDRANT";
         if ("APACHE_AGE".equals(product)) return "LOCAL_APACHE_AGE";
         if ("PARQUET".equals(product)) return "LOCAL_PARQUET";
+        if (MountedFileWorkspace.supports(product)) return "LOCAL_MOUNTED_FILES";
         if ("HIVE".equals(product)) return "LOCAL_HIVE";
         if ("KINGBASE".equals(product)) return "LOCAL_KINGBASE";
         if ("GBASE_8A".equals(product)) return "LOCAL_GBASE8A";
@@ -209,6 +210,14 @@ final class ConnectionExplorer implements AutoCloseable {
                     return page(definition, executor, Kind.SCHEMA, items, limit);
                 }
             });
+        }
+        if (MountedFileWorkspace.supports(definition.product())) {
+            var selection = new BrowseSelection(catalog, schema, table, after, limit);
+            selection.validate();
+            String namespace = io.github.rivomesh.cdc.SnapshotFiles.require(definition.product()).profile().namespace();
+            if (schema != null || table != null || catalog != null && !namespace.equals(catalog)) throw invalid();
+            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
+            return execute(() -> page(definition, executor, kind, MountedFileWorkspace.catalog(definition, selection, namespace), limit));
         }
         if ("PARQUET".equals(definition.product())) {
             var selection = new BrowseSelection(catalog, schema, table, after, limit);

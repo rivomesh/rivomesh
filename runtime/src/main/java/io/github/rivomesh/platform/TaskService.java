@@ -763,6 +763,7 @@ public final class TaskService implements AutoCloseable {
             case "MESSAGE_CONNECTOR_NOT_INSTALLED", "MESSAGE_SOURCE_PROVIDER_NOT_INSTALLED",
                     "JDBC_TARGET_PROVIDER_NOT_INSTALLED", "ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED",
                     "STATEFUL_TARGET_PROVIDER_NOT_INSTALLED", "HISTORICAL_START_PROVIDER_NOT_INSTALLED",
+                    "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED",
                     "CONNECTOR_SPI_VERSION_UNSUPPORTED" -> true;
             default -> false;
         };
@@ -4708,6 +4709,8 @@ public final class TaskService implements AutoCloseable {
         if (error instanceof IllegalArgumentException
                 && io.github.rivomesh.cdc.MessageConnectors.configurationCode(error.getMessage()))
             return error.getMessage();
+        if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
+                && MountedFileWorkspace.errorCode(error.getMessage())) return error.getMessage();
         if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
                 && error.getMessage() != null && error.getMessage().matches("(?:OPENSEARCH|QDRANT|AGE|PARQUET|(?:HBASE|SAP_HANA)_(?:SOURCE|REST))_[A-Z0-9_]+"))
             return error.getMessage();
