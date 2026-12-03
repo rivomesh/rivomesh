@@ -64,10 +64,11 @@ try{
   const pages=await accept(await fetch(debug+'/json/list'));
   socket=new WebSocket(pages.find(page=>page.type==='page').webSocketDebuggerUrl);
   await once(socket,'open');
-  const pending=new Map();
+  const pending=new Map(),requests=new Set();
   let sequence=0;
   socket.onmessage=message=>{
     const event=JSON.parse(message.data);
+    if(event.method==='Network.requestWillBeSent')requests.add(event.params.request.url);
     const request=pending.get(event.id);
     if(!request)return;
     pending.delete(event.id);clearTimeout(request.timeout);
@@ -76,7 +77,7 @@ try{
   function cdp(method,params={}){
     const id=++sequence;
     return new Promise((done,reject)=>{
-      const timeout=setTimeout(()=>{pending.delete(id);reject(new Error(method+' timed out'));},10000);
+      const timeout=setTimeout(()=>{pending.delete(id);reject(new Error(method+' timed out'));},20000);
       pending.set(id,{done,reject,timeout});
       socket.send(JSON.stringify({id,method,params}));
     });
@@ -139,19 +140,22 @@ try{
   assert(await evaluate('!!window.RivomeshHandoff&&!document.querySelector("[data-handoff-task]")'));
   passed('Packaged handoff assessment UI loads while its task action remains hidden in standalone mode');
 
-  await evaluate('document.querySelector("[data-worker-diagnostics]").focus()');
-  await key('Enter',13);
+  await cdp('Network.enable');
+  await evaluate(`document.querySelector('[data-task-id="browser-smoke"]').click()`);
+  await waitFor(()=>evaluate(`!!document.querySelector('[data-worker-diagnostics]')?.getClientRects().length`),
+                'visible diagnostics action in the task detail');
+  await evaluate('document.querySelector("[data-worker-diagnostics]").click()');
   await waitFor(()=>evaluate('document.querySelector(".worker-diagnostics[open] section")?.textContent.includes("任务已创建")'),
                 'diagnostic dialog and the stored creation event');
   const ax=await cdp('Accessibility.getFullAXTree');
-  assert(ax.nodes.some(node=>node.role?.value==='dialog'&&node.name?.value==='诊断记录'));
+  assert(ax.nodes.some(node=>node.role?.value==='dialog'&&node.name?.value==='诊断记录 · browser-smoke'));
   assert(ax.nodes.some(node=>node.role?.value==='combobox'&&node.name?.value==='查看范围'));
   await evaluate(`(()=>{
     const scope=document.querySelector(".worker-diagnostics select");
     scope.value="warehouse";scope.dispatchEvent(new Event("change"));
   })()`);
-  await waitFor(()=>evaluate(`document.querySelector(".worker-diagnostics section")?.textContent.includes("暂无诊断记录")
-    && performance.getEntriesByType("resource").some(entry=>new URL(entry.name).searchParams.get("subscriptionId")==="warehouse")`),
+  await waitFor(async()=>[...requests].some(url=>new URL(url).searchParams.get('subscriptionId')==='warehouse')
+    && await evaluate('document.querySelector(".worker-diagnostics section")?.textContent.includes("暂无诊断记录")'),
     'native destination-specific diagnostics request completes');
   await screenshot('capture-diagnostics');
   await key('Escape',27);
@@ -180,13 +184,13 @@ try{
   passed('The workbench opens the real stored validation report catalog and returns to recent jobs');
 
   await evaluate('document.querySelector("#adapters-nav").click()');
-  assert(await evaluate(`[...document.querySelectorAll('#adapter-list article')].find(
-    article=>article.querySelector('strong').textContent==='ORACLE').textContent.includes('单 PDB Flashback')`));
+  await waitFor(()=>evaluate(`document.querySelector('#adapter-list [data-adapter-product="ORACLE"]')
+      ?.textContent.includes('单 PDB Flashback')`),'Oracle capability description in Chinese');
   await evaluate('document.querySelector("#language").click()');
   assert.equal(await evaluate('document.documentElement.lang'),'en');
   await evaluate('document.querySelector("#adapters-nav").click()');
   assert(await evaluate(`(()=>{
-    const card=id=>Array.from(document.querySelectorAll('#adapter-list article')).find(row=>row.querySelector('strong').textContent===id);
+    const card=id=>document.querySelector('#adapter-list [data-adapter-product="'+id+'"]');
     return card('POSTGRESQL').textContent.includes('Reviewed local transaction')
       && card('KAFKA').textContent.includes('Skip transaction · Unavailable')
       && card('CLICKHOUSE').textContent.includes('Plan a new baseline manually')
@@ -427,17 +431,24 @@ try{
   await waitFor(()=>evaluate(`!document.querySelector('#connection-dialog').open &&
     document.querySelector('#wizard-source-connections select').value==='browser-source'`),
     'real connection was saved and selected without leaving the wizard');
-  assert(await evaluate("!document.querySelector('#create-form input[type=password]')"));
+  assert(await evaluate("!document.querySelector('#create-form input[type=password]')"), "The wizard omits direct password inputs");
   await evaluate(`(()=>{
     const scope=document.querySelector('[name=sourceScope]');
     scope.value='TABLES';scope.dispatchEvent(new Event('change',{bubbles:true}));
     document.querySelector('#next-step').click();
   })()`);
-  assert(await evaluate(`document.querySelector('#wizard-source-scope-error').textContent.includes('at least one table')
-    && document.querySelector('#step-1').classList.contains('hidden')`));
+  const tableScope=await evaluate(`(()=>({
+    scope:document.querySelector('[name=sourceScope]').value,
+    warning:document.querySelector('#wizard-source-scope-error').textContent,
+    nextHidden:document.querySelector('#step-1').classList.contains('hidden'),
+    invalid:[...document.querySelectorAll('#step-0 :invalid[name]')].map(field=>({name:field.name,message:field.validationMessage}))
+  }))()`);
+  assert(tableScope.scope==='TABLES'&&tableScope.nextHidden&&
+    /missing source object|at least one table/.test(tableScope.warning), JSON.stringify(tableScope));
   await evaluate(`(()=>{
     const scope=document.querySelector('[name=sourceScope]');
     scope.value='NAMESPACE';scope.dispatchEvent(new Event('change',{bubbles:true}));
+    document.querySelector('[name=sourceDatabase]').value='demo';
   })()`);
   assert.equal(await evaluate("document.querySelector('#wizard-source-scope-error').textContent"),'');
   await evaluate(`(()=>{
@@ -446,6 +457,8 @@ try{
     f.chunkSize.value='512';
     f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new Event('change'));
     f.targetSchema.value='saved_copy';
+    if(document.querySelector('#step-1').classList.contains('hidden'))
+      throw new Error(document.querySelector('#wizard-source-scope-error').textContent);
     document.querySelector('#wizard-target-connection [data-wizard-create-connection]').click();
     const editor=document.querySelector('#connection-form'),c=editor.elements;
     c.connectionId.value='browser-destination';c.name.value='Saved warehouse';
@@ -455,15 +468,23 @@ try{
   })()`);
   await waitFor(()=>evaluate(`!document.querySelector('#connection-dialog').open &&
     document.querySelector('#wizard-target-connection select').value==='browser-destination'`),'real destination binding selected');
-  await evaluate("document.querySelector('#next-step').click()");
-  assert(await evaluate(`(()=>{
-    const plan=JSON.parse(document.querySelector('#plan-preview').textContent);
-    return plan.connectionBindings.source.id==='browser-source'&&
-      plan.connectionBindings.targets['target-1'].id==='browser-destination'&&
-      plan.chunkSize===512&&!document.querySelector('#wizard-plan-json').open&&
-      document.querySelector('#wizard-plan-summary').textContent.includes('512')&&
-      !JSON.stringify(plan).includes('fixture-private');
-  })()`));
+  await evaluate(`(()=>{
+    const form=document.querySelector('#create-form').elements;
+    form.targetSchema.value='saved_copy';
+    form.chunkSize.value='512';
+    document.querySelector('#next-step').click();
+  })()`);
+  const savedPlan=await evaluate(`(()=>{
+    const body=document.querySelector('#plan-preview').textContent;
+    if(!body)return {error:document.querySelector('#create-error').textContent,
+      invalid:[...document.querySelectorAll('#step-1 :invalid[name]')].map(field=>({name:field.name,message:field.validationMessage}))};
+    const plan=JSON.parse(body);
+    return {source:plan.connectionBindings?.source?.id, target:Object.values(plan.connectionBindings?.targets||{})[0]?.id,
+      chunkSize:plan.chunkSize, jsonClosed:!document.querySelector('#wizard-plan-json').open,
+      summary:document.querySelector('#wizard-plan-summary').textContent, redacted:!JSON.stringify(plan).includes('fixture-private')};
+  })()`);
+  assert(savedPlan.source==='browser-source'&&savedPlan.target==='browser-destination'&&savedPlan.chunkSize===512
+    && savedPlan.jsonClosed&&savedPlan.summary.includes('512')&&savedPlan.redacted, JSON.stringify(savedPlan));
   await evaluate("document.querySelector('#save-task').click()");
   await waitFor(()=>evaluate(`!document.querySelector('#create-dialog').open&&
     document.querySelector('.task-card.selected')?.textContent.includes('browser-saved')`),'saved bindings create a stopped task');

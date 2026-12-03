@@ -100,6 +100,8 @@ parser.add_argument("--controller-heap", type=int, default=180, help="Controller
 parser.add_argument("--worker-heap", type=int, default=128, help="Worker heap in MiB")
 parser.add_argument("--verify-assignment-metrics", action="store_true",
                     help="Verify retained task and subscription metrics after managed automatic failover")
+profile.add_argument("--jdbc-provider", type=Path,
+                    help="Roll the standalone PostgreSQL Text provider under a three-voter control plane")
 args = parser.parse_args()
 native_partition_cutover = args.partition_route_cutover or args.partition_leaf_batch_cutover or args.partition_parent_rename
 routed_route_cutover = args.journal_migration or native_partition_cutover
@@ -114,6 +116,8 @@ if args.runtime_processors < 0 or args.runtime_processors > 32:
 if not 128 <= args.controller_heap <= 2048 or not 64 <= args.worker_heap <= 2048:
     parser.error("Controller heap must be 128..2048 MiB and Worker heap must be 64..2048 MiB")
 jar = args.artifact.resolve(strict=True)
+provider = args.jdbc_provider.resolve(strict=True) if args.jdbc_provider else None
+provider_nodes = {"a", "c"} if provider else set()
 image = args.runtime_image
 state_volume = tag + "-state"
 restored_volume = tag + "-restored-state"
@@ -121,7 +125,7 @@ token = secrets.token_hex(24)
 password = secrets.token_hex(18)
 peers = {"a": 19311, "b": 19312}
 ports = {"a":19301, "b":19302}
-if args.handoff or args.managed_auto_failover or args.offline_task_backup or routed_route_cutover or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
+if args.handoff or args.managed_auto_failover or provider or args.offline_task_backup or routed_route_cutover or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
     peers["c"] = 19313
     ports["c"] = 19303
 if args.control_topology:
@@ -216,8 +220,9 @@ def soak_control(node, endpoint, expected, record, cycle, phase, body=None, requ
 def start(node, configuration=None):
     log_level = "-Dorg.slf4j.simpleLogger.defaultLogLevel=warn " if args.soak_seconds else ""
     processors = f"-XX:ActiveProcessorCount={args.runtime_processors} " if args.runtime_processors else ""
+    launch = "-cp /candidate.jar:/provider.jar io.github.rivomesh.Main" if node in provider_nodes else "-jar /candidate.jar"
     docker("exec", "-d", names["runtime"], "bash", "-c",
-           f'echo $$ >/tmp/{node}.pid && exec java -Xmx{args.controller_heap}m {processors}{log_level}-jar /candidate.jar serve "$1" >/tmp/{node}.log 2>&1',
+           f'echo $$ >/tmp/{node}.pid && exec java -Xmx{args.controller_heap}m {processors}{log_level}{launch} serve "$1" >/tmp/{node}.log 2>&1',
            "start-controller", configuration or f"/fixture/{node}.json")
 
 
@@ -226,9 +231,10 @@ def start_runtime(config, volume=None, restored=False, seed_tasks=True):
     credentials = ["-e", "RATIS_FIXTURE_PASSWORD="+password] if args.routed and not restored else []
     if archive_key:
         credentials += ["-e", "RATIS_ARCHIVE_KEY="+archive_key]
+    plugin_mount = ["--mount", f"type=bind,source={provider},target=/provider.jar,readonly"] if provider else []
     docker("run", "-d", "--name", names["runtime"], "--network", tag, "--memory", args.runtime_memory,
            "--no-healthcheck", "-e", "RIVOMESH_TEST_TOKEN="+token, *credentials, *state,
-           "--mount", f"type=bind,source={jar},target=/candidate.jar,readonly",
+           "--mount", f"type=bind,source={jar},target=/candidate.jar,readonly", *plugin_mount,
            "--mount", f"type=bind,source={config},target=/fixture,readonly",
            "--entrypoint", "sleep", image, "infinity")
     if seed_tasks:
@@ -1204,6 +1210,83 @@ def verify_offline_task_backup(task):
             "The backup did not restore the original configuration and credential values")
 
 
+def verify_external_jdbc_rolling(original):
+    for node in peers:
+        start(node)
+    until(lambda: all("UP" in api(node, "readyz") for node in peers), "three control voters are ready")
+    candidate = dict(original, targets=[dict(original["targets"][0], product="RIVOMESH_PG_TEXT",
+                                            connectorKind="JDBC", connectorOptions={"textStorage": "TEXT"})])
+    path = "api/tasks/orders"
+
+    def receipt(request):
+        result = json.loads(api("c", path + "/control-commands/" + request, True, accept_error=True))
+        if result.get("phase") == "FAILED":
+            raise AssertionError("Ratis command rejected: " + str(result.get("code")))
+        return result.get("phase") == "SUCCEEDED"
+
+    def configuration():
+        return json.loads(api("a", path + "/configuration", True))
+
+    def operate(action, request, revision):
+        return json.loads(api("c", path + "/actions", True,
+                              {"action": action, "expectedOwnerNodeId": "a", "expectedRevision": revision},
+                              request, accept_error=True))
+
+    def stop_controller(node):
+        pid = docker("exec", names["runtime"], "cat", f"/tmp/{node}.pid")
+        docker("exec", names["runtime"], "kill", "-TERM", pid)
+        until(lambda: not docker("exec", names["runtime"], "sh", "-c",
+              'test ! -e "/proc/$1/cmdline" || tr "\\0" " " < "/proc/$1/cmdline"', "stopped", pid),
+              "the original Controller is drained")
+
+    api("c", "api/tasks", True, {"config": candidate, "ownerNodeId": "a"}, "enroll_external_jdbc")
+    until(lambda: receipt("enroll_external_jdbc"), "Ratis enrolls the external JDBC target")
+    original_config = configuration()
+    version = original_config["configurationVersion"]
+    version_file = f"/tmp/state/a/config-versions/orders/{version}.yml"
+    configuration_digest = docker("exec", names["runtime"], "sha256sum", version_file)
+    operate("START", "start_external_jdbc", original_config["revision"])
+    until(lambda: rows() == "1:snapshot", "the external provider publishes the initial snapshot")
+    require(psql("SELECT data_type FROM information_schema.columns WHERE table_schema='replica' AND column_name='note'")
+            == "text", "The PostgreSQL writer did not use the provider's physical type option")
+    mysql("INSERT INTO sales.items VALUES(2,'before-rolling')")
+    until(lambda: rows() == "1:snapshot,2:before-rolling", "the external provider confirms CDC")
+    revision = configuration()["revision"]
+    stop_controller("a")
+    until(lambda: not worker_pid(), "the shutdown drains the original Worker")
+    before = checkpoint()
+
+    provider_nodes.remove("a")
+    start("a")
+    until(lambda: "UP" in api("a", "readyz"), "the original voter returns without the provider")
+    products = json.loads(api("a", "api/connection-products", True))
+    require(all(row["id"] != "RIVOMESH_PG_TEXT" for row in products), "The removed provider is still registered")
+    operate("START", "missing_external_jdbc", revision)
+    mysql("INSERT INTO sales.items VALUES(3,'after-rolling')")
+    time.sleep(10)
+    require(not worker_pid() and checkpoint() == before,
+            "A Controller without the provider started a Worker or advanced the checkpoint")
+    print("PASS without the provider the original journal and target receipt stay at the same position", flush=True)
+    stop_controller("a")
+
+    provider_nodes.add("a")
+    start("a")
+    until(lambda: "UP" in api("a", "readyz"), "the original voter returns with the provider installed")
+    restored = configuration()
+    # API credential placeholders are signed with the mutable action revision.
+    require(restored["configurationVersion"] == version
+            and docker("exec", names["runtime"], "sha256sum", version_file) == configuration_digest,
+            "The stored configuration changed during the rolling replacement")
+    operate("START", "restart_external_jdbc", restored["revision"])
+    until(lambda: rows() == "1:snapshot,2:before-rolling,3:after-rolling",
+          "the original Worker journal replays the transaction through the restored provider", seconds=120)
+    after = checkpoint()
+    require(after[0] == before[0] and after[1] > before[1] and after[2] == before[2] + 1,
+            "The rolling replacement did not preserve the native journal and fence its predecessor")
+    print("RATIS_EXTERNAL_JDBC_ROLLING_ACCEPTED artifact=" + hashlib.sha256(jar.read_bytes()).hexdigest()
+          + " provider=" + hashlib.sha256(provider.read_bytes()).hexdigest(), flush=True)
+
+
 def verify_managed_auto_failover(original):
     for peer in ("data-a", "data-b", "data-c"):
         start_data_peer(peer)
@@ -1369,6 +1452,7 @@ def verify_managed_auto_failover(original):
     audit = json.loads(api("c", "api/cluster/audit?limit=100", True))
     moves = [event["subjectId"] for event in audit["events"] if event["action"] == "AUTOMATIC_TASK_FAILOVER"]
     require(sorted(moves) == ["a", "b"], "The shared audit omitted a completed failover")
+
 
 
 def verify_managed_data_restore():
@@ -2272,6 +2356,9 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
             cfg["cluster"].update(heartbeatMillis=1000, leaseMillis=9000)
             if member != "c":
                 cfg["dataReplicaProfile"] = f"/fixture/data-{member}.json"
+        if provider:
+            cfg["cluster"]["ratis"].update(commandKey=command_key, voterOnlyNodes=["c"])
+            cfg["cluster"].update(heartbeatMillis=1000, leaseMillis=9000)
         if args.control_topology:
             cfg["cluster"]["ratis"]["commandKey"] = command_key
             cfg["cluster"]["heartbeatMillis"] = 2000
@@ -2365,7 +2452,10 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
             docker("volume", "create", state_volume)
             docker("run", "--rm", "--user", "0", "--entrypoint", "chown",
                    "--mount", f"type=volume,source={state_volume},target=/state", image, "10001:10001", "/state")
-        start_runtime(config, state_volume if args.routed else None, seed_tasks=not args.managed_auto_failover)
+        start_runtime(config, state_volume if args.routed else None, seed_tasks=not (args.managed_auto_failover or provider))
+        if provider:
+            verify_external_jdbc_rolling(task)
+            raise SystemExit(0)
         if args.managed_auto_failover:
             verify_managed_auto_failover(task)
             raise SystemExit(0)

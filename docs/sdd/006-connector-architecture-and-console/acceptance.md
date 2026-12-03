@@ -131,3 +131,17 @@ Java 21 的运行时测试统计为 1,067 项，跳过 31 项，0 失败。控�
 ## PE-21 · 关系表全量写入 Parquet
 
 Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575fdfc2b92bea87818823`。PostgreSQL 17.12 与 DuckDB 1.5.6 实测本地日志及独立 PostgreSQL 日志。全量导出并回读复合主键、UTF-8、空值、布尔、浮点、38 位定精度小数、日期、无时区时间戳、二进制和 JSON 文本。文件在最后一批到账前不可见。模拟文件发布后、回执写入前中断，重启沿用同一文件和摘要并补齐回执。SQL 工作区通过实际保存的 Parquet 连接读取两种日志档案的输出，核对 64 字符文件名和单文件查询约束。原文档源端、目标端与重启验收一并通过。 [原生验收](../../../tests/parquet-relational-native.py)
+
+## 发布与扩展验收
+
+阶段 3 源码合入 `main` 的 `dfa0803`。候选 JAR SHA-256 为 `67d9b3c9de089b11a669c5d540d61aaa5a86e479d709e7b3d9cea1f0065b68d6`。开发实例先在健康检查失败时回退到原镜像并复验 9 个任务的回执与连接绑定，重试成功后再次复验这 9 个任务。随后同样以 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575fdfc2b92bea87818823` 部署 PE-21，并复验这 9 个任务。
+
+- 独立 Controller、Agent 和 Worker 使用真实 MySQL 与 PostgreSQL，确认全量、增量和滚动重启续传。Chrome 158 使用打包界面通过 27 项检查。 [独立执行](../../../tests/global-control-pipeline.py) · [浏览器](../../../tests/ui/browser-smoke.mjs)
+- ClickHouse 25.8.33.6 使用三数据副本和三 Keeper 投票节点。复验数据及 Keeper 多数派失联、原卷恢复、同一表 UUID、回执和 WAL 位点。 [ClickHouse 原生验收](../../../tests/postgres-source-run.py)
+- MongoDB 8.0.38 的三成员副本集发生主节点切换。旧 Worker 的确认序号 1 由新 Worker 续至 2，保留集合身份和回执。三个成员使用同一个隔离容器内的独立 mongod 进程。 [MongoDB 原生验收](../../../tests/mongodb-target-provider.py)
+- PostgreSQL 17.12 和 SQL Server 17.0.5065.9 复验历史起点、回放顺序、专用槽或数据库身份、不可用位点拒绝和原日志续传。SQL Server 使用单独装配的 13.2.1 JDBC 驱动。 [PostgreSQL](../../../tests/postgresql-historical-start.py) · [SQL Server](../../../tests/sqlserver-historical-start.py)
+- 三个 Ratis 控制投票节点对接三副本日志。旧执行节点故障后，两次从独立日志恢复并更新目标围栏。失去数据多数派或候选超出 Worker 容量时，原任务归属和回执保持原位。 [Ratis 原生验收](../../../tests/ratis-worker-recovery.py)
+- Ratis 控制面上的外部 PostgreSQL Text Provider 使用本地日志。滚动替换原执行节点时，缺少模块会保持位点和回执。装回相同插件后，存储配置的版本与文件摘要一致，原 Worker 日志继续投递。使用复制日志的自动接管验收采用内置 PostgreSQL 目标档案。 [Ratis Provider 验收](../../../tests/ratis-worker-recovery.py)
+- PE-21 发布包也以同一 SHA-256 通过 Chrome 27 项检查、独立 Agent 原生 CDC 恢复和 29 个发行配置示例。
+
+Kubernetes 的隔离 Minikube 集群因 Docker 虚拟磁盘使用率 99% 未启动。完整候选门禁仍需原生和 Helm 两种 CSI 部署证据。商用数据库及消息系统的验收状态仍以对应 SDD 的档案范围为准。 [发行门禁](../../zh-CN/release-inventory.md#候选包功能验收)

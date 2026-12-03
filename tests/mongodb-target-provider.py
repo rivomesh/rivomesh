@@ -35,6 +35,8 @@ def main():
     parser.add_argument("--previous", required=True, type=Path)
     parser.add_argument("--core", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--three-voters", action="store_true",
+                        help="Run a three-member replica set and elect a new primary during the Worker upgrade")
     args = parser.parse_args()
     java = args.java.resolve()
     previous, current, output = (path.resolve() for path in (args.previous, args.core, args.output))
@@ -44,6 +46,12 @@ def main():
     postgres, mongo = tag + "-postgres", tag + "-mongo"
     password = secrets.token_hex(24)
     mongo_port = available_port()
+    voters = [mongo_port]
+    while args.three_voters and len(voters) < 3:
+        candidate = available_port()
+        if candidate not in voters:
+            voters.append(candidate)
+    shell_port = mongo_port if args.three_voters else 27017
     task = output / "fixture.json"
     child = None
 
@@ -60,10 +68,13 @@ def main():
         position = int(major, 16) << 32 | int(minor, 16)
         return slot_name, lsn, position
 
-    def mongo_shell(js, check=True):
+    def mongo_shell(js, check=True, member=None, authenticate=True):
         return command("docker", "exec", mongo, "sh", "-c",
-                       'exec mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" '
-                       '--authenticationDatabase admin --eval "$1"', "mongo-check", js, check=check)
+                       'if [ "$3" = yes ]; then '
+                       'set -- "$1" "$2" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" '
+                       '--authenticationDatabase admin; else set -- "$1" "$2"; fi; '
+                       'program="$1"; member="$2"; shift 2; exec mongosh --quiet --port "$member" "$@" --eval "$program"',
+                       "mongo-check", js, str(member or shell_port), "yes" if authenticate else "no", check=check)
 
     def ready(js):
         result = mongo_shell(js, check=False)
@@ -102,21 +113,42 @@ def main():
         subprocess.run(["docker", "run", "-d", "--name", postgres, "-p", "127.0.0.1::5432",
                         "-e", "POSTGRES_PASSWORD", "postgres:17.12", "-c", "wal_level=logical"],
                        env={**os.environ, "POSTGRES_PASSWORD": password}, check=True, capture_output=True, timeout=60)
-        subprocess.run(["docker", "run", "-d", "--name", mongo, "-p", f"127.0.0.1:{mongo_port}:27017",
+        mapping = [arg for member in voters for arg in
+                   ("-p", f"127.0.0.1:{member}:{member if args.three_voters else 27017}")]
+        primary = ("exec gosu mongodb mongod --replSet rs0 --bind_ip_all --port $1 "
+                   "--keyFile /etc/rivomesh-fixture/auth-key" if args.three_voters else
+                   "exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all "
+                   "--keyFile /etc/rivomesh-fixture/auth-key")
+        mounts = ["--tmpfs", "/data/db:uid=999,gid=999,mode=0700,size=384m"] if args.three_voters else []
+        subprocess.run(["docker", "run", "-d", "--name", mongo, *mapping, *mounts,
                         "-e", "MONGO_INITDB_ROOT_USERNAME=fixture_admin", "-e", "MONGO_INITDB_ROOT_PASSWORD",
                         "-e", "RM_MONGO_KEY", "--entrypoint", "sh", MONGO_IMAGE, "-ec",
-                        'mkdir -p /etc/rivomesh-fixture; umask 077; '
+                        'mkdir -p /etc/rivomesh-fixture /data/member1 /data/member2; umask 077; '
                         'printf "%s" "$RM_MONGO_KEY" > /etc/rivomesh-fixture/auth-key; '
-                        'chown mongodb:mongodb /etc/rivomesh-fixture/auth-key; '
-                        'exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all '
-                        '--keyFile /etc/rivomesh-fixture/auth-key'],
+                        'chown mongodb:mongodb /etc/rivomesh-fixture/auth-key /data/member1 /data/member2; '
+                        + primary, "mongo-primary", str(shell_port)],
                        env={**os.environ, "RM_MONGO_KEY": secrets.token_hex(192), "MONGO_INITDB_ROOT_PASSWORD": password},
                        check=True, capture_output=True, timeout=75)
         wait_for("PostgreSQL readiness", lambda: command("docker", "exec", postgres, "pg_isready", "-h", "127.0.0.1",
                   "-U", "postgres", check=False).returncode == 0)
-        wait_for("MongoDB replica process readiness", lambda: ready("print(db.hello().isreplicaset === true)"), seconds=120)
-        mongo_shell('rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})')
-        wait_for("MongoDB primary readiness", lambda: ready("print(db.hello().isWritablePrimary === true)"), seconds=90)
+        def hello(program):
+            result = mongo_shell("print(" + program + ")", check=False, authenticate=not args.three_voters)
+            return result.returncode == 0 and result.stdout.strip() == "true"
+
+        wait_for("MongoDB replica process readiness", lambda: hello("db.hello().isreplicaset === true"), seconds=120)
+        for index, member in enumerate(voters[1:], 1):
+            directory = f"/data/member{index}"
+            command("docker", "exec", "--user", "mongodb", mongo, "mongod", "--fork", "--replSet", "rs0",
+                    "--bind_ip_all", "--port", str(member), "--dbpath", directory, "--logpath", directory + "/server.log",
+                    "--keyFile", "/etc/rivomesh-fixture/auth-key", timeout=60)
+        advertised = voters if args.three_voters else [27017]
+        members = [{"_id": index, "host": f"localhost:{member}", "priority": 2 if index == 0 else 1}
+                   for index, member in enumerate(advertised)]
+        mongo_shell('rs.initiate({_id:"rs0",members:' + json.dumps(members) + '})', authenticate=not args.three_voters)
+        wait_for("MongoDB primary readiness", lambda: hello("db.hello().isWritablePrimary === true"), seconds=90)
+        if args.three_voters:
+            mongo_shell('db.getSiblingDB("admin").createUser({user:process.env.MONGO_INITDB_ROOT_USERNAME,'
+                        'pwd:process.env.MONGO_INITDB_ROOT_PASSWORD,roles:["root"]})', authenticate=False)
         mongo_shell("""
             db.getSiblingDB("admin").createUser({user:"writer",pwd:process.env.MONGO_INITDB_ROOT_PASSWORD,
                 roles:["upgrade","native_full","native_recovery"].map(db => ({role:"readWrite",db}))});
@@ -124,6 +156,9 @@ def main():
         pg_endpoint = f"jdbc:postgresql://127.0.0.1:{port(postgres, 5432)}/postgres"
 
         def endpoint(database):
+            if args.three_voters:
+                hosts = ",".join(f"localhost:{member}" for member in voters)
+                return f"mongodb://{hosts}/{database}?replicaSet=rs0&authSource=admin"
             return f"mongodb://127.0.0.1:{mongo_port}/{database}?replicaSet=rs0&directConnection=true&authSource=admin"
 
         pg("""
@@ -177,9 +212,25 @@ def main():
             INSERT INTO fixture.lines VALUES(3,'new Worker CDC');
             COMMIT;
         """)
-        command("docker", "restart", mongo)
-        wait_for("MongoDB primary readiness after restart", lambda: ready("print(db.hello().isWritablePrimary === true)"),
-                 seconds=120)
+        if args.three_voters:
+            wait_for("three healthy MongoDB voters", lambda: ready(
+                "print(rs.status().members.filter(member => member.health === 1 && [1,2].includes(member.state)).length === 3)"),
+                     seconds=120)
+            mongo_shell("rs.stepDown(120, 30)", check=False)
+
+            def elected_voter():
+                for member in voters[1:]:
+                    attempt = mongo_shell("print(db.hello().isWritablePrimary === true)", check=False, member=member)
+                    if attempt.returncode == 0 and attempt.stdout.strip() == "true":
+                        return member
+                return None
+
+            shell_port = wait_for("new MongoDB primary elected by the other voters", elected_voter, seconds=90)
+            print("MONGODB_TARGET_PRIMARY_CHANGED", flush=True)
+        else:
+            command("docker", "restart", mongo)
+            wait_for("MongoDB primary readiness after restart", lambda: ready("print(db.hello().isWritablePrimary === true)"),
+                     seconds=120)
         child = start("new-worker", current)
         wait_for("new Worker applied original journal", lambda: ready(
             'print(db.getSiblingDB("upgrade").lines.countDocuments({"row.id":NumberLong("3")}) === 1)'))
@@ -221,6 +272,7 @@ def main():
             "mongoImage": MONGO_IMAGE, "previousSequence": native_sequence(before), "sequence": native_sequence(after),
             "postgresSlot": before_slot[0], "previousFlushedLsn": before_slot[1], "flushedLsn": after_slot[1],
             "nativeRecovery": True,
+            "voters": len(voters), "primaryChanged": args.three_voters,
         }, indent=2) + "\n")
     except Exception:
         for container in (mongo, postgres):
