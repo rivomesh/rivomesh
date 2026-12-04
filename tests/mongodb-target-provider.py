@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise PostgreSQL to MongoDB across Worker artifacts and test native receipt recovery."""
+"""Exercise MongoDB connector upgrades and native receipt recovery in disposable services."""
 
 import argparse
 import hashlib
@@ -29,6 +29,29 @@ def available_port():
         return listener.getsockname()[1]
 
 
+def source_upgrade(java, previous, current, output, classes, pg_endpoint, journal_url, endpoint, password):
+    command(str(java.with_name("javac")), "--release", "21", "-cp", str(current), "-d", str(classes),
+            str(ROOT / "tests/mongodb/MongoCdcNative.java"))
+    env = {**os.environ, "RIVOMESH_MONGO_FIXTURE_PASSWORD": password}
+    reports = {}
+    for mode, journal in (("local", str(output / "source-local-journal")), ("postgresql", journal_url)):
+        database = f"mongo_source_{mode}"
+        checkpoint = output / f"source-{mode}-checkpoint.json"
+        for phase, artifact in (("previous", previous), ("candidate", current)):
+            with (output / f"source-{mode}-{phase}.log").open("w") as log:
+                subprocess.run([str(java), f"-Djava.io.tmpdir={output}", "-cp",
+                                os.pathsep.join((str(classes), str(artifact))), "io.github.rivomesh.MongoCdcNative",
+                                endpoint(database), pg_endpoint, journal, "reader", "fixture_admin",
+                                phase, str(checkpoint)], check=True, stdout=log, stderr=subprocess.STDOUT,
+                               env=env, timeout=180)
+        reports[mode] = {
+            "previous": json.loads(checkpoint.read_text()),
+            "candidate": json.loads(checkpoint.with_name(checkpoint.name + ".resumed").read_text()),
+        }
+        print(f"MONGODB_SOURCE_WORKER_UPGRADE {mode}", flush=True)
+    return reports
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--java", required=True, type=Path)
@@ -37,6 +60,8 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--three-voters", action="store_true",
                         help="Run a three-member replica set and elect a new primary during the Worker upgrade")
+    parser.add_argument("--source-upgrade", action="store_true",
+                        help="Verify Change Streams across Worker artifacts using H2 and PostgreSQL journals")
     args = parser.parse_args()
     java = args.java.resolve()
     previous, current, output = (path.resolve() for path in (args.previous, args.core, args.output))
@@ -265,6 +290,15 @@ def main():
         (output / "native-recovery.log").write_text(suite.stdout + suite.stderr)
         suite.check_returncode()
         print(suite.stdout.strip(), flush=True)
+        source_reports = None
+        if args.source_upgrade:
+            pg("CREATE DATABASE source_journal")
+            mongo_shell("""
+                db.getSiblingDB("admin").createUser({user:"reader",pwd:process.env.MONGO_INITDB_ROOT_PASSWORD,
+                    roles:["mongo_source_local","mongo_source_postgresql"].map(db => ({role:"read",db}))});
+            """)
+            source_reports = source_upgrade(java, previous, current, output, classes, pg_endpoint,
+                                           pg_endpoint.rsplit("/", 1)[0] + "/source_journal", endpoint, password)
         assert digest(previous) == previous_sha and digest(current) == current_sha
         (output / "acceptance.json").write_text(json.dumps({
             "previousSha256": previous_sha, "coreSha256": current_sha,
@@ -273,6 +307,7 @@ def main():
             "postgresSlot": before_slot[0], "previousFlushedLsn": before_slot[1], "flushedLsn": after_slot[1],
             "nativeRecovery": True,
             "voters": len(voters), "primaryChanged": args.three_voters,
+            **({"sourceUpgrade": source_reports} if source_reports is not None else {}),
         }, indent=2) + "\n")
     except Exception:
         for container in (mongo, postgres):

@@ -92,7 +92,7 @@ final class PipelineSources {
                 if (config.perconaCaptures()) config.perconaCaptureSource();
                 break;
             case "HIVE":HiveSnapshotSource.validate(config);break;
-            case MongoSnapshotSource.TYPE:MongoSnapshotSource.validate(config);break;
+            case MongoSnapshotSource.TYPE:validateMongo(config);break;
             case RedisKeyValueSource.TYPE:RedisKeyValueSource.validate(config);break;
             case HBaseSnapshotSource.TYPE:HBaseSnapshotSource.validate(config);break;
             case "KAFKA":KafkaCdcSource.validate(config);break;
@@ -130,7 +130,7 @@ final class PipelineSources {
                 return new CatalogSnapshotSource(config);
             case "POLARDB", "MARIADB", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS": return new CatalogSnapshotSource(config);
             case "HIVE":return new HiveSnapshotSource(config);
-            case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(config,generation);
+            case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(mongoSettings(config), generation);
             case RedisKeyValueSource.TYPE:return new RedisKeyValueSource(config);
             case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
@@ -149,6 +149,26 @@ final class PipelineSources {
 
     static void checkSnapshotReads(SourceAdapter source, List<TableSchema> tables) throws Exception {
         for (var table : tables) try (var scan = source.snapshot(table)) { scan.next(1); }
+    }
+
+    private static MongoSnapshotSource.Settings mongoSettings(PipelineConfig config) {
+        var source = config.source;
+        boolean singlePrimary = source.nodes != null && source.nodes.isEmpty()
+                && Arrays.asList("AUTO", "SINGLE").contains(source.topology);
+        return new MongoSnapshotSource.Settings(source.clusterId, source.jdbc == null ? null : source.jdbc.url,
+                source.username, source.password, config.databases, config.sourceTables,
+                singlePrimary, !config.onlySnapshots(), config.maxTransactionRows);
+    }
+
+    private static void validateMongo(PipelineConfig config) {
+        MongoSnapshotSource.validate(mongoSettings(config));
+        if (config.targets.stream().anyMatch(target -> target != null
+                && target.effectiveSyncMode() == PipelineConfig.SyncMode.INCREMENTAL_ONLY))
+            throw new IllegalArgumentException("MONGODB_SOURCE_BASELINE_REQUIRED");
+        if (!config.onlySnapshots() && config.maxTransactionRows < 1)
+            throw new IllegalArgumentException("MONGODB_SOURCE_CONFIGURATION_INVALID");
+        if (config.targets.stream().anyMatch(target -> target == null || target.product != TargetProduct.POSTGRESQL))
+            throw new IllegalArgumentException("MONGODB_SOURCE_POSTGRESQL_TARGET_REQUIRED");
     }
 
     private static PostgresqlCdcSource.Settings postgresSettings(Config.Source source) {

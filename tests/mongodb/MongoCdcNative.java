@@ -8,6 +8,8 @@ import com.mongodb.client.model.Updates;
 import io.github.rivomesh.cdc.*;
 import org.bson.Document;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,45 +21,54 @@ import java.util.concurrent.TimeUnit;
 
 /** Disposable MongoDB 8.0 replica set and PostgreSQL 17. */
 public class MongoCdcNative {
-    private static final String FIXTURE_PASSWORD = "rivoMongoFixture";
+    private static final String FIXTURE_PASSWORD =
+            System.getenv().getOrDefault("RIVOMESH_MONGO_FIXTURE_PASSWORD", "rivoMongoFixture");
 
     public static void main(String[] args) throws Exception {
         String mongo = args[0], postgres = args[1], journal = args[2];
         String database = new ConnectionString(mongo).getDatabase();
         String sourceUser = args.length > 3 ? args[3] : null;
         String adminUser = args.length > 4 ? args[4] : null;
+        String phase = args.length > 5 ? args[5] : "complete";
+        if (!List.of("complete", "previous", "candidate").contains(phase))
+            throw new IllegalArgumentException("Unknown MongoDB fixture phase");
+        Path report = "complete".equals(phase) ? null : Path.of(args[6]);
+        String pipelineId = report == null ? "mongo_" + UUID.randomUUID().toString().substring(0, 8) : database;
+        var config = fixture(mongo, database, sourceUser, postgres, journal, pipelineId);
         try (var client = MongoConnections.open(mongo, adminUser, FIXTURE_PASSWORD, 10_000)) {
             var db = client.getDatabase(database).withWriteConcern(WriteConcern.MAJORITY);
-            create(db, "orders", true);
-            create(db, "lines", true);
-            create(db, "without_images", false);
             var orders = db.getCollection("orders");
             var lines = db.getCollection("lines");
-            orders.insertOne(new Document("_id", 1).append("note", "snapshot"));
-            lines.insertOne(new Document("_id", 1).append("note", "original line"));
-
-            var config = fixture(mongo, database, sourceUser, postgres, journal);
-            assertPinnedSnapshotAndAtomicCommit(config, client, db);
-            assertMissingImages(config);
-
-            PipelineEngine.check(config);
-            var sourceObjects = DatabaseStructure.read(config, new DatabaseStructure.Selection(null, database, null, null));
-            if (!List.of("lines", "orders").equals(sourceObjects.get("tables")))
-                throw new AssertionError("structure did not preserve the collection selection");
-            runWorker(config, () -> {
-                awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".orders", 41);
-                awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines", 41);
-                orders.replaceOne(Filters.eq("_id", 1), new Document("_id", 1).append("note", "替换"));
-                lines.deleteOne(Filters.eq("_id", 1));
-                awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".orders WHERE document LIKE '%替换%'", 1);
-                awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines", 40);
-                writeMany(client, db, 100);
-                awaitAtomicCommit(postgres, config.pipelineId);
-            });
-            try (var log = new JdbcJournal(config.journalSettings())) {
-                var captured = log.captured();
-                if (captured == null || !captured.getPayload().containsKey("resumeToken"))
-                    throw new AssertionError("the resume token was not persisted");
+            if (!"candidate".equals(phase)) {
+                create(db, "orders", true);
+                create(db, "lines", true);
+                create(db, "without_images", false);
+                orders.insertOne(new Document("_id", 1).append("note", "snapshot"));
+                lines.insertOne(new Document("_id", 1).append("note", "original line"));
+                assertPinnedSnapshotAndAtomicCommit(config, client, db);
+                assertMissingImages(config);
+                assertPreflight(config, database);
+                runWorker(config, () -> {
+                    awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".orders", 41);
+                    awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines", 41);
+                    orders.replaceOne(Filters.eq("_id", 1), new Document("_id", 1).append("note", "替换"));
+                    lines.deleteOne(Filters.eq("_id", 1));
+                    awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".orders WHERE document LIKE '%替换%'", 1);
+                    awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines", 40);
+                    writeMany(client, db, 100);
+                    awaitAtomicCommit(postgres, config.pipelineId);
+                });
+            }
+            var before = checkpoint(config);
+            if ("previous".equals(phase)) {
+                Files.writeString(report, Codec.encode(before));
+                System.out.println("MONGODB_SOURCE_PREVIOUS_CHECKPOINT_WRITTEN");
+                return;
+            }
+            if ("candidate".equals(phase)) {
+                assertPreflight(config, database);
+                if (!Files.readString(report).equals(Codec.encode(before)))
+                    throw new AssertionError("The candidate did not reopen the original MongoDB journal checkpoint");
             }
             orders.deleteOne(Filters.eq("_id", 1));
             lines.insertOne(new Document("_id", 500).append("note", "written while worker was stopped"));
@@ -66,13 +77,44 @@ public class MongoCdcNative {
                 awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines WHERE document LIKE '%worker was stopped%'", 1);
                 awaitQuery(postgres, "SELECT count(*) FROM " + config.pipelineId + ".lines", 81);
             });
+            var after = checkpoint(config);
+            if (!before.fingerprint.equals(after.fingerprint) || !before.generation.equals(after.generation)
+                    || !before.cut.equals(after.cut) || !before.collectionIdentity.equals(after.collectionIdentity)
+                    || !before.snapshotPositions.equals(after.snapshotPositions)
+                    || before.tokenHash.equals(after.tokenHash) || before.sequence >= after.sequence)
+                throw new AssertionError("MongoDB resume did not advance the original checkpoint and snapshot cut");
+            if (report != null) Files.writeString(report.resolveSibling(report.getFileName() + ".resumed"), Codec.encode(after));
             System.out.println("MONGODB_SOURCE_SNAPSHOT_CDC_COMMIT_AND_RESUME_VERIFIED");
         }
     }
 
-    private static PipelineConfig fixture(String mongo, String database, String sourceUser, String pg, String journal) {
+    private static void assertPreflight(PipelineConfig config, String database) throws Exception {
+        PipelineEngine.check(config);
+        var sourceObjects = DatabaseStructure.read(config, new DatabaseStructure.Selection(null, database, null, null));
+        if (!List.of("lines", "orders").equals(sourceObjects.get("tables")))
+            throw new AssertionError("structure did not preserve the collection selection");
+    }
+
+    private record Checkpoint(String fingerprint, String generation, String cut, String collectionIdentity,
+                              String tokenHash, List<String> snapshotPositions, long sequence) {}
+
+    private static Checkpoint checkpoint(PipelineConfig config) throws Exception {
+        try (var log = new JdbcJournal(config.existingJournalSettings())) {
+            var captured = log.captured();
+            if (captured == null || !captured.getPayload().containsKey("resumeToken"))
+                throw new AssertionError("the resume token was not persisted");
+            var position = captured.getPayload();
+            var status = log.status();
+            return new Checkpoint(config.fingerprint(), (String) status.get("generation"), position.get("snapshotTime"),
+                    position.get("collections"), Codec.sha256(position.get("resumeToken")),
+                    log.dependencies().stream().map(Codec::encode).sorted().toList(), (long) status.get("lastSequence"));
+        }
+    }
+
+    private static PipelineConfig fixture(String mongo, String database, String sourceUser, String pg, String journal,
+                                          String pipelineId) {
         var config = new PipelineConfig();
-        config.pipelineId = "mongo_" + UUID.randomUUID().toString().substring(0, 8);
+        config.pipelineId = pipelineId;
         config.nodeId = "native";
         config.source.type = "MONGODB";
         config.source.clusterId = config.pipelineId;

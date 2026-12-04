@@ -32,12 +32,19 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 /** Point-in-time read of each selected MongoDB collection, preserving BSON in canonical Extended JSON. */
-final class MongoSnapshotSource implements SourceAdapter {
-    static final String TYPE = "MONGODB";
+public final class MongoSnapshotSource implements SourceAdapter {
+    public static final String TYPE = "MONGODB";
     static final JsonWriterSettings BSON_JSON = JsonWriterSettings.builder().outputMode(JsonMode.EXTENDED).build();
     private static final int MAX_BATCH_BYTES = 2 * 1024 * 1024;
     private static final int MAX_DOCUMENT_BYTES = 1024 * 1024;
-    private final PipelineConfig config;
+    public record Settings(String clusterId, String endpoint, String username, String password,
+                           List<String> databases, Map<String, List<String>> selectedCollections,
+                           boolean singlePrimary, boolean streaming, int maximumTransactionRows) {
+        @Override public String toString() { return "MongoDB source " + clusterId; }
+    }
+
+    private final Settings settings;
+    private final List<String> selectedCollections;
     private final String database;
     private final SourcePosition identity;
     private final Map<String, String> collectionIds;
@@ -46,30 +53,23 @@ final class MongoSnapshotSource implements SourceAdapter {
     private final boolean streaming;
     private BsonTimestamp snapshotCut;
 
-    static void validate(PipelineConfig config) {
-        var source = config.source;
-        if (source.jdbc == null || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || source.nodes == null || !source.nodes.isEmpty() || !Set.of("AUTO", "SINGLE").contains(source.topology))
+    public static void validate(Settings settings) {
+        if (settings.endpoint == null || settings.clusterId == null
+                || !settings.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}") || !settings.singlePrimary)
             throw new IllegalArgumentException("MONGODB_SOURCE_CONFIGURATION_INVALID");
-        String database = MongoConnections.address(source.jdbc.url).getDatabase();
-        if (!config.databases.equals(List.of(database)) || Set.of("admin", "config", "local").contains(database)
-                || config.sourceTables.getOrDefault(database, List.of()).isEmpty()
-                || !config.sourceTables.get(database).stream().allMatch(MongoConnections::applicationCollection))
+        String database = MongoConnections.address(settings.endpoint).getDatabase();
+        if (!settings.databases.equals(List.of(database)) || Set.of("admin", "config", "local").contains(database)
+                || settings.selectedCollections.getOrDefault(database, List.of()).isEmpty()
+                || !settings.selectedCollections.get(database).stream().allMatch(MongoConnections::applicationCollection))
             throw new IllegalArgumentException("MONGODB_SOURCE_EXPLICIT_COLLECTIONS_REQUIRED");
-        if (config.targets.stream().anyMatch(target -> target != null
-                && target.effectiveSyncMode() == PipelineConfig.SyncMode.INCREMENTAL_ONLY))
-            throw new IllegalArgumentException("MONGODB_SOURCE_BASELINE_REQUIRED");
-        if (!config.onlySnapshots() && config.maxTransactionRows < 1)
-            throw new IllegalArgumentException("MONGODB_SOURCE_CONFIGURATION_INVALID");
-        if (config.targets.stream().anyMatch(target -> target == null || target.product != io.github.rivomesh.cdc.TargetProduct.POSTGRESQL))
-            throw new IllegalArgumentException("MONGODB_SOURCE_POSTGRESQL_TARGET_REQUIRED");
     }
 
-    MongoSnapshotSource(PipelineConfig config, String generation) throws SyncFailure {
-        this.config = config;
+    public MongoSnapshotSource(Settings settings, String generation) throws SyncFailure {
+        this.settings = settings;
         this.generation = generation;
-        streaming = !config.onlySnapshots();
-        database = MongoConnections.address(config.source.jdbc.url).getDatabase();
+        streaming = settings.streaming;
+        database = MongoConnections.address(settings.endpoint).getDatabase();
+        selectedCollections = List.copyOf(settings.selectedCollections.get(database));
         control = open();
         try {
             var observed = observe(db(control));
@@ -83,8 +83,7 @@ final class MongoSnapshotSource implements SourceAdapter {
     }
 
     private MongoClient open() {
-        var source = config.source;
-        return MongoConnections.open(source.jdbc.url, source.username, source.password, 45_000);
+        return MongoConnections.open(settings.endpoint, settings.username, settings.password, 45_000);
     }
 
     private MongoDatabase db(MongoClient client) {
@@ -106,8 +105,8 @@ final class MongoSnapshotSource implements SourceAdapter {
                 throw new IllegalStateException("MONGODB_CDC_PRIMARY_UNAVAILABLE");
         }
         var collections = new TreeMap<String, String>();
-        for (String name : config.sourceTables.get(database)) collections.put(name, uuid(db, name));
-        var position = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, config.source.clusterId,
+        for (String name : selectedCollections) collections.put(name, uuid(db, name));
+        var position = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, settings.clusterId,
                 Map.of("database", database, "replicaSet", replicaSet,
                         "collections", Codec.sha256(Codec.encode(collections)), "mode", streaming ? "change-stream-v1" : "snapshot"));
         return new Observation(position, Map.copyOf(collections));
@@ -150,7 +149,7 @@ final class MongoSnapshotSource implements SourceAdapter {
     }
 
     private String tableId(String name, String uuid) {
-        return Codec.sha256(config.source.clusterId + "\n" + database + "\n" + name + "\n" + uuid);
+        return Codec.sha256(settings.clusterId + "\n" + database + "\n" + name + "\n" + uuid);
     }
 
     @Override public String type() { return TYPE; }
@@ -159,7 +158,7 @@ final class MongoSnapshotSource implements SourceAdapter {
         try {
             var db = db(control);
             if (!identity.equals(observe(db).position())) throw changed();
-            return config.sourceTables.get(database).stream().map(this::table).toList();
+            return selectedCollections.stream().map(this::table).toList();
         } catch (MongoException failure) {
             throw MongoChangeStream.classified(failure);
         }
@@ -169,7 +168,7 @@ final class MongoSnapshotSource implements SourceAdapter {
         var client = open();
         try {
             var db = db(client);
-            if (!database.equals(expected.database) || !config.sourceTables.get(database).contains(expected.name)
+            if (!database.equals(expected.database) || !selectedCollections.contains(expected.name)
                     || !identity.equals(observe(db).position()) || !Objects.equals(expected.id, table(expected.name).id))
                 throw changed();
             var session = client.startSession(ClientSessionOptions.builder().snapshot(true).build());
@@ -244,7 +243,7 @@ final class MongoSnapshotSource implements SourceAdapter {
             if (!identity.equals(observe(db).position())) throw changed();
             if (!streaming) return identity;
             try (var session = control.startSession(ClientSessionOptions.builder().snapshot(true).build())) {
-                db.getCollection(config.sourceTables.get(database).getFirst(), BsonDocument.class)
+                db.getCollection(selectedCollections.getFirst(), BsonDocument.class)
                         .find(session).projection(new BsonDocument("_id", new BsonInt32(1)))
                         .limit(1).maxTime(10, TimeUnit.SECONDS).first();
                 BsonTimestamp cut = session.getSnapshotTimestamp();
@@ -291,7 +290,7 @@ final class MongoSnapshotSource implements SourceAdapter {
             var db = db(client);
             if (!identity.equals(observe(db).position())) throw changed();
             return new MongoChangeStream(identity, generation, client, db, collectionIds, this::tableId,
-                    start, config.maxTransactionRows, receiver);
+                    start, settings.maximumTransactionRows, receiver);
         } catch (RuntimeException failure) {
             client.close();
             if (failure instanceof MongoException mongo) throw MongoChangeStream.classified(mongo);
@@ -299,11 +298,11 @@ final class MongoSnapshotSource implements SourceAdapter {
         }
     }
 
-    void checkChangeStream() throws SyncFailure {
+    public void checkChangeStream() throws SyncFailure {
         if (!streaming) return;
         var start = MongoChangeStream.decode(identity, position());
         try (var client = open();
-             var cursor = MongoChangeStream.open(db(client), config.sourceTables.get(database), start)) {
+             var cursor = MongoChangeStream.open(db(client), selectedCollections, start)) {
             if (cursor.getServerCursor() == null) throw changed();
         } catch (MongoException failure) {
             throw MongoChangeStream.classified(failure);
