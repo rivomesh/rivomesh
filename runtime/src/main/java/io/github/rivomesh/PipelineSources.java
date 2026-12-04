@@ -3,6 +3,8 @@ package io.github.rivomesh;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import io.github.rivomesh.cdc.EmqxCdcSource;
 import io.github.rivomesh.cdc.IbmMqCdcSource;
 import io.github.rivomesh.cdc.KafkaCdcSource;
@@ -93,7 +95,7 @@ final class PipelineSources {
                 break;
             case "HIVE":HiveSnapshotSource.validate(config);break;
             case MongoSnapshotSource.TYPE:validateMongo(config);break;
-            case RedisKeyValueSource.TYPE:RedisKeyValueSource.validate(config);break;
+            case RedisKeyValueSource.TYPE:validateRedisSource(config);break;
             case HBaseSnapshotSource.TYPE:HBaseSnapshotSource.validate(config);break;
             case "KAFKA":KafkaCdcSource.validate(config);break;
             case "REDIS_STREAMS":RedisStreamsCdcSource.validate(config);break;
@@ -131,7 +133,7 @@ final class PipelineSources {
             case "POLARDB", "MARIADB", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS": return new CatalogSnapshotSource(config);
             case "HIVE":return new HiveSnapshotSource(config);
             case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(mongoSettings(config), generation);
-            case RedisKeyValueSource.TYPE:return new RedisKeyValueSource(config);
+            case RedisKeyValueSource.TYPE:return openRedisSource(config);
             case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
             case "REDIS_STREAMS":return new RedisStreamsCdcSource(config,generation);
@@ -169,6 +171,28 @@ final class PipelineSources {
             throw new IllegalArgumentException("MONGODB_SOURCE_CONFIGURATION_INVALID");
         if (config.targets.stream().anyMatch(target -> target == null || target.product != TargetProduct.POSTGRESQL))
             throw new IllegalArgumentException("MONGODB_SOURCE_POSTGRESQL_TARGET_REQUIRED");
+    }
+
+    private static void validateRedisSource(PipelineConfig config) {
+        var source = config.source;
+        if (source.jdbc == null || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                || source.nodes == null || !source.nodes.isEmpty() || !Set.of("AUTO", "SINGLE").contains(source.topology))
+            throw new IllegalArgumentException("REDIS_SOURCE_CONFIGURATION_INVALID");
+        RedisKeyValueSource.address(source.jdbc.url);
+        String database = RedisKeyValueSource.DATABASE;
+        if (!config.databases.equals(List.of(database)) || !config.sourceTables.isEmpty()
+                && !config.sourceTables.equals(Map.of(database, List.of(RedisKeyValueSource.TABLE))))
+            throw new IllegalArgumentException("REDIS_SOURCE_DATABASE_SCOPE_INVALID");
+        if (config.targets.stream().anyMatch(target -> target == null || target.product != TargetProduct.POSTGRESQL
+                || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
+                || target.reuseBusinessStructure()))
+            throw new IllegalArgumentException("REDIS_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED");
+    }
+
+    static RedisKeyValueSource openRedisSource(PipelineConfig config) throws SyncFailure {
+        var source = config.source;
+        return new RedisKeyValueSource(new RedisKeyValueSource.Settings(source.clusterId, source.jdbc.url,
+                source.username, source.password, source.expectedVersion));
     }
 
     private static PostgresqlCdcSource.Settings postgresSettings(Config.Source source) {

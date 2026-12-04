@@ -5,12 +5,13 @@ import com.mongodb.MongoSecurityException;
 import com.mongodb.MongoTimeoutException;
 import com.mongodb.client.MongoClient;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.HBaseRest;
+import io.github.rivomesh.cdc.RedisKeyValueWorkspace;
 import io.github.rivomesh.cdc.MongoConnections;
 import org.bson.Document;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.exceptions.JedisDataException;
-import redis.clients.jedis.params.ScanParams;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +41,7 @@ final class NativeDataWorkspace {
                 return;
             }
             if ("REDIS".equals(product)) {
-                RedisStreamExplorer.address(endpoint);
+                RedisKeyValueWorkspace.validateEndpoint(endpoint);
                 return;
             }
             HBaseRest.endpoint(endpoint);
@@ -53,9 +54,7 @@ final class NativeDataWorkspace {
         try {
             switch (definition.product()) {
                 case "REDIS" -> {
-                    try (var client = RedisStreamExplorer.connect(definition)) {
-                        if (!"PONG".equals(client.ping())) return "CONNECTION_PROFILE_MISMATCH";
-                    }
+                    return RedisKeyValueWorkspace.probe(definition.endpoint(), definition.username(), definition.credential());
                 }
                 case "MONGODB" -> {
                     try (var client = mongo(definition)) {
@@ -83,7 +82,11 @@ final class NativeDataWorkspace {
                     .readTree(input);
             if (request == null || !request.isObject()) throw invalid();
             return switch (definition.product()) {
-                case "REDIS" -> redisQuery(definition, request, limit);
+                case "REDIS" -> {
+                    var preview = RedisKeyValueWorkspace.query(definition.endpoint(), definition.username(),
+                            definition.credential(), request, limit);
+                    yield new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
+                }
                 case "MONGODB" -> mongoQuery(definition, request, limit);
                 case "HBASE" -> hbaseQuery(definition, request, limit);
                 default -> throw invalid();
@@ -96,46 +99,6 @@ final class NativeDataWorkspace {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             String code = connectionCode(failure);
             throw new TaskService.Conflict("CONNECTION_PROBE_FAILED".equals(code) ? "DATA_WORKSPACE_QUERY_FAILED" : code);
-        }
-    }
-
-    private static NativeSqlWorkspace.Tabular redisQuery(ConnectionRegistry.Definition definition, JsonNode request, int limit) {
-        fields(request, "operation", "key", "cursor", "pattern");
-        String operation = arg(request, "operation");
-        try (var client = RedisStreamExplorer.connect(definition)) {
-            if ("scan".equals(operation)) {
-                if (request.has("key")) throw invalid();
-                String cursor = request.has("cursor") ? arg(request, "cursor") : "0";
-                if (!cursor.matches("[0-9]{1,20}")) throw invalid();
-                var scan = new ScanParams().count(Math.min(48, limit));
-                if (request.has("pattern")) scan.match(arg(request, "pattern"));
-                var page = client.scan(cursor, scan);
-                // Never discard entries from a cursor page. Redis COUNT is a hint.
-                if (page.getResult().size() > 200) throw new TaskService.Conflict("SQL_WORKSPACE_RESPONSE_LIMIT");
-                return new NativeSqlWorkspace.Tabular(List.of("cursor", "key"), page.getResult().isEmpty()
-                        ? List.of(java.util.Arrays.asList(page.getCursor(), null))
-                        : page.getResult().stream().map(key -> List.of(page.getCursor(), bounded(key))).toList(), null, false);
-            }
-            if (request.has("cursor") || request.has("pattern")) throw invalid();
-            String key = arg(request, "key");
-            String result = switch (operation) {
-                case "get" -> {
-                    if (!client.exists(key)) yield null;
-                    yield client.getrange(key, 0, CELL_LIMIT);
-                }
-                case "type" -> client.type(key);
-                case "ttl" -> String.valueOf(client.ttl(key));
-                case "exists" -> String.valueOf(client.exists(key));
-                case "strlen" -> String.valueOf(client.strlen(key));
-                case "hlen" -> String.valueOf(client.hlen(key));
-                case "llen" -> String.valueOf(client.llen(key));
-                case "scard" -> String.valueOf(client.scard(key));
-                case "zcard" -> String.valueOf(client.zcard(key));
-                case "xlen" -> String.valueOf(client.xlen(key));
-                default -> throw invalid();
-            };
-            return new NativeSqlWorkspace.Tabular(List.of("key", "value"),
-                    List.of(java.util.Arrays.asList(key, bounded(result))), null, result != null && result.length() > CELL_LIMIT);
         }
     }
 
@@ -304,6 +267,7 @@ final class NativeDataWorkspace {
     private static String connectionCode(Throwable failure) {
         for (var error = failure; error != null; error = error.getCause()) {
             if (error instanceof TaskService.Conflict conflict) return conflict.getMessage();
+            if (error instanceof SyncFailure sync && "REDIS_WORKSPACE".equals(sync.stage)) return sync.code;
             if (error instanceof MongoSecurityException) return "CONNECTION_AUTHENTICATION_REJECTED";
             if (error instanceof MongoTimeoutException || error instanceof java.util.concurrent.TimeoutException
                     || error instanceof java.net.http.HttpTimeoutException) return "CONNECTION_TIMEOUT";

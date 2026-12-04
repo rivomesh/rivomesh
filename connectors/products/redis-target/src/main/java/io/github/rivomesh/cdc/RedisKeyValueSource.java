@@ -1,6 +1,5 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.SourcePosition;
@@ -19,8 +18,8 @@ import java.util.Set;
 /** Atomic full load of Redis strings from one bounded standalone logical database. */
 public final class RedisKeyValueSource implements SourceAdapter {
     public static final String TYPE = "REDIS";
-    private static final String DATABASE = "redis";
-    private static final String TABLE = "redis_strings";
+    public static final String DATABASE = "redis";
+    public static final String TABLE = "redis_strings";
     // Standalone only. Redis runs the bounded cursor traversal and reads without
     // interleaving client writes. All values are empty or binary-safe RESP bulk strings.
     private static final byte[] READ = """
@@ -59,54 +58,42 @@ public final class RedisKeyValueSource implements SourceAdapter {
     private static final Set<String> LIMITS = Set.of("REDIS_SOURCE_KEY_LIMIT", "REDIS_SOURCE_SCAN_LIMIT",
             "REDIS_SOURCE_ROW_LIMIT", "REDIS_SOURCE_BYTES_LIMIT");
 
-    private final PipelineConfig config;
+    private final String expectedVersion;
     private final SourcePosition baseline;
     private final TableSchema table;
     private final Jedis client;
 
-    public static void validate(PipelineConfig config) {
-        var source = config.source;
-        if (source.jdbc == null || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || source.nodes == null || !source.nodes.isEmpty() || !Set.of("AUTO", "SINGLE").contains(source.topology))
-            throw new IllegalArgumentException("REDIS_SOURCE_CONFIGURATION_INVALID");
-        address(source.jdbc.url);
-        if (!config.databases.equals(List.of(DATABASE)) || !config.sourceTables.isEmpty()
-                && !config.sourceTables.equals(Map.of(DATABASE, List.of(TABLE))))
-            throw new IllegalArgumentException("REDIS_SOURCE_DATABASE_SCOPE_INVALID");
-        if (config.targets.stream().anyMatch(target -> target == null || target.product != TargetProduct.POSTGRESQL
-                || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
-                || target.reuseBusinessStructure()))
-            throw new IllegalArgumentException("REDIS_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED");
+    public record Settings(String clusterId, String endpoint, String username, String password, String expectedVersion) {
+        @Override public String toString() { return "Redis key-value source settings"; }
     }
 
-    private static URI address(String url) {
+    public static URI address(String endpoint) {
         try {
-            return RedisKeyValueSink.address(url);
+            return RedisConnections.endpoint(endpoint, "REDIS_SOURCE_ENDPOINT_INVALID");
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("REDIS_SOURCE_ENDPOINT_INVALID");
         }
     }
 
-    public RedisKeyValueSource(PipelineConfig config) throws SyncFailure {
-        this.config = config;
-        var source = config.source;
-        URI endpoint = address(source.jdbc.url);
+    public RedisKeyValueSource(Settings settings) throws SyncFailure {
+        expectedVersion = settings.expectedVersion();
+        URI endpoint = address(settings.endpoint());
         String path = endpoint.getPath();
         String database = path.isEmpty() ? "0" : Integer.toString(Integer.parseInt(path.substring(1)));
-        baseline = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, source.clusterId,
+        baseline = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, settings.clusterId(),
                 Map.of("mode", "string-snapshot-v1", "database", database));
         table = new TableSchema();
         table.database = DATABASE;
         table.name = TABLE;
         table.sourceEngine = TYPE;
-        table.id = TableSchema.identity(source.clusterId, database, TABLE);
+        table.id = TableSchema.identity(settings.clusterId(), database, TABLE);
         table.columns.add(column("redis_key", TableSchema.Type.BYTES, false));
         table.columns.add(column("redis_value", TableSchema.Type.BYTES, false));
         table.columns.add(column("expires_at_ms", TableSchema.Type.INT64, true));
         table.primaryKey.add("redis_key");
         table.validate();
 
-        client = RedisMessagePublisher.direct(endpoint, source.username, source.password, 3000, 8000);
+        client = RedisConnections.direct(endpoint, settings.username(), settings.password(), 3000, 8000);
         try {
             checkProfile();
         } catch (SyncFailure failure) {
@@ -125,11 +112,11 @@ public final class RedisKeyValueSource implements SourceAdapter {
 
     private void checkProfile() throws SyncFailure {
         try {
-            String version = RedisMessagePublisher.info(client.info("server")).getOrDefault("redis_version", "");
+            String version = RedisConnections.info(client.info("server")).getOrDefault("redis_version", "");
             if (!version.matches("7\\.4\\.[0-9]+")
-                    || config.source.expectedVersion != null && !version.equals(config.source.expectedVersion)
-                    || !"0".equals(RedisMessagePublisher.info(client.info("cluster")).get("cluster_enabled"))
-                    || !"master".equals(RedisMessagePublisher.info(client.info("replication")).get("role")))
+                    || expectedVersion != null && !version.equals(expectedVersion)
+                    || !"0".equals(RedisConnections.info(client.info("cluster")).get("cluster_enabled"))
+                    || !"master".equals(RedisConnections.info(client.info("replication")).get("role")))
                 throw failure("REDIS_SOURCE_STANDALONE_74_REQUIRED", null);
         } catch (JedisException failure) {
             throw classified(failure);

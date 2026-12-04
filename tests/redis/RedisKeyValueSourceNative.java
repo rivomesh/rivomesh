@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.RedisKeyValueSource;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -8,6 +9,7 @@ import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.Jedis;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -21,29 +23,70 @@ public final class RedisKeyValueSourceNative {
     private static final byte[] BINARY_VALUE = {(byte) 0xfe, 0, 12};
     private static final int SEED_ROWS = 600;
 
+    private record Cut(String fingerprint, String generation, String tableId, String snapshotId,
+                       SourcePosition baseline, int nextPart, long rows, long expires) {}
+
     public static void main(String[] args) throws Exception {
+        if (args.length != 3 && (args.length != 5 || !List.of("capture", "resume").contains(args[3])))
+            throw new IllegalArgumentException("expected Redis port, PostgreSQL target URL, journal URL and optional capture/resume directory");
+        String mode = args.length == 3 ? "capture-and-resume" : args[3];
+        Path directory = args.length == 5 ? Path.of(args[4]) : null;
         for (int database : List.of(5, 6)) {
+            Path task = directory == null ? null : directory.resolve("task-" + database + ".json");
+            Path proof = directory == null ? null : directory.resolve("cut-" + database + ".json");
+            if ("resume".equals(mode)) {
+                var config = PipelineConfig.load(task);
+                resume(config, Model.JSON.readValue(proof.toFile(), Cut.class));
+                continue;
+            }
             String journal = database == 5 ? args[2] : null;
             var config = configuration(args[0], database, args[1], journal);
             try (var client = new Jedis(new HostAndPort("127.0.0.1", Integer.parseInt(args[0])),
                     DefaultJedisClientConfig.builder().database(database).autoNegotiateProtocol(false).password(PASSWORD).build())) {
                 if (client.dbSize() != 0) throw new AssertionError("use an empty disposable fixture database");
                 long expires = seed(client);
-                if (database == 5) {
-                    verifyPreflight(config, client);
-                    interruptAfterSnapshot(config, client, expires);
-                } else {
-                    try (var worker = new PipelineEngine(config)) { worker.run(); }
-                }
-                verifyTarget(config, expires);
-                try (var log = new JdbcJournal(config.existingJournalSettings())) {
-                    if (!log.snapshotsComplete()) throw new AssertionError("verified snapshot was not durable");
-                }
-                try (var worker = new PipelineEngine(config)) { worker.run(); }
-                verifyTarget(config, expires);
+                if (database == 5) verifyPreflight(config, client);
+                var cut = interruptAfterSnapshot(config, client, expires);
+                if ("capture".equals(mode)) {
+                    Model.JSON.writeValue(task.toFile(), config);
+                    Model.JSON.writeValue(proof.toFile(), cut);
+                } else resume(config, cut);
             }
         }
-        System.out.println("REDIS_KEY_VALUE_SOURCE_ATOMIC_SNAPSHOT_AND_RESTART_VERIFIED");
+        System.out.println("capture".equals(mode) ? "REDIS_KEY_VALUE_SOURCE_SNAPSHOT_CAPTURED"
+                : "REDIS_KEY_VALUE_SOURCE_ATOMIC_SNAPSHOT_AND_RESTART_VERIFIED");
+    }
+
+    private static void resume(PipelineConfig config, Cut cut) throws Exception {
+        verifyCut(config, cut);
+        for (int restart = 0; restart < 2; restart++) {
+            try (var worker = new PipelineEngine(config)) { worker.run(); }
+            verifyTarget(config, cut.expires());
+            verifyCut(config, cut);
+            try (var log = new JdbcJournal(config.existingJournalSettings())) {
+                if (!log.snapshotsComplete()) throw new AssertionError("verified snapshot was not durable");
+            }
+            try (var db = JdbcConnections.open("org.postgresql.Driver", config.targets.getFirst().url, "postgres", PASSWORD);
+                 var query = db.createStatement();
+                 var receipt = query.executeQuery("SELECT snapshot_id, snapshot_state, next_part, row_count FROM "
+                         + config.targets.getFirst().metadataSchema + "." + PostgresqlTargetProtocol.receiptName("table"))) {
+                if (!receipt.next() || !cut.snapshotId().equals(receipt.getString(1))
+                        || !"COMPLETE".equals(receipt.getString(2)) || cut.nextPart() != receipt.getInt(3)
+                        || cut.rows() != receipt.getLong(4) || receipt.next())
+                    throw new AssertionError("changed PostgreSQL snapshot receipt");
+            }
+        }
+    }
+
+    private static void verifyCut(PipelineConfig config, Cut cut) throws Exception {
+        try (var log = new JdbcJournal(config.existingJournalSettings())) {
+            var snapshot = log.snapshot("source", cut.tableId());
+            if (!cut.fingerprint().equals(config.fingerprint()) || !cut.generation().equals(log.status().get("generation"))
+                    || snapshot == null || !cut.snapshotId().equals(snapshot.snapshotId)
+                    || !cut.baseline().equals(snapshot.baseline) || snapshot.rows != cut.rows()
+                    || snapshot.nextPart != cut.nextPart())
+                throw new AssertionError("changed snapshot identity or source position");
+        }
     }
 
     private static long seed(Jedis client) {
@@ -88,7 +131,7 @@ public final class RedisKeyValueSourceNative {
     }
 
     private static void expectPreflightError(PipelineConfig config, String code) throws Exception {
-        try (var source = new RedisKeyValueSource(config)) {
+        try (var source = (RedisKeyValueSource) PipelineSources.open(config, "fixture")) {
             source.checkRead();
             throw new AssertionError("unsafe snapshot preflight passed");
         } catch (SyncFailure failure) {
@@ -96,9 +139,9 @@ public final class RedisKeyValueSourceNative {
         }
     }
 
-    private static void interruptAfterSnapshot(PipelineConfig config, Jedis client, long expires) throws Exception {
+    private static Cut interruptAfterSnapshot(PipelineConfig config, Jedis client, long expires) throws Exception {
         String table;
-        try (var source = new RedisKeyValueSource(config)) {
+        try (var source = (RedisKeyValueSource) PipelineSources.open(config, "fixture")) {
             table = source.discover().getFirst().id;
         }
         var interrupted = new AtomicBoolean();
@@ -118,8 +161,11 @@ public final class RedisKeyValueSourceNative {
         if (!interrupted.get()) throw new AssertionError("did not interrupt after a committed snapshot");
         client.del(BINARY_KEY);
         client.set("post_snapshot", "should not reach the target");
-        try (var worker = new PipelineEngine(config)) { worker.run(); }
-        verifyTarget(config, expires);
+        try (var log = new JdbcJournal(config.existingJournalSettings())) {
+            var snapshot = log.snapshot("source", table);
+            return new Cut(config.fingerprint(), (String) log.status().get("generation"), table, snapshot.snapshotId,
+                    snapshot.baseline, snapshot.nextPart, snapshot.rows, expires);
+        }
     }
 
     private static void verifyTarget(PipelineConfig config, long expires) throws Exception {

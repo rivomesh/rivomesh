@@ -79,15 +79,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
     }
 
     public static URI address(String endpoint) {
-        URI uri = URI.create(endpoint);
-        String path = uri.getRawPath();
-        if (!Set.of("redis", "rediss").contains(Objects.toString(uri.getScheme(), ""))
-                || uri.getHost() == null || uri.getPort() == 0 || uri.getPort() > 65535
-                || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || !uri.getRawAuthority().equals(uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort()))
-                || path == null || !path.isEmpty() && !path.matches("/[0-9]{1,5}"))
-            throw new IllegalArgumentException("REDIS_TARGET_ENDPOINT_INVALID");
-        return uri;
+        return RedisConnections.endpoint(endpoint, "REDIS_TARGET_ENDPOINT_INVALID");
     }
 
     public static String prefix(String namespace) {

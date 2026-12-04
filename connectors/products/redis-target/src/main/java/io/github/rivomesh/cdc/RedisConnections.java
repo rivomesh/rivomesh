@@ -11,11 +11,25 @@ import javax.net.ssl.SSLParameters;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Shared authenticated Redis socket construction and read-only server metadata parsing. */
 public final class RedisConnections {
     private RedisConnections() {}
+
+    static URI endpoint(String endpoint, String invalidCode) {
+        URI uri = URI.create(endpoint);
+        String path = uri.getRawPath();
+        if (!Set.of("redis", "rediss").contains(Objects.toString(uri.getScheme(), ""))
+                || uri.getHost() == null || uri.getPort() == 0 || uri.getPort() > 65535
+                || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || !uri.getRawAuthority().equals(uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort()))
+                || path == null || !path.isEmpty() && !path.matches("/[0-9]{1,5}"))
+            throw new IllegalArgumentException(invalidCode);
+        return uri;
+    }
 
     public static Jedis direct(URI uri, String username, String password, int connectMillis, int socketMillis) {
         String path = uri.getPath();

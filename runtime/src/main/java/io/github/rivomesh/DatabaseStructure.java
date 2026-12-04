@@ -5,7 +5,6 @@ import io.github.rivomesh.cdc.AnalyticalStructure;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.Gbase8sProfile;
 import io.github.rivomesh.cdc.NativeSnapshots;
-import io.github.rivomesh.cdc.RedisKeyValueSource;
 import io.github.rivomesh.cdc.SqlServerSinkProfile;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.sql.Connection;
@@ -93,7 +92,7 @@ public final class DatabaseStructure {
 
         if (endpoint.mongo()) return mongoStructure(config, selection, endpoint.target(), result);
         if (endpoint.redisSource()) {
-            try (var sourceAdapter = new RedisKeyValueSource(config)) {
+            try (var sourceAdapter = PipelineSources.openRedisSource(config)) {
                 return projectedStructure(selection, result, sourceAdapter.discover(), "REDIS STRING SNAPSHOT",
                         sourceAdapter.position().getPayload().get("database"));
             }
