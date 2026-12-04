@@ -68,7 +68,7 @@ final class PipelineFileSnapshots {
                 || target.explicitTablesOnly || (target.tableRoutes != null && !target.tableRoutes.isEmpty())
                 || config.journal.managedWriter || config.journal.splitStoreHandoff || config.journal.replicateLocalJournal)
             throw new IllegalArgumentException("PARQUET_TARGET_SNAPSHOT_ONLY");
-        if (target.mappings == null || target.mappings.size() != 1 || target.mappings.containsValue(null)
+        if (target.mappings == null || target.mappings.size() != 1 || target.mappings.values().iterator().next() == null
                 || !JdbcSink.DEFAULT_METADATA_NAMESPACE.equals(target.metadataSchema))
             throw new IllegalArgumentException("PARQUET_TARGET_PREFIX_REQUIRED");
         provider.validateSink(target.fileSettings(null));
