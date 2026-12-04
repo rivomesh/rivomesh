@@ -35,6 +35,9 @@
 | AC-PE-31 | 将 MongoDB 快照和 Change Streams 迁入正式产品模块。验证原 V1 配置、BSON 身份、事务边界和原日志中的 resume token 跨制品续传。 | DONE |
 | AC-PE-32 | 将 Redis 键值源端迁入正式产品模块。使用原 V1 配置核对二进制键值、过期时间、两种日志及跨制品快照恢复。 | DONE |
 | AC-PE-33 | 在同一整合候选制品上核对装配、发布配置、浏览器和独立 Worker 续传，登记能力与验收边界。 | DONE |
+| AC-PE-34 | 以有界分页校验大型 H2 审计链。开发环境升级和回退使用相同的就绪检查，核对实际 JAR、同一数据卷和原任务检查点。 | DONE |
+| AC-PE-35 | 固定冻结树，验证仅新增产品模块且 runtime 和 connector-api 零差异。复验内置和外置装配、Agent 插件不匹配以及原日志和回执续传。 | DONE |
+| AC-PE-36 | 将 StarRocks 的 JDBC 档案、目录和快照发布归入产品模块，复验双向全量、已保存连接、SQL 工作区、旧任务 V1 指纹及两种日志上的原生回执恢复。 | DONE |
 
 ## 实测记录
 
@@ -273,3 +276,11 @@ PE-31 在 MongoDB 8.0.38 单投票副本集和 PostgreSQL 17.12 上验证 MongoD
 PE-32 在 Redis 7.4.2 与 PostgreSQL 17.12 上从旧制品生成的快照和日志恢复。本地 H2 和外置 PostgreSQL 各恢复 603 行和 7 个快照片段，核对二进制键值、过期时间、源切点、代次和回执。已保存的源端连接通过登录和 GET、SCAN 工作区。Redis KV 目标的 AOF 重启和 Redis Streams 的原消息位点接管均通过既有夹具。 [Redis KV 源端](../../../tests/redis-source-provider.py) · [Redis KV 目标](../../../tests/redis-target-provider.py)
 
 PE-33 的整合源码提交为 `e4d4da58`，候选 JAR SHA-256 为 `4a2be22109bc75f3e5c297cda9aee5c96395733d18c5c35a46e9500493309363`。同一制品通过 29 个发布配置示例、Chrome 27 项、MySQL 8.4.13 独立 Agent 原生滚动续传 8 项，以及 Kubernetes v1.31.0 的 Helm、原生 YAML 各 4 项 CSI 验收。运行时整合回归覆盖 1,078 项，其中 31 项按夹具跳过。首次发现 1 项旧 Parquet 连接角色兼容问题，修复后最终源码通过 13 项连接角色和 52 项定向测试。原生 CDC 复验临时延长 MySQL 冷启动等待，并对特定 503 的只读查询重试。[发行门禁](../../../tests/release-evidence-gate.py) · [独立 Agent](../../../tests/global-control-pipeline.py) · [Kubernetes CSI](../../../tests/kubernetes-csi-runtime.py)
+
+PE-34 在 JDK 21 上用同一份 460,255,232 字节、64,000 条记录的 H2 夹具交替测量。旧制品打开耗时 4.06 和 4.97 秒，候选制品耗时 2.33 和 1.97 秒，完整校验至原审计尾部。Docker 隔离数据卷装入 10,240 条审计记录和旧任务后，依次启动旧版、候选版、旧版。三次都通过 `/readyz`，保留同一审计库、原链哈希、任务配置修订和目标回执 1。4 项开发刷新回归覆盖候选制品校验失败后重新验证旧 JAR、数据卷和检查点。[刷新脚本](../../../deploy/development/refresh.sh) · [脚本测试](../../../deploy/development/test_runtime_artifact.py)
+
+PE-35 的装配树为 `acfeb64648bfae5534c0f9befbf39546e9c6ae35`，对应 `2b12e187`。从该树移除 OpenSearch、Qdrant、Apache AGE 的三个模块目录可重建冻结树 `35c9bde4a8fd6a2ccdadd9ab144a6507506a799c`。两棵树的 `runtime/` 为 `e75a9bbc00f378df95f083dd1480938c71b769b5`，`connector-api/` 为 `4c73d9b745f642304f25f96c934366be99c83169`，差异仅为这三个目录的新文件。内置 JAR SHA-256 为 `9a4c04d5f9c22924a627adf1626ad2b3b2b41f63c7e28441fbaa43497d92b113`。外置测试使用同一无 Provider 的核心 JAR 验证缺装、部分装配、完整装配和恢复，核对 V1 指纹、同源 Logo 和缺模块状态。独立 Controller、Agent、Worker 使用 MySQL 和 ClickHouse 实库验证缺插件和 SPI 版本不兼容的节点拒绝，重新装配后保留原快照和日志，目标回执从 1 续到 3。[Provider 门禁](../../../tests/provider-release-gate.py)
+
+PE-36 将 StarRocks 核心实现迁入 `connectors/products/starrocks/`，继续随运行时默认发行。使用 StarRocks 3.5.8-88ffb18 和 PostgreSQL 17.12 验证双向全量、角色连接测试、目录分页和 SQL 工作区。旧 JAR `4a2be22109bc75f3e5c297cda9aee5c96395733d18c5c35a46e9500493309363` 在写入原生分片后和写入原生发布完成回执后分别模拟日志更新中断。候选 JAR `df731c5b4e4e4412bc2979020db38bb6de35a23d3de6881007bc1fb24ad75379` 复用原 V1 指纹、日志身份、发布代次和快照 ID，在 H2 与 PostgreSQL 日志上均继续发布并保留两行合法的重复数据，旧租约被围栏拒绝。[StarRocks 模块](../../../connectors/products/starrocks/README.md) · [实库验收](../../../tests/starrocks-native.py)
+
+整合复验在 PE-36 的同一候选 JAR `df731c5b4e4e4412bc2979020db38bb6de35a23d3de6881007bc1fb24ad75379` 上也通过 Provider 门禁。该轮以 `7922137c2bbf164b832022550853f94bafe5bdaf` 为冻结树，以 `3ff9e1dc30c3c32c80d8365c9e579b4c0dfe5bb4` 为装配树，运行时与 API 树分别保持 `06f9931f33b83fc7f9773ddf0b0415dac4687f42` 和 `4c73d9b745f642304f25f96c934366be99c83169`。差异仅包含三个模块目录下的 21 个新增文件。外置核心 SHA-256 为 `f4dc043ff62bef8881f6bf84052796f07a3c5f15eb6d49687170c392282bc5d5`。Java 21 运行时回归覆盖 1,081 项，其中 31 项按夹具跳过，失败和错误均为 0。29 个发行配置示例通过。

@@ -35,3 +35,6 @@
 - [x] T-PE-31 · MongoDB 源端归并 · P1 · DONE · PE-18, PE-28
 - [x] T-PE-32 · Redis 键值源端归并 · P1 · DONE · PE-17, PE-28
 - [x] T-PE-33 · 产品模块整合发布验收 · P1 · DONE · PE-29, PE-30, PE-31, PE-32
+- [x] T-PE-34 · 开发环境启动和回退 · P0 · DONE · PE-28, PE-33
+- [x] T-PE-35 · Provider 发布门禁 · P1 · DONE · PE-20, PE-27, PE-33
+- [x] T-PE-36 · StarRocks 产品模块 · P2 · DONE · PE-29, PE-33

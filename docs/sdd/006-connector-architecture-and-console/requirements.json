@@ -638,6 +638,61 @@
         "PE-32"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-34",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "开发环境启动和回退",
+        "en": "Development startup and rollback"
+      },
+      "acceptance": {
+        "zh-CN": "以有界分页校验大型 H2 审计链。开发环境升级和回退使用相同的就绪检查，核对实际 JAR、同一数据卷和原任务检查点。",
+        "en": "Verify large H2 audit chains with bounded pages. Check readiness, the actual JAR, the same data volume and original task checkpoints on development upgrade and rollback."
+      },
+      "dependsOn": [
+        "PE-28",
+        "PE-33"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-35",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Provider 发布门禁",
+        "en": "Provider release gate"
+      },
+      "acceptance": {
+        "zh-CN": "固定冻结树，验证仅新增产品模块且 runtime 和 connector-api 零差异。复验内置和外置装配、Agent 插件不匹配以及原日志和回执续传。",
+        "en": "Pin the frozen tree and verify additions are confined to product modules with identical runtime and connector-api trees. Verify bundled and external assembly, mismatched Agent plugins, and recovery on the original journal and receipts."
+      },
+      "dependsOn": [
+        "PE-20",
+        "PE-27",
+        "PE-33"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-36",
+      "priority": "P2",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "StarRocks 产品模块",
+        "en": "StarRocks product module"
+      },
+      "acceptance": {
+        "zh-CN": "将 StarRocks 的 JDBC 档案、目录和快照发布归入产品模块，复验双向全量、已保存连接、SQL 工作区、旧任务 V1 指纹及两种日志上的原生回执恢复。",
+        "en": "Consolidate the StarRocks JDBC profile, catalog and snapshot publication in its product module. Verify bidirectional snapshots, saved connections, SQL workspace, V1 task fingerprints and native receipt recovery with both journals."
+      },
+      "dependsOn": [
+        "PE-29",
+        "PE-33"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

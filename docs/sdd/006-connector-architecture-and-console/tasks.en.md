@@ -35,3 +35,6 @@
 - [x] T-PE-31 · MongoDB source consolidation · P1 · DONE · PE-18, PE-28
 - [x] T-PE-32 · Redis key-value source consolidation · P1 · DONE · PE-17, PE-28
 - [x] T-PE-33 · Integrated product module release checks · P1 · DONE · PE-29, PE-30, PE-31, PE-32
+- [x] T-PE-34 · Development startup and rollback · P0 · DONE · PE-28, PE-33
+- [x] T-PE-35 · Provider release gate · P1 · DONE · PE-20, PE-27, PE-33
+- [x] T-PE-36 · StarRocks product module · P2 · DONE · PE-29, PE-33
