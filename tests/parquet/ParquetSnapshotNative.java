@@ -5,7 +5,8 @@ import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcPublicationStore;
 import io.github.rivomesh.cdc.Journal;
 import io.github.rivomesh.cdc.ParquetFiles;
-import io.github.rivomesh.cdc.ParquetSnapshotSink;
+import io.github.rivomesh.cdc.SinkAdapter;
+import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.TableSchema;
@@ -31,6 +32,11 @@ public final class ParquetSnapshotNative {
         var root = Path.of(System.getenv("RIVOMESH_PARQUET_ROOT"));
         Files.createDirectories(root.resolve("source"));
         Files.createDirectories(root.resolve("export"));
+        if (args.length > 3 && args[3].startsWith("upgrade-")) {
+            var mode = args[3];
+            for (String log : new String[] {null, args[2]}) upgrade(root, args[0], log, mode);
+            return;
+        }
         for (String log : new String[] {null, args[2]}) {
             source(args[1], log);
             sink(args[0], log);
@@ -63,7 +69,7 @@ public final class ParquetSnapshotNative {
         config.targets.add(settings);
         check(config);
         String table;
-        try (var adapter = new ParquetSnapshotSource(config)) { table = adapter.discover().getFirst().id; }
+        try (var adapter = PipelineSources.open(config, "fixture")) { table = adapter.discover().getFirst().id; }
         var stopped = new AtomicBoolean();
         try (var worker = new PipelineEngine(config, (journal, lease) -> {
             var snapshot = journal.snapshot("source", table);
@@ -218,14 +224,9 @@ public final class ParquetSnapshotNative {
             journal.initialize(fingerprint, null, config.subscribers());
             var first = journal.claim("interrupted", 60_000, fingerprint);
             var store = new JdbcPublicationStore(journal, target.id, first);
-            var interrupted = (PublicationStore) Proxy.newProxyInstance(PublicationStore.class.getClassLoader(),
-                    new Class<?>[] {PublicationStore.class}, (proxy, method, args) -> {
-                        if ("finish".equals(method.getName())) throw new IllegalStateException(INTERRUPTED);
-                        try { return method.invoke(store, args); }
-                        catch (InvocationTargetException failure) { throw failure.getCause(); }
-                    });
+            var interrupted = interruptFinish(store);
             var root = ParquetFiles.directory(EXPORT);
-            try (var worker = new ParquetSnapshotSink(target, interrupted, fingerprint)) {
+            try (var worker = openSink(target, interrupted, fingerprint)) {
                 worker.activate(first.epoch);
                 worker.prepare(first.epoch, table);
                 worker.beginSnapshot(first.epoch, table, snapshot);
@@ -245,7 +246,7 @@ public final class ParquetSnapshotNative {
             journal.release(first);
             var recovered = journal.claim("recovered", 60_000, fingerprint);
             var next = new JdbcPublicationStore(journal, target.id, recovered);
-            try (var worker = new ParquetSnapshotSink(target, next, fingerprint)) {
+            try (var worker = openSink(target, next, fingerprint)) {
                 worker.activate(recovered.epoch);
                 worker.prepare(recovered.epoch, table);
                 worker.beginSnapshot(recovered.epoch, table, snapshot);
@@ -255,6 +256,110 @@ public final class ParquetSnapshotNative {
                 throw new AssertionError("file publication was not recovered");
             journal.release(recovered);
         }
+    }
+
+    private static void upgrade(Path root, String source, String log, String mode) throws Exception {
+        boolean seed = "upgrade-seed".equals(mode);
+        String job = log == null ? "upgrade_local" : "upgrade_external";
+        String prefix = job.replace("_", "");
+        var config = config(job, log);
+        if (log == null) config.journal.path = root.resolve(job).toString();
+        config.source.type = "POSTGRESQL";
+        config.source.database = "source";
+        config.source.postgresql = new Config.PostgresqlSource();
+        config.source.postgresql.url = source;
+        config.source.postgresql.publication = job;
+        config.source.postgresql.slotPrefix = job;
+        config.databases = List.of(job);
+        config.sourceTables.put(job, List.of("docs"));
+        var target = destination(TargetProduct.PARQUET, EXPORT, job, prefix);
+        config.targets = List.of(target);
+        config.validate();
+        config.prepareLocalDirectory();
+        String fingerprint = config.fingerprint();
+
+        var table = new TableSchema();
+        table.id = TableSchema.identity(job, job, "docs");
+        table.database = job;
+        table.name = "docs";
+        table.sourceEngine = "POSTGRESQL";
+        var id = new TableSchema.Column();
+        id.name = "record_id"; id.type = TableSchema.Type.STRING; id.nullable = false;
+        var document = new TableSchema.Column();
+        document.name = "document"; document.type = TableSchema.Type.JSON; document.nullable = false;
+        table.columns = List.of(id, document);
+        table.primaryKey.add(id.name);
+        table.validate();
+        var snapshot = new Journal.SnapshotState();
+        snapshot.tableId = table.id;
+        snapshot.snapshotId = UUID.nameUUIDFromBytes(job.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        snapshot.schemaVersion = table.version;
+        snapshot.state = "COMPLETE";
+        snapshot.nextPart = 1;
+        snapshot.rows = 1;
+        var part = new Journal.SnapshotPart();
+        part.part = 0;
+        part.rows = List.of(List.of(Cell.value("upgrade"), Cell.value(JSON)));
+        String file = prefix + "__docs";
+        try (var journal = new JdbcJournal(config.journalSettings())) {
+            journal.initialize(fingerprint, null, config.subscribers());
+            var lease = journal.claim(mode, 60_000, fingerprint);
+            try {
+                var store = new JdbcPublicationStore(journal, target.id, lease);
+                var sinkStore = seed ? interruptFinish(store) : store;
+                try (var sink = openSink(target, sinkStore, fingerprint)) {
+                    sink.activate(lease.epoch);
+                    sink.prepare(lease.epoch, table);
+                    var before = sink.beginSnapshot(lease.epoch, table, snapshot);
+                    if (before.nextPart != (seed ? 0 : 1)) throw new AssertionError("wrong restart part");
+                    if (seed) sink.snapshotPart(lease.epoch, table, snapshot.snapshotId, part);
+                    try {
+                        sink.finishSnapshot(lease.epoch, table, snapshot);
+                        if (seed) throw new AssertionError("expected pending publication receipt");
+                    } catch (IllegalStateException interrupted) {
+                        if (!seed || !INTERRUPTED.equals(interrupted.getMessage())) throw interrupted;
+                    }
+                }
+                var committed = store.snapshot(table.id);
+                if (!snapshot.snapshotId.equals(committed.snapshotId)
+                        || !(seed ? "BUILDING" : "COMPLETE").equals(committed.state))
+                    throw new AssertionError("did not reuse publication receipt");
+                var input = config(job + "_input", log);
+                input.source.type = "PARQUET";
+                input.source.jdbc = new Config.JdbcSource();
+                input.source.jdbc.url = EXPORT;
+                input.databases = List.of("parquet");
+                input.sourceTables.put("parquet", List.of(file));
+                input.targets.add(destination(TargetProduct.POSTGRESQL, source, "parquet", "upgrade_read"));
+                input.validate();
+                try (var adapter = PipelineSources.open(input, "fixture")) {
+                    if (adapter.discover().size() != 1) throw new AssertionError("snapshot file missing");
+                    System.out.println("PARQUET_UPGRADE_IDENTITY " + job + " " + fingerprint + " "
+                            + input.fingerprint() + " " + io.github.rivomesh.cdc.Codec.sha256(io.github.rivomesh.cdc.Codec.encode(adapter.position())) + " " + store.generation()
+                            + " " + store.progress() + " " + committed.snapshotId + " "
+                            + ParquetFiles.digest(ParquetFiles.file(ParquetFiles.directory(EXPORT), file)));
+                }
+            } finally { journal.release(lease); }
+        }
+    }
+
+    private static PublicationStore interruptFinish(PublicationStore store) {
+        return (PublicationStore) Proxy.newProxyInstance(PublicationStore.class.getClassLoader(),
+                new Class<?>[] {PublicationStore.class}, (proxy, method, args) -> {
+                    if ("finish".equals(method.getName())) throw new IllegalStateException(INTERRUPTED);
+                    try { return method.invoke(store, args); }
+                    catch (InvocationTargetException failure) { throw failure.getCause(); }
+                });
+    }
+
+    private static SinkAdapter openSink(PipelineConfig.Target target, PublicationStore store, String fingerprint)
+            throws Exception {
+        var entry = SnapshotFiles.find("PARQUET");
+        if (entry != null) return entry.provider().openSink(target.fileSettings(fingerprint), store);
+        // Previous runtime artifacts construct the mounted sink directly.
+        return (SinkAdapter) Class.forName("io.github.rivomesh.cdc.ParquetSnapshotSink")
+                .getConstructor(PipelineConfig.Target.class, PublicationStore.class, String.class)
+                .newInstance(target, store, fingerprint);
     }
 
     private static PipelineConfig config(String id, String log) throws Exception {

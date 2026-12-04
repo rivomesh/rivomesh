@@ -10,13 +10,16 @@ import runpy
 import secrets
 import socket
 import subprocess
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 helpers = runpy.run_path(str(ROOT / "tests/message-connector-legacy.py"))
 command, wait_for, stop, port = (helpers[name] for name in ("command", "wait_for", "stop", "port"))
 POSTGRES_IMAGE = "postgres:17.12"
+MISSING = "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED"
+PASSWORD = "rivoOpenSearchFixture"
+managed = runpy.run_path(str(ROOT / "tests/csv-native.py"))
+controller, save, managed_run, verify_logo = (managed[name] for name in ("controller", "save", "managed_run", "verify_logo"))
 
 
 def digest(artifact):
@@ -24,7 +27,7 @@ def digest(artifact):
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
-def verify_workspace(java, classpath, output, env, files):
+def verify_workspace(java, classpath, output, env, files, endpoint, core_without_provider):
     token = secrets.token_hex(32)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -32,45 +35,65 @@ def verify_workspace(java, classpath, output, env, files):
     (output / "tasks").mkdir()
     configuration = output / "platform.json"
     configuration.write_text(json.dumps({"bind": "127.0.0.1", "port": address,
-        "authToken": "${RM_PARQUET_WORKSPACE_TOKEN}", "autoStart": False,
+        "authToken": "${RM_CSV_FIXTURE_TOKEN}", "autoStart": False,
         "tasksDirectory": str(output / "tasks"), "dataDirectory": str(output / "controller")}))
+    arguments = java, classpath, configuration, env
+    with controller(*arguments, "workspace", output, token, address) as request:
+        products = {row["id"]: row for row in request("/api/connection-products")}
+        descriptor = products["PARQUET"]["fileConnector"]
+        assert descriptor["available"] and not descriptor["external"] and descriptor["namespace"] == "parquet", descriptor
+        logo = descriptor["logo"]
+        verify_logo(address, logo, installed=True)
+        badges = {row["role"]: row for row in request("/api/capabilities") if row["id"] == "PARQUET"}
+        assert set(badges) == {"SOURCE", "SINK"}, badges
+        for row in badges.values():
+            assert all(row[key] == "VERIFIED" for key in ("status", "connectionSetup", "sqlWorkspace",
+                                                          "taskJournal", "journalConnection")), row
+        connection = save(request, "parquet-native", "PARQUET", "parquet://local/export", ("SOURCE", "SINK", "SQL"))
+        root = "/api/v1/connections/parquet-native"
+        scope = {"revision": connection["revision"], "role": "SINK"}
+        catalog = request(root + "/catalog?" + urlencode(scope | {"catalog": "parquet"}))
+        assert set(files) <= {item["name"] for item in catalog["items"]}, catalog
+        options = scope | {"limit": 10}
+        for file in files:
+            data = request(root + "/sql", options | {"sql": f"SELECT item, amount, shipping FROM {file} ORDER BY id"})
+            result, = data["results"]
+            assert result["columns"] == ["item", "amount", "shipping"], result
+            assert result["rows"] == [
+                ["验收", "1234567890123456789012345678901234.5678", "2026-12-03"], ["第二笔", None, None]
+            ], result
+        request(root + "/sql", options | {"sql": "SELECT * FROM read_parquet('not_in_connection.parquet')"}, expected=400)
+        pg = save(request, "parquet-destination", "POSTGRESQL", endpoint + "destination", ("SINK",), PASSWORD)
+        documents = sorted((output / "parquet/export").glob("*__docs.parquet"))[0].stem
+        task = managed["config"]("parquet-saved-import", "LOCAL", {"type": "PARQUET", "jdbc": {}},
+                                 "parquet", [documents], {"product": "POSTGRESQL", "mappings": {"parquet": "parquet_saved"}})
+        complete = managed_run(request, task, connection, pg, None)
+        assert complete["phase"] == "SNAPSHOT_DONE" and complete["rows"] == 3, complete
+        task_path = "/api/tasks/parquet-saved-import"
+        saved = request(task_path + "/configuration")
+        config = saved["config"]
+        assert config["source"]["type"] == "PARQUET" and "connectorKind" not in config["source"], config
+        version_file = output / "controller/config-versions/parquet-saved-import" / (saved["configurationVersion"] + ".yml")
+        version_hash = digest(version_file)
 
-    def request(path, body=None, authenticated=True):
-        headers = {"Authorization": "Bearer " + token} if authenticated else {}
-        if body is not None:
-            headers.update({"Content-Type": "application/json", "X-Request-ID": "parquet_" + secrets.token_hex(8)})
-        req = Request(f"http://127.0.0.1:{address}" + path, headers=headers,
-                      data=None if body is None else json.dumps(body).encode())
-        try:
-            response = urlopen(req, timeout=10)
-        except HTTPError as failure:
-            response = failure
-        with response:
-            return response.status, json.load(response)
-
-    with (output / "workspace.log").open("w") as log:
-        controller = subprocess.Popen([java, "-Xmx256m", "-cp", classpath, "io.github.rivomesh.Main", "serve", configuration],
-                                      env=env | {"RM_PARQUET_WORKSPACE_TOKEN": token}, stdout=log, stderr=log)
-        try:
-            wait_for("Controller workspace startup", lambda: request("/readyz", authenticated=False)[0] == 200)
-            status, connection = request("/api/connections", {"id": "parquet-native", "name": "Parquet native",
-                "product": "PARQUET", "endpoint": "parquet://local/export", "roles": {"SINK": {}}})
-            assert status == 201, (status, connection)
-            path = "/api/v1/connections/parquet-native/sql"
-            options = {"revision": connection["revision"], "role": "SINK", "limit": 10}
-            for file in files:
-                status, data = request(path, options | {
-                    "sql": f"SELECT item, amount, shipping FROM {file} ORDER BY id"})
-                assert status == 200, (status, data)
-                result, = data["results"]
-                assert result["columns"] == ["item", "amount", "shipping"], result
-                assert result["rows"] == [
-                    ["验收", "1234567890123456789012345678901234.5678", "2026-12-03"], ["第二笔", None, None]
-                ], result
-            status, _ = request(path, options | {"sql": "SELECT * FROM read_parquet('not_in_connection.parquet')"})
-            assert status == 400, status
-        finally:
-            stop(controller)
+    if core_without_provider:
+        with controller(java, core_without_provider, configuration, env, "without-provider", output, token, address) as request:
+            verify_logo(address, logo, installed=False)
+            product = next(row for row in request("/api/connection-products") if row["id"] == "PARQUET")
+            assert product["providerProblem"] == MISSING and product["connectionExplorer"] == "UNAVAILABLE", product
+            assert all(role["status"] == "PLANNED" for role in product["roles"]), product
+            assert request("/api/connections/parquet-native")["revision"] == connection["revision"]
+            blocked = request(task_path)
+            assert blocked["workerState"] == "START_BLOCKED" and blocked["problem"] == MISSING, blocked
+            denied = request(task_path + "/actions", {"action": "START", "expectedRevision": blocked["revision"]}, expected=409)
+            assert MISSING in json.dumps(denied), denied
+        with controller(*arguments, "restored-provider", output, token, address) as request:
+            restored = request(task_path + "/configuration")
+            assert restored["configurationVersion"] == saved["configurationVersion"] and digest(version_file) == version_hash
+            assert all(restored["config"][field] == config[field] for field in ("connectionBindings", "databases", "sourceTables"))
+            assert request("/api/connections/parquet-native")["revision"] == connection["revision"]
+            verify_logo(address, logo, installed=True)
+    return complete
 
 
 def main():
@@ -78,9 +101,19 @@ def main():
     parser.add_argument("--java", required=True, type=Path)
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--provider", type=Path)
+    parser.add_argument("--duckdb", type=Path)
+    parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
     java, artifact, output = (path.resolve() for path in (args.java, args.artifact, args.output))
-    artifact_hash = digest(artifact)
+    if bool(args.provider) != bool(args.duckdb):
+        parser.error("--provider and --duckdb are required together for external assembly")
+    provider_jars = [args.provider.resolve(), args.duckdb.resolve()] if args.provider else []
+    artifacts = [artifact, *provider_jars]
+    hashes = {str(path): digest(path) for path in artifacts}
+    if args.previous:
+        hashes[str(args.previous.resolve())] = digest(args.previous.resolve())
+    artifact_hash = hashes[str(artifact)]
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     classes = output / "classes"
     classes.mkdir()
@@ -90,32 +123,51 @@ def main():
     name = "rivomesh-parquet-" + secrets.token_hex(5)
     try:
         command("docker", "run", "-d", "--name", name, "-p", "127.0.0.1::5432", "-e",
-                "POSTGRES_PASSWORD=rivoOpenSearchFixture", POSTGRES_IMAGE, "-c", "wal_level=logical")
+                f"POSTGRES_PASSWORD={PASSWORD}", POSTGRES_IMAGE, "-c", "wal_level=logical")
         wait_for("PostgreSQL readiness", lambda: command("docker", "exec", name, "pg_isready",
                  "-h", "127.0.0.1", "-U", "postgres", check=False).returncode == 0)
         databases = ["source", "destination", "journal"]
         for database in databases:
             command("docker", "exec", name, "createdb", "-U", "postgres", database)
-        command(java.with_name("javac"), "--release", "21", "-cp", artifact, "-d", classes,
+        product_path = os.pathsep.join(map(str, artifacts))
+        command(java.with_name("javac"), "--release", "21", "-cp", product_path, "-d", classes,
                 ROOT / "tests/parquet/ParquetSnapshotNative.java")
-        classpath = os.pathsep.join(map(str, (classes, artifact)))
+        classpath = os.pathsep.join((str(classes), product_path))
         endpoint = f"jdbc:postgresql://127.0.0.1:{port(name, 5432)}/"
-        run = subprocess.run([java, f"-Djava.io.tmpdir={java_tmp}", "-cp", classpath,
-                             "io.github.rivomesh.ParquetSnapshotNative",
-                             *(endpoint + database for database in databases), "relational"],
-                             env=env, capture_output=True, text=True, timeout=180)
-        (output / "pipeline.log").write_text(run.stdout + run.stderr)
-        run.check_returncode()
-        files = [line.split()[1] for line in run.stdout.splitlines() if line.startswith("PARQUET_RELATIONAL_READBACK ")]
+
+        def run_fixture(using, mode):
+            result = subprocess.run([java, f"-Djava.io.tmpdir={java_tmp}", "-cp", using,
+                                     "io.github.rivomesh.ParquetSnapshotNative",
+                                     *(endpoint + database for database in databases), mode],
+                                    env=env, capture_output=True, text=True, timeout=300)
+            (output / f"pipeline-{mode}.log").write_text(result.stdout + result.stderr)
+            result.check_returncode()
+            return result.stdout
+
+        run = run_fixture(classpath, "relational")
+        files = [line.split()[1] for line in run.splitlines() if line.startswith("PARQUET_RELATIONAL_READBACK ")]
         assert len(files) == 2
         # A 31-character prefix and table name produce a 64-character file stem.
         maximum_name = "p" * 31 + "__" + "t" * 31
         exports = output / "parquet/export"
         (exports / (maximum_name + ".parquet")).hardlink_to(exports / (files[0] + ".parquet"))
-        verify_workspace(java, classpath, output, env, [*files, maximum_name])
-        assert digest(artifact) == artifact_hash
+        complete = verify_workspace(java, classpath, output, env, [*files, maximum_name], endpoint,
+                                    str(artifact) if args.provider else None)
+        identities = []
+        if args.previous:
+            before = run_fixture(os.pathsep.join((str(classes), str(args.previous.resolve()))), "upgrade-seed")
+            after = run_fixture(classpath, "upgrade-resume")
+            identities = [entry for entry in before.splitlines() if entry.startswith("PARQUET_UPGRADE_IDENTITY ")]
+            assert len(identities) == 2 and identities == [
+                entry for entry in after.splitlines() if entry.startswith("PARQUET_UPGRADE_IDENTITY ")
+            ], (before, after)
+        assert all(digest(Path(path)) == checksum for path, checksum in hashes.items())
         (output / "manifest.json").write_text(json.dumps({"status": "PASS", "artifactSha256": artifact_hash,
-            "postgresImage": POSTGRES_IMAGE, "journals": ["LOCAL", "POSTGRESQL"], "workspace": True}, indent=2) + "\n")
+            "providerSha256": hashes.get(str(args.provider.resolve())) if args.provider else None,
+            "previousSha256": hashes.get(str(args.previous.resolve())) if args.previous else None,
+            "postgresImage": POSTGRES_IMAGE, "journals": ["LOCAL", "POSTGRESQL"], "workspace": True,
+            "worker": complete, "missingProvider": MISSING if args.provider else None,
+            "upgradeIdentities": identities}, indent=2) + "\n")
         print("PARQUET_RELATIONAL_SNAPSHOT_ACCEPTED artifact=" + artifact_hash)
     finally:
         command("docker", "stop", name, check=False)
