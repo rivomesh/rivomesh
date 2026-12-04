@@ -7,7 +7,7 @@ The standalone Provider adds product CSV and profile `CSV_UTF8_V1`. The console 
 Build the optional CSV JAR from the repository root with Java 21 and the matching connector API. The Maven coordinate is `io.github.rivomesh.example:rivomesh-csv-file-provider`.
 
     mvn -B -s build/settings.xml -pl :rivomesh-connector-api -am -DskipTests install
-    mvn -B -s build/settings.xml -f connectors/products/csv-file-provider/pom.xml verify
+    mvn -B -s build/settings.xml -f connectors/products/csv/pom.xml verify
 
 Keep the CSV JAR on the Controller, Agent and Worker classpaths wherever CSV tasks are admitted or executed. For CLI preflight, place it on the same classpath as the application.
 

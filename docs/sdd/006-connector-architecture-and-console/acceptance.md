@@ -171,7 +171,7 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 
 ## PE-22 · 独立 CSV 全量连接器
 
-Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。首次验收时，CSV 位于 `connectors/examples/csv-file-provider/`。验收在仓库外用公开连接器 API 构建 Provider，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。CSV 现已归入正式产品目录。[CSV 模块](../../../connectors/products/csv-file-provider/README.md)
+Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。首次验收时，CSV 位于 `connectors/examples/csv-file-provider/`。验收在仓库外用公开连接器 API 构建 Provider，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。CSV 现已归入正式产品目录。[CSV 模块](../../../connectors/products/csv/README.md)
 
 - PostgreSQL 17.12 实测 CSV 双向全量。两种方向分别使用本地 H2 和独立 PostgreSQL 日志数据库，保存并绑定实际的源、目标和日志连接修订。四个任务均完成快照，回读 Unicode、分隔符、引号、换行、空字符串、NULL 和字面 `\N`。重复键在 CLI 预检时拒绝，目标 Schema 保持未创建。[原生验收夹具](../../../tests/csv-native.py)
 - 受控中断发生在完整 CSV 文件可见后、日志回执落库前。第二个 JVM 从同一日志与快照续传，复用相同文件身份及 SHA-256，从 `BUILDING` 补记为 `COMPLETE`。本地与独立 PostgreSQL 日志各通过一次。[文件发布恢复夹具](../../../tests/csv/CsvPublicationNative.java)

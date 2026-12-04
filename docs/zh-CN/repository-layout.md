@@ -32,7 +32,7 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | [docs/](../../docs/) | 中英文手册、SDD 需求和验证记录。 |
 | [build/](../../build/) 和 [tools/](../../tools/) | Maven 配置与审计运维工具。 |
 
-根 POM 声明默认构建及按档案装配的模块。可用 Maven artifact ID 选择连接器，例如 `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。CSV 单独构建和部署。Parquet 随默认包交付，也可装配独立 Provider。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/csv-file-provider/README.md) · [Parquet 构建说明](../../connectors/products/parquet-file-provider/README.md) 内置 StarRocks 模块包含 JDBC 档案、连接目录和原生快照发布。运行时提供通用的全量调度和日志存储。[StarRocks 模块](../../connectors/products/starrocks/README.md)
+根 POM 声明默认构建及按档案装配的模块。可用 Maven artifact ID 选择连接器，例如 `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。CSV 单独构建和部署。Parquet 随默认包交付，也可装配独立 Provider。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/csv/README.md) · [Parquet 构建说明](../../connectors/products/parquet/README.md) 内置 StarRocks 模块包含 JDBC 档案、连接目录和原生快照发布。运行时提供通用的全量调度和日志存储。[StarRocks 模块](../../connectors/products/starrocks/README.md)
 
 ## 适配器与控制面接口
 

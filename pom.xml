@@ -16,8 +16,8 @@
     <module>connectors/products/clickhouse</module>
     <module>connectors/products/doris</module>
     <module>connectors/products/starrocks</module>
-    <module>connectors/products/redis-target</module>
-    <module>connectors/products/mongodb-target</module>
+    <module>connectors/products/redis</module>
+    <module>connectors/products/mongodb</module>
     <module>connectors/jdbc/gaussdb-driver</module>
     <module>connectors/jdbc/gbase8c-driver</module>
     <module>connectors/transports/pulsar-transport</module>
@@ -45,16 +45,16 @@
       <id>bundled-parquet</id>
       <activation><property><name>!rivomesh.parquet.external</name></property></activation>
       <modules>
-        <module>connectors/products/parquet-file-provider</module>
+        <module>connectors/products/parquet</module>
       </modules>
     </profile>
     <profile>
       <id>bundled-native-snapshots</id>
       <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
       <modules>
-        <module>connectors/products/opensearch-snapshot-provider</module>
-        <module>connectors/products/qdrant-snapshot-provider</module>
-        <module>connectors/products/apache-age-snapshot-provider</module>
+        <module>connectors/products/opensearch</module>
+        <module>connectors/products/qdrant</module>
+        <module>connectors/products/apache-age</module>
       </modules>
     </profile>
   </profiles>

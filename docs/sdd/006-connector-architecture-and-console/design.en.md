@@ -79,13 +79,13 @@ OpenSearch, Qdrant, and Apache AGE are under `connectors/products/`. The default
 
 | Product | Module path | Maven coordinates |
 |---|---|---|
-| OpenSearch | `connectors/products/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
-| Qdrant | `connectors/products/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
-| Apache AGE | `connectors/products/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
+| OpenSearch | `connectors/products/opensearch/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
+| Qdrant | `connectors/products/qdrant/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
+| Apache AGE | `connectors/products/apache-age/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
 
-The verified and deployed CSV connector is under `connectors/products/csv-file-provider/` and uses `SnapshotFileProvider` for mounted-file snapshots. Build and load its JAR separately. Directory placement follows maintenance ownership. Maven distribution profiles govern default assembly. [CSV assembly](../../../connectors/products/csv-file-provider/README.md)
+The verified and deployed CSV connector is under `connectors/products/csv/` and uses `SnapshotFileProvider` for mounted-file snapshots. Build and load its JAR separately. Directory placement follows maintenance ownership. Maven distribution profiles govern default assembly. [CSV assembly](../../../connectors/products/csv/README.md)
 
-CSV and Parquet share `SnapshotFileProvider`. Parquet preserves the legacy V1 configuration and file ownership for document sources, document destinations and keyed relational destinations. The default distribution bundles Parquet. Operators can also load it separately with the external core. [Parquet assembly](../../../connectors/products/parquet-file-provider/README.md)
+CSV and Parquet share `SnapshotFileProvider`. Parquet preserves the legacy V1 configuration and file ownership for document sources, document destinations and keyed relational destinations. The default distribution bundles Parquet. Operators can also load it separately with the external core. [Parquet assembly](../../../connectors/products/parquet/README.md)
 
 MongoDB snapshots, Change Streams and destination writes share the `mongodb-target` artifact. Redis KV capture, read-only queries and destination writes share the `redis-target` artifact. Existing tasks use their current product IDs, and Redis Streams runs through the messaging path.
 

@@ -23,7 +23,7 @@ from the repository root with JDK 21.
 
 ```sh
 mvn -pl connector-api -am -DskipTests install
-mvn -f connectors/products/apache-age-snapshot-provider/pom.xml package
+mvn -f connectors/products/apache-age/pom.xml package
 ```
 
 For a runtime packaged with `-Drivomesh.nativeSnapshot.external=true`, add the

@@ -5,7 +5,7 @@ This module owns the mounted Parquet source, target and read-only workspace for 
 The default runtime distribution includes the Provider. The external runtime assembly uses `-Drivomesh.parquet.external=true`. To supply the Provider to that runtime, install the matching `rivomesh-connector-api` artifact, then build this Maven module with Java 21.
 
 ```sh
-mvn -B -s build/settings.xml -f connectors/products/parquet-file-provider/pom.xml package
+mvn -B -s build/settings.xml -f connectors/products/parquet/pom.xml package
 ```
 
 Add the resulting Provider JAR and its DuckDB JDBC 1.5.6.0 dependency to the Controller, Agent and Worker classpaths. The runtime discovers `SnapshotFileProvider` through `ServiceLoader`. Set `RIVOMESH_PARQUET_ROOT` on each execution node that handles the mounted connection. The default root is `data/parquet`.

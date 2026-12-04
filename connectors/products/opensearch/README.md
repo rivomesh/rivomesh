@@ -10,7 +10,7 @@ Use JDK 21 and the matching public connector API version. From the repository ro
 
 ```sh
 mvn -pl connector-api -am install
-mvn -f connectors/products/opensearch-snapshot-provider/pom.xml package
+mvn -f connectors/products/opensearch/pom.xml package
 ```
 
 The default distribution packages the provider. If you build the runtime with `-Drivomesh.nativeSnapshot.external=true`, add the standalone JAR to the Controller, Agent and Worker classpaths wherever OpenSearch tasks are configured or run. For a command-line preflight, put both JARs on the classpath.
