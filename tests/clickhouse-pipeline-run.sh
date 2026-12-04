@@ -15,7 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" run --rm -T -e RIVOMESH_TEST_ARTIFACT -e RIVOMESH_TEST_CLASSES -e RIVOMESH_CLICKHOUSE_PREVIOUS_ARTIFACT \
-    tests bash tests/clickhouse-pipeline-in-container.sh &
+    -e RIVOMESH_CLICKHOUSE_PIPELINE_WAIT_SECONDS tests bash tests/clickhouse-pipeline-in-container.sh &
 test_pid=$!
 while kill -0 "$test_pid" 2>/dev/null; do
     if [ -f "$marker_dir/stop.request" ] && [ ! -f "$marker_dir/stop.done" ]; then
