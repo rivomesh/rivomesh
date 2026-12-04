@@ -1,0 +1,9 @@
+# StarRocks connector
+
+The default runtime includes `io.github.rivomesh:rivomesh-starrocks-connector`. The module owns the StarRocks JDBC profile, connection catalog, native snapshot writer, business views and publication receipts. The runtime supplies the shared JDBC source scanner, SQL workspace, journal and Worker lifecycle.
+
+- The StarRocks 3.5.8 source profile reads internal OLAP tables and performs full snapshots into PostgreSQL.
+- The StarRocks 3.5.8 target profile publishes PostgreSQL snapshots through views after a table completes. It uses native part and seal receipts to resume publication.
+- Existing V1 configurations keep their `STARROCKS` product ID and journal identity. The runtime supports local H2 and external PostgreSQL journals for this profile.
+
+Use [the native fixture](../../../tests/starrocks-native.py) to build an interrupted job with the previous runtime and resume it with the candidate runtime. It also exercises saved connections, the catalog and SQL workspace.

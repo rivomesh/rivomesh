@@ -15,6 +15,7 @@
     <module>connectors/products/nats-jetstream</module>
     <module>connectors/products/clickhouse</module>
     <module>connectors/products/doris</module>
+    <module>connectors/products/starrocks</module>
     <module>connectors/products/redis-target</module>
     <module>connectors/products/mongodb-target</module>
     <module>connectors/jdbc/gaussdb-driver</module>

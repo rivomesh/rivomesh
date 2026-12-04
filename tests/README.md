@@ -71,6 +71,7 @@ Use a separate output directory for each candidate. Tests that compare releases 
 | Product or area | Verification entry points |
 |---|---|
 | ClickHouse and Doris | [ClickHouse catalog](connection-catalog-clickhouse-native.py) · [Doris catalog](connection-catalog-doris-native.py) · [ClickHouse Atomic Provider](analytical-target-provider.py) · [Doris pipeline](doris-pipeline-run.sh) · [Exact receipt recovery](materialized-recovery-run.sh) |
+| StarRocks 3.5.8 | [Bidirectional full snapshots, workspace and old publication receipts](starrocks-native.py) |
 | MongoDB and Redis KV | [MongoDB source and target upgrade](mongodb-target-provider.py) with `--source-upgrade` · [Redis KV source upgrade and workspace](redis-source-provider.py) · [Redis KV target upgrade](redis-target-provider.py) |
 | CSV and Parquet | [CSV bidirectional snapshots and workspace](csv-native.py) · [Parquet document and relational snapshots](parquet-relational-native.py) |
 | OpenSearch, Qdrant and Apache AGE | [Bundled and external assembly](native-snapshot-providers.py) · [OpenSearch snapshots](opensearch/verify-snapshot-provider.py) · [Qdrant snapshots](qdrant-snapshot-provider.py) · [Apache AGE snapshots](apache-age-snapshot-provider.py) |

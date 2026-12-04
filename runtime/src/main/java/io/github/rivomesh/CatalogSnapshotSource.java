@@ -6,6 +6,7 @@ import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.MysqlVariantProfile;
 import io.github.rivomesh.cdc.OceanBaseProfile;
 import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.StarRocksProfile;
 import io.github.rivomesh.cdc.TableSchema;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.ClickHouseHttpClient;
@@ -164,7 +165,7 @@ final class CatalogSnapshotSource implements SourceAdapter {
                     String engine = rows.getString(2);
                     boolean supported = switch (product) {
                         case DORIS -> "Doris".equalsIgnoreCase(engine) || "OLAP".equalsIgnoreCase(engine);
-                        case STARROCKS -> "StarRocks".equalsIgnoreCase(engine) || "OLAP".equalsIgnoreCase(engine);
+                        case STARROCKS -> StarRocksProfile.olapEngine(engine);
                         case GBASE_8A -> "EXPRESS".equalsIgnoreCase(engine);
                         case OCEANBASE -> "InnoDB".equalsIgnoreCase(engine) || "OceanBase".equalsIgnoreCase(engine);
                         default -> "InnoDB".equalsIgnoreCase(engine);

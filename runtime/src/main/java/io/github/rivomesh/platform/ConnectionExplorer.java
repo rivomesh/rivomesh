@@ -14,6 +14,7 @@ import io.github.rivomesh.cdc.KafkaTopicMetadata;
 import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.OceanBaseProfile;
+import io.github.rivomesh.cdc.StarRocksCatalog;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.Connection;
@@ -288,7 +289,10 @@ final class ConnectionExplorer implements AutoCloseable {
             selection.validate();
             if (schema != null || table != null && catalog == null) throw invalid();
             Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
-            return execute(() -> page(definition, executor, kind, StarRocksCatalog.browse(definition, selection, kind), limit));
+            return execute(() -> page(definition, executor, kind, analyticalItems(StarRocksCatalog.browse(
+                    NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential()),
+                    new NativeSnapshotProvider.CatalogSelection(catalog, schema, table, after, limit),
+                    AnalyticalCatalog.Kind.valueOf(kind.name()), timeoutProperties("STARROCKS"))), limit));
         }
         if ("DORIS".equals(definition.product())) {
             Kind kind = dorisKind(new BrowseSelection(catalog, schema, table, after, limit));

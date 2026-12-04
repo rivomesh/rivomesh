@@ -13,7 +13,7 @@ public final class MysqlVariantProfile {
     private MysqlVariantProfile() {}
 
     public static String verify(Connection db, TargetProduct product) throws SQLException {
-        if (product == TargetProduct.STARROCKS) return starRocksVersion(db);
+        if (product == TargetProduct.STARROCKS) return StarRocksProfile.version(db);
         String version = db.getMetaData().getDatabaseProductVersion();
         String comment = product == TargetProduct.POLARDB ? polarVersion(db) : versionComment(db);
         String identity = ((version == null ? "" : version) + " " + (comment == null ? "" : comment)).toLowerCase(Locale.ROOT);
@@ -30,25 +30,6 @@ public final class MysqlVariantProfile {
                 : product == TargetProduct.POLARDB && comment != null ? comment : version;
         return observed == null ? null : observed.codePoints().filter(code -> code >= 32 && code < 127)
                 .limit(96).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
-    }
-
-    private static String starRocksVersion(Connection db) throws SQLException {
-        try (var query = db.createStatement()) {
-            query.setQueryTimeout(5);
-            try (var row = query.executeQuery("SELECT current_version(), @@version_comment")) {
-                if (row.next()) {
-                    String version = row.getString(1), comment = row.getString(2);
-                    if (version != null && comment != null && (comment.startsWith("StarRocks version ")
-                            || comment.equals(version) && version.matches("[0-9]+[.][0-9]+[.][0-9]+-[0-9a-f]{7,40}")))
-                        return version;
-                }
-            } catch (SQLException rejected) {
-                if ("42000".equals(rejected.getSQLState()))
-                    throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
-                throw rejected;
-            }
-        }
-        throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
     }
 
     private static String polarVersion(Connection db) throws SQLException {

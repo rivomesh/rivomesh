@@ -1,15 +1,14 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.JdbcConnections;
-import io.github.rivomesh.PipelineConfig;
-import io.github.rivomesh.Sql;
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.NativeSnapshotProvider;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Full load into private primary-key tables, exposed through views after each table is sealed. */
@@ -20,7 +19,8 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     private static final String LAYOUT = " DISTRIBUTED BY HASH(_rm_id) BUCKETS 1 PROPERTIES ('replication_num'='1')";
     private static final int MAX_VARCHAR = 65_533;
     private static final int MAX_BATCH_BYTES = 512 * 1024;
-    private final PipelineConfig.Target target;
+    private final NativeSnapshotProvider.SinkSettings target;
+    private final Predicate<SQLException> retryPolicy;
     private final PublicationStore store;
     private final String binding;
     private final String metadata;
@@ -31,11 +31,13 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
 
     private record TableBinding(String data, String definition) {}
 
-    public StarRocksSnapshotSink(PipelineConfig.Target target, PublicationStore store, String fingerprint) throws Exception {
+    public StarRocksSnapshotSink(NativeSnapshotProvider.SinkSettings target, PublicationStore store,
+                                 Predicate<SQLException> retryPolicy) throws Exception {
         this.target = target;
         this.store = store;
-        binding = Codec.sha256(Codec.encode(List.of(store.pipelineId(), target.id, store.generation(), fingerprint)));
-        metadata = identifier(target.metadataSchema);
+        this.retryPolicy = retryPolicy;
+        binding = Codec.sha256(Codec.encode(List.of(store.pipelineId(), target.subscriptionId(), store.generation(), target.fingerprint())));
+        metadata = identifier(target.metadataNamespace());
         root = "_rm_snapshot_" + binding.substring(0, 40);
     }
 
@@ -69,19 +71,19 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     private static String table(String database, String name) { return q(database) + "." + q(name); }
     private String root() { return table(metadata, root); }
 
-    public static String check(PipelineConfig.Target target) throws Exception {
-        try (var connection = open(target)) {
+    public static String check(NativeSnapshotProvider.Login login) throws Exception {
+        try (var connection = open(login)) {
             return "StarRocks " + verifyVersion(connection);
         }
     }
 
-    private static Connection open(PipelineConfig.Target target) throws SQLException {
-        return JdbcConnections.open(MYSQL, target.url, target.username, target.password, TIMEOUTS);
+    private static Connection open(NativeSnapshotProvider.Login login) throws SQLException {
+        return login.jdbc().open(MYSQL, login.endpoint(), login.username(), login.credential(), TIMEOUTS);
     }
 
     private Connection connection() throws Exception {
         if (connection == null || connection.isClosed()) {
-            var opened = open(target);
+            var opened = open(target.login());
             try (var statement = opened.createStatement()) {
                 verifyVersion(opened);
                 statement.execute("SET enable_insert_strict = true");
@@ -95,14 +97,14 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     }
 
     public static String verifyVersion(Connection connection) throws SQLException {
-        String version = AnalyticalJdbcProfile.verify(connection, TargetProduct.STARROCKS);
+        String version = StarRocksProfile.version(connection);
         if (!version.matches("3[.]5[.]8(?:-[a-f0-9]{7,40})?"))
             throw new IllegalStateException("STARROCKS_WRITER_VERSION_UNSUPPORTED");
         return version;
     }
 
-    @Override public String id() { return target.id; }
-    @Override public boolean includes(TableSchema table) { return target.mappings.containsKey(table.database); }
+    @Override public String id() { return target.subscriptionId(); }
+    @Override public boolean includes(TableSchema table) { return target.mappings().containsKey(table.database); }
     @Override public Consistency consistency() { return Consistency.BATCH_PUBLICATION; }
     @Override public Checkpoint checkpoint() throws Exception { return store.checkpoint(); }
 
@@ -117,7 +119,7 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
         schema.validate();
         boolean recorded = store.schemaPrepared(schema);
         if (origin == null) prepareRoot(epoch, recorded);
-        String namespace = identifier(target.mappings.get(schema.database));
+        String namespace = identifier(target.mappings().get(schema.database));
         String name = businessIdentifier(schema.name);
         String physical = "_rm_data_" + Codec.sha256(binding + ":" + schema.id).substring(0, 40);
         String data = table(namespace, physical);
@@ -424,8 +426,8 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
                 null, null, 0, null);
     }
 
-    private static SyncFailure classified(SQLException failure) {
-        boolean retryable = Sql.retryable(failure);
+    private SyncFailure classified(SQLException failure) {
+        boolean retryable = retryPolicy.test(failure);
         String code = retryable ? "STARROCKS_SQL_RETRY" : "STARROCKS_SQL_REJECTED";
         return new SyncFailure(code, "STARROCKS_SQL", retryable, "STARROCKS_SQL", failure, null, 0, null);
     }
