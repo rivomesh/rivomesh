@@ -532,7 +532,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 && (!endpoint.equals(prior.endpoint) || !username.equals(prior.username)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         Map<Role, RoleSettings> roles = readRoles(product, request.get("roles"), prior);
-        if (SnapshotFiles.find(product) != null && (!username.isEmpty() || credential != null))
+        if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product) && (!username.isEmpty() || credential != null))
             throw new IllegalArgumentException("SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED");
         if (prior != null) protectRoleCredentials(prior, endpoint, username, credential, roles, request);
         String now = Instant.now().toString();
@@ -1706,7 +1706,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static Set<String> allowedRoleFields(String product, Role role) {
-        if (SnapshotFiles.find(product) != null) return Set.of();
+        if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product)) return Set.of();
         if (role == Role.SQL) return Set.of("username", "credential");
         if (role == Role.SOURCE) return switch (product) {
             case "KAFKA" -> Set.of("username", "credential", "kafka");
