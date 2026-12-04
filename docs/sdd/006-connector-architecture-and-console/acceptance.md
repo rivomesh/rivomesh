@@ -29,12 +29,12 @@
 | AC-PE-25 | 在 Qdrant 1.16.3 单节点与 PostgreSQL 17.12 实测双向全量、限定的 API Key 和两种日志。跨制品保留点 ID、向量和载荷、维度配置、发布别名和回执，核对同一集合的只读工作区。 | DONE |
 | AC-PE-26 | 在 PostgreSQL 16 上的 Apache AGE 1.6.0 与 PostgreSQL 17.12 实测双向整图全量和两种日志。跨制品保留源图身份、顶点和边的端点映射及目标提交回执，核对只读 SQL 工作区。 | DONE |
 | AC-PE-27 | 核对内置默认包和同一核心 JAR 的无外置、部分外置及完整外置三种启动。比对三种产品的源端和目标端旧 V1 YAML 指纹、目录能力、产品选项和同源 Logo。缺模块时保留既有任务并显示启动受阻，仍可脱敏读取已保存配置。装回后沿用原任务。记录扩展基线及 runtime 零差异。 | DONE |
-| AC-PE-28 | 打包同一归并候选，验证默认和外置装配。用开发实例的原任务核对升级前后的配置、断点和回执，并记录发布制品。 | NEW |
-| AC-PE-29 | 分别装配 ClickHouse 与 Doris，归并各自的原生接口。复验原有产品配置、读取目录、批次可见性、原生目标回执和跨制品重启。 | NEW |
-| AC-PE-30 | 独立构建 Parquet Provider，在同一冻结核心上验证缺插件和加载后的行为。复验文档源、文档及带主键关系表目标、两种日志、工作区和文件发布后的回执恢复。记录产品接入时 runtime 零差异。 | NEW |
-| AC-PE-31 | 将 MongoDB 快照和 Change Streams 迁入正式产品模块。验证原 V1 配置、BSON 身份、事务边界和原日志中的 resume token 跨制品续传。 | NEW |
-| AC-PE-32 | 将 Redis 键值源端迁入正式产品模块。使用原 V1 配置核对二进制键值、过期时间、两种日志及跨制品快照恢复。 | NEW |
-| AC-PE-33 | 在同一整合候选制品上核对装配、发布配置、浏览器和独立 Worker 续传，登记能力与验收边界。 | NEW |
+| AC-PE-28 | 打包同一归并候选，验证默认和外置装配。用开发实例的原任务核对升级前后的配置、断点和回执，并记录发布制品。 | DONE |
+| AC-PE-29 | 分别装配 ClickHouse 与 Doris，归并各自的原生接口。复验原有产品配置、读取目录、批次可见性、原生目标回执和跨制品重启。 | DONE |
+| AC-PE-30 | 独立构建 Parquet Provider，在同一冻结核心上验证缺插件和加载后的行为。复验文档源、文档及带主键关系表目标、两种日志、工作区和文件发布后的回执恢复。记录产品接入时 runtime 零差异。 | DONE |
+| AC-PE-31 | 将 MongoDB 快照和 Change Streams 迁入正式产品模块。验证原 V1 配置、BSON 身份、事务边界和原日志中的 resume token 跨制品续传。 | DONE |
+| AC-PE-32 | 将 Redis 键值源端迁入正式产品模块。使用原 V1 配置核对二进制键值、过期时间、两种日志及跨制品快照恢复。 | DONE |
+| AC-PE-33 | 在同一整合候选制品上核对装配、发布配置、浏览器和独立 Worker 续传，登记能力与验收边界。 | DONE |
 
 ## 实测记录
 
@@ -257,3 +257,19 @@ Java 21 的 Maven 回归分两轮覆盖 178 个测试类，共计 1,084 项，�
 ### 契约边界
 
 原生全量共用源端和目标端发现、连接、受限工作区、执行生命周期及重启接口。运行时管理同步日志、位点、回执存储和租约。OpenSearch 负责索引封存及别名发布，Qdrant 负责向量约束及集合别名，Apache AGE 负责图提交事务及边的端点映射。挂载 CSV 沿用 `SnapshotFileProvider`，由其管理文件封存与发布。
+
+## 正式产品模块复验
+
+PE-28 的目录归并候选 `cf1dacd5a2f2def92b503a932f4efed442ee89a697d559d93ca096a2abccf7d0` 通过 Chrome 和默认、外置装配检查。开发实例使用最终整合候选升级，沿用原数据卷，对照了 10 条存量任务的配置修订、连接绑定和目标回执。第一次升级时原有健康检查窗口短于 H2 审计链校验时间，回到原镜像并恢复就绪后，正式升级临时延长健康等待，保留完整审计校验。[开发部署入口](../../../deploy/development/refresh.sh)
+
+PE-29 采用预拆分制品 `a6adb7bb8a59bc435f6be37c3af3042e03ccd54c609a3aef2a33ead37d9d2ac8` 和拆分后制品 `741f59488e5b0d50d4a5aedccb9a7c8189236089b53d561092e028b3a86353ec`。两个独立 JAR 分别注册分析目标，逐个装入和同时装入均通过。原 ClickHouse Atomic JAR 与重新构建的示例 JAR 均可加载。ClickHouse 25.8.33.6 验证 56 项原生流水线和 6 项目录及工作区检查。旧 Worker 建立的数据由新 Worker 沿用原日志代次、视图 UUID 和批次回执。Doris 4.1.3 验证旧制品接管、故障恢复、丢失 COMMIT 响应后的补确认和 5 项目录检查。ClickHouse 共享宿主机复跑将夹具等待上限从 90 秒延长到 240 秒。 [ClickHouse 流水线](../../../tests/clickhouse-pipeline-run.sh) · [Doris 流水线](../../../tests/doris-pipeline-run.sh) · [独立装配探针](../../../tests/analytics/AnalyticalModuleDiscovery.java)
+
+PE-30 在单独构建的 Parquet Provider 上验证 PostgreSQL 17.12 文档导入、文档和带键关系表导出。默认包和外置核心分别验证本地 H2、外置 PostgreSQL 日志、已保存连接、独立 Worker 和受限 SQL 工作区。使用相同外置核心切换有无 Provider 与驱动时，缺失显示阻断，装回后保留原绑定和配置版本。跨制品恢复保留原位点、快照、所有权、文件摘要及两种日志中待确认的发布回执。原 CSV 独立 JAR 回归通过。 [Parquet 装配和发布恢复](../../../tests/parquet-relational-native.py) · [CSV 回归](../../../tests/csv-native.py)
+
+整合候选的 Parquet 外置复验从不含 Parquet 模块的冻结树 `55aeaf817e4ff5329911e133dc1380a1d70bb47e` 构建核心 JAR `69e427820f545c0879cf38a044ae6c8bea9e74c692bdc2b9b5605c29ee734844`。在接入树 `9cb2871b9265307ec745134c6f3bfb4b9402ad35` 中，仅增加独立模块的文件。两个树的 `runtime/` 均为 `b571775f403b130701645cf8028b08109700534f`，`connector-api/` 均为 `4c73d9b745f642304f25f96c934366be99c83169`。缺插件与装回使用同一核心 JAR，独立 Provider 摘要为 `46bd95be6178cd453f3756a02b8dde4755da098f5cc553bd7ccdda808699f030`。
+
+PE-31 在 MongoDB 8.0.38 单投票副本集和 PostgreSQL 17.12 上验证 MongoDB 源端。两种日志中的原任务各从序号 3 续至 5，保持 V1 指纹、日志代次、快照切点和集合身份，继续推进 resume token。实测两集合 80 次变更的原子事务及前后镜像。原 PostgreSQL 到 MongoDB 目标链路从 1 续至 2。 [MongoDB 跨制品夹具](../../../tests/mongodb-target-provider.py)
+
+PE-32 在 Redis 7.4.2 与 PostgreSQL 17.12 上从旧制品生成的快照和日志恢复。本地 H2 和外置 PostgreSQL 各恢复 603 行和 7 个快照片段，核对二进制键值、过期时间、源切点、代次和回执。已保存的源端连接通过登录和 GET、SCAN 工作区。Redis KV 目标的 AOF 重启和 Redis Streams 的原消息位点接管均通过既有夹具。 [Redis KV 源端](../../../tests/redis-source-provider.py) · [Redis KV 目标](../../../tests/redis-target-provider.py)
+
+PE-33 的整合源码提交为 `e4d4da58`，候选 JAR SHA-256 为 `4a2be22109bc75f3e5c297cda9aee5c96395733d18c5c35a46e9500493309363`。同一制品通过 29 个发布配置示例、Chrome 27 项、MySQL 8.4.13 独立 Agent 原生滚动续传 8 项，以及 Kubernetes v1.31.0 的 Helm、原生 YAML 各 4 项 CSI 验收。运行时整合回归覆盖 1,078 项，其中 31 项按夹具跳过。首次发现 1 项旧 Parquet 连接角色兼容问题，修复后最终源码通过 13 项连接角色和 52 项定向测试。原生 CDC 复验临时延长 MySQL 冷启动等待，并对特定 503 的只读查询重试。[发行门禁](../../../tests/release-evidence-gate.py) · [独立 Agent](../../../tests/global-control-pipeline.py) · [Kubernetes CSI](../../../tests/kubernetes-csi-runtime.py)
