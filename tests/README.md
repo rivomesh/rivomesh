@@ -71,7 +71,7 @@ Use a separate output directory for each candidate. Tests that compare releases 
 | Product or area | Verification entry points |
 |---|---|
 | ClickHouse and Doris | [ClickHouse catalog](connection-catalog-clickhouse-native.py) · [Doris catalog](connection-catalog-doris-native.py) · [ClickHouse Atomic Provider](analytical-target-provider.py) · [Doris pipeline](doris-pipeline-run.sh) · [Exact receipt recovery](materialized-recovery-run.sh) |
-| MongoDB and Redis KV | [MongoDB source snapshot and CDC](mongodb/MongoCdcNative.java) · [MongoDB target upgrade](mongodb-target-provider.py) · [Redis KV source snapshot](redis/RedisKeyValueSourceNative.java) · [Redis KV target upgrade](redis-target-provider.py) |
+| MongoDB and Redis KV | [MongoDB source and target upgrade](mongodb-target-provider.py) with `--source-upgrade` · [Redis KV source upgrade and workspace](redis-source-provider.py) · [Redis KV target upgrade](redis-target-provider.py) |
 | CSV and Parquet | [CSV bidirectional snapshots and workspace](csv-native.py) · [Parquet document and relational snapshots](parquet-relational-native.py) |
 | OpenSearch, Qdrant and Apache AGE | [Bundled and external assembly](native-snapshot-providers.py) · [OpenSearch snapshots](opensearch/verify-snapshot-provider.py) · [Qdrant snapshots](qdrant-snapshot-provider.py) · [Apache AGE snapshots](apache-age-snapshot-provider.py) |
 | Release | [Configuration and evidence gate](release-evidence-gate.py) · [Browser smoke](ui/browser-smoke.mjs) · [Independent Agent and Worker CDC](global-control-pipeline.py) · [Kubernetes CSI and Helm](kubernetes-csi-runtime.py) |

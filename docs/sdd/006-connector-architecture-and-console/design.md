@@ -85,6 +85,10 @@ OpenSearch、Qdrant 与 Apache AGE 位于 `connectors/products/`。默认 Maven 
 
 已验收并部署的 CSV 位于 `connectors/products/csv-file-provider/`，通过 `SnapshotFileProvider` 接入挂载文件全量流程。它继续作为可选 JAR 独立构建和装配。目录反映维护职责，默认装配由 Maven 发行档案决定。[CSV 装配](../../../connectors/products/csv-file-provider/README.md)
 
+CSV 和 Parquet 共用 `SnapshotFileProvider`。Parquet 保留原 V1 文档源、文档目标和带键关系表目标的配置及文件归属。它随默认发行包装配，也可以对同一个外置核心单独装载。[Parquet 装配](../../../connectors/products/parquet-file-provider/README.md)
+
+MongoDB 的快照、Change Streams 和目标写入共用 `mongodb-target` 制品。Redis KV 采集、只读查询和目标写入共用 `redis-target` 制品。存量任务沿用现有产品 ID，Redis Streams 继续通过消息链路运行。
+
 HTTP 回执、PostgreSQL Text 和 ClickHouse Atomic 留在 `connectors/examples/`，分别展示消息、JDBC 与分析目标的独立接入。
 
 ## 验收层次

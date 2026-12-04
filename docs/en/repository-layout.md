@@ -20,7 +20,7 @@ The local console listens on `http://127.0.0.1:8080`. Use the deployment guide f
 | --- | --- |
 | [connector-api/](../../connector-api/) | The source, destination and journal interfaces, shared payloads and protocol tests. Product modules can depend on this artifact without pulling in the executable application or its native drivers. |
 | [runtime/](../../runtime/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
-| [connectors/products/](../../connectors/products/) | First-party product connectors, including bundled modules and the optional CSV Provider. |
+| [connectors/products/](../../connectors/products/) | First-party product connectors, including bundled modules and the independently assembled CSV Provider. |
 | [connectors/jdbc/](../../connectors/jdbc/) | GaussDB and GBase 8c JDBC wrapper modules and their vendor packaging rules. |
 | [connectors/transports/](../../connectors/transports/) | Isolated Artemis, ActiveMQ Classic, Hive, IBM MQ, Kafka notice, Pulsar, RabbitMQ Stream and RocketMQ client modules. |
 | [connectors/examples/](../../connectors/examples/) | Standalone Provider examples that demonstrate extension contracts. |
@@ -30,7 +30,7 @@ The local console listens on `http://127.0.0.1:8080`. Use the deployment guide f
 | [docs/](../../docs/) | English and Chinese manuals, SDD requirements and verification records. |
 | [build/](../../build/) and [tools/](../../tools/) | Maven settings and operator audit utilities. |
 
-The root POM declares the default build and its assembly profiles. Select a connector by Maven artifact ID, for example `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy the optional CSV Provider separately. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/csv-file-provider/README.md)
+The root POM declares the default build and its assembly profiles. Select a connector by Maven artifact ID, for example `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy CSV separately. Parquet is bundled by default and can be assembled as a standalone Provider. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/csv-file-provider/README.md) · [Parquet build guide](../../connectors/products/parquet-file-provider/README.md)
 
 ## Adapter and control contracts
 
