@@ -9,6 +9,8 @@ import java.util.List;
 
 /** Mounted Apache Parquet document snapshots and typed relational exports. */
 public final class ParquetSnapshotProvider implements SnapshotFileProvider {
+    private static final int WORKSPACE_CELL_LIMIT = 8_192;
+
     @Override public Profile profile() {
         return new Profile(ParquetSnapshotSource.TYPE, "Apache Parquet", "PARQUET_DOCS_V1",
                 ParquetSnapshotSource.SCOPE, "RIVOMESH_PARQUET_ROOT", "parquet://local/documents",
@@ -66,7 +68,11 @@ public final class ParquetSnapshotProvider implements SnapshotFileProvider {
                 var rows = new ArrayList<List<String>>();
                 while (rows.size() < maxRows && query.next()) {
                     var row = new ArrayList<String>();
-                    for (int index = 1; index <= columns.size(); index++) row.add(query.getString(index));
+                    for (int index = 1; index <= columns.size(); index++) {
+                        String value = query.getString(index);
+                        row.add(value == null || value.length() <= WORKSPACE_CELL_LIMIT
+                                ? value : value.substring(0, WORKSPACE_CELL_LIMIT));
+                    }
                     rows.add(Collections.unmodifiableList(row));
                 }
                 return new Preview(List.copyOf(columns), List.copyOf(rows));
