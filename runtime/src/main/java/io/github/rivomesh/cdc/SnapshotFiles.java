@@ -26,6 +26,10 @@ public final class SnapshotFiles {
 
     public static Entry find(String product) { return product == null ? null : PROVIDERS.get(product); }
 
+    public static boolean legacy(String product) { return "PARQUET".equals(product); }
+
+    public static boolean supports(String product) { return legacy(product) || find(product) != null; }
+
     public static Entry require(String product) {
         var entry = find(product);
         if (entry == null) throw new IllegalArgumentException("SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED");
@@ -37,7 +41,7 @@ public final class SnapshotFiles {
         var profile = entry.profile();
         return Map.of("name", profile.name(), "profile", profile.id(), "namespace", profile.namespace(),
                 "endpointExample", profile.endpointExample(), "logo", Objects.toString(entry.logoUrl(), ""),
-                "external", true, "available", entry.problem() == null);
+                "external", !legacy(profile.product()), "available", entry.problem() == null);
     }
 
     static Map<String, Entry> discover(Iterable<SnapshotFileProvider> providers) {
@@ -51,7 +55,7 @@ public final class SnapshotFiles {
                     || !label(profile.name()) || !label(profile.endpointExample()))
                 throw new IllegalStateException("SNAPSHOT_FILE_DESCRIPTOR_INVALID");
             String id = profile.product();
-            if (Arrays.stream(TargetProduct.values()).anyMatch(product -> product.name().equals(TargetProduct.canonicalName(id)))
+            if (!legacy(id) && Arrays.stream(TargetProduct.values()).anyMatch(product -> product.name().equals(TargetProduct.canonicalName(id)))
                     || "RABBITMQ_QUEUE".equals(id) || MessageConnectors.find(id) != null || MessageSources.contains(id)
                     || JdbcTargets.find(id) != null || AnalyticalTargets.find(id) != null)
                 throw new IllegalStateException("SNAPSHOT_FILE_PRODUCT_RESERVED " + id);

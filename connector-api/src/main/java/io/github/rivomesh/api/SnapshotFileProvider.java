@@ -13,6 +13,7 @@ public interface SnapshotFileProvider {
     String KIND = "FILE_SNAPSHOT";
 
     enum Role { SOURCE, SINK }
+    enum ProjectionKind { RELATIONAL_COLUMNS, DOCUMENT_COLUMNS }
 
     /** The execution node only forwards the declared mount-root environment variable. */
     record Profile(String product, String name, String id, String namespace, String environment,
@@ -44,6 +45,19 @@ public interface SnapshotFileProvider {
     String probe(String endpoint, Role role) throws Exception;
     List<String> list(String endpoint) throws Exception;
     Preview preview(String endpoint, String file, int maxRows) throws Exception;
+
+    /** Opt in to the host's constrained SELECT parser for a single local file. */
+    default boolean supportsScopedSelect() { return false; }
+    default boolean selectableFile(String file) { return false; }
+
+    /** Execute an already checked, bounded SELECT against only the selected file. */
+    default Preview select(String endpoint, String file, String boundedStatement, int maxRows) throws Exception {
+        throw new UnsupportedOperationException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+    }
+
+    default ProjectionKind projectionKind(TableSchema table) { return ProjectionKind.RELATIONAL_COLUMNS; }
+
+    default String sourceObjectKind() { return "FILE SNAPSHOT"; }
 
     String outputName(SinkSettings settings, TableSchema table);
     void validateTable(SinkSettings settings, TableSchema table);

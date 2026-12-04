@@ -17,12 +17,10 @@ public final class PipelineSinks {
             return StatefulTargets.open(target.productId(), config.statefulSettings(target, generation),
                     new JdbcPublicationStore(journal, target.id, lease), allowBootstrap);
         }
-        if (target.providedFile()) {
+        if (target.providedFile() || target.product == TargetProduct.PARQUET) {
             var store = new JdbcPublicationStore(journal, target.id, lease);
             return PipelineFileSnapshots.openTarget(target, config.fingerprint(), store);
         }
-        if(target.product==TargetProduct.PARQUET)
-            return new ParquetSnapshotSink(target,new JdbcPublicationStore(journal,target.id,lease),config.fingerprint());
         if (target.providedNative()) {
             var store = new JdbcPublicationStore(journal, target.id, lease);
             return PipelineNativeSnapshots.openTarget(target, config.fingerprint(), store);

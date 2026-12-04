@@ -99,7 +99,7 @@ final class ConnectionRegistry implements AutoCloseable {
     static {
         for (var row : AdapterCatalog.entries()) {
             String product = row.get("id");
-            if (!NativeSnapshots.supports(product)
+            if (!NativeSnapshots.supports(product) && !SnapshotFiles.legacy(product)
                     && (!ENDPOINTS.containsKey(product) || "PLANNED".equals(row.get("status")))) continue;
             var role = new LinkedHashMap<>(row);
             role.remove("id");
@@ -112,7 +112,7 @@ final class ConnectionRegistry implements AutoCloseable {
         }
         for (String product : List.of("IBM_DB2", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE"))
             PRODUCT_ROLES.get(product).addFirst(Map.of("role", "SQL", "status", "AVAILABLE"));
-        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "PARQUET"))
+        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE"))
             PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
                     .addFirst(Map.of("role", "SQL", "status", "SAP_HANA".equals(product) || "OSCAR".equals(product) ? "AVAILABLE" : "VERIFIED"));
         for (var product : PRODUCT_ROLES.entrySet()) {
@@ -136,6 +136,8 @@ final class ConnectionRegistry implements AutoCloseable {
             if (connector.external()) PRODUCT_ROLES.put(connector.profile().product(), List.of(Map.of("role","SINK",
                     "status",connector.problem() == null ? "AVAILABLE" : "PLANNED")));
         }
+        if (SnapshotFiles.find("PARQUET") == null)
+            PRODUCT_ROLES.get("PARQUET").addFirst(Map.of("role", "SQL", "status", "PLANNED"));
         for (var connector : SnapshotFiles.entries()) {
             String source = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SOURCE);
             String sink = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SINK);
@@ -1595,6 +1597,7 @@ final class ConnectionRegistry implements AutoCloseable {
             var file = SnapshotFiles.find(id);
             if (file != null) view.put("fileConnector", SnapshotFiles.describe(file));
             String problem = NativeSnapshotWorkspace.providerProblem(id);
+            if (SnapshotFiles.legacy(id) && file == null) problem = "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED";
             if (problem != null) view.put("providerProblem", problem);
             return view;
         }).toList();
@@ -1618,7 +1621,7 @@ final class ConnectionRegistry implements AutoCloseable {
             return JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
         if (MessageConnectors.externalProduct(product))
             return MessageDestinationConnection.supports(product) ? "LOCAL_MESSAGE_PROVIDER" : "UNAVAILABLE";
-        if (SnapshotFiles.find(product) != null)
+        if (SnapshotFiles.supports(product))
             return MountedFileWorkspace.supports(product) ? "LOCAL_DATA" : "UNAVAILABLE";
         if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
         if (rabbitAmqp(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";

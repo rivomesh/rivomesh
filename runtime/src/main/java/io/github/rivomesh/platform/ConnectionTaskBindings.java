@@ -277,9 +277,9 @@ final class ConnectionTaskBindings {
         if (definition != null && !sourceType.equals(definition.product())
                 && !("RABBITMQ_QUEUE".equals(sourceType) && ConnectionRegistry.rabbitAmqp(definition.product())))
             throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
-        if (SnapshotFileProvider.KIND.equals(source.path("connectorKind").asText()) || SnapshotFiles.find(sourceType) != null) {
+        if (SnapshotFileProvider.KIND.equals(source.path("connectorKind").asText()) || SnapshotFiles.supports(sourceType)) {
             SnapshotFiles.require(sourceType);
-            source.put("connectorKind", SnapshotFileProvider.KIND);
+            if (!SnapshotFiles.legacy(sourceType)) source.put("connectorKind", SnapshotFileProvider.KIND);
             urlSource(source, "jdbc", definition);
         } else if (NativeSnapshots.supports(sourceType)) {
             NativeSnapshots.require(sourceType);
@@ -292,7 +292,7 @@ final class ConnectionTaskBindings {
                 case "POSTGRESQL", "OPENGAUSS", "GAUSSDB" -> urlSource(source, "postgresql", definition);
                 case "IBM_DB2" -> urlSource(source, "db2", definition);
                 case "KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
-                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "PARQUET" -> urlSource(source, "jdbc", definition);
+                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA" -> urlSource(source, "jdbc", definition);
                 case "SQLSERVER" -> urlSource(source, "sqlserver", definition);
                 case "REDIS_STREAMS" -> urlSource(source, "redisStreams", definition);
                 case "EMQX" -> urlSource(source, "emqx", definition);
@@ -355,9 +355,9 @@ final class ConnectionTaskBindings {
                 throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
             }
             if (!existing || explicitOpenGauss) target.put("product", product);
-            if (SnapshotFileProvider.KIND.equals(target.path("connectorKind").asText()) || SnapshotFiles.find(product) != null) {
+            if (SnapshotFileProvider.KIND.equals(target.path("connectorKind").asText()) || SnapshotFiles.supports(product)) {
                 SnapshotFiles.require(product);
-                target.put("connectorKind", SnapshotFileProvider.KIND);
+                if (!SnapshotFiles.legacy(product)) target.put("connectorKind", SnapshotFileProvider.KIND);
             }
             target.put("url", definition.endpoint());
             var settings = definition.roleSettings(SINK);

@@ -63,11 +63,21 @@ final class MountedFileWorkspace {
                 return new NativeSqlWorkspace.Tabular(List.of("file"),
                         listed.stream().limit(limit).map(List::of).toList(), null, listed.size() > limit);
             }
-            var query = SELECT.matcher(input);
-            if (!query.matches()) throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
-            String file = query.group(1) == null ? query.group(2) : query.group(1);
-            int page = query.group(3) == null ? limit : Math.min(limit, Integer.parseInt(query.group(3)));
-            var preview = SnapshotFiles.require(definition.product()).provider().preview(definition.endpoint(), file, page + 1);
+            var provider = SnapshotFiles.require(definition.product()).provider();
+            SnapshotFileProvider.Preview preview;
+            int page;
+            if (provider.supportsScopedSelect()) {
+                var scoped = WorkspaceSelectLimit.scopedSelect(input, limit + 1,
+                        definition.product(), provider::selectableFile);
+                page = limit;
+                preview = provider.select(definition.endpoint(), scoped.object(), scoped.statement().sql(), page + 1);
+            } else {
+                var query = SELECT.matcher(input);
+                if (!query.matches()) throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+                String file = query.group(1) == null ? query.group(2) : query.group(1);
+                page = query.group(3) == null ? limit : Math.min(limit, Integer.parseInt(query.group(3)));
+                preview = provider.preview(definition.endpoint(), file, page + 1);
+            }
             if (preview.columns().isEmpty() || preview.columns().size() > COLUMN_LIMIT
                     || preview.columns().stream().anyMatch(java.util.Objects::isNull))
                 throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_RESPONSE_INVALID");
@@ -92,6 +102,10 @@ final class MountedFileWorkspace {
             return new NativeSqlWorkspace.Tabular(columns, List.copyOf(rows), null, preview.rows().size() > rows.size());
         } catch (JsonProcessingException invalid) {
             throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+        } catch (IllegalArgumentException invalid) {
+            if (invalid.getMessage() != null && invalid.getMessage().matches(definition.product() + "_WORKSPACE_[A-Z_]+"))
+                throw invalid;
+            throw new TaskService.Conflict(code(invalid, definition.product(), "DATA_WORKSPACE_QUERY_FAILED"));
         } catch (Exception failure) {
             throw new TaskService.Conflict(code(failure, definition.product(), "DATA_WORKSPACE_QUERY_FAILED"));
         }

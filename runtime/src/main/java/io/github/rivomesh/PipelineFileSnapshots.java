@@ -19,13 +19,17 @@ final class PipelineFileSnapshots {
 
     static boolean selected(PipelineConfig config) {
         return SnapshotFileProvider.KIND.equals(config.source.connectorKind)
-                || SnapshotFiles.find(config.effectiveSourceType()) != null;
+                || SnapshotFiles.supports(config.effectiveSourceType());
     }
 
     static void validateSource(PipelineConfig config) {
         var entry = SnapshotFiles.require(config.effectiveSourceType());
         var source = config.source;
         String namespace = entry.profile().namespace();
+        if (SnapshotFiles.legacy(entry.profile().product())) {
+            validateLegacySource(config, entry.provider(), namespace);
+            return;
+        }
         if (source.connectorKind != null && !SnapshotFileProvider.KIND.equals(source.connectorKind)
                 || source.jdbc == null || supplied(source.username) || supplied(source.password)
                 || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -41,6 +45,33 @@ final class PipelineFileSnapshots {
         entry.provider().validateConnection(source.jdbc.url);
         entry.provider().validateSource(sourceSettings(config, namespace));
         source.connectorKind = SnapshotFileProvider.KIND;
+    }
+
+    private static void validateLegacySource(PipelineConfig config, SnapshotFileProvider provider, String namespace) {
+        var source = config.source;
+        if (source.jdbc == null || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                || source.nodes == null || !source.nodes.isEmpty() || !Set.of("AUTO", "SINGLE").contains(source.topology))
+            throw new IllegalArgumentException("PARQUET_SOURCE_CONFIGURATION_INVALID");
+        provider.validateConnection(source.jdbc.url);
+        if (!List.of(namespace).equals(config.databases) || !config.sourceTables.containsKey(namespace))
+            throw new IllegalArgumentException("PARQUET_SOURCE_SELECT_FILES");
+        provider.validateSource(sourceSettings(config, namespace));
+        if (!config.onlySnapshots() || config.targets.stream().anyMatch(target -> target.product != TargetProduct.POSTGRESQL
+                || target.reuseBusinessStructure()))
+            throw new IllegalArgumentException("PARQUET_SOURCE_POSTGRESQL_FULL_REQUIRED");
+    }
+
+    static void validateLegacyTarget(PipelineConfig config, PipelineConfig.Target target) {
+        var provider = SnapshotFiles.require(target.productId()).provider();
+        if (!"POSTGRESQL".equals(config.effectiveSourceType()) || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
+                || target.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || target.reuseBusinessStructure()
+                || target.explicitTablesOnly || (target.tableRoutes != null && !target.tableRoutes.isEmpty())
+                || config.journal.managedWriter || config.journal.splitStoreHandoff || config.journal.replicateLocalJournal)
+            throw new IllegalArgumentException("PARQUET_TARGET_SNAPSHOT_ONLY");
+        if (target.mappings == null || target.mappings.size() != 1
+                || !JdbcSink.DEFAULT_METADATA_NAMESPACE.equals(target.metadataSchema))
+            throw new IllegalArgumentException("PARQUET_TARGET_PREFIX_REQUIRED");
+        provider.validateSink(target.fileSettings(null));
     }
 
     static void validateTarget(PipelineConfig config, PipelineConfig.Target target) {

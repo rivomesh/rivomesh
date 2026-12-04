@@ -98,14 +98,10 @@ public final class DatabaseStructure {
                         sourceAdapter.position().getPayload().get("database"));
             }
         }
-        if (endpoint.product() == TargetProduct.PROVIDED_FILE && endpoint.target() == null) {
+        if (endpoint.target() == null && PipelineFileSnapshots.selected(config)) {
+            var provider = io.github.rivomesh.cdc.SnapshotFiles.require(config.effectiveSourceType()).provider();
             try (var sourceAdapter = PipelineFileSnapshots.openSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "FILE SNAPSHOT", selection.namespace());
-            }
-        }
-        if (endpoint.product() == TargetProduct.PARQUET && endpoint.target() == null) {
-            try (var sourceAdapter = new ParquetSnapshotSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "PARQUET FILE", selection.namespace());
+                return projectedStructure(selection, result, sourceAdapter.discover(), provider.sourceObjectKind(), selection.namespace());
             }
         }
         if (endpoint.target() == null && PipelineNativeSnapshots.selected(config)) {

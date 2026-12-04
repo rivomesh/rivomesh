@@ -29,7 +29,7 @@ final class PipelineSources {
         boolean mountedFiles = PipelineFileSnapshots.selected(config);
         boolean nativeSnapshot = PipelineNativeSnapshots.selected(config);
         if (config.source.jdbc != null && !VendorJdbcSnapshotSource.supports(type) && !CatalogSnapshotSource.supports(type)
-                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !ParquetSnapshotSource.TYPE.equals(type) && !mountedFiles && !nativeSnapshot)
+                && !"HIVE".equals(type) && !MongoSnapshotSource.TYPE.equals(type) && !RedisKeyValueSource.TYPE.equals(type) && !HBaseSnapshotSource.TYPE.equals(type) && !mountedFiles && !nativeSnapshot)
             throw new IllegalArgumentException("JDBC_OPTIONS_REQUIRE_VENDOR_SNAPSHOT_SOURCE");
         if(config.source.db2!=null&&!Db2SnapshotSource.TYPE.equals(type))
             throw new IllegalArgumentException("DB2_OPTIONS_REQUIRE_DB2_SOURCE");
@@ -95,7 +95,6 @@ final class PipelineSources {
             case MongoSnapshotSource.TYPE:MongoSnapshotSource.validate(config);break;
             case RedisKeyValueSource.TYPE:RedisKeyValueSource.validate(config);break;
             case HBaseSnapshotSource.TYPE:HBaseSnapshotSource.validate(config);break;
-            case ParquetSnapshotSource.TYPE:ParquetSnapshotSource.validate(config);break;
             case "KAFKA":KafkaCdcSource.validate(config);break;
             case "REDIS_STREAMS":RedisStreamsCdcSource.validate(config);break;
             case "PULSAR":PulsarCdcSource.validate(config);break;
@@ -134,7 +133,6 @@ final class PipelineSources {
             case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(config,generation);
             case RedisKeyValueSource.TYPE:return new RedisKeyValueSource(config);
             case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
-            case ParquetSnapshotSource.TYPE:return new ParquetSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
             case "REDIS_STREAMS":return new RedisStreamsCdcSource(config,generation);
             case "PULSAR":return new PulsarCdcSource(config,generation);

@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 /** Native SQL under an explicitly chosen saved database role. Each execution owns its session. */
 final class NativeSqlWorkspace {
     private static final Set<String> PRODUCTS = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "SQLSERVER", "ORACLE", "OPENGAUSS",
-            "GAUSSDB", "KINGBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "OCEANBASE", "DM", "DORIS", "CLICKHOUSE", "HIVE", "IBM_DB2", "OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE", "PARQUET");
+            "GAUSSDB", "KINGBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "OCEANBASE", "DM", "DORIS", "CLICKHOUSE", "HIVE", "IBM_DB2", "OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE");
     private static final Set<String> PG_DATABASE = Set.of("POSTGRESQL", "OPENGAUSS", "GAUSSDB", "KINGBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY");
     private static final Set<String> MYSQL_DATABASE = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "OCEANBASE", "DORIS", "GBASE_8A", "STARROCKS");
     private static final Set<String> GAUSS_SYSTEM_SCHEMAS = Set.of("blockchain", "cstore", "db4ai", "dbe_application_info",

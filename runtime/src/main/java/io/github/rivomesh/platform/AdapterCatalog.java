@@ -172,17 +172,29 @@ public final class AdapterCatalog {
         var ageTarget = add(rows, "APACHE_AGE", Role.SINK, Status.VERIFIED,
                 "PostgreSQL graph entity tables to Apache AGE 1.6.0. Verified graph publication in one transaction, vertex properties, directed edges and restart.",
                 "PostgreSQL 图实体表到 Apache AGE 1.6.0 已验证单事务发布、顶点属性、有向边和重启检查。");
-        var parquetSource = add(rows, "PARQUET", Role.SOURCE, Status.VERIFIED,
+        var parquet = io.github.rivomesh.cdc.SnapshotFiles.find("PARQUET");
+        var parquetSource = add(rows, "PARQUET", Role.SOURCE, parquet == null ? Status.PLANNED
+                : Status.valueOf(MountedFileWorkspace.status(parquet, io.github.rivomesh.api.SnapshotFileProvider.Role.SOURCE)),
                 "DuckDB 1.5.6 reads mounted document Parquet files into PostgreSQL 17.12. Verified original IDs and JSON, single-file SELECT and restart with both journals.",
                 "已用 DuckDB 1.5.6 验证挂载目录中的文档 Parquet 全量至 PostgreSQL 17.12，保留原 ID 和 JSON，支持单文件 SELECT 及两种日志重启恢复。");
-        var parquetTarget = add(rows, "PARQUET", Role.SINK, Status.VERIFIED,
+        var parquetTarget = add(rows, "PARQUET", Role.SINK, parquet == null ? Status.PLANNED
+                : Status.valueOf(MountedFileWorkspace.status(parquet, io.github.rivomesh.api.SnapshotFileProvider.Role.SINK)),
                 "PostgreSQL 17.12 document and keyed relational tables to mounted Parquet files. The full-load profile preserves supported column types and nulls, with atomic publication and recovery using either journal.",
                 "PostgreSQL 17.12 文档表和带主键的关系表可全量写入挂载目录中的 Parquet 文件，保留支持的列类型和空值。支持完整文件原子发布、原生回读及两种日志恢复。");
         for (var row : List.of(searchSource, searchTarget, vectorSource, vectorTarget,
-                ageSource, ageTarget, parquetSource, parquetTarget)) {
+                ageSource, ageTarget)) {
             operational(row, Status.VERIFIED, null);
             row.put("taskJournal", Status.VERIFIED.name());
             row.put("journalConnection", Status.VERIFIED.name());
+        }
+        for (var row : List.of(parquetSource, parquetTarget)) {
+            Status status = Status.valueOf(row.get("status"));
+            row.put("category", "LAKEHOUSE");
+            if (parquet != null && parquet.logoUrl() != null) row.put("logo", parquet.logoUrl());
+            row.put("connectionSetup", status.name());
+            row.put("sqlWorkspace", status.name());
+            row.put("taskJournal", status.name());
+            row.put("journalConnection", status.name());
         }
         var hana = add(rows, "SAP_HANA", Role.SOURCE, Status.EXPERIMENTAL,
                 "Native JDBC full loads from ordinary row and column tables to PostgreSQL. Connection, catalog, SQL and snapshot require native SAP HANA qualification.",
@@ -312,6 +324,7 @@ public final class AdapterCatalog {
         }
         for (var connector : io.github.rivomesh.cdc.SnapshotFiles.entries()) {
             String product = connector.profile().product();
+            if (io.github.rivomesh.cdc.SnapshotFiles.legacy(product)) continue;
             if (rows.stream().anyMatch(row -> product.equals(row.get("id"))))
                 throw new IllegalStateException("SNAPSHOT_FILE_PRODUCT_RESERVED " + product);
             for (var role : List.of(Role.SOURCE, Role.SINK)) {

@@ -207,14 +207,6 @@ public interface TaskWorker {
                     }
                 }
             }
-            String parquetRoot = "RIVOMESH_PARQUET_ROOT";
-            if (parent.containsKey(parquetRoot) && !WorkerSecretReferences.protectedName(parquetRoot, protectedNames)) {
-                var task = WorkerSecretReferences.taskDocument(yaml);
-                if ("PARQUET".equals(task.path("source").path("type").asText())
-                        || java.util.stream.StreamSupport.stream(task.path("targets").spliterator(), false)
-                                .anyMatch(target -> "PARQUET".equals(target.path("product").asText())))
-                    result.put(parquetRoot, parent.get(parquetRoot));
-            }
             if (SnapshotFiles.entries().stream().anyMatch(entry -> parent.containsKey(entry.profile().environment()))) {
                 var task = WorkerSecretReferences.taskDocument(yaml);
                 forwardMountRoot(SnapshotFiles.find(task.path("source").path("type").asText()), parent, protectedNames, result);

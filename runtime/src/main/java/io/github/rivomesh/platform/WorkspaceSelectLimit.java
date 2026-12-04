@@ -102,11 +102,7 @@ final class WorkspaceSelectLimit {
         return scopedSelect(sql, limit, errorPrefix, allowed).statement();
     }
 
-    static ScopedSelect parquetSelect(String sql, int limit) {
-        return scopedSelect(sql, limit, "PARQUET", io.github.rivomesh.cdc.ParquetFiles::fileIdentifier);
-    }
-
-    private static ScopedSelect scopedSelect(String sql, int limit, String product, java.util.function.Predicate<String> allowed) {
+    static ScopedSelect scopedSelect(String sql, int limit, String product, java.util.function.Predicate<String> allowed) {
         var parsed = tokens(sql, product);
         if (parsed.isEmpty() || !"SELECT".equals(parsed.getFirst().text)
                 || parsed.stream().anyMatch(t -> COMMANDS.contains(t.text) || QUERY_SIDE_CLAUSES.contains(t.text)

@@ -6,7 +6,6 @@ import com.mongodb.MongoTimeoutException;
 import com.mongodb.client.MongoClient;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.HBaseRest;
-import io.github.rivomesh.cdc.ParquetFiles;
 import io.github.rivomesh.cdc.MongoConnections;
 import org.bson.Document;
 import redis.clients.jedis.exceptions.JedisConnectionException;
@@ -25,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Read-only native queries using a saved connection's endpoint and selected credential role. */
 final class NativeDataWorkspace {
-    private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE", "PARQUET");
+    private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE");
     private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
     private static final int QUERY_MILLIS = 5_000;
@@ -44,8 +43,7 @@ final class NativeDataWorkspace {
                 RedisStreamExplorer.address(endpoint);
                 return;
             }
-            if ("PARQUET".equals(product)) ParquetFiles.dataset(endpoint);
-            else HBaseRest.endpoint(endpoint);
+            HBaseRest.endpoint(endpoint);
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
         }
@@ -64,10 +62,6 @@ final class NativeDataWorkspace {
                         client.getDatabase(mongoDatabase(definition)).runCommand(new Document("ping", 1));
                     }
                 }
-                case "PARQUET" -> {
-                    ParquetFiles.directory(definition.endpoint());
-                    try (var db = ParquetFiles.engine()) { }
-                }
                 case "HBASE" -> {
                     if (!hbase(definition, "/version/cluster").path("Version").asText().matches("[0-9]+[.][0-9]+[.][0-9]+.*"))
                         return "CONNECTION_PROFILE_MISMATCH";
@@ -85,8 +79,6 @@ final class NativeDataWorkspace {
         if (NativeSnapshotWorkspace.usesDataWorkspace(definition.product()))
             return NativeSnapshotWorkspace.execute(definition, input, limit);
         try {
-            if ("PARQUET".equals(definition.product()) && !input.stripLeading().startsWith("{"))
-                return parquetSql(definition, input, limit);
             JsonNode request = Model.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readTree(input);
             if (request == null || !request.isObject()) throw invalid();
@@ -94,14 +86,11 @@ final class NativeDataWorkspace {
                 case "REDIS" -> redisQuery(definition, request, limit);
                 case "MONGODB" -> mongoQuery(definition, request, limit);
                 case "HBASE" -> hbaseQuery(definition, request, limit);
-                case "PARQUET" -> parquetQuery(definition, request, limit);
                 default -> throw invalid();
             };
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw invalid();
         } catch (IllegalArgumentException invalid) {
-            if ("PARQUET".equals(definition.product()) && invalid.getMessage() != null
-                    && invalid.getMessage().matches("PARQUET_WORKSPACE_[A-Z_]+")) throw invalid;
             throw invalid();
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -312,51 +301,9 @@ final class NativeDataWorkspace {
                 .map(name -> new ConnectionExplorer.Item(name, catalog == null ? null : "TABLE", null)).toList();
     }
 
-    static List<ConnectionExplorer.Item> parquetCatalog(ConnectionRegistry.Definition definition,
-                                                          ConnectionExplorer.BrowseSelection selection) throws Exception {
-        var root = ParquetFiles.directory(definition.endpoint());
-        var names = selection.catalog() == null ? List.of("parquet") : ParquetFiles.files(root);
-        return names.stream().filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
-                .limit(selection.limit() + 1L).map(name -> new ConnectionExplorer.Item(name,
-                        selection.catalog() == null ? null : "TABLE", null)).toList();
-    }
-
-    private static NativeSqlWorkspace.Tabular parquetQuery(ConnectionRegistry.Definition definition, JsonNode input, int limit) throws Exception {
-        fields(input, "operation");
-        if (!"files".equals(arg(input, "operation"))) throw invalid();
-        var root = ParquetFiles.directory(definition.endpoint());
-        return table(List.of("file"), ParquetFiles.files(root).stream().limit(limit + 1L).map(List::of).toList(), limit);
-    }
-
-    private static NativeSqlWorkspace.Tabular parquetSql(ConnectionRegistry.Definition definition, String input, int limit) throws Exception {
-        var scoped = WorkspaceSelectLimit.parquetSelect(input, limit);
-        var file = ParquetFiles.file(ParquetFiles.directory(definition.endpoint()), scoped.object());
-        try (var db = ParquetFiles.engine(); var sql = db.createStatement()) {
-            ParquetFiles.checkFileSize(file);
-            // The scoped parser admits only lowercase ASCII letters, digits and underscores in the file name.
-            sql.execute("CREATE TEMP TABLE \"" + scoped.object() + "\" AS SELECT * FROM read_parquet("
-                    + ParquetFiles.literal(file) + ")");
-            sql.execute("SET enable_external_access=false");
-            try (var result = sql.executeQuery(scoped.statement().sql())) {
-                var columns = new ArrayList<String>();
-                var meta = result.getMetaData();
-                for (int i = 1; i <= meta.getColumnCount(); i++) columns.add(bounded(meta.getColumnLabel(i)));
-                var rows = new ArrayList<List<String>>();
-                while (result.next() && rows.size() <= limit) {
-                    var row = new ArrayList<String>();
-                    for (int i = 1; i <= columns.size(); i++) row.add(bounded(result.getString(i)));
-                    rows.add(java.util.Collections.unmodifiableList(row));
-                }
-                return table(columns, rows, limit);
-            }
-        }
-    }
-
     private static String connectionCode(Throwable failure) {
         for (var error = failure; error != null; error = error.getCause()) {
             if (error instanceof TaskService.Conflict conflict) return conflict.getMessage();
-            if (error instanceof IllegalStateException && error.getMessage() != null
-                    && error.getMessage().matches("PARQUET_[A-Z_]+")) return error.getMessage();
             if (error instanceof MongoSecurityException) return "CONNECTION_AUTHENTICATION_REJECTED";
             if (error instanceof MongoTimeoutException || error instanceof java.util.concurrent.TimeoutException
                     || error instanceof java.net.http.HttpTimeoutException) return "CONNECTION_TIMEOUT";

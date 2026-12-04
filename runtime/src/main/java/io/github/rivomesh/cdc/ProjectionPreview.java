@@ -89,9 +89,9 @@ public final class ProjectionPreview {
             });
             try { provider.validateTable(target.statefulSettings(null, null), source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (target.providedFile()) {
-            row.put("kind", "RELATIONAL_COLUMNS");
+        } else if (target.providedFile() || product == TargetProduct.PARQUET) {
             var provider = SnapshotFiles.require(target.productId()).provider();
+            row.put("kind", provider.projectionKind(source).name());
             var settings = target.fileSettings(null);
             try {
                 provider.validateTable(settings, source);
@@ -99,11 +99,6 @@ public final class ProjectionPreview {
             } catch (IllegalArgumentException blocked) {
                 row.put("reason", TargetConversion.reason(blocked));
             }
-        } else if (product == TargetProduct.PARQUET) {
-            row.put("kind", ParquetSnapshotSink.documentTable(source) ? "DOCUMENT_COLUMNS" : "RELATIONAL_COLUMNS");
-            row.put("targetTable", destination.namespace() + "__" + destination.table() + ".parquet");
-            try { ParquetSnapshotSink.validateTable(source); }
-            catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (target.providedNative()) {
             row.put("kind", "DOCUMENT_COLUMNS");
             var provider = NativeSnapshots.require(target.productId());

@@ -317,7 +317,7 @@ public final class PipelineConfig {
     private static void id(String value){if(value==null||!value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw new IllegalArgumentException("PIPELINE_ID_INVALID");}
     static void url(TargetProduct product,String url){
         if (product == TargetProduct.PARQUET) {
-            ParquetFiles.dataset(url);
+            SnapshotFiles.require(product.name()).provider().validateConnection(url);
             return;
         }
         String productId = product == null ? null : product.name();
@@ -411,7 +411,7 @@ public final class PipelineConfig {
         if(sourceTables==null)throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
         if(!sourceTables.isEmpty()){
             boolean supported = Set.of("MYSQL","POSTGRESQL",OpenGaussCdcSource.TYPE,GaussDbSnapshotSource.TYPE,
-                    Db2SnapshotSource.TYPE,"HIVE",MongoSnapshotSource.TYPE,RedisKeyValueSource.TYPE,HBaseSnapshotSource.TYPE,ParquetSnapshotSource.TYPE).contains(effectiveSourceType())
+                    Db2SnapshotSource.TYPE,"HIVE",MongoSnapshotSource.TYPE,RedisKeyValueSource.TYPE,HBaseSnapshotSource.TYPE).contains(effectiveSourceType())
                     || PipelineNativeSnapshots.selected(this)
                     || VendorJdbcSnapshotSource.supports(effectiveSourceType())
                     || CatalogSnapshotSource.supports(effectiveSourceType())
@@ -469,7 +469,7 @@ public final class PipelineConfig {
                 throw new IllegalArgumentException("NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED");
             } else if (t.providedFile())
                 PipelineFileSnapshots.validateTarget(this, t);
-            else if (SnapshotFileProvider.KIND.equals(t.connectorKind)) {
+            else if (SnapshotFileProvider.KIND.equals(t.connectorKind) && !SnapshotFiles.legacy(t.productId())) {
                 if (t.providerProduct == null || t.providedJdbc() || t.providedAnalytical())
                     throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
                 SnapshotFiles.require(t.productId());
@@ -497,16 +497,7 @@ public final class PipelineConfig {
                     || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS
                     || !"POSTGRESQL".equals(effectiveSourceType())))
                 throw new IllegalArgumentException("MPP_TARGET_PROFILE_UNSUPPORTED");
-            if (t.product == TargetProduct.PARQUET) {
-                if (!"POSTGRESQL".equals(effectiveSourceType()) || t.effectiveSyncMode() != SyncMode.SNAPSHOT_ONLY
-                        || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || t.reuseBusinessStructure()
-                        || t.explicitTablesOnly || (t.tableRoutes != null && !t.tableRoutes.isEmpty())
-                        || journal.managedWriter || journal.splitStoreHandoff || journal.replicateLocalJournal)
-                    throw new IllegalArgumentException("PARQUET_TARGET_SNAPSHOT_ONLY");
-                if (t.mappings == null || t.mappings.size() != 1 || !JdbcSink.DEFAULT_METADATA_NAMESPACE.equals(t.metadataSchema)
-                        || !ParquetSnapshotSink.prefix(t.mappings.values().iterator().next()))
-                    throw new IllegalArgumentException("PARQUET_TARGET_PREFIX_REQUIRED");
-            }
+            if (t.product == TargetProduct.PARQUET) PipelineFileSnapshots.validateLegacyTarget(this, t);
             if (t.qdrant != null && t.product != TargetProduct.QDRANT)
                 throw new IllegalArgumentException("QDRANT_OPTIONS_REQUIRE_QDRANT_TARGET");
             if (t.product == TargetProduct.STARROCKS) {
@@ -1083,12 +1074,12 @@ public final class PipelineConfig {
                 identity.put("gaussDbCdc",source.gaussdbCdc);
                 identity.put("gaussDbCdcKernel",source.expectedVersion);
             }
-        }else if (PipelineFileSnapshots.selected(this)) {
+        }else if (PipelineFileSnapshots.selected(this) && !SnapshotFiles.legacy(effectiveSourceType())) {
             identity.put("sourceType", effectiveSourceType());
             identity.put("sourceConnectorProfile", SnapshotFiles.require(effectiveSourceType()).profile().id());
             identity.put("sourceUrl", source.jdbc.url);
         }else if(VendorJdbcSnapshotSource.supports(effectiveSourceType())||CatalogSnapshotSource.supports(effectiveSourceType())
-                ||"HIVE".equals(effectiveSourceType())||MongoSnapshotSource.TYPE.equals(effectiveSourceType())||RedisKeyValueSource.TYPE.equals(effectiveSourceType())||HBaseSnapshotSource.TYPE.equals(effectiveSourceType())||PipelineNativeSnapshots.selected(this)||ParquetSnapshotSource.TYPE.equals(effectiveSourceType())){
+                ||"HIVE".equals(effectiveSourceType())||MongoSnapshotSource.TYPE.equals(effectiveSourceType())||RedisKeyValueSource.TYPE.equals(effectiveSourceType())||HBaseSnapshotSource.TYPE.equals(effectiveSourceType())||PipelineNativeSnapshots.selected(this)||SnapshotFiles.legacy(effectiveSourceType())){
             identity.put("sourceType", effectiveSourceType());
             identity.put("sourceDatabase", source.database);
             identity.put("sourceUrl", source.jdbc.url);

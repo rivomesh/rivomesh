@@ -137,7 +137,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     static boolean supports(String product) {
-        return MountedFileWorkspace.supports(product) || io.github.rivomesh.cdc.JdbcTargets.external(product) || "PARQUET".equals(product) || NativeSnapshotWorkspace.available(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
+        return MountedFileWorkspace.supports(product) || io.github.rivomesh.cdc.JdbcTargets.external(product) || NativeSnapshotWorkspace.available(product) || "HBASE".equals(product) || "MONGODB".equals(product) || "OSCAR".equals(product) || "REDIS_STREAMS".equals(product) || "KAFKA".equals(product) || "NATS_JETSTREAM".equals(product) || "CLICKHOUSE".equals(product)
                 || "DORIS".equals(product) || "STARROCKS".equals(product) || "HIVE".equals(product) || GbaseCatalog.supports(product) || Profile.find(product) != null;
     }
 
@@ -161,7 +161,7 @@ final class ConnectionExplorer implements AutoCloseable {
             if (!NativeSnapshotWorkspace.available(product)) return "UNAVAILABLE";
             return NativeSnapshots.legacy(product) ? "LOCAL_" + product : "LOCAL_NATIVE_SNAPSHOT";
         }
-        if ("PARQUET".equals(product)) return "LOCAL_PARQUET";
+        if ("PARQUET".equals(product)) return MountedFileWorkspace.supports(product) ? "LOCAL_PARQUET" : "UNAVAILABLE";
         if (MountedFileWorkspace.supports(product)) return "LOCAL_MOUNTED_FILES";
         if ("HIVE".equals(product)) return "LOCAL_HIVE";
         if ("KINGBASE".equals(product)) return "LOCAL_KINGBASE";
@@ -224,13 +224,6 @@ final class ConnectionExplorer implements AutoCloseable {
             if (schema != null || table != null || catalog != null && !namespace.equals(catalog)) throw invalid();
             Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
             return execute(() -> page(definition, executor, kind, MountedFileWorkspace.catalog(definition, selection, namespace), limit));
-        }
-        if ("PARQUET".equals(definition.product())) {
-            var selection = new BrowseSelection(catalog, schema, table, after, limit);
-            selection.validate();
-            if (schema != null || table != null || catalog != null && !"parquet".equals(catalog)) throw invalid();
-            Kind kind = catalog == null ? Kind.CATALOG : Kind.TABLE;
-            return execute(() -> page(definition, executor, kind, NativeDataWorkspace.parquetCatalog(definition, selection), limit));
         }
         if (NativeSnapshots.supports(definition.product())) {
             var selection = new BrowseSelection(catalog, schema, table, after, limit);

@@ -594,7 +594,6 @@ public final class PipelineEngine implements AutoCloseable {
             if (source instanceof MongoSnapshotSource mongo) mongo.checkChangeStream();
             if (source instanceof RedisKeyValueSource redis) redis.checkRead();
             if (source instanceof HBaseSnapshotSource hbase) hbase.checkRead(tables);
-            if (source instanceof ParquetSnapshotSource files) files.checkRead();
             if (PipelineFileSnapshots.selected(config) || PipelineNativeSnapshots.selected(config))
                 PipelineSources.checkSnapshotReads(source, tables);
             if (source instanceof GaussDbCdcSource gauss) {
@@ -687,8 +686,7 @@ public final class PipelineEngine implements AutoCloseable {
                 case HIVE -> "Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check"));
                 case STARROCKS -> StarRocksSnapshotSink.check(target);
                 case OPENSEARCH, QDRANT, APACHE_AGE, PROVIDED_NATIVE -> PipelineNativeSnapshots.checkTarget(target, tables);
-                case PARQUET -> ParquetSnapshotSink.check(target, tables);
-                case PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
+                case PARQUET, PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
                 case MONGODB, REDIS -> checkStatefulTarget(config, target, tables);
                 case DORIS -> "Doris "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
                 case CLICKHOUSE -> target.productId()+" "+AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
@@ -778,11 +776,9 @@ public final class PipelineEngine implements AutoCloseable {
             } catch (SyncFailure failure) {
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","BLOCKED",failure.code,null,null));
             }
-        }else if (source instanceof ParquetSnapshotSource || PipelineFileSnapshots.selected(config)
-                || PipelineNativeSnapshots.selected(config)) {
+        }else if (PipelineFileSnapshots.selected(config) || PipelineNativeSnapshots.selected(config)) {
             try {
-                if (source instanceof ParquetSnapshotSource files) files.checkRead();
-                else PipelineSources.checkSnapshotReads(source, tables);
+                PipelineSources.checkSnapshotReads(source, tables);
                 checks.add(new DraftCheck(type,"SOURCE_RESOURCE","OBSERVED","WIZARD_RESOURCE_OBSERVED",null,null));
             } catch (InterruptedException interrupted) {
                 throw interrupted;
@@ -818,8 +814,7 @@ public final class PipelineEngine implements AutoCloseable {
                 try {
                     if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.providedNative()) PipelineNativeSnapshots.checkTarget(target, tables);
-                    else if (target.product == TargetProduct.PARQUET) ParquetSnapshotSink.check(target, tables);
-                    else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
+                    else if (target.product == TargetProduct.PARQUET || target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
                     else StarRocksSnapshotSink.check(target);
                     checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
                 } catch (InterruptedException interrupted) {
