@@ -527,6 +527,117 @@
         "PE-26"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-28",
+      "priority": "P0",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "产品目录归并发布",
+        "en": "Product directory baseline rollout"
+      },
+      "acceptance": {
+        "zh-CN": "打包同一归并候选，验证默认和外置装配。用开发实例的原任务核对升级前后的配置、断点和回执，并记录发布制品。",
+        "en": "Qualify the same directory baseline in bundled and external assembly modes. Compare existing development task configurations, positions and receipts before and after upgrade, and record the artifact."
+      },
+      "dependsOn": [
+        "PE-27"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-29",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "ClickHouse 与 Doris 独立产品模块",
+        "en": "Separate ClickHouse and Doris product modules"
+      },
+      "acceptance": {
+        "zh-CN": "分别装配 ClickHouse 与 Doris，归并各自的原生接口。复验原有产品配置、读取目录、批次可见性、原生目标回执和跨制品重启。",
+        "en": "Assemble ClickHouse and Doris separately and consolidate their native implementation. Verify legacy product configuration, read catalogs, batch visibility, native destination receipts and cross-artifact restart."
+      },
+      "dependsOn": [
+        "PE-14",
+        "PE-15",
+        "PE-28"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-30",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "Parquet 独立文件 Provider",
+        "en": "Standalone Parquet file Provider"
+      },
+      "acceptance": {
+        "zh-CN": "独立构建 Parquet Provider，在同一冻结核心上验证缺插件和加载后的行为。复验文档源、文档及带主键关系表目标、两种日志、工作区和文件发布后的回执恢复。记录产品接入时 runtime 零差异。",
+        "en": "Build Parquet independently and verify missing and loaded behavior with one frozen core. Recheck the document source, document and keyed relational targets, both journals, workspace and post-publication receipt recovery. Record an empty runtime diff for product integration."
+      },
+      "dependsOn": [
+        "PE-21",
+        "PE-22",
+        "PE-28"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-31",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "MongoDB 源端归并",
+        "en": "MongoDB source consolidation"
+      },
+      "acceptance": {
+        "zh-CN": "将 MongoDB 快照和 Change Streams 迁入正式产品模块。验证原 V1 配置、BSON 身份、事务边界和原日志中的 resume token 跨制品续传。",
+        "en": "Move MongoDB snapshots and Change Streams into the formal product module. Verify original V1 configuration, BSON identity, transaction boundaries and cross-artifact resumption from the journaled resume token."
+      },
+      "dependsOn": [
+        "PE-18",
+        "PE-28"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-32",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "Redis 键值源端归并",
+        "en": "Redis key-value source consolidation"
+      },
+      "acceptance": {
+        "zh-CN": "将 Redis 键值源端迁入正式产品模块。使用原 V1 配置核对二进制键值、过期时间、两种日志及跨制品快照恢复。",
+        "en": "Move the Redis key-value source into the formal product module. Verify binary keys and values, expiry, both journals and cross-artifact snapshot recovery with the original V1 configuration."
+      },
+      "dependsOn": [
+        "PE-17",
+        "PE-28"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-33",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "产品模块整合发布验收",
+        "en": "Integrated product module release checks"
+      },
+      "acceptance": {
+        "zh-CN": "在同一整合候选制品上核对装配、发布配置、浏览器和独立 Worker 续传，登记能力与验收边界。",
+        "en": "Check assembly, release configuration, browser behavior and separate Worker recovery on one integrated candidate. Record capabilities and validation scope."
+      },
+      "dependsOn": [
+        "PE-29",
+        "PE-30",
+        "PE-31",
+        "PE-32"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

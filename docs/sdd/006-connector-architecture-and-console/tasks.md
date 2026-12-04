@@ -29,3 +29,9 @@
 - [x] T-PE-25 · Qdrant 全量 Provider 迁移 · P1 · DONE · PE-23, PE-24
 - [x] T-PE-26 · Apache AGE 全量 Provider 迁移 · P1 · DONE · PE-23, PE-25
 - [x] T-PE-27 · 原生 Provider 装配与存量兼容 · P1 · DONE · PE-24, PE-25, PE-26
+- [ ] T-PE-28 · 产品目录归并发布 · P0 · NEW · PE-27
+- [ ] T-PE-29 · ClickHouse 与 Doris 独立产品模块 · P1 · NEW · PE-14, PE-15, PE-28
+- [ ] T-PE-30 · Parquet 独立文件 Provider · P1 · NEW · PE-21, PE-22, PE-28
+- [ ] T-PE-31 · MongoDB 源端归并 · P1 · NEW · PE-18, PE-28
+- [ ] T-PE-32 · Redis 键值源端归并 · P1 · NEW · PE-17, PE-28
+- [ ] T-PE-33 · 产品模块整合发布验收 · P1 · NEW · PE-29, PE-30, PE-31, PE-32

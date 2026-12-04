@@ -64,6 +64,18 @@ Use Java 21, a packaged previous core and a packaged candidate. Choose a new out
 
 The PostgreSQL explicit-LSN regression uses `python3 tests/postgresql-historical-start.py --artifact <jar> --postgres-bin <bin> --output <new-directory>` with native PostgreSQL and Redis binaries. For an isolated PostgreSQL container, substitute `--postgres-image postgres:17.12` and use a local `psql`. Pass `--previous-artifact <jar>` to upgrade the same journal, slot and Redis receipts. Pass `--verify-missing-service` to check the stripped service fixture with the `zip` utility.
 
+## Product module verification
+
+Use a separate output directory for each candidate. Tests that compare releases take the previous packaged JAR as input. Keep the same core JAR when testing external assembly with and without Providers.
+
+| Product or area | Verification entry points |
+|---|---|
+| ClickHouse and Doris | [ClickHouse catalog](connection-catalog-clickhouse-native.py) · [Doris catalog](connection-catalog-doris-native.py) · [ClickHouse Atomic Provider](analytical-target-provider.py) · [Doris pipeline](doris-pipeline-run.sh) · [Exact receipt recovery](materialized-recovery-run.sh) |
+| MongoDB and Redis KV | [MongoDB source snapshot and CDC](mongodb/MongoCdcNative.java) · [MongoDB target upgrade](mongodb-target-provider.py) · [Redis KV source snapshot](redis/RedisKeyValueSourceNative.java) · [Redis KV target upgrade](redis-target-provider.py) |
+| CSV and Parquet | [CSV bidirectional snapshots and workspace](csv-native.py) · [Parquet document and relational snapshots](parquet-relational-native.py) |
+| OpenSearch, Qdrant and Apache AGE | [Bundled and external assembly](native-snapshot-providers.py) · [OpenSearch snapshots](opensearch/verify-snapshot-provider.py) · [Qdrant snapshots](qdrant-snapshot-provider.py) · [Apache AGE snapshots](apache-age-snapshot-provider.py) |
+| Release | [Configuration and evidence gate](release-evidence-gate.py) · [Browser smoke](ui/browser-smoke.mjs) · [Independent Agent and Worker CDC](global-control-pipeline.py) · [Kubernetes CSI and Helm](kubernetes-csi-runtime.py) |
+
 ## Database structure fixtures
 
 Run the Java 21 source-file fixtures with the packaged JAR and, when required, the engine's JDBC driver on the classpath. Use disposable services such as [Hive](hive-compose.yml), [Kingbase](kingbase-compose.yml), and [Dameng](dm-compose.yml). The fixtures create and remove a temporary namespace with tables and views.

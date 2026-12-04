@@ -29,6 +29,12 @@
 | AC-PE-25 | Verify bidirectional snapshots with single-node Qdrant 1.16.3 and PostgreSQL 17.12, including scoped API keys and both journals. Preserve point IDs, vectors and payloads, configured dimensions, publication aliases and receipts across artifacts. Check the read-only workspace against the same collection. | DONE |
 | AC-PE-26 | Verify bidirectional whole-graph snapshots with Apache AGE 1.6.0 on PostgreSQL 16 and PostgreSQL 17.12 using both journals. Preserve source graph identity, vertex and edge endpoint mapping and target commit receipts across artifacts. Check the read-only SQL workspace. | DONE |
 | AC-PE-27 | Verify the default bundled package and one core JAR with zero, partial and full external assembly. Compare legacy V1 YAML fingerprints for both roles of all three products, catalog capabilities, product options and same-origin logos. Keep existing tasks visible as blocked with sanitized configuration readable when a module is missing. Restore the original tasks after reinstalling the modules. Record the extension baseline and empty runtime diff. | DONE |
+| AC-PE-28 | Qualify the same directory baseline in bundled and external assembly modes. Compare existing development task configurations, positions and receipts before and after upgrade, and record the artifact. | NEW |
+| AC-PE-29 | Assemble ClickHouse and Doris separately and consolidate their native implementation. Verify legacy product configuration, read catalogs, batch visibility, native destination receipts and cross-artifact restart. | NEW |
+| AC-PE-30 | Build Parquet independently and verify missing and loaded behavior with one frozen core. Recheck the document source, document and keyed relational targets, both journals, workspace and post-publication receipt recovery. Record an empty runtime diff for product integration. | NEW |
+| AC-PE-31 | Move MongoDB snapshots and Change Streams into the formal product module. Verify original V1 configuration, BSON identity, transaction boundaries and cross-artifact resumption from the journaled resume token. | NEW |
+| AC-PE-32 | Move the Redis key-value source into the formal product module. Verify binary keys and values, expiry, both journals and cross-artifact snapshot recovery with the original V1 configuration. | NEW |
+| AC-PE-33 | Check assembly, release configuration, browser behavior and separate Worker recovery on one integrated candidate. Record capabilities and validation scope. | NEW |
 
 ## Evidence
 

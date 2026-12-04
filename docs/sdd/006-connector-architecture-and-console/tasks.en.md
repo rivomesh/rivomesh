@@ -29,3 +29,9 @@
 - [x] T-PE-25 · Qdrant snapshot Provider migration · P1 · DONE · PE-23, PE-24
 - [x] T-PE-26 · Apache AGE snapshot Provider migration · P1 · DONE · PE-23, PE-25
 - [x] T-PE-27 · Native Provider assembly and legacy compatibility · P1 · DONE · PE-24, PE-25, PE-26
+- [ ] T-PE-28 · Product directory baseline rollout · P0 · NEW · PE-27
+- [ ] T-PE-29 · Separate ClickHouse and Doris product modules · P1 · NEW · PE-14, PE-15, PE-28
+- [ ] T-PE-30 · Standalone Parquet file Provider · P1 · NEW · PE-21, PE-22, PE-28
+- [ ] T-PE-31 · MongoDB source consolidation · P1 · NEW · PE-18, PE-28
+- [ ] T-PE-32 · Redis key-value source consolidation · P1 · NEW · PE-17, PE-28
+- [ ] T-PE-33 · Integrated product module release checks · P1 · NEW · PE-29, PE-30, PE-31, PE-32
