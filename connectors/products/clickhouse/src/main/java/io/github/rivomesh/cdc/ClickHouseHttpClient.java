@@ -25,12 +25,16 @@ public final class ClickHouseHttpClient implements AutoCloseable {
     private final ObjectMapper json=new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     public ClickHouseHttpClient(Settings settings)throws Exception{
+        this(settings, settings == null ? null : settings.username, settings == null ? null : settings.password);
+    }
+
+    ClickHouseHttpClient(Settings settings, String username, String password) throws Exception {
         if(settings==null||settings.url==null)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
         URI uri=URI.create(settings.url);
         if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null
                 ||uri.getRawPath()!=null&&!uri.getRawPath().isEmpty()&&!uri.getRawPath().equals("/")
-                ||settings.username==null||settings.username.isEmpty()||settings.username.contains(":")||settings.password==null
-                ||settings.username.chars().anyMatch(c->c<32||c==127)||settings.password.chars().anyMatch(c->c<32||c==127)
+                ||username==null||username.isEmpty()||username.contains(":")||password==null
+                ||username.chars().anyMatch(c->c<32||c==127)||password.chars().anyMatch(c->c<32||c==127)
                 ||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000
                 ||settings.maximumRequestBytes<1024||settings.maximumRequestBytes>64*1024*1024||settings.maximumResponseBytes<1024||settings.maximumResponseBytes>16*1024*1024)
             throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
@@ -45,7 +49,7 @@ public final class ClickHouseHttpClient implements AutoCloseable {
                 +"&select_sequential_consistency=1&distributed_ddl_output_mode=none&distributed_ddl_task_timeout=0";
         endpoint=new URL(base+"?wait_end_of_query=1&send_progress_in_http_headers=0&async_insert=0&wait_for_async_insert=1&buffer_size="+responseLimit+quorum);
         workspaceEndpoint = new URL(base + "?wait_end_of_query=1&buffer_size=" + responseLimit + "&default_format=JSONCompact");
-        authorization="Basic "+Base64.getEncoder().encodeToString((settings.username+":"+settings.password).getBytes(StandardCharsets.UTF_8));
+        authorization="Basic "+Base64.getEncoder().encodeToString((username+":"+password).getBytes(StandardCharsets.UTF_8));
     }
     private static SyncFailure failure(String code,boolean retry,Throwable cause){return new SyncFailure(code,"TARGET_HTTP",retry,code,cause,null,0,null);}
     private byte[] response(InputStream input)throws IOException,SyncFailure{

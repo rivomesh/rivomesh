@@ -178,14 +178,14 @@ final class PipelineMain {
         }
         else if (args[0].equals("plan-clickhouse-backup-baseline")) {
             if (args.length != 6) throw new IllegalArgumentException("CLICKHOUSE_WRITABLE_BACKUP_SEED_PLAN_USAGE");
-            System.out.println(Codec.encode(ClickHouseBackupBaselinePreparation.plan(config, args[2], args[3], args[4],
+            System.out.println(Codec.encode(ClickHouseBackupBaselinePreparation.plan(clickHouseBackupSettings(config, args[2]), args[3], args[4],
                     Paths.get(args[5]), System.getenv("RIVOMESH_CLICKHOUSE_OPERATOR_USER"),
                     System.getenv("RIVOMESH_CLICKHOUSE_OPERATOR_PASSWORD"))));
         }
         else if (args[0].equals("prepare-clickhouse-backup-baseline")) {
             if (args.length != 6 || !"--expect-plan-sha256".equals(args[4]))
                 throw new IllegalArgumentException("CLICKHOUSE_WRITABLE_BACKUP_SEED_PREPARE_USAGE");
-            System.out.println(Codec.encode(ClickHouseBackupBaselinePreparation.prepare(config, args[2], Paths.get(args[3]),
+            System.out.println(Codec.encode(ClickHouseBackupBaselinePreparation.prepare(clickHouseBackupSettings(config, args[2]), Paths.get(args[3]),
                     args[5], System.getenv("RIVOMESH_CLICKHOUSE_OPERATOR_USER"),
                     System.getenv("RIVOMESH_CLICKHOUSE_OPERATOR_PASSWORD"))));
         }
@@ -408,4 +408,20 @@ final class PipelineMain {
             catch (IllegalStateException ignored) { /* Shutdown is already in progress. */ }
         }
     }
+
+    private static ClickHouseBackupBaselinePreparation.Settings clickHouseBackupSettings(PipelineConfig config, String targetId) throws Exception {
+        var selected = config.targets.stream().filter(item -> item.id.equals(targetId)).findFirst()
+                .orElseThrow(() -> ClickHouseBackupBaselinePreparation.fail("TARGET_NOT_FOUND"));
+        if (selected.product != TargetProduct.CLICKHOUSE || selected.clickhouse == null
+                || selected.clickhouse.backupBaseline == null || selected.clickhouse.keeperReplicas != 0
+                || selected.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY
+                || !"MYSQL".equals(config.effectiveSourceType()) || !selected.explicitTablesOnly
+                || selected.tableRoutes.size() != 1 || selected.tableRoutes.getFirst().sharded())
+            throw ClickHouseBackupBaselinePreparation.fail("PROFILE_UNSUPPORTED");
+        var route = selected.tableRoutes.getFirst();
+        return new ClickHouseBackupBaselinePreparation.Settings(config.fingerprint(), selected.id,
+                PipelineConfig.clickHouseHttp(selected), selected.metadataSchema, selected.clickhouse.backupBaseline,
+                route.targetNamespace(), route.targetTable());
+    }
+
 }

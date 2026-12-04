@@ -16,36 +16,46 @@ import java.util.Base64;
 import java.util.List;
 
 /** Typed reads from a JDBC cursor with an already established snapshot transaction. */
-final class JdbcSnapshotRows {
+public final class JdbcSnapshotRows {
     private JdbcSnapshotRows() {}
 
-    static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline) throws SQLException {
-        return open(db, table, baseline, false, false);
+    public static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline) throws SQLException {
+        return open(db, table, baseline, false, null, null);
     }
 
-    static SourceAdapter.Snapshot mysql(Connection db, TableSchema table, SourcePosition baseline,
-                                        boolean mysqlTypes) throws SQLException {
-        return open(db, table, baseline, true, mysqlTypes);
+    @FunctionalInterface
+    public interface RowDecoder {
+        Cell read(TableSchema table, int column, ResultSet rows, int resultColumn) throws Exception;
+    }
+
+    public static SourceAdapter.Snapshot mysql(Connection db, TableSchema table, SourcePosition baseline)
+            throws SQLException {
+        return mysql(db, table, baseline, null, null);
+    }
+
+    public static SourceAdapter.Snapshot mysql(Connection db, TableSchema table, SourcePosition baseline,
+                                                String fields, RowDecoder decoder) throws SQLException {
+        return open(db, table, baseline, true, fields, decoder);
     }
 
     private static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline,
-                                                boolean mysqlDialect, boolean mysqlTypes) throws SQLException {
+                                                boolean mysqlDialect, String fields, RowDecoder decoder) throws SQLException {
         var statement = db.createStatement();
         try {
             statement.setQueryTimeout(45);
             statement.setFetchSize(mysqlDialect ? Integer.MIN_VALUE : 128);
-            String fields = mysqlTypes ? MysqlCdcSource.readColumns(table) : String.join(",", table.columns.stream()
-                    .map(column -> mysqlDialect ? Sql.mysql(column.name) : quote(column.name)).toList());
+            if (fields == null) fields = String.join(",", table.columns.stream()
+                    .map(column -> mysqlDialect ? mysqlQuote(column.name) : quote(column.name)).toList());
             String name = mysqlDialect ? mysqlQualified(table) : qualified(table);
             return new Cursor(db, statement, statement.executeQuery("SELECT " + fields + " FROM " + name),
-                    table, baseline, mysqlDialect, mysqlTypes);
+                    table, baseline, mysqlDialect, decoder);
         } catch (SQLException failure) {
             try { statement.close(); } catch (SQLException close) { failure.addSuppressed(close); }
             throw failure;
         }
     }
 
-    static TableSchema.Column column(ResultSetMetaData metadata, int index, String source) throws SQLException {
+    public static TableSchema.Column column(ResultSetMetaData metadata, int index, String source) throws SQLException {
         var column = new TableSchema.Column();
         column.name = metadata.getColumnName(index);
         column.sourceType = metadata.getColumnTypeName(index);
@@ -81,18 +91,18 @@ final class JdbcSnapshotRows {
         private final TableSchema table;
         private final SourcePosition baseline;
         private final boolean mysqlDialect;
-        private final boolean mysqlTypes;
+        private final RowDecoder decoder;
         private boolean exhausted;
 
         Cursor(Connection db, Statement statement, ResultSet rows, TableSchema table, SourcePosition baseline,
-               boolean mysqlDialect, boolean mysqlTypes) {
+               boolean mysqlDialect, RowDecoder decoder) {
             this.db = db;
             this.statement = statement;
             this.rows = rows;
             this.table = table;
             this.baseline = baseline;
             this.mysqlDialect = mysqlDialect;
-            this.mysqlTypes = mysqlTypes;
+            this.decoder = decoder;
         }
 
         @Override public SourcePosition baseline() { return baseline; }
@@ -107,8 +117,8 @@ final class JdbcSnapshotRows {
                 var row = new ArrayList<Cell>(table.columns.size());
                 for (int i = 0; i < table.columns.size(); i++) {
                     int index = i + 1;
-                    if (mysqlTypes) {
-                        row.add(MysqlCdcSource.jdbc(table, i, rows, index));
+                    if (decoder != null) {
+                        row.add(decoder.read(table, i, rows, index));
                         continue;
                     }
                     row.add(cell(rows, index, table.columns.get(i), table.sourceEngine));
@@ -127,7 +137,7 @@ final class JdbcSnapshotRows {
         }
     }
 
-    static Cell cell(ResultSet rows, int index, TableSchema.Column column, String sourceType) throws SQLException {
+    public static Cell cell(ResultSet rows, int index, TableSchema.Column column, String sourceType) throws SQLException {
         String value = switch (column.type) {
             case BYTES -> {
                 byte[] bytes = rows.getBytes(index);
@@ -151,11 +161,12 @@ final class JdbcSnapshotRows {
         return Cell.value(value);
     }
 
-    static String mysqlQualified(TableSchema table) { return Sql.mysql(table.database) + "." + Sql.mysql(table.name); }
-    static String qualified(TableSchema table) {
+    public static String mysqlQualified(TableSchema table) { return mysqlQuote(table.database) + "." + mysqlQuote(table.name); }
+    public static String qualified(TableSchema table) {
         if ("GBASE_8S".equals(table.sourceEngine)) return quote(table.name);
         return quote(table.database) + "." + quote(table.name);
     }
+    private static String mysqlQuote(String name) { return "`" + name.replace("`", "``") + "`"; }
     private static String quote(String name) { return "\"" + name.replace("\"", "\"\"") + "\""; }
 
 }

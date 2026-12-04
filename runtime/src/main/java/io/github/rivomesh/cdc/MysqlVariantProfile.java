@@ -14,6 +14,7 @@ public final class MysqlVariantProfile {
 
     public static String verify(Connection db, TargetProduct product) throws SQLException {
         if (product == TargetProduct.STARROCKS) return StarRocksProfile.version(db);
+        if (product == TargetProduct.DORIS) return DorisSourceProfile.version(db);
         String version = db.getMetaData().getDatabaseProductVersion();
         String comment = product == TargetProduct.POLARDB ? polarVersion(db) : versionComment(db);
         String identity = ((version == null ? "" : version) + " " + (comment == null ? "" : comment)).toLowerCase(Locale.ROOT);
@@ -22,12 +23,10 @@ public final class MysqlVariantProfile {
             case MARIADB -> identity.contains("mariadb");
             case PERCONA_SERVER -> identity.contains("percona");
             case TIDB -> identity.contains("tidb");
-            case DORIS -> comment != null && comment.startsWith("doris version doris-");
             default -> throw new IllegalArgumentException("MYSQL_VARIANT_PROFILE_REQUIRED");
         };
         if (!matches) throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
-        String observed = product == TargetProduct.DORIS ? comment.substring("doris version doris-".length())
-                : product == TargetProduct.POLARDB && comment != null ? comment : version;
+        String observed = product == TargetProduct.POLARDB && comment != null ? comment : version;
         return observed == null ? null : observed.codePoints().filter(code -> code >= 32 && code < 127)
                 .limit(96).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
     }

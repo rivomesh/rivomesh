@@ -3,13 +3,16 @@ package io.github.rivomesh.platform;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.MongoSecurityException;
 import com.mongodb.MongoTimeoutException;
-import com.mongodb.client.MongoClient;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.api.AnalyticalCatalog;
+import io.github.rivomesh.api.NativeSnapshotProvider.CatalogSelection;
+import io.github.rivomesh.api.NativeSnapshotProvider.Login;
+import io.github.rivomesh.cdc.MongoWorkspace;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.HBaseRest;
 import io.github.rivomesh.cdc.RedisKeyValueWorkspace;
 import io.github.rivomesh.cdc.MongoConnections;
-import org.bson.Document;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.exceptions.JedisDataException;
 
@@ -21,14 +24,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /** Read-only native queries using a saved connection's endpoint and selected credential role. */
 final class NativeDataWorkspace {
     private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE");
     private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
-    private static final int QUERY_MILLIS = 5_000;
     private NativeDataWorkspace() {}
 
     static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product)
@@ -56,11 +57,7 @@ final class NativeDataWorkspace {
                 case "REDIS" -> {
                     return RedisKeyValueWorkspace.probe(definition.endpoint(), definition.username(), definition.credential());
                 }
-                case "MONGODB" -> {
-                    try (var client = mongo(definition)) {
-                        client.getDatabase(mongoDatabase(definition)).runCommand(new Document("ping", 1));
-                    }
-                }
+                case "MONGODB" -> MongoWorkspace.probe(mongoLogin(definition));
                 case "HBASE" -> {
                     if (!hbase(definition, "/version/cluster").path("Version").asText().matches("[0-9]+[.][0-9]+[.][0-9]+.*"))
                         return "CONNECTION_PROFILE_MISMATCH";
@@ -87,7 +84,10 @@ final class NativeDataWorkspace {
                             definition.credential(), request, limit);
                     yield new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
                 }
-                case "MONGODB" -> mongoQuery(definition, request, limit);
+                case "MONGODB" -> {
+                    var preview = MongoWorkspace.query(mongoLogin(definition), request, limit);
+                    yield new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
+                }
                 case "HBASE" -> hbaseQuery(definition, request, limit);
                 default -> throw invalid();
             };
@@ -102,97 +102,20 @@ final class NativeDataWorkspace {
         }
     }
 
-    private static String mongoDatabase(ConnectionRegistry.Definition definition) {
-        return MongoConnections.address(definition.endpoint()).getDatabase();
-    }
-
-    private static MongoClient mongo(ConnectionRegistry.Definition definition) {
-        if (!definition.username().isEmpty() && definition.credential() == null)
-            throw new TaskService.Conflict("CONNECTION_AUTHENTICATION_REJECTED");
-        return MongoConnections.open(definition.endpoint(), definition.username(), definition.credential(), QUERY_MILLIS);
-    }
-
     static List<ConnectionExplorer.Item> mongoCatalog(ConnectionRegistry.Definition definition,
             ConnectionExplorer.BrowseSelection scope) {
-        String database = mongoDatabase(definition);
-        if (scope.catalog() != null && !database.equals(scope.catalog()))
-            throw new TaskService.Conflict("CONNECTION_EXPLORER_SCOPE_NOT_VISIBLE");
-        try (var client = mongo(definition)) {
-            var db = client.getDatabase(database);
-            if (scope.catalog() == null) {
-                db.runCommand(new Document("ping", 1));
-                return scope.after() == null || database.compareTo(scope.after()) > 0
-                        ? List.of(new ConnectionExplorer.Item(database, null, null)) : List.of();
-            }
-            var filter = new Document("type", "collection");
-            if (scope.after() != null) filter.append("name", new Document("$gt", scope.after()));
-            var names = new java.util.TreeSet<String>();
-            try (var cursor = db.listCollections().filter(filter).batchSize(64).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS)
-                    .iterator()) {
-                int count = 0;
-                while (cursor.hasNext()) {
-                    if (++count > 2_000) throw new TaskService.Conflict("CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE");
-                    String name = cursor.next().getString("name");
-                    if (MongoConnections.applicationCollection(name)) names.add(name);
-                }
-            }
-            return names.stream().limit(scope.limit() + 1L)
-                    .map(name -> new ConnectionExplorer.Item(name, "TABLE", null)).toList();
+        try {
+            var selection = new CatalogSelection(scope.catalog(), scope.schema(), scope.table(), scope.after(), scope.limit());
+            return MongoWorkspace.catalog(mongoLogin(definition), selection).stream()
+                    .map(item -> new ConnectionExplorer.Item(item.name(), item.type(), item.position())).toList();
         } catch (Exception failure) {
             String code = connectionCode(failure);
             throw new TaskService.Conflict("CONNECTION_PROBE_FAILED".equals(code) ? "CONNECTION_EXPLORER_QUERY_FAILED" : code);
         }
     }
 
-    private static NativeSqlWorkspace.Tabular mongoQuery(ConnectionRegistry.Definition definition, JsonNode request, int limit) {
-        fields(request, "operation", "collection", "equals");
-        try (var client = mongo(definition)) {
-            var database = client.getDatabase(mongoDatabase(definition));
-            var rows = new ArrayList<List<String>>();
-            String operation = arg(request, "operation");
-            if ("collections".equals(operation)) {
-                if (request.size() != 1) throw invalid();
-                try (var cursor = database.listCollectionNames().batchSize(limit + 1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
-                    while (rows.size() <= limit && cursor.hasNext()) rows.add(List.of(bounded(cursor.next())));
-                }
-                return table(List.of("collection"), rows, limit);
-            }
-            if (!"find".equals(operation)) throw invalid();
-            String collection = arg(request, "collection");
-            if (collection.startsWith("system.") || collection.indexOf('$') >= 0) throw invalid();
-            Document predicate = new Document();
-            if (request.has("equals")) {
-                JsonNode filter = request.get("equals");
-                if (!filter.isObject() || filter.size() > 16) throw invalid();
-                filter.fields().forEachRemaining(entry -> {
-                    if (!entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.]{0,127}")) throw invalid();
-                    var value = entry.getValue();
-                    Object scalar;
-                    if (value.isNull()) scalar = null;
-                    else if (value.isTextual()) scalar = value.textValue();
-                    else if (value.isBoolean()) scalar = value.booleanValue();
-                    else if (value.isIntegralNumber() && value.canConvertToLong()) scalar = value.longValue();
-                    else if (value.isFloatingPointNumber() && Double.isFinite(value.doubleValue())) scalar = value.doubleValue();
-                    else throw invalid();
-                    predicate.put(entry.getKey(), scalar);
-                });
-            }
-            int chars = 0;
-            boolean truncated = false;
-            try (var cursor = database.getCollection(collection).find(predicate).sort(new Document("_id", 1))
-                    .limit(limit + 1).batchSize(1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
-                while (rows.size() < limit && cursor.hasNext()) {
-                    String value = cursor.next().toJson();
-                    String display = bounded(value);
-                    chars += display.length();
-                    if (chars > RESPONSE_LIMIT) return new NativeSqlWorkspace.Tabular(List.of("document"), List.copyOf(rows), null, true);
-                    truncated |= !value.equals(display);
-                    rows.add(List.of(display));
-                }
-                truncated |= cursor.hasNext();
-            }
-            return new NativeSqlWorkspace.Tabular(List.of("document"), List.copyOf(rows), null, truncated);
-        }
+    private static Login mongoLogin(ConnectionRegistry.Definition definition) {
+        return NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential());
     }
 
     private static NativeSqlWorkspace.Tabular hbaseQuery(ConnectionRegistry.Definition definition, JsonNode request, int limit)
@@ -267,6 +190,7 @@ final class NativeDataWorkspace {
     private static String connectionCode(Throwable failure) {
         for (var error = failure; error != null; error = error.getCause()) {
             if (error instanceof TaskService.Conflict conflict) return conflict.getMessage();
+            if (error instanceof AnalyticalCatalog.Conflict conflict) return conflict.getMessage();
             if (error instanceof SyncFailure sync && "REDIS_WORKSPACE".equals(sync.stage)) return sync.code;
             if (error instanceof MongoSecurityException) return "CONNECTION_AUTHENTICATION_REJECTED";
             if (error instanceof MongoTimeoutException || error instanceof java.util.concurrent.TimeoutException

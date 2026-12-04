@@ -3,7 +3,6 @@ package io.github.rivomesh.cdc;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.rivomesh.PipelineConfig;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -33,6 +32,10 @@ public final class ClickHouseBackupBaselinePreparation {
 
     private ClickHouseBackupBaselinePreparation() { }
 
+    public record Settings(String fingerprint, String targetId, ClickHouseHttpClient.Settings http,
+                           String metadataSchema, ClickHouseMaterializer.BackupBaseline backup,
+                           String outputDatabase, String outputTable) {}
+
     public record Original(String database, String table, String uuid, String definitionSha256) { }
     public record Plan(String format, String pipelineFingerprint, String target, String serverUuid,
                        Original original, String seedDatabase, String outputDatabase, String outputTable,
@@ -44,18 +47,16 @@ public final class ClickHouseBackupBaselinePreparation {
 
     private enum BackupState { ABSENT, PENDING, COMPLETE }
 
-    public static Review plan(PipelineConfig config, String targetId, String database, String table, Path path,
+    public static Review plan(Settings settings, String database, String table, Path path,
                               String operator, String password) throws Exception {
-        var target = target(config, targetId);
-        checkNames(target, database, table);
-        var backup = target.clickhouse.backupBaseline;
-        var route = target.tableRoutes.getFirst();
-        try (var client = operator(target, operator, password)) {
+        checkNames(settings, database, table);
+        var backup = settings.backup();
+        try (var client = operator(settings, operator, password)) {
             var original = original(client, database, table);
-            requireNewOutput(client, route.targetNamespace(), route.targetTable());
+            requireNewOutput(client, settings.outputDatabase(), settings.outputTable());
             requireMissingDatabase(client, backup.database());
-            var plan = new Plan(FORMAT, config.fingerprint(), target.id, server(client), original, backup.database(),
-                    route.targetNamespace(), route.targetTable(), UUID.randomUUID().toString());
+            var plan = new Plan(FORMAT, settings.fingerprint(), settings.targetId(), server(client), original, backup.database(),
+                    settings.outputDatabase(), settings.outputTable(), UUID.randomUUID().toString());
             byte[] bytes = Codec.JSON.writeValueAsBytes(plan);
             String hash = digest(plan);
             publish(path, bytes);
@@ -63,19 +64,17 @@ public final class ClickHouseBackupBaselinePreparation {
         }
     }
 
-    public static Ready prepare(PipelineConfig config, String targetId, Path path, String approvedSha256,
+    public static Ready prepare(Settings settings, Path path, String approvedSha256,
                                 String operator, String password) throws Exception {
-        var target = target(config, targetId);
         var plan = readPlan(path);
-        var backup = target.clickhouse.backupBaseline;
-        var route = target.tableRoutes.getFirst();
-        checkNames(target, plan.original().database(), plan.original().table());
-        if (!digest(plan).equals(approvedSha256) || !config.fingerprint().equals(plan.pipelineFingerprint())
-                || !target.id.equals(plan.target()) || !backup.database().equals(plan.seedDatabase())
-                || !route.targetNamespace().equals(plan.outputDatabase()) || !route.targetTable().equals(plan.outputTable()))
+        var backup = settings.backup();
+        checkNames(settings, plan.original().database(), plan.original().table());
+        if (!digest(plan).equals(approvedSha256) || !settings.fingerprint().equals(plan.pipelineFingerprint())
+                || !settings.targetId().equals(plan.target()) || !backup.database().equals(plan.seedDatabase())
+                || !settings.outputDatabase().equals(plan.outputDatabase()) || !settings.outputTable().equals(plan.outputTable()))
             throw fail("PLAN_CHANGED");
         Path receiptPath = path.resolveSibling(path.getFileName() + ".seed.json");
-        try (var client = operator(target, operator, password)) {
+        try (var client = operator(settings, operator, password)) {
             requireServer(client, plan);
             boolean alreadyMounted = mounted(client, plan);
             Capture retained = existingReceipt(receiptPath);
@@ -119,37 +118,21 @@ public final class ClickHouseBackupBaselinePreparation {
         }
     }
 
-    private static PipelineConfig.Target target(PipelineConfig config, String targetId) {
-        var selected = config.targets.stream().filter(item -> item.id.equals(targetId)).findFirst()
-                .orElseThrow(() -> fail("TARGET_NOT_FOUND"));
-        if (selected.product != TargetProduct.CLICKHOUSE || selected.clickhouse == null
-                || selected.clickhouse.backupBaseline == null || selected.clickhouse.keeperReplicas != 0
-                || selected.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY
-                || !"MYSQL".equals(config.effectiveSourceType()) || !selected.explicitTablesOnly
-                || selected.tableRoutes.size() != 1 || selected.tableRoutes.getFirst().sharded())
-            throw fail("PROFILE_UNSUPPORTED");
-        return selected;
-    }
-
-    private static void checkNames(PipelineConfig.Target target, String database, String table) {
+    private static void checkNames(Settings settings, String database, String table) {
         ClickHouseExistingBaseline.checkNames(database, table);
-        var backup = target.clickhouse.backupBaseline;
-        var route = target.tableRoutes.getFirst();
+        var backup = settings.backup();
         ClickHouseExistingBaseline.checkNames(backup.database(), backup.table());
-        ClickHouseExistingBaseline.checkNames(route.targetNamespace(), route.targetTable());
+        ClickHouseExistingBaseline.checkNames(settings.outputDatabase(), settings.outputTable());
         if (!table.equals(backup.table()) || database.equals(backup.database())
-                || backup.database().equals(route.targetNamespace()) || backup.database().equals(target.metadataSchema)
-                || database.equals(route.targetNamespace()) && table.equals(route.targetTable()))
+                || backup.database().equals(settings.outputDatabase()) || backup.database().equals(settings.metadataSchema())
+                || database.equals(settings.outputDatabase()) && table.equals(settings.outputTable()))
             throw fail("NAMESPACE_COLLISION");
     }
 
-    private static ClickHouseHttpClient operator(PipelineConfig.Target target, String username, String password) throws Exception {
+    private static ClickHouseHttpClient operator(Settings settings, String username, String password) throws Exception {
         if (username == null || username.isBlank() || password == null || password.isBlank()
-                || username.equals(target.username)) throw fail("SEPARATE_OPERATOR_REQUIRED");
-        var settings = PipelineConfig.clickHouseHttp(target);
-        settings.username = username;
-        settings.password = password;
-        return new ClickHouseHttpClient(settings);
+                || username.equals(settings.http().username)) throw fail("SEPARATE_OPERATOR_REQUIRED");
+        return new ClickHouseHttpClient(settings.http(), username, password);
     }
 
     private static String server(ClickHouseHttpClient client) throws Exception {
@@ -346,7 +329,7 @@ public final class ClickHouseBackupBaselinePreparation {
         }
     }
 
-    private static IllegalStateException fail(String suffix) {
+    public static IllegalStateException fail(String suffix) {
         return new IllegalStateException("CLICKHOUSE_WRITABLE_BACKUP_SEED_" + suffix);
     }
 }

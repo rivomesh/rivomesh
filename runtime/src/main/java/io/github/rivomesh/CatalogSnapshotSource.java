@@ -1,15 +1,17 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.CatalogSnapshotProvider;
 import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.MysqlVariantProfile;
 import io.github.rivomesh.cdc.OceanBaseProfile;
 import io.github.rivomesh.cdc.SourceAdapter;
-import io.github.rivomesh.cdc.StarRocksProfile;
+import io.github.rivomesh.cdc.JdbcOlapSnapshotSource;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.TableSchema;
 import io.github.rivomesh.cdc.TargetProduct;
-import io.github.rivomesh.cdc.ClickHouseHttpClient;
 
 import java.net.URI;
 import java.sql.Connection;
@@ -17,9 +19,11 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.stream.Collectors;
 
-/** Per-table full loads over MySQL-protocol JDBC or the ClickHouse HTTP interface. */
+/** Legacy JDBC snapshots and the host binding for catalog snapshot providers. */
 final class CatalogSnapshotSource implements SourceAdapter {
     private static final Set<String> PRODUCTS = Set.of("POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS");
     private static final Set<String> SYSTEM_DATABASES = Set.of("mysql", "sys", "performance_schema", "information_schema", "system", "__internal_schema");
@@ -27,7 +31,37 @@ final class CatalogSnapshotSource implements SourceAdapter {
     private final PipelineConfig config;
     private final TargetProduct product;
     private final SourcePosition baseline;
-    private final ClickHouseSnapshotRows clickHouse;
+    private static final Set<String> MODULE_SOURCES = Set.of("CLICKHOUSE", "DORIS", "STARROCKS");
+    private static final Map<String, CatalogSnapshotProvider> PROVIDERS = ServiceLoader.load(CatalogSnapshotProvider.class)
+            .stream().map(ServiceLoader.Provider::get)
+            .collect(Collectors.toUnmodifiableMap(CatalogSnapshotProvider::product, provider -> provider));
+
+    static SourceAdapter openSnapshot(PipelineConfig config) throws Exception {
+        String type = config.effectiveSourceType();
+        if (!MODULE_SOURCES.contains(type)) return new CatalogSnapshotSource(config);
+        var provider = requireProvider(type);
+        var source = config.source;
+        var settings = new SourceSettings(NativeSnapshots.login(source.jdbc.url, source.username, source.password),
+                source.clusterId, source.expectedVersion, config.databases, config.sourceTables);
+        var adapter = provider.open(settings, config.journal.namespace);
+        if (adapter == null || !type.equals(adapter.type()) || !adapter.hasRelationalSnapshot()) {
+            try (adapter) { throw new IllegalStateException("CATALOG_SOURCE_ADAPTER_INVALID"); }
+        }
+        return adapter;
+    }
+
+    static CatalogSnapshotProvider.Target snapshotTarget(String product) {
+        if (!(requireProvider(product) instanceof CatalogSnapshotProvider.Target provider))
+            throw new IllegalStateException("CATALOG_SNAPSHOT_TARGET_PROVIDER_NOT_INSTALLED");
+        return provider;
+    }
+
+    private static CatalogSnapshotProvider requireProvider(String product) {
+        var provider = PROVIDERS.get(product);
+        if (provider == null) throw new IllegalStateException("CATALOG_SNAPSHOT_PROVIDER_NOT_INSTALLED");
+        ConnectorProtocol.SPI.requireSupported(provider.spiVersion());
+        return provider;
+    }
 
     static boolean supports(String type) { return PRODUCTS.contains(type); }
 
@@ -55,22 +89,11 @@ final class CatalogSnapshotSource implements SourceAdapter {
             throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
     }
 
-    CatalogSnapshotSource(PipelineConfig config) throws Exception {
+    private CatalogSnapshotSource(PipelineConfig config) throws Exception {
         this.config = config;
         product = TargetProduct.valueOf(config.effectiveSourceType());
-        var source = config.source;
-        if (product == TargetProduct.CLICKHOUSE) {
-            var settings = new ClickHouseHttpClient.Settings();
-            settings.url = source.jdbc.url;
-            settings.username = source.username;
-            settings.password = source.password == null ? "" : source.password;
-            clickHouse = new ClickHouseSnapshotRows(settings, source.clusterId);
-            baseline = position();
-        } else {
-            clickHouse = null;
-            try (var connection = open(config)) {
-                baseline = jdbcPosition(connection);
-            }
+        try (var connection = open(config)) {
+            baseline = jdbcPosition(connection);
         }
     }
 
@@ -92,14 +115,13 @@ final class CatalogSnapshotSource implements SourceAdapter {
             case POLARDB, PERCONA_SERVER, OCEANBASE -> "SELECT @@server_uuid";
             case MARIADB -> "SELECT CONCAT(@@hostname, '/', @@server_id, '/', @@port)";
             case TIDB -> "SELECT CONCAT(@@hostname, '/', @@port)";
-            case DORIS, STARROCKS -> "SELECT DATABASE()";
             case GBASE_8A -> "SELECT VERSION()";
             default -> throw new IllegalArgumentException("CATALOG_SOURCE_CONFIGURATION_INVALID");
         };
         try (var query = db.createStatement(); var row = query.executeQuery(identitySql)) {
             if (!row.next()) throw new IllegalStateException("CATALOG_SOURCE_IDENTITY_UNAVAILABLE");
             String identity = row.getString(1);
-            if (identity == null && product != TargetProduct.DORIS && product != TargetProduct.STARROCKS)
+            if (identity == null)
                 throw new IllegalStateException("CATALOG_SOURCE_IDENTITY_UNAVAILABLE");
             if (product == TargetProduct.GBASE_8A && !identity.matches("9\\.5\\.3\\.28\\.12[0-9a-f]{10}"))
                 throw new IllegalStateException("GBASE8A_VERSION_UNSUPPORTED");
@@ -134,17 +156,14 @@ final class CatalogSnapshotSource implements SourceAdapter {
     }
 
     private boolean transactionalRead() {
-        return !Set.of(TargetProduct.DORIS, TargetProduct.GBASE_8A, TargetProduct.STARROCKS).contains(product);
+        return product != TargetProduct.GBASE_8A;
     }
 
     @Override public String type() { return product.name(); }
 
     @Override public List<TableSchema> discover() throws Exception {
         var tables = new ArrayList<TableSchema>();
-        if (clickHouse != null) {
-            for (String catalog : config.databases)
-                tables.addAll(clickHouse.tables(catalog, config.sourceTables.getOrDefault(catalog, List.of())));
-        } else try (var db = begin()) {
+        try (var db = begin()) {
             for (String catalog : config.databases)
                 tables.addAll(tables(db, catalog, config.sourceTables.getOrDefault(catalog, List.of())));
         }
@@ -164,8 +183,6 @@ final class CatalogSnapshotSource implements SourceAdapter {
                     if (!selected.isEmpty() && !selected.contains(name)) continue;
                     String engine = rows.getString(2);
                     boolean supported = switch (product) {
-                        case DORIS -> "Doris".equalsIgnoreCase(engine) || "OLAP".equalsIgnoreCase(engine);
-                        case STARROCKS -> StarRocksProfile.olapEngine(engine);
                         case GBASE_8A -> "EXPRESS".equalsIgnoreCase(engine);
                         case OCEANBASE -> "InnoDB".equalsIgnoreCase(engine) || "OceanBase".equalsIgnoreCase(engine);
                         default -> "InnoDB".equalsIgnoreCase(engine);
@@ -203,7 +220,6 @@ final class CatalogSnapshotSource implements SourceAdapter {
             for (int index = 1; index <= metadata.getColumnCount(); index++)
                 table.columns.add(JdbcSnapshotRows.column(metadata, index, type()));
         }
-        // Doris key columns can be sort or aggregation keys. Keep snapshots duplicate-preserving.
         table.validate();
         return table;
     }
@@ -213,13 +229,14 @@ final class CatalogSnapshotSource implements SourceAdapter {
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {
-        if (clickHouse != null) return clickHouse.snapshot(table, baseline);
         var db = begin();
         try {
             var current = tables(db, table.database, List.of(table.name)).getFirst();
             if (!Codec.encode(table).equals(Codec.encode(current)))
                 throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
-            return JdbcSnapshotRows.mysql(db, table, baseline, transactionalRead());
+            return transactionalRead() ? JdbcSnapshotRows.mysql(db, table, baseline,
+                    MysqlCdcSource.readColumns(table), MysqlCdcSource::jdbc)
+                    : JdbcSnapshotRows.mysql(db, table, baseline);
         } catch (Exception failure) {
             try { db.close(); } catch (SQLException close) { failure.addSuppressed(close); }
             throw failure;
@@ -227,7 +244,6 @@ final class CatalogSnapshotSource implements SourceAdapter {
     }
 
     @Override public SourcePosition position() throws Exception {
-        if (clickHouse != null) return position(clickHouse.identity());
         try (var db = open(config)) { return jdbcPosition(db); }
     }
 
@@ -253,11 +269,7 @@ final class CatalogSnapshotSource implements SourceAdapter {
     }
 
     static boolean sameMysqlEndpoint(String source, String other) {
-        if (other == null || !source.startsWith("jdbc:mysql://") || !other.startsWith("jdbc:mysql://")) return false;
-        URI a = URI.create(source.substring(5));
-        URI b = URI.create(other.substring(5));
-        return a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
-                && (a.getPort() < 0 ? 3306 : a.getPort()) == (b.getPort() < 0 ? 3306 : b.getPort());
+        return JdbcOlapSnapshotSource.sameEndpoint(source, other);
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {
@@ -265,5 +277,5 @@ final class CatalogSnapshotSource implements SourceAdapter {
     }
 
     @Override public boolean includes(SourcePosition position, String transactionId) { return false; }
-    @Override public void close() { if (clickHouse != null) clickHouse.close(); }
+    @Override public void close() {}
 }

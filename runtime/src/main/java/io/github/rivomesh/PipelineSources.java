@@ -1,9 +1,11 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.DatabaseSourceProvider;
+import io.github.rivomesh.cdc.DatabaseSources;
+import io.github.rivomesh.cdc.RedisSourceProvider;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import io.github.rivomesh.cdc.EmqxCdcSource;
 import io.github.rivomesh.cdc.IbmMqCdcSource;
@@ -117,8 +119,7 @@ final class PipelineSources {
             case IbmMqCdcSource.TYPE:return new IbmMqCdcSource(config,generation);
             case "EMQX":return new EmqxCdcSource(config,generation);
             case "MYSQL":return new MysqlCdcSource(config.source, new TreeSet<>(config.databases), config.maxTransactionRows, generation, config.sourceTables);
-            case "POSTGRESQL":return new PostgresqlCdcSource(postgresSettings(config.source), config.pipelineId,
-                    generation, config.databases, config.maxTransactionRows, JdbcConnections::open, config.sourceTables);
+            case "POSTGRESQL":return openDatabaseSource(config, generation, postgresSettings(config.source));
             case OpenGaussCdcSource.TYPE:return new OpenGaussCdcSource(config,generation);
             case GaussDbSnapshotSource.TYPE:return config.gaussDbHistoricalStart()
                     ?new GaussDbCdcSource(config,generation):new GaussDbSnapshotSource(config);
@@ -129,11 +130,11 @@ final class PipelineSources {
             case "PERCONA_SERVER":
                 if (config.perconaCaptures()) return new MysqlCdcSource(config.perconaCaptureSource(),
                         new TreeSet<>(config.databases), config.maxTransactionRows, generation, config.sourceTables);
-                return new CatalogSnapshotSource(config);
-            case "POLARDB", "MARIADB", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS": return new CatalogSnapshotSource(config);
+                return CatalogSnapshotSource.openSnapshot(config);
+            case "POLARDB", "MARIADB", "TIDB", "OCEANBASE", "DORIS", "CLICKHOUSE", "GBASE_8A", "STARROCKS": return CatalogSnapshotSource.openSnapshot(config);
             case "HIVE":return new HiveSnapshotSource(config);
-            case MongoSnapshotSource.TYPE:return new MongoSnapshotSource(mongoSettings(config), generation);
-            case RedisKeyValueSource.TYPE:return openRedisSource(config);
+            case MongoSnapshotSource.TYPE:return openDatabaseSource(config, generation, mongoSettings(config));
+            case RedisKeyValueSource.TYPE:return openDatabaseSource(config, generation, redisSettings(config));
             case HBaseSnapshotSource.TYPE:return new HBaseSnapshotSource(config);
             case "KAFKA":return new KafkaCdcSource(config,generation);
             case "REDIS_STREAMS":return new RedisStreamsCdcSource(config,generation);
@@ -163,7 +164,7 @@ final class PipelineSources {
     }
 
     private static void validateMongo(PipelineConfig config) {
-        MongoSnapshotSource.validate(mongoSettings(config));
+        DatabaseSources.validate(MongoSnapshotSource.TYPE, mongoSettings(config), config.maxTransactionRows);
         if (config.targets.stream().anyMatch(target -> target != null
                 && target.effectiveSyncMode() == PipelineConfig.SyncMode.INCREMENTAL_ONLY))
             throw new IllegalArgumentException("MONGODB_SOURCE_BASELINE_REQUIRED");
@@ -174,25 +175,30 @@ final class PipelineSources {
     }
 
     private static void validateRedisSource(PipelineConfig config) {
-        var source = config.source;
-        if (source.jdbc == null || source.clusterId == null || !source.clusterId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || source.nodes == null || !source.nodes.isEmpty() || !Set.of("AUTO", "SINGLE").contains(source.topology))
-            throw new IllegalArgumentException("REDIS_SOURCE_CONFIGURATION_INVALID");
-        RedisKeyValueSource.address(source.jdbc.url);
-        String database = RedisKeyValueSource.DATABASE;
-        if (!config.databases.equals(List.of(database)) || !config.sourceTables.isEmpty()
-                && !config.sourceTables.equals(Map.of(database, List.of(RedisKeyValueSource.TABLE))))
-            throw new IllegalArgumentException("REDIS_SOURCE_DATABASE_SCOPE_INVALID");
+        DatabaseSources.validate(RedisKeyValueSource.TYPE, redisSettings(config), config.maxTransactionRows);
         if (config.targets.stream().anyMatch(target -> target == null || target.product != TargetProduct.POSTGRESQL
                 || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
                 || target.reuseBusinessStructure()))
             throw new IllegalArgumentException("REDIS_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED");
     }
 
-    static RedisKeyValueSource openRedisSource(PipelineConfig config) throws SyncFailure {
+    private static RedisSourceProvider.Settings redisSettings(PipelineConfig config) {
         var source = config.source;
-        return new RedisKeyValueSource(new RedisKeyValueSource.Settings(source.clusterId, source.jdbc.url,
-                source.username, source.password, source.expectedVersion));
+        var connection = source.jdbc == null ? null : new RedisKeyValueSource.Settings(source.clusterId, source.jdbc.url,
+                source.username, source.password, source.expectedVersion);
+        boolean standalone = source.nodes != null && source.nodes.isEmpty()
+                && Arrays.asList("AUTO", "SINGLE").contains(source.topology);
+        return new RedisSourceProvider.Settings(connection, standalone, config.databases, config.sourceTables);
+    }
+
+    static SourceAdapter openRedisSource(PipelineConfig config) throws Exception {
+        return openDatabaseSource(config, null, redisSettings(config));
+    }
+
+    private static SourceAdapter openDatabaseSource(PipelineConfig config, String generation, Object settings) throws Exception {
+        return DatabaseSources.open(config.effectiveSourceType(), settings,
+                new DatabaseSourceProvider.Context(config.pipelineId, generation, config.maxTransactionRows,
+                        config.databases, config.sourceTables, JdbcConnections::open));
     }
 
     private static PostgresqlCdcSource.Settings postgresSettings(Config.Source source) {
@@ -207,7 +213,7 @@ final class PipelineSources {
     }
 
     private static void validatePostgres(PipelineConfig config) {
-        String start = PostgresqlCdcSource.validate(postgresSettings(config.source), config.maxTransactionRows);
+        String start = DatabaseSources.validate("POSTGRESQL", postgresSettings(config.source), config.maxTransactionRows);
         if (start != null) config.source.postgresql.startLsn = start;
         for (PipelineConfig.Target target : config.targets) {
             if (target == null || target.product == null) continue;

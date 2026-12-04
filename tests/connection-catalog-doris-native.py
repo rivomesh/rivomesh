@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import socket
 import subprocess
@@ -21,6 +22,7 @@ def main():
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--java", default="java")
     parser.add_argument("--image", default="apache/doris:all-in-one-4.1.3")
+    parser.add_argument("--previous", type=Path, help="Compare source identity and target structure across JARs")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     with args.artifact.open("rb") as artifact:
@@ -90,6 +92,12 @@ GRANT SELECT_PRIV ON internal.catalog_analytical.event_view TO 'catalog_viewer'@
 GRANT LOAD_PRIV ON internal.catalog_analytical.events TO 'catalog_writer'@'%';
 """)
         endpoint = docker("port", name, "9030/tcp").stdout.splitlines()[0].strip()
+        if args.previous:
+            compare = runpy.run_path(str(Path(__file__).with_name("analytical-source-continuity.py")))["compare"]
+            sql("INSERT INTO catalog_analytical.unique_events VALUES (11, 'fixture');")
+            compare(args.java, args.previous.resolve(strict=True), args.artifact.resolve(strict=True), "DORIS",
+                    f"jdbc:mysql://{endpoint}/?sslMode=DISABLED", "catalog_reader", "catalog_analytical", "unique_events", credential)
+            record("Legacy V1 fingerprint, source position, rows and target structure survive the module migration")
         with tempfile.TemporaryDirectory(prefix="rivomesh-doris-catalog-") as directory:
             fixture = Path(directory)
             with socket.socket() as listener:

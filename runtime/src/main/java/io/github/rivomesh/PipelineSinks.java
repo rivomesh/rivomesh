@@ -26,7 +26,7 @@ public final class PipelineSinks {
             return PipelineNativeSnapshots.openTarget(target, config.fingerprint(), store);
         }
         if(target.product==TargetProduct.STARROCKS)
-            return new StarRocksSnapshotSink(target.nativeSettings(config.fingerprint()),
+            return CatalogSnapshotSource.snapshotTarget(target.productId()).openTarget(target.nativeSettings(config.fingerprint()),
                     new JdbcPublicationStore(journal,target.id,lease),Sql::retryable);
         if(target.providedAnalytical())return MessageSink.analytical(target.productId(),config.analyticalSettings(target,generation),
                 new JdbcPublicationStore(journal,target.id,lease),4*1024*1024);

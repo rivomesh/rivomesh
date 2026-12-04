@@ -4,6 +4,7 @@ import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 import io.github.rivomesh.cdc.AnalyticalStructure;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.Gbase8sProfile;
+import io.github.rivomesh.cdc.MongoTableStructure;
 import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.SqlServerSinkProfile;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -194,45 +195,20 @@ public final class DatabaseStructure {
         return result;
     }
 
-    private static Map<String,Object> mongoStructure(PipelineConfig config, Selection selection, PipelineConfig.Target endpoint, Map<String,Object> result) {
+    private static Map<String,Object> mongoStructure(PipelineConfig config, Selection selection,
+                                                      PipelineConfig.Target target, Map<String,Object> result) {
+        var login = NativeSnapshots.login(target == null ? config.source.jdbc.url : target.url,
+                target == null ? config.source.username : target.username,
+                target == null ? config.source.password : target.password);
         var selected = config.sourceTables.getOrDefault(selection.namespace(), List.of());
+        String excluded = target == null ? null : target.metadataSchema;
         result.put("catalog", selection.namespace());
         result.put("namespace", selection.namespace());
-        if (endpoint != null && endpoint.metadataSchema.equals(selection.table()))
-            throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
-        try (var client = io.github.rivomesh.cdc.MongoConnections.open(endpoint == null ? config.source.jdbc.url : endpoint.url,
-                endpoint == null ? config.source.username : endpoint.username,
-                endpoint == null ? config.source.password : endpoint.password, 10_000)) {
-            var database = client.getDatabase(selection.namespace());
-            if (selection.table() == null) {
-                var names = new TreeSet<String>();
-                var filter = endpoint == null ? com.mongodb.client.model.Filters.in("name", selected)
-                        : com.mongodb.client.model.Filters.ne("name", endpoint.metadataSchema);
-                try (var cursor = database.listCollections(org.bson.BsonDocument.class).filter(filter)
-                        .maxTime(5, java.util.concurrent.TimeUnit.SECONDS).iterator()) {
-                    while (cursor.hasNext()) {
-                        var entry = cursor.next();
-                        String name = entry.getString("name").getValue();
-                        if ("collection".equals(entry.getString("type").getValue())
-                                && io.github.rivomesh.cdc.MongoConnections.applicationCollection(name)
-                                && (selection.after() == null || name.compareTo(selection.after()) > 0)) names.add(name);
-                        if (names.size() > PAGE_SIZE + 1) names.pollLast();
-                    }
-                }
-                putPage(result, List.copyOf(names));
-            } else {
-                var item = database.listCollections(org.bson.BsonDocument.class)
-                        .filter(com.mongodb.client.model.Filters.eq("name", selection.table()))
-                        .maxTime(5, java.util.concurrent.TimeUnit.SECONDS).first();
-                if (item == null || !"collection".equals(item.getString("type").getValue()))
-                    throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
-                result.put("table", Map.of("name", selection.table(), "type", "COLLECTION",
-                        "columns", endpoint == null ? List.of(Map.of("name", "_id", "type", "BSON", "nullable", "NO"))
-                                : List.of(Map.of("name", "_id", "type", "BSON String", "nullable", "NO"),
-                                        Map.of("name", "row", "type", "BSON Document", "nullable", "NO")),
-                        "primaryKeys", List.of(), "foreignKeys", List.of(), "constraints", List.of(), "indexes", List.of(),
-                        "unavailable", List.of("columns", "primaryKeys", "foreignKeys", "constraints", "indexes")));
-            }
+        if (selection.table() == null) {
+            putPage(result, MongoTableStructure.tables(login, selection.namespace(), selected, excluded,
+                    selection.after(), PAGE_SIZE + 1));
+        } else {
+            result.put("table", MongoTableStructure.describe(login, selection.namespace(), selection.table(), excluded));
         }
         result.put("observedAt", Instant.now().toString());
         return result;

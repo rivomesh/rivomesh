@@ -684,7 +684,8 @@ public final class PipelineEngine implements AutoCloseable {
                 profile=switch(target.product){
                 case GBASE_8A -> "GBase 8a "+Gbase8aMaterializer.check(config.gbase8aSettings(target,"connection-check"));
                 case HIVE -> "Hive "+HiveMaterializer.check(config.hiveSettings(target,"connection-check"));
-                case STARROCKS -> StarRocksSnapshotSink.check(NativeSnapshots.login(target.url, target.username, target.password));
+                case STARROCKS -> CatalogSnapshotSource.snapshotTarget(target.productId())
+                        .checkTarget(NativeSnapshots.login(target.url, target.username, target.password));
                 case OPENSEARCH, QDRANT, APACHE_AGE, PROVIDED_NATIVE -> PipelineNativeSnapshots.checkTarget(target, tables);
                 case PARQUET, PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
                 case MONGODB, REDIS -> checkStatefulTarget(config, target, tables);
@@ -815,7 +816,8 @@ public final class PipelineEngine implements AutoCloseable {
                     if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.providedNative()) PipelineNativeSnapshots.checkTarget(target, tables);
                     else if (target.product == TargetProduct.PARQUET || target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
-                    else StarRocksSnapshotSink.check(NativeSnapshots.login(target.url, target.username, target.password));
+                    else CatalogSnapshotSource.snapshotTarget(target.productId())
+                        .checkTarget(NativeSnapshots.login(target.url, target.username, target.password));
                     checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
                 } catch (InterruptedException interrupted) {
                     throw interrupted;

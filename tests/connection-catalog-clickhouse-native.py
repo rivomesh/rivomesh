@@ -5,6 +5,7 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import socket
 import subprocess
@@ -31,6 +32,7 @@ def main():
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--image", default="clickhouse/clickhouse-server:25.8.33.6")
     parser.add_argument("--java", default="java")
+    parser.add_argument("--previous", type=Path, help="Compare source identity and target structure across JARs")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
@@ -73,6 +75,12 @@ GRANT SELECT ON rm_catalog.orders TO catalog_reader;
 GRANT SELECT ON rm_catalog.orders_view TO catalog_reader;
 """)
         native_port = int(docker("port", container, "8123/tcp").rsplit(":", 1)[-1])
+        if args.previous:
+            compare = runpy.run_path(str(Path(__file__).with_name("analytical-source-continuity.py")))["compare"]
+            sql("INSERT INTO rm_catalog.orders (id, quantity, label) VALUES (11, 4, 'fixture')")
+            compare(args.java, args.previous.resolve(strict=True), artifact, "CLICKHOUSE",
+                    f"http://127.0.0.1:{native_port}", "default", "rm_catalog", "orders", owner_password)
+            passed("Legacy V1 fingerprint, source position, rows and target structure survive the module migration")
         with tempfile.TemporaryDirectory(prefix="rivomesh-clickhouse-catalog-") as directory:
             home = Path(directory)
             with socket.socket() as server:
