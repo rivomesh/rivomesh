@@ -6,7 +6,7 @@ Build with JDK 21 from the repository root.
 
 ```sh
 mvn -pl connector-api -am -DskipTests install
-mvn -f connectors/qdrant-snapshot-provider/pom.xml package
+mvn -f connectors/products/qdrant-snapshot-provider/pom.xml package
 mvn -pl runtime -am -Drivomesh.nativeSnapshot.external=true -DskipTests package
 ```
 
@@ -14,7 +14,7 @@ Use the shaded external-native core and the standalone Provider to start the con
 
 ```sh
 CORE=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-native-snapshots.jar
-PROVIDER=connectors/qdrant-snapshot-provider/target/rivomesh-qdrant-snapshot-provider-0.1.0-SNAPSHOT.jar
+PROVIDER=connectors/products/qdrant-snapshot-provider/target/rivomesh-qdrant-snapshot-provider-0.1.0-SNAPSHOT.jar
 java -cp "$CORE:$PROVIDER" io.github.rivomesh.Main serve platform.yaml
 java -cp "$CORE:$PROVIDER" io.github.rivomesh.Main check task.yaml
 java -cp "$CORE:$PROVIDER" io.github.rivomesh.Main run task.yaml

@@ -162,7 +162,7 @@ Java 21 打包制品 SHA-256 为 `762ff04ff555a9fe14c9a6fb65979b4913d03d58e4575f
 
 ## PE-22 · 独立 CSV 全量连接器
 
-Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。独立集成示例位于 `connectors/examples/csv-file-provider/`。验收时在仓库外用公开连接器 API 构建 Provider，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。
+Java 21 核心 JAR SHA-256 为 `2fa08fcfc13b60a37eb49511769b37cc6508e4bdd01bac739bfe02dd90c97b92`。首次验收时，CSV 位于 `connectors/examples/csv-file-provider/`。验收在仓库外用公开连接器 API 构建 Provider，JAR SHA-256 为 `25760dc8d5444e58a0a21f4b110430332db25bb7c267021125dc0c3ab6ba73ed`。核心包提供扩展契约，启动时从外部 JAR 发现 CSV 实现。CSV 现已归入正式产品目录。[CSV 模块](../../../connectors/products/csv-file-provider/README.md)
 
 - PostgreSQL 17.12 实测 CSV 双向全量。两种方向分别使用本地 H2 和独立 PostgreSQL 日志数据库，保存并绑定实际的源、目标和日志连接修订。四个任务均完成快照，回读 Unicode、分隔符、引号、换行、空字符串、NULL 和字面 `\N`。重复键在 CLI 预检时拒绝，目标 Schema 保持未创建。[原生验收夹具](../../../tests/csv-native.py)
 - 受控中断发生在完整 CSV 文件可见后、日志回执落库前。第二个 JVM 从同一日志与快照续传，复用相同文件身份及 SHA-256，从 `BUILDING` 补记为 `COMPLETE`。本地与独立 PostgreSQL 日志各通过一次。[文件发布恢复夹具](../../../tests/csv/CsvPublicationNative.java)
@@ -241,6 +241,12 @@ Java 21 从冻结 A 和接入 B 构建正式目录制品。Apache AGE 的服务�
 目录调整前后的外置核心 32,584 个类、默认包 32,600 个同名类和两种装配的 326 项控制台资源逐字节一致。Apache AGE 的 9 个类在统一包名后也一致。正式目录默认包搭配原 CSV 示例 Provider，复验双向全量、两种日志、发布回执恢复、Chrome 向导和 SQL 工作区。[CSV 复验夹具](../../../tests/csv-native.py)
 
 正式目录外置核心与三个独立 Provider 复跑了全部原生夹具。OpenSearch、Qdrant 和 Apache AGE 在本地 H2 与外置 PostgreSQL 日志上均通过双向全量，以及从旧制品持久快照和目标回执继续恢复。OpenSearch 的工作区、Qdrant 的原生目录与预览、Apache AGE 的保存连接目录与只读 Cypher 查询通过复验。[OpenSearch](../../../tests/opensearch/verify-snapshot-provider.py) · [Qdrant](../../../tests/qdrant-snapshot-provider.py) · [Apache AGE](../../../tests/apache-age-snapshot-provider.py)
+
+### 产品目录归并复验
+
+将九个模块归入 `connectors/products/` 后，从 Java 21 重新构建默认包、外置核心和可选 CSV JAR。逐字节比对默认包、外置核心和四个独立 Provider 的类文件、控制台资源、PNG 和服务注册。默认包和外置核心各通过 29 个发布配置示例。OpenSearch、Qdrant 和 Apache AGE 的六个存量任务保留原配置指纹，缺失模块时显示明确的阻断原因，装回后恢复。使用迁移后构建的 CSV JAR 通过 PostgreSQL 双向快照、两种日志、发布回执重启恢复、向导、同源 Logo 和 SQL 工作区实测。[装配与兼容夹具](../../../tests/native-snapshot-providers.py) · [配置示例检查](../../../tests/release-evidence-gate.py) · [CSV 原生夹具](../../../tests/csv-native.py)
+
+Java 21 的 Maven 回归分两轮覆盖 178 个测试类，共计 1,084 项，其中运行时 1,078 项。31 项按夹具条件跳过，0 失败、0 错误。独立 CSV 模块通过 6 项单元测试。
 
 ### 契约边界
 

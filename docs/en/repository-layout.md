@@ -20,16 +20,17 @@ The local console listens on `http://127.0.0.1:8080`. Use the deployment guide f
 | --- | --- |
 | [connector-api/](../../connector-api/) | The source, destination and journal interfaces, shared payloads and protocol tests. Product modules can depend on this artifact without pulling in the executable application or its native drivers. |
 | [runtime/](../../runtime/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
-| [connectors/postgresql/](../../connectors/postgresql/) | PostgreSQL WAL capture, snapshots, native values and destination receipt rules. |
+| [connectors/products/](../../connectors/products/) | First-party product connectors, including bundled modules and the optional CSV Provider. |
 | [connectors/jdbc/](../../connectors/jdbc/) | GaussDB and GBase 8c JDBC wrapper modules and their vendor packaging rules. |
-| [connectors/transports/](../../connectors/transports/) | Isolated Artemis, ActiveMQ Classic, Hive, Kafka notice, Pulsar and RocketMQ client modules. |
+| [connectors/transports/](../../connectors/transports/) | Isolated Artemis, ActiveMQ Classic, Hive, IBM MQ, Kafka notice, Pulsar, RabbitMQ Stream and RocketMQ client modules. |
+| [connectors/examples/](../../connectors/examples/) | Standalone Provider examples that demonstrate extension contracts. |
 | [config/](../../config/) | Example task and runtime configuration. |
 | [deploy/](../../deploy/) | Linux service files, Docker Compose, Kubernetes manifests and Helm chart. |
 | [tests/](../../tests/) | Cross-process, native database and broker fixtures, console tests and release checks. |
 | [docs/](../../docs/) | English and Chinese manuals, SDD requirements and verification records. |
 | [build/](../../build/) and [tools/](../../tools/) | Maven settings and operator audit utilities. |
 
-The [root POM](../../pom.xml) declares the modules. Select a moved connector by Maven artifact ID, for example `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. The Java package, artifact ID and application JAR path continue to identify the same components. Each module writes generated outputs under its own `target/`.
+The root POM declares the default build and its assembly profiles. Select a connector by Maven artifact ID, for example `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy the optional CSV Provider separately. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/csv-file-provider/README.md)
 
 ## Adapter and control contracts
 
@@ -44,7 +45,7 @@ Operators use the CLI, versioned YAML task configuration and the Console HTTP AP
 | Configure and expose adapters | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java), [AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
 | Change the CLI or management UI | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java), [TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java), [console assets](../../runtime/src/main/resources/console/) |
 
-Use the common replication contracts for snapshots, rows, checkpoints and acknowledgements. Place a client in a separate Maven module when it needs its own dependency isolation or packaging. Check both the core behavior and the relevant native source or destination profile. [Test guide](../../tests/README.md) · [Contributor guide](../../CONTRIBUTING.md)
+Use the common replication contracts for snapshots, rows, checkpoints and acknowledgements. Place protocol clients and SDKs under `connectors/transports/` when they need separate dependency isolation or packaging. Check both the core behavior and the relevant native source or destination profile. [Test guide](../../tests/README.md) · [Contributor guide](../../CONTRIBUTING.md)
 
 Run the connector API tests with `mvn -B -pl connector-api -am test`. Runtime capability records identify an adapter by product and role. The HTTP catalog reports the SPI version and the role-specific position or checkpoint contract version. Its `nativeProfiles` summary lists the evidenced server versions, topologies and modes. Instance credentials, native identity, permissions and prerequisites are checked when a task uses the connection. [Protocol design](../sdd/006-connector-architecture-and-console/design.en.md)
 

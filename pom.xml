@@ -11,11 +11,11 @@
   </licenses>
   <modules>
     <module>connector-api</module>
-    <module>connectors/postgresql</module>
-    <module>connectors/nats-jetstream</module>
-    <module>connectors/analytical-transport</module>
-    <module>connectors/redis-target</module>
-    <module>connectors/mongodb-target</module>
+    <module>connectors/products/postgresql</module>
+    <module>connectors/products/nats-jetstream</module>
+    <module>connectors/products/analytical-transport</module>
+    <module>connectors/products/redis-target</module>
+    <module>connectors/products/mongodb-target</module>
     <module>connectors/jdbc/gaussdb-driver</module>
     <module>connectors/jdbc/gbase8c-driver</module>
     <module>connectors/transports/pulsar-transport</module>
@@ -43,9 +43,9 @@
       <id>bundled-native-snapshots</id>
       <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
       <modules>
-        <module>connectors/opensearch-snapshot-provider</module>
-        <module>connectors/qdrant-snapshot-provider</module>
-        <module>connectors/apache-age-snapshot-provider</module>
+        <module>connectors/products/opensearch-snapshot-provider</module>
+        <module>connectors/products/qdrant-snapshot-provider</module>
+        <module>connectors/products/apache-age-snapshot-provider</module>
       </modules>
     </profile>
   </profiles>

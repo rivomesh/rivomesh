@@ -20,16 +20,17 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | --- | --- |
 | [connector-api/](../../connector-api/) | 源、目标和日志接口，共享数据模型及协议测试。产品模块只需依赖该制品即可编译，无需引入运行程序及其原生驱动。 |
 | [runtime/](../../runtime/) | 可执行应用，同步引擎、控制面、控制台资源和 Java 单元测试。 |
-| [connectors/postgresql/](../../connectors/postgresql/) | PostgreSQL WAL、快照、原生值与目标回执档案。 |
+| [connectors/products/](../../connectors/products/) | 正式产品连接器，包括随默认包交付的模块和可选装配的 CSV。 |
 | [connectors/jdbc/](../../connectors/jdbc/) | GaussDB、GBase 8c 驱动封装与厂商依赖打包。 |
-| [connectors/transports/](../../connectors/transports/) | Artemis、ActiveMQ Classic、Hive、Kafka 通知、Pulsar 和 RocketMQ 客户端隔离模块。 |
+| [connectors/transports/](../../connectors/transports/) | Artemis、ActiveMQ Classic、Hive、IBM MQ、Kafka 通知、Pulsar、RabbitMQ Stream 和 RocketMQ 客户端隔离模块。 |
+| [connectors/examples/](../../connectors/examples/) | 供连接器作者参考的独立 Provider 和扩展契约示例。 |
 | [config/](../../config/) | 任务与运行配置示例。 |
 | [deploy/](../../deploy/) | Linux 服务、Docker Compose、Kubernetes 清单与 Helm chart。 |
 | [tests/](../../tests/) | 跨进程实库、消息服务、控制台和制品验收。 |
 | [docs/](../../docs/) | 中英文手册、SDD 需求和验证记录。 |
 | [build/](../../build/) 和 [tools/](../../tools/) | Maven 配置与审计运维工具。 |
 
-[根 POM](../../pom.xml) 声明全部模块。可用 Maven artifact ID 选择连接器，例如 `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。Java 包名、artifact ID 和应用 JAR 路径继续沿用现有标识。各模块将构建产物写入自己的 `target/`。
+根 POM 声明默认构建及按档案装配的模块。可用 Maven artifact ID 选择连接器，例如 `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。可选 CSV 单独构建和部署。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/csv-file-provider/README.md)
 
 ## 适配器与控制面接口
 
@@ -44,7 +45,7 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | 配置与能力目录 | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java)、[AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
 | CLI 与管理界面 | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java)、[TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java)、[控制台资源](../../runtime/src/main/resources/console/) |
 
-新增适配器时沿用已有快照、行事件、断点与回执契约。需要独立隔离依赖或打包时，在 `connectors/` 放置相应客户端模块。测试覆盖通用语义和引擎特有行为。[测试入口](../../tests/README.md) · [贡献指南](../../CONTRIBUTING.md)
+新增适配器时沿用已有快照、行事件、断点与回执契约。需要隔离协议客户端或 SDK 依赖时，在 `connectors/transports/` 放置客户端模块。测试覆盖通用语义和引擎特有行为。[测试入口](../../tests/README.md) · [贡献指南](../../CONTRIBUTING.md)
 
 运行 `mvn -B -pl connector-api -am test` 检查连接器接口。能力档案按产品和角色标识适配器。HTTP 目录给出 SPI 版本以及对应角色的位点或回执契约版本。`nativeProfiles` 汇总已有实测的服务端版本、拓扑和同步模式。任务使用连接时，由运行时检查实例身份、账号权限和运行条件。 [协议设计](../sdd/006-connector-architecture-and-console/design.md)
 

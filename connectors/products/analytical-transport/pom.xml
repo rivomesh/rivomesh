@@ -6,9 +6,9 @@
     <groupId>io.github.rivomesh</groupId>
     <artifactId>rivomesh</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../../../pom.xml</relativePath>
   </parent>
-  <artifactId>rivomesh-mongodb-target</artifactId>
+  <artifactId>rivomesh-analytical-transport</artifactId>
   <dependencies>
     <dependency>
       <groupId>io.github.rivomesh</groupId>
@@ -16,9 +16,10 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.mongodb</groupId>
-      <artifactId>mongodb-driver-sync</artifactId>
-      <version>5.3.1</version>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <version>8.4.0</version>
+      <scope>provided</scope>
     </dependency>
   </dependencies>
 </project>

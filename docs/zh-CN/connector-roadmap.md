@@ -68,7 +68,7 @@
 |---|---|---|
 | KingbaseES | PG/UTF8 目标、保存连接、原生目录、SQL 工作区、外部同步日志和日志库绑定。 | 源端一致快照与逻辑位点、外部日志跨主机接管。 [金仓档案](kingbase.md) |
 | 达梦 | 原生模式 0 / UTF8 目标、保存连接、原生目录和 SQL 工作区。 | DM 原生归档采集、外部日志事务与位点恢复。 [达梦档案](dm.md) · [达梦归档参考](https://eco.dameng.com/document/dm/zh-cn/pm/dm8-admin-manual-appendix2.html) |
-| Doris、ClickHouse | 目标物化档案、保存连接、原生目录及 SQL 工作区。 | 源端一致快照与原生增量断点。同步任务使用本机或支持的事务数据库作为日志存储。 [Doris 档案](doris.md) · [ClickHouse 档案](clickhouse.md) · [Doris Changelog](https://doris.apache.org/docs/dev/data-operate/incremental/changelog/) |
+| Doris、ClickHouse | Doris 4.1.3 OLAP 表及 ClickHouse 25.8.33.6 MergeTree 表已实测全量到 PostgreSQL。目标物化档案、保存连接、原生目录和 SQL 工作区可用。 | 原生增量采集及断点。同步任务使用本机或支持的事务数据库作为日志存储。 [Doris 档案](doris.md) · [ClickHouse 档案](clickhouse.md) · [Doris Changelog](https://doris.apache.org/docs/dev/data-operate/incremental/changelog/) |
 | IBM Db2 LUW | 保存连接、原生目录、SQL 工作区、源端全量、目标写入和独立外部日志库。实测 Db2 全量写入另一 Db2 库，以及 MySQL 全量和增量写入 Db2 后重启续传。 | Db2 原生增量采集、其他源端组合和集群切换。 [SQL 工作区实测](../../tests/connection-workspace-db2-native.py) |
 | SAP HANA、Oscar | 已接入连接和 SQL 工作区。SAP HANA 源端全量为实验性。 | 实库验收及目标事务回执、增量恢复和日志后端待完成。 [SAP HANA 测试环境](https://developers.sap.com/tutorials/hxe-ua-install-using-docker-xsa) |
 | Primeton MQ、BES MQ、TongLINK/Q | 厂商 JMS 合同探针。 | 原厂 SDK 和可重启 Broker 的源端、目标端及连接参数。同步任务使用本机或支持的事务数据库存储日志。 [JMS 探针](../../tests/jms/VendorQueueAcceptance.java) |

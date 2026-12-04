@@ -23,10 +23,10 @@ from the repository root with JDK 21.
 
 ```sh
 mvn -pl connector-api -am -DskipTests install
-mvn -f connectors/apache-age-snapshot-provider/pom.xml package
+mvn -f connectors/products/apache-age-snapshot-provider/pom.xml package
 ```
 
 For a runtime packaged with `-Drivomesh.nativeSnapshot.external=true`, add the
 provider JAR to the Controller, Agent and Worker classpaths where Apache AGE
-tasks are configured or run. See the [native acceptance fixture](../../tests/apache-age-snapshot-provider.py)
+tasks are configured or run. See the [native acceptance fixture](../../../tests/apache-age-snapshot-provider.py)
 for compatible artifacts and the replay checks.

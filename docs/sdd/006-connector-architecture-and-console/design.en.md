@@ -66,24 +66,26 @@ Execution eligibility follows each node's available providers. Previously admitt
 
 | Path | Purpose |
 |---|---|
-| `connectors/<product-module>/` | First-party product implementations. Each module owns its Provider, product configuration, and native read, write and recovery protocols. |
+| `connectors/products/<product-module>/` | First-party product implementations. Each module owns its Provider, product configuration, and native read, write and recovery protocols. |
 | `connectors/transports/` | Isolation and assembly for protocol clients and SDKs. Existing modules include the Pulsar, RabbitMQ Stream and Hive client dependencies. |
 | `connectors/jdbc/` | Separate packaging for vendor JDBC drivers. |
 | `connectors/examples/` | Independently built integration examples for connector authors. |
 
-`connectors/analytical-transport/` originated in the joint ClickHouse and Doris delivery. It contains both products’ Providers, batch writers, native receipts and recovery logic, along with their clients. The historical product aggregate and the protocol and SDK dependency modules under `transports/` serve distinct purposes. [Existing analytical module](../../../connectors/analytical-transport/pom.xml)
+`connectors/products/analytical-transport/` originated in the joint ClickHouse and Doris delivery. It contains both products’ Providers, batch writers, native receipts and recovery logic, along with their clients. The historical product aggregate and the protocol and SDK dependency modules under `transports/` serve distinct purposes. [Existing analytical module](../../../connectors/products/analytical-transport/pom.xml)
 
 ## Repository layout for native snapshot connectors
 
-OpenSearch, Qdrant, and Apache AGE are first-party modules under `connectors/`. The default Maven distribution bundles their `NativeSnapshotProvider` implementations and discovers them through `ServiceLoader`. Each module also builds a separate JAR for external assembly.
+OpenSearch, Qdrant, and Apache AGE are under `connectors/products/`. The default Maven distribution bundles their `NativeSnapshotProvider` implementations and discovers them through `ServiceLoader`. Each module also builds a separate JAR for external assembly.
 
 | Product | Module path | Maven coordinates |
 |---|---|---|
-| OpenSearch | `connectors/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
-| Qdrant | `connectors/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
-| Apache AGE | `connectors/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
+| OpenSearch | `connectors/products/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
+| Qdrant | `connectors/products/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
+| Apache AGE | `connectors/products/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
 
-The independent CSV integration example for PE-22 is under `connectors/examples/csv-file-provider/` and uses `SnapshotFileProvider` for mounted-file snapshots.
+The verified and deployed CSV connector is under `connectors/products/csv-file-provider/` and uses `SnapshotFileProvider` for mounted-file snapshots. Build and load its JAR separately. Directory placement follows maintenance ownership. Maven distribution profiles govern default assembly. [CSV assembly](../../../connectors/products/csv-file-provider/README.md)
+
+HTTP Receipt, PostgreSQL Text, and ClickHouse Atomic remain under `connectors/examples/` as integration examples for message, JDBC, and analytical destinations.
 
 ## Acceptance layers
 

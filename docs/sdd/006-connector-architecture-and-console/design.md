@@ -66,24 +66,26 @@ PostgreSQL 的历史起点 Provider 在新任务启动时核对原生槽与 LSN�
 
 | 路径 | 用途 |
 |---|---|
-| `connectors/<产品模块>/` | 正式产品实现。模块拥有 Provider、产品配置和原生读写及恢复协议。 |
+| `connectors/products/<产品模块>/` | 正式产品实现。模块拥有 Provider、产品配置和原生读写及恢复协议。 |
 | `connectors/transports/` | 协议及客户端 SDK 的隔离装配。现有模块包括 Pulsar、RabbitMQ Stream 和 Hive 的客户端依赖。 |
 | `connectors/jdbc/` | 厂商 JDBC 驱动的独立装配。 |
 | `connectors/examples/` | 供作者参考的独立构建和外置接入示例。 |
 
-`connectors/analytical-transport/` 源于 ClickHouse 与 Doris 的联合交付。它汇集两个产品的 Provider、批次写入、原生回执和恢复逻辑，也包含配套客户端。其职责属于历史产品聚合，与 `transports/` 按协议和 SDK 隔离依赖的用途各自独立。[现有分析库模块](../../../connectors/analytical-transport/pom.xml)
+`connectors/products/analytical-transport/` 源于 ClickHouse 与 Doris 的联合交付。它汇集两个产品的 Provider、批次写入、原生回执和恢复逻辑，也包含配套客户端。其职责属于历史产品聚合，与 `transports/` 按协议和 SDK 隔离依赖的用途各自独立。[现有分析库模块](../../../connectors/products/analytical-transport/pom.xml)
 
 ## 原生全量连接器的仓库布局
 
-OpenSearch、Qdrant 与 Apache AGE 是 `connectors/` 下的正式连接器。默认 Maven 发行包从这三个模块装配 `NativeSnapshotProvider`，由 `ServiceLoader` 发现。各模块也可作为独立 JAR 装配到外置模式的核心。
+OpenSearch、Qdrant 与 Apache AGE 位于 `connectors/products/`。默认 Maven 发行包从这三个模块装配 `NativeSnapshotProvider`，由 `ServiceLoader` 发现。各模块也可作为独立 JAR 装配到外置模式的核心。
 
 | 产品 | 模块路径 | Maven 坐标 |
 |---|---|---|
-| OpenSearch | `connectors/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
-| Qdrant | `connectors/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
-| Apache AGE | `connectors/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
+| OpenSearch | `connectors/products/opensearch-snapshot-provider/` | `io.github.rivomesh:rivomesh-opensearch-snapshot-provider` |
+| Qdrant | `connectors/products/qdrant-snapshot-provider/` | `io.github.rivomesh:rivomesh-qdrant-snapshot-provider` |
+| Apache AGE | `connectors/products/apache-age-snapshot-provider/` | `io.github.rivomesh:rivomesh-apache-age-snapshot-provider` |
 
-PE-22 的 CSV 独立集成示例位于 `connectors/examples/csv-file-provider/`，通过 `SnapshotFileProvider` 接入挂载文件全量流程。
+已验收并部署的 CSV 位于 `connectors/products/csv-file-provider/`，通过 `SnapshotFileProvider` 接入挂载文件全量流程。它继续作为可选 JAR 独立构建和装配。目录反映维护职责，默认装配由 Maven 发行档案决定。[CSV 装配](../../../connectors/products/csv-file-provider/README.md)
+
+HTTP 回执、PostgreSQL Text 和 ClickHouse Atomic 留在 `connectors/examples/`，分别展示消息、JDBC 与分析目标的独立接入。
 
 ## 验收层次
 
