@@ -76,6 +76,8 @@ Use a separate output directory for each candidate. Tests that compare releases 
 | OpenSearch, Qdrant and Apache AGE | [Bundled and external assembly](native-snapshot-providers.py) · [OpenSearch snapshots](opensearch/verify-snapshot-provider.py) · [Qdrant snapshots](qdrant-snapshot-provider.py) · [Apache AGE snapshots](apache-age-snapshot-provider.py) |
 | Release | [Configuration and evidence gate](release-evidence-gate.py) · [Browser smoke](ui/browser-smoke.mjs) · [Independent Agent and Worker CDC](global-control-pipeline.py) · [Kubernetes CSI and Helm](kubernetes-csi-runtime.py) |
 
+Run the [Provider release gate](provider-release-gate.py) with a previous runtime, the bundled candidate, its provider-free core, the three native snapshot JARs and the standalone ClickHouse Atomic example. Supply the frozen and assembled Git tree IDs and repeat `--module-path` for each added product directory. The gate runs bundled and external assembly checks plus real Controller, Agent and Worker recovery tests. Pass its `manifest.json` to the [candidate release gate](release-evidence-gate.py) with `--providers` to tie the extension evidence to the bundled JAR.
+
 ## Database structure fixtures
 
 Run the Java 21 source-file fixtures with the packaged JAR and, when required, the engine's JDBC driver on the classpath. Use disposable services such as [Hive](hive-compose.yml), [Kingbase](kingbase-compose.yml), and [Dameng](dm-compose.yml). The fixtures create and remove a temporary namespace with tables and views.

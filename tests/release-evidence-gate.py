@@ -56,11 +56,12 @@ def main():
     parser.add_argument('--browser', type=Path)
     parser.add_argument('--kubernetes', type=Path)
     parser.add_argument('--native-cdc', type=Path)
+    parser.add_argument('--providers', type=Path, help='Provider release gate manifest for this bundled artifact')
     options = parser.parse_args()
     artifact = options.artifact.resolve()
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     proofs = [options.browser, options.kubernetes, options.native_cdc]
-    if options.examples_only and any(proofs):
+    if options.examples_only and (any(proofs) or options.providers):
         parser.error('Choose examples-only or candidate evidence')
     if not options.examples_only and not all(proofs):
         parser.error('Candidate evidence requires browser, Kubernetes and native CDC manifests')
@@ -85,6 +86,9 @@ def main():
         profile = kube['profiles'][mode]
         assert profile.get('status') == 'PASS' and profile.get('artifactSha256') == digest, f'{mode} candidate SHA differs'
         assert len(profile.get('checks', [])) >= 4, f'{mode} live checks missing'
+    if options.providers:
+        provider = accepted(options.providers, digest)
+        assert provider.get('thinSha256') and provider.get('freeze', {}).get('addedFiles'), 'Provider freeze evidence missing'
     assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest, 'Candidate changed during the gate'
     print('RELEASE_EVIDENCE_GATE_PASSED', digest)
 
