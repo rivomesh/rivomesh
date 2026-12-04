@@ -38,3 +38,5 @@
 - [x] T-PE-34 · 开发环境启动和回退 · P0 · DONE · PE-28, PE-33
 - [x] T-PE-35 · Provider 发布门禁 · P1 · DONE · PE-20, PE-27, PE-33
 - [x] T-PE-36 · StarRocks 产品模块 · P2 · DONE · PE-29, PE-33
+- [x] T-PE-37 · 产品目录统一命名 · P1 · DONE · PE-33, PE-36
+- [x] T-PE-38 · 已拆分连接器的原生职责归并 · P1 · DONE · PE-35, PE-37

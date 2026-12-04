@@ -38,3 +38,5 @@
 - [x] T-PE-34 · Development startup and rollback · P0 · DONE · PE-28, PE-33
 - [x] T-PE-35 · Provider release gate · P1 · DONE · PE-20, PE-27, PE-33
 - [x] T-PE-36 · StarRocks product module · P2 · DONE · PE-29, PE-33
+- [x] T-PE-37 · Consistent product directory names · P1 · DONE · PE-33, PE-36
+- [x] T-PE-38 · Native operations in existing product modules · P1 · DONE · PE-35, PE-37

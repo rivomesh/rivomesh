@@ -66,7 +66,7 @@ The PostgreSQL explicit-LSN regression uses `python3 tests/postgresql-historical
 
 ## Product module verification
 
-Use a separate output directory for each candidate. Tests that compare releases take the previous packaged JAR as input. Keep the same core JAR when testing external assembly with and without Providers.
+Use a separate output directory for each candidate. Tests that compare releases take the previous packaged JAR as input. Keep the same core JAR when testing external assembly with and without Providers. Pass `--previous` to the ClickHouse and Doris catalog fixtures to compare the V1 fingerprint, snapshot position, table schemas, rows and native target structure across the two JARs.
 
 | Product or area | Verification entry points |
 |---|---|

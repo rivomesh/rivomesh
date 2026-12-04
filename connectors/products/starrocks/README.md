@@ -1,6 +1,6 @@
 # StarRocks connector
 
-The default runtime includes `io.github.rivomesh:rivomesh-starrocks-connector`. The module owns the StarRocks JDBC profile, connection catalog, native snapshot writer, business views and publication receipts. The runtime supplies the shared JDBC source scanner, SQL workspace, journal and Worker lifecycle.
+The default runtime includes `io.github.rivomesh:rivomesh-starrocks-connector`. The module registers its snapshot source and publisher through `CatalogSnapshotProvider`. It owns the StarRocks JDBC profile, connection catalog, native structure queries, business views and publication receipts. The source uses the shared JDBC snapshot reader in `connector-api`. The runtime owns the SQL workspace, journal and Worker lifecycle.
 
 - The StarRocks 3.5.8 source profile reads internal OLAP tables and performs full snapshots into PostgreSQL.
 - The StarRocks 3.5.8 target profile publishes PostgreSQL snapshots through views after a table completes. It uses native part and seal receipts to resume publication.

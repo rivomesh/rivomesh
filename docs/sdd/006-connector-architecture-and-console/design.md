@@ -91,6 +91,10 @@ MongoDB 的快照、Change Streams 和目标写入共用 `mongodb-target` 制品
 
 HTTP 回执、PostgreSQL Text 和 ClickHouse Atomic 留在 `connectors/examples/`，分别展示消息、JDBC 与分析目标的独立接入。
 
+产品路径使用产品名或格式名。MongoDB、Redis、CSV、Parquet、OpenSearch、Qdrant 和 Apache AGE 的目录分别为 `mongodb`、`redis`、`csv`、`parquet`、`opensearch`、`qdrant` 和 `apache-age`。Maven 坐标用于构建和发行，V1 产品 ID 用于已经保存的任务。
+
+ClickHouse、Doris 与 StarRocks 的全量源端通过 `CatalogSnapshotProvider` 发现。StarRocks 的全量目标也经该契约打开。PostgreSQL、MongoDB 和 Redis KV 的源端通过 `DatabaseSourceProvider` 绑定，运行时把 V1 字段转换为产品的设置类型。三种分析产品的任务结构查询以及 MongoDB 的原生目录和查询分别由各自模块维护。日志、租约、权限和跨产品准入由运行时负责。
+
 ## 验收层次
 
 1. 各模块执行稳定的公共夹具。源验证快照到增量、边界、重连和历史丢失，目标验证回执、目标身份、重复投递和确认丢失，日志验证原子提交、独立订阅和写入围栏。

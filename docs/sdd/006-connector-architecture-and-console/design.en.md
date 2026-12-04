@@ -91,6 +91,10 @@ MongoDB snapshots, Change Streams and destination writes share the `mongodb-targ
 
 HTTP Receipt, PostgreSQL Text, and ClickHouse Atomic remain under `connectors/examples/` as integration examples for message, JDBC, and analytical destinations.
 
+Product directories use the product or file format name. The MongoDB, Redis, CSV, Parquet, OpenSearch, Qdrant and Apache AGE paths are `mongodb`, `redis`, `csv`, `parquet`, `opensearch`, `qdrant` and `apache-age`. Maven coordinates identify the packaged artifacts and V1 product IDs identify existing tasks.
+
+`CatalogSnapshotProvider` supplies ClickHouse, Doris and StarRocks snapshot sources and the StarRocks snapshot target. `DatabaseSourceProvider` opens the PostgreSQL, MongoDB and Redis KV sources. The runtime maps V1 fields to each product's settings. The analytical products own their task structure reads, and the MongoDB module owns its native catalog and queries. The runtime owns journals, leases, access control and cross-product admission.
+
 ## Acceptance layers
 
 1. Run shared module fixtures. Verify snapshot to CDC, boundaries, reconnect and lost history for sources. Verify receipts, physical identity, repeated delivery and lost acknowledgment for destinations. Verify atomicity, subscriber isolation and writer fencing for journals.

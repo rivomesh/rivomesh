@@ -693,6 +693,42 @@
         "PE-33"
       ],
       "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-37",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "产品目录统一命名",
+        "en": "Consistent product directory names"
+      },
+      "acceptance": {
+        "zh-CN": "目录使用产品或文件格式名。更新 Maven 装配和文档路径，保留既有 Maven 坐标和产品 ID，清理旧分析模块的残余构建目录。",
+        "en": "Name directories by product or file format. Update Maven assembly and documentation paths, preserve Maven coordinates and product IDs, and remove the retired analytical module's generated directory."
+      },
+      "dependsOn": [
+        "PE-33",
+        "PE-36"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
+    },
+    {
+      "id": "PE-38",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "已拆分连接器的原生职责归并",
+        "en": "Native operations in existing product modules"
+      },
+      "acceptance": {
+        "zh-CN": "由产品模块提供原生源端、结构和查询实现，经 Provider 装配已拆分的产品。对比旧 V1 指纹、原生位置、结构和回执，并复验外置核心装配。",
+        "en": "Keep native sources, structure and query operations in product modules and discover migrated roles through providers. Compare V1 fingerprints, native positions, structure and receipts with the previous artifact and verify external core assembly."
+      },
+      "dependsOn": [
+        "PE-35",
+        "PE-37"
+      ],
+      "verification": "docs/sdd/006-connector-architecture-and-console/acceptance.md"
     }
   ]
 }

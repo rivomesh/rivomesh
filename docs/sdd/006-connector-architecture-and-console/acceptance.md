@@ -38,6 +38,8 @@
 | AC-PE-34 | 以有界分页校验大型 H2 审计链。开发环境升级和回退使用相同的就绪检查，核对实际 JAR、同一数据卷和原任务检查点。 | DONE |
 | AC-PE-35 | 固定冻结树，验证仅新增产品模块且 runtime 和 connector-api 零差异。复验内置和外置装配、Agent 插件不匹配以及原日志和回执续传。 | DONE |
 | AC-PE-36 | 将 StarRocks 的 JDBC 档案、目录和快照发布归入产品模块，复验双向全量、已保存连接、SQL 工作区、旧任务 V1 指纹及两种日志上的原生回执恢复。 | DONE |
+| AC-PE-37 | 目录使用产品或文件格式名。更新 Maven 装配和文档路径，保留既有 Maven 坐标和产品 ID，清理旧分析模块的残余构建目录。 | DONE |
+| AC-PE-38 | 由产品模块提供原生源端、结构和查询实现，经 Provider 装配已拆分的产品。对比旧 V1 指纹、原生位置、结构和回执，并复验外置核心装配。 | DONE |
 
 ## 实测记录
 
@@ -284,3 +286,11 @@ PE-35 的装配树为 `acfeb64648bfae5534c0f9befbf39546e9c6ae35`，对应 `2b12e
 PE-36 将 StarRocks 核心实现迁入 `connectors/products/starrocks/`，继续随运行时默认发行。使用 StarRocks 3.5.8-88ffb18 和 PostgreSQL 17.12 验证双向全量、角色连接测试、目录分页和 SQL 工作区。旧 JAR `4a2be22109bc75f3e5c297cda9aee5c96395733d18c5c35a46e9500493309363` 在写入原生分片后和写入原生发布完成回执后分别模拟日志更新中断。候选 JAR `df731c5b4e4e4412bc2979020db38bb6de35a23d3de6881007bc1fb24ad75379` 复用原 V1 指纹、日志身份、发布代次和快照 ID，在 H2 与 PostgreSQL 日志上均继续发布并保留两行合法的重复数据，旧租约被围栏拒绝。[StarRocks 模块](../../../connectors/products/starrocks/README.md) · [实库验收](../../../tests/starrocks-native.py)
 
 整合复验在 PE-36 的同一候选 JAR `df731c5b4e4e4412bc2979020db38bb6de35a23d3de6881007bc1fb24ad75379` 上也通过 Provider 门禁。该轮以 `7922137c2bbf164b832022550853f94bafe5bdaf` 为冻结树，以 `3ff9e1dc30c3c32c80d8365c9e579b4c0dfe5bb4` 为装配树，运行时与 API 树分别保持 `06f9931f33b83fc7f9773ddf0b0415dac4687f42` 和 `4c73d9b745f642304f25f96c934366be99c83169`。差异仅包含三个模块目录下的 21 个新增文件。外置核心 SHA-256 为 `f4dc043ff62bef8881f6bf84052796f07a3c5f15eb6d49687170c392282bc5d5`。Java 21 运行时回归覆盖 1,081 项，其中 31 项按夹具跳过，失败和错误均为 0。29 个发行配置示例通过。
+
+PE-37 统一了 7 个产品目录名，删除了退役的分析模块构建目录和 PostgreSQL 源码树里的空目录。保留 Maven 坐标、产品 ID 和 V1 YAML 字段。默认包和外置核心均完成干净构建，CSV 在新目录单独构建并通过 6 项测试。
+
+PE-38 在候选 JAR `e607be24b2214c155a60fa77ca974673581c42cac07ba47825537feed5a8136e` 上核对 ClickHouse 和 Doris 的旧 V1 指纹、采集位置、快照行及目标结构，并复验 ClickHouse 原备份操作、丢回执恢复和替换保护。StarRocks 在 H2 与 PostgreSQL 任务日志上继续未完成的发布。PostgreSQL 验证了原逻辑槽、指纹、日志代次和 Redis Streams 回执，MongoDB 验证两种日志上的原任务续传、目录、工作区和任务结构，Redis KV 验证了原快照片段续传。CSV 和 Parquet 的实库文件链路，以及 29 个发行配置示例均通过。[分析库跨制品夹具](../../../tests/analytical-source-continuity.py) · [StarRocks 实库](../../../tests/starrocks-native.py) · [PostgreSQL 历史位点](../../../tests/postgresql-historical-start.py) · [MongoDB 续传](../../../tests/mongodb-target-provider.py)
+
+冻结树 `800af39562df2b00ce3b198debccdbcf4a61dcd9` 与装配树 `ae07d2bc8efe477a995ed61ff7d147d5964a1e90` 仅相差 OpenSearch、Qdrant 和 Apache AGE 的产品模块文件。两树共用 runtime 树 `7d00f6f52b8a27ce36d444017e06e12c622f5865` 和 connector-api 树 `2cfbf5cf80f0398e754e23a98852c31645cae3a6`。外置核心 SHA-256 为 `c16c4bad8f0ec03763ed78be5c6dac2cba4dc2d8ec236029040c790927929718`。同一候选 JAR 通过缺插件和 SPI 不兼容的派发拒绝，以及原日志回执序号从 1 到 3 的恢复。[Provider 门禁](../../../tests/provider-release-gate.py)
+
+运行时全量回归执行 1,081 项，31 项按夹具跳过。首次出现 1 项 Ratis 多节点历史指标故障，预期 HTTP 503，实际得到 HTTP 409。该用例在最终源码上单独复跑通过。最终源码另通过 62 项运行时定向测试和 4 项连接器契约测试。
