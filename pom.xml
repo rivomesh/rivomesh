@@ -41,6 +41,13 @@
   </plugins></pluginManagement></build>
   <profiles>
     <profile>
+      <id>bundled-parquet</id>
+      <activation><property><name>!rivomesh.parquet.external</name></property></activation>
+      <modules>
+        <module>connectors/products/parquet-file-provider</module>
+      </modules>
+    </profile>
+    <profile>
       <id>bundled-native-snapshots</id>
       <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
       <modules>
