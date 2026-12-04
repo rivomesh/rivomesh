@@ -3,13 +3,17 @@ package io.github.rivomesh.platform;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.OracleTcpsAddress;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.AnalyticalCatalog;
+import io.github.rivomesh.api.AnalyticalTargetProvider;
+import io.github.rivomesh.api.NativeSnapshotProvider;
+import io.github.rivomesh.cdc.ClickHouseCatalog;
+import io.github.rivomesh.cdc.DorisCatalog;
 import io.github.rivomesh.cdc.GaussTargetProfile;
+import io.github.rivomesh.cdc.HBaseRest;
 import io.github.rivomesh.cdc.KafkaTopicMetadata;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.NatsSourceBinding;
 import io.github.rivomesh.cdc.OceanBaseProfile;
-import io.github.rivomesh.cdc.HBaseRest;
-import io.github.rivomesh.cdc.NativeSnapshots;
-import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.Connection;
@@ -294,9 +298,10 @@ final class ConnectionExplorer implements AutoCloseable {
             return execute(() -> page(definition, executor, kind, StarRocksCatalog.browse(definition, selection, kind), limit));
         }
         if ("DORIS".equals(definition.product())) {
-            Kind kind = DorisCatalog.kind(new BrowseSelection(catalog, schema, table, after, limit));
+            Kind kind = dorisKind(new BrowseSelection(catalog, schema, table, after, limit));
             return execute(() -> page(definition, executor, kind,
-                    DorisCatalog.browse(definition, kind, catalog, table, after, limit + 1), limit));
+                    analyticalItems(DorisCatalog.browse(analyticalLogin(definition),
+                            AnalyticalCatalog.Kind.valueOf(kind.name()), catalog, table, after, limit + 1)), limit));
         }
         if ("REDIS_STREAMS".equals(definition.product())) {
             if (catalog != null || schema != null || table != null || limit < 1 || limit > PAGE_LIMIT
@@ -329,7 +334,8 @@ final class ConnectionExplorer implements AutoCloseable {
             if (schema != null || table != null && catalog == null) throw invalid();
             Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
             return execute(() -> page(definition, executor, kind,
-                    ClickHouseCatalog.browse(definition, kind, catalog, table, after, limit + 1), limit));
+                    analyticalItems(ClickHouseCatalog.browse(analyticalLogin(definition),
+                            AnalyticalCatalog.Kind.valueOf(kind.name()), catalog, table, after, limit + 1)), limit));
         }
         Profile profile = Profile.require(definition.product());
         Scope scope = Scope.validate(profile, catalog, schema, table);
@@ -386,14 +392,16 @@ final class ConnectionExplorer implements AutoCloseable {
                     selection.catalog(), selection.table(), selection.format())));
         }
         if ("DORIS".equals(definition.product())) {
-            DorisCatalog.kind(selection);
-            return execute(() -> relationPage(definition, executor, DorisCatalog.describe(definition,
-                    selection.catalog(), selection.table(), selection.format())));
+            dorisKind(selection);
+            return execute(() -> relationPage(definition, executor, analyticalRelation(DorisCatalog.describe(
+                    analyticalLogin(definition), selection.catalog(), selection.table(),
+                    selection.format() == ConnectionCatalog.Format.POSTGRESQL), selection.format())));
         }
         if ("CLICKHOUSE".equals(definition.product())) {
             if (selection.schema() != null) throw invalid();
-            return execute(() -> relationPage(definition, executor, ClickHouseCatalog.describe(definition,
-                    selection.catalog(), selection.table(), selection.format())));
+            return execute(() -> relationPage(definition, executor, analyticalRelation(ClickHouseCatalog.describe(
+                    analyticalLogin(definition), selection.catalog(), selection.table(),
+                    selection.format() == ConnectionCatalog.Format.POSTGRESQL), selection.format())));
         }
         Profile profile = Profile.require(definition.product());
         Scope scope = Scope.validate(profile, selection.catalog(), selection.schema(), selection.table());
@@ -534,6 +542,37 @@ final class ConnectionExplorer implements AutoCloseable {
         });
     }
 
+    private static Kind dorisKind(BrowseSelection selection) {
+        selection.validate();
+        if (selection.schema() != null || selection.table() != null && selection.catalog() == null)
+            throw invalid();
+        if (selection.table() != null && selection.format() == null) DorisCatalog.afterPosition(selection.after());
+        return selection.catalog() == null ? Kind.CATALOG : selection.table() == null ? Kind.TABLE : Kind.COLUMN;
+    }
+
+    static AnalyticalTargetProvider.Login analyticalLogin(ConnectionRegistry.Definition definition) {
+        return new AnalyticalTargetProvider.Login(definition.endpoint(), definition.username(), definition.credential());
+    }
+
+    private static List<Item> analyticalItems(List<AnalyticalCatalog.Item> items) {
+        return items.stream().map(item -> new Item(item.name(), item.type(), item.position())).toList();
+    }
+
+    private static ConnectionCatalog.Relation analyticalRelation(AnalyticalCatalog.Relation relation,
+                                                                  ConnectionCatalog.Format format) {
+        var columns = relation.columns().stream().map(column -> {
+            var projection = column.projection();
+            return new ConnectionCatalog.Column(column.name(), column.nativeType(), column.position(), column.nullable(),
+                    column.comment(), column.defaultExpression(), column.generatedExpression(), column.attributes(),
+                    projection == null ? null : new ConnectionCatalog.Projection(projection.type(), projection.status(),
+                            projection.reason()));
+        }).toList();
+        return new ConnectionCatalog.Relation(relation.catalog(), null,
+                format == ConnectionCatalog.Format.POSTGRESQL ? "public" : null, relation.table(), relation.type(), format,
+                relation.comment(), relation.viewDefinition(), columns, relation.constraintsAndIndexes(), relation.unavailable(),
+                relation.textTruncated());
+    }
+
     private <T> T execute(Callable<T> read) {
         try {
             var attempt = reads.submit(read);
@@ -548,6 +587,8 @@ final class ConnectionExplorer implements AutoCloseable {
                 throw new ControlStore.Unavailable();
             } catch (ExecutionException failure) {
                 if (failure.getCause() instanceof TaskService.Conflict conflict) throw conflict;
+                if (failure.getCause() instanceof AnalyticalCatalog.Conflict conflict)
+                    throw new TaskService.Conflict(conflict.getMessage());
                 if (failure.getCause() instanceof IllegalArgumentException invalid
                         && ("CONNECTION_EXPLORER_TABLE_NOT_VISIBLE".equals(invalid.getMessage())
                                 || "CONNECTION_EXPLORER_SELECTION_INVALID".equals(invalid.getMessage()))) throw invalid;

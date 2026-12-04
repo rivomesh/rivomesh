@@ -16,7 +16,15 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named="sync.clickhouse.integration",matches="true")
 class ClickHousePipelineIntegrationTest {
     @TempDir Path directory;PipelineConfig config;Process worker;Path log;
-    void start()throws Exception{Path file=directory.resolve("task.yml");new ObjectMapper(new YAMLFactory()).writeValue(file.toFile(),config);log=directory.resolve("worker-"+UUID.randomUUID()+".log");worker=new ProcessBuilder(System.getProperty("java.home")+"/bin/java","-Xmx256m","-jar",System.getProperty("sync.test.jar"),"run",file.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();}
+    void start() throws Exception { start(System.getProperty("sync.test.jar")); }
+
+    private void start(String artifact) throws Exception {
+        Path file = directory.resolve("task.yml");
+        new ObjectMapper(new YAMLFactory()).writeValue(file.toFile(), config);
+        log = directory.resolve("worker-" + UUID.randomUUID() + ".log");
+        worker = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-Xmx256m", "-jar", artifact,
+                "run", file.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+    }
     void kill()throws Exception{if(worker!=null&&worker.isAlive()){worker.destroyForcibly();assertTrue(worker.waitFor(10,TimeUnit.SECONDS));}}
     interface Condition{boolean get()throws Exception;}
     void await(Condition condition)throws Exception{long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);Exception last=null;while(System.nanoTime()<end){if(worker!=null&&!worker.isAlive())fail(new String(Files.readAllBytes(log),StandardCharsets.UTF_8));try{if(condition.get())return;}catch(Exception failure){last=failure;}Thread.sleep(150);}fail("Timed out "+(last==null?"":last.getClass().getName())+"\n"+new String(Files.readAllBytes(log),StandardCharsets.UTF_8));}
@@ -80,7 +88,7 @@ class ClickHousePipelineIntegrationTest {
             assertTrue(preview.contains("sales_history")&&preview.contains("refund_history"));
             config.prepareLocalDirectory();
             try(var journal=new JdbcJournal(config.journalSettings())){
-                start();
+                start(System.getProperty("sync.test.previous.jar", System.getProperty("sync.test.jar")));
                 await(()->materializedAmount(orders,"sales_history")==100&&materializedAmount(returns,"refund_history")==25);
                 try(var client=client()){
                     int views=client.query("SELECT count() FROM system.tables WHERE database IN ('"+orders+"','"+returns+"','"+unused
@@ -97,14 +105,29 @@ class ClickHousePipelineIntegrationTest {
                 }
                 await(()->materializedAmount(orders,"sales_history")==123&&materializedAmount(returns,"refund_history")==45
                         &&ack(journal,ch.id)==1);
+                String generation = (String) journal.status().get("generation");
+                String nativeView = materializedViewIdentity(orders, "sales_history");
                 kill();
                 ClusterHarness.sql("mysql","UPDATE "+source+".items SET amount=156 WHERE id=1");
                 start();
                 await(()->materializedAmount(orders,"sales_history")==156&&materializedAmount(returns,"refund_history")==45
                         &&ack(journal,ch.id)==2&&ack(journal,"postgres")==2);
                 assertEquals(2,last(journal));
+                assertEquals(generation, journal.status().get("generation"));
+                assertEquals(nativeView, materializedViewIdentity(orders, "sales_history"));
             }
         }finally{kill();ClusterHarness.sql("mysql","DROP DATABASE IF EXISTS "+source);}
+    }
+
+    private String materializedViewIdentity(String database, String table) throws Exception {
+        try (var client = client()) {
+            var rows = client.query("SELECT toString(uuid) FROM system.tables WHERE database='" + database
+                    + "' AND name='" + table + "' AND engine='View'").path("data");
+            assertEquals(1, rows.size());
+            String identity = rows.get(0).get(0).asText();
+            assertFalse(identity.isBlank());
+            return identity;
+        }
     }
 
     private long materializedAmount(String database,String table)throws Exception{

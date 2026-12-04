@@ -63,6 +63,6 @@ Rerun the qualified full snapshots, local and PostgreSQL journals, and workspace
 3. Qualify OpenSearch, then Qdrant, then Apache AGE. Rerun both snapshot directions on the qualified native versions with local H2 and PostgreSQL journals, saved connections and read-only workspace access. Interrupt capture or publication with the previous artifact, then recover from the original journal and target with the new artifact. Compare each product's native recovery evidence.
 4. Freeze the generic extension and core artifact. Verify the same core JAR with zero, partial and full external assembly. Compare six legacy fingerprints and saved configuration, product status, role options, logos and missing-module diagnostics. Record completion for the verified versions and full-snapshot modes.
 
-## Analytical aggregate split backlog
+## Analytical product module split
 
 Move ClickHouse and Doris Providers, native writers, receipts and recovery into their respective first-party product modules. Place reusable protocol clients and SDK dependencies under `connectors/transports/`. Qualify cross-artifact resumption separately against the original fingerprints, batch visibility, native receipts and failure recovery. [Directory conventions](design.en.md#connector-directory-conventions)

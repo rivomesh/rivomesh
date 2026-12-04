@@ -10,6 +10,7 @@ else
 fi
 java -Dsync.clickhouse.integration=true \
   -Dsync.test.jar="$RIVOMESH_TEST_ARTIFACT" \
+  -Dsync.test.previous.jar="${RIVOMESH_CLICKHOUSE_PREVIOUS_ARTIFACT:-$RIVOMESH_TEST_ARTIFACT}" \
   -cp "$RIVOMESH_TEST_ARTIFACT:$RIVOMESH_TEST_CLASSES:/project/target/tools/junit-platform-console-standalone-1.11.0.jar" \
   org.junit.platform.console.ConsoleLauncher execute --disable-banner --fail-if-no-tests \
   --select-class io.github.rivomesh.ClickHousePipelineIntegrationTest \

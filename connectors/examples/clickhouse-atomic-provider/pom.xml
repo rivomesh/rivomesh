@@ -19,7 +19,7 @@
     </dependency>
     <dependency>
       <groupId>io.github.rivomesh</groupId>
-      <artifactId>rivomesh-analytical-transport</artifactId>
+      <artifactId>rivomesh-clickhouse-connector</artifactId>
       <version>${rivomesh.connector-api.version}</version>
       <scope>provided</scope>
     </dependency>

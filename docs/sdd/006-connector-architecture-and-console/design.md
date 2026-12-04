@@ -71,7 +71,7 @@ PostgreSQL 的历史起点 Provider 在新任务启动时核对原生槽与 LSN�
 | `connectors/jdbc/` | 厂商 JDBC 驱动的独立装配。 |
 | `connectors/examples/` | 供作者参考的独立构建和外置接入示例。 |
 
-`connectors/products/analytical-transport/` 源于 ClickHouse 与 Doris 的联合交付。它汇集两个产品的 Provider、批次写入、原生回执和恢复逻辑，也包含配套客户端。其职责属于历史产品聚合，与 `transports/` 按协议和 SDK 隔离依赖的用途各自独立。[现有分析库模块](../../../connectors/products/analytical-transport/pom.xml)
+ClickHouse 与 Doris 分别维护 Provider、原生目录、批次写入和回执核查。ClickHouse 的 HTTP 全量读取也由其模块维护。运行时保留 Doris 所用的公共 JDBC 快照编排，以及权限、日志、租约和目标分发。两个分析目标模块分别注册服务。[ClickHouse 模块](../../../connectors/products/clickhouse/pom.xml) · [Doris 模块](../../../connectors/products/doris/pom.xml)
 
 ## 原生全量连接器的仓库布局
 

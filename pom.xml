@@ -13,7 +13,8 @@
     <module>connector-api</module>
     <module>connectors/products/postgresql</module>
     <module>connectors/products/nats-jetstream</module>
-    <module>connectors/products/analytical-transport</module>
+    <module>connectors/products/clickhouse</module>
+    <module>connectors/products/doris</module>
     <module>connectors/products/redis-target</module>
     <module>connectors/products/mongodb-target</module>
     <module>connectors/jdbc/gaussdb-driver</module>

@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.DatabaseStructure;
 import io.github.rivomesh.cdc.TargetProduct;
 
@@ -33,8 +34,8 @@ final class ConnectionCatalog {
         }
     }
 
-    static final int ROW_LIMIT = 256;
-    private static final int TEXT_LIMIT = 8192;
+    static final int ROW_LIMIT = AnalyticalCatalog.ROW_LIMIT;
+    private static final int TEXT_LIMIT = AnalyticalCatalog.TextLimit.MAX_CHARACTERS;
 
     private ConnectionCatalog() {}
 
@@ -302,6 +303,7 @@ final class ConnectionCatalog {
     }
 
     static final class TextLimit {
+        private final AnalyticalCatalog.TextLimit limit = new AnalyticalCatalog.TextLimit();
         boolean truncated;
         String readLong(java.sql.ResultSet rows, int column) throws SQLException {
             try (var reader = rows.getCharacterStream(column)) {
@@ -319,10 +321,9 @@ final class ConnectionCatalog {
             }
         }
         String read(String value) {
-            if (value == null || value.length() <= TEXT_LIMIT) return value;
-            truncated = true;
-            int end = Character.isHighSurrogate(value.charAt(TEXT_LIMIT - 1)) ? TEXT_LIMIT - 1 : TEXT_LIMIT;
-            return value.substring(0, end);
+            String result = limit.read(value);
+            truncated = limit.truncated();
+            return result;
         }
     }
 }

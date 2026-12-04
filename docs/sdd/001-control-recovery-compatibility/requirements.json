@@ -1641,7 +1641,7 @@
         "tests/hive/HivePipelineAcceptance.java",
         "tests/hive-postgres-metastore-compose.yml",
         "tests/clickhouse_keeper_fixture.py",
-        "connectors/products/analytical-transport/src/main/java/io/github/rivomesh/cdc/ClickHouseHttpClient.java",
+        "connectors/products/clickhouse/src/main/java/io/github/rivomesh/cdc/ClickHouseHttpClient.java",
         "tests/hive-pipeline-run.sh",
         "tests/hive/postgres-metastore.sh",
         "tests/hive/postgres-catalog-ha.sh",

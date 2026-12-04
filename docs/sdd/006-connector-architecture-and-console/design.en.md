@@ -71,7 +71,7 @@ Execution eligibility follows each node's available providers. Previously admitt
 | `connectors/jdbc/` | Separate packaging for vendor JDBC drivers. |
 | `connectors/examples/` | Independently built integration examples for connector authors. |
 
-`connectors/products/analytical-transport/` originated in the joint ClickHouse and Doris delivery. It contains both products’ Providers, batch writers, native receipts and recovery logic, along with their clients. The historical product aggregate and the protocol and SDK dependency modules under `transports/` serve distinct purposes. [Existing analytical module](../../../connectors/products/analytical-transport/pom.xml)
+ClickHouse and Doris each own their Provider, native catalog, batch writes and receipt verification. The ClickHouse module also owns HTTP snapshot reads. The runtime keeps the common JDBC snapshot orchestration used by Doris, authorization, journals, leases and destination dispatch. Each analytical target module registers its own service. [ClickHouse module](../../../connectors/products/clickhouse/pom.xml) · [Doris module](../../../connectors/products/doris/pom.xml)
 
 ## Repository layout for native snapshot connectors
 

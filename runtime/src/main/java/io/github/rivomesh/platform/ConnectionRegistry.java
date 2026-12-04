@@ -17,6 +17,7 @@ import io.github.rivomesh.cdc.RocketMqCdcSource;
 import io.github.rivomesh.cdc.RedisStreamsCdcSource;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
+import io.github.rivomesh.cdc.ClickHouseCatalog;
 import io.github.rivomesh.cdc.JdbcTargets;
 import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.SnapshotFiles;
@@ -1012,7 +1013,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static ProbeResult clickHouseObservation(Definition definition) {
-        try (var client = ClickHouseCatalog.connect(definition)) {
+        try (var client = ClickHouseCatalog.connect(ConnectionExplorer.analyticalLogin(definition))) {
             var rows = client.query("SELECT version()").path("data");
             return rows.size() == 1 ? new ProbeResult("CONNECTION_REACHABLE", rows.get(0).path(0).asText())
                     : new ProbeResult("CONNECTION_PROFILE_MISMATCH");

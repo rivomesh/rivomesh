@@ -6,7 +6,8 @@
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-connector-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-postgresql-connector</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-nats-jetstream-connector</artifactId><version>${project.version}</version></dependency>
-    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-analytical-transport</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-clickhouse-connector</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-doris-connector</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-redis-target</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-mongodb-target</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-kafka-notice-transport</artifactId><version>${project.version}</version></dependency>

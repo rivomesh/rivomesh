@@ -1,7 +1,7 @@
 # ClickHouse Atomic profile
 
 Build this standalone module with Java 21 and Maven after installing the matching
-`rivomesh-connector-api` and `rivomesh-analytical-transport` artifacts. The module
+`rivomesh-connector-api` and `rivomesh-clickhouse-connector` artifacts. The module
 uses both as provided dependencies. Add its JAR to the controller, CLI and
 executor classpath alongside the application JAR. The service file registers
 `RIVOMESH_CH_ATOMIC`; the original profile icon is shipped under this module's

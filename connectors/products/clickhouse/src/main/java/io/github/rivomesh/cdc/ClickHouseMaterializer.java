@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /** Native versioned rows with confirmed batch receipts, sharing the publication checkpoint protocol. */
-public final class ClickHouseMaterializer implements ConfirmedPublisher, AnalyticalReceipts.ReceiptTable {
+public final class ClickHouseMaterializer implements ConfirmedPublisher, AnalyticalReceiptTable {
     public record BackupBaseline(String database, String table) {
         public BackupBaseline { ClickHouseExistingBaseline.checkNames(database, table); }
     }
@@ -240,7 +240,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
             verify(record);
 
             String current = dataName(record.schema);
-            String legacy = AnalyticalReceipts.legacyDataName(current);
+            String legacy = AnalyticalReceiptTable.legacyDataName(current);
             if (!current.equals(record.dataName) && !legacy.equals(record.dataName))
                 throw new IllegalStateException("CLICKHOUSE_SCHEMA_METADATA_INVALID");
             boolean legacyActive = legacy.equals(record.dataName);
@@ -506,7 +506,7 @@ public final class ClickHouseMaterializer implements ConfirmedPublisher, Analyti
         ClickHouseIndexPlan indexPlan=ClickHouseIndexPlan.plan(table,settings.secondaryIndexes);indexPlan.requireSupported();
         database(event.namespace,settings.autoCreate);
         String dataName=dataName(table);
-        String legacyData=AnalyticalReceipts.legacyDataName(dataName);
+        String legacyData=AnalyticalReceiptTable.legacyDataName(dataName);
         if(object(settings.metadataDatabase,legacyData)!=null){
             if(object(settings.metadataDatabase,dataName)!=null)
                 throw new IllegalStateException("CLICKHOUSE_MATERIALIZATION_NAME_COLLISION");

@@ -2,21 +2,11 @@ package io.github.rivomesh.cdc;
 
 import java.util.List;
 
-/** Durable receipt and stopped-layout values shared by analytical protocols and recovery commands. */
+/** ClickHouse stopped-layout values shared by the materializer and recovery commands. */
 public final class AnalyticalReceipts {
     private AnalyticalReceipts() {}
 
-    interface ReceiptTable extends AutoCloseable {
-        boolean hasReceiptRoot() throws Exception;
-        String verifyReceiptRoot(String progress, String expectedIdentity) throws Exception;
-        void renameReceiptRoot(boolean destinationLegacy) throws Exception;
-    }
-
     static final String CLICKHOUSE_DATA_PLAN_FORMAT = "CLICKHOUSE_ATOMIC_DATA_LAYOUT_V1";
-
-    static String legacyDataName(String name) {
-        return "rm3_" + name.substring("rm_".length());
-    }
 
     static String dataPlanDigest(String checkpoint, List<DataRelation> relations) {
         return Codec.sha256(Codec.encode(List.of(CLICKHOUSE_DATA_PLAN_FORMAT, checkpoint, relations)));

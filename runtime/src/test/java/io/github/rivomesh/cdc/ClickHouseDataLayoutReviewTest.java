@@ -431,7 +431,7 @@ class ClickHouseDataLayoutReviewTest {
             schema.channel = MessageSink.channel(schema.namespace, schema.schema, "items");
             schemaId = Codec.sha256(schema.channel);
             currentData = "rm_data_" + Codec.sha256(binding + ":" + schema.schema.id);
-            legacyData = AnalyticalReceipts.legacyDataName(currentData);
+            legacyData = AnalyticalReceiptTable.legacyDataName(currentData);
             schema.dataUuid = DATA_UUID;
             schema.viewUuid = VIEW_UUID;
             schema.dataDefinitionHash = Codec.sha256("original data definition");

@@ -1,7 +1,8 @@
-package io.github.rivomesh.platform;
+package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.SyncFailure;
-import io.github.rivomesh.cdc.DorisSqlClient;
+import io.github.rivomesh.api.AnalyticalCatalog;
+import io.github.rivomesh.api.AnalyticalTargetProvider.Login;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -11,44 +12,35 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Doris internal-catalog reads through the same bounded Connector/J profile as the analytical sink. */
-final class DorisCatalog {
+public final class DorisCatalog {
     private static final String TABLE_FILTER = " TABLE_CATALOG='internal' AND TABLE_SCHEMA=?";
     private static final String SELECTED_TABLE = TABLE_FILTER + " AND TABLE_NAME=?";
     private static final String SYSTEM_DATABASES = "('information_schema','mysql','__internal_schema')";
 
     private DorisCatalog() {}
 
-    static ConnectionExplorer.Kind kind(ConnectionExplorer.BrowseSelection selection) {
-        selection.validate();
-        if (selection.schema() != null || selection.table() != null && selection.catalog() == null)
-            throw invalid();
-        if (selection.table() != null && selection.format() == null) afterPosition(selection.after());
-        return selection.catalog() == null ? ConnectionExplorer.Kind.CATALOG :
-                selection.table() == null ? ConnectionExplorer.Kind.TABLE : ConnectionExplorer.Kind.COLUMN;
-    }
-
-    static List<ConnectionExplorer.Item> browse(ConnectionRegistry.Definition definition, ConnectionExplorer.Kind kind,
+    public static List<AnalyticalCatalog.Item> browse(Login login, AnalyticalCatalog.Kind kind,
                                                String database, String table, String after, int limit) throws Exception {
-        try (var client = open(definition)) {
+        try (var client = open(login)) {
             String cursor = after == null ? "" : after;
             String orderLimit = " LIMIT " + limit;
             return switch (kind) {
                 case CATALOG -> query(client, "SELECT SCHEMA_NAME AS item_name FROM internal.information_schema.schemata"
                                 + " WHERE CATALOG_NAME='internal' AND SCHEMA_NAME NOT IN " + SYSTEM_DATABASES
                                 + " AND SCHEMA_NAME>? ORDER BY SCHEMA_NAME" + orderLimit, cursor)
-                        .stream().map(row -> new ConnectionExplorer.Item(row.get("item_name"), null, null)).toList();
+                        .stream().map(row -> new AnalyticalCatalog.Item(row.get("item_name"), null, null)).toList();
                 case TABLE -> query(client, "SELECT TABLE_NAME AS item_name,TABLE_TYPE AS item_type"
                                 + " FROM internal.information_schema.tables WHERE" + TABLE_FILTER
                                 + " AND TABLE_SCHEMA NOT IN " + SYSTEM_DATABASES
                                 + " AND TABLE_NAME>? ORDER BY TABLE_NAME" + orderLimit, database, cursor)
-                        .stream().map(row -> new ConnectionExplorer.Item(row.get("item_name"), row.get("item_type"), null)).toList();
+                        .stream().map(row -> new AnalyticalCatalog.Item(row.get("item_name"), row.get("item_type"), null)).toList();
                 case COLUMN -> {
                     table(client, database, table);
                     yield query(client, "SELECT COLUMN_NAME AS item_name, DATA_TYPE AS item_type, ORDINAL_POSITION AS item_position"
                                     + " FROM internal.information_schema.columns WHERE" + SELECTED_TABLE
                                     + " AND ORDINAL_POSITION>" + afterPosition(after) + " ORDER BY ORDINAL_POSITION" + orderLimit,
                                     database, table)
-                            .stream().map(row -> new ConnectionExplorer.Item(row.get("item_name"), row.get("item_type"),
+                            .stream().map(row -> new AnalyticalCatalog.Item(row.get("item_name"), row.get("item_type"),
                                     Integer.parseInt(row.get("item_position")))).toList();
                 }
                 default -> throw invalid();
@@ -56,18 +48,18 @@ final class DorisCatalog {
         }
     }
 
-    static ConnectionCatalog.Relation describe(ConnectionRegistry.Definition definition, String database, String name,
-                                                ConnectionCatalog.Format format) throws Exception {
-        try (var client = open(definition)) {
+    public static AnalyticalCatalog.Relation describe(Login login, String database, String name,
+                                                boolean postgresProjection) throws Exception {
+        try (var client = open(login)) {
             var entry = table(client, database, name);
             String kind = entry.get("TABLE_TYPE");
-            var text = new ConnectionCatalog.TextLimit();
+            var text = new AnalyticalCatalog.TextLimit();
             var unavailable = new ArrayList<String>();
-            List<ConnectionCatalog.Column> columns = new ArrayList<>();
+            List<AnalyticalCatalog.Column> columns = new ArrayList<>();
             List<Map<String, Object>> keys = new ArrayList<>();
             String object = "internal." + quote(database) + "." + quote(name);
             var dictionary = query(client, "SELECT COLUMN_NAME,ORDINAL_POSITION,COLUMN_KEY FROM internal.information_schema.columns"
-                    + " WHERE" + SELECTED_TABLE + " ORDER BY ORDINAL_POSITION LIMIT " + (ConnectionCatalog.ROW_LIMIT + 1),
+                    + " WHERE" + SELECTED_TABLE + " ORDER BY ORDINAL_POSITION LIMIT " + (AnalyticalCatalog.ROW_LIMIT + 1),
                     database, name);
             ensureBound(dictionary);
             var nativeColumns = query(client, "SHOW FULL COLUMNS FROM " + object);
@@ -77,16 +69,16 @@ final class DorisCatalog {
             for (var row : dictionary) {
                 String column = row.get("COLUMN_NAME");
                 var nativeColumn = full.get(column);
-                if (nativeColumn == null) throw new TaskService.Conflict("CONNECTION_CATALOG_RELATION_CHANGED");
+                if (nativeColumn == null) throw new AnalyticalCatalog.Conflict("CONNECTION_CATALOG_RELATION_CHANGED");
                 String type = nativeColumn.get("Type");
                 int position = Integer.parseInt(row.get("ORDINAL_POSITION"));
                 String model = keyModel(row.get("COLUMN_KEY"));
                 if (model != null) keys.add(Map.of("column", column, "position", position, "model", model));
                 String extra = nonempty(nativeColumn.get("Extra"));
                 String attributes = model == null ? extra : extra == null ? model : model + " · " + extra;
-                columns.add(new ConnectionCatalog.Column(column, text.read(type), position, "YES".equals(nativeColumn.get("Null")),
+                columns.add(new AnalyticalCatalog.Column(column, text.read(type), position, "YES".equals(nativeColumn.get("Null")),
                         text.read(nonempty(nativeColumn.get("Comment"))), text.read(nativeColumn.get("Default")), null, text.read(attributes),
-                        format == ConnectionCatalog.Format.POSTGRESQL ? project(type) : null));
+                        postgresProjection ? project(type) : null));
             }
             if (columns.isEmpty()) unavailable.add("columns");
             String viewDefinition = null;
@@ -98,10 +90,10 @@ final class DorisCatalog {
             } else {
                 indexes = indexes(client, name, object, text, unavailable);
             }
-            return new ConnectionCatalog.Relation(database, null, format == ConnectionCatalog.Format.POSTGRESQL ? "public" : null,
-                    name, kind, format, text.read(nonempty(entry.get("TABLE_COMMENT"))), viewDefinition, List.copyOf(columns),
+            return new AnalyticalCatalog.Relation(database, name, kind, text.read(nonempty(entry.get("TABLE_COMMENT"))),
+                    viewDefinition, List.copyOf(columns),
                     Map.of("primaryKeys", List.of(), "foreignKeys", List.of(), "constraints", List.of(), "indexes", indexes,
-                            "dorisKeys", List.copyOf(keys)), List.copyOf(unavailable), text.truncated);
+                            "dorisKeys", List.copyOf(keys)), List.copyOf(unavailable), text.truncated());
         }
     }
 
@@ -113,12 +105,12 @@ final class DorisCatalog {
     }
 
     private static String view(DorisSqlClient client, String database, String name, String object,
-                               ConnectionCatalog.TextLimit text) throws Exception {
+                               AnalyticalCatalog.TextLimit text) throws Exception {
         // INFORMATION_SCHEMA.VIEWS returns definitions for SELECT grants alone on Doris 4.1.3.
         // Require the same grant as the server's SHOW CREATE VIEW command before returning a definition.
         try {
             if (query(client, "SHOW CREATE VIEW " + object).isEmpty()) return null;
-        } catch (TaskService.Conflict denied) {
+        } catch (AnalyticalCatalog.Conflict denied) {
             if ("CONNECTION_EXPLORER_FORBIDDEN".equals(denied.getMessage())) return null;
             throw denied;
         }
@@ -128,11 +120,11 @@ final class DorisCatalog {
     }
 
     private static List<Map<String, Object>> indexes(DorisSqlClient client, String name, String object,
-                                                      ConnectionCatalog.TextLimit text, List<String> unavailable) throws Exception {
+                                                      AnalyticalCatalog.TextLimit text, List<String> unavailable) throws Exception {
         List<Map<String, String>> rows;
         try {
             rows = query(client, "SHOW INDEX FROM " + object);
-        } catch (TaskService.Conflict denied) {
+        } catch (AnalyticalCatalog.Conflict denied) {
             if (!"CONNECTION_EXPLORER_FORBIDDEN".equals(denied.getMessage())) throw denied;
             unavailable.add("indexes");
             return List.of();
@@ -159,17 +151,17 @@ final class DorisCatalog {
     }
 
     private static void ensureBound(List<?> rows) {
-        if (rows.size() > ConnectionCatalog.ROW_LIMIT)
-            throw new TaskService.Conflict("CONNECTION_EXPLORER_RESPONSE_TOO_LARGE");
+        if (rows.size() > AnalyticalCatalog.ROW_LIMIT)
+            throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_RESPONSE_TOO_LARGE");
     }
 
-    private static DorisSqlClient open(ConnectionRegistry.Definition definition) throws Exception {
-        var client = new DorisSqlClient(definition.endpoint(), definition.username(), definition.credential(), 5000);
+    private static DorisSqlClient open(Login login) throws Exception {
+        var client = new DorisSqlClient(login.endpoint(), login.username(), login.credential(), 5000);
         try {
             var identity = query(client, "SHOW VARIABLES LIKE 'version_comment'");
             String version = identity.isEmpty() ? "" : identity.getFirst().getOrDefault("Value", "");
             if (version == null || !version.startsWith("doris version doris-"))
-                throw new TaskService.Conflict("CONNECTION_EXPLORER_PROFILE_MISMATCH");
+                throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_PROFILE_MISMATCH");
             return client;
         } catch (Exception failure) {
             client.close();
@@ -184,20 +176,20 @@ final class DorisCatalog {
             if (failure.getCause() instanceof SQLException jdbc) {
                 String state = jdbc.getSQLState(), message = jdbc.getMessage();
                 if (jdbc.getErrorCode() == 1045 || state != null && state.startsWith("28"))
-                    throw new TaskService.Conflict("CONNECTION_EXPLORER_AUTHENTICATION_REJECTED");
+                    throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_AUTHENTICATION_REJECTED");
                 if ("42501".equals(state) || jdbc.getErrorCode() == 1142 || jdbc.getErrorCode() == 1227
                         || jdbc.getErrorCode() == 1105 && message != null && message.contains("command denied to user"))
-                    throw new TaskService.Conflict("CONNECTION_EXPLORER_FORBIDDEN");
+                    throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_FORBIDDEN");
                 if (jdbc instanceof java.sql.SQLTimeoutException || "HYT00".equals(state))
-                    throw new TaskService.Conflict("CONNECTION_EXPLORER_TIMEOUT");
+                    throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_TIMEOUT");
                 if (state != null && state.startsWith("08"))
-                    throw new TaskService.Conflict("CONNECTION_EXPLORER_NETWORK_UNAVAILABLE");
+                    throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_NETWORK_UNAVAILABLE");
             }
             throw failure;
         }
     }
 
-    private static int afterPosition(String value) {
+    public static int afterPosition(String value) {
         if (value == null) return 0;
         try {
             int position = Integer.parseInt(value);
@@ -228,9 +220,9 @@ final class DorisCatalog {
         };
     }
 
-    private static ConnectionCatalog.Projection project(String nativeType) {
+    private static AnalyticalCatalog.Projection project(String nativeType) {
         if (nativeType == null || nativeType.isBlank())
-            return new ConnectionCatalog.Projection(null, "UNMAPPED", "NATIVE_TYPE_UNAVAILABLE");
+            return new AnalyticalCatalog.Projection(null, "UNMAPPED", "NATIVE_TYPE_UNAVAILABLE");
         String type = nativeType.toLowerCase(Locale.ROOT).replace(" ", "");
         String base = type.split("[<(]", 2)[0];
         return switch (base) {
@@ -250,15 +242,15 @@ final class DorisCatalog {
             case "date", "datev2" -> mapped("date");
             case "datetime", "datetimev2" -> review("timestamp" + type.substring(base.length()), "CHECK_SOURCE_TIME_ZONE");
             case "json", "variant" -> review("jsonb", "CHECK_JSON_REPRESENTATION");
-            default -> new ConnectionCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
+            default -> new AnalyticalCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
     }
 
-    private static ConnectionCatalog.Projection mapped(String type) {
-        return new ConnectionCatalog.Projection(type, "MAPPED", null);
+    private static AnalyticalCatalog.Projection mapped(String type) {
+        return new AnalyticalCatalog.Projection(type, "MAPPED", null);
     }
 
-    private static ConnectionCatalog.Projection review(String type, String reason) {
-        return new ConnectionCatalog.Projection(type, "REVIEW_REQUIRED", reason);
+    private static AnalyticalCatalog.Projection review(String type, String reason) {
+        return new AnalyticalCatalog.Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

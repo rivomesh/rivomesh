@@ -127,7 +127,7 @@ public final class ClickHouseDataLayoutRecovery {
         if (relation == null || relation.status() != VIEW_AND_METADATA_PLAN_REQUIRED || relation.collision() != null
                 || relation.namespace() == null || relation.dataNamespace() == null || relation.viewName() == null
                 || relation.currentDataName() == null || !relation.currentDataName().matches("rm_data_[a-f0-9]{64}")
-                || !AnalyticalReceipts.legacyDataName(relation.currentDataName()).equals(relation.dataName())
+                || !AnalyticalReceiptTable.legacyDataName(relation.currentDataName()).equals(relation.dataName())
                 || !hash(relation.schemaRecordId()) || !hash(relation.schemaRecordSha256())
                 || !hash(relation.dataDefinitionSha256()) || !hash(relation.viewDefinitionSha256())
                 || !hash(relation.plannedViewQuerySha256()) || !uuid(relation.dataIdentity()) || !uuid(relation.viewIdentity())

@@ -245,7 +245,7 @@ public final class AnalyticalReceiptMigration {
         }
     }
 
-    private static ReceiptTable table(TargetMigrationJournals.Member member, String generation, boolean legacy)
+    private static AnalyticalReceiptTable table(TargetMigrationJournals.Member member, String generation, boolean legacy)
             throws Exception {
         return switch(member.target.product) {
             case CLICKHOUSE -> new ClickHouseMaterializer(member.config.clickHouseSettings(member.target,generation),legacy);

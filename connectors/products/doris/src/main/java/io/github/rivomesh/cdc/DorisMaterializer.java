@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /** Native MoW/version columns and durable destination receipts, independent of short-lived load labels. */
-public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalReceipts.ReceiptTable {
+public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalReceiptTable {
     public static final class Settings {
         public DorisHttpClient.Settings http;
         public String jdbcUrl,username,password,metadataDatabase="sync_meta",pipelineId,subscriptionId,generation,fingerprint;
@@ -258,7 +258,7 @@ public final class DorisMaterializer implements ConfirmedPublisher, AnalyticalRe
         table.validate();String channel=PublicationChannel.table(event.namespace,table,viewName);SchemaRecord known=schema(channel,false);if(known!=null){if(!Codec.encode(known.schema).equals(Codec.encode(table)))throw new IllegalStateException("DORIS_SCHEMA_MIGRATION_REQUIRED");verify(known);return;}
         DorisIndexPlan plan=DorisIndexPlan.plan(table,settings.secondaryIndexes);plan.requireSupported();database(event.namespace,settings.autoCreate);
         String dataName=dataName(settings,table);
-        String legacyData=AnalyticalReceipts.legacyDataName(dataName);
+        String legacyData=AnalyticalReceiptTable.legacyDataName(dataName);
         if(object(settings.metadataDatabase,legacyData)!=null){
             if(object(settings.metadataDatabase,dataName)!=null)
                 throw new IllegalStateException("DORIS_MATERIALIZATION_NAME_COLLISION");
