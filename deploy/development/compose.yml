@@ -8,5 +8,7 @@ services:
       - ./development/platform.yml:/app/config/platform.yml:ro
       - ./development/drivers:/app/drivers:ro
     healthcheck:
+      test: ["CMD", "java", "-cp", "/app/rivomesh.jar", "io.github.rivomesh.platform.Healthcheck", "http://127.0.0.1:8080/readyz"]
       interval: 5s
-      start_period: 45s
+      timeout: 10s
+      start_period: "${RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS:-600}s"

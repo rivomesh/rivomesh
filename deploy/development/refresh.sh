@@ -31,6 +31,15 @@ case "${1:-}" in
     ;;
 esac
 
+# Give the audit verification and the readiness probe the same startup window,
+# including when rolling back to a previously published image.
+startup_timeout="${RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS:-600}"
+if [[ ! "$startup_timeout" =~ ^[1-9][0-9]{0,4}$ ]]; then
+  printf '%s\n' 'RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS must be a positive number of seconds.' >&2
+  exit 2
+fi
+export RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS="$startup_timeout"
+
 umask 077
 mkdir -p deploy/development/drivers target/rivomesh-dev
 token_file=deploy/development/.env
@@ -42,11 +51,33 @@ compose=(docker compose --project-name rivomesh-dev --env-file "$token_file"
   -f deploy/docker-compose.yml -f deploy/development/compose.yml)
 previous=$("${compose[@]}" ps -q rivomesh)
 previous_image=""
+previous_volume=""
 scratch=$(mktemp -d target/rivomesh-dev/refresh.XXXXXXXX)
 trap 'python3 -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$scratch"' EXIT
 verify=(python3 deploy/development/verify.py)
+expected_artifact=""
+data_volume() {
+  docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}' "$1"
+}
+start() {
+  "${compose[@]}" up -d --no-build --wait --wait-timeout "$startup_timeout" rivomesh
+}
+check_volume() {
+  local container
+  if [[ -z "$previous_volume" ]]; then return 0; fi
+  container=$("${compose[@]}" ps -q rivomesh) &&
+    [[ -n "$container" && "$(data_volume "$container")" == "$previous_volume" ]]
+}
+verify_candidate() {
+  if [[ -n "$expected_artifact" ]]; then
+    "${verify[@]}" --expected-artifact "$expected_artifact"
+  else
+    "${verify[@]}"
+  fi
+}
 if [[ -n "$previous" ]]; then
   previous_image=$(docker inspect --format '{{.Image}}' "$previous")
+  previous_volume=$(data_volume "$previous")
   python3 deploy/development/verify.py --capture-checkpoints "$scratch/checkpoints.json"
   verify+=(--compare-checkpoints "$scratch/checkpoints.json")
 fi
@@ -57,13 +88,19 @@ else
   context="$scratch/application"
   mkdir "$context"
   cp -- "$candidate" "$context/rivomesh.jar"
+  expected_artifact=$(python3 -c 'import hashlib, sys
+with open(sys.argv[1], "rb") as jar:
+    print(hashlib.file_digest(jar, "sha256").hexdigest())' "$context/rivomesh.jar")
   docker build --target development --build-context "application=$context" -t rivomesh:dev-latest .
 fi
-if ! "${compose[@]}" up -d --no-build --wait --wait-timeout 90 rivomesh ||
-   ! "${verify[@]}"; then
+if ! start || ! check_volume || ! verify_candidate; then
   if [[ -n "$previous_image" ]]; then
-    docker image tag "$previous_image" rivomesh:dev-latest
-    "${compose[@]}" up -d --no-build --wait --wait-timeout 90 rivomesh
+    printf '%s\n' 'Refresh verification failed. Restoring the previous development image.' >&2
+    if docker image tag "$previous_image" rivomesh:dev-latest && start && check_volume && "${verify[@]}"; then
+      printf '%s\n' 'Previous image is ready and existing task checkpoints were verified.' >&2
+    else
+      printf '%s\n' 'Previous image could not be verified after rollback.' >&2
+    fi
   fi
   exit 1
 fi

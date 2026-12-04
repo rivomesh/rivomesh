@@ -44,7 +44,7 @@ def preserved_tasks(before, tasks, bindings):
     return pending
 
 
-def verify(capture=None, baseline=None):
+def verify(capture=None, baseline=None, expected_artifact=None):
     root = Path(__file__).resolve().parents[2]
     token_file = root / 'deploy/development/.env'
     token = dict(line.split('=', 1) for line in token_file.read_text().splitlines()
@@ -89,6 +89,8 @@ def verify(capture=None, baseline=None):
     image = subprocess.check_output(['docker', 'inspect', '--format', '{{.Image}}', container], text=True).strip()
     jar = subprocess.check_output(['docker', 'exec', container, 'sha256sum', '/app/rivomesh.jar'],
                                   text=True).split()[0]
+    if expected_artifact is not None and jar != expected_artifact:
+        raise RuntimeError('Running development JAR does not match the refresh candidate')
     result = {'image': image, 'artifactSha256': jar, 'origin': origin,
               'checks': ['readiness', 'console', 'login', 'session refresh', 'adapter catalog', 'operations manuals'],
               'capabilities': capabilities}
@@ -115,5 +117,6 @@ if __name__ == '__main__':
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument('--capture-checkpoints', type=Path)
     operation.add_argument('--compare-checkpoints', type=Path)
+    parser.add_argument('--expected-artifact', help='SHA-256 of the packaged JAR used for refresh')
     arguments = parser.parse_args()
-    verify(arguments.capture_checkpoints, arguments.compare_checkpoints)
+    verify(arguments.capture_checkpoints, arguments.compare_checkpoints, arguments.expected_artifact)

@@ -14,6 +14,8 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 
 The local console listens on `http://127.0.0.1:8080`. Use the deployment guide for the Controller and Agent roles and production configuration. [Deployment guide](console-and-deployment.md)
 
+For the Docker development instance, run `bash deploy/development/refresh.sh --artifact` to deploy the packaged JAR. The startup window defaults to 600 seconds and can be set with `RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS`. Refresh waits for readiness and checks the running JAR, existing volume and task checkpoints. It restores and verifies the previous image if the upgrade fails. For large audit stores, the container logs when chain verification starts and finishes. [Development refresh script](../../deploy/development/refresh.sh)
+
 ## Where changes belong
 
 | Directory | Responsibility |

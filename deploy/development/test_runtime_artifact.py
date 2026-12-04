@@ -59,6 +59,13 @@ class RuntimeArtifactTest(unittest.TestCase):
         docker.write_text("""#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> docker.log
+if [[ "${RIVOMESH_TEST_PREVIOUS:-}" == yes ]]; then
+  case "$*" in
+    *"ps -q rivomesh") printf '%s\\n' fixture-controller ;;
+    *"inspect --format {{.Image}} fixture-controller") printf '%s\\n' sha256:previous ;;
+    inspect*'/app/data'*) printf '%s\\n' fixture-volume ;;
+  esac
+fi
 if [[ "$1" == build ]]; then
   for option in "$@"; do
     if [[ "$option" == application=* ]]; then
@@ -90,6 +97,32 @@ fi
         self.assertEqual(result.returncode, 2)
         self.assertIn(str(self.jar), result.stderr)
         self.assertFalse((self.repo / "docker.log").exists())
+
+    def test_refresh_rolls_back_on_unexpected_artifact_and_checks_original_state(self):
+        script, env = self.set_up_refresh()
+        env.update(RIVOMESH_TEST_PREVIOUS="yes", RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS="420")
+        self.jar.parent.mkdir()
+        self.jar.write_bytes(b"candidate package")
+        script.with_name("verify.py").write_text(
+            "import sys\n"
+            "with open('verify.log', 'a') as log:\n"
+            "    print(' '.join(sys.argv[1:]), file=log)\n"
+            "sys.exit(1 if '--expected-artifact' in sys.argv else 0)\n"
+        )
+
+        result = subprocess.run([str(script), "--artifact"], cwd=self.repo, env=env,
+                                capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Previous image is ready", result.stderr)
+        commands = (self.repo / "docker.log").read_text()
+        self.assertEqual(commands.count("up -d --no-build --wait --wait-timeout 420 rivomesh"), 2)
+        self.assertIn("image tag sha256:previous rivomesh:dev-latest", commands)
+        checks = (self.repo / "verify.log").read_text().splitlines()
+        self.assertEqual(len(checks), 3)
+        self.assertIn("--capture-checkpoints", checks[0])
+        self.assertIn("--expected-artifact", checks[1])
+        self.assertEqual(checks[1].split(" --expected-artifact ")[0], checks[2])
 
 
 if __name__ == "__main__":

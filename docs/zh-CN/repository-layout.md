@@ -14,6 +14,8 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 
 本地控制台默认监听 `http://127.0.0.1:8080`。分开部署 Controller 和 Agent 或配置生产环境时，参见部署手册。[控制台与部署](console-and-deployment.md)
 
+升级 Docker 开发实例时，可以运行 `bash deploy/development/refresh.sh --artifact` 装配已打包的 JAR。启动窗口默认 600 秒，可用 `RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS` 设置。脚本等待应用就绪，核对运行 JAR、原数据卷和已有任务检查点，并在失败时回退和复检。大审计库的校验开始和结束会出现在容器日志中。[开发实例刷新脚本](../../deploy/development/refresh.sh)
+
 ## 修改位置
 
 | 目录 | 职责 |

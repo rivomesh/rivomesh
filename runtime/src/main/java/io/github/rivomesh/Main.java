@@ -66,6 +66,7 @@ public final class Main {
         if (args.length == 2 && (args[0].equals("serve")||args[0].equals("agent"))) {
             io.github.rivomesh.platform.PlatformConfig platform = io.github.rivomesh.platform.PlatformConfig.load(Paths.get(args[1]));
             if(args[0].equals("agent")&&(platform.cluster==null||platform.cluster.role!=io.github.rivomesh.platform.ClusterConfig.Role.AGENT))throw new IllegalArgumentException("AGENT_ROLE_REQUIRED");
+            System.out.println("RIVOMESH_PLATFORM_START mode=" + args[0]);
             try (io.github.rivomesh.platform.TaskService tasks = new io.github.rivomesh.platform.TaskService(platform);
                  io.github.rivomesh.platform.ConsoleServer server = new io.github.rivomesh.platform.ConsoleServer(platform,tasks)) {
                 java.util.concurrent.CountDownLatch shutdown = new java.util.concurrent.CountDownLatch(1);

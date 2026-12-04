@@ -13,6 +13,8 @@ import java.util.*;
 /** Local durable security events. Retained rows form a verified chain rooted in an explicit retention anchor. */
 final class AuditStore implements AutoCloseable {
     static final String ZERO=String.join("",Collections.nCopies(64,"0"));
+    private static final int VERIFY_PAGE_SIZE = 256;
+    private static final System.Logger LOG = System.getLogger(AuditStore.class.getName());
     static final class Unavailable extends IOException {Unavailable(Throwable cause){super("AUDIT_UNAVAILABLE",cause);}}
     public static final class Event {
         public int version=1;
@@ -69,12 +71,50 @@ final class AuditStore implements AutoCloseable {
         if(sequence!=expected||!previous.equals(row.getString("previous_hash"))||!chain(sequence,previous,payload).equals(rowHash))throw new IOException("AUDIT_CHAIN_INVALID");
         Event value=Model.JSON.readValue(payload,Event.class);if(value.version!=1||value.sequence!=sequence||!value.id.equals(row.getString("event_key")))throw new IOException("AUDIT_CHAIN_INVALID");return value;
     }
-    private void verify()throws Exception{
-        head();long expected=anchor+1;String previous=anchorHash;
-        try(Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT * FROM rm_audit_event ORDER BY event_seq")){
-            while(rows.next()){event(rows,expected++,previous);previous=rows.getString("event_hash");}
+    private void verify() throws Exception {
+        int isolation = connection.getTransactionIsolation();
+        connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+        connection.setAutoCommit(false);
+        try {
+            head();
+            long retained = last - anchor;
+            long started = System.nanoTime();
+            if (retained >= VERIFY_PAGE_SIZE)
+                LOG.log(System.Logger.Level.INFO, "AUDIT_VERIFY_STARTED retainedEvents={0}", retained);
+
+            long checked = anchor;
+            long lowerBound = Long.MIN_VALUE;
+            String previous = anchorHash;
+            // H2 may materialize an unbounded ordered result in a temporary store.
+            try (PreparedStatement query = connection.prepareStatement("""
+                    SELECT event_seq, event_key, payload, previous_hash, event_hash
+                    FROM rm_audit_event WHERE event_seq >= ? ORDER BY event_seq LIMIT ?
+                    """)) {
+                query.setInt(2, VERIFY_PAGE_SIZE);
+                do {
+                    int count = 0;
+                    query.setLong(1, lowerBound);
+                    try (ResultSet rows = query.executeQuery()) {
+                        while (rows.next()) {
+                            if (checked == last) throw new IOException("AUDIT_CHAIN_INVALID");
+                            event(rows, ++checked, previous);
+                            previous = rows.getString("event_hash");
+                            count++;
+                        }
+                    }
+                    if (count < VERIFY_PAGE_SIZE || checked == Long.MAX_VALUE) break;
+                    lowerBound = checked + 1;
+                } while (true);
+            }
+            if (checked != last || !previous.equals(lastHash)) throw new IOException("AUDIT_CHAIN_INVALID");
+            if (retained >= VERIFY_PAGE_SIZE)
+                LOG.log(System.Logger.Level.INFO, "AUDIT_VERIFY_COMPLETE retainedEvents={0} elapsedMs={1}",
+                        retained, (System.nanoTime() - started) / 1_000_000);
+        } finally {
+            connection.rollback();
+            connection.setAutoCommit(true);
+            connection.setTransactionIsolation(isolation);
         }
-        if(expected!=last+1||!previous.equals(lastHash))throw new IOException("AUDIT_CHAIN_INVALID");
     }
     synchronized void append(Event input)throws Unavailable{
         try{
