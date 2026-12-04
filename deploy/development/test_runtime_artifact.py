@@ -64,6 +64,7 @@ if [[ "${RIVOMESH_TEST_PREVIOUS:-}" == yes ]]; then
     *"ps -q rivomesh") printf '%s\\n' fixture-controller ;;
     *"inspect --format {{.Image}} fixture-controller") printf '%s\\n' sha256:previous ;;
     inspect*'/app/data'*) printf '%s\\n' fixture-volume ;;
+    "exec fixture-controller sha256sum /app/rivomesh.jar") printf '%s  /app/rivomesh.jar\\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   esac
 fi
 if [[ "$1" == build ]]; then
@@ -107,7 +108,7 @@ fi
             "import sys\n"
             "with open('verify.log', 'a') as log:\n"
             "    print(' '.join(sys.argv[1:]), file=log)\n"
-            "sys.exit(1 if '--expected-artifact' in sys.argv else 0)\n"
+            "sys.exit(1 if '--expected-artifact' in sys.argv and sys.argv[-1] != 'a' * 64 else 0)\n"
         )
 
         result = subprocess.run([str(script), "--artifact"], cwd=self.repo, env=env,
@@ -122,7 +123,9 @@ fi
         self.assertEqual(len(checks), 3)
         self.assertIn("--capture-checkpoints", checks[0])
         self.assertIn("--expected-artifact", checks[1])
-        self.assertEqual(checks[1].split(" --expected-artifact ")[0], checks[2])
+        self.assertEqual(checks[1].split(" --expected-artifact ")[0],
+                         checks[2].split(" --expected-artifact ")[0])
+        self.assertTrue(checks[2].endswith(" --expected-artifact " + "a" * 64))
 
 
 if __name__ == "__main__":

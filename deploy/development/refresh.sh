@@ -52,6 +52,7 @@ compose=(docker compose --project-name rivomesh-dev --env-file "$token_file"
 previous=$("${compose[@]}" ps -q rivomesh)
 previous_image=""
 previous_volume=""
+previous_artifact=""
 scratch=$(mktemp -d target/rivomesh-dev/refresh.XXXXXXXX)
 trap 'python3 -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$scratch"' EXIT
 verify=(python3 deploy/development/verify.py)
@@ -68,9 +69,10 @@ check_volume() {
   container=$("${compose[@]}" ps -q rivomesh) &&
     [[ -n "$container" && "$(data_volume "$container")" == "$previous_volume" ]]
 }
-verify_candidate() {
-  if [[ -n "$expected_artifact" ]]; then
-    "${verify[@]}" --expected-artifact "$expected_artifact"
+verify_artifact() {
+  local artifact="$1"
+  if [[ -n "$artifact" ]]; then
+    "${verify[@]}" --expected-artifact "$artifact"
   else
     "${verify[@]}"
   fi
@@ -78,6 +80,12 @@ verify_candidate() {
 if [[ -n "$previous" ]]; then
   previous_image=$(docker inspect --format '{{.Image}}' "$previous")
   previous_volume=$(data_volume "$previous")
+  previous_artifact=$(docker exec "$previous" sha256sum /app/rivomesh.jar)
+  previous_artifact="${previous_artifact%% *}"
+  if [[ ! "$previous_artifact" =~ ^[a-f0-9]{64}$ ]]; then
+    printf '%s\n' 'Could not identify the previous development JAR.' >&2
+    exit 1
+  fi
   python3 deploy/development/verify.py --capture-checkpoints "$scratch/checkpoints.json"
   verify+=(--compare-checkpoints "$scratch/checkpoints.json")
 fi
@@ -93,10 +101,10 @@ with open(sys.argv[1], "rb") as jar:
     print(hashlib.file_digest(jar, "sha256").hexdigest())' "$context/rivomesh.jar")
   docker build --target development --build-context "application=$context" -t rivomesh:dev-latest .
 fi
-if ! start || ! check_volume || ! verify_candidate; then
+if ! start || ! check_volume || ! verify_artifact "$expected_artifact"; then
   if [[ -n "$previous_image" ]]; then
     printf '%s\n' 'Refresh verification failed. Restoring the previous development image.' >&2
-    if docker image tag "$previous_image" rivomesh:dev-latest && start && check_volume && "${verify[@]}"; then
+    if docker image tag "$previous_image" rivomesh:dev-latest && start && check_volume && verify_artifact "$previous_artifact"; then
       printf '%s\n' 'Previous image is ready and existing task checkpoints were verified.' >&2
     else
       printf '%s\n' 'Previous image could not be verified after rollback.' >&2
