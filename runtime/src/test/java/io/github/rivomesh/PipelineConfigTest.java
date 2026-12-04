@@ -98,6 +98,23 @@ class PipelineConfigTest {
         }
     }
 
+    @Test void parquetTargetPreservesLegacyPrefixValidationForImmutableMappings() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(SnapshotFiles.supports("PARQUET"));
+        var task = config();
+        task.source.type = "POSTGRESQL";
+        var target = task.targets.getFirst();
+        target.product = TargetProduct.PARQUET;
+        target.url = "parquet://local/exports";
+        target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+        target.mappings = Map.of("orders", "export");
+        assertDoesNotThrow(() -> PipelineFileSnapshots.validateLegacyTarget(task, target));
+
+        target.mappings = new HashMap<>();
+        target.mappings.put("orders", null);
+        assertEquals("PARQUET_TARGET_PREFIX_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> PipelineFileSnapshots.validateLegacyTarget(task, target)).getMessage());
+    }
+
     @Test void mppWritersSupportPostgresTasksAndNativeExternalJournals() {
         for (TargetProduct product : List.of(TargetProduct.GREENPLUM, TargetProduct.CLOUDBERRY)) {
             var task = config();
