@@ -124,6 +124,9 @@ verify_extension('008-connection-first-console')
 verify_extension('009-native-sql-workspace')
 verify_extension('010-connection-guided-wizard')
 verify_extension('011-oracle-gauss-profiles')
+verify_extension('012-task-node-diagnostics')
+verify_extension('013-data-workspace-governance')
+verify_extension('014-sync-performance')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]

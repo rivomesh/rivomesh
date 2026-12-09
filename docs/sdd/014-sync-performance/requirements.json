@@ -1,0 +1,49 @@
+{
+  "specId": "RM-SDD-014",
+  "version": "0.1",
+  "baseCommit": "c8f717ac",
+  "requirements": [
+    {
+      "id": "SP-01",
+      "priority": "P0",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "通用 JDBC 全量按块写入。批量失败需回滚，重启保留原有快照检查点和回执语义。",
+        "en": "Generic JDBC snapshots write in chunks. Batch failures roll back, and restarting preserves snapshot checkpoints and receipt semantics."
+      },
+      "acceptance": {
+        "zh-CN": "通用 JDBC 全量按块写入。批量失败需回滚，重启保留原有快照检查点和回执语义。",
+        "en": "Generic JDBC snapshots write in chunks. Batch failures roll back, and restarting preserves snapshot checkpoints and receipt semantics."
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "SP-02",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "兼容的源目标可使用原生类型映射。对不兼容表结构、方言和精度保持现有校验和转换。",
+        "en": "Compatible sources and targets may use native type mappings. Existing validation and conversion apply to incompatible schemas, dialects and precision."
+      },
+      "acceptance": {
+        "zh-CN": "兼容的源目标可使用原生类型映射。对不兼容表结构、方言和精度保持现有校验和转换。",
+        "en": "Compatible sources and targets may use native type mappings. Existing validation and conversion apply to incompatible schemas, dialects and precision."
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "SP-03",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "增量使用有界内存加速并测量吞吐、延迟和容量。源端确认之前必须持久化，崩溃恢复保留事务顺序和回执。",
+        "en": "CDC uses bounded memory acceleration and measures throughput, latency and capacity. Durability precedes source acknowledgement, and crash recovery preserves transaction order and receipts."
+      },
+      "acceptance": {
+        "zh-CN": "增量使用有界内存加速并测量吞吐、延迟和容量。源端确认之前必须持久化，崩溃恢复保留事务顺序和回执。",
+        "en": "CDC uses bounded memory acceleration and measures throughput, latency and capacity. Durability precedes source acknowledgement, and crash recovery preserves transaction order and receipts."
+      },
+      "dependsOn": []
+    }
+  ]
+}

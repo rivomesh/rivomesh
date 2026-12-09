@@ -1,0 +1,49 @@
+{
+  "specId": "RM-SDD-012",
+  "version": "0.1",
+  "baseCommit": "c8f717ac",
+  "requirements": [
+    {
+      "id": "DG-01",
+      "priority": "P0",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "任务与节点均可查询和导出结构化事件。保留执行节点、阶段、错误码和原始事件时间。",
+        "en": "Tasks and nodes offer structured event search and export with execution node, phase, error code and original timestamp."
+      },
+      "acceptance": {
+        "zh-CN": "任务与节点均可查询和导出结构化事件。保留执行节点、阶段、错误码和原始事件时间。",
+        "en": "Tasks and nodes offer structured event search and export with execution node, phase, error code and original timestamp."
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "DG-02",
+      "priority": "P0",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "诊断历史按容量和期限保留。仅清理已轮转的诊断段，保留活动文件、同步日志和审计链。",
+        "en": "Diagnostic history has size and age limits. Cleanup only removes rotated diagnostic segments and preserves active files, sync journals and audit chains."
+      },
+      "acceptance": {
+        "zh-CN": "诊断历史按容量和期限保留。仅清理已轮转的诊断段，保留活动文件、同步日志和审计链。",
+        "en": "Diagnostic history has size and age limits. Cleanup only removes rotated diagnostic segments and preserves active files, sync journals and audit chains."
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "DG-03",
+      "priority": "P1",
+      "status": "NEW",
+      "title": {
+        "zh-CN": "关键阶段记录快照开始和结束、采集恢复和重试结果。保留并显示已有的脱敏失败上下文。",
+        "en": "Record snapshot start and completion, capture recovery and retry outcomes. Retain and display available sanitized failure context."
+      },
+      "acceptance": {
+        "zh-CN": "关键阶段记录快照开始和结束、采集恢复和重试结果。保留并显示已有的脱敏失败上下文。",
+        "en": "Record snapshot start and completion, capture recovery and retry outcomes. Retain and display available sanitized failure context."
+      },
+      "dependsOn": []
+    }
+  ]
+}

@@ -17,6 +17,9 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-009 · 原生 SQL 工作区 | [中文规格](009-native-sql-workspace/spec.md) / [English](009-native-sql-workspace/spec.en.md) | [验收](009-native-sql-workspace/acceptance.md) / [Acceptance](009-native-sql-workspace/acceptance.en.md) |
 | RM-SDD-010 · 按连接配置同步任务 | [中文规格](010-connection-guided-wizard/spec.md) / [English](010-connection-guided-wizard/spec.en.md) | [任务](010-connection-guided-wizard/tasks.md) / [Acceptance](010-connection-guided-wizard/acceptance.en.md) |
 | RM-SDD-011 · Oracle 和 Gauss 连接、采集与日志 | [中文规格](011-oracle-gauss-profiles/spec.md) / [English](011-oracle-gauss-profiles/spec.en.md) | [任务](011-oracle-gauss-profiles/tasks.md) / [Acceptance](011-oracle-gauss-profiles/acceptance.en.md) |
+| RM-SDD-012 · 任务与节点诊断日志 | [中文规格](012-task-node-diagnostics/spec.md) / [English](012-task-node-diagnostics/spec.en.md) | [计划](012-task-node-diagnostics/plan.md) / [Acceptance](012-task-node-diagnostics/acceptance.en.md) |
+| RM-SDD-013 · 数据工作区、连接授权与审计 | [中文规格](013-data-workspace-governance/spec.md) / [English](013-data-workspace-governance/spec.en.md) | [计划](013-data-workspace-governance/plan.md) / [Acceptance](013-data-workspace-governance/acceptance.en.md) |
+| RM-SDD-014 · 同步性能与原生类型保真 | [中文规格](014-sync-performance/spec.md) / [English](014-sync-performance/spec.en.md) | [计划](014-sync-performance/plan.md) / [Acceptance](014-sync-performance/acceptance.en.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 
