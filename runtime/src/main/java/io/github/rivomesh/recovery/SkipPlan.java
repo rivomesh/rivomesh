@@ -1,5 +1,6 @@
 package io.github.rivomesh.recovery;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.*;
 import java.nio.charset.StandardCharsets;
@@ -7,6 +8,7 @@ import java.time.Instant;
 import java.util.*;
 
 /** Immutable approval scope for one complete subscriber transaction; contains no row images. */
+@com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
 public final class SkipPlan {
     public int version=1;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
@@ -14,7 +16,7 @@ public final class SkipPlan {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String messageCutSha256;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-    public boolean kafkaTerminal;
+    public boolean terminalMessageNotice;
     public String id,requestHash,evidenceId,evidenceHash,createdAt,createdBy,reason;
     public String pipelineId,subscriptionId,generation,fingerprint,transactionId,rawHash,normalizedHash,projectedHash;
     public FailureEvidence.Scope scope;
@@ -25,7 +27,7 @@ public final class SkipPlan {
     public void validate(){
         if(version!=1||id==null||!id.matches("[A-Za-z0-9_-]{8,128}")||!FailureEvidence.hash(requestHash)||!FailureEvidence.hash(evidenceHash)||!FailureEvidence.hash(fingerprint)||!FailureEvidence.hash(rawHash)||!FailureEvidence.hash(normalizedHash)||!FailureEvidence.hash(projectedHash))throw invalid();
         if(messageSkip?!FailureEvidence.hash(messageCutSha256):messageCutSha256!=null)throw invalid();
-        if(kafkaTerminal&&!messageSkip)throw invalid();
+        if(terminalMessageNotice&&!messageSkip)throw invalid();
         FailureEvidence.uuid(evidenceId);if(scope==null||!Objects.equals(pipelineId,scope.taskId)||subscriptionId==null||!subscriptionId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw invalid();scope.validate();
         if(createdBy==null||createdBy.isEmpty()||createdBy.length()>128||reason==null||reason.trim().length()<8||reason.length()>1000||generation==null||generation.isEmpty()||generation.length()>128||transactionId==null||transactionId.isEmpty()||transactionId.length()>512||sourcePosition==null||epoch<1||acknowledged<0||sequence!=Math.addExact(acknowledged,1)||errorGeneration<1||schemaVersions==null||schemaVersions.isEmpty())throw invalid();
         try{Instant.parse(createdAt);}catch(Exception malformed){throw invalid();}

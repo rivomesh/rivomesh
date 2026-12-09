@@ -5,7 +5,7 @@ import java.util.*;
 import static io.github.rivomesh.cdc.JdbcJournal.execute;
 
 /** Local-journal receipts for at-least-once event destinations; not a broker transaction claim. */
-public final class JdbcPublicationStore implements PublicationStore {
+public final class JdbcPublicationStore implements PublicationStore, PublicationReceiptProtocol.ReceiptStore {
     record OfflineReceipt(long sequence, String transactionId, String transactionHash, String progress, String identityHash) {}
     enum OfflineStart { UNPROVEN, UNBOUND, IDENTITY_PINNED, ADVANCED }
     private final JdbcJournal journal;
@@ -55,12 +55,12 @@ public final class JdbcPublicationStore implements PublicationStore {
         }
     }
     void beforeSend(long epoch,List<ConfirmedPublisher.Message> messages)throws Exception{
-        if(journal.historyOrigin()==null||!journal.settings.kafkaPublicationTargets.contains(subscription))return;
+        if(!journal.hasPublicationHistoryOrigin()||!journal.settings.publicationEvidenceTargets.contains(subscription))return;
         try(Connection c=journal.connect()){
             c.setAutoCommit(false);
             if(lease==null)throw new JdbcJournal.Fenced();
             Map<String,Object> job=fence(c,epoch);
-            JdbcKafkaHistoryOrigin.beforeSend(journal,c,subscription,(String)job.get("generation"),epoch,messages);
+            PublicationReceiptProtocol.require().beforeSend(new JdbcPublicationEvidenceAccess(journal),c,subscription,(String)job.get("generation"),epoch,messages);
             c.commit();
         }
     }
@@ -74,16 +74,16 @@ public final class JdbcPublicationStore implements PublicationStore {
         return introducedOfflineStart(epoch,false);
     }
 
-    OfflineStart localRedisIntroduction(long epoch) throws Exception {
+    OfflineStart localIntroduction(long epoch) throws Exception {
         return introducedOfflineStart(epoch,true);
     }
 
-    private OfflineStart introducedOfflineStart(long epoch,boolean localRedis) throws Exception {
+    private OfflineStart introducedOfflineStart(long epoch,boolean localJournal) throws Exception {
         if (lease == null || !journal.settings.incrementalOnlyTargets.contains(subscription)) {
             return OfflineStart.UNPROVEN;
         }
         try (Connection connection = journal.connect()) {
-            if (localRedis ? !journal.localH2() : !"PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())) {
+            if (localJournal ? !journal.embeddedJournal() : !journal.supportsPhysicalPublication(connection)) {
                 return OfflineStart.UNPROVEN;
             }
             connection.setAutoCommit(false);
@@ -127,7 +127,7 @@ public final class JdbcPublicationStore implements PublicationStore {
             } catch (SQLException missing) {
                 // Older journals can lack the optional offline introduction columns.
                 if (!"42703".equals(missing.getSQLState())
-                        && !(localRedis && Set.of(42102,42122).contains(missing.getErrorCode()))) throw missing;
+                        && !(localJournal && Set.of(42102,42122).contains(missing.getErrorCode()))) throw missing;
             }
             return OfflineStart.UNPROVEN;
         }
@@ -187,7 +187,7 @@ public final class JdbcPublicationStore implements PublicationStore {
                 return null;
             }
             var receipt=JdbcSkipJournal.verifyCheckpoint(journal,c,job,subscription,checkpoint);
-            if(receipt.nativeGapNotice==null&&receipt.kafkaNotice==null)throw new IllegalStateException("MESSAGE_SKIP_RECEIPT_INVALID");
+            if(receipt.nativeGapNotice==null&&receipt.terminalNotice==null)throw new IllegalStateException("MESSAGE_SKIP_RECEIPT_INVALID");
             deadline.verify();
             c.rollback();
             return receipt;
@@ -215,21 +215,21 @@ public final class JdbcPublicationStore implements PublicationStore {
     @Override public void committed(long epoch,long sequence,String transactionId,String hash)throws Exception{
         committed(epoch,sequence,transactionId,hash,null);
     }
-    void committed(long epoch,long sequence,String transactionId,String hash,KafkaPhysicalReceipt.Signed evidence)throws Exception{
+    @Override public void committed(long epoch,long sequence,String transactionId,String hash,PublicationOwnership.Signed evidence)throws Exception{
         try(Connection c=journal.connect()){c.setAutoCommit(false);var job=fence(c,epoch);SinkAdapter.Checkpoint cp=checkpoint(c);
             if(cp.epoch!=epoch)throw new JdbcJournal.Fenced();if(cp.sequence==sequence&&transactionId.equals(cp.transactionId)&&hash.equals(cp.transactionHash)){c.commit();return;}
             if(sequence!=cp.sequence+1)throw new IllegalStateException("PUBLICATION_SEQUENCE_GAP");
             if(journal.settings.publicationAttemptTargets.contains(subscription))
                 JdbcPublicationAttempt.committed(journal,c,subscription,(String)job.get("generation"),cp.sequence,hash);
-            if(evidence!=null)JdbcKafkaPhysicalHistory.stage(journal,c,subscription,(String)job.get("generation"),epoch,sequence,hash,evidence);
+            if(evidence!=null)PublicationReceiptProtocol.require().stage(new JdbcPublicationEvidenceAccess(journal),c,subscription,(String)job.get("generation"),epoch,sequence,hash,evidence);
             execute(c,"UPDATE "+t("publication")+" SET stream_seq=?,transaction_id=?,transaction_hash=? WHERE pipeline_id=? AND subscription_id=?",sequence,transactionId,hash,pipeline,subscription);c.commit();}
     }
-    boolean fixedKafkaRoute(){
-        return journal.settings.kafkaFixedTopics.containsKey(subscription);
+    @Override public boolean fixedPublicationRoute(){
+        return journal.settings.fixedPublicationTopics.containsKey(subscription);
     }
-    KafkaPhysicalReceipt.Signed kafkaPhysicalReceipt(String generation,KafkaPhysicalReceipt.Grant grant)throws Exception{
+    @Override public PublicationOwnership.Signed publicationReceipt(String generation,PublicationOwnership.Grant grant)throws Exception{
         try(Connection c=journal.connect()){
-            return JdbcKafkaPhysicalHistory.verified(journal,c,subscription,generation,grant);
+            return PublicationReceiptProtocol.require().verified(new JdbcPublicationEvidenceAccess(journal),c,subscription,generation,grant);
         }
     }
     private SinkAdapter.SnapshotCheckpoint snapshot(Connection c,String tableId)throws Exception{

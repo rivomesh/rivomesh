@@ -9,7 +9,7 @@ public final class PostgresCrossDatabaseRouteExecutionNative {
     public static void main(String[] args) throws Exception {
         var original = PipelineConfig.load(Path.of(args[0]));
         var candidate = PipelineConfig.load(Path.of(args[1]));
-        var result = PostgresCrossDatabaseRouteExecution.execute(original, candidate, Path.of(args[2]), args[3],
+        var result = CrossDatabaseRouteExecution.execute(original, candidate, Path.of(args[2]), args[3],
                 Path.of(args[4]), Boolean.parseBoolean(args[5]), Boolean.parseBoolean(args[6]), step -> {
                     if (step.name().equals(args[7])) Runtime.getRuntime().halt(86);
                 });

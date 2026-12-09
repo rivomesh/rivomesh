@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 32,
+  "entry": {
+    "id": "NEON",
+    "category": "RELATIONAL",
+    "name": "Neon",
+    "mark": "NEO",
+    "website": "https://neon.com/docs",
+    "icon": "assessments/neon.png",
+    "descriptionZh": "Serverless PostgreSQL。评估PostgreSQL 协议、逻辑复制。",
+    "description": "Evaluate the PostgreSQL protocol and logical replication."
+  }
+}

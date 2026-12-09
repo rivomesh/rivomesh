@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 164,
+  "entry": {
+    "id": "CLOUDFLARE_VECTORIZE",
+    "category": "VECTOR",
+    "name": "Cloudflare Vectorize",
+    "mark": "CV",
+    "website": "https://developers.cloudflare.com/vectorize/",
+    "icon": "assessments/cloudflare-vectorize.png",
+    "descriptionZh": "云向量存储。评估REST API。",
+    "description": "Evaluate managed vector indexes over REST."
+  }
+}

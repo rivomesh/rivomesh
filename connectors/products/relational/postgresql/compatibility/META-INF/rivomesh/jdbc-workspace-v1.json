@@ -1,0 +1,16 @@
+[
+  {
+    "product": "POSTGRESQL",
+    "logoPath": "/brand/connections/postgresql.svg",
+    "connection": {
+      "name": "PostgreSQL",
+      "website": "https://www.postgresql.org/",
+      "endpointPrefix": "jdbc:postgresql://",
+      "endpointExample": "jdbc:postgresql://pg.example:5432/database",
+      "targetEndpointExample": "jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30",
+      "sourceVersionPattern": "(?:17|18)(?:[.][0-9]{1,3})?",
+      "catalogProtocol": "PG",
+      "reviewedTransactions": true
+    }
+  }
+]

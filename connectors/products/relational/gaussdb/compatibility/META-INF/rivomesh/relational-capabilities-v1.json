@@ -1,0 +1,49 @@
+{
+  "GAUSSDB": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "Read-only snapshots on standalone B (507.0.T1), centralized B/UTF8 primaries (505.2.1.SPC0800) and fixed distributed coordinators (505.2.1.SPC0800).",
+      "noteZh": "支持 B 兼容单机（507.0.T1）、B/UTF8 集中式主库（505.2.1.SPC0800）及分布式固定协调节点（505.2.1.SPC0800）的只读全量。",
+      "profiles": [
+        {
+          "version": "507.0.T1",
+          "topology": "DEVELOPER_STANDALONE_B",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        },
+        {
+          "version": "505.2.1.SPC0800",
+          "topology": "DISTRIBUTED_FIXED_COORDINATOR",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        },
+        {
+          "version": "505.2.1.SPC0800",
+          "topology": "CENTRALIZED_PRIMARY_B_UTF8",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "Standalone B (507.0.T1): MySQL snapshots, CDC, external journal and original receipts. Commercial distributed: coordinator catalog available, writes pending native validation.",
+      "noteZh": "B 兼容单机（507.0.T1）已验证 MySQL 全量、增量、外部日志及原回执恢复。商用分布式可检查协调节点目录，写入待实库验收。",
+      "profiles": [
+        {
+          "version": "507.0.T1",
+          "topology": "DEVELOPER_STANDALONE_B",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    }
+  ]
+}

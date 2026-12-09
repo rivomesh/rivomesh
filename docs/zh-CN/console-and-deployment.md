@@ -85,7 +85,7 @@ kubectl -n rivomesh apply -f rivomesh.generated.yml
 Maven 构建、Controller、Agent 及各 Worker 统一使用 Eclipse Temurin 21 LTS。
 
 ```bash
-mvn -s build/settings.xml verify
+./build/maven -s build/settings.xml verify
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 # 如任务使用密码环境变量，在启动平台前一并设置 MYSQL_PASSWORD / GAUSSDB_PASSWORD。
 java -Xmx128m -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
@@ -255,21 +255,6 @@ ClickHouse 使用已保存的 HTTP 端点，未限定库名的对象在所选数
 修改表结构时，在同一工作区选择 **新增可空列**。使用仅拥有所选表的独立 PostgreSQL 账号，授予业务 Schema 的 `USAGE`，Schema 本身由数据库管理员所有。数据库需关闭事件触发器。DDL 档案保存原表结构、物理标识，以及一个获准新增字段的名称和内置类型。类型可选 `integer`、`bigint`、`boolean`、`text`，已有行的新字段值为 `NULL`。每个核验通过的表结构对应一次具体的新增操作。
 
 另一位管理员审核新增字段的精确定义，再由提交者执行。事务短时持有表的排他锁。表结构或所有者变化会阻止执行。审计分别标记结构变更和数据变更的提交、审批及执行。添加下一列之前，需要按变更后的表结构重新配置 DDL 档案。同一张表配置的数据写入档案也需要更新结构。
-
-### AI 同步建议
-
-在提供控制台的节点上配置模型的 JSON 对话补全接口，并通过指定的环境变量提供模型 API 密钥。远程服务使用 HTTPS。本机的 `127.0.0.1` HTTP 接口可连接本地模型或测试服务。省略这段配置时，AI 建议默认关闭。
-
-```yaml
-workspaceAdvice:
-  endpoint: https://model.example.com/v1/chat/completions
-  model: company-approved-model
-  apiKeyEnvironment: RM_WORKSPACE_ADVICE_KEY
-```
-
-打开 **AI 同步建议**，选择已保存的源和目标连接，并确认允许本次发送列出的元数据。模型只收到产品标识、可选的草稿设置和白名单内的预检代码与状态。连接 ID 和修订、地址、用户名、凭据、库表名称、数据行、备注和日志原文均在 RivoMesh 内处理。
-
-选择 **生成同步草稿** 查看同步方式和表结构初始化的建议，审阅后再复制草稿或填入表单。选择 **检查连接条件** 可运行本机可用的只读连接预检，查看检查结果与处理提示。创建、启动任务沿用原有流程。通过任务预检核对表映射、类型转换和账号权限。
 
 ### 查看历史指标
 

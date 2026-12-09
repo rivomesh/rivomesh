@@ -1,0 +1,20 @@
+{
+  "track": "roadmap",
+  "order": 36,
+  "entry": {
+    "id": "SOLR",
+    "name": "Apache Solr",
+    "category": "SEARCH",
+    "icon": "solr.png",
+    "website": "https://solr.apache.org/",
+    "wide": true,
+    "zh": [
+      "评估按唯一键导出索引文档。",
+      "评估字段映射、批量更新、删除与提交可见性。"
+    ],
+    "en": [
+      "Evaluate export of indexed documents by unique key.",
+      "Evaluate field mapping, batch updates, deletes and commit visibility."
+    ]
+  }
+}

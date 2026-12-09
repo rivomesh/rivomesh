@@ -1,0 +1,1 @@
+assessments/amazon-dynamodb.png | Amazon DynamoDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-dynamodb.svg

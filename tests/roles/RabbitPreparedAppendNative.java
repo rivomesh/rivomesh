@@ -49,7 +49,7 @@ public final class RabbitPreparedAppendNative {
                     var subscription=journal.subscriptions().stream().filter(s->target.id.equals(s.id)).findFirst().orElseThrow();
                     var sink=PipelineSinks.open(config,target,GENERATION,journal,lease,subscription.acknowledged);
                     sinks.add(sink);
-                    if(target.product==TargetProduct.RABBITMQ)
+                    if("RABBITMQ".equals(target.productId()))
                         SnapshotDispatcher.prepareForChanges(lease,sink,List.of(table),()->{},new SubscriberFailure());
                     else SnapshotDispatcher.prepare(journal,lease,sink,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                 }

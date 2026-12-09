@@ -11,7 +11,6 @@ import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.QdrantHttp;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -84,7 +83,7 @@ public final class QdrantSnapshotNative {
         config.source.password = READ;
         config.databases = List.of("collections");
         config.sourceTables.put("collections", List.of(name));
-        var target = target(TargetProduct.POSTGRESQL, pgTarget, "collections", ns);
+        var target = target("POSTGRESQL", pgTarget, "collections", ns);
         target.username = "postgres";
         target.password = PASSWORD;
         target.metadataSchema = ns + "_meta";
@@ -149,16 +148,15 @@ public final class QdrantSnapshotNative {
         config.source.database = "source";
         config.source.username = "postgres";
         config.source.password = PASSWORD;
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = pgSource;
-        config.source.postgresql.publication = ns;
-        config.source.postgresql.slotPrefix = ns;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", pgSource);
+        config.source.structuredSourceOptions("postgresql").put("publication", ns);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", ns);
         config.databases = List.of(ns);
         config.sourceTables.put(ns, List.of("vectors"));
-        var target = target(TargetProduct.QDRANT, endpoint, ns, prefix);
+        var target = target("QDRANT", endpoint, ns, prefix);
         target.password = WRITE;
-        target.qdrant = new PipelineConfig.Qdrant();
-        target.qdrant.dimensions = 3;
+        Model.JSON.updateValue(target, Map.of("qdrant", Map.of("dimensions", 3)));
         config.targets.add(target);
         if (phase != Phase.RESUME) {
             check(config);
@@ -189,10 +187,9 @@ public final class QdrantSnapshotNative {
 
     private static void interruptedSink(PipelineConfig config, String endpoint, QdrantHttp server,
                                         String ns, String prefix, String log, Path fixture, Phase phase, String upgradeAfter) throws Exception {
-        var target = target(TargetProduct.QDRANT, endpoint, ns, prefix);
+        var target = target("QDRANT", endpoint, ns, prefix);
         target.password = WRITE;
-        target.qdrant = new PipelineConfig.Qdrant();
-        target.qdrant.dimensions = 3;
+        Model.JSON.updateValue(target, Map.of("qdrant", Map.of("dimensions", 3)));
         config.targets = List.of(target);
         config.pipelineId = ns + "_replay_" + upgradeAfter;
         config.journal.namespace = config.pipelineId + "_journal";
@@ -335,10 +332,13 @@ public final class QdrantSnapshotNative {
     private static SinkAdapter openSink(PipelineConfig.Target target, PublicationStore store, String fingerprint,
                                         Phase phase) throws Exception {
         if (phase == Phase.SEED) {
-            // The old core predates the provider SPI. Keep this lookup in the old-artifact test path.
-            var type = Class.forName("io.github.rivomesh.cdc.QdrantSnapshotSink");
-            return (SinkAdapter) type.getConstructor(PipelineConfig.Target.class, PublicationStore.class, String.class)
-                    .newInstance(target, store, fingerprint);
+            try {
+                Class.forName("io.github.rivomesh.api.NativeSnapshotProvider");
+            } catch (ClassNotFoundException preProviderRuntime) {
+                var type = Class.forName("io.github.rivomesh.cdc.QdrantSnapshotSink");
+                return (SinkAdapter) type.getConstructor(PipelineConfig.Target.class, PublicationStore.class, String.class)
+                        .newInstance(target, store, fingerprint);
+            }
         }
         return ProviderFixture.open(target, store, fingerprint);
     }
@@ -351,7 +351,7 @@ public final class QdrantSnapshotNative {
 
         static SinkAdapter open(PipelineConfig.Target target, PublicationStore store, String fingerprint) throws Exception {
             var login = new NativeSnapshotProvider.Login(target.url, target.username, target.password, null);
-            var options = Map.of("vectorDimensions", Integer.toString(target.qdrant.dimensions));
+            var options = Map.of("vectorDimensions", Model.JSON.valueToTree(target).path("qdrant").path("dimensions").asText());
             return provider().openSink(new NativeSnapshotProvider.SinkSettings(login, target.id, fingerprint,
                     target.metadataSchema, target.mappings, options), store);
         }
@@ -419,11 +419,11 @@ public final class QdrantSnapshotNative {
         return result;
     }
 
-    private static PipelineConfig.Target target(TargetProduct product, String url, String source, String name) {
+    private static PipelineConfig.Target target(String product, String url, String source, String name) {
         var target = new PipelineConfig.Target();
         target.id = "target";
         target.url = url;
-        target.product = product;
+        target.setProductId(product);
         target.mappings.put(source, name);
         target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
         return target;

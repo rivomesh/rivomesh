@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Parses the bounded HTTP inputs for a locally provisioned PostgreSQL query profile. */
+/** Parses the bounded HTTP inputs for a locally provisioned restricted query profile. */
 final class ConnectionQueryApi implements AutoCloseable {
     private final ConnectionQueryProfiles profiles;
     private final ConnectionQuery query;

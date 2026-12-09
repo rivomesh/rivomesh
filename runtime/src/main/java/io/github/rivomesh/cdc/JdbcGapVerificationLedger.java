@@ -2,7 +2,6 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.recovery.*;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.*;
 
@@ -69,6 +68,6 @@ final class JdbcGapVerificationLedger {
         return receipt;
     }
     static String bounded(Reader input,int maximum)throws Exception{
-        if(input==null)throw new IllegalStateException("GAP_VERIFICATION_RECORD_CHANGED");try(Reader reader=input){StringBuilder text=new StringBuilder();char[] buffer=new char[4096];int size;while((size=reader.read(buffer))!=-1){if(text.length()+size>maximum)throw new IllegalStateException("GAP_VERIFICATION_RECORD_TOO_LARGE");text.append(buffer,0,size);}String value=text.toString();if(value.getBytes(StandardCharsets.UTF_8).length>maximum)throw new IllegalStateException("GAP_VERIFICATION_RECORD_TOO_LARGE");return value;}
+        return Codec.readBounded(input, maximum, "GAP_VERIFICATION_RECORD_CHANGED", "GAP_VERIFICATION_RECORD_TOO_LARGE");
     }
 }

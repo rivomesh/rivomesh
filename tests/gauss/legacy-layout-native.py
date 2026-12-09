@@ -14,7 +14,8 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'runtime/src/main/java/io/github/rivomesh/cdc/GaussLegacyTargetLayout.java'
+SOURCE = ROOT / ('connectors/products/relational/gaussdb/src/main/java/io/github/rivomesh/cdc/'
+                 'GaussLegacyTargetLayout.java')
 NATIVE = ROOT / 'tests/gauss/GaussLegacyLayoutNative.java'
 
 
@@ -49,7 +50,7 @@ def main():
         temporary = Path(directory)
         classes = temporary / 'classes'
         classes.mkdir()
-        run(args.java.with_name('javac'), '--release', '21', '-cp', args.candidate_artifact, '-d', classes, SOURCE, NATIVE)
+        run(args.java.with_name('javac'), '--release', '21', '-cp', args.candidate_artifact, '-d', classes, NATIVE)
         if args.pg_bin:
             result = postgres(args, run, temporary, classes, password)
         else:
@@ -118,10 +119,14 @@ def huawei(args, run, temporary, classes, password):
         run('docker', 'run', '-d', '--pull=never', '--name', fixture, '--label', f'io.github.rivomesh.test={label}',
             '--platform', 'linux/arm64', '--memory', '2600m', '--cpus', '2', '--shm-size', '512m',
             '-p', '127.0.0.1::5432', '-v', f'{secret}:/run/secrets/db-password:ro', '-v', '/data', args.gauss_image)
-        for _ in range(90):
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
             ready = sql('SELECT 1', check=False)
             if ready.stdout.strip() == '1':
                 break
+            state = run('docker', 'inspect', '--format', '{{.State.Running}} {{.State.ExitCode}}', fixture)
+            if state.stdout.startswith('false '):
+                raise RuntimeError(f'Huawei Developer fixture exited during startup ({state.stdout.strip()})')
             if 'Please use "ALTER ROLE' in ready.stdout + ready.stderr:
                 sql(f"ALTER ROLE omm PASSWORD 'A{password}'")
             time.sleep(2)

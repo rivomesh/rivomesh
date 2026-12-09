@@ -1,0 +1,1 @@
+assessments/sftp.png | SFTP | Lucide folder-lock pictogram, not a brand mark | https://lucide.dev/icons/folder-lock

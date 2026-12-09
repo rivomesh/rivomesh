@@ -1,0 +1,96 @@
+[
+  {
+    "product": "ACTIVEMQ_CLASSIC",
+    "savedOptions": {"group": "classic", "invalidCode": "CONNECTION_CLASSIC_SOURCE_PROFILE_INVALID",
+      "exactFieldCount": 2, "fields": {"brokerName": {"limit": 128, "required": true}, "adminUrl": {"limit": 4096, "required": true}}},
+    "probeCodes": {"CLASSIC_AUTHORIZATION_REJECTED": "CONNECTION_AUTHENTICATION_FAILED"},
+    "savedAdmission": {"source": "PROVIDER", "credentialGuard": "ALWAYS", "missingProfileCode": "CONNECTION_CLASSIC_SOURCE_PROFILE_REQUIRED"},
+    "savedRoleFields": {"source": ["username", "credential", "classic"]},
+    "targetOperations": {
+      "namespaceClaim": {
+        "dedicatedPrefix": "classic-publication:"
+      },
+      "singleLog": true,
+      "implicitSink": true,
+      "retainedReceipt": {
+        "ownerErrorPrefix": "CLASSIC_",
+        "forwardSyncFailures": true,
+        "errorPrefix": "CLASSIC_RECOVERY_"
+      },
+      "gapRoute": "DOT_BINDING",
+      "offlineAppend": {
+        "ownerApply": true
+      }
+    },
+    "source": {
+      "group": "classic",
+      "namespace": "classic",
+      "invalidCode": "CLASSIC_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "CLASSIC_OPTIONS_REQUIRE_CLASSIC_SOURCE",
+      "targetScopeCode": "CLASSIC_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "probeCapability": "LOCAL_ACTIVEMQ_SOURCE",
+      "boundedCapture": true,
+      "structuredConnection": true,
+      "fields": {
+        "adminUrl": "adminUrl",
+        "queue": "queue",
+        "brokerName": "brokerName",
+        "maxMessageBytes": "maxMessageBytes"
+      },
+      "identity": {
+        "sourceClassicAddress": {
+          "field": "url"
+        },
+        "sourceClassicAdmin": {
+          "field": "adminUrl"
+        },
+        "sourceClassicBroker": {
+          "field": "brokerName"
+        },
+        "sourceClassicQueue": {
+          "field": "queue"
+        }
+      },
+      "connectionFields": [
+        "url",
+        "adminUrl",
+        "brokerName"
+      ]
+    },
+    "targetFields": {
+      "adminUrl": "adminUrl",
+      "maxMessageBytes": "maxMessageBytes",
+      "queuePrefix": "stream",
+      "brokerName": "broker",
+      "replicas": "replicas"
+    },
+    "structuredTargetConnection": true,
+    "targetIdentity": {
+      "queuePrefix": {
+        "field": "stream"
+      },
+      "broker": {
+        "field": "broker"
+      },
+      "profile": {
+        "literal": "CLASSIC_LOCAL_TX_V1"
+      }
+    },
+    "targetEndpoint": {
+      "schemes": [
+        "activemq",
+        "activemqs"
+      ],
+      "allowPath": false,
+      "defaultPorts": {
+        "activemq": 61616,
+        "activemqs": 61617
+      }
+    },
+    "targetResource": {
+      "field": "stream",
+      "prefixKey": "queuePrefix"
+    },
+    "validateTargetProfile": true
+  }
+]

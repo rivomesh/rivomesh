@@ -42,6 +42,12 @@ else:
     for source in (root / "runtime/src/test/java").rglob("*.java"):
         compiled = root / "runtime/target/test-classes" / source.relative_to(root / "runtime/src/test/java").with_suffix(".class")
         assert compiled.is_file() and compiled.stat().st_mtime >= source.stat().st_mtime, "Compile changed test: " + str(source)
+    for directory in ("tests/messaging", "tests/connectors"):
+        for source in (root / directory).glob("*.java"):
+            package = next(line.removeprefix("package ").rstrip(";")
+                           for line in source.read_text().splitlines() if line.startswith("package "))
+            compiled = root / "runtime/target/test-classes" / package.replace(".", "/") / source.with_suffix(".class").name
+            assert compiled.is_file() and compiled.stat().st_mtime >= source.stat().st_mtime, "Compile changed test: " + str(source)
 version = "1.11.0"  # Same JUnit Platform release as the project's Jupiter 5.11.0.
 tools = root / "target/tools"
 tools.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,718 @@
+package io.github.rivomesh;
+
+import io.github.rivomesh.api.JdbcTargetSchemaChanges;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.Alteration;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.LifecycleChange;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.TableSchema;
+
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+
+/** Proves portable schema changes against the retained commit and the current table catalog. */
+public final class GaussDbDdlBatch {
+    public static final String REQUIRES_PLAN = "GAUSSDB_DDL_REQUIRES_PLAN";
+    static final String ORIGINAL_TABLE = "gaussdb.ddl.originalTable";
+    static final String PREVIOUS_TABLE = "gaussdb.ddl.previousTable";
+    private static final String DROPPED_TABLE = "gaussdb.ddl.droppedTable";
+    private static final String ID = "([a-z_][a-z0-9_]{0,62})";
+    private static final String TABLE = ID + "\\s*\\.\\s*" + ID;
+    private static final String ALTER = "ALTER\\s+TABLE\\s+" + TABLE;
+    private static final Pattern ADD = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
+            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(?:\"varchar\"|varchar|character\\s+varying)\\s*\\(\\s*([1-9][0-9]{0,3})\\s*\\)");
+    private static final Pattern ADD_SCALAR = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
+            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(\"(?:bool|int2|int4|int8|text)\"|bool|boolean|smallint|int2|int4|integer|int8|bigint|text)");
+    private static final Map<String,String> ADD_TYPES = Map.of(
+            "bool","16","boolean","16","int2","21","smallint","21","int4","23",
+            "integer","23","int8","20","bigint","20","text","25","varchar","1043");
+    private static final Pattern NOT_NULL = sql(ALTER + "\\s+ALTER\\s+COLUMN\\s+" + ID + "\\s+SET\\s+NOT\\s+NULL");
+    private static final Pattern INDEX = sql("CREATE\\s+UNIQUE\\s+INDEX\\s+" + ID + "\\s+ON\\s+" + TABLE
+            + "\\s+USING\\s+(?:ubtree|btree)\\s*\\(\\s*" + ID + "\\s*\\)"
+            + "(?:\\s+WITH\\s*\\(\\s*storage_type\\s*=\\s*USTORE\\s*\\))?");
+    private static final Pattern DROP = sql(ALTER + "\\s+DROP\\s+CONSTRAINT\\s+" + ID);
+    private static final String DROP_ID = "([a-z_][a-z0-9_]{0,62}|\"[a-z_][a-z0-9_]{0,62}\")";
+    private static final Pattern DROP_COLUMN = sql("ALTER\\s+TABLE\\s+(?:ONLY\\s+)?" + DROP_ID + "\\s*\\.\\s*" + DROP_ID
+            + "\\s+DROP\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?" + DROP_ID + "(?:\\s+RESTRICT)?");
+    private static final String COMMENT_VALUE = "\\s+IS\\s+(?:NULL|'((?:[^'\\p{Cntrl}]|''){0,1024})')";
+    private static final Pattern COMMENT = sql("COMMENT\\s+ON\\s+COLUMN\\s+" + TABLE + "\\s*\\.\\s*" + ID
+            + COMMENT_VALUE);
+    private static final Pattern TABLE_COMMENT = sql("COMMENT\\s+ON\\s+TABLE\\s+" + TABLE
+            + COMMENT_VALUE);
+    private static final String QUALIFIED_NAME = DROP_ID + "\\s*\\.\\s*" + DROP_ID;
+    private static final Pattern RENAME_COLUMN = sql("ALTER\\s+TABLE\\s+(?:ONLY\\s+)?" + QUALIFIED_NAME
+            + "\\s+RENAME\\s+COLUMN\\s+" + DROP_ID + "\\s+TO\\s+" + DROP_ID);
+    private static final Pattern NULLABILITY = sql("ALTER\\s+TABLE\\s+(?:ONLY\\s+)?" + QUALIFIED_NAME
+            + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + DROP_ID + "\\s+(SET|DROP)\\s+NOT\\s+NULL");
+    private static final Pattern CREATE_INDEX = sql("CREATE\\s+(UNIQUE\\s+)?INDEX\\s+" + DROP_ID
+            + "\\s+ON\\s+" + QUALIFIED_NAME + "(?:\\s+USING\\s+(?:ubtree|btree))?\\s*\\(\\s*("
+            + "(?:" + DROP_ID + ")(?:\\s*,\\s*(?:" + DROP_ID + ")){0,31})\\s*\\)"
+            + "(?:\\s+WITH\\s*\\(\\s*storage_type\\s*=\\s*USTORE\\s*\\))?");
+    private static final Pattern MODIFY_INDEX = sql("(DROP\\s+INDEX(?:\\s+IF\\s+EXISTS)?|ALTER\\s+INDEX|REINDEX\\s+INDEX)"
+            + "\\s+" + QUALIFIED_NAME + "(?:\\s+RENAME\\s+TO\\s+" + DROP_ID + ")?(?:\\s+RESTRICT)?");
+    private static final Pattern TRUNCATE_TABLE = sql("TRUNCATE\\s+(?:TABLE\\s+)?(?:ONLY\\s+)?"
+            + QUALIFIED_NAME + "(?:\\s+CONTINUE\\s+IDENTITY)?(?:\\s+RESTRICT)?");
+    private static final Pattern DROP_TABLE = sql("DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?" + QUALIFIED_NAME
+            + "(?:\\s+RESTRICT)?");
+    private static final Pattern ADD_BIGINT_DEFAULT = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
+            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(?:int8|bigint)\\s+"
+            + "(?:NOT\\s+NULL\\s+DEFAULT\\s+(-?[0-9]{1,19})|DEFAULT\\s+(-?[0-9]{1,19})\\s+NOT\\s+NULL)");
+    private static final Pattern ALTER_INTEGER_DEFAULT = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
+            + "\\s+(?:SET\\s+DEFAULT\\s+([+-]?[0-9]{1,19})|DROP\\s+DEFAULT)");
+    private static final String VARCHAR = "(?:pg_catalog\\s*\\.\\s*)?(?:\"varchar\"|varchar|character\\s+varying)";
+    private static final String WIDTH = "\\s*\\(\\s*([1-9][0-9]{0,3})\\s*\\)";
+    private static final Pattern ALTER_VARCHAR = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
+            + "\\s+(?:SET\\s+DATA\\s+)?TYPE\\s+" + VARCHAR + WIDTH
+            + "(?:\\s+USING(?:\\s+" + ID + "|\\s*\\(\\s*" + ID + "\\s*\\)"
+            + "(?:\\s*::\\s*" + VARCHAR + WIDTH + ")?))?");
+    private static final int MAX_BATCH_STATEMENTS = 32;
+    private static final int MAX_ROWS = 10_000;
+
+    public record Change(String schema, String table, String baseColumn, String column, int width,
+                         String index, String formerConstraint, String comment,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String nullableType,
+                         @JsonInclude(JsonInclude.Include.NON_NULL)
+                         @com.fasterxml.jackson.databind.annotation.JsonSerialize(using=com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+                         Long defaultInteger,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ColumnDefault columnDefault,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Boolean dropColumn,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Action action) {
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType,
+                      Long defaultInteger, ColumnDefault columnDefault, Boolean dropColumn) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,
+                    columnDefault,dropColumn,null);
+        }
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType,
+                      Long defaultInteger, ColumnDefault columnDefault) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,columnDefault,null);
+        }
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType, Long defaultInteger) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,null);
+        }
+        public Change(String schema, String table, String baseColumn, String column, int width,
+                      String index, String formerConstraint, String comment, String nullableType) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,null);
+        }
+        public boolean nullableAddition() { return nullableType != null; }
+        public boolean constantAddition() { return defaultInteger != null; }
+        public boolean varcharTypeChange() { return width > 0 && baseColumn == null && !nullableAddition(); }
+        public boolean columnRemoval() { return Boolean.TRUE.equals(dropColumn); }
+        Change withComment(String value) {
+            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action);
+        }
+    }
+    public enum ActionKind { COLUMN_RENAME, COLUMN_COMMENT, COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL,
+        TABLE_COMMENT, TABLE_TRUNCATE, TABLE_RENAME, TABLE_DROP,
+        INDEX_CREATE, INDEX_DROP, INDEX_RENAME, INDEX_REBUILD }
+    public record Action(ActionKind kind, String name, String replacement, List<String> columns, boolean unique) {}
+
+    public static JdbcTargetSchemaChanges.IndexChange targetIndex(Change change) {
+        if (change.action() == null) return null;
+        var action = change.action();
+        return switch (action.kind()) {
+            case INDEX_CREATE, INDEX_DROP, INDEX_RENAME -> new JdbcTargetSchemaChanges.IndexChange(action.name(),
+                    action.columns(), action.unique(), action.kind() == ActionKind.INDEX_DROP, action.replacement());
+            default -> null;
+        };
+    }
+
+    public static LifecycleChange targetLifecycle(Change change) {
+        if (change.action() == null) return null;
+        var action = change.action();
+        return switch (action.kind()) {
+            case COLUMN_RENAME -> new LifecycleChange(Alteration.COLUMN_RENAME, change.column(), action.replacement());
+            case COLUMN_SET_NOT_NULL -> new LifecycleChange(Alteration.COLUMN_SET_NOT_NULL, change.column(), null);
+            case COLUMN_DROP_NOT_NULL -> new LifecycleChange(Alteration.COLUMN_DROP_NOT_NULL, change.column(), null);
+            case COLUMN_COMMENT, TABLE_COMMENT -> new LifecycleChange(Alteration.COMMENT, change.column(), change.comment());
+            case TABLE_TRUNCATE -> new LifecycleChange(Alteration.TABLE_TRUNCATE, null, null);
+            case TABLE_DROP -> new LifecycleChange(Alteration.TABLE_DROP, null, null);
+            case TABLE_RENAME -> new LifecycleChange(Alteration.TABLE_RENAME, null, action.replacement());
+            case INDEX_REBUILD -> new LifecycleChange(Alteration.INDEX_REBUILD, action.name(), null);
+            default -> null;
+        };
+    }
+
+    private static Change action(String schema, String table, String column, String comment, ActionKind kind,
+                                 String name, String replacement, List<String> columns, boolean unique) {
+        return new Change(schema,table,null,column,0,null,null,comment,null,null,null,null,
+                new Action(kind,name,replacement,columns,unique));
+    }
+    public record ColumnDefault(@JsonInclude(JsonInclude.Include.NON_NULL) String integerValue) {
+        public ColumnDefault {
+            if (integerValue != null && !Long.toString(Long.parseLong(integerValue)).equals(integerValue))
+                throw rejected("BATCH_UNSUPPORTED");
+        }
+    }
+    public record Rows(int count, String digest) {}
+    public record Transition(Change change, TableSchema before, TableSchema after,
+                             SourcePosition position, Rows rows, String transactionDigest) {}
+
+    public record ColumnChange(Change change, TableSchema before, TableSchema after) {}
+    public record HistoricalBatch(List<ColumnChange> columns, SourcePosition position, String transactionDigest) {}
+
+    private GaussDbDdlBatch() {}
+
+    public static boolean supports(GaussDbCaptureSettings config) {
+        return GaussDbCdcSource.centralizedB(config.slot()) ? config.fullAndIncremental()
+                : config.jdbcHistoricalStart();
+    }
+
+    public static Transition inspect(GaussDbCaptureSettings config, String generation, SourcePosition checkpoint,
+                                     List<TableSchema> history) throws Exception {
+        require(config.fullAndIncremental() && GaussDbCdcSource.centralizedB(config.slot()),"BATCH_UNSUPPORTED");
+        try (var source = new GaussDbCdcSource(config, generation); var db = source.connect()) {
+            source.requireIdentity(db);
+            var slot = source.slot(db);
+            long cut = source.lsn(checkpoint);
+            var commit = readBoundary(config,slot,cut);
+            var change = parse(commit);
+            if (change.nullableAddition())
+                require(slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows()),"ROW_STREAM_UNVERIFIED");
+            var old = history.stream().filter(t -> change.schema().equals(t.database) && change.table().equals(t.name))
+                    .findFirst().orElseThrow(() -> rejected("TABLE_NOT_CAPTURED"));
+            var catalog = source.discover();
+            var after = catalog.stream().filter(t -> old.id.equals(t.id)).findFirst()
+                    .orElseThrow(() -> rejected("CATALOG_CHANGED"));
+            verifyCatalog(history, catalog, old, after, change);
+
+            GaussDbSnapshotSource.beginReadOnlySnapshot(db);
+            source.verifySnapshotSchema(db, after);
+            var rows = rows(db, quote(change.schema()) + "." + quote(change.table()), old.primaryKey.getFirst(), change, true);
+            db.rollback();
+            String transaction = commit.digest();
+            var position = source.position(commit.lsn());
+            var payload = new TreeMap<>(position.getPayload());
+            payload.put("approvedDdl", transaction);
+            return new Transition(change, old, after, new SourcePosition(position.getFormatVersion(),
+                    position.getSourceType(), position.getSourceId(), payload), rows, transaction);
+        }
+    }
+
+    /**
+     * Derive the schema at the retained DDL boundary from the recorded schema and the original transaction.
+     * A live catalog read can include later DDL, including changes to other columns on the same table.
+     */
+    public static HistoricalBatch inspectHistoricalBatch(GaussDbCaptureSettings config, String generation, SourcePosition checkpoint,
+                                                     List<TableSchema> history) throws Exception {
+        require(supports(config),"PROFILE_UNSUPPORTED");
+        try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
+            source.requireIdentity(db);
+            long cut = source.lsn(checkpoint);
+            var scope = source.replayScope(history);
+            boolean coordinator = GaussDbCdcSource.coordinator(config.slot());
+            var slot = coordinator ? null : source.slot(db);
+            var commit = coordinator ? source.coordinatorDdl(db,cut,true) : readBoundary(config,slot,cut);
+            var changes = historicalChanges(commit,scope,history);
+            if (changes.isEmpty()) return null;
+            if (slot != null) require(slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows()),"ROW_STREAM_UNVERIFIED");
+            var columns = historicalTransitions(changes,history);
+            var position = source.position(commit.lsn());
+            var payload = new TreeMap<>(position.getPayload());
+            payload.put("approvedDdl",commit.digest());
+            return new HistoricalBatch(columns,new SourcePosition(position.getFormatVersion(),position.getSourceType(),
+                    position.getSourceId(),payload),commit.digest());
+        }
+    }
+
+    static List<ColumnChange> historicalTransitions(List<Change> changes, List<TableSchema> history) {
+        var columns = new ArrayList<ColumnChange>();
+        for (var change : changes) {
+            var before = history.stream().filter(t -> !droppedTable(t) && change.schema().equals(t.database) && change.table().equals(t.name))
+                    .findFirst().orElseThrow(() -> rejected("TABLE_NOT_CAPTURED"));
+            require("GAUSSDB".equals(before.sourceEngine) && before.primaryKey.size()==1, "CATALOG_CHANGED");
+            var after = Codec.decode(Codec.encode(before),TableSchema.class);
+            if (change.action()!=null && change.action().kind()==ActionKind.TABLE_RENAME)
+                require(history.stream().noneMatch(t -> t.database.equals(before.database) && t.name.equals(change.action().replacement())),
+                        "TABLE_RENAME_SCOPE_CONFLICT");
+            if (change.action() != null) applyAction(after,change);
+            else if (change.columnDefault() != null) verifyIntegerDefault(before,change);
+            else if (change.varcharTypeChange()) setVarcharWidth(after,change);
+            else if (change.columnRemoval()) removeColumn(after,change.column());
+            else if (change.nullableAddition()) appendNullableColumn(after,change);
+            else appendConstantColumn(after,change);
+            // The GaussDB capture schema models row images. The target default itself is verified
+            // against the PostgreSQL catalog, and the schema version fences the migration receipt.
+            after.version = Math.addExact(before.version,1);
+            after.validate();
+            columns.add(new ColumnChange(change,before,after));
+        }
+        return List.copyOf(columns);
+    }
+
+    private static void applyAction(TableSchema table, Change change) {
+        var action = change.action();
+        switch (action.kind()) {
+            case COLUMN_RENAME -> {
+                var column = table.columns.get(table.column(change.column()));
+                require(!table.primaryKey.contains(column.name) && !table.identityKey.contains(column.name)
+                        && table.indexes.stream().noneMatch(i -> i.columns.contains(column.name) || i.expression != null)
+                        && column.generationKind == null && table.columns.stream().noneMatch(c -> c.name.equals(action.replacement())),
+                        "COLUMN_RENAME_DEPENDENCY_UNSUPPORTED");
+                for (String prefix : List.of("pg.oid.","pg.modifier.")) {
+                    String value = table.properties.remove(prefix+column.name);
+                    if (value != null) table.properties.put(prefix+action.replacement(),value);
+                }
+                column.name = action.replacement();
+            }
+            case COLUMN_COMMENT -> table.column(change.column());
+            case COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL -> {
+                var column = table.columns.get(table.column(change.column()));
+                require(column.generationKind==null && !table.primaryKey.contains(column.name)
+                        && !table.identityKey.contains(column.name),"COLUMN_NULLABILITY_UNSUPPORTED");
+                column.nullable = action.kind()==ActionKind.COLUMN_DROP_NOT_NULL;
+            }
+            case INDEX_CREATE -> {
+                require(table.indexes.stream().noneMatch(index -> action.name().equals(index.name)), "CATALOG_CHANGED");
+                action.columns().forEach(table::column);
+                var index = new TableSchema.Index();
+                index.method = "btree";
+                index.name = action.name();
+                index.unique = action.unique();
+                index.columns.addAll(action.columns());
+                table.indexes.add(index);
+            }
+            case INDEX_DROP, INDEX_RENAME, INDEX_REBUILD -> {
+                var existing = table.indexes.stream().filter(index -> action.name().equals(index.name)).findFirst()
+                        .orElseThrow(() -> rejected("INDEX_NOT_TRACKED"));
+                require(!existing.primary && existing.expression == null, "INDEX_NOT_TRACKED");
+                if (action.kind() == ActionKind.INDEX_DROP) table.indexes.remove(existing);
+                if (action.kind() == ActionKind.INDEX_RENAME) {
+                    require(table.indexes.stream().noneMatch(index -> action.replacement().equals(index.name)), "CATALOG_CHANGED");
+                    existing.name = action.replacement();
+                }
+            }
+            case TABLE_RENAME -> {
+                table.properties.putIfAbsent(ORIGINAL_TABLE,table.name);
+                table.properties.put(PREVIOUS_TABLE,table.name);
+                table.name = action.replacement();
+            }
+            case TABLE_DROP -> table.properties.put(DROPPED_TABLE,"true");
+            case TABLE_COMMENT, TABLE_TRUNCATE -> { /* The logical row shape is unchanged. */ }
+        }
+    }
+
+    static boolean droppedTable(TableSchema table) {
+        return "true".equals(table.properties.get(DROPPED_TABLE));
+    }
+
+    private static void appendNullableColumn(TableSchema after, Change change) {
+        require(after.columns.stream().noneMatch(col -> change.column().equals(col.name)), "CATALOG_CHANGED");
+        var added = new TableSchema.Column();
+        added.name = change.column();
+        int oid = Integer.parseInt(ADD_TYPES.get(change.nullableType()));
+        int modifier = oid == 1043 ? change.width()+4 : -1;
+        added.sourceType = Integer.toString(oid);
+        if (oid == 1043) {
+            added.sourceType = "GAUSSDB_VARCHAR_BYTE_LENGTH";
+            added.type = TableSchema.Type.STRING;
+            added.length = change.width();
+        } else PostgresFamilySql.configureType(added,oid,modifier);
+        after.properties.put("pg.oid."+added.name,Integer.toString(oid));
+        after.properties.put("pg.modifier."+added.name,Integer.toString(modifier));
+        after.columns.add(added);
+    }
+
+    private static void appendConstantColumn(TableSchema after, Change change) {
+        require(after.columns.stream().noneMatch(col -> change.column().equals(col.name)), "CATALOG_CHANGED");
+        var added = new TableSchema.Column();
+        added.name = change.column();
+        added.sourceType = "20";
+        added.nullable = false;
+        PostgresFamilySql.configureType(added,20,-1);
+        after.properties.put("pg.oid."+added.name,"20");
+        after.properties.put("pg.modifier."+added.name,"-1");
+        after.columns.add(added);
+    }
+
+    private static void removeColumn(TableSchema table, String name) {
+        var column = table.columns.stream().filter(candidate -> candidate.name.equals(name))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        require(column.generationKind == null && !table.primaryKey.contains(name) && !table.identityKey.contains(name)
+                && table.indexes.stream().noneMatch(index -> index.columns.contains(name) || index.expression != null),
+                "DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+        table.columns.remove(column);
+        table.properties.remove("pg.oid."+name);
+        table.properties.remove("pg.modifier."+name);
+    }
+
+    private static void verifyIntegerDefault(TableSchema before, Change change) {
+        var column = before.columns.stream().filter(candidate -> candidate.name.equals(change.column()))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        String oid = before.properties.getOrDefault("pg.oid."+column.name,"");
+        require(column.type == TableSchema.Type.INT64 && column.generationKind == null
+                && List.of("20","21","23").contains(oid), "DEFAULT_TYPE_UNSUPPORTED");
+        String literal = change.columnDefault().integerValue();
+        if (literal == null) return;
+        long value = Long.parseLong(literal);
+        require(switch (oid) {
+            case "21" -> value >= Short.MIN_VALUE && value <= Short.MAX_VALUE;
+            case "23" -> value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE;
+            default -> true;
+        }, "DEFAULT_TYPE_UNSUPPORTED");
+    }
+
+    private static void setVarcharWidth(TableSchema after, Change change) {
+        var column = after.columns.stream().filter(candidate -> candidate.name.equals(change.column()))
+                .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
+        require(column.type == TableSchema.Type.STRING && column.generationKind == null
+                && "GAUSSDB_VARCHAR_BYTE_LENGTH".equals(column.sourceType)
+                && "1043".equals(after.properties.get("pg.oid."+column.name))
+                && Long.toString(column.length+4).equals(after.properties.get("pg.modifier."+column.name))
+                && column.length > 0 && column.length <= change.width(), "VARCHAR_WIDENING_UNSUPPORTED");
+        column.length = change.width();
+        after.properties.put("pg.modifier."+column.name,Integer.toString(change.width()+4));
+    }
+
+    static List<Change> historicalChanges(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> tables) throws Exception {
+        return historicalChanges(commit,tables,List.of());
+    }
+
+    static List<Change> historicalChanges(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> tables,
+                                           List<TableSchema> history) throws Exception {
+        if (commit.mixed() || commit.frames().isEmpty() || commit.frames().size()>MAX_BATCH_STATEMENTS) return List.of();
+        var changes = new TreeMap<String,Change>();
+        for (var frame : commit.frames()) {
+            String statement = Codec.JSON.readTree(frame.data()).path("TDDL").asText();
+            if (statement.length() > 8192) return List.of();
+            var simple = simpleAction(statement,history);
+            if (simple == null && (ADD.matcher(statement).matches() || ADD_SCALAR.matcher(statement).matches()))
+                simple = parseNullableAddition(statement);
+            if (simple != null) {
+                if (!ordinaryIdentifier(simple.schema(),simple.table(),simple.column()==null ? simple.table() : simple.column()))
+                    return List.of();
+                if (excludedTable(tables,simple.schema(),simple.table())) continue;
+                if (changes.putIfAbsent(simple.schema()+"."+simple.table(),simple) != null) return List.of();
+                continue;
+            }
+            var add = ADD_BIGINT_DEFAULT.matcher(statement);
+            if (add.matches() && ordinaryIdentifier(add.group(1),add.group(2),add.group(3))) {
+                Long value;
+                try { value = Long.valueOf(add.group(4) == null ? add.group(5) : add.group(4)); }
+                catch (NumberFormatException range) { return List.of(); }
+                var change = new Change(add.group(1),add.group(2),null,add.group(3),0,null,null,null,null,value);
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var alter = ALTER_INTEGER_DEFAULT.matcher(statement);
+            if (alter.matches() && ordinaryIdentifier(alter.group(1),alter.group(2),alter.group(3))) {
+                String value;
+                try { value = alter.group(4) == null ? null : Long.toString(Long.parseLong(alter.group(4))); }
+                catch (NumberFormatException range) { return List.of(); }
+                var change = new Change(alter.group(1),alter.group(2),null,alter.group(3),0,null,null,null,null,
+                        null,new ColumnDefault(value));
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var varchar = ALTER_VARCHAR.matcher(statement);
+            if (varchar.matches() && ordinaryIdentifier(varchar.group(1),varchar.group(2),varchar.group(3))) {
+                int width = Integer.parseInt(varchar.group(4));
+                String column = varchar.group(3);
+                String usingColumn = varchar.group(5) != null ? varchar.group(5) : varchar.group(6);
+                String castWidth = varchar.group(7);
+                if (width > 4000 || usingColumn != null && !column.equals(usingColumn)
+                        || castWidth != null && !varchar.group(4).equals(castWidth)) return List.of();
+                var change = new Change(varchar.group(1),varchar.group(2),null,varchar.group(3),width,null,null,null,null);
+                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                continue;
+            }
+            var drop = DROP_COLUMN.matcher(statement);
+            if (drop.matches()) {
+                String schema = drop.group(1).replace("\"",""), table = drop.group(2).replace("\"","");
+                String column = drop.group(3).replace("\"","");
+                if (!ordinaryIdentifier(schema,table,column)) return List.of();
+                var change = new Change(schema,table,null,column,0,null,null,null,null,null,null,true);
+                if (changes.putIfAbsent(schema+"."+table,change)!=null) return List.of();
+                continue;
+            }
+            var comment = COMMENT.matcher(statement);
+            if (!comment.matches()) {
+                var operation = GaussDbLogicalDdl.classify(GaussDbLogicalDdl.Format.TDDL,statement);
+                if (operation.kind()==GaussDbLogicalDdl.Kind.TABLE
+                        && (operation.operation()==GaussDbLogicalDdl.Operation.CREATE
+                        || operation.operation()==GaussDbLogicalDdl.Operation.SELECT_INTO))
+                    throw rejected("TABLE_CREATE_BASELINE_REQUIRED");
+                return List.of();
+            }
+            if (excludedTable(tables,comment.group(1),comment.group(2))) continue;
+            String table = comment.group(1)+"."+comment.group(2);
+            var change = changes.get(table);
+            String value = commentValue(comment.group(4));
+            if (change==null) {
+                changes.put(table,action(comment.group(1),comment.group(2),comment.group(3),value,
+                        ActionKind.COLUMN_COMMENT,null,null,List.of(),false));
+                continue;
+            }
+            if ((!change.constantAddition() && !change.varcharTypeChange() && !change.nullableAddition())
+                    || change.comment()!=null || value==null || !change.column().equals(comment.group(3))) return List.of();
+            changes.put(table,change.withComment(value));
+        }
+        return List.copyOf(changes.values());
+    }
+
+    private static Change simpleAction(String ddl, List<TableSchema> history) {
+        var rename = RENAME_COLUMN.matcher(ddl);
+        if (rename.matches()) return action(unquote(rename.group(1)),unquote(rename.group(2)),unquote(rename.group(3)),
+                null,ActionKind.COLUMN_RENAME,null,unquote(rename.group(4)),List.of(),false);
+        var nullability = NULLABILITY.matcher(ddl);
+        if (nullability.matches()) return action(unquote(nullability.group(1)),unquote(nullability.group(2)),
+                unquote(nullability.group(3)),null,"SET".equalsIgnoreCase(nullability.group(4))
+                        ? ActionKind.COLUMN_SET_NOT_NULL : ActionKind.COLUMN_DROP_NOT_NULL,null,null,List.of(),false);
+        var tableComment = TABLE_COMMENT.matcher(ddl);
+        if (tableComment.matches()) return action(tableComment.group(1),tableComment.group(2),null,
+                commentValue(tableComment.group(3)),ActionKind.TABLE_COMMENT,null,null,List.of(),false);
+        var truncate = TRUNCATE_TABLE.matcher(ddl);
+        if (truncate.matches()) return action(unquote(truncate.group(1)),unquote(truncate.group(2)),null,null,
+                ActionKind.TABLE_TRUNCATE,null,null,List.of(),false);
+        var renamed = GaussDbLogicalDdl.RENAME_TABLE.matcher(ddl);
+        if (renamed.matches()) return action(unquote(renamed.group(1)),unquote(renamed.group(2)),null,null,
+                ActionKind.TABLE_RENAME,null,unquote(renamed.group(3)),List.of(),false);
+        var dropped = DROP_TABLE.matcher(ddl);
+        if (dropped.matches()) return action(unquote(dropped.group(1)),unquote(dropped.group(2)),null,null,
+                ActionKind.TABLE_DROP,null,null,List.of(),false);
+        var index = CREATE_INDEX.matcher(ddl);
+        if (index.matches()) {
+            var columns = java.util.Arrays.stream(index.group(5).split(",")).map(s -> unquote(s.strip())).toList();
+            if (Set.copyOf(columns).size() != columns.size()) return null;
+            return action(unquote(index.group(3)),unquote(index.group(4)),null,null,ActionKind.INDEX_CREATE,
+                    unquote(index.group(2)),null,columns,index.group(1)!=null);
+        }
+        var alter = MODIFY_INDEX.matcher(ddl);
+        if (!alter.matches()) return null;
+        String operation = alter.group(1).toUpperCase(Locale.ROOT), name = unquote(alter.group(3));
+        String schema = unquote(alter.group(2)), replacement = unquote(alter.group(4));
+        ActionKind kind = operation.startsWith("ALTER") ? ActionKind.INDEX_RENAME
+                : operation.startsWith("DROP") ? ActionKind.INDEX_DROP : ActionKind.INDEX_REBUILD;
+        if ((kind==ActionKind.INDEX_RENAME) != (replacement!=null)) return null;
+        var matching = history.stream().filter(table -> !droppedTable(table) && schema.equals(table.database)
+                && table.indexes.stream().anyMatch(candidate -> name.equals(candidate.name))).toList();
+        if (matching.size()!=1) throw rejected("INDEX_NOT_TRACKED");
+        return action(schema,matching.getFirst().name,null,null,kind,name,replacement,List.of(),false);
+    }
+
+    private static String unquote(String name) { return name == null ? null : name.replace("\"",""); }
+
+    private static String commentValue(String value) { return value == null ? null : value.replace("''","'"); }
+
+    private static boolean ordinaryIdentifier(String schema, String table, String column) {
+        return schema.matches(ID) && table.matches(ID) && column.matches(ID);
+    }
+
+    private static boolean excludedTable(Map<String,List<String>> tables, String schema, String table) {
+        return !tables.isEmpty() && schema.matches(ID) && table.matches(ID)
+                && !tables.getOrDefault(schema,List.of()).contains(table);
+    }
+
+    static boolean outsideCaptureScope(GaussDbSqlDecoding.DdlCommit commit, Map<String, List<String>> tables) {
+        if (tables.isEmpty() || commit.mixed() || commit.frames().isEmpty()) return false;
+        for (var frame : commit.frames()) {
+            String statement;
+            try { statement = Codec.JSON.readTree(frame.data()).path("TDDL").asText(); }
+            catch (java.io.IOException invalid) { return false; }
+            if (statement.length() > 8192) return false;
+            var comment = COMMENT.matcher(statement);
+            if (!comment.matches()) {
+                comment = TABLE_COMMENT.matcher(statement);
+                if (!comment.matches()) return false;
+            }
+            String schema = comment.group(1), table = comment.group(2);
+            if (!excludedTable(tables,schema,table)) return false;
+        }
+        return true;
+    }
+
+    public static boolean nextDdlOutsideCaptureScope(GaussDbCaptureSettings config, String generation,
+                                                     SourcePosition checkpoint, List<TableSchema> history) throws Exception {
+        require(supports(config),"PROFILE_UNSUPPORTED");
+        if (GaussDbCdcSource.coordinator(config.slot())) return false;
+        try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
+            source.requireIdentity(db);
+            var scope = source.replayScope(history);
+            var slot = source.slot(db);
+            long cut = source.lsn(checkpoint);
+            var commit = readBoundary(config,slot,cut);
+            return outsideCaptureScope(commit,scope)
+                    && slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows());
+        }
+    }
+
+    public static GaussDbLogicalDdl.Observation observeBoundary(GaussDbCaptureSettings config, String generation,
+                                                       SourcePosition checkpoint, List<TableSchema> history) throws Exception {
+        try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
+            source.requireIdentity(db);
+            source.replayScope(history);
+            long cut = source.lsn(checkpoint);
+            return GaussDbCdcSource.coordinator(config.slot())
+                    ? GaussDbLogicalDdl.observeCsn(source.coordinatorDdl(db,cut,false))
+                    : GaussDbLogicalDdl.observe(readBoundary(config,source.slot(db),cut));
+        }
+    }
+
+    private static GaussDbSqlDecoding.DdlCommit readBoundary(GaussDbCaptureSettings config, GaussDbCdcSlot slot,
+                                                             long cut) throws Exception {
+        require(slot.claim() == cut, "SOURCE_CUT_CHANGED");
+        var commit = firstDdl(slot.peek(config.maxTransactionRows()),cut,config.maxTransactionRows(),
+                GaussDbCdcSource.centralizedB(config.slot()));
+        require(slot.confirmed() == cut, "SOURCE_CUT_CHANGED");
+        return commit;
+    }
+
+    static GaussDbSqlDecoding.DdlCommit firstDdl(List<GaussDbSqlDecoding.Frame> frames, long cut, int maximum) throws Exception {
+        return firstDdl(frames,cut,maximum,true);
+    }
+
+    private static GaussDbSqlDecoding.DdlCommit firstDdl(List<GaussDbSqlDecoding.Frame> frames, long cut, int maximum,
+                                                        boolean nativeText) throws Exception {
+        try {
+            GaussDbSqlDecoding.apply(frames, cut, cut, maximum, nativeText,
+                    transaction -> { throw rejected("SOURCE_CUT_CHANGED"); },
+                    position -> { throw rejected("SOURCE_CUT_CHANGED"); });
+        } catch (GaussDbSqlDecoding.DdlBlocked blocked) {
+            return blocked.commit();
+        }
+        throw rejected("SOURCE_DDL_UNAVAILABLE");
+    }
+
+    static Change parse(GaussDbSqlDecoding.DdlCommit commit) throws Exception {
+        require(!commit.mixed() && (commit.frames().size() == 1 || commit.frames().size() == 5), "BATCH_UNSUPPORTED");
+        String[] statements = new String[commit.frames().size()];
+        for (int i = 0; i < statements.length; i++) {
+            statements[i] = Codec.JSON.readTree(commit.frames().get(i).data()).path("TDDL").asText();
+            require(statements[i].length() <= 8192, "BATCH_UNSUPPORTED");
+        }
+        if (statements.length == 1) return parseNullableAddition(statements[0]);
+        var add = ADD.matcher(statements[0]);
+        var notNull = NOT_NULL.matcher(statements[1]);
+        var index = INDEX.matcher(statements[2]);
+        var drop = DROP.matcher(statements[3]);
+        var comment = COMMENT.matcher(statements[4]);
+        require(add.matches() && notNull.matches() && index.matches() && drop.matches() && comment.matches(),
+                "BATCH_UNSUPPORTED");
+        String schema = add.group(1), table = add.group(2), column = add.group(3);
+        require(schema.equals(notNull.group(1)) && table.equals(notNull.group(2)) && column.equals(notNull.group(3))
+                && schema.equals(index.group(2)) && table.equals(index.group(3)) && column.equals(index.group(4))
+                && schema.equals(drop.group(1)) && table.equals(drop.group(2))
+                && schema.equals(comment.group(1)) && table.equals(comment.group(2)) && column.equals(comment.group(3))
+                && column.endsWith("_lower") && column.length() > "_lower".length(), "BATCH_UNSUPPORTED");
+        String base = column.substring(0, column.length() - "_lower".length());
+        require(base.matches(ID) && schema.matches(ID) && table.matches(ID) && column.matches(ID)
+                && index.group(1).matches(ID) && drop.group(3).matches(ID)
+                && !index.group(1).equals(drop.group(3)), "BATCH_UNSUPPORTED");
+        return new Change(schema, table, base, column, Integer.parseInt(add.group(4)),
+                index.group(1), drop.group(3), comment.group(4).replace("''","'"),null);
+    }
+
+    private static Change parseNullableAddition(String statement) {
+        var varchar = ADD.matcher(statement);
+        if (varchar.matches()) {
+            int width = Integer.parseInt(varchar.group(4));
+            require(width <= 4000, "BATCH_UNSUPPORTED");
+            return new Change(varchar.group(1),varchar.group(2),null,varchar.group(3),width,null,null,null,"varchar");
+        }
+        var scalar = ADD_SCALAR.matcher(statement);
+        require(scalar.matches(), "BATCH_UNSUPPORTED");
+        return new Change(scalar.group(1),scalar.group(2),null,scalar.group(3),0,null,null,null,
+                scalar.group(4).replace("\"","").toLowerCase(Locale.ROOT));
+    }
+
+    static void verifyCatalog(List<TableSchema> history, List<TableSchema> catalog, TableSchema before,
+                              TableSchema after, Change change) {
+        require(history.size() == catalog.size() && before.primaryKey.size() == 1, "CATALOG_CHANGED");
+        var original = new TreeMap<String, TableSchema>();
+        history.forEach(table -> original.put(table.id, table));
+        for (var live : catalog) {
+            var old = original.remove(live.id);
+            require(old != null, "CATALOG_CHANGED");
+            live.version = old.version;
+            if (!live.id.equals(before.id)) require(Codec.encode(old).equals(Codec.encode(live)), "CATALOG_CHANGED");
+        }
+        require(original.isEmpty() && after.columns.size() == before.columns.size()+1, "CATALOG_CHANGED");
+        var previous = Codec.decode(Codec.encode(after),TableSchema.class);
+        var added = previous.columns.removeLast();
+        previous.properties.remove("pg.oid."+change.column());
+        previous.properties.remove("pg.modifier."+change.column());
+        require(Codec.encode(before).equals(Codec.encode(previous))
+                && added.name.equals(change.column()) && added.nullable == change.nullableAddition()
+                && added.generationKind == null && added.defaultExpression == null, "CATALOG_CHANGED");
+        if (change.nullableAddition()) {
+            String modifier = change.width() > 0 ? Integer.toString(change.width()+4) : "-1";
+            require(ADD_TYPES.get(change.nullableType()).equals(after.properties.get("pg.oid."+change.column()))
+                    && modifier.equals(after.properties.get("pg.modifier."+change.column())), "CATALOG_CHANGED");
+        } else {
+            var base = before.columns.stream().filter(c -> change.baseColumn().equals(c.name)).findFirst()
+                    .orElseThrow(() -> rejected("CATALOG_CHANGED"));
+            require(added.type == TableSchema.Type.STRING
+                && "GAUSSDB_VARCHAR_BYTE_LENGTH".equals(added.sourceType)
+                && base.type == TableSchema.Type.STRING
+                && Integer.toString(change.width()+4).equals(after.properties.get("pg.modifier."+change.column())),
+                "CATALOG_CHANGED");
+        }
+        after.version = Math.addExact(before.version,1);
+    }
+
+    /** Copies neither source rows nor SQL into the plan. Exact primary keys, values and expected backfill are hashed. */
+    public static Rows rows(Connection db, String relation, String primaryKey, Change change, boolean added) throws Exception {
+        if (change.nullableAddition() || change.constantAddition()) return additionRows(db,relation,primaryKey,change,added);
+        var observed = new TreeMap<String,List<String>>();
+        var folded = new HashSet<String>();
+        try (var query = db.createStatement()) {
+            query.setMaxRows(MAX_ROWS + 1);
+            query.setQueryTimeout(10);
+            try (var rows = query.executeQuery("SELECT " + quote(primaryKey) + "," + quote(change.baseColumn())
+                    + (added ? "," + quote(change.column()) : "") + " FROM " + relation)) {
+                while (rows.next()) {
+                    String id = rows.getString(1), base = rows.getString(2);
+                    require(id != null && id.length() <= 128 && base != null && base.length() <= change.width()
+                                    && base.chars().allMatch(ch -> ch > 0 && ch < 128)
+                                    && observed.size() < MAX_ROWS,
+                            "BACKFILL_UNVERIFIED");
+                    String value = base.toLowerCase(Locale.ROOT);
+                    require((!added || value.equals(rows.getString(3))) && folded.add(value)
+                            && observed.put(id,List.of(base,value)) == null, "BACKFILL_UNVERIFIED");
+                }
+            }
+        }
+        return new Rows(observed.size(), Codec.sha256(Codec.encode(observed)));
+    }
+
+    private static Rows additionRows(Connection db, String relation, String primaryKey, Change change, boolean added) throws Exception {
+        String column = quote(change.column());
+        String expected = change.nullableAddition() ? column+" IS NULL" : column+" IS NOT DISTINCT FROM ("+change.defaultInteger()+")::bigint";
+        var keys = new java.util.TreeSet<String>();
+        try (var query = db.createStatement()) {
+            query.setMaxRows(MAX_ROWS+1);
+            query.setQueryTimeout(10);
+            try (var rows = query.executeQuery("SELECT "+quote(primaryKey)
+                    +(added ? ","+expected : "")+" FROM "+relation)) {
+                while (rows.next()) {
+                    String key = rows.getString(1);
+                    require(key != null && key.length() <= 128 && keys.size() < MAX_ROWS
+                            && keys.add(key) && (!added || rows.getBoolean(2)), "BACKFILL_UNVERIFIED");
+                }
+            }
+        }
+        return new Rows(keys.size(),Codec.sha256(Codec.encode(keys)));
+    }
+
+    private static Pattern sql(String text) { return Pattern.compile("\\s*" + text + "\\s*;?\\s*", Pattern.CASE_INSENSITIVE); }
+
+    private static String quote(String identifier) { return PgIdentifier.quote(identifier); }
+
+    private static void require(boolean condition, String reason) {
+        if (!condition) throw rejected(reason);
+    }
+
+    private static IllegalStateException rejected(String reason) {
+        return new IllegalStateException("GAUSSDB_DDL_" + reason);
+    }
+}

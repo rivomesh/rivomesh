@@ -2,6 +2,7 @@ package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.core.JsonParser;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.DatabaseSourceV1;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,8 +18,14 @@ final class WorkerSecretReferences {
     private static final Pattern NAME=Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern REFERENCE=Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)}");
     private static final Set<String> JVM_OPTIONS=Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","_JAVA_OPTIONS","CLASSPATH");
-    private static final Set<String> CREDENTIAL_PATHS=Set.of("/source/password","/journal/password","/targets/*/password",
-            "/targets/*/messaging/token","/source/oracle/root/password","/source/oracle/pdb/password");
+    private static final Set<String> CREDENTIAL_PATHS=credentialPaths();
+
+    private static Set<String> credentialPaths() {
+        var paths = new HashSet<>(Set.of("/source/password", "/journal/password",
+                "/targets/*/password", "/targets/*/messaging/token"));
+        paths.addAll(DatabaseSourceV1.sourceCredentialPaths());
+        return Set.copyOf(paths);
+    }
     private static final ObjectMapper YAML=new ObjectMapper(new YAMLFactory())
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -46,10 +53,12 @@ final class WorkerSecretReferences {
 
     static boolean protectedName(String name,Set<String> protectedNames){
         return protectedNames.contains(name)||name.equals("RIVOMESH_TOKEN")||name.equals("RIVOMESH_PREVIEW_TOKEN")
-                ||name.equals(io.github.rivomesh.cdc.KafkaPhysicalReceipt.GRANT_ENV)
-                ||name.equals(io.github.rivomesh.cdc.Gbase8aMaterializer.EXPORT_BASELINE_DIRECTORY_ENV)
-                ||name.equals(io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV)
-                ||io.github.rivomesh.cdc.RabbitOfflineAppend.controllerVariable(name)
+                ||io.github.rivomesh.cdc.BrokerMessageBindings.isWorkerGrantVariable(name)
+                ||io.github.rivomesh.cdc.AnalyticalTargetV1.profiles().stream()
+                        .anyMatch(profile -> name.equals(profile.baselineEnvironment()))
+                ||io.github.rivomesh.cdc.BrokerMessageBindings.workerEnvironmentProfiles().values().stream()
+                        .anyMatch(profile -> name.equals(profile.variable()))
+                ||io.github.rivomesh.cdc.PreparedMessageTargets.controllerVariable(name)
                 ||name.startsWith("RIVOMESH_CONTROL_");
     }
 

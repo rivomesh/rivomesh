@@ -37,6 +37,6 @@ services:
         condition: service_healthy
       gaussdb:
         condition: service_healthy
-    command: ["mvn", "-B", "-s", "build/settings.xml", "-Dsync.integration=true", "-DtestSuite=integration", "-Dtest=ConversionTest,FailoverRulesTest,PlatformTest,JournalTest,JournalIntegrationTest,JdbcSinkTest,NormalizationTest,FanoutDispatcherTest,JdbcSinkIntegrationTest,JsonValuesTest,TargetStoreIntegrationTest,SyncIntegrationTest,PlatformIntegrationTest,JsonIntegrationTest,MysqlCdcSourceIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]
+    command: ["./build/maven", "-B", "-s", "build/settings.xml", "-Dsync.integration=true", "-DtestSuite=integration", "-Dtest=ConversionTest,FailoverRulesTest,PlatformTest,JournalTest,JournalIntegrationTest,JdbcSinkTest,NormalizationTest,FanoutDispatcherTest,JdbcSinkIntegrationTest,JsonValuesTest,TargetStoreIntegrationTest,SyncIntegrationTest,PlatformIntegrationTest,JsonIntegrationTest,MysqlCdcSourceIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]
 volumes:
   maven-cache:

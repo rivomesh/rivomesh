@@ -1,28 +1,70 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.cdc.*;
+import io.github.rivomesh.api.JdbcTargetProvider;
+import io.github.rivomesh.api.JournalStoreProvider;
+import io.github.rivomesh.api.AnalyticalTargetProvider;
+import io.github.rivomesh.api.AnalyticalOperations;
 import io.github.rivomesh.api.StatefulTargetProvider;
 import io.github.rivomesh.api.ConnectorProvider;
+import io.github.rivomesh.api.CatalogSnapshotProvider;
+import io.github.rivomesh.api.DatabaseSourceProvider;
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
+import io.github.rivomesh.api.HistoricalStartProvider;
 import io.github.rivomesh.api.SnapshotFileProvider;
+import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.NativeSnapshotProvider;
-import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
-import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
 /** The first-release pipeline task format. */
+@com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
 public final class PipelineConfig {
     public static final int FORMAT_VERSION = 1;
     // Physical state identity has an independent version from the task file.
     private static final int PHYSICAL_IDENTITY_VERSION = 3;
     public int formatVersion=FORMAT_VERSION;
     public String pipelineId,nodeId="rivomesh-node";
-    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public String mysqlStartGtidSet;
+    private final Map<String,String> flatHistoricalOptions = new TreeMap<>();
+    private final Map<String,String> schemaPolicies = new TreeMap<>();
+
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    void readFlatHistoricalOption(String property, String value) throws com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException {
+        if (SourceSchemaPolicies.find(property) != null) {
+            if (value != null) schemaPolicies.put(property, SourceSchemaPolicies.normalize(property, value));
+            return;
+        }
+        if (HistoricalStarts.flatOption(property) == null)
+            throw new com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException(null,
+                    "Unrecognized field \"" + property + "\"", com.fasterxml.jackson.core.JsonLocation.NA,
+                    PipelineConfig.class, property, null);
+        if (value != null) flatHistoricalOptions.put(property, value);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonAnyGetter
+    Map<String,String> writeFlatHistoricalOptions() {
+        var options = new TreeMap<>(flatHistoricalOptions);
+        options.putAll(schemaPolicies);
+        return Collections.unmodifiableMap(options);
+    }
+
+    public boolean hasFlatHistoricalStart() {
+        return !flatHistoricalOptions.isEmpty();
+    }
+
+    record FlatHistoricalStart(HistoricalStartProvider.FlatOption provider, String value) {}
+
+    FlatHistoricalStart flatHistoricalStart() {
+        return flatHistoricalOptions.entrySet().stream()
+                .map(entry -> new FlatHistoricalStart(HistoricalStarts.flatOption(entry.getKey()), entry.getValue()))
+                .findFirst().orElse(null);
+    }
     public Config.Source source=new Config.Source();
     public List<String> databases=new ArrayList<>();
     public Map<String,List<String>> sourceTables=new TreeMap<>();
@@ -31,18 +73,13 @@ public final class PipelineConfig {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public com.fasterxml.jackson.databind.node.ObjectNode connectionBindings;
 
-    public enum GaussDdlPolicy { AUTO, REVIEW }
-
-    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public GaussDdlPolicy gaussDdlPolicy;
-
-    public boolean automaticGaussDdl() {
-        return gaussDdlPolicy != GaussDdlPolicy.REVIEW;
+    public String schemaPolicy(String property) {
+        return schemaPolicies.get(property);
     }
 
     public Storage journal=new Storage();
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-    public boolean kafkaHistoryFromFirstSend;
+    public boolean publicationHistoryFromFirstSend;
     public int chunkSize=1000,maxTransactionRows=100000;
     public long leaseMillis=30000,heartbeatMillis=5000,pollIntervalMillis=200,retryDelayMillis=2000;
     private Path base=Paths.get(".").toAbsolutePath();
@@ -59,19 +96,88 @@ public final class PipelineConfig {
         public boolean replicateLocalJournal;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean automaticFailover;
-        public TargetProduct product=TargetProduct.POSTGRESQL;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public TargetProduct product = TargetProduct.fromName(JournalStores.defaultProduct());
+        private String providerProduct;
         public long maxBytes=1024L*1024*1024;
+
+        @com.fasterxml.jackson.annotation.JsonGetter("product")
+        public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.wireId(); }
+
+        @com.fasterxml.jackson.annotation.JsonSetter("product")
+        public void setProductId(String value) {
+            if (value != null && (!MessageConnectors.productId(value) || TargetProduct.PROVIDED_JDBC.name().equals(value)))
+                throw new IllegalArgumentException("JOURNAL_PRODUCT_INVALID");
+            product = legacyJournalProduct(value);
+            providerProduct = product == null || product.genericJdbcProduct() ? value : null;
+        }
+
+        private boolean providedProduct() { return product == null && providerProduct != null; }
     }
     public enum SyncMode { SNAPSHOT_AND_INCREMENTAL, SNAPSHOT_ONLY, INCREMENTAL_ONLY }
     public enum BusinessStructurePolicy { CREATE_IF_MISSING, USE_EXISTING }
 
-    public static final class Qdrant {
-        public int dimensions;
-    }
-
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(LegacyJdbcOperations.PropertyNames.class)
     public static final class Target {
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public Qdrant qdrant;
+        private final Map<String, Integer> legacyNativeOptions = new TreeMap<>();
+        private final Map<String, JsonNode> legacyAnalyticalGroups = new TreeMap<>();
+
+        public JsonNode legacyAnalyticalGroup(String group) {
+            return legacyAnalyticalGroups.get(group);
+        }
+
+        public void setLegacyAnalyticalGroup(String group, JsonNode value) {
+            if (AnalyticalTargetV1.group(group) == null)
+                throw new IllegalArgumentException("TARGET_OPTION_UNKNOWN");
+            if (value == null || value.isNull()) legacyAnalyticalGroups.remove(group);
+            else legacyAnalyticalGroups.put(group, value.deepCopy());
+        }
+
+        private void validateLegacyAnalyticalGroups(boolean baselines) {
+            for (var entry : legacyAnalyticalGroups.entrySet()) {
+                var profile = AnalyticalTargetV1.group(entry.getKey());
+                if (profile.product().equals(productId())) continue;
+                if (!baselines) throw new IllegalArgumentException(profile.wrongProductCode());
+                if (entry.getValue().hasNonNull(profile.baselineField()))
+                    throw new IllegalArgumentException(profile.wrongBaselineCode());
+            }
+        }
+
+
+        private final Map<String, JdbcTargetOptionsV1.Options> legacyJdbcOptions = new TreeMap<>();
+
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void setLegacyNativeOption(String group, JsonNode value) {
+            if (JdbcTargetOptionsV1.profile(group) != null) {
+                if (value.isNull()) legacyJdbcOptions.remove(group);
+                else legacyJdbcOptions.put(group, JdbcTargetOptionsV1.read(value));
+                return;
+            }
+            if (AnalyticalTargetV1.group(group) != null) {
+                setLegacyAnalyticalGroup(group, value);
+                return;
+            }
+            var option = NativeSnapshotV1.option(group);
+            if (option == null) throw new IllegalArgumentException("TARGET_OPTION_UNKNOWN");
+            if (!value.isNull()) legacyNativeOptions.put(group, option.read(value));
+        }
+
+        @com.fasterxml.jackson.annotation.JsonAnyGetter
+        public Map<String, JsonNode> legacyNativeOptions() {
+            Map<String, JsonNode> values = new TreeMap<>(legacyAnalyticalGroups);
+            legacyNativeOptions.forEach((group, value) -> values.put(group, NativeSnapshotV1.option(group).write(value)));
+            legacyJdbcOptions.forEach((group, value) -> values.put(group, JdbcTargetOptionsV1.write(value)));
+            return values;
+        }
+
+        private void validateLegacyNativeOptions() {
+            var legacy = NativeSnapshotV1.product(productId());
+            for (var group : legacyNativeOptions.keySet()) {
+                var option = NativeSnapshotV1.option(group);
+                if (legacy == null || !option.equals(legacy.option()))
+                    throw new IllegalArgumentException(option.wrongProductCode());
+            }
+        }
         public String id,url,username,password,metadataSchema=JdbcSink.DEFAULT_METADATA_NAMESPACE;
         @com.fasterxml.jackson.annotation.JsonIgnore
         public TargetProduct product;
@@ -87,23 +193,40 @@ public final class PipelineConfig {
         }
 
         @com.fasterxml.jackson.annotation.JsonGetter("product")
-        public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.name(); }
+        public String productId() { return providerProduct != null ? providerProduct : product == null ? null : product.wireId(); }
 
         @com.fasterxml.jackson.annotation.JsonSetter("product")
         public void setProductId(String value) {
             providerProduct = null;
             product = null;
             if (value == null) return;
-            if (!MessageConnectors.productId(value) || "PROVIDED_MESSAGE".equals(value) || "PROVIDED_FILE".equals(value) || "PROVIDED_NATIVE".equals(value))
+            if (!MessageConnectors.productId(value) || "PROVIDED_MESSAGE".equals(value) || "PROVIDED_FILE".equals(value) || "PROVIDED_NATIVE".equals(value) || "PROVIDED_STATEFUL".equals(value)
+                    || "PROVIDED_LEGACY_MESSAGE".equals(value) || "PROVIDED_CATALOG".equals(value)
+                    || "PROVIDED_ANALYTICAL".equals(value) || "PROVIDED_JDBC".equals(value) || TargetProduct.legacyFamilyEngineName(value))
                 throw new IllegalArgumentException("TARGET_PRODUCT_INVALID");
-            try { product = TargetProduct.fromName(value); }
+            if (AnalyticalTargets.known(value)) {
+                product = TargetProduct.PROVIDED_ANALYTICAL;
+                providerProduct = value;
+                return;
+            }
+            try {
+                product = TargetProduct.fromName(value);
+                if (product.genericJdbcProduct()) providerProduct = value;
+            }
             catch (IllegalArgumentException unknown) {
                 providerProduct = value;
+                if (CatalogSnapshots.hasCatalogTargetProfile(value)) {
+                    product = TargetProduct.PROVIDED_CATALOG;
+                    return;
+                }
                 var jdbc = JdbcTargets.find(value);
-                var analytical = AnalyticalTargets.find(value);
-                product = jdbc != null ? jdbc.engine() : analytical != null ? analytical.engine()
-                        : SnapshotFiles.find(value) != null ? TargetProduct.PROVIDED_FILE
-                        : NativeSnapshots.find(value) != null ? TargetProduct.PROVIDED_NATIVE : TargetProduct.PROVIDED_MESSAGE;
+                product = jdbc != null ? jdbc.engine()
+                        : SnapshotFiles.supports(value) ? TargetProduct.PROVIDED_FILE
+                        : StatefulTargets.supports(value) ? TargetProduct.PROVIDED_STATEFUL
+                        : NativeSnapshots.supports(value) ? TargetProduct.PROVIDED_NATIVE
+                        : BrokerMessageBindings.target(value) || MessageConnectorV1.destination(value) != null
+                            ? TargetProduct.PROVIDED_LEGACY_MESSAGE
+                        : TargetProduct.PROVIDED_MESSAGE;
             }
         }
 
@@ -126,11 +249,11 @@ public final class PipelineConfig {
             return supplied;
         }
 
-        public boolean providedNative() { return product == TargetProduct.PROVIDED_NATIVE || NativeSnapshots.legacy(productId()); }
+        public boolean providedNative() { return product != null && product.nativeSnapshot(); }
 
         public NativeSnapshotProvider.SinkSettings nativeSettings(String fingerprint) {
             var options = optionFields("NATIVE_SNAPSHOT");
-            if (qdrant != null) options.put("vectorDimensions", Integer.toString(qdrant.dimensions));
+            legacyNativeOptions.forEach((group, value) -> options.put(NativeSnapshotV1.option(group).key(), value.toString()));
             return new NativeSnapshotProvider.SinkSettings(NativeSnapshots.login(url, username, password), id, fingerprint,
                     metadataSchema, mappings == null ? Map.of() : mappings, options);
         }
@@ -149,7 +272,7 @@ public final class PipelineConfig {
         }
 
         public JdbcTargets.Policy jdbcPolicy() {
-            if (product != TargetProduct.POSTGRESQL) return null;
+            if (!JdbcTargets.legacy(productId()) && !providedJdbc()) return null;
             var entry = JdbcTargets.require(productId());
             if (!providedJdbc()) return new JdbcTargets.Policy(entry, Map.of());
             return new JdbcTargets.Policy(entry, MessageConnectors.options(entry.profile().options(),
@@ -172,92 +295,82 @@ public final class PipelineConfig {
         public boolean usesPublicationStart() {
             return effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
                     && product != null && (product.messaging()
-                    || product == TargetProduct.CLICKHOUSE && (clickhouse == null || clickhouse.backupBaseline == null));
+                    || legacyAnalytical(this) && AnalyticalTargets.operations(productId())
+                            .legacyPublicationStart(legacyAnalyticalOptions(this)));
         }
-        public boolean fixedKafkaAppend() {
-            return product == TargetProduct.KAFKA && messaging != null && messaging.physicalTopic != null
-                    && messaging.kafkaAppend && effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY && !messaging.autoCreate
-                    && messaging.recoveryNotice == null && !messaging.retainPublicationAttempts && !messaging.gapNotice;
+        public boolean physicalMessageTarget() { return BrokerMessageBindings.physicalTopic(productId()); }
+
+        public boolean fixedMessageAppend() {
+            var profile = BrokerMessageBindings.physicalTopicProfile(productId());
+            return profile != null && profile.append(this);
         }
         public JdbcSink.UniquePolicy uniquePolicy=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean postgresExistingForeignKeys;
+        public boolean existingForeignKeys;
         public Map<String,String> mappings=new TreeMap<>();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         public List<TableRouting.Rule> tableRoutes=new ArrayList<>();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean explicitTablesOnly;
-        public TableRouting routing(){return new TableRouting(mappings,tableRoutes,explicitTablesOnly,product,metadataSchema);}
+        public TableRouting routing(){return new TableRouting(mappings,tableRoutes,explicitTablesOnly,product,metadataSchema,productId());}
         public boolean includes(TableSchema table){return explicitTablesOnly?routing().includes(table):mappings.containsKey(table.database);}
         public Messaging messaging;
-        public ClickHouse clickhouse;
-        public Doris doris;
-        public Hive hive;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public Gbase8a gbase8a;
-        public Dm dm;
-    }
-    public static final class Gbase8a {
-        public String expectedVersion="9.5.3";
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public Gbase8aMaterializer.ExportBaseline exportBaseline;
-    }
-    public static final class Dm {public boolean acknowledgeTextConversions=false;}
-    public static final class ClickHouse {
-        public ClickHouseIndexPlan.Mode secondaryIndexes=ClickHouseIndexPlan.Mode.NONE;
-        public int connectTimeoutMillis=5000,requestTimeoutMillis=30000,maximumRequestBytes=16*1024*1024,maximumResponseBytes=1024*1024,maxMessageBytes=4*1024*1024;
-        public boolean autoCreate=true;
-        public int keeperReplicas;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public ClickHouseMaterializer.BackupBaseline backupBaseline;
-    }
-    public static final class Hive {
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public HiveMaterializer.HdfsBaseline hdfsBaseline;
-        public boolean autoCreate=true,acknowledgeIndexOmission=false;
-        public int queryTimeoutSeconds=300,maximumSqlBytes=4*1024*1024,maximumResponseBytes=16*1024*1024,maxMessageBytes=1024*1024;
-    }
-    public static final class Doris {
-        public String loadUrl;
-        public List<String> redirectOrigins=new ArrayList<>();
-        public DorisIndexPlan.Mode secondaryIndexes=DorisIndexPlan.Mode.INVERTED;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public DorisMaterializer.ParquetBaseline parquetBaseline;
-        public int replicas=3,buckets=4,connectTimeoutMillis=5000,requestTimeoutMillis=30000,maximumRequestBytes=16*1024*1024,maximumResponseBytes=1024*1024,maxMessageBytes=4*1024*1024;
-        public boolean autoCreate=true;
+
+        private void validateLegacyJdbcOptions() {
+            for (String group : legacyJdbcOptions.keySet()) {
+                var profile = JdbcTargetOptionsV1.profile(group);
+                if (!profile.product().equals(productId())) throw new IllegalArgumentException(profile.wrongProductCode());
+            }
+            String group = JdbcTargetOptionsV1.group(productId());
+            if (group != null) legacyJdbcOptions.putIfAbsent(group, new JdbcTargetOptionsV1.Options(false));
+        }
+
+        public boolean acknowledgesTextConversions() {
+            String group = JdbcTargetOptionsV1.group(productId());
+            var options = group == null ? null : legacyJdbcOptions.get(group);
+            return options != null && options.acknowledgeTextConversions();
+        }
     }
     public static final class Messaging {
+        private final Map<String, JsonNode> legacyOptions = new LinkedHashMap<>();
+
+        public JsonNode legacyBrokerOption(String field) {
+            return legacyOptions.containsKey(field) ? legacyOptions.get(field) : BrokerOptionsV1.targetDefault(field);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonAnyGetter
+        public Map<String, JsonNode> legacyBrokerDocument() {
+            return BrokerOptionsV1.targetDocument(legacyOptions);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void setLegacyBrokerOption(String field, JsonNode value) {
+            if (!BrokerOptionsV1.targetOption(field)) throw new IllegalArgumentException("CONNECTOR_OPTION_UNKNOWN");
+            try {
+                legacyOptions.put(field, BrokerOptionsV1.readTargetOption(field, value));
+            } catch (java.io.IOException invalid) {
+                throw new IllegalArgumentException("CONNECTOR_OPTION_INVALID", invalid);
+            }
+        }
+
         public List<String> endpoints=new ArrayList<>();
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,maxMessageBytes=1024*1024,replicas=1,minimumRetentionHours=87600;
         public boolean autoCreate=true;
-        public String stream,token,topic,adminUrl,cluster,broker,queueType="quorum",securityProtocol="PLAINTEXT",saslMechanism="PLAIN";
+        public String stream,token,topic,adminUrl,cluster,broker,securityProtocol="PLAINTEXT",saslMechanism="PLAIN";
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String tlsTrustCertsFilePath;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String listenerName;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public List<String> rocketmqControllerEndpoints;
+        public MessageNotice recoveryNotice;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaNotice recoveryNotice;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaPhysicalReceipt.Topic physicalTopic;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean kafkaAppend;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean rabbitReceiptStream;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public int superStreamPartitions;
-        public String rabbitOfflineOrigin;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String rabbitOfflineOwnerNode;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean pulsarDedicatedTopic;
+        public PublicationOwnership.Topic physicalTopic;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean gapNotice;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean retainPublicationAttempts;
     }
-    public static final class KafkaNotice {
+    public static final class MessageNotice {
         public String controlTopic,clusterSha256,topicId,reservationId;
     }
     private static ObjectMapper yaml(){return new ObjectMapper(YAMLFactory.builder().enable(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION).build());}
@@ -270,7 +383,15 @@ public final class PipelineConfig {
         if (!hasCurrentFormat(document)) throw new IllegalArgumentException("PIPELINE_FORMAT_UNSUPPORTED");
     }
     public static PipelineConfig load(Path file)throws Exception{
-        return parse(new String(Files.readAllBytes(file),StandardCharsets.UTF_8),file.toAbsolutePath().getParent());
+        return load(file, null);
+    }
+
+    static PipelineConfig load(Path file, String publicationGrant) throws Exception {
+        byte[] document = Files.readAllBytes(file);
+        var config = parse(new String(document, StandardCharsets.UTF_8), file.toAbsolutePath().getParent());
+        if (publicationGrant != null)
+            config.publicationOwnershipGrant = PublicationReceiptProtocol.require().decodeGrant(publicationGrant, config.pipelineId, document);
+        return config;
     }
     public static PipelineConfig parse(String value,Path directory)throws Exception{
         return parse(value,directory,System::getenv);
@@ -279,14 +400,20 @@ public final class PipelineConfig {
         ObjectMapper mapper=yaml();
         JsonNode document=mapper.readTree(value);
         requireCurrentFormat(document);
-        PipelineConfig c=mapper.treeToValue(document,PipelineConfig.class);
+        LegacySourceOptionGroups.validateDocument(document.path("source"));
+        PipelineConfig c;
+        try {
+            c = mapper.treeToValue(document, PipelineConfig.class);
+        } catch (JsonMappingException invalid) {
+            // Jackson wraps exceptions raised by an any-setter.
+            if (invalid.getCause() instanceof com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException unknown)
+                throw unknown;
+            throw invalid;
+        }
         c.base=directory.toAbsolutePath().normalize();
         if (c.source != null) {
+            c.source.environment(environment);
             c.source.password = Config.env(c.source.password, environment);
-            if (c.source.oracle != null) {
-                if (c.source.oracle.root != null) c.source.oracle.root.environment(environment);
-                if (c.source.oracle.pdb != null) c.source.oracle.pdb.environment(environment);
-            }
         }
         if (c.journal != null) {
             c.implicitExternalJournalNamespace = "EXTERNAL".equals(c.journal.mode)
@@ -307,81 +434,115 @@ public final class PipelineConfig {
         requireCurrentFormat(document);
         Storage storage=mapper.treeToValue(document.path("journal"),Storage.class);
         if(storage==null||!storage.splitStoreHandoff||!storage.managedWriter||!"EXTERNAL".equals(storage.mode)
-                ||storage.product!=TargetProduct.POSTGRESQL||storage.username==null||storage.username.isBlank())
+                ||!JournalStores.supportsWriterAssignment(storage.productId())||storage.username==null||storage.username.isBlank())
             throw new IllegalArgumentException("HANDOFF_SPLIT_PROFILE_INVALID");
+        if (storage.providedProduct()) JournalStores.requireExternalConnection(storage.productId());
         storage.password=Config.env(storage.password,environment);
         return storage;
     }
 
-    public static String driver(TargetProduct product){if(product!=null&&(product.mysqlDialect()||product==TargetProduct.DORIS||product==TargetProduct.STARROCKS))return "com.mysql.cj.jdbc.Driver";if(product==TargetProduct.ORACLE)return OracleSinkProfile.DRIVER;if(product==TargetProduct.SQLSERVER)return SqlServerSinkProfile.DRIVER;if(product!=null&&(product==TargetProduct.POSTGRESQL||product==TargetProduct.APACHE_AGE||product.mppPostgres()))return "org.postgresql.Driver";if(product==TargetProduct.SAP_HANA)return "com.sap.db.jdbc.Driver";if(product!=null&&product.gaussFamily())return "io.github.rivomesh.gaussdb.jdbc.Driver";if(product==TargetProduct.GBASE_8C)return "com.gbase8c.Driver";if(product==TargetProduct.GBASE_8S)return "com.gbasedbt.jdbc.Driver";if(product==TargetProduct.GBASE_8A)return Gbase8aMaterializer.DRIVER;if(product==TargetProduct.KINGBASE)return "com.kingbase8.Driver";if(product==TargetProduct.DM)return "dm.jdbc.driver.DmDriver";if(product==TargetProduct.IBM_DB2)return Db2Profile.DRIVER;throw new IllegalArgumentException("PRODUCT_NOT_ENABLED");}
+    public static String driver(TargetProduct product) {
+        var legacyWriter = JdbcTargets.legacyWriter(product);
+        if (legacyWriter != null) return legacyWriter.driver();
+        if (product == TargetProduct.PROVIDED_JDBC || product == TargetProduct.PG_MPP) return JdbcUrlProtocols.legacyDefault().driver();
+        String id = product == null ? null : product.wireId();
+        var analytical = io.github.rivomesh.cdc.AnalyticalConnectionV1.find(id);
+        if (analytical != null && analytical.driver() != null) return analytical.driver();
+        if (product != null && product.legacyDriver() != null) return product.legacyDriver();
+        var vendor = JdbcVendorProfiles.find(id);
+        if (vendor != null) return vendor.driver();
+        if (id != null && JdbcVendorProfiles.legacy(id)) return JdbcVendorProfiles.require(id).driver();
+        throw new IllegalArgumentException("PRODUCT_NOT_ENABLED");
+    }
+
+    public static String targetDriver(Target target) {
+        if (target.product == TargetProduct.PROVIDED_JDBC)
+            return JdbcTargets.require(target.productId()).jdbcDriver();
+        return driver(target.product, target.productId());
+    }
+
+    public static String driver(TargetProduct engine, String product) {
+        if (engine != null && engine.legacyJdbc()) return JdbcVendorProfiles.require(product).driver();
+        return driver(engine);
+    }
+
     private static void id(String value){if(value==null||!value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))throw new IllegalArgumentException("PIPELINE_ID_INVALID");}
     static void url(TargetProduct product,String url){
-        if (product == TargetProduct.PARQUET) {
-            SnapshotFiles.require(product.name()).provider().validateConnection(url);
-            return;
-        }
-        String productId = product == null ? null : product.name();
+        url(product, product == null ? null : product.wireId(), url);
+    }
+
+    private static void url(TargetProduct product, String productId, String url) {
         if (StatefulTargets.supports(productId)) {
             StatefulTargets.require(productId).validateEndpoint(url);
             return;
         }
+        var vendor = product != null && product.legacyJdbc()
+                ? JdbcVendorProfiles.require(productId) : JdbcVendorProfiles.find(productId);
+        if (vendor != null) {
+            if (!vendor.validEndpoint(url)) throw new IllegalArgumentException("TARGET_URL_INVALID");
+            return;
+        }
         driver(product);
-        if (product == TargetProduct.IBM_DB2) {
-            if (!Db2Profile.validAddress(url)) throw new IllegalArgumentException("TARGET_URL_INVALID");
-            return;
-        }
-        if (product == TargetProduct.ORACLE) {
-            if (!OracleJdbcAddress.isValid(url)) throw new IllegalArgumentException("TARGET_URL_INVALID");
-            return;
-        }
-        String prefix = switch (product) {
-            case MYSQL, POLARDB, MARIADB, PERCONA_SERVER, TIDB, OCEANBASE, DORIS, STARROCKS -> "jdbc:mysql://";
-            case SAP_HANA -> "jdbc:sap://";
-            case SQLSERVER -> "jdbc:sqlserver://";
-            case GBASE_8S -> "jdbc:gbasedbt-sqli://";
-            case GBASE_8A -> "jdbc:gbase://";
-            case GBASE_8C -> "jdbc:gbase8c://";
-            case KINGBASE -> "jdbc:kingbase8://";
-            case DM -> "jdbc:dm://";
-            default -> "jdbc:postgresql://";
-        };
+        var analytical = io.github.rivomesh.cdc.AnalyticalConnectionV1.find(product.wireId());
+        var legacyWriter = JdbcTargets.legacyWriter(product);
+        String prefix = analytical != null ? analytical.endpointPrefix()
+                : legacyWriter != null ? legacyWriter.endpointPrefix() : JdbcUrlProtocols.legacyDefault().prefix();
         if (url == null || !url.startsWith(prefix)) throw new IllegalArgumentException("TARGET_URL_INVALID");
     }
     public static boolean externalJournalProduct(TargetProduct product) {
-        return product == TargetProduct.MYSQL || product == TargetProduct.OCEANBASE || product != null && product.mysqlVariant() || product == TargetProduct.POSTGRESQL || product == TargetProduct.GAUSS
-                || product == TargetProduct.OPENGAUSS || product == TargetProduct.ORACLE || product == TargetProduct.GAUSSDB
-                || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C || product == TargetProduct.IBM_DB2 || product == TargetProduct.DM
-                || product != null && product.mppPostgres();
+        String id = product == null ? null : product.wireId();
+        return product != null && product.catalogWriter()
+                || JournalStores.hasProfile(id) || JournalStores.hasSqlDialect(id) || product != null && product.nativeCompatibilityCatalog()
+                || product != null && product.mppCatalog();
     }
-    public boolean perconaCaptures() {
-        return "PERCONA_SERVER".equals(effectiveSourceType()) && !onlySnapshots();
+    public static boolean externalJournalProduct(String productId) {
+        if (!MessageConnectors.productId(productId) || TargetProduct.PROVIDED_JDBC.name().equals(productId)) return false;
+        var legacy = legacyJournalProduct(productId);
+        return legacy != null && legacy.legacyJdbc() ? JournalStores.hasProfile(productId) || JournalStores.hasSqlDialect(productId)
+                : legacy == null ? JournalStores.supportsExternalConnection(productId) : externalJournalProduct(legacy);
     }
 
-    public Config.Source perconaCaptureSource() {
-        URI address = URI.create(source.jdbc.url.substring(5));
-        if (address.getHost() == null || address.getUserInfo() != null || address.getFragment() != null)
-            throw new IllegalArgumentException("PERCONA_CAPTURE_ADDRESS_INVALID");
-        var mysql = new Config.Source();
-        mysql.type = "PERCONA_SERVER";
-        mysql.host = address.getHost();
-        mysql.port = address.getPort() < 0 ? 3306 : address.getPort();
-        mysql.topology = "ASYNC";
-        mysql.expectedVersion = "8.4";
-        mysql.username = source.username;
-        mysql.password = source.password;
-        mysql.clusterId = source.clusterId;
-        mysql.serverId = source.serverId;
-        mysql.healthCheckMillis = source.healthCheckMillis;
-        mysql.binlogIdleTimeoutMillis = source.binlogIdleTimeoutMillis;
-        mysql.jdbcOptions = address.getRawQuery() == null ? "" : address.getRawQuery();
-        String tls = MysqlCaptureTls.mode(address.getRawQuery());
-        mysql.sslMode = tls == null ? "PREFERRED" : tls;
-        mysql.validateMysql(maxTransactionRows);
-        return mysql;
+    private static TargetProduct legacyJournalProduct(String productId) {
+        if (productId == null) return null;
+        try {
+            return TargetProduct.fromName(productId);
+        } catch (IllegalArgumentException unknownProduct) {
+            return null;
+        }
+    }
+
+    public DatabaseSourceProvider.LegacyFlat.CompatibleCapture compatibleCapture() {
+        return onlySnapshots() ? null : DatabaseSources.compatibleCapture(effectiveSourceType());
+    }
+
+    public Config.Source compatibleCaptureSource(DatabaseSourceProvider.LegacyFlat.CompatibleCapture capture) {
+        var projection = capture.project(Model.JSON.valueToTree(source));
+        var flat = Model.JSON.convertValue(projection, Config.Source.class);
+        PipelineSources.validateFlat(capture.providerProduct(), flat, maxTransactionRows);
+        return flat;
+    }
+
+    public boolean supportsRetainedTransactionReview() {
+        var provider = DatabaseSources.find(effectiveSourceType());
+        return provider != null && provider.supportsRetainedTransactionReview();
+    }
+
+    public boolean supportsIncompleteTopologyApproval() {
+        var capture = historicalCapture();
+        return capture != null && capture.incompleteTopologyApproval() && !onlySnapshots();
+    }
+
+    boolean supportsLocalCheckpointRepair() {
+        var capture = historicalCapture();
+        return capture != null && capture.checkpointRepair();
+    }
+
+    public boolean supportsLegacyTask(LegacyTaskFeature feature) {
+        return DatabaseSources.supportsLegacyTask(effectiveSourceType(), feature);
     }
 
     public String effectiveSourceType(){
-        return source == null || source.type == null ? "MYSQL" : source.type;
+        return source == null || source.type == null ? DatabaseSources.defaultV1Product() : source.type;
     }
     public JournalWriterAssignment.CutProof verifyHandoffCut(JournalWriterAssignment.ExpectedCut expected)throws Exception{
         return JournalWriterAssignment.verifyExistingCut(this,expected,generation->PipelineSources.open(this,generation));
@@ -408,15 +569,22 @@ public final class PipelineConfig {
         if(source==null||targets==null||targets.isEmpty()||journal==null||databases==null||databases.isEmpty())throw new IllegalArgumentException("PIPELINE_CONFIG_INVALID");id(pipelineId);id(nodeId);
         Set<String> db=new TreeSet<>();for(String name:databases)if(name==null||name.isEmpty()||name.indexOf('\0')>=0||!db.add(name))throw new IllegalArgumentException("DATABASE_LIST_INVALID");
         if(chunkSize<1||chunkSize>10000||leaseMillis<3000||heartbeatMillis<100||heartbeatMillis>leaseMillis/3||pollIntervalMillis<10||retryDelayMillis<10||journal.maxBytes<1)throw new IllegalArgumentException("PIPELINE_LIMIT_INVALID");
+        boolean configuredDatabaseSource = DatabaseSourceV1.ownsOptions(effectiveSourceType())
+                && !DatabaseSourceV1.legacyTargetAdmission(effectiveSourceType());
         if(sourceTables==null)throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
         if(!sourceTables.isEmpty()){
-            boolean supported = Set.of("MYSQL","POSTGRESQL",OpenGaussCdcSource.TYPE,GaussDbSnapshotSource.TYPE,
-                    Db2SnapshotSource.TYPE,"HIVE",MongoSnapshotSource.TYPE,RedisKeyValueSource.TYPE,HBaseSnapshotSource.TYPE).contains(effectiveSourceType())
+            boolean supported = DatabaseSourceV1.configuredSource(effectiveSourceType())
+                    || supportsLegacyTask(LegacyTaskFeature.EXPLICIT_TABLES)
+                    || StatefulTargets.supports(effectiveSourceType())
+                    || DatabaseSourceProvider.KIND.equals(source.connectorKind)
+                    || DatabaseSources.usesNativeSettings(effectiveSourceType()) || AnalyticalTargets.legacy(effectiveSourceType())
                     || PipelineNativeSnapshots.selected(this)
                     || VendorJdbcSnapshotSource.supports(effectiveSourceType())
                     || CatalogSnapshotSource.supports(effectiveSourceType())
+                    || CatalogSnapshotSource.selected(this)
                     || PipelineFileSnapshots.selected(this);
-            if (!supported || !sourceTables.keySet().equals(db))
+            var objects = DatabaseSources.objectScope(effectiveSourceType());
+            if (!supported || objects != null && !objects.explicitTables() || !sourceTables.keySet().equals(db))
                 throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
             for(List<String> names:sourceTables.values())
                 if(names==null||names.isEmpty()||names.stream().anyMatch(name->name==null||name.isBlank()||name.indexOf(0)>=0)
@@ -424,41 +592,58 @@ public final class PipelineConfig {
                     throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
         }
         PipelineSources.validate(this);
-        if (gaussDdlPolicy != null && !gaussDbHistoricalStart())
-            throw new IllegalArgumentException("GAUSSDB_DDL_PROFILE_UNSUPPORTED");
-        if(mysqlStartGtidSet!=null){
-            if(!"MYSQL".equals(effectiveSourceType())||source.expectedVersion==null
-                    ||!source.expectedVersion.matches("8[.]4(?:[.][0-9]{1,3})?")
-                    ||!historicalMessageTargets())
-                throw new IllegalArgumentException("MYSQL_HISTORICAL_START_UNSUPPORTED_PROFILE");
-            mysqlStartGtidSet="GROUP_REPLICATION".equals(source.topology)
-                    ?MysqlHistoricalStart.groupSet(mysqlStartGtidSet)
-                    :MysqlHistoricalStart.prefix(mysqlStartGtidSet).set();
+        for (String property : schemaPolicies.keySet()) {
+            var policy = SourceSchemaPolicies.find(property);
+            if (!policy.source().equals(effectiveSourceType()) || policy.requiresHistorical() && historicalCapture() == null)
+                throw new IllegalArgumentException(policy.unsupportedCode());
         }
-        if(sqlServerHistoricalStart()&&!historicalMessageTargets())
-            throw new IllegalArgumentException("SQLSERVER_HISTORICAL_START_UNSUPPORTED_PROFILE");
-        if(oracleHistoricalStart()&&!oracleHistoricalMessageProfile())
-            throw new IllegalArgumentException("ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE");
-        if(postgresHistoricalStart()&&!historicalMessageTargets())
-            throw new IllegalArgumentException("POSTGRESQL_HISTORICAL_START_UNSUPPORTED_PROFILE");
-        if (postgresHistoricalStart()) HistoricalStarts.require(effectiveSourceType());
-        if (gaussDbHistoricalStart()) {
-            if (gaussDbPostgresHistoricalStart()) {
-                if (!gaussDbPostgresTargets())
-                    throw new IllegalArgumentException("GAUSSDB_CDC_REQUIRES_EXISTING_POSTGRES_TARGET");
+        flatHistoricalOptions.replaceAll((property, value) -> {
+            var option = HistoricalStarts.flatOption(property);
+            if (!option.sourceType().equals(effectiveSourceType()))
+                throw new IllegalArgumentException(option.unsupportedProfileCode());
+            return option.normalize(value, source.topology, source.expectedVersion, historicalMessageTargets());
+        });
+        if (configuredSourceHistoricalStart()) {
+            var profile = DatabaseSourceV1.find(effectiveSourceType());
+            if (!historicalMessageTargets() || !profile.historicalSettingsAllowed(source))
+                throw new IllegalArgumentException(profile.historicalTargetMismatchCode());
+            HistoricalStarts.require(effectiveSourceType());
+        }
+        var historicalCapture = historicalCapture();
+        if (historicalCapture != null) {
+            for (Target target : targets)
+                if (target != null && JdbcTargets.legacy(target.productId())) JdbcTargets.require(target.productId());
+            if (jdbcHistoricalStart(historicalCapture)) {
+                if (!historicalJdbcTargets(historicalCapture))
+                    throw new IllegalArgumentException(historicalCapture.jdbcRequiredCode());
             } else if (!historicalMessageTargets()) {
-                throw new IllegalArgumentException("GAUSSDB_CDC_REQUIRES_INCREMENTAL_MESSAGE_TARGETS");
+                throw new IllegalArgumentException(historicalCapture.messageRequiredCode());
             }
         }
         Set<String> ids=new HashSet<>(),destinations=new HashSet<>(),mapped=new TreeSet<>();
         Set<String> routedNamespaces=new HashSet<>(),targetMetadata=new HashSet<>();
-        Set<String> kafkaBusinessTopics=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        Set<String> kafkaControlTopics=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        Set<KafkaPhysicalReceipt.Topic> fixedBusinessTopics=new HashSet<>(),fixedControlTopics=new HashSet<>();
+        var messageRecoveryTopology = new MessageNoticePlanning.ConfigurationTopology(this);
+        boolean includesProvidedJdbc = targets.stream().anyMatch(target -> target != null && target.providedJdbc());
         for(Target t:targets){
             if(t==null)throw new IllegalArgumentException("TARGET_REQUIRED");id(t.id);if(!ids.add(t.id))throw new IllegalArgumentException("DUPLICATE_TARGET_ID");
-            if (t.connectorKind != null && !Set.of("JDBC", "ANALYTICAL", SnapshotFileProvider.KIND, NativeSnapshotProvider.KIND).contains(t.connectorKind))
+            if (JdbcTargets.legacy(t.productId())) JdbcTargets.require(t.productId());
+            if (t.product == TargetProduct.PROVIDED_LEGACY_MESSAGE || BrokerMessageBindings.target(t.productId()))
+                MessageConnectors.require(t.productId());
+            if (t.connectorKind != null && !Set.of("JDBC", "ANALYTICAL", SnapshotFileProvider.KIND,
+                    NativeSnapshotProvider.KIND, StatefulTargetProvider.KIND, CatalogSnapshotProvider.KIND).contains(t.connectorKind))
                 throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+            if (CatalogSnapshotProvider.KIND.equals(t.connectorKind)
+                    && (t.product != TargetProduct.PROVIDED_CATALOG || !CatalogSnapshots.external(t.productId()))) {
+                if (t.product == TargetProduct.PROVIDED_MESSAGE && MessageConnectors.find(t.productId()) == null)
+                    throw new IllegalStateException("CATALOG_SNAPSHOT_TARGET_PROVIDER_NOT_INSTALLED");
+                throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+            }
+            if (StatefulTargetProvider.KIND.equals(t.connectorKind)) {
+                if (t.product == TargetProduct.PROVIDED_MESSAGE && MessageConnectors.find(t.productId()) == null)
+                    StatefulTargets.require(t.productId());
+                if (!StatefulTargets.external(t.productId()))
+                    throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
+            }
             if (t.providedNative()) {
                 if (NativeSnapshots.legacy(t.productId()) && t.connectorOptions != null)
                     throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTIONS_ON_LEGACY_TARGET");
@@ -488,192 +673,148 @@ public final class PipelineConfig {
                 validateProvidedMessage(t,destinations);
             else if (t.connectorOptions != null)
                 throw new IllegalArgumentException("MESSAGE_CONNECTOR_OPTIONS_ON_LEGACY_TARGET");
-            if (t.product == TargetProduct.GAUSSDB && !Set.of("MYSQL","GAUSSDB","POSTGRESQL").contains(effectiveSourceType()))
-                throw new IllegalArgumentException("GAUSSDB_SOURCE_TARGET_PROFILE_UNAVAILABLE");
-            if (t.product == TargetProduct.IBM_DB2 && (!Set.of("MYSQL","POSTGRESQL",Db2SnapshotSource.TYPE).contains(effectiveSourceType())
-                    || t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY || t.reuseBusinessStructure()))
-                throw new IllegalArgumentException("DB2_TARGET_PROFILE_UNSUPPORTED");
-            if (t.product.mppPostgres() && (t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
+            var taskScope = TaskScopes.target(this, t);
+            JdbcTargets.validateLegacyTask(taskScope, configuredDatabaseSource);
+            var sqlTarget = JdbcVendorProfiles.sqlTarget(t.productId());
+            if (sqlTarget != null) sqlTarget.validateTask(taskScope, configuredDatabaseSource);
+            if (t.product.mppCatalog() && (t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
                     || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS
-                    || !"POSTGRESQL".equals(effectiveSourceType())))
+                    || !configuredDatabaseSource))
                 throw new IllegalArgumentException("MPP_TARGET_PROFILE_UNSUPPORTED");
-            if (t.product == TargetProduct.PARQUET) PipelineFileSnapshots.validateLegacyTarget(this, t);
-            if (t.qdrant != null && t.product != TargetProduct.QDRANT)
-                throw new IllegalArgumentException("QDRANT_OPTIONS_REQUIRE_QDRANT_TARGET");
-            if (t.product == TargetProduct.STARROCKS) {
-                if (!"POSTGRESQL".equals(effectiveSourceType()) || t.effectiveSyncMode() != SyncMode.SNAPSHOT_ONLY
-                        || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || t.reuseBusinessStructure()
-                        || t.explicitTablesOnly || (t.tableRoutes != null && !t.tableRoutes.isEmpty()))
-                    throw new IllegalArgumentException("STARROCKS_SNAPSHOT_PROFILE_UNSUPPORTED");
-                url(TargetProduct.STARROCKS, t.url);
-                StarRocksSnapshotSink.identifier(t.metadataSchema);
-                if (t.mappings != null) t.mappings.values().forEach(StarRocksSnapshotSink::identifier);
+            if (t.product.mppCatalog()) AnalyticalJdbcProfile.mpp(t.productId());
+            t.validateLegacyNativeOptions();
+            if (CatalogSnapshots.hasCatalogTargetProfile(t.productId())) {
+                var snapshotProvider = CatalogSnapshots.target(t.productId());
+                snapshotProvider.validateTask(TaskScopes.target(this, t));
+                CatalogSnapshots.validateEndpoint(t.productId(), t.url);
+                snapshotProvider.validateNamespace(t.metadataSchema);
+                if (t.mappings != null) t.mappings.values().forEach(snapshotProvider::validateNamespace);
+                if (CatalogSnapshots.external(t.productId())) t.connectorKind = CatalogSnapshotProvider.KIND;
             }
             if (StatefulTargets.supports(t.productId())) {
                 var provider = StatefulTargets.require(t.productId());
-                if (!"POSTGRESQL".equals(effectiveSourceType()) || t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
-                        || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || t.reuseBusinessStructure()
-                        || t.explicitTablesOnly || (t.tableRoutes != null && !t.tableRoutes.isEmpty())
-                        || journal.managedWriter || journal.splitStoreHandoff || journal.replicateLocalJournal)
-                    throw new IllegalArgumentException(t.productId() + "_TARGET_PROFILE_UNSUPPORTED");
+                provider.validateTask(TaskScopes.target(this, t));
+                provider.validateEndpoint(t.url);
                 provider.validateSettings(t.statefulSettings(null, null), chunkSize);
+                if (StatefulTargets.external(t.productId())) t.connectorKind = StatefulTargetProvider.KIND;
             }
-            if (t.product == TargetProduct.IBM_MQ && !"MYSQL".equals(effectiveSourceType()))
-                throw new IllegalArgumentException("IBM_MQ_TARGET_SOURCE_PROFILE_UNAVAILABLE");
-            if (t.product == TargetProduct.EMQX && !"MYSQL".equals(effectiveSourceType()))
-                throw new IllegalArgumentException("EMQX_SOURCE_PROFILE_UNAVAILABLE");
-            if (t.product == TargetProduct.RABBITMQ_STREAM && !Set.of("MYSQL", "POSTGRESQL", "ORACLE", "SQLSERVER", "ROCKETMQ").contains(effectiveSourceType()))
-                throw new IllegalArgumentException("RABBIT_STREAM_TARGET_SOURCE_PROFILE_UNAVAILABLE");
-            if (t.reuseBusinessStructure() && (t.product != TargetProduct.POSTGRESQL && t.product != TargetProduct.MYSQL
+            BrokerMessageBindings.validateTargetSource(t.productId(), effectiveSourceType(), configuredDatabaseSource);
+            if (t.reuseBusinessStructure() && (!JdbcTargets.supportsExistingStructure(t.productId())
+                    && !JdbcTargets.legacyExistingStructure(t.product, t.productId())
                     || t.tableRoutes != null && t.tableRoutes.stream().anyMatch(route -> route != null && route.sharded())))
                 throw new IllegalArgumentException("TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED");
             if(t.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY){
                 boolean messageStart=t.product!=null&&t.product.messaging()
                         &&(t.messaging==null||!t.messaging.retainPublicationAttempts);
-                boolean existingDatabase=(t.product==TargetProduct.POSTGRESQL&&(gaussDbPostgresHistoricalStart()||perconaCaptures()||Set.of("MYSQL","POSTGRESQL","KAFKA","REDIS_STREAMS","PULSAR","NATS_JETSTREAM","RABBITMQ_STREAM","RABBITMQ_QUEUE","ROCKETMQ","ACTIVEMQ_ARTEMIS","ACTIVEMQ_CLASSIC","EMQX","IBM_MQ").contains(effectiveSourceType()))
-                        ||(t.product==TargetProduct.MYSQL||t.product==TargetProduct.SQLSERVER||t.product==TargetProduct.GAUSS
-                                ||t.product==TargetProduct.OPENGAUSS||t.product==TargetProduct.KINGBASE||t.product==TargetProduct.GBASE_8C
-                                ||t.product==TargetProduct.OCEANBASE||t.product==TargetProduct.ORACLE
-                                ||t.product==TargetProduct.GBASE_8S||t.product==TargetProduct.DM)
-                                &&"MYSQL".equals(effectiveSourceType()))
-                        &&!t.postgresExistingForeignKeys&&t.uniquePolicy==JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS;
-                boolean newClickHouse = t.product == TargetProduct.CLICKHOUSE && "MYSQL".equals(effectiveSourceType())
-                        && (t.clickhouse == null || t.clickhouse.autoCreate && t.clickhouse.keeperReplicas == 0);
-                boolean dorisBaseline = t.product == TargetProduct.DORIS && t.doris != null
-                        && t.doris.parquetBaseline != null && "MYSQL".equals(effectiveSourceType());
-                boolean gbase8aBaseline=t.product==TargetProduct.GBASE_8A&&t.gbase8a!=null
-                        &&t.gbase8a.exportBaseline!=null&&"MYSQL".equals(effectiveSourceType());
-                boolean hiveBaseline=t.product==TargetProduct.HIVE&&t.hive!=null
-                        &&t.hive.hdfsBaseline!=null&&"MYSQL".equals(effectiveSourceType());
-                if(!messageStart&&!existingDatabase&&!newClickHouse&&!dorisBaseline&&!gbase8aBaseline&&!hiveBaseline)
+                boolean existingDatabase=(JdbcTargets.supportsRecovery(t.productId(), JdbcTargetProvider.RecoveryCapability.VERIFIED_BASELINE)
+                        && (jdbcHistoricalStart(historicalCapture)||compatibleCapture()!=null||configuredDatabaseSource||supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING)||BrokerMessageBindings.source(effectiveSourceType())||MessageConnectorV1.source(effectiveSourceType())!=null
+                        || ProvidedMessageSources.selected(source, effectiveSourceType()))
+                        ||JdbcTargets.legacyVerifiedBaseline(t.product, t.productId(), effectiveSourceType())
+                        ||(t.product.requiresLegacyIncrementalReceipt()
+                                ||t.product.legacyIncrementalBaseline()||JdbcVendorProfiles.allowsLegacyBaseline(t.productId())
+                                ||t.product.usesProductSessionWriter()
+                                ||sqlTarget!=null&&(sqlTarget.supportsLockedBaseline()||sqlTarget.precreatesBaselineOwnership()||sqlTarget.supportsSessionLockedBaseline()))
+                                &&supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING))
+                        &&!t.existingForeignKeys&&t.uniquePolicy==JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS;
+                boolean analyticalBaseline = legacyAnalytical(t) && AnalyticalTargets.operations(t.productId())
+                        .allowsIncrementalOnly(TaskScopes.target(this, t), legacyAnalyticalOptions(t));
+                if(!messageStart&&!existingDatabase&&!analyticalBaseline)
                     throw new IllegalArgumentException("TARGET_INCREMENTAL_MODE_UNSUPPORTED_PROFILE");
             }
-            if(t.clickhouse!=null && t.clickhouse.backupBaseline!=null
-                    && (t.product!=TargetProduct.CLICKHOUSE || !"MYSQL".equals(effectiveSourceType())
-                    || t.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY || !t.clickhouse.autoCreate
-                    || t.clickhouse.keeperReplicas!=0 || t.clickhouse.secondaryIndexes!=ClickHouseIndexPlan.Mode.NONE
-                    || !t.explicitTablesOnly || t.tableRoutes==null || t.tableRoutes.size()!=1))
-                throw new IllegalArgumentException("CLICKHOUSE_BACKUP_BASELINE_PROFILE_UNSUPPORTED");
-            if(t.doris!=null && t.doris.parquetBaseline!=null
-                    && (t.product!=TargetProduct.DORIS || !"MYSQL".equals(effectiveSourceType())
-                    || t.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY || !t.doris.autoCreate
-                    || t.doris.replicas!=1 || t.doris.buckets!=1 || !t.explicitTablesOnly || t.tableRoutes==null
-                    || t.tableRoutes.size()!=1 || t.tableRoutes.getFirst().sharded()))
-                throw new IllegalArgumentException("DORIS_PARQUET_BASELINE_PROFILE_UNSUPPORTED");
-            if(t.hive!=null&&t.hive.hdfsBaseline!=null
-                    &&(t.product!=TargetProduct.HIVE||!"MYSQL".equals(effectiveSourceType())||mysqlStartGtidSet!=null
-                    ||t.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY||!t.hive.autoCreate||!"LOCAL".equals(journal.mode)
-                    ||journal.replicateLocalJournal||!t.explicitTablesOnly||t.tableRoutes==null||t.tableRoutes.size()!=1
-                    ||t.tableRoutes.getFirst().sharded()))
-                throw new IllegalArgumentException("HIVE_HDFS_BASELINE_PROFILE_UNSUPPORTED");
-            if(t.gbase8a!=null&&t.gbase8a.exportBaseline!=null
-                    &&(t.product!=TargetProduct.GBASE_8A||!"MYSQL".equals(effectiveSourceType())
-                    ||t.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY||!"LOCAL".equals(journal.mode)
-                    ||journal.replicateLocalJournal||!t.explicitTablesOnly||t.tableRoutes==null||t.tableRoutes.size()!=1
-                    ||t.tableRoutes.getFirst().sharded()))
-                throw new IllegalArgumentException("GBASE8A_SEALED_EXPORT_PROFILE_UNSUPPORTED");
-            if(t.postgresExistingForeignKeys&&(t.product!=TargetProduct.POSTGRESQL||!"POSTGRESQL".equals(effectiveSourceType())))
-                throw new IllegalArgumentException("POSTGRESQL_FOREIGN_KEY_PROFILE_REQUIRED");
-            if(t.product!=TargetProduct.DM&&t.dm!=null)throw new IllegalArgumentException("DM_OPTIONS_ON_OTHER_TARGET");if(t.product==TargetProduct.DM&&t.dm==null)t.dm=new Dm();
-            if(t.product!=TargetProduct.GBASE_8A&&t.gbase8a!=null)throw new IllegalArgumentException("GBASE8A_OPTIONS_ON_OTHER_TARGET");
-            boolean messaging=t.product!=null&&t.product.messaging();if(t.product!=TargetProduct.HIVE&&t.hive!=null)throw new IllegalArgumentException("HIVE_OPTIONS_ON_OTHER_TARGET");if(t.product!=TargetProduct.DORIS&&t.doris!=null)throw new IllegalArgumentException("DORIS_OPTIONS_ON_OTHER_TARGET");if(t.product==TargetProduct.HIVE){if(t.hive==null||t.doris!=null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.hive.maxMessageBytes<1024||t.hive.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("HIVE_CONFIG_INVALID");try(HiveSqlClient ignored=new HiveSqlClient(t.url,t.username,t.password,t.hive.queryTimeoutSeconds,t.hive.maximumSqlBytes,t.hive.maximumResponseBytes)){} }else if(t.product==TargetProduct.DORIS&&!t.providedAnalytical()){if(t.doris==null||t.doris.redirectOrigins==null||t.clickhouse!=null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.doris.secondaryIndexes==null||t.doris.replicas<1||t.doris.replicas>5||t.doris.buckets<1||t.doris.buckets>64||t.doris.maxMessageBytes<1024||t.doris.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("DORIS_CONFIG_INVALID");try(DorisHttpClient ignored=new DorisHttpClient(dorisHttp(t));DorisSqlClient local=new DorisSqlClient(t.url,t.username,t.password,t.doris.requestTimeoutMillis)){/* Local validation only. */}}else if(t.product==TargetProduct.GBASE_8A){
-                if(t.gbase8a==null)t.gbase8a=new Gbase8a();
-                if(t.url==null||!t.url.startsWith("jdbc:gbase://")||t.gbase8a.expectedVersion==null
-                        ||!t.gbase8a.expectedVersion.matches("9[.]5[.]3(?:[.][0-9]+){0,3}")||t.messaging!=null
-                        ||t.clickhouse!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS)
-                    throw new IllegalArgumentException("GBASE8A_TARGET_CONFIGURATION_INVALID");
-                Gbase8aMaterializer.identifier(t.metadataSchema);
-                if(t.mappings!=null){
-                    Set<String> uniqueNames=new HashSet<>();
-                    for(String schema:t.mappings.values())
-                        if(!uniqueNames.add(Gbase8aMaterializer.identifier(schema))
-                                ||schema.equalsIgnoreCase(t.metadataSchema))
-                            throw new IllegalArgumentException("GBASE8A_TARGET_MAPPING_COLLISION");
+            t.validateLegacyAnalyticalGroups(true);
+            if (legacyAnalytical(t))
+                AnalyticalTargets.operations(t.productId()).validateBaseline(TaskScopes.target(this, t),
+                        legacyAnalyticalOptions(t), new AnalyticalOperations.BaselineStart(
+                                "LOCAL".equals(journal.mode), hasFlatHistoricalStart()));
+            if(t.existingForeignKeys){
+                var jdbc = JdbcTargets.find(t.productId());
+                if (jdbc == null || !jdbc.provider().supportsReferenceConstraints(effectiveSourceType()))
+                    throw new IllegalArgumentException(LegacyJdbcOperations.name("foreignKeyProfileRequired", "FOREIGN_KEY_PROFILE_REQUIRED"));
+            }
+            t.validateLegacyJdbcOptions();
+            boolean messaging = t.product != null && t.product.messaging();
+            t.validateLegacyAnalyticalGroups(false);
+            if (legacyAnalytical(t)) {
+                var profile = AnalyticalTargetV1.product(t.productId());
+                var configuration = analyticalConfiguration(t);
+                if (t.messaging != null || configuration == null)
+                    throw new IllegalArgumentException(profile.invalidConfigurationCode());
+                var operations = AnalyticalTargets.operations(t.productId());
+                operations.validateV1Options(TaskScopes.target(this, t), analyticalLogin(t),
+                        configuration.options(), configuration.maximumMessageBytes());
+                operations.validateMappings(t.metadataSchema, t.mappings);
+                t.setLegacyAnalyticalGroup(profile.group(), configuration.document());
+            } else if (!t.providedAnalytical()) {
+                if (messaging) validateMessaging(t);
+                else {
+                    if (!t.providedFile() && !t.providedNative() && !t.providedJdbc()
+                            && t.product != TargetProduct.PROVIDED_CATALOG && !StatefulTargets.supports(t.productId()))
+                        url(t.product, t.productId(), t.url);
+                    if (t.messaging != null) throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");
                 }
-            }else if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){if(t.clickhouse==null)t.clickhouse=new ClickHouse();if(t.clickhouse.secondaryIndexes==null||t.messaging!=null||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||t.clickhouse.maxMessageBytes<1024||t.clickhouse.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");try(ClickHouseHttpClient ignored=new ClickHouseHttpClient(clickHouseHttp(t))){/* Local validation only. */}catch(Exception invalid){throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");}}else if(!t.providedAnalytical()){if(t.clickhouse!=null)throw new IllegalArgumentException("CLICKHOUSE_OPTIONS_ON_OTHER_TARGET");if(messaging)validateMessaging(t);else{if(!t.providedFile()&&!t.providedNative())url(t.product,t.url);if(t.messaging!=null)throw new IllegalArgumentException("MESSAGING_OPTIONS_ON_SQL_TARGET");}}
-            if((!messaging&&t.product!=TargetProduct.OPENSEARCH&&t.product!=TargetProduct.QDRANT&&t.product!=TargetProduct.PARQUET&&!t.providedFile()&&t.product!=TargetProduct.PROVIDED_NATIVE&&(t.username==null||t.username.isEmpty()))||t.uniquePolicy==null||t.mappings==null||t.mappings.isEmpty())throw new IllegalArgumentException("TARGET_CONFIG_INVALID");Sql.pg(t.metadataSchema);if(t.product==TargetProduct.CLICKHOUSE)ClickHouseMaterializer.q(t.metadataSchema);if(t.product==TargetProduct.DORIS)DorisMaterializer.databaseName(t.metadataSchema);if(t.product==TargetProduct.HIVE)HiveRows.name(t.metadataSchema);
-            if (CatalogSnapshotSource.supports(effectiveSourceType()) && t.product != null && t.product.mysqlDialect()
-                    && CatalogSnapshotSource.sameMysqlEndpoint(source.jdbc.url, t.url)
+            }
+            if ((!messaging && !t.providedNative() && !t.providedFile()
+                    && (t.username == null || t.username.isEmpty()))
+                    || t.uniquePolicy == null || t.mappings == null || t.mappings.isEmpty())
+                throw new IllegalArgumentException("TARGET_CONFIG_INVALID");
+            Sql.pg(t.metadataSchema);if(legacyAnalytical(t))AnalyticalTargets.operations(t.productId()).validateNamespace(t.metadataSchema);
+            var legacyWriter = JdbcTargets.legacyWriter(t.product);
+            if (CatalogSnapshotSource.supports(effectiveSourceType()) && legacyWriter != null
+                    && legacyWriter.sameServer(source.jdbc.url, t.url)
                     && java.util.stream.Stream.concat(t.mappings.values().stream(), java.util.stream.Stream.of(t.metadataSchema))
                             .anyMatch(db::contains))
                 throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
             if(t.messaging!=null&&t.messaging.retainPublicationAttempts&&!DestinationGapNotice.supports(t)
-                    &&!kafkaAttemptProfile(t))
+                    &&!messageRecoveryTopology.supportsAttempts(t))
                 throw new IllegalArgumentException("PUBLICATION_ATTEMPT_PROFILE_REQUIRED");
-            if((t.product==TargetProduct.KAFKA||t.product==TargetProduct.PULSAR&&!t.messaging.pulsarDedicatedTopic)
-                    &&!destinations.add(t.product.name()+":"+t.url.toLowerCase(Locale.ROOT)+":"+t.messaging.topic))
+            if((t.physicalMessageTarget() || BrokerMessageBindings.uniqueFixedTopic(t))
+                    &&!destinations.add(t.productId()+":"+t.url.toLowerCase(Locale.ROOT)+":"+t.messaging.topic))
                 throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
-            if(t.product==TargetProduct.KAFKA)kafkaBusinessTopics.add(t.messaging.topic);
-            if(t.messaging!=null&&t.messaging.kafkaAppend&&!t.fixedKafkaAppend())
-                throw new IllegalArgumentException("KAFKA_FIXED_TOPIC_PROFILE_INVALID");
-            if(t.messaging!=null&&t.messaging.physicalTopic!=null) {
-                boolean append=t.fixedKafkaAppend()&&"MYSQL".equals(effectiveSourceType())
-                        &&"EXTERNAL".equals(journal.mode)&&journal.product==TargetProduct.POSTGRESQL;
-                if(t.product!=TargetProduct.KAFKA||(!kafkaHistoryFromFirstSend&&!append)||t.messaging.autoCreate
-                        ||!"SASL_SSL".equals(t.messaging.securityProtocol)||"PLAIN".equals(t.messaging.saslMechanism)
-                        ||!fixedBusinessTopics.add(t.messaging.physicalTopic))
-                    throw new IllegalArgumentException("KAFKA_PHYSICAL_ROUTE_CONFIG_INVALID");
-            }
-            if(t.messaging!=null&&t.messaging.recoveryNotice!=null){
-                if(t.product!=TargetProduct.KAFKA)throw new IllegalArgumentException("KAFKA_NOTICE_CONFIG_INVALID");
-                KafkaNotice notice=t.messaging.recoveryNotice;
-                try{
-                    new KafkaNoticePlanning.TopicReservation(notice.reservationId,pipelineId,t.id,notice.controlTopic,notice.clusterSha256,notice.topicId);
-                }catch(RuntimeException invalid){throw new IllegalArgumentException("KAFKA_NOTICE_CONFIG_INVALID");}
-                if(!kafkaControlTopics.add(notice.controlTopic)
-                        ||!fixedControlTopics.add(new KafkaPhysicalReceipt.Topic(notice.clusterSha256,notice.topicId)))
-                    throw new IllegalArgumentException("KAFKA_NOTICE_TOPIC_COLLISION");
-            }
-            if (t.product == TargetProduct.IBM_MQ) {
-                var address = IbmMqAddress.parse(t.url);
-                if (!destinations.add("IBM_MQ:" + address.queueScope() + "\0" + t.messaging.stream))
-                    throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
-            }
-            if (t.product == TargetProduct.EMQX
-                    && !destinations.add("EMQX:" + EmqxMessagePublisher.address(t.url) + "\0" + t.messaging.topic))
+            messageRecoveryTopology.add(t);
+            if (BrokerMessageBindings.uniqueTarget(t.productId())
+                    && !destinations.add(t.productId() + ":" + MessageConnectors.require(t.productId()).provider()
+                            .destinationKey(BrokerMessageBindings.targetSettings(t))))
                 throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
-            if(t.product==TargetProduct.REDIS_STREAMS&&!destinations.add("REDIS_STREAMS:"+t.url.toLowerCase(Locale.ROOT)+":"+t.messaging.stream))throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
-            if(t.product==TargetProduct.RABBITMQ_STREAM){
-                var stream=RabbitStreamMessagePublisher.settings(t.url,t.username,t.password,t.messaging.stream,t.messaging.maxMessageBytes);
-                var streams = t.messaging.superStreamPartitions == 0 ? List.of(stream.stream())
-                        : RabbitStreamIngress.partitionNames(stream.stream(), t.messaging.superStreamPartitions);
-                for (var endpoint : stream.endpoints())
-                    for (String name : streams)
-                        if (!destinations.add("RABBITMQ_STREAM:" + endpoint.host().toLowerCase(Locale.ROOT) + ":" + endpoint.port()
-                                + "\u0000" + endpoint.vhost() + "\u0000" + name))
-                            throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
+            var messageProfile = MessageConnectorV1.destination(t.productId());
+            if (messageProfile != null && messageProfile.streamClaimPrefix() != null
+                    && !destinations.add(t.productId() + ":" + MessageConnectors.require(t.productId()).provider()
+                            .destinationKey(MessagePublishers.streamSettings(t))))
+                throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
+            if (BrokerMessageBindings.providerClaims(t.productId())) {
+                for (String claim : MessageConnectors.require(t.productId()).provider()
+                        .destinationClaims(BrokerMessageBindings.targetSettings(t)))
+                    if (!destinations.add(t.productId() + ":" + claim))
+                        throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
             }
-            boolean gbase8s=t.product==TargetProduct.GBASE_8S;
-            if(gbase8s&&(!"MYSQL".equals(effectiveSourceType())||t.mappings.size()!=1
-                    ||!t.metadataSchema.matches("[a-z][a-z0-9_]{0,62}")
-                    ||!t.metadataSchema.equals(t.mappings.values().iterator().next())))
-                throw new IllegalArgumentException("GBASE8S_ONE_LOGGED_DATABASE_REQUIRED");
+            boolean sharedNamespace=sqlTarget!=null&&sqlTarget.usesConnectedDatabase();
+            if (sqlTarget!=null) sqlTarget.validateMappings(TaskScopes.target(this, t),t.metadataSchema,t.mappings.values());
             Set<String> local=new HashSet<>();for(Map.Entry<String,String> mapping:t.mappings.entrySet()){
-                if(!db.contains(mapping.getKey()))throw new IllegalArgumentException("UNDECLARED_SOURCE_DATABASE");Sql.pg(mapping.getValue());if(t.product==TargetProduct.CLICKHOUSE)ClickHouseMaterializer.q(mapping.getValue());if(t.product==TargetProduct.DORIS)DorisMaterializer.databaseName(mapping.getValue());if(t.product==TargetProduct.HIVE)HiveRows.name(mapping.getValue());
-                boolean reservedJetStream=t.product==TargetProduct.NATS_JETSTREAM&&JetStreamReservedRoutes.name(t.messaging.stream);
-                if(messaging&&!(reservedJetStream?JetStreamReservedRoutes.name(mapping.getValue())
-                        :mapping.getValue().matches("[A-Za-z][A-Za-z0-9_]{0,62}")))throw new IllegalArgumentException("MESSAGE_NAMESPACE_INVALID");
-                if((!messaging&&!gbase8s&&t.metadataSchema.equalsIgnoreCase(mapping.getValue()))||!local.add(mapping.getValue().toLowerCase(Locale.ROOT)))throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
+                if(!db.contains(mapping.getKey()))throw new IllegalArgumentException("UNDECLARED_SOURCE_DATABASE");Sql.pg(mapping.getValue());if(legacyAnalytical(t))AnalyticalTargets.operations(t.productId()).validateNamespace(mapping.getValue());
+                if (messaging && !(MessageConnectorV1.destination(t.productId()) != null
+                        ? MessageConnectors.require(t.productId()).provider().legacyNamespaceValid(t.messaging.stream, mapping.getValue())
+                        : mapping.getValue().matches("[A-Za-z][A-Za-z0-9_]{0,62}")))
+                    throw new IllegalArgumentException("MESSAGE_NAMESPACE_INVALID");
+                if((!messaging&&!sharedNamespace&&t.metadataSchema.equalsIgnoreCase(mapping.getValue()))||!local.add(mapping.getValue().toLowerCase(Locale.ROOT)))throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
                 mapped.add(mapping.getKey());
             }
             TableRouting routing=t.routing();
-            if(routing.configured()&&(t.postgresExistingForeignKeys||journal.splitStoreHandoff))
+            if(routing.configured()&&(t.existingForeignKeys||journal.splitStoreHandoff))
                 throw new IllegalArgumentException("TABLE_ROUTING_PROFILE_UNSUPPORTED");
             if(t.tableRoutes.stream().anyMatch(TableRouting.Rule::sharded)
-                    &&(!"MYSQL".equals(effectiveSourceType())||t.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY
+                    &&(!supportsLegacyTask(LegacyTaskFeature.HASH_ROUTING)||t.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY
                     ||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||journal.managedWriter||journal.replicateLocalJournal))
                 throw new IllegalArgumentException("HASH_SHARD_PROFILE_UNSUPPORTED");
-            if(!t.product.singleMessageLog()){
+            if (!BrokerMessageBindings.singleLog(t.productId())) {
                 var scopes=new HashSet<String>();
                 for(String namespace:routing.namespaces())scopes.add(namespace.toLowerCase(Locale.ROOT));
-                String endpoint=t.url.split("\\?",2)[0].toLowerCase(Locale.ROOT);
-                for(String namespace:scopes)if(!destinations.add(endpoint+"\u0000"+namespace))
+                String endpointKey = targetEndpointKey(t, includesProvidedJdbc);
+                for(String namespace:scopes)if(!destinations.add(endpointKey+"\u0000"+namespace))
                     throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
             }
             if(!messaging){
-                String endpoint=t.url.split("\\?",2)[0].toLowerCase(Locale.ROOT)+"\u0000";
+                String endpoint=targetEndpointKey(t, includesProvidedJdbc)+"\u0000";
                 targetMetadata.add(endpoint+t.metadataSchema.toLowerCase(Locale.ROOT));
-                if(!gbase8s){
+                if(!sharedNamespace){
                     for(var rule:t.tableRoutes){
                         routedNamespaces.add(endpoint+rule.targetNamespace().toLowerCase(Locale.ROOT));
                         if(rule.shardSchemas()!=null)
@@ -686,35 +827,32 @@ public final class PipelineConfig {
             targetMetadata.add(journal.url.split("\\?",2)[0].toLowerCase(Locale.ROOT)+"\u0000"+journal.namespace.toLowerCase(Locale.ROOT));
         if(!Collections.disjoint(routedNamespaces,targetMetadata))
             throw new IllegalArgumentException("TABLE_ROUTE_DESTINATION_RESERVED");
-        JetStreamReservedRoutes.validate(this);
+        MessageDestinationReservations.validate(this);
         validateShardBuckets();
-        if(kafkaControlTopics.stream().anyMatch(kafkaBusinessTopics::contains)
-                ||fixedControlTopics.stream().anyMatch(fixedBusinessTopics::contains))
-            throw new IllegalArgumentException("KAFKA_NOTICE_TOPIC_COLLISION");
-        if(!fixedBusinessTopics.isEmpty()&&targets.stream().anyMatch(t->t.product==TargetProduct.KAFKA&&t.messaging.physicalTopic==null))
-            throw new IllegalArgumentException("KAFKA_PHYSICAL_ROUTE_REQUIRED_FOR_ALL_TARGETS");
+        messageRecoveryTopology.validateRoutes();
         if(!mapped.equals(db))throw new IllegalArgumentException("SOURCE_DATABASE_WITHOUT_TARGET");
-        if (journal.replicateLocalJournal && (!"LOCAL".equals(journal.mode) || kafkaHistoryFromFirstSend
+        if (journal.replicateLocalJournal && (!"LOCAL".equals(journal.mode) || publicationHistoryFromFirstSend
                 || targets.stream().anyMatch(target -> !target.product.jdbcSink()))) {
             throw new IllegalArgumentException("DATA_REPLICA_TRANSACTIONAL_TARGET_REQUIRED");
         }
-        if(journal.automaticFailover && (!journal.replicateLocalJournal || !"MYSQL".equals(effectiveSourceType())
-                || targets.stream().anyMatch(target -> target.product != TargetProduct.POSTGRESQL))) {
+        if(journal.automaticFailover && (!journal.replicateLocalJournal || !supportsLegacyTask(LegacyTaskFeature.AUTOMATIC_FAILOVER)
+                || targets.stream().anyMatch(target -> !JdbcTargets.supportsRecovery(
+                        target.productId(), JdbcTargetProvider.RecoveryCapability.AUTOMATIC_FAILOVER)))) {
             throw new IllegalArgumentException("AUTOMATIC_FAILOVER_PROFILE_UNSUPPORTED");
         }
-        if(kafkaHistoryFromFirstSend&&(!"LOCAL".equals(journal.mode)||kafkaBusinessTopics.isEmpty()))
-            throw new IllegalArgumentException("KAFKA_HISTORY_ORIGIN_PROFILE_REQUIRED");
-        if ((kafkaHistoryFromFirstSend || journal.splitStoreHandoff || journal.replicateLocalJournal)
+        messageRecoveryTopology.validateHistoryOrigin();
+        if ((publicationHistoryFromFirstSend || journal.splitStoreHandoff || journal.replicateLocalJournal)
                 && targets.stream().anyMatch(target -> target.effectiveSyncMode() != SyncMode.SNAPSHOT_AND_INCREMENTAL))
             throw new IllegalArgumentException("TARGET_SYNC_MODE_UNSUPPORTED_PROFILE");
         if("EXTERNAL".equals(journal.mode)){
-            if(!externalJournalProduct(journal.product))throw new IllegalArgumentException("JOURNAL_PRODUCT_NOT_ENABLED");
-            url(journal.product,journal.url);
+            var connection = externalJournalConnection();
+            if (connection == null) url(journal.product,journal.productId(),journal.url);
+            else if (journal.url == null || !journal.url.startsWith(connection.endpointPrefix()))
+                throw new IllegalArgumentException("TARGET_URL_INVALID");
+            if (journal.providedProduct()) JournalStores.require(journal.productId()).validateEndpoint(journal.url);
             if(journal.username==null||journal.username.isBlank())throw new IllegalArgumentException("JOURNAL_USERNAME_REQUIRED");
             Sql.pg(journal.namespace);
-            if(journal.product==TargetProduct.ORACLE && (!journal.namespace.matches("[A-Z][A-Z0-9_]{0,62}")
-                    || !journal.namespace.equalsIgnoreCase(journal.username)))
-                throw new IllegalArgumentException("ORACLE_JOURNAL_OWNER_REQUIRED");
+            JournalStores.validateNamespace(journal.productId(), journal.namespace, journal.username);
         }
         else if("LOCAL".equals(journal.mode)){Path path=localPath();if(path.toString().indexOf(';')>=0||path.toString().chars().anyMatch(ch->ch<32))throw new IllegalArgumentException("LOCAL_JOURNAL_PATH_INVALID");}
         else throw new IllegalArgumentException("JOURNAL_MODE_INVALID");
@@ -722,15 +860,17 @@ public final class PipelineConfig {
         if(journal.splitStoreHandoff&&!journal.managedWriter)
             throw new IllegalArgumentException("HANDOFF_SPLIT_PROFILE_INVALID");
         if(journal.writerAssignment!=null&&(!JournalWriterAssignment.validId(journal.writerAssignment)
-                ||!"EXTERNAL".equals(journal.mode)||journal.product!=TargetProduct.POSTGRESQL
-                ||!"MYSQL".equals(effectiveSourceType())||targets.size()>8
-                ||targets.stream().anyMatch(target->target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)))
+                ||!"EXTERNAL".equals(journal.mode)||!JournalStores.supportsWriterAssignment(journal.productId())
+                ||!supportsLegacyTask(LegacyTaskFeature.WRITER_ASSIGNMENT)||targets.size()>8
+                ||targets.stream().anyMatch(target->!JournalStores.supportsWriterTarget(journal.productId(),target.productId()))))
             throw new IllegalArgumentException("WRITER_ASSIGNMENT_PROFILE_UNSUPPORTED");
     }
-    private boolean kafkaAttemptProfile(Target target){
-        return target.product==TargetProduct.KAFKA&&kafkaHistoryFromFirstSend
-                &&target.messaging.physicalTopic!=null&&target.messaging.recoveryNotice!=null
-                &&target.messaging.physicalTopic.clusterSha256().equals(target.messaging.recoveryNotice.clusterSha256);
+    private JournalStoreProvider.ConnectionProfile externalJournalConnection() {
+        if (journal.providedProduct()) return JournalStores.requireExternalConnection(journal.productId());
+        if (!externalJournalProduct(journal.productId())) throw new IllegalArgumentException("JOURNAL_PRODUCT_NOT_ENABLED");
+        if (journal.product.mppCatalog()) AnalyticalJdbcProfile.mpp(journal.productId());
+        var provider = JournalStores.provider(journal.productId());
+        return provider == null ? null : provider.connectionProfile();
     }
 
     private void validateShardBuckets(){
@@ -743,8 +883,8 @@ public final class PipelineConfig {
                 var group=new Group(rule.sourceDatabase(),rule.sourceTable());
                 var plan=partitions.computeIfAbsent(group,unused->
                         new Assignment(rule.shardCount(),rule.shardKey(),new HashSet<>(),new HashSet<>()));
-                var properties=org.postgresql.Driver.parseURL(target.url,null);
-                String database=properties==null?null:org.postgresql.PGProperty.PG_DBNAME.getOrDefault(properties);
+                var provider = JdbcTargets.require(target.productId()).provider();
+                String database = provider.endpointDatabase(target.url);
                 if(database==null||database.isBlank()||rule.shardCount()!=plan.count()||!rule.shardKey().equals(plan.key())
                         ||!plan.buckets().add(rule.shardBucket())||!plan.catalogs().add(database.toLowerCase(Locale.ROOT)))
                     throw new IllegalArgumentException("SHARD_BUCKET_ASSIGNMENT_INVALID");
@@ -757,35 +897,67 @@ public final class PipelineConfig {
     private void validateProvidedAnalytical(Target target) {
         if (target.connectorKind != null && !"ANALYTICAL".equals(target.connectorKind))
             throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
-        if (!"MYSQL".equals(effectiveSourceType()) || target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
+        var entry = AnalyticalTargets.find(target.productId());
+        var pairing = entry != null && entry.problem() == null ? entry.provider().taskPairing() : null;
+        boolean sourceAllowed = pairing == null ? supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING)
+                : pairing.supports(TaskScopes.target(this, target));
+        if (!sourceAllowed || target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
                 || !"LOCAL".equals(journal.mode) || journal.replicateLocalJournal || target.reuseBusinessStructure()
                 || target.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS
-                || target.messaging != null || target.clickhouse != null || target.doris != null
+                || target.messaging != null || !target.legacyAnalyticalGroups.isEmpty()
                 || target.tableRoutes == null || !target.tableRoutes.isEmpty() || target.explicitTablesOnly)
             throw new IllegalArgumentException("ANALYTICAL_TARGET_PROFILE_UNSUPPORTED");
-        var entry = AnalyticalTargets.require(target.productId());
-        entry.provider().validateLogin(new io.github.rivomesh.api.AnalyticalTargetProvider.Login(
+        var provider = AnalyticalTargets.require(target.productId());
+        provider.provider().validateLogin(new io.github.rivomesh.api.AnalyticalTargetProvider.Login(
                 target.url, target.username, target.password));
-        entry.provider().validateOptions(target.analyticalOptions(entry));
+        provider.provider().validateOptions(target.analyticalOptions(provider));
         target.connectorKind = "ANALYTICAL";
     }
 
+    private static String targetEndpointKey(Target target, boolean includesProvidedJdbc) {
+        if (target.providedJdbc())
+            return JdbcTargets.require(target.productId()).provider().destinationKey(target.url).toLowerCase(Locale.ROOT);
+        if (includesProvidedJdbc && JdbcTargets.legacy(target.productId())) {
+            try {
+                return JdbcTargets.require(target.productId()).provider().destinationKey(target.url).toLowerCase(Locale.ROOT);
+            } catch (IllegalArgumentException unsupportedAddress) {
+                // The V1 driver also accepts addresses that have no single-host key.
+            }
+        }
+        return target.url.split("\\?", 2)[0].toLowerCase(Locale.ROOT);
+    }
+
     private void validateProvidedJdbc(Target target) {
-        if (!Set.of("MYSQL", "POSTGRESQL").contains(effectiveSourceType())
-                || target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
-                || !"LOCAL".equals(journal.mode) || journal.replicateLocalJournal
-                || target.reuseBusinessStructure() || target.postgresExistingForeignKeys
+        var policy = target.jdbcPolicy();
+        var provider = policy.entry().provider();
+        var scope = TaskScopes.target(this, target);
+        var profile = provider.taskPairing();
+        boolean admitted = profile != null ? profile.supports(scope)
+                : supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING) || DatabaseSourceV1.ownsOptions(effectiveSourceType())
+                    || PipelineFileSnapshots.supportsExternalJdbcTarget(this, target);
+        boolean incrementalBaseline = target.effectiveSyncMode() != SyncMode.INCREMENTAL_ONLY
+                || JdbcTargets.supportsRecovery(target.productId(), JdbcTargetProvider.RecoveryCapability.VERIFIED_BASELINE);
+        var capture = historicalCapture();
+        boolean legacyPair = capture != null && capture.pairing() != null && JdbcTargets.supportsCapture(target.productId(), capture.pairing());
+        boolean journalAdmitted = profile == null ? "LOCAL".equals(journal.mode)
+                || "EXTERNAL".equals(journal.mode) && provider.externalJournalProducts().contains(journal.productId())
+                : profile.supportsJournal(journal.mode, journal.productId());
+        if (!(admitted || profile == null && legacyPair) || !incrementalBaseline || !journalAdmitted || journal.replicateLocalJournal
+                || target.reuseBusinessStructure() && !legacyPair || target.existingForeignKeys
                 || target.tableRoutes == null || !target.tableRoutes.isEmpty() || target.explicitTablesOnly)
             throw new IllegalArgumentException("JDBC_TARGET_PROFILE_UNSUPPORTED");
-        var policy = target.jdbcPolicy();
-        policy.entry().provider().validateEndpoint(target.url);
-        policy.entry().provider().validateOptions(policy.options());
+        provider.validateTask(scope);
+        provider.validateEndpoint(target.url);
+        provider.validateOptions(policy.options());
         target.connectorKind = "JDBC";
     }
 
     private void validateProvidedMessage(Target target, Set<String> destinations) {
         var provider = MessageConnectors.require(target.productId());
-        if (!Set.of("MYSQL","POSTGRESQL").contains(effectiveSourceType())
+        var pairing = provider.provider().taskPairing();
+        boolean sourceAllowed = pairing == null ? supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING)
+                || DatabaseSourceV1.ownsOptions(effectiveSourceType()) : pairing.supports(TaskScopes.target(this, target));
+        if (!sourceAllowed
                 || target.effectiveSyncMode() != SyncMode.SNAPSHOT_AND_INCREMENTAL
                 || !"LOCAL".equals(journal.mode) || target.reuseBusinessStructure()
                 || target.mappings == null || target.mappings.isEmpty()
@@ -813,136 +985,18 @@ public final class PipelineConfig {
     private static void validateMessaging(Target target){
         Messaging m=target.messaging;if(m==null||m.endpoints==null||m.connectTimeoutMillis<100||m.connectTimeoutMillis>120000||m.requestTimeoutMillis<100||m.requestTimeoutMillis>120000||m.maxMessageBytes<1024||m.maxMessageBytes>16*1024*1024||m.replicas<1||m.replicas>5)throw new IllegalArgumentException("MESSAGING_CONFIG_INVALID");
         if (target.product == TargetProduct.PROVIDED_MESSAGE) return;
-        if (target.product == TargetProduct.IBM_MQ) {
-            IbmMqMessagePublisher.validate(target);
-            return;
-        }
-        if (target.product == TargetProduct.EMQX) {
-            EmqxMessagePublisher.validateConnection(target.url, target.username, target.password);
-            if (m.autoCreate || m.replicas != 1 || !m.endpoints.isEmpty() || m.token != null || m.stream != null
-                    || m.gapNotice || m.retainPublicationAttempts || m.rabbitReceiptStream || m.rabbitOfflineOrigin != null
-                    || m.superStreamPartitions != 0 || m.physicalTopic != null || m.recoveryNotice != null
-                    || m.rocketmqControllerEndpoints != null || m.tlsTrustCertsFilePath != null
-                    || target.effectiveSyncMode() != SyncMode.INCREMENTAL_ONLY)
-                throw new IllegalArgumentException("EMQX_INCREMENTAL_PROFILE_REQUIRED");
-            EmqxMessagePublisher.validateTopic(m.topic);
-            return;
-        }
-        if(target.product==TargetProduct.RABBITMQ_STREAM){
-            RabbitStreamMessagePublisher.settings(target.url,target.username,target.password,m.stream,m.maxMessageBytes);
-            if(m.autoCreate||m.stream==null||!m.stream.matches("[A-Za-z][A-Za-z0-9_.-]{0,127}")
-                    ||m.replicas!=1||!m.endpoints.isEmpty()||m.token!=null||m.rabbitReceiptStream||m.rabbitOfflineOrigin!=null
-                    ||m.rabbitOfflineOwnerNode!=null||m.gapNotice||m.retainPublicationAttempts||m.tlsTrustCertsFilePath!=null
-                    ||m.physicalTopic!=null||m.rocketmqControllerEndpoints!=null
-                    ||target.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY)
-                throw new IllegalArgumentException("RABBIT_STREAM_TARGET_DEDICATED_PROFILE_REQUIRED");
-            if (m.superStreamPartitions != 0) RabbitStreamIngress.partitionNames(m.stream, m.superStreamPartitions);
-            return;
-        }
-        if (m.superStreamPartitions != 0) throw new IllegalArgumentException("RABBIT_SUPER_STREAM_PARTITION_CONFIG_INVALID");
-        List<String> addresses=new ArrayList<>();addresses.add(target.url);addresses.addAll(m.endpoints);
-        for(String address:addresses)try{java.net.URI uri=new java.net.URI(address);String scheme=uri.getScheme();List<String> schemes=target.product==TargetProduct.RABBITMQ?Arrays.asList("amqp","amqps"):target.product==TargetProduct.KAFKA?Collections.singletonList("kafka"):target.product==TargetProduct.REDIS_STREAMS?Arrays.asList("redis","rediss"):target.product==TargetProduct.PULSAR?Arrays.asList("pulsar","pulsar+ssl"):target.product==TargetProduct.ROCKETMQ?Collections.singletonList("rocketmq"):target.product==TargetProduct.ACTIVEMQ_CLASSIC?Arrays.asList("activemq","activemqs"):target.product==TargetProduct.ACTIVEMQ_ARTEMIS?Arrays.asList("artemis","artemiss"):Arrays.asList("nats","tls");if(uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null||uri.getQuery()!=null||!schemes.contains(scheme)||((target.product==TargetProduct.KAFKA||target.product==TargetProduct.PULSAR||target.product==TargetProduct.ROCKETMQ||target.product==TargetProduct.ACTIVEMQ_ARTEMIS||target.product==TargetProduct.ACTIVEMQ_CLASSIC)&&uri.getPath()!=null&&!uri.getPath().isEmpty()))throw new IllegalArgumentException("MESSAGE_ENDPOINT_INVALID");if(target.product==TargetProduct.REDIS_STREAMS&&uri.getPath()!=null&&!uri.getPath().isEmpty()&&!uri.getPath().matches("/[0-9]{1,5}"))throw new IllegalArgumentException("REDIS_DATABASE_INVALID");}
-        catch(Exception e){throw new IllegalArgumentException("MESSAGE_ENDPOINT_INVALID");}
-        if(target.product==TargetProduct.RABBITMQ&&(!Arrays.asList("quorum","classic").contains(m.queueType)||target.username==null||target.username.isEmpty()))throw new IllegalArgumentException("RABBIT_CONFIG_INVALID");
+        if (BrokerMessageBindings.validateBoundedTarget(target)) return;
+        BrokerMessageBindings.validateUnboundedTarget(target);
+        BrokerMessageBindings.validateTargetEndpoints(target);
+        PreparedMessageTargets.validateDestination(target);
         if(m.gapNotice&&!DestinationGapNotice.supports(target))
             throw new IllegalArgumentException("DESTINATION_GAP_TARGET_UNSUPPORTED");
-        if(m.rabbitReceiptStream){
-            try{
-                java.net.URI admin=java.net.URI.create(m.adminUrl);
-                if(target.product!=TargetProduct.RABBITMQ||target.password==null||target.username.contains(":")
-                        ||!("https".equals(admin.getScheme())||"http".equals(admin.getScheme()))
-                        ||admin.getHost()==null||admin.getRawUserInfo()!=null||admin.getRawFragment()!=null
-                        ||admin.getRawQuery()!=null||!Set.of("","/").contains(admin.getRawPath())
-                        ||target.url.startsWith("amqps:")&&!"https".equals(admin.getScheme()))
-                    throw new IllegalArgumentException();
-            }catch(RuntimeException invalid){throw new IllegalArgumentException("RABBIT_RECEIPT_MANAGEMENT_CONFIG_INVALID");}
-        }
-        if(m.rabbitOfflineOrigin!=null&&(target.product!=TargetProduct.RABBITMQ||!m.rabbitReceiptStream
-                ||m.autoCreate||m.replicas!=1||!m.endpoints.isEmpty()||!"classic".equals(m.queueType)
-                ||target.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY||!m.rabbitOfflineOrigin.matches("[a-f0-9]{64}")
-                ||!RabbitOfflineAppend.literalLoopback(target.url)||!RabbitOfflineAppend.literalLoopback(m.adminUrl)))
-            throw new IllegalArgumentException("RABBIT_OFFLINE_PREPARED_PROFILE_REQUIRED");
-        if(m.rabbitOfflineOwnerNode!=null&&(m.rabbitOfflineOrigin==null
-                ||!m.rabbitOfflineOwnerNode.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-                ||RabbitOfflineAppend.reservedVhost(target.url)==null))
-            throw new IllegalArgumentException("RABBIT_OFFLINE_RATIS_OWNER_REQUIRED");
-        if(target.product==TargetProduct.NATS_JETSTREAM){
-            if(!JetStreamReservedRoutes.name(m.stream)&&(m.stream==null||!m.stream.matches("[A-Za-z][A-Za-z0-9_-]{0,127}")))
-                throw new IllegalArgumentException("JETSTREAM_NAME_REQUIRED");
-            boolean encrypted=target.url.startsWith("tls:");
-            if(m.endpoints.stream().anyMatch(endpoint->endpoint.startsWith("tls:")!=encrypted))
-                throw new IllegalArgumentException("JETSTREAM_ENDPOINT_TLS_MISMATCH");
-        }
-        if(target.product==TargetProduct.REDIS_STREAMS){if(m.stream==null||!m.stream.matches("[A-Za-z][A-Za-z0-9_.:-]{0,127}"))throw new IllegalArgumentException("REDIS_STREAM_NAME_REQUIRED");if(!m.endpoints.isEmpty())throw new IllegalArgumentException("REDIS_SINGLE_ENDPOINT_REQUIRED");}
-        if(target.product==TargetProduct.ACTIVEMQ_CLASSIC){
-            if(m.stream==null||!m.stream.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")||m.broker==null||!m.broker.matches("[A-Za-z0-9_-]{1,128}")||target.username==null||target.username.isEmpty()||target.password==null||m.replicas!=1||!m.endpoints.isEmpty()||m.token!=null&&!m.token.isEmpty())throw new IllegalArgumentException("CLASSIC_PROFILE_REQUIRES_PLAN");
-            try{new ClassicAdminClient(m.adminUrl,target.username,target.password,m.broker,m.connectTimeoutMillis,m.requestTimeoutMillis);if(target.url.startsWith("activemqs:")&&!m.adminUrl.startsWith("https:"))throw new IllegalArgumentException();}catch(Exception invalid){throw new IllegalArgumentException("CLASSIC_ADMIN_CONFIG_INVALID");}
-        }
-        if(target.product==TargetProduct.ACTIVEMQ_ARTEMIS){
-            if(m.stream==null||!m.stream.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")||target.username==null||target.username.isEmpty()||target.password==null||m.broker!=null&&(m.broker.length()>128||m.broker.chars().anyMatch(ch->ch<32)))throw new IllegalArgumentException("ARTEMIS_CONFIG_INVALID");
-            if(m.replicas!=1||!m.endpoints.isEmpty()||m.token!=null&&!m.token.isEmpty())throw new IllegalArgumentException("ARTEMIS_PROFILE_REQUIRES_PLAN");
-        }
-        if(target.product==TargetProduct.ROCKETMQ){
-            if(m.topic==null||!m.topic.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")||m.cluster==null||!m.cluster.matches("[A-Za-z0-9_-]{1,127}")||m.broker==null||!m.broker.matches("[A-Za-z0-9_-]{1,127}")||m.minimumRetentionHours<1)throw new IllegalArgumentException("ROCKETMQ_TOPIC_CLUSTER_BROKER_REQUIRED");
-            int requiredReplicas=m.rocketmqControllerEndpoints==null?1:2;
-            if(m.replicas!=requiredReplicas||target.username!=null&&!target.username.isEmpty()
-                    ||target.password!=null&&!target.password.isEmpty()||m.token!=null&&!m.token.isEmpty())
-                throw new IllegalArgumentException("ROCKETMQ_PROFILE_REQUIRES_PLAN");
-        }
-        if(m.rocketmqControllerEndpoints!=null){
-            if(target.product!=TargetProduct.ROCKETMQ||m.rocketmqControllerEndpoints.isEmpty()
-                    ||m.rocketmqControllerEndpoints.size()>5)
-                throw new IllegalArgumentException("ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID");
-            Set<String> nativeAddresses=new HashSet<>();
-            for(String endpoint:m.rocketmqControllerEndpoints){
-                if(!nativeAddresses.add(rocketmqControllerAddress(endpoint)))
-                    throw new IllegalArgumentException("ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID");
-            }
-        }
-        if(m.tlsTrustCertsFilePath!=null){
-            try{
-                boolean kafkaTls = target.product==TargetProduct.KAFKA
-                        && Set.of("SSL","SASL_SSL").contains(Objects.toString(m.securityProtocol,""));
-                boolean pulsarTls = target.product==TargetProduct.PULSAR && target.url.startsWith("pulsar+ssl:");
-                if((!pulsarTls&&!kafkaTls)||!Path.of(m.tlsTrustCertsFilePath).isAbsolute())
-                    throw new IllegalArgumentException();
-            }catch(IllegalArgumentException invalid){
-                throw new IllegalArgumentException(target.product==TargetProduct.KAFKA
-                        ?"KAFKA_TLS_TRUST_CONFIG_INVALID":"PULSAR_TLS_TRUST_CONFIG_INVALID");
-            }
-        }
-        if(m.listenerName!=null&&(target.product!=TargetProduct.PULSAR
-                ||!io.github.rivomesh.transport.pulsar.PulsarTransport.validListenerName(m.listenerName)))
-            throw new IllegalArgumentException("PULSAR_LISTENER_NAME_INVALID");
-        if(m.pulsarDedicatedTopic&&(target.product!=TargetProduct.PULSAR||m.replicas!=1
-                ||!m.autoCreate||target.effectiveSyncMode()!=SyncMode.INCREMENTAL_ONLY))
-            throw new IllegalArgumentException("PULSAR_DEDICATED_TOPIC_PROFILE_REQUIRED");
-        if(target.product==TargetProduct.PULSAR){
-            if(!io.github.rivomesh.transport.pulsar.PulsarTransport.configuredTopic(m.topic)||m.cluster==null||!m.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}"))throw new IllegalArgumentException("PULSAR_TOPIC_AND_CLUSTER_REQUIRED");
-            if(!m.endpoints.isEmpty())throw new IllegalArgumentException("PULSAR_SERVICE_ENDPOINT_REQUIRED");
-            if(target.username!=null&&!target.username.isEmpty()||target.password!=null&&!target.password.isEmpty())throw new IllegalArgumentException("PULSAR_TOKEN_AUTH_REQUIRED");
-            try{java.net.URI uri=new java.net.URI(m.adminUrl);if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty()&&!uri.getPath().equals("/")||target.url.startsWith("pulsar+ssl:")!=uri.getScheme().equals("https"))throw new IllegalArgumentException();}catch(Exception invalid){throw new IllegalArgumentException("PULSAR_ADMIN_ENDPOINT_INVALID");}
-        }
-        if(target.product==TargetProduct.KAFKA){
-            if(m.topic==null||!m.topic.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,248}")||m.topic.equals(".")||m.topic.equals(".."))throw new IllegalArgumentException("KAFKA_TOPIC_REQUIRED");
-            if(!Arrays.asList("PLAINTEXT","SSL","SASL_PLAINTEXT","SASL_SSL").contains(m.securityProtocol)||!Arrays.asList("PLAIN","SCRAM-SHA-256","SCRAM-SHA-512").contains(m.saslMechanism))throw new IllegalArgumentException("KAFKA_SECURITY_INVALID");
-            if(m.securityProtocol.startsWith("SASL_")&&(target.username==null||target.username.isEmpty()||target.password==null))throw new IllegalArgumentException("KAFKA_CREDENTIALS_REQUIRED");
-        }
+        PreparedMessageTargets.validateConfiguration(target);
+        if (MessageConnectorV1.known(target.productId()))
+            MessageConnectors.require(target.productId()).provider().validateLegacyDestination(target.url, m.stream, m.endpoints);
+        BrokerMessageBindings.validateTargetProfile(target);
     }
-    public static String rocketmqControllerAddress(String endpoint){
-        try{
-            if(endpoint==null||endpoint.length()>384)throw new IllegalArgumentException();
-            java.net.URI uri=java.net.URI.create(endpoint);
-            if(!"rocketmq".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null
-                    ||!uri.getRawPath().isEmpty()||uri.getRawQuery()!=null||uri.getRawFragment()!=null
-                    ||uri.getPort()<1||uri.getPort()>65535)throw new IllegalArgumentException();
-            String host=uri.getHost();
-            if(host.indexOf(':')>=0&&!host.startsWith("["))host="["+host+"]";
-            return host+":"+uri.getPort();
-        }catch(IllegalArgumentException invalid){
-            throw new IllegalArgumentException("ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID");
-        }
-    }
+
     private Path localPath(){if(journal.path==null||journal.path.trim().isEmpty())throw new IllegalArgumentException("LOCAL_JOURNAL_PATH_REQUIRED");return base.resolve(journal.path).normalize().toAbsolutePath();}
     public JdbcJournal.Settings journalSettings(){JdbcJournal.Settings s=new JdbcJournal.Settings();s.pipelineId=pipelineId;s.namespace=journal.namespace;s.maxPendingBytes=journal.maxBytes;
         s.implicitExternalNamespace=implicitExternalJournalNamespace;
@@ -953,90 +1007,141 @@ public final class PipelineConfig {
         // Publication-only destinations omit snapshot delivery acknowledgments.
         s.incrementalOnlyTargets=targets.stream().filter(Target::usesPublicationStart)
                 .map(target->target.id).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        s.kafkaPublicationTargets=targets.stream().filter(target->target.product==TargetProduct.KAFKA)
+        s.publicationEvidenceTargets=targets.stream().filter(target->target.physicalMessageTarget())
                 .map(target->target.id).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        s.kafkaFixedTopics=targets.stream().filter(t->t.product==TargetProduct.KAFKA&&t.messaging.physicalTopic!=null)
+        s.fixedPublicationTopics=targets.stream().filter(t->t.physicalMessageTarget()&&t.messaging.physicalTopic!=null)
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(t->t.id,t->t.messaging.physicalTopic));
         s.publicationAttemptTargets=targets.stream()
                 .filter(t->t.messaging!=null&&t.messaging.retainPublicationAttempts)
                 .map(t->t.id).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        s.kafkaPhysicalGrant=kafkaPhysicalGrant;
+        s.publicationOwnershipGrant=publicationOwnershipGrant;
         String type=effectiveSourceType();
-        s.mysqlQueryEvidence="MYSQL".equals(type);
-        s.oracleDdlEvidence="ORACLE".equals(type);
-        s.postgresRelationEvidence="POSTGRESQL".equals(type);
-        s.deliveryTiming="POSTGRESQL".equals(type)||"MYSQL".equals(type)&&journal.writerAssignment==null
-                &&MysqlCdcSource.originalTimingProfile(source);
-        if("LOCAL".equals(journal.mode)){s.driver="org.h2.Driver";s.url="jdbc:h2:file:"+localPath().resolve("rivomesh")+";AUTO_SERVER=TRUE;CACHE_SIZE=4096;WRITE_DELAY=0;LOCK_TIMEOUT=10000";}
-        else{s.product=journal.product;s.driver=driver(journal.product);s.url=journal.url;s.username=journal.username;s.password=journal.password;}return s;
+        var sourceEvidence=DatabaseSources.journalEvidence(type);
+        s.sourceEvidenceProduct=sourceEvidence.relationChanges() ? type : null;
+        s.deliveryTiming=sourceEvidence.deliveryTiming()||journal.writerAssignment==null&&DatabaseSources.legacyFlat(type)
+                &&DatabaseSources.flatDeliveryTimingEvidence(type, PipelineSources.flatSettings(type, source));
+        if ("LOCAL".equals(journal.mode)) {
+            var storage = EmbeddedStorage.require();
+            s.driver = storage.driver();
+            s.url = storage.url(localPath().resolve("rivomesh"), FileMode.JOURNAL);
+        }
+        else {
+            var connection = externalJournalConnection();
+            if (journal.product != null && journal.product.genericJdbcProduct())
+                s.setLegacyProductId(journal.productId());
+            else s.product = journal.product;
+            if (journal.providedProduct()) s.providerProduct = journal.productId();
+            s.driver=connection == null ? driver(journal.product,journal.productId()) : connection.driver();
+            s.url=journal.url;s.username=journal.username;s.password=journal.password;
+        }
+        return s;
     }
     @com.fasterxml.jackson.annotation.JsonIgnore
-    KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
-    public JdbcSink.Settings targetSettings(Target target,String generation){JdbcSink.Settings s=new JdbcSink.Settings();s.id=target.id;s.pipelineId=pipelineId;s.generation=generation;s.fingerprint=fingerprint();s.driver=driver(target.product);s.product=target.product;s.jdbcPolicy=target.jdbcPolicy();if(target.product==TargetProduct.DM&&"LOCAL".equals(journal.mode)){s.dmJournalDirectory=localDirectory();s.dmJournalNamespace=journal.namespace;}s.incrementalOnly=target.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY;s.reuseBusinessStructure=target.reuseBusinessStructure();s.url=target.url;s.username=target.username;s.password=target.password;s.metadataSchema=target.metadataSchema;s.uniquePolicy=target.uniquePolicy;s.postgresExistingForeignKeys=target.postgresExistingForeignKeys;s.acknowledgeTextConversions=target.dm!=null&&target.dm.acknowledgeTextConversions;s.databases=new TreeMap<>(target.mappings);s.tableRoutes=List.copyOf(target.tableRoutes);s.explicitTablesOnly=target.explicitTablesOnly;return s;}
+    PublicationOwnership.Grant publicationOwnershipGrant;
+    public JdbcSink.Settings targetSettings(Target target, String generation) {
+        var settings = new JdbcSink.Settings();
+        settings.id = target.id;
+        settings.pipelineId = pipelineId;
+        settings.generation = generation;
+        settings.fingerprint = fingerprint();
+        settings.driver = targetDriver(target);
+        settings.product = target.product;
+        if (target.product.mppCatalog()) settings.mppProduct = target.productId();
+        if (target.product.storesLegacyProductId()) settings.legacyProduct = target.productId();
+        settings.jdbcPolicy = target.jdbcPolicy();
+        if (ReceiptMigrations.supports(target.productId()) && "LOCAL".equals(journal.mode)) {
+            settings.receiptJournalDirectory = localDirectory();
+            settings.receiptJournalNamespace = journal.namespace;
+        }
+        settings.incrementalOnly = target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY;
+        settings.reuseBusinessStructure = target.reuseBusinessStructure();
+        settings.url = target.url;
+        settings.username = target.username;
+        settings.password = target.password;
+        settings.metadataSchema = target.metadataSchema;
+        settings.uniquePolicy = target.uniquePolicy;
+        settings.existingForeignKeys = target.existingForeignKeys;
+        settings.acknowledgeTextConversions = target.acknowledgesTextConversions();
+        settings.databases = new TreeMap<>(target.mappings);
+        settings.tableRoutes = List.copyOf(target.tableRoutes);
+        settings.explicitTablesOnly = target.explicitTablesOnly;
+        return settings;
+    }
+
     public StatefulTargetProvider.Settings statefulSettings(Target target, String generation) {
         return target.statefulSettings(generation, generation == null ? null : fingerprint());
     }
 
-    public io.github.rivomesh.api.AnalyticalTargetProvider.Settings analyticalSettings(Target target, String generation) {
-        if (!target.providedAnalytical()) {
-            return switch (target.product) {
-                case DORIS -> DorisTargetProvider.fromNative(dorisSettings(target, generation));
-                case CLICKHOUSE -> ClickHouseTargetProvider.fromNative(clickHouseSettings(target, generation));
-                default -> throw new IllegalArgumentException("ANALYTICAL_TARGET_PROFILE_UNSUPPORTED");
-            };
-        }
-        var entry = AnalyticalTargets.require(target.productId());
-        return new io.github.rivomesh.api.AnalyticalTargetProvider.Settings(
-                new io.github.rivomesh.api.AnalyticalTargetProvider.Login(target.url, target.username, target.password),
-                pipelineId, target.id, generation, fingerprint(), target.metadataSchema, target.mappings,
-                target.routing(), RowValues::canonical, target.analyticalOptions(entry));
+    public AnalyticalTargetProvider.Settings analyticalSettings(Target target, String generation) {
+        var options = target.providedAnalytical() ? target.analyticalOptions(AnalyticalTargets.require(target.productId()))
+                : legacyAnalyticalOptions(target);
+        return new AnalyticalTargetProvider.Settings(analyticalLogin(target), pipelineId, target.id, generation,
+                fingerprint(), target.metadataSchema, target.mappings, target.routing(), RowValues::canonical, options);
     }
 
-    public static ClickHouseHttpClient.Settings clickHouseHttp(Target target){ClickHouse o=target.clickhouse==null?new ClickHouse():target.clickhouse;ClickHouseHttpClient.Settings s=new ClickHouseHttpClient.Settings();s.url=target.url;s.username=target.username;s.password=target.password;s.connectTimeoutMillis=o.connectTimeoutMillis;s.requestTimeoutMillis=o.requestTimeoutMillis;s.maximumRequestBytes=o.maximumRequestBytes;s.maximumResponseBytes=o.maximumResponseBytes;s.keeperReplicas=o.keeperReplicas;return s;}
-    public ClickHouseMaterializer.Settings clickHouseSettings(Target target,String generation){ClickHouseMaterializer.Settings s=new ClickHouseMaterializer.Settings();s.rowEncoder=RowValues::canonical;s.http=clickHouseHttp(target);s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.clickhouse==null||target.clickhouse.autoCreate;s.secondaryIndexes=target.clickhouse==null?ClickHouseIndexPlan.Mode.NONE:target.clickhouse.secondaryIndexes;s.backupBaseline=target.clickhouse==null?null:target.clickhouse.backupBaseline;return s;}
-    Gbase8aMaterializer.Settings gbase8aSettings(Target target,String generation){
-        return new Gbase8aMaterializer.Settings(target.url,target.username,target.password,target.gbase8a.expectedVersion,
-                target.metadataSchema,pipelineId,target.id,generation,fingerprint(),Map.copyOf(target.mappings),
-                target.routing(),target.gbase8a.exportBaseline);
-    }
-    public HiveMaterializer.Settings hiveSettings(Target target,String generation){Hive h=target.hive;HiveMaterializer.Settings s=new HiveMaterializer.Settings();s.jdbcUrl=target.url;s.username=target.username;s.password=target.password;s.metadataDatabase=target.metadataSchema;s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=h.autoCreate;s.acknowledgeIndexOmission=h.acknowledgeIndexOmission;s.queryTimeoutSeconds=h.queryTimeoutSeconds;s.maximumSqlBytes=h.maximumSqlBytes;s.maximumResponseBytes=h.maximumResponseBytes;s.hdfsBaseline=h.hdfsBaseline;return s;}
-    public static DorisHttpClient.Settings dorisHttp(Target target){Doris o=target.doris;DorisHttpClient.Settings s=new DorisHttpClient.Settings();s.url=o.loadUrl;s.username=target.username;s.password=target.password==null?"":target.password;s.redirectOrigins=new ArrayList<>(o.redirectOrigins);s.connectTimeoutMillis=o.connectTimeoutMillis;s.requestTimeoutMillis=o.requestTimeoutMillis;s.maximumRequestBytes=o.maximumRequestBytes;s.maximumResponseBytes=o.maximumResponseBytes;return s;}
-    public DorisMaterializer.Settings dorisSettings(Target target,String generation){DorisMaterializer.Settings s=new DorisMaterializer.Settings();s.rowEncoder=RowValues::canonical;s.http=dorisHttp(target);s.jdbcUrl=target.url;s.username=target.username;s.password=target.password;s.pipelineId=pipelineId;s.subscriptionId=target.id;s.generation=generation;s.fingerprint=fingerprint();s.metadataDatabase=target.metadataSchema;s.mappings=new TreeMap<>(target.mappings);s.routing=target.routing();s.autoCreate=target.doris.autoCreate;s.replicas=target.doris.replicas;s.buckets=target.doris.buckets;s.secondaryIndexes=target.doris.secondaryIndexes;s.parquetBaseline=target.doris.parquetBaseline;return s;}
-    boolean oracleHistoricalStart(){
-        return "ORACLE".equals(effectiveSourceType())&&source.oracle!=null&&source.oracle.startCut!=null;
+    public static AnalyticalTargetProvider.Login analyticalLogin(Target target) {
+        return new AnalyticalTargetProvider.Login(target.url, target.username, target.password);
     }
 
-    boolean oracleHistoricalMessageProfile(){
-        return "ORACLE".equals(effectiveSourceType())&&source.oracle!=null
-                &&source.oracle.archiveDictionaryStartScn==null&&historicalMessageTargets();
+    static boolean legacyAnalytical(Target target) {
+        return AnalyticalTargets.legacy(target.productId());
     }
 
-    boolean postgresHistoricalStart(){
-        return "POSTGRESQL".equals(effectiveSourceType())&&source.postgresql!=null&&source.postgresql.startLsn!=null;
+    private static AnalyticalOperations.V1Configuration analyticalConfiguration(Target target) {
+        var profile = AnalyticalTargetV1.product(target.productId());
+        if (profile == null) return null;
+        JsonNode document = target.legacyAnalyticalGroup(profile.group());
+        if (document == null && !profile.defaultsWhenAbsent()) return null;
+        return AnalyticalTargets.operations(target.productId()).legacyConfiguration(document);
     }
 
-    boolean gaussDbHistoricalStart() {
-        return GaussDbSnapshotSource.TYPE.equals(effectiveSourceType()) && source.gaussdbCdc != null;
+    static int legacyAnalyticalMessageLimit(Target target) {
+        var configuration = analyticalConfiguration(target);
+        if (configuration == null) throw new IllegalArgumentException(target.productId() + "_CONFIG_INVALID");
+        return configuration.maximumMessageBytes();
     }
 
-    boolean gaussDbPostgresHistoricalStart() {
-        return gaussDbHistoricalStart() && (GaussDbCdcSource.centralizedB(source) || GaussDbCdcSource.coordinator(source));
+    public static Map<String, String> legacyAnalyticalOptions(Target target) {
+        var configuration = analyticalConfiguration(target);
+        return configuration == null ? Map.of() : configuration.options();
     }
 
-    boolean gaussDbFullAndIncremental() {
-        return gaussDbPostgresHistoricalStart() && targets.stream()
-                .allMatch(target -> target != null && target.effectiveSyncMode() == SyncMode.SNAPSHOT_AND_INCREMENTAL);
+    boolean configuredHistoricalPreview() {
+        var profile = DatabaseSourceV1.find(effectiveSourceType());
+        return profile != null && profile.historicalPreview() && profile.optionsObject(source) != null
+                && profile.historicalSettingsAllowed(source) && historicalMessageTargets();
     }
 
-    private boolean gaussDbPostgresTargets() {
-        var mode = gaussDbFullAndIncremental() ? SyncMode.SNAPSHOT_AND_INCREMENTAL : SyncMode.INCREMENTAL_ONLY;
-        return targets.stream().allMatch(target -> target != null && target.product == TargetProduct.POSTGRESQL
+    boolean configuredSourceHistoricalStart(){
+        String type = effectiveSourceType();
+        var profile = DatabaseSourceV1.find(type);
+        return profile != null && profile.historicalStart(source, type);
+    }
+
+    DatabaseSourceProvider.LegacyTask.HistoricalCapture historicalCapture() {
+        if (!(DatabaseSources.find(effectiveSourceType()) instanceof DatabaseSourceProvider.LegacyTask<?> provider))
+            return null;
+        boolean full = targets.stream().allMatch(target -> target != null
+                && target.effectiveSyncMode() == SyncMode.SNAPSHOT_AND_INCREMENTAL);
+        return provider.historicalCapture(source.legacySourceDocuments(), full);
+    }
+
+    boolean jdbcHistoricalStart(DatabaseSourceProvider.LegacyTask.HistoricalCapture capture) {
+        return capture != null && capture.pairing() != null && (capture.jdbcByDefault()
+                || targets.stream().anyMatch(target -> target != null && (target.providedJdbc()
+                        || JdbcTargets.supportsCapture(target.productId(), capture.pairing()))));
+    }
+
+    static boolean fullHistoricalCapture(DatabaseSourceProvider.LegacyTask.HistoricalCapture capture) {
+        return capture != null && capture.pairing() != null
+                && capture.pairing().mode() == TaskScope.Mode.SNAPSHOT_AND_INCREMENTAL;
+    }
+
+    private boolean historicalJdbcTargets(DatabaseSourceProvider.LegacyTask.HistoricalCapture capture) {
+        var mode = fullHistoricalCapture(capture) ? SyncMode.SNAPSHOT_AND_INCREMENTAL : SyncMode.INCREMENTAL_ONLY;
+        return targets.stream().allMatch(target -> target != null && JdbcTargets.supportsCapture(target.productId(), capture.pairing())
                 && target.effectiveSyncMode() == mode && (mode != SyncMode.INCREMENTAL_ONLY || target.reuseBusinessStructure())
-                && !target.postgresExistingForeignKeys && target.uniquePolicy == JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS);
-    }
-
-    boolean sqlServerHistoricalStart(){
-        return "SQLSERVER".equals(effectiveSourceType())&&source.sqlserver!=null&&source.sqlserver.startLsn!=null;
+                && !target.existingForeignKeys && target.uniquePolicy == JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS);
     }
 
     private boolean historicalMessageTargets(){
@@ -1051,183 +1156,59 @@ public final class PipelineConfig {
 
     private String fingerprint(boolean includeTableRoutes){
         Map<String,Object> identity=new TreeMap<>();identity.put("version",PHYSICAL_IDENTITY_VERSION);identity.put("pipelineId",pipelineId);identity.put("sourceId",source.clusterId);identity.put("topology",source.topology);identity.put("jdbcOptions",source.jdbcOptions);identity.put("databases",new TreeSet<>(databases));
+        if ("EXTERNAL".equals(journal.mode) && journal.providedProduct()) {
+            var profile = JournalStores.require(journal.productId()).profile();
+            identity.put("journalConnector", Map.of("product", profile.product(), "profile", profile.id()));
+        }
         if(!sourceTables.isEmpty()){
             var selectedTables=new TreeMap<String,Set<String>>();
             sourceTables.forEach((schema,names)->selectedTables.put(schema,new TreeSet<>(names)));
             identity.put("sourceTables",selectedTables);
         }
-        if(Set.of("POSTGRESQL",OpenGaussCdcSource.TYPE,GaussDbSnapshotSource.TYPE).contains(effectiveSourceType())){
-            identity.put("sourceType",effectiveSourceType());
-            identity.put("sourceDatabase",source.database);
-            identity.put("sourceUrl",source.postgresql.url);
-            identity.put("publication",source.postgresql.publication);
-            identity.put("slotPrefix",source.postgresql.slotPrefix);
-            if(source.postgresql.failoverSlot)identity.put("failoverSlot",true);
-            if(source.postgresql.captureSecondaryIndexes)identity.put("capturePostgresSecondaryIndexes",true);
-            if(postgresHistoricalStart()){
-                identity.put("postgresStartLsn",source.postgresql.startLsn);
-                identity.put("postgresStartSlot",source.postgresql.startSlot);
-                identity.put("postgresStartSystemId",source.postgresql.startSystemId);
-                identity.put("postgresStartTimeline",source.postgresql.startTimeline);
-            }
-            if(gaussDbHistoricalStart()){
-                identity.put("gaussDbCdc",source.gaussdbCdc);
-                identity.put("gaussDbCdcKernel",source.expectedVersion);
-            }
+        var configured = DatabaseSourceV1.find(effectiveSourceType());
+        if(configured!=null){
+            configured.addIdentity(source,effectiveSourceType(),identity);
+            source.addLegacyNativeIdentity(identity);
+        }else if (DatabaseSourceProvider.KIND.equals(source.connectorKind)) {
+            identity.put("sourceType", effectiveSourceType());
+            identity.put("sourceDatabase", source.database);
+            identity.put("sourceUrl", source.jdbc == null ? null : source.jdbc.url);
         }else if (PipelineFileSnapshots.selected(this) && !SnapshotFiles.legacy(effectiveSourceType())) {
             identity.put("sourceType", effectiveSourceType());
             identity.put("sourceConnectorProfile", SnapshotFiles.require(effectiveSourceType()).profile().id());
             identity.put("sourceUrl", source.jdbc.url);
         }else if(VendorJdbcSnapshotSource.supports(effectiveSourceType())||CatalogSnapshotSource.supports(effectiveSourceType())
-                ||"HIVE".equals(effectiveSourceType())||MongoSnapshotSource.TYPE.equals(effectiveSourceType())||RedisKeyValueSource.TYPE.equals(effectiveSourceType())||HBaseSnapshotSource.TYPE.equals(effectiveSourceType())||PipelineNativeSnapshots.selected(this)||SnapshotFiles.legacy(effectiveSourceType())){
+                ||AnalyticalTargets.legacy(effectiveSourceType())||StatefulTargets.supports(effectiveSourceType())||PipelineNativeSnapshots.selected(this)||SnapshotFiles.legacy(effectiveSourceType())){
             identity.put("sourceType", effectiveSourceType());
             identity.put("sourceDatabase", source.database);
             identity.put("sourceUrl", source.jdbc.url);
             if (PipelineNativeSnapshots.selected(this) && !NativeSnapshots.legacy(effectiveSourceType()))
                 identity.put("sourceConnectorProfile", NativeSnapshots.require(effectiveSourceType()).profile().id());
-            if (perconaCaptures()) {
-                identity.put("captureProtocol", "MYSQL_GTID");
-                identity.put("captureServerId", source.serverId);
-            }
-        }else if(Db2SnapshotSource.TYPE.equals(effectiveSourceType())){
-            identity.put("sourceType",Db2SnapshotSource.TYPE);
-            identity.put("sourceDatabase",source.database);
-            identity.put("sourceUrl",source.db2.url);
-        }else if("ORACLE".equals(effectiveSourceType())){
-            identity.put("sourceType","ORACLE");
-            identity.put("sourceDatabase",source.database);
-            identity.put("sourceRootUrl",source.oracle.root.url);
-            identity.put("sourcePdbUrl",source.oracle.pdb.url);
-            identity.put("sourceTables",new TreeSet<>(source.oracle.tables));
-            if(oracleHistoricalStart()){
-                identity.put("oracleStartCut",source.oracle.startCut);
-                if(source.oracle.startScn!=null)identity.put("oracleStartScn",source.oracle.startScn);
-            }
-            if(source.oracle.allowVirtualNumericColumns)identity.put("oracleVirtualNumericColumns",true);
-            if(source.oracle.archiveDictionaryStartScn!=null)identity.put("oracleArchiveDictionaryStartScn",source.oracle.archiveDictionaryStartScn);
+            var compatibility = compatibleCapture();
+            if (compatibility != null) identity.putAll(compatibility.identity(Model.JSON.valueToTree(source)));
         }
-        if ("SQLSERVER".equals(effectiveSourceType())) {
-            identity.put("sourceType", "SQLSERVER");
-            identity.put("sourceDatabase", source.database);
-            identity.put("sourceUrl", source.sqlserver.url);
-            identity.put("sourceTables", new TreeSet<>(source.sqlserver.tables));
-            identity.put("sourceFenceTable", source.sqlserver.fenceTable);
-            if(sqlServerHistoricalStart()) {
-                identity.put("sqlServerStartLsn",source.sqlserver.startLsn);
-                identity.put("sqlServerStartDatabaseGuid",source.sqlserver.startDatabaseGuid);
-            }
-        }
-        if ("KAFKA".equals(effectiveSourceType())) {
-            identity.put("sourceType", "KAFKA");
-            identity.put("sourceKafkaAddresses", new TreeSet<>(source.kafka.bootstrapServers));
-            identity.put("sourceKafkaTopic", source.kafka.topic);
-            identity.put("sourceKafkaGroup", source.kafka.groupId);
-            identity.put("sourceKafkaStart", source.kafka.start);
-        }
-        if ("REDIS_STREAMS".equals(effectiveSourceType())) {
-            identity.put("sourceType", "REDIS_STREAMS");
-            identity.put("sourceRedisAddress", source.redisStreams.url);
-            identity.put("sourceRedisStream", source.redisStreams.stream);
-            identity.put("sourceRedisGroup", source.redisStreams.groupId);
-            identity.put("sourceRedisStart", source.redisStreams.start);
-        }
-        if ("PULSAR".equals(effectiveSourceType())) {
-            identity.put("sourceType", "PULSAR");
-            identity.put("sourcePulsarAddress", source.pulsar.url);
-            identity.put("sourcePulsarAdmin", source.pulsar.adminUrl);
-            identity.put("sourcePulsarCluster", source.pulsar.cluster);
-            identity.put("sourcePulsarTopic", source.pulsar.topic);
-            identity.put("sourcePulsarSubscription", source.pulsar.subscription);
-        }
-        if ("NATS_JETSTREAM".equals(effectiveSourceType())) {
-            identity.put("sourceType", "NATS_JETSTREAM");
-            identity.put("sourceNatsAddress", source.natsJetStream.url);
-            identity.put("sourceNatsEndpoints", new TreeSet<>(source.natsJetStream.endpoints));
-            identity.put("sourceNatsStream", source.natsJetStream.stream);
-            identity.put("sourceNatsDurable", source.natsJetStream.durable);
-            identity.put("sourceNatsStart", source.natsJetStream.start);
-        }
-        if ("RABBITMQ_STREAM".equals(effectiveSourceType())) {
-            identity.put("sourceType", "RABBITMQ_STREAM");
-            identity.put("sourceRabbitStreamHost", source.rabbitStream.host);
-            identity.put("sourceRabbitStreamPort", source.rabbitStream.port);
-            if (source.rabbitStream.tls) identity.put("sourceRabbitStreamTls", true);
-            if (!source.rabbitStream.additionalEndpoints.isEmpty())
-                identity.put("sourceRabbitStreamAdditionalEndpoints", source.rabbitStream.additionalEndpoints);
-            identity.put("sourceRabbitStreamVhost", source.rabbitStream.vhost);
-            identity.put("sourceRabbitStreamName", source.rabbitStream.stream);
-            if (source.rabbitStream.superStreamPartitions != 0)
-                identity.put("sourceRabbitSuperStreamPartitions", source.rabbitStream.superStreamPartitions);
-            identity.put("sourceRabbitStreamConsumer", source.rabbitStream.consumer);
-        }
-        if ("ACTIVEMQ_ARTEMIS".equals(effectiveSourceType())) {
-            identity.put("sourceType", "ACTIVEMQ_ARTEMIS");
-            identity.put("sourceArtemisAddress", source.artemis.url);
-            identity.put("sourceArtemisQueue", source.artemis.queue);
-            if (source.artemis.brokerName != null) identity.put("sourceArtemisBroker", source.artemis.brokerName);
-        }
-        if ("ACTIVEMQ_CLASSIC".equals(effectiveSourceType())) {
-            identity.put("sourceType", "ACTIVEMQ_CLASSIC");
-            identity.put("sourceClassicAddress", source.classic.url);
-            identity.put("sourceClassicAdmin", source.classic.adminUrl);
-            identity.put("sourceClassicBroker", source.classic.brokerName);
-            identity.put("sourceClassicQueue", source.classic.queue);
-        }
-        if ("IBM_MQ".equals(effectiveSourceType())) {
-            identity.put("sourceType", "IBM_MQ");
-            identity.put("sourceIbmMq", Map.of("url", source.ibmMq.url, "queue", source.ibmMq.queue));
-        }
-        if ("EMQX".equals(effectiveSourceType())) {
-            identity.put("sourceType", "EMQX");
-            identity.put("sourceEmqx", Map.of("endpoint", EmqxMessagePublisher.address(source.emqx.url),
-                    "topic", source.emqx.topic, "sessionExpirySeconds", source.emqx.sessionExpirySeconds));
-        }
-        if ("RABBITMQ_QUEUE".equals(effectiveSourceType())) {
-            identity.put("sourceType", "RABBITMQ_QUEUE");
-            identity.put("sourceRabbitQueueAmqp", source.rabbitQueue.url);
-            identity.put("sourceRabbitQueueAdmin", source.rabbitQueue.adminUrl);
-            identity.put("sourceRabbitQueueName", source.rabbitQueue.queue);
-        }
-        if ("ROCKETMQ".equals(effectiveSourceType())) {
-            identity.put("sourceType", "ROCKETMQ");
-            identity.put("sourceRocketNameserver", source.rocketmq.url);
-            identity.put("sourceRocketEndpoints", new TreeSet<>(source.rocketmq.endpoints));
-            identity.put("sourceRocketCluster", source.rocketmq.cluster);
-            identity.put("sourceRocketBroker", source.rocketmq.broker);
-            identity.put("sourceRocketTopic", source.rocketmq.topic);
-            identity.put("sourceRocketGroup", source.rocketmq.groupId);
-            identity.put("sourceRocketStart", source.rocketmq.start);
-        }
-        if(mysqlStartGtidSet!=null)identity.put("mysqlStartGtidSet",mysqlStartGtidSet);
-        if(kafkaHistoryFromFirstSend)identity.put("kafkaHistoryFromFirstSend",true);
+        if (BrokerMessageBindings.source(effectiveSourceType()))
+            BrokerMessageBindings.fingerprintSource(this, identity);
+        else if (MessageConnectorV1.source(effectiveSourceType()) != null)
+            LegacyMessageSources.fingerprint(this, identity);
+        else if (ProvidedMessageSources.selected(source, effectiveSourceType()))
+            ProvidedMessageSources.fingerprint(this, identity);
+        identity.putAll(flatHistoricalOptions);
+        if(publicationHistoryFromFirstSend)identity.put(MessageRecoveryV1.HISTORY_PROPERTY,true);
         Map<String,SyncMode> syncModes=new TreeMap<>();
         for(Target target:targets)if(target.effectiveSyncMode()!=SyncMode.SNAPSHOT_AND_INCREMENTAL)
             syncModes.put(target.id,target.effectiveSyncMode());
         if(!syncModes.isEmpty())identity.put("targetSyncModes",syncModes);
-        var backupBaselines=new TreeMap<String,ClickHouseMaterializer.BackupBaseline>();
-        for(Target target:targets)if(target.clickhouse!=null&&target.clickhouse.backupBaseline!=null)
-            backupBaselines.put(target.id,target.clickhouse.backupBaseline);
-        if(!backupBaselines.isEmpty())identity.put("clickHouseBackupBaselines",backupBaselines);
-        var parquetBaselines=new TreeMap<String,DorisMaterializer.ParquetBaseline>();
-        for(Target target:targets)if(target.doris!=null&&target.doris.parquetBaseline!=null)
-            parquetBaselines.put(target.id,target.doris.parquetBaseline);
-        if(!parquetBaselines.isEmpty())identity.put("dorisParquetBaselines",parquetBaselines);
-        var hiveBaselines=new TreeMap<String,HiveMaterializer.HdfsBaseline>();
-        for(Target target:targets)if(target.hive!=null&&target.hive.hdfsBaseline!=null)
-            hiveBaselines.put(target.id,target.hive.hdfsBaseline);
-        if(!hiveBaselines.isEmpty())identity.put("hiveHdfsBaselines",hiveBaselines);
-        var gbaseExports=new TreeMap<String,Gbase8aMaterializer.ExportBaseline>();
-        for(Target target:targets)if(target.gbase8a!=null&&target.gbase8a.exportBaseline!=null)
-            gbaseExports.put(target.id,target.gbase8a.exportBaseline);
-        if(!gbaseExports.isEmpty())identity.put("gbase8aExportBaselines",gbaseExports);
-        var rabbitOrigins=new TreeMap<String,String>();
-        for(Target target:targets)if(target.messaging!=null&&target.messaging.rabbitOfflineOrigin!=null)
-            rabbitOrigins.put(target.id,target.messaging.rabbitOfflineOrigin);
-        if(!rabbitOrigins.isEmpty())identity.put("rabbitOfflineOrigins",rabbitOrigins);
-        var rabbitOwners=new TreeMap<String,String>();
-        for(Target target:targets)if(target.messaging!=null&&target.messaging.rabbitOfflineOwnerNode!=null)
-            rabbitOwners.put(target.id,target.messaging.rabbitOfflineOwnerNode);
-        if(!rabbitOwners.isEmpty())identity.put("rabbitOfflineOwners",rabbitOwners);
+        for (var profile : AnalyticalTargetV1.profiles()) {
+            Map<String, JsonNode> baselines = new TreeMap<>();
+            for (var target : targets) {
+                var group = target.legacyAnalyticalGroup(profile.group());
+                if (group != null && group.hasNonNull(profile.baselineField()))
+                    baselines.put(target.id, group.get(profile.baselineField()));
+            }
+            if (!baselines.isEmpty()) identity.put(profile.baselineIdentity(), baselines);
+        }
+        PreparedMessageTargets.appendFingerprint(targets, identity);
         Map<String,Object> routes=new TreeMap<>();
         for(Target target:targets)if(!target.tableRoutes.isEmpty())
             routes.put(target.id,Map.of("explicitOnly",target.explicitTablesOnly,
@@ -1235,21 +1216,23 @@ public final class PipelineConfig {
                             .thenComparing(TableRouting.Rule::sourceTable)).toList()));
         if(includeTableRoutes&&!routes.isEmpty())identity.put("targetTableRoutes",routes);
         // Keep the recorded standalone Huawei receipt identity when reading a task created before the product merge.
-        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product==TargetProduct.GAUSSDB?"GAUSSDB_DEVELOPER":t.product==TargetProduct.OPENGAUSS?TargetProduct.GAUSS:t.product);output.put("url",t.url);if(t.qdrant!=null)output.put("vectorDimensions",t.qdrant.dimensions);output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.postgresExistingForeignKeys)output.put("postgresExistingForeignKeys",true);if(t.product==TargetProduct.DM)output.put("storageProfile","DM_LOSSLESS_V1");if(t.product==TargetProduct.HIVE)output.put("materializationProfile","HIVE_ACID_HISTORY_V1");if(t.product==TargetProduct.GBASE_8A)output.put("materializationProfile","GBASE8A_HISTORY_V1");if(t.product==TargetProduct.DORIS&&!t.providedAnalytical()){output.put("materializationProfile","DORIS_MOW_SEQUENCE_V1");output.put("secondaryIndexes",t.doris.secondaryIndexes);output.put("replicas",t.doris.replicas);output.put("buckets",t.doris.buckets);}if(t.product==TargetProduct.CLICKHOUSE&&!t.providedAnalytical()){int keeperReplicas=t.clickhouse==null?0:t.clickhouse.keeperReplicas;output.put("materializationProfile",keeperReplicas==0?"CLICKHOUSE_REPLACING_V1":"CLICKHOUSE_KEEPER_REPLACING_V1");if(keeperReplicas>0)output.put("keeperReplicas",keeperReplicas);if(t.clickhouse!=null&&t.clickhouse.secondaryIndexes==ClickHouseIndexPlan.Mode.DATA_SKIPPING)output.put("secondaryIndexes","DATA_SKIPPING_V1");}if(t.product!=null&&t.product.messaging()){Map<String,Object> messaging=new TreeMap<>();messaging.put("stream",t.messaging.stream);if(t.messaging.superStreamPartitions!=0)messaging.put("superStreamPartitions",t.messaging.superStreamPartitions);messaging.put("queueType",t.messaging.queueType);if(t.messaging.retainPublicationAttempts)messaging.put("retainPublicationAttempts",true);if(t.messaging.rabbitReceiptStream)messaging.put("rabbitReceiptStream","RABBIT_STREAM_V1");if(t.product==TargetProduct.EMQX)messaging.put("topic",t.messaging.topic);if(t.product==TargetProduct.KAFKA){messaging.put("topic",t.messaging.topic);if(t.messaging.physicalTopic!=null)messaging.put("physicalTopic",t.messaging.physicalTopic);}if(t.product==TargetProduct.REDIS_STREAMS||t.product==TargetProduct.PULSAR)messaging.put("replicas",t.messaging.replicas);if(t.product==TargetProduct.PULSAR){messaging.put("topic",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);if(t.messaging.pulsarDedicatedTopic)messaging.put("dedicatedTopic",true);}if(t.product==TargetProduct.ROCKETMQ){messaging.put("topicPrefix",t.messaging.topic);messaging.put("cluster",t.messaging.cluster);messaging.put("broker",t.messaging.broker);messaging.put("minimumRetentionHours",t.messaging.minimumRetentionHours);if(t.messaging.rocketmqControllerEndpoints!=null)messaging.put("replicationProfile","ROCKETMQ_CONTROLLER_SYNC_V1");}if(t.product==TargetProduct.ACTIVEMQ_CLASSIC){messaging.put("queuePrefix",t.messaging.stream);messaging.put("broker",t.messaging.broker);messaging.put("profile","CLASSIC_LOCAL_TX_V1");}if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS){messaging.put("broker",t.messaging.broker==null||t.messaging.broker.isEmpty()?null:t.messaging.broker);messaging.put("replicas",t.messaging.replicas);}output.put("messaging",messaging);}if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
+        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product.fingerprintProduct());output.put("url",t.url);t.legacyNativeOptions.forEach((group, value) -> output.put(NativeSnapshotV1.option(group).key(), value));output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.existingForeignKeys)output.put(LegacyJdbcOperations.property("existingForeignKeys"),true);String optionGroup=JdbcTargetOptionsV1.group(t.productId());if(optionGroup!=null)output.put("storageProfile",JdbcTargetOptionsV1.profile(optionGroup).storageProfile());if(legacyAnalytical(t))output.putAll(analyticalConfiguration(t).identity());if(t.product!=null&&t.product.messaging())output.put("messaging",BrokerMessageBindings.fingerprintTarget(t));if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
             var policy=t.jdbcPolicy();
             output.put("connectorProfile",policy.entry().profile().id());
+            if (policy.entry().providerEngine()) output.put("connectorEngine",policy.entry().engineId());
             var options=new TreeMap<>(policy.options());
             policy.entry().profile().options().stream().filter(option->!option.physicalIdentity())
                     .forEach(option->options.remove(option.key()));
             output.put("connectorOptions",options);
-        }else if(t.product==TargetProduct.PROVIDED_NATIVE){
+        }else if(t.providedNative()&&!NativeSnapshots.legacy(t.productId())){
             output.put("connectorProfile", NativeSnapshots.require(t.productId()).profile().id());
             output.put("connectorOptions", t.nativeSettings(null).options());
-        }else if(t.providedFile()){
+        }else if(t.providedFile()&&!SnapshotFiles.legacy(t.productId())){
             output.put("connectorProfile", SnapshotFiles.require(t.productId()).profile().id());
         }else if(t.providedAnalytical()){
             var entry=AnalyticalTargets.require(t.productId());
             output.put("connectorProfile",entry.profile().id());
+            if(entry.providerEngine())output.put("connectorEngine",entry.engineId());
             var options=new TreeMap<>(t.analyticalOptions(entry));
             entry.profile().options().stream().filter(option->!option.physicalIdentity())
                     .forEach(option->options.remove(option.key()));
@@ -1262,5 +1245,5 @@ public final class PipelineConfig {
     }
     public Path localDirectory(){return localPath();}
     public void prepareLocalDirectory()throws Exception{if("LOCAL".equals(journal.mode)){Path directory=localPath();if(Files.isSymbolicLink(directory))throw new IllegalArgumentException("LOCAL_JOURNAL_SYMLINK");Files.createDirectories(directory);try{Files.setPosixFilePermissions(directory,java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));}catch(UnsupportedOperationException ignored){/* platform ACLs apply */}}}
-    public JdbcJournal.Settings existingJournalSettings(){JdbcJournal.Settings s=journalSettings();if("LOCAL".equals(journal.mode)){if(!Files.isRegularFile(localPath().resolve("rivomesh.mv.db")))throw new IllegalStateException("JOURNAL_NOT_INITIALIZED");s.url+=";IFEXISTS=TRUE";}return s;}
+    public JdbcJournal.Settings existingJournalSettings(){JdbcJournal.Settings s=journalSettings();if("LOCAL".equals(journal.mode)){if(!Files.isRegularFile(localPath().resolve("rivomesh.mv.db")))throw new IllegalStateException("JOURNAL_NOT_INITIALIZED");s.url=EmbeddedStorage.require().existingJournalUrl(s.url);}return s;}
 }

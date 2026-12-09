@@ -1,0 +1,11 @@
+{
+  "artemis": {
+    "defaults": {
+      "url": null,
+      "queue": null,
+      "brokerName": null,
+      "maxMessageBytes": 262144
+    },
+    "omitDefaults": []
+  }
+}

@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,7 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
-/** Node-local approval ledger for a single precisely bound PostgreSQL INSERT or UPDATE. */
+/** Node-local approval ledger for a single precisely bound SQL INSERT or UPDATE. */
 final class WorkspaceWrites {
     private static final Duration PROPOSAL_LIFETIME = Duration.ofHours(1);
     private static final int MAX_FIELDS = 8;
@@ -55,12 +57,6 @@ final class WorkspaceWrites {
 
     record TableSpec(BoundedSelect.Table name, String key, BoundedSelect.Type keyType, Map<String, BoundedSelect.Type> fields) {
         TableSpec { fields = Map.copyOf(fields); }
-        Map<String, Integer> oids() {
-            var result = new HashMap<String, Integer>();
-            result.put(key, keyType.oid());
-            fields.forEach((name, type) -> result.put(name, type.oid()));
-            return result;
-        }
     }
 
     record Change(Operation operation, JsonNode key, Map<String, JsonNode> values, Map<String, JsonNode> expected) {
@@ -71,9 +67,9 @@ final class WorkspaceWrites {
     record DdlColumn(String name, BoundedSelect.Type type) {}
 
     record Profile(String connectionId, String connectionRevision, String profileRevision, String login, String credential,
-                   TableSpec table, PostgresWorkspaceWriter.Identity identity, DdlColumn ddlColumn) {
+                   TableSpec table, JdbcWorkspaceWriteProvider.Identity identity, DdlColumn ddlColumn) {
         Profile(String connectionId, String connectionRevision, String profileRevision, String login, String credential,
-                TableSpec table, PostgresWorkspaceWriter.Identity identity) {
+                TableSpec table, JdbcWorkspaceWriteProvider.Identity identity) {
             this(connectionId, connectionRevision, profileRevision, login, credential, table, identity, null);
         }
         @Override public String toString() { return "Workspace write profile " + profileRevision; }
@@ -103,7 +99,7 @@ final class WorkspaceWrites {
     private final Accounts accounts;
     private final Audit audit;
     private final Clock clock;
-    private final PostgresWorkspaceWriter writer;
+    private final WorkspaceWriter writer;
     private final Semaphore slots = new Semaphore(2);
     private final Set<String> executing = new HashSet<>();
 
@@ -123,7 +119,7 @@ final class WorkspaceWrites {
         this.accounts = Objects.requireNonNull(accounts);
         this.audit = Objects.requireNonNull(audit);
         this.clock = Objects.requireNonNull(clock);
-        this.writer = new PostgresWorkspaceWriter(trustedRoot);
+        this.writer = new WorkspaceWriter(trustedRoot);
     }
 
     synchronized void requireDistinctReader(String connectionId, String login, String credential) throws IOException {
@@ -315,6 +311,7 @@ final class WorkspaceWrites {
                 if (state(stored) != State.APPROVED || !actor.equals(stored.proposer())) throw changed();
                 profile = validateExecution(stored);
                 address = address(connection(connectionId, stored.connectionRevision()));
+                WorkspaceWriter.requireProvider(address.product());
                 record(Action.EXECUTE.scoped(stored.change().operation().ddl()), Stage.REQUESTED, actor, connectionId, id, null);
                 started = stored.transition(State.EXECUTING, stored.approver(), null);
                 // A restart that sees an admitted write without a terminal receipt must never submit it a second time.
@@ -385,7 +382,10 @@ final class WorkspaceWrites {
         connectionId(id);
         if (!uuid(revision)) throw invalid();
         var definition = connections.binding(id, revision);
-        if (!"POSTGRESQL".equals(definition.product())) throw conflict("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
+        if (!WorkspaceWriter.supports(definition.product())) {
+            if (JdbcWorkspaces.legacy(definition.product())) WorkspaceWriter.requireProvider(definition.product());
+            throw conflict("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
+        }
         return definition;
     }
 

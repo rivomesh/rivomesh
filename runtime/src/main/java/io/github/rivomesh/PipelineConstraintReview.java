@@ -1,10 +1,11 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.cdc.JdbcTargets;
+
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.PausedRepairFence;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.validation.ValidationStore;
 
 import java.nio.file.Path;
@@ -27,7 +28,7 @@ final class PipelineConstraintReview {
     static Map<String,Object> inspect(PipelineConfig config, Path reports, String reportId, String targetId) throws Exception {
         PipelineConfig.Target target = config.targets.stream().filter(item -> item.id.equals(targetId))
                 .findFirst().orElseThrow(() -> reject("UNIQUE_REVIEW_TARGET_UNKNOWN"));
-        if (target.product != TargetProduct.POSTGRESQL) throw reject("UNIQUE_REVIEW_TARGET_UNSUPPORTED");
+        if (!JdbcTargets.supportsRecovery(target.productId(), io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability.UNIQUE_RESTORATION)) throw reject("UNIQUE_REVIEW_TARGET_UNSUPPORTED");
 
         try (ValidationStore report = ValidationStore.open(reports, reportId)) {
             ValidationStore.Manifest manifest = report.manifest();

@@ -83,9 +83,11 @@ def main():
 
     def mysql(sql):
         return run('docker', 'exec', '-i', name, 'sh', '-ec',
-                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names', input=sql)
+                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -h127.0.0.1 -uroot --batch --skip-column-names', input=sql)
 
     with tempfile.TemporaryDirectory(prefix='rivomesh-mysql-permissions-') as work:
+        data = Path(work) / "mysql-data"
+        data.mkdir()
         command = [args.java, '-Xmx192m']
         if args.classes:
             command += ['-cp', str(args.classes.resolve()) + ':' + str(artifact), 'io.github.rivomesh.Main']
@@ -93,10 +95,10 @@ def main():
             command += ['-jar', str(artifact)]
         try:
             run('docker', 'run', '--pull=never', '-d', '--name', name, '--memory', '768m', '--cpus', '0.75',
-                '--tmpfs', '/var/lib/mysql:rw,size=512m', '-p', '127.0.0.1::3306', '-e', 'MYSQL_ROOT_PASSWORD=' + root,
+                '-v', str(data) + ':/var/lib/mysql', '-p', '127.0.0.1::3306', '-e', 'MYSQL_ROOT_PASSWORD=' + root,
                 args.image, '--gtid-mode=ON', '--enforce-gtid-consistency=ON', '--binlog-row-image=FULL',
                 '--binlog-format=ROW', '--server-id=104', '--innodb-buffer-pool-size=64M')
-            deadline = time.monotonic() + 70
+            deadline = time.monotonic() + 120
             while True:
                 try:
                     version = mysql('SELECT VERSION();').strip()

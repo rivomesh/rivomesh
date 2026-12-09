@@ -1,0 +1,2 @@
+clickhouse.svg — ClickHouse
+  Artwork https://clickhouse.com/static/brand-assets/clickhouse-logomark.zip

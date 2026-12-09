@@ -1,0 +1,1 @@
+assessments/ftp-ftps.png | FTP / FTPS | Lucide folder-sync pictogram, not a brand mark | https://lucide.dev/icons/folder-sync

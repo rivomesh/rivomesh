@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 150,
+  "entry": {
+    "id": "ELASTICSEARCH_VECTOR_SEARCH",
+    "category": "VECTOR",
+    "name": "Elasticsearch Vector Search",
+    "mark": "EVS",
+    "website": "https://www.elastic.co/docs/solutions/search/vector",
+    "icon": "elasticsearch.png",
+    "descriptionZh": "混合搜索。评估REST/Bulk API。复用 Elasticsearch connector。",
+    "description": "Evaluate hybrid and vector indexing through REST and Bulk APIs. Start by reusing the Elasticsearch connector."
+  }
+}

@@ -13,7 +13,7 @@ Build the release before starting the benchmark. Do not rebuild that JAR during
 a run. Python 3, Docker Compose and the three fixture images are required.
 
 ```bash
-mvn -s build/settings.xml -DskipTests package
+./build/maven -s build/settings.xml -DskipTests package
 python3 tests/benchmark.py --rows 10000 --payload-bytes 256 \
   --storage-description 'Describe physical disk, Docker VM, CPU/RAM and competing workloads'
 ```

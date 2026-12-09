@@ -7,17 +7,17 @@ public final class PipelineSinks {
     private PipelineSinks(){}
     public static SinkAdapter open(PipelineConfig config,PipelineConfig.Target target,String generation,JdbcJournal journal,
                                    Journal.Lease lease,long acknowledged)throws Exception{
-        if(target.product==TargetProduct.GBASE_8A){
-            var settings=config.gbase8aSettings(target,generation);
-            return new Gbase8aSink(settings,new JdbcPublicationStore(journal,target.id,lease));
-        }
-        if(target.product==TargetProduct.HIVE)return new HiveSink(config.hiveSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.hive.maxMessageBytes);
+        return open(config, target, generation, journal, lease, acknowledged, null);
+    }
+
+    static SinkAdapter open(PipelineConfig config, PipelineConfig.Target target, String generation, JdbcJournal journal,
+                            Journal.Lease lease, long acknowledged, SourceAdapter source) throws Exception {
         if (StatefulTargets.supports(target.productId())) {
             boolean allowBootstrap = acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id);
             return StatefulTargets.open(target.productId(), config.statefulSettings(target, generation),
                     new JdbcPublicationStore(journal, target.id, lease), allowBootstrap);
         }
-        if (target.providedFile() || target.product == TargetProduct.PARQUET) {
+        if (target.providedFile()) {
             var store = new JdbcPublicationStore(journal, target.id, lease);
             return PipelineFileSnapshots.openTarget(target, config.fingerprint(), store);
         }
@@ -25,34 +25,35 @@ public final class PipelineSinks {
             var store = new JdbcPublicationStore(journal, target.id, lease);
             return PipelineNativeSnapshots.openTarget(target, config.fingerprint(), store);
         }
-        if(target.product==TargetProduct.STARROCKS)
-            return CatalogSnapshotSource.snapshotTarget(target.productId()).openTarget(target.nativeSettings(config.fingerprint()),
+        if (CatalogSnapshots.hasCatalogTargetProfile(target.productId()))
+            return CatalogSnapshots.target(target.productId()).openTarget(target.nativeSettings(config.fingerprint()),
                     new JdbcPublicationStore(journal,target.id,lease),Sql::retryable);
         if(target.providedAnalytical())return MessageSink.analytical(target.productId(),config.analyticalSettings(target,generation),
                 new JdbcPublicationStore(journal,target.id,lease),4*1024*1024);
-        if(target.product==TargetProduct.DORIS)return new DorisSink(config.dorisSettings(target,generation),new JdbcPublicationStore(journal,target.id,lease),target.doris.maxMessageBytes);
-        if(target.product==TargetProduct.CLICKHOUSE)return new ClickHouseSink(config.clickHouseSettings(target,generation),
-                new JdbcPublicationStore(journal,target.id,lease),target.clickhouse==null?4*1024*1024:target.clickhouse.maxMessageBytes,
-                target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY);
+        if (PipelineConfig.legacyAnalytical(target))
+            return new LegacyAnalyticalSink(target.productId(), config.analyticalSettings(target, generation),
+                    new JdbcPublicationStore(journal, target.id, lease), PipelineConfig.legacyAnalyticalMessageLimit(target),
+                    target.effectiveSyncMode() == PipelineConfig.SyncMode.INCREMENTAL_ONLY);
         if(target.product.messaging()){
             var store=new JdbcPublicationStore(journal,target.id,lease);
-            if("KAFKA".equals(config.effectiveSourceType()))return new KafkaRawSink(config,target,store);
+            if (MessagePublishers.usesNativeRelay(config, target))
+                return MessagePublishers.openRelay(config, target, store, JdbcJournal.Fenced::new);
             return new MessageSink(target.id,target.mappings,store,()->{
                 var skip=store.activeSkipNotice();
                 if(skip!=null){
-                    if(skip.kafkaNotice!=null)KafkaTerminalSkip.verifyRetained(config,target,skip.kafkaNotice);
+                    if(skip.terminalNotice!=null)MessageTerminalSkip.verifyRetained(config,target,skip.terminalNotice);
                     else DestinationGapNotice.verifyRetainedSkip(config,target,skip.nativeGapNotice);
                 }
                 return MessagePublishers.open(target,MessagePublishers.binding(config.pipelineId,target.id,generation));
-            },target.messaging.maxMessageBytes,target.product==TargetProduct.KAFKA?config.kafkaPhysicalGrant:null,
+            },target.messaging.maxMessageBytes,target.physicalMessageTarget()?config.publicationOwnershipGrant:null,
                     target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY);
         }
         var settings = config.targetSettings(target,generation);
-        boolean selectableLayout = target.providedJdbc() || target.product == TargetProduct.DM || target.product == TargetProduct.GBASE_8S
-                || target.product == TargetProduct.GAUSS || target.product == TargetProduct.GAUSSDB
-                || target.product == TargetProduct.OCEANBASE;
-        if (selectableLayout && (acknowledged > 0 || journal.hasTargetSnapshotReceipt(target.id)))
-            return JdbcSink.existing(settings);
-        return new JdbcSink(settings);
+        var sqlTarget = io.github.rivomesh.cdc.JdbcVendorProfiles.sqlTarget(target.productId());
+        boolean selectableLayout = target.providedJdbc() || ReceiptMigrations.supports(target.productId()) || sqlTarget != null && sqlTarget.choosesReceiptLayout()
+                || JdbcTargets.hasNativeReceiptLayout(target.productId())
+                || target.product.usesProductSessionWriter();
+        boolean existing = selectableLayout && (acknowledged > 0 || journal.hasTargetSnapshotReceipt(target.id));
+        return JdbcSink.openWithSourceIdentity(settings, existing, source);
     }
 }

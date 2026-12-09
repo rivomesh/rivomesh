@@ -50,8 +50,8 @@ with tempfile.TemporaryDirectory(prefix='owner-native-', dir=ROOT / 'target') as
     home = Path(temporary)
     home.chmod(0o700)
     source_paths = sorted((ROOT / 'runtime/src/main/java/io/github/rivomesh/platform').glob('*.java'))
-    source_paths.append(ROOT / 'runtime/src/test/java/io/github/rivomesh/platform/OwnerControlAcceptance.java')
-    source_paths.append(ROOT / 'runtime/src/test/java/io/github/rivomesh/platform/GlobalConfigurationAcceptance.java')
+    source_paths.append(ROOT / 'tests/connectors/OwnerControlAcceptance.java')
+    source_paths.append(ROOT / 'tests/connectors/GlobalConfigurationAcceptance.java')
     sources = home / 'sources.args'
     sources.write_text('\n'.join('/project/' + str(p.relative_to(ROOT)) for p in source_paths) + '\n')
     (home / 'classes').mkdir()

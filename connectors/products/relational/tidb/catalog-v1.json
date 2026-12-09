@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 16,
+  "entry": {
+    "id": "TIDB",
+    "name": "TiDB",
+    "category": "RELATIONAL",
+    "icon": "tidb.png",
+    "website": "https://docs.pingcap.com/tidb/stable/ticdc-overview/",
+    "zh": [
+      "评估一致性快照接续 TiCDC，以及位点恢复与重投。",
+      "评估批量写入、更新删除和分布式事务重放。"
+    ],
+    "en": [
+      "Evaluate snapshot-to-TiCDC handoff, checkpoint recovery and redelivery.",
+      "Evaluate bulk writes, updates, deletes and distributed transaction replay."
+    ]
+  }
+}

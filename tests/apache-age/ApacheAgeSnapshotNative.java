@@ -7,7 +7,6 @@ import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcPublicationStore;
 import io.github.rivomesh.cdc.SnapshotDispatcher;
 import io.github.rivomesh.cdc.SubscriberFailure;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,7 +55,7 @@ public final class ApacheAgeSnapshotNative {
         config.source.jdbc.url = age;
         config.databases = List.of(graph);
         config.sourceTables.put(graph, List.of("graph_entities"));
-        var sink = target(TargetProduct.POSTGRESQL, target, graph, ns);
+        var sink = target("POSTGRESQL", target, graph, ns);
         sink.metadataSchema = ns + "_meta";
         config.targets.add(sink);
         return config;
@@ -131,13 +130,13 @@ public final class ApacheAgeSnapshotNative {
         var config = config(ns, journal);
         config.source.type = "POSTGRESQL";
         config.source.database = "source";
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = pgSource;
-        config.source.postgresql.publication = ns;
-        config.source.postgresql.slotPrefix = ns;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", pgSource);
+        config.source.structuredSourceOptions("postgresql").put("publication", ns);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", ns);
         config.databases = List.of(ns);
         config.sourceTables.put(ns, List.of("graph_entities"));
-        config.targets.add(target(TargetProduct.APACHE_AGE, age, ns, graph));
+        config.targets.add(target("APACHE_AGE", age, ns, graph));
         return config;
     }
 
@@ -309,10 +308,10 @@ public final class ApacheAgeSnapshotNative {
         return config;
     }
 
-    private static PipelineConfig.Target target(TargetProduct type, String url, String sourceScope, String targetScope) {
+    private static PipelineConfig.Target target(String type, String url, String sourceScope, String targetScope) {
         var target = new PipelineConfig.Target();
         target.id = "target";
-        target.product = type;
+        target.setProductId(type);
         target.url = url;
         target.username = "postgres";
         target.password = PASS;

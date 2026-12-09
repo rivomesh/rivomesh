@@ -1,0 +1,11 @@
+{
+  "emqx": {
+    "defaults": {
+      "url": null,
+      "topic": null,
+      "maxMessageBytes": 262144,
+      "sessionExpirySeconds": 86400
+    },
+    "omitDefaults": []
+  }
+}

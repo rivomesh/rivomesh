@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 226,
+  "entry": {
+    "id": "SPLUNK",
+    "category": "OBSERVABILITY",
+    "name": "Splunk",
+    "mark": "SPL",
+    "website": "https://dev.splunk.com/",
+    "icon": "assessments/splunk.png",
+    "descriptionZh": "日志分析平台。评估Search API/HEC。",
+    "description": "Evaluate log search and ingestion through Search API and HEC."
+  }
+}

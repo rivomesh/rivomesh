@@ -1,0 +1,16 @@
+[
+  {
+    "product": "GBASE_8C",
+    "logoPath": "/brand/connections/gbase.png",
+    "connection": {
+      "name": "GBase 8c",
+      "website": "https://www.gbase.cn/",
+      "endpointPrefix": "jdbc:gbase8c://",
+      "endpointExample": "jdbc:gbase8c://gbase8c.example:5432/database",
+      "targetEndpointExample": "jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30",
+      "catalogProtocol": "COMPATIBLE_PG",
+      "reviewedTransactions": false
+    },
+    "sqlRoleStatus": "AVAILABLE"
+  }
+]

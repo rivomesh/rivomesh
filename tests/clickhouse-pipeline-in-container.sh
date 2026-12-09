@@ -4,7 +4,7 @@ if [[ -n "${RIVOMESH_TEST_ARTIFACT:-}" || -n "${RIVOMESH_TEST_CLASSES:-}" ]]; th
   test -f "${RIVOMESH_TEST_ARTIFACT:?Specify the packaged application}"
   test -d "${RIVOMESH_TEST_CLASSES:?Specify the corresponding compiled tests}"
 else
-  mvn -B -s build/settings.xml -DskipTests package
+  ./build/maven -B -s build/settings.xml -DskipTests package
   RIVOMESH_TEST_ARTIFACT=/project/runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
   RIVOMESH_TEST_CLASSES=/project/runtime/target/test-classes
 fi

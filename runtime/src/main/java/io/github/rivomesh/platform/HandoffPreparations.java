@@ -98,21 +98,17 @@ final class HandoffPreparations {
         this.db=db;this.cipher=cipher;cluster=config.id;
         try(Connection c=db.connect()){
             db.bootstrapLock(c);
-            String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            String suffix=db.tableSuffix();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_handoff_plan")
                     +" (cluster_id VARCHAR(128) NOT NULL,request_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,"
                     +"candidate_id VARCHAR(64) NOT NULL,ordinal INTEGER NOT NULL,phase VARCHAR(16) NOT NULL,"
-                    +"release_id VARCHAR(128),envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,"
+                    +"release_id VARCHAR(128),envelope "+db.payloadType()+" NOT NULL,"
                     +"PRIMARY KEY(cluster_id,request_id),UNIQUE(cluster_id,release_id),UNIQUE(cluster_id,task_id,ordinal))"+suffix);
             db.index(c,"task_handoff_plan","rmc_handoff_active_candidate","cluster_id, phase, candidate_id, request_id");
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("split_writer_transfer")
                     +" (cluster_id VARCHAR(128) NOT NULL,preparation_id VARCHAR(128) NOT NULL,"
-                    +"envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,PRIMARY KEY(cluster_id,preparation_id))"+suffix);
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES"
-                    +" WHERE TABLE_SCHEMA=? AND TABLE_NAME='rmc_task_handoff_plan'",config.namespace);ResultSet r=p.executeQuery()){
-                if(!r.next()||!"InnoDB".equalsIgnoreCase(r.getString(1))||!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))
-                    throw new TaskService.Conflict("HANDOFF_STORE_INVALID");
-            }
+                    +"envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,preparation_id))"+suffix);
+            db.checkTables(c,"HANDOFF_STORE_INVALID",true,"rmc_task_handoff_plan");
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
 

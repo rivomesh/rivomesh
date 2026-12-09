@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 23,
+  "entry": {
+    "id": "YUGABYTEDB",
+    "category": "RELATIONAL",
+    "name": "YugabyteDB",
+    "mark": "YUG",
+    "website": "https://docs.yugabyte.com/",
+    "icon": "assessments/yugabytedb.png",
+    "descriptionZh": "分布式 SQL。评估JDBC、CDC SDK。",
+    "description": "Evaluate JDBC access and the CDC SDK."
+  }
+}

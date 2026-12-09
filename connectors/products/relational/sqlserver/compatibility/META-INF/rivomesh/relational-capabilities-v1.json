@@ -1,0 +1,86 @@
+{
+  "SQLSERVER": [
+    {
+      "role": "SOURCE",
+      "status": "VERIFIED",
+      "note": "SQL Server 2017, 2019, 2022 and 2025 CDC. Snapshot fence, original LSN recovery and CDC retention refusal verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 CDC 全量边界、原 LSN 恢复，并在所需 CDC 历史已清理时拒绝续传。",
+      "profiles": [
+        {
+          "version": "2017",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2019",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2022",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2025",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_DOCKER_AMD64"
+    },
+    {
+      "role": "SINK",
+      "status": "VERIFIED",
+      "note": "SQL Server 2017, 2019, 2022 and 2025 JDBC writer. Schema creation, atomic receipts and outage and SQL error recovery verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 JDBC 建表、原子回执、目标故障及 SQL 错误恢复。",
+      "profiles": [
+        {
+          "version": "2017",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2019",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2022",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "2025",
+          "topology": "LOCAL_DOCKER_AMD64",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_DOCKER_AMD64"
+    }
+  ]
+}

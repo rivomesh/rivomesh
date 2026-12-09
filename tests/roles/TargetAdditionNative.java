@@ -8,19 +8,17 @@ import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.ClassicAdminClient;
-import io.github.rivomesh.cdc.ClassicMessagePublisher;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.ConfirmedPublisher;
 import io.github.rivomesh.cdc.FanoutDispatcher;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.Journal;
-import io.github.rivomesh.cdc.KafkaPhysicalReceipt;
+import io.github.rivomesh.cdc.PublicationOwnership;
 import io.github.rivomesh.cdc.MessageEvent;
 import io.github.rivomesh.cdc.MessagePublishers;
-import io.github.rivomesh.cdc.PostgresTargetAddition;
-import io.github.rivomesh.cdc.PostgresTargetAddition.ReviewStatus;
-import io.github.rivomesh.cdc.PulsarMessagePublisher;
+import io.github.rivomesh.cdc.OfflineTargetAddition;
+import io.github.rivomesh.cdc.OfflineTargetAddition.ReviewStatus;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.SnapshotDispatcher;
 import io.github.rivomesh.cdc.SourceTransaction;
@@ -115,18 +113,18 @@ class TargetAdditionNative {
         require(arguments.length >= 4 && arguments.length <= 5,
                 "Expected PostgreSQL URL and login, broker URL, destination, and an optional fixture mode");
         var mode = arguments.length == 5 ? arguments[4] : "redis";
-        TargetProduct messageProduct = switch (mode) {
-            case "redis", "review", "managed", "ratis-review", "ratis-managed" -> TargetProduct.REDIS_STREAMS;
-            case "kafka", "ratis-kafka-gate", "ratis-kafka-fixed-readiness", "ratis-kafka-fixed-append" -> TargetProduct.KAFKA;
-            case "artemis", "artemis-loss", "ratis-artemis-managed" -> TargetProduct.ACTIVEMQ_ARTEMIS;
-            case "classic", "classic-loss", "classic-history", "ratis-classic-managed" -> TargetProduct.ACTIVEMQ_CLASSIC;
-            case "nats", "nats-loss", "nats-history", "ratis-nats-isolation", "ratis-nats-managed" -> TargetProduct.NATS_JETSTREAM;
-            case "pulsar", "pulsar-loss", "pulsar-history", "ratis-pulsar-isolation", "ratis-pulsar-managed" -> TargetProduct.PULSAR;
-            case "rocket", "rocket-loss", "rocket-history", "ratis-rocket-managed" -> TargetProduct.ROCKETMQ;
+        String messageProduct = switch (mode) {
+            case "redis", "review", "managed", "ratis-review", "ratis-managed" -> "PROVIDED_LEGACY_MESSAGE";
+            case "kafka", "ratis-kafka-gate", "ratis-kafka-fixed-readiness", "ratis-kafka-fixed-append" -> "KAFKA";
+            case "artemis", "artemis-loss", "ratis-artemis-managed" -> "ACTIVEMQ_ARTEMIS";
+            case "classic", "classic-loss", "classic-history", "ratis-classic-managed" -> "ACTIVEMQ_CLASSIC";
+            case "nats", "nats-loss", "nats-history", "ratis-nats-isolation", "ratis-nats-managed" -> "PROVIDED_LEGACY_MESSAGE";
+            case "pulsar", "pulsar-loss", "pulsar-history", "ratis-pulsar-isolation", "ratis-pulsar-managed" -> "PULSAR";
+            case "rocket", "rocket-loss", "rocket-history", "ratis-rocket-managed" -> "ROCKETMQ";
             default -> throw new IllegalArgumentException("Unsupported fixture mode " + mode);
         };
         PipelineConfig before=config(arguments,null), after=config(arguments,messageProduct);
-        if ("ratis-artemis-managed".equals(mode) || messageProduct==TargetProduct.ACTIVEMQ_CLASSIC) {
+        if ("ratis-artemis-managed".equals(mode) || "ACTIVEMQ_CLASSIC".equals(messageProduct)) {
             try (var broker = new PersistentBroker(after.targets.getLast())) {
                 broker.start();
                 run(before, after, mode, broker);
@@ -139,7 +137,7 @@ class TargetAdditionNative {
     private static void run(PipelineConfig before,PipelineConfig after,String mode,PersistentBroker broker)throws Exception{
         var original=before.targets.getFirst();
         var added=after.targets.getLast();
-        var messageProduct=added.product;
+        var messageProduct=added.productId();
         boolean preview="review".equals(mode);
         boolean ratisNats="ratis-nats-managed".equals(mode);
         boolean ratisPulsar="ratis-pulsar-managed".equals(mode);
@@ -168,10 +166,10 @@ class TargetAdditionNative {
             while(!journal.seedIdentities(lease,table,snapshot)){}
             prepare(journal,lease,sink,table,snapshot);
             require(journal.append(lease,transaction(table,2))==1,"Historical sequence");
-            refuses("TARGET_ADDITION_STOP_WORKER_REQUIRED",()->PostgresTargetAddition.apply(before,after));
+            refuses("TARGET_ADDITION_STOP_WORKER_REQUIRED",()->OfflineTargetAddition.apply(before,after));
             if(preview)requireReview(before,after,ReviewStatus.BLOCKED,"TARGET_ADDITION_STOP_WORKER_REQUIRED",null);
             journal.release(lease);
-            refuses("TARGET_ADDITION_DRAIN_REQUIRED",()->PostgresTargetAddition.apply(before,after));
+            refuses("TARGET_ADDITION_DRAIN_REQUIRED",()->OfflineTargetAddition.apply(before,after));
             if(preview)requireReview(before,after,ReviewStatus.BLOCKED,"TARGET_ADDITION_DRAIN_REQUIRED",null);
             lease=journal.claim("draining-worker",30000);
             require(dispatcher(journal,lease,sink,table,snapshot,null).drain(10)==1,"Drain original target");
@@ -181,6 +179,7 @@ class TargetAdditionNative {
         }
         if(preview){
             checkReadOnlyReview(before,after);
+            checkSkipReceiptCompatibility(before,after);
             checkConsoleReview(before,after);
         }
         if(Set.of("ratis-kafka-fixed-readiness","ratis-kafka-fixed-append").contains(mode)){
@@ -192,21 +191,21 @@ class TargetAdditionNative {
             return;
         }
         if(Set.of("ratis-review","ratis-kafka-gate","ratis-nats-isolation","ratis-pulsar-isolation").contains(mode)){
-            if(messageProduct==TargetProduct.KAFKA)requireKafkaAliasedCluster(added);
+            if("KAFKA".equals(messageProduct))requireKafkaAliasedCluster(added);
             checkRatisReview(before,after);
             var result=new LinkedHashMap<String,Object>(Map.of("status","PASS","voters",3,"owner","a","remotePreviewEntry","b",
                     "concurrentReadEntry","c","observedStartSequence",1,"standaloneApprovalAbsent",true,
                     "clusterApplyRejected",true,"journalUnchanged",true));
-            if(messageProduct==TargetProduct.KAFKA){
+            if("KAFKA".equals(messageProduct)){
                 requireBrokerDestinationAbsent(added);
                 result.put("kafkaAliasWithoutPhysicalIdentityRejected",true);
             }
-            if(messageProduct==TargetProduct.NATS_JETSTREAM){
+            if(jetStream(added)){
                 requireBrokerDestinationAbsent(added);
                 result.put("stoppedTaskStreamAndSubjectCollisionsObservedAcrossAlias",true);
                 result.put("noOverlapDoesNotAuthorizeApplication",true);
             }
-            if(messageProduct==TargetProduct.PULSAR){
+            if("PULSAR".equals(messageProduct)){
                 result.put("aliasIsolationUnconfirmed",true);
                 result.put("nativeBrokerNotContacted",true);
             }
@@ -219,7 +218,7 @@ class TargetAdditionNative {
             sql.execute("ALTER TABLE profile_control.rm_sink_job ADD CONSTRAINT addition_fixture_reject CHECK (fingerprint='"+before.fingerprint()+"')");
             if(preview)requireReview(before,after,ReviewStatus.READY,"TARGET_ADDITION_REVIEW_READY",1L);
             try{
-                PostgresTargetAddition.apply(before,after);
+                OfflineTargetAddition.apply(before,after);
                 throw new AssertionError("Faulted addition succeeded");
             }catch(SQLException expected){require("23514".equals(expected.getSQLState()),"Expected fingerprint write rejection");}
             try(var originalJournal=new JdbcJournal(before.existingJournalSettings())){
@@ -229,26 +228,26 @@ class TargetAdditionNative {
         }
 
         requireBrokerDestinationAbsent(added);
-        if(messageProduct==TargetProduct.ROCKETMQ){
+        if("ROCKETMQ".equals(messageProduct)){
             requireReview(before,after,ReviewStatus.READY,"TARGET_ADDITION_REVIEW_READY",1L);
-            var ownerReview=PostgresTargetAddition.ownerReview(before,after,System.nanoTime()+TimeUnit.SECONDS.toNanos(5));
+            var ownerReview=OfflineTargetAddition.ownerReview(before,after,System.nanoTime()+TimeUnit.SECONDS.toNanos(5));
             require(ownerReview.review().status()==ReviewStatus.READY
-                    &&ownerReview.cutSha256()!=null&&PostgresTargetAddition.supportsOwnerApply(added),
+                    &&ownerReview.cutSha256()!=null&&OfflineTargetAddition.supportsOwnerApply(added),
                     "RocketMQ owner review approves only the stopped journal cut");
         }
         PipelineConfig rival=null;
         if(managed){
-            refuses("TARGET_ADDITION_PREVIEW_STALE",()->PostgresTargetAddition.applyReviewed(before,after,
+            refuses("TARGET_ADDITION_PREVIEW_STALE",()->OfflineTargetAddition.applyReviewed(before,after,
                     "0".repeat(64),()->{},()->{}));
             if(ratisManaged)rival=checkRatisApplyRecovery(before,after);
             else checkConsoleApplyRecovery(before,after);
         }
         boolean classicCli="classic".equals(mode);
         if(classicCli) checkClassicAdditionCli(before,after);
-        var cut=PostgresTargetAddition.apply(before,after);
+        var cut=OfflineTargetAddition.apply(before,after);
         require((managed||classicCli?"TARGET_ADDITION_ALREADY_APPLIED":"TARGET_ADDITION_APPLIED").equals(cut.code())&&cut.startSequence()==1
                 &&GENERATION.equals(cut.generation())&&position(2).equals(cut.startPosition()),"Initial addition cut");
-        require("TARGET_ADDITION_ALREADY_APPLIED".equals(PostgresTargetAddition.apply(before,after).code()),"Retry at the original cut");
+        require("TARGET_ADDITION_ALREADY_APPLIED".equals(OfflineTargetAddition.apply(before,after).code()),"Retry at the original cut");
         if(preview){
             requireReview(before,after,ReviewStatus.ALREADY_APPLIED,"TARGET_ADDITION_ALREADY_APPLIED",1L);
             System.out.println(Codec.encode(Map.of("status","PASS","proposedSequence",1,"observedAppliedSequence",1,
@@ -305,7 +304,7 @@ class TargetAdditionNative {
                 System.out.println(Codec.encode(Map.of("start",cut,"usedTopicRefused",true,"ordinaryManifestRefused",true,"finalSequence",1)));
                 return;
             }
-            if (requiresNativeProgress(messageProduct)) {
+            if (requiresNativeProgress(added)) {
                 if(classicCli) {
                     var admin=classicAdmin(added);
                     var queue=classicQueue(added);
@@ -323,16 +322,16 @@ class TargetAdditionNative {
                         messages.activate(lease.epoch);
                         refuses("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED", () -> messages.prepare(lease.epoch, table));
                     }
-                    if(messageProduct==TargetProduct.ACTIVEMQ_CLASSIC) {
+                    if("ACTIVEMQ_CLASSIC".equals(messageProduct)) {
                         var admin=classicAdmin(added);
                         require(admin.exists(classicQueue(added))&&!admin.exists(classicQueue(added)+".receipts"),
                                 "The missing receipt queue was not silently recreated");
                         requireClassicReplacementRejected(after, added, journal, lease, table);
                     } else requireBrokerDestinationAbsent(added);
-                    if (messageProduct == TargetProduct.NATS_JETSTREAM) {
+                    if (jetStream(added)) {
                         requireJetStreamReplacementRejected(after, added, journal, lease, table);
                     }
-                    if(messageProduct==TargetProduct.PULSAR){
+                    if("PULSAR".equals(messageProduct)){
                         prepareOrdinaryPulsar(added,false);
                         setPulsarFixtureNonce(added);
                         try(var messages=openMessages(after,added,journal,lease)){
@@ -341,7 +340,7 @@ class TargetAdditionNative {
                         }
                         require(pulsarMessageIds(added).isEmpty(),"Same-name Pulsar replacement receives no events");
                     }
-                    if(messageProduct==TargetProduct.ROCKETMQ){
+                    if("ROCKETMQ".equals(messageProduct)){
                         prepareRocketManifest(added);
                         try(var messages=openMessages(after,added,journal,lease)){
                             messages.activate(lease.epoch);
@@ -354,8 +353,8 @@ class TargetAdditionNative {
                     journal.release(lease);
                     var summary = new LinkedHashMap<String, Object>(Map.of("start", cut, "missingDestinationRejected", true,
                             "destinationRecreated", false, "finalSequence", 1));
-                    if (messageProduct == TargetProduct.NATS_JETSTREAM || messageProduct==TargetProduct.ACTIVEMQ_CLASSIC
-                            || messageProduct==TargetProduct.PULSAR || messageProduct==TargetProduct.ROCKETMQ)
+                    if (jetStream(added) || "ACTIVEMQ_CLASSIC".equals(messageProduct)
+                            || "PULSAR".equals(messageProduct) || "ROCKETMQ".equals(messageProduct))
                         summary.put("matchingReplacementRejected", true);
                     System.out.println(Codec.encode(summary));
                     return;
@@ -422,12 +421,12 @@ class TargetAdditionNative {
         require(messageIds(added).equals(List.of("SCHEMA", "BEGIN:"+SOURCE+":3", "ROW:"+SOURCE+":3",
                 "COMMIT:"+SOURCE+":3", "BEGIN:"+SOURCE+":4", "ROW:"+SOURCE+":4", "COMMIT:"+SOURCE+":4")),
                 "No historical transaction, snapshot row or duplicate schema");
-        require(PostgresTargetAddition.apply(before,after).startSequence()==1,"Retry after progress returns original start");
+        require(OfflineTargetAddition.apply(before,after).startSequence()==1,"Retry after progress returns original start");
         if(broker!=null||nativeRestart)require(!firstNativeReceipt.equals(nativeReceipt(after,added)),
                 "Dispatch after broker restart advanced the durable transport receipt");
-        if (requiresNativeProgress(messageProduct)) rejectLostNativeProgress(after, added, table);
+        if (requiresNativeProgress(added)) rejectLostNativeProgress(after, added, table);
         var summary=new LinkedHashMap<String,Object>(Map.of("start",cut,"finalSequence",3,"originalSnapshot",snapshotId,
-                "oldReceipt",priorHash,messageProduct==TargetProduct.REDIS_STREAMS?"redisEvents":mode+"Events",messageIds(added).size(),
+                "oldReceipt",priorHash,"REDIS_STREAMS".equals(added.productId())?"redisEvents":mode+"Events",messageIds(added).size(),
                 "controllerCommitGapRecovered",managed,"ratisManaged",ratisManaged));
         if(broker!=null||nativeRestart){
             summary.put("brokerProcessRestartWithBacklog",true);
@@ -480,6 +479,9 @@ class TargetAdditionNative {
             try(var targetLock=statement.executeQuery("SELECT pipeline_id FROM profile_control.rm_sink_job FOR UPDATE")){
                 require(targetLock.next(),"Fixture holds the target receipt lock");
             }
+            try(var snapshotLock=statement.executeQuery("SELECT table_id FROM profile_control.rm_sink_table FOR UPDATE")){
+                require(snapshotLock.next(),"Fixture holds the target snapshot receipt lock");
+            }
             requireReview(before,after,ReviewStatus.READY,"TARGET_ADDITION_REVIEW_READY",1L);
             checkReviewCli(before,after);
             require(contents.equals(reviewedMetadata(statement)),"Review did not change metadata or create subscription-start state");
@@ -487,8 +489,23 @@ class TargetAdditionNative {
         }
         try(var journal=new JdbcJournal(before.existingJournalSettings())){
             var lease=journal.claim("worker-started-since-review",30000);
-            refuses("TARGET_ADDITION_STOP_WORKER_REQUIRED",()->PostgresTargetAddition.apply(before,after));
+            refuses("TARGET_ADDITION_STOP_WORKER_REQUIRED",()->OfflineTargetAddition.apply(before,after));
             journal.release(lease);
+        }
+    }
+
+    private static void checkSkipReceiptCompatibility(PipelineConfig before, PipelineConfig after) throws Exception {
+        var target = before.targets.getFirst();
+        try (var connection = JdbcConnections.open(PipelineConfig.driver(target.product),target.url,target.username,target.password);
+             var sql = connection.createStatement()) {
+            String job = "profile_control.rm_sink_job";
+            requireReview(before,after,ReviewStatus.READY,"TARGET_ADDITION_REVIEW_READY",1L);
+            sql.execute("ALTER TABLE " + job + " ADD COLUMN skip_operation VARCHAR(128)");
+            requireReview(before,after,ReviewStatus.BLOCKED,"SINK_RECOVERY_METADATA_INCOMPLETE",null);
+            sql.execute("ALTER TABLE " + job + " ADD COLUMN skip_hash VARCHAR(64)");
+            sql.executeUpdate("UPDATE " + job + " SET skip_operation='fixture_skip',skip_hash='" + "a".repeat(64) + "'");
+            requireReview(before,after,ReviewStatus.BLOCKED,"TARGET_ADDITION_GAP_REQUIRES_PLAN",null);
+            sql.execute("ALTER TABLE " + job + " DROP COLUMN skip_operation, DROP COLUMN skip_hash");
         }
     }
 
@@ -768,14 +785,14 @@ class TargetAdditionNative {
             consoleJson(http,configuration+"/validate",b.users.getFirst().token,"POST",request,null,403);
             var response=consoleJson(http,configuration+"/validate",b.authToken,"POST",request,null,200);
             var result=response.path("targetAdditionReview");
-            var product=after.targets.getLast().product;
-            boolean jetStream=product==TargetProduct.NATS_JETSTREAM;
-            boolean pulsar=product==TargetProduct.PULSAR;
+            var product=after.targets.getLast().productId();
+            boolean jetStream=jetStream(after.targets.getLast());
+            boolean pulsar="PULSAR".equals(product);
             String expectedStatus=jetStream?"UNSUPPORTED":pulsar?"BLOCKED":"READY";
             require(expectedStatus.equals(result.path("status").asText())&&result.path("readOnly").asBoolean()
                     &&"1".equals(result.path("observedStartSequence").asText())&&!result.has("approval"),
                     "Verified the database cut through the remote owner read, got "+result);
-            if(product==TargetProduct.KAFKA||jetStream||pulsar)
+            if("KAFKA".equals(product)||jetStream||pulsar)
                 require(!result.has("clusterApproval"),"The cut cannot approve this clustered destination");
             require(!response.toString().contains(before.journal.url)&&!response.toString().contains(SOURCE)
                     &&!response.toString().contains(secret),"Ratis owner review is redacted");
@@ -806,7 +823,7 @@ class TargetAdditionNative {
             apply.put("confirmOffline",true);
             var denied=consoleJson(http,configuration+"/target-addition",b.authToken,"POST",apply,"ratis_addition_refused",409);
             require("TARGET_ADDITION_CONSOLE_STANDALONE_REQUIRED".equals(denied.path("code").asText()),"Cluster apply remains disabled");
-            if(product==TargetProduct.KAFKA||jetStream||pulsar){
+            if("KAFKA".equals(product)||jetStream||pulsar){
                 String forged="ratis_without_physical_approval";
                 apply.put("approval","ratis."+"0".repeat(64)+"."+"0".repeat(64));
                 consoleJson(http,configuration+"/target-addition",b.authToken,"POST",apply,forged,202);
@@ -922,8 +939,8 @@ class TargetAdditionNative {
         var root=Files.createTempDirectory("rivomesh-fixed-kafka-readiness-");
         var configs=ratisFixturePlatforms(root,"fixed-kafka-readiness-fixture");
         for(var config:configs){
-            config.cluster.ratis.fixedKafkaRoutes=true;
-            config.kafkaPhysicalOwnershipEvidence=true;
+            config.cluster.ratis.fixedMessageRoutes=true;
+            config.publicationOwnershipEvidence=true;
         }
         var owner=configs.get(0);
         var entry=configs.get(1);
@@ -936,11 +953,11 @@ class TargetAdditionNative {
                 "The readiness probe uses a separate read-only Kafka account");
         var broker=kafkaProbeSettings(administrator,URI.create(target.url).getAuthority());
         String topic=target.messaging.topic;
-        var started = new java.util.concurrent.CompletableFuture<KafkaPhysicalReceipt.Grant>();
+        var started = new java.util.concurrent.CompletableFuture<PublicationOwnership.Grant>();
         TaskWorker.Factory recording = new TaskWorker.Factory(){
             @Override public TaskWorker start(Path config,Path log,int heap){throw new AssertionError("Expected a Kafka grant");}
-            @Override public TaskWorker start(Path config,Path log,int heap,KafkaPhysicalReceipt.Grant grant)throws Exception{
-                var verified=KafkaPhysicalReceipt.Grant.open(grant.encode(),before.pipelineId,Files.readAllBytes(config));
+            @Override public TaskWorker start(Path config,Path log,int heap,TaskWorker.LaunchOptions options)throws Exception{
+                var verified=PublicationOwnership.Grant.open(options.grant().encoded(),before.pipelineId,Files.readAllBytes(config));
                 started.complete(verified);
                 return new TaskWorker(){
                     private boolean alive=true;
@@ -1011,7 +1028,7 @@ class TargetAdditionNative {
                 another.source.serverId=before.source.serverId+1;
                 another.databases.add("origin");
                 another.targets.add(reserved);
-                another.kafkaHistoryFromFirstSend=true;
+                another.publicationHistoryFromFirstSend=true;
                 var document=(com.fasterxml.jackson.databind.node.ObjectNode)Codec.JSON.valueToTree(another);
                 ((com.fasterxml.jackson.databind.node.ObjectNode)document.path("journal")).remove("path");
                 String reserveId="ratis_fixed_kafka_stop_owner";
@@ -1059,7 +1076,7 @@ class TargetAdditionNative {
 
     private static void checkFixedKafkaAppend(HttpClient http,String entry,String token,
             com.fasterxml.jackson.databind.JsonNode current,Admin admin,PipelineConfig before,PipelineConfig after,
-            TableSchema table,java.util.concurrent.CompletableFuture<KafkaPhysicalReceipt.Grant> started)throws Exception{
+            TableSchema table,java.util.concurrent.CompletableFuture<PublicationOwnership.Grant> started)throws Exception{
         var added=after.targets.getLast();
         String topic=added.messaging.topic+"_append";
         createFixedTopic(admin,topic,1);
@@ -1090,8 +1107,8 @@ class TargetAdditionNative {
         added.messaging.topic=topic;
         added.messaging.physicalTopic=identity;
         added.messaging.autoCreate=false;
-        added.messaging.kafkaAppend=true;
-        var physicalGrant=PipelineConfig.class.getDeclaredField("kafkaPhysicalGrant");
+        added.messaging.setLegacyBrokerOption("kafkaAppend",io.github.rivomesh.cdc.Codec.JSON.valueToTree(true));
+        var physicalGrant=PipelineConfig.class.getDeclaredField("publicationOwnershipGrant");
         physicalGrant.setAccessible(true);
         physicalGrant.set(after,grant);
         after.validate();
@@ -1143,7 +1160,7 @@ class TargetAdditionNative {
     }
 
     private static com.fasterxml.jackson.databind.node.ObjectNode fixedKafkaDraft(com.fasterxml.jackson.databind.JsonNode base,
-            PipelineConfig.Target prototype,String name,KafkaPhysicalReceipt.Topic identity){
+            PipelineConfig.Target prototype,String name,PublicationOwnership.Topic identity){
         var candidate=(com.fasterxml.jackson.databind.node.ObjectNode)base.deepCopy();
         var target=Codec.decode(Codec.encode(prototype),PipelineConfig.Target.class);
         target.messaging.topic=name;
@@ -1160,13 +1177,13 @@ class TargetAdditionNative {
                 .all().get(8,TimeUnit.SECONDS);
     }
 
-    private static KafkaPhysicalReceipt.Topic fixedTopicIdentity(Admin admin,String name)throws Exception{
+    private static PublicationOwnership.Topic fixedTopicIdentity(Admin admin,String name)throws Exception{
         String cluster=admin.describeCluster().clusterId().get(5,TimeUnit.SECONDS);
         var description=admin.describeTopics(List.of(name)).topicNameValues().get(name).get(5,TimeUnit.SECONDS);
-        return new KafkaPhysicalReceipt.Topic(Codec.sha256("KAFKA:"+cluster),description.topicId().toString());
+        return new PublicationOwnership.Topic(Codec.sha256("KAFKA:"+cluster),description.topicId().toString());
     }
 
-    private static void awaitRecreatedKafkaTopic(Admin admin,String name,KafkaPhysicalReceipt.Topic previous)throws Exception{
+    private static void awaitRecreatedKafkaTopic(Admin admin,String name,PublicationOwnership.Topic previous)throws Exception{
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
         do{
             try{
@@ -1195,12 +1212,12 @@ class TargetAdditionNative {
         var state=root.resolve("a/data/controller.json");
         var interrupted=root.resolve("a/pending-controller.json");
         var target=after.targets.getLast();
-        boolean classic=target.product==TargetProduct.ACTIVEMQ_CLASSIC;
-        boolean rocket=target.product==TargetProduct.ROCKETMQ;
-        boolean pulsar=target.product==TargetProduct.PULSAR&&target.messaging.pulsarDedicatedTopic;
-        boolean rabbit=target.product==TargetProduct.RABBITMQ&&target.messaging.rabbitOfflineOwnerNode!=null;
-        boolean reservedNats=io.github.rivomesh.cdc.JetStreamReservedRoutes.additionProfile(target);
-        boolean dedicated=classic||target.product==TargetProduct.ACTIVEMQ_ARTEMIS||rocket||pulsar;
+        boolean classic="ACTIVEMQ_CLASSIC".equals(target.productId());
+        boolean rocket="ROCKETMQ".equals(target.productId());
+        boolean pulsar="PULSAR".equals(target.productId())&&target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean();
+        boolean rabbit="RABBITMQ".equals(target.productId())&&!target.messaging.legacyBrokerOption("rabbitOfflineOwnerNode").isNull();
+        boolean reservedNats=io.github.rivomesh.cdc.MessageDestinationReservations.additionProfile(target);
+        boolean dedicated=classic||"ACTIVEMQ_ARTEMIS".equals(target.productId())||rocket||pulsar;
         PipelineConfig rival=null;
         LinkedHashMap<String,Object> request;
         try(var entryTasks=new TaskService(b);var observerTasks=new TaskService(c);
@@ -1333,9 +1350,9 @@ class TargetAdditionNative {
             target.url="amqp://"+(ordinary?"localhost":"127.0.0.1")+":"+port+alias;
             target.mappings.put("origin","other");
             if(ordinary){
-                target.messaging.rabbitOfflineOrigin=null;
-                target.messaging.rabbitOfflineOwnerNode=null;
-            }else target.messaging.rabbitOfflineOwnerNode="c";
+                target.messaging.setLegacyBrokerOption("rabbitOfflineOrigin",io.github.rivomesh.cdc.Codec.JSON.valueToTree(null));
+                target.messaging.setLegacyBrokerOption("rabbitOfflineOwnerNode",io.github.rivomesh.cdc.Codec.JSON.valueToTree(null));
+            }else target.messaging.setLegacyBrokerOption("rabbitOfflineOwnerNode",io.github.rivomesh.cdc.Codec.JSON.valueToTree("c"));
             rival.targets=new ArrayList<>(List.of(target));
             String request=rival.pipelineId+"-claim";
             consoleJson(http,base+"/api/tasks",token,"POST",Map.of("config",rival,"ownerNodeId","c"),request,202);
@@ -1406,7 +1423,7 @@ class TargetAdditionNative {
         requireReservedJetStreamReview(http,configuration,entry.authToken,candidate,revision,collision,
                 "TARGET_ADDITION_JETSTREAM_SUBJECT_OWNED");
 
-        var originalReview=PostgresTargetAddition.ownerReview(before,after,System.nanoTime()+TimeUnit.SECONDS.toNanos(5));
+        var originalReview=OfflineTargetAddition.ownerReview(before,after,System.nanoTime()+TimeUnit.SECONDS.toNanos(5));
         require(originalReview.cutSha256()!=null,"The unoccupied native broker and stopped journal produce a cut");
         try(var connection=nats(target)){
             var management=connection.jetStreamManagement();
@@ -1421,7 +1438,7 @@ class TargetAdditionNative {
             try{
                 requireReservedJetStreamReview(http,configuration,entry.authToken,candidate,revision,target,
                         "TARGET_ADDITION_JETSTREAM_BROKER_SUBJECT_EXISTS");
-                refuses("TARGET_ADDITION_JETSTREAM_BROKER_SUBJECT_EXISTS",()->PostgresTargetAddition.applyOwnerReviewed(
+                refuses("TARGET_ADDITION_JETSTREAM_BROKER_SUBJECT_EXISTS",()->OfflineTargetAddition.applyOwnerReviewed(
                         before,after,originalReview.cutSha256(),()->{},()->{}));
                 try(var journal=new JdbcJournal(before.existingJournalSettings())){
                     journal.verifyIdentity(before.fingerprint(),before.subscribers());
@@ -1498,7 +1515,7 @@ class TargetAdditionNative {
         ordinary.targets.clear();
         var requestTarget=brokerAlias(target);
         requestTarget.url=localhostAlias(target.url);
-        requestTarget.messaging.pulsarDedicatedTopic=false;
+        requestTarget.messaging.setLegacyBrokerOption("pulsarDedicatedTopic",io.github.rivomesh.cdc.Codec.JSON.valueToTree(false));
         ordinary.targets.add(requestTarget);
         ordinary.validate();
         requestTarget.messaging.topic=pulsarTopic(target,binding(target));
@@ -1523,16 +1540,16 @@ class TargetAdditionNative {
 
     private static PipelineConfig.Target brokerAlias(PipelineConfig.Target target)throws Exception{
         var alias=Codec.decode(Codec.encode(target),PipelineConfig.Target.class);
-        if(target.product==TargetProduct.PULSAR&&target.messaging.pulsarDedicatedTopic){
+        if("PULSAR".equals(target.productId())&&target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean()){
             alias.messaging.adminUrl=localhostAlias(target.messaging.adminUrl);
             return alias;
         }
-        if(target.product==TargetProduct.ROCKETMQ){
+        if("ROCKETMQ".equals(target.productId())){
             var endpoint=URI.create(target.url);
             require("rocketnamesrv".equals(endpoint.getHost()),"The disposable RocketMQ nameserver has two names");
             alias.url=new URI(endpoint.getScheme(),null,"rocketnamesrv-alt",endpoint.getPort(),null,null,null).toString();
         }else alias.url=localhostAlias(target.url);
-        if(target.product==TargetProduct.ACTIVEMQ_CLASSIC)alias.messaging.adminUrl=localhostAlias(target.messaging.adminUrl);
+        if("ACTIVEMQ_CLASSIC".equals(target.productId()))alias.messaging.adminUrl=localhostAlias(target.messaging.adminUrl);
         return alias;
     }
 
@@ -1679,12 +1696,12 @@ class TargetAdditionNative {
     }
 
     private static void requireReview(PipelineConfig before,PipelineConfig after,ReviewStatus status,String code,Long sequence){
-        var review=PostgresTargetAddition.review(before,after);
+        var review=OfflineTargetAddition.review(before,after);
         require(review.status()==status&&code.equals(review.code())&&java.util.Objects.equals(sequence,review.observedStartSequence())
                 &&review.nextAction()!=null&&!review.nextAction().isBlank(),"Unexpected target addition review "+review);
     }
 
-    private static PipelineConfig config(String[] arguments,TargetProduct messageProduct){
+    private static PipelineConfig config(String[] arguments,String messageProduct){
         var config=new PipelineConfig();
         config.pipelineId="existing-target-addition";
         config.source.clusterId="fixture-source";
@@ -1696,7 +1713,7 @@ class TargetAdditionNative {
         config.journal.password=System.getenv("TARGET_ADDITION_POSTGRES_PASSWORD");
         var original=new PipelineConfig.Target();
         original.id="pg";
-        original.product=TargetProduct.POSTGRESQL;
+        original.product=TargetProduct.fromName("POSTGRESQL");
         original.url=config.journal.url;
         original.username=config.journal.username;
         original.password=config.journal.password;
@@ -1705,19 +1722,21 @@ class TargetAdditionNative {
         config.targets.add(original);
         if(messageProduct!=null){
             var added=new PipelineConfig.Target();
+            boolean jetStream = arguments.length == 5 && arguments[4].contains("nats");
             added.id=switch (messageProduct) {
-                case KAFKA -> "kafka";
-                case ACTIVEMQ_ARTEMIS -> "artemis";
-                case ACTIVEMQ_CLASSIC -> "classic";
-                case NATS_JETSTREAM -> "nats";
-                case PULSAR -> "pulsar";
-                case ROCKETMQ -> "rocket";
+                case "KAFKA" -> "kafka";
+                case "ACTIVEMQ_ARTEMIS" -> "artemis";
+                case "ACTIVEMQ_CLASSIC" -> "classic";
+                case "PROVIDED_LEGACY_MESSAGE" -> jetStream ? "nats" : "redis";
+                case "PULSAR" -> "pulsar";
+                case "ROCKETMQ" -> "rocket";
                 default -> "redis";
             };
-            added.product=messageProduct;
+            added.setProductId("PROVIDED_LEGACY_MESSAGE".equals(messageProduct)
+                    ? (jetStream ? "NATS_JETSTREAM" : "REDIS_STREAMS") : messageProduct);
             added.url=arguments[2];
             added.messaging=new PipelineConfig.Messaging();
-            if(messageProduct==TargetProduct.KAFKA){
+            if("KAFKA".equals(messageProduct)){
                 added.messaging.topic=arguments[3];
                 added.messaging.replicas=1;
                 if(arguments.length==5&&Set.of("ratis-kafka-fixed-readiness","ratis-kafka-fixed-append").contains(arguments[4])){
@@ -1726,28 +1745,28 @@ class TargetAdditionNative {
                     added.username=System.getenv("TARGET_ADDITION_KAFKA_USERNAME");
                     added.password=System.getenv("TARGET_ADDITION_KAFKA_PASSWORD");
                 }
-            }else if(messageProduct==TargetProduct.PULSAR){
+            }else if("PULSAR".equals(messageProduct)){
                 added.messaging.topic="persistent://public/default/"+arguments[3];
                 added.messaging.cluster="standalone";
                 added.messaging.adminUrl=System.getenv("TARGET_ADDITION_PULSAR_ADMIN_URL");
                 added.messaging.replicas=1;
-                added.messaging.pulsarDedicatedTopic=arguments.length==5&&"ratis-pulsar-managed".equals(arguments[4]);
-            }else if(messageProduct==TargetProduct.ROCKETMQ){
+                added.messaging.setLegacyBrokerOption("pulsarDedicatedTopic",io.github.rivomesh.cdc.Codec.JSON.valueToTree(arguments.length==5&&"ratis-pulsar-managed".equals(arguments[4])));
+            }else if("ROCKETMQ".equals(messageProduct)){
                 added.messaging.topic=arguments[3];
                 added.messaging.cluster="RivomeshTest";
                 added.messaging.broker="rivomesh-broker";
                 added.messaging.replicas=1;
             }else{
                 added.messaging.stream=arguments[3];
-                if (messageProduct == TargetProduct.ACTIVEMQ_ARTEMIS) {
+                if ("ACTIVEMQ_ARTEMIS".equals(messageProduct)) {
                     added.username=System.getenv("TARGET_ADDITION_ARTEMIS_USERNAME");
                     added.password=System.getenv("TARGET_ADDITION_ARTEMIS_PASSWORD");
-                } else if (messageProduct == TargetProduct.ACTIVEMQ_CLASSIC) {
+                } else if ("ACTIVEMQ_CLASSIC".equals(messageProduct)) {
                     added.username=System.getenv("TARGET_ADDITION_CLASSIC_USERNAME");
                     added.password=System.getenv("TARGET_ADDITION_CLASSIC_PASSWORD");
                     added.messaging.adminUrl=System.getenv("TARGET_ADDITION_CLASSIC_ADMIN_URL");
                     added.messaging.broker="rivomesh-core";
-                } else if (messageProduct == TargetProduct.NATS_JETSTREAM) {
+                } else if (jetStream(added)) {
                     added.messaging.token=System.getenv("TARGET_ADDITION_NATS_TOKEN");
                     if(arguments.length==5&&"ratis-nats-managed".equals(arguments[4]))added.messaging.stream="_rmjs_"+arguments[3];
                 } else {
@@ -1755,7 +1774,7 @@ class TargetAdditionNative {
                 }
             }
             added.syncMode=PipelineConfig.SyncMode.INCREMENTAL_ONLY;
-            added.mappings.put("origin", messageProduct == TargetProduct.NATS_JETSTREAM
+            added.mappings.put("origin", jetStream(added)
                     ? (added.messaging.stream.startsWith("_rmjs_")?"_rmjs_data_":"events_")
                         +arguments[3].replace('-', '_') : "events");
             config.targets.add(added);
@@ -1787,13 +1806,17 @@ class TargetAdditionNative {
                 start==null?null:position->MysqlCdcSource.coversRetainedPosition(start,position));
     }
 
+    private static boolean jetStream(PipelineConfig.Target target) {
+        return "NATS_JETSTREAM".equals(target.productId());
+    }
+
     private static List<String> messageIds(PipelineConfig.Target target)throws Exception{
-        if (target.product == TargetProduct.KAFKA) return kafkaMessageIds(target);
-        if (target.product == TargetProduct.ACTIVEMQ_ARTEMIS) return artemisMessageIds(target);
-        if (target.product == TargetProduct.ACTIVEMQ_CLASSIC) return classicMessageIds(target);
-        if (target.product == TargetProduct.NATS_JETSTREAM) return natsMessageIds(target);
-        if (target.product == TargetProduct.PULSAR) return pulsarMessageIds(target);
-        if (target.product == TargetProduct.ROCKETMQ) return rocketMessageIds(target);
+        if ("KAFKA".equals(target.productId())) return kafkaMessageIds(target);
+        if ("ACTIVEMQ_ARTEMIS".equals(target.productId())) return artemisMessageIds(target);
+        if ("ACTIVEMQ_CLASSIC".equals(target.productId())) return classicMessageIds(target);
+        if (jetStream(target)) return natsMessageIds(target);
+        if ("PULSAR".equals(target.productId())) return pulsarMessageIds(target);
+        if ("ROCKETMQ".equals(target.productId())) return rocketMessageIds(target);
         URI endpoint=URI.create(target.url);
         try(var client=new Jedis(endpoint.getHost(),endpoint.getPort())){
             client.auth(target.password);
@@ -1827,29 +1850,29 @@ class TargetAdditionNative {
     }
 
     private static void requireBrokerDestinationAbsent(PipelineConfig.Target target) throws Exception {
-        if (target.product == TargetProduct.ACTIVEMQ_ARTEMIS) {
+        if ("ACTIVEMQ_ARTEMIS".equals(target.productId())) {
             require(artemis(target, (session, queue) -> !session.queueQuery(new SimpleString(queue)).isExists()),
                     "The offline operation and restart after queue loss do not create an Artemis queue");
         }
-        if (target.product == TargetProduct.ACTIVEMQ_CLASSIC) {
+        if ("ACTIVEMQ_CLASSIC".equals(target.productId())) {
             var admin=classicAdmin(target);
             var queue=classicQueue(target);
             require(!admin.exists(queue)&&!admin.exists(queue+".receipts"),
                     "Offline configuration does not create either Classic queue");
         }
-        if (target.product == TargetProduct.NATS_JETSTREAM) {
+        if (jetStream(target)) {
             try (var connection = nats(target)) {
                 require(!connection.jetStreamManagement().getStreamNames().contains(target.messaging.stream),
                         "The offline operation and restart after stream loss do not create a JetStream stream");
             }
         }
-        if (target.product == TargetProduct.PULSAR) {
+        if ("PULSAR".equals(target.productId())) {
             try(var admin=pulsarAdmin(target)){
                 require(!admin.topics().getList("public/default").contains(pulsarTopic(target,binding(target))),
                         "Offline configuration and post-loss restart leave the Pulsar topic absent");
             }
         }
-        if (target.product == TargetProduct.ROCKETMQ){
+        if ("ROCKETMQ".equals(target.productId())){
             rocketBroker(target,(api,master,queue)->{
                 try{
                     api.getTopicConfig(master,queue.getTopic(),5000);
@@ -1861,16 +1884,17 @@ class TargetAdditionNative {
                 return null;
             });
         }
-        if (target.product != TargetProduct.KAFKA) return;
+        if (!"KAFKA".equals(target.productId())) return;
         try (var admin = Admin.create(Map.of("bootstrap.servers", URI.create(target.url).getAuthority()))) {
             require(!admin.listTopics().names().get(10, TimeUnit.SECONDS).contains(target.messaging.topic),
                     "Kafka topic remains absent during the offline operation");
         }
     }
 
-    private static boolean requiresNativeProgress(TargetProduct product) {
-        return product == TargetProduct.ACTIVEMQ_ARTEMIS || product == TargetProduct.NATS_JETSTREAM
-                || product == TargetProduct.ACTIVEMQ_CLASSIC || product==TargetProduct.PULSAR || product==TargetProduct.ROCKETMQ;
+    private static boolean requiresNativeProgress(PipelineConfig.Target target) {
+        var product = target.productId();
+        return "ACTIVEMQ_ARTEMIS".equals(product) || jetStream(target)
+                || "ACTIVEMQ_CLASSIC".equals(product) || "PULSAR".equals(product) || "ROCKETMQ".equals(product);
     }
 
     private static void pinDestinationBeforeFirstMessage(PipelineConfig config, PipelineConfig.Target target,
@@ -1887,14 +1911,14 @@ class TargetAdditionNative {
                 }catch(IllegalStateException rejected){
                     require("MESSAGE_TOO_LARGE".equals(rejected.getMessage()),"Expected oversized first message, got "+rejected.getMessage());
                 }
-                var events=target.product==TargetProduct.PULSAR
+                var events="PULSAR".equals(target.productId())
                         ?pulsarMessageIds(target,MessagePublishers.binding(config.pipelineId,target.id,GENERATION))
                         :messageIds(target);
                 require(events.isEmpty(), "No data publication is durable before the first send");
                 return;
             }catch(SyncFailure pending){
                 if(!Set.of("PULSAR_POLICY_PROPAGATION_PENDING","ROCKETMQ_MANIFEST_DISPATCH_PENDING").contains(pending.code)
-                        &&!(target.product==TargetProduct.PULSAR&&target.messaging.pulsarDedicatedTopic
+                        &&!("PULSAR".equals(target.productId())&&target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean()
                         &&"PULSAR_ADMIN_TIMEOUT".equals(pending.code)))throw pending;
                 Thread.sleep(150);
             }
@@ -1905,7 +1929,7 @@ class TargetAdditionNative {
     private static void rejectLostNativeProgress(PipelineConfig config, PipelineConfig.Target target,
                                                  TableSchema table) throws Exception {
         var events = messageIds(target);
-        try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.POSTGRESQL),
+        try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.fromName("POSTGRESQL")),
                 config.journal.url, config.journal.username, config.journal.password);
              var statement = connection.prepareStatement("DELETE FROM sync_log.rm_publication_transport"
                      + " WHERE pipeline_id=? AND subscription_id=?")) {
@@ -1925,15 +1949,15 @@ class TargetAdditionNative {
     }
 
     private static void deleteBrokerDestination(PipelineConfig.Target target) throws Exception {
-        if (target.product == TargetProduct.NATS_JETSTREAM) {
+        if (jetStream(target)) {
             try (var connection = nats(target)) {
                 require(connection.jetStreamManagement().deleteStream(target.messaging.stream), "Fixture stream was removed");
             }
-        } else if(target.product==TargetProduct.PULSAR){
+        } else if("PULSAR".equals(target.productId())){
             try(var admin=pulsarAdmin(target)){admin.topics().delete(target.messaging.topic,true);}
-        } else if(target.product==TargetProduct.ROCKETMQ){
+        } else if("ROCKETMQ".equals(target.productId())){
             rocketBroker(target,(api,master,queue)->{api.deleteTopicInBroker(master,queue.getTopic(),5000);return null;});
-        } else if(target.product==TargetProduct.ACTIVEMQ_CLASSIC) {
+        } else if("ACTIVEMQ_CLASSIC".equals(target.productId())) {
             removeClassicQueue(target,classicQueue(target)+".receipts");
         } else {
             artemis(target, (session, queue) -> {
@@ -1946,7 +1970,7 @@ class TargetAdditionNative {
     private static PulsarAdmin pulsarAdmin(PipelineConfig.Target target)throws Exception{
         return PulsarAdmin.builder().serviceHttpUrl(target.messaging.adminUrl)
                 .connectionTimeout(3,TimeUnit.SECONDS)
-                .requestTimeout(target.messaging.pulsarDedicatedTopic?12:5,TimeUnit.SECONDS).build();
+                .requestTimeout(target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean()?12:5,TimeUnit.SECONDS).build();
     }
 
     private static List<String> pulsarMessageIds(PipelineConfig.Target target)throws Exception{
@@ -1954,7 +1978,7 @@ class TargetAdditionNative {
     }
 
     private static String pulsarTopic(PipelineConfig.Target target,String ownerBinding){
-        return target.messaging.pulsarDedicatedTopic
+        return target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean()
                 ?io.github.rivomesh.transport.pulsar.PulsarTransport.dedicatedTopic(target.messaging.topic,ownerBinding)
                 :target.messaging.topic;
     }
@@ -2024,7 +2048,7 @@ class TargetAdditionNative {
     private static void prepareOrdinaryPulsar(PipelineConfig.Target target,boolean retainedHistory)throws Exception{
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(18);
         do{
-            try(var publisher=new PulsarMessagePublisher(target,binding(target))){
+            try(var publisher=MessagePublishers.open(target,binding(target))){
                 publisher.prepare(Set.of("events"));
                 if(retainedHistory){
                     var message=new ConfirmedPublisher.Message();
@@ -2272,7 +2296,7 @@ class TargetAdditionNative {
 
     private static void requireClassicHistoryRejected(PipelineConfig config,PipelineConfig.Target target,JdbcJournal journal,
                                                         Journal.Lease lease,TableSchema table)throws Exception{
-        try(var publisher=new ClassicMessagePublisher(target,binding(target))){
+        try(var publisher=MessagePublishers.open(target,binding(target))){
             publisher.prepare(Set.of("events"));
             var event=new ConfirmedPublisher.Message();
             event.destination="events.fixture";event.id="retained-unrelated-event";event.body=new byte[]{1};
@@ -2291,7 +2315,7 @@ class TargetAdditionNative {
     private static void requireClassicReplacementRejected(PipelineConfig config,PipelineConfig.Target target,JdbcJournal journal,
                                                             Journal.Lease lease,TableSchema table)throws Exception{
         removeClassicQueue(target,classicQueue(target));
-        try(var publisher=new ClassicMessagePublisher(target,binding(target))){
+        try(var publisher=MessagePublishers.open(target,binding(target))){
             publisher.prepare(Set.of("events"));
         }
         try(var messages=openMessages(config,target,journal,lease)){
@@ -2418,7 +2442,7 @@ class TargetAdditionNative {
         var target=rival.targets.getFirst();
         var primaryBinding=binding(added);
         var rivalBinding=MessagePublishers.binding(rival.pipelineId,target.id,GENERATION);
-        boolean classic=added.product==TargetProduct.ACTIVEMQ_CLASSIC;
+        boolean classic="ACTIVEMQ_CLASSIC".equals(added.productId());
         var primaryEvents=classic?classicMessageIds(added,primaryBinding):artemisMessageIds(added,primaryBinding);
         var eventsFromAlias=classic?classicMessageIds(target,primaryBinding):artemisMessageIds(target,primaryBinding);
         require(added.messaging.stream.equals(target.messaging.stream)&&!added.url.equals(target.url)
@@ -2456,7 +2480,7 @@ class TargetAdditionNative {
     }
 
     private static String nativeReceipt(PipelineConfig config,PipelineConfig.Target target)throws Exception{
-        try(var connection=JdbcConnections.open(PipelineConfig.driver(TargetProduct.POSTGRESQL),
+        try(var connection=JdbcConnections.open(PipelineConfig.driver(TargetProduct.fromName("POSTGRESQL")),
                 config.journal.url,config.journal.username,config.journal.password);
             var statement=connection.prepareStatement("SELECT payload FROM sync_log.rm_publication_transport"
                     +" WHERE pipeline_id=? AND subscription_id=?")){
@@ -2465,11 +2489,12 @@ class TargetAdditionNative {
             try(var rows=statement.executeQuery()){
                 require(rows.next(),"A native broker receipt was stored");
                 var receipt=rows.getString(1);
-                String prefix=switch(target.product){
-                    case ACTIVEMQ_CLASSIC -> "CLASSIC_RECEIPT_V1:";
-                    case PULSAR -> "PULSAR_V1:";
-                    case ROCKETMQ -> "ROCKETMQ_OFFSET_V1:";
-                    case NATS_JETSTREAM -> "NATS_V1:";
+                String prefix=switch(target.productId()){
+                    case "ACTIVEMQ_CLASSIC" -> "CLASSIC_RECEIPT_V1:";
+                    case "PULSAR" -> "PULSAR_V1:";
+                    case "ROCKETMQ" -> "ROCKETMQ_OFFSET_V1:";
+                    case "NATS_JETSTREAM" -> "NATS_V1:";
+                    case "REDIS_STREAMS" -> "REDIS_V1:";
                     default -> "ARTEMIS_RECORD_V1:";
                 };
                 require(receipt.startsWith(prefix),"The receipt includes broker-native evidence");
@@ -2488,7 +2513,7 @@ class TargetAdditionNative {
 
         PersistentBroker(PipelineConfig.Target target){
             this.target=target;
-            boolean classic=target.product==TargetProduct.ACTIVEMQ_CLASSIC;
+            boolean classic="ACTIVEMQ_CLASSIC".equals(target.productId());
             String setting=classic?"TARGET_ADDITION_CLASSIC_INSTANCE":"TARGET_ADDITION_ARTEMIS_INSTANCE";
             String root=System.getenv(setting);
             require(root!=null&&!root.isBlank(),"Set "+setting+" to a disposable broker instance");
@@ -2508,7 +2533,7 @@ class TargetAdditionNative {
             while(process.isAlive()&&System.nanoTime()<deadline){
                 if(online()){
                     try{
-                        if(target.product==TargetProduct.ACTIVEMQ_CLASSIC)ClassicMessagePublisher.check(target);
+                        if("ACTIVEMQ_CLASSIC".equals(target.productId()))MessagePublishers.check(target);
                         else artemis(target,(session,queue)->session.queueQuery(new SimpleString(queue)));
                         return;
                     }catch(Exception unavailable){

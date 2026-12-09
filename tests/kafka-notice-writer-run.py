@@ -122,11 +122,16 @@ def provision_users(name, secret, mtls=False):
             raise RuntimeError('Kafka internal provisioning listener did not become ready')
         time.sleep(2)
     for role in ('admin', 'reviewer', 'writer'):
-        try:
-            run(*configs, '--alter', '--entity-type', 'users', '--entity-name', f'fixture-{role}',
-                '--add-config', f'SCRAM-SHA-512=[iterations=4096,password={secret}-{role}]', capture_output=True, timeout=35)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise RuntimeError(f'Could not provision the synthetic {role} SCRAM identity') from None
+        for attempt in range(4):
+            try:
+                run(*configs, '--alter', '--entity-type', 'users', '--entity-name', f'fixture-{role}',
+                    '--add-config', f'SCRAM-SHA-512=[iterations=4096,password={secret}-{role}]',
+                    capture_output=True, timeout=40)
+                break
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt == 3:
+                    raise RuntimeError(f'Could not provision the synthetic {role} SCRAM identity') from None
+                time.sleep(3)
     if mtls:
         refused=subprocess.run(['docker','exec',name,'/opt/kafka/bin/kafka-topics.sh','--bootstrap-server',
                                 '127.0.0.1:9092','--command-config','/fixture/internal-no-client.properties','--list'],

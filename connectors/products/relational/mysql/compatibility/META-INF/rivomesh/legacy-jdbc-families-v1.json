@@ -1,0 +1,23 @@
+[
+  {
+    "product": "MYSQL",
+    "engine": "LEGACY_CATALOG_PRIMARY",
+    "writer": "MYSQL_WIRE_V1",
+    "defaultSource": true,
+    "primary": true,
+    "membersField": "mysqlGroup",
+    "historicalErrors": {
+      "schemaReview": "MYSQL_DDL_SHARED_POSTGRESQL_REQUIRED",
+      "archiveUnavailable": "MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE"
+    },
+    "archiveErrorPrefix": "MYSQL_BINLOG_EVIDENCE_",
+    "reservedCatalogs": [
+      "mysql",
+      "sys",
+      "performance_schema",
+      "information_schema",
+      "system",
+      "__internal_schema"
+    ]
+  }
+]

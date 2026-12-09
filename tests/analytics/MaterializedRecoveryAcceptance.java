@@ -24,12 +24,12 @@ public final class MaterializedRecoveryAcceptance {
     private static final int MESSAGE_BYTES = 8192;
 
     public static void main(String[] args) throws Exception {
-        TargetProduct product = TargetProduct.valueOf(args[0]);
+        String product = args[0];
         if(args.length==2&&!args[1].isEmpty()){
-            for(String count:args[1].split(",")) measureCapacity(product,Integer.parseInt(count));
+            for(String count:args[1].split(",")) measureCapacity(args[0],Integer.parseInt(count));
             return;
         }
-        PipelineConfig config = configuration(product);
+        PipelineConfig config = configuration(args[0]);
         waitForDoris(config);
         TableSchema table = table();
         String generation = UUID.randomUUID().toString();
@@ -70,7 +70,7 @@ public final class MaterializedRecoveryAcceptance {
                 journal.pauseFailure(lease, DESTINATION, "MESSAGE_TOO_LARGE", evidence);
                 journal.acknowledge(lease, PEER, 2);
             }
-            if(product==TargetProduct.RABBITMQ) drainRabbitBusiness(target);
+            if("RABBITMQ".equals(product)) drainRabbitBusiness(target);
             var pause=journal.pausePipeline();
             long reviewEpoch=pause.epoch;
 
@@ -81,7 +81,7 @@ public final class MaterializedRecoveryAcceptance {
             require(!snapshotReceipt.equals(confirmed), "Incremental commit reused the snapshot receipt");
             Map<String, Object> result = DestinationReceiptReview.inspect(config, DESTINATION, 1);
             require("PRECEDING_RECEIPT_VERIFIED".equals(result.get("status"))
-                    && product.name().equals(result.get("product"))
+                    && target.productId().equals(result.get("product"))
                     && "1".equals(result.get("acknowledgedSequence")) && "2".equals(result.get("failedSequence"))
                     && Codec.sha256(confirmed).equals(result.get("nativeReceiptSha256")), "Wrong native predecessor evidence");
             assertUnchanged(journal, before, paused, confirmed);
@@ -95,10 +95,10 @@ public final class MaterializedRecoveryAcceptance {
             } catch (IllegalStateException | io.github.rivomesh.SyncFailure error) {
                 String code=error instanceof io.github.rivomesh.SyncFailure refused?refused.code:error.getMessage();
                 String name=switch(product){
-                    case ACTIVEMQ_ARTEMIS->"ARTEMIS";
-                    case ACTIVEMQ_CLASSIC->"CLASSIC";
-                    case RABBITMQ->"RABBIT";
-                    default->product.name();
+                    case "ACTIVEMQ_ARTEMIS"->"ARTEMIS";
+                    case "ACTIVEMQ_CLASSIC"->"CLASSIC";
+                    case "RABBITMQ"->"RABBIT";
+                    default->target.productId();
                 };
                 require((name+"_RECOVERY_PUBLICATION_UNCERTAIN").equals(code),"Wrong refusal");
             } finally {
@@ -106,7 +106,7 @@ public final class MaterializedRecoveryAcceptance {
             }
             assertUnchanged(journal, before, paused, confirmed);
             System.out.println("PASS " + product + " refuses a different native batch and preserves source and peer ACKs.");
-            if(product.materialized()){
+            if(target.product.materialized()){
                 verifyMissingAnalyticalReceipt(config,target,journal,before,paused,confirmed,generation,table);
             }
             if(DestinationGapNotice.supports(target)){
@@ -127,7 +127,7 @@ public final class MaterializedRecoveryAcceptance {
                 assertUnchanged(journal,before,paused,confirmed);
                 System.out.println("PASS "+product+" retains preflight and uncertain send evidence without changing either ACK.");
             }
-            if(product==TargetProduct.RABBITMQ){
+            if("RABBITMQ".equals(product)){
                 refuseMissingRabbitPredecessor(config,target,generation,confirmed);
                 assertUnchanged(journal,before,paused,confirmed);
             }
@@ -151,7 +151,7 @@ public final class MaterializedRecoveryAcceptance {
                 &&observation.targetCheckpoint.sequence==1,"Missing approved pre-send observation");
         String request=UUID.randomUUID().toString();
         String reason="Fixture explicitly records the missing business transaction";
-        boolean interruptedCommit=target.product==TargetProduct.REDIS_STREAMS&&journal.settings.driver.startsWith("org.h2.");
+        boolean interruptedCommit="REDIS_STREAMS".equals(target.productId())&&journal.settings.driver.startsWith("org.h2.");
         if(interruptedCommit){
             try(var c=journal.connect()){
                 String trigger="CREATE TRIGGER "+journal.table("fixture_abort_skip")+" BEFORE UPDATE ON "
@@ -196,7 +196,7 @@ public final class MaterializedRecoveryAcceptance {
                 require(rows.next()&&rows.getLong(1)==1,"Skip manufactured an ordinary native receipt");
             }
         }
-        if(target.product==TargetProduct.REDIS_STREAMS){
+        if("REDIS_STREAMS".equals(target.productId())){
             var notice=skipped.receipt.nativeGapNotice;
             var uri=java.net.URI.create(target.url);
             try(var redis=new Jedis(uri.getHost(),uri.getPort())){
@@ -262,7 +262,7 @@ public final class MaterializedRecoveryAcceptance {
         require(journal.subscriptions().stream().allMatch(sub->sub.acknowledged==(target.id.equals(sub.id)?3:2)),
                 "Business continuation advanced the healthy sibling");
         require("COMPLETED".equals(RecoveryLedger.plan(config,request,false).get("state")),"Later business commit erased gap history");
-        System.out.println("PASS "+target.product+" records a native skip notice, preserves the predecessor business receipt and resumes at the next transaction.");
+        System.out.println("PASS "+target.productId()+" records a native skip notice, preserves the predecessor business receipt and resumes at the next transaction.");
     }
 
     public static final class AbortPublicationSkip implements org.h2.api.Trigger {
@@ -271,9 +271,10 @@ public final class MaterializedRecoveryAcceptance {
         }
     }
 
-    private static void measureCapacity(TargetProduct product,int rowCount)throws Exception{
-        require(product.materialized()&&rowCount>=16&&rowCount<=2048,"Invalid analytical measurement profile");
-        PipelineConfig config=configuration(product);
+    private static void measureCapacity(String productId,int rowCount)throws Exception{
+        require(rowCount>=16&&rowCount<=2048,"Invalid analytical measurement size");
+        PipelineConfig config=configuration(productId);
+        require(config.targets.getFirst().product.materialized(),"Invalid analytical measurement profile");
         waitForDoris(config);
         var target=config.targets.getFirst();
         var table=table();
@@ -334,7 +335,7 @@ public final class MaterializedRecoveryAcceptance {
                 if(heartbeatFailure.get()!=null)throw heartbeatFailure.get();
                 require(sink.checkpoint().sequence==1,"Native receipt did not acknowledge the capacity transaction");
                 System.out.println("ANALYTICAL_CAPACITY "+Codec.encode(Map.of(
-                        "product",product.name(),"snapshotRows",rowCount,"cdcRows",rowCount,
+                        "product",productId,"snapshotRows",rowCount,"cdcRows",rowCount,
                         "snapshotMillis",snapshotMillis,"cdcMillis",cdcMillis,"snapshotDigest",original,
                         "resultDigest",resulting,"workerMaximumHeapBytes",Runtime.getRuntime().maxMemory(),
                         "workerVisibleCpus",Runtime.getRuntime().availableProcessors())));
@@ -352,7 +353,7 @@ public final class MaterializedRecoveryAcceptance {
 
     private static String verifyCapacityRows(PipelineConfig.Target target,int expected)throws Exception{
         String relation=target.mappings.get(DATABASE)+".orders";
-        List<List<String>> observed=target.product==TargetProduct.HIVE
+        List<List<String>> observed="HIVE".equals(target.productId())
                 ?readCapacityPage(target,"SELECT id AS fixture_id,payload AS fixture_payload FROM "+relation
                     +" ORDER BY id LIMIT "+(expected+1))
                 :readCapacityKeyset(target,relation,expected);
@@ -387,20 +388,20 @@ public final class MaterializedRecoveryAcceptance {
     }
 
     private static List<List<String>> readCapacityPage(PipelineConfig.Target target,String statement)throws Exception{
-        return switch(target.product){
-            case CLICKHOUSE -> {
-                try(var sql=new ClickHouseHttpClient(PipelineConfig.clickHouseHttp(target))){
+        return switch(target.productId()){
+            case "CLICKHOUSE" -> {
+                try(var sql=new ClickHouseHttpClient(ClickHouseTargetProvider.http(PipelineConfig.analyticalLogin(target), PipelineConfig.legacyAnalyticalOptions(target)))){
                     var observed=new java.util.ArrayList<List<String>>();
                     for(var row:sql.query(statement).path("data"))observed.add(List.of(row.get(0).asText(),row.get(1).asText()));
                     yield observed;
                 }
             }
-            case DORIS -> {
+            case "DORIS" -> {
                 try(var sql=new DorisSqlClient(target.url,target.username,target.password,30_000)){
                     yield sql.query(statement).stream().map(MaterializedRecoveryAcceptance::capacityColumns).toList();
                 }
             }
-            case HIVE -> {
+            case "HIVE" -> {
                 try(var sql=new HiveSqlClient(target.url,target.username,target.password,300,1024*1024,16*1024*1024)){
                     yield sql.query(statement).stream().map(MaterializedRecoveryAcceptance::capacityColumns).toList();
                 }
@@ -420,30 +421,30 @@ public final class MaterializedRecoveryAcceptance {
                                                         JdbcPublicationStore publication,String confirmed,
                                                         String generation,TableSchema table)throws Exception{
         String[] fields=confirmed.split(":");
-        String id=target.product==TargetProduct.CLICKHOUSE
+        String id="CLICKHOUSE".equals(target.productId())
                 ?new String(java.util.Base64.getUrlDecoder().decode(fields[1]),java.nio.charset.StandardCharsets.UTF_8)
-                :fields[target.product==TargetProduct.HIVE?2:1];
+                :fields["HIVE".equals(target.productId())?2:1];
         require(id.matches("[a-zA-Z0-9_./-]+"),"Fixture receipt identifier must be SQL safe");
         String suffix=Codec.sha256(config.pipelineId+":"+target.id);
-        String root=target.metadataSchema+"."+switch(target.product){
-            case CLICKHOUSE -> "rm_ch_"+suffix;
-            case DORIS -> "rm_doris_"+suffix.substring(0,48);
-            case HIVE -> "rm_hive_"+suffix.substring(0,48);
+        String root=target.metadataSchema+"."+switch(target.productId()){
+            case "CLICKHOUSE" -> "rm_ch_"+suffix;
+            case "DORIS" -> "rm_doris_"+suffix.substring(0,48);
+            case "HIVE" -> "rm_hive_"+suffix.substring(0,48);
             default -> throw new IllegalArgumentException("Expected an analytical target");
         };
         String filter=" WHERE kind='RECEIPT' AND id='"+id+"'";
-        switch(target.product){
-            case CLICKHOUSE -> {
-                try(var sql=new ClickHouseHttpClient(PipelineConfig.clickHouseHttp(target))){
+        switch(target.productId()){
+            case "CLICKHOUSE" -> {
+                try(var sql=new ClickHouseHttpClient(ClickHouseTargetProvider.http(PipelineConfig.analyticalLogin(target), PipelineConfig.legacyAnalyticalOptions(target)))){
                     sql.execute("ALTER TABLE "+root+" DELETE"+filter+" SETTINGS mutations_sync=2");
                 }
             }
-            case DORIS -> {
+            case "DORIS" -> {
                 try(var sql=new DorisSqlClient(target.url,target.username,target.password,30_000)){
                     sql.execute("DELETE FROM "+root+filter);
                 }
             }
-            case HIVE -> {
+            case "HIVE" -> {
                 try(var sql=new HiveSqlClient(target.url,target.username,target.password,120,1024*1024,16*1024*1024)){
                     sql.execute("SET hive.txn.manager=org.apache.hadoop.hive.ql.lockmgr.DbTxnManager");
                     sql.execute("SET hive.support.concurrency=true");
@@ -452,13 +453,13 @@ public final class MaterializedRecoveryAcceptance {
             }
             default -> throw new IllegalArgumentException("Expected an analytical target");
         }
-        String expected=target.product.name()+"_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED";
+        String expected=target.productId()+"_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED";
         expectMissingReceipt(target,expected,()->DestinationReceiptReview.inspect(config,target.id,1));
         expectMissingReceipt(target,expected,()->{
-            ConfirmedPublisher writer=switch(target.product){
-                case CLICKHOUSE -> new ClickHouseMaterializer(config.clickHouseSettings(target,generation));
-                case DORIS -> new DorisMaterializer(config.dorisSettings(target,generation));
-                case HIVE -> new HiveMaterializer(config.hiveSettings(target,generation));
+            ConfirmedPublisher writer=switch(target.productId()){
+                case "CLICKHOUSE" -> new ClickHouseMaterializer(ClickHouseTargetProvider.nativeSettings(config.analyticalSettings(target,generation)));
+                case "DORIS" -> new DorisMaterializer(DorisTargetProvider.nativeSettings(config.analyticalSettings(target,generation)));
+                case "HIVE" -> new HiveMaterializer(HiveTargetProvider.settings(config.analyticalSettings(target,generation)));
                 default -> throw new IllegalArgumentException("Expected an analytical target");
             };
             try(writer){
@@ -470,7 +471,7 @@ public final class MaterializedRecoveryAcceptance {
         String view=target.mappings.get(DATABASE)+"."+table.name;
         require(readCapacityPage(target,"SELECT id AS fixture_id,payload AS fixture_payload FROM "+view)
                 .equals(List.of(List.of("1","native predecessor"))),"A missing receipt changed visible rows");
-        System.out.println("PASS "+target.product+" blocks review and publisher reopen after deleting the exact native COMMIT receipt. Visible rows and both ACKs remain at their original cuts.");
+        System.out.println("PASS "+target.productId()+" blocks review and publisher reopen after deleting the exact native COMMIT receipt. Visible rows and both ACKs remain at their original cuts.");
     }
 
     @FunctionalInterface
@@ -491,7 +492,7 @@ public final class MaterializedRecoveryAcceptance {
         var reviewed=DestinationGapNotice.review(config,target.id,1);
         String approval=(String)reviewed.get("sha256");
         java.nio.file.Path cliConfig=null;
-        if(target.product==TargetProduct.REDIS_STREAMS){
+        if("REDIS_STREAMS".equals(target.productId())){
             cliConfig=java.nio.file.Path.of(config.journal.path).resolveSibling("gap-notice.yml");
             new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
                     .writeValue(cliConfig.toFile(),config);
@@ -524,24 +525,24 @@ public final class MaterializedRecoveryAcceptance {
         require("REPLAYED".equals(replay.get("state"))&&receipt.equals(replay.get("receipt")),
                 "An idempotent retry changed its native receipt");
         assertUnchanged(journal,before,publication,confirmed);
-        if(target.product==TargetProduct.RABBITMQ)verifyRabbitNotice(target,receipt);
-        if(target.product==TargetProduct.REDIS_STREAMS){
+        if("RABBITMQ".equals(target.productId()))verifyRabbitNotice(target,receipt);
+        if("REDIS_STREAMS".equals(target.productId())){
             var cliReplay=gapCommand("dispatch-destination-gap",cliConfig,target.id,"1",approval);
             require("REPLAYED".equals(cliReplay.path("state").asText())
                     &&receipt.noticeId().equals(cliReplay.path("receipt").path("noticeId").asText()),
                     "CLI did not return the exact stored receipt");
             verifyRedisNotice(target,receipt);
         }
-        switch(target.product){
-            case NATS_JETSTREAM -> verifyJetStreamNotice(target,receipt);
-            case ACTIVEMQ_CLASSIC -> verifyClassicNotice(target,receipt);
-            case ACTIVEMQ_ARTEMIS -> verifyArtemisNotice(target,receipt);
-            case PULSAR -> verifyPulsarNotice(target,receipt);
-            case ROCKETMQ -> verifyRocketNotice(target,receipt);
+        switch(target.productId()){
+            case "NATS_JETSTREAM" -> verifyJetStreamNotice(target,receipt);
+            case "ACTIVEMQ_CLASSIC" -> verifyClassicNotice(target,receipt);
+            case "ACTIVEMQ_ARTEMIS" -> verifyArtemisNotice(target,receipt);
+            case "PULSAR" -> verifyPulsarNotice(target,receipt);
+            case "ROCKETMQ" -> verifyRocketNotice(target,receipt);
             default -> { }
         }
         assertUnchanged(journal,before,publication,confirmed);
-        System.out.println("PASS "+target.product+" sends a dedicated reviewed gap notice, replays its receipt and preserves both business ACKs.");
+        System.out.println("PASS "+target.productId()+" sends a dedicated reviewed gap notice, replays its receipt and preserves both business ACKs.");
     }
 
     private static com.fasterxml.jackson.databind.JsonNode gapCommand(String command,java.nio.file.Path config,
@@ -791,12 +792,12 @@ public final class MaterializedRecoveryAcceptance {
         message.headers.put("rivomesh_kind","BEGIN");
         message.body=new byte[]{123,125};
         try(var admin=factory.newConnection();var channel=admin.createChannel();
-            var publisher=new MessagePublishers.Rabbit(target,binding)){
+            var publisher=MessagePublishers.open(target, binding)){
             publisher.resumeProgress(confirmed);
             publisher.require(java.util.Set.of(queue));
             channel.queueDelete(receiptStream);
             requireRabbitRefusal(publisher,message,confirmed);
-            try(var reopened=new MessagePublishers.Rabbit(target,binding)){
+            try(var reopened=MessagePublishers.open(target, binding)){
                 reopened.prepare(java.util.Set.of(queue));
                 reopened.resumeProgress(confirmed);
                 requireRabbitRefusal(reopened,message,confirmed);
@@ -806,7 +807,7 @@ public final class MaterializedRecoveryAcceptance {
         System.out.println("PASS RABBITMQ refuses a missing and same-name replacement receipt stream without publishing or changing ACKs.");
     }
 
-    private static void requireRabbitRefusal(MessagePublishers.Rabbit publisher,ConfirmedPublisher.Message message,
+    private static void requireRabbitRefusal(ConfirmedPublisher publisher,ConfirmedPublisher.Message message,
                                               String original)throws Exception{
         try{
             publisher.publish(List.of(message));
@@ -837,7 +838,7 @@ public final class MaterializedRecoveryAcceptance {
 
     private static void waitForDoris(PipelineConfig config) throws Exception {
         var target = config.targets.getFirst();
-        if (target.product != TargetProduct.DORIS) return;
+        if (!"DORIS".equals(target.productId())) return;
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(4);
         Exception last = null;
         while (System.nanoTime() < deadline) {
@@ -851,7 +852,7 @@ public final class MaterializedRecoveryAcceptance {
         throw new IllegalStateException("Doris started without a live native backend", last);
     }
 
-    private static PipelineConfig configuration(TargetProduct product) throws Exception {
+    private static PipelineConfig configuration(String productId) throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         var config = new PipelineConfig();
         config.pipelineId = "native-materialized-" + suffix;
@@ -861,12 +862,13 @@ public final class MaterializedRecoveryAcceptance {
         config.journal.path = Files.createTempDirectory("rivomesh-materialized-review-").resolve("journal").toString();
         String externalJournal=System.getenv("RIVOMESH_RECEIPT_EXTERNAL_JOURNAL");
         if(externalJournal!=null&&!externalJournal.isBlank()){
-            require(product==TargetProduct.REDIS_STREAMS,"Expected Redis for the external journal profile");
+            require("REDIS_STREAMS".equals(productId),"Expected Redis for the external journal profile");
             config.journal.mode="EXTERNAL";
-            config.journal.product=TargetProduct.valueOf(externalJournal.toUpperCase(java.util.Locale.ROOT));
-            config.journal.url=switch(config.journal.product){
-                case POSTGRESQL -> "jdbc:postgresql://journal-postgresql:5432/receipts?connectTimeout=3";
-                case MYSQL -> "jdbc:mysql://journal-mysql:3306/receipts?connectTimeout=3000&useSSL=false&allowPublicKeyRetrieval=true";
+            String journalProduct = externalJournal.toUpperCase(java.util.Locale.ROOT);
+            config.journal.product=TargetProduct.fromName(journalProduct);
+            config.journal.url=switch(journalProduct){
+                case "POSTGRESQL" -> "jdbc:postgresql://journal-postgresql:5432/receipts?connectTimeout=3";
+                case "MYSQL" -> "jdbc:mysql://journal-mysql:3306/receipts?connectTimeout=3000&useSSL=false&allowPublicKeyRetrieval=true";
                 default -> throw new IllegalArgumentException("Unknown external journal product");
             };
             config.journal.namespace="receipts";
@@ -875,35 +877,30 @@ public final class MaterializedRecoveryAcceptance {
         }
         var target = new PipelineConfig.Target();
         target.id = DESTINATION;
-        target.product = product;
+        target.setProductId(productId);
         target.metadataSchema = "meta_" + suffix;
         target.mappings = Map.of(DATABASE, "copy_" + suffix);
-        switch (product) {
-            case CLICKHOUSE -> {
+        switch (productId) {
+            case "CLICKHOUSE" -> {
                 target.url = "http://clickhouse:8123";
                 target.username = "rivomesh";
                 target.password = "ClickHouse@Test123";
-                target.clickhouse = new PipelineConfig.ClickHouse();
-                target.clickhouse.maxMessageBytes = MESSAGE_BYTES;
+                target.setLegacyAnalyticalGroup("clickhouse", Codec.JSON.createObjectNode().put("maxMessageBytes", MESSAGE_BYTES));
             }
-            case DORIS -> {
+            case "DORIS" -> {
                 target.url = "jdbc:mysql://doris:9030/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=5000";
                 target.username = "root";
                 target.password = "";
-                target.doris = new PipelineConfig.Doris();
-                target.doris.loadUrl = "http://doris:8040";
-                target.doris.replicas = 1;
-                target.doris.buckets = 1;
-                target.doris.maxMessageBytes = MESSAGE_BYTES;
+                target.setLegacyAnalyticalGroup("doris", Codec.JSON.createObjectNode().put("loadUrl", "http://doris:8040")
+                        .put("replicas", 1).put("buckets", 1).put("maxMessageBytes", MESSAGE_BYTES));
             }
-            case HIVE -> {
+            case "HIVE" -> {
                 target.url = "jdbc:hive2://hive:10000/default;auth=noSasl";
                 target.username = "hive";
                 target.password = "";
-                target.hive = new PipelineConfig.Hive();
-                target.hive.maxMessageBytes = MESSAGE_BYTES;
+                target.setLegacyAnalyticalGroup("hive", Codec.JSON.createObjectNode().put("maxMessageBytes", MESSAGE_BYTES));
             }
-            case ACTIVEMQ_ARTEMIS -> {
+            case "ACTIVEMQ_ARTEMIS" -> {
                 target.url="artemis://artemis:61616";
                 target.username="rivomesh";
                 target.password="Artemis@Test123";
@@ -913,7 +910,7 @@ public final class MaterializedRecoveryAcceptance {
                 target.messaging.requestTimeoutMillis=5000;
                 target.messaging.maxMessageBytes=MESSAGE_BYTES;
             }
-            case ACTIVEMQ_CLASSIC -> {
+            case "ACTIVEMQ_CLASSIC" -> {
                 target.url="activemq://classic:61616";
                 target.username="admin";
                 target.password="Classic@Test123";
@@ -923,28 +920,22 @@ public final class MaterializedRecoveryAcceptance {
                 target.messaging.adminUrl="http://classic:8161/api/jolokia/";
                 target.messaging.maxMessageBytes=MESSAGE_BYTES;
             }
-            case REDIS_STREAMS -> {
-                target.url="redis://redis:6379/0";
+            case "NATS_JETSTREAM", "REDIS_STREAMS" -> {
+                target.url = "REDIS_STREAMS".equals(productId) ? "redis://redis:6379/0" : "nats://nats:4222";
                 target.messaging=new PipelineConfig.Messaging();
                 target.messaging.stream="receipt_"+suffix;
                 target.messaging.maxMessageBytes=MESSAGE_BYTES;
             }
-            case NATS_JETSTREAM -> {
-                target.url="nats://nats:4222";
-                target.messaging=new PipelineConfig.Messaging();
-                target.messaging.stream="receipt_"+suffix;
-                target.messaging.maxMessageBytes=MESSAGE_BYTES;
-            }
-            case RABBITMQ -> {
+            case "RABBITMQ" -> {
                 target.url="amqp://rabbit:5672";
                 target.username="receipt_fixture";
                 target.password="Fixture-Only-Receipt";
                 target.messaging=new PipelineConfig.Messaging();
                 target.messaging.adminUrl="http://rabbit:15672";
-                target.messaging.rabbitReceiptStream=true;
+                target.messaging.setLegacyBrokerOption("rabbitReceiptStream",io.github.rivomesh.cdc.Codec.JSON.valueToTree(true));
                 target.messaging.maxMessageBytes=MESSAGE_BYTES;
             }
-            case PULSAR -> {
+            case "PULSAR" -> {
                 target.url="pulsar://pulsar:6650";
                 target.messaging=new PipelineConfig.Messaging();
                 target.messaging.topic="persistent://public/default/receipt_"+suffix;
@@ -952,7 +943,7 @@ public final class MaterializedRecoveryAcceptance {
                 target.messaging.adminUrl="http://pulsar:8080";
                 target.messaging.maxMessageBytes=MESSAGE_BYTES;
             }
-            case ROCKETMQ -> {
+            case "ROCKETMQ" -> {
                 target.url="rocketmq://rocketnamesrv:9876";
                 target.messaging=new PipelineConfig.Messaging();
                 target.messaging.topic="receipt_events";
@@ -969,7 +960,7 @@ public final class MaterializedRecoveryAcceptance {
         }
         var peer = new PipelineConfig.Target();
         peer.id = PEER;
-        peer.product = TargetProduct.POSTGRESQL;
+        peer.product = TargetProduct.fromName("POSTGRESQL");
         peer.url = "jdbc:postgresql://127.0.0.1:1/fixture";
         peer.username = "fixture";
         peer.mappings = Map.of(DATABASE, "peer_" + suffix);

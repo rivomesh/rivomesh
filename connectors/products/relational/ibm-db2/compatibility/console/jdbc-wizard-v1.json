@@ -1,0 +1,50 @@
+{
+  "IBM_DB2": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:db2://"
+    },
+    "brand": [
+      "ibm-db2.png",
+      "https://www.ibm.com/products/db2"
+    ],
+    "workspace": {
+      "name": "IBM Db2",
+      "endpointExample": "jdbc:db2://db2.example:50000/APPDB",
+      "targetEndpointExample": "jdbc:db2://db2.example:50000/APPDB",
+      "endpointHelp": {
+        "zh": "填写 Db2 LUW 主机、端口及数据库名。TLS 连接在数据库名后添加 :sslConnection=true; 并使用受运行环境信任的证书。",
+        "en": "Enter the Db2 LUW host, port and database name. For TLS append :sslConnection=true; and use a certificate trusted by the runtime."
+      }
+    },
+    "wizardLabels": {
+      "SOURCE": "IBM Db2",
+      "SINK": "IBM Db2",
+      "JOURNAL": "IBM Db2"
+    },
+    "snapshotWizard": {
+      "databaseLabel": "db2Database",
+      "requirements": "db2SourceRequirements",
+      "optionsGroup": "db2",
+      "pairedTargets": [
+        "MYSQL"
+      ],
+      "text": {
+        "zh": {
+          "db2Database": "Db2 数据库",
+          "db2SourceRequirements": "Db2 LUW 源端使用全量快照。选择具有源表读取权限的账号。"
+        },
+        "en": {
+          "db2Database": "Db2 database",
+          "db2SourceRequirements": "Db2 LUW sources use a full snapshot. Select an account with read access to the source tables."
+        }
+      }
+    },
+    "pairedSources": [
+      "MYSQL",
+      "IBM_DB2"
+    ]
+  }
+}

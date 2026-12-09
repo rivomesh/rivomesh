@@ -9,7 +9,6 @@ import io.github.rivomesh.cdc.OpenSearchHttp;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -65,7 +64,7 @@ public final class OpenSearchSnapshotNative {
         config.source.expectedVersion = "2.19.3";
         config.databases = List.of("indices");
         config.sourceTables.put("indices", List.of(index));
-        var target = target(TargetProduct.POSTGRESQL, pgTarget, "indices", namespace);
+        var target = target("POSTGRESQL", pgTarget, "indices", namespace);
         target.username = "postgres";
         target.password = PASSWORD;
         target.metadataSchema = namespace + "_meta";
@@ -166,13 +165,13 @@ public final class OpenSearchSnapshotNative {
         config.source.database = "source";
         config.source.username = "postgres";
         config.source.password = PASSWORD;
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = pgSource;
-        config.source.postgresql.publication = namespace;
-        config.source.postgresql.slotPrefix = namespace;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", pgSource);
+        config.source.structuredSourceOptions("postgresql").put("publication", namespace);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", namespace);
         config.databases = List.of(namespace);
         config.sourceTables.put(namespace, List.of("documents"));
-        config.targets.add(target(TargetProduct.OPENSEARCH, endpoint, namespace, prefix));
+        config.targets.add(target("OPENSEARCH", endpoint, namespace, prefix));
         config.validate();
         PipelineEngine.check(config);
         verifyDraft(config);
@@ -192,7 +191,7 @@ public final class OpenSearchSnapshotNative {
         String prefix = namespace.replace("_", "");
         String alias = prefix + "__retry";
         var config = newConfig(namespace, log, state);
-        var target = target(TargetProduct.OPENSEARCH, endpoint, namespace, prefix);
+        var target = target("OPENSEARCH", endpoint, namespace, prefix);
         config.targets = List.of(target);
         config.prepareLocalDirectory();
         var table = new TableSchema();
@@ -405,10 +404,10 @@ public final class OpenSearchSnapshotNative {
         return config;
     }
 
-    private static PipelineConfig.Target target(TargetProduct product, String url, String source, String target) {
+    private static PipelineConfig.Target target(String product, String url, String source, String target) {
         var settings = new PipelineConfig.Target();
         settings.id = "target";
-        settings.product = product;
+        settings.setProductId(product);
         settings.url = url;
         settings.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
         settings.mappings.put(source, target);

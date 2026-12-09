@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 110,
+  "entry": {
+    "id": "APACHE_ORC",
+    "category": "LAKEHOUSE",
+    "name": "Apache ORC",
+    "mark": "AO",
+    "website": "https://orc.apache.org/docs/",
+    "icon": "assessments/apache-orc.png",
+    "descriptionZh": "列式文件格式。评估文件读写。",
+    "description": "Evaluate reads and writes for columnar ORC files."
+  }
+}

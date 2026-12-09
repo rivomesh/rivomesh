@@ -1,0 +1,11 @@
+[
+  {
+    "product": "OSCAR",
+    "scheme": "oscar",
+    "driver": "com.oscar.Driver",
+    "engineName": "Oscar",
+    "sqlStatus": "AVAILABLE",
+    "sourceNote": "Direct native JDBC connection and SQL workspace. Snapshot, delivery and journal need native qualification.",
+    "sourceNoteZh": "已接入原生 JDBC 连接与 SQL 工作区。源端全量、目标投递和日志库待实库验收。"
+  }
+]

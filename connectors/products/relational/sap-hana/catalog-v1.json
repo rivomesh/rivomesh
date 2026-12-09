@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 1,
+  "entry": {
+    "id": "SAP_HANA",
+    "name": "SAP HANA",
+    "category": "RELATIONAL",
+    "icon": "sap-hana.png",
+    "website": "https://www.sap.com/products/data-cloud/hana.html",
+    "zh": [
+      "先验证一致性快照，再评估 SAP 提供的触发器式变更采集。",
+      "评估 JDBC 批量写入、MERGE、事务回执和 LOB。"
+    ],
+    "en": [
+      "Qualify consistent snapshots, then evaluate SAP’s trigger-based capture.",
+      "Evaluate JDBC batch writes, MERGE, transaction receipts and LOBs."
+    ]
+  }
+}

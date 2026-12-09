@@ -5,7 +5,7 @@
 Build the release candidate with Eclipse Temurin 21 LTS, then generate the dependency inventory from the repository root. This produces one CycloneDX Maven SBOM and a comparison against the actual shaded JAR. [CycloneDX Maven plugin](https://cyclonedx.github.io/cyclonedx-maven-plugin/)
 
 ```sh
-mvn -B -s build/settings.xml \
+./build/maven -B -s build/settings.xml \
   org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom \
   -DoutputFormat=json -DoutputName=rivomesh-cyclonedx \
   -DincludeTestScope=false -Dcyclonedx.skipAttach=true
@@ -34,7 +34,7 @@ The development JAR bundles MySQL Connector/J 8.4.0 Community under GPLv2 with t
 Build the distinct JAR and check its contents against the aggregate Maven BOM.
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-mysql-jdbc -pl :rivomesh-app -am -DskipTests package
+./build/maven -B -s build/settings.xml -Pexternal-mysql-jdbc -pl :rivomesh-app -am -DskipTests package
 candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-mysql-jdbc.jar
 python3 tests/release-inventory.py \
   --artifact "$candidate" \
@@ -70,7 +70,7 @@ python3 tests/global-control-pipeline.py --artifact "$candidate" \
 Build the `external-vendor-jdbc` profile on its own. The resulting application JAR keeps the binlog reader, PostgreSQL and H2 drivers. It excludes MySQL Connector/J, the GaussDB and GBase8c wrappers, Kingbase and Dameng JDBC. The separate `external-mysql-jdbc` profile continues to bundle the four target connectors. Maven's build BOM still includes dependencies used to build and test the application, and the reactor may produce driver JARs separately. [Maven Shade artifact selection](https://maven.apache.org/plugins/maven-shade-plugin/examples/includes-excludes.html)
 
 ```sh
-mvn -B -s build/settings.xml -Pexternal-vendor-jdbc -pl :rivomesh-app -am -DskipTests package
+./build/maven -B -s build/settings.xml -Pexternal-vendor-jdbc -pl :rivomesh-app -am -DskipTests package
 candidate=runtime/target/rivomesh-app-0.1.0-SNAPSHOT-external-vendor-jdbc.jar
 python3 tests/verify-artifact.py "$candidate" --jdbc-profile external-vendor-jdbc
 python3 tests/release-inventory.py --artifact "$candidate" \

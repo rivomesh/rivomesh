@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 17,
+  "entry": {
+    "id": "YASHANDB",
+    "name": "YashanDB",
+    "nameZh": "崖山数据库 YashanDB",
+    "category": "RELATIONAL",
+    "icon": "yashandb.png",
+    "wide": true,
+    "website": "https://www.yashandb.com/",
+    "zh": [
+      "评估 JDBC 快照及 YStream 增量位点与事务边界。",
+      "优先评估 Oracle 迁移、类型映射、更新删除和回执。"
+    ],
+    "en": [
+      "Evaluate JDBC snapshots, YStream offsets and transaction boundaries.",
+      "Start with Oracle migrations, type mapping, row changes and receipts."
+    ]
+  }
+}

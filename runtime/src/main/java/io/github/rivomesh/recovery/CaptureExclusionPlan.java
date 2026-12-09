@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** One verified MySQL commit that would be excluded before the next journal sequence. */
+/** One verified source commit that would be excluded before the next journal sequence. */
 public final class CaptureExclusionPlan {
     public String pipelineId, generation, checkpointHash, transactionId, boundaryHash, archiveSha256;
     public long epoch, errorGeneration, afterSequence;

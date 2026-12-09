@@ -40,7 +40,7 @@ public final class TransactionCompensation {
         PipelineConfig.Target target = config.targets.stream()
                 .filter(candidate -> candidate.id.equals(retained.value.review.subscription.id)).findFirst()
                 .orElseThrow(() -> refused("COMPENSATION_TARGET_UNKNOWN"));
-        if (target.product != TargetProduct.MYSQL && target.product != TargetProduct.POSTGRESQL)
+        if (!JdbcTargets.supportsFailureReview(target.productId()))
             throw refused("COMPENSATION_TARGET_UNSUPPORTED");
         try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings())) {
             journal.verifyIdentity(config.fingerprint(), config.subscribers());
@@ -139,7 +139,7 @@ public final class TransactionCompensation {
         PipelineConfig.Target target=config.targets.stream()
                 .filter(candidate->candidate.id.equals(evidence.review.subscription.id)).findFirst()
                 .orElseThrow(()->refused("CORRECTION_TARGET_UNKNOWN"));
-        if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)
+        if(!JdbcTargets.supportsFailureReview(target.productId()))
             throw refused("CORRECTION_TARGET_UNSUPPORTED");
         if(evidence.review.failure.phase!=SubscriberFailure.Phase.TARGET_APPLY)
             throw refused("CORRECTION_APPLY_FAILURE_REQUIRED");

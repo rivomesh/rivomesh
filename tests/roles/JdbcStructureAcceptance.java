@@ -11,12 +11,11 @@ import java.util.UUID;
 /** Exercises native metadata with an isolated database or schema. */
 public final class JdbcStructureAcceptance {
     public static void main(String[] args) throws Exception {
-        var product = TargetProduct.valueOf(args[0]);
+        var product = TargetProduct.fromName(args[0]);
         String driver = switch (product) {
-            case KINGBASE -> "com.kingbase8.Driver";
+            case LEGACY_JDBC -> PipelineConfig.driver(product, args[0]);
             case DM -> "dm.jdbc.driver.DmDriver";
             case OCEANBASE -> "com.mysql.cj.jdbc.Driver";
-            case GBASE_8C -> "com.gbase8c.Driver";
             default -> throw new IllegalArgumentException("Unsupported test product");
         };
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
@@ -28,14 +27,14 @@ public final class JdbcStructureAcceptance {
         config.databases.add("sales");
         var sink = new PipelineConfig.Target();
         sink.id = "native";
-        sink.product = product;
+        sink.setProductId(args[0]);
         sink.url = args[1];
         sink.username = args[2];
         sink.password = System.getenv("RIVOMESH_TEST_DB_PASSWORD");
         sink.mappings.put("sales", namespace);
         config.targets.add(sink);
 
-        String namespaceType = product.mysqlDialect() ? "DATABASE" : "SCHEMA";
+        String namespaceType = product.catalogWriter() ? "DATABASE" : "SCHEMA";
         try (var connection = JdbcConnections.open(driver, sink.url, sink.username, sink.password);
              var sql = connection.createStatement()) {
             sql.execute("CREATE " + namespaceType + " " + namespace);
@@ -68,9 +67,9 @@ public final class JdbcStructureAcceptance {
                 Map<?, ?> viewDetail = (Map<?, ?>) DatabaseStructure.read(config, selection(namespace, view, null)).get("table");
                 require("VIEW".equals(viewDetail.get("type")), "view type", viewDetail.get("type"));
             } finally {
-                sql.execute("DROP " + namespaceType + " " + namespace + (product.mysqlDialect() ? "" : " CASCADE"));
+                sql.execute("DROP " + namespaceType + " " + namespace + (product.catalogWriter() ? "" : " CASCADE"));
             }
-            System.out.println(product + "_STRUCTURE_ACCEPTANCE_OK " + connection.getMetaData().getDatabaseProductVersion());
+            System.out.println(args[0] + "_STRUCTURE_ACCEPTANCE_OK " + connection.getMetaData().getDatabaseProductVersion());
         }
     }
 

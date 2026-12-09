@@ -1,0 +1,1 @@
+assessments/siemens-s7.png | Siemens S7 | https://www.google.com/s2/favicons?domain=plc4x.apache.org&sz=128

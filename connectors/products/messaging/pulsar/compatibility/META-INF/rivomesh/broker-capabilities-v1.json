@@ -1,0 +1,31 @@
+[
+  {
+    "product": "PULSAR",
+    "role": "SINK",
+    "order": 10,
+    "afterProviderProfiles": true,
+    "note": "4.0.14: two brokers, three BookKeeper nodes and ZooKeeper election, with original ledger entries and durable subscription ACKs.",
+    "noteZh": "4.0.14 已验证双 Broker、三 BookKeeper 节点和 ZooKeeper 选举，保留原账本记录及持久订阅确认。",
+    "profiles": [
+      {
+        "version": "4.0.14",
+        "topology": "TWO_BROKERS_THREE_BOOKKEEPERS"
+      }
+    ],
+    "receiptReview": "NATIVE_BROKER_PRECEDING_COMMIT"
+  },
+  {
+    "product": "PULSAR",
+    "role": "SOURCE",
+    "order": 11,
+    "afterProviderProfiles": true,
+    "note": "Pulsar 4.0.14 to PostgreSQL 17.12: non-partitioned persistent topic, Exclusive subscription, native MessageId replay and original BookKeeper recovery.",
+    "noteZh": "Pulsar 4.0.14 到 PostgreSQL 17.12 已验证持久非分区主题、独占订阅、原 MessageId 重投和原 BookKeeper 恢复。",
+    "profiles": [
+      {
+        "version": "4.0.14",
+        "topology": "STANDALONE_EXCLUSIVE"
+      }
+    ]
+  }
+]

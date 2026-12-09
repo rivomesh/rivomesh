@@ -1,0 +1,32 @@
+[
+  {
+    "id": "GBASE_8A",
+    "nativeProfiles": "9.5.3.28.12 / FREE_EXPRESS / SNAPSHOT",
+    "note": "9.5.3.28.12 FREE EXPRESS tables: native full loads to PostgreSQL verified.",
+    "noteZh": "9.5.3.28.12 FREE 已验证 EXPRESS 表按表全量同步到 PostgreSQL。",
+    "role": "SOURCE",
+    "sourcePositionVersion": "1",
+    "status": "VERIFIED",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  },
+  {
+    "connectionSetup": "AVAILABLE",
+    "externalJournal": "UNSUPPORTED",
+    "failureReceiptReview": "UNAVAILABLE",
+    "gapNotification": "UNAVAILABLE",
+    "id": "GBASE_8A",
+    "nativeProfiles": "9.5.3.28.12 / FREE_TWO_DATA_NODES / SNAPSHOT,INCREMENTAL",
+    "note": "9.5.3.28.12 FREE: two data nodes, commit-gated visibility and restart from the original journal.",
+    "noteZh": "9.5.3.28.12 FREE 已验证双数据节点、提交后可见与原日志恢复。任务可绑定独立的事务日志库。",
+    "rebuildMode": "MANUAL_NEW_BASELINE",
+    "role": "SINK",
+    "sqlWorkspace": "AVAILABLE",
+    "status": "AVAILABLE",
+    "targetReceiptVersion": "1",
+    "taskJournal": "AVAILABLE",
+    "transactionCompensation": "UNAVAILABLE",
+    "transactionSkip": "UNAVAILABLE",
+    "category": "ANALYTICAL"
+  }
+]

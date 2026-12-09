@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 75,
+  "entry": {
+    "id": "APACHE_CASSANDRA",
+    "category": "NOSQL",
+    "name": "Apache Cassandra",
+    "mark": "AC",
+    "website": "https://cassandra.apache.org/doc/latest/",
+    "icon": "assessments/apache-cassandra.png",
+    "descriptionZh": "宽列数据库。评估CQL、CDC 评估。",
+    "description": "Evaluate CQL and Cassandra change capture."
+  }
+}

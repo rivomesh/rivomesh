@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 202,
+  "entry": {
+    "id": "SEEYON_OA",
+    "category": "SAAS",
+    "name": "Seeyon OA",
+    "nameZh": "致远 OA",
+    "mark": "SO",
+    "website": "https://www.seeyon.com/",
+    "icon": "assessments/seeyon-oa.png",
+    "descriptionZh": "办公系统。评估API。",
+    "description": "Evaluate office workflows and application data APIs."
+  }
+}

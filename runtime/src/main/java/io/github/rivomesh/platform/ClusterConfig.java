@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -12,6 +13,7 @@ public final class ClusterConfig {
     public String id, nodeId, url, username, password;
     public Ratis ratis;
 
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     public static final class Ratis {
         /** Use either local loopback ports or TLS-protected advertised addresses. */
         public Map<String, Integer> peers;
@@ -22,7 +24,7 @@ public final class ClusterConfig {
         public List<String> voterOnlyNodes = List.of();
         RatisDeploymentCredentials.Active runtimeCredentials;
         public boolean managedAccess;
-        public boolean fixedKafkaRoutes;
+        public boolean fixedMessageRoutes;
         public boolean dynamicVoters;
         public String joinAddress;
         public String joinCodeSha256;
@@ -102,7 +104,7 @@ public final class ClusterConfig {
     /** Existing private shared mount on an execution Agent, used only during a handoff evidence probe. */
     public String handoffEvidenceRoot;
     public int maximumTasks=10000,maximumCommands=1000;
-    public String driver="org.postgresql.Driver", namespace="rivomesh_control", advertiseUrl;
+    public String driver=io.github.rivomesh.ControlStoreJdbcDialect.JDBC_DRIVER, namespace="rivomesh_control", advertiseUrl;
     public long heartbeatMillis=2000, leaseMillis=15000;
     public int maximumNodes=1000;
     void validate() {
@@ -116,8 +118,7 @@ public final class ClusterConfig {
         if(id==null||!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||nodeId==null||!nodeId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"))throw new IllegalArgumentException("CLUSTER_ID_INVALID");
         if (ratis == null) {
             if(namespace==null||!namespace.matches("[a-z][a-z0-9_]{0,62}")||url==null||username==null||password==null||username.contains("${")||password.contains("${"))throw new IllegalArgumentException("CONTROL_STORE_CONFIG_INVALID");
-            if(!Arrays.asList("org.postgresql.Driver","com.mysql.cj.jdbc.Driver","org.h2.Driver").contains(driver)
-                    ||!(driver.equals("org.postgresql.Driver")&&url.startsWith("jdbc:postgresql:")||driver.equals("com.mysql.cj.jdbc.Driver")&&url.startsWith("jdbc:mysql:")||driver.equals("org.h2.Driver")&&url.startsWith("jdbc:h2:mem:")))throw new IllegalArgumentException("CONTROL_STORE_DRIVER_INVALID");
+            if(!JdbcControlStore.acceptsEndpoint(driver,url))throw new IllegalArgumentException("CONTROL_STORE_DRIVER_INVALID");
         } else {
             validateRatis();
         }

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 37,
+  "entry": {
+    "id": "HIVEMQ",
+    "category": "MESSAGING",
+    "name": "HiveMQ",
+    "mark": "HIV",
+    "website": "https://docs.hivemq.com/",
+    "icon": "assessments/hivemq.png",
+    "descriptionZh": "企业 MQTT。评估MQTT。",
+    "description": "Evaluate MQTT subscriptions and delivery."
+  }
+}

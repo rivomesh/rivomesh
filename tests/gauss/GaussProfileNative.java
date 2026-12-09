@@ -37,7 +37,7 @@ class GaussProfileNative {
         config.journal.path = Path.of(arguments[2]).toAbsolutePath().toString();
         var target = new PipelineConfig.Target();
         target.id = "gauss";
-        target.product = TargetProduct.GAUSS;
+        target.product = TargetProduct.fromName("GAUSS");
         target.url = arguments[0];
         target.username = arguments[1];
         target.password = System.getenv("RM_GAUSS_PROFILE_PASSWORD");
@@ -49,10 +49,10 @@ class GaussProfileNative {
         var legacy = config.targetSettings(target, GENERATION);
 
         try (var database = JdbcConnections.open(legacy.driver, legacy.url, legacy.username, legacy.password)) {
-            var identity = GaussTargetProfile.check(database, TargetProduct.OPENGAUSS);
+            var identity = GaussTargetProfile.check(database, "OPENGAUSS");
             require("OPENGAUSS".equals(identity.get("engine")), "Expected openGauss identity");
             try {
-                GaussTargetProfile.check(database, TargetProduct.GAUSSDB);
+                GaussTargetProfile.check(database, "GAUSSDB");
                 throw new AssertionError("GaussDB accepted an openGauss server");
             } catch (IllegalStateException expected) {
                 require("GAUSSDB_TARGET_ENGINE_MISMATCH".equals(expected.getMessage()), "Expected GaussDB mismatch");
@@ -89,7 +89,7 @@ class GaussProfileNative {
                 journal.release(lease);
             }
 
-            target.product = TargetProduct.OPENGAUSS;
+            target.product = TargetProduct.fromName("OPENGAUSS");
             config.validate();
             require(fingerprint.equals(config.fingerprint()), "Fingerprints must match across the product change");
             var explicit = config.targetSettings(target, GENERATION);

@@ -1,0 +1,13 @@
+[
+  {
+    "product": "DORIS",
+    "group": "doris",
+    "baselineField": "parquetBaseline",
+    "baselineIdentity": "dorisParquetBaselines",
+    "wrongProductCode": "DORIS_OPTIONS_ON_OTHER_TARGET",
+    "wrongBaselineCode": "DORIS_PARQUET_BASELINE_PROFILE_UNSUPPORTED",
+    "defaultsWhenAbsent": false,
+    "indexPlansKey": "dorisIndexPlans",
+    "probeLabel": "Doris"
+  }
+]

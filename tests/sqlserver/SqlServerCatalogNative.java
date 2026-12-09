@@ -10,7 +10,7 @@ public final class SqlServerCatalogNative {
         var connection = new ConnectionRegistry.Definition("sqlserver-catalog", revision, "Catalog test", "SQLSERVER",
                 args[0], args[2], System.getenv("RM_CATALOG_SQLSERVER_PASSWORD"), "", "", null).forRole(role);
         try (var explorer = new ConnectionExplorer()) {
-            var relation = detail(explorer, connection, args[1], "catalog_orders", ConnectionCatalog.Format.POSTGRESQL);
+            var relation = detail(explorer, connection, args[1], "catalog_orders", ConnectionCatalog.Format.PORTABLE);
             var columns = relation.columns();
             require("Catalog table comment".equals(relation.comment()));
             require(columns.stream().anyMatch(column -> column.name().equals("order_id") && !column.nullable()

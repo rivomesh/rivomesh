@@ -10,7 +10,7 @@ cleanup() {
     "${compose[@]}" down -v --remove-orphans
 }
 trap cleanup EXIT
-"${compose[@]}" run --rm tests mvn -B -s build/settings.xml -Dsync.integration=true -Dsync.pipeline.integration=true \
+"${compose[@]}" run --rm tests ./build/maven -B -s build/settings.xml -Dsync.integration=true -Dsync.pipeline.integration=true \
     -DtestSuite=pipeline-integration -Dtarget.type=POSTGRESQL -Dtarget.driver=org.postgresql.Driver \
     '-Dtarget.url=jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10' \
     -Dtest=PipelineIntegrationTest,PipelineConsoleIntegrationTest,MysqlCdcSourceIntegrationTest,PipelineConfigTest,JournalIntegrationTest,JdbcSinkIntegrationTest,JournalTest,NormalizationTest,FanoutDispatcherTest,JdbcSinkTest,JsonValuesTest,MessageSinkTest \

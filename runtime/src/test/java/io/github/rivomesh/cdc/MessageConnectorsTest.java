@@ -11,14 +11,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MessageConnectorsTest {
-    @Test void discoversTheBuiltInProviderAndItsOwnedResource() {
-        var entry = MessageConnectors.require("NATS_JETSTREAM");
-        assertEquals("NATS_STREAM_V1",entry.profile().profile());
-        assertNotNull(entry.logo());
-        assertEquals("/connector-logo/NATS_JETSTREAM/"+Codec.sha256(entry.logo().bytes())+".png",entry.logoUrl());
-        assertFalse(MessageConnectors.externalProduct("NATS_JETSTREAM"));
-    }
-
     @Test void rejectsAmbiguousDeclarationsAndRecordsAnIncompatibleSpi() {
         var provider = provider("TEST_RECEIPT",1);
         var failure = assertThrows(IllegalStateException.class, () -> MessageConnectors.discover(List.of(provider,provider)));

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 114,
+  "entry": {
+    "id": "XML",
+    "category": "LAKEHOUSE",
+    "name": "XML",
+    "mark": "XML",
+    "website": "https://www.w3.org/XML/",
+    "icon": "assessments/xml.png",
+    "descriptionZh": "文本数据格式。评估结构化解析、导出。",
+    "description": "Evaluate structured XML parsing and export."
+  }
+}

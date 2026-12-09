@@ -1,0 +1,5 @@
+{
+  "MYSQL": {
+    "endpointPrefix": "jdbc:mysql://"
+  }
+}

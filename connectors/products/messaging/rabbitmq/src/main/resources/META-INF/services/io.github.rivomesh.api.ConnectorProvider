@@ -1,0 +1,2 @@
+io.github.rivomesh.cdc.RabbitQueueTargetProvider
+io.github.rivomesh.cdc.RabbitStreamTargetProvider

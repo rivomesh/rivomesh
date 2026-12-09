@@ -1,0 +1,3 @@
+doris.png — Apache Doris
+  Homepage https://doris.apache.org/
+  Artwork  https://doris.apache.org/images/favicon.ico

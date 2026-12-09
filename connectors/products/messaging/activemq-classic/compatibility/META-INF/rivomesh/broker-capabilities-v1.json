@@ -1,0 +1,31 @@
+[
+  {
+    "product": "ACTIVEMQ_CLASSIC",
+    "role": "SINK",
+    "order": 16,
+    "afterProviderProfiles": true,
+    "note": "5.19.12: shared KahaDB takeover through stable OpenWire and Jolokia entries, with original JMS IDs and bytes.",
+    "noteZh": "5.19.12 已验证通过稳定的 OpenWire 和 Jolokia 入口接管共享 KahaDB，保留原 JMS 消息 ID 及内容。",
+    "profiles": [
+      {
+        "version": "5.19.12",
+        "topology": "KAHADB_SHARED_STORE"
+      }
+    ],
+    "receiptReview": "NATIVE_BROKER_PRECEDING_COMMIT"
+  },
+  {
+    "product": "ACTIVEMQ_CLASSIC",
+    "role": "SOURCE",
+    "order": 17,
+    "afterProviderProfiles": true,
+    "note": "Classic 5.19.12 KahaDB OpenWire queue to PostgreSQL 17.12: one sequenced publisher, journal-first transaction ACK, original-store restart and changed-marker refusal.",
+    "noteZh": "Classic 5.19.12 KahaDB OpenWire 队列到 PostgreSQL 17.12 已验证单生产者序号、日志持久化后的事务确认、原存储重启及拒绝变更标记。",
+    "profiles": [
+      {
+        "version": "5.19.12",
+        "topology": "STANDALONE_EXCLUSIVE_KAHADB_QUEUE"
+      }
+    ]
+  }
+]

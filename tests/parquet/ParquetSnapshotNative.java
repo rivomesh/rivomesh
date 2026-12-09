@@ -64,7 +64,7 @@ public final class ParquetSnapshotNative {
         config.source.jdbc.url = SOURCE;
         config.databases = List.of("parquet");
         config.sourceTables.put("parquet", List.of(file));
-        var settings = destination(TargetProduct.POSTGRESQL, target, "parquet", ns);
+        var settings = destination("POSTGRESQL", target, "parquet", ns);
         settings.metadataSchema = ns + "_meta";
         config.targets.add(settings);
         check(config);
@@ -109,13 +109,14 @@ public final class ParquetSnapshotNative {
         var config = config(ns, log);
         config.source.type = "POSTGRESQL";
         config.source.database = "source";
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = source;
-        config.source.postgresql.publication = ns;
-        config.source.postgresql.slotPrefix = ns;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", source);
+        config.source.structuredSourceOptions("postgresql").put("publication", ns);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", ns);
         config.databases = List.of(ns);
         config.sourceTables.put(ns, List.of("docs"));
-        config.targets.add(destination(TargetProduct.PARQUET, EXPORT, ns, prefix));
+        config.targets.add(destination("PARQUET", EXPORT, ns, prefix));
+        verifyInvalidMapping(config);
         check(config);
         run(config);
         var output = ParquetFiles.file(ParquetFiles.directory(EXPORT), prefix + "__docs");
@@ -158,13 +159,13 @@ public final class ParquetSnapshotNative {
         var config = config(ns, log);
         config.source.type = "POSTGRESQL";
         config.source.database = "source";
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = source;
-        config.source.postgresql.publication = ns;
-        config.source.postgresql.slotPrefix = ns;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", source);
+        config.source.structuredSourceOptions("postgresql").put("publication", ns);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", ns);
         config.databases = List.of(ns);
         config.sourceTables.put(ns, List.of("orders"));
-        config.targets.add(destination(TargetProduct.PARQUET, EXPORT, ns, prefix));
+        config.targets.add(destination("PARQUET", EXPORT, ns, prefix));
         check(config);
         run(config);
         var output = ParquetFiles.file(ParquetFiles.directory(EXPORT), prefix + "__orders");
@@ -207,7 +208,7 @@ public final class ParquetSnapshotNative {
         config.journal.namespace = config.pipelineId + "_journal";
         if (log == null) config.journal.path = Files.createTempDirectory("rivo-parquet-retry").toString();
         config.prepareLocalDirectory();
-        var target = destination(TargetProduct.PARQUET, EXPORT, schema, prefix);
+        var target = destination("PARQUET", EXPORT, schema, prefix);
         config.targets = List.of(target);
         String fingerprint = config.fingerprint();
         var snapshot = new Journal.SnapshotState();
@@ -266,13 +267,13 @@ public final class ParquetSnapshotNative {
         if (log == null) config.journal.path = root.resolve(job).toString();
         config.source.type = "POSTGRESQL";
         config.source.database = "source";
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = source;
-        config.source.postgresql.publication = job;
-        config.source.postgresql.slotPrefix = job;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", source);
+        config.source.structuredSourceOptions("postgresql").put("publication", job);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", job);
         config.databases = List.of(job);
         config.sourceTables.put(job, List.of("docs"));
-        var target = destination(TargetProduct.PARQUET, EXPORT, job, prefix);
+        var target = destination("PARQUET", EXPORT, job, prefix);
         config.targets = List.of(target);
         config.validate();
         config.prepareLocalDirectory();
@@ -330,7 +331,7 @@ public final class ParquetSnapshotNative {
                 input.source.jdbc.url = EXPORT;
                 input.databases = List.of("parquet");
                 input.sourceTables.put("parquet", List.of(file));
-                input.targets.add(destination(TargetProduct.POSTGRESQL, source, "parquet", "upgrade_read"));
+                input.targets.add(destination("POSTGRESQL", source, "parquet", "upgrade_read"));
                 input.validate();
                 try (var adapter = PipelineSources.open(input, "fixture")) {
                     if (adapter.discover().size() != 1) throw new AssertionError("snapshot file missing");
@@ -382,10 +383,10 @@ public final class ParquetSnapshotNative {
         return config;
     }
 
-    private static PipelineConfig.Target destination(TargetProduct type, String url, String source, String target) {
+    private static PipelineConfig.Target destination(String type, String url, String source, String target) {
         var out = new PipelineConfig.Target();
         out.id = "target";
-        out.product = type;
+        out.setProductId(type);
         out.url = url;
         out.username = "postgres";
         out.password = PASS;
@@ -394,9 +395,34 @@ public final class ParquetSnapshotNative {
         return out;
     }
 
+    private static void verifyInvalidMapping(PipelineConfig config) {
+        var target = config.targets.getFirst();
+        var mappings = target.mappings;
+        target.mappings = new java.util.HashMap<>(mappings);
+        target.mappings.replaceAll((key, value) -> null);
+        try {
+            config.validate();
+            throw new AssertionError("Expected invalid file target prefix");
+        } catch (IllegalArgumentException expected) {
+            if (!"PARQUET_TARGET_PREFIX_REQUIRED".equals(expected.getMessage())) throw expected;
+        } finally {
+            target.mappings = mappings;
+        }
+    }
+
     private static void check(PipelineConfig config) throws Exception {
         config.validate();
-        PipelineEngine.check(config);
+        var preflight = PipelineEngine.check(config);
+        if ("PARQUET".equals(config.targets.getFirst().productId())) {
+            var tables = Model.JSON.valueToTree(preflight.get("projectionPreview")).path("tables");
+            if (tables.isEmpty()) throw new AssertionError("Expected a legacy file projection");
+            for (var table : tables) {
+                for (var column : table.path("columns")) {
+                    if (!"Parquet UTF8".equals(column.path("targetType").asText()))
+                        throw new AssertionError(column);
+                }
+            }
+        }
         var preview = PipelineEngine.previewProjection(config, true);
         if (!(preview.get("wizardChecks") instanceof List<?> checks) || checks.toString().contains("state=BLOCKED"))
             throw new AssertionError(preview);

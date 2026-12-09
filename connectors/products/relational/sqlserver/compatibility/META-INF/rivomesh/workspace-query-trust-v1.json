@@ -1,0 +1,7 @@
+{
+  "SQLSERVER": {
+    "pathKey": "sqlServerQueryTrustStoreFile",
+    "passwordKey": "sqlServerQueryTrustStorePassword",
+    "order": 3
+  }
+}

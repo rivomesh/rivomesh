@@ -1,0 +1,1 @@
+assessments/amazon-kinesis.png | Amazon Kinesis | https://github.com/gilbarbara/logos/blob/main/logos/aws-kinesis.svg

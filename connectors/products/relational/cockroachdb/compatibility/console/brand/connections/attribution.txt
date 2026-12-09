@@ -1,0 +1,1 @@
+assessments/cockroachdb.png | CockroachDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/cockroachlabs.svg

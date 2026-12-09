@@ -7,6 +7,7 @@ import io.github.rivomesh.cdc.TableSchema;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Full snapshots on a mounted file dataset. Journal and execution leases belong to the host. */
 public interface SnapshotFileProvider {
@@ -18,6 +19,10 @@ public interface SnapshotFileProvider {
     /** The execution node only forwards the declared mount-root environment variable. */
     record Profile(String product, String name, String id, String namespace, String environment,
                    String endpointExample, String logoResource) {}
+
+    record CatalogEvidence(String note, String noteZh, List<ConnectorCapability.Profile> profiles) {
+        public CatalogEvidence { profiles = List.copyOf(profiles); }
+    }
 
     record SourceSettings(String endpoint, String clusterId, List<String> files) {
         public SourceSettings { files = List.copyOf(files); }
@@ -36,10 +41,29 @@ public interface SnapshotFileProvider {
     /** Declares released native acceptance for a specific role. */
     default boolean verified(Role role) { return false; }
 
+    default CatalogEvidence catalogEvidence(Role role) { return null; }
+
+    /**
+     * Declares full-snapshot pairings by the role of this file connector. SOURCE lists JDBC destination
+     * product IDs, and SINK lists database source product IDs. Null selects the V1 pairings.
+     * An empty set disables this role's pairings.
+     */
+    default Set<String> snapshotPeers(Role fileRole) { return null; }
+
+    default NativeSnapshotProvider.ConsoleHints consoleHints() { return null; }
+
     /** Pure endpoint and task option validation. */
     void validateConnection(String endpoint);
     void validateSource(SourceSettings settings);
     void validateSink(SinkSettings settings);
+
+    default void validateLegacySourceTask(TaskScope.Source scope) {
+        throw new UnsupportedOperationException("SNAPSHOT_FILE_LEGACY_SOURCE_UNSUPPORTED");
+    }
+
+    default void validateLegacyTargetTask(TaskScope.Target scope) {
+        throw new UnsupportedOperationException("SNAPSHOT_FILE_LEGACY_TARGET_UNSUPPORTED");
+    }
 
     /** Read-only readiness checks and single-file preview. Object names omit the extension. */
     String probe(String endpoint, Role role) throws Exception;

@@ -1,5 +1,8 @@
 package io.github.rivomesh.validation;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import io.github.rivomesh.*;
 import io.github.rivomesh.cdc.*;
 import java.io.*;
@@ -218,7 +221,7 @@ public final class ValidationStore implements AutoCloseable {
             if(adopted){
                 if(Files.isSymbolicLink(directory.resolve("rows.mv.db"))||Files.isSymbolicLink(directory.resolve("summary.json")))
                     throw new IOException("VALIDATION_SYMLINK");
-                db=JdbcConnections.open("org.h2.Driver",readOnlyUrl(path,"rows"),"","");db.setAutoCommit(false);
+                db=JdbcConnections.open(EmbeddedStorage.require().driver(),readOnlyUrl(path,"rows"),"","");db.setAutoCommit(false);
                 load();manifest.limits.validate();
                 if(!manifest.sourceComplete||!"COMPLETE".equals(manifest.state))throw fail("VALIDATION_MANIFEST_CORRUPT");
                 return;
@@ -229,8 +232,9 @@ public final class ValidationStore implements AutoCloseable {
                             &&Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))Files.deleteIfExists(file);
             }
             for(String name:Arrays.asList("rows.mv.db","rows.trace.db","summary.json"))if(Files.isSymbolicLink(path.resolve(name)))throw new IOException("VALIDATION_SYMLINK");
-            String url="jdbc:h2:file:"+path.resolve("rows")+";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;CACHE_SIZE=8192;MAX_MEMORY_ROWS=1000"+(initial==null?";IFEXISTS=TRUE":"");
-            db=JdbcConnections.open("org.h2.Driver",url,"","");db.setAutoCommit(false);
+            var storage = EmbeddedStorage.require();
+            String url = storage.url(path.resolve("rows"), initial == null ? FileMode.VALIDATION_EXISTING : FileMode.VALIDATION_CREATE);
+            db=JdbcConnections.open(storage.driver(),url,"","");db.setAutoCommit(false);
             if(initial!=null){
                 try(Statement sql=db.createStatement()){
                     sql.execute("CREATE TABLE rmv_meta(item_key VARCHAR(32) PRIMARY KEY,payload CLOB NOT NULL,content_hash VARCHAR(64) NOT NULL)");
@@ -265,12 +269,12 @@ public final class ValidationStore implements AutoCloseable {
     private static Manifest readStoredManifest(Path directory,String name)throws Exception{
         if(directory.toString().indexOf(';')>=0||directory.toString().chars().anyMatch(ch->ch<32))
             throw fail("VALIDATION_PATH_INVALID");
-        try(Connection database=JdbcConnections.open("org.h2.Driver",readOnlyUrl(directory,name),"","")){
+        try(Connection database=JdbcConnections.open(EmbeddedStorage.require().driver(),readOnlyUrl(directory,name),"","")){
             return readManifest(database);
         }
     }
     private static String readOnlyUrl(Path directory,String name){
-        return "jdbc:h2:file:"+directory.resolve(name)+";IFEXISTS=TRUE;ACCESS_MODE_DATA=r;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0";
+        return EmbeddedStorage.require().url(directory.resolve(name), FileMode.VALIDATION_READ);
     }
     /** Verify a custody copy under its report lock, using the sealed manifest and no row projections. */
     public static void verifyStagedReport(Path directory,String id,String code)throws Exception{

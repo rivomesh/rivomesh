@@ -23,10 +23,8 @@ final class GlobalTaskViews {
         if(freshness<1000||freshness>300000)throw new IllegalArgumentException("TASK_VIEW_POLICY_INVALID");
         this.tasks=tasks;this.agents=agents;this.freshness=freshness;db=tasks.database();cipher=tasks.commandCipher();cluster=config.id;
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_observation")+" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,PRIMARY KEY(cluster_id,task_id))"+(db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":""));
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='rmc_task_observation'",config.namespace);ResultSet r=p.executeQuery()){
-                if(!r.next()||!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");
-            }
+            db.bootstrapLock(c);JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_observation")+" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,task_id))"+db.tableSuffix());
+            db.checkTables(c,null,true,"rmc_task_observation");
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     void publish(ControlStore.Lease lease,String directory,List<Map<String,Object>> views)throws Exception{

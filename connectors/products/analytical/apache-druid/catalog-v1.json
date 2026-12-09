@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 54,
+  "entry": {
+    "id": "APACHE_DRUID",
+    "category": "ANALYTICAL",
+    "name": "Apache Druid",
+    "mark": "AD",
+    "website": "https://druid.apache.org/docs/latest/",
+    "icon": "assessments/apache-druid.png",
+    "descriptionZh": "实时 OLAP。评估SQL/HTTP、批流摄入。",
+    "description": "Evaluate SQL and HTTP queries plus batch and streaming ingestion."
+  }
+}

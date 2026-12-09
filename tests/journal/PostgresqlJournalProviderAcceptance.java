@@ -108,7 +108,7 @@ public final class PostgresqlJournalProviderAcceptance {
     public static void main(String[] args) throws Exception {
         var settings = new JdbcJournal.Settings();
         settings.driver = "org.postgresql.Driver";
-        settings.product = TargetProduct.POSTGRESQL;
+        settings.product = TargetProduct.fromName("POSTGRESQL");
         settings.url = args[1];
         settings.username = "postgres";
         settings.password = System.getenv("RIVOMESH_JOURNAL_FIXTURE_PASSWORD");

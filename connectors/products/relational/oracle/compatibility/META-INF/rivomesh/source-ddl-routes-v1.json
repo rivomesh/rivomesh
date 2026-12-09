@@ -1,0 +1,13 @@
+[
+  {
+    "path": "oracle-column",
+    "approvalSegment": "apply",
+    "review": "ORACLE_COLUMN_REVIEW",
+    "action": "ORACLE_COLUMN_APPLY",
+    "invalidRequest": "ORACLE_DDL_REQUEST_INVALID",
+    "mode": "PROVIDER",
+    "planProperty": "oracleColumnPlanHash",
+    "errorPrefix": "ORACLE_DDL",
+    "receipt": true
+  }
+]

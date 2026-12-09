@@ -1,0 +1,27 @@
+{
+  "MARIADB": {
+    "legacyTarget": true,
+    "consoleText": {
+      "zh": {
+        "connectionMysqlVariantEndpointHelp": "使用 MySQL JDBC 地址，可附带 SSL 和超时参数。在下方可选用独立的源端、目标端和 SQL 账号。"
+      },
+      "en": {
+        "connectionMysqlVariantEndpointHelp": "Use a MySQL JDBC address with optional SSL and timeout parameters. You can assign separate source, destination and SQL accounts below."
+      }
+    },
+    "legacyCatalog": {
+      "catalogSnapshot": true,
+      "wizardOrder": 1,
+      "name": "MariaDB",
+      "brand": [
+        "mariadb.png",
+        "https://mariadb.com/"
+      ],
+      "endpointExample": "jdbc:mysql://mariadb.example:3306/",
+      "savedEndpoint": "jdbc:mysql://mariadb.example:3306/",
+      "endpointHelp": "connectionMysqlVariantEndpointHelp",
+      "endpointPrefix": "jdbc:mysql://",
+      "identifierQuote": "`"
+    }
+  }
+}

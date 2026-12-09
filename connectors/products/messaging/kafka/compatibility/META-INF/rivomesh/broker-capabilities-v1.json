@@ -1,0 +1,36 @@
+[
+  {
+    "product": "KAFKA",
+    "role": "SINK",
+    "order": 8,
+    "afterProviderProfiles": true,
+    "note": "3.9.2: KRaft partition election, retained topic and original consumer offsets. 4.1.2: separately verified transactional gap Topic and internal mutual TLS.",
+    "noteZh": "3.9.2 已验证 KRaft 分区选举、保留主题和原消费者位点。4.1.2 另验证了事务缺口通知主题及内部双向 TLS。",
+    "profiles": [
+      {
+        "version": "3.9.2",
+        "topology": "KRAFT_PARTITION_ELECTION"
+      },
+      {
+        "version": "4.1.2",
+        "topology": "FIXED_TOPIC_TLS"
+      }
+    ],
+    "receiptReview": "NATIVE_KAFKA_PRECEDING_COMMIT",
+    "gapNotification": "MANAGED_PHYSICAL_KAFKA"
+  },
+  {
+    "product": "KAFKA",
+    "role": "SOURCE",
+    "order": 9,
+    "afterProviderProfiles": true,
+    "note": "Kafka 3.9.2: two partitions, durable offset acknowledgment, raw Kafka relay and PostgreSQL 17.12 landing survived Worker and broker restart. Dedicated group and stable topic required.",
+    "noteZh": "Kafka 3.9.2 已验证双分区、持久化后确认位点、原始 Kafka 转发、PostgreSQL 17.12 落库，以及 Worker 和 Broker 重启。需要专用消费组和稳定的主题。",
+    "profiles": [
+      {
+        "version": "3.9.2",
+        "topology": "LOCAL_TWO_PARTITIONS"
+      }
+    ]
+  }
+]

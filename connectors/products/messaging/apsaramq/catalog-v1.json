@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 13,
+  "entry": {
+    "id": "APSARAMQ",
+    "name": "ApsaraMQ",
+    "category": "MESSAGING",
+    "icon": "apsaramq.png",
+    "website": "https://www.alibabacloud.com/help/en/ram/services-that-work-with-sts",
+    "zh": [
+      "按 Kafka、RocketMQ 和 RabbitMQ 子服务验证客户端、授权与消费位点。",
+      "按子服务验证发送回执、配置限制和重试行为。"
+    ],
+    "en": [
+      "Qualify client access, authorization and offsets per Kafka, RocketMQ and RabbitMQ service.",
+      "Qualify acknowledgments, service limits and retries per service."
+    ]
+  }
+}

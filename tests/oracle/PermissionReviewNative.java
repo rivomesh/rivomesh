@@ -3,7 +3,6 @@ import io.github.rivomesh.PipelineEngine;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.FlowPermissionReview;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.nio.file.Path;
 import java.sql.DriverManager;
@@ -39,7 +38,7 @@ public class PermissionReviewNative {
                 }
                 var target = new PipelineConfig.Target();
                 target.id = "oracle";
-                target.product = TargetProduct.ORACLE;
+                target.setProductId("ORACLE");
                 target.metadataSchema = "RM_REVIEW_RECEIPTS";
                 target.mappings = Map.of("RM_REVIEW_SOURCE", "RM_REVIEW_TARGET");
                 target.tableRoutes = List.of(Codec.decode("""

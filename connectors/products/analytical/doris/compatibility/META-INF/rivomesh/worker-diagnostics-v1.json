@@ -1,0 +1,6 @@
+{
+  "target": [
+    "DORIS_CONNECTION_RETRY",
+    "DORIS_SQL_CONNECTION_RETRY"
+  ]
+}

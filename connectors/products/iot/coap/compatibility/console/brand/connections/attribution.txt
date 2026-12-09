@@ -1,0 +1,1 @@
+assessments/coap.png | CoAP | Lucide router pictogram, not a brand mark | https://lucide.dev/icons/router

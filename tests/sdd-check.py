@@ -150,6 +150,14 @@ catalog = (ROOT / 'runtime/src/main/java/io/github/rivomesh/platform/AdapterCata
 sources = set(re.findall(r'add\(rows,"([A-Z0-9_]+)",Role\.SOURCE\b', catalog))
 sinks = set(re.findall(r'add\(rows,"([A-Z0-9_]+)",Role\.SINK\b', catalog))
 sinks.update(re.findall(r'addVerifiedBroker\(rows,"([A-Z0-9_]+)"', catalog))
+message_catalog_path = 'META-INF/rivomesh/message-connector-v1.json'
+message_catalog_paths = sorted((ROOT / 'connectors/products').glob('*/*/compatibility/' + message_catalog_path))
+message_catalog = [entry for path in message_catalog_paths for entry in json.loads(path.read_text())]
+sources.update(profile['id'] for profile in message_catalog if profile['providerCatalog'] and profile.get('source'))
+sinks.update(profile['id'] for profile in message_catalog if profile['providerCatalog'])
+for path in (ROOT / 'connectors/products').glob('*/*/compatibility/META-INF/rivomesh/broker-capabilities-v1.json'):
+    for profile in json.loads(path.read_text()):
+        (sources if profile['role'] == 'SOURCE' else sinks).add(profile['product'])
 sinks.discard('GAUSS_POSTGRESQL')
 sinks.update(('GAUSS', 'GBASE_8A', 'GBASE_8S'))
 products = sources | sinks

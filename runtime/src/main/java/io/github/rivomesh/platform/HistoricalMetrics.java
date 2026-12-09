@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -132,10 +135,9 @@ public final class HistoricalMetrics implements AutoCloseable {
         Path file = directory.toRealPath().resolve("history.mv.db");
         if (Files.isSymbolicLink(file)) throw new IOException("METRICS_DATABASE_SYMLINK");
         String path = file.resolveSibling("history").toString().replace(File.separatorChar, '/');
-        // H2 treats the semicolon as a JDBC option delimiter and normalizes backslashes in file names.
+        // Reject option delimiters and alternate path separators before opening the embedded store.
         if (path.indexOf(';') >= 0 || path.indexOf('\\') >= 0) throw new IOException("METRICS_DATABASE_PATH_INVALID");
-        Connection database = DriverManager.getConnection("jdbc:h2:file:" + path
-                + ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0", "sa", "");
+        Connection database = DriverManager.getConnection(EmbeddedStorage.require().url(Path.of(path), FileMode.METRICS), "sa", "");
         try {
             PrivateFiles.ownerOnly(file);
             HistoricalMetrics metrics = new HistoricalMetrics(database, clock, maxSeries);

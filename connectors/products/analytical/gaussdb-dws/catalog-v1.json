@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 61,
+  "entry": {
+    "id": "GAUSSDB_DWS",
+    "category": "ANALYTICAL",
+    "name": "GaussDB(DWS)",
+    "mark": "GD",
+    "website": "https://support.huaweicloud.com/dws/",
+    "icon": "assessments/taurusdb.png",
+    "descriptionZh": "国产 MPP 数据仓库。评估JDBC、批量写入。",
+    "description": "Evaluate JDBC access and bulk writes to GaussDB(DWS)."
+  }
+}

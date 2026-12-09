@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 214,
+  "entry": {
+    "id": "SIEMENS_S7",
+    "category": "IOT",
+    "name": "Siemens S7",
+    "mark": "S7",
+    "website": "https://plc4x.apache.org/",
+    "icon": "assessments/siemens-s7.png",
+    "descriptionZh": "PLC 通信。评估PLC 数据采集。",
+    "description": "Evaluate PLC data collection using the Siemens S7 protocol."
+  }
+}

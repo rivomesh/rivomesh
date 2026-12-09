@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 42,
+  "entry": {
+    "id": "PINECONE",
+    "name": "Pinecone",
+    "category": "VECTOR",
+    "icon": "pinecone.png",
+    "website": "https://www.pinecone.io/",
+    "zh": [
+      "评估索引类型、命名空间及可用的列表或导出方式。",
+      "评估向量 ID、元数据、写入确认及最终可见性。"
+    ],
+    "en": [
+      "Evaluate index types, namespaces and available listing or export methods.",
+      "Evaluate vector IDs, metadata, write acknowledgment and eventual visibility."
+    ]
+  }
+}

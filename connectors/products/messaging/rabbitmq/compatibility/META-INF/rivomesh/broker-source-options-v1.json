@@ -1,0 +1,26 @@
+{
+  "rabbitQueue": {
+    "defaults": {
+      "url": null,
+      "adminUrl": null,
+      "queue": null
+    },
+    "omitDefaults": []
+  },
+  "rabbitStream": {
+    "defaults": {
+      "host": null,
+      "stream": null,
+      "consumer": null,
+      "vhost": "/",
+      "port": 5552,
+      "maxMessageBytes": 262144,
+      "tls": false,
+      "superStreamPartitions": 0,
+      "additionalEndpoints": []
+    },
+    "omitDefaults": [
+      "superStreamPartitions"
+    ]
+  }
+}

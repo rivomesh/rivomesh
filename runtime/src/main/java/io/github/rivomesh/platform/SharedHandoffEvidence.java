@@ -1,7 +1,8 @@
 package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.rivomesh.CaptureArchiveReceipt;
+import io.github.rivomesh.api.RetainedCaptureArchive;
+import io.github.rivomesh.cdc.DatabaseSources;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.validation.ValidationArchive;
@@ -81,7 +82,9 @@ final class SharedHandoffEvidence {
         });
     }
 
-    static Archive exportCapture(Path configured,Scope scope,Path source,CaptureArchiveReceipt.Owner owner)throws Exception{
+    static Archive exportCapture(Path configured,Scope scope,Path source,RetainedCaptureArchive.Owner owner,
+                                 RetainedCaptureArchive archive)throws Exception{
+        if (archive == null) throw refusal("HANDOFF_ORIGINAL_RAW_CAPTURE_UNVERIFIED");
         if(!scope.task().equals(owner.task())||!scope.originalDirectory().equals(owner.directory()))
             throw refusal("HANDOFF_ARCHIVE_SCOPE_CHANGED");
         return publish(configured,scope,true,(stage,deadline)->{
@@ -89,7 +92,7 @@ final class SharedHandoffEvidence {
             try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(stage)))){
                 startArchive(out,scope,deadline);
                 try{
-                    count=CaptureArchiveReceipt.copyAuthenticated(source,owner,MAX_RAW_CAPTURES,MAX_BYTES,(file,receipt,raw)->{
+                    count=archive.copyAuthenticated(source,owner,MAX_RAW_CAPTURES,MAX_BYTES,(file,receipt,raw)->{
                         entry(out,CAPTURE_RECEIPTS+file,new ByteArrayInputStream(receipt),receipt.length,deadline);
                         entry(out,CAPTURES+file,new ByteArrayInputStream(raw),raw.length,deadline);
                     });
@@ -193,10 +196,12 @@ final class SharedHandoffEvidence {
             if(!name.matches(CAPTURE_RECEIPTS+"[a-f0-9]{64}\\.json")||name.compareTo(previous)<=0)
                 throw refusal("HANDOFF_RAW_CAPTURE_ARCHIVE_INVALID");
             String file=name.substring(CAPTURE_RECEIPTS.length());
-            CaptureArchiveReceipt.ArchivedFile descriptor;
+            RetainedCaptureArchive.ArchivedFile descriptor;
             try{
-                descriptor=CaptureArchiveReceipt.describeArchivedFile(zip.readNBytes(CaptureArchiveReceipt.MAX_BYTES+1),
-                        scope.task(),scope.originalDirectory(),file);
+                // The existing custody format bounds a receipt to 4 KiB.
+                byte[] receipt = zip.readNBytes(4097);
+                if (receipt.length > 4096) throw new IOException("CAPTURE_EVIDENCE_RECEIPT_LIMIT");
+                descriptor=DatabaseSources.describeRetainedFile(receipt,scope.task(),scope.originalDirectory(),file);
             }catch(IOException changed){throw refusal("HANDOFF_RAW_CAPTURE_ARCHIVE_INVALID");}
             ZipEntry raw=zip.getNextEntry();
             if(raw==null||!(CAPTURES+file).equals(raw.getName()))throw refusal("HANDOFF_RAW_CAPTURE_ARCHIVE_INVALID");

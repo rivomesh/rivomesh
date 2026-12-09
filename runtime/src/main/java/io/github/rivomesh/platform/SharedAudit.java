@@ -12,7 +12,7 @@ final class SharedAudit {
     private final int retention;
     SharedAudit(JdbcControlStore db,String cluster,int retention){this.db=db;this.cluster=cluster;this.retention=retention;}
     void initialize(Connection c)throws SQLException{
-        String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+        String suffix=db.tableSuffix();
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_head")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,anchor_seq BIGINT NOT NULL,anchor_hash VARCHAR(64) NOT NULL,last_seq BIGINT NOT NULL,last_hash VARCHAR(64) NOT NULL,access_identity VARCHAR(36),access_version BIGINT NOT NULL,access_revision VARCHAR(36))"+suffix);
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_event")+" (cluster_id VARCHAR(128) NOT NULL,event_seq BIGINT NOT NULL,event_key VARCHAR(36) NOT NULL,payload TEXT NOT NULL,previous_hash VARCHAR(64) NOT NULL,event_hash VARCHAR(64) NOT NULL,PRIMARY KEY(cluster_id,event_seq),UNIQUE(cluster_id,event_key))"+suffix);
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_receipt")+" (cluster_id VARCHAR(128) NOT NULL,event_key VARCHAR(36) NOT NULL,payload_hash VARCHAR(64) NOT NULL,PRIMARY KEY(cluster_id,event_key))"+suffix);

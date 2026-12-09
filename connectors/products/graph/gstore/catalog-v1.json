@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 144,
+  "entry": {
+    "id": "GSTORE",
+    "category": "GRAPH",
+    "name": "gStore",
+    "mark": "RDF",
+    "website": "https://github.com/pkumod/gStore",
+    "icon": "assessments/gstore.png",
+    "wide": true,
+    "descriptionZh": "RDF 图数据库。评估SPARQL。",
+    "description": "Evaluate RDF graph access over SPARQL."
+  }
+}

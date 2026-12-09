@@ -19,6 +19,7 @@ def port():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact', type=Path, required=True)
+    parser.add_argument('--resume-artifact', type=Path, help='Use a second application JAR to resume the original journal')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--source-image', default='opengauss/opengauss-server:latest')
     parser.add_argument('--target-image', default='postgres:17')
@@ -28,6 +29,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     artifact = args.artifact.resolve(strict=True)
+    resume_artifact = args.resume_artifact.resolve(strict=True) if args.resume_artifact else artifact
     suffix = secrets.token_hex(5)
     origin, target = 'rm-og-source-' + suffix, 'rm-og-target-' + suffix
     mysql_host='rm-og-mysql-'+suffix
@@ -162,13 +164,23 @@ def main():
                   DELETE FROM sales.events WHERE ctid=(SELECT ctid FROM sales.events LIMIT 1); COMMIT;""")
         wait_for('Incremental',lambda: rows_match(keyed,['2|99999999999999999999.1234567890|move','3|NULL|remaining'])
                  and rows_match(keyless,['重复|1']))
+        receipt_query = ("SELECT fingerprint, generation, stream_seq FROM sync_meta.rm_sink_job "
+                         "WHERE pipeline_id='gauss-source-native' AND stream_seq > 0")
+        wait_for('First durable receipt', lambda: bool(postgres(receipt_query).stdout.strip()))
+        receipt = postgres(receipt_query).stdout.strip().split('|')
+        slot_query = "SELECT slot_name FROM pg_replication_slots WHERE slot_name LIKE 'rm_sales_%'"
+        original_slot = gauss(slot_query).stdout.strip()
         stop()
         gauss("UPDATE sales.orders SET note='offline' WHERE id=2")
         command('docker','restart','--time','20',origin,timeout=90)
         wait_for('Original openGauss restart',lambda: gauss('SELECT 1;',checked=False).returncode==0)
+        cli=('java','-Xmx384m','-jar',resume_artifact)
         start('worker-reopen.log')
         wait_for('Retained LSN',lambda: rows_match(keyed,['2|99999999999999999999.1234567890|offline','3|NULL|remaining']))
         assert snapshots==postgres(snapshot_query).stdout
+        resumed = postgres(receipt_query).stdout.strip().split('|')
+        assert receipt[:2] == resumed[:2] and int(resumed[2]) > int(receipt[2]), (receipt, resumed)
+        assert gauss(slot_query).stdout.strip() == original_slot
         if args.fanout:
             expected=['2|99999999999999999999.1234567890|offline','3|NULL|remaining']
             wait_for('openGauss destination fanout',lambda: gauss(keyed,'landing_db',checked=False).stdout.strip().splitlines()==expected
@@ -180,7 +192,7 @@ def main():
             print('PASS openGauss source fans out the same rows to PostgreSQL, MySQL and openGauss', flush=True)
         print('PASS original source storage and Worker restart retain the replication position and existing snapshots', flush=True)
         stop()
-        original=gauss("SELECT slot_name FROM pg_replication_slots WHERE slot_name LIKE 'rm_sales_%'").stdout.strip()
+        original=gauss(slot_query).stdout.strip()
         assert original.startswith('rm_sales_') and '\n' not in original, original
         assert not gauss("SELECT slot_name FROM pg_replication_slots WHERE slot_name LIKE 'rm_s_%' AND slot_name NOT LIKE 'rm_sales_%'").stdout.strip()
         gauss(f"SELECT pg_drop_replication_slot('{original}')")
@@ -189,6 +201,14 @@ def main():
         wait_for('Missing-slot refusal', lambda: 'OPENGAUSS_REQUIRED_WAL_UNAVAILABLE' in (output/'worker-slot-lost.log').read_text())
         assert postgres(keyed).stdout==starting_rows and postgres(snapshot_query).stdout==snapshots
         print('PASS a missing slot stops capture without creating a replacement or advancing the target', flush=True)
+    except Exception:
+        for container in (origin, target):
+            result = command('docker', 'logs', '--tail', '80', container, checked=False)
+            diagnostics = result.stdout + result.stderr
+            for secret in credentials.values():
+                diagnostics = diagnostics.replace(secret, '[credential]')
+            (output / (container + '.log')).write_text(diagnostics)
+        raise
     finally:
         stop()
         containers=[origin,target]+([mysql_host] if args.fanout else [])

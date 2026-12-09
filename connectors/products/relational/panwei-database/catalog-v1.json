@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 14,
+  "entry": {
+    "id": "PANWEI_DATABASE",
+    "category": "RELATIONAL",
+    "name": "Panwei Database",
+    "nameZh": "磐维数据库",
+    "mark": "PD",
+    "website": "https://www.chinamobile.com/",
+    "icon": "assessments/panwei-database.png",
+    "descriptionZh": "国产关系库。评估JDBC、增量接口。",
+    "description": "Evaluate JDBC access and incremental data interfaces."
+  }
+}

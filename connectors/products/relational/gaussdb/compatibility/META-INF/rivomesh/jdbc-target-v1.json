@@ -1,0 +1,25 @@
+[
+  {
+    "product": "GAUSSDB",
+    "runtimeEngine": "LEGACY_PROFILED_NATIVE_CATALOG",
+    "legacyEndpoint": true,
+    "fingerprintProduct": "GAUSSDB_DEVELOPER",
+    "aliases": [
+      "GAUSSDB_DEVELOPER"
+    ],
+    "legacyBusinessCatalog": true,
+    "legacyDriver": "io.github.rivomesh.gaussdb.jdbc.Driver",
+    "requiresNativeReceipt": true,
+    "catalogCompatibilityFamily": true
+  },
+  {
+    "product": "GAUSS",
+    "runtimeEngine": "LEGACY_NATIVE_CATALOG",
+    "legacyBusinessCatalog": true,
+    "requiresLegacyIncrementalReceipt": true,
+    "probesLegacyPairing": true,
+    "legacyDriver": "io.github.rivomesh.gaussdb.jdbc.Driver",
+    "requiresNativeReceipt": true,
+    "catalogCompatibilityFamily": true
+  }
+]

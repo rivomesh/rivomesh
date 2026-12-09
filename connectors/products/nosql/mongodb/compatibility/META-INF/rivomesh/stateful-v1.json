@@ -1,0 +1,11 @@
+[
+  {
+    "product": "MONGODB",
+    "kind": "DOCUMENT",
+    "catalogCapability": "LOCAL_MONGODB",
+    "privatePositionField": "resumeToken",
+    "name": "MongoDB",
+    "category": "NOSQL",
+    "logoPath": "/brand/connections/mongodb.png"
+  }
+]

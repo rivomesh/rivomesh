@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 29,
+  "entry": {
+    "id": "AMAZON_AURORA",
+    "category": "RELATIONAL",
+    "name": "Amazon Aurora",
+    "mark": "AA",
+    "website": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Welcome.html",
+    "icon": "assessments/amazon-aurora.png",
+    "descriptionZh": "云关系库。评估MySQL/PostgreSQL 兼容适配。",
+    "description": "Evaluate the MySQL and PostgreSQL editions separately."
+  }
+}

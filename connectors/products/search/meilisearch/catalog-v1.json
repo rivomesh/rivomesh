@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 37,
+  "entry": {
+    "id": "MEILISEARCH",
+    "name": "Meilisearch",
+    "category": "SEARCH",
+    "icon": "meilisearch.png",
+    "website": "https://www.meilisearch.com/",
+    "zh": [
+      "评估索引文档、设置和导出期间的一致性。",
+      "评估文档主键、异步任务状态与失败重放。"
+    ],
+    "en": [
+      "Evaluate indexed documents, settings and consistency during export.",
+      "Evaluate document keys, asynchronous task status and failure replay."
+    ]
+  }
+}

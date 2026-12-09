@@ -1,0 +1,1 @@
+assessments/sap-s-4hana.png | SAP S/4HANA | https://github.com/gilbarbara/logos/blob/main/logos/sap.svg

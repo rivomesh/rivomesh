@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.TargetOwnership;
 
@@ -46,18 +48,27 @@ public final class TableRouting implements io.github.rivomesh.api.AnalyticalRout
     private final Map<Source,HashShards> sharded;
     private final Map<Source,ShardBucket> buckets;
     private final boolean explicitOnly;
-    private final boolean gbase8s;
+    private final io.github.rivomesh.api.JdbcSqlTarget sqlTarget;
     private final Set<String> namespaces;
 
     public TableRouting(Map<String,String> defaults,List<Rule> rules,boolean explicitOnly,
                         TargetProduct product,String metadataNamespace) {
+        this(defaults, rules, explicitOnly, product, metadataNamespace, product.wireId());
+    }
+
+    public TableRouting(Map<String,String> defaults,List<Rule> rules,boolean explicitOnly,
+                        TargetProduct product,String metadataNamespace,String productId) {
         if(rules==null||explicitOnly&&rules.isEmpty())throw new IllegalArgumentException("TABLE_ROUTES_REQUIRED");
-        if((explicitOnly||!rules.isEmpty())&&!product.gaussFamily()&&!Set.of(TargetProduct.POSTGRESQL,TargetProduct.KINGBASE,TargetProduct.GBASE_8C,TargetProduct.DM,TargetProduct.ORACLE,
-                TargetProduct.MYSQL,TargetProduct.OCEANBASE,TargetProduct.SQLSERVER,TargetProduct.CLICKHOUSE,TargetProduct.DORIS,TargetProduct.HIVE,TargetProduct.GBASE_8A,TargetProduct.GBASE_8S).contains(product))
+        boolean analytical = AnalyticalTargets.legacy(productId);
+        sqlTarget=JdbcVendorProfiles.sqlTarget(productId);
+        int legacyLimit=JdbcTargets.legacyRoutedIdentifierBytes(product,productId);
+        int identifierBytes=legacyLimit>0?legacyLimit:63;
+        if((explicitOnly||!rules.isEmpty())&&!analytical&&!product.nativeCompatibilityCatalog()&&JdbcVendorProfiles.pgTarget(productId)==null&&(sqlTarget==null||!sqlTarget.supportsTableRouting())
+                &&!product.usesProductSessionWriter()&&product!=TargetProduct.PROVIDED_JDBC&&legacyLimit==0)
             throw new IllegalArgumentException("TABLE_ROUTING_TARGET_UNSUPPORTED");
         this.defaults=Map.copyOf(defaults);
         this.explicitOnly=explicitOnly;
-        gbase8s=product==TargetProduct.GBASE_8S;
+        boolean sharedNamespace=sqlTarget!=null&&sqlTarget.usesConnectedDatabase();
         var planned=new HashMap<Source,Destination>();
         var layouts=new HashMap<Source,HashShards>();
         var assigned=new HashMap<Source,ShardBucket>();
@@ -67,33 +78,21 @@ public final class TableRouting implements io.github.rivomesh.api.AnalyticalRout
         for(Rule rule:rules){
             if(rule==null||!validSource(rule.sourceDatabase())||!defaults.containsKey(rule.sourceDatabase())||!validSource(rule.sourceTable()))
                 throw new IllegalArgumentException("TABLE_ROUTE_SOURCE_INVALID");
-            validateIdentifier(rule.targetNamespace(),product);
-            validateIdentifier(rule.targetTable(),product);
-            if(product==TargetProduct.DORIS){
-                DorisMaterializer.databaseName(rule.targetNamespace());
-                DorisRows.q(rule.targetTable());
-            }
-            if(product==TargetProduct.HIVE){
-                HiveRows.name(rule.targetNamespace());
-                HiveRows.name(rule.targetTable());
-            }
-            if(product==TargetProduct.GBASE_8A){
-                Gbase8aMaterializer.identifier(rule.targetNamespace());
-                if(Gbase8aMaterializer.identifier(rule.targetTable()).startsWith("rm8a_"))
-                    throw new IllegalArgumentException("GBASE8A_RESERVED_TABLE");
-            }
-            if(gbase8s&&!rule.targetNamespace().equals(metadataNamespace))
-                throw new IllegalArgumentException("GBASE8S_ONE_LOGGED_DATABASE_REQUIRED");
-            if((!gbase8s&&rule.targetNamespace().equalsIgnoreCase(metadataNamespace))
+            validateIdentifier(rule.targetNamespace(),identifierBytes);
+            validateIdentifier(rule.targetTable(),identifierBytes);
+            if (analytical)
+                AnalyticalTargets.operations(productId).validateLegacyRoute(rule.targetNamespace(), rule.targetTable());
+            if (sqlTarget!=null) sqlTarget.validateNamespaces(metadataNamespace,List.of(rule.targetNamespace()));
+            if((!sharedNamespace&&rule.targetNamespace().equalsIgnoreCase(metadataNamespace))
                     ||TargetOwnership.reserved(rule.targetTable())
-                    ||(gbase8s&&Gbase8sProfile.reservedReceiptName(rule.targetTable())))
+                    ||(sqlTarget!=null&&sqlTarget.reservedTableName(rule.targetTable())))
                 throw new IllegalArgumentException("TABLE_ROUTE_DESTINATION_RESERVED");
             var destination=new Destination(rule.targetNamespace(),rule.targetTable());
             var source=new Source(rule.sourceDatabase(),rule.sourceTable());
             if(planned.put(source,destination)!=null)throw new IllegalArgumentException("TABLE_ROUTE_SOURCE_DUPLICATE");
             if(!occupied.add(folded(destination)))throw new IllegalArgumentException("TABLE_ROUTE_COLLISION");
             if(rule.sharded()){
-                if(product!=TargetProduct.POSTGRESQL||!validSource(rule.shardKey())||rule.shardCount()==null
+                if(!JdbcTargets.supportsRecovery(productId, RecoveryCapability.HASH_PARTITIONS)||!validSource(rule.shardKey())||rule.shardCount()==null
                         ||!validShardCount(rule.shardCount())
                         ||rule.shardSchemas()!=null&&rule.shardSchemas().size()!=rule.shardCount()
                         ||rule.shardBucket()!=null&&(rule.shardSchemas()!=null||rule.shardBucket()<0||rule.shardBucket()>=rule.shardCount()))
@@ -106,9 +105,9 @@ public final class TableRouting implements io.github.rivomesh.api.AnalyticalRout
                 var partitions=new java.util.ArrayList<Destination>();
                 for(int remainder=0;remainder<rule.shardCount();remainder++){
                     String childName=destination.table()+"_p"+remainder;
-                    validateIdentifier(childName,product);
+                    validateIdentifier(childName,identifierBytes);
                     String schema=rule.shardSchemas()==null?destination.namespace():rule.shardSchemas().get(remainder);
-                    validateIdentifier(schema,product);
+                    validateIdentifier(schema,identifierBytes);
                     if(schema.equalsIgnoreCase(metadataNamespace))throw new IllegalArgumentException("TABLE_ROUTE_DESTINATION_RESERVED");
                     Destination child=new Destination(schema,childName);
                     scopes.add(schema);
@@ -139,8 +138,8 @@ public final class TableRouting implements io.github.rivomesh.api.AnalyticalRout
         var destination=explicit.get(new Source(table.database,table.name));
         if(destination!=null||explicitOnly)return destination;
         String namespace=defaults.get(table.database);
-        if(namespace!=null&&gbase8s
-                &&(TargetOwnership.reserved(table.name)||Gbase8sProfile.reservedReceiptName(table.name)))
+        if(namespace!=null&&sqlTarget!=null
+                &&(sqlTarget.usesConnectedDatabase()&&TargetOwnership.reserved(table.name)||sqlTarget.reservedTableName(table.name)))
             throw new IllegalArgumentException("TABLE_ROUTE_DESTINATION_RESERVED");
         return namespace==null?null:new Destination(namespace,table.name);
     }
@@ -194,8 +193,8 @@ public final class TableRouting implements io.github.rivomesh.api.AnalyticalRout
         return value!=null&&!value.isEmpty()&&value.indexOf('\0')<0;
     }
 
-    private static void validateIdentifier(String value,TargetProduct product){
-        if(!validSource(value)||value.getBytes(StandardCharsets.UTF_8).length>(product==TargetProduct.MYSQL?64:63))
+    private static void validateIdentifier(String value,int identifierBytes){
+        if(!validSource(value)||value.getBytes(StandardCharsets.UTF_8).length>identifierBytes)
             throw new IllegalArgumentException("TARGET_IDENTIFIER_INVALID");
     }
 }

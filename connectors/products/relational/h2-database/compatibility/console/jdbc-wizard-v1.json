@@ -1,0 +1,28 @@
+{
+  "H2_DATABASE": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:h2:tcp://"
+    },
+    "snapshotWizard": {
+      "requirements": "h2SnapshotRequirements",
+      "targetProducts": ["H2_DATABASE", "POSTGRESQL"]
+    },
+    "consoleText": {
+      "zh": {
+        "h2SnapshotRequirements": "使用 H2 2.2.224 TCP 连接，选择普通表并执行全量同步。",
+        "H2_ENDPOINT_INVALID": "请填写 H2 TCP 连接地址，例如 jdbc:h2:tcp://127.0.0.1:9092/database。",
+        "H2_PROFILE_UNSUPPORTED": "请连接 H2 2.2.224 实例。",
+        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "H2 源端支持仅全量模式。"
+      },
+      "en": {
+        "h2SnapshotRequirements": "Use an H2 2.2.224 TCP connection and select ordinary tables for a full load.",
+        "H2_ENDPOINT_INVALID": "Enter an H2 TCP endpoint such as jdbc:h2:tcp://127.0.0.1:9092/database.",
+        "H2_PROFILE_UNSUPPORTED": "Connect to an H2 2.2.224 instance.",
+        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "Use snapshot-only mode for H2 sources."
+      }
+    }
+  }
+}

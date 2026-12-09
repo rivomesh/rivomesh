@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 20,
+  "entry": {
+    "id": "H2_DATABASE",
+    "category": "RELATIONAL",
+    "name": "H2 Database",
+    "mark": "HD",
+    "website": "https://h2database.com/html/main.html",
+    "icon": "assessments/h2-database.png",
+    "descriptionZh": "嵌入式 JVM 数据库。评估 JDBC、全量、目标写入和同步日志。",
+    "description": "Evaluate JDBC access, full loads, transactional delivery and journal storage on an embedded JVM database."
+  }
+}

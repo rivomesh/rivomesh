@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 20,
+  "entry": {
+    "id": "APUSIC_ADMQ",
+    "name": "Apusic ADMQ",
+    "nameZh": "金蝶天燕 Apusic ADMQ",
+    "category": "MESSAGING",
+    "icon": "apusic-admq.png",
+    "wide": true,
+    "website": "https://www.apusic.com/products",
+    "zh": [
+      "Kafka 兼容档案有 SASL_SSL 和消费位点探针。原厂环境待验。",
+      "Kafka 探针检查 Topic 身份、发布回执和配置权限。其他协议单独验收。"
+    ],
+    "en": [
+      "The Kafka profile has a SASL_SSL and offset probe. Vendor validation is pending.",
+      "The Kafka probe checks topic identity, publication receipt and config permissions. Qualify other protocols separately."
+    ]
+  }
+}

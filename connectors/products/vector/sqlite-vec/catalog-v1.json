@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 161,
+  "entry": {
+    "id": "SQLITE_VEC",
+    "category": "VECTOR",
+    "name": "sqlite-vec",
+    "mark": "VEC",
+    "website": "https://alexgarcia.xyz/sqlite-vec/",
+    "icon": "assessments/sqlite-vec.png",
+    "descriptionZh": "SQLite 向量扩展。评估SQLite 接口。复用 SQLite connector。",
+    "description": "Evaluate SQLite vector extension interfaces. Start by reusing SQLite access."
+  }
+}

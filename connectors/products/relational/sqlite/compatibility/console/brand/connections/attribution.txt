@@ -1,0 +1,1 @@
+assessments/sqlite.png | SQLite | https://github.com/gilbarbara/logos/blob/main/logos/sqlite.svg

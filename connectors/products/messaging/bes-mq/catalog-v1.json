@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 11,
+  "entry": {
+    "id": "BES_MQ",
+    "name": "BES MQ",
+    "category": "MESSAGING",
+    "icon": "bes-mq.png",
+    "wide": true,
+    "onDark": true,
+    "website": "https://www.bessystem.com/partinfo/101100/info?p=101",
+    "zh": [
+      "厂商提供多语言客户端，先确认可用的 JMS、线协议或 SDK。",
+      "评估可用客户端的持久发送、失败重试和去重。"
+    ],
+    "en": [
+      "The vendor provides client libraries. Confirm JMS, wire protocols or SDKs.",
+      "Evaluate persistent delivery, retries and deduplication with the supported client."
+    ]
+  }
+}

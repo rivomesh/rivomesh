@@ -11,6 +11,8 @@ import java.util.Map;
 
 /** A document or key-value target with a native receipt. The host retains journal ownership. */
 public interface StatefulTargetProvider {
+    String KIND = "STATEFUL";
+
     enum Kind { KEY_VALUE, DOCUMENT }
 
     record Profile(String product, String id, Kind kind) {}
@@ -38,7 +40,17 @@ public interface StatefulTargetProvider {
 
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     Profile profile();
+    /** Optional stable address identity for comparing configurations that refer to the same endpoint. */
+    default String destinationAddressKey(String endpoint) { return null; }
+
     void validateEndpoint(String endpoint);
+
+    default void validateTask(TaskScope.Target scope) {
+        if (!"POSTGRESQL".equals(scope.sourceProduct()) || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
+                || !scope.downgradeBusinessUnique() || scope.reuseBusinessStructure()
+                || scope.hasCustomRoutes() || scope.managedJournal())
+            throw new IllegalArgumentException(profile().product() + "_TARGET_PROFILE_UNSUPPORTED");
+    }
     void validateSettings(Settings settings, int snapshotRows);
     void validateTable(Settings settings, TableSchema table);
     String columnType(TableSchema.Column column);

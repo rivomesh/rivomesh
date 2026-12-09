@@ -20,6 +20,35 @@ public interface NativeSnapshotProvider {
 
     record Profile(String product, String id, String errorPrefix, String objectKind, Workspace workspace) {}
 
+    /** Optional release evidence for a source or destination role. */
+    record CatalogEvidence(ConnectorCapability.Status status, String note, String noteZh,
+                           List<ConnectorCapability.Profile> profiles) {
+        public CatalogEvidence { profiles = List.copyOf(profiles); }
+    }
+
+    record LocalizedText(String zh, String en) {}
+
+    /** Product directory presentation and optional same-origin logo packaged in this provider JAR. */
+    record ConsoleBrand(String name, String category, String website, String logoResource, boolean dataWorkspaceButton) {}
+
+    record IntegerTargetOption(String key, int minimum, int maximum, LocalizedText label) {}
+
+
+    /**
+     * Optional data-only console presentation. Label keys describe their UI purpose, and error codes
+     * belong to this provider's error prefix. Mapping patterns use the common Java and browser syntax.
+     * Providers still validate endpoints, object selection, and target settings on the server.
+     */
+    record ConsoleHints(String endpointExample, List<String> endpointPrefixes, boolean tablesOnly,
+                        String mappingPattern, String mappingError, String workspaceExample,
+                        Map<String, LocalizedText> labels, Map<String, LocalizedText> errors) {
+        public ConsoleHints {
+            endpointPrefixes = List.copyOf(endpointPrefixes);
+            labels = Map.copyOf(labels);
+            errors = Map.copyOf(errors);
+        }
+    }
+
     /** Preserve the executor's JDBC driver selection and connection policy. */
     @FunctionalInterface
     interface JdbcAccess {
@@ -55,6 +84,22 @@ public interface NativeSnapshotProvider {
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     Profile profile();
 
+    default boolean supportsSink() { return true; }
+
+    /** Whether the saved connection can browse columns for a selected table. */
+    default boolean catalogColumns() { return false; }
+
+    default String sourceAdmissionError() { return null; }
+
+    default CatalogEvidence catalogEvidence(ConnectorCapability.Role role) { return null; }
+
+    /** Product paired with the declared role when building a native snapshot task. */
+    default String peerProduct(ConnectorCapability.Role role) { return null; }
+
+    default ConsoleHints consoleHints() { return null; }
+    default ConsoleBrand consoleBrand() { return null; }
+    default List<IntegerTargetOption> integerTargetOptions() { return List.of(); }
+
     /** Pure address and task validation; preflight methods are read-only. */
     void validateEndpoint(String endpoint);
     void validateSource(SourceSettings settings);
@@ -79,6 +124,9 @@ public interface NativeSnapshotProvider {
     default Preview select(Login login, String boundedSql, int limit) throws Exception {
         throw new IllegalArgumentException("DATA_WORKSPACE_REQUEST_INVALID");
     }
+
+    /** Driver used for the saved JDBC workspace, if this provider exposes one. */
+    default String jdbcWorkspaceDriver() { return null; }
 
     /** Prepare the native extension on the host's already vetted workspace session. */
     default String prepareJdbc(Connection db) throws SQLException {

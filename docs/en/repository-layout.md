@@ -7,7 +7,7 @@ Rivomesh synchronizes database snapshots and committed changes to SQL databases,
 Use Eclipse Temurin 21 LTS and Maven from the repository root.
 
 ```sh
-mvn -B -s build/settings.xml -DskipTests package
+./build/maven -B -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
 java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 ```
@@ -23,16 +23,47 @@ For the Docker development instance, run `bash deploy/development/refresh.sh --a
 | [connector-api/](../../connector-api/) | The source, destination and journal interfaces, shared payloads and protocol tests. Product modules can depend on this artifact without pulling in the executable application or its native drivers. |
 | [runtime/](../../runtime/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
 | [connectors/products/](../../connectors/products/) | First-party product connectors, including bundled modules and the independently assembled CSV Provider. |
-| [connectors/jdbc/](../../connectors/jdbc/) | GaussDB and GBase 8c JDBC wrapper modules and their vendor packaging rules. |
-| [connectors/transports/](../../connectors/transports/) | Isolated Artemis, ActiveMQ Classic, Hive, IBM MQ, Kafka notice, Pulsar, RabbitMQ Stream and RocketMQ client modules. |
-| [connectors/examples/](../../connectors/examples/) | Standalone Provider examples that demonstrate extension contracts. |
+| [connectors/jdbc/](../../connectors/jdbc/) | Shared PostgreSQL-family JDBC transport and protocol. Native GaussDB and GBase 8c drivers live with their products. |
+| [Hive client](../../connectors/products/analytical/hive/transport/pom.xml) | The Hive product owns its HiveServer2 client and private SDK. Broker clients also belong to their product directories. |
+| Optional profiles within product directories | [HTTP Receipt](../../connectors/products/messaging/http-receipt/), [PostgreSQL Text](../../connectors/products/relational/postgresql/profiles/text/), and [ClickHouse Atomic](../../connectors/products/analytical/clickhouse/profiles/atomic/) can be built and installed separately. |
 | [config/](../../config/) | Example task and runtime configuration. |
 | [deploy/](../../deploy/) | Linux service files, Docker Compose, Kubernetes manifests and Helm chart. |
 | [tests/](../../tests/) | Cross-process, native database and broker fixtures, console tests and release checks. |
 | [docs/](../../docs/) | English and Chinese manuals, SDD requirements and verification records. |
 | [build/](../../build/) and [tools/](../../tools/) | Maven settings and operator audit utilities. |
 
-The root POM declares the default build and its assembly profiles. Select a connector by Maven artifact ID, for example `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy CSV separately. Parquet is bundled by default and can be assembled as a standalone Provider. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/csv/README.md) · [Parquet build guide](../../connectors/products/parquet/README.md) The bundled StarRocks module owns its JDBC profile, catalog and native snapshot publication. The runtime provides shared full-snapshot scheduling and journal storage. [StarRocks module](../../connectors/products/starrocks/README.md)
+Product modules live in `connectors/products/<category>/<product>/`. Redis shares one module for key/value and Streams. Kafka keeps its protocol and isolated Topic ID client under one product directory.
+
+| Category | Products |
+| --- | --- |
+| `relational/` | PostgreSQL |
+| `analytical/` | ClickHouse, Doris, StarRocks |
+| `messaging/` | ActiveMQ Classic, Artemis, EMQX, IBM MQ, Kafka, NATS JetStream, Pulsar, RabbitMQ, RocketMQ |
+| `nosql/` | HBase, MongoDB, Redis |
+| `graph/` | Apache AGE |
+| `search/` | OpenSearch |
+| `vector/` | Qdrant |
+| `lakehouse/` | CSV, Parquet |
+
+`./build/maven` discovers product modules and assembles the reactor and default distribution. The root POM contains the shared modules and build settings. Select a connector by Maven artifact ID, for example `./build/maven -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy CSV separately. Parquet is bundled by default and can be assembled as a standalone Provider. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/lakehouse/csv/README.md) · [Parquet build guide](../../connectors/products/lakehouse/parquet/README.md) The bundled StarRocks module owns its JDBC profile, catalog and native snapshot publication. The runtime provides shared full-snapshot scheduling and journal storage. [StarRocks module](../../connectors/products/analytical/starrocks/README.md)
+
+## Independent product installation
+
+MongoDB, Redis and HBase keep their V1 declarations and console compatibility resources under `compatibility/` in their product directories. Both application packages include those resources, so saved tasks remain recognizable when a provider is absent.
+
+The default assembly includes the JAR declared by each product POM. A product with several Maven modules or standalone delivery can set `modules`, `bundled` or `omitWith` in its own `connector-build.properties`. CSV is built and installed separately. Build the external-product runtime without those implementations, then build only the required product modules.
+
+```sh
+./build/maven -B -s build/settings.xml -Drivomesh.products.external=true -pl :rivomesh-app -am -Dmaven.test.skip=true package
+./build/maven -B -s build/settings.xml -pl :rivomesh-postgresql-connector,:rivomesh-starrocks-connector -am -DskipTests package
+core=$(python3 build/runtime_artifact.py --profile external-products)
+products="connectors/products/relational/postgresql/target/rivomesh-postgresql-connector-0.1.0-SNAPSHOT.jar:connectors/products/analytical/starrocks/target/rivomesh-starrocks-connector-0.1.0-SNAPSHOT.jar"
+java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
+```
+
+Use the same launch classpath for the Controller, Agent and CLI. Locally launched Workers inherit it. Include each product's required third-party JARs, for example DuckDB JDBC for Parquet. For Redis key/value or Streams tasks, include the Redis product JAR and its Maven runtime dependencies. Install one implementation per product and role and restart the affected processes to discover a replacement. A compatible replacement preserves the product ID, V1 settings, native positions and receipt formats used by existing tasks. [Provider compatibility gate](../../tests/product-bundle-isolation.py) · [Parquet dependencies](../../connectors/products/lakehouse/parquet/README.md)
+
+Place the POM, implementations, `META-INF/services/<interface>` entries and packaged resources in the product directory. Optional `catalog-v1.json` declares a display entry with a `roadmap` or `assessment` track. A catalog-only product can supply that descriptor and its artwork under `compatibility/console/brand/`. Put legacy wire profiles and attribution in the product’s `compatibility/` directory. The assembly checks an executable and a catalog-only addition in an isolated source tree. [Role contracts](../../connector-api/src/main/java/io/github/rivomesh/api/) · [Directory-only gate](../../tests/product-directory-assembly.py)
 
 ## Adapter and control contracts
 
@@ -47,7 +78,7 @@ Operators use the CLI, versioned YAML task configuration and the Console HTTP AP
 | Configure and expose adapters | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java), [AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
 | Change the CLI or management UI | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java), [TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java), [console assets](../../runtime/src/main/resources/console/) |
 
-Use the common replication contracts for snapshots, rows, checkpoints and acknowledgements. Place protocol clients and SDKs under `connectors/transports/` when they need separate dependency isolation or packaging. Check both the core behavior and the relevant native source or destination profile. [Test guide](../../tests/README.md) · [Contributor guide](../../CONTRIBUTING.md)
+Use the common replication contracts for snapshots, rows, checkpoints and acknowledgements. Package a product-specific client or SDK in a separate artifact under its product directory when dependency isolation is needed. Check both the core behavior and the relevant native source or destination profile. [Test guide](../../tests/README.md) · [Contributor guide](../../CONTRIBUTING.md)
 
 Run the connector API tests with `mvn -B -pl connector-api -am test`. Runtime capability records identify an adapter by product and role. The HTTP catalog reports the SPI version and the role-specific position or checkpoint contract version. Its `nativeProfiles` summary lists the evidenced server versions, topologies and modes. Instance credentials, native identity, permissions and prerequisites are checked when a task uses the connection. [Protocol design](../sdd/006-connector-architecture-and-console/design.en.md)
 

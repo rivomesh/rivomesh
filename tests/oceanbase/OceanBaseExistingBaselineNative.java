@@ -119,7 +119,7 @@ public final class OceanBaseExistingBaselineNative {
         settings.password = PASSWORD;
         settings.metadataSchema = metadata;
         settings.databases = databases;
-        settings.product = TargetProduct.OCEANBASE;
+        settings.setWireProduct("OCEANBASE");
         settings.incrementalOnly = true;
         return settings;
     }

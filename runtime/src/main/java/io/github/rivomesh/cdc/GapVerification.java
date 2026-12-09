@@ -13,7 +13,7 @@ public final class GapVerification {
     private GapVerification(){}
     private static PipelineConfig.Target target(PipelineConfig config,String id){
         for(PipelineConfig.Target t:config.targets)if(id.equals(t.id)){
-            if(t.product!=TargetProduct.POSTGRESQL&&t.product!=TargetProduct.MYSQL)throw new IllegalArgumentException("GAP_VERIFICATION_TARGET_UNVERIFIED");return t;
+            if(!JdbcTargets.supportsFailureReview(t.productId()))throw new IllegalArgumentException("GAP_VERIFICATION_TARGET_UNVERIFIED");return t;
         }
         throw new IllegalArgumentException("GAP_VERIFICATION_TARGET_UNKNOWN");
     }

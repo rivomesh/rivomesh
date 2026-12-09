@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 171,
+  "entry": {
+    "id": "DOLPHINDB",
+    "category": "TIMESERIES",
+    "name": "DolphinDB",
+    "mark": "DOL",
+    "website": "https://docs.dolphindb.com/",
+    "icon": "assessments/dolphindb.png",
+    "descriptionZh": "金融与时序数据库。评估Java API、流订阅。",
+    "description": "Evaluate Java access and real-time stream subscriptions."
+  }
+}

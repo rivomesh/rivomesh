@@ -1,0 +1,2 @@
+emqx.png — EMQX official site icon
+  Artwork https://www.emqx.com/favicon/favicon-96x96.png

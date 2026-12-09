@@ -1,0 +1,17 @@
+[
+  {
+    "product": "DORIS",
+    "name": "Doris",
+    "category": "ANALYTICAL",
+    "website": "https://doris.apache.org/",
+    "logoPath": "/brand/connections/doris.png",
+    "snapshotTarget": false,
+    "connection": {
+      "jdbcDriver": "com.mysql.cj.jdbc.Driver",
+      "endpointPrefix": "jdbc:mysql://",
+      "browseProfile": "LOCAL_DORIS",
+      "relationMetadata": true
+    },
+    "operatorManual": "doris"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 93,
+  "entry": {
+    "id": "RAVENDB",
+    "category": "NOSQL",
+    "name": "RavenDB",
+    "mark": "RAV",
+    "website": "https://docs.ravendb.net/",
+    "icon": "assessments/ravendb.png",
+    "descriptionZh": "文档数据库。评估HTTP/SDK。",
+    "description": "Evaluate document access over HTTP and the SDK."
+  }
+}

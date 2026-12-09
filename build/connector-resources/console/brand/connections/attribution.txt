@@ -1,0 +1,82 @@
+Connection catalog artwork
+
+Apache, Apache ActiveMQ, Apache Artemis, Apache Doris, Apache Hive, Apache
+Kafka, Apache Pulsar, Apache RocketMQ, and their project logos are trademarks
+or registered trademarks of The Apache Software Foundation.
+
+The Apache Software Foundation publishes its project logo artwork under the
+Apache License, Version 2.0. The RivoMesh distribution includes the license
+text. The foundation permits the logos to serve as links to the official
+project websites. https://www.apache.org/foundation/marks/#guidelines
+
+Images link to official product sites or documentation. Display the artwork
+with its original proportions and colors.
+
+Official sources
+
+The Doris, Pulsar and RocketMQ PNGs contain the unchanged pixels of the
+largest frame in each project's published favicon.
+
+Assets mirrored from the RivoMesh website
+
+Source directory: rivomesh.github.io/website/public/brand/connectors
+The source annotations in the website's connector-logos.mjs identify the
+original artwork. The marks remain the property of their respective owners.
+
+Planned connector artwork
+
+The reserved product names and logos identify the corresponding products and
+vendors. Some vendors publish one mark for their websites or product families.
+The catalog notes below identify those cases. PNG copies preserve the official
+artwork proportions and colors.
+
+Additional planned connector artwork
+
+Evaluation catalog artwork
+Brand and service artwork identifies the listed products.
+Source artwork from Simple Icons (https://github.com/simple-icons/simple-icons), Logos (https://github.com/gilbarbara/logos), GitHub project avatars, and site favicons. Product names and marks belong to their respective owners. Assets are served locally as PNGs.
+
+Additional product marks and connector pictograms
+
+Pictograms adapted from Lucide Static 0.468.0 (https://lucide.dev/license).
+The original drawings were colored and rasterized for the product catalog.
+
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Feather license for portions used by Lucide (https://github.com/feathericons/feather).
+
+The MIT License (MIT)
+
+Copyright (c) 2013-2023 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

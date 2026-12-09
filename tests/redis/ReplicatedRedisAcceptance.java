@@ -84,7 +84,7 @@ public final class ReplicatedRedisAcceptance {
     private static PipelineConfig.Target target() {
         var target = new PipelineConfig.Target();
         target.id = TARGET;
-        target.product = TargetProduct.REDIS_STREAMS;
+        target.setProductId("REDIS_STREAMS");
         target.url = System.getenv().getOrDefault("RIVOMESH_TEST_REDIS_URL", "redis://redis-rw:6379/2");
         target.username = System.getenv("RIVOMESH_TEST_REDIS_USER");
         target.password = System.getenv("RIVOMESH_TEST_REDIS_PASSWORD");

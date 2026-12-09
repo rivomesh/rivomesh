@@ -41,7 +41,7 @@ public final class KafkaPhysicalOwnershipAcceptance {
                     acl(ResourceType.TOPIC,TOPIC,DESCRIBE_CONFIGS),acl(ResourceType.TOPIC,WRITE_ONLY,WRITE),
                     acl(ResourceType.TOPIC,WRITE_ONLY,DESCRIBE_CONFIGS),acl(ResourceType.CLUSTER,Resource.CLUSTER_NAME,DESCRIBE_CONFIGS),
                     acl(ResourceType.CLUSTER,Resource.CLUSTER_NAME,IDEMPOTENT_WRITE))).all().get(15,TimeUnit.SECONDS);
-            try(Admin business=Admin.create(KafkaMessagePublisher.connectionProperties(denied))){
+            try(Admin business=Admin.create(KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(denied))))){
                 long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(12);
                 for(;;){
                     var descriptions=business.describeTopics(List.of(TOPIC,WRITE_ONLY),
@@ -69,14 +69,14 @@ public final class KafkaPhysicalOwnershipAcceptance {
     private static void verifyBusiness(PipelineConfig.Target target,String topicId,boolean expectEvidence)throws Exception{
         var settings=new JdbcJournal.Settings();settings.pipelineId=PIPELINE;settings.driver="org.h2.Driver";
         settings.url="jdbc:h2:mem:worker_physical_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1";settings.username="sa";
-        settings.kafkaPublicationTargets=Set.of(target.id);
+        settings.publicationEvidenceTargets=Set.of(target.id);
         var scope=new KafkaPhysicalReceipt.Scope(UUID.randomUUID().toString(),PIPELINE,UUID.randomUUID().toString(),
                 UUID.randomUUID().toString(),Codec.sha256("exact fixture projection"));
         var member=new KafkaPhysicalReceipt.Member(scope,"fixture-owner",UUID.randomUUID().toString(),1,
                 4102444800000L,4102444805000L);
         String key=Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
         var grant=new KafkaPhysicalReceipt.Grant(scope,key,new KafkaPhysicalReceipt.MemberWitness(member,key));
-        settings.kafkaPhysicalGrant=grant;
+        settings.publicationOwnershipGrant=KafkaPublicationWire.wrap(grant);
         try(JdbcJournal journal=new JdbcJournal(settings)){
             journal.initialize(Codec.sha256("fixture fingerprint"),GENERATION,List.of(target.id));
             var lease=journal.claim("native-proof",30000);
@@ -86,13 +86,13 @@ public final class KafkaPhysicalOwnershipAcceptance {
                     Map.of("gtidSet",uuid+":1","serverUuid",uuid,"file","binlog.000001","offset","104"));
             journal.append(lease,tx);
             var store=new JdbcPublicationStore(journal,target.id,lease);
-            try(var sink=new MessageSink(target.id,target.mappings,store,()->new KafkaMessagePublisher(target),
-                    target.messaging.maxMessageBytes,grant)){
+            try(var sink=new MessageSink(target.id,target.mappings,store,()->new KafkaMessagePublisher(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target))),
+                    target.messaging.maxMessageBytes,KafkaPublicationWire.wrap(grant))){
                 var worker=new FanoutDispatcher(journal,lease,List.of(sink),Map.of(),record->record.transaction);
                 if(worker.drain(1)!=1||store.checkpoint().sequence!=1||journal.subscriptions().getFirst().acknowledged!=1)
                     throw new AssertionError("A confirmed native business transaction did not ACK: "+worker.states());
             }
-            var proof=store.kafkaPhysicalReceipt(GENERATION,grant);
+            var proof=KafkaPublicationWire.proof(store.publicationReceipt(GENERATION,KafkaPublicationWire.wrap(grant)));
             if(!expectEvidence){
                 if(proof!=null)throw new AssertionError("Issued proof to a Worker with no Kafka READ privilege");
             }else if(proof==null||!topicId.equals(proof.receipt().observation().topic().topicId())
@@ -106,13 +106,13 @@ public final class KafkaPhysicalOwnershipAcceptance {
     }
 
     static java.util.Properties adminProperties(PipelineConfig.Target target,String secret)throws Exception{
-        var props=KafkaMessagePublisher.connectionProperties(target);
+        var props=KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target)));
         KafkaMessagePublisher.configureSasl(props,"SCRAM-SHA-512","fixture-admin",secret+"-admin");
         return props;
     }
 
     static PipelineConfig.Target target(String endpoint,String secret,String name){
-        var target=new PipelineConfig.Target();target.id="kafka";target.product=TargetProduct.KAFKA;
+        var target=new PipelineConfig.Target();target.id="kafka";target.setProductId("KAFKA");
         target.url="kafka://"+endpoint;target.username=ROLE;target.password=secret+"-reviewer";
         target.messaging=new PipelineConfig.Messaging();target.messaging.securityProtocol="SASL_SSL";
         target.messaging.saslMechanism="SCRAM-SHA-512";target.messaging.topic=name;target.messaging.maxMessageBytes=65536;

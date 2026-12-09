@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 76,
+  "entry": {
+    "id": "SCYLLADB",
+    "category": "NOSQL",
+    "name": "ScyllaDB",
+    "mark": "SCY",
+    "website": "https://docs.scylladb.com/",
+    "icon": "assessments/scylladb.png",
+    "descriptionZh": "宽列数据库。评估CQL、CDC。",
+    "description": "Evaluate CQL and ScyllaDB change capture."
+  }
+}

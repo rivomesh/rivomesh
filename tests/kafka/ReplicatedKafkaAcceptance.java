@@ -19,7 +19,6 @@ import io.github.rivomesh.cdc.MessageSink;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.SubscriberFailure;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.platform.ClusterConfig;
 import io.github.rivomesh.platform.ConsoleServer;
 import io.github.rivomesh.platform.PlatformConfig;
@@ -102,7 +101,7 @@ public final class ReplicatedKafkaAcceptance {
         boolean noticePlan = "managed-notice-plan".equals(phase);
         boolean ratis = "ratis-recovery-review".equals(phase);
         boolean review = noticePlan || ratis || Set.of("recovery-review","managed-recovery-review").contains(phase);
-        PipelineConfig.KafkaNotice control = null;
+        PipelineConfig.MessageNotice control = null;
 
         try (Admin admin = Admin.create(client())) {
             await(() -> ids(get(admin.describeCluster().nodes())), active::equals);
@@ -118,7 +117,7 @@ public final class ReplicatedKafkaAcceptance {
                 var topic = await(() -> get(admin.describeTopics(List.of(CONTROL_TOPIC)).allTopicNames()).get(CONTROL_TOPIC),
                         observed -> observed != null && observed.partitions().size()==1
                                 && ids(observed.partitions().getFirst().isr()).equals(expectedIsr));
-                control = new PipelineConfig.KafkaNotice();
+                control = new PipelineConfig.MessageNotice();
                 control.controlTopic=CONTROL_TOPIC;control.topicId=topic.topicId().toString();
                 control.clusterSha256=Codec.sha256("KAFKA:"+state.clusterId());
                 control.reservationId="d9d64abe-cc3e-43ff-a352-03a288f58c04";
@@ -241,7 +240,7 @@ public final class ReplicatedKafkaAcceptance {
         PipelineConfig.Target target = new PipelineConfig.Target();
         target.id = SUBSCRIPTION;
         target.url = "kafka://" + BOOTSTRAP.getFirst();
-        target.product = TargetProduct.KAFKA;
+        target.setProductId("KAFKA");
         target.mappings.put("sales", "orders");
         target.messaging = new PipelineConfig.Messaging();
         target.messaging.topic = TOPIC;
@@ -543,7 +542,7 @@ public final class ReplicatedKafkaAcceptance {
         }
     }
 
-    private static void reviewPredecessor(Path home,Map<String,Object> report,boolean managed,boolean ratis,PipelineConfig.KafkaNotice control)throws Exception {
+    private static void reviewPredecessor(Path home,Map<String,Object> report,boolean managed,boolean ratis,PipelineConfig.MessageNotice control)throws Exception {
         PipelineConfig config = new PipelineConfig();
         config.pipelineId = PIPELINE;
         config.source.username = "fixture";
@@ -699,7 +698,7 @@ public final class ReplicatedKafkaAcceptance {
                             "Native predecessor receipt did not return its exact offset and bytes digest");
                 }
                 report.put("review",proof);
-                PipelineConfig.KafkaNotice control=target.messaging.recoveryNotice;
+                PipelineConfig.MessageNotice control=target.messaging.recoveryNotice;
                 TopicPartition controlPartition=control==null?null:new TopicPartition(control.controlTopic,0);
                 if(controlPartition!=null){
                     require(consumer.endOffsets(Set.of(controlPartition),API_TIMEOUT).get(controlPartition)==0,"Control topic was pre-populated");

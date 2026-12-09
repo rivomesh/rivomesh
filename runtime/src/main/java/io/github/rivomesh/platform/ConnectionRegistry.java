@@ -1,31 +1,43 @@
 package io.github.rivomesh.platform;
 
+
+import io.github.rivomesh.api.SavedConnectionCommand;
+import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding;
+import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding.Members;
+import io.github.rivomesh.api.JdbcConnectionReview;
+import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
+
+import io.github.rivomesh.cdc.AnalyticalConnectionV1;
+
+import io.github.rivomesh.cdc.StatefulTargets;
+import io.github.rivomesh.cdc.MessageConnectorV1;
+
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.rivomesh.Config;
-import io.github.rivomesh.GaussDbCnSlots;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.JdbcConnections;
-import io.github.rivomesh.OracleJdbcAddress;
-import io.github.rivomesh.OracleTcpsAddress;
+import io.github.rivomesh.cdc.JdbcVendorProfiles;
 import io.github.rivomesh.PipelineConfig;
-import io.github.rivomesh.cdc.GaussTargetProfile;
-import io.github.rivomesh.cdc.KafkaCdcSource;
-import io.github.rivomesh.cdc.NatsSourceBinding;
-import io.github.rivomesh.cdc.PulsarCdcSource;
-import io.github.rivomesh.cdc.RabbitMqQueueCdcSource;
-import io.github.rivomesh.cdc.RocketMqCdcSource;
-import io.github.rivomesh.cdc.RedisStreamsCdcSource;
+import io.github.rivomesh.cdc.JdbcEndpointProfiles;
+import io.github.rivomesh.api.JdbcEndpointProfile.Purpose;
+import io.github.rivomesh.cdc.LegacyMessageSources;
+import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.cdc.MessageSources;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
-import io.github.rivomesh.cdc.ClickHouseCatalog;
+import io.github.rivomesh.cdc.CatalogSnapshots;
+import io.github.rivomesh.cdc.DatabaseSources;
 import io.github.rivomesh.cdc.JdbcTargets;
+import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.AnalyticalTargets;
+import io.github.rivomesh.cdc.DataWorkspaces;
 import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.api.AnalyticalTargetProvider;
 
-import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
+import io.github.rivomesh.cdc.BrokerMessageBindings;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -69,52 +81,63 @@ final class ConnectionRegistry implements AutoCloseable {
     private static final int MAX_STATUS_CONNECTIONS = 200;
     private static final int MAX_RECORD_BYTES = 128 * 1024;
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
-    private static final Map<String, String> ENDPOINTS = Map.ofEntries(
-            Map.entry("MYSQL", "jdbc:mysql://"),
-            Map.entry("POLARDB", "jdbc:mysql://"), Map.entry("MARIADB", "jdbc:mysql://"), Map.entry("PERCONA_SERVER", "jdbc:mysql://"), Map.entry("TIDB", "jdbc:mysql://"), Map.entry("POSTGRESQL", "jdbc:postgresql://"),
-            Map.entry("ORACLE", "jdbc:oracle:thin:@"), Map.entry("SQLSERVER", "jdbc:sqlserver://"),
-            Map.entry("OPENGAUSS", "jdbc:postgresql://"),
-            Map.entry("GAUSSDB", "jdbc:postgresql://"), Map.entry("KINGBASE", "jdbc:kingbase8://"),
-            Map.entry("DM", "jdbc:dm://"), Map.entry("OCEANBASE", "jdbc:mysql://"),
-            Map.entry("IBM_DB2", "jdbc:db2://"),
-            Map.entry("OSCAR", "jdbc:oscar://"), Map.entry("GBASE_8A", "jdbc:gbase://"), Map.entry("GBASE_8C", "jdbc:gbase8c://"),
-            Map.entry("GBASE_8S", "jdbc:gbasedbt-sqli://"), Map.entry("HIVE", "jdbc:hive2://"),
-            Map.entry("RABBITMQ", "amqps?://"), Map.entry("NATS_JETSTREAM", "nats://|tls://"),
-            Map.entry("RABBITMQ_QUEUE", "amqps?://"),
-            Map.entry("RABBITMQ_STREAM", "rabbitmq-stream(?:\\+tls)?://"),
-            Map.entry("KAFKA", "kafka://"), Map.entry("REDIS_STREAMS", "rediss?://"),
-            Map.entry("PULSAR", "pulsar(?:\\+ssl)?://"), Map.entry("ROCKETMQ", "rocketmq://"),
-            Map.entry("ACTIVEMQ_ARTEMIS", "artemiss?://"), Map.entry("ACTIVEMQ_CLASSIC", "activemqs?://"),
-            Map.entry("EMQX", "mqtts?://"), Map.entry("IBM_MQ", "ibmmqs?://"),
-            Map.entry("CLICKHOUSE", "https?://"), Map.entry("DORIS", "jdbc:mysql://"),
-            Map.entry("SAP_HANA", "jdbc:sap://"), Map.entry("STARROCKS", "jdbc:mysql://"),
-            Map.entry("GREENPLUM", "jdbc:postgresql://"), Map.entry("CLOUDBERRY", "jdbc:postgresql://"),
-            Map.entry("REDIS", "rediss?://"), Map.entry("MONGODB", "mongodb(?:\\+srv)?://"),
-            Map.entry("HBASE", "https?://"), Map.entry("PARQUET", "parquet://local/"));
     private static final Pattern REPORTED_VERSION = Pattern.compile("(?im)(?:^|\\bVersion +)([0-9]{1,3}(?:[.][0-9]{1,8}){1,4})(?![.0-9])");
-    private static final Set<String> JDBC_PROBES = Set.of("MYSQL", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "POSTGRESQL", "ORACLE", "SQLSERVER",
-            "OPENGAUSS", "GAUSSDB", "KINGBASE", "DM", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE", "OSCAR", "IBM_DB2", "DORIS", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY");
     private static final Map<String, List<Map<String, String>>> PRODUCT_ROLES = new LinkedHashMap<>();
+    private static final Set<String> JOURNAL_ONLY_SINK_ROLES = new HashSet<>();
 
     static {
         for (var row : AdapterCatalog.entries()) {
+            if ("JOURNAL".equals(row.get("role"))) continue;
             String product = row.get("id");
-            if (!NativeSnapshots.supports(product) && !SnapshotFiles.legacy(product)
-                    && (!ENDPOINTS.containsKey(product) || "PLANNED".equals(row.get("status")))) continue;
+            if ("SINK".equals(row.get("role")) && NativeSnapshots.supports(product)
+                    && !row.containsKey("snapshotPeer")) continue;
+            if ("SINK".equals(row.get("role")) && "PLANNED".equals(row.get("status"))
+                    && JdbcWorkspaces.boundCatalog(product)) continue;
+            if (!NativeSnapshots.supports(product) && !SnapshotFiles.legacy(product) && !StatefulTargets.supports(product)
+                    && !CatalogSnapshots.hasCatalogProfile(product) && JdbcWorkspaces.profile(product) == null
+                    && !NativeDataWorkspace.externalSource(product) && !MessageSources.external(product)
+                    && (RelationalConnections.profile(product) == null && !AnalyticalConnectionV1.known(product) && BrokerMessageBindings.connectionSchemes(product).isEmpty()
+                        && MessageConnectorV1.destination(product) == null
+                        || "PLANNED".equals(row.get("status")) && !row.containsKey("providerProblem"))) continue;
             var role = new LinkedHashMap<>(row);
             role.remove("id");
             var profile = Map.copyOf(role);
             PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>()).add(profile);
-            if (rabbitAmqp(product)) {
-                String otherAmqpId = "RABBITMQ".equals(product) ? "RABBITMQ_QUEUE" : "RABBITMQ";
-                PRODUCT_ROLES.computeIfAbsent(otherAmqpId, ignored -> new ArrayList<>()).add(profile);
-            }
+            String connectionProduct = BrokerMessageBindings.connectionTargetProduct(product);
+            if (connectionProduct.equals(product)) connectionProduct = BrokerMessageBindings.connectionSourceProduct(product);
+            if (!connectionProduct.equals(product))
+                PRODUCT_ROLES.computeIfAbsent(connectionProduct, ignored -> new ArrayList<>()).add(profile);
         }
-        for (String product : List.of("IBM_DB2", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE", "GBASE_8C", "GBASE_8S", "GBASE_8A", "HIVE"))
-            PRODUCT_ROLES.get(product).addFirst(Map.of("role", "SQL", "status", "AVAILABLE"));
-        for (String product : List.of("OSCAR", "SAP_HANA", "STARROCKS", "GREENPLUM", "CLOUDBERRY", "REDIS", "MONGODB", "HBASE"))
-            PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
-                    .addFirst(Map.of("role", "SQL", "status", "SAP_HANA".equals(product) || "OSCAR".equals(product) ? "AVAILABLE" : "VERIFIED"));
+        RelationalConnections.PROFILES.forEach((product, profile) -> {
+            if (profile.sqlRoleStatus() != null)
+                PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>())
+                        .addFirst(sqlRole(product, profile.sqlRoleStatus()));
+        });
+        for (String product : JdbcWorkspaces.products()) {
+            String status = JdbcWorkspaces.sqlRoleStatus(product);
+            if (status != null)
+                PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>()).addFirst(sqlRole(product, status));
+        }
+        for (var profile : EndpointJdbcCatalog.profiles())
+            PRODUCT_ROLES.computeIfAbsent(profile.product(), ignored -> new ArrayList<>())
+                    .addFirst(sqlRole(profile.product(), profile.sqlStatus()));
+        for (var profile : AnalyticalConnectionV1.profiles())
+            PRODUCT_ROLES.get(profile.product()).addFirst(sqlRole(profile.product(), profile.sqlStatus()));
+        for (String product : CatalogSnapshots.catalogProducts())
+            PRODUCT_ROLES.get(product).addFirst(sqlRole(product, CatalogSnapshots.hasCatalogTargetProfile(product) ? "VERIFIED" : "AVAILABLE"));
+        for (String product : StatefulTargets.legacyProducts())
+            PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>()).addFirst(sqlRole(product, "VERIFIED"));
+        for (String product : StatefulTargets.entries()) {
+            var roles = PRODUCT_ROLES.get(product);
+            if (roles != null && StatefulTargets.external(product) && DataWorkspaces.find(product) != null)
+                roles.addFirst(sqlRole(product, "AVAILABLE"));
+        }
+        for (String product : io.github.rivomesh.cdc.DatabaseSources.externalNativeProducts()) {
+            var roles = PRODUCT_ROLES.get(product);
+            if (roles != null && NativeDataWorkspace.externalSource(product)
+                    && roles.stream().noneMatch(role -> "SQL".equals(role.get("role"))))
+                roles.addFirst(sqlRole(product, "AVAILABLE"));
+        }
         for (var product : PRODUCT_ROLES.entrySet()) {
             if (!NativeSnapshots.supports(product.getKey())) continue;
             String status = product.getValue().stream().anyMatch(role -> "VERIFIED".equals(role.get("status"))) ? "VERIFIED"
@@ -123,21 +146,19 @@ final class ConnectionRegistry implements AutoCloseable {
         }
         for (var connector : MessageConnectors.entries()) {
             String id = connector.profile().product();
-            if (MessageConnectors.externalProduct(id))
-                PRODUCT_ROLES.put(id,List.of(Map.of("role","SINK","status",connector.problem()==null?"AVAILABLE":"PLANNED")));
+            if (MessageConnectors.externalProduct(id)) addMissingSinkRole(id, connector.problem());
         }
         for (var connector : JdbcTargets.entries()) {
             String id = connector.profile().product();
-            if (JdbcTargets.external(id))
-                PRODUCT_ROLES.put(id, List.of(Map.of("role", "SINK",
-                        "status", connector.problem() == null ? "AVAILABLE" : "PLANNED")));
+            if (JdbcTargets.external(id)) addMissingSinkRole(id, connector.problem());
         }
         for (var connector : AnalyticalTargets.entries()) {
-            if (connector.external()) PRODUCT_ROLES.put(connector.profile().product(), List.of(Map.of("role","SINK",
-                    "status",connector.problem() == null ? "AVAILABLE" : "PLANNED")));
+            if (connector.external()) addMissingSinkRole(connector.profile().product(), connector.problem());
         }
-        if (SnapshotFiles.find("PARQUET") == null)
-            PRODUCT_ROLES.get("PARQUET").addFirst(Map.of("role", "SQL", "status", "PLANNED"));
+        for (String product : SnapshotFiles.legacyProducts()) {
+            if (SnapshotFiles.find(product) == null)
+                PRODUCT_ROLES.get(product).addFirst(Map.of("role", "SQL", "status", "PLANNED"));
+        }
         for (var connector : SnapshotFiles.entries()) {
             String source = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SOURCE);
             String sink = MountedFileWorkspace.status(connector, SnapshotFileProvider.Role.SINK);
@@ -145,64 +166,38 @@ final class ConnectionRegistry implements AutoCloseable {
                     List.of(Map.of("role", "SOURCE", "status", source), Map.of("role", "SINK", "status", sink),
                             Map.of("role", "SQL", "status", source)));
         }
+        for (String product : new java.util.TreeSet<>(JournalStores.entries().keySet())) {
+            if (!AdapterCatalog.providedJournal(product)) continue;
+            if (addMissingSinkRole(product, null)) JOURNAL_ONLY_SINK_ROLES.add(product);
+        }
+    }
+
+    private static boolean addMissingSinkRole(String product, String problem) {
+        var roles = PRODUCT_ROLES.computeIfAbsent(product, ignored -> new ArrayList<>());
+        if (roles.stream().anyMatch(profile -> "SINK".equals(profile.get("role")))) return false;
+        roles.add(problem == null ? Map.of("role", "SINK", "status", "AVAILABLE")
+                : Map.of("role", "SINK", "status", "PLANNED", "providerProblem", problem));
+        return true;
+    }
+
+    private static Map<String, String> sqlRole(String product, String status) {
+        String problem = InstalledProductRoles.problem(product, "SQL");
+        return problem == null ? Map.of("role", "SQL", "status", status)
+                : Map.of("role", "SQL", "status", "PLANNED", "providerProblem", problem);
     }
 
     enum Role { SOURCE, SINK, SQL }
 
-    record KafkaSourceSettings(List<String> additionalBootstrapServers, String securityProtocol,
-                               String saslMechanism, String tlsTrustCertsFilePath) {
-        private static final KafkaSourceSettings DEFAULT = new KafkaSourceSettings(List.of(), "PLAINTEXT", "PLAIN", null);
-
-        KafkaSourceSettings { additionalBootstrapServers = List.copyOf(additionalBootstrapServers); }
-
-        Map<String, Object> view() {
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("additionalBootstrapServers", additionalBootstrapServers);
-            result.put("securityProtocol", securityProtocol);
-            result.put("saslMechanism", saslMechanism);
-            if (tlsTrustCertsFilePath != null) result.put("tlsTrustCertsFilePath", tlsTrustCertsFilePath);
-            return result;
-        }
-    }
-
-    record PulsarSourceSettings(String adminUrl, String cluster, String listenerName, String tlsTrustCertsFilePath) {
-        Map<String, Object> view() {
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("adminUrl", adminUrl);
-            result.put("cluster", cluster);
-            if (listenerName != null) result.put("listenerName", listenerName);
-            if (tlsTrustCertsFilePath != null) result.put("tlsTrustCertsFilePath", tlsTrustCertsFilePath);
-            return result;
-        }
-    }
-
-    record NatsSourceSettings(List<String> endpoints) {
-        NatsSourceSettings { endpoints = List.copyOf(endpoints); }
-    }
-
-    record MysqlGroupSettings(List<String> additionalMembers) {
-        MysqlGroupSettings { additionalMembers = List.copyOf(additionalMembers); }
-    }
-
-    record RabbitQueueSourceSettings(String adminUrl) {}
-
-    record RocketSourceSettings(String cluster, String broker, List<String> endpoints) {
-        RocketSourceSettings { endpoints = List.copyOf(endpoints); }
-    }
-
-    record ArtemisSourceSettings(String brokerName) {}
-
-    record ClassicSourceSettings(String brokerName, String adminUrl) {}
-
     record RoleSettings(String username, String credential, String database, String businessSchema,
-                        String managementSchema, String listenerName, KafkaSourceSettings kafka,
-                        PulsarSourceSettings pulsar, NatsSourceSettings natsJetStream, MysqlGroupSettings mysqlGroup,
-                        RabbitQueueSourceSettings rabbitQueue, RocketSourceSettings rocketmq,
-                        ArtemisSourceSettings artemis, ClassicSourceSettings classic, String expectedVersion) {
-        private static final RoleSettings SHARED = new RoleSettings(null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null);
+                        String managementSchema, Members sourceMembers, String expectedVersion,
+                        Map<String, JsonNode> messageOptions) {
+        private static final RoleSettings SHARED = new RoleSettings(null, null, null, null, null, null, null, Map.of());
 
-        Map<String, Object> view(String sharedCredential) {
+        RoleSettings {
+            messageOptions = messageOptions == null ? Map.of() : Map.copyOf(messageOptions);
+        }
+
+        Map<String, Object> view(String sharedCredential, String membersField) {
             var view = new LinkedHashMap<String, Object>();
             if (username != null) view.put("username", username);
             view.put("credentialConfigured", credential != null || sharedCredential != null);
@@ -210,15 +205,8 @@ final class ConnectionRegistry implements AutoCloseable {
             if (database != null) view.put("database", database);
             if (businessSchema != null) view.put("businessSchema", businessSchema);
             if (managementSchema != null) view.put("managementSchema", managementSchema);
-            if (listenerName != null) view.put("listenerName", listenerName);
-            if (kafka != null) view.put("kafka", kafka.view());
-            if (pulsar != null) view.put("pulsar", pulsar.view());
-            if (natsJetStream != null) view.put("natsJetStream", Map.of("endpoints", natsJetStream.endpoints()));
-            if (mysqlGroup != null) view.put("mysqlGroup", mysqlGroup);
-            if (rabbitQueue != null) view.put("rabbitQueue", rabbitQueue);
-            if (rocketmq != null) view.put("rocketmq", rocketmq);
-            if (artemis != null) view.put("artemis", artemis);
-            if (classic != null) view.put("classic", classic);
+            messageOptions.forEach((field, value) -> view.put(field, value.deepCopy()));
+            if (sourceMembers != null && membersField != null) view.put(membersField, sourceMembers);
             if (expectedVersion != null) view.put("expectedVersion", expectedVersion);
             return view;
         }
@@ -274,8 +262,12 @@ final class ConnectionRegistry implements AutoCloseable {
             if (lastTest != null) view.put("lastTest", lastTest);
             if (archivedAt != null) view.put("archivedAt", archivedAt);
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
-            enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential)));
+            enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential, DatabaseSources.savedSourceMembersField(product))));
             view.put("roles", enabled);
+            if (WorkspaceWriter.supports(product) || JdbcWorkspaces.legacy(product))
+                view.put("workspaceWrites", WorkspaceWriter.supports(product));
+            if (NativeQueryProfile.supports(product) || JdbcWorkspaces.legacy(product))
+                view.put("restrictedQuery", NativeQueryProfile.supports(product));
             return view;
         }
     }
@@ -524,8 +516,13 @@ final class ConnectionRegistry implements AutoCloseable {
         String name = text(request, "name", 120, false);
         String product = create ? TargetProduct.canonicalName(text(request, "product", 32, false)) : prior.product;
         String endpoint = text(request, "endpoint", 4096, false);
-        if ("ORACLE".equals(product)) endpoint = OracleTcpsAddress.withRequiredIdentity(endpoint);
+        var endpointPolicy = endpointPolicy(product);
+        if (endpointPolicy != null) endpoint = endpointPolicy.forStorage(endpoint);
         String username = text(request, "username", 256, true);
+        if (create && CatalogSnapshots.hasCatalogProfile(product)) {
+            String problem = InstalledProductRoles.problem(product, "SOURCE");
+            if (problem != null) throw new IllegalArgumentException(problem);
+        }
         validateEndpoint(product, endpoint);
         String credential = request.has("credential") ? credential(request.get("credential")) : prior == null ? null : prior.credential;
         if (prior != null && !request.has("credential") && prior.credential != null
@@ -543,48 +540,31 @@ final class ConnectionRegistry implements AutoCloseable {
             AnalyticalTargets.require(product).provider().validateLogin(
                     new AnalyticalTargetProvider.Login(login.endpoint,login.username,login.credential));
         }
-        if (MessageConnectors.externalProduct(product)) {
+        if (MessageSources.external(product) && roles.containsKey(Role.SOURCE))
+            MessageSources.require(product).validateLogin(messageLogin(changed.forRole(Role.SOURCE)));
+        if (MessageConnectors.externalProduct(product)
+                && (!MessageSources.external(product) || roles.containsKey(Role.SINK))) {
             var login = changed.forRole(Role.SINK);
             MessageConnectors.require(product).provider().validateConnection(login.endpoint(),login.username(),login.credential());
         }
-        if ("KAFKA".equals(product)) {
-            if (roles.containsKey(Role.SOURCE)) validateKafkaRole(changed, prior, request, Role.SOURCE);
-            if (roles.containsKey(Role.SINK) && roles.get(Role.SINK).kafka() != null)
-                validateKafkaRole(changed, prior, request, Role.SINK);
+        validateSavedBrokerRoles(changed, prior, request);
+        if (MessageConnectorV1.source(product) != null && roles.containsKey(Role.SOURCE)) validateLegacyStreamSource(changed, prior, request);
+        if (BrokerMessageBindings.simpleSourceConnection(product) && roles.containsKey(Role.SOURCE))
+            MessageSources.require(product).validateLogin(messageLogin(changed.forRole(Role.SOURCE)));
+        if (BrokerMessageBindings.simpleTargetConnection(product) && roles.containsKey(Role.SINK)) {
+            var login = changed.forRole(Role.SINK);
+            MessageConnectors.require(product).provider().validateConnection(login.endpoint(), login.username(), login.credential());
         }
-        if ("REDIS_STREAMS".equals(product) && roles.containsKey(Role.SOURCE))
-            RedisStreamsCdcSource.validateEndpoint(endpoint);
-        if ("PULSAR".equals(product) && roles.containsKey(Role.SOURCE)) validatePulsarSource(changed, prior, request);
-        if ("NATS_JETSTREAM".equals(product) && roles.containsKey(Role.SOURCE)) validateNatsSource(changed, prior, request);
-        if (rabbitAmqp(product) && roles.containsKey(Role.SOURCE)) validateRabbitQueueSource(changed, prior, request);
-        if ("RABBITMQ_STREAM".equals(product) && roles.containsKey(Role.SOURCE)) rabbitStreamSource(changed.forRole(Role.SOURCE));
-        if ("RABBITMQ_STREAM".equals(product) && roles.containsKey(Role.SINK)) rabbitStreamSource(changed.forRole(Role.SINK));
-        if ("IBM_MQ".equals(product)) {
-            for (Role role : roles.keySet()) {
-                var login = changed.forRole(role);
-                IbmMqAddress.validateLogin(login.endpoint(), login.username(), login.credential());
-            }
-        }
-        if ("EMQX".equals(product)) {
-            for (Role role : roles.keySet()) {
-                var login = changed.forRole(role);
-                io.github.rivomesh.cdc.EmqxMessagePublisher.validateConnection(login.endpoint(), login.username(), login.credential());
-            }
-        }
-        if ("ROCKETMQ".equals(product) && roles.containsKey(Role.SOURCE))
-            validateRocketSource(changed, prior, request);
-        if ("ACTIVEMQ_ARTEMIS".equals(product) && roles.containsKey(Role.SOURCE))
-            io.github.rivomesh.cdc.ArtemisCdcSource.validateConnection(artemisSource(changed.forRole(Role.SOURCE)));
-        if ("ACTIVEMQ_CLASSIC".equals(product) && roles.containsKey(Role.SOURCE))
-            validateClassicSource(changed, prior, request);
-        if ("MYSQL".equals(product) && roles.containsKey(Role.SOURCE)) validateMysqlGroup(changed, prior, request);
+        var sourceBinding = DatabaseSources.savedSourceBinding(product);
+        if (sourceBinding != null && roles.containsKey(Role.SOURCE))
+            validateSavedSourceBinding(changed, prior, request, sourceBinding);
         store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED");
         return changed.view();
     }
 
     private void store(Definition changed, long expected, String conflict) throws IOException {
         String id = changed.id;
-        String sealed = cipher().seal(PREFIX + id, Model.JSON.writeValueAsString(changed));
+        String sealed = cipher().seal(PREFIX + id, SavedConnectionV1.encode(changed));
         if (ratis == null) {
             PrivateFiles.write(path(id), sealed.getBytes(StandardCharsets.US_ASCII));
         } else {
@@ -627,27 +607,26 @@ final class ConnectionRegistry implements AutoCloseable {
         authorizeStore.run();
         Definition defined = require(read(id));
         if (!defined.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
-        boolean kafkaSource = "KAFKA".equals(defined.product) && role == Role.SOURCE;
-        boolean redisSource = "REDIS_STREAMS".equals(defined.product) && role == Role.SOURCE;
-        boolean pulsarSource = "PULSAR".equals(defined.product) && role == Role.SOURCE;
-        boolean natsSource = "NATS_JETSTREAM".equals(defined.product) && role == Role.SOURCE;
-        boolean rabbitQueue = rabbitAmqp(defined.product) && role == Role.SOURCE;
-        boolean rabbitStream = "RABBITMQ_STREAM".equals(defined.product) && role == Role.SOURCE;
-        boolean rocketSource = "ROCKETMQ".equals(defined.product) && role == Role.SOURCE;
-        boolean artemisSource = "ACTIVEMQ_ARTEMIS".equals(defined.product) && role == Role.SOURCE;
-        boolean classicSource = "ACTIVEMQ_CLASSIC".equals(defined.product) && role == Role.SOURCE;
-        boolean mqttOrMqiSource = Set.of("EMQX", "IBM_MQ").contains(defined.product) && role == Role.SOURCE;
+        String messageSourceProduct = BrokerMessageBindings.connectionSourceProduct(defined.product);
+        var messageSource = role == Role.SOURCE ? BrokerMessageBindings.sourceConnection(messageSourceProduct) : null;
+        boolean externalMessageSource = MessageSources.external(defined.product)
+                && (role == null || role == Role.SOURCE);
         boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
         boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(defined.product);
         boolean analyticalDestination = role == Role.SINK && AnalyticalTargets.external(defined.product);
+        boolean journalLogin = (role == null || role == Role.SINK) && journalOnlySink(defined.product);
         boolean nativeSnapshot = NativeSnapshots.supports(defined.product);
-        if (!nativeSnapshot && !kafkaSource && !redisSource && !pulsarSource && !natsSource && !rabbitQueue && !rabbitStream && !rocketSource
-                && !artemisSource && !classicSource && !mqttOrMqiSource && !messageDestination && !jdbcDestination && !analyticalDestination && !JDBC_PROBES.contains(defined.product) && !"CLICKHOUSE".equals(defined.product) && !NativeDataWorkspace.supports(defined.product))
+        if (!nativeSnapshot && !externalMessageSource && messageSource == null && !messageDestination && !jdbcDestination
+                && !analyticalDestination && !journalLogin && !jdbcProbe(defined.product) && !CatalogSnapshots.httpWorkspaceProfile(defined.product)
+                && !NativeDataWorkspace.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         Definition login = role == null ? defined : defined.forRole(role);
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
+            String problem = role == null && !CatalogSnapshots.hasCatalogProfile(login.product)
+                    ? null : InstalledProductRoles.problem(login.product, role == null ? "SOURCE" : role.name());
+            if (problem != null) return new ProbeResult(problem);
             if (nativeSnapshot) {
                 try {
                     var provider = NativeSnapshots.require(login.product);
@@ -663,19 +642,15 @@ final class ConnectionRegistry implements AutoCloseable {
                     return new ProbeResult(MountedFileWorkspace.code(failure, login.product, "CONNECTION_PROBE_FAILED"));
                 }
             }
+            if (externalMessageSource)
+                return new ProbeResult(MessageSources.require(login.product).probeStatus(messageLogin(login)));
             if (NativeDataWorkspace.supports(login.product)) return new ProbeResult(NativeDataWorkspace.probe(login));
-            if ("CLICKHOUSE".equals(login.product)) return clickHouseObservation(login);
+            if (CatalogSnapshots.httpWorkspaceProfile(login.product)) return catalogObservation(login);
             if (jdbcDestination) return jdbcTargetObservation(login);
+            if (journalLogin) return journalObservation(login);
             if (analyticalDestination) return analyticalTargetObservation(login);
-            if (messageDestination || mqttOrMqiSource) return new ProbeResult(MessageDestinationConnection.observe(login));
-            if (kafkaSource) return new ProbeResult(kafkaObservation(login));
-            if (redisSource) return new ProbeResult(redisObservation(login));
-            if (pulsarSource) return new ProbeResult(pulsarObservation(login));
-            if (natsSource) return new ProbeResult(natsObservation(login));
-            if (rabbitQueue) return new ProbeResult(rabbitQueueObservation(login));
-            if (rabbitStream) return new ProbeResult(rabbitStreamObservation(login));
-            if (rocketSource) return new ProbeResult(rocketSourceObservation(login));
-            if (artemisSource || classicSource) return new ProbeResult(activeMqObservation(login));
+            if (messageSource != null) return new ProbeResult(messageSourceObservation(login, messageSourceProduct, messageSource));
+            if (messageDestination) return new ProbeResult(MessageDestinationConnection.observe(login));
             return jdbcObservation(login);
         }, () -> new ProbeResult("CONNECTION_TIMEOUT"));
         String code = result.code();
@@ -695,6 +670,11 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
+    private static boolean journalReadinessAvailable(String product) {
+        var review = JdbcConnectionReviews.find(product);
+        return JournalStores.hasProfile(product) || review != null && review.journalReadiness(product);
+    }
+
     Map<String, Object> preflight(String id, JsonNode request, String executor) throws IOException {
         boolean journal = request.has("journalNamespace");
         if (!request.isObject() || request.size() != (journal ? 3 : 2))
@@ -703,270 +683,62 @@ final class ConnectionRegistry implements AutoCloseable {
         Role role = role(text(request, "role", 6, false));
         String namespace = journal ? text(request, "journalNamespace", 63, false) : null;
         Definition defined = binding(id, expected);
-        if (journal && (role != Role.SINK || !Set.of("POSTGRESQL", "POLARDB", "OCEANBASE", "GBASE_8C", "GREENPLUM", "CLOUDBERRY").contains(defined.product)
+        boolean providedJournal = role == Role.SINK && AdapterCatalog.providedJournal(defined.product)
+                && (journal || journalOnlySink(defined.product));
+        if (journal && (role != Role.SINK || !(providedJournal || journalReadinessAvailable(defined.product))
                 || !namespace.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")))
             throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
         RoleSettings settings = defined.roleSettings(role);
-        if (!ConnectionRoleChecks.supports(defined.product))
+        if (!providedJournal && !ConnectionRoleChecks.supports(defined.product))
             throw new TaskService.Conflict("CONNECTION_ROLE_PROFILE_UNAVAILABLE");
+        if (CatalogSnapshots.hasCatalogProfile(defined.product)) {
+            String problem = InstalledProductRoles.problem(defined.product, role.name());
+            if (problem != null) throw new TaskService.Conflict(problem);
+        }
         var login = defined.forRole(role);
-        var checks = observe(() -> roleChecks(login, role, settings, namespace), () -> failedLogin("CONNECTION_TIMEOUT"));
+        var checks = observe(() -> providedJournal ? providedJournalChecks(login, namespace)
+                : roleChecks(login, role, settings, namespace), () -> failedLogin("CONNECTION_TIMEOUT"));
         binding(id, expected);
         Map<String, Object> result = new LinkedHashMap<>(Map.of("role", role, "nodeId", executor, "revision", expected,
                 "observedAt", Instant.now().toString(), "checks", checks));
         if (journal) result.put("journalNamespace", namespace);
+        var provider = JdbcWorkspaces.find(defined.product);
+        if (provider != null && provider.jdbcConsoleText() != null) result.put("jdbcConsoleText", provider.jdbcConsoleText());
         return result;
     }
 
-    Map<String, Object> gaussSourceOptions(String id, JsonNode request) throws IOException {
-        if (!request.isObject() || request.size() != 1) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
-        String revision = text(request, "expectedRevision", 36, false);
-        var definition = binding(id, revision);
-        if (!"GAUSSDB".equals(definition.product)) throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
-        var options = observe(() -> readGaussSourceOptions(definition.forRole(Role.SOURCE)),
-                () -> { throw new TaskService.Conflict("CONNECTION_TIMEOUT"); });
-        binding(id, revision);
-        return options;
-    }
-
-    Map<String,Object> provisionGaussSlot(String id, JsonNode request, ProbeGuard guard) throws IOException {
-        if (!request.isObject() || request.size() != 5) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
-        String revision = text(request, "expectedRevision", 36, false);
-        String database = text(request, "database", 128, false);
-        String topology = text(request, "topology", 32, false);
-        String mode = text(request, "mode", 32, false);
-        String slot = GaussDbSlotProvision.slotName(text(request, "requestId", 35, false));
-        if (!Set.of("CENTRALIZED", "DISTRIBUTED", "DISTRIBUTED_DN").contains(topology)
-                || !Set.of("INCREMENTAL", "FULL_AND_INCREMENTAL").contains(mode))
-            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
-        var definition = binding(id, revision);
-        if (!"GAUSSDB".equals(definition.product)) throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
-        var login = definition.forRole(Role.SOURCE);
-        return observe(() -> {
-            String pinned = GaussDbCnSlots.coordinatorUrl(login.endpoint);
-            try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.GAUSSDB), pinned,
-                    login.username.isEmpty() ? null : login.username, login.credential,
-                    Map.of("loginTimeout", "5", "connectTimeout", "5", "socketTimeout", "15"))) {
-                return GaussDbSlotProvision.provision(connection, database, topology, mode, slot,
-                        () -> inspectGaussSource(connection, login, !pinned.equals(login.endpoint), true, false),
-                        () -> { guard.check(); binding(id, revision); });
-            } catch (SQLException failure) {
-                return Map.of("slot", slot, "issue", jdbcError(TargetProduct.GAUSSDB, failure));
-            }
-        }, () -> Map.of("slot", slot, "issue", "GAUSSDB_SLOT_CREATE_UNCONFIRMED"), 20);
-    }
-
-    private static Map<String, Object> readGaussSourceOptions(Definition login) {
-        String pinnedUrl = GaussDbCnSlots.coordinatorUrl(login.endpoint);
-        boolean multipleAddresses = !pinnedUrl.equals(login.endpoint);
+    Map<String, Object> productOperation(String id, String operation, JsonNode request, ProbeGuard guard) throws IOException {
+        var handler = SavedConnectionOperations.find(operation);
         try {
-            return readGaussSourceOptions(login, pinnedUrl, multipleAddresses, true);
-        } catch (TaskService.Conflict firstFailure) {
-            if (!multipleAddresses || !Set.of("CONNECTION_NETWORK_UNAVAILABLE", "CONNECTION_TIMEOUT").contains(firstFailure.getMessage()))
-                throw firstFailure;
-            // Other configured endpoints can still serve catalog reads and full snapshots.
-            return readGaussSourceOptions(login, login.endpoint, true, false);
-        }
-    }
-
-    private static Map<String, Object> readGaussSourceOptions(Definition login, String sqlUrl,
-                                                            boolean multipleAddresses, boolean pinnedReachable) {
-        try (var connection = JdbcConnections.open(PipelineConfig.driver(TargetProduct.GAUSSDB), sqlUrl,
-                login.username.isEmpty() ? null : login.username, login.credential, ConnectionExplorer.timeoutProperties("GAUSSDB"))) {
-            return inspectGaussSource(connection, login, multipleAddresses, pinnedReachable, true);
-        } catch (SQLException failure) {
-            throw new TaskService.Conflict(jdbcError(TargetProduct.GAUSSDB, failure));
-        } catch (TaskService.Conflict conflict) {
-            throw conflict;
-        } catch (IllegalArgumentException | IllegalStateException mismatch) {
-            throw new TaskService.Conflict("CONNECTION_PROFILE_MISMATCH");
-        }
-    }
-
-    private static Map<String,Object> inspectGaussSource(Connection connection, Definition login,
-                                                          boolean multipleAddresses, boolean pinnedReachable,
-                                                          boolean inventory) throws SQLException {
-        var profile = GaussTargetProfile.observe(connection, TargetProduct.GAUSSDB);
-        String topology = profile.get("topology");
-        var result = new LinkedHashMap<String, Object>();
-        result.put("revision", login.revision);
-        result.put("topology", topology);
-        if (profile.containsKey("dataNode")) result.put("nodeName", profile.get("dataNode"));
-        boolean directDn = "DISTRIBUTED_DN".equals(topology);
-        boolean coordinator = "DISTRIBUTED".equals(topology);
-        boolean centralized = "CENTRALIZED".equals(topology);
-        try (var query = connection.createStatement()) {
-            query.setQueryTimeout(5);
-            boolean decoding;
-            try (var row = query.executeQuery("""
-                    SELECT pg_catalog.current_database(), pg_catalog.current_setting('sql_compatibility'),
-                           pg_catalog.current_setting('server_encoding'), pg_catalog.pg_is_in_recovery(),
-                           pg_catalog.current_setting('wal_level'), pg_catalog.current_setting('client_encoding')
-                    """)) {
-                if (!row.next()) throw new TaskService.Conflict("GAUSSDB_CDC_ENGINE_UNAVAILABLE");
-                result.put("database", row.getString(1));
-                String mode = row.getString(2);
-                String encoding = row.getString(3);
-                result.put("databaseEncoding", encoding);
-                boolean writable = !row.getBoolean(4) && !row.wasNull();
-                String wal = row.getString(5);
-                boolean supported = GaussTargetProfile.supportsDistributedSnapshot(profile)
-                        || GaussTargetProfile.supportsCentralizedSnapshot(profile, mode, encoding, !writable)
-                        || directDn && profile.get("version").contains("Kernel " + GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL + " ");
-                result.put("snapshot", "STANDALONE".equals(topology) || supported && !directDn);
-                String issue = gaussCaptureIssue(centralized, directDn || coordinator, supported, writable, mode, encoding, wal);
-                if (issue == null && "SQL_ASCII".equals(encoding) && !"UTF8".equals(row.getString(6)))
-                    issue = "GAUSSDB_CDC_CLIENT_UTF8_REQUIRED";
-                decoding = issue == null;
-                if (issue != null) result.put("cnIssue", issue);
-            }
-            if (multipleAddresses) {
-                if (coordinator && pinnedReachable) result.put("cnPinnedFirstAddress", true);
-                else {
-                    decoding = false;
-                    result.put("cnIssue", pinnedReachable ? "GAUSSDB_CDC_SINGLE_ADDRESS_REQUIRED"
-                            : "GAUSSDB_CDC_CN_FIRST_ADDRESS_UNAVAILABLE");
+            return handler.run(request, new SavedConnectionCommand.Context() {
+                @Override public SavedConnectionCommand.Source bind(String revision) throws IOException {
+                    var definition = binding(id, revision);
+                    return new SavedConnectionCommand.Source() {
+                        @Override public String product() { return definition.product(); }
+                        @Override public String endpoint() { return definition.endpoint(); }
+                        @Override public String revision() { return definition.revision(); }
+                        @Override public Connection open(String endpoint, Map<String, String> properties) throws SQLException {
+                            var login = definition.forRole(Role.SOURCE);
+                            return JdbcConnections.open(PipelineConfig.driver(TargetProduct.fromName(product()), product()), endpoint,
+                                    login.username().isEmpty() ? null : login.username(), login.credential(), properties);
+                        }
+                        @Override public String sqlError(SQLException error) {
+                            return jdbcError(TargetProduct.fromName(product()), error);
+                        }
+                        @Override public Map<String, String> observationProperties() {
+                            return ConnectionExplorer.timeoutProperties(product());
+                        }
+                    };
                 }
-            }
-            if (decoding && coordinator) {
-                try (var row = query.executeQuery("""
-                        SELECT pg_catalog.current_setting('enable_gtm_free'),
-                               pg_catalog.current_setting('gtm_option'),
-                               (SELECT setting FROM pg_catalog.pg_settings WHERE name='logical_decode_options_default'),
-                               pg_catalog.current_setting('port')::integer
-                        """)) {
-                    decoding = row.next() && "off".equals(row.getString(1)) && "1".equals(row.getString(2));
-                    if (!decoding) result.put("cnIssue", "GAUSSDB_CDC_CN_GTM_LITE_REQUIRED");
-                    else if (row.getString(3) != null && GaussTargetProfile.coordinatorDecodingDisabled(row.getString(3))) {
-                        decoding = false;
-                        result.put("cnIssue", "GAUSSDB_CDC_CN_DECODING_DISABLED");
-                    }
-                    if (decoding) result.put("sqlPort", row.getInt(4));
-                } catch (SQLException failure) {
-                    decoding = false;
-                    result.put("cnIssue", "GAUSSDB_SLOT_PROBE_CN_SETTINGS_UNAVAILABLE");
+                @Override public void authorize() throws IOException { guard.check(); }
+                @Override public Map<String, Object> observe(Callable<Map<String, Object>> query,
+                        Supplier<Map<String, Object>> timeout, int seconds) {
+                    return ConnectionRegistry.this.observe(query, timeout, seconds);
                 }
-            }
-            result.put("incremental", decoding);
-            result.put("fullAndIncremental", decoding && (centralized || coordinator));
-            if (!decoding) return result;
-            result.put("positionKind", coordinator ? "CSN" : "LSN");
-            if (inventory) readGaussSlotOptions(query, coordinator, result);
-            var role = GaussDbSlotProvision.creationPrivilege(query);
-            if (role != null) {
-                result.put("slotCreatePermission", role);
-                if (!role) result.put("captureRoleIssue", "GAUSSDB_REPLICATION_ATTRIBUTE_MISSING");
-            }
+            });
+        } catch (SavedConnectionCommand.Rejected failure) {
+            throw new TaskService.Conflict(failure.getMessage());
         }
-        return result;
-    }
-
-    private static final int GAUSS_SLOT_SCAN_LIMIT = 500;
-    private static final int GAUSS_SLOT_CANDIDATE_LIMIT = 50;
-
-    static String gaussCaptureIssue(boolean centralized, boolean distributed, boolean supported, boolean writable,
-                                    String mode, String encoding, String wal) {
-        if (!centralized && !distributed) return "GAUSSDB_SLOT_PROBE_PROFILE_UNSUPPORTED";
-        if (!writable) return "GAUSSDB_SLOT_PROBE_PRIMARY_REQUIRED";
-        if (!GaussTargetProfile.supportsCaptureEncoding(distributed, encoding)) return "GAUSSDB_SLOT_PROBE_UTF8_REQUIRED";
-        if (mode == null || !(centralized ? "B".equals(mode) : Set.of("B", "MYSQL", "PG").contains(mode)))
-            return centralized ? "GAUSSDB_SLOT_PROBE_CENTRALIZED_B_REQUIRED" : "GAUSSDB_SLOT_PROBE_COMPATIBILITY_UNSUPPORTED";
-        if (!supported) return "GAUSSDB_SLOT_PROBE_KERNEL_UNSUPPORTED";
-        if (!"logical".equals(wal)) return "GAUSSDB_SLOT_PROBE_LOGICAL_WAL_REQUIRED";
-        return null;
-    }
-
-    static String gaussSlotProblem(boolean coordinator, String confirmedCsn, String lsn, String restartLsn, boolean active) {
-        boolean csn = confirmedCsn != null && !"0".equals(confirmedCsn);
-        if (coordinator ? "0".equals(confirmedCsn) : csn)
-            return coordinator ? "GAUSSDB_SLOT_PROBE_FOUND_LSN" : "GAUSSDB_SLOT_PROBE_FOUND_CSN";
-        if (active) return "GAUSSDB_SLOT_PROBE_ACTIVE";
-        if (coordinator ? csn && !confirmedCsn.matches("[1-9][0-9]{0,19}")
-                : GaussDbSlotProvision.normalizedLsn(restartLsn) == null || GaussDbSlotProvision.normalizedLsn(lsn) == null)
-            return "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE";
-        return null;
-    }
-
-    private static void readGaussSlotOptions(Statement query, boolean coordinator, Map<String, Object> result) {
-        readGaussSlotOptions(query, coordinator, result, null);
-    }
-
-    static void readGaussSlotOptions(Statement query, boolean coordinator, Map<String, Object> result, String exactSlot) {
-        if (exactSlot != null && !exactSlot.matches("[a-z_][a-z0-9_]{0,62}"))
-            throw new IllegalArgumentException("GAUSSDB_CDC_CN_SLOT_INVALID");
-        var slots = new LinkedHashMap<String, String>();
-        var problems = new LinkedHashMap<String, String>();
-        boolean truncated = false;
-        try (var rows = query.executeQuery("""
-                SELECT slot_name::text, confirmed_csn::text, confirmed_flush::text, restart_lsn::text, active
-                FROM pg_catalog.pg_get_replication_slots()
-                WHERE plugin='mppdb_decoding' AND slot_type='logical' AND NOT coalesce(dummy_standby,false)
-                  AND datoid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database())
-                %s ORDER BY slot_name LIMIT %d
-                """.formatted(exactSlot == null ? "" : "AND slot_name='" + exactSlot + "'", GAUSS_SLOT_SCAN_LIMIT + 1))) {
-            int count = 0;
-            while (rows.next()) {
-                if (++count > GAUSS_SLOT_SCAN_LIMIT) { truncated = true; break; }
-                String name = rows.getString(1), csn = rows.getString(2), lsn = rows.getString(3);
-                if (name == null || !name.matches("[a-z_][a-z0-9_]{0,62}")) continue;
-                String issue = gaussSlotProblem(coordinator, csn, lsn, rows.getString(4), rows.getBoolean(5));
-                if (rows.wasNull() && issue == null) issue = "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE";
-                if (issue == null) slots.put(name, coordinator ? csn : lsn);
-                else problems.put(name, issue);
-            }
-        } catch (SQLException failure) {
-            result.put("slotError", gaussSlotSqlIssue(failure, false));
-            return;
-        }
-        var names = slots.keySet().stream().limit(GAUSS_SLOT_CANDIDATE_LIMIT).toList();
-        Map<String, GaussDbCnSlots.SlotObservation> observed = Map.of();
-        if (coordinator) {
-            try {
-                observed = GaussDbCnSlots.observeInitialCsns(query, names);
-            } catch (SQLException failure) {
-                result.put("cnIssue", gaussSlotSqlIssue(failure, true));
-            } catch (IllegalStateException invalid) {
-                result.put("cnIssue", "GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED");
-            }
-        }
-        var options = new ArrayList<Map<String, String>>();
-        for (String name : names) {
-            String position = slots.get(name);
-            var option = new LinkedHashMap<String, String>();
-            option.put("name", name);
-            if (!coordinator) option.put("lsn", position);
-            else {
-                var slot = observed.get(name);
-                String verified = slot == null ? null : slot.csn();
-                if (verified != null && (position == null || position.equals(verified))) option.put("csn", verified);
-                else {
-                    if (position != null) option.put("observedCsn", position);
-                    if (verified != null) problems.put(name, "GAUSSDB_SLOT_PROBE_CSN_MISMATCH");
-                    else if (slot != null && slot.issue() != null) problems.put(name, slot.issue());
-                }
-            }
-            options.add(option);
-        }
-        if (names.isEmpty() && !truncated) {
-            for (String issue : List.of("GAUSSDB_SLOT_PROBE_ACTIVE", "GAUSSDB_SLOT_PROBE_POSITION_UNAVAILABLE",
-                    "GAUSSDB_SLOT_PROBE_FOUND_CSN", "GAUSSDB_SLOT_PROBE_FOUND_LSN")) {
-                if (problems.containsValue(issue)) { result.put("slotIssue", issue); break; }
-            }
-        }
-        result.put("slots", options);
-        result.put("slotProblems", problems);
-        result.put("moreSlots", truncated || slots.size() > GAUSS_SLOT_CANDIDATE_LIMIT);
-    }
-
-    static String gaussSlotSqlIssue(SQLException failure, boolean dataNodes) {
-        String state = Objects.toString(failure.getSQLState(), "");
-        if ("42501".equals(state))
-            return dataNodes ? "GAUSSDB_CDC_CN_DN_CHECK_DENIED" : "GAUSSDB_SLOT_PROBE_CATALOG_DENIED";
-        if (Set.of("0A000", "42883", "42703", "42P01").contains(state))
-            return dataNodes ? "GAUSSDB_SLOT_PROBE_DN_UNSUPPORTED" : "GAUSSDB_SLOT_PROBE_CATALOG_UNSUPPORTED";
-        if ("57014".equals(state) || "CONNECTION_TIMEOUT".equals(jdbcError(TargetProduct.GAUSSDB, failure)))
-            return "GAUSSDB_SLOT_PROBE_TIMEOUT";
-        return dataNodes ? "GAUSSDB_SLOT_PROBE_DN_UNAVAILABLE" : "GAUSSDB_SLOT_CATALOG_UNAVAILABLE";
     }
 
     private <T> T observe(Callable<T> inspect, Supplier<T> timeout) {
@@ -987,6 +759,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 throw new ControlStore.Unavailable(interrupted);
             } catch (ExecutionException failed) {
                 if (failed.getCause() instanceof TaskService.Conflict conflict) throw conflict;
+                if (failed.getCause() instanceof SavedConnectionCommand.Rejected rejected) throw rejected;
                 if (failed.getCause() instanceof SecurityException denied) throw denied;
                 throw new ControlStore.Unavailable(failed);
             }
@@ -996,15 +769,20 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     /** Checks the existing destination's native engine without updating the saved connection. */
-    void verifyOpenGauss(Definition connection) throws IOException {
-        if (!"OPENGAUSS".equals(connection.product)) throw new IllegalArgumentException("CONNECTION_PRODUCT_MISMATCH");
+    void verifyTargetProfileUpgrade(Definition connection) throws IOException {
+        var profile = RelationalConnections.catalog(connection.product);
+        if (profile == null || profile.bindingUpgradeFrom() == null)
+            throw new IllegalArgumentException("CONNECTION_PRODUCT_MISMATCH");
         String code = observe(() -> jdbcObservation(connection), () -> new ProbeResult("CONNECTION_TIMEOUT")).code();
         if (!"CONNECTION_REACHABLE".equals(code)) throw new TaskService.Conflict(code);
         binding(connection.id, connection.revision);
     }
 
     private static Connection open(Definition connection, TargetProduct product) throws SQLException {
-        return JdbcConnections.open(PipelineConfig.driver(product), connection.endpoint,
+        var workspace = JdbcWorkspaces.find(connection.product);
+        String driver = workspace != null ? workspace.driver() : product == TargetProduct.PROVIDED_CATALOG
+                ? CatalogSnapshots.requireConnectionProfile(connection.product).jdbcDriver() : PipelineConfig.driver(product, connection.product);
+        return JdbcConnections.open(driver, connection.endpoint,
                 connection.username.isEmpty() ? null : connection.username, connection.credential,
                 ConnectionExplorer.timeoutProperties(connection.product));
     }
@@ -1014,23 +792,21 @@ final class ConnectionRegistry implements AutoCloseable {
         ProbeResult(String code, String serverVersion) { this(code, serverVersion, null); }
     }
 
-    private static ProbeResult clickHouseObservation(Definition definition) {
-        try (var client = ClickHouseCatalog.connect(ConnectionExplorer.analyticalLogin(definition))) {
-            var rows = client.query("SELECT version()").path("data");
-            return rows.size() == 1 ? new ProbeResult("CONNECTION_REACHABLE", rows.get(0).path(0).asText())
+    private static ProbeResult catalogObservation(Definition definition) {
+        var provider = CatalogSnapshots.require(definition.product());
+        try {
+            String version = provider.inspect(ConnectionExplorer.catalogLogin(definition));
+            return version != null ? new ProbeResult("CONNECTION_REACHABLE", version)
                     : new ProbeResult("CONNECTION_PROFILE_MISMATCH");
-        } catch (io.github.rivomesh.SyncFailure rejected) {
-            return new ProbeResult(Set.of("CLICKHOUSE_HTTP_401", "CLICKHOUSE_HTTP_403", "CLICKHOUSE_SERVER_516").contains(rejected.code)
-                    ? "CONNECTION_AUTHENTICATION_REJECTED" : "CONNECTION_PROBE_FAILED");
         } catch (Exception rejected) {
-            return new ProbeResult("CONNECTION_PROBE_FAILED");
+            return new ProbeResult(provider.connectionFailure(rejected));
         }
     }
 
     static Connection openJdbcTarget(Definition definition) throws SQLException {
         var entry = JdbcTargets.require(definition.product);
-        return JdbcConnections.open(PipelineConfig.driver(entry.engine()), definition.endpoint,
-                definition.username, definition.credential, ConnectionExplorer.timeoutProperties(entry.engine().name()));
+        return JdbcConnections.open(entry.jdbcDriver(), definition.endpoint,
+                definition.username, definition.credential, entry.observationProperties(ConnectionExplorer.observationTimeoutMillis()));
     }
 
     private static ProbeResult analyticalTargetObservation(Definition definition) {
@@ -1065,8 +841,8 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static ProbeResult jdbcObservation(Definition connection) {
-        if ("OSCAR".equals(connection.product)) {
-            try (var database = OscarCatalog.open(connection)) {
+        if (EndpointJdbcCatalog.supports(connection.product)) {
+            try (var database = EndpointJdbcCatalog.open(connection)) {
                 return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
             } catch (SQLException failure) {
                 return new ProbeResult(jdbcError(null, failure));
@@ -1074,20 +850,20 @@ final class ConnectionRegistry implements AutoCloseable {
                 return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
             }
         }
-        if ("HIVE".equals(connection.product)) {
-            try (var client = new io.github.rivomesh.cdc.HiveSqlClient(connection.endpoint, connection.username,
-                    connection.credential, 5, 1024, 16384)) {
-                String version = client.runStatement("SELECT version()", (rows, count) ->
-                        rows != null && rows.next() ? rows.getString(1) : null);
+        if (AnalyticalConnectionV1.uses(connection.product, AnalyticalConnectionV1.Transport.SESSION)) {
+            try {
+                String version = AnalyticalTargets.sqlSession(connection.product).serverVersion(
+                        new AnalyticalTargetProvider.Login(connection.endpoint, connection.username, connection.credential));
                 return version == null ? new ProbeResult("CONNECTION_PROFILE_MISMATCH")
-                        : new ProbeResult("CONNECTION_REACHABLE", version.split("\\s", 2)[0]);
+                        : new ProbeResult("CONNECTION_REACHABLE", version);
             } catch (Exception failure) {
                 return new ProbeResult("CONNECTION_PROBE_FAILED");
             }
         }
-        if ("IBM_DB2".equals(connection.product)) {
-            try (var database = Db2Catalog.open(connection)) {
-                Db2Catalog.verify(database);
+        var relational = RelationalConnections.profile(connection.product);
+        if (relational != null && relational.workspaceProbe()) {
+            try (var database = open(connection, TargetProduct.fromName(connection.product))) {
+                JdbcWorkspaces.inspect(connection.product, database);
                 return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
             } catch (SQLException rejected) {
                 return new ProbeResult(jdbcError(null, rejected));
@@ -1095,33 +871,45 @@ final class ConnectionRegistry implements AutoCloseable {
                 return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
             }
         }
-        TargetProduct product = TargetProduct.valueOf(connection.product);
-        try (var database = open(connection, product)) {
-            if (product.explicitGaussProduct()) {
-                var identity=GaussTargetProfile.observe(database, product);
-                if (product==TargetProduct.OPENGAUSS) {
-                    var release=Pattern.compile("openGauss ([^ )]+)").matcher(identity.get("version"));
-                    return new ProbeResult("CONNECTION_REACHABLE",release.find()?release.group(1):null);
-                }
-                if (product==TargetProduct.GAUSSDB) {
-                    var release=Pattern.compile("GaussDB Kernel ([^ )]+)").matcher(identity.get("version"));
-                    return new ProbeResult("CONNECTION_REACHABLE",release.find()?release.group(1):null,
-                            identity.get("topology"));
-                }
+        if (AnalyticalConnectionV1.uses(connection.product, AnalyticalConnectionV1.Transport.JDBC)) {
+            var profile = AnalyticalConnectionV1.find(connection.product);
+            try (var database = JdbcConnections.open(profile.driver(), connection.endpoint, connection.username,
+                    connection.credential, ConnectionExplorer.timeoutProperties(connection.product))) {
+                return new ProbeResult("CONNECTION_REACHABLE", AnalyticalJdbcProfile.require(connection.product).verify(database));
+            } catch (SQLException rejected) {
+                return new ProbeResult(jdbcError(null, rejected));
+            } catch (IllegalArgumentException | IllegalStateException mismatch) {
+                return new ProbeResult("CONNECTION_PROBE_FAILED");
             }
-            String version = switch (product) {
-                case GBASE_8C -> io.github.rivomesh.cdc.Gbase8cProfile.observe(database).get("version");
-                case GBASE_8S -> {
-                    Gbase8sCatalog.verify(database);
-                    yield database.getMetaData().getDatabaseProductVersion();
-                }
-                case GBASE_8A -> {
-                    Gbase8aCatalog.verify(database);
-                    yield database.getMetaData().getDatabaseProductVersion();
-                }
-                case OCEANBASE -> io.github.rivomesh.cdc.OceanBaseProfile.observe(database).get("version");
-                case POLARDB, MARIADB, PERCONA_SERVER, TIDB, DORIS -> io.github.rivomesh.cdc.MysqlVariantProfile.verify(database, product);
-                case SAP_HANA, GREENPLUM, CLOUDBERRY, STARROCKS -> io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(database, product);
+        }
+        if (JdbcWorkspaces.boundCatalog(connection.product)) {
+            var provider = JdbcWorkspaces.require(connection.product);
+            try (var database = open(connection, null)) {
+                return new ProbeResult("CONNECTION_REACHABLE", provider.inspect(database));
+            } catch (SQLException failure) {
+                return new ProbeResult(jdbcError(null, failure));
+            } catch (IllegalArgumentException | IllegalStateException mismatch) {
+                return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+            }
+        }
+        TargetProduct product = jdbcProduct(connection.product);
+        var review = JdbcConnectionReviews.find(connection.product);
+        boolean verifyProfile = review != null && review.verifiesEndpoint(connection.product);
+        try (var database = open(connection, product)) {
+            var clusterCatalog = RelationalConnections.catalog(connection.product);
+            if (clusterCatalog != null) {
+                var identity = JdbcEndpointProfiles.require(connection.product).inspect(database, Purpose.OBSERVE);
+                var release = Pattern.compile(clusterCatalog.engineVersionPattern()).matcher(identity.get("version"));
+                return new ProbeResult("CONNECTION_REACHABLE", release.find() ? release.group(1) : null,
+                        clusterCatalog.reportsTopology() ? identity.get("topology") : null);
+            }
+            var workspace = JdbcWorkspaces.find(connection.product);
+            String version = workspace != null && (workspace.fixedRoleProbe() || workspace.validateSqlConnection())
+                    ? JdbcWorkspaces.inspect(connection.product, database)
+                    : AnalyticalJdbcProfile.supports(product) ? AnalyticalJdbcProfile.verify(database, connection.product)
+                    : verifyProfile ? review.inspect(database, connection.product, JdbcConnectionReview.Purpose.PROBE)
+                    : switch (product) {
+                case PROVIDED_CATALOG -> CatalogSnapshots.require(connection.product).inspectSource(database);
                 default -> serverVersion(database);
             };
             return new ProbeResult("CONNECTION_REACHABLE", version);
@@ -1130,9 +918,8 @@ final class ConnectionRegistry implements AutoCloseable {
         } catch (TaskService.Conflict mismatch) {
             return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         } catch (IllegalArgumentException | IllegalStateException profile) {
-            return new ProbeResult(product.explicitGaussProduct() || product.mysqlVariant() || product == TargetProduct.DORIS
-                    || product == TargetProduct.OCEANBASE || product == TargetProduct.GBASE_8C
-                    || io.github.rivomesh.cdc.AnalyticalJdbcProfile.supports(product) ? "CONNECTION_PROFILE_MISMATCH" : "CONNECTION_PROBE_FAILED");
+            return new ProbeResult(product.requiresEndpointProfile() || verifyProfile || JdbcWorkspaces.compatiblePg(connection.product) || product == TargetProduct.PROVIDED_CATALOG
+                    || product.mppCatalog() ? "CONNECTION_PROFILE_MISMATCH" : "CONNECTION_PROBE_FAILED");
         }
     }
 
@@ -1150,135 +937,110 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static String kafkaObservation(Definition login) {
+    private static String messageSourceObservation(Definition login, String product,
+                                                   BrokerMessageBindings.SourceConnection profile) {
+        if (MessageConnectorV1.source(product) != null)
+            return profile.structured() ? legacyStreamObservation(login)
+                    : MessageSources.require(product).probeStatus(messageLogin(login));
+        if (!profile.structured()) return MessageDestinationConnection.observeSource(login);
+        return structuredMessageObservation(login, product, profile.group());
+    }
+
+    static Config.Source structuredMessageSource(Definition login, String group) {
+        var profile = BrokerMessageBindings.savedAdmission(login.product());
+        if (profile == null) return legacyStreamSource(login);
+        String sourceProduct = BrokerMessageBindings.connectionSourceProduct(login.product());
+        var projection = BrokerMessageBindings.savedProjection(sourceProduct);
+        if (projection != null && projection.bootstrap() != null)
+            return securedMessageSource(login, Role.SOURCE, group, projection.bootstrap());
+        if (projection != null && projection.endpointParts() != null)
+            return sourceDocument(login, group, endpointParts(login, projection.endpointParts(), profile.missingProfileCode()));
+
+        if (!(brokerRoleOptions(login, Role.SOURCE, group) instanceof ObjectNode savedOptions))
+            throw new IllegalArgumentException(profile.missingProfileCode());
+        ObjectNode options = savedOptions.deepCopy();
+        options.put(BrokerMessageBindings.savedEndpointField(sourceProduct), login.endpoint());
+        return sourceDocument(login, group, options);
+    }
+
+    static void checkSecuredMessageConnection(Definition login, Role role) throws Exception {
+        var layout = BrokerMessageBindings.savedProjection(login.product()).bootstrap();
+        String group = BrokerMessageBindings.sourceConnection(login.product()).group();
+        if (role == Role.SINK && brokerRoleOptions(login, role, group) == null
+                && (!login.username().isEmpty() || login.credential() != null))
+            throw new io.github.rivomesh.SyncFailure(layout.missingSinkCode(), "CONNECTION_PROBE", false, layout.missingSinkMessage());
+        MessageSources.require(login.product()).probeConnection(securedMessageSettings(login, role, group, layout));
+    }
+
+    private static JsonNode brokerRoleOptions(Definition login, Role role, String group) {
+        return login.roleSettings(role).messageOptions().get(group);
+    }
+
+    private static Config.Source sourceDocument(Definition login, String group, ObjectNode options) {
+        var document = Model.JSON.createObjectNode();
+        document.put("username", login.username());
+        document.put("password", login.credential());
+        document.set(group, options);
+        return Model.JSON.convertValue(document, Config.Source.class);
+    }
+
+    private static Config.Source securedMessageSource(Definition login, Role role, String group,
+                                                       BrokerMessageBindings.BootstrapFields layout) {
+        var options = Model.JSON.createObjectNode();
+        layout.defaults().forEach(options::put);
+        if (brokerRoleOptions(login, role, group) instanceof ObjectNode saved) options.setAll(saved);
+        var addresses = Model.JSON.createArrayNode()
+                .add(MessageSources.require(login.product()).sourceAddressKey(login.endpoint()));
+        if (options.remove(layout.additionalField()) instanceof com.fasterxml.jackson.databind.node.ArrayNode extra)
+            addresses.addAll(extra);
+        options.set(layout.destinationField(), addresses);
+        return sourceDocument(login, group, options);
+    }
+
+    private static MessageSourceProvider.Settings securedMessageSettings(Definition login, Role role, String group,
+                                                                         BrokerMessageBindings.BootstrapFields layout) {
+        return BrokerMessageBindings.savedSourceSettings(login.product(), securedMessageSource(login, role, group, layout));
+    }
+
+    private static ObjectNode endpointParts(Definition login, BrokerMessageBindings.EndpointFields layout, String invalidCode) {
+        List<MessageSourceProvider.Endpoint> endpoints;
         try {
-            KafkaCdcSource.probeConnection(kafkaSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (Exception rejected) {
-            Throwable cause = rejected instanceof ExecutionException ? rejected.getCause() : rejected;
-            if (cause instanceof org.apache.kafka.common.errors.AuthenticationException)
-                return "CONNECTION_AUTHENTICATION_FAILED";
-            if (cause instanceof org.apache.kafka.common.errors.AuthorizationException)
-                return "CONNECTION_AUTHORIZATION_FAILED";
-            if (cause instanceof org.apache.kafka.common.errors.RetriableException || cause instanceof TimeoutException)
-                return "CONNECTION_TIMEOUT";
-            return "CONNECTION_PROBE_FAILED";
+            endpoints = MessageSources.require(login.product()).connectionEndpoints(login.endpoint());
+            if (login.username().isBlank() || login.credential() == null) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException(invalidCode);
         }
+        var endpoint = endpoints.getFirst();
+        var options = Model.JSON.createObjectNode();
+        options.put(layout.hostField(), endpoint.host());
+        options.put(layout.portField(), endpoint.port());
+        options.put(layout.pathField(), endpoint.path());
+        options.put(layout.tlsField(), endpoint.tls());
+        options.set(layout.fallbacksField(), Model.JSON.valueToTree(endpoints.stream().skip(1)
+                .map(MessageSourceProvider.Endpoint::uri).toList()));
+        return options;
     }
 
-    static Config.Source kafkaSource(Definition login) {
-        return kafkaConnection(login, Role.SOURCE);
+    static MessageSourceProvider.Login messageLogin(Definition login) {
+        return new MessageSourceProvider.Login(login.endpoint(), login.username(), login.credential(), List.of());
     }
 
-    static void checkKafkaConnection(Definition login, Role role) throws Exception {
-        if (role == Role.SINK && login.roleSettings(role).kafka() == null
-                && (!login.username.isEmpty() || login.credential != null))
-            throw new io.github.rivomesh.SyncFailure("CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED", "CONNECTION_PROBE",
-                    false, "A saved Kafka destination with credentials requires an explicit security protocol.");
-        KafkaCdcSource.probeConnection(kafkaConnection(login, role));
-    }
-
-    private static Config.Source kafkaConnection(Definition login, Role role) {
+    static Config.Source legacyStreamSource(Definition login) {
+        var profile = MessageConnectorV1.source(login.product);
+        var configured = login.roleSettings(Role.SOURCE).messageOptions().get(profile.group());
         var source = new Config.Source();
-        var configured = login.roleSettings(role).kafka();
-        if (configured == null) configured = KafkaSourceSettings.DEFAULT;
+        source.type = login.product;
         source.username = login.username;
         source.password = login.credential;
-        source.kafka = new Config.KafkaSource();
-        source.kafka.bootstrapServers.add(KafkaCdcSource.bootstrapAddress(login.endpoint));
-        source.kafka.bootstrapServers.addAll(configured.additionalBootstrapServers());
-        source.kafka.securityProtocol = configured.securityProtocol();
-        source.kafka.saslMechanism = configured.saslMechanism();
-        source.kafka.tlsTrustCertsFilePath = configured.tlsTrustCertsFilePath();
+        var settings = source.initializeMessageSource(login.product);
+        settings.url = login.endpoint;
+        if (configured != null) configured.path("endpoints").forEach(address -> settings.endpoints.add(address.textValue()));
         return source;
     }
 
-    private static String redisObservation(Definition login) {
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.redisStreams = new Config.RedisStreamsSource();
-        source.redisStreams.url = login.endpoint;
+    private static String legacyStreamObservation(Definition login) {
         try {
-            RedisStreamsCdcSource.probeConnection(source);
-            return "CONNECTION_REACHABLE";
-        } catch (redis.clients.jedis.exceptions.JedisAccessControlException rejected) {
-            return "CONNECTION_AUTHENTICATION_FAILED";
-        } catch (redis.clients.jedis.exceptions.JedisDataException rejected) {
-            return "CONNECTION_AUTHORIZATION_FAILED";
-        } catch (IllegalArgumentException | IllegalStateException unsupported) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
-    }
-
-    static Config.Source pulsarSource(Definition login) {
-        var configured = login.roleSettings(Role.SOURCE).pulsar();
-        if (configured == null) throw new IllegalArgumentException("CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED");
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.pulsar = new Config.PulsarSource();
-        source.pulsar.url = login.endpoint;
-        source.pulsar.adminUrl = configured.adminUrl();
-        source.pulsar.cluster = configured.cluster();
-        source.pulsar.listenerName = configured.listenerName();
-        source.pulsar.tlsTrustCertsFilePath = configured.tlsTrustCertsFilePath();
-        return source;
-    }
-
-    private static String pulsarObservation(Definition login) {
-        try {
-            PulsarCdcSource.probeConnection(pulsarSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (io.github.rivomesh.transport.pulsar.PulsarTransport.Failure rejected) {
-            return switch (rejected.code) {
-                case "BROKER_AUTHENTICATION_REJECTED" -> "CONNECTION_AUTHENTICATION_FAILED";
-                case "BROKER_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
-                default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
-            };
-        } catch (IllegalArgumentException | IllegalStateException unsupported) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
-    }
-
-    private static void validatePulsarSource(Definition changed, Definition prior, JsonNode request) {
-        var login = changed.forRole(Role.SOURCE);
-        PulsarCdcSource.validateConnection(pulsarSource(login));
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
-        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        if (!explicitlyEntered && !Objects.equals(prior.roleSettings(Role.SOURCE).pulsar(), changed.roleSettings(Role.SOURCE).pulsar()))
-            throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-    }
-
-    static Config.Source natsSource(Definition login) {
-        var configured = login.roleSettings(Role.SOURCE).natsJetStream();
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.natsJetStream = new Config.NatsJetStreamSource();
-        source.natsJetStream.url = login.endpoint;
-        if (configured != null) source.natsJetStream.endpoints.addAll(configured.endpoints());
-        return source;
-    }
-
-    private static String natsObservation(Definition login) {
-        try {
-            NatsSourceBinding.probeConnection(natsSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (io.nats.client.JetStreamApiException rejected) {
-            return rejected.getErrorCode() == 401 || rejected.getErrorCode() == 403
-                    ? "CONNECTION_AUTHORIZATION_FAILED" : "CONNECTION_PROBE_FAILED";
-        } catch (javax.net.ssl.SSLException rejected) {
-            return "CONNECTION_TLS_REJECTED";
-        } catch (io.nats.client.AuthenticationException rejected) {
-            return "CONNECTION_AUTHENTICATION_FAILED";
-        } catch (IOException unavailable) {
-            return "CONNECTION_NETWORK_UNAVAILABLE";
+            return LegacyMessageSources.probeStatus(legacyStreamSource(login));
         } catch (IllegalArgumentException | IllegalStateException unavailable) {
             return "CONNECTION_PROFILE_MISMATCH";
         } catch (Exception unavailable) {
@@ -1286,230 +1048,134 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static void validateNatsSource(Definition changed, Definition prior, JsonNode request) {
+    private static void validateLegacyStreamSource(Definition changed, Definition prior, JsonNode request) {
         var login = changed.forRole(Role.SOURCE);
-        var configured = natsSource(login);
-        NatsSourceBinding.validateConnection(configured);
+        var profile = MessageConnectorV1.source(login.product);
+        if (!profile.fallbackEndpoints()) {
+            MessageSources.require(login.product()).validateLogin(messageLogin(login));
+            return;
+        }
+        var configured = legacyStreamSource(login);
+        LegacyMessageSources.validateConnection(configured);
         if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
         boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
                 ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        var original = natsSource(prior.forRole(Role.SOURCE));
-        if (!explicitlyEntered && !original.natsJetStream.endpoints.equals(configured.natsJetStream.endpoints))
+        var original = legacyStreamSource(prior.forRole(Role.SOURCE));
+        if (!explicitlyEntered && !original.messageSource(original.type).endpoints.equals(configured.messageSource(configured.type).endpoints))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
 
-    static Config.Source rabbitQueueSource(Definition login) {
-        var profile = login.roleSettings(Role.SOURCE).rabbitQueue();
-        if (profile == null) throw new IllegalArgumentException("CONNECTION_RABBIT_QUEUE_PROFILE_REQUIRED");
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.rabbitQueue = new Config.RabbitQueueSource();
-        source.rabbitQueue.url = login.endpoint;
-        source.rabbitQueue.adminUrl = profile.adminUrl();
-        return source;
-    }
-
-    static Config.Source artemisSource(Definition login) {
-        var profile = login.roleSettings(Role.SOURCE).artemis();
-        if (profile == null) throw new IllegalArgumentException("CONNECTION_ARTEMIS_SOURCE_PROFILE_REQUIRED");
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.artemis = new Config.ArtemisSource();
-        source.artemis.url = login.endpoint;
-        source.artemis.brokerName = profile.brokerName();
-        return source;
-    }
-
-    static Config.Source classicSource(Definition login) {
-        var profile = login.roleSettings(Role.SOURCE).classic();
-        if (profile == null) throw new IllegalArgumentException("CONNECTION_CLASSIC_SOURCE_PROFILE_REQUIRED");
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.classic = new Config.ClassicSource();
-        source.classic.url = login.endpoint;
-        source.classic.adminUrl = profile.adminUrl();
-        source.classic.brokerName = profile.brokerName();
-        return source;
-    }
-
-    private static void validateClassicSource(Definition changed, Definition prior, JsonNode request) {
-        io.github.rivomesh.cdc.ClassicCdcSource.validateConnection(classicSource(changed.forRole(Role.SOURCE)));
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)
-                || Objects.equals(prior.roleSettings(Role.SOURCE).classic(), changed.roleSettings(Role.SOURCE).classic()))
-            return;
-        boolean credentialEntered = changed.roleSettings(Role.SOURCE).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        if (!credentialEntered) throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-    }
-
-    private static String activeMqObservation(Definition login) {
+    private static String structuredMessageObservation(Definition login, String product, String group) {
         try {
-            if ("ACTIVEMQ_ARTEMIS".equals(login.product))
-                io.github.rivomesh.cdc.ArtemisCdcSource.probeConnection(artemisSource(login));
-            else io.github.rivomesh.cdc.ClassicCdcSource.probeConnection(classicSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (io.github.rivomesh.transport.artemis.ArtemisTransport.Failure rejected) {
-            return switch (rejected.code) {
-                case "ARTEMIS_SECURITY_EXCEPTION" -> "CONNECTION_AUTHENTICATION_FAILED";
-                case "ARTEMIS_MANAGEMENT_REJECTED" -> "CONNECTION_AUTHORIZATION_FAILED";
-                default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROFILE_MISMATCH";
-            };
-        } catch (io.github.rivomesh.transport.classic.ClassicTransport.Failure rejected) {
-            return switch (rejected.code) {
-                case "CLASSIC_AUTHORIZATION_REJECTED" -> "CONNECTION_AUTHENTICATION_FAILED";
-                case "CLASSIC_ADMIN_AUTHORIZATION_REJECTED" -> "CONNECTION_AUTHORIZATION_FAILED";
-                default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROFILE_MISMATCH";
-            };
+            return MessageSources.require(product).probeStatus(
+                    BrokerMessageBindings.savedSourceSettings(product, structuredMessageSource(login, group)));
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
         }
     }
 
-    private static String rabbitQueueObservation(Definition login) {
-        try {
-            RabbitMqQueueCdcSource.probeConnection(rabbitQueueSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (io.github.rivomesh.SyncFailure rejected) {
-            return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
-        } catch (IllegalStateException rejected) {
-            return switch (rejected.getMessage()) {
-                case "RABBIT_QUEUE_SOURCE_AUTHENTICATION_FAILED" -> "CONNECTION_AUTHENTICATION_FAILED";
-                case "RABBIT_QUEUE_SOURCE_MANAGEMENT_ACCESS_REQUIRED" -> "CONNECTION_AUTHORIZATION_FAILED";
-                default -> "CONNECTION_PROFILE_MISMATCH";
-            };
-        } catch (IllegalArgumentException rejected) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
+    static String structuredMessageSinkObservation(Definition login) {
+        return structuredMessageObservation(login, login.product(), BrokerMessageBindings.sourceConnection(login.product()).group());
+    }
+
+    private static void validateSavedBrokerRoles(Definition changed, Definition prior, JsonNode request) {
+        var admission = BrokerMessageBindings.savedAdmission(changed.product());
+        if (admission == null) return;
+        var roles = changed.enabledRoles();
+        String sourceProduct = BrokerMessageBindings.connectionSourceProduct(changed.product());
+        String group = BrokerMessageBindings.sourceConnection(sourceProduct).group();
+        if (admission.source() != null && roles.containsKey(Role.SOURCE)) {
+            var login = changed.forRole(Role.SOURCE);
+            if (admission.source() == BrokerMessageBindings.SavedValidation.SECURITY_PROFILE) {
+                validateSecurityProfile(changed, prior, request, Role.SOURCE);
+            } else {
+                var configured = structuredMessageSource(login, group);
+                if (admission.source() == BrokerMessageBindings.SavedValidation.PROVIDER)
+                    MessageSources.require(sourceProduct).validateConnection(BrokerMessageBindings.savedSourceSettings(sourceProduct, configured));
+                var guard = admission.credentialGuard();
+                if (guard != null && (guard == BrokerMessageBindings.CredentialGuard.ALWAYS || login.credential() != null))
+                    requireCredentialForChangedBrokerSettings(changed, prior, request, group);
+            }
+        }
+        if (admission.sink() != null && roles.containsKey(Role.SINK)) {
+            if (admission.sink() == BrokerMessageBindings.SavedValidation.PARSE_SETTINGS)
+                structuredMessageSource(changed.forRole(Role.SINK), group);
+            else if (brokerRoleOptions(changed, Role.SINK, group) != null)
+                validateSecurityProfile(changed, prior, request, Role.SINK);
         }
     }
 
-    private static void validateRabbitQueueSource(Definition changed, Definition prior, JsonNode request) {
-        RabbitMqQueueCdcSource.validateConnection(rabbitQueueSource(changed.forRole(Role.SOURCE)));
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)
-                || Objects.equals(prior.roleSettings(Role.SOURCE).rabbitQueue(), changed.roleSettings(Role.SOURCE).rabbitQueue()))
-            return;
-        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
+    private static void requireCredentialForChangedBrokerSettings(Definition changed, Definition prior, JsonNode request, String group) {
+        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)) return;
+        var settings = changed.roleSettings(Role.SOURCE);
+        boolean credentialEntered = settings.credential() == null
                 ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        if (!explicitlyEntered) throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-    }
-
-    static Config.Source rabbitStreamSource(Definition login) {
-        List<io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint> endpoints;
-        try {
-            endpoints = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint.parseAll(login.endpoint);
-            if (login.username.isBlank() || login.credential == null) throw new IllegalArgumentException();
-        } catch (IllegalArgumentException invalid) {
-            throw new IllegalArgumentException("CONNECTION_RABBIT_STREAM_PROFILE_INVALID");
-        }
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.rabbitStream = new Config.RabbitStreamSource();
-        var endpoint = endpoints.getFirst();
-        source.rabbitStream.host = endpoint.host();
-        source.rabbitStream.port = endpoint.port();
-        source.rabbitStream.vhost = endpoint.vhost();
-        source.rabbitStream.tls = endpoint.tls();
-        source.rabbitStream.additionalEndpoints = endpoints.stream().skip(1)
-                .map(io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Endpoint::uri).toList();
-        return source;
-    }
-
-    static String rabbitStreamObservation(Definition login) {
-        var source = rabbitStreamSource(login);
-        var profile = source.rabbitStream;
-        var settings = new io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Settings(profile.host, profile.port,
-                profile.vhost, source.username, source.password, "rivomesh_connection_probe", profile.maxMessageBytes, profile.tls,
-                profile.additionalEndpoints);
-        try (var transport = new io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress(settings)) {
-            transport.extent();
-            return "CONNECTION_REACHABLE";
-        } catch (io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.Failure rejected) {
-            return switch (rejected.code) {
-                case "RABBIT_STREAM_SOURCE_STREAM_NOT_FOUND" -> "CONNECTION_REACHABLE";
-                case "RABBIT_STREAM_SOURCE_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
-                default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
-            };
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
-    }
-
-    static Config.Source rocketSource(Definition login) {
-        var profile = login.roleSettings(Role.SOURCE).rocketmq();
-        if (profile == null) throw new IllegalArgumentException("CONNECTION_ROCKET_SOURCE_PROFILE_REQUIRED");
-        var source = new Config.Source();
-        source.username = login.username;
-        source.password = login.credential;
-        source.rocketmq = new Config.RocketMqSource();
-        source.rocketmq.url = login.endpoint;
-        source.rocketmq.cluster = profile.cluster();
-        source.rocketmq.broker = profile.broker();
-        source.rocketmq.endpoints.addAll(profile.endpoints());
-        return source;
-    }
-
-    private static void validateRocketSource(Definition changed, Definition prior, JsonNode request) {
-        var login = changed.forRole(Role.SOURCE);
-        var configured = rocketSource(login);
-        RocketMqCdcSource.validateConnection(configured);
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
-        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        var original = rocketSource(prior.forRole(Role.SOURCE)).rocketmq;
-        if (!explicitlyEntered && (!original.endpoints.equals(configured.rocketmq.endpoints)
-                || !original.cluster.equals(configured.rocketmq.cluster) || !original.broker.equals(configured.rocketmq.broker)))
+        if (!credentialEntered && !Objects.equals(settings.messageOptions().get(group),
+                prior.roleSettings(Role.SOURCE).messageOptions().get(group)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
 
-    private static String rocketSourceObservation(Definition login) {
-        try {
-            RocketMqCdcSource.probeConnection(rocketSource(login));
-            return "CONNECTION_REACHABLE";
-        } catch (io.github.rivomesh.SyncFailure rejected) {
-            if ("ROCKETMQ_SOURCE_ACCESS_REJECTED".equals(rejected.code)) return "ROCKETMQ_SOURCE_ACCESS_REJECTED";
-            return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
-        } catch (IllegalArgumentException | IllegalStateException rejected) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
-    }
-
-    private static void validateKafkaRole(Definition changed, Definition prior, JsonNode request, Role role) {
+    private static void validateSecurityProfile(Definition changed, Definition prior, JsonNode request, Role role) {
         var login = changed.forRole(role);
-        var updated = kafkaConnection(login, role).kafka;
-        KafkaCdcSource.validateConnection(kafkaConnection(login, role));
-        if (role == Role.SINK && !updated.securityProtocol.startsWith("SASL_")
-                && (!login.username.isEmpty() || login.credential != null))
-            throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
+        var layout = BrokerMessageBindings.savedProjection(login.product()).bootstrap();
+        String group = BrokerMessageBindings.sourceConnection(login.product()).group();
+        var updated = securedMessageSettings(login, role, group, layout);
+        MessageSources.require(login.product()).validateConnection(updated);
+        if (role == Role.SINK && !updated.options().get(layout.protocolOption()).startsWith(layout.credentialProtocolPrefix())
+                && (!login.username().isEmpty() || login.credential() != null))
+            throw new IllegalArgumentException(layout.invalidProfileCode());
         if (prior == null || !prior.enabledRoles().containsKey(role)) return;
         var old = prior.forRole(role);
         boolean explicitlyEntered = changed.roleSettings(role).credential() == null
                 ? request.hasNonNull("credential") : request.path("roles").path(role.name()).hasNonNull("credential");
         if (login.credential == null || explicitlyEntered) return;
-        var previous = kafkaConnection(old, role).kafka;
-        if (!previous.bootstrapServers.equals(updated.bootstrapServers)
-                || !previous.securityProtocol.equals(updated.securityProtocol)
-                || !previous.saslMechanism.equals(updated.saslMechanism)
-                || !Objects.equals(previous.tlsTrustCertsFilePath, updated.tlsTrustCertsFilePath))
+        var previous = securedMessageSettings(old, role, group, layout);
+        if (!previous.login().fallbackEndpoints().equals(updated.login().fallbackEndpoints())
+                || !previous.options().equals(updated.options()))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
+    }
+
+    private static Connection openJournalProbe(Definition login) throws SQLException {
+        var profile = JournalStores.requireExternalConnection(login.product);
+        String url = profile.probeParameters() == null || profile.probeParameters().isBlank()
+                ? login.endpoint : profile.probeUrl(login.endpoint);
+        return JdbcConnections.open(profile.driver(), url, login.username, login.credential);
+    }
+
+    private static ProbeResult journalObservation(Definition login) {
+        try (var connection = openJournalProbe(login)) {
+            var observation = JournalStores.require(login.product).inspect(connection);
+            return new ProbeResult("CONNECTION_REACHABLE", observation.version());
+        } catch (SQLException failure) {
+            return new ProbeResult(jdbcError(null, failure));
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+        }
+    }
+
+    private static List<ConnectionRoleChecks.Check> providedJournalChecks(Definition login, String namespace) {
+        try (var connection = openJournalProbe(login)) {
+            try { connection.setNetworkTimeout(Runnable::run, 5000); }
+            catch (SQLFeatureNotSupportedException unsupported) { /* Queries also have statement deadlines. */ }
+            try { connection.setReadOnly(true); }
+            catch (SQLFeatureNotSupportedException unsupported) { /* Provider probes are read-only. */ }
+            return ConnectionRoleChecks.inspectJournal(login.product, connection, namespace, null);
+        } catch (SQLException failure) {
+            return failedLogin(jdbcError(null, failure));
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            return failedLogin("CONNECTION_PROFILE_MISMATCH");
+        }
     }
 
     private static List<ConnectionRoleChecks.Check> roleChecks(Definition login, Role role, RoleSettings settings,
                                                                 String journalNamespace) {
-        TargetProduct product = TargetProduct.valueOf(login.product);
-        try (var connection = product == TargetProduct.IBM_DB2 ? Db2Catalog.open(login) : open(login, product)) {
-            Map<String, String> gaussProfile = Map.of();
-            if (product.explicitGaussProduct()) {
+        TargetProduct product = jdbcProduct(login.product);
+        try (var connection = open(login, product)) {
+            var endpointProfile = JdbcEndpointProfiles.find(login.product);
+            Map<String, String> endpointIdentity = Map.of();
+            if (product.requiresEndpointProfile() || endpointProfile != null) {
                 try {
-                    gaussProfile = GaussTargetProfile.observe(connection, product);
+                    endpointIdentity = JdbcEndpointProfiles.require(login.product).inspect(connection, Purpose.OBSERVE);
                 } catch (SQLException failure) {
                     return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(null, failure));
                 } catch (IllegalStateException mismatch) {
@@ -1517,21 +1183,25 @@ final class ConnectionRegistry implements AutoCloseable {
                 }
             }
             String vendorVersion = null;
+            var review = JdbcConnectionReviews.find(login.product);
             try {
-                switch (product) {
-                    case POLARDB -> vendorVersion = io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);
-                    case GBASE_8C -> vendorVersion = io.github.rivomesh.cdc.Gbase8cProfile.observe(connection).get("version");
-                    case OCEANBASE -> vendorVersion = io.github.rivomesh.cdc.OceanBaseProfile.observe(connection).get("version");
-                    case GREENPLUM, CLOUDBERRY -> vendorVersion = role == Role.SOURCE
-                            ? io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, product)
-                            : io.github.rivomesh.cdc.AnalyticalJdbcProfile.requireWritableCoordinator(connection, product);
-                    case STARROCKS -> vendorVersion = role == Role.SOURCE
-                            ? io.github.rivomesh.cdc.AnalyticalJdbcProfile.verify(connection, product)
-                            : io.github.rivomesh.cdc.StarRocksSnapshotSink.verifyVersion(connection);
-                    case MARIADB, PERCONA_SERVER, TIDB, DORIS -> io.github.rivomesh.cdc.MysqlVariantProfile.verify(connection, product);
-                    case KINGBASE -> PgVendorCatalog.verify(connection, true);
-                    case DM -> DmCatalog.verify(connection);
-                    case IBM_DB2 -> Db2Catalog.verify(connection);
+                var workspace = JdbcWorkspaces.find(login.product);
+                if (JdbcWorkspaces.compatiblePg(login.product)) {
+                    String observed = JdbcWorkspaces.require(login.product).inspect(connection);
+                    if (workspace != null && workspace.roleIdentityEvidence() != null) vendorVersion = observed;
+                } else if (product.mppCatalog())
+                    vendorVersion = role == Role.SOURCE ? AnalyticalJdbcProfile.verify(connection, login.product)
+                            : AnalyticalJdbcProfile.requireWritableCoordinator(connection, login.product);
+                else if (workspace != null && workspace.boundRead() != null) {
+                    String observed = JdbcWorkspaces.inspect(login.product, connection);
+                    if (workspace.roleIdentityEvidence() != null) vendorVersion = observed;
+                }
+                else if (review != null && review.verifiesEndpoint(login.product))
+                    vendorVersion = review.inspect(connection, login.product, JdbcConnectionReview.Purpose.ROLE_REVIEW);
+                else switch (product) {
+                    case PROVIDED_CATALOG -> vendorVersion = role == Role.SINK && CatalogSnapshots.hasCatalogTargetProfile(login.product)
+                            ? CatalogSnapshots.target(login.product).inspectTarget(connection)
+                            : CatalogSnapshots.require(login.product).inspectSource(connection);
                     default -> { }
                 }
             } catch (IllegalStateException | IllegalArgumentException mismatch) {
@@ -1539,10 +1209,10 @@ final class ConnectionRegistry implements AutoCloseable {
             } catch (SQLException failure) {
                 return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(product, failure));
             }
-            // Huawei sessions can reject JDBC session setup even when fixed read-only probes work.
-            if (product != TargetProduct.DORIS && product != TargetProduct.STARROCKS && product != TargetProduct.TIDB && product != TargetProduct.OCEANBASE
-                    && product != TargetProduct.GBASE_8C
-                    && (product != TargetProduct.GAUSSDB || "STANDALONE".equals(gaussProfile.get("topology")))) {
+            // Some server profiles accept fixed SELECTs but reject JDBC session setup.
+            if (product != TargetProduct.PROVIDED_CATALOG && (review == null || !review.fixedRoleProbe(login.product))
+                    && (JdbcWorkspaces.find(login.product) == null || !JdbcWorkspaces.find(login.product).fixedRoleProbe())
+                    && (endpointProfile == null || endpointProfile.allowsRoleProbeSessionSetup(endpointIdentity))) {
                 try { connection.setNetworkTimeout(Runnable::run, 5000); }
                 catch (SQLFeatureNotSupportedException unsupported) { /* Read operations also have statement deadlines. */ }
                 try { connection.setReadOnly(true); }
@@ -1552,7 +1222,7 @@ final class ConnectionRegistry implements AutoCloseable {
             ConnectionRoleChecks.Role checked = role == Role.SOURCE ? ConnectionRoleChecks.Role.SOURCE
                     : ConnectionRoleChecks.Role.DESTINATION;
             var checks = ConnectionRoleChecks.inspect(login.product, checked, connection, settings.database,
-                    settings.businessSchema, settings.managementSchema, gaussProfile);
+                    settings.businessSchema, settings.managementSchema, endpointIdentity);
             if (vendorVersion == null) return checks;
             var vendorChecks = new ArrayList<>(checks);
             vendorChecks.add(1, ConnectionRoleChecks.vendorIdentity(login.product, vendorVersion));
@@ -1568,15 +1238,17 @@ final class ConnectionRegistry implements AutoCloseable {
         return List.of(new ConnectionRoleChecks.Check("LOGIN", ConnectionRoleChecks.Status.FAILED, code, "REVIEW_CONNECTION_LOGIN"));
     }
 
-    private static String jdbcError(TargetProduct product, SQLException failure) {
+    static String jdbcError(TargetProduct product, SQLException failure) {
         if (failure instanceof JdbcConnections.DriverFailure) return "CONNECTION_DRIVER_UNAVAILABLE";
-        if (product == TargetProduct.ORACLE && OracleTcpsAddress.tlsRejected(failure)) return "CONNECTION_TLS_REJECTED";
+        String productId = product == null ? null : product.wireId();
+        var vendor = JdbcVendorProfiles.find(productId);
+        if (vendor != null && JdbcConnections.tlsRejected(vendor.driver(), failure)) return "CONNECTION_TLS_REJECTED";
         String state = failure.getSQLState();
-        if (state != null && state.startsWith("28") || product == TargetProduct.ORACLE && failure.getErrorCode() == 1017)
+        if (state != null && state.startsWith("28") || JdbcVendorProfiles.authenticationRejected(productId, failure))
             return "CONNECTION_AUTHENTICATION_REJECTED";
         if (failure instanceof SQLTimeoutException || "HYT00".equals(state) || "HYT01".equals(state)) return "CONNECTION_TIMEOUT";
         if (state != null && state.startsWith("08")) return "CONNECTION_NETWORK_UNAVAILABLE";
-        if (product != null && product.explicitGaussProduct() && "0A000".equals(state)) return "CONNECTION_PROFILE_MISMATCH";
+        if (product != null && product.requiresEndpointProfile() && "0A000".equals(state)) return "CONNECTION_PROFILE_MISMATCH";
         return "CONNECTION_PROBE_FAILED";
     }
 
@@ -1586,18 +1258,60 @@ final class ConnectionRegistry implements AutoCloseable {
             Map<String,Object> view = new LinkedHashMap<>(Map.of(
                     "id",id,"roles",List.copyOf(product.getValue()),"connectionProbe",probeCapability(id),
                     "connectionProbeRoles",probeRoles(id,product.getValue()),
-                    "connectionPreflight",ConnectionRoleChecks.supports(id)?"LOCAL_JDBC":"UNAVAILABLE",
+                    "connectionPreflight",ConnectionRoleChecks.supports(id) || journalOnlySink(id)?"LOCAL_JDBC":"UNAVAILABLE",
                     "connectionExplorer",ConnectionExplorer.capability(id)));
             var connector = MessageConnectors.find(id);
             if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));
+            if (MessageSources.external(id)) view.put("messageSource", MessageSources.describe(id));
+            if (NativeDataWorkspace.externalSource(id) || DatabaseSources.externalConfigured(id))
+                view.put("databaseSource", AdapterCatalog.databaseSource(id));
+            var messageBrand = MessageConnectorV1.product(id);
+            if (messageBrand != null && messageBrand.logoPath() != null)
+                view.put("messageBrand", messageBrand);
             var jdbc = JdbcTargets.find(id);
-            if (jdbc != null && JdbcTargets.external(id)) view.put("jdbcConnector", JdbcTargets.describe(jdbc));
+            if (jdbc != null) view.put("jdbcConnector", JdbcTargets.describe(jdbc));
+            var captureWizard = DatabaseSources.captureWizard(id);
+            if (captureWizard != null) view.put("jdbcCaptureWizard", captureWizard);
+            var selection = DatabaseSources.objectScope(id);
+            if (selection != null) view.put("sourceObjectScope", selection);
+            var legacyTargets = DatabaseSources.legacyWizardTargets(id);
+            if (legacyTargets != null) view.put("legacyWizardTargets", legacyTargets);
             var analytical = AnalyticalTargets.find(id);
-            if (analytical != null && analytical.external()) view.put("analyticalConnector", AnalyticalTargets.describe(analytical));
+            if (analytical != null) view.put("analyticalConnector", AnalyticalTargets.describe(analytical));
             var file = SnapshotFiles.find(id);
             if (file != null) view.put("fileConnector", SnapshotFiles.describe(file));
+            var catalogBrand = CatalogSnapshots.brand(id);
+            if (catalogBrand.isEmpty()) catalogBrand = JdbcWorkspaces.brand(id);
+            if (!catalogBrand.isEmpty()) view.put("catalogSnapshotBrand", catalogBrand);
+            var workspace = JdbcWorkspaces.profile(id);
+            if (workspace != null) view.put("jdbcWorkspace", workspace);
+            var jdbcWorkspace = JdbcWorkspaces.find(id);
+            if (jdbcWorkspace != null && jdbcWorkspace.jdbcConsoleText() != null)
+                view.put("jdbcConsoleText", jdbcWorkspace.jdbcConsoleText());
+            if (JournalStores.find(id) != null) view.put("journalConnection", true);
+            view.put("journalReadiness", journalReadinessAvailable(id));
+            if (AdapterCatalog.providedJournal(id)) {
+                var store = JournalStores.require(id);
+                view.put("journalConnector", Map.of("profile", store.profile().id(),
+                        "endpointPrefix", store.connectionProfile().endpointPrefix()));
+                if (journalOnlySink(id)) view.put("journalOnly", true);
+            }
+            if (WorkspaceWriter.supports(id) || JdbcWorkspaces.legacy(id))
+                view.put("workspaceWrites", WorkspaceWriter.supports(id));
+            if (NativeQueryProfile.supports(id) || JdbcWorkspaces.legacy(id))
+                view.put("restrictedQuery", NativeQueryProfile.supports(id));
+            var catalog = AdapterCatalog.catalogSnapshot(id);
+            if (!catalog.isEmpty()) view.put("catalogSnapshot", catalog);
+            var stateful = StatefulTargets.describe(id);
+            if (!stateful.isEmpty()) view.put("dataConnector", stateful);
             String problem = NativeSnapshotWorkspace.providerProblem(id);
             if (SnapshotFiles.legacy(id) && file == null) problem = "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED";
+            if (problem == null && product.getValue().stream().allMatch(role -> role.containsKey("providerProblem"))) {
+                var firstRole = product.getValue().getFirst();
+                if (CatalogSnapshots.hasCatalogProfile(id))
+                    firstRole = product.getValue().stream().filter(role -> "SOURCE".equals(role.get("role"))).findFirst().orElse(firstRole);
+                problem = firstRole.get("providerProblem");
+            }
             if (problem != null) view.put("providerProblem", problem);
             return view;
         }).toList();
@@ -1605,13 +1319,15 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static List<String> probeRoles(String product, List<Map<String, String>> roles) {
         String source = probeCapability(product);
+        boolean catalogHttp = CatalogSnapshots.httpWorkspaceProfile(product) && !"UNAVAILABLE".equals(source);
         return roles.stream().map(profile -> profile.get("role")).filter(role ->
-                "LOCAL_JDBC".equals(source) || "LOCAL_CLICKHOUSE".equals(source) || "LOCAL_DATA".equals(source) || ("SOURCE".equals(role) && source.endsWith("_SOURCE"))
+                "LOCAL_JDBC".equals(source) || catalogHttp || "LOCAL_DATA".equals(source) || ("SOURCE".equals(role) && source.endsWith("_SOURCE"))
                         || ("SINK".equals(role) && (MessageDestinationConnection.supports(product)
                                 || "LOCAL_ANALYTICAL_PROVIDER".equals(source)))).toList();
     }
 
     private static String probeCapability(String product) {
+        if (journalOnlySink(product)) return "LOCAL_JDBC";
         if (NativeSnapshots.supports(product))
             return !NativeSnapshotWorkspace.available(product) ? "UNAVAILABLE"
                     : NativeSnapshotWorkspace.usesDataWorkspace(product) ? "LOCAL_DATA" : "LOCAL_JDBC";
@@ -1619,33 +1335,45 @@ final class ConnectionRegistry implements AutoCloseable {
             return AnalyticalTargets.find(product).problem() == null ? "LOCAL_ANALYTICAL_PROVIDER" : "UNAVAILABLE";
         if (JdbcTargets.external(product))
             return JdbcTargets.find(product).problem() == null ? "LOCAL_JDBC" : "UNAVAILABLE";
+        if (MessageSources.external(product)
+                && InstalledProductRoles.problem(product, "SOURCE") == null) return "LOCAL_MESSAGE_SOURCE";
         if (MessageConnectors.externalProduct(product))
             return MessageDestinationConnection.supports(product) ? "LOCAL_MESSAGE_PROVIDER" : "UNAVAILABLE";
+        if (MessageSources.external(product)) return "UNAVAILABLE";
         if (SnapshotFiles.supports(product))
             return MountedFileWorkspace.supports(product) ? "LOCAL_DATA" : "UNAVAILABLE";
         if (NativeDataWorkspace.supports(product)) return "LOCAL_DATA";
-        if (rabbitAmqp(product)) return "LOCAL_RABBIT_QUEUE_SOURCE";
-        if ("KAFKA".equals(product)) return "LOCAL_KAFKA_SOURCE";
-        if ("REDIS_STREAMS".equals(product)) return "LOCAL_REDIS_SOURCE";
-        if ("PULSAR".equals(product)) return "LOCAL_PULSAR_SOURCE";
-        if ("NATS_JETSTREAM".equals(product)) return "LOCAL_NATS_SOURCE";
-        if ("EMQX".equals(product)) return "LOCAL_EMQX_SOURCE";
-        if ("IBM_MQ".equals(product)) return "LOCAL_IBM_MQ_SOURCE";
-        if ("RABBITMQ_STREAM".equals(product)) return "LOCAL_RABBIT_STREAM_SOURCE";
-        if ("ROCKETMQ".equals(product)) return "LOCAL_ROCKET_SOURCE";
-        if ("ACTIVEMQ_ARTEMIS".equals(product) || "ACTIVEMQ_CLASSIC".equals(product)) return "LOCAL_ACTIVEMQ_SOURCE";
-        if ("CLICKHOUSE".equals(product)) return "LOCAL_CLICKHOUSE";
-        return JDBC_PROBES.contains(product) ? "LOCAL_JDBC" : "UNAVAILABLE";
+        var message = MessageConnectorV1.source(product);
+        if (message != null) return message.probeCapability();
+        String sourceProduct = BrokerMessageBindings.connectionSourceProduct(product);
+        if (BrokerMessageBindings.source(sourceProduct)) return BrokerMessageBindings.probeCapability(sourceProduct);
+        if (CatalogSnapshots.hasCatalogProfile(product) && CatalogSnapshots.find(product) == null
+                || JdbcWorkspaces.legacy(product) && JdbcWorkspaces.find(product) == null) return "UNAVAILABLE";
+        if (CatalogSnapshots.httpWorkspaceProfile(product)) return CatalogSnapshots.connectionProfile(product).browseProfile();
+        if ((AnalyticalConnectionV1.known(product) || RelationalConnections.profile(product) != null)
+                && InstalledProductRoles.problem(product, "SQL") != null)
+            return "UNAVAILABLE";
+        return jdbcProbe(product) ? "LOCAL_JDBC" : "UNAVAILABLE";
     }
 
-    static boolean rabbitAmqp(String product) {
-        return "RABBITMQ".equals(product) || "RABBITMQ_QUEUE".equals(product);
+    private static boolean jdbcProbe(String product) {
+        return RelationalConnections.profile(product) != null || EndpointJdbcCatalog.supports(product) || CatalogSnapshots.jdbcWorkspaceProfile(product) || JdbcWorkspaces.profile(product) != null || AnalyticalConnectionV1.known(product);
+    }
+
+    static TargetProduct jdbcProduct(String product) {
+        if (CatalogSnapshots.hasCatalogProfile(product)) return TargetProduct.PROVIDED_CATALOG;
+        if (JdbcTargets.external(product)) return TargetProduct.PROVIDED_JDBC;
+        return TargetProduct.fromName(product);
     }
 
     static Role role(String value) {
         if (value == null) throw new IllegalArgumentException("CONNECTION_ROLE_INVALID");
         try { return Role.valueOf(value); }
         catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("CONNECTION_ROLE_INVALID"); }
+    }
+
+    static boolean journalOnlySink(String product) {
+        return JOURNAL_ONLY_SINK_ROLES.contains(product);
     }
 
     static boolean bindingAvailable(String product, Role role) {
@@ -1661,11 +1389,12 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private static Map<Role, RoleSettings> implicitRoles(String product) {
-        if ("IBM_DB2".equals(product)) return Map.of(Role.SQL, RoleSettings.SHARED);
-        if ("RABBITMQ".equals(product)) return Map.of(Role.SINK, RoleSettings.SHARED);
-        if ("RABBITMQ_QUEUE".equals(product) || "RABBITMQ_STREAM".equals(product))
-            return Map.of(Role.SOURCE, RoleSettings.SHARED);
-        if (Set.of("PULSAR", "NATS_JETSTREAM", "ROCKETMQ", "ACTIVEMQ_ARTEMIS", "ACTIVEMQ_CLASSIC").contains(product))
+        var relational = RelationalConnections.profile(product);
+        if (relational != null && relational.defaultSqlRole()) return Map.of(Role.SQL, RoleSettings.SHARED);
+        var admission = BrokerMessageBindings.savedAdmission(product);
+        if (admission != null && admission.implicitRole() != null)
+            return Map.of(role(admission.implicitRole()), RoleSettings.SHARED);
+        if (BrokerMessageBindings.implicitSink(product))
             return Map.of(Role.SINK, RoleSettings.SHARED);
         return defaultRoles(product);
     }
@@ -1695,140 +1424,62 @@ final class ConnectionRegistry implements AutoCloseable {
                     scope(options, "database", settings.database, 128),
                     scope(options, "businessSchema", settings.businessSchema, 63),
                     scope(options, "managementSchema", settings.managementSchema, 63),
-                    pulsarListenerName(options, settings.listenerName), kafkaSourceSettings(options, settings.kafka),
-                    pulsarSourceSettings(options, settings.pulsar), natsSourceSettings(options, settings.natsJetStream),
-                    mysqlGroupSettings(options, settings.mysqlGroup), rabbitQueueSourceSettings(options, settings.rabbitQueue),
-                    rocketSourceSettings(options, settings.rocketmq),
-                    artemisSourceSettings(options, settings.artemis), classicSourceSettings(options, settings.classic),
-                    sourceVersion(product, options, settings.expectedVersion)));
+                    savedSourceMembers(product, options, settings.sourceMembers), sourceVersion(product, options, settings.expectedVersion),
+                    readMessageOptions(product, options, settings.messageOptions)));
         }
         return result;
     }
 
     private static Set<String> allowedRoleFields(String product, Role role) {
         if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product)) return Set.of();
-        if (role == Role.SQL) return Set.of("username", "credential");
-        if (role == Role.SOURCE) return switch (product) {
-            case "KAFKA" -> Set.of("username", "credential", "kafka");
-            case "MYSQL" -> Set.of("username", "credential", "database", "mysqlGroup", "expectedVersion");
-            case "POSTGRESQL", "OPENGAUSS", "GAUSSDB", "ORACLE", "SQLSERVER" -> Set.of("username", "credential", "database", "expectedVersion");
-            case "REDIS_STREAMS" -> Set.of("username", "credential");
-            case "PULSAR" -> Set.of("credential", "pulsar");
-            case "NATS_JETSTREAM" -> Set.of("username", "credential", "natsJetStream");
-            case "RABBITMQ", "RABBITMQ_QUEUE" -> Set.of("username", "credential", "rabbitQueue");
-            case "RABBITMQ_STREAM", "EMQX", "IBM_MQ" -> Set.of("username", "credential");
-            case "ROCKETMQ" -> Set.of("username", "credential", "rocketmq");
-            case "ACTIVEMQ_ARTEMIS" -> Set.of("username", "credential", "artemis");
-            case "ACTIVEMQ_CLASSIC" -> Set.of("username", "credential", "classic");
-            default -> Set.of("username", "credential", "database");
-        };
-        return switch (product) {
-            case "RABBITMQ_STREAM", "EMQX", "IBM_MQ" -> Set.of("username", "credential");
-            case "PULSAR" -> Set.of("username", "credential", "businessSchema", "managementSchema", "listenerName");
-            case "KAFKA" -> Set.of("username", "credential", "kafka");
-            default -> Set.of("username", "credential", "businessSchema", "managementSchema");
-        };
+        if (role == Role.SQL || role == Role.SINK && journalOnlySink(product))
+            return Set.of("username", "credential");
+        var brokerFields = BrokerMessageBindings.savedRoleFields(product, role == Role.SOURCE);
+        if (brokerFields != null) return brokerFields;
+        var legacy = MessageConnectorV1.source(product);
+        if (role == Role.SOURCE && legacy != null && legacy.fallbackEndpoints()) return Set.of("username", "credential", legacy.group());
+        if (role == Role.SOURCE) {
+            String membersField = DatabaseSources.savedSourceMembersField(product);
+            if (membersField != null && DatabaseSources.savedSourceBinding(product) != null)
+                return Set.of("username", "credential", "database", membersField, "expectedVersion");
+            if (sourceVersionPattern(product) != null) return Set.of("username", "credential", "database", "expectedVersion");
+            return Set.of("username", "credential", "database");
+        }
+        return Set.of("username", "credential", "businessSchema", "managementSchema");
+    }
+
+    private static String sourceVersionPattern(String product) {
+        var workspace = JdbcWorkspaces.profile(product);
+        if (workspace != null && workspace.sourceVersionPattern() != null) return workspace.sourceVersionPattern();
+        var relational = RelationalConnections.profile(product);
+        if (relational != null && relational.sourceVersionPattern() != null) return relational.sourceVersionPattern();
+        var binding = DatabaseSources.savedSourceBinding(product);
+        return binding == null ? null : binding.versionPattern();
     }
 
     private static String sourceVersion(String product, JsonNode options, String previous) {
         String value = scope(options, "expectedVersion", previous, 40);
         if (value == null) return null;
-        String pattern = switch (product) {
-            case "MYSQL" -> "[1-9][0-9]{0,2}[.](?:0|[1-9][0-9]{0,2})(?:[.](?:0|[1-9][0-9]{0,3}))?";
-            case "OPENGAUSS" -> "7[.]0[.]0-RC3";
-            case "GAUSSDB" -> "507[.]0[.]T1|" + java.util.regex.Pattern.quote(GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL);
-            case "POSTGRESQL" -> "(?:17|18)(?:[.][0-9]{1,3})?";
-            case "ORACLE" -> "(?:19|21)(?:[.][0-9]{1,8}){4}|19|21|23[.]26(?:(?:[.][0-9]{1,8}){3})?";
-            case "SQLSERVER" -> "(?:14|15|16|17)(?:[.][0-9]{1,8}){0,3}";
-            default -> "";
-        };
+        String declared = sourceVersionPattern(product);
+        String pattern = declared == null ? "" : declared;
         if (!value.matches(pattern)) throw new IllegalArgumentException("CONNECTION_SOURCE_VERSION_INVALID");
         return value;
     }
 
-    private static RocketSourceSettings rocketSourceSettings(JsonNode options, RocketSourceSettings previous) {
-        if (!options.has("rocketmq")) return previous;
-        JsonNode requested = options.get("rocketmq");
-        if (!requested.isObject() || requested.size() != 2 + (requested.has("endpoints") ? 1 : 0))
-            throw new IllegalArgumentException("CONNECTION_ROCKET_SOURCE_PROFILE_INVALID");
-        var endpoints = new ArrayList<String>();
-        if (requested.has("endpoints")) {
-            JsonNode addresses = requested.get("endpoints");
-            if (!addresses.isArray() || addresses.size() > 9)
-                throw new IllegalArgumentException("CONNECTION_ROCKET_SOURCE_PROFILE_INVALID");
-            for (JsonNode address : addresses) {
-                if (!address.isTextual() || address.textValue().length() > 4096)
-                    throw new IllegalArgumentException("CONNECTION_ROCKET_SOURCE_PROFILE_INVALID");
-                endpoints.add(address.textValue());
-            }
-        }
-        return new RocketSourceSettings(text(requested, "cluster", 127, false), text(requested, "broker", 127, false), endpoints);
+    private static Members savedSourceMembers(String product, JsonNode options, Members previous) {
+        String field = DatabaseSources.savedSourceMembersField(product);
+        if (field == null || !options.has(field)) return previous;
+        var binding = DatabaseSources.savedSourceBinding(product);
+        if (binding == null) throw new IllegalArgumentException("CONNECTION_ROLE_OPTIONS_INVALID");
+        return binding.members(options.get(field));
     }
 
-    private static RabbitQueueSourceSettings rabbitQueueSourceSettings(JsonNode options, RabbitQueueSourceSettings previous) {
-        if (!options.has("rabbitQueue")) return previous;
-        JsonNode requested = options.get("rabbitQueue");
-        if (!requested.isObject() || requested.size() != 1 || !requested.hasNonNull("adminUrl"))
-            throw new IllegalArgumentException("CONNECTION_RABBIT_QUEUE_PROFILE_INVALID");
-        return new RabbitQueueSourceSettings(text(requested, "adminUrl", 4096, false));
-    }
-
-    private static ArtemisSourceSettings artemisSourceSettings(JsonNode options, ArtemisSourceSettings previous) {
-        if (!options.has("artemis")) return previous;
-        JsonNode requested = options.get("artemis");
-        if (!requested.isObject() || requested.size() != 1)
-            throw new IllegalArgumentException("CONNECTION_ARTEMIS_SOURCE_PROFILE_INVALID");
-        return new ArtemisSourceSettings(text(requested, "brokerName", 128, false));
-    }
-
-    private static ClassicSourceSettings classicSourceSettings(JsonNode options, ClassicSourceSettings previous) {
-        if (!options.has("classic")) return previous;
-        JsonNode requested = options.get("classic");
-        if (!requested.isObject() || requested.size() != 2)
-            throw new IllegalArgumentException("CONNECTION_CLASSIC_SOURCE_PROFILE_INVALID");
-        return new ClassicSourceSettings(text(requested, "brokerName", 128, false), text(requested, "adminUrl", 4096, false));
-    }
-
-    private static MysqlGroupSettings mysqlGroupSettings(JsonNode options, MysqlGroupSettings previous) {
-        if (!options.has("mysqlGroup")) return previous;
-        var requested = options.get("mysqlGroup");
-        if (requested.isNull()) return null;
-        JsonNode members = requested.path("additionalMembers");
-        if (!requested.isObject() || requested.size() != 1 || !members.isArray()
-                || members.isEmpty() || members.size() > 19)
-            throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID");
-        var distinct = new java.util.LinkedHashSet<String>();
-        for (JsonNode member : members) {
-            if (!member.isTextual() || !distinct.add(mysqlGroupMember(member.textValue())))
-                throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID");
-        }
-        return new MysqlGroupSettings(List.copyOf(distinct));
-    }
-
-    static String mysqlGroupMember(String member) {
-        java.net.URI address;
-        try { address = java.net.URI.create("mysql://" + member); }
-        catch (IllegalArgumentException failure) { throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID"); }
-        if (address.getHost() == null || address.getPort() < 1 || address.getPort() > 65535
-                || address.getUserInfo() != null || address.getRawQuery() != null
-                || address.getRawFragment() != null || !address.getRawPath().isEmpty())
-            throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID");
-        return address.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + address.getPort();
-    }
-
-    private static void validateMysqlGroup(Definition changed, Definition prior, JsonNode request) {
-        var group = changed.roleSettings(Role.SOURCE).mysqlGroup();
-        if (group != null) {
-            java.net.URI primary;
-            try { primary = java.net.URI.create(changed.endpoint.substring("jdbc:".length())); }
-            catch (IllegalArgumentException failure) { throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID"); }
-            int port = primary.getPort() == -1 ? 3306 : primary.getPort();
-            if (primary.getHost() == null || primary.getUserInfo() != null || primary.getRawFragment() != null
-                    || group.additionalMembers().contains(mysqlGroupMember(primary.getHost() + ":" + port)))
-                throw new IllegalArgumentException("CONNECTION_MYSQL_GROUP_INVALID");
-        }
+    private static void validateSavedSourceBinding(Definition changed, Definition prior, JsonNode request,
+                                                   SavedSourceBinding binding) {
+        var group = changed.roleSettings(Role.SOURCE).sourceMembers();
+        binding.validateEndpoint(changed.endpoint, group);
         if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)
-                || Objects.equals(group, prior.roleSettings(Role.SOURCE).mysqlGroup())) return;
+                || Objects.equals(group, prior.roleSettings(Role.SOURCE).sourceMembers())) return;
         var login = changed.forRole(Role.SOURCE);
         boolean entered = changed.roleSettings(Role.SOURCE).credential() == null ? request.hasNonNull("credential")
                 : request.path("roles").path("SOURCE").hasNonNull("credential");
@@ -1836,70 +1487,80 @@ final class ConnectionRegistry implements AutoCloseable {
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
 
-    private static NatsSourceSettings natsSourceSettings(JsonNode options, NatsSourceSettings previous) {
-        if (!options.has("natsJetStream")) return previous;
-        JsonNode requested = options.get("natsJetStream");
-        if (requested.isNull()) return null;
-        JsonNode addresses = requested.path("endpoints");
-        if (!requested.isObject() || requested.size() != 1 || !addresses.isArray() || addresses.size() > 19)
-            throw new IllegalArgumentException("CONNECTION_NATS_SOURCE_PROFILE_INVALID");
-        var endpoints = new ArrayList<String>();
-        for (JsonNode address : addresses) {
-            if (!address.isTextual() || address.textValue().length() > 4096)
-                throw new IllegalArgumentException("CONNECTION_NATS_SOURCE_PROFILE_INVALID");
-            endpoints.add(address.textValue());
+    private static Map<String, JsonNode> readMessageOptions(String product, JsonNode options, Map<String, JsonNode> previous) {
+        var result = new LinkedHashMap<>(previous);
+        var providerOption = BrokerMessageBindings.savedProviderOption(product);
+        if (providerOption != null && options.has(providerOption.field())) {
+            // An empty string clears the task's option. An absent option leaves the task's value alone.
+            JsonNode requested = options.get(providerOption.field());
+            if (!requested.isNull() && !MessageConnectors.require(product).provider()
+                    .validConnectionOption(providerOption.field(), requested.textValue()))
+                throw new IllegalArgumentException(providerOption.invalidCode());
+            result.put(providerOption.field(), Model.JSON.getNodeFactory().textNode(requested.isNull() ? "" : requested.textValue()));
         }
-        return new NatsSourceSettings(endpoints);
-    }
-
-    private static PulsarSourceSettings pulsarSourceSettings(JsonNode options, PulsarSourceSettings previous) {
-        if (!options.has("pulsar")) return previous;
-        JsonNode requested = options.get("pulsar");
-        if (!requested.isObject()) throw new IllegalArgumentException("CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED");
-        var allowed = Set.of("adminUrl", "cluster", "listenerName", "tlsTrustCertsFilePath");
-        for (var names = requested.fieldNames(); names.hasNext();)
-            if (!allowed.contains(names.next())) throw new IllegalArgumentException("CONNECTION_PULSAR_SOURCE_PROFILE_INVALID");
-        return new PulsarSourceSettings(scope(requested, "adminUrl", previous == null ? null : previous.adminUrl(), 4096),
-                scope(requested, "cluster", previous == null ? null : previous.cluster(), 128),
-                scope(requested, "listenerName", previous == null ? null : previous.listenerName(), 128),
-                scope(requested, "tlsTrustCertsFilePath", previous == null ? null : previous.tlsTrustCertsFilePath(), 4096));
-    }
-
-    private static KafkaSourceSettings kafkaSourceSettings(JsonNode options, KafkaSourceSettings previous) {
-        if (!options.has("kafka")) return previous;
-        JsonNode requested = options.get("kafka");
-        if (requested.isNull()) return null;
-        var allowed = Set.of("additionalBootstrapServers", "securityProtocol", "saslMechanism", "tlsTrustCertsFilePath");
-        if (!requested.isObject()) throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
-        for (var names = requested.fieldNames(); names.hasNext();)
-            if (!allowed.contains(names.next())) throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
-        var defaults = previous == null ? KafkaSourceSettings.DEFAULT : previous;
-        var additional = new ArrayList<>(defaults.additionalBootstrapServers());
-        if (requested.has("additionalBootstrapServers")) {
-            var addresses = requested.get("additionalBootstrapServers");
-            if (!addresses.isArray() || addresses.size() > 19)
-                throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
-            additional.clear();
-            for (JsonNode address : addresses) {
-                if (!address.isTextual() || address.textValue().length() > 255)
-                    throw new IllegalArgumentException("CONNECTION_KAFKA_PROFILE_INVALID");
-                additional.add(address.textValue());
+        var profile = BrokerMessageBindings.savedOptions(product);
+        if (profile != null && options.has(profile.group()))
+            mergeMessageGroup(result, profile, options.get(profile.group()));
+        var legacy = MessageConnectorV1.source(product);
+        if (legacy != null && options.has(legacy.group())) {
+            JsonNode requested = options.get(legacy.group());
+            if (requested.isNull()) result.remove(legacy.group());
+            else {
+                if (!requested.isObject() || requested.size() != 1)
+                    throw new IllegalArgumentException(legacy.connectionOptionsCode());
+                validateMessageAddresses(requested.path("endpoints"), 19, 4096, legacy.connectionOptionsCode());
+                result.put(legacy.group(), requested.deepCopy());
             }
         }
-        return new KafkaSourceSettings(additional, scope(requested, "securityProtocol", defaults.securityProtocol(), 32),
-                scope(requested, "saslMechanism", defaults.saslMechanism(), 32),
-                scope(requested, "tlsTrustCertsFilePath", defaults.tlsTrustCertsFilePath(), 4096));
+        return result;
     }
 
-    private static String pulsarListenerName(JsonNode options, String previous) {
-        if (!options.has("listenerName")) return previous;
-        // Null input clears the listener on subsequent task bindings; an absent option leaves task-level settings alone.
-        JsonNode option = options.get("listenerName");
-        if (option.isNull()) return "";
-        String value = option.textValue();
-        if (!io.github.rivomesh.transport.pulsar.PulsarTransport.Settings.validListenerName(value))
-            throw new IllegalArgumentException("CONNECTION_PULSAR_LISTENER_NAME_INVALID");
-        return value;
+    private static void mergeMessageGroup(Map<String, JsonNode> result, BrokerMessageBindings.SavedOptions profile, JsonNode requested) {
+        if (requested.isNull() && profile.nullable()) {
+            result.remove(profile.group());
+            return;
+        }
+        if (!requested.isObject())
+            throw new IllegalArgumentException(Objects.requireNonNullElse(profile.nonObjectCode(), profile.invalidCode()));
+        if (profile.exactFieldCount() == null) {
+            for (var names = requested.fieldNames(); names.hasNext();)
+                if (!profile.fields().containsKey(names.next())) throw new IllegalArgumentException(profile.invalidCode());
+        } else {
+            int extra = profile.optionalCountField() != null && requested.has(profile.optionalCountField()) ? 1 : 0;
+            if (requested.size() != profile.exactFieldCount() + extra
+                    || profile.present() != null && !requested.hasNonNull(profile.present()))
+                throw new IllegalArgumentException(profile.invalidCode());
+        }
+
+        var stored = result.get(profile.group());
+        var updated = Model.JSON.createObjectNode();
+        for (var field : profile.fields().entrySet()) {
+            var name = field.getKey();
+            var rule = field.getValue();
+            if (rule.maxEntries() == 0) continue;
+            if (requested.has(name)) {
+                validateMessageAddresses(requested.get(name), rule.maxEntries(), rule.limit(), profile.invalidCode());
+                updated.set(name, requested.get(name).deepCopy());
+            } else if (profile.merge() && stored != null && stored.has(name)) updated.set(name, stored.get(name));
+            else if (rule.emptyByDefault()) updated.putArray(name);
+        }
+        for (var field : profile.fields().entrySet()) {
+            var name = field.getKey();
+            var rule = field.getValue();
+            if (rule.maxEntries() > 0) continue;
+            var prior = profile.merge() && stored != null && stored.has(name)
+                    ? stored.get(name).asText(null) : rule.defaultValue();
+            var value = rule.required() ? text(requested, name, rule.limit(), false)
+                    : scope(requested, name, prior, rule.limit());
+            if (value != null || rule.showNull()) updated.put(name, value);
+        }
+        result.put(profile.group(), updated);
+    }
+
+    private static void validateMessageAddresses(JsonNode addresses, int maximumEntries, int maximumLength, String code) {
+        if (!addresses.isArray() || addresses.size() > maximumEntries) throw new IllegalArgumentException(code);
+        for (JsonNode address : addresses)
+            if (!address.isTextual() || address.textValue().length() > maximumLength) throw new IllegalArgumentException(code);
     }
 
     private static String scope(JsonNode options, String name, String previous, int maxBytes) {
@@ -1944,10 +1605,13 @@ final class ConnectionRegistry implements AutoCloseable {
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
             }
         }
-        if (SnapshotFiles.find(product) != null) {
+        if (SnapshotFiles.supports(product)) {
             if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
-            SnapshotFiles.require(product).provider().validateConnection(endpoint);
+            var file = SnapshotFiles.find(product);
+            if (file != null) SnapshotFiles.require(product).provider().validateConnection(endpoint);
+            else if (!SnapshotFiles.legacyEndpoint(product, endpoint))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
             return;
         }
         if (AnalyticalTargets.external(product)) {
@@ -1961,6 +1625,22 @@ final class ConnectionRegistry implements AutoCloseable {
             JdbcTargets.require(product).provider().validateEndpoint(endpoint);
             return;
         }
+        if (journalOnlySink(product)) {
+            String prefix = JournalStores.requireExternalConnection(product).endpointPrefix();
+            if (!endpoint.startsWith(prefix) || endpoint.length() == prefix.length()
+                    || endpoint.chars().anyMatch(Character::isWhitespace)
+                    || ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            JournalStores.require(product).validateEndpoint(endpoint);
+            return;
+        }
+        if (MessageSources.external(product) || NativeDataWorkspace.externalSource(product)) {
+            if (endpoint.chars().anyMatch(Character::isWhitespace)
+                    || ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            if (NativeDataWorkspace.externalSource(product)) NativeDataWorkspace.validateEndpoint(product, endpoint);
+            return;
+        }
         if (MessageConnectors.externalProduct(product)) {
             var address = java.net.URI.create(endpoint);
             if (address.getScheme()==null || address.getHost()==null || address.getRawUserInfo()!=null
@@ -1969,20 +1649,51 @@ final class ConnectionRegistry implements AutoCloseable {
                 throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
             return;
         }
-        if ("OSCAR".equals(product)) OscarCatalog.database(endpoint);
+        if (EndpointJdbcCatalog.supports(product)) {
+            EndpointJdbcCatalog.database(product, endpoint);
+            if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            return;
+        }
+        if (StatefulTargets.supports(product)) {
+            if (ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
+                throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+            if (StatefulTargets.external(product)) StatefulTargets.require(product).validateEndpoint(endpoint);
+            else NativeDataWorkspace.validateEndpoint(product, endpoint);
+            return;
+        }
         if (NativeDataWorkspace.supports(product)) NativeDataWorkspace.validateEndpoint(product, endpoint);
-        String prefix = ENDPOINTS.get(product);
+        var legacy = MessageConnectorV1.destination(product);
+        var catalog = CatalogSnapshots.connectionProfile(product);
+        var workspace = JdbcWorkspaces.profile(product);
+        var messageSchemes = BrokerMessageBindings.connectionSchemes(product);
+        var analytical = AnalyticalConnectionV1.find(product);
+        var relational = RelationalConnections.profile(product);
+        String prefix = workspace != null ? Pattern.quote(workspace.endpointPrefix())
+                : catalog != null ? String.join("|", catalog.endpointPrefixes().stream().map(Pattern::quote).toList())
+                : legacy != null ? legacy.connectionPrefix()
+                : !messageSchemes.isEmpty() ? String.join("|", messageSchemes.stream().map(scheme -> Pattern.quote(scheme + "://")).toList())
+                : analytical != null ? Pattern.quote(analytical.endpointPrefix())
+                : relational == null ? null : Pattern.quote(relational.endpointPrefix());
         if (prefix == null || !endpoint.matches("(?:" + prefix + ")[^\\s]+")
                 || ConfigurationDocuments.sensitive("endpoint", Model.JSON.getNodeFactory().textNode(endpoint)))
             throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
-        if (product.equals("ORACLE") && !OracleJdbcAddress.isValid(endpoint)) {
-            throw new IllegalArgumentException(OracleTcpsAddress.isTcps(endpoint)
-                    ? "CONNECTION_ORACLE_TCPS_OPTIONS_UNSUPPORTED" : "CONNECTION_ORACLE_SERVICE_REQUIRED");
-        }
-        if ("IBM_DB2".equals(product)) Db2Catalog.validateEndpoint(endpoint);
+        var policy = endpointPolicy(product);
+        if (policy != null && !policy.valid(endpoint)) throw new IllegalArgumentException(policy.invalidEndpointCode(endpoint));
+        if (relational != null && relational.strictEndpoint()
+                && !io.github.rivomesh.cdc.JdbcVendorProfiles.require(product).validEndpoint(endpoint))
+            throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
     }
 
-    private static String text(JsonNode document, String field, int maximum, boolean optional) {
+    private static io.github.rivomesh.api.JdbcSessionProvider.EndpointPolicy endpointPolicy(String product) {
+        var relational = RelationalConnections.profile(product);
+        if (relational != null && relational.requiresEndpointPolicy())
+            return JdbcConnections.requireEndpointPolicy(JdbcVendorProfiles.require(product).driver());
+        var vendor = JdbcVendorProfiles.find(product);
+        return vendor == null ? null : JdbcConnections.endpointPolicy(vendor.driver());
+    }
+
+    static String text(JsonNode document, String field, int maximum, boolean optional) {
         var value = document.path(field);
         if (optional && value.isMissingNode()) return "";
         if (!value.isTextual() || value.textValue().length() > maximum || (!optional && value.textValue().isBlank())
@@ -2027,9 +1738,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private Definition decode(String id, String value) throws IOException {
-        var definition = Model.JSON.readValue(cipher().open(PREFIX + id, value), Definition.class);
-        if (!Objects.equals(id, definition.id)) throw new IOException("CONNECTION_STORAGE_INVALID");
-        return definition;
+        return SavedConnectionV1.decode(id, cipher().open(PREFIX + id, value));
     }
 
     private synchronized ControlCipher cipher() throws IOException {

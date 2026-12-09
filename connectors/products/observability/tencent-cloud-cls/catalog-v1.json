@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 230,
+  "entry": {
+    "id": "TENCENT_CLOUD_CLS",
+    "category": "OBSERVABILITY",
+    "name": "Tencent Cloud CLS",
+    "nameZh": "腾讯云 CLS",
+    "mark": "TCC",
+    "website": "https://cloud.tencent.com/document/product/614",
+    "icon": "assessments/tchouse.png",
+    "descriptionZh": "云日志服务。评估SDK/API。",
+    "description": "Evaluate managed log access through the SDK and API."
+  }
+}

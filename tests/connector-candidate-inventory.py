@@ -7,22 +7,20 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import subprocess
 
 from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
-CONSOLE = ROOT / "runtime/src/main/resources/console"
 
 
 def catalog_candidates():
-    script = """
-        const {readFileSync}=require('node:fs'), vm=require('node:vm'), window={};
-        for(const file of process.argv.slice(1)) vm.runInNewContext(readFileSync(file,'utf8'),{window});
-        process.stdout.write(JSON.stringify({assessments:window.RivomeshAdapterAssessments,roadmap:window.RivomeshAdapterRoadmap}));
-    """
-    return json.loads(subprocess.check_output(
-        ["node","-e",script,str(CONSOLE/"adapter-assessments.js"),str(CONSOLE/"adapter-roadmap.js")],text=True))
+    declarations = [json.loads(path.read_text())
+                    for path in (ROOT / "connectors/products").glob("*/*/catalog-v1.json")]
+    workbook = sorted((row for row in declarations if row["track"] == "assessment" and "order" in row),
+                      key=lambda row: row["order"])
+    assert [row["order"] for row in workbook] == list(range(1, len(workbook) + 1))
+    return {"assessments": [row["entry"] for row in workbook],
+            "roadmap": [row["entry"] for row in declarations if row["track"] == "roadmap"]}
 
 
 def main():
@@ -40,7 +38,7 @@ def main():
     rows=[dict(zip(headers,values)) for values in content if values[0] is not None]
     candidates=catalog_candidates()
     assessments=candidates["assessments"]
-    # The assessment file declares the same workbook span and preserves its row order.
+    # Imported declarations preserve the workbook order without indexing new catalog-only entries.
     assert len(rows)==len(assessments) and [row["序号"] for row in rows]==list(range(1,len(rows)+1))
     assert len({item["id"] for item in assessments})==len(rows)
     planned={item["id"]:item for item in candidates["roadmap"]}

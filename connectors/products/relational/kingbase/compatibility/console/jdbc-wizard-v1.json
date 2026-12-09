@@ -1,0 +1,69 @@
+{
+  "KINGBASE": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:kingbase8://"
+    },
+    "legacyTarget": true,
+    "brand": [
+      "kingbase.png",
+      "https://www.kingbase.com.cn/",
+      "connection-mark-wide"
+    ],
+    "workspace": {
+      "name": "Kingbase",
+      "endpointExample": "jdbc:kingbase8://kingbase.example:54321/test",
+      "targetEndpointExample": "jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30"
+    },
+    "wizardLabels": {
+      "SOURCE": "KingbaseES",
+      "SINK": "KingbaseES (PG)",
+      "JOURNAL": "KingbaseES"
+    },
+    "snapshotWizard": {
+      "requirements": "kingbaseSnapshotRequirements",
+      "reuseBusinessStructure": true,
+      "text": {
+        "zh": {
+          "kingbaseHelp": "金仓当前为 PG 兼容模式实验适配。逐连接核验产品、database_mode、UTF8 和可写入口，保留空字符串并开启本地同步提交。其他兼容模式及 RAC/分布式场景需独立验收；业务 UNIQUE 可转普通索引，接管前恢复约束。",
+          "KINGBASE_PG_MODE_REQUIRED": "目标必须使用金仓 PG 兼容模式；其他模式需要单独的转换方案。",
+          "KINGBASE_PRODUCT_REQUIRED": "目标产品检查失败：请连接真实金仓数据库。",
+          "KINGBASE_UTF8_REQUIRED": "金仓目标数据库必须使用 UTF8 编码。",
+          "KINGBASE_WRITABLE_PRIMARY_REQUIRED": "金仓入口当前只读，等待可写主库恢复；不要修改同步断点。",
+          "KINGBASE_EMPTY_STRING_SEMANTICS_UNSUPPORTED": "目标把空字符串作为 NULL，需要兼容性处理，任务已暂停。",
+          "kingbaseSnapshotRequirements": "使用 PG 兼容模式、UTF8 和原生金仓 JDBC 连接，仅全量同步。",
+          "KINGBASE_SOURCE_CONFIGURATION_INVALID": "核对源端连接、数据库和集群标识。",
+          "KINGBASE_SOURCE_SNAPSHOT_ONLY": "请将所有目标的同步模式设为「仅全量」。",
+          "KINGBASE_SOURCE_DATABASE_CHANGED": "源端连接实际访问的数据库与任务选择不一致。请核对连接地址和数据库。",
+          "KINGBASE_SOURCE_TABLE_SCOPE_UNAVAILABLE": "请核对所选 Schema、表名和源端账号的读取权限。",
+          "KINGBASE_SOURCE_TABLE_PROFILE_UNSUPPORTED": "请选择支持的普通表。分区表、临时表和外部表需另行验证。",
+          "KINGBASE_SOURCE_GENERATED_COLUMN_REQUIRES_PLAN": "源表有生成列。请核对列定义和同步范围。"
+        },
+        "en": {
+          "kingbaseHelp": "Experimental Kingbase PG-mode profile. Each connection checks product, database_mode, UTF8 and a writable endpoint, preserves empty strings and enables local synchronous commit. Other modes and RAC/distributed profiles need separate acceptance. Business UNIQUE may become ordinary indexes; restore constraints before takeover.",
+          "KINGBASE_PG_MODE_REQUIRED": "Kingbase PG mode is required; other modes need a separate conversion plan.",
+          "KINGBASE_PRODUCT_REQUIRED": "Product check failed: connect to a real Kingbase database.",
+          "KINGBASE_UTF8_REQUIRED": "The Kingbase destination requires UTF8 encoding.",
+          "KINGBASE_WRITABLE_PRIMARY_REQUIRED": "The Kingbase endpoint is read-only; waiting for a writable primary. Do not change checkpoints.",
+          "KINGBASE_EMPTY_STRING_SEMANTICS_UNSUPPORTED": "The destination treats empty strings as NULL; a compatibility plan is required.",
+          "kingbaseSnapshotRequirements": "Use PG compatibility mode, UTF8 and a native KingbaseES JDBC connection for full loads.",
+          "KINGBASE_SOURCE_CONFIGURATION_INVALID": "Check the source connection, database and cluster ID.",
+          "KINGBASE_SOURCE_SNAPSHOT_ONLY": "Set every destination to Snapshot only.",
+          "KINGBASE_SOURCE_DATABASE_CHANGED": "The source endpoint opened a different database. Check the connection address and database selection.",
+          "KINGBASE_SOURCE_TABLE_SCOPE_UNAVAILABLE": "Check the selected schemas, table names and the source account’s read privileges.",
+          "KINGBASE_SOURCE_TABLE_PROFILE_UNSUPPORTED": "Select supported regular tables. Partitioned, temporary and foreign tables require separate qualification.",
+          "KINGBASE_SOURCE_GENERATED_COLUMN_REQUIRES_PLAN": "The source has a generated column. Review the column definition and the selected tables."
+        }
+      }
+    },
+    "target": {
+      "help": "kingbaseHelp",
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "incrementalBaselineProgress": true
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "maintenanceCommands": [
+    {
+      "name": "migrate-doris-receipts",
+      "product": "DORIS",
+      "operation": "RECEIPT_MIGRATION",
+      "prettyPrint": true
+    }
+  ]
+}

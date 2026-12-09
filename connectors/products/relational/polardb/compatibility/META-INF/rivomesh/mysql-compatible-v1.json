@@ -1,0 +1,14 @@
+{
+  "POLARDB": {
+    "versionSql": "SHOW VARIABLES LIKE '%polardb_version%'",
+    "marker": "polardb",
+    "acceptNonEmptyVersionVariable": true,
+    "showVersionVariable": true,
+    "primarySql": "SELECT @@GLOBAL.read_only",
+    "primaryFailure": "POLARDB_PRIMARY_ENDPOINT_REQUIRED",
+    "reportIdentity": true,
+    "sourceIdentitySql": "SELECT @@server_uuid",
+    "readOnlySnapshotTransaction": true,
+    "journalReadiness": true
+  }
+}

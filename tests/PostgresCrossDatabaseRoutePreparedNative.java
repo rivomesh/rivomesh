@@ -30,7 +30,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
             resume(original, original, false);
             return;
         }
-        var approved = PostgresCrossDatabaseRoutePlan.verify(original, candidate, Path.of(args[3]), args[4]);
+        var approved = CrossDatabaseRoutePlan.verify(original, candidate, Path.of(args[3]), args[4]);
         var plan = approved.plan();
         var proof = plan.review();
         var cut = proof.cut();
@@ -72,8 +72,8 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
             checkRows(b, "copied.ledger", table, proof);
             try (var sink = JdbcSink.reviewedMysqlDdl(candidate.targetSettings(next, cut.generation()), b)) {
                 sink.createMetadata(b);
+                sink.createUnclaimedOwnership(b, "copied");
             }
-            TargetOwnership.createUnclaimedPostgres(b, "copied");
             TargetOwnership.claim(b, "copied", "ledger", proof.pipelineId(), proof.subscriptionId(), cut.generation(),
                     TargetOwnership.CURRENT_TABLE);
             Object[] candidateJob = Arrays.copyOf(jobReceipt, 8);
@@ -136,7 +136,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
         }
     }
 
-    private static void witness(Connection connection, String namespace, PostgresCrossDatabaseRoutePlan.Result approved)
+    private static void witness(Connection connection, String namespace, CrossDatabaseRoutePlan.Result approved)
             throws Exception {
         var proof = approved.plan().review();
         var cut = proof.cut();
@@ -158,7 +158,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
         write(c, "SET LOCAL statement_timeout='4s'");
     }
 
-    private static void pinRelation(Connection c, PostgresCrossDatabaseRoutePreflight.Relation expected) throws Exception {
+    private static void pinRelation(Connection c, CrossDatabaseRoutePreflight.Relation expected) throws Exception {
         String name = Sql.pg(expected.schema()) + "." + Sql.pg(expected.table());
         write(c, "LOCK TABLE ONLY " + name + " IN SHARE MODE NOWAIT");
         Object[] observed = one(c, """
@@ -168,14 +168,14 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
         require(expected.oid().equals(observed[0]) && expected.fileNode().equals(observed[1]), "Physical relation changed");
     }
 
-    private static void checkRows(Connection c, String name, TableSchema table, PostgresCrossDatabaseRoutePreflight.Review proof)
+    private static void checkRows(Connection c, String name, TableSchema table, CrossDatabaseRoutePreflight.Review proof)
             throws Exception {
         StringBuilder canonical = new StringBuilder();
         int count = 0;
         try (var query = c.createStatement().executeQuery("SELECT id,note FROM " + name + " ORDER BY id LIMIT 3")) {
             while (query.next()) {
                 count++;
-                var row = JdbcTargetRead.readRow(query, table, TargetProduct.POSTGRESQL, 256 * 1024, () -> {});
+                var row = JdbcTargetRead.readRow(query, table, TargetProduct.fromName("POSTGRESQL"), 256 * 1024, () -> {});
                 canonical.append(RowValues.canonical(table, row.values)).append('\n');
             }
         }
@@ -183,7 +183,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
                 "Approved business rows changed");
     }
 
-    private static void prepare(Connection c, PostgresCrossDatabaseRoutePlan.Plan plan, String side) throws Exception {
+    private static void prepare(Connection c, CrossDatabaseRoutePlan.Plan plan, String side) throws Exception {
         write(c, "PREPARE TRANSACTION 'rm_fixture_" + side + "_" + plan.operationId() + "'");
     }
 

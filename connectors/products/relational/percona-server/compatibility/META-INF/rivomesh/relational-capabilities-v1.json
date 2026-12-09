@@ -1,0 +1,43 @@
+{
+  "PERCONA_SERVER": [
+    {
+      "role": "SOURCE",
+      "status": "VERIFIED",
+      "note": "Percona Server 8.4.13-13 JDBC snapshot and GTID changes. Use ROW/FULL and a separate journal server for CDC.",
+      "noteZh": "Percona Server 8.4.13-13 已验证 JDBC 全量与 GTID 行级增量。增量使用 ROW/FULL 及独立日志实例。",
+      "profiles": [
+        {
+          "version": "8.4.13-13",
+          "topology": "SINGLE_PRIMARY_GTID",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER"
+    },
+    {
+      "role": "SINK",
+      "status": "VERIFIED",
+      "note": "Percona Server 8.4.13-13 target on an independent server: JDBC snapshot, GTID changes and external journal restart verified.",
+      "noteZh": "Percona Server 8.4.13-13 独立目标实例已验证 JDBC 全量、GTID 行级增量和外部日志续传。",
+      "profiles": [
+        {
+          "version": "8.4.13-13",
+          "topology": "INDEPENDENT_TARGET_INSTANCE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER",
+      "connectionSetup": "VERIFIED",
+      "sqlWorkspace": "VERIFIED",
+      "taskJournal": "VERIFIED",
+      "externalJournal": "VERIFIED",
+      "journalConnection": "VERIFIED"
+    }
+  ]
+}

@@ -63,7 +63,7 @@ Ratis 把已审批配置与决议加密提交到多数派，在原进程发起�
 
 验收已停机、已追平的 MySQL → PostgreSQL 17 任务，限单个订阅、单张已归属哈希父表和共库日志。在同库将叶分区数量调整为 2 至 32 个范围内的另一个整数。配置按余数明确新叶所在的 Schema，且新增 Schema 与归属表由连接账号控制。保留分片键、父表 OID、源表、订阅、快照和切点。原叶分区 OID 退出，新叶继承受支持的父表索引和约束。维护窗口须结束业务事务并暂停读写。Ratis 在发布成功操作时一并释放仅旧布局使用、由该请求保留的业务 Schema。准入前核算行数、表大小、可用临时空间、WAL 和排他锁时长。 [PostgreSQL 分区边界](https://www.postgresql.org/docs/17/sql-createtable.html)
 
-1. 沿用 `PostgresRouteCutover` 的停机维护命令、Ratis 所属节点、资源占用和已锁定的日志切点。对父表和全部命名叶分区获取 `ACCESS EXCLUSIVE NOWAIT`，核对原生 OID 和原 `PostgresHashShards.Layout`，再复核目标归属和名称冲突。 [PostgreSQL 显式锁](https://www.postgresql.org/docs/17/explicit-locking.html)
+1. 沿用 `RouteCutover` 的停机维护命令、Ratis 所属节点、资源占用和已锁定的日志切点。对父表和全部命名叶分区获取 `ACCESS EXCLUSIVE NOWAIT`，核对原生 OID 和原 `JdbcHashPartitions.Layout`，再复核目标归属和名称冲突。 [PostgreSQL 显式锁](https://www.postgresql.org/docs/17/explicit-locking.html)
 2. 变更前拒绝叶分区的外部依赖。检查发布、直连叶分区的视图和外键、叶级独有索引或约束、授权和特殊存储属性。`DROP RESTRICT` 可拦截部分依赖，但显式登记的发布成员关系可能随叶分区删除。通过 OID 复核受支持的父表依赖。一个事务内分离并暂时改名旧叶，创建四个新叶，从父表路由复制，核对数据完全一致，再删除旧叶。 [PostgreSQL 依赖关系](https://www.postgresql.org/docs/17/ddl-depend.html)
 3. 沿用最初 2 扩到 4 的回执格式，将旧新布局、父子 OID、归属、两份配置指纹、快照和订阅切点绑定到请求。替换旧回执前，按当前原生布局核对它的证据。同一个 PostgreSQL 事务内更新布局回执、目标指纹和日志指纹，并释放退役表名归属。收到不确定的提交结果时，先复核提交回执和当前布局，再释放 Ratis 占用并发布候选配置。现有 `relocateReceipt` 要求关系 OID 一致，用于移动和改名。
 4. 开放前执行真实 Worker 和 Ratis 故障验收。包含过期批准、目标归属或依赖不符、并发写入、提交前回滚、提交后所属节点中断、分区缺失或替换，以及保留快照并从原位点续传。原生 SQL 夹具使用合成切点和布局记录验证数据库锁定与原子替换。 [可行性夹具](../../../tests/postgres-hash-reshape-feasibility.py)

@@ -25,7 +25,11 @@ def main():
         parser.add_argument('--' + option, type=Path, required=True)
     parser.add_argument('--read-name-cutover', action='store_true',
                         help='Verify the offline forwarding-view cutover after a matching baseline')
+    parser.add_argument('--startup-seconds', type=int, default=90,
+                        help='Maximum time to wait for the disposable FE and BE (default 90)')
     args = parser.parse_args()
+    if args.startup_seconds < 1:
+        parser.error('--startup-seconds must be positive')
     name = 'rivo-doris-baseline-' + secrets.token_hex(6)
     password = secrets.token_hex(16)
     environment = dict(os.environ, DORIS_NATIVE_PASSWORD=password, MYSQL_PWD=password)
@@ -45,14 +49,18 @@ def main():
                    '-h127.0.0.1', '-P9030', '-u' + user, '-NB', stdin=statement, expected=expected)
 
     def ready():
-        until = time.monotonic() + 90
+        until = time.monotonic() + args.startup_seconds
         while time.monotonic() < until:
-            result = sql('SELECT BackendId,Version,CAST(Alive AS STRING) FROM BACKENDS();', expected=None)
+            result = sql('SELECT BackendId,Version,CAST(Alive AS STRING),AvailCapacity FROM BACKENDS();',
+                         expected=None)
             parts = result.stdout.strip().split('\t')
-            if result.returncode == 0 and len(parts) == 3 and parts[1:] == [VERSION, '1']:
-                return parts[0]
+            if result.returncode == 0 and len(parts) == 4 and parts[1:3] == [VERSION, '1']:
+                # An alive backend may not have reported an available disk to the frontend yet.
+                capacity = re.match(r'[0-9]+(?:[.][0-9]+)?', parts[3])
+                if capacity is not None and float(capacity[0]) > 0:
+                    return parts[0]
             time.sleep(1)
-        raise AssertionError('Isolated Doris backend did not become ready')
+        raise AssertionError('Isolated Doris backend did not report writable disk capacity')
 
     def set_worker_endpoints():
         environment['DORIS_NATIVE_SQL'] = 'jdbc:mysql://' + run('docker', 'port', name, '9030/tcp').stdout.strip() + '/'

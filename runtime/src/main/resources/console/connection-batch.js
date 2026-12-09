@@ -65,10 +65,11 @@ function changes(config,entry){
   allowed.add('/connectionBindings/'+key+'/revision');
   for(const path of fields)allowed.add(path);
  }
- const oracle=String(config?.source?.type).toUpperCase()==='ORACLE';
+ const named=window.RivomeshLegacyJdbcProfiles?.[String(config?.source?.type).toUpperCase()]?.namedTableSource;
+ const pair=named?.bindings;
  const credentials=prefix=>[prefix+'/username',prefix+'/password'];
- add(pins?.source,'SOURCE','source',credentials(oracle?'/source/oracle/pdb':'/source'));
- add(pins?.oracleRoot,'SOURCE','oracleRoot',credentials('/source/oracle/root'));
+ add(pins?.source,'SOURCE','source',credentials(pair?'/source/'+named.group+'/'+pair.primary.segment:'/source'));
+ if(pair){const key=pair.additional.key;add(pins?.[key],'SOURCE',key,credentials('/source/'+named.group+'/'+pair.additional.segment));}
  for(const [target,ref] of Object.entries(pins?.targets??{})){
   if(ref?.id!==entry.id)continue;
   const index=config.targets?.findIndex(item=>item.id===target);
@@ -143,8 +144,7 @@ async function confirmed(row){
  const desired=row.body.bindings,pins=current.config?.connectionBindings;
  const matches=(a,b)=>a?.id===b.id&&a.revision===b.revision&&a.role===b.role;
  return current.revision!==row.body.expectedRevision
-  &&(!desired.source||matches(pins?.source,desired.source))
-  &&(!desired.oracleRoot||matches(pins?.oracleRoot,desired.oracleRoot))
+  &&Object.entries(desired).every(([key,binding])=>key==='targets'||matches(pins?.[key],binding))
   &&Object.entries(desired.targets??{}).every(([id,binding])=>matches(pins?.targets?.[id],binding));
 }
 

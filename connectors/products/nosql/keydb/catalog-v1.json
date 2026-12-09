@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 83,
+  "entry": {
+    "id": "KEYDB",
+    "category": "NOSQL",
+    "name": "KeyDB",
+    "mark": "KEY",
+    "website": "https://docs.keydb.dev/",
+    "icon": "assessments/keydb.png",
+    "descriptionZh": "键值数据库。评估RESP。",
+    "description": "Evaluate key-value operations over RESP."
+  }
+}

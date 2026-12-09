@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 52,
+  "entry": {
+    "id": "DUCKDB",
+    "category": "ANALYTICAL",
+    "name": "DuckDB",
+    "mark": "DUC",
+    "website": "https://duckdb.org/docs/",
+    "icon": "assessments/duckdb.png",
+    "descriptionZh": "嵌入式 OLAP。评估JDBC、文件查询。",
+    "description": "Evaluate JDBC and queries over local files."
+  }
+}

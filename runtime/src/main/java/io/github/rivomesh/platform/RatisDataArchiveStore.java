@@ -19,7 +19,7 @@ import static io.github.rivomesh.platform.RatisControlStore.Result;
 import static io.github.rivomesh.platform.RatisControlStore.Status;
 import static io.github.rivomesh.platform.RatisControlStore.Value;
 
-/** Publishes immutable H2 images to a dedicated data group, using two bounded slots per pipeline. */
+/** Publishes immutable local journal images to a dedicated data group, using two bounded slots per pipeline. */
 final class RatisDataArchiveStore {
     private static final int PART_BYTES = 96 * 1024;
     static final int MAX_ARCHIVE_BYTES = PART_BYTES * 64;

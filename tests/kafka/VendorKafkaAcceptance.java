@@ -29,7 +29,7 @@ public final class VendorKafkaAcceptance {
             String group = name("RIVOMESH_KAFKA_TEST_GROUP");
             String event = name("RIVOMESH_KAFKA_TEST_EVENT");
             var source = source();
-            var properties = KafkaCdcSource.connection(source);
+            var properties = KafkaCdcSource.connection(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", source)));
             var partition = new TopicPartition(topic, 0);
             KafkaIngressTransport.Topic identity;
             try (var admin = Admin.create(properties)) {
@@ -48,7 +48,7 @@ public final class VendorKafkaAcceptance {
                 if (args[0].equals("publish")) {
                     if (beginning != end || consumer.committed(Set.of(partition), TIMEOUT).get(partition) != null)
                         throw new IllegalStateException("EMPTY_TEST_TOPIC_AND_UNUSED_GROUP_REQUIRED");
-                    publish(topic, event, source.kafka);
+                    publish(topic, event, BrokerMessageBindings.savedSourceSettings("KAFKA", source));
                 } else {
                     consume(consumer, partition, event, beginning, end);
                 }
@@ -62,38 +62,39 @@ public final class VendorKafkaAcceptance {
         }
     }
 
-    private static Config.Source source() {
+    private static Config.Source source() throws Exception {
         var source = new Config.Source();
         source.clusterId = "vendor-kafka-test";
         source.username = System.getenv("RIVOMESH_KAFKA_SOURCE_USER");
         source.password = System.getenv("RIVOMESH_KAFKA_SOURCE_PASSWORD");
-        source.kafka = new Config.KafkaSource();
-        source.kafka.bootstrapServers = Arrays.stream(required("RIVOMESH_KAFKA_BOOTSTRAP").split(",", -1))
-                .map(String::trim).toList();
-        source.kafka.securityProtocol = System.getenv().getOrDefault("RIVOMESH_KAFKA_SECURITY_PROTOCOL", "SASL_SSL");
-        source.kafka.saslMechanism = System.getenv().getOrDefault("RIVOMESH_KAFKA_SASL_MECHANISM", "PLAIN");
-        source.kafka.tlsTrustCertsFilePath = System.getenv("RIVOMESH_KAFKA_CA_PEM");
-        KafkaCdcSource.validateConnection(source);
+        var settings = Codec.JSON.createObjectNode();
+        settings.set("bootstrapServers", Codec.JSON.valueToTree(
+                Arrays.stream(required("RIVOMESH_KAFKA_BOOTSTRAP").split(",", -1)).map(String::trim).toList()));
+        settings.put("securityProtocol", System.getenv().getOrDefault("RIVOMESH_KAFKA_SECURITY_PROTOCOL", "SASL_SSL"));
+        settings.put("saslMechanism", System.getenv().getOrDefault("RIVOMESH_KAFKA_SASL_MECHANISM", "PLAIN"));
+        settings.put("tlsTrustCertsFilePath", System.getenv("RIVOMESH_KAFKA_CA_PEM"));
+        source.legacySourceOption("kafka", settings);
+        KafkaCdcSource.validateConnection(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", source)));
         return source;
     }
 
-    private static void publish(String topic, String event, Config.KafkaSource connection) throws Exception {
+    private static void publish(String topic, String event, io.github.rivomesh.api.MessageSourceProvider.Settings connection) throws Exception {
         var target = new PipelineConfig.Target();
         target.id = "vendor-kafka-test";
-        target.product = TargetProduct.KAFKA;
-        target.url = "kafka://" + connection.bootstrapServers.getFirst();
+        target.setProductId("KAFKA");
+        target.url = "kafka://" + connection.login().fallbackEndpoints().getFirst();
         target.username = System.getenv("RIVOMESH_KAFKA_SINK_USER");
         target.password = System.getenv("RIVOMESH_KAFKA_SINK_PASSWORD");
         target.messaging = new PipelineConfig.Messaging();
-        target.messaging.endpoints = connection.bootstrapServers.stream().skip(1).map(host -> "kafka://" + host).toList();
-        target.messaging.securityProtocol = connection.securityProtocol;
-        target.messaging.saslMechanism = connection.saslMechanism;
-        target.messaging.tlsTrustCertsFilePath = connection.tlsTrustCertsFilePath;
+        target.messaging.endpoints = connection.login().fallbackEndpoints().stream().skip(1).map(host -> "kafka://" + host).toList();
+        target.messaging.securityProtocol = connection.options().get("securityProtocol");
+        target.messaging.saslMechanism = connection.options().get("saslMechanism");
+        target.messaging.tlsTrustCertsFilePath = connection.options().get("tlsTrustCertsFilePath");
         target.messaging.autoCreate = false;
         target.messaging.topic = topic;
         String replicas = required("RIVOMESH_KAFKA_REPLICAS");
         target.messaging.replicas = Integer.parseInt(replicas);
-        if (target.messaging.replicas < 1 || (connection.securityProtocol.startsWith("SASL_")
+        if (target.messaging.replicas < 1 || (connection.options().get("securityProtocol").startsWith("SASL_")
                 && (target.username == null || target.password == null)))
             throw new IllegalArgumentException("TARGET_REPLICAS_OR_CREDENTIALS_INVALID");
         var message = new ConfirmedPublisher.Message();
@@ -101,7 +102,7 @@ public final class VendorKafkaAcceptance {
         message.id = event;
         message.key = event;
         message.body = event.getBytes(StandardCharsets.UTF_8);
-        try (var producer = new KafkaMessagePublisher(target)) {
+        try (var producer = new KafkaMessagePublisher(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target)))) {
             producer.require(Set.of(topic));
             producer.publish(List.of(message));
         }

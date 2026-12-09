@@ -1,0 +1,2 @@
+starrocks.png — StarRocks mark from its official documentation source
+  Artwork https://raw.githubusercontent.com/StarRocks/starrocks/main/docs/docusaurus/static/img/logo.svg

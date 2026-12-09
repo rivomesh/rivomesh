@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 169,
+  "entry": {
+    "id": "PROMETHEUS",
+    "category": "TIMESERIES",
+    "name": "Prometheus",
+    "mark": "PRO",
+    "website": "https://prometheus.io/docs/",
+    "icon": "assessments/prometheus.png",
+    "descriptionZh": "监控时序存储。评估Query API/Remote Write。",
+    "description": "Evaluate the Query API and Remote Write."
+  }
+}

@@ -1,0 +1,12 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.rivomesh</groupId><artifactId>rivomesh</artifactId><version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../../../../pom.xml</relativePath>
+  </parent>
+  <artifactId>rivomesh-h2-local-storage</artifactId>
+  <dependencies>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-connector-api</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.2.224</version></dependency>
+  </dependencies>
+</project>

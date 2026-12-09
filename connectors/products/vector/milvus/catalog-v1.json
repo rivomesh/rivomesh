@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 40,
+  "entry": {
+    "id": "MILVUS",
+    "name": "Milvus",
+    "category": "VECTOR",
+    "icon": "milvus.png",
+    "website": "https://milvus.io/",
+    "zh": [
+      "评估集合、分区、向量和标量字段的批量读取。",
+      "评估向量维度、主键、批量写入及可见性。"
+    ],
+    "en": [
+      "Evaluate bulk reads of collections, partitions, vectors and scalar fields.",
+      "Evaluate vector dimensions, primary keys, bulk writes and visibility."
+    ]
+  }
+}

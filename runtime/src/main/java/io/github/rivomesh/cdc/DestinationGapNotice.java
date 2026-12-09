@@ -3,7 +3,6 @@ package io.github.rivomesh.cdc;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.recovery.SkipPlan;
-import io.github.rivomesh.transport.rocketmq.RocketTransport;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.List;
@@ -12,8 +11,8 @@ import java.util.Set;
 
 /** Publishes a reviewed unresolved gap to a dedicated broker resource. */
 public final class DestinationGapNotice {
-    public static final String KIND="RIVOMESH_DESTINATION_GAP_OBSERVED_V1";
-    public static final String SKIPPED_KIND="RIVOMESH_DESTINATION_TRANSACTION_SKIPPED_V1";
+    public static final String KIND=MessageEvent.DESTINATION_GAP_OBSERVED;
+    public static final String SKIPPED_KIND=MessageEvent.DESTINATION_TRANSACTION_SKIPPED;
     private static final String LEDGER="destination_gap_notice";
     private static final String QUEUE_PREFIX="rm_gap";
 
@@ -34,7 +33,7 @@ public final class DestinationGapNotice {
                           String transportProgress) {}
 
     public static boolean supports(PipelineConfig.Target target){
-        return target.product!=null&&target.product.messaging()&&target.product!=TargetProduct.KAFKA
+        return target.product!=null&&target.product.messaging()&&!target.physicalMessageTarget()
                 &&target.messaging!=null&&target.messaging.gapNotice&&DestinationReceiptReview.supports(target);
     }
 
@@ -110,11 +109,11 @@ public final class DestinationGapNotice {
         String binding=noticeBinding(kind,config.pipelineId,target.id,cut.generation());
         String suffix=binding.substring("rivomesh:".length());
         String name=QUEUE_PREFIX+"_"+suffix.substring(0,24);
-        String route=switch(target.product){
-            case ACTIVEMQ_CLASSIC,ACTIVEMQ_ARTEMIS -> QUEUE_PREFIX+"."+suffix;
-            case ROCKETMQ -> RocketTransport.physicalTopic(QUEUE_PREFIX,binding);
-            case PULSAR -> target.messaging.topic.substring(0,target.messaging.topic.lastIndexOf('/')+1)+name;
-            default -> name;
+        String route = switch (BrokerMessageBindings.gapRoute(target.productId())) {
+            case DOT_BINDING -> QUEUE_PREFIX+"."+suffix;
+            case PROVIDER_MAPPING -> BrokerMessageBindings.physicalDestination(target.productId(),QUEUE_PREFIX,binding);
+            case TOPIC_NAMESPACE -> target.messaging.topic.substring(0,target.messaging.topic.lastIndexOf('/')+1)+name;
+            case GENERATED -> name;
         };
         for(var existing:config.targets){
             if(existing.mappings.containsValue(route)||existing.messaging!=null
@@ -122,7 +121,7 @@ public final class DestinationGapNotice {
                        ||existing.messaging.topic!=null&&existing.messaging.topic.endsWith("/"+route)))
                 throw new IllegalStateException("DESTINATION_GAP_RESOURCE_COLLISION");
         }
-        return new Plan(config.pipelineId,cut.generation(),target.id,target.product.name(),config.fingerprint(),
+        return new Plan(config.pipelineId,cut.generation(),target.id,target.productId(),config.fingerprint(),
                 cut.epoch(),errorGeneration,cut.acknowledged(),cut.failedSequence(),
                 cut.failedNormalizedHash(),cut.precedingTransactionHash(),route,Codec.sha256(Codec.encode(cut)),
                 skip==null?null:skip.id,skip==null?null:skip.hash());
@@ -191,7 +190,7 @@ public final class DestinationGapNotice {
         var plan=retained.plan();
         if(!supports(target)||!SKIPPED_KIND.equals(plan.kind())||!target.id.equals(plan.target())
                 ||!config.pipelineId.equals(plan.pipeline())||!config.fingerprint().equals(plan.configurationSha256())
-                ||!target.product.name().equals(plan.product()))
+                ||!target.productId().equals(plan.product()))
             throw new IllegalStateException("MESSAGE_SKIP_RECEIPT_SCOPE_CHANGED");
         try(var publisher=openNotice(target,plan)){
             publisher.verifyRetained(retained.transportProgress(),Codec.sha256(retained.transportIdentity()),
@@ -201,7 +200,8 @@ public final class DestinationGapNotice {
     }
 
     private static String destination(PipelineConfig.Target target,Plan plan){
-        return target.product==TargetProduct.NATS_JETSTREAM?plan.resource()+".notice":plan.resource();
+        var profile = MessageConnectorV1.destination(target.productId());
+        return profile != null && profile.noticeSuffix() != null ? plan.resource() + profile.noticeSuffix() : plan.resource();
     }
 
     private static ConfirmedPublisher openNotice(PipelineConfig.Target target,Plan plan)throws Exception{
@@ -209,17 +209,17 @@ public final class DestinationGapNotice {
         var settings=notification.messaging;
         settings.connectTimeoutMillis=Math.min(3000,settings.connectTimeoutMillis);
         settings.requestTimeoutMillis=Math.min(5000,settings.requestTimeoutMillis);
-        switch(target.product){
-            case REDIS_STREAMS -> settings.stream=plan.resource();
-            case ACTIVEMQ_CLASSIC,ACTIVEMQ_ARTEMIS -> settings.stream=QUEUE_PREFIX;
-            case NATS_JETSTREAM -> {
-                settings.stream=plan.resource();
-                notification.mappings=Map.of("recovery",plan.resource());
+        switch (BrokerMessageBindings.gapRoute(target.productId())) {
+            case DOT_BINDING -> settings.stream=QUEUE_PREFIX;
+            case TOPIC_NAMESPACE -> settings.topic=plan.resource();
+            case PROVIDER_MAPPING -> settings.topic=QUEUE_PREFIX;
+            case GENERATED -> {
+                var legacy = MessageConnectorV1.destination(target.productId());
+                if (legacy != null) {
+                    settings.stream=plan.resource();
+                    if (legacy.noticeSuffix() != null) notification.mappings=Map.of("recovery",plan.resource());
+                }
             }
-            case PULSAR -> settings.topic=plan.resource();
-            case ROCKETMQ -> settings.topic=QUEUE_PREFIX;
-            case RABBITMQ -> { /* The destination is the dedicated queue routing key. */ }
-            default -> throw new IllegalArgumentException("DESTINATION_GAP_TARGET_UNSUPPORTED");
         }
         return MessagePublishers.open(notification,noticeBinding(plan.kind(),plan.pipeline(),target.id,plan.generation()));
     }

@@ -1,0 +1,8 @@
+[
+  {
+    "product": "POLARDB",
+    "engine": "LEGACY_CATALOG_VARIANT",
+    "writer": "MYSQL_WIRE_V1",
+    "engineWireId": "MYSQL_COMPATIBLE"
+  }
+]

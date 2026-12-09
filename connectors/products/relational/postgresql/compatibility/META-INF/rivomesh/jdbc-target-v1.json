@@ -1,0 +1,25 @@
+[
+  {
+    "product": "POSTGRESQL",
+    "engine": "POSTGRESQL",
+    "runtimeEngine": "PROVIDED_JDBC",
+    "endpointExample": "jdbc:postgresql://db.example:5432/app",
+    "observationTimeouts": ["loginTimeout", "connectTimeout", "socketTimeout"],
+    "engineRecovery": ["TRANSACTIONAL_SCHEMA_REPLAY", "HASH_PARTITIONS", "ROUTE_CUTOVER",
+      "CROSS_DATABASE_ROUTES", "TARGET_ADOPTION", "UNIQUE_RESTORATION"],
+    "productRecovery": ["VERIFIED_BASELINE", "LOCAL_CHECKPOINT_REBUILD", "AUTOMATIC_FAILOVER"],
+    "wizard": {
+      "baselineSources": ["MYSQL", "POSTGRESQL", "PERCONA_SERVER"],
+      "hashShardSources": ["MYSQL"],
+      "automaticFailoverSources": ["MYSQL"],
+      "gaussCapture": true
+    },
+    "referentialActions": {
+      "a": "NO_ACTION",
+      "r": "RESTRICT",
+      "c": "CASCADE",
+      "n": "SET_NULL",
+      "d": "SET_DEFAULT"
+    }
+  }
+]

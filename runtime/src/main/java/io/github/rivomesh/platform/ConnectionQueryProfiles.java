@@ -1,9 +1,10 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -18,7 +19,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -64,11 +64,6 @@ final class ConnectionQueryProfiles {
     private static final Pattern CONNECTION_ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     private static final Pattern EXECUTOR_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final Pattern REVISION = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
-    private static final Pattern SQLSERVER_ENDPOINT = Pattern.compile(
-            "jdbc:sqlserver://([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::([0-9]{1,5}))?;databaseName=([A-Za-z_][A-Za-z0-9_]{0,62})(?:;(.+))?");
-    private static final Set<String> POSTGRES_OPTIONS = Set.of("connectTimeout", "socketTimeout", "sslmode");
-    private static final Set<String> MYSQL_OPTIONS = Set.of("connectTimeout", "socketTimeout", "sslMode", "useSSL", "allowPublicKeyRetrieval");
-    private static final Set<String> SQLSERVER_OPTIONS = Set.of("loginTimeout", "socketTimeout", "encrypt", "trustServerCertificate");
     private static final int MAX_TABLES = 32;
     private static final int MAX_COLUMNS_PER_TABLE = 32;
     private static final int MAX_TOTAL_COLUMNS = 256;
@@ -79,10 +74,7 @@ final class ConnectionQueryProfiles {
     private final String executor;
     private final ConnectionRegistry registry;
     private final Path rootCertificate;
-    private final Path mysqlTrustStore;
-    private final String mysqlTrustStorePassword;
-    private final Path sqlServerTrustStore;
-    private final String sqlServerTrustStorePassword;
+    private final Map<String, WorkspaceQueryTrust.Trust> queryTrustStores;
     private final java.util.concurrent.Semaphore catalogSlots = new java.util.concurrent.Semaphore(4);
 
     /**
@@ -91,32 +83,29 @@ final class ConnectionQueryProfiles {
      */
     ConnectionQueryProfiles(Path privateDirectory, String localExecutor, ConnectionRegistry registry,
                             Path trustedRootCertificate) {
-        this(privateDirectory, localExecutor, registry, trustedRootCertificate, null, null);
+        this(privateDirectory, localExecutor, registry, trustedRootCertificate, Map.of());
     }
 
     ConnectionQueryProfiles(Path privateDirectory, String localExecutor, ConnectionRegistry registry,
-                            Path trustedRootCertificate, Path mysqlTrustStore, String mysqlTrustStorePassword) {
-        this(privateDirectory, localExecutor, registry, trustedRootCertificate, mysqlTrustStore, mysqlTrustStorePassword, null, null);
-    }
-
-    ConnectionQueryProfiles(Path privateDirectory, String localExecutor, ConnectionRegistry registry,
-                            Path trustedRootCertificate, Path mysqlTrustStore, String mysqlTrustStorePassword,
-                            Path sqlServerTrustStore, String sqlServerTrustStorePassword) {
+                            Path trustedRootCertificate, Map<String, WorkspaceQueryTrust.Trust> queryTrustStores) {
         if (localExecutor == null || !EXECUTOR_ID.matcher(localExecutor).matches()) throw invalid();
         this.directory = Objects.requireNonNull(privateDirectory).toAbsolutePath().normalize();
         this.executor = localExecutor;
         this.registry = Objects.requireNonNull(registry);
         this.rootCertificate = trustedRootCertificate == null ? null : trustedRootCertificate.toAbsolutePath().normalize();
-        this.mysqlTrustStore = mysqlTrustStore == null ? null : mysqlTrustStore.toAbsolutePath().normalize();
-        if (this.mysqlTrustStore != null && !credential(mysqlTrustStorePassword)) {
+        this.queryTrustStores = Map.copyOf(queryTrustStores);
+        if (this.queryTrustStores.values().stream().anyMatch(trust -> !credential(trust.password())))
             throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
-        }
-        this.mysqlTrustStorePassword = mysqlTrustStorePassword;
-        this.sqlServerTrustStore = sqlServerTrustStore == null ? null : sqlServerTrustStore.toAbsolutePath().normalize();
-        if (this.sqlServerTrustStore != null && !credential(sqlServerTrustStorePassword)) {
-            throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
-        }
-        this.sqlServerTrustStorePassword = sqlServerTrustStorePassword;
+    }
+
+    private Path trustStorePath(String product) {
+        var trust = queryTrustStores.get(product);
+        return trust == null ? null : trust.path();
+    }
+
+    private String trustStorePassword(String product) {
+        var trust = queryTrustStores.get(product);
+        return trust == null ? null : trust.password();
     }
 
     private static boolean trustAvailable(Path path) {
@@ -124,9 +113,9 @@ final class ConnectionQueryProfiles {
     }
 
     boolean supports(String product) {
-        return "POSTGRESQL".equals(product) && trustAvailable(rootCertificate)
-                || "MYSQL".equals(product) && trustAvailable(mysqlTrustStore)
-                || "SQLSERVER".equals(product) && trustAvailable(sqlServerTrustStore) && SqlServerQueryProfile.driverAvailable();
+        return NativeQueryProfile.supports(product) && trustAvailable(
+                NativeQueryProfile.provider(product).trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE
+                        ? trustStorePath(product) : rootCertificate);
     }
 
     synchronized View view(String connectionId, String expectedConnectionRevision) throws IOException {
@@ -144,10 +133,11 @@ final class ConnectionQueryProfiles {
         Address address = address(definition);
         validateCredentials(definition, login, credential);
         List<TableRule> allowed = tableRules(tables);
-        if ("MYSQL".equals(address.product()) && allowed.stream().anyMatch(table -> !address.database().equals(table.schema()))) {
-            throw invalid();
+        if (NativeQueryProfile.supports(address.product())) {
+            var provider = NativeQueryProfile.provider(address.product());
+            if (allowed.stream().anyMatch(table -> !provider.allowedSchema(table.schema())
+                    || provider.requireConnectedDatabaseScope() && !address.database().equals(table.schema()))) throw invalid();
         }
-        if ("SQLSERVER".equals(address.product()) && allowed.stream().anyMatch(table -> "sys".equals(table.schema()))) throw invalid();
         Stored previous = read(connectionId);
         compare(previous, expectedProfileRevision);
         var stored = new Stored(connectionId, definition.revision(), UUID.randomUUID().toString(), executor,
@@ -245,19 +235,18 @@ final class ConnectionQueryProfiles {
         var stored = current.stored();
         if (request.profileRevision() != null && !request.profileRevision().equals(stored.profileRevision())) return null;
         var tables = tables(stored.tables());
-        if ("MYSQL".equals(address.product())) {
-            return new MysqlQueryProfile(address.host(), address.port(), address.database(), stored.login(),
-                    stored.credential(), mysqlTrustStore, mysqlTrustStorePassword, address.transport(), address.allowPublicKeyRetrieval(), tables,
-                    () -> requireActive(request, stored.profileRevision()));
-        }
-        if ("SQLSERVER".equals(address.product())) {
-            return new SqlServerQueryProfile(address.host(), address.port(), address.database(), stored.login(),
-                    stored.credential(), sqlServerTrustStore, sqlServerTrustStorePassword, address.transport(), address.trustServerCertificate(), tables,
-                    () -> requireActive(request, stored.profileRevision()));
-        }
-        return new PostgresQueryProfile(address.database(), stored.login(), tables, () -> {
+        var provider = NativeQueryProfile.provider(address.product());
+        return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
-            return PostgresQueryProfile.openQuery(address.host(), address.port(), address.database(), stored.login(),
+            if (provider.trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE) {
+                var endpoint = new RestrictedJdbcQueryProvider.Endpoint(address.host(), address.port(), address.database(),
+                        stored.login(), stored.credential(), null, address.transport(), "rivomesh-connection-query");
+                return provider.open(endpoint, new RestrictedJdbcQueryProvider.Transport(
+                        trustStorePath(address.product()) == null ? null : trustStorePath(address.product()).toString(),
+                        trustStorePassword(address.product()),
+                        address.trustServerCertificate(), JdbcConnections::open, address.allowPublicKeyRetrieval()));
+            }
+            return NativeQueryProfile.open(provider, address.host(), address.port(), address.database(), stored.login(),
                     stored.credential(), rootCertificate, address.transport());
         });
     }
@@ -280,22 +269,27 @@ final class ConnectionQueryProfiles {
         if (profile == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
         if (!catalogSlots.tryAcquire()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.BUSY);
         try (var connection = profile.open()) {
-            if ("SQLSERVER".equals(access.address().product())) {
-                var relation = sqlServerRelation(connection, rule);
-                requireActive(scope, access.stored().profileRevision());
-                return relation;
+            if (NativeQueryProfile.supports(access.address().product())) {
+                var provider = NativeQueryProfile.provider(access.address().product());
+                var nativeRelation = provider.relation(connection, schema, name, rule.columns().keySet());
+                if (nativeRelation != null) {
+                    requireActive(scope, access.stored().profileRevision());
+                    return new Relation(nativeRelation.type(), nativeRelation.comment(), nativeRelation.columns().stream()
+                            .map(column -> new ColumnDetail(column.name(), column.nativeType(), column.nullable(),
+                                    column.comment(), column.queryable())).toList(), nativeRelation.indexes());
+                }
             }
             var metadata = connection.getMetaData();
-            boolean mysql = "MYSQL".equals(access.address().product());
-            String catalog = mysql ? schema : access.address().database();
-            String schemaPattern = mysql ? null : catalogPattern(schema, metadata.getSearchStringEscape());
+            boolean catalogByDatabase = NativeQueryProfile.provider(access.address().product()).databaseIsJdbcCatalog();
+            String catalog = catalogByDatabase ? schema : access.address().database();
+            String schemaPattern = catalogByDatabase ? null : catalogPattern(schema, metadata.getSearchStringEscape());
             String namePattern = catalogPattern(name, metadata.getSearchStringEscape());
             String kind = null;
             String comment = null;
             try (var result = metadata.getTables(catalog, schemaPattern, namePattern, new String[]{"TABLE", "VIEW"})) {
                 while (result.next()) {
                     if (!name.equals(result.getString("TABLE_NAME"))
-                            || !schema.equals(result.getString(mysql ? "TABLE_CAT" : "TABLE_SCHEM"))) continue;
+                            || !schema.equals(result.getString(catalogByDatabase ? "TABLE_CAT" : "TABLE_SCHEM"))) continue;
                     kind = result.getString("TABLE_TYPE");
                     comment = catalogText(result.getString("REMARKS"));
                     break;
@@ -307,7 +301,7 @@ final class ConnectionQueryProfiles {
                 while (result.next()) {
                     String column = result.getString("COLUMN_NAME");
                     if (!name.equals(result.getString("TABLE_NAME"))
-                            || !schema.equals(result.getString(mysql ? "TABLE_CAT" : "TABLE_SCHEM"))
+                            || !schema.equals(result.getString(catalogByDatabase ? "TABLE_CAT" : "TABLE_SCHEM"))
                             || !rule.columns().containsKey(column)) continue;
                     columns.put(column, new ColumnDetail(column, catalogText(result.getString("TYPE_NAME")),
                             result.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls,
@@ -318,7 +312,7 @@ final class ConnectionQueryProfiles {
             var indexes = new LinkedHashMap<String, List<String>>();
             var hidden = new java.util.HashSet<String>();
             if (!"VIEW".equals(kind)) {
-                try (var result = metadata.getIndexInfo(catalog, mysql ? null : schema, name, false, true)) {
+                try (var result = metadata.getIndexInfo(catalog, catalogByDatabase ? null : schema, name, false, true)) {
                     while (result.next()) {
                         String index = result.getString("INDEX_NAME");
                         if (index == null) continue;
@@ -342,76 +336,6 @@ final class ConnectionQueryProfiles {
         } finally {
             catalogSlots.release();
         }
-    }
-
-    private static Relation sqlServerRelation(java.sql.Connection connection, TableRule rule) throws SQLException {
-        String relationSql = """
-                SELECT o.object_id, o.type, CONVERT(nvarchar(1024), p.value)
-                FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id
-                LEFT JOIN sys.extended_properties p ON p.class=1 AND p.major_id=o.object_id
-                    AND p.minor_id=0 AND p.name=N'MS_Description'
-                WHERE s.name=? AND o.name=? AND o.type IN ('U','V') AND o.is_ms_shipped=0
-                    AND HAS_PERMS_BY_NAME(QUOTENAME(s.name)+N'.'+QUOTENAME(o.name),'OBJECT','SELECT')=1
-                """;
-        int object;
-        String kind;
-        String comment;
-        try (var statement = connection.prepareStatement(relationSql)) {
-            statement.setQueryTimeout(3);
-            statement.setNString(1, rule.schema());
-            statement.setNString(2, rule.table());
-            try (var result = statement.executeQuery()) {
-                if (!result.next()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_REJECTED);
-                object = result.getInt(1);
-                kind = "V".equals(result.getString(2).trim()) ? "VIEW" : "TABLE";
-                comment = result.getString(3);
-            }
-        }
-        var columns = new LinkedHashMap<String, ColumnDetail>();
-        try (var statement = connection.prepareStatement("""
-                SELECT c.name, TYPE_NAME(c.user_type_id), c.is_nullable, CONVERT(nvarchar(1024), p.value),
-                    CASE WHEN c.is_computed=0 AND c.encryption_type IS NULL AND c.user_type_id=c.system_type_id
-                         THEN 1 ELSE 0 END
-                FROM sys.columns c LEFT JOIN sys.extended_properties p ON p.class=1 AND p.major_id=c.object_id
-                    AND p.minor_id=c.column_id AND p.name=N'MS_Description'
-                WHERE c.object_id=? AND c.is_hidden=0 ORDER BY c.column_id
-                """)) {
-            statement.setQueryTimeout(3);
-            statement.setInt(1, object);
-            try (var result = statement.executeQuery()) {
-                while (result.next()) {
-                    String column = result.getString(1);
-                    if (rule.columns().containsKey(column)) columns.put(column, new ColumnDetail(column,
-                            result.getString(2), result.getBoolean(3), result.getString(4),
-                            "TABLE".equals(kind) && result.getBoolean(5)));
-                }
-            }
-        }
-        var indexes = new LinkedHashMap<String, List<String>>();
-        var hidden = new java.util.HashSet<String>();
-        try (var statement = connection.prepareStatement("""
-                SELECT TOP (4096) i.name, c.name
-                FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
-                LEFT JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
-                WHERE i.object_id=? AND i.name IS NOT NULL AND i.is_hypothetical=0
-                ORDER BY i.index_id, ic.index_column_id
-                """)) {
-            statement.setQueryTimeout(3);
-            statement.setInt(1, object);
-            try (var result = statement.executeQuery()) {
-                while (result.next()) {
-                    String index = result.getString(1), column = result.getString(2);
-                    if (column == null || !columns.containsKey(column)) hidden.add(index);
-                    else if (indexes.size() < 64 || indexes.containsKey(index)) {
-                        var fields = indexes.computeIfAbsent(index, ignored -> new ArrayList<>());
-                        if (fields.size() < MAX_COLUMNS_PER_TABLE) fields.add(column);
-                        else hidden.add(index);
-                    }
-                }
-            }
-        }
-        indexes.keySet().removeAll(hidden);
-        return new Relation(kind, comment, List.copyOf(columns.values()), indexes);
     }
 
     private synchronized Active catalogProfile(ConnectionQuery.Scope scope) {
@@ -467,75 +391,10 @@ final class ConnectionQueryProfiles {
     static Address address(ConnectionRegistry.Definition definition) {
         String incompatible = "CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED";
         String endpoint = definition.endpoint();
-        if ("SQLSERVER".equals(definition.product())) return sqlServerAddress(endpoint, incompatible);
-        boolean mysql = "MYSQL".equals(definition.product());
-        String prefix = mysql ? "jdbc:mysql://" : "jdbc:postgresql://";
-        if (endpoint == null || !endpoint.startsWith(prefix)) throw new IllegalArgumentException(incompatible);
-        URI address;
-        try {
-            address = URI.create(endpoint.substring("jdbc:".length()));
-        } catch (IllegalArgumentException failure) {
-            throw new IllegalArgumentException(incompatible);
-        }
-        String host = address.getHost();
-        String path = address.getRawPath();
-        int defaultPort = mysql ? 3306 : 5432;
-        int port = address.getPort() < 0 ? defaultPort : address.getPort();
-        String expectedAuthority = host + (address.getPort() < 0 ? "" : ":" + address.getPort());
-        if (host == null || !host.matches("[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
-                || !expectedAuthority.equals(address.getRawAuthority()) || port < 1 || port > 65535
-                || address.getRawFragment() != null
-                || path == null || !path.startsWith("/") || !BoundedSelect.identifier(path.substring(1))) {
-            throw new IllegalArgumentException(incompatible);
-        }
-        String database = path.substring(1);
-        if (mysql && List.of("mysql", "sys", "performance_schema", "information_schema").contains(database)) {
-            throw new IllegalArgumentException(incompatible);
-        }
-        var options = endpointOptions(address.getRawQuery(), "&", mysql ? MYSQL_OPTIONS : POSTGRES_OPTIONS, incompatible);
-        if (mysql) {
-            String legacy = options.get("useSSL");
-            if (legacy != null && options.containsKey("sslMode")) throw new IllegalArgumentException(incompatible);
-            String transport = options.getOrDefault("sslMode", "false".equals(legacy) ? "DISABLED" : "PREFERRED");
-            if (!Set.of("DISABLED", "PREFERRED", "REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY").contains(transport))
-                throw new IllegalArgumentException(incompatible);
-            return new Address(definition.product(), host.toLowerCase(Locale.ROOT), port, database, transport,
-                    "true".equals(options.get("allowPublicKeyRetrieval")), false);
-        }
-        String transport = options.getOrDefault("sslmode", "prefer");
-        if (!Set.of("disable", "allow", "prefer", "require", "verify-ca", "verify-full").contains(transport))
-            throw new IllegalArgumentException(incompatible);
-        return new Address(definition.product(), host.toLowerCase(Locale.ROOT), port, database, transport, false, false);
-    }
-
-    private static Address sqlServerAddress(String endpoint, String incompatible) {
-        if (endpoint == null) throw new IllegalArgumentException(incompatible);
-        var match = SQLSERVER_ENDPOINT.matcher(endpoint);
-        if (!match.matches()) throw new IllegalArgumentException(incompatible);
-        int port = match.group(2) == null ? 1433 : Integer.parseInt(match.group(2));
-        String database = match.group(3);
-        if (port < 1 || port > 65535
-                || List.of("master", "msdb", "model", "tempdb").contains(database.toLowerCase(Locale.ROOT))) {
-            throw new IllegalArgumentException(incompatible);
-        }
-        var options = endpointOptions(match.group(4), ";", SQLSERVER_OPTIONS, incompatible);
-        return new Address("SQLSERVER", match.group(1).toLowerCase(Locale.ROOT), port, database,
-                options.getOrDefault("encrypt", "false"), false, "true".equals(options.get("trustServerCertificate")));
-    }
-
-    private static Map<String, String> endpointOptions(String parameters, String separator, Set<String> allowed,
-                                                       String incompatible) {
-        if (parameters == null) return Map.of();
-        var result = new HashMap<String, String>();
-        for (String parameter : parameters.split(separator, -1)) {
-            var parts = parameter.split("=", 2);
-            if (parts.length != 2 || !allowed.contains(parts[0]) || result.putIfAbsent(parts[0], parts[1]) != null)
-                throw new IllegalArgumentException(incompatible);
-            if ((parts[0].endsWith("Timeout") && !parts[1].matches("[0-9]{1,9}"))
-                    || (Set.of("useSSL", "allowPublicKeyRetrieval", "encrypt", "trustServerCertificate").contains(parts[0])
-                    && !Set.of("true", "false").contains(parts[1]))) throw new IllegalArgumentException(incompatible);
-        }
-        return result;
+        if (!NativeQueryProfile.supports(definition.product())) throw new IllegalArgumentException(incompatible);
+        var address = NativeQueryProfile.provider(definition.product()).address(endpoint);
+        return new Address(definition.product(), address.host(), address.port(), address.database(),
+                address.transport(), address.allowPublicKeyRetrieval(), address.trustServerCertificate());
     }
 
     static void validateCredentials(ConnectionRegistry.Definition definition, String login, String credential) {

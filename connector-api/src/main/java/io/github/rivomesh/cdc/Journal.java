@@ -9,6 +9,10 @@ import java.util.*;
  */
 public interface Journal extends AutoCloseable {
     String SNAPSHOT_DONE = "SNAPSHOT_DONE";
+    class LeaseLost extends IllegalStateException {
+        public LeaseLost() { super("JOURNAL_LEASE_LOST"); }
+    }
+
     final class Lease {
         public String owner;
         public long epoch;

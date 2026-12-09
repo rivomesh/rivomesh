@@ -42,10 +42,11 @@ public final class Gbase8aExportProductNative {
         String pipeline = "gbase8a-export-" + namespace;
         var mapping = Map.of("mysource", namespace);
         var routing = new TableRouting(mapping, List.of(new TableRouting.Rule("mysource", "orders", namespace, "orders")),
-                true, TargetProduct.GBASE_8A, owner);
+                true, TargetProduct.PROVIDED_ANALYTICAL, owner, "GBASE_8A");
         var settings = new Gbase8aMaterializer.Settings(url, "rm_seed_worker", password, "9.5.3",
                 owner, pipeline, ID, GENERATION, FINGERPRINT, mapping, routing,
-                new Gbase8aMaterializer.ExportBaseline("retained.psv",System.getenv("GBASE_NATIVE_FILE_SHA256")));
+                new Gbase8aMaterializer.ExportBaseline("retained.psv",System.getenv("GBASE_NATIVE_FILE_SHA256")),
+                RowValues::canonical);
         var table = table();
         var journalConfig = new JdbcJournal.Settings();
         journalConfig.pipelineId = pipeline;
@@ -56,7 +57,12 @@ public final class Gbase8aExportProductNative {
             journal.initialize(FINGERPRINT, GENERATION, List.of(ID));
             var lease = journal.claim(phase, 60000);
             var store = new JdbcPublicationStore(journal, ID, lease);
-            try (var sink = new Gbase8aSink(settings, store)) {
+            try (var sink = new LegacyAnalyticalSink("GBASE_8A",
+                    new io.github.rivomesh.api.AnalyticalTargetProvider.Settings(
+                            new io.github.rivomesh.api.AnalyticalTargetProvider.Login(url, settings.username(), password),
+                            pipeline, ID, GENERATION, FINGERPRINT, owner, mapping, routing, RowValues::canonical,
+                            Map.of("expectedVersion", settings.version(), "exportBaseline", Codec.encode(settings.exportBaseline()))),
+                    store, Gbase8aMaterializer.MAX_MESSAGE_BYTES, true)) {
                 var snapshot = journal.snapshot("source", table.id);
                 if (snapshot == null) {
                     journal.baseline(lease, position(1));
@@ -88,7 +94,12 @@ public final class Gbase8aExportProductNative {
                     writeNew(witness, Codec.encode(cut));
                     sink.activate(lease.epoch);
                     try(var publisher=new Gbase8aMaterializer(settings)){
-                        publisher.verifyAndRetainExport(journal,store,lease,table,snapshot,()->{});
+                        try (var connection = journal.connect()) {
+                            var receipt = store.offlineReceipt(connection, GENERATION);
+                            publisher.verifyAndRetainExport(journal, store, lease.epoch,
+                                    new io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt(receipt.progress(), receipt.sequence(),
+                                            receipt.identityHash(), journal.hasTargetSnapshotReceipt(ID)), table, snapshot, () -> {});
+                        }
                     }
                     sink.prepare(lease.epoch, table);
                     sink.beginSnapshot(lease.epoch, table, snapshot);
@@ -133,7 +144,12 @@ public final class Gbase8aExportProductNative {
                     check(cut.seed().equals(seed(staged, table)), "same sealed export");
                     sink.activate(lease.epoch);
                     try(var publisher=new Gbase8aMaterializer(settings)){
-                        publisher.verifyAndRetainExport(journal,store,lease,table,snapshot,()->{});
+                        try (var connection = journal.connect()) {
+                            var receipt = store.offlineReceipt(connection, GENERATION);
+                            publisher.verifyAndRetainExport(journal, store, lease.epoch,
+                                    new io.github.rivomesh.api.AnalyticalBaseline.PriorReceipt(receipt.progress(), receipt.sequence(),
+                                            receipt.identityHash(), journal.hasTargetSnapshotReceipt(ID)), table, snapshot, () -> {});
+                        }
                     }
                     sink.prepare(lease.epoch, table);
                     check(sink.beginSnapshot(lease.epoch, table, snapshot).nextPart == 1, "native first part must stay");

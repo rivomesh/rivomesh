@@ -15,10 +15,27 @@ public class GaussLegacyLayoutNative {
     private static final String UUID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     private static final String GENERATION = "legacy-gauss-native-generation";
 
+    private static String legacyDriver() throws ReflectiveOperationException {
+        // Older executables gave the same driver lookup package visibility.
+        var method = PipelineConfig.class.getDeclaredMethod("driver", TargetProduct.class);
+        method.setAccessible(true);
+        return (String) method.invoke(null, legacyProduct());
+    }
+
+    private static TargetProduct legacyProduct() {
+        try {
+            return (TargetProduct) TargetProduct.class.getMethod("fromName", String.class).invoke(null, "GAUSS");
+        } catch (NoSuchMethodException historicalRuntime) {
+            return TargetProduct.valueOf("GAUSS");
+        } catch (ReflectiveOperationException incompatibleRuntime) {
+            throw new IllegalStateException(incompatibleRuntime);
+        }
+    }
+
     public static void main(String[] arguments) throws Exception {
         var legacy = config(arguments, "legacy");
         var current = config(arguments, "current");
-        String driver = "POSTGRESQL".equals(arguments[4]) ? "org.postgresql.Driver" : PipelineConfig.driver(TargetProduct.GAUSS);
+        String driver = "POSTGRESQL".equals(arguments[4]) ? "org.postgresql.Driver" : legacyDriver();
         var settings = settings(legacy, driver);
         var table = table();
         try (var db = connect(settings)) {
@@ -30,27 +47,30 @@ public class GaussLegacyLayoutNative {
                 System.out.println("LEGACY_SEEDED " + Codec.encode(objects(db, "legacy")));
                 return;
             }
-            var layout = GaussLegacyTargetLayout.select(db, settings);
+            var layout = GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings));
             require(layout.engine().name().equals(arguments[4]), "native engine classification " + layout.engine());
             require(layout.naming() == GaussLegacyTargetLayout.Naming.LEGACY, "coherent legacy layout admitted");
             if (layout.engine() == GaussLegacyTargetLayout.Engine.POSTGRESQL) {
-                rejects("GAUSSDB_TARGET_ENGINE_MISMATCH", () -> GaussTargetProfile.requireWritable(db, TargetProduct.GAUSSDB));
+                rejects("GAUSSDB_TARGET_ENGINE_MISMATCH", () -> GaussTargetProfile.requireWritable(db, "GAUSSDB"));
             } else {
-                rejects("GAUSSDB_DISTRIBUTED_COORDINATOR_REQUIRED", () -> GaussTargetProfile.requireWritable(db, TargetProduct.GAUSSDB));
+                var nativeProfile = GaussTargetProfile.requireWritable(db, "GAUSSDB");
+                require("STANDALONE".equals(nativeProfile.get("topology")), "qualified Developer B instance");
+                require("B".equals(nativeProfile.get("compatibility")), "Developer B compatibility mode");
             }
             var originalObjects = objects(db, "legacy");
             var previous = only(db, "SELECT snapshot_id FROM legacy_meta.rm3_sink_table");
             var priorHash = only(db, "SELECT transaction_hash FROM legacy_meta.rm3_sink_job");
             refusalCases(db, settings, layout);
+            LocalJournalNamespaceMigration.migrateManaged(legacy, "fixture-journal-layout", () -> {});
             resume(legacy, table, previous, priorHash, driver);
             require(originalObjects.equals(objects(db, "legacy")), "same native objects after legacy continuation");
             require(valueRows(db, "legacy").equals(List.of(1, 2, 3)), "legacy continuation must have all three rows exactly once");
             require("2".equals(only(db, "SELECT stream_seq FROM legacy_meta.rm3_sink_job")), "legacy native checkpoint advances once");
 
-            var empty = GaussLegacyTargetLayout.select(db, settings(current, driver));
+            var empty = GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings(current, driver)));
             require(empty.naming() == GaussLegacyTargetLayout.Naming.CURRENT && empty.relations().isEmpty(), "fresh canonical inventory");
             prepareFirst(current, table, driver);
-            var initialized = GaussLegacyTargetLayout.require(db, settings(current, driver), empty);
+            var initialized = GaussLegacyTargetLayout.require(db, receiptLayoutSettings(settings(current, driver)), empty);
             require(initialized.relations().size() == 3, "safe current bootstrap remembers all native identities");
             var currentObjects = objects(db, "current");
             var currentSnapshot = only(db, "SELECT snapshot_id FROM current_meta.rm_sink_table");
@@ -71,11 +91,11 @@ public class GaussLegacyLayoutNative {
         db.setAutoCommit(false);
         try (var sql = db.createStatement()) {
             sql.execute("DELETE FROM current_meta.rm_sink_job");
-            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, settings));
+            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
             sql.execute("DELETE FROM current_meta.rm_sink_table");
-            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, settings));
+            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
             settings.id = "distinct-subscription";
-            require(GaussLegacyTargetLayout.select(db, settings).naming() == GaussLegacyTargetLayout.Naming.CURRENT,
+            require(GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)).naming() == GaussLegacyTargetLayout.Naming.CURRENT,
                     "an unrelated task can use existing canonical tables");
         } finally {
             db.rollback();
@@ -83,22 +103,27 @@ public class GaussLegacyLayoutNative {
         }
     }
 
+    private static GaussLegacyTargetLayout.Settings receiptLayoutSettings(JdbcSink.Settings settings) {
+        return new GaussLegacyTargetLayout.Settings(settings.productId(), settings.metadataSchema,
+                settings.routing().namespaces(), settings.pipelineId, settings.id, settings.fingerprint, settings.generation);
+    }
+
     private static void refusalCases(Connection db, JdbcSink.Settings settings, GaussLegacyTargetLayout.Selection layout) throws Exception {
         settings.generation = "incorrect-generation";
-        rejects("GAUSS_LEGACY_TARGET_IDENTITY_REQUIRED", () -> GaussLegacyTargetLayout.select(db, settings));
+        rejects("GAUSS_LEGACY_TARGET_IDENTITY_REQUIRED", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
         settings.generation = GENERATION;
         String original = settings.id;
         settings.id = "new-subscription-on-legacy";
-        rejects("GAUSS_LEGACY_TARGET_IDENTITY_REQUIRED", () -> GaussLegacyTargetLayout.select(db, settings));
+        rejects("GAUSS_LEGACY_TARGET_IDENTITY_REQUIRED", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
         settings.id = original;
 
         db.setAutoCommit(false);
         try (var sql = db.createStatement()) {
             sql.execute("CREATE TABLE legacy_meta.rm_sink_job (id INT PRIMARY KEY)");
-            rejects("GAUSS_LEGACY_TARGET_LAYOUT_MIXED", () -> GaussLegacyTargetLayout.select(db, settings));
+            rejects("GAUSS_LEGACY_TARGET_LAYOUT_MIXED", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
             db.rollback();
             sql.execute("DELETE FROM legacy_data._rivomesh_owner_v3");
-            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, settings));
+            rejects("GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE", () -> GaussLegacyTargetLayout.select(db, receiptLayoutSettings(settings)));
             db.rollback();
             sql.execute("ALTER TABLE legacy_data._rivomesh_owner_v3 RENAME TO owner_backup");
             sql.execute("CREATE TABLE legacy_data._rivomesh_owner_v3(table_name VARCHAR(128) PRIMARY KEY)");
@@ -116,9 +141,11 @@ public class GaussLegacyLayoutNative {
         config.source.username = "capture-fixture";
         config.databases.add("origin");
         config.journal.path = Path.of(arguments[3], profile).toString();
+        // The fixture changes the target receipt layout independently of historical journal defaults.
+        config.journal.namespace = "sync_log";
         var output = new PipelineConfig.Target();
         output.id = "gauss";
-        output.product = TargetProduct.GAUSS;
+        output.product = legacyProduct();
         output.url = arguments[1];
         output.username = arguments[2];
         output.password = System.getenv("RIVO_GAUSS_LAYOUT_PASSWORD");

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 152,
+  "entry": {
+    "id": "ZILLIZ_CLOUD",
+    "category": "VECTOR",
+    "name": "Zilliz Cloud",
+    "mark": "ZC",
+    "website": "https://docs.zilliz.com/",
+    "icon": "assessments/zilliz-cloud.png",
+    "descriptionZh": "云向量数据库。评估Milvus 兼容 SDK。",
+    "description": "Evaluate managed vector access through the Milvus-compatible SDK."
+  }
+}

@@ -25,8 +25,6 @@
     queryWorkspaceConfirmRevoke: '确认撤销', queryWorkspaceKeepProfile: '保留配置',
     queryWorkspaceRevokeHelp: '撤销会删除此执行节点上的查询配置。重新运行查询前需要重新配置。',
     queryWorkspaceProfileHelp: '使用独立账号，只授予下方批准的表和列读取权限。保存会替换整个读取范围。',
-    queryWorkspaceSqlServerProfileHelp: '使用独立 SQL Server 登录名和同名数据库用户，只授予批准表的 SELECT 权限。保存会替换整个读取范围。',
-    queryWorkspaceMysqlProfileHelp: '使用独立 MySQL 账号，授予数据库的 LOCK TABLES 权限和批准表的 SELECT 权限。布尔字段使用 BIT(1)。保存会替换整个读取范围。',
     queryWorkspaceTrust: 'TLS 信任文件可按需配置。请按连接和数据库的传输设置使用工作区。',
     queryWorkspaceProfileNone: '此执行节点尚无查询配置。', queryWorkspaceProfileActive: '查询配置已启用',
     queryWorkspaceProfileStale: '连接修订已改变。请为当前修订重新配置或撤销原有查询配置。',
@@ -72,8 +70,6 @@
     queryWorkspaceConfirmRevoke: 'Confirm revocation', queryWorkspaceKeepProfile: 'Keep profile',
     queryWorkspaceRevokeHelp: 'Revoking deletes the query profile from this executor. Set up a profile again before running queries.',
     queryWorkspaceProfileHelp: 'Use a dedicated login with SELECT access to the approved tables and columns below. Saving replaces the full allowlist.',
-    queryWorkspaceSqlServerProfileHelp: 'Use a dedicated SQL Server login and matching database user. Grant SELECT on the approved tables. Saving replaces the full allowlist.',
-    queryWorkspaceMysqlProfileHelp: 'Use a dedicated MySQL login with LOCK TABLES on the database and SELECT on the approved tables. Use BIT(1) for Boolean fields. Saving replaces the full allowlist.',
     queryWorkspaceTrust: 'TLS trust files are optional. The workspace follows the connection and database transport settings.',
     queryWorkspaceProfileNone: 'This executor has no query profile.', queryWorkspaceProfileActive: 'Query profile active',
     queryWorkspaceProfileStale: 'The connection revision changed. Configure access for the current revision or revoke the existing profile.',
@@ -337,7 +333,8 @@
       state.tables = state.tables.filter(item => item !== table);
       block.remove(); render();
     });
-    const qualifier = state.entry.product === 'MYSQL' ? 'queryWorkspaceDatabase' : 'queryWorkspaceSchema';
+    const namespace = window.RivomeshLegacyJdbcProfiles?.[state.entry.product]?.restrictedQueryNamespace;
+    const qualifier = namespace === 'DATABASE' ? 'queryWorkspaceDatabase' : 'queryWorkspaceSchema';
     fields.append(label(qualifier, schema), label('queryWorkspaceTableName', name));
     actions.append(table.add, table.remove);
     block.append(caption('legend', 'queryWorkspaceTable'), fields, columnList, actions);
@@ -638,7 +635,8 @@
   }
 
   function open(entry, manage = false) {
-    if (!canQuery() || !['MYSQL', 'POSTGRESQL', 'SQLSERVER'].includes(entry?.product)
+    const profile = window.RivomeshLegacyJdbcProfiles?.[entry?.product];
+    if (!canQuery() || !(entry?.restrictedQuery ?? (Boolean(profile?.restrictedQueryHelp) || profile?.workspace?.restrictedQuery))
         || typeof entry.id !== 'string' || typeof entry.revision !== 'string') return;
     if (manage && !bridge.can('ACCOUNT_ADMIN')) return;
     close();
@@ -672,8 +670,7 @@
     state.profileFields.append(credentials, state.tableList, provisionActions);
     profileForm.append(state.profileFields);
     profileForm.onsubmit = event => { event.preventDefault(); mutateProfile(state, 'PUT'); };
-    const profileHelp = {MYSQL: 'queryWorkspaceMysqlProfileHelp', SQLSERVER: 'queryWorkspaceSqlServerProfileHelp'}[entry.product]
-      ?? 'queryWorkspaceProfileHelp';
+    const profileHelp = profile?.restrictedQueryHelp || 'queryWorkspaceProfileHelp';
     state.profileEditor.append(caption('summary', 'queryWorkspaceProfile'), caption('p', profileHelp, 'subtle'),
       caption('p', 'queryWorkspaceTrust', 'subtle'), profileForm);
     state.readers = input('text', {maxlength: 13000, autocomplete: 'off'});

@@ -1,0 +1,89 @@
+[
+  {
+    "product": "ACTIVEMQ_ARTEMIS",
+    "savedOptions": {"group": "artemis", "invalidCode": "CONNECTION_ARTEMIS_SOURCE_PROFILE_INVALID",
+      "exactFieldCount": 1, "fields": {"brokerName": {"limit": 128, "required": true}}},
+    "probeCodes": {"ARTEMIS_SECURITY_EXCEPTION": "CONNECTION_AUTHENTICATION_FAILED", "ARTEMIS_MANAGEMENT_REJECTED": "CONNECTION_AUTHORIZATION_FAILED"},
+    "savedAdmission": {"source": "PROVIDER", "missingProfileCode": "CONNECTION_ARTEMIS_SOURCE_PROFILE_REQUIRED"},
+    "savedRoleFields": {"source": ["username", "credential", "artemis"]},
+    "targetOperations": {
+      "namespaceClaim": {
+        "dedicatedPrefix": "artemis-publication:"
+      },
+      "singleLog": true,
+      "implicitSink": true,
+      "retainedReceipt": {
+        "ownerErrorPrefix": "ARTEMIS_",
+        "forwardSyncFailures": true,
+        "errorPrefix": "ARTEMIS_RECOVERY_"
+      },
+      "gapRoute": "DOT_BINDING",
+      "offlineAppend": {
+        "ownerApply": true
+      }
+    },
+    "source": {
+      "group": "artemis",
+      "namespace": "artemis",
+      "invalidCode": "ARTEMIS_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "ARTEMIS_OPTIONS_REQUIRE_ARTEMIS_SOURCE",
+      "targetScopeCode": "ARTEMIS_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "probeCapability": "LOCAL_ACTIVEMQ_SOURCE",
+      "boundedCapture": true,
+      "structuredConnection": true,
+      "fields": {
+        "queue": "queue",
+        "brokerName": "brokerName",
+        "maxMessageBytes": "maxMessageBytes"
+      },
+      "identity": {
+        "sourceArtemisAddress": {
+          "field": "url"
+        },
+        "sourceArtemisQueue": {
+          "field": "queue"
+        },
+        "sourceArtemisBroker": {
+          "field": "brokerName",
+          "mode": "WHEN_PRESENT"
+        }
+      },
+      "connectionFields": [
+        "url",
+        "brokerName"
+      ]
+    },
+    "targetFields": {
+      "maxMessageBytes": "maxMessageBytes",
+      "queuePrefix": "stream",
+      "brokerName": "broker",
+      "replicas": "replicas"
+    },
+    "structuredTargetConnection": true,
+    "targetIdentity": {
+      "broker": {
+        "field": "broker",
+        "mode": "EMPTY_AS_NULL"
+      },
+      "replicas": {
+        "field": "replicas"
+      }
+    },
+    "targetEndpoint": {
+      "schemes": [
+        "artemis",
+        "artemiss"
+      ],
+      "allowPath": false,
+      "defaultPorts": {
+        "artemis": 61616,
+        "artemiss": 61616
+      }
+    },
+    "targetResource": {
+      "field": "stream",
+      "prefixKey": "queuePrefix"
+    },
+    "validateTargetProfile": true
+  }
+]

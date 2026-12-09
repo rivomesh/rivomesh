@@ -1,0 +1,16 @@
+[
+  {
+    "product": "GBASE_8A",
+    "transport": "JDBC",
+    "endpointPrefix": "jdbc:gbase://",
+    "defaultPort": 5258,
+    "sqlStatus": "AVAILABLE",
+    "driver": "com.gbase.jdbc.Driver",
+    "hiddenCatalogs": [
+      "information_schema",
+      "performance_schema",
+      "mysql",
+      "sys"
+    ]
+  }
+]

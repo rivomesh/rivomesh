@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 51,
+  "entry": {
+    "id": "HSTREAMDB",
+    "category": "MESSAGING",
+    "name": "HStreamDB",
+    "mark": "HST",
+    "website": "https://github.com/hstreamdb/hstream",
+    "icon": "assessments/hstreamdb.png",
+    "descriptionZh": "流数据平台。评估原生 SDK。",
+    "description": "Evaluate the native stream processing SDK."
+  }
+}

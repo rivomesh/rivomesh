@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 221,
+  "entry": {
+    "id": "ALIBABA_CLOUD_IOT_PLATFORM",
+    "category": "IOT",
+    "name": "Alibaba Cloud IoT Platform",
+    "nameZh": "阿里云物联网平台",
+    "mark": "ACIP",
+    "website": "https://help.aliyun.com/zh/iot/",
+    "icon": "assessments/analyticdb.png",
+    "descriptionZh": "云物联网平台。评估SDK/消息订阅。",
+    "description": "Evaluate managed IoT access through the SDK and message subscriptions."
+  }
+}

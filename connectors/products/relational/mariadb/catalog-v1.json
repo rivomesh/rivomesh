@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 5,
+  "entry": {
+    "id": "MARIADB",
+    "name": "MariaDB",
+    "category": "RELATIONAL",
+    "icon": "mariadb.png",
+    "website": "https://mariadb.com/products/community-server/",
+    "zh": [
+      "评估 binlog 事件和 MariaDB 自身的 GTID 域、位点及切换。",
+      "评估类型、DDL、生成列和重复回放行为。"
+    ],
+    "en": [
+      "Evaluate binlog events, MariaDB GTID domains, offsets and failover.",
+      "Evaluate type mapping, DDL, generated columns and replay behavior."
+    ]
+  }
+}

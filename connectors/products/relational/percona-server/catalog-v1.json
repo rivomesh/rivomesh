@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 6,
+  "entry": {
+    "id": "PERCONA_SERVER",
+    "name": "Percona Server for MySQL",
+    "category": "RELATIONAL",
+    "icon": "percona-server.png",
+    "website": "https://www.percona.com/software/mysql-database/percona-server",
+    "zh": [
+      "以 MySQL binlog 为起点，单独验证扩展事件和集群故障切换。",
+      "评估 MySQL 方言、引擎差异和提交后重放。"
+    ],
+    "en": [
+      "Start with MySQL binlog. Qualify extension events and cluster failover separately.",
+      "Evaluate the MySQL dialect, storage engine differences and replay after commit."
+    ]
+  }
+}

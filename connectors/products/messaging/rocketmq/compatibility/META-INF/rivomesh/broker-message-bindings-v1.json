@@ -1,0 +1,125 @@
+[
+  {
+    "product": "ROCKETMQ",
+    "savedOptions": {"group": "rocketmq", "invalidCode": "CONNECTION_ROCKET_SOURCE_PROFILE_INVALID",
+      "exactFieldCount": 2, "optionalCountField": "endpoints",
+      "fields": {"cluster": {"limit": 127, "required": true}, "broker": {"limit": 127, "required": true},
+        "endpoints": {"limit": 4096, "maxEntries": 9, "emptyByDefault": true}}},
+    "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_ROCKET_SOURCE_PROFILE_REQUIRED"},
+    "reservedOptions": {"rocketmqControllerEndpoints": {"order": 1, "code": "ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID"}},
+    "savedRoleFields": {"source": ["username", "credential", "rocketmq"]},
+    "targetOperations": {
+      "namespaceClaim": {
+        "dedicatedPrefix": "rocketmq-publication:"
+      },
+      "singleLog": true,
+      "implicitSink": true,
+      "retainedReceipt": {
+        "ownerErrorPrefix": "ROCKETMQ_",
+        "forwardSyncFailures": true},
+      "gapRoute": "PROVIDER_MAPPING",
+      "offlineAppend": {
+        "required": {
+          "rocketmqControllerEndpoints": null
+        },
+        "ownerApply": true
+      }
+    },
+    "source": {
+      "verifyDraftResource": true,
+      "group": "rocketmq",
+      "namespace": "rocketmq",
+      "invalidCode": "ROCKETMQ_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "ROCKETMQ_OPTIONS_REQUIRE_ROCKETMQ_SOURCE",
+      "targetScopeCode": "ROCKETMQ_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "probeCapability": "LOCAL_ROCKET_SOURCE",
+      "boundedCapture": true,
+      "structuredConnection": true,
+      "fields": {
+        "cluster": "cluster",
+        "broker": "broker",
+        "topic": "topic",
+        "groupId": "groupId",
+        "start": "start"
+      },
+      "fallbacksField": "endpoints",
+      "additionalTargets": [
+        "KAFKA",
+        "RABBITMQ_STREAM"
+      ],
+      "identity": {
+        "sourceRocketNameserver": {
+          "field": "url"
+        },
+        "sourceRocketEndpoints": {
+          "field": "endpoints",
+          "mode": "SORTED_SET"
+        },
+        "sourceRocketCluster": {
+          "field": "cluster"
+        },
+        "sourceRocketBroker": {
+          "field": "broker"
+        },
+        "sourceRocketTopic": {
+          "field": "topic"
+        },
+        "sourceRocketGroup": {
+          "field": "groupId"
+        },
+        "sourceRocketStart": {
+          "field": "start"
+        }
+      },
+      "connectionFields": [
+        "url",
+        "endpoints",
+        "cluster",
+        "broker"
+      ]
+    },
+    "targetFields": {
+      "cluster": "cluster",
+      "broker": "broker",
+      "minimumRetentionHours": "minimumRetentionHours",
+      "maxMessageBytes": "maxMessageBytes",
+      "controllerEndpoints": "rocketmqControllerEndpoints",
+      "topicPrefix": "topic",
+      "replicas": "replicas"
+    },
+    "structuredTargetConnection": true,
+    "targetIdentity": {
+      "topicPrefix": {
+        "field": "topic"
+      },
+      "cluster": {
+        "field": "cluster"
+      },
+      "broker": {
+        "field": "broker"
+      },
+      "minimumRetentionHours": {
+        "field": "minimumRetentionHours"
+      },
+      "replicationProfile": {
+        "field": "rocketmqControllerEndpoints",
+        "mode": "WHEN_PRESENT",
+        "literal": "ROCKETMQ_CONTROLLER_SYNC_V1"
+      }
+    },
+    "targetEndpoint": {
+      "schemes": [
+        "rocketmq"
+      ],
+      "allowPath": false,
+      "defaultPorts": {
+        "rocketmq": 9876
+      }
+    },
+    "targetResource": {
+      "field": "topic",
+      "prefixKey": "topicPrefix"
+    },
+    "validateTargetProfile": true
+  }
+]

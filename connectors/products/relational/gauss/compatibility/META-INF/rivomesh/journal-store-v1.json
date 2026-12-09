@@ -1,0 +1,12 @@
+[
+  {
+    "product": "GAUSS",
+    "providerRequired": false,
+    "migration": {
+      "command": "migrate-postgres-journal",
+      "action": "MIGRATE_GAUSS_JOURNAL",
+      "diagnosticPrefix": "POSTGRES_JOURNAL_MIGRATION",
+      "configureLockTimeout": false
+    }
+  }
+]

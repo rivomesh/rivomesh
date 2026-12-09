@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 85,
+  "entry": {
+    "id": "APACHE_IGNITE",
+    "category": "NOSQL",
+    "name": "Apache Ignite",
+    "mark": "AI",
+    "website": "https://ignite.apache.org/docs/",
+    "icon": "assessments/apache-ignite.png",
+    "descriptionZh": "分布式数据网格。评估SQL/Thin Client。",
+    "description": "Evaluate SQL and the Thin Client for the selected Ignite version."
+  }
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "product": "GBASE_8A",
+    "group": "gbase8a",
+    "baselineField": "exportBaseline",
+    "baselineIdentity": "gbase8aExportBaselines",
+    "wrongProductCode": "GBASE8A_OPTIONS_ON_OTHER_TARGET",
+    "wrongBaselineCode": "GBASE8A_SEALED_EXPORT_PROFILE_UNSUPPORTED",
+    "defaultsWhenAbsent": true,
+    "indexPlansKey": "gbase8aIndexPlans",
+    "probeLabel": "GBase 8a",
+    "baselineEnvironment": "RIVOMESH_GBASE8A_SEED_DIRECTORY",
+    "configurationError": "GBASE8A_TARGET_CONFIGURATION_INVALID"
+  }
+]

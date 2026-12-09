@@ -168,6 +168,8 @@ def main():
     parser.add_argument("--java", required=True, type=Path)
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--provider", required=True, type=Path)
+    parser.add_argument("--support-provider", action="append", type=Path, default=[],
+                        help="Provider needed by both launches, for example PostgreSQL on an external core")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--browser", type=Path, help="Chrome binary for connection and wizard checks")
     parser.add_argument("--require-verified", action="store_true", help="Require verified role and workspace capability badges")
@@ -185,7 +187,9 @@ def main():
     password = secrets.token_hex(18)
     token = secrets.token_hex(32)
     container = "rivomesh-csv-" + secrets.token_hex(5)
-    classpath = os.pathsep.join(map(str, (artifact, plugin)))
+    support = [path.resolve(strict=True) for path in args.support_provider]
+    base_classpath = os.pathsep.join(map(str, (artifact, *support)))
+    classpath = os.pathsep.join((base_classpath, str(plugin)))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         address = listener.getsockname()[1]
@@ -234,7 +238,7 @@ line two$v$),(2,'',NULL),(3,$v$\N$v$,'literal');
 
         def cli(action, configuration, include_plugin=True, timeout=60):
             cli_file.write_text(json.dumps(configuration))
-            packages = classpath if include_plugin else str(artifact)
+            packages = classpath if include_plugin else base_classpath
             return subprocess.run([java, "-Xmx256m", "-cp", packages,
                                    "io.github.rivomesh.Main", action, cli_file], cwd=ROOT, env=env,
                                   capture_output=True, text=True, timeout=timeout)
@@ -317,7 +321,7 @@ line two$v$),(2,'',NULL),(3,$v$\N$v$,'literal');
                 assert "BROWSER_FILE_WORKSPACE_PREVIEW" in browser_run.stdout
                 browser = {"bidirectionalWizard": True, "workspacePreview": True}
 
-        with controller(java, str(artifact), platform, env, "without-provider", output, token, address) as request:
+        with controller(java, base_classpath, platform, env, "without-provider", output, token, address) as request:
             verify_logo(address, logo, installed=False)
             current = request("/api/tasks")
             invalid = json.dumps(current.get("invalidConfigs"))

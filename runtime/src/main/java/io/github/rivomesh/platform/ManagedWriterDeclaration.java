@@ -6,15 +6,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.JournalStoreProvider;
 import io.github.rivomesh.cdc.JdbcJournal;
+import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.JournalWriterAssignment;
-import io.github.rivomesh.cdc.TargetProduct;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.*;
 
 /** A managed writer's placement fields are immutable through ordinary configuration operations. */
-record ManagedWriterDeclaration(String assignment,String node,String journalUrl,String namespace,boolean splitStoreHandoff) {
+record ManagedWriterDeclaration(String assignment,String node,String journalUrl,String namespace,boolean splitStoreHandoff,
+                                String storeProduct) {
     private static final ObjectMapper YAML=new ObjectMapper(new YAMLFactory());
 
     static ManagedWriterDeclaration read(String yaml)throws Exception{
@@ -31,12 +33,28 @@ record ManagedWriterDeclaration(String assignment,String node,String journalUrl,
         if(!mode.asBoolean())throw new TaskService.Conflict("WRITER_ASSIGNMENT_STANDALONE_REQUIRED");
         String node=document.path("nodeId").textValue(),url=journal.path("url").textValue();
         String namespace=journal.has("namespace")?journal.path("namespace").asText(""):JdbcJournal.DEFAULT_NAMESPACE;
+        String product=journal.path("product").asText(JournalStores.defaultProduct());
+        var profile=JournalStores.connectionProfile(product);
+        boolean v1Default=JournalStores.defaultProduct().equals(product);
+        var workspace=profile==null&&v1Default ? JdbcWorkspaces.profile(product) : null;
+        String endpointPrefix=profile!=null ? profile.endpointPrefix()
+                : workspace==null ? null : workspace.endpointPrefix();
+        if(profile==null&&endpointPrefix!=null&&endpointPrefix.endsWith("//"))
+            endpointPrefix=endpointPrefix.substring(0,endpointPrefix.length()-2);
         if(!JournalWriterAssignment.validId(assignment.textValue())||node==null||!node.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-                ||url==null||!url.startsWith("jdbc:postgresql:")||!namespace.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")
+                ||url==null||endpointPrefix==null||!url.startsWith(endpointPrefix)||!namespace.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")
                 ||!"EXTERNAL".equals(journal.path("mode").textValue())
-                ||!"POSTGRESQL".equals(journal.path("product").asText("POSTGRESQL")))
+                ||!(v1Default||JournalStores.supportsWriterAssignment(product)
+                        &&JournalStores.supportsExternalConnection(product)))
             throw new TaskService.Conflict("MANAGED_WRITER_DECLARATION_INVALID");
-        return new ManagedWriterDeclaration(assignment.textValue(),node,url,namespace,split.asBoolean());
+        return new ManagedWriterDeclaration(assignment.textValue(),node,url,namespace,split.asBoolean(),product);
+    }
+
+    JournalStoreProvider writerStore(){return JournalStores.require(storeProduct);}
+
+    boolean colocatedWith(JdbcControlStore control){
+        var profile=JournalStores.connectionProfile(storeProduct);
+        return profile!=null&&control.sharesJournalEndpoint(profile.driver(),journalUrl);
     }
 
     @FunctionalInterface
@@ -50,8 +68,10 @@ record ManagedWriterDeclaration(String assignment,String node,String journalUrl,
                              JournalOperation<T> operation) throws Exception {
         if(!splitStoreHandoff||!equals(read(yaml)))throw new TaskService.Conflict("HANDOFF_SPLIT_PROFILE_INVALID");
         var settings=PipelineConfig.readExternalHandoffJournal(yaml, environment);
-        String bounded=AutomaticPlacement.journalProbeUrl(journalUrl,TargetProduct.POSTGRESQL);
-        try(Connection journal=JdbcConnections.open("org.postgresql.Driver",bounded,settings.username,settings.password)){
+        if(!storeProduct.equals(settings.productId()))throw new TaskService.Conflict("HANDOFF_SPLIT_PROFILE_INVALID");
+        var transport=writerStore().connectionProfile();
+        if(transport==null)throw new TaskService.Conflict("HANDOFF_SPLIT_JOURNAL_UNAVAILABLE");
+        try(Connection journal=JdbcConnections.open(transport.driver(),transport.probeUrl(journalUrl),settings.username,settings.password)){
             journal.setAutoCommit(false);
             T result=operation.apply(journal);
             journal.commit();

@@ -18,7 +18,7 @@ final class JdbcSkipJournal {
             try(ResultSet ignored=s.executeQuery("SELECT operation_id,plan_hash,receipt_hash,payload,created_at FROM "+j.table("gap_verification")+" WHERE 1=0")){}
             try(ResultSet ignored=s.executeQuery("SELECT operation_id,plan_hash,payload,created_at FROM "+j.table("gap_verification_plan")+" WHERE 1=0")){}
         }catch(SQLException missing){if(missing(missing))throw new IllegalStateException("SKIP_METADATA_LOST");throw missing;}
-        j.requireMysqlTables(c, List.of("job", "subscription", "failure", "skip_plan", "gap", "gap_verification",
+        j.requireCatalogTables(c, List.of("job", "subscription", "failure", "skip_plan", "gap", "gap_verification",
                 "gap_verification_plan"), "SKIP_METADATA_NOT_TRANSACTIONAL", "SKIP_METADATA_LOST");
     }
     /** Additive DDL only while preparing a first format3 recovery; format4 never recreates history. */

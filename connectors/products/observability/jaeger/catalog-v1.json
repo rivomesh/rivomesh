@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 224,
+  "entry": {
+    "id": "JAEGER",
+    "category": "OBSERVABILITY",
+    "name": "Jaeger",
+    "mark": "JAE",
+    "website": "https://www.jaegertracing.io/docs/",
+    "icon": "assessments/jaeger.png",
+    "descriptionZh": "链路追踪。评估Query/OTLP。按 v1/v2 分别配置。",
+    "description": "Evaluate trace queries and OTLP for the selected Jaeger version. Configure the two major versions separately."
+  }
+}

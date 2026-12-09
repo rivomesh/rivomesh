@@ -1,0 +1,34 @@
+[
+  {
+    "id": "CLOUDBERRY",
+    "nativeProfiles": "2.2.0 / TWO_PRIMARY_SEGMENTS_REGULAR_TABLES / SNAPSHOT",
+    "note": "Cloudberry 2.2.0 with two primary segments: verified coordinator SQL, regular-table full loads to PostgreSQL and journal recovery.",
+    "noteZh": "Cloudberry 2.2.0 已在双主 Segment 实例验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。",
+    "role": "SOURCE",
+    "sourcePositionVersion": "1",
+    "status": "VERIFIED",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  },
+  {
+    "connectionSetup": "VERIFIED",
+    "externalJournal": "VERIFIED",
+    "failureReceiptReview": "UNAVAILABLE",
+    "gapNotification": "UNAVAILABLE",
+    "id": "CLOUDBERRY",
+    "journalConnection": "VERIFIED",
+    "nativeProfiles": "2.2.0 / TWO_PRIMARY_SEGMENTS_NATIVE_JOURNAL / SNAPSHOT,INCREMENTAL",
+    "note": "2.2.0 UTF-8 coordinator. PostgreSQL full load, incremental insert/update/delete and restart with native external journal verified.",
+    "noteZh": "2.2.0 UTF-8 协调节点已验证 PostgreSQL 全量、增量插入更新删除，以及使用原生外部日志停机续传。",
+    "rebuildMode": "MANUAL_NEW_BASELINE",
+    "role": "SINK",
+    "sqlWorkspace": "VERIFIED",
+    "status": "VERIFIED",
+    "targetReceiptVersion": "1",
+    "taskJournal": "VERIFIED",
+    "transactionCompensation": "UNAVAILABLE",
+    "transactionSkip": "UNAVAILABLE",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  }
+]

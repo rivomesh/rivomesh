@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--java", required=True)
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--plugin", type=Path, required=True)
+    parser.add_argument("--engine-module", type=Path, help="PostgreSQL product JAR when using an external core")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--chrome")
     args = parser.parse_args()
@@ -47,9 +48,11 @@ def main():
     mysql, pg = tag + "-mysql", tag + "-postgres"
 
     def run(label, provider):
-        result = launch(args.java, core, platform, output / (label + ".log"), provider)
+        dependencies = [item for item in (args.engine_module, provider) if item is not None]
+        modules = os.pathsep.join(str(item.resolve()) for item in dependencies) or None
+        result = launch(args.java, core, platform, output / (label + ".log"), modules)
         try:
-            wait_for("Controller was not ready", lambda: api("/readyz"))
+            wait_for("Controller was not ready", lambda: auth_request(origin, token, "/readyz"))
         except BaseException:
             stop(result)
             raise
@@ -83,7 +86,10 @@ def main():
         command("docker", "run", "-d", "--name", pg, "-p", "127.0.0.1::5432",
                 "-e", f"POSTGRES_PASSWORD={pg_password}", "postgres:17.12")
         containers.append(pg)
-        wait_for("MySQL was not ready", lambda: mysql_sql("SELECT 1", check=False).returncode == 0)
+        # The image's temporary bootstrap server accepts socket clients before TCP is available.
+        wait_for("MySQL was not ready", lambda: command(
+            "docker", "exec", "-e", f"MYSQL_PWD={mysql_password}", mysql, "mysql",
+            "--protocol=TCP", "-h127.0.0.1", "-uroot", "-e", "SELECT 1", check=False).returncode == 0)
         wait_for("PostgreSQL was not ready", lambda: postgres_sql("SELECT 1", check=False).returncode == 0)
         mysql_sql("CREATE DATABASE fixture; CREATE TABLE fixture.orders (id int PRIMARY KEY, note varchar(50));"
                   " INSERT INTO fixture.orders VALUES (1,'snapshot');")
@@ -109,7 +115,12 @@ def main():
         cli["journal"]["path"] = str(output / "cli-journal")
         cli_path.write_text(json.dumps(cli))
         cli_path.chmod(0o600)
-        java = [args.java, "-cp", os.pathsep.join(map(str, (core, plugin))), "io.github.rivomesh.Main"]
+        dependencies = [item for item in (core, args.engine_module, plugin) if item is not None]
+        java = [args.java, "-cp", os.pathsep.join(str(item.resolve()) for item in dependencies), "io.github.rivomesh.Main"]
+        if args.engine_module is not None:
+            missing_engine = command(args.java, "-cp", os.pathsep.join(map(str, (core, plugin))),
+                                     "io.github.rivomesh.Main", "check", str(cli_path), check=False)
+            assert missing_engine.returncode and "JDBC_TARGET_ENGINE_PROVIDER_NOT_INSTALLED" in missing_engine.stderr
 
         def preview_type(task):
             cli_path.write_text(json.dumps(task))

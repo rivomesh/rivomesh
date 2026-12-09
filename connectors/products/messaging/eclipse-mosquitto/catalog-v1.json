@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 36,
+  "entry": {
+    "id": "ECLIPSE_MOSQUITTO",
+    "category": "MESSAGING",
+    "name": "Eclipse Mosquitto",
+    "mark": "EM",
+    "website": "https://mosquitto.org/documentation/",
+    "icon": "assessments/eclipse-mosquitto.png",
+    "descriptionZh": "MQTT Broker。评估MQTT 3.1.1/5。",
+    "description": "Evaluate MQTT 3.1.1 and MQTT 5 sessions."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 59,
+  "entry": {
+    "id": "AMAZON_REDSHIFT",
+    "category": "ANALYTICAL",
+    "name": "Amazon Redshift",
+    "mark": "AR",
+    "website": "https://docs.aws.amazon.com/redshift/",
+    "icon": "assessments/amazon-redshift.png",
+    "descriptionZh": "云数据仓库。评估JDBC、COPY。",
+    "description": "Evaluate JDBC access and bulk loading with COPY."
+  }
+}

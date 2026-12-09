@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 14,
+  "entry": {
+    "id": "HUAWEI_DMS",
+    "name": "Huawei Cloud DMS",
+    "category": "MESSAGING",
+    "icon": "huawei-dms.png",
+    "website": "https://www.huaweicloud.com/product/dms",
+    "zh": [
+      "按 Kafka、RocketMQ 和 RabbitMQ 子服务验证接入认证与重连续消费。",
+      "验证各子服务的持久发送、确认及配额错误处理。"
+    ],
+    "en": [
+      "Qualify authentication and consumer recovery per Kafka, RocketMQ and RabbitMQ service.",
+      "Qualify persistent delivery, confirmations and quota handling per service."
+    ]
+  }
+}

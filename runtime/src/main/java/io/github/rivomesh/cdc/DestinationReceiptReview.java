@@ -24,11 +24,7 @@ public final class DestinationReceiptReview {
     public static boolean supports(PipelineConfig.Target target){
         var analytical = AnalyticalTargets.find(target.productId());
         if (analytical != null) return AnalyticalTargets.supportsReceiptReview(analytical);
-        TargetProduct product=target.product;
-        if(product==TargetProduct.RABBITMQ)return target.messaging.rabbitReceiptStream;
-        return product!=null&&(product==TargetProduct.HIVE||product==TargetProduct.GBASE_8A||product==TargetProduct.ACTIVEMQ_ARTEMIS
-                ||product==TargetProduct.ACTIVEMQ_CLASSIC||product==TargetProduct.ROCKETMQ
-                ||product==TargetProduct.REDIS_STREAMS||product==TargetProduct.NATS_JETSTREAM||product==TargetProduct.PULSAR);
+        return target.product != null && BrokerMessageBindings.retainedReceipt(target);
     }
 
     public static Map<String,Object> inspect(PipelineConfig config,String targetId,long expectedErrorGeneration)throws Exception{
@@ -53,11 +49,7 @@ public final class DestinationReceiptReview {
     }
 
     static String errorPrefix(PipelineConfig.Target target){
-        return switch(target.product){
-            case ACTIVEMQ_ARTEMIS->"ARTEMIS_RECOVERY_";
-            case ACTIVEMQ_CLASSIC->"CLASSIC_RECOVERY_";
-            default->target.product.name()+"_RECOVERY_";
-        };
+        return BrokerMessageBindings.receiptErrorPrefix(target.productId());
     }
 
     static void verifyNative(PipelineConfig config,PipelineConfig.Target target,Cut cut)throws Exception{
@@ -69,57 +61,11 @@ public final class DestinationReceiptReview {
                     new AnalyticalReceiptVerifier.PrecedingCommit(cut.progress(), cut.nativeIdentityHash(), event));
             return;
         }
-        switch(target.product){
-            case HIVE -> {
-                var settings=config.hiveSettings(target,cut.generation());
-                settings.queryTimeoutSeconds=Math.min(settings.queryTimeoutSeconds,4);
-                try(var materializer=new HiveMaterializer(settings)){
-                    materializer.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case ACTIVEMQ_ARTEMIS -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new ArtemisMessagePublisher(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case ACTIVEMQ_CLASSIC -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new ClassicMessagePublisher(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case ROCKETMQ -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new RocketMessagePublisher(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case REDIS_STREAMS -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new RedisMessagePublisher(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case NATS_JETSTREAM -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new JetStreamPublisher(MessagePublishers.jetStreamSettings(target, target.messaging), binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case PULSAR -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new PulsarMessagePublisher(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            case RABBITMQ -> {
-                String binding=MessagePublishers.binding(config.pipelineId,target.id,cut.generation());
-                try(var publisher=new MessagePublishers.Rabbit(target,binding)){
-                    publisher.verifyPrecedingCommit(cut.progress(),cut.nativeIdentityHash(),event);
-                }
-            }
-            default -> throw new IllegalArgumentException("DESTINATION_RECEIPT_TARGET_UNSUPPORTED");
+        if (!BrokerMessageBindings.retainedReceipt(target))
+            throw new IllegalArgumentException("DESTINATION_RECEIPT_TARGET_UNSUPPORTED");
+        String binding = MessagePublishers.binding(config.pipelineId, target.id, cut.generation());
+        try (var publisher = MessagePublishers.open(target, binding)) {
+            publisher.verifyRetained(cut.progress(), cut.nativeIdentityHash(), event, "COMMIT");
         }
     }
 

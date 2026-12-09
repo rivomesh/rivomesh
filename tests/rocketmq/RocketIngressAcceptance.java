@@ -111,14 +111,14 @@ public final class RocketIngressAcceptance {
     private static void receipt() throws Exception {
         var config = config();
         config.pipelineId = "rocket-receipt";
-        config.source.rocketmq.groupId = "receipt";
+        config.source.brokerSourceOptions("rocketmq").put("groupId", "receipt");
         String generation = "receipt-generation";
         String group = "receipt_" + Codec.sha256(config.pipelineId + "\u0000" + generation);
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var first = new AtomicReference<SourceTransaction>();
         SourcePosition original;
-        try (var source = new RocketMqCdcSource(config, generation)) {
+        try (var source = BrokerMessageBindings.open(config, generation)) {
             source.validateFailover(null, List.of());
             original = source.position();
             try (var stream = source.stream(original, transaction -> {
@@ -148,7 +148,7 @@ public final class RocketIngressAcceptance {
                 require(confirmed(group) == 0, "Broker offset advanced after journal rejection");
             }
         }
-        try (var source = new RocketMqCdcSource(config, generation)) {
+        try (var source = BrokerMessageBindings.open(config, generation)) {
             var restored = new AtomicReference<SourceTransaction>();
             source.validateFailover(original, List.of(original));
             try (var stream = source.stream(original, restored::set)) {
@@ -167,8 +167,8 @@ public final class RocketIngressAcceptance {
                 require("ROCKETMQ_SOURCE_BROKER_OFFSET_CHANGED".equals(rejected.getMessage()), rejected.getMessage());
             }
         }
-        config.source.rocketmq.start = "LATEST";
-        try (var source = new RocketMqCdcSource(config, "latest-fixture")) {
+        config.source.brokerSourceOptions("rocketmq").put("start", "LATEST");
+        try (var source = BrokerMessageBindings.open(config, "latest-fixture")) {
             require("1".equals(source.position().getPayload().get("next")), "LATEST rewound existing records");
         }
         System.out.println("ROCKETMQ_SOURCE_NATIVE_ACK_AFTER_JOURNAL_REPLAY_AND_OFFSET_GUARD_OK");

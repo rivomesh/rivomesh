@@ -1,0 +1,60 @@
+{
+  "OPENGAUSS": {
+    "endpointPrefix": "jdbc:postgresql://",
+    "sourceVersionPattern": "7[.]0[.]0-RC3",
+    "clusterCatalog": {
+      "databasesSql": "SELECT datname FROM pg_catalog.pg_database\nWHERE datallowconn AND (NOT datistemplate OR datname=pg_catalog.current_database())\n  AND pg_catalog.has_database_privilege(oid,'CONNECT')\nORDER BY datname",
+      "hiddenDatabases": [
+        "template0",
+        "template1",
+        "templatea",
+        "templatem"
+      ],
+      "hiddenSchemas": [
+        "information_schema",
+        "pg_catalog",
+        "pg_toast",
+        "blockchain",
+        "cstore",
+        "db4ai",
+        "dbe_application_info",
+        "dbe_compression",
+        "dbe_describe",
+        "dbe_file",
+        "dbe_heat_map",
+        "dbe_ilm",
+        "dbe_ilm_admin",
+        "dbe_lob",
+        "dbe_match",
+        "dbe_output",
+        "dbe_perf",
+        "dbe_pldebugger",
+        "dbe_pldeveloper",
+        "dbe_profiler",
+        "dbe_random",
+        "dbe_raw",
+        "dbe_scheduler",
+        "dbe_session",
+        "dbe_sql",
+        "dbe_sql_util",
+        "dbe_stats",
+        "dbe_task",
+        "dbe_utility",
+        "dbe_xml",
+        "dbe_xmldom",
+        "dbe_xmlgen",
+        "dbe_xmlparser",
+        "gql_temp",
+        "pkg_service",
+        "pkg_util",
+        "prvt_ilm",
+        "snapshot",
+        "sqladvisor",
+        "sys"
+      ],
+      "engineVersionPattern": "openGauss ([^ )]+)",
+      "reportsTopology": false,
+      "bindingUpgradeFrom": "GAUSS"
+    }
+  }
+}

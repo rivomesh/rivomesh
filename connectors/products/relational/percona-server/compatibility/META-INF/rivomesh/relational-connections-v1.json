@@ -1,0 +1,6 @@
+{
+  "PERCONA_SERVER": {
+    "endpointPrefix": "jdbc:mysql://",
+    "sqlRoleStatus": "AVAILABLE"
+  }
+}

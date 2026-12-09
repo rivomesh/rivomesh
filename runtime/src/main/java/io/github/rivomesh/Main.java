@@ -1,5 +1,7 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+
 import io.github.rivomesh.platform.ManagedWorkerLifetime;
 
 import java.nio.file.Paths;
@@ -19,11 +21,17 @@ public final class Main {
         ManagedWorkerLifetime.monitorController();
         io.github.rivomesh.platform.JvmTelemetry.startManagedWorkerSampler();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-        if(System.getProperty("h2.bindAddress")==null)
-            System.setProperty("h2.bindAddress","127.0.0.1");
-        if(args.length==2&&args[0].equals("probe-oracle")){
-            System.out.println(Model.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(OracleSourceProbe.inspect(Paths.get(args[1]))));
-            return;
+        var storage = EmbeddedStorage.installed();
+        if (storage != null) storage.configureProcess();
+        if (args.length == 2) {
+            var probe = io.github.rivomesh.cdc.DatabaseSources.fileProbe(args[0]);
+            if (probe != null) {
+                var context = new io.github.rivomesh.api.DatabaseSourceProvider.Context(null, null, 0,
+                        java.util.List.of(), java.util.Map.of(), JdbcConnections::open, value -> Config.env(value, System::getenv));
+                System.out.println(Model.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(
+                        probe.probe().inspect(Paths.get(args[1]), context)));
+                return;
+            }
         }
         if(args.length==3&&args[0].equals("recover-access")){io.github.rivomesh.platform.TaskService.recoverAccess(io.github.rivomesh.platform.PlatformConfig.load(Paths.get(args[1])),args[2]);System.out.println("ACCESS_RECOVERED_OFFLINE_NO_WORKERS_STARTED");return;}
         if (args.length == 3 && args[0].equals("recover-ratis-access")) {

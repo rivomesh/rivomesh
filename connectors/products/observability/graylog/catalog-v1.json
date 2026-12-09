@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 227,
+  "entry": {
+    "id": "GRAYLOG",
+    "category": "OBSERVABILITY",
+    "name": "Graylog",
+    "mark": "GRA",
+    "website": "https://go2docs.graylog.org/",
+    "icon": "assessments/graylog.png",
+    "descriptionZh": "日志管理平台。评估REST/GELF。",
+    "description": "Evaluate log management over REST and GELF."
+  }
+}

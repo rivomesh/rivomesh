@@ -1,0 +1,34 @@
+[
+  {
+    "id": "GREENPLUM",
+    "nativeProfiles": "6.25.3 / COORDINATOR_REGULAR_TABLES / SNAPSHOT",
+    "note": "Greenplum 6.25.3 coordinator: verified SQL, regular-table full loads to PostgreSQL and journal recovery.",
+    "noteZh": "Greenplum 6.25.3 已验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。",
+    "role": "SOURCE",
+    "sourcePositionVersion": "1",
+    "status": "VERIFIED",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  },
+  {
+    "connectionSetup": "VERIFIED",
+    "externalJournal": "VERIFIED",
+    "failureReceiptReview": "UNAVAILABLE",
+    "gapNotification": "UNAVAILABLE",
+    "id": "GREENPLUM",
+    "journalConnection": "VERIFIED",
+    "nativeProfiles": "6.25.3 / UTF8_COORDINATOR_NATIVE_JOURNAL / SNAPSHOT,INCREMENTAL",
+    "note": "6.25.3 UTF-8 coordinator. PostgreSQL full load, incremental insert/update/delete and restart with native external journal verified.",
+    "noteZh": "6.25.3 UTF-8 协调节点已验证 PostgreSQL 全量、增量插入更新删除，以及使用原生外部日志停机续传。",
+    "rebuildMode": "MANUAL_NEW_BASELINE",
+    "role": "SINK",
+    "sqlWorkspace": "VERIFIED",
+    "status": "VERIFIED",
+    "targetReceiptVersion": "1",
+    "taskJournal": "VERIFIED",
+    "transactionCompensation": "UNAVAILABLE",
+    "transactionSkip": "UNAVAILABLE",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  }
+]

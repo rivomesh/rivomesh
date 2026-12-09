@@ -1,0 +1,91 @@
+[
+  {
+    "product": "RABBITMQ",
+    "role": "SINK",
+    "order": 0,
+    "afterProviderProfiles": false,
+    "note": "4.1.4: three-member quorum queues and optional receipt stream, native offset recovery and manual consumer ACK.",
+    "noteZh": "4.1.4 已验证三节点 quorum 队列、可选回执流、原位点恢复及消费者手动确认。",
+    "profiles": [
+      {
+        "version": "4.1.4",
+        "topology": "THREE_BROKER_QUORUM"
+      }
+    ],
+    "receiptReview": "OPTIONAL_RABBIT_RECEIPT_STREAM"
+  },
+  {
+    "product": "RABBITMQ_QUEUE",
+    "role": "SOURCE",
+    "order": 1,
+    "afterProviderProfiles": false,
+    "note": "RabbitMQ 4.1.4, dedicated AMQP 0-9-1 quorum queue to PostgreSQL 17.12: saved connection, durable message IDs, journal-before-ACK, requeue and original-store takeover.",
+    "noteZh": "RabbitMQ 4.1.4 AMQP 0-9-1 专用 Quorum 队列到 PostgreSQL 17.12 已验证保存连接、持久消息 ID、落盘后确认、退回重投和原存储接管。",
+    "profiles": [
+      {
+        "version": "4.1.4",
+        "topology": "STANDALONE_QUORUM_QUEUE"
+      }
+    ]
+  },
+  {
+    "product": "RABBITMQ_STREAM",
+    "role": "SOURCE",
+    "order": 2,
+    "afterProviderProfiles": false,
+    "note": "RabbitMQ 4.3.8 to PostgreSQL 17.12: native Stream TLS, three-broker failover, and independent offsets and restart on three Super Stream partitions.",
+    "noteZh": "RabbitMQ 4.3.8 到 PostgreSQL 17.12 已验证原生 Stream TLS、三 Broker 切换和 Super Stream 三分区独立位点及重启续传。",
+    "profiles": [
+      {
+        "version": "4.3.8",
+        "topology": "STANDALONE_NATIVE_STREAM"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "STANDALONE_NATIVE_STREAM_TLS"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "THREE_BROKER_NATIVE_STREAM"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "SUPER_STREAM_FIXED_PARTITIONS"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "THREE_BROKER_SUPER_STREAM"
+      }
+    ]
+  },
+  {
+    "product": "RABBITMQ_STREAM",
+    "role": "SINK",
+    "order": 3,
+    "afterProviderProfiles": false,
+    "note": "RabbitMQ 4.3.8: native confirmations. MySQL verifies TLS, three-broker failover, and Super Stream transaction routing and restart. Versions for other sources are listed in the compatibility guide.",
+    "noteZh": "RabbitMQ 4.3.8 已验证原生发布确认。MySQL 源已验证 TLS、三 Broker 切换和 Super Stream 事务路由及重启补发。其他源版本见兼容矩阵。",
+    "profiles": [
+      {
+        "version": "4.3.8",
+        "topology": "STANDALONE_NATIVE_STREAM"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "STANDALONE_NATIVE_STREAM_TLS"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "THREE_BROKER_NATIVE_STREAM"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "SUPER_STREAM_FIXED_PARTITIONS"
+      },
+      {
+        "version": "4.3.8",
+        "topology": "THREE_BROKER_SUPER_STREAM"
+      }
+    ]
+  }
+]

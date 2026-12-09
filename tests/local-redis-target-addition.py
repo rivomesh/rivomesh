@@ -18,9 +18,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('artifact', 'java', 'redis-server', 'output'):
         parser.add_argument('--' + name, type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument('--baseline', type=Path, help='Publish the original receipt with an earlier standalone JAR')
+    parser.add_argument('--module', type=Path, action='append', default=[], help='Load an external product or dependency JAR')
     parser.add_argument('--chrome', type=Path, help='verify standalone preflight and the recovered receipt through Chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    baseline = args.baseline.resolve(strict=True) if args.baseline else None
+    modules = [path.resolve(strict=True) for path in args.module]
+    product_classpath = os.pathsep.join(map(str, [args.artifact, *modules]))
     password = secrets.token_hex(24)
 
     def checksum():
@@ -66,19 +71,21 @@ def main():
             broker = start_broker()
             classes = root / 'classes'
             classes.mkdir()
-            compile_result = subprocess.run([args.java.with_name('javac'), '--release', '21', '-cp', args.artifact,
+            compile_result = subprocess.run([args.java.with_name('javac'), '--release', '21', '-cp', product_classpath,
                 '-d', classes, Path(__file__).with_name('roles') / 'LocalRedisTargetAdditionNative.java'],
                 text=True, capture_output=True, timeout=35)
             if compile_result.returncode:
                 raise RuntimeError(compile_result.stderr)
             with (root / 'fixture.log').open('w') as log:
                 environment = dict(os.environ, TARGET_ADDITION_REDIS_PASSWORD=password)
+                if baseline:
+                    environment['TARGET_ADDITION_REDIS_BASELINE'] = str(baseline)
                 if args.chrome:
                     environment.update(TARGET_ADDITION_CHROME=str(args.chrome.resolve(strict=True)),
                                        TARGET_ADDITION_CHROME_SCRIPT=str(Path(__file__).resolve().with_name('ui')
                                                                         / 'browser-managed-route.mjs'))
                 fixture = subprocess.Popen([args.java, '-Xmx384m', '-XX:ActiveProcessorCount=2', '-cp',
-                    f'{classes}{os.pathsep}{args.artifact}', 'io.github.rivomesh.cdc.LocalRedisTargetAdditionNative', root, str(port)],
+                    f'{classes}{os.pathsep}{product_classpath}', 'io.github.rivomesh.cdc.LocalRedisTargetAdditionNative', root, str(port)],
                     env=environment, stdout=log, stderr=subprocess.STDOUT,
                     start_new_session=True)
             deadline = time.monotonic() + 150
@@ -119,6 +126,8 @@ def main():
     report = dict(status='PASS', artifactSha256=artifact, redisVersion=subprocess.check_output(
         [args.redis_server, '--version'], text=True).strip(), journal='private file-backed H2',
         sourcePositions='synthetic MySQL GTIDs', result=evidence)
+    if baseline:
+        report['legacyReceiptArtifact'] = baseline.name
     (args.output / 'manifest.json').write_text(json.dumps(report, indent=2) + '\n')
     print('PASS native Redis and local H2 offline append across both precommit and postcommit JVM halts')
 

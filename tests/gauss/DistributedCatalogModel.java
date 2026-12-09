@@ -23,7 +23,7 @@ public final class DistributedCatalogModel {
             if (args.length > 1) {
                 var target = target();
                 target.syncMode = PipelineConfig.SyncMode.valueOf(args[1]);
-                var result = GaussDistributionReview.inspectTarget(model(database), target,
+                var result = GaussDistributionReview.inspectTarget(model(database), TargetPreflightReviews.target(target),
                         List.of(sourceTable("orders", List.of("tenant_id", "customer_id"))),
                         System.nanoTime() + TimeUnit.SECONDS.toNanos(8), 12 * 1024);
                 boolean unavailable = args.length > 2 && "catalog-denied".equals(args[2]);
@@ -31,7 +31,7 @@ public final class DistributedCatalogModel {
                 require("NATIVE_RECOVERY_UNQUALIFIED".equals(result.recovery()), result);
                 if (!unavailable) require("DISTRIBUTED_RECEIPT_LAYOUT_UNQUALIFIED".equals(result.review().receiptDml()), result);
                 try {
-                    GaussTargetProfile.requireWritable(model(database), TargetProduct.GAUSSDB);
+                    GaussTargetProfile.requireWritable(model(database), "GAUSSDB");
                     throw new AssertionError("Catalog evidence cleared the distributed write gate");
                 } catch (IllegalStateException expected) {
                     require(GaussTargetProfile.DISTRIBUTED_WRITE_UNQUALIFIED.equals(expected.getMessage()), expected);
@@ -43,7 +43,7 @@ public final class DistributedCatalogModel {
             database.setAutoCommit(false);
             String rejected;
             try {
-                GaussTargetProfile.requireWritable(database, TargetProduct.GAUSSDB);
+                GaussTargetProfile.requireWritable(database, "GAUSSDB");
                 throw new AssertionError("A native PostgreSQL endpoint was promoted to GaussDB");
             } catch (IllegalStateException expected) {
                 rejected = expected.getMessage();
@@ -58,7 +58,7 @@ public final class DistributedCatalogModel {
             orders.indexes.add(index("email_unique", "BTREE", "email"));
             orders.indexes.add(index("business_gsi", "GSI", "email"));
             orders.indexes.add(index("identity_gsi", "GSI", "customer_id", "tenant_id"));
-            var reviews = GaussDistributionReview.inspectCatalog(model(database), target,
+            var reviews = GaussDistributionReview.inspectCatalog(model(database), TargetPreflightReviews.target(target),
                     List.of(orders, sourceTable("pending", List.of("tenant_id")), sourceTable("invalid", List.of("customer_id"))));
             require(!reviews.truncated() && reviews.tables().size() == 3, reviews);
             var review = reviews.tables().getFirst();
@@ -75,10 +75,10 @@ public final class DistributedCatalogModel {
             require("DISTRIBUTION_RULE_UNCONFIRMED".equals(reviews.tables().get(2).catalogState()), reviews);
 
             target.uniquePolicy = JdbcSink.UniquePolicy.PRESERVE;
-            var kept = GaussDistributionReview.inspectCatalog(model(database), target, List.of(orders)).tables().getFirst();
+            var kept = GaussDistributionReview.inspectCatalog(model(database), TargetPreflightReviews.target(target), List.of(orders)).tables().getFirst();
             require(kept.proposed().stream().anyMatch(index -> index.source().equals("email_unique") && index.unique()
                     && index.distributionAssessment().equals("HASH_COLUMNS_MISSING_FROM_KEY")), kept);
-            var incompatible = GaussDistributionReview.inspectCatalog(model(database), target,
+            var incompatible = GaussDistributionReview.inspectCatalog(model(database), TargetPreflightReviews.target(target),
                     List.of(sourceTable("orders", List.of("customer_id")))).tables().getFirst();
             require("HASH_COLUMNS_MISSING_FROM_KEY".equals(incompatible.identityCoverage()), incompatible);
 
@@ -103,7 +103,7 @@ public final class DistributedCatalogModel {
         routed.indexes.addAll(orders.indexes);
         var fallback = sourceTable("pending", List.of("tenant_id", "customer_id"));
         var tables = List.of(routed, fallback);
-        var mixed = GaussDistributionReview.inspectCatalog(database, target, tables).tables();
+        var mixed = GaussDistributionReview.inspectCatalog(database, TargetPreflightReviews.target(target), tables).tables();
         require(mixed.size() == 2, mixed);
         var renamed = mixed.getFirst();
         require(renamed.schema().equals("warehouse") && renamed.table().equals("orders")
@@ -112,11 +112,11 @@ public final class DistributedCatalogModel {
         require(defaulted.schema().equals("fallback_warehouse") && defaulted.table().equals("pending")
                 && "HASH_COLUMNS_OBSERVED".equals(defaulted.catalogState()), defaulted);
         target.explicitTablesOnly = true;
-        require(GaussDistributionReview.inspectCatalog(database, target, tables).tables().equals(List.of(renamed)), mixed);
+        require(GaussDistributionReview.inspectCatalog(database, TargetPreflightReviews.target(target), tables).tables().equals(List.of(renamed)), mixed);
         target.explicitTablesOnly = false;
         target.tableRoutes.set(0, new TableRouting.Rule("source", "orders_raw", "fallback_warehouse", "pending"));
         try {
-            GaussDistributionReview.inspectCatalog(database, target, tables);
+            GaussDistributionReview.inspectCatalog(database, TargetPreflightReviews.target(target), tables);
             throw new AssertionError("Route collision was admitted");
         } catch (IllegalArgumentException collision) {
             require("TABLE_ROUTE_COLLISION".equals(collision.getMessage()), collision);
@@ -129,7 +129,7 @@ public final class DistributedCatalogModel {
     private static PipelineConfig.Target target() {
         var target = new PipelineConfig.Target();
         target.id = "gauss-model";
-        target.product = TargetProduct.GAUSSDB;
+        target.product = TargetProduct.fromName("GAUSSDB");
         target.mappings = Map.of("source", "warehouse");
         target.metadataSchema = "gauss_model";
         return target;

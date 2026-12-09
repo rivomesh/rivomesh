@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 72,
+  "entry": {
+    "id": "SELECTDB",
+    "category": "ANALYTICAL",
+    "name": "SelectDB",
+    "mark": "SEL",
+    "website": "https://docs.selectdb.com/",
+    "icon": "assessments/selectdb.png",
+    "wide": true,
+    "descriptionZh": "云分析数据库。评估Doris 兼容接口。",
+    "description": "Evaluate Doris-compatible interfaces in the managed analytics service."
+  }
+}

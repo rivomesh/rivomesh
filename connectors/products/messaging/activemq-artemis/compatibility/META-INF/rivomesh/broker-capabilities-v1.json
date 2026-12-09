@@ -1,0 +1,31 @@
+[
+  {
+    "product": "ACTIVEMQ_ARTEMIS",
+    "role": "SINK",
+    "order": 14,
+    "afterProviderProfiles": true,
+    "note": "2.57.0: shared-store Core failover, with original queue identity and receipt recovery.",
+    "noteZh": "2.57.0 已验证 Core 共享存储切换，保留原队列身份和回执。",
+    "profiles": [
+      {
+        "version": "2.57.0",
+        "topology": "CORE_SHARED_STORE"
+      }
+    ],
+    "receiptReview": "NATIVE_BROKER_PRECEDING_COMMIT"
+  },
+  {
+    "product": "ACTIVEMQ_ARTEMIS",
+    "role": "SOURCE",
+    "order": 15,
+    "afterProviderProfiles": true,
+    "note": "Artemis 2.57.0 exclusive durable CORE queue to PostgreSQL 17.12: journal-first transaction ACK, original-store restart and recreated queue refusal.",
+    "noteZh": "Artemis 2.57.0 独占持久 CORE 队列到 PostgreSQL 17.12 已验证日志持久化后的事务确认、原存储重启及拒绝重建队列。",
+    "profiles": [
+      {
+        "version": "2.57.0",
+        "topology": "STANDALONE_EXCLUSIVE_CORE_QUEUE"
+      }
+    ]
+  }
+]

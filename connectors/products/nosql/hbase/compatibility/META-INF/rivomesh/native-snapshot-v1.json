@@ -1,0 +1,12 @@
+{
+  "products": [
+    {
+      "product": "HBASE",
+      "name": "Apache HBase",
+      "category": "NOSQL",
+      "logoFile": "hbase.png",
+      "website": "https://hbase.apache.org/",
+      "sourceOnly": true
+    }
+  ]
+}

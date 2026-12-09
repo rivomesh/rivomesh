@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 120,
+  "entry": {
+    "id": "FTP_FTPS",
+    "category": "LAKEHOUSE",
+    "name": "FTP / FTPS",
+    "mark": "FTP",
+    "website": "https://commons.apache.org/proper/commons-net/",
+    "icon": "assessments/ftp-ftps.png",
+    "descriptionZh": "文件传输。评估上传、下载、目录扫描。",
+    "description": "Evaluate uploads, downloads and directory listings over FTP or FTPS."
+  }
+}

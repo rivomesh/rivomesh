@@ -1,5 +1,10 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+import io.github.rivomesh.SourceCaptureRecovery;
+
+import io.github.rivomesh.MessageRecoveryV1;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,8 +20,27 @@ import java.util.Objects;
 /** Fixed business operations shared by HTTP and durable owner dispatch. Never reflect method names. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder(alphabetic=true)
+@com.fasterxml.jackson.databind.annotation.JsonNaming(TaskPropertyNames.class)
 final class TaskRequest {
-    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_BACKUP,NODE_RECOVERY_BUNDLE,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,ROUTE_CUTOVER,POSTGRES_REKEY,TARGET_ADDITION,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,MYSQL_DDL_REVIEW,POSTGRES_TRUNCATE_REVIEW,ORACLE_COLUMN_REVIEW,GAUSS_DDL_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,DIAGNOSTIC_BUNDLE,STRUCTURE,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,KAFKA_NOTICE_PLAN,KAFKA_NOTICE_APPROVAL,KAFKA_NOTICE_PREFLIGHT,KAFKA_NOTICE_DISPATCH,KAFKA_CATALOG_PROBE,KAFKA_PHYSICAL_RECEIPT,TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT }
+    enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_BACKUP,NODE_RECOVERY_BUNDLE,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,ROUTE_CUTOVER,MANAGED_REKEY(LegacyJdbcOperations.name("managedRekeyCommand", "MANAGED_REKEY")),TARGET_ADDITION,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,SOURCE_DDL_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,DIAGNOSTIC_BUNDLE,STRUCTURE,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,
+        MESSAGE_NOTICE_PLAN(MessageRecoveryV1.NOTICE_PLAN_COMMAND),
+        MESSAGE_NOTICE_APPROVAL(MessageRecoveryV1.NOTICE_APPROVAL_COMMAND),
+        MESSAGE_NOTICE_PREFLIGHT(MessageRecoveryV1.NOTICE_PREFLIGHT_COMMAND),
+        MESSAGE_NOTICE_DISPATCH(MessageRecoveryV1.NOTICE_DISPATCH_COMMAND),
+        MESSAGE_NOTICE_CATALOG_PROBE(MessageRecoveryV1.NOTICE_CATALOG_PROBE_COMMAND),
+        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT;
+        private final String wireName;
+        Kind() { this.wireName = null; }
+        Kind(String wireName) { this.wireName = wireName; }
+        @com.fasterxml.jackson.annotation.JsonValue
+        String wireName() { return wireName == null ? name() : wireName; }
+
+        @com.fasterxml.jackson.annotation.JsonCreator
+        static Kind fromWireName(String name) {
+            return Arrays.stream(values()).filter(kind -> kind.wireName().equals(name)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("TASK_REQUEST_KIND_INVALID"));
+        }
+    }
     static final String ARCHIVE_TASK = "ARCHIVE_TASK";
     static final String RESTORE_ARCHIVED_TASK = "RESTORE_ARCHIVED_TASK";
     static final String DELETE_ARCHIVED_TASK = "DELETE_ARCHIVED_TASK";
@@ -26,7 +50,30 @@ final class TaskRequest {
     }
 
     public int version=1;
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public Kind kind;
+    private String sourceDdlReview;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("kind")
+    String kindWire() { return kind == Kind.SOURCE_DDL_REVIEW ? sourceDdlReview : kind == null ? null : kind.wireName(); }
+
+    @com.fasterxml.jackson.annotation.JsonProperty("kind")
+    void kindWire(String wireName) {
+        var route = SourceDdlRoutes.forReview(wireName);
+        kind = route == null ? Kind.fromWireName(wireName) : Kind.SOURCE_DDL_REVIEW;
+        sourceDdlReview = route == null ? null : route.review();
+    }
+
+    static TaskRequest sourceDdlReview(SourceDdlRoutes.Route route, String task) {
+        var request = of(Kind.SOURCE_DDL_REVIEW, task);
+        request.sourceDdlReview = route.review();
+        return request;
+    }
+
+    SourceDdlRoutes.Route ddlRoute() {
+        return kind == Kind.SOURCE_DDL_REVIEW ? SourceDdlRoutes.forReview(sourceDdlReview)
+                : kind == Kind.ACTION ? SourceDdlRoutes.forAction(action) : null;
+    }
     public String taskId,requestId,revision,yaml,reference,cursor,reportId,planId,target,tableId,after,identityHash,action,subscriptionId,ownerNodeId;
     public String placement;
     public TaskListFilter listFilter;
@@ -48,11 +95,11 @@ final class TaskRequest {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public Boolean crossDatabaseRouteReview;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public io.github.rivomesh.cdc.PostgresCrossDatabaseRoutePlan.Approval crossDatabaseRouteApproval;
+    public io.github.rivomesh.cdc.CrossDatabaseRoutePlan.Approval crossDatabaseRouteApproval;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public ManagedPostgresRekeyProfile.Review postgresRekeyReview;
+    public ManagedRekeyBinding.Review managedRekeyReview;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public ManagedPostgresRekeyProfile.Approved postgresRekeyApproval;
+    public ManagedRekeyBinding.Approved managedRekeyApproval;
     public long errorCount=-1;
     public int limit=50;
     public ValidationRequest validation;
@@ -75,9 +122,9 @@ final class TaskRequest {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public Boolean confirmOriginalUnavailable;
     public RawCaptureHandoffStaging.Binding handoffRawStaging;
-    public DurableCommands.KafkaNoticePredecessor kafkaNoticePredecessor;
+    public DurableMessageRecovery.MessageNoticePredecessor noticePredecessor;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public String kafkaSkipReason;
+    public String messageSkipReason;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String backupKey;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -86,7 +133,7 @@ final class TaskRequest {
     public HandoffEvidenceAdoption.Receipt adoptedEvidence;
     TaskRequest(){}
     static TaskRequest of(Kind kind,String task){TaskRequest request=new TaskRequest();request.kind=kind;request.taskId=task;return request;}
-    boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.POSTGRES_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.KAFKA_NOTICE_APPROVAL||kind==Kind.KAFKA_NOTICE_DISPATCH||kind==Kind.ACTION;}
+    boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.MESSAGE_NOTICE_APPROVAL||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.ACTION;}
     private boolean rekeyRevision(){return revision!=null&&revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");}
     boolean admin(){return kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&(kind!=Kind.ACTION||!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action));}
     void validate(){
@@ -191,22 +238,22 @@ final class TaskRequest {
         if(placementProbe()&&(requestId==null||!requestId.matches("[A-Za-z0-9_-]{8,128}")
                 ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||ownerNodeId==null||document!=null))
             throw new IllegalArgumentException("PLACEMENT_PROBE_INVALID");
-        if(kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.POSTGRES_REKEY||kind==Kind.TARGET_ADDITION){if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");ConfigurationDocuments.validate(document);}
+        if(kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION){if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");ConfigurationDocuments.validate(document);}
         if(configurationProjection!=null&&(kind!=Kind.CONFIG_PREVIEW||!configurationProjection))
             throw new IllegalArgumentException("CONFIG_REQUIRED");
         if (crossDatabaseRouteReview != null && (kind != Kind.CONFIG_PREVIEW || !crossDatabaseRouteReview
                 || configurationProjection != null || revision == null
                 || !revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")))
             throw new IllegalArgumentException("CROSS_DATABASE_ROUTE_REQUEST_INVALID");
-        if (postgresRekeyReview!=null && (kind!=Kind.CONFIG_PREVIEW || ownerNodeId==null || !rekeyRevision()
-                || configurationProjection!=null || crossDatabaseRouteReview!=null || postgresRekeyApproval!=null))
-            throw new IllegalArgumentException("POSTGRES_REKEY_REVIEW_INVALID");
-        if ((kind==Kind.POSTGRES_REKEY)!=(postgresRekeyApproval!=null))
-            throw new IllegalArgumentException("POSTGRES_REKEY_APPROVAL_CHANGED");
-        if (kind==Kind.POSTGRES_REKEY) {
+        if (managedRekeyReview!=null && (kind!=Kind.CONFIG_PREVIEW || ownerNodeId==null || !rekeyRevision()
+                || configurationProjection!=null || crossDatabaseRouteReview!=null || managedRekeyApproval!=null))
+            throw new IllegalArgumentException(LegacyJdbcOperations.rekeyCode("REVIEW_INVALID"));
+        if ((kind==Kind.MANAGED_REKEY)!=(managedRekeyApproval!=null))
+            throw new IllegalArgumentException(LegacyJdbcOperations.rekeyCode("APPROVAL_CHANGED"));
+        if (kind==Kind.MANAGED_REKEY) {
             if (ownerNodeId==null || !rekeyRevision() || reference==null || !reference.matches("[a-f0-9]{64}"))
-                throw new IllegalArgumentException("POSTGRES_REKEY_APPROVAL_CHANGED");
-            postgresRekeyApproval.validate(requestId);
+                throw new IllegalArgumentException(LegacyJdbcOperations.rekeyCode("APPROVAL_CHANGED"));
+            managedRekeyApproval.validate(requestId);
         }
         if (crossDatabaseRouteApproval != null) {
             if (kind != Kind.ROUTE_CUTOVER || reference == null || !reference.matches("[a-f0-9]{64}")
@@ -239,34 +286,7 @@ final class TaskRequest {
                 ||subscriptionId==null||!subscriptionId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
                 ||errorCount<1||document!=null||yaml!=null))
             throw new IllegalArgumentException("DESTINATION_RECEIPT_REQUEST_INVALID");
-        if(kind==Kind.KAFKA_NOTICE_APPROVAL&&(revision==null||!revision.matches("[a-f0-9-]{36}")
-                ||reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")||reference.equals(requestId)
-                ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||yaml!=null||document!=null))
-            throw new IllegalArgumentException("KAFKA_NOTICE_APPROVAL_REQUEST_INVALID");
-        if(kafkaSkipReason!=null&&(kind!=Kind.KAFKA_NOTICE_PLAN&&kind!=Kind.KAFKA_NOTICE_APPROVAL
-                ||!io.github.rivomesh.cdc.KafkaNoticePlanning.validSkipReason(kafkaSkipReason)))
-            throw new IllegalArgumentException("KAFKA_NOTICE_TERMINAL_APPROVAL_INVALID");
-        if((kind==Kind.KAFKA_NOTICE_PREFLIGHT||kind==Kind.KAFKA_NOTICE_DISPATCH)&&(reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")
-                ||revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-                ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||kind==Kind.KAFKA_NOTICE_PREFLIGHT&&requestId!=null||yaml!=null||document!=null))
-            throw new IllegalArgumentException(kind==Kind.KAFKA_NOTICE_DISPATCH
-                    ?"KAFKA_NOTICE_DISPATCH_REQUEST_INVALID":"KAFKA_NOTICE_PREFLIGHT_REQUEST_INVALID");
-        if(kind==Kind.KAFKA_NOTICE_DISPATCH&&requestId.equals(reference))
-            throw new IllegalArgumentException("KAFKA_NOTICE_DISPATCH_REQUEST_INVALID");
-        if(kind==Kind.KAFKA_CATALOG_PROBE&&(revision==null||!revision.matches("[a-f0-9-]{36}")
-                ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||yaml!=null||document!=null))
-            throw new IllegalArgumentException("KAFKA_NOTICE_CATALOG_PROBE_INVALID");
-        if(kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_PHYSICAL_RECEIPT){
-            String invalid=kind==Kind.KAFKA_PHYSICAL_RECEIPT?"KAFKA_PHYSICAL_RECEIPT_REQUEST_INVALID":"KAFKA_NOTICE_REQUEST_INVALID";
-            if(kind==Kind.KAFKA_PHYSICAL_RECEIPT&&(yaml!=null||document!=null)||reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")
-                    ||revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))
-                throw new IllegalArgumentException(invalid);
-            if(kafkaNoticePredecessor!=null&&(kafkaNoticePredecessor.task()==null||kafkaNoticePredecessor.administrator()==null
-                    ||kafkaNoticePredecessor.receipt()==null||!taskId.equals(kafkaNoticePredecessor.task().taskId())
-                    ||!revision.equals(kafkaNoticePredecessor.task().revision())
-                    ||!reference.equals(kafkaNoticePredecessor.receipt().requestId())))
-                throw new IllegalArgumentException(invalid);
-        }else if(kafkaNoticePredecessor!=null)throw new IllegalArgumentException("KAFKA_NOTICE_REQUEST_INVALID");
+        MessageRecoveryHttp.validateCommand(this);
         if (kind == Kind.CONFIG_BACKUP) {
             if (backupKey == null || !backupKey.matches("[A-Za-z0-9+/]{43}=") || revision == null
                     || !revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
@@ -294,18 +314,14 @@ final class TaskRequest {
         else if(diagnosticCategory!=null||diagnosticSince!=null)throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
         if(kind==Kind.CAPTURE_EXCLUSIONS&&(cursor==null||!cursor.isEmpty()&&!cursor.matches("[A-Za-z0-9_-]{8,128}")
                 ||limit<1||limit>25))throw new IllegalArgumentException("CAPTURE_EXCLUSION_PAGE_INVALID");
-        if(ddlReview()||ddlApproval()){
+        var ddlRoute = ddlRoute();
+        if(ddlReview()&&ddlRoute==null)throw new IllegalArgumentException("SOURCE_DDL_REVIEW_UNAVAILABLE");
+        if(ddlRoute!=null){
             if(errorCount<0||revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                     ||subscriptionId!=null||yaml!=null||document!=null
                     ||ddlReview()&&(reference!=null||requestId!=null))
-                throw new IllegalArgumentException(mysqlDdlApply()||kind==Kind.MYSQL_DDL_REVIEW
-                        ?"MYSQL_DDL_REQUEST_INVALID":oracleColumnApply()||kind==Kind.ORACLE_COLUMN_REVIEW
-                        ?"ORACLE_DDL_REQUEST_INVALID":gaussDdlApply()||kind==Kind.GAUSS_DDL_REVIEW
-                        ?"GAUSSDB_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
-            if(mysqlDdlApply())io.github.rivomesh.cdc.JdbcMysqlSchemaMigration.validateApproval(reference,requestId);
-            if(postgresTruncateApprove())io.github.rivomesh.cdc.PostgresTruncateRecovery.validateApproval(reference,requestId);
-            if(oracleColumnApply())io.github.rivomesh.cdc.JdbcOracleColumnMigration.validateApproval(reference,requestId);
-            if(gaussDdlApply())io.github.rivomesh.cdc.JdbcGaussDdlReplay.validateApproval(reference,requestId);
+                throw new IllegalArgumentException(ddlRoute.invalidRequest());
+            if(ddlApproval())ddlRoute.validateApproval(reference,requestId);
         }
         if(captureRetention()&&(errorCount<0||subscriptionId!=null||reference==null||!reference.matches("[0-9a-f]{64}")))
             throw new IllegalArgumentException("CAPTURE_EVIDENCE_REQUEST_INVALID");
@@ -338,30 +354,26 @@ final class TaskRequest {
         if(commitRecovery()){if(commit==null)throw new IllegalArgumentException("FAILURE_ACK_REQUEST_INVALID");commit.validate();}else if(commit!=null)throw new IllegalArgumentException("FAILURE_ACK_ACTION_REQUIRED");
         if(recoveryCancel()&&(reference==null||!reference.matches("[A-Za-z0-9_-]{8,128}")||reference.equals(requestId)))
             throw new IllegalArgumentException("RECOVERY_CANCEL_REQUEST_INVALID");
-        if(kafkaReview())validateKafkaScope(revision,subscriptionId,errorCount);
+        if(messageReceiptReview())validateMessageReceiptScope(revision,subscriptionId,errorCount);
         if (kind == Kind.ACTION && DELETE_ARCHIVED_TASK.equals(action) && !Objects.equals(taskId, reference))
             throw new IllegalArgumentException("TASK_DELETE_CONFIRMATION_REQUIRED");
-        if (kind == Kind.ACTION && ACCEPT_GAUSS_DN_RISK.equals(action)
-                && (!Objects.equals(taskId,reference) || errorCount < 0 || subscriptionId != null))
-            throw new IllegalArgumentException("GAUSSDB_CDC_CN_DN_RISK_CONFIRMATION_REQUIRED");
-        if(kind==Kind.ACTION&&!archivalAction(action)&&!validationMaintenance()&&!captureRetention()&&!ddlApproval()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!kafkaReview()&&!journalMigration(action)&&!Arrays.asList("START","STOP","PAUSE","RESUME",ACCEPT_GAUSS_DN_RISK,"CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        var topologyAction = kind == Kind.ACTION ? SourceCaptureRecovery.topologyAction(action) : null;
+        if (topologyAction != null && (!Objects.equals(taskId,reference) || errorCount < 0 || subscriptionId != null))
+            throw new IllegalArgumentException(topologyAction.confirmationCode());
+        if(kind==Kind.ACTION&&!archivalAction(action)&&!validationMaintenance()&&!captureRetention()&&!ddlApproval()&&!excludesCapture()&&!recoveryCancel()&&!correctionAction()&&!compensationAction()&&!messageReceiptReview()&&!journalMigration(action)&&topologyAction==null&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
     }
-    static final String KAFKA_REVIEW_ACTION="REVIEW_KAFKA_RECEIPTS";
-    static final String ACCEPT_GAUSS_DN_RISK="ACCEPT_GAUSS_DN_RISK";
-    static final String MIGRATE_POSTGRES_JOURNAL="MIGRATE_POSTGRES_JOURNAL";
-    static final String MIGRATE_MYSQL_JOURNAL="MIGRATE_MYSQL_JOURNAL";
+    static final String MESSAGE_RECEIPT_REVIEW_ACTION=MessageRecoveryV1.REVIEW_ACTION;
     static final String MIGRATE_LOCAL_JOURNAL="MIGRATE_LOCAL_JOURNAL";
-    static final String MIGRATE_GAUSS_JOURNAL="MIGRATE_GAUSS_JOURNAL";
     static boolean journalMigration(String action){
-        return MIGRATE_POSTGRES_JOURNAL.equals(action)||MIGRATE_MYSQL_JOURNAL.equals(action)
-                ||MIGRATE_LOCAL_JOURNAL.equals(action)||MIGRATE_GAUSS_JOURNAL.equals(action);
+        return MIGRATE_LOCAL_JOURNAL.equals(action)
+                || io.github.rivomesh.cdc.JournalStores.isMigrationAction(action);
     }
-    static void validateKafkaScope(String revision,String subscription,long generation){
+    static void validateMessageReceiptScope(String revision,String subscription,long generation){
         if(revision==null||!revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                 ||subscription==null||!subscription.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||generation<0)
-            throw new IllegalArgumentException("KAFKA_RECOVERY_REQUEST_INVALID");
+            throw new IllegalArgumentException(MessageRecoveryV1.RECOVERY_REQUEST_INVALID);
     }
-    boolean kafkaReview(){return kind==Kind.ACTION&&KAFKA_REVIEW_ACTION.equals(action);}
+    boolean messageReceiptReview(){return kind==Kind.ACTION&&MESSAGE_RECEIPT_REVIEW_ACTION.equals(action);}
     boolean reviewValidationRetention(){return kind==Kind.ACTION&&ValidationRetention.ACTION.equals(action);}
     boolean archivesValidation(){return kind==Kind.ACTION&&(ValidationArchive.COPY.equals(action)
             ||ValidationArchive.RESTORE.equals(action)||ValidationArchive.RECLAIM.equals(action));}
@@ -378,29 +390,21 @@ final class TaskRequest {
     boolean preparedHandoffRpc(){return kind==Kind.HANDOFF_STAGING_RPC||kind==Kind.HANDOFF_READINESS_RPC;}
     boolean readsAdoptedEvidence(){return kind==Kind.VALIDATION_REPORTS||kind==Kind.VALIDATION_REPORT
             ||kind==Kind.VALIDATION_STORAGE||kind==Kind.VALIDATION_DIFFERENCES||kind==Kind.RECOVERY_RECEIPT||kind==Kind.HANDOFF_RAW_HISTORY||kind==Kind.HANDOFF_FAILURE_HISTORY;}
-    boolean readAtRevision(){return ddlReview()||kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_BACKUP||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_CATALOG_PROBE
-            ||kind==Kind.KAFKA_PHYSICAL_RECEIPT||correctionRead()||handoffRpc();}
+    boolean readAtRevision(){return ddlReview()||kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_BACKUP||kind==Kind.DESTINATION_RECEIPT||kind==Kind.MESSAGE_NOTICE_PLAN||kind==Kind.MESSAGE_NOTICE_CATALOG_PROBE
+            ||kind==Kind.MESSAGE_PUBLICATION_RECEIPT||correctionRead()||handoffRpc();}
     boolean compensationAction(){return kind==Kind.ACTION&&CompensationRequest.handles(action);}
     boolean gapAction(){return kind==Kind.ACTION&&Arrays.asList("GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE").contains(action);}
     boolean recoveryCancel(){return kind==Kind.ACTION&&"RECOVERY_CANCEL".equals(action);}
     static boolean cancellableRecovery(String action){return CompensationRequest.handles(action)||"CORRECTION_EXECUTE".equals(action);}
     boolean skipRecovery(){return recoveryCancel()||correctionRead()||correctionAction()||compensationAction()||kind==Kind.ACTION&&"GAP_VERIFY_CANCEL".equals(action)||gapAction()||kind==Kind.GAP_VERIFICATION||skipAction()||kind==Kind.SKIP_PLAN||kind==Kind.SKIP_PLANS||kind==Kind.GAPS;}
     boolean commitRecovery(){return kind==Kind.ACTION&&"CONFIRM_COMMIT".equals(action);}
-    static final String MYSQL_DDL_APPLY="MYSQL_DDL_APPLY";
-    boolean mysqlDdlApply(){return kind==Kind.ACTION&&MYSQL_DDL_APPLY.equals(action);}
-    static final String POSTGRES_TRUNCATE_APPROVE="POSTGRES_TRUNCATE_APPROVE";
-    boolean postgresTruncateApprove(){return kind==Kind.ACTION&&POSTGRES_TRUNCATE_APPROVE.equals(action);}
-    static final String ORACLE_COLUMN_APPLY="ORACLE_COLUMN_APPLY";
-    boolean oracleColumnApply(){return kind==Kind.ACTION&&ORACLE_COLUMN_APPLY.equals(action);}
-    static final String GAUSS_DDL_APPLY="GAUSS_DDL_APPLY";
-    boolean gaussDdlApply(){return kind==Kind.ACTION&&GAUSS_DDL_APPLY.equals(action);}
-    boolean ddlApproval(){return mysqlDdlApply()||postgresTruncateApprove()||oracleColumnApply()||gaussDdlApply();}
-    boolean ddlReview(){return kind==Kind.MYSQL_DDL_REVIEW||kind==Kind.POSTGRES_TRUNCATE_REVIEW||kind==Kind.ORACLE_COLUMN_REVIEW||kind==Kind.GAUSS_DDL_REVIEW;}
+    boolean ddlApproval(){return kind==Kind.ACTION&&ddlRoute()!=null;}
+    boolean ddlReview(){return kind==Kind.SOURCE_DDL_REVIEW;}
     String captureDigest(){return captureRetention()||ddlApproval()?reference:null;}
     boolean excludesCapture(){return kind==Kind.ACTION&&"CAPTURE_EXCLUDE".equals(action);}
     boolean captureRetention(){return kind==Kind.ACTION&&"CAPTURE_RETAIN".equals(action);}
-    boolean failureReview(){return kafkaReview()||kind==Kind.DESTINATION_RECEIPT||kind==Kind.KAFKA_NOTICE_PLAN||kind==Kind.KAFKA_NOTICE_APPROVAL
-            ||kind==Kind.KAFKA_NOTICE_PREFLIGHT||kind==Kind.KAFKA_NOTICE_DISPATCH||kind==Kind.KAFKA_CATALOG_PROBE||kind==Kind.KAFKA_PHYSICAL_RECEIPT||kind==Kind.FAILURE_EVIDENCE_SUMMARY
+    boolean failureReview(){return messageReceiptReview()||kind==Kind.DESTINATION_RECEIPT||kind==Kind.MESSAGE_NOTICE_PLAN||kind==Kind.MESSAGE_NOTICE_APPROVAL
+            ||kind==Kind.MESSAGE_NOTICE_PREFLIGHT||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.MESSAGE_NOTICE_CATALOG_PROBE||kind==Kind.MESSAGE_PUBLICATION_RECEIPT||kind==Kind.FAILURE_EVIDENCE_SUMMARY
             ||kind==Kind.FAILURE_EVIDENCE_EVENTS||kind==Kind.ACTION&&"FAILURE_REVIEW".equals(action);}
     TaskRequest snapshot()throws Exception{validate();return Model.JSON.readValue(Model.JSON.writeValueAsBytes(this),TaskRequest.class);}
 }

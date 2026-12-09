@@ -99,7 +99,9 @@ final class NativeSnapshotWorkspace {
         for (var cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof InterruptedException) Thread.currentThread().interrupt();
             String code = cause instanceof SyncFailure sync ? sync.code : cause.getMessage();
-            if (publicCode(code) || cause instanceof TaskService.Conflict) return code;
+            if (publicCode(code) || cause instanceof TaskService.Conflict
+                    || "DATA_WORKSPACE_OBJECT_NOT_FOUND".equals(code) || "SQL_WORKSPACE_RESPONSE_LIMIT".equals(code)
+                    || "CONNECTION_PROFILE_MISMATCH".equals(code)) return code;
             if (cause instanceof JdbcConnections.DriverFailure) return "CONNECTION_DRIVER_UNAVAILABLE";
             if (cause instanceof HttpTimeoutException || cause instanceof SQLTimeoutException || cause instanceof TimeoutException)
                 return "CONNECTION_TIMEOUT";

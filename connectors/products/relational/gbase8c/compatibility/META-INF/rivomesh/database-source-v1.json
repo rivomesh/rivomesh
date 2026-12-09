@@ -1,0 +1,11 @@
+[
+  {
+    "product": "GBASE_8C",
+    "sharedJdbc": true,
+    "legacyTargetAdmission": true,
+    "compatibleProducts": [],
+    "objectScopes": {
+      "GBASE_8C": {"level": "SCHEMA", "explicitTables": true, "wholeDatabase": false, "endpointPrefix": "jdbc:gbase8c://"}
+    }
+  }
+]

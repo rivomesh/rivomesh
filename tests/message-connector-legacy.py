@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -49,6 +50,8 @@ def main():
     parser.add_argument("--java", required=True)
     parser.add_argument("--previous", type=Path, required=True)
     parser.add_argument("--core", type=Path, required=True)
+    parser.add_argument("--provider", type=Path, action="append", default=[],
+                        help="Product or driver JAR used only by the replacement runtime")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     out = args.output.resolve()
@@ -67,7 +70,8 @@ def main():
         containers.append(nats)
 
         def sql(statement, check=True):
-            return command("docker","exec","-e",f"MYSQL_PWD={password}",mysql,"mysql","-uroot","-Nse",statement,check=check)
+            return command("docker","exec","-e",f"MYSQL_PWD={password}",mysql,"mysql","-h127.0.0.1","-uroot",
+                           "-Nse",statement,check=check)
 
         wait_for("MySQL was not ready",lambda: sql("SELECT 1",check=False).returncode==0)
         sql("CREATE DATABASE fixture; CREATE TABLE fixture.orders (id int PRIMARY KEY, note varchar(50));"
@@ -84,13 +88,17 @@ def main():
         }))
         task.chmod(0o600)
 
+        def classpath(artifact):
+            entries = [artifact, *args.provider] if artifact == args.core else [artifact]
+            return os.pathsep.join(str(entry.resolve()) for entry in entries)
+
         def run(artifact,label):
             with (out / (label+".log")).open("w") as log:
-                return subprocess.Popen([args.java,"-jar",str(artifact.resolve()),"run",str(task)],
+                return subprocess.Popen([args.java, "-cp", classpath(artifact), "io.github.rivomesh.Main", "run", str(task)],
                                         cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
 
         def evidence(artifact):
-            raw=command(args.java,"-cp",str(artifact.resolve()),str(ROOT/"tests/MessageConnectorReceipts.java"),str(task))
+            raw=command(args.java,"-cp",classpath(artifact),str(ROOT/"tests/MessageConnectorReceipts.java"),str(task))
             return json.loads(raw.stdout)
 
         def receipt(artifact, after):

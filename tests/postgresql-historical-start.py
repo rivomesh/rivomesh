@@ -4,6 +4,7 @@ import argparse
 import copy
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -11,12 +12,15 @@ import subprocess
 import tempfile
 import time
 import uuid
+from zipfile import ZipFile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--artifact", type=Path, required=True)
 parser.add_argument("--previous-artifact", type=Path, help="Initialize the journal and receipts with this executable")
 parser.add_argument("--verify-missing-service", action="store_true", help="Strip the history service using zip and verify refusal")
 parser.add_argument("--java", default="java")
+parser.add_argument("--provider", type=Path, action="append", default=[],
+                    help="Candidate provider JAR when using the external product runtime")
 postgres = parser.add_mutually_exclusive_group(required=True)
 postgres.add_argument("--postgres-bin", type=Path, help="Use local PostgreSQL server binaries")
 postgres.add_argument("--postgres-image", help="Use an isolated Docker server, for example postgres:17.12")
@@ -28,6 +32,16 @@ args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=False)
 candidate = args.artifact.resolve(strict=True)
 previous = args.previous_artifact.resolve(strict=True) if args.previous_artifact else candidate
+packages = [candidate, *(path.resolve(strict=True) for path in args.provider)]
+candidate_path = os.pathsep.join(map(str, packages))
+
+
+def entry(artifact):
+    if isinstance(artifact, tuple):
+        return ("-cp", os.pathsep.join(map(str, artifact)), "io.github.rivomesh.Main")
+    if args.provider and artifact == candidate:
+        return ("-cp", candidate_path, "io.github.rivomesh.Main")
+    return ("-jar", artifact)
 
 def free_port():
     with socket.socket() as listener:
@@ -91,12 +105,12 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-pg-historical-") as temporary:
         return configuration
 
     def start(task, label, artifact=candidate):
-        return launch(label, args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar",
-                      artifact, "run", write_task(task, label))
+        return launch(label, args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", *entry(artifact),
+                      "run", write_task(task, label))
 
     def inspect(action, configuration, artifact=candidate):
-        return json.loads(command(args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar",
-                                  artifact, action, configuration))
+        return json.loads(command(args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", *entry(artifact),
+                                  action, configuration))
 
     def assert_refused(task, name, expected, *, artifact=candidate, **scope):
         rejected = copy.deepcopy(task)
@@ -161,13 +175,21 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-pg-historical-") as temporary:
         print("PASS preflight checks the original slot without moving its LSN or creating a journal", flush=True)
         if args.verify_missing_service:
             stripped = root / "missing-history-service.jar"
-            shutil.copyfile(candidate, stripped)
-            command("zip", "-dq", stripped, "META-INF/services/io.github.rivomesh.api.HistoricalStartProvider")
+            service = "META-INF/services/io.github.rivomesh.api.HistoricalStartProvider"
+            owners = []
+            for package in packages:
+                with ZipFile(package) as jar:
+                    if service in jar.namelist():
+                        owners.append(package)
+            assert len(owners) == 1, owners
+            shutil.copyfile(owners[0], stripped)
+            command("zip", "-dq", stripped, service)
+            missing = tuple(stripped if path == owners[0] else path for path in packages)
             code = "HISTORICAL_START_PROVIDER_NOT_INSTALLED"
-            refusal = subprocess.run([args.java, "-jar", stripped, "check", configuration],
+            refusal = subprocess.run([args.java, *entry(missing), "check", configuration],
                                      capture_output=True, text=True, timeout=25)
             assert refusal.returncode != 0 and code in refusal.stderr, refusal.stderr
-            assert_refused(task, "missing_service", code, artifact=stripped)
+            assert_refused(task, "missing_service", code, artifact=missing)
             assert sql(f"SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name='{slot}'") == lsn
             assert not (root / "missing_service" / "rivomesh.mv.db").exists()
             print("PASS missing provider refuses preflight and fresh capture without touching the slot or creating a journal", flush=True)

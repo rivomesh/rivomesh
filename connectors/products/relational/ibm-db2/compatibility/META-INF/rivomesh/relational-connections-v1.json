@@ -1,0 +1,12 @@
+{
+  "IBM_DB2": {
+    "endpointPrefix": "jdbc:db2://",
+    "sqlRoleStatus": "AVAILABLE",
+    "defaultSqlRole": true,
+    "workspaceProbe": true,
+    "nativeCatalogOnly": true,
+    "strictEndpoint": true,
+    "snapshotRoleCheck": true,
+    "requiresVendor": true
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "messaging": {
+    "defaults": {
+      "rocketmqControllerEndpoints": null
+    },
+    "omitDefaults": [
+      "rocketmqControllerEndpoints"
+    ],
+    "nullableArrays": [
+      "rocketmqControllerEndpoints"
+    ]
+  }
+}

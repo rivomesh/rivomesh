@@ -11,7 +11,7 @@ macOS 默认 JVM 临时目录可能经过 `/var` 符号链接。恢复测试会�
 ```bash
 mkdir -p target/surefire-tmp
 test_tmp="$(cd target/surefire-tmp && pwd -P)"
-mvn -B -s build/settings.xml "-DargLine=-Djava.io.tmpdir=\"$test_tmp\"" verify
+./build/maven -B -s build/settings.xml "-DargLine=-Djava.io.tmpdir=\"$test_tmp\"" verify
 ```
 
 ## MySQL 5.7.44 当前 V3 档案

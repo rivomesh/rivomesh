@@ -1,12 +1,19 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.DatabaseSourceProvider;
+import io.github.rivomesh.api.JdbcTableCatalog;
 import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 import io.github.rivomesh.cdc.AnalyticalStructure;
-import io.github.rivomesh.cdc.GaussTargetProfile;
-import io.github.rivomesh.cdc.Gbase8sProfile;
-import io.github.rivomesh.cdc.MongoTableStructure;
+import io.github.rivomesh.cdc.AnalyticalTargets;
+import io.github.rivomesh.cdc.CatalogSnapshots;
+import io.github.rivomesh.cdc.JdbcEndpointProfiles;
+import io.github.rivomesh.api.JdbcEndpointProfile.Purpose;
+import io.github.rivomesh.cdc.JdbcVendorProfiles;
+import io.github.rivomesh.cdc.DataWorkspaces;
+import io.github.rivomesh.cdc.DatabaseSources;
+import io.github.rivomesh.cdc.JdbcTargets;
 import io.github.rivomesh.cdc.NativeSnapshots;
-import io.github.rivomesh.cdc.SqlServerSinkProfile;
+import io.github.rivomesh.cdc.StatefulTargets;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -45,15 +52,16 @@ public final class DatabaseStructure {
 
     private record Endpoint(TargetProduct product, List<String> namespaces, PipelineConfig.Target target,
                             List<String> selectedTables, String productId) {
-        Endpoint(TargetProduct product, List<String> namespaces, PipelineConfig.Target target, List<String> selectedTables) {
-            this(product, namespaces, target, selectedTables, product.name());
+        boolean nativeCollections() { return StatefulTargets.catalogCapability(productId) != null; }
+        boolean projectedNativeSource() {
+            return target == null && product == TargetProduct.PROVIDED_STATEFUL
+                    && (StatefulTargets.projectedSource(productId)
+                    || DatabaseSources.externalNative(productId)
+                    && DatabaseSources.find(productId).supportsProjectedStructure());
         }
-        boolean mongo() { return product == TargetProduct.MONGODB; }
-        boolean redisSource() { return product == TargetProduct.REDIS && target == null; }
-        boolean hbaseSource() { return product == TargetProduct.HBASE && target == null; }
         boolean available() {
-            return target == null && (product == TargetProduct.PROVIDED_FILE || product == TargetProduct.PARQUET
-                    || NativeSnapshots.find(productId) != null) || mongo() || redisSource() || hbaseSource()
+            return target == null && (product == TargetProduct.PROVIDED_FILE
+                    || NativeSnapshots.find(productId) != null) || nativeCollections() || projectedNativeSource()
                     || product.jdbcSink() || product.materialized();
         }
 
@@ -91,11 +99,11 @@ public final class DatabaseStructure {
                 throw new IllegalArgumentException("STRUCTURE_TABLE_NOT_VISIBLE");
         }
 
-        if (endpoint.mongo()) return mongoStructure(config, selection, endpoint.target(), result);
-        if (endpoint.redisSource()) {
-            try (var sourceAdapter = PipelineSources.openRedisSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "REDIS STRING SNAPSHOT",
-                        sourceAdapter.position().getPayload().get("database"));
+        if (endpoint.nativeCollections()) return collectionStructure(config, selection, endpoint, result);
+        if (endpoint.projectedNativeSource()) {
+            try (var sourceAdapter = PipelineSources.open(config, null)) {
+                var structure = sourceAdapter.projectedSnapshotStructure();
+                return projectedStructure(selection, result, sourceAdapter.discover(), structure.objectKind(), structure.catalog());
             }
         }
         if (endpoint.target() == null && PipelineFileSnapshots.selected(config)) {
@@ -108,11 +116,6 @@ public final class DatabaseStructure {
             var profile = NativeSnapshots.require(config.effectiveSourceType()).profile();
             try (var sourceAdapter = PipelineNativeSnapshots.openSource(config)) {
                 return projectedStructure(selection, result, sourceAdapter.discover(), profile.objectKind(), selection.namespace());
-            }
-        }
-        if (endpoint.hbaseSource()) {
-            try (var sourceAdapter = new HBaseSnapshotSource(config)) {
-                return projectedStructure(selection, result, sourceAdapter.discover(), "HBASE CELL SNAPSHOT", selection.namespace());
             }
         }
         if (endpoint.product().materialized()) {
@@ -135,33 +138,40 @@ public final class DatabaseStructure {
         }
         try (Connection connection = connect(config, endpoint)) {
             TargetProduct product = endpoint.product();
-            limitNetworkWait(connection, product);
-            String scopeName = product == TargetProduct.GBASE_8S && endpoint.target() == null
+            var sqlTarget = JdbcVendorProfiles.sqlTarget(endpoint.productId());
+            limitNetworkWait(connection, sqlTarget);
+            boolean connectedDatabase = sqlTarget != null && sqlTarget.usesConnectedDatabase();
+            String scopeName = connectedDatabase && endpoint.target() == null
                     ? config.source.database : selection.namespace();
-            var scope = Names.at(connection, product, scopeName);
-            result.put("catalog", product == TargetProduct.GBASE_8S ? scopeName : scope.catalog());
-            result.put("schema", product == TargetProduct.GBASE_8S ? null : scope.schema());
+            var provider = endpoint.target() == null ? DatabaseSources.find(endpoint.productId()) : null;
+            boolean omitCatalog = provider instanceof DatabaseSourceProvider.Configured<?> configured
+                    && configured.metadataMayOmitCatalog()
+                    || io.github.rivomesh.cdc.JdbcVendorProfiles.pgTarget(endpoint.productId()) != null;
+            var scope = Names.at(connection, product, endpoint.productId(), scopeName, omitCatalog);
+            result.put("catalog", connectedDatabase ? scopeName : scope.catalog());
+            result.put("schema", connectedDatabase ? null : scope.schema());
             result.put("namespace", selection.namespace());
+            var catalog = tableCatalog(endpoint);
             if (selection.table() == null) {
-                var page = list(connection, scope, endpoint, selection);
+                var page = catalog == null ? list(connection, scope, endpoint, selection)
+                        : providerTables(config, connection, endpoint, selection, catalog);
                 putPage(result, page);
             } else {
-                result.put("table", details(connection, scope, endpoint.product(), selection.table()));
+                result.put("table", details(connection, scope, endpoint.product(), endpoint.productId(), selection.table(),
+                        catalog != null || io.github.rivomesh.cdc.JdbcVendorProfiles.pgTarget(endpoint.productId()) != null));
             }
         }
         result.put("observedAt", Instant.now().toString());
         return result;
     }
 
-    private static void limitNetworkWait(Connection connection, TargetProduct product) throws SQLException {
+    private static void limitNetworkWait(Connection connection, io.github.rivomesh.api.JdbcSqlTarget sqlTarget) throws SQLException {
         try {
             connection.setNetworkTimeout(Runnable::run, 5000);
         } catch (SQLFeatureNotSupportedException unsupported) {
             // Use the driver's connection URL timeouts.
         } catch (SQLException failure) {
-            // GBase 8s reports unsupported JDBC methods with its own SQLSTATE and error code.
-            if (product != TargetProduct.GBASE_8S || failure.getErrorCode() != -79700
-                    || !"IX000".equals(failure.getSQLState())) throw failure;
+            if (sqlTarget == null || !sqlTarget.networkTimeoutUnsupported(failure)) throw failure;
         }
     }
 
@@ -187,120 +197,175 @@ public final class DatabaseStructure {
             for (var column : table.columns)
                 columns.add(Map.of("name", column.name, "type", column.type.name(),
                         "nullable", column.nullable ? "YES" : "NO", "position", columns.size() + 1));
+            var primaryKeys = new ArrayList<Map<String,Object>>();
+            for (String key : table.primaryKey)
+                primaryKeys.add(Map.of("name", "PRIMARY", "column", key, "position", primaryKeys.size() + 1));
             result.put("table", Map.of("name", table.name, "type", type,
-                    "columns", columns, "primaryKeys", List.of(Map.of("name", "PRIMARY", "column", table.primaryKey.getFirst(), "position", 1)),
+                    "columns", columns, "primaryKeys", primaryKeys,
                     "foreignKeys", List.of(), "constraints", List.of(), "indexes", List.of()));
         }
         result.put("observedAt", Instant.now().toString());
         return result;
     }
 
-    private static Map<String,Object> mongoStructure(PipelineConfig config, Selection selection,
-                                                      PipelineConfig.Target target, Map<String,Object> result) {
+    private static Map<String,Object> collectionStructure(PipelineConfig config, Selection selection,
+                                                           Endpoint endpoint, Map<String,Object> result) {
+        var target = endpoint.target();
         var login = NativeSnapshots.login(target == null ? config.source.jdbc.url : target.url,
                 target == null ? config.source.username : target.username,
                 target == null ? config.source.password : target.password);
         var selected = config.sourceTables.getOrDefault(selection.namespace(), List.of());
         String excluded = target == null ? null : target.metadataSchema;
+        var workspace = DataWorkspaces.require(endpoint.productId());
         result.put("catalog", selection.namespace());
         result.put("namespace", selection.namespace());
         if (selection.table() == null) {
-            putPage(result, MongoTableStructure.tables(login, selection.namespace(), selected, excluded,
+            putPage(result, workspace.tables(login, selection.namespace(), selected, excluded,
                     selection.after(), PAGE_SIZE + 1));
         } else {
-            result.put("table", MongoTableStructure.describe(login, selection.namespace(), selection.table(), excluded));
+            result.put("table", workspace.describe(login, selection.namespace(), selection.table(), excluded));
         }
         result.put("observedAt", Instant.now().toString());
         return result;
     }
 
     private static Endpoint source(PipelineConfig config) {
-        if (MongoSnapshotSource.TYPE.equals(config.effectiveSourceType()))
-            return new Endpoint(TargetProduct.MONGODB, config.databases, null, config.sourceTables.entrySet().stream()
-                    .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList());
+        String productId = config.effectiveSourceType();
+        if (DatabaseSourceProvider.KIND.equals(config.source.connectorKind) && DatabaseSources.externalConfigured(productId))
+            return new Endpoint(TargetProduct.PROVIDED_JDBC, config.databases, null, List.of(), productId);
+        if (StatefulTargets.supports(productId) || DatabaseSourceProvider.KIND.equals(config.source.connectorKind))
+            return projectedEndpoint(config, productId);
         if (PipelineFileSnapshots.selected(config)) {
             var selected = config.sourceTables.entrySet().stream()
                     .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
             return new Endpoint(TargetProduct.PROVIDED_FILE, config.databases, null, selected, config.effectiveSourceType());
         }
-        if (PipelineNativeSnapshots.selected(config) && !NativeSnapshots.legacy(config.effectiveSourceType())) {
+        if (PipelineNativeSnapshots.selected(config)) {
             var selected = config.sourceTables.entrySet().stream()
                     .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
             return new Endpoint(TargetProduct.PROVIDED_NATIVE, config.databases, null, selected, config.effectiveSourceType());
         }
-        TargetProduct product = TargetProduct.valueOf(config.effectiveSourceType());
-        List<String> selected = switch (product) {
-            case ORACLE -> config.source.oracle.tables;
-            case SQLSERVER -> config.source.sqlserver.tables;
-            default -> List.of();
-        };
+        if (config.source.connectorKind == null && DatabaseSources.externalNative(productId))
+            return projectedEndpoint(config, productId);
+        if (io.github.rivomesh.cdc.MessageConnectorV1.source(config.effectiveSourceType()) != null)
+            return new Endpoint(TargetProduct.PROVIDED_LEGACY_MESSAGE, config.databases, null, List.of(), config.effectiveSourceType());
+        TargetProduct product = DatabaseSourceV1.sharesJdbcOptions(productId) ? sourceJdbcEngine(productId)
+                : CatalogSnapshots.hasCatalogProfile(productId)
+                ? TargetProduct.PROVIDED_CATALOG
+                : AnalyticalTargets.legacy(productId) ? TargetProduct.PROVIDED_ANALYTICAL : TargetProduct.fromName(productId);
+        var sourceProfile = DatabaseSourceV1.find(productId);
+        List<String> selected = sourceProfile != null ? sourceProfile.selectedTables(config.source) : List.of();
         List<String> namespaces = selected.isEmpty() ? config.databases.stream().sorted().toList()
                 : selected.stream().map(name -> name.substring(0, name.indexOf('.'))).distinct().sorted().toList();
         if (!config.sourceTables.isEmpty())
             selected = config.sourceTables.entrySet().stream()
                     .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
-        return new Endpoint(product, namespaces, null, selected);
+        return new Endpoint(product, namespaces, null, selected, productId);
+    }
+
+    private static TargetProduct sourceJdbcEngine(String productId) {
+        try {
+            return TargetProduct.fromName(productId);
+        } catch (IllegalArgumentException unbound) {
+            return TargetProduct.PROVIDED_JDBC;
+        }
+    }
+
+    private static Endpoint projectedEndpoint(PipelineConfig config, String productId) {
+        var tables = config.sourceTables.entrySet().stream()
+                .flatMap(entry -> entry.getValue().stream().map(name -> entry.getKey() + "." + name)).toList();
+        return new Endpoint(TargetProduct.PROVIDED_STATEFUL, config.databases, null, tables, productId);
     }
 
     private static Endpoint target(PipelineConfig.Target target) {
         return new Endpoint(target.product, target.routing().namespaces().stream().sorted().toList(), target,
-                List.of(), target.providedFile() || target.providedNative() ? target.productId() : target.product.name());
+                List.of(), target.productId());
     }
 
     private static PipelineConfig.Target analyticalEndpoint(PipelineConfig config, Endpoint endpoint) {
         if (endpoint.target() != null) return endpoint.target();
         var source = new PipelineConfig.Target();
-        source.product = endpoint.product();
+        source.setProductId(endpoint.productId());
         source.url = config.source.jdbc.url;
         source.username = config.source.username;
         source.password = config.source.password == null ? "" : config.source.password;
-        if (source.product == TargetProduct.HIVE) source.hive = new PipelineConfig.Hive();
+        var analytical = io.github.rivomesh.cdc.AnalyticalTargetV1.product(source.productId());
+        if (analytical != null && !analytical.defaultsWhenAbsent())
+            source.setLegacyAnalyticalGroup(analytical.group(), io.github.rivomesh.cdc.Codec.JSON.createObjectNode());
         return source;
     }
 
     private static Connection connect(PipelineConfig config, Endpoint endpoint) throws Exception {
         if (endpoint.target() != null) {
             var target = endpoint.target();
-            var connection = JdbcConnections.open(PipelineConfig.driver(target.product), target.url, target.username, target.password);
+            var connection = JdbcConnections.open(PipelineConfig.targetDriver(target), target.url, target.username, target.password);
             try {
-                if (target.product.explicitGaussProduct()) GaussTargetProfile.check(connection, target.product);
-                if (target.product.mppPostgres()) AnalyticalJdbcProfile.verify(connection, target.product);
+                var profile = JdbcEndpointProfiles.target(target.product, target.productId());
+                if (profile != null) profile.inspect(connection, Purpose.CATALOG);
+                if (target.product.mppCatalog()) AnalyticalJdbcProfile.verify(connection, target.productId());
                 return connection;
             } catch (SQLException | RuntimeException error) {
                 try { connection.close(); } catch (SQLException close) { error.addSuppressed(close); }
                 throw error;
             }
         }
+        if (DatabaseSourceProvider.KIND.equals(config.source.connectorKind)
+                && DatabaseSources.find(endpoint.productId()) instanceof DatabaseSourceProvider.Configured<?> provider)
+            return openInspection(provider, PipelineSources.externalDatabaseSettings(config),
+                    PipelineSources.context(config, "structure"));
+        var sourceProfile = DatabaseSourceV1.find(endpoint.productId());
+        if (sourceProfile != null && DatabaseSourceV1.ownsOptions(endpoint.productId())) {
+            if (DatabaseSources.require(endpoint.productId()) instanceof DatabaseSourceProvider.Configured<?> provider)
+                return openInspection(provider, PipelineSources.configuredSettings(config, sourceProfile), PipelineSources.context(config, "structure"));
+            throw new IllegalArgumentException("STRUCTURE_PROFILE_UNSUPPORTED");
+        }
         var source = config.source;
-        return switch (endpoint.product()) {
-            case MYSQL -> new SourceSelector(config.source).select(null, "").connect();
-            case POLARDB, MARIADB, PERCONA_SERVER, TIDB, OCEANBASE -> CatalogSnapshotSource.open(config);
-            case GBASE_8C, GBASE_8S, GREENPLUM, CLOUDBERRY, SAP_HANA -> JdbcConnections.open(PipelineConfig.driver(endpoint.product()),
+        if (endpoint.product().mppCatalog())
+            return JdbcConnections.open(PipelineConfig.driver(endpoint.product()),
                     source.jdbc.url, source.username, source.password);
-            case POSTGRESQL -> JdbcConnections.open("org.postgresql.Driver", source.postgresql.url, source.username, source.password);
-            case ORACLE -> source.oracle.pdb.connect();
-            case SQLSERVER -> JdbcConnections.open(SqlServerSinkProfile.DRIVER, source.sqlserver.url, source.username, source.password);
-            default -> throw new IllegalArgumentException("STRUCTURE_PROFILE_UNSUPPORTED");
-        };
+        if (CatalogSnapshotSource.supportsLegacyJdbc(endpoint.productId())) return CatalogSnapshotSource.open(config);
+        if (DatabaseSources.legacyFlat(endpoint.productId()))
+            return DatabaseSources.flatInspection(endpoint.productId(), PipelineSources.flatSettings(endpoint.productId(), config.source));
+        throw new IllegalArgumentException("STRUCTURE_PROFILE_UNSUPPORTED");
+    }
+
+    private static <S> Connection openInspection(DatabaseSourceProvider.Configured<S> provider, Object settings,
+                                                  DatabaseSourceProvider.Context context) throws Exception {
+        return provider.openInspection(provider.settingsType().cast(settings), context);
+    }
+
+    private static JdbcTableCatalog tableCatalog(Endpoint endpoint) {
+        if (endpoint.target() == null) {
+            var provider = DatabaseSources.find(endpoint.productId());
+            return provider instanceof DatabaseSourceProvider.Configured<?> configured ? configured.tableCatalog() : null;
+        }
+        return JdbcTargets.tableCatalog(endpoint.productId());
+    }
+
+    private static List<String> providerTables(PipelineConfig config, Connection connection, Endpoint endpoint,
+                                              Selection selection, JdbcTableCatalog catalog) throws SQLException {
+        var included = endpoint.target() == null
+                ? config.sourceTables.getOrDefault(selection.namespace(), List.of()) : List.<String>of();
+        if (endpoint.target() == null && !config.sourceTables.isEmpty() && included.isEmpty()) return List.of();
+        var excluded = endpoint.target() == null ? List.<String>of()
+                : List.of(TargetOwnership.TABLE, TargetOwnership.CURRENT_TABLE);
+        return catalog.tables(connection,
+                new JdbcTableCatalog.Page(selection.namespace(), selection.after(), PAGE_SIZE + 1, included, excluded));
     }
 
     private record Names(String catalog, String schema, boolean allowMissingCatalog) {
-        static Names at(Connection connection, TargetProduct product, String namespace) throws SQLException {
-            if (product.mysqlDialect()) return new Names(namespace, null, false);
-            if (product == TargetProduct.GBASE_8S) {
-                // The SQLI driver publishes the connected database in JDBC's schema field.
-                try (var query = connection.createStatement()) {
-                    query.setQueryTimeout(5);
-                    try (var rows = query.executeQuery("SELECT DBINFO('dbname') FROM systables WHERE tabid=1")) {
-                        if (!rows.next() || !namespace.equals(rows.getString(1).strip()))
-                            throw new IllegalArgumentException("STRUCTURE_NAMESPACE_NOT_VISIBLE");
-                    }
-                }
+        static Names at(Connection connection, TargetProduct product, String productId, String namespace, boolean omitCatalog) throws SQLException {
+            if (product.catalogWriter()) return new Names(namespace, null, false);
+            var vendor = JdbcVendorProfiles.find(productId);
+            var sqlTarget = vendor == null ? null : vendor.sqlTarget();
+            if (sqlTarget != null && sqlTarget.usesConnectedDatabase()) {
+                if (!namespace.equals(vendor.currentDatabase(connection)))
+                    throw new IllegalArgumentException("STRUCTURE_NAMESPACE_NOT_VISIBLE");
                 return new Names(null, namespace, false);
             }
             // These drivers can omit the catalog on rows confined to the connected database.
             return new Names(connection.getCatalog(), namespace,
-                    product.gaussFamily() || product == TargetProduct.KINGBASE || product == TargetProduct.GBASE_8C || product == TargetProduct.SAP_HANA);
+                    omitCatalog || product.nativeCompatibilityCatalog() || io.github.rivomesh.cdc.JdbcVendorProfiles.pgTarget(product.wireId()) != null);
         }
 
         boolean matches(ResultSet row, String catalogField, String schemaField) throws SQLException {
@@ -324,13 +389,20 @@ public final class DatabaseStructure {
     private static boolean internal(Endpoint endpoint, String table) {
         if (endpoint.target() == null) return false;
         if (TargetOwnership.reserved(table)) return true;
-        if (endpoint.product() == TargetProduct.STARROCKS && table.startsWith("_rm_")) return true;
-        return endpoint.product() == TargetProduct.GBASE_8S && Gbase8sProfile.reservedReceiptName(table);
+        if (CatalogSnapshots.hasCatalogTargetProfile(endpoint.productId()))
+            return CatalogSnapshots.target(endpoint.productId()).internalObject(table);
+        var profile = JdbcVendorProfiles.sqlTarget(endpoint.productId());
+        return profile != null && profile.reservedTableName(table);
     }
 
     private static List<String> list(Connection connection, Names scope, Endpoint endpoint, Selection selection) throws SQLException {
-        if (endpoint.product().mysqlDialect() || endpoint.product() == TargetProduct.POSTGRESQL)
-            return orderedTables(connection, endpoint, selection);
+        var writer = JdbcTargets.legacyWriter(endpoint.product());
+        var tables = writer == null ? null : writer.catalogTables();
+        if (tables != null) {
+            var excluded = endpoint.target() == null ? List.<String>of() : List.of(TargetOwnership.TABLE, TargetOwnership.CURRENT_TABLE);
+            return tables.tables(connection, new JdbcTableCatalog.Page(selection.namespace(), selection.after(),
+                    PAGE_SIZE + 1, List.of(), excluded));
+        }
         TreeSet<String> page = new TreeSet<>();
         var metadata = connection.getMetaData();
         try (ResultSet rows = metadata.getTables(scope.catalog(), literalPattern(metadata, scope.schema()), "%", BUSINESS_OBJECTS)) {
@@ -346,32 +418,8 @@ public final class DatabaseStructure {
         return List.copyOf(page);
     }
 
-    private static List<String> orderedTables(Connection connection, Endpoint endpoint, Selection selection) throws SQLException {
-        boolean mysql = endpoint.product().mysqlDialect();
-        String name = mysql ? "BINARY TABLE_NAME" : "table_name COLLATE \"C\"";
-        String namespace = mysql ? "BINARY TABLE_SCHEMA" : "table_schema";
-        String sql = "SELECT table_name FROM information_schema.tables WHERE " + namespace + " = ?"
-                + (selection.after() == null ? "" : " AND " + name + " > ?")
-                + (endpoint.target() == null ? "" : " AND LOWER(table_name) NOT IN (?,?)")
-                + " ORDER BY " + name + " LIMIT " + (PAGE_SIZE + 1);
-        List<String> page = new ArrayList<>();
-        try (var query = connection.prepareStatement(sql)) {
-            query.setQueryTimeout(5);
-            query.setString(1, selection.namespace());
-            int index = 2;
-            if (selection.after() != null) query.setString(index++, selection.after());
-            if (endpoint.target() != null) {
-                query.setString(index++, TargetOwnership.TABLE);
-                query.setString(index, TargetOwnership.CURRENT_TABLE);
-            }
-            try (var rows = query.executeQuery()) {
-                while (page.size() <= PAGE_SIZE && rows.next()) page.add(rows.getString(1));
-            }
-        }
-        return page;
-    }
-
-    private static Map<String,Object> details(Connection connection, Names scope, TargetProduct product, String table) throws SQLException {
+    private static Map<String,Object> details(Connection connection, Names scope, TargetProduct product, String productId,
+                                               String table, boolean providerCatalog) throws SQLException {
         DatabaseMetaData metadata = connection.getMetaData();
         String type = null;
         String schemaPattern = literalPattern(metadata, scope.schema());
@@ -411,8 +459,10 @@ public final class DatabaseStructure {
             while (rows.next()) if (table.equals(rows.getString("TABLE_NAME")) && scope.matches(rows, "TABLE_CAT", "TABLE_SCHEM"))
                 add(keys, fields(rows, "name", "PK_NAME", "column", "COLUMN_NAME", "position", "KEY_SEQ"));
         } catch (SQLFeatureNotSupportedException unsupported) { unavailable.add("primaryKeys"); }
-        if (product == TargetProduct.ORACLE) {
-            foreign = oracleForeignKeys(connection, scope.schema(), table);
+        var dialect = JdbcVendorProfiles.sqlTarget(productId);
+        var foreignKeys = dialect == null ? null : dialect.structureForeignKeys();
+        if (foreignKeys != null) {
+            foreign = catalogFields(connection, foreignKeys.sql(), scope.schema(), table, foreignKeys.fields().toArray(String[]::new));
         } else {
             try (ResultSet rows = metadata.getImportedKeys(scope.catalog(), scope.schema(), table)) {
                 while (rows.next()) if (table.equals(rows.getString("FKTABLE_NAME")) && scope.matches(rows, "FKTABLE_CAT", "FKTABLE_SCHEM"))
@@ -421,8 +471,10 @@ public final class DatabaseStructure {
                             "referencedTable", "PKTABLE_NAME", "referencedColumn", "PKCOLUMN_NAME"));
             } catch (SQLFeatureNotSupportedException unsupported) { unavailable.add("foreignKeys"); }
         }
-        if (product == TargetProduct.ORACLE) {
-            indexes = oracleIndexes(connection, scope.schema(), table);
+        var indexCatalog = dialect == null ? null : dialect.structureIndexes();
+        if (indexCatalog != null) {
+            indexes = catalogFields(connection, indexCatalog.sql(), scope.schema(), table, indexCatalog.fields().toArray(String[]::new));
+            for (var index : indexes) index.put("unique", "1".equals(index.get("unique")));
         } else try (ResultSet rows = metadata.getIndexInfo(scope.catalog(), scope.schema(), table, false, true)) {
             while (rows.next()) if (rows.getShort("TYPE") != DatabaseMetaData.tableIndexStatistic
                     && table.equals(rows.getString("TABLE_NAME")) && scope.matches(rows, "TABLE_CAT", "TABLE_SCHEM")) {
@@ -432,80 +484,31 @@ public final class DatabaseStructure {
                 add(indexes, index);
             }
         } catch (SQLFeatureNotSupportedException unsupported) { unavailable.add("indexes"); }
-        List<Map<String,Object>> constraints = constraints(connection, scope, product, table, unavailable);
+        List<Map<String,Object>> constraints = constraints(connection, scope, product, productId, table, unavailable, providerCatalog);
         return Map.of("name", table, "type", type, "columns", columns, "primaryKeys", keys, "foreignKeys", foreign,
                 "constraints", constraints, "indexes", indexes, "unavailable", unavailable);
     }
 
     /** Use the same exact-object metadata reader for task and saved-connection views. */
-    public static Map<String,Object> describeConnection(Connection connection, TargetProduct product,
+    public static Map<String,Object> describeConnection(Connection connection, TargetProduct product, String productId,
                                                         String catalog, String schema, String table) throws SQLException {
-        return details(connection, new Names(product.mysqlDialect() ? catalog : connection.getCatalog(), schema, false),
-                product, table);
+        return details(connection, new Names(product.catalogWriter() ? catalog : connection.getCatalog(), schema, false),
+                product, productId, table, JdbcTargets.legacy(productId));
     }
 
-    private static List<Map<String,Object>> oracleIndexes(Connection connection, String owner, String table)
+    private static List<Map<String,Object>> constraints(Connection connection, Names scope, TargetProduct product, String productId,
+                                                         String table, List<String> unavailable, boolean providerCatalog)
             throws SQLException {
-        String sql = """
-                SELECT i.index_name, c.column_name, c.column_position, c.descend,
-                       CASE WHEN i.uniqueness='UNIQUE' THEN 1 ELSE 0 END AS is_unique,
-                       i.index_type, i.status
-                  FROM all_indexes i JOIN all_ind_columns c ON c.index_owner=i.owner
-                   AND c.index_name=i.index_name AND c.table_owner=i.table_owner AND c.table_name=i.table_name
-                 WHERE i.table_owner=? AND i.table_name=?
-                 ORDER BY i.owner, i.index_name, c.column_position
-                """;
-        var indexes = catalogFields(connection, sql, owner, table, "name", "index_name", "column", "column_name",
-                "position", "column_position", "direction", "descend", "unique", "is_unique",
-                "nativeType", "index_type", "status", "status");
-        for (var index : indexes) index.put("unique", "1".equals(index.get("unique")));
-        return indexes;
-    }
-
-    private static List<Map<String,Object>> oracleForeignKeys(Connection connection, String owner, String table) throws SQLException {
-        // Restrict the dictionary read to the selected table, including the referenced key by position.
-        String sql = """
-                SELECT f.constraint_name, fc.column_name, fc.position, f.r_owner,
-                       p.table_name AS referenced_table, pc.column_name AS referenced_column
-                  FROM all_constraints f
-                  JOIN all_cons_columns fc ON fc.owner=f.owner AND fc.constraint_name=f.constraint_name
-                  LEFT JOIN all_constraints p ON p.owner=f.r_owner AND p.constraint_name=f.r_constraint_name
-                  LEFT JOIN all_cons_columns pc ON pc.owner=p.owner AND pc.constraint_name=p.constraint_name
-                       AND pc.position=fc.position
-                 WHERE f.owner=? AND f.table_name=? AND f.constraint_type='R'
-                 ORDER BY f.constraint_name, fc.position
-                """;
-        return catalogFields(connection, sql, owner, table, "name", "constraint_name", "column", "column_name",
-                "position", "position", "referencedSchema", "r_owner",
-                "referencedTable", "referenced_table", "referencedColumn", "referenced_column");
-    }
-
-    private static List<Map<String,Object>> constraints(Connection connection, Names scope, TargetProduct product, String table,
-                                                         List<String> unavailable) throws SQLException {
-        String sql = switch (product) {
-            case MYSQL, POLARDB, MARIADB, PERCONA_SERVER, TIDB, OCEANBASE, POSTGRESQL, SQLSERVER, GAUSS, OPENGAUSS, GAUSSDB, KINGBASE, GBASE_8C, GREENPLUM, CLOUDBERRY -> """
-                    SELECT constraint_name,constraint_type FROM information_schema.table_constraints
-                    WHERE table_schema=? AND table_name=? AND constraint_type IN ('CHECK','UNIQUE')
-                    ORDER BY constraint_name
-                    """;
-            case ORACLE, DM -> """
-                    SELECT constraint_name,CASE constraint_type WHEN 'U' THEN 'UNIQUE' ELSE 'CHECK' END AS constraint_type
-                    FROM all_constraints WHERE owner=? AND table_name=? AND constraint_type IN ('C','U') ORDER BY constraint_name
-                    """;
-            case GBASE_8S -> """
-                    SELECT c.constrname AS constraint_name,
-                        TRIM(CASE c.constrtype WHEN 'U' THEN 'UNIQUE' ELSE 'CHECK' END) AS constraint_type
-                    FROM sysconstraints c JOIN systables t ON t.tabid=c.tabid
-                    WHERE DBINFO('dbname')=? AND t.tabname=? AND t.tabid>=100 AND c.constrtype IN ('C','U')
-                    ORDER BY c.constrname
-                    """;
-            default -> null;
-        };
+        var sqlTarget = JdbcVendorProfiles.sqlTarget(productId);
+        String sql = sqlTarget != null && sqlTarget.structureConstraintsSql() != null ? sqlTarget.structureConstraintsSql()
+                : providerCatalog || product.mppCatalog() || product.catalogWriter() || product.nativeCompatibilityCatalog()
+                || io.github.rivomesh.cdc.JdbcVendorProfiles.pgTarget(product.wireId()) != null
+                ? io.github.rivomesh.api.JdbcCatalogQuery.INFORMATION_SCHEMA_CONSTRAINTS : null;
         if (sql == null) {
             unavailable.add("constraints");
             return List.of();
         }
-        return catalogFields(connection, sql, product.mysqlDialect() ? scope.catalog() : scope.schema(), table,
+        return catalogFields(connection, sql, product.catalogWriter() ? scope.catalog() : scope.schema(), table,
                 "name", "constraint_name", "type", "constraint_type");
     }
 

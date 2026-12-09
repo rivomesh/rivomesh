@@ -54,7 +54,7 @@ class ManualCorrectionTest {
                 ()->run(batch,preview.path("hash").asText())).getMessage());
     }
 
-    @Test void destinationDriftAndFailedReceiptBothPreserveTheBatchBaseline()throws Exception{
+    @Test void destinationDriftAndFailedReceiptPreserveTheOriginalBaseline()throws Exception{
         seed();
         CorrectionBatch batch=batch();
         String hash=(String)run(batch,null).get("hash");

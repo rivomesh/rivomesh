@@ -25,4 +25,4 @@ services:
         condition: service_healthy
       mysql-3:
         condition: service_healthy
-    command: ["mvn", "-B", "-s", "build/settings.xml", "-Dsync.group=true", "-DtestSuite=group", "-Dtest=GroupIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]
+    command: ["./build/maven", "-B", "-s", "build/settings.xml", "-Dsync.group=true", "-DtestSuite=group", "-Dtest=GroupIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]

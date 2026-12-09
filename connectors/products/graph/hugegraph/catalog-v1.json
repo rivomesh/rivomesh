@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 35,
+  "entry": {
+    "id": "HUGEGRAPH",
+    "name": "Apache HugeGraph",
+    "category": "GRAPH",
+    "icon": "hugegraph.png",
+    "website": "https://hugegraph.apache.org/",
+    "zh": [
+      "评估图结构和顶点、边的分页导出。",
+      "评估图模式、批量导入及失败后重试。"
+    ],
+    "en": [
+      "Evaluate paged export of graph schema, vertices and edges.",
+      "Evaluate graph schema handling, bulk imports and retry after failure."
+    ]
+  }
+}

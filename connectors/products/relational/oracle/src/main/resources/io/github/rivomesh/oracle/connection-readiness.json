@@ -1,0 +1,65 @@
+{
+  "checks": {
+    "ORACLE_CDB_ROOT": [
+      "Oracle 根容器",
+      "Oracle root container",
+      "LogMiner 检查使用根库连接，PDB 连接用于读取业务表。",
+      "Use the root connection for LogMiner checks and the PDB connection for business tables."
+    ],
+    "ORACLE_ARCHIVELOG_PRIMARY": [
+      "Oracle 主库归档",
+      "Oracle primary archive logging",
+      "核对主库角色、打开方式和 ARCHIVELOG 模式。",
+      "Check the primary role, open mode and ARCHIVELOG mode."
+    ],
+    "ORACLE_FORCE_SUPPLEMENTAL_LOGGING": [
+      "Oracle 强制和补充日志",
+      "Oracle force and supplemental logging",
+      "核对强制日志和补充日志配置。",
+      "Check force logging and supplemental logging."
+    ],
+    "ORACLE_LOGMINER_PRIVILEGE": [
+      "Oracle LogMiner 权限",
+      "Oracle LogMiner privilege",
+      "核对采集账号的 LOGMINING 权限。",
+      "Check LOGMINING for the capture account."
+    ],
+    "ORACLE_LOGMINER_METADATA": [
+      "Oracle LogMiner 接口",
+      "Oracle LogMiner interface",
+      "核对采集账号能否看到 LogMiner 接口。",
+      "Check visibility of the LogMiner interface for the capture account."
+    ],
+    "ORACLE_ARCHIVE_METADATA": [
+      "Oracle 归档日志可见性",
+      "Oracle archive visibility",
+      "核对归档日志保留和目录权限。",
+      "Check archive retention and catalog access."
+    ]
+  },
+  "repairs": {
+    "ORACLE_CDB_ROOT": [
+      "请 Oracle DBA 提供 CDB 根服务名。连接管理员用根服务读取归档，业务表使用 PDB 服务。",
+      "Ask the Oracle DBA for the CDB root service. Use the root service for archive reads and the PDB service for business tables.",
+      "SELECT SYS_CONTEXT('USERENV','CON_NAME') FROM SYS.DUAL;"
+    ],
+    "ORACLE_ARCHIVELOG_PRIMARY": [
+      "请 Oracle DBA 核对数据库角色、读写状态和归档模式。启用 ARCHIVELOG 涉及挂载和重新打开数据库，请安排维护窗口。",
+      "Ask the Oracle DBA to check the database role, read/write state and archive mode. Enabling ARCHIVELOG requires mounting and reopening the database in a maintenance window.",
+      "SELECT log_mode, database_role, open_mode FROM v$database;"
+    ],
+    "ORACLE_FORCE_SUPPLEMENTAL_LOGGING": [
+      "请 Oracle DBA 从 CDB 根库核对强制日志和最小补充日志，在确认日志容量后启用缺失项。表级日志在同步任务中验证。",
+      "Ask the Oracle DBA to check force and minimum supplemental logging from the CDB root and enable missing options after reviewing log capacity. Verify table-level logging in the synchronization task.",
+      "SELECT force_logging, supplemental_log_data_min FROM v$database;",
+      "ALTER DATABASE FORCE LOGGING;\nALTER DATABASE ADD SUPPLEMENTAL LOG DATA;"
+    ],
+    "ORACLE_LOGMINER_PRIVILEGE": [
+      "请 Oracle DBA 核对专用通用账号的 LOGMINING 权限。授权前将示例账号替换为实际账号，并核对容器范围。",
+      "Ask the Oracle DBA to check LOGMINING for the dedicated common account. Replace the example account and verify the container scope before granting access.",
+      "SELECT privilege FROM session_privs WHERE privilege = 'LOGMINING';",
+      "GRANT LOGMINING TO C##RIVOMESH_CAPTURE CONTAINER=ALL;"
+    ]
+  },
+  "labels": {}
+}

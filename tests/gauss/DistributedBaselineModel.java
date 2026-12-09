@@ -38,7 +38,7 @@ public final class DistributedBaselineModel {
                 return;
             }
             if (!args[2].equals("exercise")) throw new IllegalArgumentException("Unexpected model phase");
-            expect("GAUSSDB_TARGET_ENGINE_MISMATCH", () -> GaussTargetProfile.requireWritable(direct, TargetProduct.GAUSSDB));
+            expect("GAUSSDB_TARGET_ENGINE_MISMATCH", () -> GaussTargetProfile.requireWritable(direct, "GAUSSDB"));
             setup(direct);
             long rowsOnDistinctPartitions = Long.parseLong(one(direct, "SELECT count(DISTINCT tableoid) FROM model_data.orders_a"));
             require(rowsOnDistinctPartitions == 2, "Fixture does not cover both modeled DN placements");

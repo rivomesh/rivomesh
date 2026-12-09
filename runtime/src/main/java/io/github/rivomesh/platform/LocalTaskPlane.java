@@ -6,16 +6,16 @@ import java.util.*;
 final class LocalTaskPlane implements TaskControlPlane {
     private final TaskService tasks;
     LocalTaskPlane(TaskService tasks){this.tasks=tasks;}
-    public Map<String,Object> ownerKafkaCatalog(KafkaNoticeCatalog.Selection selection,AccessControl.Principal actor)throws Exception{
-        return tasks.probeKafkaCatalog(selection,actor);
+    public Map<String,Object> ownerMessageNoticeCatalog(MessageNoticeCatalog.Selection selection,AccessControl.Principal actor)throws Exception{
+        return tasks.probeMessageNoticeCatalog(selection,actor);
     }
-    public Map<String,Object> ownerKafkaPhysicalReceipt(TaskRequest request,AccessControl.Principal actor,
+    public Map<String,Object> ownerPublicationReceipt(TaskRequest request,AccessControl.Principal actor,
                                                         String authority,ControlCipher cipher)throws Exception{
-        return tasks.reviewKafkaPhysicalReceipt(request.snapshot(),actor,authority,cipher);
+        return tasks.reviewPublicationReceipt(request.snapshot(),actor,authority,cipher);
     }
     public Map<String,Object> ownerQuery(TaskRequest supplied,AccessControl.Principal actor)throws Exception{
         TaskRequest request=supplied.snapshot();if(request.mutation()||request.kind==TaskRequest.Kind.LIST)throw new IllegalArgumentException("OWNER_QUERY_READ_REQUIRED");
-        if(request.kind==TaskRequest.Kind.KAFKA_NOTICE_PLAN)return tasks.planKafkaNotice(request,actor);
+        if(request.kind==TaskRequest.Kind.MESSAGE_NOTICE_PLAN)return tasks.planMessageNotice(request,actor);
         if(request.kind==TaskRequest.Kind.HANDOFF_STAGING_RPC)return tasks.stageHandoffEvidence(request,actor);
         if(request.kind==TaskRequest.Kind.HANDOFF_READINESS_RPC)return tasks.prepareHandoffCandidate(request,actor);
         if(request.originalFreezeRpc())return tasks.verifyOriginalFreeze(request,actor);
@@ -46,7 +46,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case TASK_METRICS:return tasks.taskWorkspaceHistory(r,actor);
             case DESTINATION_RECEIPT:return tasks.reviewDestinationReceipt(r,actor);
             case CONFIG_BACKUP:return tasks.backupConfiguration(r.taskId,r.revision,r.backupKey,actor);
-            case RECOVERY_RECEIPT:case KAFKA_NOTICE_PLAN:case KAFKA_NOTICE_APPROVAL:case KAFKA_NOTICE_PREFLIGHT:case KAFKA_NOTICE_DISPATCH:case KAFKA_PHYSICAL_RECEIPT:
+            case RECOVERY_RECEIPT:case MESSAGE_NOTICE_PLAN:case MESSAGE_NOTICE_APPROVAL:case MESSAGE_NOTICE_PREFLIGHT:case MESSAGE_NOTICE_DISPATCH:case MESSAGE_PUBLICATION_RECEIPT:
                 throw new TaskService.Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
             case HANDOFF_ASSESS:case HANDOFF_LATEST:case HANDOFF_PROBE:case HANDOFF_FAILURE_HISTORY:
             case HANDOFF_PREPARE:case HANDOFF_PREPARATION:case HANDOFF_RELEASE:case HANDOFF_STAGE:case HANDOFF_COMMIT_OWNER:case HANDOFF_TARGET_FENCE:case HANDOFF_START_WORKER:throw new TaskService.Conflict("GLOBAL_HANDOFF_REQUIRED");
@@ -54,7 +54,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case CONFIGURATION:return tasks.configuration(r.taskId);
             case CONFIG_HISTORY:return tasks.configurationHistory(r.taskId,r.cursor);
             case CONFIG_PREVIEW:
-                if (r.postgresRekeyReview!=null) return tasks.reviewPostgresRekey(r,actor,ownerDeadlineNanos);
+                if (r.managedRekeyReview!=null) return tasks.reviewManagedRekey(r,actor,ownerDeadlineNanos);
                 if (Boolean.TRUE.equals(r.crossDatabaseRouteReview))
                     return tasks.reviewCrossDatabaseRoute(r.taskId, r.document, r.revision, actor, ownerDeadlineNanos);
                 if (Boolean.TRUE.equals(r.configurationProjection))
@@ -62,7 +62,7 @@ final class LocalTaskPlane implements TaskControlPlane {
                 return tasks.previewConfiguration(r.taskId,r.document,r.revision,actor,ownerDeadlineNanos);
             case CONFIG_UPDATE:return tasks.updateConfiguration(r.taskId,r.document,r.revision,r.requestId,actor);
             case ROUTE_CUTOVER:return tasks.stageRouteCutover(r,actor);
-            case POSTGRES_REKEY:return tasks.stagePostgresRekey(r,actor);
+            case MANAGED_REKEY:return tasks.stageManagedRekey(r,actor);
             case RESTORE_PREVIEW:return tasks.previewRestoreConfiguration(r.taskId,r.reference,r.revision);
             case RESTORE:return tasks.restoreConfiguration(r.taskId,r.reference,r.revision,r.requestId,actor);
             case VALIDATION_REPORTS:return tasks.validationReports(r.taskId,r.cursor,r.limit,actor,r.adoptedEvidence);
@@ -71,7 +71,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case VALIDATION_DIFFERENCES:return tasks.validationDifferences(r.taskId,r.reportId,r.target,r.tableId,r.after,r.limit,r.identityHash,actor,r.adoptedEvidence);
             case REPAIR_PLAN:return tasks.repairPlan(r.taskId,r.reportId,r.planId,actor);
             case CAPTURE_RECOVERY:return tasks.captureRecovery(r.taskId,actor);
-            case MYSQL_DDL_REVIEW:case POSTGRES_TRUNCATE_REVIEW:case ORACLE_COLUMN_REVIEW:case GAUSS_DDL_REVIEW:return tasks.reviewNativeDdl(r,actor);
+            case SOURCE_DDL_REVIEW:return tasks.reviewNativeDdl(r,actor);
             case CAPTURE_EXCLUSIONS:return tasks.captureExclusions(r.taskId,r.cursor,r.limit,actor);
             case DIAGNOSTICS:return tasks.workerDiagnostics(r,actor);
             case DIAGNOSTIC_BUNDLE:return tasks.taskDiagnosticBundle(r,actor);

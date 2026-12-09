@@ -1,0 +1,22 @@
+[
+  {
+    "product": "POSTGRESQL",
+    "providerRequired": true,
+    "defaultExternal": true,
+    "targetMaintenance": {
+      "jdbcEngines": [
+        "POSTGRESQL"
+      ],
+      "operations": [
+        "COLOCATED",
+        "CROSS_DATABASE"
+      ]
+    },
+    "migration": {
+      "command": "migrate-postgres-journal",
+      "action": "MIGRATE_POSTGRES_JOURNAL",
+      "diagnosticPrefix": "POSTGRES_JOURNAL_MIGRATION",
+      "configureLockTimeout": true
+    }
+  }
+]

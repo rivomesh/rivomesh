@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 48,
+  "entry": {
+    "id": "AZURE_EVENT_HUBS",
+    "category": "MESSAGING",
+    "name": "Azure Event Hubs",
+    "mark": "AEH",
+    "website": "https://learn.microsoft.com/azure/event-hubs/",
+    "icon": "assessments/azure-sql-database.png",
+    "descriptionZh": "云事件流。评估AMQP/Kafka。",
+    "description": "Evaluate the Kafka and AMQP interfaces."
+  }
+}

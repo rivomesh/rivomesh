@@ -30,17 +30,20 @@ def main():
     parser.add_argument("--previous", required=True, type=Path)
     parser.add_argument("--core", required=True, type=Path)
     parser.add_argument("--provider", required=True, type=Path)
+    parser.add_argument("--dependency", action="append", type=Path, default=[],
+                        help="additional JARs on the candidate core classpath")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     java, previous, core, provider, output = map(
         Path.resolve, (args.java, args.previous, args.core, args.provider, args.output)
     )
-    artifacts = {path: digest(path) for path in (previous, core, provider)}
+    dependencies = [path.resolve(strict=True) for path in args.dependency]
+    artifacts = {path: digest(path) for path in (previous, core, provider, *dependencies)}
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     compiled = output / "classes"
     compiled.mkdir()
     fixture = ROOT / "tests/qdrant/QdrantSnapshotNative.java"
-    current_cp = os.pathsep.join(map(str, (core, provider, compiled)))
+    current_cp = os.pathsep.join(map(str, (core, provider, *dependencies, compiled)))
     old_cp = os.pathsep.join(map(str, (previous, compiled)))
     compilation = command(str(java.with_name("javac")), "-cp", current_cp, "-d", str(compiled), str(fixture), check=False)
     if compilation.returncode:

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 135,
+  "entry": {
+    "id": "JANUSGRAPH",
+    "category": "GRAPH",
+    "name": "JanusGraph",
+    "mark": "JAN",
+    "website": "https://docs.janusgraph.org/",
+    "icon": "assessments/janusgraph.png",
+    "descriptionZh": "分布式图数据库。评估Gremlin。",
+    "description": "Evaluate distributed graph access over Gremlin."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 3,
+  "entry": {
+    "id": "POLARDB",
+    "name": "PolarDB",
+    "category": "RELATIONAL",
+    "icon": "polardb.png",
+    "website": "https://www.alibabacloud.com/help/en/polardb/product-introduction",
+    "zh": [
+      "按 MySQL、PostgreSQL 和分布式档案分别验证 binlog 或逻辑复制。",
+      "按引擎和写入端点验证 SQL 语义、分布键和回执。"
+    ],
+    "en": [
+      "Qualify binlog or logical replication separately for MySQL, PostgreSQL and distributed profiles.",
+      "Qualify SQL semantics, distribution keys and receipts per engine and writer endpoint."
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 56,
+  "entry": {
+    "id": "DATABEND",
+    "category": "ANALYTICAL",
+    "name": "Databend",
+    "mark": "DAT",
+    "website": "https://docs.databend.com/",
+    "icon": "assessments/databend.png",
+    "descriptionZh": "云原生数据仓库。评估JDBC/HTTP。",
+    "description": "Evaluate warehouse queries and ingestion over JDBC or HTTP."
+  }
+}

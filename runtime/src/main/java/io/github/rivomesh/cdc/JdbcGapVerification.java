@@ -40,7 +40,7 @@ final class JdbcGapVerification {
 
     private static void verifyScope(JdbcJournal journal,JdbcSink.Settings settings,GapVerificationPlan plan){
         plan.validate();
-        if(!plan.pipelineId.equals(journal.settings.pipelineId)||!plan.pipelineId.equals(settings.pipelineId)||!plan.subscriptionId.equals(settings.id)||!plan.fingerprint.equals(settings.fingerprint)||!plan.generation.equals(settings.generation)||!Arrays.asList(TargetProduct.POSTGRESQL,TargetProduct.MYSQL,TargetProduct.H2).contains(settings.product))throw new IllegalStateException("GAP_VERIFICATION_SCOPE_CHANGED");
+        if(!plan.pipelineId.equals(journal.settings.pipelineId)||!plan.pipelineId.equals(settings.pipelineId)||!plan.subscriptionId.equals(settings.id)||!plan.fingerprint.equals(settings.fingerprint)||!plan.generation.equals(settings.generation)||!JdbcSink.supportsRecoveryReceipts(settings))throw new IllegalStateException("GAP_VERIFICATION_SCOPE_CHANGED");
     }
 
     static <T>T verifyAndRecord(JdbcJournal journal,JdbcSink.Settings settings,ValidationStore report,GapVerificationPlan plan,Path scratch,long maximumMillis,Record<T> record)throws Exception{

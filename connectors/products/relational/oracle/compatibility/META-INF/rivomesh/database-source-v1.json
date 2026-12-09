@@ -1,0 +1,99 @@
+[
+  {
+    "product": "ORACLE",
+    "optionsGroup": "oracle",
+    "compatibleProducts": [],
+    "optionsMismatchCode": "ORACLE_OPTIONS_REQUIRE_ORACLE_SOURCE",
+    "selectedTables": "tables",
+    "identity": {
+      "sourceRootUrl": "/root/url",
+      "sourcePdbUrl": "/pdb/url",
+      "oracleArchiveDictionaryStartScn": "archiveDictionaryStartScn"
+    },
+    "identityOmitNull": [
+      "oracleArchiveDictionaryStartScn",
+      "oracleStartCut",
+      "oracleStartScn"
+    ],
+    "identityFlags": {
+      "oracleVirtualNumericColumns": "allowVirtualNumericColumns"
+    },
+    "identitySets": {
+      "sourceTables": "tables"
+    },
+    "diagnosticEndpoint": "/pdb/url",
+    "historicalStartOption": "startCut",
+    "historicalTargetMismatchCode": "ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE",
+    "incompatibleHistoricalOption": "archiveDictionaryStartScn",
+    "historicalPreview": true,
+    "historicalIdentity": {
+      "oracleStartCut": "startCut",
+      "oracleStartScn": "startScn"
+    },
+    "optionShape": {
+      "defaults": {
+        "root": null,
+        "pdb": null,
+        "tables": [],
+        "archivePollMillis": 2000,
+        "allowVirtualNumericColumns": false,
+        "archiveDictionaryStartScn": null,
+        "startCut": null,
+        "startScn": null
+      },
+      "omitNulls": [
+        "archiveDictionaryStartScn",
+        "startCut",
+        "startScn"
+      ],
+      "longOptions": [
+        "archivePollMillis"
+      ],
+      "nested": {
+        "root": {
+          "defaults": {
+            "url": null,
+            "username": null,
+            "password": null
+          }
+        },
+        "pdb": {
+          "defaults": {
+            "url": null,
+            "username": null,
+            "password": null
+          }
+        }
+      }
+    },
+    "targetAdmission": {
+      "engines": [
+        "GAUSS",
+        "OPENGAUSS",
+        "DM",
+        "ORACLE",
+        "SQLSERVER"
+      ],
+      "standardJdbc": true,
+      "catalogWriter": true,
+      "analytical": true,
+      "messaging": true,
+      "refusal": "ORACLE_SOURCE_TARGET_PROFILE_UNAVAILABLE"
+    },
+    "savedEndpoints": {
+      "auxiliaryReference": "oracleRoot",
+      "auxiliaryOption": "root",
+      "primaryOption": "pdb",
+      "referenceMismatchCode": "CONNECTION_ORACLE_ROOT_REQUIRED",
+      "observedVersionPattern": "(?:19|21)(?:[.][0-9]+){1,4}",
+      "versionPrefixLength": 2
+    },
+    "positionStatus": {
+      "capture_scn": "scn"
+    },
+    "legacyJournalTables": [
+      "oracle_ddl_failure",
+      "approved_oracle_column"
+    ]
+  }
+]

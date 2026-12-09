@@ -16,13 +16,11 @@ final class GlobalResources {
         if(!access.controls(config)||!tasks.accessIdentity().equals(access.identity)||maximum<1||maximum>2000000)throw new IllegalArgumentException("RESOURCE_POLICY_INVALID");
         this.tasks=tasks;this.access=access;this.maximum=maximum;db=tasks.database();cipher=tasks.commandCipher();cluster=config.id;anchor=UUID.nameUUIDFromBytes(("rivomesh-resource-authority/"+tasks.identity).getBytes(StandardCharsets.UTF_8)).toString();
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            db.bootstrapLock(c);String suffix=db.tableSuffix();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("resource_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,maximum_claims INTEGER NOT NULL,claim_count BIGINT NOT NULL,state_hash VARCHAR(43) NOT NULL)"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_resource")+" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,resource_key VARCHAR(43) NOT NULL,resource_kind INTEGER NOT NULL,record_hash VARCHAR(43) NOT NULL,PRIMARY KEY(cluster_id,task_id,resource_key))"+suffix);
             db.index(c,"task_resource","rmc_resource_conflict","cluster_id, resource_key");
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('rmc_resource_root','rmc_task_resource')",config.namespace);ResultSet r=p.executeQuery()){
-                int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}if(count!=2)throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            db.checkTables(c,null,false,"rmc_resource_root","rmc_task_resource");
             c.setAutoCommit(false);tasks.service(c,(transaction,accounts)->{
                 boolean exists;try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("resource_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){exists=r.next();}
                 boolean recorded=access.containsReceipt(c,anchor);

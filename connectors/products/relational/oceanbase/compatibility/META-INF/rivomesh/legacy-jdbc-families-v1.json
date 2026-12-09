@@ -1,0 +1,9 @@
+[
+  {
+    "product": "OCEANBASE",
+    "engine": "LEGACY_SESSION_WRITER",
+    "writer": "MYSQL_WIRE_V1",
+    "writerUnavailable": "MYSQL_WIRE_PROFILE_NOT_INSTALLED",
+    "engineWireId": "MYSQL_PROVIDER"
+  }
+]

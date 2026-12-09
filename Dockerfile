@@ -10,7 +10,7 @@ COPY docs/en/ ./docs/en/
 COPY docs/zh-CN/ ./docs/zh-CN/
 COPY runtime/ ./runtime/
 RUN --mount=type=cache,id=rivomesh-maven,target=/root/.m2/repository \
-    mvn -B -s build/settings.xml -DskipTests package \
+    ./build/maven -B -s build/settings.xml -Dmaven.test.skip=true package \
     && set -- runtime/target/rivomesh-app-*.jar \
     && test "$#" -eq 1 && cp "$1" /src/rivomesh.jar
 

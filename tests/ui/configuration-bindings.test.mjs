@@ -4,9 +4,11 @@ import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
 
 const resources = new URL('../../runtime/src/main/resources/console/', import.meta.url);
-const [html, script] = await Promise.all([
+const [html, script, ...jdbcProfiles] = await Promise.all([
   readFile(new URL('index.html', resources), 'utf8'),
-  readFile(new URL('configuration-editor.js', resources), 'utf8')
+  readFile(new URL('configuration-editor.js', resources), 'utf8'),
+  ...['mysql', 'postgresql', 'tidb', 'oracle', 'opengauss', 'gaussdb'].map(product => readFile(new URL(
+    '../../connectors/products/relational/' + product + '/compatibility/console/jdbc-wizard-v1.json', import.meta.url), 'utf8'))
 ]);
 const configuration = '/tasks/editable/configuration';
 const bindings = configuration + '/connections';
@@ -50,10 +52,15 @@ function fixture(context, taskConfig, catalog, options = {}) {
     refresh: async () => {},
     requestId: () => 'request-' + ++request,
     task: () => task,
+    catalogSnapshot: product => options.catalogProfiles?.[product],
     register: (zh, en) => { Object.assign(dictionaries.zh, zh); Object.assign(dictionaries.en, en); },
     showManagedDialog: dialog => dialog.setAttribute('open', ''),
     render: () => {}
   };
+  window.RivomeshLegacyJdbcProfiles = Object.assign({}, ...jdbcProfiles.map(profile => JSON.parse(profile)));
+  for (const profile of Object.values(window.RivomeshLegacyJdbcProfiles)) {
+    window.RivomeshConfiguration.register(profile.consoleText?.zh, profile.consoleText?.en);
+  }
   window.eval(script);
   context.after(() => window.close());
   return ui;
@@ -202,7 +209,8 @@ test('catalog sources and MySQL-compatible journal bindings can be selected inde
     connectionBindings: {source: binding('old-source', 'source-pin', 'SOURCE'),
       journal: binding('old-journal', 'journal-pin', 'SINK')}
   }, [entry('new-source', 'CLICKHOUSE', ['SOURCE']), entry('clickhouse-sink', 'CLICKHOUSE', ['SINK']),
-    entry('tidb-query', 'TIDB', ['SQL']), entry('new-journal', 'TIDB', ['SINK'])]);
+    entry('tidb-query', 'TIDB', ['SQL']), entry('new-journal', 'TIDB', ['SINK'])],
+  {catalogProfiles: {CLICKHOUSE: {browseProfile: 'LOCAL_CLICKHOUSE', endpointPrefix: 'https://'}}});
 
   await openBindings(ui);
   const source = select(ui, 'source'), journal = select(ui, 'journal');

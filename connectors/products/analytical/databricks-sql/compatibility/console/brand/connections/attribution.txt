@@ -1,0 +1,1 @@
+assessments/databricks-sql.png | Databricks SQL | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/databricks.svg

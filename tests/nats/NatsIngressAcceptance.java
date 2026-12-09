@@ -81,13 +81,13 @@ public final class NatsIngressAcceptance {
     private static void receipt() throws Exception {
         var config = config();
         config.pipelineId = "nats-receipt";
-        config.source.natsJetStream.durable = "receipt";
+        config.source.messageSource(config.source.type).consumer = "receipt";
         String generation = "receipt-generation";
         String consumer = "receipt_" + Codec.sha256(config.pipelineId + "\u0000" + generation);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicReference<SourceTransaction> first = new AtomicReference<>();
         SourcePosition capture;
-        try (var source = NatsSourceBinding.open(config, generation); var connection = connection()) {
+        try (var source = LegacyMessageSources.open(config, generation); var connection = connection()) {
             var management = connection.jetStreamManagement();
             source.validateFailover(null, List.of());
             capture = source.position();
@@ -121,7 +121,7 @@ public final class NatsIngressAcceptance {
                         "JetStream acknowledged the failed callback");
             }
         }
-        try (var source = NatsSourceBinding.open(config, generation); var connection = connection()) {
+        try (var source = LegacyMessageSources.open(config, generation); var connection = connection()) {
             source.validateFailover(capture, List.of(capture));
             var replay = new AtomicReference<SourceTransaction>();
             var management = connection.jetStreamManagement();
@@ -206,11 +206,11 @@ public final class NatsIngressAcceptance {
 
     private static void retention() throws Exception {
         var config = config();
-        config.source.natsJetStream.durable = "retention";
-        try (var source = NatsSourceBinding.open(config, "retention"); var connection = connection()) {
+        config.source.messageSource(config.source.type).consumer = "retention";
+        try (var source = LegacyMessageSources.open(config, "retention"); var connection = connection()) {
             var original = source.position();
-            config.source.natsJetStream.start = "LATEST";
-            try (var latest = NatsSourceBinding.open(config, "retention")) {
+            config.source.messageSource(config.source.type).start = "LATEST";
+            try (var latest = LegacyMessageSources.open(config, "retention")) {
                 require("2".equals(latest.position().getPayload().get("last")), "LATEST rewound");
             }
             connection.jetStreamManagement().deleteMessage(STREAM, 1, false);
@@ -242,6 +242,20 @@ public final class NatsIngressAcceptance {
                     Map.of("expectedRevision", sourceRevision, "role", "SOURCE"));
             require(probe.statusCode() == 200 && "REACHABLE".equals(Codec.JSON.readTree(probe.body())
                     .at("/lastTest/status").asText()), "JetStream source probe failed: " + probe.statusCode());
+            var denied = request(http, "POST", "/api/connections", token,
+                    Map.of("id", "nats-denied", "name", "Invalid JetStream credentials", "product", "NATS_JETSTREAM",
+                            "endpoint", "nats://nats:4222", "roles",
+                            Map.of("SOURCE", Map.of("credential", "invalid-fixture-token"),
+                                   "SINK", Map.of("credential", "invalid-fixture-token"))));
+            require(denied.statusCode() == 201, "JetStream authentication fixture was not saved");
+            String deniedRevision = Codec.JSON.readTree(denied.body()).path("revision").asText();
+            for (String role : List.of("SOURCE", "SINK")) {
+                var rejected = request(http, "POST", "/api/connections/nats-denied/test", token,
+                        Map.of("expectedRevision", deniedRevision, "role", role));
+                require(rejected.statusCode() == 200 && "CONNECTION_AUTHENTICATION_FAILED".equals(
+                                Codec.JSON.readTree(rejected.body()).at("/lastTest/code").asText()),
+                        "JetStream " + role + " probe did not classify authentication failure");
+            }
             var picker = request(http, "GET", "/api/v1/connections/nats-source/catalog?role=SOURCE&revision=" + sourceRevision,
                     token, null);
             require(picker.statusCode() == 200 && Codec.JSON.readTree(picker.body()).path("items")

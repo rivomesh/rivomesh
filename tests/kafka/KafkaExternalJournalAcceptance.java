@@ -36,7 +36,7 @@ public final class KafkaExternalJournalAcceptance {
             String key=Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
             var member=new KafkaPhysicalReceipt.Member(scope,"fixture-native",UUID.randomUUID().toString(),1,4102444800000L,4102444805000L);
             var grant=new KafkaPhysicalReceipt.Grant(scope,key,new KafkaPhysicalReceipt.MemberWitness(member,key));
-            settings.kafkaPhysicalGrant=grant;
+            settings.publicationOwnershipGrant=KafkaPublicationWire.wrap(grant);
             journal.initialize(FINGERPRINT,GENERATION,List.of(TARGET));
             var lease=journal.claim("enabled-writer",60000);
             assertObservedAck(journal,lease,grant);
@@ -44,18 +44,18 @@ public final class KafkaExternalJournalAcceptance {
 
             prepareReader(journal,mysql,restricted);
             String readerUrl=mysql?url.replace("/journal?","/"+NAMESPACE+"?"):url;
-            var readOnly=settings(mysql,readerUrl,LIMITED,restricted);readOnly.kafkaPhysicalGrant=grant;
+            var readOnly=settings(mysql,readerUrl,LIMITED,restricted);readOnly.publicationOwnershipGrant=KafkaPublicationWire.wrap(grant);
             try(var worker=new JdbcJournal(readOnly);var connection=worker.connect()){
                 try(var s=connection.createStatement();var result=s.executeQuery("SELECT COUNT(*) FROM "+worker.table(HISTORY))){
                     if(!result.next())throw new AssertionError("Expected real SELECT access to the receipt table");
                 }
-                deny(()->JdbcKafkaPhysicalHistory.prepare(worker,connection,false),"SQL role without INSERT and DELETE");
+                deny(()->JdbcPublicationEvidence.prepare(new JdbcPublicationEvidenceAccess(worker),connection,false),"SQL role without INSERT and DELETE");
                 deny(()->worker.initialize(FINGERPRINT,GENERATION,List.of(TARGET)),"startup for that SQL role");
             }
             alterTable(journal,journal.table(ATTESTED)+(mysql?" DROP PRIMARY KEY, ENGINE=MyISAM":" SET UNLOGGED"));
             deny(()->journal.initialize(FINGERPRINT,GENERATION,List.of(TARGET)),mysql?"MyISAM evidence":"UNLOGGED evidence");
             assertAck(journal,2);
-            settings.kafkaPhysicalGrant=null;
+            settings.publicationOwnershipGrant=null;
             journal.initialize(FINGERPRINT,GENERATION,List.of(TARGET));
             var normal=journal.claim("default-again",60000);
             journal.append(normal,tx(3));
@@ -90,9 +90,9 @@ public final class KafkaExternalJournalAcceptance {
         var topic=new KafkaPhysicalReceipt.Topic(Codec.sha256("test cluster"),"cKtKfC5KQGq-qM1RDCb_3w");
         var observation=new KafkaPhysicalReceipt.Observation(topic,List.of(new KafkaPhysicalReceipt.Wire("orders",15,Codec.sha256("test broker COMMIT"))));
         publication.committed(lease.epoch,2,"fixture-2",hash,grant.sign(TARGET,GENERATION,lease.epoch,2,hash,observation));
-        if(publication.kafkaPhysicalReceipt(GENERATION,grant)!=null)throw new AssertionError("Receipt became historical before ACK");
+        if(publication.publicationReceipt(GENERATION,KafkaPublicationWire.wrap(grant))!=null)throw new AssertionError("Receipt became historical before ACK");
         journal.acknowledge(lease,TARGET,2);
-        var historical=publication.kafkaPhysicalReceipt(GENERATION,grant);
+        var historical=KafkaPublicationWire.proof(publication.publicationReceipt(GENERATION,KafkaPublicationWire.wrap(grant)));
         if(historical==null||!grant.verifies(historical)||!grant.member().equals(historical.receipt().member()))throw new AssertionError("Missing exact signed receipt");
         var time=historical.receipt().journalTime();
         if(time.publishedUtcMillis()>time.acknowledgedUtcMillis()||time.acknowledgementEpoch()!=lease.epoch)
@@ -131,7 +131,7 @@ public final class KafkaExternalJournalAcceptance {
     private static JdbcJournal.Settings settings(boolean mysql,String url,String username,String password){
         var settings=new JdbcJournal.Settings();settings.driver=mysql?"com.mysql.cj.jdbc.Driver":"org.postgresql.Driver";
         settings.url=url;settings.username=username;settings.password=password;settings.pipelineId=TASK;
-        settings.namespace=NAMESPACE;settings.kafkaPublicationTargets=Set.of(TARGET);return settings;
+        settings.namespace=NAMESPACE;settings.publicationEvidenceTargets=Set.of(TARGET);return settings;
     }
 
     private static String synthetic(String name){

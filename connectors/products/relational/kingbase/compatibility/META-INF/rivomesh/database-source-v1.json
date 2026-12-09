@@ -1,0 +1,11 @@
+[
+  {
+    "product": "KINGBASE",
+    "sharedJdbc": true,
+    "legacyTargetAdmission": true,
+    "compatibleProducts": [],
+    "objectScopes": {
+      "KINGBASE": {"level": "SCHEMA", "explicitTables": true, "wholeDatabase": false, "endpointPrefix": "jdbc:kingbase8://"}
+    }
+  }
+]

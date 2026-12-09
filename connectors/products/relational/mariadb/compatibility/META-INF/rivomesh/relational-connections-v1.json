@@ -1,0 +1,6 @@
+{
+  "MARIADB": {
+    "endpointPrefix": "jdbc:mysql://",
+    "sqlRoleStatus": "AVAILABLE"
+  }
+}

@@ -1,0 +1,1 @@
+assessments/eclipse-ditto.png | Eclipse Ditto | https://www.google.com/s2/favicons?domain=eclipse.dev&sz=128

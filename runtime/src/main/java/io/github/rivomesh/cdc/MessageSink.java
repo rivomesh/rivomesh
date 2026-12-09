@@ -6,6 +6,7 @@ import java.util.*;
 /** Confirmed at-least-once events with durable receipts, never a cross-broker atomic-transaction claim. */
 public final class MessageSink implements SinkAdapter {
     public interface Factory {ConfirmedPublisher open()throws Exception;}
+
     private final String id,generation;
     private final Consistency consistency;
     private final Map<String,String> mappings;
@@ -20,24 +21,21 @@ public final class MessageSink implements SinkAdapter {
     private ConfirmedPublisher publisher;
     private String transportProgress;
     private long activeEpoch;
-    private final KafkaPhysicalReceipt.Grant ownershipGrant;
-    private final boolean fixedKafkaRoute;
+    private final PublicationReceiptProtocol.Observer evidence;
     private final boolean incrementalOnly;
-    private boolean physicalRecorded;
-    private long lastPhysicalAttempt;
     public MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes)throws Exception{
         this(id,mappings,store,factory,maximumMessageBytes,null);
     }
     public MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
-                       KafkaPhysicalReceipt.Grant ownershipGrant)throws Exception{
+                       PublicationOwnership.Grant ownershipGrant)throws Exception{
         this(id,mappings,store,factory,maximumMessageBytes,ownershipGrant,false);
     }
     public MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
-                       KafkaPhysicalReceipt.Grant ownershipGrant,boolean incrementalOnly)throws Exception{
+                       PublicationOwnership.Grant ownershipGrant,boolean incrementalOnly)throws Exception{
         this(id,mappings,store,factory,maximumMessageBytes,ownershipGrant,incrementalOnly,null);
     }
     MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
-                KafkaPhysicalReceipt.Grant ownershipGrant,boolean incrementalOnly,io.github.rivomesh.api.AnalyticalRouting routing)throws Exception{
+                PublicationOwnership.Grant ownershipGrant,boolean incrementalOnly,io.github.rivomesh.api.AnalyticalRouting routing)throws Exception{
         this(id, mappings, store, factory, maximumMessageBytes, ownershipGrant, incrementalOnly, routing,
                 Consistency.AT_LEAST_ONCE_EVENTS);
     }
@@ -50,19 +48,19 @@ public final class MessageSink implements SinkAdapter {
     }
 
     private MessageSink(String id, Map<String,String> mappings, PublicationStore store, Factory factory,
-                        int maximumMessageBytes, KafkaPhysicalReceipt.Grant ownershipGrant, boolean incrementalOnly,
+                        int maximumMessageBytes, PublicationOwnership.Grant ownershipGrant, boolean incrementalOnly,
                         io.github.rivomesh.api.AnalyticalRouting routing, Consistency consistency) throws Exception {
         this.consistency = consistency;
         if(id==null||mappings==null||mappings.isEmpty()||maximumMessageBytes<1024)throw new IllegalArgumentException("MESSAGE_SINK_CONFIG_INVALID");
-        if(ownershipGrant!=null&&(!(store instanceof JdbcPublicationStore)||!store.pipelineId().equals(ownershipGrant.scope().task())))
-            throw new IllegalArgumentException("KAFKA_PHYSICAL_STORE_REQUIRED");
+        var receipts = store instanceof PublicationReceiptProtocol.ReceiptStore available ? available : null;
+        if (ownershipGrant != null || receipts != null && receipts.fixedPublicationRoute())
+            PublicationReceiptProtocol.require().validateStore(store.pipelineId(), receipts, ownershipGrant);
         this.id=id;this.mappings=new TreeMap<>(mappings);this.store=store;this.factory=factory;this.maximumMessageBytes=maximumMessageBytes;generation=store.generation();
         this.routing=routing;
         namespaces=new TreeSet<>(routing==null?mappings.values():routing.namespaces());
-        this.ownershipGrant=ownershipGrant;
         this.incrementalOnly=incrementalOnly;
-        this.fixedKafkaRoute=store instanceof JdbcPublicationStore jdbc&&jdbc.fixedKafkaRoute();
-        if(fixedKafkaRoute&&ownershipGrant==null)throw new IllegalArgumentException("KAFKA_PHYSICAL_ROUTE_ORIGIN_REQUIRED");
+        this.evidence = ownershipGrant == null ? (scopes, publisher) -> store::committed
+                : PublicationReceiptProtocol.require().observe(id, generation, receipts, ownershipGrant);
     }
     @Override public String id(){return id;}
     @Override public boolean includes(TableSchema table){return routing==null?mappings.containsKey(table.database):routing.includes(table);}
@@ -77,17 +75,17 @@ public final class MessageSink implements SinkAdapter {
             String identity = opened.identity();
             if (identity != null) store.identity(activeEpoch, identity);
             transportProgress = store.progress();
-            boolean kafkaAppend = opened instanceof KafkaMessagePublisher && opened.requiresProgress();
-            if (transportProgress == null && incrementalOnly && opened instanceof RedisMessagePublisher redis
+            boolean initialProgress = opened instanceof ConfirmedPublisher.InitialProgress && opened.requiresProgress();
+            if (transportProgress == null && incrementalOnly && opened instanceof ConfirmedPublisher.RetainedCut retained
                     && store instanceof JdbcPublicationStore jdbc) {
-                var introduction = jdbc.localRedisIntroduction(activeEpoch);
+                var introduction = jdbc.localIntroduction(activeEpoch);
                 if (introduction == JdbcPublicationStore.OfflineStart.UNBOUND
                         || introduction == JdbcPublicationStore.OfflineStart.IDENTITY_PINNED) {
-                    redis.prepareLocalIntroduction(introduction == JdbcPublicationStore.OfflineStart.IDENTITY_PINNED,
-                            redisStartMarker(store.pipelineId(),generation,id,namespaces.iterator().next(),
+                    retained.prepareLocalIntroduction(introduction == JdbcPublicationStore.OfflineStart.IDENTITY_PINNED,
+                            retainedCutMarker(retained.introductionEventKey(),store.pipelineId(),generation,id,namespaces.iterator().next(),
                                     store.checkpoint().sequence,activeEpoch));
-                    store.identity(activeEpoch,redis.identity());
-                    transportProgress=redis.confirmedProgress();
+                    store.identity(activeEpoch,retained.identity());
+                    transportProgress=retained.confirmedProgress();
                     store.progress(activeEpoch,null,transportProgress);
                 } else if (introduction == JdbcPublicationStore.OfflineStart.ADVANCED) {
                     throw new IllegalStateException("PUBLICATION_TRANSPORT_UPGRADE_REQUIRES_PLAN");
@@ -95,26 +93,23 @@ public final class MessageSink implements SinkAdapter {
             }
             var offlineStart = JdbcPublicationStore.OfflineStart.UNPROVEN;
             if (transportProgress == null && incrementalOnly
-                    && (opened instanceof ArtemisMessagePublisher || opened.supportsOfflineStart()
-                        || opened instanceof ClassicMessagePublisher || opened instanceof PulsarMessagePublisher
-                        || opened instanceof RocketMessagePublisher || opened instanceof RabbitStreamMessagePublisher
-                        || opened instanceof RabbitSuperStreamMessagePublisher || kafkaAppend)
+                    && (opened.reviewsOfflineIntroduction() || initialProgress)
                     && store instanceof JdbcPublicationStore jdbc) {
                 offlineStart = jdbc.introducedOfflineStart(activeEpoch);
             }
             boolean unpublishedIntroduction = offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
                     || offlineStart == JdbcPublicationStore.OfflineStart.IDENTITY_PINNED;
-            boolean lostIntroducedReceipt = (opened instanceof PulsarMessagePublisher || opened instanceof RocketMessagePublisher)
+            boolean lostIntroducedReceipt = opened.requiresIntroducedProgress()
                     && offlineStart == JdbcPublicationStore.OfflineStart.ADVANCED;
-            if(kafkaAppend && transportProgress == null && !unpublishedIntroduction)
-                throw new IllegalStateException("KAFKA_FIXED_TOPIC_APPEND_REQUIRES_ACTIVE_TASK");
+            if(initialProgress && transportProgress == null && !unpublishedIntroduction)
+                throw new IllegalStateException(((ConfirmedPublisher.InitialProgress) opened).initialProgressRequiresIntroductionCode());
             if (transportProgress == null && (lostIntroducedReceipt || opened.requiresProgress()
                     && (!established.isEmpty() || !unpublishedIntroduction && store.checkpoint().sequence > 0))) {
                 throw new IllegalStateException("PUBLICATION_TRANSPORT_UPGRADE_REQUIRES_PLAN");
             }
             opened.resumeProgress(transportProgress);
-            if(kafkaAppend){
-                ((KafkaMessagePublisher)opened).prepareAppend();
+            if(initialProgress){
+                ((ConfirmedPublisher.InitialProgress) opened).prepareInitialProgress();
                 if(transportProgress==null){
                     String first=opened.confirmedProgress();
                     store.progress(activeEpoch,null,first);
@@ -131,15 +126,6 @@ public final class MessageSink implements SinkAdapter {
                 if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
                         && opened.supportsOfflineStart()) {
                     opened.prepareNewAtRetainedCut();
-                } else if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
-                        && opened instanceof ClassicMessagePublisher classic) {
-                    classic.prepareOfflineStart();
-                } else if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
-                        && opened instanceof PulsarMessagePublisher pulsar) {
-                    pulsar.prepareOfflineStart();
-                } else if (offlineStart == JdbcPublicationStore.OfflineStart.UNBOUND
-                        && opened instanceof RocketMessagePublisher rocket) {
-                    rocket.prepareOfflineStart();
                 } else {
                     opened.prepare(fresh);
                 }
@@ -157,8 +143,8 @@ public final class MessageSink implements SinkAdapter {
             throw failure;
         }
     }
-    static String eventId(String pipeline,String generation,String subscription,String logicalId){return pipeline+"/"+generation+"/"+Codec.sha256(subscription+":"+logicalId);}
-    static ConfirmedPublisher.Message redisStartMarker(String pipeline,String generation,String subscription,
+    static String eventId(String pipeline,String generation,String subscription,String logicalId){return MessageEvent.eventId(pipeline,generation,subscription,logicalId);}
+    static ConfirmedPublisher.Message retainedCutMarker(String logicalId,String pipeline,String generation,String subscription,
                                                        String namespace,long sequence,long epoch){
         var event=new MessageEvent();
         event.pipelineId=pipeline;
@@ -167,7 +153,7 @@ public final class MessageSink implements SinkAdapter {
         event.kind="PUBLICATION_START";
         event.namespace=namespace;
         event.sequence=sequence;
-        event.id=eventId(pipeline,generation,subscription,"redis:publication-start");
+        event.id=eventId(pipeline,generation,subscription,logicalId);
         var marker=new ConfirmedPublisher.Message();
         marker.destination=namespace+".__transactions";
         marker.id=event.id;
@@ -177,7 +163,7 @@ public final class MessageSink implements SinkAdapter {
         marker.headers.put("rivomesh_kind",event.kind);
         return marker;
     }
-    static String transactionEventKey(String transactionId,String namespace,String kind){return "tx:"+transactionId+":"+namespace+":"+kind;}
+    static String transactionEventKey(String transactionId,String namespace,String kind){return MessageEvent.transactionEventKey(transactionId,namespace,kind);}
     private MessageEvent event(String kind,String namespace,String logicalId){MessageEvent e=new MessageEvent();e.pipelineId=store.pipelineId();e.subscriptionId=id;e.generation=generation;e.kind=kind;e.namespace=namespace;e.id=eventId(e.pipelineId,generation,id,logicalId);return e;}
     private String namespace(TableSchema table){
         String namespace=routing==null?mappings.get(table.database):Objects.requireNonNull(routing.resolve(table),"DATABASE_MAPPING_MISSING").namespace();
@@ -241,7 +227,7 @@ public final class MessageSink implements SinkAdapter {
         }
         if(store instanceof JdbcPublicationStore jdbc)
             jdbc.recordAttempt(epoch,sequence,hash,JdbcPublicationAttempt.State.SEND_ATTEMPTED);
-        KafkaPhysicalPublisher observation=beginPhysicalObservation(namespaces);
+        var receipt=evidence.observe(namespaces,this::publisher);
         for(String namespace:namespaces)send(epoch,List.of(transactionMessage("BEGIN",namespace,tx,sequence,epoch,null)));
         List<ConfirmedPublisher.Message> batch=new ArrayList<>();int ordinal=0;
         for(Change change:tx.changes){
@@ -249,12 +235,7 @@ public final class MessageSink implements SinkAdapter {
             batch.add(rowMessage(epoch,sequence,tx,change,ordinal++));if(batch.size()==100){send(epoch,batch);batch=new ArrayList<>();}
         }if(!batch.isEmpty())send(epoch,batch);
         for(String namespace:namespaces)send(epoch,List.of(transactionMessage("COMMIT",namespace,tx,sequence,epoch,hash)));
-        KafkaPhysicalReceipt.Observation proof=observation==null?null:observation.finishPhysicalObservation();
-        if(proof==null)store.committed(epoch,sequence,tx.id,hash);
-        else{
-            var receipt=ownershipGrant.sign(id,generation,epoch,sequence,hash,proof);
-            ((JdbcPublicationStore)store).committed(epoch,sequence,tx.id,hash,receipt);
-        }
+        receipt.commit(epoch,sequence,tx.id,hash);
     }
     private void validatePublication(long epoch,long sequence,SourceTransaction tx,String hash,Set<String> namespaces)throws Exception{
         int validatedOrdinal=0;Set<String> checkedTables=new HashSet<>();
@@ -273,21 +254,6 @@ public final class MessageSink implements SinkAdapter {
         MessageEvent event=transactionEvent(kind,namespace,tx,sequence);
         event.contentHash=contentHash;
         return message(event,namespace+".__transactions",tx.id,epoch);
-    }
-    private KafkaPhysicalPublisher beginPhysicalObservation(Set<String> namespaces)throws Exception{
-        if(ownershipGrant==null||namespaces.size()>KafkaPhysicalReceipt.MAX_WIRE)return null;
-        long now=System.nanoTime();
-        if(!fixedKafkaRoute){
-            if(physicalRecorded||lastPhysicalAttempt!=0&&now-lastPhysicalAttempt<java.util.concurrent.TimeUnit.SECONDS.toNanos(30))return null;
-            if(((JdbcPublicationStore)store).kafkaPhysicalReceipt(generation,ownershipGrant)!=null){
-                physicalRecorded=true;
-                return null;
-            }
-        }
-        if(!(publisher() instanceof KafkaPhysicalPublisher kafka))throw new IllegalStateException("KAFKA_PHYSICAL_PUBLISHER_REQUIRED");
-        lastPhysicalAttempt=now;
-        kafka.beginPhysicalObservation(namespaces);
-        return kafka;
     }
     private MessageEvent transactionEvent(String kind,String namespace,SourceTransaction tx,long sequence){MessageEvent event=event(kind,namespace,transactionEventKey(tx.id,namespace,kind));event.transactionId=tx.id;event.transactionKind=tx.kind.name();event.attributes=new TreeMap<>(tx.attributes);event.sequence=sequence;event.position=tx.position;for(String mapped:namespaces)event.expectedChanges.put(mapped,0);int ordinal=0;for(Change change:tx.changes){if(change.operation==Change.Operation.BARRIER)event.controls.put(ordinal,change);else{String mapped=namespace(schemas.get(change.tableId));event.expectedChanges.put(mapped,event.expectedChanges.get(mapped)+1);event.totalChanges++;}ordinal++;}return event;}
     private ConfirmedPublisher.Message rowMessage(long epoch,long sequence,SourceTransaction tx,Change change,int ordinal){

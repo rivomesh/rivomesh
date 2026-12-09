@@ -1,0 +1,2 @@
+parquet.png — Apache Parquet project site icon
+  Artwork https://parquet.apache.org/favicons/apple-touch-icon-180x180.png

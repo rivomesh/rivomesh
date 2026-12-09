@@ -1,0 +1,60 @@
+{
+  "OPENGAUSS": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "7.0.0-RC3 PG/UTF8 single primary: exported snapshots, full row images and original-slot recovery verified with PostgreSQL, MySQL and openGauss destinations.",
+      "noteZh": "7.0.0-RC3 PG/UTF8 单主已向 PostgreSQL、MySQL 和 openGauss 验证导出快照、完整行镜像与原槽位续传。",
+      "profiles": [
+        {
+          "version": "7.0.0-RC3",
+          "topology": "SINGLE_PRIMARY_PG_UTF8",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "openGauss 7.0.0-RC3: PostgreSQL recovery verified in A, B, C and PG compatibility modes. B uses a dedicated Dolphin writer role. Oracle snapshot and original-SCN recovery verified in A.",
+      "noteZh": "7.0.0-RC3 的 A、B、C、PG 兼容模式已验证 PostgreSQL 源恢复。B 使用独立 Dolphin 写入角色。A 已验证 Oracle 全量与原 SCN 恢复。",
+      "profiles": [
+        {
+          "version": "7.0.0-RC3",
+          "topology": "A",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "7.0.0-RC3",
+          "topology": "B_DOLPHIN",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "7.0.0-RC3",
+          "topology": "C",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "7.0.0-RC3",
+          "topology": "PG",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    }
+  ]
+}

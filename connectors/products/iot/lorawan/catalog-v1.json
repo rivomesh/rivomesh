@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 217,
+  "entry": {
+    "id": "LORAWAN",
+    "category": "IOT",
+    "name": "LoRaWAN",
+    "mark": "LORA",
+    "website": "https://lora-alliance.org/",
+    "icon": "assessments/lorawan.png",
+    "descriptionZh": "物联网通信。评估网络服务器 API。可按 ChirpStack 环境评估。",
+    "description": "Evaluate LoRaWAN network server APIs. ChirpStack can provide a network server fixture."
+  }
+}

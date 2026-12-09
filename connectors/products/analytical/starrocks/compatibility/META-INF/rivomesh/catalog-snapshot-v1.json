@@ -1,0 +1,15 @@
+[
+  {
+    "product": "STARROCKS",
+    "name": "StarRocks",
+    "category": "ANALYTICAL",
+    "website": "https://www.starrocks.io/",
+    "logoPath": "/brand/connections/starrocks.png",
+    "snapshotTarget": true,
+    "connection": {
+      "jdbcDriver": "com.mysql.cj.jdbc.Driver",
+      "endpointPrefix": "jdbc:mysql://",
+      "browseProfile": "LOCAL_STARROCKS"
+    }
+  }
+]

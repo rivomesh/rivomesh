@@ -1,0 +1,305 @@
+{
+  "checks": {
+    "POSTGRESQL_JOURNAL_PROFILE": [
+      "PostgreSQL 日志主库与表布局",
+      "PostgreSQL journal primary and table layout",
+      "连接 PostgreSQL 主库，并核对日志 Schema 和历史表名迁移状态。",
+      "Connect to the PostgreSQL primary and verify the journal schema and legacy table-name migration status."
+    ],
+    "POSTGRESQL_JOURNAL_DATABASE": [
+      "日志 Schema 可见性",
+      "Journal schema visibility",
+      "核对日志 Schema 名称及账号权限。",
+      "Verify the journal schema name and the account permissions."
+    ],
+    "POSTGRESQL_JOURNAL_WRITE": [
+      "日志表写入和事务锁",
+      "Journal writes and transaction locks",
+      "任务首次打开日志库时验证写入和事务锁。",
+      "The task checks writes and transaction locks when it first opens its journal."
+    ],
+    "POSTGRESQL_LOGICAL_WAL": [
+      "PostgreSQL 逻辑 WAL",
+      "PostgreSQL logical WAL",
+      "将 wal_level 配置为 logical。",
+      "Set wal_level to logical."
+    ],
+    "POSTGRESQL_PRIMARY": [
+      "PostgreSQL 主库",
+      "PostgreSQL primary",
+      "连接当前主库。",
+      "Connect to the current primary."
+    ],
+    "POSTGRESQL_REPLICATION_ROLE": [
+      "PostgreSQL 复制权限",
+      "PostgreSQL replication privilege",
+      "核对采集账号是否具备 REPLICATION 权限。",
+      "Check the capture account’s REPLICATION privilege."
+    ],
+    "POSTGRESQL_SOURCE_VERSION": [
+      "PostgreSQL 源端版本",
+      "PostgreSQL source version",
+      "核对兼容性矩阵中的源端版本。",
+      "Check the source version against the compatibility matrix."
+    ],
+    "POSTGRESQL_UTF8": [
+      "PostgreSQL 数据库编码",
+      "PostgreSQL database encoding",
+      "选择 UTF8 编码的数据库。",
+      "Select a UTF8 database."
+    ]
+  },
+  "repairs": {
+    "POSTGRESQL_LOGICAL_WAL": [
+      "请数据库运维修改实例参数或 postgresql.conf，安排数据库重启后核对生效值。",
+      "Ask database operations to update the instance parameters or postgresql.conf, schedule a restart and verify the active setting.",
+      "SHOW wal_level;",
+      "wal_level = logical"
+    ],
+    "POSTGRESQL_PRIMARY": [
+      "请数据库管理员确认当前主库地址，由连接管理员更新 RivoMesh 连接。查询结果应为 false。",
+      "Ask the DBA for the current primary address and update the RivoMesh connection. Expect false.",
+      "SELECT pg_catalog.pg_is_in_recovery();"
+    ],
+    "POSTGRESQL_REPLICATION_ROLE": [
+      "请数据库管理员核对专用采集账号的复制权限。授权前将示例账号替换为实际账号。",
+      "Ask the DBA to review replication permissions for the dedicated capture role. Replace the example role before granting access.",
+      "SELECT rolreplication FROM pg_roles WHERE rolname = SESSION_USER;",
+      "ALTER ROLE rivomesh_capture WITH REPLICATION;"
+    ]
+  },
+  "labels": {
+    "writingConnection": [
+      "PostgreSQL 连接",
+      "PostgreSQL connection"
+    ],
+    "writingConfirmDdl": [
+      "确认在 PostgreSQL 中新增获准的可空列？",
+      "Add the approved nullable column in PostgreSQL?"
+    ],
+    "writingProfileHelp": [
+      "使用专用 PostgreSQL 17 账号。填写一张普通表、一个整数主键和其余字段。更换账号或表规则后，需重新提交待审批的变更。",
+      "Use a dedicated PostgreSQL 17 account. Enter one plain table, its integer primary key and its remaining columns. A new profile requires new proposals for pending changes."
+    ],
+    "writingConfirmExecute": [
+      "确认在 PostgreSQL 中执行已批准的单行变更？",
+      "Execute the approved one-row change in PostgreSQL?"
+    ],
+    "WORKSPACE_WRITE_OUTCOME_UNKNOWN": [
+      "请先核对 PostgreSQL 中该主键的记录。系统不会自动重试。",
+      "Check the PostgreSQL row by its key before taking further action. RivoMesh will not retry automatically."
+    ],
+    "postgresSchemaDriftTitle": [
+      "PostgreSQL 结构差异",
+      "PostgreSQL schema differences"
+    ],
+    "postgresTruncateReview": [
+      "审阅 PostgreSQL TRUNCATE 计划",
+      "Review PostgreSQL TRUNCATE"
+    ],
+    "postgresTruncateApprove": [
+      "批准重放事务",
+      "Approve transaction replay"
+    ],
+    "postgresTruncateConfirm": [
+      "我已核对所有源表、WAL 位点和受影响的目标。批准后需要手动恢复任务。",
+      "I verified all source tables, the WAL position and the affected destinations. Resume the task after approving."
+    ],
+    "pgPublication": [
+      "逻辑发布名称",
+      "Logical publication"
+    ],
+    "pgSlotPrefix": [
+      "逻辑槽前缀",
+      "Logical slot prefix"
+    ],
+    "pgFailoverSlot": [
+      "使用可切换逻辑槽",
+      "Use a failover logical slot"
+    ],
+    "pgSecondaryIndexes": [
+      "采集 PostgreSQL 二级索引供目标审核",
+      "Capture PostgreSQL secondary indexes for target review"
+    ],
+    "pgSourceRequirements": [
+      "PostgreSQL 17.12 和 18.7 已验证，17.12 覆盖当前 18 种已实现目标。填写可写主库的地址、数据库及发布名称。切主续传需使用稳定写入入口和已同步逻辑槽。创建后先执行检查。",
+      "Verified on PostgreSQL 17.12 and 18.7. PostgreSQL 17.12 covers all 18 implemented destinations. Provide the writable primary address, database and publication. Failover needs a stable writer endpoint and a synchronized logical slot. Run Check after creating the task."
+    ],
+    "pgHistoricalStart": [
+      "指定 PostgreSQL 起点",
+      "Specify a PostgreSQL start position"
+    ],
+    "pgHistoricalHint": [
+      "使用专用 pgoutput 槽当前确认的 LSN。适用于仅增量的消息目标。",
+      "Use the confirmed LSN of a dedicated pgoutput slot with incremental-only messaging destinations."
+    ],
+    "POSTGRESQL_PUBLICATION_TRUNCATE_REQUIRED": [
+      "源发布需要包含 TRUNCATE。核对发布设置后重新执行检查。",
+      "The source publication needs TRUNCATE coverage. Review its settings and run Check again."
+    ],
+    "POSTGRESQL_TRUNCATE_REQUIRES_PLAN": [
+      "源端包含清表操作。采集保留原断点，请审阅重建基线方案。",
+      "The source transaction truncates a table. Capture retains the original position while you review a new baseline."
+    ],
+    "POSTGRESQL_TRUNCATE_APPROVED": [
+      "已批准原 WAL 事务，可以恢复任务。",
+      "Original WAL transaction approved. Resume the task to replay it."
+    ],
+    "postgresRelationEvent": [
+      "PostgreSQL 原始发布结构",
+      "Original PostgreSQL relation"
+    ],
+    "postgresRelationUnavailable": [
+      "当前无可核对的原始 Relation 消息。",
+      "The original Relation message is unavailable."
+    ],
+    "postgresTruncateEvent": [
+      "PostgreSQL 原始 TRUNCATE 消息",
+      "Original PostgreSQL TRUNCATE message"
+    ],
+    "postgresTruncateTables": [
+      "消息中的关系",
+      "Relations in the message"
+    ],
+    "postgresTruncateUnavailable": [
+      "当前无可核对的原始 TRUNCATE 消息。",
+      "The original TRUNCATE message is unavailable."
+    ],
+    "postgresTruncateMore": [
+      "仅显示前 32 个关系。",
+      "Showing the first 32 relations."
+    ],
+    "postgresTruncateCatalog": [
+      "当前发布目录",
+      "Current publication catalog"
+    ],
+    "postgresTruncateCatalogMatch": [
+      "OID 和名称均一致。",
+      "The OID and name both match."
+    ],
+    "postgresTruncateCatalogNameUnknown": [
+      "当前找到同一 OID，原消息未保存名称。",
+      "The OID matches. The original message did not record a name."
+    ],
+    "postgresRelationColumns": [
+      "发布列",
+      "Published columns"
+    ],
+    "postgresRelationMore": [
+      "界面显示前 32 列。完整结构可从恢复 API 查看。",
+      "Showing the first 32 columns. The recovery API includes the complete descriptor."
+    ],
+    "postgresRelationCatalogMatch": [
+      "当前发布对象的列布局与原始消息一致。",
+      "The current published column layout matches the original message."
+    ],
+    "postgresRelationCatalogColumnsChanged": [
+      "当前发布对象的列布局已变化。",
+      "The current published column layout has changed."
+    ],
+    "postgresRelationCatalogIdentityChanged": [
+      "当前发布对象的复制标识已变化。",
+      "The current replica identity has changed."
+    ],
+    "postgresRelationCatalogReplaced": [
+      "当前发布目录中存在同名对象，OID 已变化。",
+      "The current publication contains an object with the same name and a different OID."
+    ],
+    "postgresRelationCatalogRenamed": [
+      "原 OID 的对象在当前发布目录中已改名或移动。",
+      "The original OID now belongs to a renamed or moved object in the publication."
+    ],
+    "postgresRelationCatalogMissing": [
+      "当前发布目录中找不到原对象。",
+      "The original object is absent from the current publication."
+    ],
+    "postgresRelationCatalogUnavailable": [
+      "当前发布目录无法核对。",
+      "The current publication could not be checked."
+    ],
+    "POSTGRESQL_TYPE_UNSUPPORTED": [
+      "源表包含当前采集配置无法识别的数据类型。",
+      "The source table contains a type that this capture configuration cannot identify."
+    ],
+    "POSTGRESQL_TIMESTAMP_OUT_OF_RANGE": [
+      "源端时间戳超出当前同步档案支持的范围，或无法按预期格式解析。请在诊断记录中核对源表、列名和字段类型。",
+      "A source timestamp is outside this sync profile’s range or has an unexpected format. Check the source table, column and type in the diagnostics."
+    ],
+    "POSTGRESQL_REQUIRED_WAL_UNAVAILABLE": [
+      "复制槽或所需 WAL 无法读取",
+      "The slot or required WAL is unavailable"
+    ],
+    "permission_POSTGRESQL_PUBLICATION_SCOPE_OBSERVED": [
+      "发布配置覆盖所选表和变更类型。",
+      "The publication covers the selected tables and change types."
+    ],
+    "permission_POSTGRESQL_RUNTIME_SLOT_NOT_BOUND": [
+      "任务启动并建立同步代次后才能确定运行时复制槽。",
+      "The runtime slot can be identified once the task starts and has a journal generation."
+    ],
+    "permission_POSTGRESQL_HISTORICAL_START_LINEAGE_CHANGED": [
+      "历史起点属于不同的源系统或时间线。请核对源身份。",
+      "The historical start belongs to another source system or timeline. Check the source identity."
+    ],
+    "permission_POSTGRESQL_HISTORICAL_SLOT_REQUIRED": [
+      "未找到指定的历史逻辑复制槽。请核对槽名和数据库。",
+      "The configured historical slot was missing. Check its name and database."
+    ],
+    "permission_POSTGRESQL_SLOT_SCOPE_CHANGED": [
+      "复制槽的数据库、插件或选项与任务配置不符。",
+      "The slot database, plugin or settings differ from this task."
+    ],
+    "permission_POSTGRESQL_REQUIRED_WAL_UNAVAILABLE": [
+      "复制槽已失效，或所需 WAL 不再可用。",
+      "The slot is invalid or its required WAL is no longer available."
+    ],
+    "permission_POSTGRESQL_HISTORICAL_START_NOT_RETAINED": [
+      "复制槽保留的 WAL 不包含配置的起点。",
+      "The slot does not retain WAL back to the configured start."
+    ],
+    "permission_POSTGRESQL_HISTORICAL_START_NOT_CONFIRMED": [
+      "配置的历史起点与复制槽确认的 LSN 不一致。",
+      "The configured historical start differs from the slot’s confirmed LSN."
+    ],
+    "permission_POSTGRESQL_SLOT_IN_USE": [
+      "复制槽由其他会话使用。核对该会话的归属后重试。",
+      "Another session is using the slot. Verify that session’s owner and retry."
+    ],
+    "permission_POSTGRESQL_HISTORICAL_SLOT_OBSERVED": [
+      "复制槽身份与配置一致，数据库目录显示已保留所需起点。",
+      "The slot matches the configuration and the catalog shows the required start is retained."
+    ],
+    "POSTGRESQL_PUBLICATION_TABLE_SELECTION_MISMATCH": [
+      "PostgreSQL 发布的表必须与所选表一致。",
+      "The PostgreSQL publication must contain exactly the selected tables."
+    ],
+    "POSTGRESQL_HISTORICAL_START_SCOPE_INVALID": [
+      "请同时填写有效的 LSN、复制槽、系统标识和时间线。",
+      "Enter a valid LSN, slot, system identifier, and timeline."
+    ],
+    "POSTGRESQL_HISTORICAL_START_UNSUPPORTED_PROFILE": [
+      "指定 LSN 的任务只能使用仅增量消息目标。",
+      "An explicit LSN requires incremental-only messaging destinations."
+    ],
+    "POSTGRESQL_HISTORICAL_START_LINEAGE_CHANGED": [
+      "源库系统标识或时间线与指定起点不符。",
+      "The PostgreSQL system or timeline differs from the configured start."
+    ],
+    "POSTGRESQL_HISTORICAL_START_NOT_RETAINED": [
+      "指定 LSN 已早于复制槽保留的确认位置。",
+      "The slot has already confirmed changes beyond the requested LSN."
+    ],
+    "POSTGRESQL_HISTORICAL_START_NOT_CONFIRMED": [
+      "指定 LSN 必须等于专用复制槽当前的确认位置。",
+      "The requested LSN must equal the dedicated slot’s current confirmed position."
+    ],
+    "POSTGRESQL_SLOT_ALREADY_ASSIGNED": [
+      "指定的逻辑复制槽已由其他任务使用。",
+      "The dedicated logical slot already belongs to another task."
+    ],
+    "POSTGRESQL_HISTORICAL_SLOT_REQUIRED": [
+      "源库缺少指定的专用逻辑复制槽。",
+      "The configured dedicated logical slot is missing."
+    ]
+  }
+}

@@ -28,12 +28,10 @@ final class AgentDirectory {
         this.tasks=tasks;this.access=access;cluster=config.id;maximum=config.maximumNodes;db=new JdbcControlStore(config);cipher=tasks.commandCipher();
         anchor=UUID.nameUUIDFromBytes(("rivomesh-agent-authority/"+tasks.identity).getBytes(StandardCharsets.UTF_8)).toString();
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            db.bootstrapLock(c);String suffix=db.tableSuffix();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("agent_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,maximum_nodes INTEGER NOT NULL,registered_count BIGINT NOT NULL,state_hash VARCHAR(43) NOT NULL)"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("agent")+" (cluster_id VARCHAR(128) NOT NULL,node_id VARCHAR(64) NOT NULL,directory_id VARCHAR(36) NOT NULL,incarnation VARCHAR(36) NOT NULL,node_epoch BIGINT NOT NULL,bound_at BIGINT NOT NULL,record_hash VARCHAR(43) NOT NULL,PRIMARY KEY(cluster_id,node_id))"+suffix);
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('rmc_agent_root','rmc_agent')",config.namespace);ResultSet r=p.executeQuery()){
-                int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}if(count!=2)throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            db.checkTables(c,null,false,"rmc_agent_root","rmc_agent");
             c.setAutoCommit(false);tasks.service(c,(transaction,directory)->{
                 boolean exists;try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("agent_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){exists=r.next();}
                 boolean recorded=access.containsReceipt(c,anchor);

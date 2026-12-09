@@ -1,17 +1,33 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+import io.github.rivomesh.cdc.JdbcUrlProtocols;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.rivomesh.Config;
+import io.github.rivomesh.DatabaseSourceV1;
+import io.github.rivomesh.api.DatabaseSourceProvider;
+import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.cdc.BrokerMessageBindings;
+import io.github.rivomesh.cdc.DatabaseSources;
+import io.github.rivomesh.cdc.HistoricalStarts;
+import io.github.rivomesh.cdc.MessageSources;
+import io.github.rivomesh.api.CatalogSnapshotProvider;
+import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.api.SnapshotFileProvider;
+import io.github.rivomesh.api.StatefulTargetProvider;
+import io.github.rivomesh.cdc.CatalogSnapshots;
+import io.github.rivomesh.cdc.JdbcTargets;
 import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.cdc.StatefulTargets;
+import io.github.rivomesh.cdc.MessageConnectorV1;
 import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.TargetProduct;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
@@ -22,18 +38,9 @@ import static io.github.rivomesh.platform.ConnectionRegistry.Role.SOURCE;
 /** Pins and materializes connection revisions for the task configuration protocol. */
 final class ConnectionTaskBindings {
     static final String METADATA = "connectionBindings";
-    private static final Set<String> SECTIONS = Set.of("source", "oracleRoot", "targets", "journal");
+    private static final Set<String> SECTIONS = Set.of("source", "targets", "journal");
     private static final Set<String> ENDPOINT_FIELDS = Set.of("username", "password", "url");
     private static final Set<String> SOURCE_FIELDS = Set.of("username", "password", "host", "port", "jdbcOptions", "sslMode", "nodes");
-    private static final Set<String> KAFKA_CONNECTION_FIELDS = Set.of("bootstrapServers", "securityProtocol", "saslMechanism", "tlsTrustCertsFilePath");
-    private static final Set<String> PULSAR_CONNECTION_FIELDS = Set.of("url", "adminUrl", "cluster", "listenerName", "tlsTrustCertsFilePath");
-    private static final Set<String> NATS_CONNECTION_FIELDS = Set.of("url", "endpoints");
-    private static final Set<String> RABBIT_QUEUE_CONNECTION_FIELDS = Set.of("url", "adminUrl");
-    private static final Set<String> RABBIT_STREAM_CONNECTION_FIELDS = Set.of("host", "port", "vhost", "tls", "additionalEndpoints");
-    private static final Set<String> ROCKET_CONNECTION_FIELDS = Set.of("url", "endpoints", "cluster", "broker");
-    private static final Set<String> ARTEMIS_CONNECTION_FIELDS = Set.of("url", "brokerName");
-    private static final Set<String> CLASSIC_CONNECTION_FIELDS = Set.of("url", "adminUrl", "brokerName");
-
     private ConnectionTaskBindings() {}
 
     static ObjectNode materialize(JsonNode config, JsonNode bindings, ConnectionRegistry registry) throws IOException {
@@ -64,19 +71,15 @@ final class ConnectionTaskBindings {
         requireComplete(template, template.get(METADATA));
         ObjectNode source = object(template.get("source"));
         source.remove(SOURCE_FIELDS);
-        for (String product : Set.of("postgresql", "sqlserver", "redisStreams", "emqx", "ibmMq", "db2", "jdbc"))
-            if (source.get(product) instanceof ObjectNode settings) settings.remove("url");
-        if (source.get("kafka") instanceof ObjectNode settings) settings.remove(KAFKA_CONNECTION_FIELDS);
-        if (source.get("pulsar") instanceof ObjectNode settings) settings.remove(PULSAR_CONNECTION_FIELDS);
-        if (source.get("natsJetStream") instanceof ObjectNode settings) settings.remove(NATS_CONNECTION_FIELDS);
-        if (source.get("rabbitQueue") instanceof ObjectNode settings) settings.remove(RABBIT_QUEUE_CONNECTION_FIELDS);
-        if (source.get("rabbitStream") instanceof ObjectNode settings) settings.remove(RABBIT_STREAM_CONNECTION_FIELDS);
-        if (source.get("rocketmq") instanceof ObjectNode settings) settings.remove(ROCKET_CONNECTION_FIELDS);
-        if (source.get("artemis") instanceof ObjectNode settings) settings.remove(ARTEMIS_CONNECTION_FIELDS);
-        if (source.get("classic") instanceof ObjectNode settings) settings.remove(CLASSIC_CONNECTION_FIELDS);
-        if (source.get("oracle") instanceof ObjectNode oracle) {
-            for (String role : Set.of("root", "pdb"))
-                if (oracle.get(role) instanceof ObjectNode settings) settings.remove(ENDPOINT_FIELDS);
+        for (String group : sourceUrlGroups())
+            if (source.get(group) instanceof ObjectNode settings) settings.remove("url");
+        for (var profile : BrokerMessageBindings.sourceConnectionsForReferences())
+            if (source.get(profile.group()) instanceof ObjectNode settings) settings.remove(profile.fields());
+        String product = DatabaseSources.v1Product(source);
+        var endpoints = DatabaseSourceV1.savedEndpoints(product);
+        if (endpoints != null && source.get(DatabaseSourceV1.optionsGroupFor(product)) instanceof ObjectNode options) {
+            for (String endpoint : endpoints.options())
+                if (options.get(endpoint) instanceof ObjectNode settings) settings.remove(ENDPOINT_FIELDS);
         }
         for (JsonNode node : template.path("targets")) {
             ObjectNode target = object(node);
@@ -96,15 +99,20 @@ final class ConnectionTaskBindings {
                 || !bindings.path("targets").isObject() || !config.path("targets").isArray()
                 || config.path("targets").isEmpty())
             throw new TaskService.Conflict("CONNECTION_TASK_REFERENCES_REQUIRED");
-        for (var fields = bindings.fieldNames(); fields.hasNext();)
-            if (!SECTIONS.contains(fields.next())) throw invalid();
+        for (var fields = bindings.fieldNames(); fields.hasNext();) {
+            String field = fields.next();
+            if (!SECTIONS.contains(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
+        }
         JsonNode source = object(config.get("source"));
-        boolean oracle = "ORACLE".equals(source.path("type").asText("MYSQL"));
+        var endpoints = DatabaseSourceV1.savedEndpoints(DatabaseSources.v1Product(source));
+        String auxiliary = endpoints == null ? null : endpoints.auxiliaryReference();
         boolean external = "EXTERNAL".equals(config.path("journal").path("mode").asText());
-        if (oracle != bindings.hasNonNull("oracleRoot") || external != bindings.hasNonNull("journal"))
-            throw new TaskService.Conflict("CONNECTION_TASK_REFERENCES_REQUIRED");
+        for (String reference : DatabaseSourceV1.auxiliaryReferenceFields())
+            if (reference.equals(auxiliary) != bindings.hasNonNull(reference))
+                throw new TaskService.Conflict("CONNECTION_TASK_REFERENCES_REQUIRED");
+        if (external != bindings.hasNonNull("journal")) throw new TaskService.Conflict("CONNECTION_TASK_REFERENCES_REQUIRED");
         requireReference(bindings.get("source"), SOURCE);
-        if (oracle) requireReference(bindings.get("oracleRoot"), SOURCE);
+        if (auxiliary != null) requireReference(bindings.get(auxiliary), SOURCE);
         if (external) requireReference(bindings.get("journal"), SINK);
         JsonNode targets = bindings.path("targets");
         var ids = new HashSet<String>();
@@ -117,21 +125,25 @@ final class ConnectionTaskBindings {
         if (ids.size() != targets.size()) throw invalid();
     }
 
+    private static Set<String> sourceUrlGroups() {
+        var groups = new HashSet<>(Set.of("jdbc", "message"));
+        groups.addAll(DatabaseSourceV1.urlOptionGroups());
+        return groups;
+    }
+
     private static void requireReferenceFields(ObjectNode config) {
         ObjectNode source = object(config.get("source"));
         rejectEndpointFields(source, SOURCE_FIELDS);
-        for (String product : Set.of("postgresql", "sqlserver", "redisStreams", "emqx", "ibmMq", "db2", "jdbc"))
-            rejectEndpointFields(source.path(product), Set.of("url"));
-        rejectEndpointFields(source.path("kafka"), KAFKA_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("pulsar"), PULSAR_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("natsJetStream"), NATS_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("rabbitQueue"), RABBIT_QUEUE_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("rabbitStream"), RABBIT_STREAM_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("rocketmq"), ROCKET_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("artemis"), ARTEMIS_CONNECTION_FIELDS);
-        rejectEndpointFields(source.path("classic"), CLASSIC_CONNECTION_FIELDS);
-        for (String role : Set.of("root", "pdb"))
-            rejectEndpointFields(source.path("oracle").path(role), ENDPOINT_FIELDS);
+        for (String group : sourceUrlGroups())
+            rejectEndpointFields(source.path(group), Set.of("url"));
+        for (var profile : BrokerMessageBindings.sourceConnectionsForReferences())
+            rejectEndpointFields(source.path(profile.group()), profile.fields());
+        String product = DatabaseSources.v1Product(source);
+        var endpoints = DatabaseSourceV1.savedEndpoints(product);
+        if (endpoints != null) {
+            var options = source.path(DatabaseSourceV1.optionsGroupFor(product));
+            for (String endpoint : endpoints.options()) rejectEndpointFields(options.path(endpoint), ENDPOINT_FIELDS);
+        }
         for (JsonNode target : config.path("targets")) {
             rejectEndpointFields(target, ENDPOINT_FIELDS);
             rejectEndpointFields(target.path("messaging"), Set.of("token"));
@@ -147,74 +159,75 @@ final class ConnectionTaskBindings {
     static void requireSameEndpoints(JsonNode saved, JsonNode resolved) {
         var savedSource = saved.path("source");
         var resolvedSource = resolved.path("source");
-        String product = savedSource.path("type").asText("MYSQL");
-        if ("MYSQL".equals(product)) {
-            var defaults = new Config.Source();
-            if (!savedSource.path("nodes").isEmpty() || !resolvedSource.path("nodes").isEmpty())
-                same(savedSource, resolvedSource, "nodes", "topology");
-            if (!savedSource.path("host").asText(defaults.host).equalsIgnoreCase(resolvedSource.path("host").asText(defaults.host))
-                    || savedSource.path("port").asInt(defaults.port) != resolvedSource.path("port").asInt(defaults.port)
-                    || !savedSource.path("jdbcOptions").asText(defaults.jdbcOptions)
-                        .equals(resolvedSource.path("jdbcOptions").asText(defaults.jdbcOptions))
-                    || !savedSource.path("sslMode").asText(defaults.sslMode)
-                        .equals(resolvedSource.path("sslMode").asText(defaults.sslMode)))
-                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
-        } else if ("ORACLE".equals(product)) {
-            for (String role : Set.of("root", "pdb"))
-                same(savedSource.path("oracle").path(role), resolvedSource.path("oracle").path(role), "url", "username");
-        } else if ("KAFKA".equals(product)) {
-            same(savedSource.path("kafka"), resolvedSource.path("kafka"), KAFKA_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("IBM_MQ".equals(product)) {
-            same(savedSource.path("ibmMq"), resolvedSource.path("ibmMq"), "url");
-        } else if ("EMQX".equals(product)) {
-            same(savedSource.path("emqx"), resolvedSource.path("emqx"), "url");
-        } else if ("REDIS_STREAMS".equals(product)) {
-            same(savedSource.path("redisStreams"), resolvedSource.path("redisStreams"), "url");
-        } else if ("PULSAR".equals(product)) {
-            same(savedSource.path("pulsar"), resolvedSource.path("pulsar"), PULSAR_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("NATS_JETSTREAM".equals(product)) {
-            same(savedSource.path("natsJetStream"), resolvedSource.path("natsJetStream"), NATS_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("RABBITMQ_QUEUE".equals(product)) {
-            same(savedSource.path("rabbitQueue"), resolvedSource.path("rabbitQueue"), RABBIT_QUEUE_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("RABBITMQ_STREAM".equals(product)) {
-            var savedStream = savedSource.path("rabbitStream");
-            var resolvedStream = resolvedSource.path("rabbitStream");
-            same(savedStream, resolvedStream, "host", "port", "vhost");
-            var priorBrokers = savedStream.path("additionalEndpoints");
-            var nextBrokers = resolvedStream.path("additionalEndpoints");
-            if ((!priorBrokers.isEmpty() || !nextBrokers.isEmpty()) && !priorBrokers.equals(nextBrokers))
-                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
-            if (savedStream.path("tls").asBoolean() != resolvedStream.path("tls").asBoolean())
-                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
-        } else if ("ROCKETMQ".equals(product)) {
-            same(savedSource.path("rocketmq"), resolvedSource.path("rocketmq"), ROCKET_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("ACTIVEMQ_ARTEMIS".equals(product)) {
-            same(savedSource.path("artemis"), resolvedSource.path("artemis"), ARTEMIS_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("ACTIVEMQ_CLASSIC".equals(product)) {
-            same(savedSource.path("classic"), resolvedSource.path("classic"), CLASSIC_CONNECTION_FIELDS.toArray(String[]::new));
-        } else if ("IBM_DB2".equals(product)) {
-            same(savedSource.path("db2"), resolvedSource.path("db2"), "url");
-        } else if (SnapshotFileProvider.KIND.equals(savedSource.path("connectorKind").asText())
-                || NativeSnapshots.supports(product) || Set.of("KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
-                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA", "PARQUET").contains(product)) {
+        String product = DatabaseSources.v1Product(savedSource);
+        String kind = savedSource.path("connectorKind").asText();
+        var message = BrokerMessageBindings.sourceConnection(product);
+        var endpoints = DatabaseSourceV1.savedEndpoints(product);
+        var flat = DatabaseSources.savedSourceBinding(product);
+        String legacyUrlGroup = legacyUrlGroup(product);
+        if (MessageSourceProvider.KIND.equals(kind)) {
+            same(savedSource.path("message"), resolvedSource.path("message"), "url");
+        } else if (DatabaseSourceProvider.KIND.equals(kind)) {
             same(savedSource.path("jdbc"), resolvedSource.path("jdbc"), "url");
+        } else if (flat != null) {
+            if (!flat.sameEndpoint(savedSource, resolvedSource, Model.JSON.valueToTree(new Config.Source())))
+                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
+        } else if (endpoints != null) {
+            String group = DatabaseSourceV1.optionsGroupFor(product);
+            for (String endpoint : endpoints.options())
+                same(savedSource.path(group).path(endpoint), resolvedSource.path(group).path(endpoint), "url", "username");
+        } else if (message != null) {
+            var savedOptions = savedSource.path(message.group());
+            var resolvedOptions = resolvedSource.path(message.group());
+            if (message.structured()) sameMessageSource(savedOptions, resolvedOptions, message);
+            else same(savedOptions, resolvedOptions, "url");
+        } else if (MessageSources.external(product)) {
+            same(savedSource.path("message"), resolvedSource.path("message"), "url");
+        } else if (DatabaseSourceV1.optionsGroupFor(product) != null) {
+            String group = DatabaseSourceV1.optionsGroupFor(product);
+            same(savedSource.path(group), resolvedSource.path(group), "url");
+        } else if (DatabaseSources.externalNative(product) || DatabaseSources.externalConfigured(product) || DatabaseSourceV1.sharesJdbcOptions(product)
+                || SnapshotFileProvider.KIND.equals(savedSource.path("connectorKind").asText())
+                || NativeSnapshotProvider.KIND.equals(savedSource.path("connectorKind").asText())
+                || NativeSnapshots.supports(product) || CatalogSnapshots.hasCatalogProfile(product)
+                || io.github.rivomesh.cdc.AnalyticalConnectionV1.known(product)
+                || SnapshotFiles.legacy(product) || StatefulTargets.supports(product)) {
+            same(savedSource.path("jdbc"), resolvedSource.path("jdbc"), "url");
+        } else if (legacyUrlGroup != null) {
+            same(savedSource.path(legacyUrlGroup), resolvedSource.path(legacyUrlGroup), "url");
         } else {
             String profile = product.toLowerCase(java.util.Locale.ROOT);
             same(savedSource.path(profile), resolvedSource.path(profile), "url");
         }
-        if (!"ORACLE".equals(product)) same(savedSource, resolvedSource, "username");
+        if (endpoints == null) same(savedSource, resolvedSource, "username");
         var targets = saved.path("targets");
         for (int index = 0; index < targets.size(); index++) {
             var target = targets.get(index);
             var resolvedTarget = resolved.path("targets").get(index);
             same(target, resolvedTarget, "url", "username", "metadataSchema", "mappings");
             same(target.path("messaging"), resolvedTarget.path("messaging"), "listenerName");
-            if ("KAFKA".equals(target.path("product").asText()))
+            var profile = BrokerMessageBindings.targetConnection(target.path("product").asText());
+            if (profile != null)
                 same(target.path("messaging"), resolvedTarget.path("messaging"),
-                        "endpoints", "securityProtocol", "saslMechanism", "tlsTrustCertsFilePath");
+                        profile.endpointFields().toArray(String[]::new));
         }
         if ("EXTERNAL".equals(saved.path("journal").path("mode").asText()))
             same(saved.path("journal"), resolved.path("journal"), "url", "username", "product");
+    }
+
+    private static void sameMessageSource(JsonNode saved, JsonNode resolved,
+                                          BrokerMessageBindings.SourceConnection profile) {
+        for (String field : profile.fields()) {
+            var fallback = profile.defaults().get(field);
+            if (fallback == null) {
+                same(saved, resolved, field);
+                continue;
+            }
+            var left = saved.path(field);
+            var right = resolved.path(field);
+            if (!fallback.equivalent(left, right))
+                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
+        }
     }
 
     private static void same(JsonNode saved, JsonNode resolved, String... fields) {
@@ -236,8 +249,10 @@ final class ConnectionTaskBindings {
             throws IOException {
         PipelineConfig.requireCurrentFormat(config);
         if (bindings == null || !bindings.isObject() || bindings.isEmpty()) throw invalid();
-        for (var fields = bindings.fieldNames(); fields.hasNext();)
-            if (!SECTIONS.contains(fields.next())) throw invalid();
+        for (var fields = bindings.fieldNames(); fields.hasNext();) {
+            String field = fields.next();
+            if (!SECTIONS.contains(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
+        }
         if (!existing && config.has(METADATA)) throw invalid();
         ObjectNode task = config.deepCopy();
         ObjectNode provenance = nested(task, METADATA);
@@ -253,8 +268,7 @@ final class ConnectionTaskBindings {
         if (!"EXTERNAL".equals(journal.path("mode").asText())) throw invalid();
         var connection = resolve(reference, registry, SINK, allowArchived);
         String product = connection.product();
-        if (java.util.Arrays.stream(TargetProduct.values()).noneMatch(candidate ->
-                candidate.name().equals(product) && PipelineConfig.externalJournalProduct(candidate)))
+        if (!PipelineConfig.externalJournalProduct(product))
             throw new TaskService.Conflict("CONNECTION_JOURNAL_UNSUPPORTED");
         if (!product.equals(TargetProduct.canonicalName(journal.path("product").asText(product))))
             throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
@@ -267,51 +281,83 @@ final class ConnectionTaskBindings {
     private static void bindSource(ObjectNode task, JsonNode bindings, ConnectionRegistry registry, ObjectNode provenance,
                                    boolean existing, boolean allowArchived) throws IOException {
         boolean changeSource = bindings.has("source");
-        boolean changeRoot = bindings.has("oracleRoot");
-        if (!changeSource && !changeRoot) return;
+        boolean changeSupplementary = DatabaseSourceV1.auxiliaryReferenceFields().stream().anyMatch(bindings::has);
+        if (!changeSource && !changeSupplementary) return;
         if (!existing && !changeSource) throw invalid();
         ObjectNode source = object(task.get("source"));
-        String sourceType = source.path("type").asText("MYSQL");
-        if (changeRoot && !"ORACLE".equals(sourceType)) throw invalid();
+        String sourceType = DatabaseSources.v1Product(source);
+        var endpoints = DatabaseSourceV1.savedEndpoints(sourceType);
+        String auxiliary = endpoints == null ? null : endpoints.auxiliaryReference();
+        for (String reference : DatabaseSourceV1.auxiliaryReferenceFields())
+            if (bindings.has(reference) && !reference.equals(auxiliary)) throw invalid();
+        String kind = source.path("connectorKind").asText();
+        if (CatalogSnapshotProvider.KIND.equals(kind)
+                && CatalogSnapshots.find(sourceType) == null)
+            throw new TaskService.Conflict("CATALOG_SNAPSHOT_PROVIDER_NOT_INSTALLED");
+        if (NativeSnapshotProvider.KIND.equals(kind))
+            NativeSnapshots.require(sourceType);
+        if (MessageSourceProvider.KIND.equals(kind))
+            MessageSources.require(sourceType);
+        if (DatabaseSourceProvider.KIND.equals(kind))
+            DatabaseSources.requireExternalSource(sourceType);
         var definition = changeSource ? resolve(bindings.get("source"), registry, SOURCE, allowArchived) : null;
-        if (definition != null && !sourceType.equals(definition.product())
-                && !("RABBITMQ_QUEUE".equals(sourceType) && ConnectionRegistry.rabbitAmqp(definition.product())))
+        if (definition != null && !sourceType.equals(BrokerMessageBindings.connectionSourceProduct(definition.product())))
             throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
-        if (SnapshotFileProvider.KIND.equals(source.path("connectorKind").asText()) || SnapshotFiles.supports(sourceType)) {
+        String sourceOptionsGroup = io.github.rivomesh.DatabaseSourceV1.optionsGroupFor(sourceType);
+        var message = BrokerMessageBindings.sourceConnection(sourceType);
+        var savedSource = DatabaseSources.savedSourceBinding(sourceType);
+        String legacyUrlGroup = legacyUrlGroup(sourceType);
+        if (MessageSourceProvider.KIND.equals(kind)) {
+            urlSource(source, "message", definition);
+        } else if (DatabaseSourceProvider.KIND.equals(kind)) {
+            urlSource(source, "jdbc", definition);
+        } else if (SnapshotFileProvider.KIND.equals(kind) || SnapshotFiles.supports(sourceType)) {
             SnapshotFiles.require(sourceType);
             if (!SnapshotFiles.legacy(sourceType)) source.put("connectorKind", SnapshotFileProvider.KIND);
             urlSource(source, "jdbc", definition);
         } else if (NativeSnapshots.supports(sourceType)) {
             NativeSnapshots.require(sourceType);
+            if (!NativeSnapshots.legacy(sourceType) && !source.hasNonNull("connectorKind"))
+                source.put("connectorKind", NativeSnapshotProvider.KIND);
             urlSource(source, "jdbc", definition);
-        } else if ("ORACLE".equals(sourceType)) {
-            bindOracle(source, definition, bindings.get("oracleRoot"), registry, provenance, existing, allowArchived);
+        } else if (CatalogSnapshots.hasCatalogProfile(sourceType)) {
+            CatalogSnapshots.require(sourceType);
+            if (CatalogSnapshots.external(sourceType) && !source.hasNonNull("connectorKind"))
+                source.put("connectorKind", CatalogSnapshotProvider.KIND);
+            urlSource(source, "jdbc", definition);
+        } else if (MessageSources.external(sourceType)) {
+            MessageSources.require(sourceType);
+            if (!source.hasNonNull("connectorKind")) source.put("connectorKind", MessageSourceProvider.KIND);
+            urlSource(source, "message", definition);
+        } else if (message != null) {
+            bindMessageSource(source, definition, message);
+        } else if (DatabaseSources.externalNative(sourceType) || DatabaseSources.externalConfigured(sourceType)) {
+            DatabaseSources.requireExternalSource(sourceType);
+            if (!source.hasNonNull("connectorKind")) source.put("connectorKind", DatabaseSourceProvider.KIND);
+            urlSource(source, "jdbc", definition);
+        } else if (StatefulTargets.supports(sourceType) || io.github.rivomesh.cdc.AnalyticalConnectionV1.known(sourceType)) {
+            urlSource(source, "jdbc", definition);
+        } else if (endpoints != null) {
+            bindNestedSource(source, sourceType, sourceOptionsGroup, endpoints, definition, bindings.get(auxiliary),
+                    registry, provenance, existing, allowArchived);
+        } else if (sourceOptionsGroup != null) {
+            urlSource(source, sourceOptionsGroup, definition);
+        } else if (savedSource != null) {
+            bindSavedSource(source, definition, existing, savedSource);
+        } else if (legacyUrlGroup != null) {
+            urlSource(source, legacyUrlGroup, definition);
         } else {
-            switch (sourceType) {
-                case "MYSQL" -> mysql(source, definition, existing);
-                case "POSTGRESQL", "OPENGAUSS", "GAUSSDB" -> urlSource(source, "postgresql", definition);
-                case "IBM_DB2" -> urlSource(source, "db2", definition);
-                case "KINGBASE", "DM", "POLARDB", "MARIADB", "PERCONA_SERVER", "TIDB", "DORIS", "CLICKHOUSE", "OCEANBASE",
-                        "GBASE_8A", "GBASE_8C", "GBASE_8S", "HIVE", "GREENPLUM", "CLOUDBERRY", "STARROCKS", "MONGODB", "REDIS", "HBASE", "SAP_HANA" -> urlSource(source, "jdbc", definition);
-                case "SQLSERVER" -> urlSource(source, "sqlserver", definition);
-                case "REDIS_STREAMS" -> urlSource(source, "redisStreams", definition);
-                case "EMQX" -> urlSource(source, "emqx", definition);
-                case "IBM_MQ" -> urlSource(source, "ibmMq", definition);
-                case "KAFKA" -> kafkaSource(source, definition);
-                case "PULSAR" -> pulsarSource(source, definition);
-                case "NATS_JETSTREAM" -> natsSource(source, definition);
-                case "RABBITMQ_QUEUE" -> rabbitQueueSource(source, definition);
-                case "RABBITMQ_STREAM" -> rabbitStreamSource(source, definition);
-                case "ROCKETMQ" -> rocketSource(source, definition);
-                case "ACTIVEMQ_ARTEMIS" -> artemisSource(source, definition);
-                case "ACTIVEMQ_CLASSIC" -> classicSource(source, definition);
-                default -> throw new TaskService.Conflict("CONNECTION_SOURCE_UNSUPPORTED");
-            }
+            throw new TaskService.Conflict("CONNECTION_SOURCE_UNSUPPORTED");
         }
         if (definition != null) {
             if (!existing) applySourceVersion(task, source, definition);
             provenance.set("source", reference(definition, SOURCE));
         }
+    }
+
+    private static String legacyUrlGroup(String product) {
+        var review = JdbcConnectionReviews.find(product);
+        return review == null ? null : review.legacySourceUrlGroup(product);
     }
 
     private static void applySourceVersion(ObjectNode task, ObjectNode source, ConnectionRegistry.Definition definition) {
@@ -327,11 +373,11 @@ final class ConnectionTaskBindings {
         if (observation == null || !definition.revision().equals(observation.revision())) return;
         String version = observation.serverVersion();
         if (version == null) return;
-        if ("MYSQL".equals(definition.product()) && task.hasNonNull("mysqlStartGtidSet")
-                && version.matches("8[.]4(?:[.][0-9]{1,3})?"))
-            source.put("expectedVersion", "8.4");
-        if ("ORACLE".equals(definition.product()) && version.matches("(?:19|21)(?:[.][0-9]+){1,4}"))
-            source.put("expectedVersion", version.substring(0, 2));
+        String flatVersion = HistoricalStarts.observedVersion(definition.product(), version, task::hasNonNull);
+        if (flatVersion != null) source.put("expectedVersion", flatVersion);
+        var endpoints = DatabaseSourceV1.savedEndpoints(definition.product());
+        String match = endpoints == null ? null : endpoints.versionFromObservation(version);
+        if (match != null) source.put("expectedVersion", match);
     }
 
     private static void bindTargets(ObjectNode task, ObjectNode requested, ConnectionRegistry registry,
@@ -344,131 +390,88 @@ final class ConnectionTaskBindings {
             String id = target.path("id").textValue();
             if (id == null || !requested.has(id)) continue;
             if (!found.add(id)) throw invalid();
-            var definition = resolve(requested.get(id), registry, SINK, allowArchived);
-            String product = ConnectionRegistry.rabbitAmqp(definition.product()) ? "RABBITMQ" : definition.product();
+            if (CatalogSnapshotProvider.KIND.equals(target.path("connectorKind").asText())
+                    && target.hasNonNull("product") && CatalogSnapshots.find(target.path("product").asText()) == null)
+                throw new TaskService.Conflict("CATALOG_SNAPSHOT_TARGET_PROVIDER_NOT_INSTALLED");
+            boolean nativeSnapshot = NativeSnapshotProvider.KIND.equals(target.path("connectorKind").asText());
+            if (nativeSnapshot && target.hasNonNull("product")) NativeSnapshots.require(target.path("product").asText());
+            var definition = resolve(requested.get(id), registry, SINK, allowArchived, nativeSnapshot);
+            if (ConnectionRegistry.journalOnlySink(definition.product()))
+                throw new TaskService.Conflict("CONNECTION_ROLE_UNAVAILABLE");
+            String product = BrokerMessageBindings.connectionTargetProduct(definition.product());
             String priorProduct = io.github.rivomesh.cdc.TargetProduct.canonicalName(target.path("product").asText(existing ? null : product));
-            boolean explicitOpenGauss = existing && "GAUSS".equals(priorProduct) && "OPENGAUSS".equals(product);
-            if (explicitOpenGauss) {
-                requireSameGaussDatabase(target, definition);
-                registry.verifyOpenGauss(definition);
+            var clusterCatalog = RelationalConnections.catalog(product);
+            boolean explicitProfile = existing && clusterCatalog != null && clusterCatalog.bindingUpgradeFrom() != null
+                    && clusterCatalog.bindingUpgradeFrom().equals(priorProduct);
+            if (explicitProfile) {
+                requireSameClusterDatabase(target, definition);
+                registry.verifyTargetProfileUpgrade(definition);
             } else if (!product.equals(priorProduct)) {
                 throw new TaskService.Conflict("CONNECTION_PRODUCT_MISMATCH");
             }
-            if (!existing || explicitOpenGauss) target.put("product", product);
+            if (!existing || explicitProfile) target.put("product", product);
             if (SnapshotFileProvider.KIND.equals(target.path("connectorKind").asText()) || SnapshotFiles.supports(product)) {
                 SnapshotFiles.require(product);
                 if (!SnapshotFiles.legacy(product)) target.put("connectorKind", SnapshotFileProvider.KIND);
             }
+            if (StatefulTargets.external(product) && !target.hasNonNull("connectorKind"))
+                target.put("connectorKind", StatefulTargetProvider.KIND);
+            if (NativeSnapshots.find(product) != null && !NativeSnapshots.legacy(product) && !target.hasNonNull("connectorKind"))
+                target.put("connectorKind", NativeSnapshotProvider.KIND);
+            if (CatalogSnapshots.hasCatalogTargetProfile(product) && CatalogSnapshots.external(product)
+                    && !target.hasNonNull("connectorKind"))
+                target.put("connectorKind", CatalogSnapshotProvider.KIND);
+            if (!existing && JdbcTargets.external(product) && !target.hasNonNull("connectorKind"))
+                target.put("connectorKind", "JDBC");
             target.put("url", definition.endpoint());
             var settings = definition.roleSettings(SINK);
             if (!existing) targetDefaults(task, target, settings);
             targetCredentials(target, product, definition, existing);
-            if ("KAFKA".equals(product) && settings.kafka() != null)
-                bindKafkaDestination(nested(target, "messaging"), settings.kafka());
-            if ("PULSAR".equals(product) && settings.listenerName() != null) {
-                if (settings.listenerName().isEmpty()) {
-                    if (target.get("messaging") instanceof ObjectNode messaging) messaging.remove("listenerName");
-                } else {
-                    nested(target, "messaging").put("listenerName", settings.listenerName());
-                }
-            }
+            bindMessageTarget(target, product, settings);
             pins.set(id, reference(definition, SINK));
         }
         if (found.size() != requested.size()) throw invalid();
     }
 
-    private static void bindKafkaDestination(ObjectNode messaging, ConnectionRegistry.KafkaSourceSettings settings) {
-        var addresses = messaging.putArray("endpoints");
-        settings.additionalBootstrapServers().forEach(address -> addresses.add("kafka://" + address));
-        messaging.put("securityProtocol", settings.securityProtocol());
-        messaging.put("saslMechanism", settings.saslMechanism());
-        if (settings.tlsTrustCertsFilePath() == null) messaging.remove("tlsTrustCertsFilePath");
-        else messaging.put("tlsTrustCertsFilePath", settings.tlsTrustCertsFilePath());
-    }
-
-    private static void requireSameGaussDatabase(ObjectNode target, ConnectionRegistry.Definition connection) {
-        String url = target.path("url").textValue();
-        if (!connection.endpoint().equals(url)) throw new TaskService.Conflict("CONNECTION_GAUSS_ENDPOINT_CHANGED");
-        var properties = org.postgresql.Driver.parseURL(url, null);
-        String database = properties == null ? null : org.postgresql.PGProperty.PG_DBNAME.getOrDefault(properties);
-        if (database == null || database.isBlank()) throw new TaskService.Conflict("CONNECTION_GAUSS_DATABASE_REQUIRED");
-    }
-
-    private static void mysql(ObjectNode source, ConnectionRegistry.Definition definition, boolean existing) {
-        URI address;
-        try {
-            address = URI.create(definition.endpoint().substring("jdbc:".length()));
-        } catch (IllegalArgumentException failure) {
-            throw invalid();
-        }
-        if (address.getHost() == null || address.getUserInfo() != null || address.getFragment() != null) throw invalid();
-        int port = address.getPort() == -1 ? 3306 : address.getPort();
-        String mode;
-        try {
-            mode = io.github.rivomesh.MysqlCaptureTls.mode(address.getRawQuery());
-        } catch (IllegalArgumentException invalidTls) {
-            if ("CONNECTION_MYSQL_CAPTURE_TLS_PROFILE_REQUIRED".equals(invalidTls.getMessage()))
-                throw new TaskService.Conflict(invalidTls.getMessage());
-            throw invalidTls;
-        }
-        JsonNode nodes = source.path("nodes");
-        var group = definition.roleSettings(SOURCE).mysqlGroup();
-        boolean requestedGroup = "GROUP_REPLICATION".equals(source.path("topology").asText());
-        if (group == null && requestedGroup)
-            throw new TaskService.Conflict("CONNECTION_MYSQL_GROUP_PROFILE_REQUIRED");
-        if (existing) {
-            if (group == null) requireSameMysqlEndpoint(source, nodes, address, port);
-            else requireSameMysqlGroup(source, nodes, address, port, group);
-            if (mode != null && !mode.equals(source.path("sslMode").asText(new Config.Source().sslMode)))
-                throw new TaskService.Conflict("CONNECTION_MYSQL_CAPTURE_TLS_MISMATCH");
-        } else {
-            if (!nodes.isEmpty()) throw new TaskService.Conflict("CONNECTION_TASK_INLINE_ENDPOINT");
-            source.put("host", address.getHost());
-            source.put("port", port);
-            if (address.getRawQuery() != null) source.put("jdbcOptions", address.getRawQuery());
-            if (mode != null) source.put("sslMode", mode);
-            if (group != null) {
-                source.put("topology", "GROUP_REPLICATION");
-                var destinations = source.putArray("nodes");
-                destinations.addObject().put("host", address.getHost()).put("port", port);
-                for (String member : group.additionalMembers()) {
-                    URI endpoint = URI.create("mysql://" + member);
-                    destinations.addObject().put("host", endpoint.getHost()).put("port", endpoint.getPort());
-                }
+    private static void bindMessageTarget(ObjectNode target, String product, ConnectionRegistry.RoleSettings settings) {
+        var profile = BrokerMessageBindings.targetConnection(product);
+        if (profile == null) return;
+        JsonNode role = Model.JSON.valueToTree(settings.view(null, null));
+        if (profile.roleGroup() != null) role = role.path(profile.roleGroup());
+        if (role.isMissingNode()) return;
+        for (var entry : profile.fields().entrySet()) {
+            String name = entry.getKey();
+            var rule = entry.getValue();
+            JsonNode value = role.path(rule.field());
+            if (value.isMissingNode() && !rule.clearMissing()) continue;
+            if (value.isMissingNode() || rule.omitEmpty() && value.asText().isEmpty()) {
+                if (target.get("messaging") instanceof ObjectNode options) options.remove(name);
+            } else if (rule.listPrefix() != null) {
+                var addresses = nested(target, "messaging").putArray(name);
+                value.forEach(address -> addresses.add(rule.listPrefix() + address.asText()));
+            } else {
+                nested(target, "messaging").set(name, value);
             }
         }
+    }
+
+    private static void requireSameClusterDatabase(ObjectNode target, ConnectionRegistry.Definition connection) {
+        String url = target.path("url").textValue();
+        if (!connection.endpoint().equals(url)) throw new TaskService.Conflict(LegacyJdbcOperations.name("pinnedEndpointChanged", "CONNECTION_ENDPOINT_CHANGED"));
+        var protocol = JdbcUrlProtocols.find(url);
+        String database = protocol == null ? null : protocol.database(url);
+        if (database == null || database.isBlank()) throw new TaskService.Conflict(LegacyJdbcOperations.name("pinnedDatabaseRequired", "CONNECTION_DATABASE_REQUIRED"));
+    }
+
+    private static void bindSavedSource(ObjectNode source, ConnectionRegistry.Definition definition, boolean existing,
+                                        DatabaseSourceProvider.SavedSourceBinding binding) {
+        try {
+            binding.bind(source, Model.JSON.valueToTree(new Config.Source()), definition.endpoint(),
+                    definition.roleSettings(SOURCE).sourceMembers(), existing);
+        } catch (DatabaseSourceProvider.SavedSourceBinding.Conflict rejected) {
+            throw new TaskService.Conflict(rejected.getMessage());
+        }
         passwordCredentials(source, definition);
-    }
-
-    private static void requireSameMysqlGroup(ObjectNode source, JsonNode nodes, URI address, int port,
-                                              ConnectionRegistry.MysqlGroupSettings group) {
-        if (!source.path("topology").asText().equals("GROUP_REPLICATION") || !nodes.isArray()
-                || nodes.size() != group.additionalMembers().size() + 1)
-            throw new TaskService.Conflict("CONNECTION_MYSQL_SOURCE_IDENTITY_CHANGED");
-        var recorded = new java.util.ArrayList<String>();
-        for (JsonNode node : nodes)
-            recorded.add(ConnectionRegistry.mysqlGroupMember(node.path("host").asText() + ":" + node.path("port").asInt(3306)));
-        if (!recorded.getFirst().equals(ConnectionRegistry.mysqlGroupMember(address.getHost() + ":" + port))
-                || !recorded.subList(1, recorded.size()).equals(group.additionalMembers())
-                || address.getRawQuery() != null && !address.getRawQuery().equals(source.path("jdbcOptions").asText()))
-            throw new TaskService.Conflict("CONNECTION_MYSQL_SOURCE_IDENTITY_CHANGED");
-    }
-
-    private static void requireSameMysqlEndpoint(ObjectNode source, JsonNode nodes, URI address, int port) {
-        var defaults = new Config.Source();
-        JsonNode active = source;
-        if (!nodes.isEmpty()) {
-            if (!nodes.isArray() || nodes.size() != 1)
-                throw new TaskService.Conflict("CONNECTION_MYSQL_SINGLE_ADDRESS_REQUIRED");
-            active = object(nodes.get(0));
-        }
-        String host = active == source && !active.has("host") ? defaults.host : active.path("host").textValue();
-        int activePort = active.has("port") ? active.path("port").asInt() : defaults.port;
-        String options = source.has("jdbcOptions") ? source.path("jdbcOptions").textValue() : defaults.jdbcOptions;
-        if (!address.getHost().equalsIgnoreCase(host) || port != activePort
-                || address.getRawQuery() != null && !address.getRawQuery().equals(options)) {
-            throw new TaskService.Conflict("CONNECTION_MYSQL_SOURCE_IDENTITY_CHANGED");
-        }
     }
 
     private static void urlSource(ObjectNode source, String family, ConnectionRegistry.Definition definition) {
@@ -477,110 +480,37 @@ final class ConnectionTaskBindings {
         passwordCredentials(source, definition);
     }
 
-    private static void kafkaSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.kafkaSource(definition).kafka;
-        var profile = nested(source, "kafka");
-        var addresses = profile.putArray("bootstrapServers");
-        configured.bootstrapServers.forEach(addresses::add);
-        profile.put("securityProtocol", configured.securityProtocol);
-        profile.put("saslMechanism", configured.saslMechanism);
-        if (configured.tlsTrustCertsFilePath == null) profile.remove("tlsTrustCertsFilePath");
-        else profile.put("tlsTrustCertsFilePath", configured.tlsTrustCertsFilePath);
-        passwordCredentials(source, definition);
-    }
-
-    private static void pulsarSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.pulsarSource(definition).pulsar;
-        var profile = nested(source, "pulsar");
-        profile.put("url", configured.url);
-        profile.put("adminUrl", configured.adminUrl);
-        profile.put("cluster", configured.cluster);
-        setOptional(profile, "listenerName", configured.listenerName);
-        setOptional(profile, "tlsTrustCertsFilePath", configured.tlsTrustCertsFilePath);
-        passwordCredentials(source, definition);
-    }
-
-    private static void setOptional(ObjectNode node, String key, String value) {
-        if (value == null) node.remove(key);
-        else node.put(key, value);
-    }
-
-    private static void natsSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.natsSource(definition).natsJetStream;
-        var profile = nested(source, "natsJetStream");
-        profile.put("url", configured.url);
-        var addresses = profile.putArray("endpoints");
-        configured.endpoints.forEach(addresses::add);
-        passwordCredentials(source, definition);
-    }
-
-    private static void rabbitQueueSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.rabbitQueueSource(definition).rabbitQueue;
-        var profile = nested(source, "rabbitQueue");
-        profile.put("url", configured.url);
-        profile.put("adminUrl", configured.adminUrl);
-        passwordCredentials(source, definition);
-    }
-
-    private static void rabbitStreamSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.rabbitStreamSource(definition).rabbitStream;
-        var profile = nested(source, "rabbitStream");
-        profile.put("host", configured.host);
-        profile.put("port", configured.port);
-        profile.put("vhost", configured.vhost);
-        if (configured.tls) profile.put("tls", true);
-        else profile.remove("tls");
-        if (configured.additionalEndpoints.isEmpty()) profile.remove("additionalEndpoints");
-        else profile.set("additionalEndpoints", Model.JSON.valueToTree(configured.additionalEndpoints));
-        passwordCredentials(source, definition);
-    }
-
-    private static void rocketSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.rocketSource(definition).rocketmq;
-        var profile = nested(source, "rocketmq");
-        profile.put("url", configured.url);
-        profile.put("cluster", configured.cluster);
-        profile.put("broker", configured.broker);
-        var endpoints = profile.putArray("endpoints");
-        configured.endpoints.forEach(endpoints::add);
-        passwordCredentials(source, definition);
-    }
-
-    private static void artemisSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.artemisSource(definition).artemis;
-        var profile = nested(source, "artemis");
-        profile.put("url", configured.url);
-        profile.put("brokerName", configured.brokerName);
-        passwordCredentials(source, definition);
-    }
-
-    private static void classicSource(ObjectNode source, ConnectionRegistry.Definition definition) {
-        var configured = ConnectionRegistry.classicSource(definition).classic;
-        var profile = nested(source, "classic");
-        profile.put("url", configured.url);
-        profile.put("adminUrl", configured.adminUrl);
-        profile.put("brokerName", configured.brokerName);
-        passwordCredentials(source, definition);
-    }
-
-    private static void bindOracle(ObjectNode source, ConnectionRegistry.Definition pdb, JsonNode rootReference,
-                                   ConnectionRegistry registry, ObjectNode provenance, boolean existing,
-                                   boolean allowArchived) throws IOException {
-        var root = rootReference != null || !existing ? resolve(rootReference, registry, SOURCE, allowArchived) : null;
-        String pdbId = pdb == null ? provenance.path("source").path("id").textValue() : pdb.id();
-        String rootId = root == null ? provenance.path("oracleRoot").path("id").textValue() : root.id();
-        if (root != null && !"ORACLE".equals(root.product()) || rootId != null && rootId.equals(pdbId))
-            throw new TaskService.Conflict("CONNECTION_ORACLE_ROOT_REQUIRED");
-        ObjectNode oracle = nested(source, "oracle");
-        if (root != null) {
-            oracleEndpoint(nested(oracle, "root"), root);
-            provenance.set("oracleRoot", reference(root, SOURCE));
+    private static void bindMessageSource(ObjectNode source, ConnectionRegistry.Definition definition,
+                                          BrokerMessageBindings.SourceConnection profile) {
+        if (profile.structured()) {
+            var configured = ConnectionRegistry.structuredMessageSource(definition, profile.group());
+            BrokerMessageBindings.bindStructuredSource(nested(source, profile.group()), profile, configured);
+            passwordCredentials(source, definition);
+        } else {
+            urlSource(source, profile.group(), definition);
         }
-        if (pdb != null) oracleEndpoint(nested(oracle, "pdb"), pdb);
+    }
+
+    private static void bindNestedSource(ObjectNode source, String product, String group,
+            DatabaseSourceV1.SavedEndpoints endpoints, ConnectionRegistry.Definition primary, JsonNode auxiliaryReference,
+            ConnectionRegistry registry, ObjectNode provenance, boolean existing, boolean allowArchived) throws IOException {
+        var auxiliary = auxiliaryReference != null || !existing
+                ? resolve(auxiliaryReference, registry, SOURCE, allowArchived) : null;
+        String primaryId = primary == null ? provenance.path("source").path("id").textValue() : primary.id();
+        String auxiliaryId = auxiliary == null ? provenance.path(endpoints.auxiliaryReference()).path("id").textValue()
+                : auxiliary.id();
+        if (auxiliary != null && !product.equals(auxiliary.product()) || auxiliaryId != null && auxiliaryId.equals(primaryId))
+            throw new TaskService.Conflict(endpoints.referenceMismatchCode());
+        ObjectNode options = nested(source, group);
+        if (auxiliary != null) {
+            bindEndpoint(nested(options, endpoints.auxiliaryOption()), auxiliary);
+            provenance.set(endpoints.auxiliaryReference(), reference(auxiliary, SOURCE));
+        }
+        if (primary != null) bindEndpoint(nested(options, endpoints.primaryOption()), primary);
         if (!existing) source.remove(Set.of("username", "password"));
     }
 
-    private static void oracleEndpoint(ObjectNode address, ConnectionRegistry.Definition definition) {
+    private static void bindEndpoint(ObjectNode address, ConnectionRegistry.Definition definition) {
         address.put("url", definition.endpoint());
         passwordCredentials(address, definition);
     }
@@ -600,8 +530,8 @@ final class ConnectionTaskBindings {
 
     private static void targetCredentials(ObjectNode target, String product, ConnectionRegistry.Definition connection,
                                           boolean existing) {
-        boolean nats = "NATS_JETSTREAM".equals(product);
-        boolean token = "PULSAR".equals(product) || nats && connection.username().isEmpty();
+        boolean tokenWithoutUsername = MessageConnectorV1.tokenWithoutUsername(product);
+        boolean token = BrokerMessageBindings.targetTokenCredential(product, connection.username());
         if (token) {
             username(target, connection);
             target.remove("password");
@@ -614,7 +544,7 @@ final class ConnectionTaskBindings {
             }
         } else {
             passwordCredentials(target, connection);
-            if ((!existing || nats) && target.get("messaging") instanceof ObjectNode messaging) messaging.remove("token");
+            if ((!existing || tokenWithoutUsername) && target.get("messaging") instanceof ObjectNode messaging) messaging.remove("token");
         }
     }
 
@@ -637,10 +567,20 @@ final class ConnectionTaskBindings {
     private static ConnectionRegistry.Definition resolve(JsonNode node, ConnectionRegistry registry, ConnectionRegistry.Role role,
                                                          boolean allowArchived)
             throws IOException {
+        return resolve(node, registry, role, allowArchived, false);
+    }
+
+    private static ConnectionRegistry.Definition resolve(JsonNode node, ConnectionRegistry registry, ConnectionRegistry.Role role,
+                                                         boolean allowArchived, boolean nativeSnapshot)
+            throws IOException {
         requireReference(node, role);
         var connection = registry.binding(node.get("id").textValue(), node.get("revision").textValue()).forRole(role);
         if (!allowArchived && connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
-        if (NativeSnapshots.supports(connection.product())) NativeSnapshots.require(connection.product());
+        if (nativeSnapshot || NativeSnapshots.supports(connection.product())) NativeSnapshots.require(connection.product());
+        if (CatalogSnapshots.hasCatalogProfile(connection.product())) {
+            String problem = InstalledProductRoles.problem(connection.product(), role.name());
+            if (problem != null) throw new TaskService.Conflict(problem);
+        }
         if (!ConnectionRegistry.bindingAvailable(connection.product(), role))
             throw new TaskService.Conflict("CONNECTION_ROLE_UNAVAILABLE");
         return connection;

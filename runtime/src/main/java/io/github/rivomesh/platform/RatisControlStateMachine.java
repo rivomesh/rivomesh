@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import io.github.rivomesh.Model;
 import org.apache.ratis.io.MD5Hash;
 import org.apache.ratis.protocol.Message;
@@ -156,8 +159,7 @@ final class RatisControlStateMachine extends BaseStateMachine {
             throw new SQLException("CONTROL_PROJECTION_PATH_INVALID");
         }
         // Recovery rebuilds this projection from a durable snapshot and the Raft log.
-        return DriverManager.getConnection("jdbc:h2:file:" + database
-                + ";WRITE_DELAY=500;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0", "sa", "");
+        return DriverManager.getConnection(EmbeddedStorage.require().url(Path.of(database), FileMode.CONTROL), "sa", "");
     }
 
     private void createProjection(Connection db) throws SQLException {

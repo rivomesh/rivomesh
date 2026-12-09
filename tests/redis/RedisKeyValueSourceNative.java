@@ -214,7 +214,7 @@ public final class RedisKeyValueSourceNative {
         }
         var target = new PipelineConfig.Target();
         target.id = "pg";
-        target.product = TargetProduct.POSTGRESQL;
+        target.product = TargetProduct.fromName("POSTGRESQL");
         target.url = postgres;
         target.username = "postgres";
         target.password = PASSWORD;

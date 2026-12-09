@@ -1,0 +1,3 @@
+percona-server.png — Percona logomark from the vendor brand resources
+  Artwork https://www.percona.com/wp-content/uploads/2026/08/percona-logomark-one-color-dark.svg
+  Brand guidance https://www.percona.com/brand-resources/

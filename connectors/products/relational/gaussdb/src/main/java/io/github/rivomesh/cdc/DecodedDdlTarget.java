@@ -1,0 +1,288 @@
+package io.github.rivomesh.cdc;
+
+import io.github.rivomesh.GaussDbDdlBatch;
+import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.SourceSchemaMigrationProvider.Participant;
+import io.github.rivomesh.api.SourceSchemaMigrationProvider.TargetCatalog;
+import io.github.rivomesh.api.JdbcTargetMaintenance.RelationLock;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.Alteration;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.LifecycleChange;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.WitnessScope;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+
+/** GaussDB's verification and physical replay of an approved destination transition. */
+final class DecodedDdlTarget {
+    private final TargetCatalog sink;
+    private final Participant participant;
+
+    DecodedDdlTarget(Participant participant) {
+        this.participant = participant;
+        this.sink = participant.catalog();
+    }
+
+    record Cut(String relation, String identity, JsonNode index,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               GaussDbDdlBatch.Rows constantRows,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String defaultBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String varcharBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String dropBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String actionBeforeHash,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               JsonNode indexAction) {}
+
+    Cut review(Connection c, TableSchema before, TableSchema after,
+                                      Journal.SnapshotState original, long sequence, boolean applying,
+                                      boolean completed, GaussDbDdlBatch.Change change,
+                                      GaussDbDdlBatch.Rows sourceRows, Cut approved) throws Exception {
+        var indexAction = GaussDbDdlBatch.targetIndex(change);
+        if (indexAction != null) {
+            var indexed = participant.review(before,after,indexAction,original,sequence,applying,completed);
+            return new Cut(indexed.path("relation").asText(),indexed.path("nativeCutSha256").asText(),null,null,
+                    null,null,null,null,indexed);
+        }
+        if (sink.segmentedRoute(before) || !sink.includes(before)
+                || before.primaryKey.size() != 1)
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+        SinkAdapter.Checkpoint target = sink.locked(c,null);
+        if (target.sequence != sequence || target.skipOperation != null)
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+        TableSchema current = completed ? after : before;
+        var lifecycle = GaussDbDdlBatch.targetLifecycle(change);
+        boolean dropping = lifecycle != null && lifecycle.alteration() == Alteration.TABLE_DROP;
+        boolean dropped = completed && dropping;
+        if (dropping && sink.explicitRoute(before))
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+        if (dropped) sink.verifySchemaOwnership(c,current,true);
+        else sink.lockMaintenanceTable(c,current,applying ? RelationLock.ACCESS_EXCLUSIVE : RelationLock.ACCESS_SHARE);
+        SinkAdapter.SnapshotCheckpoint snapshot = sink.snapshotCheckpoint(c,current);
+        if (!"COMPLETE".equals(snapshot.state) || !original.snapshotId.equals(snapshot.snapshotId)
+                || original.rows != snapshot.rows || original.nextPart != snapshot.nextPart)
+            throw new IllegalStateException("GAUSSDB_DDL_SNAPSHOT_INCOMPLETE");
+        if (!dropped) sink.validateShape(c,current);
+        JsonNode projection = null;
+        GaussDbDdlBatch.Rows constantRows = null;
+        String defaultBeforeHash = null;
+        String varcharBeforeHash = null;
+        String dropBeforeHash = null;
+        String actionBeforeHash = null;
+        if (change.action()!=null || change.nullableAddition() && sourceRows==null) {
+            if (lifecycle != null && lifecycle.alteration() == Alteration.TABLE_RENAME)
+                verifyLifecycleTableRename(c,before,after,completed);
+            String evidence;
+            if (lifecycle == null) {
+                if (completed) verifyGaussDdlColumn(c,current,change);
+                evidence = Codec.sha256(Codec.encode(current.columns));
+            } else evidence = lifecycleEvidence(c,current,lifecycle,completed,
+                    "GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+            actionBeforeHash = completed ? approved.actionBeforeHash() : evidence;
+        } else if (change.columnDefault() != null) {
+            String expression = gaussDdlColumnDefault(c,before,change.column());
+            if (completed) {
+                verifyGaussDefault(change.columnDefault(),expression);
+                defaultBeforeHash = approved.defaultBeforeHash();
+            } else defaultBeforeHash = Codec.sha256(Codec.encode(expression));
+        } else if (change.varcharTypeChange()) {
+            String evidence = gaussDdlVarcharEvidence(c,completed ? after : before,change,completed);
+            varcharBeforeHash = completed ? approved.varcharBeforeHash() : evidence;
+        } else if (change.columnRemoval()) {
+            dropBeforeHash = completed ? approved.dropBeforeHash() : gaussDdlDropEvidence(c,before,change.column());
+        } else {
+            if (!change.nullableAddition() && !change.constantAddition())
+                projection = reviewGaussDdlIndex(c,before,after,change,completed);
+            var targetData = GaussDbDdlBatch.rows(c,sink.table(before),before.primaryKey.getFirst(),change,completed);
+            if ((!change.constantAddition() || sourceRows != null) && !targetData.equals(sourceRows))
+                throw new IllegalStateException("GAUSSDB_DDL_BACKFILL_UNVERIFIED");
+            if (change.constantAddition()) constantRows = targetData;
+            if (completed) verifyGaussDdlColumn(c,after,change);
+        }
+        if (dropped) return new Cut(sink.table(before),approved.identity(),null,null,
+                null,null,null,actionBeforeHash,null);
+        var relation = sink.nativeSchemaChanges().relationWitness(c, sink.maintenanceRelation(current),
+                WitnessScope.UNPARTITIONED, "GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+        var identity = Arrays.asList(relation.object(), relation.server(), relation.database(),
+                target.transactionId, target.transactionHash);
+        return new Cut(sink.table(before),Codec.sha256(Codec.encode(identity)),projection,constantRows,
+                defaultBeforeHash,varcharBeforeHash,dropBeforeHash,actionBeforeHash,null);
+    }
+
+    private void verifyLifecycleTableRename(Connection c, TableSchema before, TableSchema after, boolean completed) throws SQLException {
+        if (!sink.includes(after) || !sink.destination(before).equals(sink.destination(after))
+                || sink.explicitRoute(before) || sink.explicitRoute(after)
+                || !sink.targetName(before).equals(before.name) || !sink.targetName(after).equals(after.name)
+                || before.name.equals(after.name) || sink.reservedTable(after.name))
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_SCOPE_INVALID");
+        requireLifecycleTableAbsent(c,completed ? before : after);
+    }
+
+    private void requireLifecycleTableAbsent(Connection c, TableSchema table) throws SQLException {
+        if (sink.nativeSchemaChanges().relationExists(c, sink.maintenanceRelation(table)))
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private String lifecycleEvidence(Connection c, TableSchema schema, LifecycleChange change, boolean completed,
+                                     String cutChanged, String columnDependencyCode) throws Exception {
+        return switch (change.alteration()) {
+            case COLUMN_RENAME -> sink.nativeSchemaChanges().columnDropEvidence(c,sink.maintenanceRelation(schema),
+                    completed ? change.value() : change.name(), columnDependencyCode);
+            case COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL -> {
+                boolean nullable = schema.columns.get(schema.column(change.name())).nullable;
+                if (sink.nativeSchemaChanges().columnNullable(c, sink.maintenanceRelation(schema), change.name(),
+                        cutChanged) != nullable)
+                    throw new IllegalStateException(cutChanged);
+                yield Codec.sha256(Boolean.toString(nullable));
+            }
+            case TABLE_RENAME, TABLE_DROP -> {
+                sink.verifySchemaOwnership(c,schema,false);
+                if (completed && change.alteration()==Alteration.TABLE_DROP)
+                    requireLifecycleTableAbsent(c,schema);
+                yield Codec.sha256(sink.table(schema));
+            }
+            case COMMENT -> {
+                String comment = sink.nativeSchemaChanges().comment(c, sink.maintenanceRelation(schema), change.name(),
+                        cutChanged);
+                if (completed && !Objects.equals(change.value(), comment))
+                    throw new IllegalStateException(cutChanged);
+                yield Codec.sha256(Codec.encode(comment));
+            }
+            case INDEX_REBUILD -> Codec.sha256(sink.verifyReviewedIndex(c,schema,sink.reviewedIndexProjection(schema,change.name()),true));
+            case TABLE_TRUNCATE -> {
+                sink.verifySchemaOwnership(c,schema,false);
+                boolean hasRows = sink.nativeSchemaChanges().tableHasRows(c, sink.maintenanceRelation(schema),
+                        cutChanged);
+                if (completed && hasRows) throw new IllegalStateException(cutChanged);
+                yield Codec.sha256(Boolean.toString(hasRows));
+            }
+            default -> throw new IllegalStateException(cutChanged);
+        };
+    }
+
+    private JsonNode reviewGaussDdlIndex(Connection c, TableSchema before, TableSchema after,
+                                                     GaussDbDdlBatch.Change change,
+                                                     boolean completed) throws SQLException {
+        sink.nativeSchemaChanges().requireUniqueConstraintRemoved(c, sink.maintenanceRelation(before), change.formerConstraint(),
+                change.baseColumn(), "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED");
+        var indexModel = Codec.decode(Codec.encode(after),TableSchema.class);
+        var newIndex = new TableSchema.Index();
+        newIndex.name=change.index();
+        newIndex.columns.add(change.column());
+        newIndex.unique=true;
+        indexModel.indexes.add(newIndex);
+        JsonNode projection = sink.schemaIndexes(indexModel)
+                .getLast();
+        sink.verifyReviewedIndex(c, before, projection, completed);
+        return projection;
+    }
+
+    private void verifyGaussDdlColumn(Connection c, TableSchema after,
+                                      GaussDbDdlBatch.Change change) throws Exception {
+        sink.nativeSchemaChanges().verifyColumnAddition(c, sink.maintenanceRelation(after), change.column(),
+                change.nullableAddition(), change.comment(), change.defaultInteger(), "GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private String gaussDdlColumnDefault(Connection c, TableSchema table, String column) throws SQLException {
+        return sink.nativeSchemaChanges().integerDefault(c, sink.maintenanceRelation(table), column,
+                "GAUSSDB_DDL_DEFAULT_TYPE_UNSUPPORTED");
+    }
+
+    private void verifyGaussDefault(GaussDbDdlBatch.ColumnDefault change, String expression) {
+        Long value = change.integerValue() == null ? null : Long.valueOf(change.integerValue());
+        if (!sink.nativeSchemaChanges().integerDefaultMatches(value, expression))
+            throw new IllegalStateException("GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private String gaussDdlVarcharEvidence(Connection c, TableSchema table, GaussDbDdlBatch.Change change,
+                                           boolean completed) throws SQLException {
+        long width = table.columns.get(table.column(change.column())).length;
+        return sink.nativeSchemaChanges().varcharEvidence(c, sink.maintenanceRelation(table), change.column(), width,
+                completed ? change.comment() : null, "GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    String gaussDdlDropEvidence(Connection c, TableSchema table, String column) throws SQLException {
+        return sink.nativeSchemaChanges().columnDropEvidence(c, sink.maintenanceRelation(table), column,
+                "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+    }
+
+    void apply(Connection c, TableSchema before, TableSchema after, Cut destination,
+                       GaussDbDdlBatch.Change change) throws Exception {
+        sink.verifySchemaDependencies(c,before);
+        if (destination.indexAction()!=null) {
+            participant.apply(before,after,GaussDbDdlBatch.targetIndex(change),destination.indexAction());
+            return;
+        }
+        var lifecycle = GaussDbDdlBatch.targetLifecycle(change);
+        if (change.action()!=null) {
+            if (lifecycle==null) throw new IllegalStateException("GAUSSDB_DDL_BATCH_UNSUPPORTED");
+            applyLifecycleChange(c,before,after,lifecycle,"GAUSSDB_DDL_TARGET_CUT_CHANGED",
+                    "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+            return;
+        }
+        var relation = sink.maintenanceRelation(before);
+        var changes = sink.nativeSchemaChanges();
+        if (change.columnRemoval()) {
+            changes.dropColumn(c, relation, change.column());
+            sink.validateShape(c,after);
+            sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
+        if (change.varcharTypeChange()) {
+            var previous = before.columns.get(before.column(change.column()));
+            var updated = after.columns.get(after.column(change.column()));
+            changes.widenColumn(c, relation, change.column(),
+                    previous.length < updated.length ? sink.type(updated) : null, change.comment());
+            gaussDdlVarcharEvidence(c,after,change,true);
+            sink.validateShape(c,after);
+            sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
+        if (change.columnDefault() != null) {
+            String value = change.columnDefault().integerValue();
+            changes.setIntegerDefault(c, relation, change.column(), value == null ? null : Long.valueOf(value));
+            verifyGaussDefault(change.columnDefault(),gaussDdlColumnDefault(c,after,change.column()));
+            sink.validateShape(c,after);
+            sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+            return;
+        }
+        String backfill = !change.nullableAddition() && !change.constantAddition() ? change.baseColumn() : null;
+        changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(change.column(),
+                sink.type(after.columns.getLast()), change.defaultInteger(), backfill, change.comment(), true));
+        if (destination.index() != null) {
+            sink.createIndexes(c,after,List.of(destination.index()));
+            sink.verifyReviewedIndex(c,after,destination.index(),true);
+        }
+        verifyGaussDdlColumn(c,after,change);
+        sink.validateShape(c,after);
+        sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private void applyLifecycleChange(Connection c, TableSchema before, TableSchema after, LifecycleChange change,
+                                      String cutChanged, String columnDependencyCode) throws Exception {
+        var relation = sink.maintenanceRelation(before);
+        var changes = sink.nativeSchemaChanges();
+        switch (change.alteration()) {
+            case TABLE_RENAME -> {
+                verifyLifecycleTableRename(c,before,after,false);
+                changes.alter(c,relation,change.alteration(),null,sink.targetName(after));
+                sink.renameSchemaOwnership(c,before,after);
+            }
+            case INDEX_REBUILD -> changes.alter(c,relation,change.alteration(),
+                    sink.reviewedIndexProjection(before,change.name()).path("targetName").asText(),null);
+            default -> changes.alter(c,relation,change.alteration(),change.name(),change.value());
+        }
+        lifecycleEvidence(c,after,change,true,cutChanged,columnDependencyCode);
+        switch (change.alteration()) {
+            // Nullability was verified against the catalog without relying on cached field metadata.
+            case TABLE_DROP, COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL -> { }
+            default -> sink.validateShape(c,after);
+        }
+        sink.updateMigratedSchema(c,before,after,cutChanged);
+    }
+}

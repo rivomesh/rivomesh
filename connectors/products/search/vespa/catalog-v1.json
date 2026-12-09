@@ -1,0 +1,20 @@
+{
+  "track": "roadmap",
+  "order": 39,
+  "entry": {
+    "id": "VESPA",
+    "name": "Vespa",
+    "category": "SEARCH",
+    "icon": "vespa.png",
+    "website": "https://vespa.ai/",
+    "wide": true,
+    "zh": [
+      "评估按命名空间导出文档和断点恢复。",
+      "评估索引与向量字段类型、文档变更及批量确认。"
+    ],
+    "en": [
+      "Evaluate namespace-scoped document exports and resumable traversal.",
+      "Evaluate search and vector field types, document changes and batch acknowledgments."
+    ]
+  }
+}

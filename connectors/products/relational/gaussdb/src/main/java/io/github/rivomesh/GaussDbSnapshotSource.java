@@ -1,0 +1,248 @@
+package io.github.rivomesh;
+
+import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.GaussTargetProfile;
+import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.cdc.TableSchema;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Read-only table snapshots from qualified Huawei standalone, centralized and coordinator profiles. */
+final class GaussDbSnapshotSource implements SourceAdapter {
+    static final String TYPE = "GAUSSDB";
+    static final String DRIVER = "io.github.rivomesh.gaussdb.jdbc.Driver";
+    private final GaussDbSnapshotSettings settings;
+    private final List<String> databases;
+    private final Map<String, List<String>> tables;
+    private final Identity identity;
+    private final boolean distributed;
+    private final boolean centralized;
+    private final PostgresSourcePosition positions;
+
+    record Identity(String system, String timeline, String databaseOid) {}
+
+    static void validate(GaussDbSnapshotSettings settings) {
+        var source = settings.login();
+        validateConnection(source);
+        if (!settings.snapshotOnly() || source.hasPublicationOptions())
+            throw new IllegalArgumentException("GAUSSDB_SOURCE_SNAPSHOT_ONLY");
+        if (source.expectedVersion() != null && !Set.of("507.0.T1", GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL)
+                .contains(source.expectedVersion()))
+            throw new IllegalArgumentException("GAUSSDB_SOURCE_VERSION_UNSUPPORTED");
+    }
+
+    static void validateConnection(GaussDbSnapshotSettings.Login source) {
+        if (source.url() == null || source.database() == null || source.database().isBlank()
+                || source.username() == null || source.username().isBlank() || !source.noOtherNodes()
+                || source.clusterId() == null || !source.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                || !Set.of("AUTO", "SINGLE").contains(source.topology()))
+            throw new IllegalArgumentException("GAUSSDB_SOURCE_SNAPSHOT_CONFIGURATION_INVALID");
+        var parsed = PgJdbcEndpoint.parse(source.url());
+        if (parsed == null || Set.of("replication", "user", "password", "options").stream().anyMatch(parsed::containsKey))
+            throw new IllegalArgumentException("GAUSSDB_SOURCE_URL_INVALID");
+    }
+
+    GaussDbSnapshotSource(GaussDbSnapshotSettings settings, List<String> databases, Map<String, List<String>> tables)
+            throws SQLException {
+        this.settings = settings;
+        this.databases = List.copyOf(databases);
+        this.tables = Map.copyOf(tables);
+        try (var db = open()) {
+            var profile = GaussTargetProfile.observe(db, "GAUSSDB");
+            String topology = profile.get("topology");
+            if ("UNCONFIRMED".equals(topology)) throw new IllegalStateException(profile.get("topologyEvidence"));
+            if ("DISTRIBUTED_DN".equals(topology)) throw new IllegalStateException(GaussTargetProfile.COORDINATOR_REQUIRED);
+            distributed = "DISTRIBUTED".equals(topology);
+            centralized = "CENTRALIZED".equals(topology);
+            if (centralized) requireCentralizedSnapshot(db, profile);
+            if (distributed && !GaussTargetProfile.supportsDistributedSnapshot(profile))
+                throw new IllegalStateException(GaussTargetProfile.DISTRIBUTED_SOURCE_UNQUALIFIED);
+            String kernel = distributed || centralized ? GaussTargetProfile.DISTRIBUTED_SNAPSHOT_KERNEL : "507.0.T1";
+            if (settings.login().expectedVersion() != null && !kernel.equals(settings.login().expectedVersion()))
+                throw new IllegalStateException("GAUSSDB_SOURCE_VERSION_UNSUPPORTED");
+            if (!settings.login().database().equals(db.getCatalog()))
+                throw new IllegalStateException("GAUSSDB_SOURCE_DATABASE_CHANGED");
+            identity = identify(db);
+        }
+        positions = new PostgresSourcePosition(TYPE, settings.login().clusterId(), identity.system(), identity.timeline(),
+                (distributed ? "distributed-snapshot:" : centralized ? "centralized-snapshot:" : "snapshot:")
+                        + identity.databaseOid(), Map.of());
+    }
+
+    private static void requireCentralizedSnapshot(Connection db, Map<String, String> profile) throws SQLException {
+        try (var query = db.createStatement()) {
+            query.setQueryTimeout(5);
+            try (var row = query.executeQuery(GaussTargetProfile.CENTRALIZED_SNAPSHOT_SQL)) {
+                if (row.next()) {
+                    boolean recovery = row.getBoolean(3);
+                    if (!row.wasNull() && GaussTargetProfile.supportsCentralizedSnapshot(profile, row.getString(1),
+                            row.getString(2), recovery)) return;
+                }
+                throw new IllegalStateException(GaussTargetProfile.CENTRALIZED_SOURCE_UNQUALIFIED);
+            }
+        }
+    }
+
+    private Connection open() throws SQLException {
+        return settings.jdbc().open(DRIVER, settings.login().url(), settings.login().username(), settings.login().password(), Map.of());
+    }
+
+    static Identity identify(Connection db) throws SQLException {
+        try (var query = db.createStatement(); var row = query.executeQuery("""
+                SELECT s.system_identifier::text, p.timeline_id::text, d.oid::text
+                FROM pg_catalog.pg_control_system() s, pg_catalog.pg_control_checkpoint() p, pg_catalog.pg_database d
+                WHERE d.datname=pg_catalog.current_database()
+                """)) {
+            if (!row.next()) throw new IllegalStateException("GAUSSDB_SOURCE_IDENTITY_UNAVAILABLE");
+            return new Identity(row.getString(1), row.getString(2), row.getString(3));
+        }
+    }
+
+    private void requireIdentity(Connection db) throws SQLException {
+        if (!identity.equals(identify(db))) throw new IllegalStateException("GAUSSDB_SOURCE_IDENTITY_CHANGED");
+    }
+
+    private SourcePosition position(Connection db) throws SQLException {
+        // A full table scan needs a lineage marker, independent of the coordinator's local WAL.
+        if (distributed) return positions.at(0);
+        try (var query = db.createStatement(); var row = query.executeQuery("SELECT pg_catalog.pg_current_xlog_location()")) {
+            if (!row.next()) throw new IllegalStateException("GAUSSDB_SOURCE_POSITION_UNAVAILABLE");
+            return positions.at(PostgresSourcePosition.parse(row.getString(1)));
+        }
+    }
+
+    @Override public String type() { return TYPE; }
+
+    @Override public SourcePosition position() throws SQLException {
+        try (var db = open()) {
+            requireIdentity(db);
+            return position(db);
+        }
+    }
+
+    @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
+        var head = position();
+        if (captured != null && !positions.covers(head, captured)
+                || dependencies.stream().anyMatch(previous -> !positions.covers(head, previous)))
+            throw new IllegalStateException("GAUSSDB_SOURCE_SNAPSHOT_POSITION_AHEAD");
+    }
+
+    @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
+        validateFailover(captured, dependencies);
+    }
+
+    @Override public List<TableSchema> discover() throws SQLException {
+        List<TableSchema> tables = new ArrayList<>();
+        try (var db = open()) {
+            begin(db);
+            requireIdentity(db);
+            for (String schema : databases) {
+                var selected = this.tables.getOrDefault(schema, List.of());
+                try (var query = db.prepareStatement("""
+                        SELECT c.relname, c.oid::text, c.relkind, c.relpersistence, c.parttype,
+                               coalesce('orientation=column'=ANY(c.reloptions),false)
+                        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                        WHERE n.nspname=? AND c.relkind IN ('r','p','f','m') ORDER BY c.relname
+                        """)) {
+                    query.setString(1, schema);
+                    int start = tables.size();
+                    try (var rows = query.executeQuery()) {
+                        while (rows.next()) {
+                            String table = rows.getString(1);
+                            if (!selected.isEmpty() && !selected.contains(table)) continue;
+                            if (!"r".equals(rows.getString(3)) || !"p".equals(rows.getString(4))
+                                    || !"n".equals(rows.getString(5)) || rows.getBoolean(6))
+                                throw new IllegalStateException("GAUSSDB_SOURCE_TABLE_PROFILE_UNSUPPORTED");
+                            tables.add(describe(db, schema, table, rows.getString(2)));
+                        }
+                    }
+                    int count = tables.size() - start;
+                    if (count == 0 || !selected.isEmpty() && count != selected.size())
+                        throw new IllegalStateException("GAUSSDB_SOURCE_TABLE_SCOPE_UNAVAILABLE");
+                }
+            }
+        }
+        return tables;
+    }
+
+    private TableSchema describe(Connection db, String schema, String name, String oid) throws SQLException {
+        String id = Codec.sha256(String.join("\n", settings.login().clusterId(), identity.system(), identity.databaseOid(),
+                schema, name, oid));
+        return GaussDbTableCatalog.describe(db, schema, name, oid, TYPE, id, distributed);
+    }
+
+    @Override public Snapshot snapshot(TableSchema table) throws Exception {
+        var db = open();
+        try {
+            begin(db);
+            requireIdentity(db);
+            try (var query = db.prepareStatement("""
+                    SELECT c.oid::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname=? AND c.relname=? AND c.relkind='r' AND c.relpersistence='p' AND c.parttype='n'
+                      AND NOT coalesce('orientation=column'=ANY(c.reloptions),false)
+                    """)) {
+                query.setString(1, table.database);
+                query.setString(2, table.name);
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+                    var live = describe(db, table.database, table.name, row.getString(1));
+                    live.version = table.version;
+                    if (!Codec.encode(live).equals(Codec.encode(table)))
+                        throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+                }
+            }
+            try (var command = db.createStatement()) {
+                PostgresFamilySql.configureSnapshot(command);
+            }
+            return PostgresFamilySql.snapshotRows(db, table, position(db), true);
+        } catch (Exception error) {
+            try { db.close(); } catch (SQLException close) { error.addSuppressed(close); }
+            throw error;
+        }
+    }
+
+    private void begin(Connection db) throws SQLException {
+        if (!distributed && !centralized) {
+            db.setReadOnly(true);
+            db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            db.setAutoCommit(false);
+            return;
+        }
+        beginReadOnlySnapshot(db);
+    }
+
+    static void beginReadOnlySnapshot(Connection db) throws SQLException {
+        db.setAutoCommit(false);
+        try (var query = db.createStatement()) {
+            query.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+            try (var row = query.executeQuery("""
+                    SELECT pg_catalog.current_setting('transaction_isolation'),
+                           pg_catalog.current_setting('transaction_read_only')
+                    """)) {
+                if (!row.next() || !"repeatable read".equals(row.getString(1)) || !"on".equals(row.getString(2)))
+                    throw new IllegalStateException("GAUSSDB_SOURCE_SNAPSHOT_ISOLATION_UNAVAILABLE");
+            }
+        }
+    }
+
+    @Override public Stream stream(SourcePosition position, Receiver receiver) {
+        throw new UnsupportedOperationException("GAUSSDB_SOURCE_SNAPSHOT_ONLY");
+    }
+
+    @Override public void requireSeparateDatabase(String driver, String url, String user, String password) throws SQLException {
+        if (!DRIVER.equals(driver)) return;
+        try (var db = settings.jdbc().open(driver, url, user, password, Map.of())) {
+            if (identity.equals(identify(db))) throw new IllegalStateException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+        }
+    }
+
+    @Override public boolean includes(SourcePosition position, String transaction) { return false; }
+    @Override public boolean covers(SourcePosition captured, SourcePosition required) { return positions.covers(captured, required); }
+    @Override public void close() {}
+}

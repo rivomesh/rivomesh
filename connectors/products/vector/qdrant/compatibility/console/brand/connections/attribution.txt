@@ -1,0 +1,3 @@
+qdrant.png — Qdrant
+  Homepage https://qdrant.tech/
+  Artwork  https://qdrant.tech/favicon.ico

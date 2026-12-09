@@ -100,12 +100,12 @@ public final class KafkaIngressAcceptance {
 
     private static void sourceReceipt() throws Exception {
         var config = PipelineConfig.load(Path.of("/fixture/task.yml"));
-        config.source.kafka.groupId = FAILURE_GROUP;
+        config.source.brokerSourceOptions("kafka").put("groupId", FAILURE_GROUP);
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicReference<SourceTransaction> first = new AtomicReference<>();
         SourcePosition captured;
-        try (var source = new KafkaCdcSource(config, "receipt-fixture")) {
+        try (var source = new KafkaCdcSource(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", config.source)), config.pipelineId, "receipt-fixture")) {
             source.validateFailover(null, List.of());
             captured = source.position();
             try (var stream = source.stream(captured, transaction -> {
@@ -135,7 +135,7 @@ public final class KafkaIngressAcceptance {
                 require(acknowledged(FAILURE_GROUP, 0), "group advanced after journal failure");
             }
         }
-        try (var source = new KafkaCdcSource(config, "receipt-fixture")) {
+        try (var source = new KafkaCdcSource(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", config.source)), config.pipelineId, "receipt-fixture")) {
             source.validateFailover(captured, List.of(captured));
             var replayed = new AtomicReference<SourceTransaction>();
             try (var stream = source.stream(captured, transaction -> {
@@ -154,27 +154,29 @@ public final class KafkaIngressAcceptance {
 
     private static void sourceSafety() throws Exception {
         var config = PipelineConfig.load(Path.of("/fixture/task.yml"));
-        config.source.kafka.groupId = "safety-check";
-        config.source.kafka.start = "LATEST";
-        try (var source = new KafkaCdcSource(config, "safety-fixture")) {
+        config.source.brokerSourceOptions("kafka").put("groupId", "safety-check");
+        config.source.brokerSourceOptions("kafka").put("start", "LATEST");
+        try (var source = new KafkaCdcSource(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", config.source)), config.pipelineId, "safety-fixture")) {
             var position = source.position();
             require("1".equals(position.getPayload().get("origin.0")) && "1".equals(position.getPayload().get("origin.1")),
                     "LATEST rewound an existing partition");
         }
         var relay = config.targets.get(1);
         relay.messaging.topic = INPUT;
-        expect("KAFKA_RAW_TOPIC_FEEDBACK", () -> KafkaRawSink.check(config, relay));
+        expect("KAFKA_RAW_TOPIC_FEEDBACK", () -> KafkaRawSink.check(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", config.source)), KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(relay))));
 
-        config.source.kafka.topic = "retention";
-        config.source.kafka.start = "EARLIEST";
+        config.source.brokerSourceOptions("kafka").put("topic", "retention");
+        config.source.brokerSourceOptions("kafka").put("start", "EARLIEST");
         seed("retention", 1);
-        try (var source = new KafkaCdcSource(config, "safety-fixture"); var admin = Admin.create(BOOTSTRAP)) {
+        try (var source = new KafkaCdcSource(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", config.source)), config.pipelineId, "safety-fixture"); var admin = Admin.create(BOOTSTRAP)) {
             var original = source.position();
             admin.deleteRecords(Map.of(new TopicPartition("retention", 0), RecordsToDelete.beforeOffset(1)))
                     .all().get(15, TimeUnit.SECONDS);
             expect("KAFKA_SOURCE_DURABLE_OFFSET_OUTSIDE_RETENTION", () -> source.validateFailover(original, List.of()));
             admin.deleteTopics(List.of("retention")).all().get(15, TimeUnit.SECONDS);
             admin.createTopics(List.of(new NewTopic("retention", 2, (short) 1))).all().get(15, TimeUnit.SECONDS);
+            await(() -> !original.getPayload().get("topicId").equals(KafkaIngressTransport.inspect(admin, "retention").id()),
+                    "replacement topic metadata");
             expect("KAFKA_SOURCE_TOPIC_OR_PARTITIONS_CHANGED", () -> source.validateFailover(original, List.of()));
         }
         System.out.println("KAFKA_OFFSET_START_RETENTION_AND_TOPIC_IDENTITY_OK");
@@ -222,7 +224,7 @@ public final class KafkaIngressAcceptance {
             }
             var destination = new PipelineConfig.Target();
             destination.id = "secure-publication";
-            destination.product = TargetProduct.KAFKA;
+            destination.setProductId("KAFKA");
             destination.url = "kafka://kafka:9094";
             destination.username = "catalog";
             destination.password = "catalog-fixture";

@@ -11,6 +11,7 @@ import secrets
 import socket
 import subprocess
 from urllib.parse import urlencode
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 helpers = runpy.run_path(str(ROOT / "tests/message-connector-legacy.py"))
@@ -25,6 +26,12 @@ controller, save, managed_run, verify_logo = (managed[name] for name in ("contro
 def digest(artifact):
     with artifact.open("rb") as data:
         return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def verify_legacy_logo(address):
+    with urlopen(f"http://127.0.0.1:{address}/brand/connections/parquet.png", timeout=10) as response:
+        assert response.headers.get_content_type() == "image/png"
+        assert response.read(8) == b"\x89PNG\r\n\x1a\n"
 
 
 def verify_workspace(java, classpath, output, env, files, endpoint, core_without_provider):
@@ -46,6 +53,11 @@ def verify_workspace(java, classpath, output, env, files, endpoint, core_without
         verify_logo(address, logo, installed=True)
         badges = {row["role"]: row for row in request("/api/capabilities") if row["id"] == "PARQUET"}
         assert set(badges) == {"SOURCE", "SINK"}, badges
+        guidance = badges["SOURCE"]["fileSnapshotUi"]["hints"]
+        assert guidance["labels"]["sourceRequirements"]["zh"].startswith("从挂载目录"), guidance
+        assert guidance["labels"]["targetMapping"]["en"] == "Filename prefix", guidance
+        assert guidance["mappingError"] == "PARQUET_TARGET_PREFIX_REQUIRED", guidance
+        verify_legacy_logo(address)
         for row in badges.values():
             assert all(row[key] == "VERIFIED" for key in ("status", "connectionSetup", "sqlWorkspace",
                                                           "taskJournal", "journalConnection")), row
@@ -79,6 +91,7 @@ def verify_workspace(java, classpath, output, env, files, endpoint, core_without
     if core_without_provider:
         with controller(java, core_without_provider, configuration, env, "without-provider", output, token, address) as request:
             verify_logo(address, logo, installed=False)
+            verify_legacy_logo(address)
             product = next(row for row in request("/api/connection-products") if row["id"] == "PARQUET")
             assert product["providerProblem"] == MISSING and product["connectionExplorer"] == "UNAVAILABLE", product
             assert all(role["status"] == "PLANNED" for role in product["roles"]), product
@@ -102,6 +115,8 @@ def main():
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--provider", type=Path)
+    parser.add_argument("--support-provider", action="append", type=Path, default=[],
+                        help="Additional provider JAR for the candidate, for example PostgreSQL")
     parser.add_argument("--duckdb", type=Path)
     parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
@@ -109,7 +124,7 @@ def main():
     if bool(args.provider) != bool(args.duckdb):
         parser.error("--provider and --duckdb are required together for external assembly")
     provider_jars = [args.provider.resolve(), args.duckdb.resolve()] if args.provider else []
-    artifacts = [artifact, *provider_jars]
+    artifacts = [artifact, *provider_jars, *(path.resolve(strict=True) for path in args.support_provider)]
     hashes = {str(path): digest(path) for path in artifacts}
     if args.previous:
         hashes[str(args.previous.resolve())] = digest(args.previous.resolve())

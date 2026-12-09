@@ -1,0 +1,158 @@
+[
+  {
+    "product": "KAFKA",
+    "savedOptions": {"group": "kafka", "invalidCode": "CONNECTION_KAFKA_PROFILE_INVALID", "nullable": true, "merge": true,
+      "fields": {"additionalBootstrapServers": {"limit": 255, "maxEntries": 19, "emptyByDefault": true},
+        "securityProtocol": {"limit": 32, "defaultValue": "PLAINTEXT", "showNull": true},
+        "saslMechanism": {"limit": 32, "defaultValue": "PLAIN", "showNull": true}, "tlsTrustCertsFilePath": {"limit": 4096}}},
+    "savedProjection": {"bootstrap": {"destinationField": "bootstrapServers", "additionalField": "additionalBootstrapServers", "defaults": {"securityProtocol": "PLAINTEXT", "saslMechanism": "PLAIN"}, "protocolOption": "securityProtocol", "credentialProtocolPrefix": "SASL_", "invalidProfileCode": "CONNECTION_KAFKA_PROFILE_INVALID", "missingSinkCode": "CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED", "missingSinkMessage": "A saved Kafka destination with credentials requires an explicit security protocol."}},
+    "probeCodes": {"CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED": "CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED"},
+    "savedAdmission": {"source": "SECURITY_PROFILE", "sink": "SECURITY_PROFILE"},
+    "catalogBrowse": {"capability": "LOCAL_KAFKA_TOPICS", "scheme": "kafka", "resourcePattern": "[a-zA-Z0-9._-]{1,249}", "excludedNames": [".", ".."], "maxResources": 1024, "anonymousDestinationOnlyCode": "KAFKA_SECURITY_UNAVAILABLE"},
+    "savedRoleFields": {"source": ["username", "credential", "kafka"], "sink": ["username", "credential", "kafka"]},
+    "targetOperations": {
+      "singleLog": true,
+      "physicalTopic": {
+        "topicClaimPrefix": "kafka-topic:",
+        "reservationNamespace": "kafka-physical-topic",
+        "workerGrantVariable": "RIVOMESH_KAFKA_PHYSICAL_GRANT",
+        "identityField": "physicalTopic",
+        "appendFlag": "kafkaAppend",
+        "previewKey": "fixedKafkaReadiness",
+        "sourceProduct": "MYSQL",
+        "securityProtocol": "SASL_SSL",
+        "excludedRouteMechanism": "PLAIN",
+        "previewMechanisms": ["SCRAM-SHA-256", "SCRAM-SHA-512"],
+        "codes": {"observed": "KAFKA_FIXED_TOPIC_PREREQUISITES_OBSERVED", "replaced": "KAFKA_FIXED_TOPIC_ID_CHANGED", "unavailable": "KAFKA_FIXED_TOPIC_READ_UNAVAILABLE", "occupied": "KAFKA_FIXED_TOPIC_OWNED", "clusterRequired": "KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED", "invalidPreview": "KAFKA_FIXED_TOPIC_PROFILE_INVALID", "appendRequiresActiveTask": "KAFKA_FIXED_TOPIC_APPEND_REQUIRES_ACTIVE_TASK"},
+        "readinessActions": {
+          "KAFKA_FIXED_TOPIC_PREREQUISITES_OBSERVED": "The topic and source cut were observed. Confirm dedicated producer permissions before a future apply.",
+          "KAFKA_FIXED_TOPIC_ID_CHANGED": "Verify the broker connection and obtain the current UUID for a new dedicated topic before reviewing again.",
+          "KAFKA_FIXED_TOPIC_MISSING": "Verify the broker connection and obtain the current UUID for a new dedicated topic before reviewing again.",
+          "KAFKA_FIXED_TOPIC_NONEMPTY": "Use a new topic whose partition has never held records. Keep the existing topic and its history.",
+          "KAFKA_FIXED_TOPIC_PARTITION_INVALID": "Choose a dedicated topic with one partition and the configured replica count.",
+          "KAFKA_FIXED_TOPIC_OWNED": "Choose a dedicated physical topic that is unused by the cluster.",
+          "KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED": "Use a Ratis authority enrolled with fixed Kafka route enforcement.",
+          "KAFKA_FIXED_TOPIC_READ_UNAVAILABLE": "Check the readiness of the cluster and Kafka, and verify that the account can describe the topic and offsets."
+        },
+        "standaloneAction": "Use the stopped-task append workflow in a Ratis authority enforcing physical Kafka routes.",
+        "defaultReadinessAction": "Keep the stopped task unchanged and append one changes-only Kafka target with an explicit physical identity and automatic creation disabled."
+      }
+    },
+    "nativeRelay": true,
+    "source": {
+      "verifyDraftResource": true,
+      "diagnosticAddressScheme": "kafka",
+      "group": "kafka",
+      "namespace": "kafka",
+      "invalidCode": "KAFKA_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "KAFKA_OPTIONS_REQUIRE_KAFKA_SOURCE",
+      "targetScopeCode": "KAFKA_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "probeCapability": "LOCAL_KAFKA_SOURCE",
+      "boundedCapture": true,
+      "structuredConnection": true,
+      "fields": {
+        "topic": "topic",
+        "groupId": "groupId",
+        "start": "start",
+        "securityProtocol": "securityProtocol",
+        "saslMechanism": "saslMechanism",
+        "tlsTrustCertsFilePath": "tlsTrustCertsFilePath"
+      },
+      "endpointField": "",
+      "fallbacksField": "bootstrapServers",
+      "additionalTargets": [
+        "KAFKA"
+      ],
+      "identity": {
+        "sourceKafkaAddresses": {
+          "field": "bootstrapServers",
+          "mode": "SORTED_SET"
+        },
+        "sourceKafkaTopic": {
+          "field": "topic"
+        },
+        "sourceKafkaGroup": {
+          "field": "groupId"
+        },
+        "sourceKafkaStart": {
+          "field": "start"
+        }
+      },
+      "connectionFields": [
+        "bootstrapServers",
+        "securityProtocol",
+        "saslMechanism",
+        "tlsTrustCertsFilePath"
+      ]
+    },
+    "targetFields": {
+      "topic": "topic",
+      "replicas": "replicas",
+      "maxMessageBytes": "maxMessageBytes",
+      "securityProtocol": "securityProtocol",
+      "saslMechanism": "saslMechanism",
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
+      "physicalTopic": "physicalTopic",
+      "targetId": "@targetId",
+      "fixedAppend": "@fixedAppend"
+    },
+    "structuredTargetConnection": true,
+    "targetIdentity": {
+      "topic": {
+        "field": "topic"
+      },
+      "physicalTopic": {
+        "field": "physicalTopic",
+        "mode": "WHEN_PRESENT"
+      }
+    },
+    "targetEndpoint": {
+      "schemes": [
+        "kafka"
+      ],
+      "allowPath": false,
+      "defaultPorts": {
+        "kafka": 9092
+      }
+    },
+    "relayTarget": {
+      "code": "KAFKA_RAW_TARGET_PROFILE_UNAVAILABLE",
+      "defaultFields": [
+        "physicalTopic",
+        "kafkaAppend",
+        "recoveryNotice",
+        "retainPublicationAttempts",
+        "gapNotice"
+      ]
+    },
+    "targetResource": {
+      "field": "topic"
+    },
+    "validateTargetProfile": true,
+    "targetConnection": {
+      "endpointFields": [
+        "endpoints",
+        "securityProtocol",
+        "saslMechanism",
+        "tlsTrustCertsFilePath"
+      ],
+      "roleGroup": "kafka",
+      "fields": {
+        "endpoints": {
+          "field": "additionalBootstrapServers",
+          "listPrefix": "kafka://"
+        },
+        "securityProtocol": {
+          "field": "securityProtocol"
+        },
+        "saslMechanism": {
+          "field": "saslMechanism"
+        },
+        "tlsTrustCertsFilePath": {
+          "field": "tlsTrustCertsFilePath",
+          "clearMissing": true
+        }
+      }
+    }
+  }
+]

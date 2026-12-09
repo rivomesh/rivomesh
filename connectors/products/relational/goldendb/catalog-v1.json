@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 1,
+  "entry": {
+    "id": "GOLDENDB",
+    "category": "RELATIONAL",
+    "name": "GoldenDB",
+    "mark": "GOL",
+    "website": "https://www.goldendb.com/",
+    "icon": "assessments/goldendb.png",
+    "descriptionZh": "国产分布式关系库。评估JDBC、全量、增量。",
+    "description": "Evaluate JDBC access, full loads and change capture."
+  }
+}

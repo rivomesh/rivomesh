@@ -1,0 +1,3 @@
+pulsar.png — Apache Pulsar
+  Homepage https://pulsar.apache.org/
+  Artwork  https://pulsar.apache.org/img/favicon.ico

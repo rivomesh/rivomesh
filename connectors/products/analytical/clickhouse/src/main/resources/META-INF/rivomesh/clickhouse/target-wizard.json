@@ -1,0 +1,182 @@
+{
+  "endpointExample": "http://127.0.0.1:8123",
+  "optionGroup": "clickhouse",
+  "fields": [
+    {
+      "name": "keeperReplicas",
+      "option": "keeperReplicas",
+      "type": "INTEGER_ENUM",
+      "initial": "0",
+      "label": "clickHouseKeeperReplicas",
+      "omitZero": true,
+      "choices": [
+        {
+          "value": "0",
+          "label": "clickHouseSingleServer"
+        },
+        {
+          "value": "3"
+        },
+        {
+          "value": "4"
+        },
+        {
+          "value": "5"
+        },
+        {
+          "value": "6"
+        },
+        {
+          "value": "7"
+        },
+        {
+          "value": "8"
+        },
+        {
+          "value": "9"
+        }
+      ]
+    },
+    {
+      "name": "clickHouseUseBaseline",
+      "option": null,
+      "type": "CHECKBOX",
+      "initial": "",
+      "label": "clickHouseUseBaseline",
+      "optional": true
+    },
+    {
+      "name": "clickHouseBaselineDatabase",
+      "option": "database",
+      "type": "TEXT",
+      "initial": "",
+      "label": "clickHouseBaselineDatabase",
+      "pattern": "[A-Za-z0-9_]{1,128}",
+      "error": "clickHouseBaselineIdentifierInvalid"
+    },
+    {
+      "name": "clickHouseBaselineTable",
+      "option": "table",
+      "type": "TEXT",
+      "initial": "",
+      "label": "clickHouseBaselineTable",
+      "pattern": "[A-Za-z0-9_]{1,128}",
+      "error": "clickHouseBaselineIdentifierInvalid"
+    }
+  ],
+  "fixedOptions": {
+    "secondaryIndexes": "DATA_SKIPPING"
+  },
+  "baseline": {
+    "optionGroup": "backupBaseline",
+    "sourceProducts": [
+      "MYSQL"
+    ],
+    "when": {
+      "keeperReplicas": "0"
+    },
+    "toggleField": "clickHouseUseBaseline",
+    "fields": [
+      "clickHouseBaselineDatabase",
+      "clickHouseBaselineTable"
+    ],
+    "fixedOptions": {
+      "secondaryIndexes": "NONE"
+    },
+    "hint": "targetClickHouseBaselineHint",
+    "routeError": "CLICKHOUSE_BACKUP_BASELINE_PROFILE_UNSUPPORTED"
+  },
+  "changesOnlySnapshotProgress": false,
+  "maintenanceCode": "CLICKHOUSE_DATA_MAINTENANCE",
+  "help": "clickHouseHelp",
+  "messages": {
+    "clickHouseUseBaseline": {
+      "zh": "使用已准备的只读备份表",
+      "en": "Use a prepared read-only backup table"
+    },
+    "clickHouseBaselineDatabase": {
+      "zh": "ClickHouse 备份数据库",
+      "en": "ClickHouse backup database"
+    },
+    "clickHouseBaselineTable": {
+      "zh": "ClickHouse 备份表",
+      "en": "ClickHouse backup table"
+    },
+    "targetClickHouseBaselineHint": {
+      "zh": "在表级路由中仅选择一张有主键的源表。核对备份通过后会建立新的查询视图，原表保持原位。",
+      "en": "Select one source table with a primary key in Table routing. After verification, RivoMesh creates a new query view and retains the original table."
+    },
+    "clickHouseBaselineIdentifierInvalid": {
+      "zh": "请输入 ClickHouse 名称。只能使用字母、数字和下划线。",
+      "en": "Enter a ClickHouse name using letters, digits or underscores."
+    },
+    "CLICKHOUSE_BACKUP_BASELINE_PROFILE_UNSUPPORTED": {
+      "zh": "在表级路由中勾选仅同步已列出的表，并配置一张源表。",
+      "en": "Enable the explicit table list in Table routing and configure one source table."
+    },
+    "CLICKHOUSE_DATA_MAINTENANCE_ACTIVE": {
+      "zh": "ClickHouse 迁移切点已预留。核对封存文件和原回执，解除维护后再启动。",
+      "en": "The ClickHouse migration cut is reserved. Verify the sealed intent and original receipt, then release the hold before starting."
+    },
+    "clickHouseKeeperReplicas": {
+      "zh": "Keeper 数据副本数",
+      "en": "Keeper data replicas"
+    },
+    "clickHouseSingleServer": {
+      "zh": "单服务实例",
+      "en": "Single server"
+    },
+    "CLICKHOUSE_REPLICATED_DATABASE_REQUIRED": {
+      "zh": "请先在 ClickHouse 部署 Replicated 元数据库和映射库，再检查连接。",
+      "en": "Create the Replicated metadata and mapped databases before checking the connection."
+    },
+    "CLICKHOUSE_KEEPER_TOPOLOGY_REQUIRES_PLAN": {
+      "zh": "ClickHouse 各映射库需要使用同一组数据副本，且位于同一个分片。",
+      "en": "Use the same single shard and data replicas for all mapped ClickHouse databases."
+    },
+    "CLICKHOUSE_KEEPER_SETTINGS_REJECTED": {
+      "zh": "ClickHouse 入口未应用要求的多数派写入与顺序读取设置，请核对代理和账号约束。",
+      "en": "The ClickHouse endpoint did not apply the required quorum and sequential-read settings. Verify the proxy and writer constraints."
+    },
+    "CLICKHOUSE_KEEPER_REPLICA_UNAVAILABLE": {
+      "zh": "ClickHouse 数据副本或 Keeper 暂不可用。原回执保留，服务自动重试。",
+      "en": "ClickHouse data replicas or Keeper are unavailable. The service keeps the previous receipt and retries."
+    },
+    "CLICKHOUSE_INDEX_CONVERSION_REQUIRES_PLAN": {
+      "zh": "源索引不能安全自动转换；请展开检查结果中的索引计划。可选择明确省略索引的 NONE 模式，新旧任务切换模式需要迁移计划。",
+      "en": "A source index needs an explicit conversion plan. Expand check results to review it. NONE explicitly omits indexes; switching an initialized task needs a migration plan."
+    },
+    "CLICKHOUSE_FINAL_INDEX_SAFETY_UNSUPPORTED": {
+      "zh": "ClickHouse 缺少 FINAL 精确索引模式；请使用已验收版本或制定兼容计划。",
+      "en": "ClickHouse lacks FINAL exact index mode. Use an accepted version or create a compatibility plan."
+    },
+    "CLICKHOUSE_DATA_DEFINITION_CHANGED": {
+      "zh": "ClickHouse 物理表或索引与预期布局不一致，已停止确认。",
+      "en": "ClickHouse physical table/indexes differ from the expected layout; confirmation stopped."
+    },
+    "clickHouseHelp": {
+      "zh": "ClickHouse 使用版本化物化和 FINAL 查询视图，事务内各行可能分批可见。JSON/日期时间保留为无损文本，业务 UNIQUE 不建约束；普通 BTREE/UNIQUE/GSI 转为非唯一跳数索引，检查结果列出差异。目标仅由同步服务写。恢复会核对原生回执，不能用空表替换旧断点。",
+      "en": "ClickHouse uses versioned rows and FINAL query views. Rows within a transaction may become visible in separate batches. JSON/temporal values remain lossless text; business UNIQUE is not enforced. Plain BTREE/UNIQUE/GSI become non-unique skipping indexes; check results list differences. Only the sync service writes. Recovery verifies native receipts; empty replacement tables cannot reuse old checkpoints."
+    },
+    "CLICKHOUSE_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": {
+      "zh": "ClickHouse 已确认回执缺失，可能恢复了旧备份；请核验并制定重建计划。",
+      "en": "A confirmed ClickHouse receipt is missing, possibly after an older backup. Verify history and create a rebuild plan."
+    },
+    "CLICKHOUSE_RESOURCE_ID_CHANGED": {
+      "zh": "ClickHouse 对象身份改变，不能沿用原断点。",
+      "en": "ClickHouse object identity changed; the old checkpoint cannot be reused."
+    },
+    "CLICKHOUSE_TABLE_DEFINITION_CHANGED": {
+      "zh": "ClickHouse 目标结构或查询视图改变，需要迁移/修复计划。",
+      "en": "ClickHouse data or view definition changed; review a migration/repair plan."
+    },
+    "CLICKHOUSE_CONNECTION_RETRY": {
+      "zh": "ClickHouse 连接或响应中断，正在按持久断点重试。",
+      "en": "ClickHouse connection/response was interrupted; retrying from durable checkpoints."
+    },
+    "CLICKHOUSE_RECEIPT_MIGRATION_REQUIRED": {
+      "zh": "检测到旧的 ClickHouse 回执表。停止任务并迁移回执表后再启动。",
+      "en": "A legacy ClickHouse receipt table was found. Stop the task and migrate its receipt table before restarting."
+    }
+  }
+}

@@ -6,7 +6,7 @@ import {launchChrome,waitFor} from './chromium.mjs';
 
 const [binary,origin,receiver,output,mode]=process.argv.slice(2);
 const jdbc=mode==='jdbc',analytical=['analytical','missingAnalyticalLogo'].includes(mode);
-const product=jdbc?'RIVOMESH_PG_TEXT':analytical?'RIVOMESH_CH_ATOMIC':'RIVOMESH_HTTP_RECEIPT';
+const product=jdbc?'RIVOMESH_PG_TEXT':analytical?'RIVOMESH_CH_ATOMIC':(process.env.RM_MESSAGE_FIXTURE_PRODUCT||'RIVOMESH_HTTP_RECEIPT');
 const optionKey=jdbc?'textStorage':analytical?'indexPolicy':'receiptNamespace';
 const optionValue=jdbc?'TEXT':analytical?'NONE':'managed-test';
 const destinationName=jdbc?'PostgreSQL Text Profile':analytical?'ClickHouse Atomic Profile':'Receipt receiver';

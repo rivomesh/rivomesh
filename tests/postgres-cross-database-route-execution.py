@@ -14,6 +14,8 @@ import time
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--artifact", type=Path, required=True)
+parser.add_argument("--baseline", type=Path, help="Earlier bundled JAR used to export the first cutover plan")
+parser.add_argument("--journal-product", help="Installed journal provider to use for the fixture")
 parser.add_argument("--postgres-bin", type=Path, required=True)
 parser.add_argument("--java", default="java")
 parser.add_argument("--javac", default="javac")
@@ -27,6 +29,8 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-cross-execute-") as directory:
     secret.write_text(password + "\n")
     secret.chmod(0o600)
     env = dict(os.environ, PGPASSWORD=password, RIVOMESH_CROSS_ROUTE_PG_PASSWORD=password)
+    if args.journal_product:
+        env["RIVOMESH_CROSS_ROUTE_JOURNAL_PRODUCT"] = args.journal_product
     with socket.socket() as a, socket.socket() as b:
         a.bind(("127.0.0.1", 0))
         b.bind(("127.0.0.1", 0))
@@ -77,9 +81,9 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-cross-execute-") as directory:
         sql("original", "SELECT stream_seq FROM sync_meta.rm_sink_job FOR UPDATE NOWAIT", failure="55P03")
         sql("original", "BEGIN; LOCK TABLE replica.items IN ROW EXCLUSIVE MODE NOWAIT", failure="55P03")
 
-    def review(name, config_paths=None):
+    def review(name, config_paths=None, launcher=None):
         file = root / f"{name}.json"
-        result = json.loads(invoke(packaged + ["review-postgres-cross-database-route", *(config_paths or configs),
+        result = json.loads(invoke((launcher or packaged) + ["review-postgres-cross-database-route", *(config_paths or configs),
                                               "--export-plan", file]))
         assert result["plan"]["review"]["cut"]["retainedProjectionVerified"]
         return result["plan"]["operationId"], file, result["documentSha256"]
@@ -141,7 +145,16 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-cross-execute-") as directory:
         alternate_job = sql("original", read_job, "alternate")
         competing = review("competing", alternate_configs)
 
-        rollback = review("rollback")
+        if args.baseline:
+            baseline = [args.java, "-Xmx256m", "-jar", args.baseline]
+            rollback = review("rollback", launcher=baseline)
+            _, plan_path, plan_digest = rollback
+            verified = json.loads(invoke(packaged + ["review-postgres-cross-database-route", *configs,
+                                                      "--verify-plan", plan_path, "--expect-plan-sha256", plan_digest]))
+            assert verified["documentSha256"] == plan_digest
+            print("PASS original V1 plan reviewed by the earlier JAR keeps its digest and exact cut")
+        else:
+            rollback = review("rollback")
         cutover(rollback, state, confirm=False, failure="CROSS_DATABASE_ROUTE_EXECUTION_ARGS_INVALID")
         cutover(rollback, state, halt="ORIGINAL_PREPARED")
         assert gids("original") and not gids("candidate")

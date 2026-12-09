@@ -1,0 +1,3 @@
+tidb.png — TiDB red symbol from the official brand kit
+  Brand guidance https://www.pingcap.com/tidb-brand-guidelines/
+  Artwork https://static.pingcap.com/files/2024/09/26051203/TiDB-Logo-Symbol.zip

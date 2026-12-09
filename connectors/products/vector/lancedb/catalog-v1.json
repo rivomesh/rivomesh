@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 44,
+  "entry": {
+    "id": "LANCEDB",
+    "name": "LanceDB",
+    "category": "VECTOR",
+    "icon": "lancedb.png",
+    "website": "https://lancedb.com/",
+    "zh": [
+      "评估表版本、Arrow 类型和指定版本快照。",
+      "评估 schema 演进、按键合并和失败后的提交结果。"
+    ],
+    "en": [
+      "Evaluate table versions, Arrow types and versioned snapshots.",
+      "Evaluate schema evolution, merge by key and commit outcomes after failure."
+    ]
+  }
+}

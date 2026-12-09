@@ -1,14 +1,21 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.MysqlQueryEvidence;
+import io.github.rivomesh.api.EmbeddedStorage;
+
 
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.PgVendorCompatibility;
+import io.github.rivomesh.api.JdbcJournalDialect;
+import io.github.rivomesh.api.JournalStoreProvider;
+import io.github.rivomesh.api.DatabaseSourceProvider.FailureEvidence;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.recovery.CaptureExclusionPlan;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Durable journal with one fenced source order and independent subscriber acknowledgments. */
 public final class JdbcJournal implements NormalizedJournal {
@@ -16,42 +23,66 @@ public final class JdbcJournal implements NormalizedJournal {
     private static final String PRE_RELEASE_NAMESPACE = "rivomesh_v3";
     public static final class Settings {
         public String driver,url,username="",password="",namespace=DEFAULT_NAMESPACE,pipelineId;
+        @com.fasterxml.jackson.annotation.JsonIgnore
         public TargetProduct product;
+        private String legacyProduct;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String providerProduct;
+        @com.fasterxml.jackson.annotation.JsonGetter("product")
+        public String legacyProductId() {
+            return legacyProduct != null ? legacyProduct : product == null ? null : product.wireId();
+        }
+        @com.fasterxml.jackson.annotation.JsonSetter("product")
+        public void setLegacyProductId(String id) {
+            product = id == null ? null : TargetProduct.fromName(id);
+            legacyProduct = product != null && product.genericJdbcProduct() ? id : null;
+        }
+        public String productId() { return providerProduct != null ? providerProduct : legacyProductId(); }
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean implicitExternalNamespace;
         public String writerAssignment,writerNode;
         public boolean managedWriter;
         public boolean deliveryTiming;
-        public boolean mysqlQueryEvidence,oracleDdlEvidence,postgresRelationEvidence;
-        public Set<String> kafkaPublicationTargets=Set.of(),publicationAttemptTargets=Set.of();
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String sourceEvidenceProduct;
+        public Set<String> publicationEvidenceTargets=Set.of(),publicationAttemptTargets=Set.of();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         public Set<String> snapshotOnlyTargets=Set.of();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         public Set<String> incrementalOnlyTargets=Set.of();
-        public Map<String,KafkaPhysicalReceipt.Topic> kafkaFixedTopics=Map.of();
+        public Map<String,PublicationOwnership.Topic> fixedPublicationTopics=Map.of();
         @com.fasterxml.jackson.annotation.JsonIgnore
-        public KafkaPhysicalReceipt.Grant kafkaPhysicalGrant;
+        public PublicationOwnership.Grant publicationOwnershipGrant;
         public long maxPendingBytes=1024L*1024*1024;
         public long leaseMillis=30000;
     }
     public static final class Busy extends IllegalStateException { public Busy(){super("JOURNAL_BUSY");} }
-    public static final class Fenced extends IllegalStateException { public Fenced(){super("JOURNAL_LEASE_LOST");} }
+    public static final class Fenced extends Journal.LeaseLost {}
     public static final class Capacity extends IllegalStateException { public Capacity(){super("JOURNAL_CAPACITY");} }
     public static final class Paused extends IllegalStateException { public Paused(){super("SUBSCRIPTION_PAUSED");} }
     public static final class PipelinePaused extends IllegalStateException { public PipelinePaused(){super("PIPELINE_PAUSED");} }
-    private enum Dialect { H2,POSTGRES,MYSQL,ORACLE,DB2,DM }
-    static final String OBJECT_PREFIX = "rm_";
-    static final String LEGACY_OBJECT_PREFIX = "rm3_";
-    static final Set<String> MIGRATABLE_TABLES = Set.of("job", "pipeline_failure", "subscription", "log", "receipt",
+    private enum Dialect { EMBEDDED,RELATIONAL,CATALOG,PROVIDED_SQL }
+    static final String OBJECT_PREFIX = JournalObjectNames.CURRENT_PREFIX;
+    static final String LEGACY_OBJECT_PREFIX = JournalObjectNames.LEGACY_PREFIX;
+    static final Set<String> MIGRATABLE_TABLES = Stream.concat(Stream.of("job", "pipeline_failure", "subscription", "log", "receipt",
             "schema", "snapshot", "snapshot_part", "snapshot_ack", "subscription_start", "normalized", "identity", "identity_seed",
             "publication", "publication_schema", "publication_snapshot", "publication_transport", "publication_attempt",
             "failure", "recovery_ack", "source_commit_time", "delivery_timing", "skip_plan", "gap",
             "gap_verification", "gap_verification_plan", "source_exclusion", "source_gap", "writer_assignment",
-            "writer_assignment_history", "mysql_query_failure", "oracle_ddl_failure", "postgres_relation_failure",
-            "postgres_truncate_failure", "approved_mysql_ddl", "approved_mysql_ddl_intent", "approved_oracle_column");
+            "writer_assignment_history"),
+            Stream.of(JournalStores.legacyFailureTables().stream(), JournalStores.retainedCatalogObjects(),
+                    DatabaseSources.failureEvidenceTables(), io.github.rivomesh.DatabaseSourceV1.legacyJournalTables())
+                    .flatMap(stream -> stream))
+            .collect(Collectors.toUnmodifiableSet());
     private static final long INCREMENTAL_BATCH_BYTES=8L*1024*1024;
     final Settings settings;
     private final Dialect dialect;
+    private final JournalStoreProvider nativeStore;
+    private final JdbcJournalDialect sqlDialect;
+    private final JournalStoreProvider.LegacyCatalog catalogDialect;
+    private final List<FailureEvidence<?>> sourceEvidence;
+    private final JournalStoreProvider.TransactionDialect nativeTransactions;
+    private final PgVendorCompatibility.Journal compatibilityLayout;
     private final String objectPrefix;
     private Connection anchor;
 
@@ -63,19 +94,19 @@ public final class JdbcJournal implements NormalizedJournal {
         return new JdbcJournal(settings, true, null, null);
     }
 
-    static JdbcJournal openForPostgresMigration(Settings settings, String prefix)throws Exception{
-        return new JdbcJournal(settings, false, prefix, Dialect.POSTGRES);
+    static JdbcJournal openForRelationalMigration(Settings settings, String prefix)throws Exception{
+        return new JdbcJournal(settings, false, prefix, Dialect.RELATIONAL);
     }
 
-    static JdbcJournal openForMysqlMigration(Settings settings, String prefix)throws Exception{
-        return new JdbcJournal(settings, false, prefix, Dialect.MYSQL);
+    static JdbcJournal openForOfflineLayout(Settings settings, String prefix)throws Exception{
+        return new JdbcJournal(settings, false, prefix, Dialect.CATALOG);
     }
 
     private JdbcJournal(Settings settings, boolean localMigration, String migrationPrefix, Dialect migrationDialect)throws Exception{
         this(settings,localMigration,migrationPrefix,migrationDialect,null);
     }
 
-    static JdbcJournal openForPostgresReview(Settings settings,Connection connection)throws Exception{
+    static JdbcJournal openReview(Settings settings,Connection connection)throws Exception{
         return new JdbcJournal(settings,false,null,null,connection);
     }
 
@@ -89,19 +120,32 @@ public final class JdbcJournal implements NormalizedJournal {
                 ||settings.writerNode==null||!settings.writerNode.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")))
             throw new IllegalArgumentException("JOURNAL_CONFIG_INVALID");
         this.settings=settings;
+        nativeStore = settings.providerProduct == null ? JournalStores.provider(settings.productId())
+                : JournalStores.require(settings.productId());
+        var configuredDialect = JournalStores.sqlDialect(settings.productId());
+        sqlDialect = configuredDialect == null ? JournalStores.legacySqlDialect(settings.driver) : configuredDialect;
+        sourceEvidence = DatabaseSources.failureEvidence(settings.sourceEvidenceProduct);
         anchor=existing==null?connect():existing;
         try {
             String product=anchor.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
-            if(product.contains("h2"))dialect=Dialect.H2;
-            else if(product.contains("mysql")||product.contains("mariadb"))dialect=Dialect.MYSQL;
-            else if(product.contains("postgres")||product.contains("gauss")
-                    ||settings.product==TargetProduct.KINGBASE&&product.contains("kingbase")
-                    ||settings.product==TargetProduct.GBASE_8C&&"gbase8c".equals(product))dialect=Dialect.POSTGRES;
-            else if ("oracle".equals(product)) dialect=Dialect.ORACLE;
-            else if (settings.product == TargetProduct.IBM_DB2 && Db2Profile.product(anchor)) dialect=Dialect.DB2;
-            else if (settings.product == TargetProduct.DM && DmProfile.product(anchor)) dialect=Dialect.DM;
+            catalogDialect = JournalStores.legacyCatalogForMetadata(product);
+            compatibilityLayout = PgVendorCompatibility.journal(
+                    settings.legacyProductId(), product, settings.driver, settings.product != null && settings.product.mppCatalog());
+            if (nativeStore != null && migrationDialect == null) {
+                nativeStore.validateEngine(anchor);
+                dialect = Dialect.RELATIONAL;
+            } else if (EmbeddedStorage.installed() != null && EmbeddedStorage.installed().matchesDatabase(product))
+                dialect = Dialect.EMBEDDED;
+            else if(catalogDialect != null) dialect=Dialect.CATALOG;
+            else if(compatibilityLayout.relational())dialect=Dialect.RELATIONAL;
+            else if (sqlDialect != null && sqlDialect.matches(anchor)) dialect=Dialect.PROVIDED_SQL;
             else throw new IllegalArgumentException("JOURNAL_PRODUCT_UNSUPPORTED");
-            if (localMigration && !localH2())
+            nativeTransactions = dialect == Dialect.RELATIONAL
+                    ? nativeStore == null ? compatibilityLayout.transactions() : nativeStore.transactionDialect()
+                    : null;
+            if (dialect == Dialect.RELATIONAL && nativeTransactions == null)
+                throw new IllegalStateException("JOURNAL_TRANSACTION_DIALECT_UNAVAILABLE");
+            if (localMigration && !embeddedJournal())
                 throw new IllegalArgumentException("LOCAL_JOURNAL_MIGRATION_PROFILE_UNSUPPORTED");
             if (migrationDialect != null) {
                 if (dialect != migrationDialect || !Set.of(OBJECT_PREFIX, LEGACY_OBJECT_PREFIX).contains(migrationPrefix))
@@ -109,7 +153,7 @@ public final class JdbcJournal implements NormalizedJournal {
                 objectPrefix = migrationPrefix;
             } else {
                 requireCurrentExternalLayout(anchor);
-                objectPrefix = localMigration && H2JournalObjects.hasLegacyLayout(anchor, settings.namespace)
+                objectPrefix = localMigration && EmbeddedStorage.require().legacyLayout(anchor, settings.namespace)
                         ? LEGACY_OBJECT_PREFIX : OBJECT_PREFIX;
             }
         } catch (Exception failure) {
@@ -120,30 +164,16 @@ public final class JdbcJournal implements NormalizedJournal {
     Connection connect()throws SQLException{
         Connection connection = JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
         try {
-            if (settings.product != null && settings.product.mysqlVariant()) {
-                MysqlVariantProfile.verify(connection, settings.product);
-                MysqlVariantProfile.configureWriter(connection, settings.product);
-            }
-            if (settings.product == TargetProduct.OCEANBASE) OceanBaseProfile.check(connection);
-            if (settings.product == TargetProduct.OPENGAUSS || settings.product == TargetProduct.GAUSSDB)
-                GaussTargetProfile.requireWritable(connection, settings.product);
-            if (settings.product == TargetProduct.GBASE_8C) Gbase8cProfile.check(connection);
-            if (settings.product != null && settings.product.mppPostgres())
-                AnalyticalJdbcProfile.configureWriter(connection, settings.product);
-            if (settings.product == TargetProduct.KINGBASE)
-                KingbaseProfile.check(connection);
-            if (settings.product == TargetProduct.DM)
-                DmProfile.check(connection);
-            if (settings.product == TargetProduct.IBM_DB2 && !Db2Profile.product(connection))
-                throw new IllegalArgumentException("DB2_LUW_PROFILE_REQUIRED");
-            if (settings.product == TargetProduct.ORACLE || OracleSinkProfile.DRIVER.equals(settings.driver)) {
-                OracleSinkProfile.check(connection);
-                try (var query = connection.createStatement();
-                     var rows = query.executeQuery("SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM DUAL")) {
-                    if (!rows.next() || !settings.namespace.equals(rows.getString(1)))
-                        throw new IllegalArgumentException("ORACLE_JOURNAL_OWNER_REQUIRED");
-                }
-            }
+            var legacyWriter = JournalStores.legacyCatalog(settings.driver);
+            if (legacyWriter != null && settings.product != null)
+                legacyWriter.checkWriter(connection, settings.productId());
+            var endpoint = JdbcEndpointProfiles.target(settings.product, settings.productId());
+            if (endpoint != null) endpoint.inspect(connection, io.github.rivomesh.api.JdbcEndpointProfile.Purpose.WRITE);
+            if (settings.product != null && settings.product.mppCatalog())
+                AnalyticalJdbcProfile.configureWriter(connection, settings.productId());
+            var vendor = JdbcVendorProfiles.find(settings.productId());
+            if (vendor != null) vendor.checkWriter(connection);
+            if (sqlDialect != null) sqlDialect.checkConnection(connection, settings.namespace);
             return connection;
         } catch (SQLException | RuntimeException failure) {
             try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
@@ -151,53 +181,103 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
 
+    public void requireSeparateSource(SourceAdapter source) throws Exception {
+        if (settings.providerProduct == null) {
+            source.requireSeparateDatabase(settings.driver, settings.url, settings.username, settings.password);
+        } else {
+            boolean verified = nativeStore.provesSeparateSource(anchor, source.type())
+                    || source.verifySeparateJournalDatabase(anchor, settings.driver, settings.url,
+                            settings.username, settings.password);
+            if (!verified && DatabaseSources.requiresOpenedJdbcIdentity(source.type()))
+                throw new IllegalStateException("SOURCE_JOURNAL_IDENTITY_UNAVAILABLE");
+        }
+    }
+
     public static Map<String,String> inspectExternal(Settings settings) throws Exception {
+        return inspectExternal(settings, null);
+    }
+
+    public static Map<String,String> inspectExternal(Settings settings, SourceAdapter source) throws Exception {
         try (var journal = new JdbcJournal(settings)) {
-            if (journal.oracle() && !OracleJournalDialect.canCreateTables(journal.anchor))
-                throw new IllegalStateException("ORACLE_JOURNAL_CREATE_TABLE_REQUIRED");
+            if (source != null) journal.requireSeparateSource(source);
+            if (journal.dialect == Dialect.PROVIDED_SQL) journal.sqlDialect.checkProvisioning(journal.anchor);
             var result = new LinkedHashMap<>(Map.of("product", journal.anchor.getMetaData().getDatabaseProductName(),
                     "namespace", settings.namespace, "check", "READ_ONLY_CONNECTION_AND_PROFILE"));
-            if (settings.product == TargetProduct.POSTGRESQL) {
-                var provider = JournalStores.require(settings.product.name());
-                var observed = provider.inspect(journal.anchor);
-                if (!observed.writable()) throw new IllegalStateException("POSTGRESQL_JOURNAL_PRIMARY_REQUIRED");
-                result.put("storageProfile", provider.profile().id());
+            if (journal.nativeStore != null) {
+                var profile = journal.nativeStore.profile();
+                var observed = journal.nativeStore.inspect(journal.anchor);
+                if (!observed.writable())
+                    throw new IllegalStateException(profile.product() + "_JOURNAL_PRIMARY_REQUIRED");
+                result.put("storageProfile", profile.id());
                 result.put("serverVersion", observed.version());
             }
             return Map.copyOf(result);
         }
     }
-    private String q(String name){return dialect==Dialect.MYSQL?"`"+name+"`":"\""+name+"\"";}
+    private String q(String name){return dialect == Dialect.CATALOG ? catalogDialect.quote(name) : "\"" + name + "\"";}
     String objectName(String name){return objectPrefix+name;}
     String table(String name){return q(settings.namespace)+"."+q(objectName(name));}
-    String text(){return db2()?"CLOB(16M)":dialect==Dialect.MYSQL?"LONGTEXT":dialect==Dialect.H2||oracle()||dm()?"CLOB":"TEXT";}
-    boolean oracle(){return dialect==Dialect.ORACLE;}
-    boolean db2(){return dialect==Dialect.DB2;}
-    boolean dm(){return dialect==Dialect.DM;}
-    String updateLock(){return db2()?Db2Profile.UPDATE_LOCK:" FOR UPDATE";}
-    String limit(String rows){return oracle()||db2()?" FETCH FIRST "+rows+" ROWS ONLY":" LIMIT "+rows;}
-    private int consistentReadIsolation(){return oracle()?Connection.TRANSACTION_SERIALIZABLE:Connection.TRANSACTION_REPEATABLE_READ;}
-    boolean localH2(){return dialect==Dialect.H2;}
+
+    JournalStoreProvider.CutReceipt readCutReceipt(Connection connection, long sequence, String transaction, int maximumBytes)
+            throws SQLException {
+        if (nativeStore == null) throw new IllegalStateException("CROSS_DATABASE_ROUTE_PROFILE_UNSUPPORTED");
+        var scope = new JournalStoreProvider.CutReceiptScope(
+                settings.namespace, objectName("receipt"), objectName("normalized"), settings.pipelineId);
+        return nativeStore.readCutReceipt(connection, scope, sequence, transaction, maximumBytes);
+    }
+    String text() {
+        if (dialect == Dialect.PROVIDED_SQL) return sqlDialect.textType();
+        return dialect == Dialect.CATALOG ? catalogDialect.textType() : dialect == Dialect.EMBEDDED ? EmbeddedStorage.require().textType() : "TEXT";
+    }
+
+    boolean releasesSavepoints() { return dialect != Dialect.PROVIDED_SQL || sqlDialect.releasesSavepoints(); }
+
+    boolean lockLimitedReads() {
+        return dialect != Dialect.PROVIDED_SQL || sqlDialect.lockLimitedReads();
+    }
+
+    String updateLock() {
+        return dialect == Dialect.PROVIDED_SQL ? sqlDialect.updateLock() : " FOR UPDATE";
+    }
+
+    String limit(String rows) {
+        if (dialect == Dialect.PROVIDED_SQL) return sqlDialect.limit(rows);
+        return " LIMIT " + rows;
+    }
+
+    int consistentReadIsolation(){
+        return dialect==Dialect.PROVIDED_SQL?sqlDialect.consistentReadIsolation():Connection.TRANSACTION_REPEATABLE_READ;
+    }
+    boolean embeddedJournal(){return dialect==Dialect.EMBEDDED;}
+    JournalStoreProvider.SchemaRecovery schemaRecovery() {
+        var recovery = nativeStore == null ? null : nativeStore.schemaRecovery();
+        if (recovery == null) throw new UnsupportedOperationException("JOURNAL_SCHEMA_RECOVERY_UNSUPPORTED");
+        return recovery;
+    }
+
+    boolean supportsPhysicalPublication(Connection connection) throws SQLException {
+        return nativeStore != null && nativeStore.supportsPhysicalPublication(connection);
+    }
     private void requireCurrentExternalLayout(Connection connection) throws SQLException {
-        if (!oracle() && !db2() && !dm() && settings.implicitExternalNamespace && DEFAULT_NAMESPACE.equals(settings.namespace))
+        if (dialect != Dialect.PROVIDED_SQL && settings.implicitExternalNamespace && DEFAULT_NAMESPACE.equals(settings.namespace))
             requireExplicitExistingNamespace(connection);
-        if (settings.product == TargetProduct.POSTGRESQL) {
-            if (dialect != Dialect.POSTGRES
-                    || !"PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName()))
-                throw new IllegalArgumentException("JOURNAL_PRODUCT_UNSUPPORTED");
-            JournalStores.require(settings.product.name()).requireCurrentLayout(connection, settings.namespace);
-        } else if (dialect == Dialect.POSTGRES) {
-            PostgresJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
+        if (nativeStore != null) {
+            nativeStore.requireCurrentLayout(connection, settings.namespace);
+        } else if (dialect == Dialect.RELATIONAL) {
+            compatibilityLayout.requireCurrentLayout(connection, settings.namespace);
         }
-        if (dialect == Dialect.MYSQL) MysqlJournalObjectMigration.requireCurrentLayout(connection, settings.namespace);
+        if (dialect == Dialect.CATALOG) {
+            var layout = JournalStores.currentWireLayout(settings.driver);
+            if (layout == null) throw new IllegalStateException("JOURNAL_OFFLINE_LAYOUT_PROVIDER_NOT_INSTALLED");
+            layout.requireCurrentLayout(connection, settings.namespace, MIGRATABLE_TABLES);
+        }
     }
 
     private void requireExplicitExistingNamespace(Connection db) throws SQLException {
-        if (localH2()) return;
-        String catalog = dialect == Dialect.MYSQL
-                ? "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?,?)"
-                : "SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace"
-                        + " WHERE n.nspname=? AND c.relname IN (?,?) AND c.relkind IN ('r','p')";
+        if (embeddedJournal()) return;
+        String catalog = dialect == Dialect.CATALOG
+                ? catalogDialect.journalObjectsQuery()
+                : nativeTransactions.journalObjectsQuery();
         var tables = new ArrayList<String>();
         try (var query = db.prepareStatement(catalog)) {
             query.setQueryTimeout(5);
@@ -224,50 +304,33 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
 
-    void requireMysqlTables(Connection connection, List<String> tables, String nonTransactional, String missing) throws SQLException {
-        if (dialect != Dialect.MYSQL) return;
-        String parameters = String.join(",", Collections.nCopies(tables.size(), "?"));
-        try (var query = connection.prepareStatement("SELECT ENGINE FROM information_schema.TABLES"
-                + " WHERE TABLE_SCHEMA=? AND (@@lower_case_table_names<>0 OR BINARY TABLE_SCHEMA=BINARY ?)"
-                + " AND TABLE_NAME IN (" + parameters + ")")) {
-            query.setString(1, settings.namespace);
-            query.setString(2, settings.namespace);
-            for (int i = 0; i < tables.size(); i++) query.setString(i + 3, objectName(tables.get(i)));
-            try (var rows = query.executeQuery()) {
-                int count = 0;
-                while (rows.next()) {
-                    count++;
-                    String engine = rows.getString(1);
-                    if (!"InnoDB".equalsIgnoreCase(engine)
-                            && !(settings.product == TargetProduct.OCEANBASE && "OceanBase".equalsIgnoreCase(engine)))
-                        throw new IllegalStateException(nonTransactional);
-                }
-                if (count != tables.size()) throw new IllegalStateException(missing);
-            }
-        }
+    void requireCatalogTables(Connection connection, List<String> tables, String nonTransactional, String missing) throws SQLException {
+        if (dialect == Dialect.CATALOG)
+            catalogDialect.requireTransactionalTables(connection, settings.productId(), settings.namespace,
+                    tables.stream().map(this::objectName).toList(), nonTransactional, missing);
     }
+
+    void verifyDeliveryTimingLayout(Connection connection) throws SQLException {
+        if (dialect == Dialect.CATALOG)
+            catalogDialect.verifyDeliveryTiming(connection, settings.namespace,
+                    List.of(objectName("source_commit_time"), objectName("delivery_timing")));
+    }
+
     public void backupLocal(java.nio.file.Path archive) throws SQLException {
-        if (!localH2()) throw new IllegalArgumentException("DATA_REPLICA_LOCAL_JOURNAL_REQUIRED");
+        if (!embeddedJournal()) throw new IllegalArgumentException("DATA_REPLICA_LOCAL_JOURNAL_REQUIRED");
         try (var connection = connect()) {
             backupLocal(connection, archive);
         }
     }
     void backupLocal(Connection connection, java.nio.file.Path archive) throws SQLException {
-        try (var backup = connection.prepareStatement("BACKUP TO ?")) {
-            backup.setString(1, archive.toAbsolutePath().toString());
-            backup.execute();
-        }
+        EmbeddedStorage.require().backup(connection, archive);
     }
     void requirePhysicalEvidenceTable(Connection c,String name)throws SQLException{
         String sql=switch(dialect){
-            case MYSQL -> "SELECT " + (settings.product == TargetProduct.OCEANBASE ? "ENGINE IN ('InnoDB','OceanBase')" : "ENGINE='InnoDB'")
-                    + " AND TABLE_COLLATION='utf8mb4_bin' FROM information_schema.TABLES "
-                    +"WHERE TABLE_SCHEMA=? AND TABLE_NAME=?";
-            case POSTGRES -> "SELECT r.relkind='r' AND r.relpersistence='p' AND NOT r.relhasrules FROM pg_catalog.pg_class r "
-                    +"JOIN pg_catalog.pg_namespace n ON r.relnamespace=n.oid WHERE n.nspname=? AND r.relname=?";
-            case H2 -> "SELECT TABLE_TYPE='BASE TABLE' FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?";
-            case ORACLE, DM -> "SELECT CASE WHEN TEMPORARY='N' THEN 1 ELSE 0 END FROM ALL_TABLES WHERE OWNER=? AND TABLE_NAME=?";
-            case DB2 -> "SELECT CASE WHEN TYPE='T' THEN 1 ELSE 0 END FROM SYSCAT.TABLES WHERE TABSCHEMA=? AND TABNAME=?";
+            case CATALOG -> catalogDialect.durableEvidenceQuery(settings.productId());
+            case RELATIONAL -> nativeTransactions.durableTableQuery();
+            case EMBEDDED -> EmbeddedStorage.require().ordinaryTableQuery();
+            case PROVIDED_SQL -> sqlDialect.durableTableQuery();
         };
         try(PreparedStatement p=c.prepareStatement(sql)){
             p.setQueryTimeout(5);p.setString(1,settings.namespace);p.setString(2,objectName(name));
@@ -279,19 +342,24 @@ public final class JdbcJournal implements NormalizedJournal {
     static int execute(Connection c,String sql,Object... values)throws SQLException{
         try(PreparedStatement p=c.prepareStatement(sql)){for(int i=0;i<values.length;i++)p.setObject(i+1,values[i]);return p.executeUpdate();}
     }
-    private boolean duplicate(SQLException e){return "23505".equals(e.getSQLState())||e.getErrorCode()==1062||oracle()&&e.getErrorCode()==1||dm()&&DmProfile.unique(e);}
+    private boolean duplicate(SQLException e){return "23505".equals(e.getSQLState())||JournalStores.isCatalogDuplicate(e)||dialect==Dialect.PROVIDED_SQL&&sqlDialect.duplicate(e);}
+    void createIndexIfAbsent(Connection connection, String table, String index, String columns) throws SQLException {
+        String qualified = table(table), name = objectName(index);
+        if (catalogDialect != null && catalogDialect.createIndexIfAbsent(
+                connection, settings.namespace, objectName(table), name, qualified, columns)) return;
+        ddl(connection, "CREATE INDEX IF NOT EXISTS " + quoteStandard(name) + " ON " + qualified + " (" + columns + ")");
+    }
+
+    private static String quoteStandard(String name) { return "\"" + name + "\""; }
+
     void ddl(Connection c,String sql)throws SQLException{
-        if (oracle()) {
-            OracleJournalDialect.create(c, sql, settings.namespace);
-            return;
+        if (dialect == Dialect.PROVIDED_SQL) {
+            if (sqlDialect.createObject(c, sql, settings.namespace)) return;
+            sql = sqlDialect.createSql(sql, q(settings.namespace));
         }
-        if (db2()) {
-            sql = sql.replaceFirst("^CREATE TABLE IF NOT EXISTS ", "CREATE TABLE ")
-                    .replaceFirst("^CREATE INDEX IF NOT EXISTS ", "CREATE INDEX " + q(settings.namespace) + ".");
-        }
-        if (settings.product == TargetProduct.GREENPLUM)
-            sql = sql.replaceFirst("^CREATE INDEX IF NOT EXISTS ", "CREATE INDEX ");
-        if(dialect==Dialect.MYSQL&&sql.startsWith("CREATE TABLE "))sql+=" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
+        if (settings.product != null && settings.product.mppCatalog())
+            sql = AnalyticalJdbcProfile.mpp(settings.productId()).journalDdl(sql);
+        if (dialect == Dialect.CATALOG) sql = catalogDialect.createObject(sql);
         try(Statement s=c.createStatement()){s.execute(sql);}
         catch(SQLException e){if(!Arrays.asList("42P06","42P07","42710","23505").contains(e.getSQLState()))throw e;}
     }
@@ -322,9 +390,8 @@ public final class JdbcJournal implements NormalizedJournal {
         if(hasSourceExclusions(format))JdbcSourceExclusion.verify(this,c);
     }
     @Override public void initialize(String fingerprint,String generation,List<String> subscribers)throws Exception{
-        if(historyOrigin()!=null){
-            if(generation!=null&&!historyOrigin().generation().equals(generation))throw JdbcKafkaHistoryOrigin.refused();
-            verifyKafkaHistoryOrigin(fingerprint,subscribers);
+        if(hasPublicationHistoryOrigin()){
+            verifyPublicationHistoryOrigin(fingerprint,generation,subscribers);
         }else if(settings.writerAssignment!=null){
             verifyIdentity(fingerprint,subscribers);
             try(Connection c=connect()){
@@ -333,30 +400,34 @@ public final class JdbcJournal implements NormalizedJournal {
                 if(generation!=null&&!generation.equals(job.get("generation")))
                     throw new IllegalStateException("JOURNAL_IDENTITY_MISMATCH");
                 c.commit();
-                if(settings.kafkaPhysicalGrant!=null)JdbcKafkaPhysicalHistory.prepare(this,c,false);
+                if(settings.publicationOwnershipGrant!=null)PublicationReceiptProtocol.require().prepare(new JdbcPublicationEvidenceAccess(this),c,false);
             }
         }else initializeStorage(fingerprint,generation,subscribers);
     }
-    KafkaHistoryOrigin historyOrigin(){
-        return settings.kafkaPhysicalGrant==null?null:settings.kafkaPhysicalGrant.historyOrigin();
+    boolean hasPublicationHistoryOrigin() {
+        return settings.publicationOwnershipGrant != null && settings.publicationOwnershipGrant.historyOrigin() != null;
     }
-    /** Only the current Agent prepares a new origin before it can launch a Worker. */
-    public void prepareKafkaHistoryOrigin(String fingerprint,List<String> subscribers,boolean creating)throws Exception{
-        KafkaHistoryOrigin origin=historyOrigin();
-        if(origin==null||!localH2()||settings.writerAssignment!=null||!settings.pipelineId.equals(origin.task())
-                ||settings.kafkaPublicationTargets.isEmpty())throw JdbcKafkaHistoryOrigin.refused();
-        if(!subscribers.containsAll(settings.kafkaPublicationTargets))throw JdbcKafkaHistoryOrigin.refused();
-        if(creating)initializeStorage(fingerprint,origin.generation(),subscribers);
-        verifyKafkaHistoryOrigin(fingerprint,subscribers);
+
+    public void preparePublicationHistoryOrigin(String fingerprint,List<String> subscribers,boolean creating)throws Exception{
+        var grant = settings.publicationOwnershipGrant;
+        var origin = grant == null ? null : grant.historyOrigin();
+        if (origin == null || !embeddedJournal() || settings.writerAssignment != null || !settings.pipelineId.equals(origin.task())
+                || settings.publicationEvidenceTargets.isEmpty() || !subscribers.containsAll(settings.publicationEvidenceTargets))
+            throw PublicationReceiptProtocol.require().historyUnavailable();
+        if (creating) initializeStorage(fingerprint, origin.generation(), subscribers);
+        verifyPublicationHistoryOrigin(fingerprint, origin.generation(), subscribers);
     }
-    private void verifyKafkaHistoryOrigin(String fingerprint,List<String> subscribers)throws Exception{
-        verifyIdentity(fingerprint,subscribers);
-        try(Connection c=connect()){
-            c.setAutoCommit(false);
-            JdbcKafkaHistoryOrigin.requireTables(this,c);
-            JdbcKafkaHistoryOrigin.verify(this,c,historyOrigin(),(String)locked(c).get("generation"));
-            c.rollback();
-            JdbcKafkaPhysicalHistory.prepare(this,c,false);
+
+    private void verifyPublicationHistoryOrigin(String fingerprint, String generation, List<String> subscribers) throws Exception {
+        var origin = settings.publicationOwnershipGrant.historyOrigin();
+        if (generation != null && !origin.generation().equals(generation)) throw PublicationReceiptProtocol.require().historyUnavailable();
+        verifyIdentity(fingerprint, subscribers);
+        var access = new JdbcPublicationEvidenceAccess(this);
+        try (var connection = connect()) {
+            connection.setAutoCommit(false);
+            PublicationReceiptProtocol.require().verifyHistory(access, connection, (String)locked(connection).get("generation"));
+            connection.rollback();
+            PublicationReceiptProtocol.require().prepare(access, connection, false);
         }
     }
     void initializeStorage(String fingerprint,String generation,List<String> subscribers)throws Exception{
@@ -374,7 +445,7 @@ public final class JdbcJournal implements NormalizedJournal {
                 for(String target:settings.publicationAttemptTargets)
                     JdbcPublicationAttempt.seed(this,c,target,stream);
                 if(settings.writerAssignment!=null)JournalWriterAssignment.initial(this,c,stream);
-                if(historyOrigin()!=null)JdbcKafkaHistoryOrigin.insert(this,c,settings.kafkaPhysicalGrant);
+                if(hasPublicationHistoryOrigin())PublicationReceiptProtocol.require().insertHistory(new JdbcPublicationEvidenceAccess(this),c,settings.publicationEvidenceTargets);
                 c.commit();
             }catch(SQLException e){c.rollback();if(!duplicate(e))throw e;}
             try(PreparedStatement p=c.prepareStatement("SELECT format_version,fingerprint,generation FROM "+table("job")+" WHERE pipeline_id=?")){
@@ -389,41 +460,12 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
     void requireLocalNamespace(Connection connection) throws SQLException {
-        if (!localH2() || !settings.url.startsWith("jdbc:h2:file:")) return;
-        LocalJob existing = findLocalJob(connection, settings.pipelineId);
+        if (!embeddedJournal() || !EmbeddedStorage.require().matchesFileUrl(settings.url)) return;
+        var existing = EmbeddedStorage.require().findJournal(connection, settings.pipelineId);
         if (existing != null && !settings.namespace.equals(existing.namespace()))
             throw new IllegalStateException("JOURNAL_NAMESPACE_MIGRATION_REQUIRED");
         if (existing != null && !objectName("job").equals(existing.table()))
             throw new IllegalStateException("JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED");
-    }
-
-    record LocalJob(String namespace, String table) {}
-
-    static LocalJob findLocalJob(Connection connection, String pipelineId) throws SQLException {
-        LocalJob found = null;
-        try (var catalog = connection.prepareStatement("""
-                SELECT TABLE_SCHEMA,TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-                WHERE TABLE_NAME IN (?,?) AND TABLE_TYPE='BASE TABLE'
-                """)) {
-            catalog.setString(1, H2JournalObjects.PREFIX + "job");
-            catalog.setString(2, H2JournalObjects.LEGACY_PREFIX + "job");
-            try (var tables = catalog.executeQuery()) {
-                while (tables.next()) {
-                    String namespace = tables.getString(1), table = tables.getString(2);
-                    try (var pipeline = connection.prepareStatement("SELECT 1 FROM "
-                            + H2JournalObjects.qualified(namespace, table) + " WHERE pipeline_id=?")) {
-                        pipeline.setString(1, pipelineId);
-                        try (var exists = pipeline.executeQuery()) {
-                            if (exists.next()) {
-                                if (found != null) throw new IllegalStateException("LOCAL_JOURNAL_MIGRATION_LAYOUT_AMBIGUOUS");
-                                found = new LocalJob(namespace, table);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return found;
     }
 
     void createStorage(Connection c)throws Exception{
@@ -431,19 +473,14 @@ public final class JdbcJournal implements NormalizedJournal {
         requireCurrentExternalLayout(c);
         try{createNamespace(c);}
         catch(SQLException rejected){
-            if(settings.kafkaPhysicalGrant!=null)throw JdbcKafkaPhysicalHistory.notReady(rejected);
+            if(settings.publicationOwnershipGrant!=null)throw PublicationReceiptProtocol.require().notReady(rejected);
             throw rejected;
         }
-        if(settings.kafkaPhysicalGrant!=null)JdbcKafkaPhysicalHistory.prepare(this,c,true);
-        if(historyOrigin()!=null)JdbcKafkaHistoryOrigin.prepare(this,c);
+        if(settings.publicationOwnershipGrant!=null)PublicationReceiptProtocol.require().prepare(new JdbcPublicationEvidenceAccess(this),c,true);
+        if(hasPublicationHistoryOrigin())PublicationReceiptProtocol.require().prepareHistory(new JdbcPublicationEvidenceAccess(this),c);
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("job")+" (pipeline_id VARCHAR(128) NOT NULL PRIMARY KEY,format_version INTEGER NOT NULL,fingerprint VARCHAR(64) NOT NULL,generation VARCHAR(128) NOT NULL,epoch BIGINT NOT NULL,owner VARCHAR(128),lease_until BIGINT NOT NULL,next_seq BIGINT NOT NULL,captured "+text()+",pending_bytes BIGINT NOT NULL,snapshot_bytes BIGINT NOT NULL,normalized_seq BIGINT NOT NULL,identity_bytes BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("pipeline_failure")+" (pipeline_id VARCHAR(128) NOT NULL PRIMARY KEY,error_generation BIGINT NOT NULL,phase VARCHAR(32) NOT NULL)");
-        if(settings.mysqlQueryEvidence)JdbcDdlEvidence.MYSQL.initialize(this,c);
-        if(settings.oracleDdlEvidence)JdbcDdlEvidence.ORACLE.initialize(this,c);
-        if(settings.postgresRelationEvidence){
-            JdbcDdlEvidence.POSTGRESQL.initialize(this,c);
-            JdbcDdlEvidence.POSTGRESQL_TRUNCATE.initialize(this,c);
-        }
+        for (var evidence : sourceEvidence) JdbcDdlEvidence.supplied(evidence).initialize(this, c);
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("subscription")+" (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,acknowledged BIGINT NOT NULL,run_state VARCHAR(16) NOT NULL,error_generation BIGINT NOT NULL,error_code VARCHAR(128),PRIMARY KEY(pipeline_id,subscription_id))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("log")+" (pipeline_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,transaction_id VARCHAR(512) NOT NULL,payload "+text()+" NOT NULL,payload_hash VARCHAR(64) NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,stream_seq))");
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("receipt")+" (pipeline_id VARCHAR(128) NOT NULL,transaction_id VARCHAR(512) NOT NULL,stream_seq BIGINT NOT NULL,payload_hash VARCHAR(64) NOT NULL,PRIMARY KEY(pipeline_id,transaction_id))");
@@ -453,41 +490,29 @@ public final class JdbcJournal implements NormalizedJournal {
         ddl(c,"CREATE TABLE IF NOT EXISTS "+table("snapshot_ack")+" (pipeline_id VARCHAR(128) NOT NULL,snapshot_scope VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,subscription_id VARCHAR(128) NOT NULL,snapshot_id VARCHAR(36) NOT NULL,PRIMARY KEY(pipeline_id,snapshot_scope,table_id,subscription_id))");
         new JdbcNormalization(this).initialize(c);
         JdbcPublicationStore.initialize(this,c);
-        if(localH2()||!settings.incrementalOnlyTargets.isEmpty())JdbcSubscriptionStart.initialize(this,c);
+        if(embeddedJournal()||!settings.incrementalOnlyTargets.isEmpty())JdbcSubscriptionStart.initialize(this,c);
         if(!settings.publicationAttemptTargets.isEmpty())JdbcPublicationAttempt.create(this,c);
         JdbcFailureReview.initialize(this,c);
         JdbcCommitAcknowledgement.initialize(this,c);
-        if(settings.deliveryTiming)JdbcDeliveryTiming.initialize(this,c,dialect==Dialect.MYSQL);
+        if(settings.deliveryTiming)JdbcDeliveryTiming.initialize(this,c);
         if(settings.writerAssignment!=null)JournalWriterAssignment.initialize(this,c);
-        requireMysqlTables(c, List.of("job","subscription","log","receipt","schema","snapshot","snapshot_part",
+        requireCatalogTables(c, List.of("job","subscription","log","receipt","schema","snapshot","snapshot_part",
                 "snapshot_ack","normalized","identity","identity_seed","publication","publication_schema",
                 "publication_snapshot","failure","recovery_ack","pipeline_failure"),
                 "JOURNAL_ENGINE_NOT_TRANSACTIONAL", "JOURNAL_TABLES_MISSING");
     }
     private void createNamespace(Connection c) throws SQLException {
-        if (oracle()) return;
-        if (db2()) {
-            if (!Db2Profile.schemaExists(c, settings.namespace)) ddl(c,"CREATE SCHEMA " + q(settings.namespace));
+        if (dialect == Dialect.PROVIDED_SQL) {
+            if (sqlDialect.createsNamespace() && !sqlDialect.schemaExists(c, settings.namespace)) ddl(c, "CREATE SCHEMA " + q(settings.namespace));
             return;
         }
-        if (dm()) {
-            if (!DmProfile.schemaExists(c, settings.namespace)) ddl(c, "CREATE SCHEMA " + q(settings.namespace));
-            return;
-        }
-        if ("io.github.rivomesh.gaussdb.jdbc.Driver".equals(settings.driver)
-                || settings.product != null && settings.product.mppPostgres()) {
-            // Greenplum 6 and Huawei GaussDB need an explicit catalog check before CREATE SCHEMA.
-            try (var query = c.prepareStatement("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=?")) {
-                query.setString(1, settings.namespace);
-                try (var rows = query.executeQuery()) {
-                    if (rows.next()) return;
-                }
-            }
+        if (compatibilityLayout.explicitNamespace()) {
+            if (compatibilityLayout.namespaceExists(c, settings.namespace)) return;
             ddl(c, "CREATE SCHEMA " + q(settings.namespace));
             return;
         }
-        ddl(c, (dialect == Dialect.MYSQL ? "CREATE DATABASE IF NOT EXISTS " : "CREATE SCHEMA IF NOT EXISTS ")
-                + q(settings.namespace));
+        String name = q(settings.namespace);
+        ddl(c, dialect == Dialect.CATALOG ? catalogDialect.createNamespace(name) : "CREATE SCHEMA IF NOT EXISTS " + name);
     }
     /** Read-only identity guard for status and administrative controls, without initialization DDL. */
     public void verifyIdentity(String fingerprint,List<String> subscribers)throws Exception{
@@ -501,21 +526,10 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     long now(Connection c)throws SQLException{
         String sql=switch(dialect){
-            case MYSQL -> "SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED)";
-            case POSTGRES -> "SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)";
-            case H2 -> "SELECT DATEDIFF('MILLISECOND',TIMESTAMP WITH TIME ZONE '1970-01-01 00:00:00+00:00',CURRENT_TIMESTAMP)";
-            case ORACLE -> OracleJournalDialect.EPOCH_MILLIS;
-            case DM -> """
-                    SELECT CAST(DATEDIFF(DAY, DATE '1970-01-01', CAST(ts AS DATE)) AS BIGINT)*86400000
-                        + EXTRACT(HOUR FROM ts)*3600000 + EXTRACT(MINUTE FROM ts)*60000
-                        + FLOOR(EXTRACT(SECOND FROM ts)*1000)
-                    FROM (SELECT CURRENT_TIMESTAMP AS ts FROM DUAL) clock
-                    """;
-            case DB2 -> """
-                    SELECT (BIGINT(DAYS(t) - DAYS(DATE('1970-01-01'))) * 86400
-                        + MIDNIGHT_SECONDS(t)) * 1000 + MICROSECOND(t) / 1000
-                    FROM (VALUES (CURRENT TIMESTAMP - CURRENT TIMEZONE)) AS utc(t)
-                    """;
+            case CATALOG -> catalogDialect.epochMillisQuery();
+            case RELATIONAL -> nativeTransactions.epochMillisQuery();
+            case EMBEDDED -> EmbeddedStorage.require().epochMillisQuery();
+            case PROVIDED_SQL -> sqlDialect.epochMillisQuery();
         };
         try(Statement s=c.createStatement();ResultSet rs=s.executeQuery(sql)){rs.next();return rs.getLong(1);}
     }
@@ -542,7 +556,7 @@ public final class JdbcJournal implements NormalizedJournal {
     }
     Map<String,Object> fence(Connection c,Lease lease)throws SQLException{
         Map<String,Object> row=locked(c);
-        if(ClickHouseDataMaintenance.active(row)||lease==null||lease.owner==null||!lease.owner.equals(row.get("owner"))||lease.epoch!=(long)row.get("epoch")||(long)row.get("lease")<=now(c))throw new Fenced();
+        if(TargetDataMaintenance.active(row)||lease==null||lease.owner==null||!lease.owner.equals(row.get("owner"))||lease.epoch!=(long)row.get("epoch")||(long)row.get("lease")<=now(c))throw new Fenced();
         return row;
     }
     void capacity(Map<String,Object> job,long additional){
@@ -577,8 +591,8 @@ public final class JdbcJournal implements NormalizedJournal {
     public PipelineState pausePipeline(String expectedFingerprint)throws Exception{
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> row=locked(c);
             requireExpectedFingerprint(row,expectedFingerprint);
-            DmTargetLayoutExecution.requireInactive(row);
-            ClickHouseDataMaintenance.requireInactive(row);
+            ReceiptMigrations.requireInactive(row);
+            TargetDataMaintenance.requireInactive(row);
             if("RUNNING".equals(row.get("state"))){execute(c,"UPDATE "+table("job")+" SET run_state='PAUSED',error_generation=error_generation+1,error_code='OPERATOR_PAUSED',epoch=epoch+1,owner=NULL,lease_until=0 WHERE pipeline_id=?",settings.pipelineId);row=locked(c);}c.commit();return state(row);}
     }
     /** Compare and pause one fully applied cut under the same row lock used by append/ACK. */
@@ -608,14 +622,12 @@ public final class JdbcJournal implements NormalizedJournal {
     public void resumePipeline(long expectedErrorGeneration,String expectedFingerprint)throws Exception{
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> row=locked(c);
             requireExpectedFingerprint(row,expectedFingerprint);
-            DmTargetLayoutExecution.requireInactive(row);
-            ClickHouseDataMaintenance.requireInactive(row);
+            ReceiptMigrations.requireInactive(row);
+            TargetDataMaintenance.requireInactive(row);
             if((long)row.get("errorGeneration")!=expectedErrorGeneration)throw new IllegalStateException("ERROR_GENERATION_CHANGED");
             if("TARGET_WRITER".equals(row.get("state")))throw new IllegalStateException("TARGET_WRITER_AUTHORITY_ACTIVE");
-            if(JdbcMysqlSchemaMigration.MIGRATION_PENDING.equals(row.get("errorCode")))
-                throw new IllegalStateException(JdbcMysqlSchemaMigration.MIGRATION_PENDING);
-            if(JdbcGaussDdlReplay.PENDING.equals(row.get("errorCode")))
-                throw new IllegalStateException(JdbcGaussDdlReplay.PENDING);
+            if(SourceSchemaWorkflows.isPending(row.get("errorCode")))
+                throw new IllegalStateException((String)row.get("errorCode"));
             if(hasTargetGaps((int)row.get("format")))JdbcSkipJournal.requireNoPending(this,c,null);
             execute(c,"UPDATE "+table("job")+" SET run_state='RUNNING',error_code=NULL WHERE pipeline_id=?",settings.pipelineId);c.commit();}
     }
@@ -625,20 +637,8 @@ public final class JdbcJournal implements NormalizedJournal {
     public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase)throws Exception{
         failPipeline(lease,code,phase,null);
     }
-    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl)throws Exception{
-        failPipeline(lease,code,phase,oracleDdl,null);
-    }
-    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
-                             PostgresRelationEvidence postgresRelation)throws Exception{
-        failPipeline(lease,code,phase,oracleDdl,postgresRelation,null);
-    }
-    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
-                             PostgresRelationEvidence postgresRelation,PostgresTruncateEvidence postgresTruncate)throws Exception{
-        failPipeline(lease,code,phase,oracleDdl,postgresRelation,postgresTruncate,null);
-    }
-    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,OracleDdlEvidence oracleDdl,
-                             PostgresRelationEvidence postgresRelation,PostgresTruncateEvidence postgresTruncate,
-                             MysqlQueryEvidence mysqlQuery)throws Exception{
+    public void failPipeline(Lease lease,String code,PipelineFailure.Phase phase,
+                             Throwable nativeFailure)throws Exception{
         if(code==null||!code.matches("[A-Z][A-Z0-9_]{1,127}"))throw new IllegalArgumentException("ERROR_CODE_INVALID");
         try(Connection c=connect()){
             c.setAutoCommit(false);
@@ -650,34 +650,23 @@ public final class JdbcJournal implements NormalizedJournal {
                 execute(c,"INSERT INTO "+table("pipeline_failure")+" (pipeline_id,error_generation,phase) VALUES (?,?,?)",
                         settings.pipelineId,generation,phase.name());
             }
-            if(settings.mysqlQueryEvidence&&phase==PipelineFailure.Phase.DDL
-                    &&MysqlQueryEvidence.FAILURE_CODE.equals(code)&&mysqlQuery!=null)
-                JdbcDdlEvidence.MYSQL.record(this,c,generation,(String)job.get("captured"),mysqlQuery);
-            if(settings.oracleDdlEvidence&&phase==PipelineFailure.Phase.DDL
-                    &&"ORACLE_REDO_DDL_REQUIRES_PLAN".equals(code)&&oracleDdl!=null)
-                JdbcDdlEvidence.ORACLE.record(this,c,generation,(String)job.get("captured"),oracleDdl);
-            if(settings.postgresRelationEvidence&&phase==PipelineFailure.Phase.DDL
-                    &&PostgresRelationEvidence.FAILURE_CODE.equals(code)&&postgresRelation!=null)
-                JdbcDdlEvidence.POSTGRESQL.record(this,c,generation,(String)job.get("captured"),postgresRelation);
-            if(settings.postgresRelationEvidence&&phase==PipelineFailure.Phase.DDL
-                    &&PostgresTruncateEvidence.FAILURE_CODE.equals(code)&&postgresTruncate!=null)
-                JdbcDdlEvidence.POSTGRESQL_TRUNCATE.record(this,c,generation,(String)job.get("captured"),postgresTruncate);
+            if (phase == PipelineFailure.Phase.DDL && nativeFailure != null) {
+                for (var evidence : sourceEvidence) {
+                    if (evidence.failureCode().equals(code))
+                        JdbcDdlEvidence.record(this,c,generation,(String)job.get("captured"),evidence,nativeFailure);
+                }
+            }
             c.commit();
         }
     }
-    public Map<String,Object> mysqlQueryEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
-        return JdbcDdlEvidence.MYSQL.review(this,errorGeneration,checkpoint);
+    public Map<String,Object> sourceFailureEvidence(String code,long errorGeneration,SourcePosition checkpoint)throws SQLException{
+        for (var evidence : sourceEvidence) {
+            if (evidence.failureCode().equals(code))
+                return Map.of(evidence.reviewKey(), JdbcDdlEvidence.supplied(evidence).review(this,errorGeneration,checkpoint));
+        }
+        return Map.of();
     }
-    public Map<String,Object> oracleDdlEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
-        return JdbcDdlEvidence.ORACLE.review(this,errorGeneration,checkpoint);
-    }
-    public Map<String,Object> postgresRelationEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
-        return JdbcDdlEvidence.POSTGRESQL.review(this,errorGeneration,checkpoint);
-    }
-    public Map<String,Object> postgresTruncateEvidence(long errorGeneration,SourcePosition checkpoint)throws SQLException{
-        return JdbcDdlEvidence.POSTGRESQL_TRUNCATE.review(this,errorGeneration,checkpoint);
-    }
-    private String pipelineFailurePhase(Connection c,long generation)throws SQLException{
+    String pipelineFailurePhase(Connection c,long generation)throws SQLException{
         try(PreparedStatement p=c.prepareStatement("SELECT phase FROM "+table("pipeline_failure")+" WHERE pipeline_id=? AND error_generation=?")){
             p.setString(1,settings.pipelineId);p.setLong(2,generation);
             try(ResultSet r=p.executeQuery()){
@@ -691,7 +680,7 @@ public final class JdbcJournal implements NormalizedJournal {
             throw missing;
         }
     }
-    private static SourcePosition decodePosition(String payload){
+    static SourcePosition decodePosition(String payload){
         var position=Codec.decode(payload,SourcePosition.class);
         position.requireSupportedFormat();
         return position;
@@ -736,7 +725,7 @@ public final class JdbcJournal implements NormalizedJournal {
             if(settings.deliveryTiming&&transaction.kind==SourceTransaction.Kind.DATA&&transaction.sourceCommittedAt!=null
                     &&!transaction.changes.isEmpty()){
                 String type=transaction.position.getSourceType();
-                if("POSTGRESQL".equals(type)||"MYSQL".equals(type))
+                if(DatabaseSources.allowsDeliveryTimingPosition(type))
                     JdbcDeliveryTiming.capture(this,c,sequence,transaction.sourceCommittedAt);
             }
             execute(c,"INSERT INTO "+table("receipt")+" (pipeline_id,transaction_id,stream_seq,payload_hash) VALUES (?,?,?,?)",settings.pipelineId,transaction.id,sequence,hash);
@@ -758,11 +747,9 @@ public final class JdbcJournal implements NormalizedJournal {
             throw missing;
         }catch(SQLException missing){
             String state=missing.getSQLState();
-            if(oracle()&&missing.getErrorCode()==942)return false;
-            if(dm()&&DmProfile.missingTable(missing))return false;
-            if(db2()&&Db2Profile.missingTable(missing))return false;
+            if (dialect == Dialect.PROVIDED_SQL && sqlDialect.missingTable(missing)) return false;
             if(state!=null&&(Set.of("42P01","3F000","3F001","42S02","90079","42102").contains(state)
-                    ||dialect==Dialect.MYSQL&&missing.getErrorCode()==1049&&state.equals("42000")))return false;
+                    ||dialect==Dialect.CATALOG&&catalogDialect.missingNamespace(missing)))return false;
             throw missing;
         }
     }
@@ -844,21 +831,12 @@ public final class JdbcJournal implements NormalizedJournal {
     @Override public void acknowledgeApplied(Lease lease,String subscription,long sequence)throws Exception{
         acknowledge(lease,subscription,sequence,settings.deliveryTiming?Instant.now():null);
     }
-    void boundAcknowledgementIdle(Connection c)throws SQLException{
-        // Install the bound before taking journal row locks in case the client disappears.
-        try(PreparedStatement p=c.prepareStatement(
-                "SELECT pg_catalog.set_config('idle_in_transaction_session_timeout', "
-                +"least(coalesce(nullif(setting::bigint,0),2147483647),?)::text || 'ms', true) "
-                +"FROM pg_catalog.pg_settings WHERE name='idle_in_transaction_session_timeout'")){
-            p.setLong(1,Math.min(settings.leaseMillis,Integer.MAX_VALUE));
-            try(ResultSet applied=p.executeQuery()){
-                if(!applied.next())throw new IllegalStateException("JOURNAL_ACK_IDLE_TIMEOUT_UNAVAILABLE");
-            }
-        }
+    void boundAcknowledgementIdle(Connection connection) throws SQLException {
+        nativeTransactions.boundAcknowledgementIdle(connection, settings.leaseMillis);
     }
 
     private void acknowledge(Lease lease,String subscription,long sequence,Instant confirmedAt)throws Exception{
-        boolean bounded=dialect==Dialect.POSTGRES&&settings.managedWriter;
+        boolean bounded=nativeTransactions!=null&&settings.managedWriter;
         try(Connection c=connect()){
             c.setAutoCommit(false);
             if(bounded)boundAcknowledgementIdle(c);
@@ -871,13 +849,11 @@ public final class JdbcJournal implements NormalizedJournal {
                 p.setString(1,settings.pipelineId);p.setLong(2,sequence);try(ResultSet rs=p.executeQuery()){if(!rs.next())throw new IllegalStateException("JOURNAL_SEQUENCE_GAP");}
             }
             if(confirmedAt!=null)JdbcDeliveryTiming.confirm(this,c,subscription,sequence,confirmedAt);
-            if(settings.kafkaPhysicalGrant!=null&&settings.kafkaPublicationTargets.contains(subscription))
-                JdbcKafkaPhysicalHistory.acknowledge(this,c,subscription,(String)fenced.get("generation"),lease.epoch,sequence);
+            if(settings.publicationOwnershipGrant!=null&&settings.publicationEvidenceTargets.contains(subscription))
+                PublicationReceiptProtocol.require().acknowledge(new JdbcPublicationEvidenceAccess(this),c,subscription,(String)fenced.get("generation"),lease.epoch,sequence);
             execute(c,"UPDATE "+table("subscription")+" SET acknowledged=? WHERE pipeline_id=? AND subscription_id=?",sequence,settings.pipelineId,subscription);c.commit();
         }catch(SQLException failure){
-            if(bounded&&"25P03".equals(failure.getSQLState()))
-                throw new SQLTransientConnectionException("JOURNAL_ACK_CONNECTION_EXPIRED","08006",failure);
-            throw failure;
+            throw bounded ? nativeTransactions.acknowledgementFailure(failure) : failure;
         }
     }
     @Override public void verifySkippedCheckpoint(String subscription,SinkAdapter.Checkpoint checkpoint)throws Exception{
@@ -916,8 +892,8 @@ public final class JdbcJournal implements NormalizedJournal {
     public void resume(String subscription,long expectedErrorGeneration,String expectedFingerprint)throws Exception{
         try(Connection c=connect()){c.setAutoCommit(false);Map<String,Object> job=locked(c);
             requireExpectedFingerprint(job,expectedFingerprint);
-            DmTargetLayoutExecution.requireInactive(job);
-            ClickHouseDataMaintenance.requireInactive(job);
+            ReceiptMigrations.requireInactive(job);
+            TargetDataMaintenance.requireInactive(job);
             if(hasTargetGaps((int)job.get("format")))JdbcSkipJournal.requireNoPending(this,c,subscription);Subscription sub=subscription(c,subscription,true);
             if(sub.errorGeneration!=expectedErrorGeneration)throw new IllegalStateException("ERROR_GENERATION_CHANGED");
             if(SNAPSHOT_DONE.equals(sub.state))throw new IllegalStateException("TARGET_SNAPSHOT_ALREADY_COMPLETE");
@@ -1087,6 +1063,22 @@ public final class JdbcJournal implements NormalizedJournal {
             execute(c,"INSERT INTO "+table("snapshot_ack")+" (pipeline_id,snapshot_scope,table_id,subscription_id,snapshot_id) VALUES (?,?,?,?,?)",settings.pipelineId,state.scope,state.tableId,subscription,state.snapshotId);c.commit();
         }
     }
+    String acknowledgedSnapshot(Connection connection, String subscription, String tableId, String ambiguityCode)
+            throws SQLException {
+        try (var query = connection.prepareStatement("SELECT snapshot_id FROM " + table("snapshot_ack")
+                + " WHERE pipeline_id=? AND subscription_id=? AND snapshot_scope='source' AND table_id=?")) {
+            query.setString(1, settings.pipelineId);
+            query.setString(2, subscription);
+            query.setString(3, tableId);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) return null;
+                String snapshot = rows.getString(1);
+                if (rows.next()) throw new IllegalStateException(ambiguityCode);
+                return snapshot;
+            }
+        }
+    }
+
     public boolean hasTargetSnapshotReceipt(String subscription) throws SQLException {
         try (var connection = connect(); var query = connection.prepareStatement("SELECT snapshot_id FROM "
                 + table("snapshot_ack") + " WHERE pipeline_id=? AND subscription_id=?")) {
@@ -1160,6 +1152,7 @@ public final class JdbcJournal implements NormalizedJournal {
             if(hasTargetGaps((int)result.get("dataFormat")))result.putAll(JdbcSkipJournal.summary(this,c));
             if(hasSourceExclusions((int)result.get("dataFormat"))){
                 JdbcSourceExclusion.verify(this,c);
+                io.github.rivomesh.SourceCaptureRecovery.addReceiptStatus(new JdbcSourceExclusion.Receipts(this, c), result);
                 result.put("hasSourceExclusions",true);
                 result.put("hasOpenGaps",true);
                 result.put("hasGaps",true);
@@ -1309,7 +1302,7 @@ public final class JdbcJournal implements NormalizedJournal {
                     long declared=rows.getLong(3);if(declared<0)throw new IllegalStateException("ROW_IDENTITY_CHECKSUM_MISMATCH");
                     if(declared>maximumBytes-bytes){if(result.isEmpty())throw new IllegalStateException("VALIDATION_IDENTITY_ROW_TOO_LARGE");break;}
                     IdentityRow row=new IdentityRow();row.rowId=rows.getString(1);row.hash=rows.getString(2);
-                    try(PreparedStatement value=c.prepareStatement("SELECT payload FROM "+table("identity")+" WHERE "+(oracle()?"payload_bytes":"OCTET_LENGTH(payload)")+"<=? AND pipeline_id=? AND table_id=? AND row_id=?")){
+                    try(PreparedStatement value=c.prepareStatement("SELECT payload FROM "+table("identity")+" WHERE "+(dialect==Dialect.PROVIDED_SQL?sqlDialect.identityPayloadLength():"OCTET_LENGTH(payload)")+"<=? AND pipeline_id=? AND table_id=? AND row_id=?")){
                         value.setLong(1,maximumBytes-bytes);value.setString(2,settings.pipelineId);value.setString(3,tableId);value.setString(4,row.rowId);
                         try(ResultSet payload=value.executeQuery()){if(!payload.next()||(row.payload=payload.getString(1))==null)throw new IllegalStateException("VALIDATION_IDENTITY_ROW_TOO_LARGE");}
                     }
@@ -1323,7 +1316,7 @@ public final class JdbcJournal implements NormalizedJournal {
     @Override public void close()throws SQLException{
         if(anchor!=null)try{anchor.close();}
         catch(SQLException failure){
-            // This keeper has never written data. H2 may try to reconnect a dead automatic server on close.
+            // This keeper has never written data. The embedded store may try to reconnect a dead automatic server on close.
             if(!JdbcConnections.localAutomaticServer(settings.driver,settings.url)||!JdbcConnections.automaticServerTransition(failure))throw failure;
         }finally{anchor=null;}
     }

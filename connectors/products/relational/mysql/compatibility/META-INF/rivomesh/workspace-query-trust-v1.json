@@ -1,0 +1,7 @@
+{
+  "MYSQL": {
+    "pathKey": "mysqlQueryTrustStoreFile",
+    "passwordKey": "mysqlQueryTrustStorePassword",
+    "order": 2
+  }
+}

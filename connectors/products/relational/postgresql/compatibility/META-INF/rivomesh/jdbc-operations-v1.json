@@ -1,0 +1,43 @@
+{
+  "names": {
+    "managedRekeyCommand": "POSTGRES_REKEY",
+    "managedRekeyAction": "APPLY_POSTGRES_REKEY",
+    "managedRekeyRecovery": "POSTGRES_REKEY_RECOVERY",
+    "managedRekeyProofDomain": "postgres-rekey-v1",
+    "managedRekeyReviewRoute": "review-postgres-rekey",
+    "managedRekeyApplyRoute": "postgres-rekey",
+    "managedRekeyErrorPrefix": "POSTGRES_REKEY",
+    "routeCutoverAction": "APPLY_POSTGRES_ROUTE_CUTOVER",
+    "targetAdditionAction": "APPLY_POSTGRES_TARGET_ADDITION",
+    "routeCutoverStateDirectory": "postgres-route-cutovers",
+    "crossDatabaseRouteProofDomain": "postgres-cross-database-route",
+    "bucketExpansionProfile": "POSTGRES_BUCKET_EXPANSION",
+    "stagedReshapeCodePrefix": "POSTGRES_STAGED_RESHAPE",
+    "foreignKeyProfileRequired": "POSTGRESQL_FOREIGN_KEY_PROFILE_REQUIRED",
+    "hashShardKind": "POSTGRES_HASH_PARTITIONS",
+    "hashBucketKind": "POSTGRES_HASH_BUCKET",
+    "portableRelationFormat": "POSTGRESQL",
+    "snapshotFilePeerRequired": "SNAPSHOT_FILE_POSTGRESQL_SNAPSHOT_REQUIRED",
+    "truncateIdentityRequired": "POSTGRESQL_TRUNCATE_PRIMARY_KEY_REQUIRED",
+    "routeCutoverJournalRequired": "ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED",
+    "bucketExchangeDialectRequired": "EXCHANGE_POSTGRESQL_REQUIRED",
+    "targetAdditionJournalRequired": "TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED",
+    "legacyJdbcUrlPrefix": "jdbc:postgresql://"
+  },
+  "properties": {
+    "managedRekey": "postgresRekey",
+    "managedRekeyReview": "postgresRekeyReview",
+    "managedRekeyApproval": "postgresRekeyApproval",
+    "managedRekeyAvailable": "postgresRekeyAvailable",
+    "existingForeignKeys": "postgresExistingForeignKeys"
+  },
+  "publicErrorPrefixes": [],
+  "statusFields": [],
+  "targetAdditionGuidance": {
+    "TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED": "Place the journal and existing targets in the same PostgreSQL database using the same login.",
+    "POSTGRES_TARGET_MIGRATION_RELEASE_TARGET_WRITER_REQUIRED": "Release target-side writes through the writer handoff procedure before proceeding.",
+    "POSTGRES_TARGET_MIGRATION_REQUIRED": "Upgrade the existing PostgreSQL metadata layout through the supported migration before reviewing again.",
+    "POSTGRES_JOURNAL_MIGRATION_REQUIRED": "Upgrade the existing PostgreSQL metadata layout through the supported migration before reviewing again.",
+    "POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION": "Upgrade the existing PostgreSQL metadata layout through the supported migration before reviewing again."
+  }
+}

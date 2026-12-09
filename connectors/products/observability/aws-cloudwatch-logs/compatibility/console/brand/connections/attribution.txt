@@ -1,0 +1,1 @@
+assessments/aws-cloudwatch-logs.png | AWS CloudWatch Logs | https://github.com/gilbarbara/logos/blob/main/logos/aws-cloudwatch.svg

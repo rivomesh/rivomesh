@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 60,
+  "entry": {
+    "id": "DATABRICKS_SQL",
+    "category": "ANALYTICAL",
+    "name": "Databricks SQL",
+    "mark": "DS",
+    "website": "https://docs.databricks.com/",
+    "icon": "assessments/databricks-sql.png",
+    "descriptionZh": "湖仓查询引擎。评估JDBC、SQL API。计算引擎；底层存储另计。",
+    "description": "Evaluate warehouse queries through JDBC and the SQL API. Underlying storage is configured separately."
+  }
+}

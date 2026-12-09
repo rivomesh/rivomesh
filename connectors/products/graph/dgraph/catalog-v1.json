@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 139,
+  "entry": {
+    "id": "DGRAPH",
+    "category": "GRAPH",
+    "name": "Dgraph",
+    "mark": "DGR",
+    "website": "https://docs.dgraph.io/",
+    "icon": "assessments/dgraph.png",
+    "descriptionZh": "分布式图数据库。评估DQL/GraphQL。",
+    "description": "Evaluate distributed graph access over DQL and GraphQL."
+  }
+}

@@ -1,16 +1,22 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
+import io.github.rivomesh.api.JournalStoreProvider.Maintenance;
+import io.github.rivomesh.cdc.JournalStores;
+
+import io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability;
+import io.github.rivomesh.cdc.JdbcTargets;
+
+import io.github.rivomesh.api.JdbcAdoptedUnique;
+import io.github.rivomesh.api.JdbcWriterAdministration;
 import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.api.FrozenSource;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcSink;
-import io.github.rivomesh.cdc.PostgresAdoptedUnique;
-import io.github.rivomesh.cdc.PostgresAdoptionRead;
-import io.github.rivomesh.cdc.PostgresExistingAdoption;
-import io.github.rivomesh.cdc.PostgresWriterHandoff;
-import io.github.rivomesh.cdc.PostgresWriterReadiness;
+import io.github.rivomesh.cdc.TargetAdoptionRead;
+import io.github.rivomesh.cdc.TargetBaselineAdoption;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.SQLException;
 import java.time.Instant;
@@ -18,7 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Observation and approval of an existing PostgreSQL baseline. */
+/** Observation and approval of an existing target baseline. */
 final class PipelineAdoptionPlan {
     private static final int MAX_ROWS = 10_000;
     private static final int MAX_ROW_BYTES = 1024 * 1024;
@@ -32,8 +38,8 @@ final class PipelineAdoptionPlan {
             throw failure("ADOPTION_PLAN_DIGEST_INVALID");
         }
         PipelineConfig.Target target = profile(config, targetId);
-        try (MysqlUniqueFreeze source = MysqlUniqueFreeze.current(config, MAX_MILLIS);
-             PostgresAdoptionRead destination = JdbcSink.adoptionRead(config.targetSettings(target, "adoption-plan"), MAX_MILLIS)) {
+        try (FrozenSource source = PipelineSources.openFrozen(config, null, MAX_MILLIS);
+             TargetAdoptionRead destination = JdbcSink.adoptionRead(config.targetSettings(target, "adoption-plan"), MAX_MILLIS)) {
             Observation observed = observe(config, target, source, destination, expectedDigest, null);
             return Map.of("status", "ADOPTION_PLAN_OBSERVED", "observedAt", Instant.now().toString(),
                     "expectedDigestMatched", expectedDigest != null, "planSha256", observed.digest, "plan", observed.plan);
@@ -46,20 +52,20 @@ final class PipelineAdoptionPlan {
                                       String requestId, String actor, boolean exclusiveFreeze) throws Exception {
         if (!exclusiveFreeze) throw failure("ADOPTION_EXCLUSIVE_FREEZE_ACK_REQUIRED");
         PipelineConfig.Target target = profile(config, targetId);
-        PostgresExistingAdoption.Approval approval = new PostgresExistingAdoption.Approval(table, digest, requestId, actor);
-        PostgresExistingAdoption.Receipt receipt = null;
+        TargetBaselineAdoption.Approval approval = new TargetBaselineAdoption.Approval(table, digest, requestId, actor);
+        TargetBaselineAdoption.Receipt receipt = null;
         boolean replayed = false;
         try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings());
-             PostgresExistingAdoption bootstrap = JdbcSink.adoptionBootstrap(
+             TargetBaselineAdoption bootstrap = JdbcSink.adoptionBootstrap(
                      config.targetSettings(target, "adoption-install"), journal, MAX_MILLIS)) {
             bootstrap.lock(approval);
-            PostgresExistingAdoption.Replay replay = bootstrap.replay();
+            TargetBaselineAdoption.Replay replay = bootstrap.replay();
             if (replay != null) {
                 verifyTargetRows(bootstrap, replay);
                 receipt = replay.receipt();
                 replayed = true;
             } else {
-                try (MysqlUniqueFreeze source = MysqlUniqueFreeze.current(config, MAX_MILLIS)) {
+                try (FrozenSource source = PipelineSources.openFrozen(config, null, MAX_MILLIS)) {
                     Observation observed = observe(config, target, source, bootstrap.observation(), digest, table);
                     receipt = bootstrap.install(observed.table, observed.cut, observed.plan, observed.digest,
                             () -> verifyExecutionFreeze(source));
@@ -73,18 +79,18 @@ final class PipelineAdoptionPlan {
     }
 
     static Map<String,Object> prepareWriter(PipelineConfig config, String targetId,
-                                            PostgresExistingAdoption.Approval adoption,
-                                            PostgresWriterReadiness.Approval approval, boolean exclusiveFreeze) throws Exception {
+                                            TargetBaselineAdoption.Approval adoption,
+                                            JdbcWriterAdministration.ReadinessApproval approval, boolean exclusiveFreeze) throws Exception {
         if (!exclusiveFreeze) throw failure("WRITER_READINESS_EXCLUSIVE_FREEZE_ACK_REQUIRED");
         PipelineConfig.Target target = profile(config, targetId);
-        PostgresWriterReadiness.Outcome outcome = null;
+        JdbcWriterAdministration.ReadinessOutcome outcome = null;
         try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings());
-             PostgresExistingAdoption bootstrap = JdbcSink.adoptionBootstrap(
+             TargetBaselineAdoption bootstrap = JdbcSink.adoptionBootstrap(
                      config.targetSettings(target, "writer-readiness"), journal, MAX_MILLIS)) {
             bootstrap.lock(adoption);
-            PostgresExistingAdoption.Replay replay = bootstrap.replay();
+            TargetBaselineAdoption.Replay replay = bootstrap.replay();
             if (replay == null) throw failure("WRITER_READINESS_ADOPTED_CUT_REQUIRED");
-            try (MysqlUniqueFreeze source = MysqlUniqueFreeze.current(config, MAX_MILLIS)) {
+            try (FrozenSource source = PipelineSources.openFrozen(config, null, MAX_MILLIS)) {
                 verifyFrozenRows(config, replay, source);
                 verifyTargetRows(bootstrap, replay);
                 outcome = bootstrap.prepareWriter(approval, () -> verifyExecutionFreeze(source));
@@ -98,18 +104,18 @@ final class PipelineAdoptionPlan {
     }
 
     static Map<String,Object> restoreUnique(PipelineConfig config, String targetId,
-                                            PostgresExistingAdoption.Approval adoption,
-                                            PostgresAdoptedUnique.Approval approval, boolean exclusiveFreeze) throws Exception {
+                                            TargetBaselineAdoption.Approval adoption,
+                                            JdbcAdoptedUnique.Approval approval, boolean exclusiveFreeze) throws Exception {
         if (!exclusiveFreeze) throw failure("ADOPTED_UNIQUE_EXCLUSIVE_FREEZE_ACK_REQUIRED");
         PipelineConfig.Target target = profile(config, targetId);
-        PostgresAdoptedUnique.Outcome outcome = null;
+        JdbcAdoptedUnique.Outcome outcome = null;
         try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings());
-             PostgresExistingAdoption bootstrap = JdbcSink.adoptionBootstrap(
+             TargetBaselineAdoption bootstrap = JdbcSink.adoptionBootstrap(
                      config.targetSettings(target, "adopted-unique"), journal, MAX_MILLIS)) {
             bootstrap.lock(adoption);
-            PostgresExistingAdoption.Replay replay = bootstrap.replay();
+            TargetBaselineAdoption.Replay replay = bootstrap.replay();
             if (replay == null) throw failure("ADOPTED_UNIQUE_CUT_REQUIRED");
-            try (MysqlUniqueFreeze source = MysqlUniqueFreeze.current(config, MAX_MILLIS)) {
+            try (FrozenSource source = PipelineSources.openFrozen(config, null, MAX_MILLIS)) {
                 verifyFrozenRows(config, replay, source);
                 verifyTargetRows(bootstrap, replay);
                 outcome = bootstrap.restoreUnique(approval, () -> verifyExecutionFreeze(source));
@@ -123,19 +129,19 @@ final class PipelineAdoptionPlan {
     }
 
     static Map<String,Object> transitionWriter(PipelineConfig config, String targetId,
-                                               PostgresExistingAdoption.Approval adoption, String readySha256,
-                                               PostgresWriterHandoff.Approval approval, boolean exclusiveFreeze,
+                                               TargetBaselineAdoption.Approval adoption, String readySha256,
+                                               JdbcWriterAdministration.HandoffApproval approval, boolean exclusiveFreeze,
                                                boolean failback) throws Exception {
         if (!exclusiveFreeze) throw failure("TARGET_WRITER_EXCLUSIVE_FREEZE_ACK_REQUIRED");
         PipelineConfig.Target target = profile(config, targetId);
-        PostgresWriterHandoff.Outcome outcome = null;
+        JdbcWriterAdministration.HandoffOutcome outcome = null;
         try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings());
-             PostgresExistingAdoption bootstrap = JdbcSink.adoptionBootstrap(
+             TargetBaselineAdoption bootstrap = JdbcSink.adoptionBootstrap(
                      config.targetSettings(target, "writer-transition"), journal, MAX_MILLIS)) {
             bootstrap.lock(adoption);
-            PostgresWriterHandoff transition = bootstrap.writerHandoff();
-            PostgresExistingAdoption.Replay replay = transition.verifyBaseline(readySha256, approval, failback);
-            try (MysqlUniqueFreeze source = MysqlUniqueFreeze.current(config, MAX_MILLIS)) {
+            var transition = bootstrap.writerHandoff();
+            TargetBaselineAdoption.Replay replay = transition.verifyBaseline(readySha256, approval, failback);
+            try (FrozenSource source = PipelineSources.openFrozen(config, null, MAX_MILLIS)) {
                 verifyFrozenRows(config, replay, source);
                 verifyTargetRows(bootstrap, replay);
                 outcome = transition.finish(approval, failback, () -> verifyExecutionFreeze(source));
@@ -152,8 +158,8 @@ final class PipelineAdoptionPlan {
         return result;
     }
 
-    private static void verifyFrozenRows(PipelineConfig config, PostgresExistingAdoption.Replay replay,
-                                         MysqlUniqueFreeze source) throws Exception {
+    private static void verifyFrozenRows(PipelineConfig config, TargetBaselineAdoption.Replay replay,
+                                         FrozenSource source) throws Exception {
         source.verifyDurable();
         TableSchema table = source.singleTable(config.databases.get(0));
         if (!replay.receipt().sourceSha256().equals(Codec.sha256(Codec.encode(source.boundary())))
@@ -167,7 +173,7 @@ final class PipelineAdoptionPlan {
         }
     }
 
-    private static void verifyTargetRows(PostgresExistingAdoption bootstrap, PostgresExistingAdoption.Replay replay) throws Exception {
+    private static void verifyTargetRows(TargetBaselineAdoption bootstrap, TargetBaselineAdoption.Replay replay) throws Exception {
         PipelineAdoptionPreview.RowComparison rows = comparison(replay.table());
         bootstrap.observation().scan(replay.table(), MAX_ROW_BYTES, rows::source);
         if (rows.sourceRows() != replay.receipt().rows() || !rows.sourceDigest().equals(replay.receipt().rowsSha256())) {
@@ -178,14 +184,14 @@ final class PipelineAdoptionPlan {
     private static PipelineConfig.Target profile(PipelineConfig config, String targetId) {
         PipelineConfig.Target target = config.targets.stream().filter(candidate -> candidate.id.equals(targetId))
                 .findFirst().orElseThrow(() -> failure("ADOPTION_TARGET_UNKNOWN"));
-        if (!"MYSQL".equals(config.effectiveSourceType()) || !"AUTO".equals(config.source.topology)
+        if (!config.supportsLegacyTask(LegacyTaskFeature.ADOPT_EXISTING_TARGET) || !"AUTO".equals(config.source.topology)
                 || !config.source.nodes.isEmpty() || config.databases.size() != 1) {
             throw failure("ADOPTION_PLAN_SOURCE_PROFILE_UNSUPPORTED");
         }
         String database = config.databases.get(0);
         String schema = target.mappings.get(database);
-        if (config.targets.size() != 1 || target.product != TargetProduct.POSTGRESQL || schema == null
-                || !"EXTERNAL".equals(config.journal.mode) || config.journal.product != TargetProduct.POSTGRESQL
+        if (config.targets.size() != 1 || !JdbcTargets.supportsRecovery(target.productId(), RecoveryCapability.TARGET_ADOPTION) || schema == null
+                || !JournalStores.supportsTargetMaintenance(config.journal, target.productId(), Maintenance.COLOCATED)
                 || !target.url.equals(config.journal.url) || config.journal.writerAssignment != null
                 || schema.equalsIgnoreCase(config.journal.namespace)
                 || target.metadataSchema.equalsIgnoreCase(config.journal.namespace)) {
@@ -197,8 +203,8 @@ final class PipelineAdoptionPlan {
 
     private record Observation(TableSchema table, SourcePosition cut, Map<String,Object> plan, String digest) {}
 
-    private static Observation observe(PipelineConfig config, PipelineConfig.Target target, MysqlUniqueFreeze source,
-                                       PostgresAdoptionRead destination, String expectedDigest, String lockedTable) throws Exception {
+    private static Observation observe(PipelineConfig config, PipelineConfig.Target target, FrozenSource source,
+                                       TargetAdoptionRead destination, String expectedDigest, String lockedTable) throws Exception {
         String database = config.databases.get(0);
         String schema = target.mappings.get(database);
         source.verifyDurable();
@@ -217,7 +223,9 @@ final class PipelineAdoptionPlan {
         source.verifyDurable();
         Map<String,Object> plan = new LinkedHashMap<>();
         plan.put("formatVersion", 1);
-        plan.put("profile", "MYSQL84_POSTGRESQL17_UNCLAIMED_SINGLE_TABLE");
+        String profile = JdbcTargets.requireMaintenance(target.productId()).adoptionPlanProfile();
+        if (profile == null) throw failure("ADOPTION_PLAN_ATOMIC_BOOTSTRAP_PROFILE_REQUIRED");
+        plan.put("profile", profile);
         plan.put("pipelineId", config.pipelineId);
         plan.put("configurationSha256", config.fingerprint());
         plan.put("sourceTable", table.name);
@@ -231,7 +239,7 @@ final class PipelineAdoptionPlan {
         plan.put("targetCatalogSha256", targetEvidence);
         plan.put("matchedRows", rows.sourceRows());
         plan.put("matchedRowsSha256", rowRoot);
-        PostgresAdoptedUnique.Proposal unique = destination.proposedUnique(table);
+        JdbcAdoptedUnique.Proposal unique = destination.proposedUnique(table);
         if (unique != null) plan.put("restoreUnique", unique);
         String digest = Codec.sha256(Codec.encode(plan));
         if (expectedDigest != null && !expectedDigest.equals(digest)) throw failure("ADOPTION_PLAN_CHANGED");
@@ -243,7 +251,7 @@ final class PipelineAdoptionPlan {
         return new PipelineAdoptionPreview.RowComparison(table, MAX_ROWS, MAX_ROW_BYTES, MAX_RETAINED_BYTES);
     }
 
-    private static void verifyExecutionFreeze(MysqlUniqueFreeze source) {
+    private static void verifyExecutionFreeze(FrozenSource source) {
         try {
             source.verifyDurable();
         } catch (IllegalStateException rejection) {

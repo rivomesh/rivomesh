@@ -1,0 +1,8 @@
+{
+  "ORACLE": {
+    "endpointPrefix": "jdbc:oracle:thin:@",
+    "requiresVendor": true,
+    "sourceVersionPattern": "(?:19|21)(?:[.][0-9]{1,8}){4}|19|21|23[.]26(?:(?:[.][0-9]{1,8}){3})?",
+    "requiresEndpointPolicy": true
+  }
+}

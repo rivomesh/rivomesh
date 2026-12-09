@@ -1,0 +1,81 @@
+[
+  {
+    "product": "EMQX",
+    "savedRoleFields": {"source": ["username", "credential"], "sink": ["username", "credential"]},
+    "targetOperations": {
+      "singleLog": true
+    },
+    "source": {
+      "group": "emqx",
+      "namespace": "emqx",
+      "invalidCode": "EMQX_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "EMQX_OPTIONS_REQUIRE_EMQX_SOURCE",
+      "targetScopeCode": "EMQX_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "managedTargetOnly": false,
+      "probeCapability": "LOCAL_EMQX_SOURCE",
+      "fields": {
+        "topic": "topic",
+        "maxMessageBytes": "maxMessageBytes",
+        "sessionExpirySeconds": "sessionExpirySeconds"
+      },
+      "identity": {
+        "sourceEmqx": {
+          "members": {
+            "endpoint": {
+              "field": "url",
+              "mode": "CANONICAL_SOURCE_ADDRESS"
+            },
+            "topic": {
+              "field": "topic"
+            },
+            "sessionExpirySeconds": {
+              "field": "sessionExpirySeconds"
+            }
+          }
+        }
+      },
+      "connectionFields": [
+        "url"
+      ]
+    },
+    "targetFields": {
+      "topic": "topic",
+      "maxMessageBytes": "maxMessageBytes"
+    },
+    "uniqueTarget": true,
+    "targetIdentity": {
+      "topic": {
+        "field": "topic"
+      }
+    },
+    "targetAdmission": {
+      "sources": [
+        "MYSQL"
+      ],
+      "code": "EMQX_SOURCE_PROFILE_UNAVAILABLE"
+    },
+    "boundedTarget": {
+      "code": "EMQX_INCREMENTAL_PROFILE_REQUIRED",
+      "providerValidation": "CONNECTION_FIRST",
+      "defaultFields": [
+        "gapNotice",
+        "retainPublicationAttempts",
+        "rabbitReceiptStream",
+        "rabbitOfflineOrigin",
+        "rocketmqControllerEndpoints",
+        "tlsTrustCertsFilePath",
+        "stream",
+        "superStreamPartitions",
+        "physicalTopic",
+        "recoveryNotice"
+      ]
+    },
+    "targetResource": {
+      "field": "topic"
+    },
+    "connectionSchemes": [
+      "mqtt",
+      "mqtts"
+    ]
+  }
+]

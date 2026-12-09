@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.net.InetAddress;
@@ -8,6 +9,7 @@ import java.nio.file.*;
 import java.util.regex.*;
 import java.util.*;
 
+@com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
 public final class PlatformConfig {
     public String bind = "127.0.0.1";
     public int port = 8080;
@@ -29,12 +31,21 @@ public final class PlatformConfig {
     public int validationRetentionMinimumDays;
     public String validationArchiveDirectory;
     public boolean validationArchiveReclaim;
-    public String postgresQueryCaFile;
-    public String mysqlQueryTrustStoreFile;
-    public String mysqlQueryTrustStorePassword;
-    public String sqlServerQueryTrustStoreFile;
-    public String sqlServerQueryTrustStorePassword;
-    public WorkspaceAdviceConfig workspaceAdvice;
+    final WorkspaceQueryTrust workspaceQueryTrust = new WorkspaceQueryTrust();
+
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    void legacyWorkspaceTrust(String key, String value) {
+        if (!workspaceQueryTrust.accepts(key)) throw new IllegalArgumentException("PLATFORM_CONFIGURATION_OPTION_UNKNOWN");
+        workspaceQueryTrust.put(key, value);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonSetter("workspaceAdvice")
+    void protectRetiredAdviceCredential(com.fasterxml.jackson.databind.JsonNode legacy) {
+        String variable = legacy == null ? null : legacy.path("apiKeyEnvironment").asText(null);
+        if (variable != null && variable.matches("[A-Za-z_][A-Za-z0-9_]{0,127}"))
+            protectedEnvironment.add(variable);
+    }
+
     @com.fasterxml.jackson.annotation.JsonIgnore
     public final Set<String> protectedEnvironment=new LinkedHashSet<>();
     public Map<String,List<String>> workerSecretReferences;
@@ -44,9 +55,9 @@ public final class PlatformConfig {
     private Map<String,String> recoveredWorkerEnvironment=Map.of();
     String ratisSettingsRevision;
     String deploymentDigest;
-    public boolean kafkaPhysicalOwnershipEvidence;
-    public List<KafkaNoticeWriter> kafkaNoticeWriters=new ArrayList<>();
-    public static final class KafkaNoticeWriter {
+    public boolean publicationOwnershipEvidence;
+    public List<MessageNoticeWriter> messageNoticeWriters=new ArrayList<>();
+    public static final class MessageNoticeWriter {
         public String taskId,targetId,clusterSha256,topicId,username,password;
         public List<String> bootstrapServers;
     }
@@ -87,10 +98,22 @@ public final class PlatformConfig {
                 .readValue(input, PlatformConfig.class);
     }
 
+    private String deploymentJson() throws java.io.IOException {
+        var mapper = io.github.rivomesh.Model.JSON;
+        com.fasterxml.jackson.databind.node.ObjectNode properties = mapper.valueToTree(this);
+        var canonical = mapper.createObjectNode();
+        properties.fields().forEachRemaining(entry -> {
+            canonical.set(entry.getKey(), entry.getValue());
+            // Preserve the deployed V1 signature, including null trust settings and field order.
+            if ("validationArchiveReclaim".equals(entry.getKey())) workspaceQueryTrust.appendLegacyFields(canonical);
+        });
+        return mapper.writeValueAsString(canonical);
+    }
+
     public static PlatformConfig load(Path path) throws Exception {
         PlatformConfig c = readDraft(Files.readAllBytes(path));
         String deployment = c.cluster == null || c.cluster.ratis == null ? null
-                : io.github.rivomesh.Model.JSON.writeValueAsString(c);
+                : c.deploymentJson();
         c.protectReference(c.authToken);c.authToken=resolveToken(c.authToken);
         if(c.users!=null)for(User user:c.users)if(user!=null){c.protectReference(user.token);user.token=resolveToken(user.token);}
         if(c.cluster!=null){c.protectReference(c.cluster.url);c.protectReference(c.cluster.username);c.protectReference(c.cluster.password);c.protectReference(c.cluster.taskKey);c.cluster.url=resolveToken(c.cluster.url);c.cluster.nodeId=resolveToken(c.cluster.nodeId);c.cluster.advertiseUrl=resolveToken(c.cluster.advertiseUrl);c.cluster.username=resolveToken(c.cluster.username);c.cluster.password=resolveToken(c.cluster.password);c.cluster.taskKey=resolveToken(c.cluster.taskKey);}
@@ -106,29 +129,17 @@ public final class PlatformConfig {
             c.protectReference(c.oidc.clientSecret);
             c.oidc.clientSecret=resolveToken(c.oidc.clientSecret);
         }
-        if(c.kafkaNoticeWriters!=null)for(KafkaNoticeWriter writer:c.kafkaNoticeWriters)if(writer!=null){
+        if(c.messageNoticeWriters!=null)for(MessageNoticeWriter writer:c.messageNoticeWriters)if(writer!=null){
             c.protectReference(writer.username);c.protectReference(writer.password);
             writer.username=resolveToken(writer.username);writer.password=resolveToken(writer.password);
         }
-        if (c.workspaceAdvice != null) c.protectReference("${" + c.workspaceAdvice.apiKeyEnvironment + "}");
-        c.protectReference(c.mysqlQueryTrustStorePassword);
-        c.mysqlQueryTrustStorePassword = resolveToken(c.mysqlQueryTrustStorePassword);
-        c.protectReference(c.sqlServerQueryTrustStorePassword);
-        c.sqlServerQueryTrustStorePassword = resolveToken(c.sqlServerQueryTrustStorePassword);
         Path parent = path.toAbsolutePath().normalize().getParent();
         if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.tls != null) c.cluster.ratis.tls.resolve(parent);
         c.tasksDirectory = parent.resolve(c.tasksDirectory).normalize().toString();
         c.dataDirectory = parent.resolve(c.dataDirectory).normalize().toString();
         if(c.validationArchiveDirectory!=null&&!c.validationArchiveDirectory.isBlank())
             c.validationArchiveDirectory=parent.resolve(c.validationArchiveDirectory).normalize().toString();
-        if(c.postgresQueryCaFile!=null&&!c.postgresQueryCaFile.isBlank())
-            c.postgresQueryCaFile=parent.resolve(c.postgresQueryCaFile).normalize().toString();
-        if (c.mysqlQueryTrustStoreFile != null && !c.mysqlQueryTrustStoreFile.isBlank()) {
-            c.mysqlQueryTrustStoreFile = parent.resolve(c.mysqlQueryTrustStoreFile).normalize().toString();
-        }
-        if (c.sqlServerQueryTrustStoreFile != null && !c.sqlServerQueryTrustStoreFile.isBlank()) {
-            c.sqlServerQueryTrustStoreFile = parent.resolve(c.sqlServerQueryTrustStoreFile).normalize().toString();
-        }
+        c.workspaceQueryTrust.resolve(parent, c::protectReference, PlatformConfig::resolveToken);
         RatisNodeSettings.load(c);
         if (c.dataReplicaProfile != null) {
             if (c.dataReplicaProfile.isBlank() || c.cluster == null || c.cluster.ratis == null || c.cluster.ratis.commandKey == null) {
@@ -185,31 +196,18 @@ public final class PlatformConfig {
             throw new IllegalArgumentException("VALIDATION_ARCHIVE_PATH_INVALID");
         if(validationArchiveReclaim&&validationArchiveDirectory==null)
             throw new IllegalArgumentException("VALIDATION_ARCHIVE_PATH_INVALID");
-        if(postgresQueryCaFile!=null&&(postgresQueryCaFile.isBlank()
-                ||postgresQueryCaFile.chars().anyMatch(Character::isISOControl)))
-            throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
-        if (mysqlQueryTrustStoreFile != null && (mysqlQueryTrustStoreFile.isBlank()
-                || mysqlQueryTrustStoreFile.chars().anyMatch(Character::isISOControl)
-                || mysqlQueryTrustStorePassword == null || mysqlQueryTrustStorePassword.isBlank())) {
-            throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
-        }
-        if (sqlServerQueryTrustStoreFile != null && (sqlServerQueryTrustStoreFile.isBlank()
-                || sqlServerQueryTrustStoreFile.chars().anyMatch(Character::isISOControl)
-                || sqlServerQueryTrustStorePassword == null || sqlServerQueryTrustStorePassword.isBlank())) {
-            throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
-        }
-        if (workspaceAdvice != null) workspaceAdvice.validate();
+        workspaceQueryTrust.validate();
         WorkerSecretReferences.validate(workerSecretReferences,protectedEnvironment);
-        validateKafkaNoticeWriters();
+        MessageRecoveryHttp.validateNoticeWriters(messageNoticeWriters);
         if (sessions == null) throw new IllegalArgumentException("SESSION_CONFIG_REQUIRED");
         sessions.validate();
         if(cluster!=null)cluster.validate();
         if (cluster != null && cluster.ratis != null) {
             var ratis = cluster.ratis;
-            if (ratis.fixedKafkaRoutes && !kafkaPhysicalOwnershipEvidence) {
-                throw new IllegalArgumentException("RATIS_FIXED_KAFKA_PROFILE_REQUIRED");
+            if (ratis.fixedMessageRoutes && !publicationOwnershipEvidence) {
+                throw new IllegalArgumentException(MessageRecoveryV1.RATIS_FIXED_MESSAGE_PROFILE_REQUIRED);
             }
-            if (kafkaPhysicalOwnershipEvidence && ratis.commandKey == null) {
+            if (publicationOwnershipEvidence && ratis.commandKey == null) {
                 throw new IllegalArgumentException("RATIS_TASK_COMMANDS_REQUIRED");
             }
             if (ratis.managedAccess && (accessMode != AccessMode.MANAGED || authToken != null || !users.isEmpty()
@@ -235,19 +233,6 @@ public final class PlatformConfig {
         if (tasksDirectory == null || dataDirectory == null || Paths.get(tasksDirectory).toAbsolutePath().normalize().equals(Paths.get(dataDirectory).toAbsolutePath().normalize()))
             throw new IllegalArgumentException("PLATFORM_DIRECTORIES_INVALID");
     }
-    private void validateKafkaNoticeWriters(){
-        if(kafkaNoticeWriters==null||kafkaNoticeWriters.size()>200)
-            throw new IllegalArgumentException("KAFKA_NOTICE_WRITER_CONFIG_INVALID");
-        Set<String> scopes=new HashSet<>();
-        for(KafkaNoticeWriter writer:kafkaNoticeWriters){
-            if(writer==null||!validNoticeId(writer.taskId)||!validNoticeId(writer.targetId)
-                    ||!scopes.add(writer.taskId+"/"+writer.targetId)
-                    ||!io.github.rivomesh.cdc.KafkaNoticeWriterReview.validConfiguration(writer.clusterSha256,writer.topicId,
-                            writer.bootstrapServers,writer.username,writer.password))
-                throw new IllegalArgumentException("KAFKA_NOTICE_WRITER_CONFIG_INVALID");
-        }
-    }
-    private static boolean validNoticeId(String value){return value!=null&&value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");}
     private void protectReference(String value){if(value!=null){Matcher m=Pattern.compile("^\\$\\{([A-Za-z_][A-Za-z0-9_]*)}$").matcher(value);if(m.matches())protectedEnvironment.add(m.group(1));}}
     private static String resolveToken(String value){if(value==null)return null;Matcher m=Pattern.compile("^\\$\\{([A-Za-z_][A-Za-z0-9_]*)}$").matcher(value);return m.matches()?System.getenv(m.group(1)):value;}
     private static void validateToken(String value){if(value==null||value.getBytes(StandardCharsets.UTF_8).length<24||value.length()>4096||value.contains("${")||!value.chars().allMatch(ch->ch>=33&&ch<=126))throw new IllegalArgumentException("RIVOMESH_TOKEN_REQUIRED_MIN_24_BYTES");}

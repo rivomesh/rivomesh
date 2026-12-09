@@ -1,0 +1,3 @@
+mongodb.png — MongoDB product site icon
+  Artwork https://www.mongodb.com/favicon.ico
+  Brand guidance https://www.mongodb.com/company/newsroom/brand-resources

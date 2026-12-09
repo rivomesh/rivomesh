@@ -25,7 +25,7 @@ public final class FailureCheckpointInspection {
         if(!config.pipelineId.equals(value.review.pipelineId)||!config.fingerprint().equals(value.review.fingerprint))throw changed("CONFIGURATION");
         PipelineConfig.Target target=config.targets.stream().filter(t->t.id.equals(value.review.subscription.id)).findFirst().orElseThrow(()->changed("SUBSCRIPTION"));
         if(MessageTransactionSkip.supports(target))return MessageTransactionSkip.observe(config,target,retained);
-        if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
+        if(!JdbcTargets.supportsFailureReview(target.productId()))throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
         JdbcSink.Settings settings=config.targetSettings(target,value.review.generation);
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());

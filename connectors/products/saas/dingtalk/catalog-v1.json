@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 204,
+  "entry": {
+    "id": "DINGTALK",
+    "category": "SAAS",
+    "name": "DingTalk",
+    "nameZh": "钉钉",
+    "mark": "DIN",
+    "website": "https://open.dingtalk.com/",
+    "icon": "assessments/dingtalk.png",
+    "descriptionZh": "协作平台。评估OpenAPI/事件订阅。",
+    "description": "Evaluate collaboration data and event subscriptions through OpenAPI."
+  }
+}

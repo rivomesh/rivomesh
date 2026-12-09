@@ -3,12 +3,16 @@
 
   const bridge = window.RivomeshConfiguration;
   if (!bridge) return;
-  const {t} = bridge;
+  function t(key) {
+    const product = current?.connection?.product ?? bridge.defaultJdbcWorkspace;
+    const nativeText = window.RivomeshConnections?.jdbcConsoleText?.(product) || bridge.jdbcConsoleText?.(product);
+    return nativeText?.labels?.[key]?.[document.documentElement.lang === 'en' ? 1 : 0] || bridge.t(key);
+  }
   const types = ['TEXT', 'BOOLEAN', 'INTEGER', 'BIGINT'];
   const identifier = /^[a-z_][a-z0-9_]{0,62}$/;
   const labels = {
     workspaceWrites: ['受控数据写入', 'Approved data writes'],
-    writingConnection: ['PostgreSQL 连接', 'PostgreSQL connection'],
+    writingConnection: ['数据库连接', 'Database connection'],
     writingChoose: ['选择连接', 'Choose a connection'],
     writingMoreConnections: ['加载更多连接', 'Load more connections'],
     writingProfile: ['写入账号和授权表', 'Writer account and table'],
@@ -20,8 +24,8 @@
     writingDdlColumn: ['新增列名称', 'New column name'],
     writingDdlType: ['新增列类型', 'New column type'],
     writingDdlNullable: ['允许 NULL', 'Allows NULL'],
-    writingConfirmDdl: ['确认在 PostgreSQL 中新增获准的可空列？', 'Add the approved nullable column in PostgreSQL?'],
-    writingProfileHelp: ['使用专用 PostgreSQL 17 账号。填写一张普通表、一个整数主键和其余字段。更换账号或表规则后，需重新提交待审批的变更。', 'Use a dedicated PostgreSQL 17 account. Enter one plain table, its integer primary key and its remaining columns. A new profile requires new proposals for pending changes.'],
+    writingConfirmDdl: ['确认新增获准的可空列？', 'Add the approved nullable column?'],
+    writingProfileHelp: ['使用专用数据库账号。填写一张普通表、整数主键和其余字段。更换账号或表规则后，需重新提交待审批的变更。', 'Use a dedicated database account. Enter one plain table, its integer primary key and its remaining columns. A new profile requires new proposals for pending changes.'],
     writingProfileReady: ['写入档案可用', 'Writer profile ready'],
     writingProfileMissing: ['请先配置此连接的写入档案。', 'Configure a writer profile for this connection.'],
     writingProfileStale: ['连接已更新，请重新配置写入档案。', 'The connection changed. Reconfigure the writer profile.'],
@@ -46,7 +50,7 @@
     writingApprove: ['批准这条变更', 'Approve this request'], writingReject: ['拒绝该变更', 'Reject request'],
     writingCancel: ['撤回申请', 'Withdraw request'], writingExecute: ['执行已批准变更', 'Execute approved change'],
     writingConfirmApprove: ['确认以上主键及字段值，并批准该变更？', 'Approve the exact key and values shown?'],
-    writingConfirmExecute: ['确认在 PostgreSQL 中执行已批准的单行变更？', 'Execute the approved one-row change in PostgreSQL?'],
+    writingConfirmExecute: ['确认执行已批准的单行变更？', 'Execute the approved one-row change?'],
     writingState_PROPOSED: ['待审批', 'Awaiting approval'], writingState_APPROVED: ['已批准，可由提交者执行', 'Approved for execution by proposer'],
     writingState_REJECTED: ['已拒绝', 'Rejected'], writingState_CANCELLED: ['已撤回', 'Withdrawn'], writingState_EXPIRED: ['已过期', 'Expired'],
     writingState_EXECUTING: ['执行中', 'Executing'], writingState_COMMITTED: ['已提交到数据库', 'Committed'],
@@ -63,7 +67,7 @@
     WORKSPACE_WRITE_DESTINATION_CHANGED: ['目标物理表已变更。请重新验证并配置写入档案。', 'The physical target table changed. Verify it and configure a new profile.'],
     WORKSPACE_WRITE_TIMEOUT: ['数据库暂时无法获得写入锁或操作超时。此次变更未提交。', 'The lock or statement deadline elapsed. The change did not commit.'],
     WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED: ['需要另一位管理员批准。', 'Another administrator must approve this request.'],
-    WORKSPACE_WRITE_OUTCOME_UNKNOWN: ['请先核对 PostgreSQL 中该主键的记录。系统不会自动重试。', 'Check the PostgreSQL row by its key before taking further action. RivoMesh will not retry automatically.']
+    WORKSPACE_WRITE_OUTCOME_UNKNOWN: ['请先按主键核对记录。系统不会自动重试。', 'Check the row by its key before taking further action. RivoMesh will not retry automatically.']
   };
   bridge.register(...[0, 1].map(index => Object.fromEntries(Object.entries(labels).map(([key, words]) => [key, words[index]]))));
 
@@ -139,7 +143,7 @@
     const page = await bridge.api('/connections?limit=50' + (after ? '&after=' + encodeURIComponent(after) : ''));
     if (current !== state) return;
     for (const entry of Array.isArray(page.connections) ? page.connections : []) {
-      if (entry.product !== 'POSTGRESQL') continue;
+      if (!(entry.workspaceWrites ?? window.RivomeshLegacyJdbcProfiles?.[entry.product]?.workspace?.workspaceWrites)) continue;
       state.connections.set(entry.id, entry);
     }
     state.moreConnections.hidden = !page.next;

@@ -1,17 +1,12 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.*;
-import io.github.rivomesh.cdc.KafkaNoticePlanning;
-import io.github.rivomesh.cdc.KafkaPhysicalReceipt;
-import io.github.rivomesh.cdc.KafkaPhysicalReceiptReview;
-import io.github.rivomesh.cdc.KafkaRecoveryReview;
 import io.github.rivomesh.cdc.DestinationReceiptReview;
 import java.util.*;
 import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 
 /** Database controls share the existing transactional lease/fencing protocol. */
-public interface TaskBackend {
+public interface TaskBackend extends MessageRecoveryBackend {
     default Map<String,Object> status(TaskDefinition task)throws Exception{return PipelineBackend.status(task.pipeline);}
     default Map<String,Object> pause(TaskDefinition task)throws Exception{return PipelineBackend.pause(task.pipeline);}
     default void resume(TaskDefinition task,long generation)throws Exception{PipelineBackend.resume(task.pipeline,generation);}
@@ -19,18 +14,6 @@ public interface TaskBackend {
     default void subscription(TaskDefinition task,String id,String action,long generation)throws Exception{PipelineBackend.subscription(task.pipeline,id,action,generation);}
     default Map<String,Object> reviewDestinationReceipt(TaskDefinition task,String subscription,long errorGeneration)throws Exception{
         return DestinationReceiptReview.inspect(task.pipeline,subscription,errorGeneration);
-    }
-    default KafkaRecoveryReview.Observation reviewKafkaReceipts(TaskDefinition task,String subscription,long generation)throws Exception{
-        return KafkaRecoveryReview.inspect(task.pipeline,subscription,generation);
-    }
-    default Map<String,Object> reviewKafkaPhysicalReceipt(TaskDefinition task,KafkaPhysicalReceipt.Scope scope,
-            KafkaNoticePlanning.Predecessor predecessor,String key,Predicate<KafkaPhysicalReceipt.MemberWitness> verifyMember)throws Exception{
-        return KafkaPhysicalReceiptReview.inspect(task.pipeline,scope,predecessor,key,verifyMember);
-    }
-    default KafkaNoticePlanning.Prepared planKafkaNotice(TaskDefinition task,KafkaNoticePlanning.TaskScope scope,
-            KafkaNoticePlanning.Administrator administrator,KafkaNoticePlanning.Predecessor predecessor,
-            KafkaNoticePlanning.TopicReservation topic)throws Exception{
-        return KafkaNoticePlanning.inspect(task.pipeline,scope,administrator,predecessor,topic);
     }
     default Map<String,Object> reviewFailure(TaskDefinition task,java.nio.file.Path directory,io.github.rivomesh.recovery.FailureEvidence.Scope scope,String evidence,String request,String revision,String actor,String subscription,long generation)throws Exception{
 

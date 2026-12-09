@@ -2,7 +2,6 @@ package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.AnalyticalStructure;
 import io.github.rivomesh.cdc.Codec;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +24,7 @@ public final class AnalyticalSourceIdentity {
         config.sourceTables.put(namespace, List.of(table));
         var target = new PipelineConfig.Target();
         target.id = "target";
-        target.product = TargetProduct.POSTGRESQL;
+        target.setProductId("POSTGRESQL");
         target.url = "jdbc:postgresql://127.0.0.1:1/fixture";
         target.username = "fixture";
         target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
@@ -50,13 +49,10 @@ public final class AnalyticalSourceIdentity {
             }
         }
 
-        var analytical = new PipelineConfig.Target();
-        analytical.id = "native";
-        analytical.product = TargetProduct.valueOf(product);
-        analytical.url = endpoint;
-        analytical.username = user;
-        analytical.password = password;
-        if (analytical.product == TargetProduct.DORIS) analytical.doris = new PipelineConfig.Doris();
+        var targetDocument = Codec.JSON.createObjectNode().put("id", "native").put("product", product)
+                .put("url", endpoint).put("username", user).put("password", password);
+        if ("DORIS".equals(product)) targetDocument.putObject("doris");
+        var analytical = Codec.JSON.treeToValue(targetDocument, PipelineConfig.Target.class);
         result.put("targetTables", AnalyticalStructure.tables(analytical, namespace, null, 256));
         result.put("targetStructure", AnalyticalStructure.describe(analytical, namespace, table));
         System.out.println(Codec.encode(result));

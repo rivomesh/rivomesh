@@ -9,7 +9,7 @@ English: [Performance](../en/performance.md).
 先构建发布包，测量过程中不要重新构建该 JAR。需要 Python 3、Docker Compose 和夹具使用的三个镜像。
 
 ```bash
-mvn -s build/settings.xml -DskipTests package
+./build/maven -s build/settings.xml -DskipTests package
 python3 tests/benchmark.py --rows 10000 --payload-bytes 256 \
   --storage-description '填写物理磁盘、Docker 虚拟机、CPU/内存及同时运行的其他负载'
 ```

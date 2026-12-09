@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 98,
+  "entry": {
+    "id": "LINDORM",
+    "category": "NOSQL",
+    "name": "Lindorm",
+    "mark": "LIN",
+    "website": "https://help.aliyun.com/zh/lindorm/",
+    "icon": "assessments/analyticdb.png",
+    "descriptionZh": "国产云多模型库。评估按引擎类型适配。",
+    "description": "Evaluate interfaces for the selected Lindorm engine."
+  }
+}

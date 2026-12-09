@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 22,
+  "entry": {
+    "id": "COCKROACHDB",
+    "category": "RELATIONAL",
+    "name": "CockroachDB",
+    "mark": "COC",
+    "website": "https://www.cockroachlabs.com/docs/",
+    "icon": "assessments/cockroachdb.png",
+    "descriptionZh": "分布式 SQL。评估PostgreSQL 协议、Changefeed。",
+    "description": "Evaluate the PostgreSQL protocol and distributed changefeeds."
+  }
+}

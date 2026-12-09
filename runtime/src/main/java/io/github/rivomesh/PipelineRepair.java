@@ -26,7 +26,9 @@ public final class PipelineRepair {
     }
     private static PipelineConfig.Target target(PipelineConfig config,String id){
         for(PipelineConfig.Target target:config.targets)if(id.equals(target.id)){
-            if(target.product!=TargetProduct.MYSQL&&target.product!=TargetProduct.POSTGRESQL)throw new IllegalArgumentException("REPAIR_TARGET_PROFILE_UNVERIFIED");return target;
+            if (!JdbcTargets.supportsRowRepair(target.productId()))
+                throw new IllegalArgumentException("REPAIR_TARGET_PROFILE_UNVERIFIED");
+            return target;
         }throw new IllegalArgumentException("REPAIR_TARGET_UNKNOWN");
     }
     public static Map<String,JdbcSink.RepairReceipt> execute(PipelineConfig config,Path reports,String reportId,String planId,String approvedHash,String actor,String requestId)throws Exception{

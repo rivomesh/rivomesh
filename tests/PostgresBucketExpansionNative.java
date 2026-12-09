@@ -9,10 +9,10 @@ public final class PostgresBucketExpansionNative {
         var before = PipelineConfig.load(Path.of(args[0]));
         var after = PipelineConfig.load(Path.of(args[1]));
         if (args.length == 2) {
-            System.out.println(Codec.encode(PostgresBucketExpansion.review(before, after)));
+            System.out.println(Codec.encode(BucketExpansion.review(before, after)));
             return;
         }
-        var result = PostgresBucketExpansion.execute(before, after, Path.of(args[2]), UUID.fromString(args[3]),
+        var result = BucketExpansion.execute(before, after, Path.of(args[2]), UUID.fromString(args[3]),
                 args[4], true, Boolean.parseBoolean(args[5]), step -> {
                     if (step.equals(args[6])) Runtime.getRuntime().halt(86);
                 });

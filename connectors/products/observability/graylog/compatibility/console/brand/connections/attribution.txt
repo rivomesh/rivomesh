@@ -1,0 +1,1 @@
+assessments/graylog.png | Graylog | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/graylog.svg

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 208,
+  "entry": {
+    "id": "GITHUB",
+    "category": "SAAS",
+    "name": "GitHub",
+    "mark": "GIT",
+    "website": "https://docs.github.com/en/rest",
+    "icon": "assessments/github.png",
+    "descriptionZh": "研发管理。评估REST/GraphQL/Webhook。",
+    "description": "Evaluate development records with REST, GraphQL and webhooks."
+  }
+}

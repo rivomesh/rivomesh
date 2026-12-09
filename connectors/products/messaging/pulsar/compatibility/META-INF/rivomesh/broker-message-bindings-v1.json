@@ -1,0 +1,134 @@
+[
+  {
+    "product": "PULSAR",
+    "publicConfigurationCodes": ["PULSAR_LISTENER_NAME_INVALID"],
+    "savedOptions": {"group": "pulsar", "invalidCode": "CONNECTION_PULSAR_SOURCE_PROFILE_INVALID",
+      "nonObjectCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED", "merge": true,
+      "fields": {"adminUrl": {"limit": 4096, "showNull": true}, "cluster": {"limit": 128, "showNull": true},
+        "listenerName": {"limit": 128}, "tlsTrustCertsFilePath": {"limit": 4096}}},
+    "savedProviderOption": {"field": "listenerName", "invalidCode": "CONNECTION_PULSAR_LISTENER_NAME_INVALID"},
+    "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED"},
+    "reservedOptions": {"tlsTrustCertsFilePath": {"order": 2, "code": "PULSAR_TLS_TRUST_CONFIG_INVALID"}, "listenerName": {"order": 3, "code": "PULSAR_LISTENER_NAME_INVALID"}, "pulsarDedicatedTopic": {"order": 4, "code": "PULSAR_DEDICATED_TOPIC_PROFILE_REQUIRED"}},
+    "savedRoleFields": {"source": ["credential", "pulsar"], "sink": ["username", "credential", "businessSchema", "managementSchema", "listenerName"]},
+    "targetOperations": {
+      "namespaceClaim": {
+        "field": "topic",
+        "prefix": "pulsar-topic:",
+        "dedicatedFlag": "pulsarDedicatedTopic",
+        "dedicatedPrefix": "pulsar-dedicated-publication:",
+        "ratisDedicatedPrefix": "pulsar-dedicated-publication"
+      },
+      "singleLog": true,
+      "implicitSink": true,
+      "retainedReceipt": {
+        "ownerErrorPrefix": "PULSAR_",
+        "forwardSyncFailures": true},
+      "gapRoute": "TOPIC_NAMESPACE",
+      "offlineAppend": {
+        "required": {
+          "replicas": 1
+        },
+        "ownerApply": true,
+        "dedicatedFlag": "pulsarDedicatedTopic",
+        "sharedIsolationCode": "TARGET_ADDITION_PULSAR_ISOLATION_UNCONFIRMED",
+        "sharedIsolationAction": "Ratis must reserve the same Pulsar topic across broker aliases before applying the addition."
+      }
+    },
+    "source": {
+      "verifyDraftResource": true,
+      "group": "pulsar",
+      "namespace": "pulsar",
+      "invalidCode": "PULSAR_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "PULSAR_OPTIONS_REQUIRE_PULSAR_SOURCE",
+      "targetScopeCode": "PULSAR_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "probeCapability": "LOCAL_PULSAR_SOURCE",
+      "boundedCapture": true,
+      "structuredConnection": true,
+      "fields": {
+        "adminUrl": "adminUrl",
+        "cluster": "cluster",
+        "topic": "topic",
+        "subscription": "subscription",
+        "listenerName": "listenerName",
+        "tlsTrustCertsFilePath": "tlsTrustCertsFilePath"
+      },
+      "identity": {
+        "sourcePulsarAddress": {
+          "field": "url"
+        },
+        "sourcePulsarAdmin": {
+          "field": "adminUrl"
+        },
+        "sourcePulsarCluster": {
+          "field": "cluster"
+        },
+        "sourcePulsarTopic": {
+          "field": "topic"
+        },
+        "sourcePulsarSubscription": {
+          "field": "subscription"
+        }
+      },
+      "connectionFields": [
+        "url",
+        "adminUrl",
+        "cluster",
+        "listenerName",
+        "tlsTrustCertsFilePath"
+      ]
+    },
+    "targetFields": {
+      "adminUrl": "adminUrl",
+      "cluster": "cluster",
+      "topic": "topic",
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
+      "listenerName": "listenerName",
+      "replicas": "replicas",
+      "dedicatedTopic": "pulsarDedicatedTopic",
+      "incrementalOnly": "@incrementalOnly"
+    },
+    "structuredTargetConnection": true,
+    "targetIdentity": {
+      "topic": {
+        "field": "topic"
+      },
+      "cluster": {
+        "field": "cluster"
+      },
+      "replicas": {
+        "field": "replicas"
+      },
+      "dedicatedTopic": {
+        "field": "pulsarDedicatedTopic",
+        "mode": "WHEN_TRUE"
+      }
+    },
+    "targetEndpoint": {
+      "schemes": [
+        "pulsar",
+        "pulsar+ssl"
+      ],
+      "allowPath": false,
+      "defaultPorts": {
+        "pulsar": 6650,
+        "pulsar+ssl": 6651
+      }
+    },
+    "targetResource": {
+      "field": "topic",
+      "dedicatedFlag": "pulsarDedicatedTopic",
+      "namespaceKey": "topicNamespace",
+      "dedicatedKey": "dedicatedTopic"
+    },
+    "validateTargetProfile": true,
+    "targetConnection": {
+      "tokenCredential": true,
+      "fields": {
+        "listenerName": {
+          "field": "listenerName",
+          "omitEmpty": true
+        }
+      }
+    }
+  }
+]

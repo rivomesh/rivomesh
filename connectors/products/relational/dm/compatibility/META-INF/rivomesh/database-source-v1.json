@@ -1,0 +1,20 @@
+[
+  {
+    "product": "DM",
+    "sharedJdbc": true,
+    "legacyTargetAdmission": true,
+    "compatibleProducts": [],
+    "publicErrors": [
+      "DM_SOURCE_CONFIGURATION_INVALID",
+      "DM_SOURCE_SNAPSHOT_ONLY",
+      "DM_SOURCE_DATABASE_CHANGED",
+      "DM_SOURCE_IDENTITY_UNAVAILABLE",
+      "DM_SOURCE_IDENTITY_CHANGED",
+      "DM_SOURCE_POSITION_CHANGED",
+      "DM_SOURCE_TABLE_SCOPE_UNAVAILABLE",
+      "DM_SOURCE_TABLE_PROFILE_UNSUPPORTED",
+      "DM_SOURCE_COLUMN_TYPE_UNSUPPORTED",
+      "DM_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED"
+    ]
+  }
+]

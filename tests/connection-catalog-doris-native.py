@@ -23,8 +23,12 @@ def main():
     parser.add_argument("--java", default="java")
     parser.add_argument("--image", default="apache/doris:all-in-one-4.1.3")
     parser.add_argument("--previous", type=Path, help="Compare source identity and target structure across JARs")
+    parser.add_argument("--startup-seconds", type=int, default=90,
+                        help="Maximum time to wait for the disposable FE and BE (default 90)")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if args.startup_seconds < 1:
+        parser.error("--startup-seconds must be positive")
     with args.artifact.open("rb") as artifact:
         report = {"status": "FAIL", "artifactSha256": hashlib.file_digest(artifact, "sha256").hexdigest(), "checks": []}
     name = "rivomesh-catalog-doris-" + secrets.token_hex(4)
@@ -39,8 +43,8 @@ def main():
         return docker("exec", "-i", name, "mysql", "--protocol=TCP", "-h127.0.0.1", "-P9030", "-uroot", "-N", "-B",
                       statement=statement, check=check)
 
-    def eventually(read, label):
-        deadline = time.monotonic() + 90
+    def eventually(read, label, seconds=90):
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             try:
                 result = read()
@@ -65,7 +69,7 @@ def main():
             result = sql("SELECT Version FROM BACKENDS() WHERE CAST(Alive AS STRING)='1';", check=False)
             return result.stdout.strip() if result.returncode == 0 else None
 
-        report["databaseVersion"] = eventually(version, "Doris FE and BE")
+        report["databaseVersion"] = eventually(version, "Doris FE and BE", args.startup_seconds)
         sql(f"""
 CREATE DATABASE catalog_analytical;
 CREATE DATABASE catalog_second;

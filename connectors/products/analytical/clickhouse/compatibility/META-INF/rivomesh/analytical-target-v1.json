@@ -1,0 +1,12 @@
+[
+  {
+    "product": "CLICKHOUSE",
+    "group": "clickhouse",
+    "baselineField": "backupBaseline",
+    "baselineIdentity": "clickHouseBackupBaselines",
+    "wrongProductCode": "CLICKHOUSE_OPTIONS_ON_OTHER_TARGET",
+    "wrongBaselineCode": "CLICKHOUSE_BACKUP_BASELINE_PROFILE_UNSUPPORTED",
+    "defaultsWhenAbsent": true,
+    "indexPlansKey": "clickhouseIndexPlans"
+  }
+]

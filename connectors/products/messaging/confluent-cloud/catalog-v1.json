@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 49,
+  "entry": {
+    "id": "CONFLUENT_CLOUD",
+    "category": "MESSAGING",
+    "name": "Confluent Cloud",
+    "mark": "CC",
+    "website": "https://docs.confluent.io/cloud/current/overview.html",
+    "icon": "assessments/confluent-cloud.png",
+    "descriptionZh": "Kafka 云服务。评估Kafka Protocol。",
+    "description": "Evaluate the hosted Kafka protocol."
+  }
+}

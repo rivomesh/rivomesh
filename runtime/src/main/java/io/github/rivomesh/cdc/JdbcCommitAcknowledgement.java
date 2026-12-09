@@ -23,7 +23,7 @@ public final class JdbcCommitAcknowledgement {
     public static void prepare(PipelineConfig config,FailureEvidence value)throws Exception{
         value.validate();if(!config.pipelineId.equals(value.review.pipelineId)||!config.fingerprint().equals(value.review.fingerprint))throw new IllegalStateException("FAILURE_CHECKPOINT_CONFIGURATION_CHANGED");
         PipelineConfig.Target target=config.targets.stream().filter(t->t.id.equals(value.review.subscription.id)).findFirst().orElseThrow(()->new IllegalStateException("FAILURE_CHECKPOINT_SUBSCRIPTION_CHANGED"));
-        if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
+        if(!JdbcTargets.supportsFailureReview(target.productId()))throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){journal.verifyIdentity(config.fingerprint(),config.subscribers());prepare(journal,value);}
     }
     static void prepare(JdbcJournal journal,FailureEvidence value)throws Exception{
@@ -33,7 +33,7 @@ public final class JdbcCommitAcknowledgement {
             }catch(SQLException missing){if(!"42P01".equals(missing.getSQLState())&&!"42S02".equals(missing.getSQLState())&&missing.getErrorCode()!=1146)throw missing;}
             c.setAutoCommit(false);if(!"PAUSED".equals(journal.locked(c).get("state")))throw new IllegalStateException("FAILURE_ACK_REQUIRES_PIPELINE_PAUSED");
             FailureCheckpointInspection.verify(value.review,new JdbcFailureReview(journal).inspect(c,value.review.subscription.id,value.review.subscription.errorGeneration,4L*1024*1024));
-            c.rollback(); // MySQL DDL commits implicitly. No recovery fence is assumed across DDL.
+            c.rollback(); // A DDL statement can commit implicitly and release the recovery fence.
             initialize(journal,c);deadline.verify();c.commit();
             // The confirmation transaction reacquires every fence and revalidates the live head.
         }
@@ -43,7 +43,7 @@ public final class JdbcCommitAcknowledgement {
         FailureEvidenceStore.Envelope retained=store.load(evidenceId);FailureEvidence value=retained.value;
         if(!config.pipelineId.equals(value.review.pipelineId)||!config.fingerprint().equals(value.review.fingerprint))throw new IllegalStateException("FAILURE_CHECKPOINT_CONFIGURATION_CHANGED");
         PipelineConfig.Target target=config.targets.stream().filter(t->t.id.equals(value.review.subscription.id)).findFirst().orElseThrow(()->new IllegalStateException("FAILURE_CHECKPOINT_SUBSCRIPTION_CHANGED"));
-        if(target.product!=TargetProduct.POSTGRESQL&&target.product!=TargetProduct.MYSQL)throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
+        if(!JdbcTargets.supportsFailureReview(target.productId()))throw new IllegalStateException("FAILURE_CHECKPOINT_TARGET_UNSUPPORTED");
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());
             return confirm(journal,retained,config.targetSettings(target,value.review.generation),evidenceHash,operation,actor,reason);
@@ -86,7 +86,7 @@ public final class JdbcCommitAcknowledgement {
         }
     }
     private static void transactionalMetadata(JdbcJournal journal,Connection c)throws Exception{
-        journal.requireMysqlTables(c, List.of("job", "subscription", "failure", "recovery_ack"),
+        journal.requireCatalogTables(c, List.of("job", "subscription", "failure", "recovery_ack"),
                 "FAILURE_ACK_METADATA_NOT_TRANSACTIONAL", "FAILURE_ACK_METADATA_UPGRADE_REQUIRED");
     }
     private static Receipt receipt(JdbcJournal journal,Connection c,String operation,String requestHash)throws Exception{

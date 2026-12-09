@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 47,
+  "entry": {
+    "id": "AZURE_SERVICE_BUS",
+    "category": "MESSAGING",
+    "name": "Azure Service Bus",
+    "mark": "ASB",
+    "website": "https://learn.microsoft.com/azure/service-bus-messaging/",
+    "icon": "assessments/azure-sql-database.png",
+    "descriptionZh": "云消息队列。评估AMQP/SDK。",
+    "description": "Evaluate AMQP and the Azure SDK."
+  }
+}

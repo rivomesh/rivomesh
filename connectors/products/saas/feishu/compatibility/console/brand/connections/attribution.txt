@@ -1,0 +1,1 @@
+assessments/feishu.png | Feishu | https://www.google.com/s2/favicons?domain=open.feishu.cn&sz=128

@@ -19,7 +19,7 @@
 ```sh
 java -version
 mvn -version
-mvn -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
+./build/maven -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
 
 app="$(python3 build/runtime_artifact.py)"
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
@@ -90,7 +90,7 @@ docker buildx prune --force --filter 'until=24h' \
 ## 本地验证
 
 ```sh
-mvn -B -s build/settings.xml -pl :rivomesh-app -am test
+./build/maven -B -s build/settings.xml -pl :rivomesh-app -am test
 python3 tests/sdd-check.py
 npm --prefix tests/ui ci
 npm --prefix tests/ui test

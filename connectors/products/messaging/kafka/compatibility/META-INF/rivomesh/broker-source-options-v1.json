@@ -1,0 +1,16 @@
+{
+  "kafka": {
+    "defaults": {
+      "topic": null,
+      "groupId": null,
+      "tlsTrustCertsFilePath": null,
+      "bootstrapServers": [],
+      "start": "EARLIEST",
+      "securityProtocol": "PLAINTEXT",
+      "saslMechanism": "PLAIN"
+    },
+    "omitDefaults": [
+      "tlsTrustCertsFilePath"
+    ]
+  }
+}

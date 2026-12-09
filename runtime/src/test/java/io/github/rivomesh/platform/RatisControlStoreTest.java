@@ -160,10 +160,10 @@ class RatisControlStoreTest {
     }
 
     @Test
-    void fixedKafkaReadChecksBothAppliedReservationTablesAndExcludesTheTaskItself() throws Exception {
+    void physicalResourceReadChecksBothAppliedReservationTablesAndExcludesTheTaskItself() throws Exception {
         var peer=peers(1).getFirst();
         var group=RaftGroup.valueOf(RaftGroupId.randomId(),peer);
-        String topic="A".repeat(43), owner=AuditStore.hash("kafka-owner"), request=AuditStore.hash("reservation");
+        String topic="A".repeat(43), owner=AuditStore.hash("resource-owner"), request=AuditStore.hash("reservation");
         var rival=new PhysicalClaim(topic,AuditStore.hash("rival"));
         var self=new PhysicalClaim(topic,owner);
         try(var store=new RatisControlStore(directory.resolve("physical-claim-review"),group,peer,1000)){

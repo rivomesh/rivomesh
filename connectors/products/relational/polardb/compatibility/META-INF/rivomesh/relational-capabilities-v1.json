@@ -1,0 +1,21 @@
+{
+  "POLARDB": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "PolarDB for MySQL: read-only InnoDB full loads over a stable endpoint. Managed-cluster qualification pending.",
+      "noteZh": "PolarDB MySQL 版可通过稳定入口读取 InnoDB 全量。商用集群待实库验收。"
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "Use the primary endpoint for JDBC writes, transactional receipts and external journals. The console checks the journal database and writable endpoint. Managed-cluster qualification pending.",
+      "noteZh": "目标写入、事务回执和外部日志库使用主地址。控制台可检查日志库与可写主节点。商用集群待实库验收。",
+      "connectionSetup": "AVAILABLE",
+      "sqlWorkspace": "AVAILABLE",
+      "taskJournal": "AVAILABLE",
+      "externalJournal": "AVAILABLE",
+      "journalConnection": "AVAILABLE"
+    }
+  ]
+}

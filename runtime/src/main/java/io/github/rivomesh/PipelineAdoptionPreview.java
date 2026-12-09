@@ -1,14 +1,16 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
+import io.github.rivomesh.cdc.JdbcTargets;
+
 import io.github.rivomesh.cdc.Cell;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.IndexPolicy;
-import io.github.rivomesh.cdc.PostgresAdoptionRead;
+import io.github.rivomesh.cdc.TargetAdoptionRead;
 import io.github.rivomesh.cdc.RowValues;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
@@ -35,10 +37,10 @@ final class PipelineAdoptionPreview {
     private PipelineAdoptionPreview() {}
 
     static Map<String,Object> inspect(PipelineConfig config, String targetId) throws Exception {
-        if (!"MYSQL".equals(config.effectiveSourceType())) throw rejected("ADOPTION_SOURCE_PRODUCT_UNSUPPORTED");
+        if (!config.supportsLegacyTask(LegacyTaskFeature.ADOPT_EXISTING_TARGET)) throw rejected("ADOPTION_SOURCE_PRODUCT_UNSUPPORTED");
         PipelineConfig.Target target = config.targets.stream().filter(item -> item.id.equals(targetId))
                 .findFirst().orElseThrow(() -> rejected("ADOPTION_TARGET_UNKNOWN"));
-        if (target.product != TargetProduct.POSTGRESQL) throw rejected("ADOPTION_TARGET_PRODUCT_UNSUPPORTED");
+        if (!JdbcTargets.supportsRecovery(target.productId(), io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability.TARGET_ADOPTION)) throw rejected("ADOPTION_TARGET_PRODUCT_UNSUPPORTED");
 
         try (SourceAdapter source = PipelineSources.open(config, "adoption-preview")) {
             List<TableSchema> discovered = source.discover();
@@ -46,7 +48,7 @@ final class PipelineAdoptionPreview {
             List<TableSchema> selected = discovered.stream()
                     .filter(table -> target.mappings.containsKey(table.database)).toList();
             if (selected.isEmpty()) throw rejected("ADOPTION_TARGET_NO_MAPPED_TABLES");
-            try (PostgresAdoptionRead destination = JdbcSink.adoptionRead(config.targetSettings(target, "adoption-preview"), READ_MILLIS);
+            try (TargetAdoptionRead destination = JdbcSink.adoptionRead(config.targetSettings(target, "adoption-preview"), READ_MILLIS);
                  SourceAdapter.ConsistentRead view = source.consistentRead(discovered, SOURCE_GATE_MILLIS, READ_MILLIS)) {
                 boolean owned = destination.pin(selected);
                 Instant observed = Instant.now();
@@ -98,7 +100,7 @@ final class PipelineAdoptionPreview {
         }
     }
 
-    private static RowComparison compare(SourceAdapter.ConsistentRead view, PostgresAdoptionRead destination,
+    private static RowComparison compare(SourceAdapter.ConsistentRead view, TargetAdoptionRead destination,
                                          TableSchema table) throws Exception {
         RowComparison comparison = new RowComparison(table);
         try (SourceAdapter.Snapshot rows = view.table(table)) {

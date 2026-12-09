@@ -1,0 +1,12 @@
+[
+  {
+    "product": "OPENGAUSS",
+    "runtimeEngine": "LEGACY_COMPATIBLE_PG_CATALOG",
+    "legacyEndpoint": true,
+    "fingerprintProduct": "GAUSS",
+    "incrementalBaseline": true,
+    "legacyBusinessCatalog": true,
+    "legacyDriver": "io.github.rivomesh.gaussdb.jdbc.Driver",
+    "catalogCompatibilityFamily": true
+  }
+]

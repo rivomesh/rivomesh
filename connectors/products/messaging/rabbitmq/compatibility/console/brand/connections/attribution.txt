@@ -1,0 +1,6 @@
+rabbitmq.svg — RabbitMQ
+  Homepage https://www.rabbitmq.com/
+  Artwork  https://www.rabbitmq.com/assets/files/rabbitmq-logo-e91cacd38fcef5219149bc5cfa10b384.svg
+
+RabbitMQ is a trademark of Broadcom, Inc. in the U.S. and other countries.
+https://www.rabbitmq.com/trademark-guidelines

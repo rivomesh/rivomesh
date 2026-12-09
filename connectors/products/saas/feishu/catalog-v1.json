@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 203,
+  "entry": {
+    "id": "FEISHU",
+    "category": "SAAS",
+    "name": "Feishu",
+    "nameZh": "飞书",
+    "mark": "FEI",
+    "website": "https://open.feishu.cn/document/",
+    "icon": "assessments/feishu.png",
+    "descriptionZh": "协作平台。评估OpenAPI/事件订阅。",
+    "description": "Evaluate collaboration data and event subscriptions through OpenAPI."
+  }
+}

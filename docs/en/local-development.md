@@ -19,7 +19,7 @@ Run these commands from the repository root. Maven and the application use Eclip
 ```sh
 java -version
 mvn -version
-mvn -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
+./build/maven -B -s build/settings.xml -pl :rivomesh-app -am -DskipTests package
 
 app="$(python3 build/runtime_artifact.py)"
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
@@ -90,7 +90,7 @@ After freeing space, allow the existing development service and databases to rec
 ## Local checks
 
 ```sh
-mvn -B -s build/settings.xml -pl :rivomesh-app -am test
+./build/maven -B -s build/settings.xml -pl :rivomesh-app -am test
 python3 tests/sdd-check.py
 npm --prefix tests/ui ci
 npm --prefix tests/ui test

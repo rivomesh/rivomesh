@@ -1,0 +1,3 @@
+milvus.png — Milvus
+  Homepage https://milvus.io/
+  Artwork  https://milvus.io/favicon.ico

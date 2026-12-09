@@ -1,0 +1,61 @@
+{
+  "GBASE_8C": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:gbase8c://"
+    },
+    "legacyTarget": true,
+    "legacyJournalReadiness": true,
+    "brand": [
+      "gbase.png",
+      "https://www.gbase.cn/"
+    ],
+    "workspace": {
+      "name": "GBase 8c",
+      "browseCapability": "LOCAL_GBASE8C",
+      "endpointExample": "jdbc:gbase8c://gbase8c.example:5432/database",
+      "targetEndpointExample": "jdbc:gbase8c://127.0.0.1:5432/postgres?connectTimeout=10&socketTimeout=30"
+    },
+    "wizardLabels": {
+      "SOURCE": "GBase 8c",
+      "SINK": "GBase 8c (PG)",
+      "JOURNAL": "GBase 8c"
+    },
+    "snapshotWizard": {
+      "requirements": "gbase8cSnapshotRequirements",
+      "databaseLabel": "wizardSourceDatabase",
+      "reuseBusinessStructure": true,
+      "text": {
+        "zh": {
+          "gbase8cHelp": "GBase 8c 当前为 PG/UTF8 实验适配。逐连接检查真实产品、兼容模式、可写入口和本地同步提交。8a、8s 是独立产品，不能使用本适配。分布式部署、其他模式和版本需单独验收；接管前恢复业务约束。",
+          "GBASE8C_PRODUCT_REQUIRED": "请连接真实 GBase 8c；8a、8s、PostgreSQL 和 openGauss 不能替代。",
+          "GBASE8C_PG_MODE_REQUIRED": "GBase 8c 当前适配要求 PG 兼容模式。",
+          "GBASE8C_UTF8_REQUIRED": "GBase 8c 目标数据库必须使用 UTF8 编码。",
+          "GBASE8C_WRITABLE_PRIMARY_REQUIRED": "GBase 8c 入口当前只读，等待可写主库恢复。",
+          "GBASE8C_EMPTY_STRING_SEMANTICS_UNSUPPORTED": "目标不能保留空字符串，需要兼容性处理。",
+          "GBASE8C_STRING_COMPARISON_REQUIRES_PLAN": "目标大小写或尾空格比较语义需要转换方案。",
+          "gbase8cSnapshotRequirements": "使用 GBase 8c PG 兼容模式和 UTF8，仅支持全量读取普通行存表。"
+        },
+        "en": {
+          "gbase8cHelp": "Experimental GBase 8c PG/UTF8 profile. Every connection verifies the actual product, compatibility mode, writable endpoint and local synchronous commit. 8a and 8s are separate products. Distributed deployments, other modes and versions require separate acceptance; restore business constraints before takeover.",
+          "GBASE8C_PRODUCT_REQUIRED": "Connect to actual GBase 8c; 8a/8s/PostgreSQL/openGauss are different products.",
+          "GBASE8C_PG_MODE_REQUIRED": "The current GBase 8c profile requires PG mode.",
+          "GBASE8C_UTF8_REQUIRED": "The GBase 8c database requires UTF8 encoding.",
+          "GBASE8C_WRITABLE_PRIMARY_REQUIRED": "The GBase 8c endpoint is read-only; waiting for a writable primary.",
+          "GBASE8C_EMPTY_STRING_SEMANTICS_UNSUPPORTED": "The destination cannot preserve empty strings; a compatibility plan is required.",
+          "GBASE8C_STRING_COMPARISON_REQUIRES_PLAN": "Destination case or trailing-space comparison semantics require a plan.",
+          "gbase8cSnapshotRequirements": "Use GBase 8c in PG mode with UTF8. Full loads support ordinary row tables."
+        }
+      }
+    },
+    "target": {
+      "help": "gbase8cHelp",
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "incrementalBaselineProgress": true
+    }
+  }
+}

@@ -14,13 +14,56 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.TreeMap;
 
 /** Typed reads from a JDBC cursor with an already established snapshot transaction. */
 public final class JdbcSnapshotRows {
     private JdbcSnapshotRows() {}
 
+    public static TableSchema describe(Connection db, String source, String schema, String name, String id,
+                                       boolean primaryKeyNotNull) throws SQLException {
+        return describe(db, source, schema, name, id, primaryKeyNotNull,
+                (metadata, index) -> column(metadata, index, source));
+    }
+
+    @FunctionalInterface
+    public interface ColumnReader {
+        TableSchema.Column read(ResultSetMetaData metadata, int index) throws SQLException;
+    }
+
+    public static TableSchema describe(Connection db, String source, String schema, String name, String id,
+                                       boolean primaryKeyNotNull, ColumnReader reader) throws SQLException {
+        var table = new TableSchema();
+        table.sourceEngine = source;
+        table.database = schema;
+        table.name = name;
+        table.id = id;
+        try (var query = db.createStatement()) {
+            query.setQueryTimeout(15);
+            try (var result = query.executeQuery("SELECT * FROM " + qualified(table) + " WHERE 1=0")) {
+                var metadata = result.getMetaData();
+                for (int index = 1; index <= metadata.getColumnCount(); index++)
+                    table.columns.add(reader.read(metadata, index));
+            }
+        }
+        var keys = new TreeMap<Integer, String>();
+        try (var rows = db.getMetaData().getPrimaryKeys(null, schema, name)) {
+            while (rows.next()) keys.put(rows.getInt("KEY_SEQ"), rows.getString("COLUMN_NAME"));
+        }
+        table.primaryKey.addAll(keys.values());
+        if (primaryKeyNotNull)
+            table.columns.stream().filter(column -> table.primaryKey.contains(column.name)).forEach(column -> column.nullable = false);
+        table.validate();
+        return table;
+    }
+
     public static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline) throws SQLException {
-        return open(db, table, baseline, false, null, null);
+        return open(db, table, baseline, null);
+    }
+
+    public static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline, RowDecoder decoder)
+            throws SQLException {
+        return open(db, table, baseline, false, null, decoder);
     }
 
     @FunctionalInterface
@@ -56,13 +99,18 @@ public final class JdbcSnapshotRows {
     }
 
     public static TableSchema.Column column(ResultSetMetaData metadata, int index, String source) throws SQLException {
+        return column(metadata, index, source, null);
+    }
+
+    public static TableSchema.Column column(ResultSetMetaData metadata, int index, String source, TableSchema.Type nativeType)
+            throws SQLException {
         var column = new TableSchema.Column();
         column.name = metadata.getColumnName(index);
         column.sourceType = metadata.getColumnTypeName(index);
         column.nullable = metadata.isNullable(index) != ResultSetMetaData.columnNoNulls;
         column.precision = metadata.getPrecision(index);
         column.scale = metadata.getScale(index);
-        column.type = switch (metadata.getColumnType(index)) {
+        column.type = nativeType != null ? nativeType : switch (metadata.getColumnType(index)) {
             case Types.BOOLEAN, Types.BIT -> TableSchema.Type.BOOLEAN;
             case Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT -> TableSchema.Type.INT64;
             case Types.NUMERIC, Types.DECIMAL -> TableSchema.Type.DECIMAL;
@@ -76,7 +124,7 @@ public final class JdbcSnapshotRows {
             case Types.TIMESTAMP -> TableSchema.Type.DATETIME;
             default -> throw new IllegalStateException(source + "_SOURCE_COLUMN_TYPE_UNSUPPORTED");
         };
-        if ((column.type == TableSchema.Type.DATETIME || "DM".equals(source) && column.type == TableSchema.Type.TIME)
+        if ((column.type == TableSchema.Type.DATETIME || column.type == TableSchema.Type.TIMESTAMP || "DM".equals(source) && column.type == TableSchema.Type.TIME)
                 && column.scale > 6)
             throw new IllegalStateException(source + "_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED");
         if (column.type == TableSchema.Type.STRING && metadata.getColumnType(index) != Types.CLOB

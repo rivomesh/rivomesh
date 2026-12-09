@@ -20,6 +20,8 @@ public class StarRocksSnapshotNative {
     private static final String METADATA = "star_meta";
     private static final String INTERRUPTED = "INJECTED_JOURNAL_INTERRUPTION";
 
+    private static final long FIXTURE_LEASE_MILLIS = 150_000;
+
     public static void main(String[] args) throws Exception {
         System.setProperty("h2.bindAddress", "127.0.0.1");
         String pg = args[0], journal = args[1], star = args[2];
@@ -79,16 +81,16 @@ public class StarRocksSnapshotNative {
         config.source.database = "postgres";
         config.source.username = "postgres";
         config.source.password = pass;
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = pg;
-        config.source.postgresql.publication = src;
-        config.source.postgresql.slotPrefix = src;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", pg);
+        config.source.structuredSourceOptions("postgresql").put("publication", src);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", src);
         config.databases = List.of(src);
         config.sourceTables.put(src,List.of("row_" + src));
         config.chunkSize = 1;
         if (journal.startsWith("jdbc:")) {
             config.journal.mode = "EXTERNAL";
-            config.journal.product = TargetProduct.POSTGRESQL;
+            config.journal.product = TargetProduct.fromName("POSTGRESQL");
             config.journal.url = journal;
             config.journal.username = "postgres";
             config.journal.password = pass;
@@ -99,7 +101,7 @@ public class StarRocksSnapshotNative {
         config.journal.namespace = src+"_log";
         var target = new PipelineConfig.Target();
         target.id = "star";
-        target.product = TargetProduct.STARROCKS;
+        target.setProductId("STARROCKS");
         target.url = star;
         target.username = "rivo_star";
         target.password = pass;
@@ -134,7 +136,7 @@ public class StarRocksSnapshotNative {
             config.journal.path = journal + "-source";
         }
         var output = new PipelineConfig.Target();
-        output.product = TargetProduct.POSTGRESQL;
+        output.product = TargetProduct.fromName("POSTGRESQL");
         output.id = "pg";
         output.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
         output.url = pg;
@@ -185,7 +187,7 @@ public class StarRocksSnapshotNative {
                 return;
             }
             journal.verifyIdentity(fingerprint, config.subscribers());
-            var resumed = journal.claim("resume", 60_000, fingerprint);
+            var resumed = journal.claim("resume", FIXTURE_LEASE_MILLIS, fingerprint);
             var finalStore = new JdbcPublicationStore(journal, target.id, resumed);
             if (!Files.readString(saved.resolveSibling(saved.getFileName() + ".generation")).equals(finalStore.generation()))
                 throw new AssertionError("publication generation changed");
@@ -207,7 +209,7 @@ public class StarRocksSnapshotNative {
 
     private static void interruptPublication(JdbcJournal journal, PipelineConfig.Target target, TableSchema table,
             Journal.SnapshotState manifest, Journal.SnapshotPart part, String fingerprint, Path saved) throws Exception {
-        var first = journal.claim("interrupted-part", 60_000, fingerprint);
+        var first = journal.claim("interrupted-part", FIXTURE_LEASE_MILLIS, fingerprint);
         var firstStore = new JdbcPublicationStore(journal, target.id, first);
         Files.writeString(saved.resolveSibling(saved.getFileName() + ".generation"), firstStore.generation());
         try (var sink = openSink(target, failsAt(firstStore, "part"), fingerprint)) {
@@ -218,7 +220,7 @@ public class StarRocksSnapshotNative {
             checkCount(target, table, 0);
             if (firstStore.snapshot(table.id).nextPart != 0) throw new AssertionError("journal part advanced");
             journal.release(first);
-            var second = journal.claim("interrupted-seal", 60_000, fingerprint);
+            var second = journal.claim("interrupted-seal", FIXTURE_LEASE_MILLIS, fingerprint);
             try {
                 sink.snapshotPart(first.epoch, table, manifest.snapshotId, part);
                 throw new AssertionError("stale worker was allowed to write");

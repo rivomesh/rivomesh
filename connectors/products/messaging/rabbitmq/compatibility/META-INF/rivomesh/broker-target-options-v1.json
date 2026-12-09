@@ -1,0 +1,17 @@
+{
+  "messaging": {
+    "defaults": {
+      "queueType": "quorum",
+      "superStreamPartitions": 0,
+      "rabbitReceiptStream": false,
+      "rabbitOfflineOrigin": null,
+      "rabbitOfflineOwnerNode": null
+    },
+    "omitDefaults": [
+      "superStreamPartitions",
+      "rabbitReceiptStream",
+      "rabbitOfflineOwnerNode"
+    ],
+    "nullableArrays": []
+  }
+}

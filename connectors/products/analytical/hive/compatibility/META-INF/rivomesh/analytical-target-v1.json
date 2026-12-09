@@ -1,0 +1,14 @@
+[
+  {
+    "product": "HIVE",
+    "group": "hive",
+    "baselineField": "hdfsBaseline",
+    "baselineIdentity": "hiveHdfsBaselines",
+    "wrongProductCode": "HIVE_OPTIONS_ON_OTHER_TARGET",
+    "wrongBaselineCode": "HIVE_HDFS_BASELINE_PROFILE_UNSUPPORTED",
+    "defaultsWhenAbsent": false,
+    "indexPlansKey": "hiveIndexPlans",
+    "probeLabel": "Hive",
+    "receiptErrorPrefix": "HIVE_"
+  }
+]

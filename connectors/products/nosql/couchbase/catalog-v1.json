@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 77,
+  "entry": {
+    "id": "COUCHBASE",
+    "category": "NOSQL",
+    "name": "Couchbase",
+    "mark": "COU",
+    "website": "https://docs.couchbase.com/",
+    "icon": "assessments/couchbase.png",
+    "descriptionZh": "文档数据库。评估SDK、DCP。",
+    "description": "Evaluate the SDK and DCP document changes."
+  }
+}

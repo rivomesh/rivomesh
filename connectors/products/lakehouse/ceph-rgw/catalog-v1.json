@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 132,
+  "entry": {
+    "id": "CEPH_RGW",
+    "category": "LAKEHOUSE",
+    "name": "Ceph RGW",
+    "mark": "CR",
+    "website": "https://docs.ceph.com/en/latest/radosgw/",
+    "icon": "assessments/ceph-rgw.png",
+    "descriptionZh": "分布式对象存储。评估S3 兼容接口。",
+    "description": "Evaluate S3-compatible access through Ceph RGW."
+  }
+}

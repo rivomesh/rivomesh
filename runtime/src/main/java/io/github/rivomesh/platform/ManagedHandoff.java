@@ -3,9 +3,12 @@ package io.github.rivomesh.platform;
 import io.github.rivomesh.PipelineConfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
+import io.github.rivomesh.cdc.DatabaseSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.JournalWriterAssignment;
 import java.sql.*;
 import java.time.DateTimeException;
@@ -62,15 +65,11 @@ final class ManagedHandoff {
         db=tasks.database();cipher=tasks.commandCipher();
         try(Connection c=db.connect()){
             db.bootstrapLock(c);
-            String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            String suffix=db.tableSuffix();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_handoff")
                     +" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,request_id VARCHAR(128) NOT NULL,"
-                    +"envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,PRIMARY KEY(cluster_id,task_id))"+suffix);
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES"
-                    +" WHERE TABLE_SCHEMA=? AND TABLE_NAME='rmc_task_handoff'",config.namespace);ResultSet r=p.executeQuery()){
-                if(!r.next()||!"InnoDB".equalsIgnoreCase(r.getString(1))||!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))
-                    throw new TaskService.Conflict("HANDOFF_STORE_INVALID");
-            }
+                    +"envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,task_id))"+suffix);
+            db.checkTables(c,"HANDOFF_STORE_INVALID",true,"rmc_task_handoff");
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
 
@@ -354,20 +353,20 @@ final class ManagedHandoff {
             if(checked==null||!binding.equals(checked.original())||!inventory.receiptPayloadSha256().equals(checked.receiptPayloadSha256()))
                 throw new TaskService.Conflict("HANDOFF_ORIGINAL_FREEZE_CHANGED");
             ManagedWriterDeclaration declaration=ManagedWriterDeclaration.read(tasks.activeYaml(c,task));
-            if(declaration==null||!db.sharesPostgresUrl(declaration.journalUrl()))
+            if(declaration==null||!declaration.colocatedWith(db))
                 throw new TaskService.Conflict("HANDOFF_MANAGED_CONTROL_CUT_REQUIRED");
             HandoffPreparations.Plan result;
             if(cancelling){
                 var saved=plan.writerFreeze();
                 if(!saved.cut().equals(checked.cut()))throw new TaskService.Conflict("HANDOFF_ORIGINAL_FREEZE_CUT_CHANGED");
-                JournalWriterAssignment.cancelOriginalFreeze(c,declaration.namespace(),task.id,declaration.assignment(),saved.cut(),saved.fence());
+                JournalWriterAssignment.cancelOriginalFreeze(c,declaration.writerStore(),declaration.namespace(),task.id,declaration.assignment(),saved.cut(),saved.fence());
                 result=tasks.preparations().cancelOriginalFreeze(c,plan,request.requestId,actor,db.now(c));
             }else{
                 requireFrozenInventoryReceipt(request,staged,route.staging());
                 Assessment assessment=read(c,task.id);
                 var reviewed=Model.JSON.convertValue(assessment.probe.candidate.get("cut"),JournalWriterAssignment.CutProof.class);
                 if(reviewed==null||!reviewed.equals(checked.cut()))throw new TaskService.Conflict("HANDOFF_ORIGINAL_FREEZE_CUT_CHANGED");
-                var fence=JournalWriterAssignment.freezeOriginal(c,declaration.namespace(),task.id,declaration.assignment(),reviewed);
+                var fence=JournalWriterAssignment.freezeOriginal(c,declaration.writerStore(),declaration.namespace(),task.id,declaration.assignment(),reviewed);
                 result=tasks.preparations().freezeOriginal(c,plan,new HandoffPreparations.WriterFreeze(
                         request.requestId,request.handoffInventorySha256,inventory,reviewed,fence,db.now(c)));
             }
@@ -818,12 +817,12 @@ final class ManagedHandoff {
                 ||!assessment.originalCut.sequence.equals(Long.toString(cut.sequence()))
                 ||!assessment.originalCut.checkpointHash.equals(cut.checkpointSha256()))
             throw new TaskService.Conflict("HANDOFF_MANAGED_WRITER_PROOF_REQUIRED");
-        boolean shared=db.sharesPostgresUrl(declaration.journalUrl());
+        boolean shared=declaration.colocatedWith(db);
         if(shared)try{
-            JournalWriterAssignment.verifyManagedControlCut(c,declaration.namespace(),task.id,declaration.assignment(),proof);
+            JournalWriterAssignment.verifyManagedControlCut(c,declaration.writerStore(),declaration.namespace(),task.id,declaration.assignment(),proof);
         }catch(IllegalStateException invalid){throw new TaskService.Conflict(invalid.getMessage());}
         return new HandoffPreparations.WriterActivation(cut.originalAssignmentSha256(),UUID.randomUUID().toString(),
-                proof.journalGenerationSha256(),proof.nativeEvidenceSha256(),shared,!shared&&!db.mysql()&&declaration.splitStoreHandoff());
+                proof.journalGenerationSha256(),proof.nativeEvidenceSha256(),shared,!shared&&db.supportsSplitStoreHandoff()&&declaration.splitStoreHandoff());
     }
 
     private void auditPreparation(Connection c,HandoffPreparations.Plan plan,AccessControl.Principal actor,String request,String kind)throws Exception{
@@ -1000,11 +999,13 @@ final class ManagedHandoff {
     private static boolean supported(String yaml)throws Exception{
         JsonNode doc=YAML.readTree(yaml);
         JsonNode journal=doc.path("journal"),targets=doc.path("targets");
+        String storeProduct=journal.path("product").asText(JournalStores.defaultProduct());
         if(!PipelineConfig.hasCurrentFormat(doc)||!"EXTERNAL".equals(journal.path("mode").asText())
-                ||!"POSTGRESQL".equals(journal.path("product").asText("POSTGRESQL"))
-                ||!"MYSQL".equals(doc.path("source").path("type").asText("MYSQL"))
+                ||!JournalStores.supportsWriterAssignment(storeProduct)
+                ||!DatabaseSources.supportsLegacyTask(DatabaseSources.v1Product(doc.path("source")),
+                    LegacyTaskFeature.WRITER_ASSIGNMENT)
                 ||!targets.isArray()||targets.size()<1||targets.size()>8)return false;
-        for(JsonNode target:targets)if(!Set.of("POSTGRESQL","MYSQL").contains(target.path("product").asText()))return false;
+        for(JsonNode target:targets)if(!JournalStores.supportsWriterTarget(storeProduct,target.path("product").asText()))return false;
         return true;
     }
 

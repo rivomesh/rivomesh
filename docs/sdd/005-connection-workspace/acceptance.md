@@ -25,27 +25,27 @@
 - **AC-CW-02 已通过。** Oracle Free 23.26.4.0.0 → PostgreSQL 17.12 实库验收通过。撤销旧根库密码后，检查失败并留下认证诊断。管理员仅替换根库凭据，独立 PDB 账号继续可用，查看者无法读取配置。检查通过后从原归档 SCN 续传，PostgreSQL 保留原回执代次和快照 ID，离线事务只落一份。验收产物 `ac58202bc31868b85e32c9a840d6624e7258dfb138cd359516cfedd3fe6685d8` 以 Java 21 字节码构建，在本机 Corretto 23 执行。[实库验收脚本](../../../tests/oracle-source-probe.py)
 
 - **AC-CW-03 已通过。** 管理员可在账号页修改记住浏览器、空闲和最长时限，并通过托管账号目录撤销全体浏览器会话。真实 Chrome 验证设置生效、浏览器和控制器都重开后恢复原会话、退出确认后两者重启也不会恢复。真实三节点 Ratis HTTP 测试在同一外部 Origin 配置下验证跨入口读取、修改策略和撤销。被撤销的账号仍能使用原登录凭据重新登录。[浏览器实测脚本](../../../tests/ui/browser-sessions.mjs)
-- **AC-CW-04 已通过。** 独立连接页和 API 管理带稳定 ID 及修订的地址、账号和密文凭据。23 个产品表单通过角色、保存、重读及图标检查。MySQL 支持无默认库，Oracle 支持服务名或 SID。远端 Ratis 探测验证执行节点、角色及修订。状态查看权按账号和连接授予，单机 HTTP 及双 Ratis 存储实测验证授权、撤销、旧修订拒绝和地址、账号、凭据隔离。审计关联受影响账号或连接与修订摘要。 [接口验收](../../../tests/connection-workspace-native.py) · [Ratis 存储测试](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisConnectionBindingsTest.java) · [浏览器验收](../../../tests/ui/browser-workspace-accessibility.mjs)
+- **AC-CW-04 已通过。** 独立连接页和 API 管理带稳定 ID 及修订的地址、账号和密文凭据。23 个产品表单通过角色、保存、重读及图标检查。MySQL 支持无默认库，Oracle 支持服务名或 SID。远端 Ratis 探测验证执行节点、角色及修订。状态查看权按账号和连接授予，单机 HTTP 及双 Ratis 存储实测验证授权、撤销、旧修订拒绝和地址、账号、凭据隔离。审计关联受影响账号或连接与修订摘要。 [接口验收](../../../tests/connection-workspace-native.py) · [Ratis 存储测试](../../../tests/connectors/RatisConnectionBindingsTest.java) · [浏览器验收](../../../tests/ui/browser-workspace-accessibility.mjs)
 
-- CW-04 的目录按产品聚合源端和目标端能力。MySQL、PostgreSQL、SQL Server 和 Oracle 的连接分别保存角色及可独立替换的凭据。源端可指定检查数据库，目标端可保存业务和管理 schema 默认值。openGauss 和分布式 GaussDB 分别登记身份、图标及可用状态。分布式档案只允许身份预检，待实库验证分布键、UNIQUE、全局索引及原子回执后开放写入。[标识来源](../../../runtime/src/main/resources/console/brand/connections/attribution.txt)
+- CW-04 的目录按产品聚合源端和目标端能力。MySQL、PostgreSQL、SQL Server 和 Oracle 的连接分别保存角色及可独立替换的凭据。源端可指定检查数据库，目标端可保存业务和管理 schema 默认值。openGauss 和分布式 GaussDB 分别登记身份、图标及可用状态。分布式档案只允许身份预检，待实库验证分布键、UNIQUE、全局索引及原子回执后开放写入。[标识来源](../../../build/connector-resources/console/brand/connections/attribution.txt)
 - CW-05 支持在新建向导和已停止任务中选择现有连接，校验角色和修订。PostgreSQL 实测已停止任务可预览并保存目标绑定，保留目标路由、管理 schema 和同步身份，并拒绝旧任务修订。界面和便携导出隐藏凭据。
-- CW-05 的两节点本机 Ratis 夹具验证了跨控制器密文读写、按角色解析凭据、撤销旧修订及显式重新绑定。保持原目标引用、路由和日志配置。任务所属节点的 HTTP 命令路由和实际 Worker 重启单独验收。[Ratis 夹具](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisConnectionBindingsTest.java)
+- CW-05 的两节点本机 Ratis 夹具验证了跨控制器密文读写、按角色解析凭据、撤销旧修订及显式重新绑定。保持原目标引用、路由和日志配置。任务所属节点的 HTTP 命令路由和实际 Worker 重启单独验收。[Ratis 夹具](../../../tests/connectors/RatisConnectionBindingsTest.java)
 - CW-06 已接入 MySQL、PostgreSQL、Oracle、SQL Server 和 openGauss 的对象浏览及有界数据预览，记录执行节点、连接修订及观测时间。SQL Server 2025 17.0.5065.9 实测验证当前数据库限制、带方括号和 Unicode 的列名、仅见已授予 SELECT 的列及有界行读取。openGauss 7.0.0-RC3 A 模式实测按 USAGE 和列 SELECT 筛选，预览只读事务拦截了带写入副作用的测试视图。远端节点权限另见下方 PostgreSQL 实测；其他兼容模式按产品单独验收。
-- CW-06 加入 OceanBase MySQL 模式的独立浏览与有界预览。JVM 测试验证 MySQL 用户租户识别、强读检查、权限筛选和二进制预览处理。新的独立入口仍待 OceanBase 实库验收。[浏览测试](../../../runtime/src/test/java/io/github/rivomesh/platform/ConnectionExplorerTest.java)
+- CW-06 加入 OceanBase MySQL 模式的独立浏览与有界预览。JVM 测试验证 MySQL 用户租户识别、强读检查、权限筛选和二进制预览处理。新的独立入口仍待 OceanBase 实库验收。[浏览测试](../../../tests/connectors/ConnectionExplorerTest.java)
 - CW-07 在连接卡片提供独立的源端和目标端检查。PostgreSQL 17.12 实测独立账号、逻辑 WAL、复制权限和目标 schema 可见性。MySQL、SQL Server 和 Oracle 的只读条件查询通过 JDBC 夹具。新建向导和任务检查展示真实规划类型和消息结构。在原生 PostgreSQL 预览中确认未生成任务、复制槽或目标对象。源表读取、实际采集、目标建表、写入和回执仍需要使用数据流的对象范围单独验证。[验收脚本](../../../tests/connection-workspace-native.py)
 - CW-07 使用 PostgreSQL 17.12 真库验收数据流范围内的权限检查。新建向导核对所选源表列授权，任务检查增加目标 schema、业务表及回执表权限。测试撤销整表读取、仅授予部分列、缺少目标写权限和表启用行级安全。夹具结束时复制槽、管理 schema 和业务数据均未创建。实际采集、建表和写入仍有独立验收。[验收脚本](../../../tests/connection-workspace-native.py) · [PostgreSQL 行级安全文档](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
 - CW-08 通过独立的本机 H2 采集数据流积压、目标确认耗时和管理节点的 JVM 指标。界面按小时查询最近 30 天的已有样本。验证运行时故障不阻断同步、重启后历史保留、计数器重置和缺测。跨归属历史见后续真库接管记录。
-- CW-08 的 Ratis 夹具通过两个入口验证签名路由，读取当前所属节点的任务和订阅历史。实测限权查看者、越权拒绝、日志代次切换及无本地序列的 404。回包标出采集节点和任务修订，并明确覆盖当前所属节点。Chrome 验证窄屏显示长节点名。迁移前样本和跨节点汇总仍待验收。[Ratis 夹具](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisRoutedCommandsTest.java)
+- CW-08 的 Ratis 夹具通过两个入口验证签名路由，读取当前所属节点的任务和订阅历史。实测限权查看者、越权拒绝、日志代次切换及无本地序列的 404。回包标出采集节点和任务修订，并明确覆盖当前所属节点。Chrome 验证窄屏显示长节点名。迁移前样本和跨节点汇总仍待验收。[Ratis 夹具](../../../tests/connectors/RatisRoutedCommandsTest.java)
 
 - CW-10 的 PostgreSQL 17 查询使用本机加密档案、专用只读账号和经部署信任根校验的 TLS。PostgreSQL 17.12 实测档案创建、拒绝写语句、字段遮蔽、有界读取、持久审计和撤销后的拒绝访问。获准查看者仅能列出并查询授权档案，连接管理仍受独立授权保护。审计保留查看者身份和查询 ID。未启用可信 CA 的执行节点不展示工作区。[验收脚本](../../../tests/connection-workspace-native.py)
 
 - CW-04 的单独角色登录测试经 Chrome 验证。连接卡传入当前连接修订和所选角色，显示执行节点、时间和结果。分布式 GaussDB 的检查按身份核验展示。[浏览器夹具](../../../tests/ui/browser-workspace-accessibility.mjs)
-- CW-04 接入签名 Ratis 远端探测。在线执行节点使用指定连接修订和角色，结果确认同一注册代次并记录到执行节点。三个本机投票成员验证了远程回包、纯投票拒绝、查看者拒绝、无效角色、陈旧修订及凭据遮蔽。[Ratis 测试](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisRoutedCommandsTest.java)
-- CW-05 在开发 Docker 实例迁移两条已存在任务。SQL Server 保持原停止状态与回执 564。MySQL → PostgreSQL 保持配置语义及快照回执，停机绑定后恢复运行，前后目标回执均为 1。两条任务各绑定独立源和目标连接。[绑定测试](../../../runtime/src/test/java/io/github/rivomesh/platform/ConnectionRoleBindingsTest.java)
+- CW-04 接入签名 Ratis 远端探测。在线执行节点使用指定连接修订和角色，结果确认同一注册代次并记录到执行节点。三个本机投票成员验证了远程回包、纯投票拒绝、查看者拒绝、无效角色、陈旧修订及凭据遮蔽。[Ratis 测试](../../../tests/connectors/RatisRoutedCommandsTest.java)
+- CW-05 在开发 Docker 实例迁移两条已存在任务。SQL Server 保持原停止状态与回执 564。MySQL → PostgreSQL 保持配置语义及快照回执，停机绑定后恢复运行，前后目标回执均为 1。两条任务各绑定独立源和目标连接。[绑定测试](../../../tests/connectors/ConnectionRoleBindingsTest.java)
 - CW-05 用 PostgreSQL 17.12 和 openGauss 7.0.0-RC3 PG 模式验证旧 `GAUSS` → `OPENGAUSS` 控制台绑定。控制器与 Worker 重启保留原日志代次、快照、四个关系 OID 及复制槽，停机期间的事务仅投递一次，回执从 1 到 2。另在三 Ratis 节点和原生 PostgreSQL 验证从其他入口预览、提交、拒绝旧修订及查看者，两端换密再重启后沿原位点投递，保持原快照、指纹及关系 OID。 [openGauss 实库夹具](../../../tests/gauss/console-rebinding-native.py) · [跨入口实库夹具](../../../tests/ratis-connection-binding-native.py)
 - CW-05 的批量界面单机 HTTP 验证三条停止任务共享连接，选中两条成功更新凭据和修订，未选中的任务保持原修订。重开时识别已应用状态。DOM 测试覆盖所有任务先预检、旧修订阻断，以及 Ratis 回包丢失后通过同一请求 ID 查回执。 [批量界面测试](../../../tests/ui/connection-batch.test.mjs)
 - **AC-CW-05 已通过。** 制品 `8817cebedfa259bdf045a860b59adc88951e42738ab598bb62dda5a2908c9731` 在三个 Ratis 节点与原生 PostgreSQL 17.12 上验证两条停止任务共享连接的凭据批次。第一条任务所属节点离线时，原回执可从另一入口读为排队，第二条独立生效。所属节点恢复后通过只读核对将原回执读为成功，保留两条任务的身份和既有位点。另验证绑定任务的 V1 导出只带凭据占位符，接收环境提供凭据后可按指定映射重新导入。 [批次实库验收](../../../tests/ratis-connection-binding-native.py) · [V1 接口验收](../../../tests/connection-workspace-native.py)
-- CW-06 直连 Redis 8.0.2 逻辑库实测流列表分页、读权限隔离、仅写权限拒绝及错误脱敏。Kafka 3.9.0 KRaft 实测按无凭据 PLAINTEXT 身份的 `DESCRIBE` 授权过滤主题，验证分页、无主题和消费状态变更。Redis Cluster、Kafka 认证监听及其他 Broker 命名空间继续推进。[浏览测试](../../../runtime/src/test/java/io/github/rivomesh/platform/ConnectionExplorerTest.java)
+- CW-06 直连 Redis 8.0.2 逻辑库实测流列表分页、读权限隔离、仅写权限拒绝及错误脱敏。Kafka 3.9.0 KRaft 实测按无凭据 PLAINTEXT 身份的 `DESCRIBE` 授权过滤主题，验证分页、无主题和消费状态变更。Redis Cluster、Kafka 认证监听及其他 Broker 命名空间继续推进。[浏览测试](../../../tests/connectors/ConnectionExplorerTest.java)
 - CW-11 已核对 Oracle ADB Free 的镜像摘要与平台。Oracle Thin 23.26.4.0.0 回环测试验证了目标端 TCPS 信任链与 DNS 身份核验。原生 ADB Free 的目标写入、事务回执和根库 LogMiner 续传仍待验收。[ADB Free 档案](../../zh-CN/oracle-source.md)
 - CW-11 增加独立 TCPS 验收夹具，核对引擎、PDB 和目录，支持在专用 schema 中验证提交可见性及回滚。参数解析和失败日志脱敏测试通过，原生 ADB Free 尚未运行此夹具。[验收夹具](../../../tests/oracle/AdbFreeQualification.java)
 
@@ -60,8 +60,8 @@
 - CW-06 在三节点 Ratis 的投票节点入口请求另一执行节点浏览 PostgreSQL 17.12。按保存的角色和修订核对库、Schema、表及字段分页；未授权表不可见，查看者、过期修订及纯投票执行节点请求被拒绝。业务行预览由当前控制台节点读取。[三节点实库夹具](../../../tests/ratis-connection-binding-native.py)
 - CW-06 在 MySQL 8.4.13 以无默认库的 JDBC 地址登录，仅显示授权库并预览一行。Oracle Free 23.26.4.0.0 和同版 JDBC 驱动实测 `FREEPDB1`、`CDB$ROOT`、授权范围、列分页、字段限长和 CLOB 省略，拒绝隐藏表、跨容器及错误凭据。Oracle 测试走连接器，启动期间记录过 Docker OOM 标志，随后进入 `READ WRITE` 并通过对象探针。[MySQL 实库夹具](../../../tests/mysql-permission-review-native.py) · [Oracle 实库夹具](../../../tests/oracle/OracleExplorerNative.java)
 - CW-07 在 MySQL 8.4.13 对已选源表运行 `LIMIT 0` 读取，对现有 InnoDB 目标表运行 `EXPLAIN INSERT/UPDATE/DELETE`。列授权缺失及只有目标 SELECT 时显示权限受阻。恢复授权后通过检查，GTID 和业务行保持不变，且未建立回执库。实际 binlog 读取、目标建表与回执写入单独验收。[实库夹具](../../../tests/mysql-permission-review-native.py) · [MySQL EXPLAIN](https://dev.mysql.com/doc/refman/8.4/en/explain.html)
-- CW-08 三节点测试从另一个入口读取指定节点的本机历史，包含纯投票成员。返回采集节点和可用状态，离线节点返回 503。真实任务迁移后读取历史的结果见下方。[Ratis 测试](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisRoutedCommandsTest.java)
-- CW-10 对 PostgreSQL 17.12 的真实表持排他锁，验证查询返回有界超时；释放后恢复脱敏结果。原生 HTTP 夹具按查询 ID 核对查看者身份和角色，并确认撤销授权后再次查询被拒绝。JDBC 测试核对同作用范围取消及连接终止。[原生夹具](../../../tests/connection-workspace-native.py) · [取消测试](../../../runtime/src/test/java/io/github/rivomesh/platform/ConnectionQueryTest.java)
+- CW-08 三节点测试从另一个入口读取指定节点的本机历史，包含纯投票成员。返回采集节点和可用状态，离线节点返回 503。真实任务迁移后读取历史的结果见下方。[Ratis 测试](../../../tests/connectors/RatisRoutedCommandsTest.java)
+- CW-10 对 PostgreSQL 17.12 的真实表持排他锁，验证查询返回有界超时；释放后恢复脱敏结果。原生 HTTP 夹具按查询 ID 核对查看者身份和角色，并确认撤销授权后再次查询被拒绝。JDBC 测试核对同作用范围取消及连接终止。[原生夹具](../../../tests/connection-workspace-native.py) · [取消测试](../../../tests/connectors/ConnectionQueryTest.java)
 
 - **AC-CW-06 已通过。** 向导从保存的 MySQL、PostgreSQL、Oracle 和 SQL Server 源连接带入可配置的数据库、Schema 或表范围。表级路由可带入源表；已保存的 Kafka 和 Redis Streams 目标可选择 Topic 或 Stream。Chrome 在 320、390、1280 px 宽度验证 PostgreSQL 远端目录选择和返回表单焦点，界面夹具覆盖各档案和过期响应。关系库目标名称可手动填写。[Chrome 验收](../../../tests/ui/browser-workspace-accessibility.mjs) · [向导测试](../../../tests/ui/console.test.mjs)
 - **AC-CW-10 已通过。** PostgreSQL 17.12 专用账号、TLS、只读范围、权限委派、结果有界、字段遮蔽、超时恢复和原生审计完成验收。取消测试验证发起角色及查询作用范围。写入和 DDL 需要专用账号及独立变更审批。[运维手册](../../zh-CN/console-and-deployment.md#postgresql-17-受限查询)
@@ -73,7 +73,7 @@
 制品 `a6bba29de002409841ab2bda61685f9ad53c01d031295a8a81bad17b0f8ac372` 通过最终 PostgreSQL 17.12 的 15 项 HTTP 检查和三节点 Ratis 的 8 项真库检查。浏览器与界面回归覆盖连接、任务、账号、审计、指标及向导。Docker 开发容器更新后通过登录、会话及两条已有任务断点核对。 [独立连接夹具](../../../tests/connection-workspace-native.py) · [集群夹具](../../../tests/ratis-connection-binding-native.py)
 
 - CW-07 在 SQL Server 2025 17.0.5065.9 和 Microsoft JDBC 13.2.1 核对所选源列及路由业务表的有效授权，实测局部授权、撤销一个 UPDATE 列及启用行级安全。业务行、CDC 栅栏和管理表状态保持。实际 CDC、DDL 与回执写入单独验收。 [实库夹具](../../../tests/sqlserver-permission-review-native.py) · [Microsoft 权限函数](https://learn.microsoft.com/sql/t-sql/functions/has-perms-by-name-transact-sql)
-- CW-08 的三节点 Ratis HTTP 测试验证选读原执行节点的积压指标，检查任务和节点授权、原数据目录以及当前日志代次。覆盖原节点离线、同名节点替换、日志换代和活动分配重读。该测试使用预置归属和指标；真实同步任务迁移后的完整验收单独执行。[集群夹具](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisRoutedCommandsTest.java)
+- CW-08 的三节点 Ratis HTTP 测试验证选读原执行节点的积压指标，检查任务和节点授权、原数据目录以及当前日志代次。覆盖原节点离线、同名节点替换、日志换代和活动分配重读。该测试使用预置归属和指标；真实同步任务迁移后的完整验收单独执行。[集群夹具](../../../tests/connectors/RatisRoutedCommandsTest.java)
 
 - CW-11 固定 ADB Free ATP 26.9.4.1-26ai 的 ARM64 子镜像，观测 Oracle 23.26.3.3.0。`MYATP` 双向 TLS 通过，错误主机名和未信任证书均被拒绝。目标端验证业务写入和回执原子回滚，独立 JVM 重启读取原位点和内容摘要，并核对相同事务重试。该镜像公布的服务属于 `MYATP`；源预检返回 `ORACLE_ROOT_CONTAINER_MISMATCH`，没有启动归档捕获。 [ADB Free 档案](../../zh-CN/oracle-source.md#autonomous-ai-database-free-验收) · [目标实库夹具](../../../tests/oracle/AdbFreeSinkNative.java) · [源端预检](../../../tests/oracle/AdbSourcePrerequisite.java)
 
@@ -88,7 +88,7 @@
 - CW-07 在 SQL Server 2025 17.0.5065.9 预检两个已配置的 CDC 捕获实例及快照标记捕获实例。验收列级 `DENY` 覆盖 Schema 级 SELECT，以及恢复授权后各范围可见。业务行、空标记表和回执 Schema 保持。CDC 实际消费及保留恢复另行验收。 [实库夹具](../../../tests/sqlserver-permission-review-native.py)
 - CW-07 在 PostgreSQL 17.12 验证发布范围和九类复制槽预检结果。覆盖绑定原 LSN、槽缺失、活动占用、物理槽、跨时间线和真实 WAL 丢失。多次检查均未改变复制槽清单或 LSN。 [PostgreSQL 源手册](../../zh-CN/postgresql-source.md)
 - CW-07 增加分布式 GaussDB 现有对象的只读检查。PostgreSQL 17.12 模型验证了 GSI 与普通索引分类、分布列及邮箱与租户查询的分区范围。真实 openGauss 在连接源端前拒绝分布式档案。商用写入及多 CN/DN 恢复仍待验收。 [模拟夹具](../../../tests/gauss/distributed-catalog-model.py)
-- CW-09 查看者可从同步任务页打开授权任务及目标历史，按原执行节点选择较早分配。Chrome 验证管理节点不可见时仍能发现任务、目录行打开后焦点进入任务卡，以及原采集节点暂不可用提示。集群目录和历史授权由现有三节点测试覆盖。 [Chrome](../../../tests/ui/browser-workspace-accessibility.mjs) · [Ratis](../../../runtime/src/test/java/io/github/rivomesh/platform/RatisRoutedCommandsTest.java)
+- CW-09 查看者可从同步任务页打开授权任务及目标历史，按原执行节点选择较早分配。Chrome 验证管理节点不可见时仍能发现任务、目录行打开后焦点进入任务卡，以及原采集节点暂不可用提示。集群目录和历史授权由现有三节点测试覆盖。 [Chrome](../../../tests/ui/browser-workspace-accessibility.mjs) · [Ratis](../../../tests/connectors/RatisRoutedCommandsTest.java)
 - CW-07 编辑未保存的配置时复用新建向导的映射和权限预览。独立 PostgreSQL 真库验证凭据引用、已保存修订和范围。三节点 Ratis 从纯投票入口提交，所属节点查询后返回映射、时间和节点，原日志回执和逻辑槽保持。Chrome 验证三档宽度的编辑预览和长弹窗。 [独立夹具](../../../tests/connection-workspace-native.py) · [Ratis 夹具](../../../tests/ratis-connection-binding-native.py)
 
 开发 Docker 制品 `c094d5d1f2c694661999859dc6d5b9f28f1f11fd8d3245446b8ed5920a638c45` 通过 48 项 JDK 21 回归、269 项界面测试和 Chrome 三档屏幕验收。更新时两条存量任务的原回执及独立连接绑定通过核对。在容器中对 MySQL → PostgreSQL 任务调用编辑预览，已保存修订和连接绑定保留。 [开发验证](../../../deploy/development/verify.py)
@@ -96,7 +96,7 @@
 最新开发制品 `393f7b8a7cb32cf4ca4cbed92e0cabd3d76a45b32d8e260923e4d47f9603b91a` 显示 Ratis 集群控制范围。Chrome 重新核对查看者入口，ClickHouse 维护核查回归通过 10 项。容器就绪，两条任务的回执和连接绑定再次核对通过。
 
 - CW-07 SQL Server 2025 17.0.5065.9 真库核对数据库 CDC 上界及绑定捕获实例的下界。业务 CDC 访问角色、选定业务列和变更表的直接权限分别检查。目标端核对 Schema 初始化、管理回执、快照和归属授权，验证列级 `DENY` 和仅全量档案。预检未创建缺失 Schema，回执保持原状态。 [SQL Server 真库夹具](../../../tests/sqlserver-permission-review-native.py)
-- CW-09 Chrome 验证 390 px 下使用 Enter 按完整 ID 查找目标任务；界面回归验证请求过期、所属节点暂时离线及撤销授权。检查结果展示当时的核查节点和日期，历史记录与当前执行归属可区分。底层维护状态同时受界面和启动命令保护。 [浏览器夹具](../../../tests/ui/browser-workspace-accessibility.mjs) · [控制器测试](../../../runtime/src/test/java/io/github/rivomesh/platform/PlatformTest.java)
+- CW-09 Chrome 验证 390 px 下使用 Enter 按完整 ID 查找目标任务；界面回归验证请求过期、所属节点暂时离线及撤销授权。检查结果展示当时的核查节点和日期，历史记录与当前执行归属可区分。底层维护状态同时受界面和启动命令保护。 [浏览器夹具](../../../tests/ui/browser-workspace-accessibility.mjs) · [控制器测试](../../../tests/connectors/PlatformTest.java)
 
 开发 Docker 制品 `c264f42445015d9b0dd58690d52ff92c8572e5b9c611aba3dc625440db71d772` 通过 49 项 JDK 21 回归、270 项界面测试、Chrome 实测和 17 项独立 PostgreSQL 连接工作区检查。打包制品通过双库跨库计划预检与复核。Docker 更新后保留两条任务的回执和绑定，实际 MySQL → PostgreSQL 检查在运行状态下返回八项权限证据、核查节点和时间。 [开发验证](../../../deploy/development/verify.py)
 

@@ -1,0 +1,18 @@
+{
+  "track": "roadmap",
+  "order": 18,
+  "entry": {
+    "id": "STARROCKS",
+    "name": "StarRocks",
+    "category": "ANALYTICAL",
+    "website": "https://www.starrocks.io/",
+    "zh": [
+      "先评估全量读取及一致性导出，再确认增量接口。",
+      "优先验证主键表、Stream Load 提交恢复、更新和删除。"
+    ],
+    "en": [
+      "Start with full reads and consistent exports, then confirm change interfaces.",
+      "Start with primary-key tables, Stream Load recovery, updates and deletes."
+    ]
+  }
+}

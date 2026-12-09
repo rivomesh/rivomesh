@@ -1,0 +1,13 @@
+[
+  {
+    "path": "gauss-ddl",
+    "approvalSegment": "apply",
+    "review": "GAUSS_DDL_REVIEW",
+    "action": "GAUSS_DDL_APPLY",
+    "invalidRequest": "GAUSSDB_DDL_REQUEST_INVALID",
+    "mode": "DECODED",
+    "planProperty": "gaussDdlPlanHash",
+    "errorPrefix": "GAUSSDB_DDL",
+    "receipt": false
+  }
+]

@@ -1,0 +1,1 @@
+assessments/pgvector.png | pgvector | PostgreSQL elephant mark, used here for the PostgreSQL extension pgvector | https://www.postgresql.org/about/press/presskit17/

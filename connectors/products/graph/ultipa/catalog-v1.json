@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 143,
+  "entry": {
+    "id": "ULTIPA",
+    "category": "GRAPH",
+    "name": "Ultipa",
+    "nameZh": "Ultipa 嬴图",
+    "mark": "ULT",
+    "website": "https://www.ultipa.com/docs",
+    "icon": "assessments/ultipa.png",
+    "descriptionZh": "国产图数据库。评估UQL/SDK。",
+    "description": "Evaluate graph access through UQL and the SDK."
+  }
+}

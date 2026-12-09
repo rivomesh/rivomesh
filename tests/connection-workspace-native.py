@@ -249,6 +249,12 @@ ALTER TABLE commerce."Orders & mail" ALTER COLUMN id SET DEFAULT 42;
 ALTER TABLE commerce."Orders & mail" ADD CONSTRAINT orders_id_positive CHECK (id > 0);
 CREATE VIEW commerce."Visible view" AS SELECT id FROM commerce."Orders & mail";
 GRANT SELECT ON commerce."Visible view" TO reader;
+CREATE TABLE commerce."Visible columns" (
+    id INTEGER,
+    doubled INTEGER GENERATED ALWAYS AS (id * 2) STORED,
+    private_note TEXT
+);
+GRANT SELECT (id, doubled) ON commerce."Visible columns" TO reader;
 """)
                     versioned = "/api/v1/connections/disposable-postgres"
                     pinned = {"revision": revision, "role": "SINK", "catalog": "postgres", "schema": "commerce"}
@@ -268,6 +274,12 @@ GRANT SELECT ON commerce."Visible view" TO reader;
                     assert any(item["name"] == "report_note_unique" for item in detail["constraintsAndIndexes"]["indexes"])
                     status, view = request(relation + urlencode(pinned | {"table": "Visible view"}))
                     assert status == 200 and "SELECT" in view["relation"]["viewDefinition"].upper(), view
+                    status, scoped = request(relation + urlencode(pinned | {"table": "Visible columns"}))
+                    assert status == 200, scoped
+                    fields = scoped["relation"]["columns"]
+                    assert [field["name"] for field in fields] == ["id", "doubled"], scoped
+                    assert fields[1]["attributes"] == "GENERATED" and fields[1]["generatedExpression"] == "(id * 2)", scoped
+                    accepted("Saved relation detail retains defaults, generated expressions, constraints and column visibility")
                     writer_secret = secrets.token_hex(24)
                     pg("psql", "-qX", "-v", "ON_ERROR_STOP=1", "-h", str(socket_dir), "-p", str(postgres),
                        "-U", "admin", "-d", "postgres", sql=f"""

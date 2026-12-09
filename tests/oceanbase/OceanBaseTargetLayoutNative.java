@@ -242,11 +242,16 @@ public final class OceanBaseTargetLayoutNative {
         JdbcSink.checkReceiptLayout(actor, settings);
         var target = new io.github.rivomesh.PipelineConfig.Target();
         target.id = settings.id;
-        target.product = settings.product;
+        target.setProductId(settings.productId());
         target.metadataSchema = settings.metadataSchema;
         target.mappings.putAll(settings.databases);
         var review = new FlowPermissionReview();
-        review.oceanBaseDestination(actor, target, List.of(model));
+        var relation = target.routing().resolve(model);
+        var request = new io.github.rivomesh.api.JdbcWritePermissions.Destination(target.id, target.metadataSchema,
+                io.github.rivomesh.api.TaskScope.Mode.valueOf(target.effectiveSyncMode().name()), List.of(
+                        new io.github.rivomesh.api.JdbcWritePermissions.Relation(relation.namespace(), relation.table(),
+                                model.columns.stream().map(column -> column.name).toList(), model.keyless())), target.routing().namespaces());
+        new OceanBaseWritePermissions().inspect(actor, request, review.productReview());
         var found = new java.util.HashSet<String>();
         boolean legacyReported = false;
         for (Object entry : (List<?>) review.view().get("checks")) {
@@ -263,7 +268,7 @@ public final class OceanBaseTargetLayoutNative {
 
     private static JdbcSink.Settings settings(String url, String password, String pipeline, String meta, String data) {
         var settings = new JdbcSink.Settings();
-        settings.product = TargetProduct.OCEANBASE;
+        settings.setWireProduct("OCEANBASE");
         settings.driver = "com.mysql.cj.jdbc.Driver";
         settings.url = url;
         settings.username = WRITER + "@test";

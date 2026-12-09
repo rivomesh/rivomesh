@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 50,
+  "entry": {
+    "id": "AMAZON_MSK",
+    "category": "MESSAGING",
+    "name": "Amazon MSK",
+    "mark": "AM",
+    "website": "https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html",
+    "icon": "assessments/amazon-msk.png",
+    "descriptionZh": "Kafka 云服务。评估Kafka Protocol。",
+    "description": "Evaluate the Kafka protocol on Amazon MSK."
+  }
+}

@@ -3,6 +3,8 @@ package io.github.rivomesh;
 import java.util.*;
 import java.sql.SQLException;
 import java.time.Instant;
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
+import io.github.rivomesh.api.SourceDiagnostic;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.SourceColumnFailure;
 import io.github.rivomesh.cdc.PipelineFailure;
@@ -14,24 +16,25 @@ public final class FailureDiagnostics {
     public record Frame(String type, String method, int line) {}
     public record Cause(String type, String sqlState, Integer vendorCode, List<Frame> frames) {}
     public record Context(String at, String phase, String code, String subscriptionId, List<Cause> causes,
-                          GaussDbLogicalDdl.Observation gaussDdl, SourceColumnFailure.Detail sourceColumn,
-                          String sourceTable, GaussDbCnSlots.PositionEvidence gaussSlotPosition,
-                          SqlServerCdcSource.RetentionEvidence sqlServerRetention) {}
+                          SourceColumnFailure.Detail sourceColumn, @JsonAnyGetter Map<String, Object> sourceDiagnostics) {}
 
     public static Context context(String phase, String code, String target, Throwable failure) {
         List<Cause> causes = new ArrayList<>();
-        GaussDbLogicalDdl.Observation ddl = null;
         SourceColumnFailure.Detail sourceColumn = null;
-        String sourceTable = null;
-        GaussDbCnSlots.PositionEvidence gaussSlotPosition = null;
-        SqlServerCdcSource.RetentionEvidence sqlServerRetention = null;
+        Map<String, Object> sourceDiagnostics = new LinkedHashMap<>();
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable cause = failure; cause != null && seen.size() < 6 && seen.add(cause); cause = cause.getCause()) {
-            if (cause instanceof GaussDbSqlDecoding.DdlBlocked blocked) ddl = GaussDbLogicalDdl.observe(blocked.commit());
             if (cause instanceof SourceColumnFailure column && sourceColumn==null) sourceColumn=column.detail();
-            if (cause instanceof GaussDbCdcSource.TableProfileFailure table && sourceTable==null) sourceTable=table.table;
-            if (cause instanceof GaussDbCnSlots.SlotAhead slot) gaussSlotPosition = slot.evidence;
-            if (cause instanceof SqlServerCdcSource.RetentionGap gap) sqlServerRetention = gap.evidence;
+            if (cause instanceof SourceDiagnostic detail)
+                sourceDiagnostics.putIfAbsent(detail.contextKey(), detail.contextFields());
+            if (cause instanceof SourceDiagnostic.Evidence detail) {
+                String key = detail.contextKey();
+                if (key != null && key.matches("[a-z][A-Za-z0-9]{1,63}")
+                        && !Set.of("at", "phase", "code", "subscriptionId", "causes", "sourceColumn").contains(key)) {
+                    var value = detail.contextValue();
+                    if (value != null) sourceDiagnostics.putIfAbsent(key, value);
+                }
+            }
             if (causes.size() == 4) continue;
             List<Frame> frames = Arrays.stream(cause.getStackTrace()).limit(4)
                     .map(frame -> new Frame(identifier(frame.getClassName()),identifier(frame.getMethodName()),frame.getLineNumber()))
@@ -39,7 +42,7 @@ public final class FailureDiagnostics {
             SQLException sql = cause instanceof SQLException detail ? detail : null;
             causes.add(new Cause(identifier(cause.getClass().getName()),sqlState(sql),sql == null ? null : sql.getErrorCode(),frames));
         }
-        return new Context(Instant.now().toString(),phase,code,target,List.copyOf(causes),ddl,sourceColumn,sourceTable,gaussSlotPosition,sqlServerRetention);
+        return new Context(Instant.now().toString(),phase,code,target,List.copyOf(causes),sourceColumn,Map.copyOf(sourceDiagnostics));
     }
 
     static String sqlState(SQLException sql) {

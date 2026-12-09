@@ -5,14 +5,19 @@
   const {api, can, t} = bridge;
   const $ = id => document.getElementById(id);
   const dataOperations = {
-    REDIS: '{ "operation": "scan", "cursor": "0" }',
-    MONGODB: '{ "operation": "collections" }',
-    HBASE: '{ "operation": "tables" }',
-    OPENSEARCH: '{ "operation": "indices" }',
-    QDRANT: '{ "operation": "collections" }',
-    PARQUET: '{ "operation": "files" }'
+    MOUNTED_FILE: '{ "operation": "files" }'
   };
-  const databaseQualified = new Set(['MYSQL', 'POLARDB', 'MARIADB', 'PERCONA_SERVER', 'TIDB', 'OCEANBASE', 'DORIS', 'GBASE_8A', 'CLICKHOUSE', 'HIVE', 'STARROCKS']);
+  const catalogSnapshot = product => products.get(product)?.catalogSnapshot || bridge.catalogSnapshot?.(product);
+  const usesBacktickIdentifiers = product => {
+    const profile = window.RivomeshLegacyJdbcProfiles?.[product];
+    const catalog = catalogSnapshot(product);
+    const legacy = catalog && window.RivomeshLegacyCatalogIdentifierRules?.find(rule =>
+      rule.workspaceSyntax === catalog.workspaceSyntax || rule.endpointPrefix === catalog.endpointPrefix);
+    const quote = catalog?.identifierQuote || profile?.identifierQuote
+      || profile?.legacyCatalog?.identifierQuote || window.RivomeshLegacyAnalytical?.[product]?.identifierQuote
+      || legacy?.identifierQuote;
+    return quote === '`';
+  };
   const controls = {
     connection: $('sql-connection'), role: $('sql-role'), database: $('sql-database'),
     tree: $('sql-object-tree'), input: $('sql-input'), error: $('sql-error'), filter: $('sql-object-filter'),
@@ -180,82 +185,20 @@
   }
 
   bridge.register({
-    mongoSourceRequirements:'从 MongoDB 副本集选择集合。目标使用 PostgreSQL，文档以扩展 JSON 保存。增量要求 MongoDB 8.0，并为每个集合启用变更前后镜像。',
-    MONGODB_SOURCE_EXPLICIT_COLLECTIONS_REQUIRED:'请使用连接内的数据库并至少选择一个集合。',
-    MONGODB_SOURCE_REPLICA_SET_REQUIRED:'请使用 MongoDB 5.0 或更高版本的副本集连接。',
-    MONGODB_CDC_REPLICA_SET_8_REQUIRED:'增量需要 MongoDB 8.0 副本集，请使用副本集主节点可达的连接地址。',
-    MONGODB_CDC_PRIMARY_UNAVAILABLE:'当前连接没有到达副本集主节点，请检查连接地址和主节点可达性。',
-    MONGODB_SOURCE_BASELINE_REQUIRED:'请先选择「全量和增量」，任务会在一致性全量完成后衔接增量。',
-    MONGODB_CDC_TRANSACTION_LIMIT:'已提交的源事务超过采集限制。请保留当前日志与位点，并用新的全量基线恢复。',
-    MONGODB_CDC_IMAGES_REQUIRED:'请让 MongoDB 管理员为每个选中的集合开启 changeStreamPreAndPostImages，再重新检查连接。',
-    MONGODB_CDC_DOCUMENT_IMAGE_UNAVAILABLE:'变更前或变更后的文档镜像已不可用。请核对镜像保留时间，并使用新的全量基线恢复。',
-    MONGODB_CDC_COLLECTION_OPTIONS_CHANGED:'采集期间集合配置发生了变化。请检查前后镜像设置和任务的恢复位点。',
-    MONGODB_SOURCE_IDENTITY_CHANGED:'副本集或选定集合的标识已变化。请核对连接和集合，重建集合后需要重新做全量。',
-    MONGODB_CDC_HISTORY_EXPIRED:'MongoDB 已清理恢复位点所需的 oplog。请使用新的全量基线恢复。',
-    MONGODB_CDC_SNAPSHOT_HISTORY_EXPIRED:'MongoDB 已清理全量起点所需的快照历史。请使用新的全量基线恢复。',
-    REDIS_TARGET_DURABILITY_REQUIRED:'请将目标 Redis 配置为 appendonly yes、appendfsync always、no-appendfsync-on-rewrite no 和 maxmemory-policy noeviction。',
-    REDIS_TARGET_PERMISSION_DENIED:'请核对 Redis 账号的只读配置检查与目标前缀读写权限。',
-    REDIS_TARGET_NAMESPACE_IN_USE:'目标键前缀已有数据。请选择独立前缀，或核对原任务的回执。',
-    REDIS_TARGET_ORIGIN_CHANGED:'Redis 回执归属已变化。请检查原连接、逻辑库与目标键前缀。',
-    REDIS_TARGET_RECEIPT_MISSING:'Redis 目标回执缺失。请核对目标逻辑库的数据与 AOF。',
-    REDIS_TARGET_BATCH_LIMIT:'同步批次超过限制。全量请减小每批行数，已提交的大事务需要新的全量基线。',
-    REDIS_TARGET_KEYED_TABLE_REQUIRED:'请选择带主键且表名可用于键前缀的表。',
-    MONGODB_TARGET_DATABASE_MAPPING_REQUIRED:'请将一个源 Schema 映射到连接地址内的数据库，并填写回执集合名称。',
-    MONGODB_TARGET_TABLE_PROFILE_UNSUPPORTED:'请选择有主键的源表，表名必须可用作目标集合，且与回执集合名称不同。',
-    MONGODB_TARGET_COLLECTION_IN_USE:'目标集合已存在或归属无法确认。请核对任务的回执集合，或选择独立的目标数据库。',
-    MONGODB_TARGET_COLLECTION_REPLACED:'目标集合的标识发生变化。请恢复原集合，或选择新目标后重新进行全量。',
-    MONGODB_TARGET_RECEIPT_MISSING:'目标回执缺失。请核对原回执集合与日志。',
-    MONGODB_TARGET_PERMISSION_DENIED:'请核对账号是否可以列出、创建和读写目标数据库内的集合。',
-    MONGODB_TARGET_REPLICA_SET_8_REQUIRED:'目标端需要 MongoDB 8.0 副本集。',
-    MONGODB_SOURCE_PERMISSION_DENIED:'请检查连接账号对源数据库的 listCollections、find 和 changeStream 权限。',
-    dataWorkspaceButton:'数据查询', dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
-    dataWorkspace_REDIS:'只读 Redis 命令。使用 JSON 提交 scan、get、type、ttl、exists 或长度查询。扫描下一页时使用返回的 cursor。',
-    dataWorkspace_MONGODB:'只读 MongoDB 查询。使用 collections 列出集合，或提交 {"operation":"find","collection":"名称","equals":{}} 查询文档。',
-    dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
-    dataWorkspace_PARQUET:'使用 files 列出挂载文件，或执行 SELECT record_id, "document" FROM 文件名。FROM 中省略 .parquet 扩展名。',
-    dataWorkspace_QDRANT:'使用 collections 列出向量集合或别名，使用 {"operation":"scroll","collection":"名称"} 预览向量和载荷，下一页可带上 next_offset。',
-    dataWorkspace_OPENSEARCH:'OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {"operation":"search","index":"索引名"} 预览文档。',
-    dataWorkspace_HBASE:'只读 HBase REST。使用 tables 列出表，或提交 {"operation":"get","table":"名称","row":"键"} 查询行。列和值以 Base64 显示。',
+
+                                    dataWorkspaceButton:'数据查询', dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
+    dataWorkspaceReadOnly:'此工作区仅支持只读查询。',
+
+        dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
     DATA_WORKSPACE_REQUEST_INVALID:'查询格式无效，请使用当前产品支持的 JSON 操作。',
     DATA_WORKSPACE_QUERY_FAILED:'查询失败，请检查账号权限、查询对象和连接状态。',
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'未找到指定的表或行。'
   }, {
-    mongoSourceRequirements:'Select collections in a MongoDB replica set to copy to PostgreSQL as Extended JSON. Change capture requires MongoDB 8.0 and pre- and post-images on every selected collection.',
-    MONGODB_SOURCE_EXPLICIT_COLLECTIONS_REQUIRED:'Select at least one collection from the database in the saved connection.',
-    MONGODB_SOURCE_REPLICA_SET_REQUIRED:'Use a MongoDB replica set running version 5.0 or newer.',
-    MONGODB_CDC_REPLICA_SET_8_REQUIRED:'Change capture requires MongoDB 8.0 and a connection that can reach the replica-set primary.',
-    MONGODB_CDC_PRIMARY_UNAVAILABLE:'This connection did not reach the replica-set primary. Check the address and primary availability.',
-    MONGODB_SOURCE_BASELINE_REQUIRED:'Choose snapshot and changes to take a consistent baseline before capturing changes.',
-    MONGODB_CDC_TRANSACTION_LIMIT:'A committed source transaction exceeded the capture limit. Keep the current journal and recover from a new snapshot baseline.',
-    MONGODB_CDC_IMAGES_REQUIRED:'Ask the MongoDB administrator to enable changeStreamPreAndPostImages for each selected collection, then check the connection again.',
-    MONGODB_CDC_DOCUMENT_IMAGE_UNAVAILABLE:'A required document image is unavailable. Check image retention and recover from a new snapshot baseline.',
-    MONGODB_CDC_COLLECTION_OPTIONS_CHANGED:'Collection options changed during capture. Check image settings and the saved resume position.',
-    MONGODB_SOURCE_IDENTITY_CHANGED:'The replica set or selected collection identity changed. Verify the connection and use a new snapshot if the collection was recreated.',
-    MONGODB_CDC_HISTORY_EXPIRED:'The oplog history required by this resume position expired. Recover from a new snapshot baseline.',
-    MONGODB_CDC_SNAPSHOT_HISTORY_EXPIRED:'The history required by this snapshot expired. Recover from a new snapshot baseline.',
-    REDIS_TARGET_DURABILITY_REQUIRED:'Configure appendonly yes, appendfsync always, no-appendfsync-on-rewrite no and maxmemory-policy noeviction on the destination.',
-    REDIS_TARGET_PERMISSION_DENIED:'Check read-only Redis configuration and write permissions on the destination key prefix.',
-    REDIS_TARGET_NAMESPACE_IN_USE:'The Redis key prefix is occupied. Use a dedicated prefix or verify the original receipt.',
-    REDIS_TARGET_ORIGIN_CHANGED:'The Redis receipt origin changed. Verify the original connection, logical database and key prefix.',
-    REDIS_TARGET_RECEIPT_MISSING:'The Redis destination receipt is missing. Check the logical database and its AOF.',
-    REDIS_TARGET_BATCH_LIMIT:'The batch exceeded the limit. Reduce the snapshot chunk size. Recover an oversized committed transaction from a new baseline.',
-    REDIS_TARGET_KEYED_TABLE_REQUIRED:'Choose tables with primary keys and names that can be used in Redis keys.',
-    MONGODB_TARGET_DATABASE_MAPPING_REQUIRED:'Map one source schema to the database in the saved connection and name the receipt collection.',
-    MONGODB_TARGET_TABLE_PROFILE_UNSUPPORTED:'Select tables with primary keys and valid collection names distinct from the receipt collection.',
-    MONGODB_TARGET_COLLECTION_IN_USE:'A target collection already exists or its ownership is unverified. Check the receipt collection or choose a dedicated database.',
-    MONGODB_TARGET_COLLECTION_REPLACED:'The target collection identity changed. Restore the original collection or take a fresh snapshot to a new destination.',
-    MONGODB_TARGET_RECEIPT_MISSING:'The target receipt is missing. Check the original receipt collection and journal.',
-    MONGODB_TARGET_PERMISSION_DENIED:'Check collection list, create, read and write permissions on the destination database.',
-    MONGODB_TARGET_REPLICA_SET_8_REQUIRED:'The destination requires a MongoDB 8.0 replica set.',
-    MONGODB_SOURCE_PERMISSION_DENIED:'Check listCollections, find and changeStream privileges on the source database.',
-    dataWorkspaceButton:'Data query', dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
-    dataWorkspace_REDIS:'Read-only Redis commands. Submit scan, get, type, ttl, exists or a length command in JSON. Use the returned cursor to continue scanning.',
-    dataWorkspace_MONGODB:'Read-only MongoDB queries. Use collections to list collections or submit {"operation":"find","collection":"name","equals":{}} to query documents.',
-    dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',
-    dataWorkspace_PARQUET:'Use files to list mounted files, or SELECT record_id, "document" FROM filename without the .parquet extension.',
-    dataWorkspace_QDRANT:'Use collections to list collections and aliases. Preview vectors and payloads with {"operation":"scroll","collection":"name"}, and use next_offset for the next page.',
-    dataWorkspace_OPENSEARCH:'OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {"operation":"search","index":"name"} to preview documents.',
-    dataWorkspace_HBASE:'Read-only HBase REST. Use tables to list tables or submit {"operation":"get","table":"name","row":"key"} to query a row. Columns and values use Base64.',
+
+                                    dataWorkspaceButton:'Data query', dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
+    dataWorkspaceReadOnly:'This workspace accepts read-only queries.',
+
+        dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',
     DATA_WORKSPACE_REQUEST_INVALID:'Invalid query. Use a JSON operation supported by this product.',
     DATA_WORKSPACE_QUERY_FAILED:'Query failed. Check permissions, the object name and the connection.',
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'The table or row was not found.'
@@ -271,7 +214,9 @@
     }
     controls.execute.dataset.sqlI18n = nativeData ? 'dataWorkspaceRun' : 'sqlRun';
     controls.execute.textContent = t(controls.execute.dataset.sqlI18n);
-    controls.input.placeholder = !nativeData ? '' : product.fileConnector ? dataOperations.PARQUET : dataOperations[selected.product];
+    const native=bridge.nativeSnapshotUi?.(selected?.product);
+    controls.input.placeholder = !nativeData ? '' : product.fileConnector ? native?.workspaceExample ?? dataOperations.MOUNTED_FILE
+      : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? dataOperations[selected.product] ?? '';
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
     controls.execute.disabled = waitingForDatabase || !product?.nativeSql;
@@ -284,7 +229,10 @@
       compact: true, omitEmpty: true, searchLabel: 'sqlSearchConnections', emptyLabel: 'sqlNoMatchingConnections'
     });
     const mode = $('sql-execution-mode');
-    mode.textContent = product ? t(nativeData ? product.fileConnector ? 'dataWorkspaceMountedFiles' : 'dataWorkspace_'+selected.product : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
+    const dataHelp=bridge.nativeLabel?.(selected?.product,'workspaceHelp')
+      ||window.RivomeshLegacyMessages?.dataProducts?.[selected?.product]?.workspaceHelp
+      ||(bridge.nativeSnapshotPeer?.(selected?.product,'SOURCE')?'dataWorkspaceReadOnly':'dataWorkspace_'+selected?.product);
+    mode.textContent = product ? t(nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
   }
 
   function clearResult() {
@@ -756,13 +704,15 @@
   }
 
   function quote(identifier) {
-    if (selected.product === 'SQLSERVER') return '[' + identifier.replaceAll(']', ']]') + ']';
-    const delimiter = databaseQualified.has(selected.product) ? '`' : '"';
+    if (window.RivomeshLegacyJdbcProfiles?.[selected.product]?.identifierStyle === 'BACKTICK') return '`' + identifier.replaceAll('`', '``') + '`';
+    if (window.RivomeshLegacyJdbcProfiles?.[selected.product]?.identifierStyle === 'BRACKET') return '[' + identifier.replaceAll(']', ']]') + ']';
+    const delimiter = usesBacktickIdentifiers(selected.product) ? '`' : '"';
     return delimiter + identifier.replaceAll(delimiter, delimiter + delimiter) + delimiter;
   }
 
   function qualifiedObject() {
-    const names = [currentScope.schema || (databaseQualified.has(selected.product)
+    const useCatalog = usesBacktickIdentifiers(selected.product) || Boolean(catalogSnapshot(selected.product));
+    const names = [currentScope.schema || (useCatalog
       ? currentScope.catalog : null), currentScope.table];
     return names.filter(Boolean).map(quote).join('.');
   }

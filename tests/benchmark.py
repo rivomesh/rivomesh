@@ -39,7 +39,7 @@ def main():
     directory.mkdir(parents=True, mode=0o700)
     artifact = args.artifact.resolve()
     if not artifact.is_file():
-        parser.error("Build the release JAR first: mvn -s build/settings.xml -DskipTests package")
+        parser.error("Build the release JAR first: ./build/maven -s build/settings.xml -DskipTests package")
     shutil.copyfile(artifact, directory / "app.jar")
     env = dict(os.environ, RIVOMESH_BENCH_DIR=str(directory),
                RIVOMESH_BENCH_WORKER_HEAP_MIB=str(args.worker_heap_mib),

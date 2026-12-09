@@ -1,0 +1,20 @@
+[
+  {
+    "product": "CLICKHOUSE",
+    "name": "ClickHouse",
+    "category": "ANALYTICAL",
+    "website": "https://clickhouse.com/",
+    "logoPath": "/brand/connections/clickhouse.svg",
+    "snapshotTarget": false,
+    "connection": {
+      "endpointPrefix": "http://",
+      "alternateEndpointPrefixes": [
+        "https://"
+      ],
+      "browseProfile": "LOCAL_CLICKHOUSE",
+      "relationMetadata": true,
+      "httpWorkspace": true
+    },
+    "operatorManual": "clickhouse"
+  }
+]

@@ -1,6 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.cdc.PreparedMessageTargets;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,10 +31,9 @@ import static io.github.rivomesh.platform.RatisControlStore.Value;
 final class RatisOwnerQueries implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(RatisOwnerQueries.class.getName());
     private static final long TIMEOUT_MILLIS = 8_000;
-    private static final long KAFKA_EVIDENCE_TIMEOUT_MILLIS = 25_000;
+    private static final long MESSAGE_EVIDENCE_TIMEOUT_MILLIS = 25_000;
     private static final long CONNECTION_PROBE_TIMEOUT_MILLIS = 16_000;
     private static final long CONFIG_PREVIEW_DATABASE_MILLIS = 4_000;
-    private static final long RABBIT_APPEND_REVIEW_MILLIS = 25_000;
     private static final long CONFIG_PREVIEW_REPLY_RESERVE_MILLIS = 1_500;
     private static final int CATALOG_REPLY_BYTES = 56 * 1024;
     private static final long MAJORITY_POLL_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(2);
@@ -258,8 +259,8 @@ final class RatisOwnerQueries implements AutoCloseable {
                     FAILURE_EVIDENCE_SUMMARY, FAILURE_EVIDENCE_EVENTS, SKIP_PLAN, SKIP_PLANS, GAPS, GAP_VERIFICATION,
                     CORRECTION_SCHEMA, CORRECTION_PREVIEW, CAPTURE_RECOVERY, CAPTURE_EXCLUSIONS,
                     VALIDATION_REPORTS, VALIDATION_REPORT, VALIDATION_STORAGE, VALIDATION_DIFFERENCES, REPAIR_PLAN,
-                    MYSQL_DDL_REVIEW, POSTGRES_TRUNCATE_REVIEW, ORACLE_COLUMN_REVIEW, GAUSS_DDL_REVIEW, DESTINATION_RECEIPT,
-                    KAFKA_NOTICE_PLAN, KAFKA_PHYSICAL_RECEIPT, TASK_METRICS, NODE_METRICS, TASK_METRICS_FRAGMENT -> true;
+                    SOURCE_DDL_REVIEW, DESTINATION_RECEIPT,
+                    MESSAGE_NOTICE_PLAN, MESSAGE_PUBLICATION_RECEIPT, TASK_METRICS, NODE_METRICS, TASK_METRICS_FRAGMENT -> true;
             default -> false;
         };
     }
@@ -314,20 +315,19 @@ final class RatisOwnerQueries implements AutoCloseable {
                 commands.requireIdleWorkspaceMetrics(request.taskId);
                 if (request.workspacePriorAssignment != null) return priorMetrics(request, principal, current, ownership);
             }
-            boolean kafkaEvidence = kafkaEvidence(request);
-            if (kafkaEvidence) {
-                if (request.kafkaNoticePredecessor != null) throw new IllegalArgumentException("KAFKA_NOTICE_REQUEST_INVALID");
+            boolean messageEvidence = messageEvidence(request);
+            if (messageEvidence) {
+                if (request.noticePredecessor != null) throw new IllegalArgumentException(MessageRecoveryV1.NOTICE_REQUEST_INVALID);
                 if (owner.transfer() != null && !owner.transfer().complete()) {
                     throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
                 }
-                request.kafkaNoticePredecessor = commands.kafkaNoticePredecessor(request, owner, principal);
+                request.noticePredecessor = commands.messageRecovery().noticePredecessor(request, owner, principal);
             }
             if (owner.nodeId().equals(current.nodeId) && owner.directoryId().equals(directory)) {
-                if (kafkaEvidence) return checkedKafkaEvidence(request, principal);
+                if (messageEvidence) return checkedMessageEvidence(request, principal);
                 if (request.kind == TaskRequest.Kind.CONFIG_PREVIEW)
                     return executeConfigurationPreview(request, principal, ownership,
-                            System.currentTimeMillis() + (rabbitAppendReview(request)
-                                    ? RABBIT_APPEND_REVIEW_MILLIS : TIMEOUT_MILLIS));
+                            System.currentTimeMillis() + previewTimeout(request));
                 if (metrics) {
                     requireMetricsOwnership(request, ownership);
                     return describePriorAssignments(checkedWorkspaceMetrics(request, principal, local.invoke(request, principal)),
@@ -357,11 +357,12 @@ final class RatisOwnerQueries implements AutoCloseable {
                                                               RatisNodeDirectory.Ownership ownership,long expiresAt) throws Exception {
         requirePreviewOwnership(request, ownership);
         long remaining = Math.max(0, expiresAt - System.currentTimeMillis() - CONFIG_PREVIEW_REPLY_RESERVE_MILLIS);
-        long budget = Math.min(remaining, rabbitAppendReview(request)
-                ? RABBIT_APPEND_REVIEW_MILLIS-CONFIG_PREVIEW_REPLY_RESERVE_MILLIS : CONFIG_PREVIEW_DATABASE_MILLIS);
+        long productWindow = preparedReviewWindow(request);
+        long budget = Math.min(remaining, productWindow > 0
+                ? productWindow - CONFIG_PREVIEW_REPLY_RESERVE_MILLIS : CONFIG_PREVIEW_DATABASE_MILLIS);
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget);
-        var result = commands.qualifyJetStreamAddition(request, local.invoke(request, principal, deadline), deadline);
-        result = commands.qualifyFixedKafkaTopic(request, result, deadline);
+        var result = commands.qualifyMessageAddition(request, local.invoke(request, principal, deadline), deadline);
+        result = commands.qualifyFixedMessageTopic(request, result, deadline);
         tasks.currentPrincipal(principal);
         requirePreviewOwnership(request, ownership);
         return result;
@@ -544,8 +545,8 @@ final class RatisOwnerQueries implements AutoCloseable {
         String signature = commands.payloadSignature(content);
         String sealed = commands.stagePayload(key, signature, content);
         long timeout = probe ? CONNECTION_PROBE_TIMEOUT_MILLIS
-                : kafkaEvidence(request) ? KAFKA_EVIDENCE_TIMEOUT_MILLIS
-                : rabbitAppendReview(request) ? RABBIT_APPEND_REVIEW_MILLIS : TIMEOUT_MILLIS;
+                : messageEvidence(request) ? MESSAGE_EVIDENCE_TIMEOUT_MILLIS
+                : previewTimeout(request);
         timeout = Math.min(timeout, timeLimit);
         long started = System.nanoTime();
         var query = new Slot(UUID.randomUUID().toString(), request.taskId, targetDirectory,
@@ -688,7 +689,7 @@ final class RatisOwnerQueries implements AutoCloseable {
                     requireMetricsOwnership(request, ownership);
                 }
                 value = configuration ? executeConfigurationPreview(request, principal, ownership, query.expiresAt())
-                        : kafkaEvidence(request) ? checkedKafkaEvidence(request, principal) : local.invoke(request, principal);
+                        : messageEvidence(request) ? checkedMessageEvidence(request, principal) : local.invoke(request, principal);
                 if (metrics) value = checkedWorkspaceMetrics(request, principal, value);
             }
             String response = Model.JSON.writeValueAsString(value);
@@ -730,21 +731,27 @@ final class RatisOwnerQueries implements AutoCloseable {
         return archive;
     }
 
-    private static boolean kafkaEvidence(TaskRequest request) {
-        return request.kind == TaskRequest.Kind.KAFKA_NOTICE_PLAN || request.kind == TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT;
+    private static boolean messageEvidence(TaskRequest request) {
+        return request.kind == TaskRequest.Kind.MESSAGE_NOTICE_PLAN || request.kind == TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT;
     }
 
-    private static boolean rabbitAppendReview(TaskRequest request){
-        var targets=request.document==null?null:request.document.path("targets");
-        return request.kind==TaskRequest.Kind.CONFIG_PREVIEW&&targets!=null&&targets.isArray()&&!targets.isEmpty()
-                &&targets.get(targets.size()-1).path("messaging").hasNonNull("rabbitOfflineOwnerNode");
+    private static long previewTimeout(TaskRequest request) {
+        long configured = preparedReviewWindow(request);
+        return configured > 0 ? configured : TIMEOUT_MILLIS;
     }
 
-    private Map<String, Object> checkedKafkaEvidence(TaskRequest request, AccessControl.Principal principal) throws Exception {
-        var evidence = request.kind == TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT
-                ? commands.kafkaPhysicalReceipt(request, principal)
-                : commands.qualifyKafkaNotice(request, principal, local.ownerQuery(request, principal));
-        var scope = request.kafkaNoticePredecessor.task();
+    private static long preparedReviewWindow(TaskRequest request) {
+        if (request.kind != TaskRequest.Kind.CONFIG_PREVIEW || request.document == null) return 0;
+        var targets = request.document.path("targets");
+        return targets.isArray() && !targets.isEmpty()
+                ? PreparedMessageTargets.reviewWindowMillis(targets.get(targets.size() - 1)) : 0;
+    }
+
+    private Map<String, Object> checkedMessageEvidence(TaskRequest request, AccessControl.Principal principal) throws Exception {
+        var evidence = request.kind == TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT
+                ? commands.messageRecovery().publicationReceipt(request, principal)
+                : commands.messageRecovery().qualifyMessageNotice(request, principal, local.ownerQuery(request, principal));
+        var scope = request.noticePredecessor.task();
         var ownership = ownership(request.taskId, lease.get());
         var electedOwner = ownership == null ? null : ownership.owner();
         if (electedOwner == null || !scope.ownerNodeId().equals(electedOwner.nodeId())

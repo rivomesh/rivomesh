@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 133,
+  "entry": {
+    "id": "APACHE_OZONE",
+    "category": "LAKEHOUSE",
+    "name": "Apache Ozone",
+    "mark": "AO",
+    "website": "https://ozone.apache.org/docs/",
+    "icon": "assessments/apache-ozone.png",
+    "descriptionZh": "分布式对象存储。评估S3/Hadoop API。",
+    "description": "Evaluate object access through S3 and Hadoop APIs."
+  }
+}

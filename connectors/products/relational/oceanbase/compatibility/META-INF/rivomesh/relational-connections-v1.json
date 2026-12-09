@@ -1,0 +1,6 @@
+{
+  "OCEANBASE": {
+    "endpointPrefix": "jdbc:mysql://",
+    "sqlRoleStatus": "AVAILABLE"
+  }
+}

@@ -1,0 +1,94 @@
+[
+  {
+    "product": "POSTGRESQL",
+    "optionsGroup": "postgresql",
+    "optionShape": {
+      "defaults": {
+        "url": null,
+        "publication": null,
+        "slotPrefix": "rivomesh",
+        "failoverSlot": false,
+        "captureSecondaryIndexes": false,
+        "commonCutValidation": false,
+        "startLsn": null,
+        "startSlot": null,
+        "startSystemId": null,
+        "startTimeline": null
+      },
+      "omitDefaults": ["captureSecondaryIndexes", "commonCutValidation"],
+      "omitNulls": ["startLsn", "startSlot", "startSystemId", "startTimeline"]
+    },
+    "compatibleProducts": [
+      "GAUSSDB"
+    ],
+    "requiresOpenedJournalIdentity": true,
+    "objectScopes": {
+      "POSTGRESQL": {
+        "level": "SCHEMA",
+        "explicitTables": true,
+        "wholeDatabase": false,
+        "endpointPrefix": "jdbc:postgresql://"
+      }
+    },
+    "wizardTargets": {
+      "POSTGRESQL": [
+        "POSTGRESQL",
+        "MYSQL",
+        "POLARDB",
+        "MARIADB",
+        "PERCONA_SERVER",
+        "TIDB",
+        "OCEANBASE",
+        "HIVE",
+        "GAUSS",
+        "OPENGAUSS",
+        "GAUSSDB",
+        "KINGBASE",
+        "DM",
+        "GBASE_8C",
+        "ORACLE",
+        "SQLSERVER"
+      ]
+    },
+    "captureWizards": {
+      "POSTGRESQL": {
+        "optionGroup": "postgresql",
+        "publication": true,
+        "exactPublicationScope": true,
+        "failoverSlot": true,
+        "secondaryIndexes": true,
+        "historicalStart": true
+      }
+    },
+    "optionsMismatchCode": "POSTGRESQL_OPTIONS_REQUIRE_POSTGRESQL_SOURCE",
+    "historicalStartOption": "startLsn",
+    "historicalTargetMismatchCode": "POSTGRESQL_HISTORICAL_START_UNSUPPORTED_PROFILE",
+    "resourceClaim": {
+      "prefix": "postgresql-source",
+      "when": "startSlot",
+      "collisionCode": "POSTGRESQL_SLOT_ALREADY_ASSIGNED",
+      "values": [
+        "startSystemId",
+        "startSlot"
+      ]
+    },
+    "positionStatus": {
+      "capture_lsn": "lsn"
+    },
+    "identity": {
+      "sourceUrl": "url",
+      "publication": "publication",
+      "slotPrefix": "slotPrefix"
+    },
+    "identityFlags": {
+      "failoverSlot": "failoverSlot",
+      "capturePostgresSecondaryIndexes": "captureSecondaryIndexes"
+    },
+    "historicalIdentity": {
+      "postgresStartLsn": "startLsn",
+      "postgresStartSlot": "startSlot",
+      "postgresStartSystemId": "startSystemId",
+      "postgresStartTimeline": "startTimeline"
+    }
+  }
+]

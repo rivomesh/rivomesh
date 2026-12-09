@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 45,
+  "entry": {
+    "id": "AMAZON_KINESIS",
+    "category": "MESSAGING",
+    "name": "Amazon Kinesis",
+    "mark": "AK",
+    "website": "https://docs.aws.amazon.com/streams/latest/dev/introduction.html",
+    "icon": "assessments/amazon-kinesis.png",
+    "descriptionZh": "云实时流。评估Kinesis SDK。",
+    "description": "Evaluate stream consumption and delivery through the Kinesis SDK."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 41,
+  "entry": {
+    "id": "WEAVIATE",
+    "name": "Weaviate",
+    "category": "VECTOR",
+    "icon": "weaviate.png",
+    "website": "https://weaviate.io/",
+    "zh": [
+      "评估集合、租户、对象和向量的一致性读取。",
+      "评估 UUID、命名向量、引用和逐对象批量结果。"
+    ],
+    "en": [
+      "Evaluate consistent reads of collections, tenants, objects and vectors.",
+      "Evaluate UUIDs, named vectors, references and per-object batch results."
+    ]
+  }
+}

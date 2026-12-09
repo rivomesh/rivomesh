@@ -1,0 +1,10 @@
+[
+  {
+    "product": "REDIS",
+    "kind": "KEY_VALUE",
+    "name": "Redis",
+    "category": "NOSQL",
+    "logoPath": "/brand/connections/redis.png",
+    "projectedSource": true
+  }
+]

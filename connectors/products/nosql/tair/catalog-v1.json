@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 84,
+  "entry": {
+    "id": "TAIR",
+    "category": "NOSQL",
+    "name": "Tair",
+    "mark": "TAI",
+    "website": "https://help.aliyun.com/zh/redis/",
+    "icon": "assessments/analyticdb.png",
+    "descriptionZh": "云键值数据库。评估Redis 兼容协议。",
+    "description": "Evaluate the managed Redis-compatible protocol."
+  }
+}

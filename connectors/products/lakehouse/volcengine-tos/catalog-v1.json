@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 127,
+  "entry": {
+    "id": "VOLCENGINE_TOS",
+    "category": "LAKEHOUSE",
+    "name": "Volcengine TOS",
+    "nameZh": "火山引擎 TOS",
+    "mark": "VT",
+    "website": "https://www.volcengine.com/docs/6349",
+    "icon": "assessments/bytehouse.png",
+    "descriptionZh": "对象存储。评估TOS SDK。",
+    "description": "Evaluate object storage through the TOS SDK."
+  }
+}

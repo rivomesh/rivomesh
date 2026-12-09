@@ -42,7 +42,7 @@ public final class OracleExplorerNative {
             require(names(explorer.browse(pdb, NODE, PDB, PDB_OWNER, "Odd Sales", columns.next(), 2))
                     .equals(List.of("Payload")), "Unexpected PDB second column page");
             var relation = explorer.catalog(pdb, NODE, new ConnectionExplorer.BrowseSelection(
-                    PDB, PDB_OWNER, "Odd Sales", null, 1, ConnectionCatalog.Format.POSTGRESQL)).relation();
+                    PDB, PDB_OWNER, "Odd Sales", null, 1, ConnectionCatalog.Format.PORTABLE)).relation();
             require(relation.comment().equals("PDB sales inventory")
                     && relation.columns().getFirst().nativeType().equals("NUMBER")
                     && relation.columns().getFirst().projection().type().equals("numeric")
@@ -51,7 +51,7 @@ public final class OracleExplorerNative {
             require(relation.constraintsAndIndexes().get("indexes").toString().contains("SALES_LABEL_INDEX"),
                     "Expected Oracle native index");
             var generated = explorer.catalog(pdb, NODE, new ConnectionExplorer.BrowseSelection(
-                    PDB, PDB_OWNER, "Scan B", null, 1, ConnectionCatalog.Format.POSTGRESQL)).relation();
+                    PDB, PDB_OWNER, "Scan B", null, 1, ConnectionCatalog.Format.PORTABLE)).relation();
             require(generated.columns().get(1).defaultExpression().contains("2024-01-01")
                     && generated.columns().get(1).projection().type().equals("timestamp(0)")
                     && generated.columns().get(2).generatedExpression().contains("ID")

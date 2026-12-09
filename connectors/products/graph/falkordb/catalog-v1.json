@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 140,
+  "entry": {
+    "id": "FALKORDB",
+    "category": "GRAPH",
+    "name": "FalkorDB",
+    "mark": "FAL",
+    "website": "https://docs.falkordb.com/",
+    "icon": "assessments/falkordb.png",
+    "descriptionZh": "图数据库。评估Redis 兼容接口。",
+    "description": "Evaluate graph access over Redis-compatible interfaces."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 9,
+  "entry": {
+    "id": "ANTDB",
+    "category": "RELATIONAL",
+    "name": "AntDB",
+    "mark": "ANT",
+    "website": "https://www.antdb.net/",
+    "icon": "assessments/antdb.png",
+    "wide": true,
+    "descriptionZh": "国产分布式关系库。评估JDBC、增量接口。",
+    "description": "Evaluate JDBC access and incremental data interfaces."
+  }
+}

@@ -1,0 +1,2 @@
+ibm-db2.png — IBM Design Language Db2 product pictogram
+  Artwork https://raw.githubusercontent.com/carbon-design-system/carbon/main/packages/pictograms/src/svg/db2.svg

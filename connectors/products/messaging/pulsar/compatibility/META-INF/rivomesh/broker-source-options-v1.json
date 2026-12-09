@@ -1,0 +1,14 @@
+{
+  "pulsar": {
+    "defaults": {
+      "url": null,
+      "adminUrl": null,
+      "cluster": null,
+      "topic": null,
+      "subscription": null,
+      "listenerName": null,
+      "tlsTrustCertsFilePath": null
+    },
+    "omitDefaults": []
+  }
+}

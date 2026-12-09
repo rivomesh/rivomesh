@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 67,
+  "entry": {
+    "id": "HASHDATA",
+    "category": "ANALYTICAL",
+    "name": "HashData",
+    "mark": "HAS",
+    "website": "https://www.hashdata.cn/",
+    "icon": "assessments/hashdata.png",
+    "wide": true,
+    "descriptionZh": "国产云数据仓库。评估JDBC、批量写入。",
+    "description": "Evaluate JDBC access and bulk writes."
+  }
+}

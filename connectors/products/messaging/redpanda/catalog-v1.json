@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 35,
+  "entry": {
+    "id": "REDPANDA",
+    "category": "MESSAGING",
+    "name": "Redpanda",
+    "mark": "RED",
+    "website": "https://docs.redpanda.com/",
+    "icon": "assessments/redpanda.png",
+    "descriptionZh": "Kafka 兼容流平台。评估Kafka Protocol。",
+    "description": "Evaluate the Kafka protocol, consumer offsets and durable delivery."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 9,
+  "entry": {
+    "id": "TRANSWARP_ARGODB",
+    "name": "Transwarp ArgoDB",
+    "category": "ANALYTICAL",
+    "icon": "transwarp-argodb.png",
+    "website": "https://www.transwarp.cn/product/argodb/",
+    "zh": [
+      "优先评估一致性快照和分区导出，确认是否提供可续传的增量。",
+      "评估批量装载、分布键、更新删除和提交可见性。"
+    ],
+    "en": [
+      "Start with consistent snapshots and partition exports. Confirm resumable change capture.",
+      "Evaluate bulk loading, distribution keys, row changes and commit visibility."
+    ]
+  }
+}

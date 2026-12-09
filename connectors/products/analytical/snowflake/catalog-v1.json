@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 57,
+  "entry": {
+    "id": "SNOWFLAKE",
+    "category": "ANALYTICAL",
+    "name": "Snowflake",
+    "mark": "SNO",
+    "website": "https://docs.snowflake.com/",
+    "icon": "assessments/snowflake.png",
+    "descriptionZh": "云数据仓库。评估JDBC、Streams。",
+    "description": "Evaluate JDBC access and Snowflake Streams."
+  }
+}

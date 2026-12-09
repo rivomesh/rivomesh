@@ -85,7 +85,7 @@ See [local development and logs](local-development.md) for the source build, IDE
 Use Eclipse Temurin 21 LTS for Maven, the Controller, the Agent and each Worker.
 
 ```bash
-mvn -s build/settings.xml verify
+./build/maven -s build/settings.xml verify
 export RIVOMESH_TOKEN="$(openssl rand -hex 32)"
 # Also export MYSQL_PASSWORD / GAUSSDB_PASSWORD before startup if tasks reference them.
 java -Xmx128m -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
@@ -253,21 +253,6 @@ The controller audits approval and execution without storing business values or 
 For a schema change, select **Add a nullable column** in the same workspace. Configure a separate PostgreSQL account that owns exactly the selected table. Grant it schema `USAGE` and keep the schema itself under DBA ownership. The database must have no enabled event triggers. The schema profile records the existing table's structure and physical identity, plus one proposed column name and built-in type. Choose from `integer`, `bigint`, `boolean` and `text`. Existing rows receive `NULL` for the new column. The workspace supports one such addition per verified table shape.
 
 A second administrator approves the exact new column definition. The proposer executes the change using a transaction that briefly takes an exclusive table lock. A change in table structure or ownership blocks execution. The audit distinguishes schema proposals, approvals and executions from data changes. Reconfigure the schema profile with the resulting table structure before proposing another column. If the selected table also has a data-write profile, reconfigure that profile for the new structure.
-
-### AI sync advice
-
-Enable this feature on the node that serves the console. Configure the model's JSON chat-completions endpoint and provide the API key through the named environment variable. HTTPS is required for remote providers. An HTTP endpoint on `127.0.0.1` can serve a local model or test stub. The feature is disabled when this section is absent.
-
-```yaml
-workspaceAdvice:
-  endpoint: https://model.example.com/v1/chat/completions
-  model: company-approved-model
-  apiKeyEnvironment: RM_WORKSPACE_ADVICE_KEY
-```
-
-Open **AI sync advice**, select saved source and destination connections, and approve sending the listed metadata for that request. The model receives product IDs, supported draft settings and allowlisted connection-check IDs and statuses. Connection IDs and revisions, endpoints, usernames, credentials, database and table names, rows, remarks and log text stay in RivoMesh.
-
-Choose **Draft a data flow** for suggested synchronization and table initialization settings. Review the draft before copying it or filling the task form. Choose **Review connection readiness** to run the available local, read-only connection checks and get guidance. The advice leaves task creation and startup to the normal workflow. Use task preflight to verify the actual mappings, types and privileges.
 
 ### View historical metrics
 

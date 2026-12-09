@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 173,
+  "entry": {
+    "id": "OPENGEMINI",
+    "category": "TIMESERIES",
+    "name": "openGemini",
+    "mark": "OPE",
+    "website": "https://opengemini.org/",
+    "icon": "assessments/opengemini.png",
+    "descriptionZh": "分布式时序数据库。评估InfluxDB 兼容接口。",
+    "description": "Evaluate InfluxDB-compatible distributed time-series APIs."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 38,
+  "entry": {
+    "id": "TYPESENSE",
+    "name": "Typesense",
+    "category": "SEARCH",
+    "icon": "typesense.png",
+    "website": "https://typesense.org/",
+    "zh": [
+      "评估集合模式、文档导出和分批恢复。",
+      "评估批量导入的逐行结果及覆盖写入。"
+    ],
+    "en": [
+      "Evaluate collection schemas, document exports and batch resume.",
+      "Evaluate per-row bulk import results and document upserts."
+    ]
+  }
+}

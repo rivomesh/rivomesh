@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 30,
+  "entry": {
+    "id": "GOOGLE_CLOUD_SPANNER",
+    "category": "RELATIONAL",
+    "name": "Google Cloud Spanner",
+    "mark": "GCS",
+    "website": "https://cloud.google.com/spanner/docs",
+    "icon": "assessments/google-cloud-spanner.png",
+    "descriptionZh": "分布式云数据库。评估SDK、Change Streams。",
+    "description": "Evaluate the SDK and Change Streams."
+  }
+}

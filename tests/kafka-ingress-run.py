@@ -140,12 +140,18 @@ def main():
             phase("run", "--rm", "probe", "source", "2")
             phase("kill", "-s", "SIGKILL", "worker")
             def vendor(operation):
-                result = phase("run", "--rm", "vendor-probe", operation, capture_output=True, text=True)
+                result = subprocess.run([*compose, "run", "--rm", "vendor-probe", operation],
+                                        capture_output=True, text=True, timeout=90)
+                print(result.stderr, end="", flush=True)
+                result.check_returncode()
                 print(result.stdout, end="", flush=True)
                 return next(line for line in result.stdout.splitlines() if line.startswith("VENDOR_KAFKA_TOPIC_IDENTITY "))
 
             identity = vendor("publish")
             phase("restart", "kafka")
+            phase("exec", "-T", "kafka", "bash", "-c",
+                  "for trial in {1..45}; do /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 "
+                  "--describe --topic vendor-acceptance && exit 0; sleep 1; done; exit 1")
             assert vendor("consume") == identity, "test topic changed across broker restart"
             phase("up", "-d", "postgres", "successor")
             phase("run", "--rm", "probe", "verify", "2")

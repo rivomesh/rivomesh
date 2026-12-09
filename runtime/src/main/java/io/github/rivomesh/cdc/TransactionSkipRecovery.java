@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.recovery.*;
 import java.sql.*;
@@ -23,7 +24,7 @@ public final class TransactionSkipRecovery {
     public static Result resolve(PipelineConfig config,FailureEvidenceStore store,String planId,String planHash,String request,String actor,String reason,boolean cancel)throws Exception{
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());JdbcSkipJournal.Stored stored=lookup(journal,planId);if(stored==null)throw new IllegalStateException("SKIP_PLAN_NOT_FOUND");if(!stored.hash.equals(planHash))throw new IllegalStateException("SKIP_PLAN_CHANGED");
-            if(stored.plan.kafkaTerminal)throw new IllegalStateException("KAFKA_NOTICE_ORIGINAL_DISPATCH_REQUIRED");
+            if(stored.plan.terminalMessageNotice)throw new IllegalStateException(MessageRecoveryV1.NOTICE_ORIGINAL_DISPATCH_REQUIRED);
             FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);
             if(stored.plan.messageSkip)return MessageTransactionSkip.resume(config,messageTarget(config,retained.value),journal,
                     retained,stored,request,actor,reason,cancel);
@@ -34,7 +35,7 @@ public final class TransactionSkipRecovery {
     public static Result retry(PipelineConfig config,FailureEvidenceStore store,String planId,String planHash,String request,String actor,String reason,boolean acceptDataLoss)throws Exception{
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());JdbcSkipJournal.Stored stored=lookup(journal,planId);if(stored==null)throw new IllegalStateException("SKIP_PLAN_NOT_FOUND");if(!stored.hash.equals(planHash))throw new IllegalStateException("SKIP_PLAN_CHANGED");
-            if(stored.plan.kafkaTerminal)throw new IllegalStateException("KAFKA_NOTICE_ORIGINAL_DISPATCH_REQUIRED");
+            if(stored.plan.terminalMessageNotice)throw new IllegalStateException(MessageRecoveryV1.NOTICE_ORIGINAL_DISPATCH_REQUIRED);
             FailureEvidenceStore.Envelope retained=store.load(stored.plan.evidenceId);return retry(journal,retained,target(config,retained.value),planId,request,actor,reason,acceptDataLoss);
         }
     }
@@ -43,7 +44,7 @@ public final class TransactionSkipRecovery {
     }
 
     private static boolean jdbcTarget(PipelineConfig.Target target) {
-        return (target.product == TargetProduct.POSTGRESQL || target.product == TargetProduct.MYSQL)
+        return JdbcTargets.supportsFailureReview(target.productId())
                 && target.tableRoutes.stream().noneMatch(TableRouting.Rule::sharded);
     }
 

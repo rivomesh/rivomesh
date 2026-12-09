@@ -1,0 +1,113 @@
+{
+  "DM": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:dm://"
+    },
+    "legacyTarget": true,
+    "name": "DM",
+    "brand": [
+      "dameng.png",
+      "https://www.dameng.com/"
+    ],
+    "workspace": {
+      "targetEndpointExample": "jdbc:dm://127.0.0.1:5236?connectTimeout=5000&socketTimeout=30000"
+    },
+    "wizardLabels": {
+      "SOURCE": "DM",
+      "SINK": "DM8 / 达梦",
+      "JOURNAL": "DM"
+    },
+    "snapshotWizard": {
+      "requirements": "dmSnapshotRequirements"
+    },
+    "target": {
+      "help": "dmHelp",
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "baselineHint": "targetDmBaselineHint",
+      "acknowledgement": {
+        "group": "dm",
+        "field": "acknowledgeTextConversions",
+        "label": "dmAcknowledgement"
+      }
+    },
+    "receiptMigration": {
+      "maintenanceCode": "DM_TARGET_MIGRATION",
+      "manual": "dm",
+      "manualLabel": "operationsDamengManual",
+      "operatingHint": "operationsDamengMigrationHint"
+    },
+    "consoleText": {
+      "zh": {
+        "targetDmBaselineHint": "预装达梦 8.1.4.80 单实例的普通表和回执结构。账号需要可读取依赖目录，并在校验时获得写入锁。",
+        "operationsDamengManual": "达梦回执和归属迁移",
+        "DM_BASELINE_PROFILE_UNQUALIFIED": "达梦既有表接管使用 8.1.4.80 正常打开的单实例。",
+        "DM_BASELINE_ROW_POLICY_UNQUALIFIED": "请核对达梦实例和表的行级安全配置。",
+        "DM_BASELINE_CATALOG_GRANTS_REQUIRED": "请为达梦同步账号授予基线所需的系统目录读取权限。",
+        "DM_BASELINE_TABLE_BUSY": "达梦目标表正在被写入。其他事务完成后任务会重试。",
+        "DM_TARGET_LAYOUT_REVIEW_REQUIRED": "发现新版达梦回执或归属对象。保持任务停止，核对改名阶段后再恢复。",
+        "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE": "无法读取达梦对象目录。检查数据库连接和账号的目录读取权限后重试。",
+        "DM_TARGET_MIGRATION_ACTIVE": "达梦迁移正在维护。使用原计划完成切换并核对回执，再启动任务。",
+        "dmSnapshotRequirements": "使用达梦原生模式、UTF8 和原生 JDBC 连接，仅全量同步。",
+        "dmAcknowledgement": "我已了解：JSON保存为CLOB、超过38位小数保存为文本；接管前评估SQL类型语义",
+        "dmHelp": "达梦首批使用原生兼容模式0、UTF8、大小写敏感和BLANK_PAD_MODE=1，并要求提交等待日志刷盘。JSON和超38位小数按计划保留文本，不静默舍入；不自动修改实例参数。",
+        "DM_PRODUCT_REQUIRED": "目标必须为真实达梦数据库。",
+        "DM_NATIVE_MODE_REQUIRED": "达梦目标当前要求COMPATIBLE_MODE=0，其他模式需独立适配。",
+        "DM_UTF8_REQUIRED": "达梦目标要求UTF8编码（UNICODE_FLAG=1）。",
+        "DM_CASE_SENSITIVE_REQUIRED": "达梦目标要求大小写敏感，避免表名或行身份合并。",
+        "DM_BLANK_PAD_MODE_REQUIRED": "达梦目标要求BLANK_PAD_MODE=1；此初始化参数由DBA评估，服务不会修改。",
+        "DM_DURABLE_COMMIT_REQUIRED": "达梦COMMIT_WRITE必须为等待刷盘的WAIT模式，请DBA检查持久性配置。",
+        "DM_TEXT_CONVERSION_ACK_REQUIRED": "需要先确认JSON和超过38位小数的文本存储计划。",
+        "DM_LOB_INDEX_REQUIRES_PLAN": "达梦大字段不能直接沿用此索引，需要单独的类型/索引转换方案。",
+        "DM_SOURCE_CONFIGURATION_INVALID": "核对源端连接、数据库和集群标识。",
+        "DM_SOURCE_SNAPSHOT_ONLY": "请将所有目标的同步模式设为「仅全量」。",
+        "DM_SOURCE_DATABASE_CHANGED": "源端连接实际访问的数据库与任务选择不一致。请核对连接地址和数据库。",
+        "DM_SOURCE_IDENTITY_UNAVAILABLE": "请 DBA 核对源端账号读取实例身份目录的权限。",
+        "DM_SOURCE_TABLE_SCOPE_UNAVAILABLE": "请核对所选 Schema、表名和源端账号的读取权限。",
+        "DM_SOURCE_TABLE_PROFILE_UNSUPPORTED": "请选择支持的普通表。分区表、临时表和外部表需另行验证。",
+        "DM_SOURCE_COLUMN_TYPE_UNSUPPORTED": "检查源表字段类型，重新选择支持的表。",
+        "DM_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "源表时间字段的精度超过 6 位。请检查字段定义。",
+        "DM_SOURCE_POSITION_CHANGED": "源端实例身份已经变化。请运维核对原数据库与同步日志后再恢复。",
+        "DM_SOURCE_IDENTITY_CHANGED": "源端实例身份已经变化。请运维核对原数据库与同步日志后再恢复。",
+        "operationsDamengMigrationHint": "使用 prepare-dm-target-layout 导出计划，再用 apply-dm-target-layout 执行。"
+      },
+      "en": {
+        "targetDmBaselineHint": "Preload ordinary tables and receipt metadata on a single Dameng 8.1.4.80 instance. The task account needs catalog reads and a write-excluding table lock.",
+        "operationsDamengManual": "Dameng receipt and ownership migration",
+        "DM_BASELINE_PROFILE_UNQUALIFIED": "Existing-table adoption uses a single open Dameng 8.1.4.80 instance.",
+        "DM_BASELINE_ROW_POLICY_UNQUALIFIED": "Review the Dameng instance and table row-security configuration.",
+        "DM_BASELINE_CATALOG_GRANTS_REQUIRED": "Grant the Dameng task account reads on the required baseline catalogs.",
+        "DM_BASELINE_TABLE_BUSY": "Another transaction is writing to the Dameng table. The task retries when that transaction ends.",
+        "DM_TARGET_LAYOUT_REVIEW_REQUIRED": "Renamed Dameng receipt or ownership objects are present. Keep the task stopped and verify the migration stage.",
+        "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE": "The Dameng catalog could not be read. Check the connection and the account’s catalog privileges, then retry.",
+        "DM_TARGET_MIGRATION_ACTIVE": "A Dameng migration is in progress. Resume it with the original plan and verify the receipt before starting the task.",
+        "dmSnapshotRequirements": "Use native DM mode, UTF8 and a native JDBC connection for full loads.",
+        "dmAcknowledgement": "I understand: JSON uses CLOB and decimals wider than38digits use text; review SQL semantics before takeover",
+        "dmHelp": "First DM profile: native mode0, UTF8, case-sensitive, BLANK_PAD_MODE=1 and commit WAIT for log flush. JSON/wide decimals retain planned text without silent rounding. Instance parameters are never changed automatically.",
+        "DM_PRODUCT_REQUIRED": "Connect to a real DM database.",
+        "DM_NATIVE_MODE_REQUIRED": "This DM profile requires COMPATIBLE_MODE=0; other modes need separate adaptation.",
+        "DM_UTF8_REQUIRED": "DM requires UTF8 (UNICODE_FLAG=1).",
+        "DM_CASE_SENSITIVE_REQUIRED": "DM requires case sensitivity to avoid merging identifiers or row identities.",
+        "DM_BLANK_PAD_MODE_REQUIRED": "DM requires BLANK_PAD_MODE=1. Have the DBA assess this initialization parameter; the service never changes it.",
+        "DM_DURABLE_COMMIT_REQUIRED": "DM COMMIT_WRITE must wait for log flush. Have the DBA check WAIT durability.",
+        "DM_TEXT_CONVERSION_ACK_REQUIRED": "Acknowledge the JSON/wide-decimal text storage plan first.",
+        "DM_LOB_INDEX_REQUIRES_PLAN": "This DM large-object index needs a separate type/index conversion plan.",
+        "DM_SOURCE_CONFIGURATION_INVALID": "Check the source connection, database and cluster ID.",
+        "DM_SOURCE_SNAPSHOT_ONLY": "Set every destination to Snapshot only.",
+        "DM_SOURCE_DATABASE_CHANGED": "The source endpoint opened a different database. Check the connection address and database selection.",
+        "DM_SOURCE_IDENTITY_UNAVAILABLE": "Ask the DBA to verify that the source account can read the instance identity catalog.",
+        "DM_SOURCE_TABLE_SCOPE_UNAVAILABLE": "Check the selected schemas, table names and the source account’s read privileges.",
+        "DM_SOURCE_TABLE_PROFILE_UNSUPPORTED": "Select supported regular tables. Partitioned, temporary and foreign tables require separate qualification.",
+        "DM_SOURCE_COLUMN_TYPE_UNSUPPORTED": "Review the source column types and select supported tables.",
+        "DM_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "A source time column exceeds six fractional digits. Check the column definition.",
+        "DM_SOURCE_POSITION_CHANGED": "The source instance identity changed. Ask operations to check the original database and journal before resuming.",
+        "DM_SOURCE_IDENTITY_CHANGED": "The source instance identity changed. Ask operations to check the original database and journal before resuming.",
+        "operationsDamengMigrationHint": "Export a plan with prepare-dm-target-layout, then run apply-dm-target-layout."
+      }
+    }
+  }
+}

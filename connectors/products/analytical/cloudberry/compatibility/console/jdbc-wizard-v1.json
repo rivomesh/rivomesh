@@ -1,0 +1,11 @@
+{
+  "CLOUDBERRY": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:postgresql://"
+    },
+    "legacyJournalReadiness": true
+  }
+}

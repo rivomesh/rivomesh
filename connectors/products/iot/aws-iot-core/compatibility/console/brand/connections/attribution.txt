@@ -1,0 +1,1 @@
+assessments/aws-iot-core.png | AWS IoT Core | https://icon.icepanel.io/AWS/svg/Internet-of-Things/IoT-Core.svg (AWS Architecture Icons: https://aws.amazon.com/architecture/icons/)

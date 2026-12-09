@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.JournalWriterAssignment;
 import java.sql.*;
@@ -29,29 +30,27 @@ final class GlobalTaskStore {
     private final ControlCipher cipher;
     private final int maximum;
     private final HandoffPreparations preparations;
-    final KafkaHistoryEnrollments kafkaHistoryEnrollments;
+    final PublicationHistoryEnrollments publicationHistoryEnrollments;
 
     GlobalTaskStore(ClusterConfig config,SharedAccessStore access,String key,String expected,int maximum)throws Exception{
         if(!access.controls(config)||maximum<1||maximum>200000)throw new IllegalArgumentException("GLOBAL_TASK_POLICY_INVALID");this.access=access;this.maximum=maximum;cluster=config.id;db=new JdbcControlStore(config);
         String selected;ControlCipher selectedCipher;
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"",text=db.mysql()?"LONGTEXT":"TEXT";
+            db.bootstrapLock(c);String suffix=db.tableSuffix(),text=db.payloadType();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,key_proof VARCHAR(43) NOT NULL,access_identity VARCHAR(36) NOT NULL,state_hash VARCHAR(43) NOT NULL,maximum_tasks INTEGER NOT NULL,next_sequence BIGINT NOT NULL)"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_authority")+" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,owner_id VARCHAR(64) NOT NULL,directory_id VARCHAR(36) NOT NULL,revision VARCHAR(36) NOT NULL,configuration_version VARCHAR(36) NOT NULL,active_version VARCHAR(36),configuration_index BIGINT NOT NULL,record_hash VARCHAR(43) NOT NULL,sequence_no BIGINT NOT NULL,PRIMARY KEY(cluster_id,task_id))"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_version")+" (cluster_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,version_id VARCHAR(36) NOT NULL,parent_version VARCHAR(36),sealed_yaml "+text+" NOT NULL,content_hash VARCHAR(43) NOT NULL,actor_id VARCHAR(64) NOT NULL,created_at BIGINT NOT NULL,PRIMARY KEY(cluster_id,task_id,version_id))"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("task_request")+" (cluster_id VARCHAR(128) NOT NULL,request_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,actor_id VARCHAR(64) NOT NULL,signature VARCHAR(43) NOT NULL,PRIMARY KEY(cluster_id,request_id))"+suffix);
-            KafkaHistoryEnrollments.bootstrap(db,c,suffix);
+            PublicationHistoryEnrollments.bootstrap(db,c,suffix);
             db.index(c,"task_authority","rmc_task_owner_page","cluster_id, owner_id, task_id");
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('rmc_task_root','rmc_task_authority','rmc_task_version','rmc_task_request','rmc_kafka_history_origin')",config.namespace);ResultSet r=p.executeQuery()){
-                int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}if(count!=5)throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            db.checkTables(c,null,false,"rmc_task_root","rmc_task_authority","rmc_task_version","rmc_task_request",MessageRecoveryV1.HISTORY_TABLE_PHYSICAL);
             c.setAutoCommit(false);String proof=null,stateHash=null;int configuredMaximum=maximum;long sequence=0;
             try(PreparedStatement p=db.prepare(c,"SELECT store_id,key_proof,maximum_tasks,access_identity,next_sequence,state_hash FROM "+db.table("task_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){
                 if(r.next()){selected=r.getString(1);proof=r.getString(2);configuredMaximum=r.getInt(3);if(!access.identity.equals(r.getString(4)))throw new TaskService.Conflict("GLOBAL_TASK_ACCESS_IDENTITY_CHANGED");sequence=r.getLong(5);stateHash=r.getString(6);}else selected=null;
             }
             if(selected==null){
                 if(expected!=null)throw new TaskService.Conflict("GLOBAL_TASK_STATE_REQUIRED");
-                for(String table:Arrays.asList("task_authority","task_version","task_request",KafkaHistoryEnrollments.TABLE))try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table(table)+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getLong(1)>0)throw new TaskService.Conflict("GLOBAL_TASK_STATE_REQUIRED");}
+                for(String table:Arrays.asList("task_authority","task_version","task_request",PublicationHistoryEnrollments.TABLE))try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table(table)+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getLong(1)>0)throw new TaskService.Conflict("GLOBAL_TASK_STATE_REQUIRED");}
                 selected=UUID.randomUUID().toString();
             }
             if(expected!=null&&!expected.equals(selected))throw new TaskService.Conflict("GLOBAL_TASK_IDENTITY_CHANGED");
@@ -63,7 +62,7 @@ final class GlobalTaskStore {
             try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("task_authority")+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getLong(1)!=sequence)throw new TaskService.Conflict("GLOBAL_TASK_CATALOG_INCOMPLETE");}c.commit();
         }
         identity=selected;cipher=selectedCipher;preparations=new HandoffPreparations(config,db,cipher);
-        kafkaHistoryEnrollments=new KafkaHistoryEnrollments(db,cluster,identity,cipher);
+        publicationHistoryEnrollments=new PublicationHistoryEnrollments(db,cluster,identity,cipher);
     }
     private void root(Connection c)throws Exception{root(c,true);}
     private void root(Connection c,boolean lock)throws Exception{
@@ -153,7 +152,7 @@ final class GlobalTaskStore {
             valid(owner,"[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
             valid(directory,"[a-f0-9-]{36}");
         }
-        boolean kafkaHistory=KafkaHistoryEnrollments.requested(yaml);
+        boolean publicationHistory=PublicationHistoryEnrollments.requested(yaml);
         ManagedWriterDeclaration declaration=ManagedWriterDeclaration.read(yaml);
         if(declaration!=null)declaration.requireOwner(owner);
         String signature=automatic?autoSignature(id,yaml)
@@ -178,7 +177,7 @@ final class GlobalTaskStore {
             try(PreparedStatement p=db.prepare(c,"SELECT next_sequence FROM "+db.table("task_root")+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();record.sequence=r.getLong(1)+1;}
             version(c,record,actor);db.update(c,"INSERT INTO "+db.table("task_authority")+" (cluster_id,task_id,owner_id,directory_id,revision,configuration_version,active_version,configuration_index,record_hash,sequence_no) VALUES (?,?,?,?,?,?,?,?,?,?)",cluster,id,owner,directory,record.revision,record.configurationVersion,null,record.configurationIndex,recordSignature(record),record.sequence);
             db.update(c,"UPDATE "+db.table("task_root")+" SET next_sequence=?,state_hash=? WHERE cluster_id=?",record.sequence,cipher.signature("root\n"+access.identity+"\n"+maximum+"\n"+record.sequence),cluster);db.update(c,"INSERT INTO "+db.table("task_request")+" (cluster_id,request_id,task_id,actor_id,signature) VALUES (?,?,?,?,?)",cluster,request,id,actor.id,cipher.signature(signature));
-            if(kafkaHistory)kafkaHistoryEnrollments.enroll(c,record);
+            if(publicationHistory)publicationHistoryEnrollments.enroll(c,record);
             if(hook!=null)hook.commit(c,record,actor);access.append(c,event(record,request,actor,"GLOBAL_TASK_CREATED"));c.commit();return record;
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
@@ -211,9 +210,9 @@ final class GlobalTaskStore {
             preparations.requireUnreserved(c,id);
             String previousYaml=version(c,id,record.configurationVersion).yaml;
             ManagedWriterDeclaration.requireUnchanged(previousYaml,yaml);
-            if(KafkaHistoryEnrollments.requested(previousYaml)!=KafkaHistoryEnrollments.requested(yaml))
-                throw new TaskService.Conflict("KAFKA_HISTORY_ORIGIN_CREATE_ONLY");
-            KafkaHistoryEnrollments.requireUnchangedRoutes(previousYaml,yaml);
+            if(PublicationHistoryEnrollments.requested(previousYaml)!=PublicationHistoryEnrollments.requested(yaml))
+                throw new TaskService.Conflict(MessageRecoveryV1.HISTORY_ORIGIN_CREATE_ONLY);
+            PublicationHistoryEnrollments.requireUnchangedRoutes(previousYaml,yaml);
             record.revision=UUID.randomUUID().toString();record.previousConfigurationVersion=record.configurationVersion;record.configurationVersion=UUID.randomUUID().toString();record.configurationIndex=Math.addExact(record.configurationIndex,1);record.configurationAction=action;record.yaml=yaml;version(c,record,actor);
             db.update(c,"UPDATE "+db.table("task_authority")+" SET revision=?,configuration_version=?,configuration_index=?,record_hash=? WHERE cluster_id=? AND task_id=?",record.revision,record.configurationVersion,record.configurationIndex,recordSignature(record),cluster,id);
             db.update(c,"INSERT INTO "+db.table("task_request")+" (cluster_id,request_id,task_id,actor_id,signature) VALUES (?,?,?,?,?)",cluster,request,id,actor.id,cipher.signature(signature));if(hook!=null)hook.commit(c,record,actor);access.append(c,event(record,request,actor,"GLOBAL_CONFIG_COMMITTED"));c.commit();return record;
@@ -237,14 +236,14 @@ final class GlobalTaskStore {
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     /** Called inside transaction(), with the validated authority root held for the entire check. */
-    List<Record> kafkaCatalogRecords(Connection c,int maximumTasks)throws Exception {
+    List<Record> noticeCatalogRecords(Connection c,int maximumTasks)throws Exception {
         long registered;
         try(PreparedStatement p=db.prepare(c,"SELECT next_sequence FROM "+db.table("task_root")+" WHERE cluster_id=?",cluster);
             ResultSet r=p.executeQuery()){
             if(!r.next())throw new TaskService.Conflict("GLOBAL_TASK_CATALOG_INCOMPLETE");
             registered=r.getLong(1);
         }
-        if(registered>maximumTasks)throw new KafkaNoticeCatalog.Limit();
+        if(registered>maximumTasks)throw new MessageNoticeCatalog.Limit();
         List<String> ids=new ArrayList<>();
         try(PreparedStatement p=db.prepare(c,"SELECT task_id FROM "+db.table("task_authority")+" WHERE cluster_id=? ORDER BY task_id LIMIT ?",
                 cluster,maximumTasks+1);ResultSet r=p.executeQuery()){
@@ -262,8 +261,8 @@ final class GlobalTaskStore {
         return rows;
     }
 
-    List<Version> kafkaCatalogVersions(Connection c,Record record,int maximumVersions)throws Exception {
-        if(record.configurationIndex>maximumVersions)throw new KafkaNoticeCatalog.Limit();
+    List<Version> noticeCatalogVersions(Connection c,Record record,int maximumVersions)throws Exception {
+        if(record.configurationIndex>maximumVersions)throw new MessageNoticeCatalog.Limit();
         List<Version> chain=new ArrayList<>();
         boolean active=record.activeConfigurationVersion==null;
         String next=record.configurationVersion;
@@ -332,9 +331,9 @@ final class GlobalTaskStore {
             throw new TaskService.Conflict("HANDOFF_MANAGED_PLACEMENT_INVALID");
         JournalWriterAssignment.Placement placement=external
                 ?declaration.journalTransaction(originalYaml,journal->JournalWriterAssignment.parkExternalRecipient(journal,
-                declaration.namespace(),record.id,declaration.assignment(),cut,activation.nextAssignment(),evidence.candidate().node()))
+                declaration.writerStore(),declaration.namespace(),record.id,declaration.assignment(),cut,activation.nextAssignment(),evidence.candidate().node()))
                 :JournalWriterAssignment.writeManagedControlPlacement(c,
-                declaration.namespace(),record.id,declaration.assignment(),cut,activation.nextAssignment(),evidence.candidate().node());
+                declaration.writerStore(),declaration.namespace(),record.id,declaration.assignment(),cut,activation.nextAssignment(),evidence.candidate().node());
         var commit=installWriterProjection(c,record,plan,actor,successorYaml,candidateStagingSha256,placement.epoch(),rawCapture,failureRecords);
         HandoffPreparations.Plan committed=preparations.commitWriter(c,plan,commit,db.now(c));
         access.append(c,event(record,plan.id(),actor,"MANAGED_HANDOFF_WRITER_COMMITTED"));
@@ -357,13 +356,13 @@ final class GlobalTaskStore {
             throw new TaskService.Conflict("HANDOFF_OFFLINE_CANDIDATE_CHANGED");
         String originalYaml=activeYaml(c,record);
         ManagedWriterDeclaration original=ManagedWriterDeclaration.read(originalYaml);
-        if(original==null||!db.sharesPostgresUrl(original.journalUrl())
+        if(original==null||!original.colocatedWith(db)
                 ||!plan.activation().originalAssignmentSha256().equals(AuditStore.hash(original.assignment())))
             throw new TaskService.Conflict("HANDOFF_MANAGED_CONTROL_CUT_REQUIRED");
         String successor=ManagedWriterDeclaration.successorYaml(originalYaml,record.owner,candidate.binding().node(),plan.activation().nextAssignment());
         if(!AuditStore.hash(successor).equals(candidate.configurationSha256()))
             throw new TaskService.Conflict("HANDOFF_OFFLINE_CANDIDATE_CHANGED");
-        var placement=JournalWriterAssignment.placeFrozenRecipient(c,original.namespace(),record.id,original.assignment(),
+        var placement=JournalWriterAssignment.placeFrozenRecipient(c,original.writerStore(),original.namespace(),record.id,original.assignment(),
                 freeze.cut(),freeze.fence(),plan.activation().nextAssignment(),candidate.binding().node());
         var receipt=installWriterProjection(c,record,plan,actor,successor,candidate.stagingSha256(),placement.epoch(),null,0);
         HandoffPreparations.Plan committed=preparations.consumeFrozenWriter(c,plan,receipt,offlineRequest,actor,db.now(c));
@@ -430,16 +429,16 @@ final class GlobalTaskStore {
             throw new TaskService.Conflict("HANDOFF_RECIPIENT_CONFIGURATION_CHANGED");
         JournalWriterAssignment.CutProof proof=recipientCut(plan,newWriter,successor);
         recipientJournal(c,plan,newWriter,successor,journal->{
-            JournalWriterAssignment.verifyRecipientControlCut(journal,newWriter.namespace(),task,previous.assignment(),newWriter.assignment(),proof);
+            JournalWriterAssignment.verifyRecipientControlCut(journal,newWriter.writerStore(),newWriter.namespace(),task,previous.assignment(),newWriter.assignment(),proof);
             return null;
         });
         return new ManagedRecipientImport.Grant(identity,plan,successor);
     }
     private boolean journalScope(HandoffPreparations.Plan plan,ManagedWriterDeclaration declaration){
         if(declaration==null||plan.activation()==null)return false;
-        boolean shared=db.sharesPostgresUrl(declaration.journalUrl());
+        boolean shared=declaration.colocatedWith(db);
         return shared?plan.activation().checkedInControlTransaction():
-                !db.mysql()&&plan.activation().externalJournal()&&declaration.splitStoreHandoff();
+                db.supportsSplitStoreHandoff()&&plan.activation().externalJournal()&&declaration.splitStoreHandoff();
     }
     private <T> T recipientJournal(Connection control,HandoffPreparations.Plan plan,ManagedWriterDeclaration declaration,
                                    String yaml,ManagedWriterDeclaration.JournalOperation<T> operation)throws Exception{
@@ -482,7 +481,7 @@ final class GlobalTaskStore {
                                                       ManagedWriterDeclaration previous,ManagedWriterDeclaration successor){
         if(previous==null||successor==null||!plan.task().equals(config.pipelineId)||!successor.assignment().equals(config.journal.writerAssignment)
                 ||!successor.node().equals(config.nodeId)||!successor.namespace().equals(config.journal.namespace)
-                ||!successor.journalUrl().equals(config.journal.url))throw new TaskService.Conflict("HANDOFF_RECIPIENT_CONFIGURATION_CHANGED");
+                ||!successor.journalUrl().equals(config.journal.url)||!successor.storeProduct().equals(config.journal.productId()))throw new TaskService.Conflict("HANDOFF_RECIPIENT_CONFIGURATION_CHANGED");
     }
     void admitParkedWorker(Connection c,ManagedRecipientImport.Grant grant,io.github.rivomesh.PipelineConfig config,
                            JournalWriterAssignment.FenceAuthorization authorize)throws Exception{
@@ -521,7 +520,7 @@ final class GlobalTaskStore {
             throw new TaskService.Conflict("HANDOFF_RECIPIENT_CONFIGURATION_CHANGED");
         var proof=recipientCut(plan,successor,active);
         recipientJournal(c,plan,successor,active,journal->{
-            JournalWriterAssignment.verifyAdmittedPlacement(journal,successor.namespace(),current.id,successor.assignment(),proof);
+            JournalWriterAssignment.verifyAdmittedPlacement(journal,successor.writerStore(),successor.namespace(),current.id,successor.assignment(),proof);
             return null;
         });
         return new ManagedRecipientImport.Grant(identity,plan,active);

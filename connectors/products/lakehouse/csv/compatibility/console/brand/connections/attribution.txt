@@ -1,0 +1,3 @@
+
+The PNG copies retain the published marks' proportions and colors. CSV is a
+file format and has a console text badge linked to its specification.

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 58,
+  "entry": {
+    "id": "GOOGLE_BIGQUERY",
+    "category": "ANALYTICAL",
+    "name": "Google BigQuery",
+    "mark": "GB",
+    "website": "https://cloud.google.com/bigquery/docs",
+    "icon": "assessments/google-cloud-spanner.png",
+    "descriptionZh": "云数据仓库。评估Storage API、批量导入。",
+    "description": "Evaluate the BigQuery Storage API and bulk imports."
+  }
+}

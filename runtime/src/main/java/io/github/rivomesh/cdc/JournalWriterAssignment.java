@@ -1,8 +1,10 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.Sql;
+import io.github.rivomesh.api.JournalStoreProvider;
 import io.github.rivomesh.api.SourcePosition;
 import java.sql.*;
 import java.util.*;
@@ -94,10 +96,10 @@ public final class JournalWriterAssignment {
         config.validate();
         JdbcJournal.Settings settings=config.existingJournalSettings();
         if(settings.writerAssignment==null)throw new IllegalArgumentException("WRITER_ASSIGNMENT_REQUIRED");
-        try(SourceAdapter source=sources.open("probe")){
-            source.requireSeparateDatabase(settings.driver,settings.url,settings.username,settings.password);
-        }
         try(JdbcJournal j=new JdbcJournal(settings)){
+            try(SourceAdapter source=sources.open("probe")){
+                j.requireSeparateSource(source);
+            }
             j.initializeStorage(config.fingerprint(),null,config.subscribers());
             try(Connection c=j.connect()){return current(j,c);}
         }
@@ -170,9 +172,9 @@ public final class JournalWriterAssignment {
 
     private static CutProof inspectCut(PipelineConfig candidate, ExpectedCut expected, SourceConnection sources) throws Exception {
         candidate.validate();
-        if(!"EXTERNAL".equals(candidate.journal.mode)||candidate.journal.product!=TargetProduct.POSTGRESQL
-                ||!"MYSQL".equals(candidate.effectiveSourceType())||candidate.targets.size()>8
-                ||candidate.targets.stream().anyMatch(t->t.product!=TargetProduct.POSTGRESQL&&t.product!=TargetProduct.MYSQL))
+        if(!"EXTERNAL".equals(candidate.journal.mode)||!JournalStores.supportsWriterAssignment(candidate.journal.productId())
+                ||!candidate.supportsLegacyTask(LegacyTaskFeature.WRITER_ASSIGNMENT)||candidate.targets.size()>8
+                ||candidate.targets.stream().anyMatch(t->!JournalStores.supportsWriterTarget(candidate.journal.productId(),t.productId())))
             throw new IllegalArgumentException("HANDOFF_JOURNAL_PROFILE_UNSUPPORTED");
         try(JdbcJournal j=new JdbcJournal(candidate.existingJournalSettings());Connection c=j.connect();
             RepairConnectionGuard deadline=new RepairConnectionGuard(c,20000)){
@@ -212,7 +214,7 @@ public final class JournalWriterAssignment {
         return parkedTargets(control,candidate,previousAssignment,proof,sources,authorize,null,false);
     }
 
-    /** The caller also records the signed admission in the same PostgreSQL transaction. */
+    /** The caller also records the signed admission in the same journal transaction. */
     public static void admitParkedRecipient(Connection control,PipelineConfig candidate,String previousAssignment,
                                              CutProof proof,SourceConnection sources,FenceAuthorization authorize,
                                              TargetFence approved)throws Exception{
@@ -232,20 +234,21 @@ public final class JournalWriterAssignment {
                                               TargetFence approved,boolean allowCommittedAdmission)throws Exception{
         candidate.validate();
         JdbcJournal.Settings settings=candidate.existingJournalSettings();
-        if(!settings.managedWriter||!"EXTERNAL".equals(candidate.journal.mode)||candidate.journal.product!=TargetProduct.POSTGRESQL
-                ||!"MYSQL".equals(candidate.effectiveSourceType())||candidate.targets.size()>8
-                ||candidate.targets.stream().anyMatch(t->t.product!=TargetProduct.POSTGRESQL&&t.product!=TargetProduct.MYSQL))
+        if(!settings.managedWriter||!"EXTERNAL".equals(candidate.journal.mode)||!JournalStores.supportsWriterAssignment(candidate.journal.productId())
+                ||!candidate.supportsLegacyTask(LegacyTaskFeature.WRITER_ASSIGNMENT)||candidate.targets.size()>8
+                ||candidate.targets.stream().anyMatch(t->!JournalStores.supportsWriterTarget(candidate.journal.productId(),t.productId())))
             throw new IllegalArgumentException("HANDOFF_JOURNAL_PROFILE_UNSUPPORTED");
+        JournalStoreProvider store=JournalStores.require(candidate.journal.productId());
         long parked=proof.managedWriter().epoch();
         if(parked<2||parked==Long.MAX_VALUE)throw new IllegalStateException("HANDOFF_TARGET_EPOCH_INVALID");
         try(JdbcJournal journal=new JdbcJournal(settings);
             RepairConnectionGuard deadline=new RepairConnectionGuard(control,20000)){
-            verifyRecipientControlCut(control,settings.namespace,candidate.pipelineId,previousAssignment,settings.writerAssignment,proof);
+            verifyRecipientControlCut(control,store,settings.namespace,candidate.pipelineId,previousAssignment,settings.writerAssignment,proof);
             Map<String,Object> job=journal.assignmentLock(control);
             int format=(int)job.get("format");
             boolean alreadyAdmitted=allowCommittedAdmission&&approved!=null&&"RUNNING".equals(job.get("state"))
                     &&JdbcJournal.workerAdmitted(format);
-            if(alreadyAdmitted)verifyAdmittedPlacement(control,settings.namespace,candidate.pipelineId,settings.writerAssignment,proof);
+            if(alreadyAdmitted)verifyAdmittedPlacement(control,store,settings.namespace,candidate.pipelineId,settings.writerAssignment,proof);
             if((!alreadyAdmitted&&!MANAGED_PARKED.equals(job.get("state")))||!candidate.fingerprint().equals(job.get("fingerprint")))
                 throw new IllegalStateException("HANDOFF_TARGET_FENCE_REQUIRES_PARKED");
             if(JdbcJournal.hasTargetGaps((int)job.get("format")))JdbcSkipJournal.requireNoPending(journal,control,null);
@@ -304,14 +307,20 @@ public final class JournalWriterAssignment {
     private record LockedControlCut(int format,String generation,String captured,boolean initialAssignment){}
     private enum CutRole { ORIGINAL, RECIPIENT, FROZEN_ORIGINAL }
 
-    /** Lock and check the same managed journal cut using the caller's PostgreSQL control transaction. */
-    public static void verifyManagedControlCut(Connection c,String namespace,String task,String assignment,CutProof proof)throws Exception{
-        lockManagedControlCut(c,namespace,task,assignment,proof,CutRole.ORIGINAL);
+    /** Lock and check the same managed journal cut using the caller's control transaction. */
+    public static void verifyManagedControlCut(Connection c,JournalStoreProvider store,String namespace,String task,
+                                               String assignment,CutProof proof)throws Exception{
+        lockManagedControlCut(c,store,namespace,task,assignment,proof,CutRole.ORIGINAL);
+    }
+
+    public static OriginalFreeze freezeOriginal(Connection c,String namespace,String task,String assignment,CutProof proof)throws Exception{
+        return freezeOriginal(c,legacyWriterStore(),namespace,task,assignment,proof);
     }
 
     /** Parks the current original assignment without giving a different node write authority. */
-    public static OriginalFreeze freezeOriginal(Connection c,String namespace,String task,String assignment,CutProof proof)throws Exception{
-        LockedControlCut locked=lockManagedControlCut(c,namespace,task,assignment,proof,CutRole.ORIGINAL);
+    public static OriginalFreeze freezeOriginal(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                 String assignment,CutProof proof)throws Exception{
+        LockedControlCut locked=lockManagedControlCut(c,store,namespace,task,assignment,proof,CutRole.ORIGINAL);
         ManagedCut cut=proof.managedWriter();
         if(!locked.initialAssignment()||locked.format()<11||locked.format()>14||cut.epoch()>=Long.MAX_VALUE-2)
             throw new IllegalStateException("HANDOFF_ORIGINAL_FREEZE_PROFILE_UNSUPPORTED");
@@ -330,7 +339,8 @@ public final class JournalWriterAssignment {
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings());Connection c=journal.connect();
             RepairConnectionGuard deadline=new RepairConnectionGuard(c,20000)){
             c.setAutoCommit(false);
-            LockedControlCut locked=lockFrozenOriginal(c,config.journal.namespace,config.pipelineId,config.journal.writerAssignment,proof,frozen);
+            var store=JournalStores.require(config.journal.productId());
+            LockedControlCut locked=lockFrozenOriginal(c,store,config.journal.namespace,config.pipelineId,config.journal.writerAssignment,proof,frozen);
             Map<String,Object> job=journal.assignmentLock(c);
             if(!config.fingerprint().equals(job.get("fingerprint"))||!proof.nativeEvidenceSha256().equals(
                     readWriterCut(config,journal,c,job,locked.generation(),proof.managedWriter().epoch(),
@@ -342,9 +352,9 @@ public final class JournalWriterAssignment {
     }
 
     /** Cancellation keeps the original assignment and requires the caller's separate live-owner proof. */
-    public static long cancelOriginalFreeze(Connection c,String namespace,String task,String assignment,CutProof proof,
-                                            OriginalFreeze frozen)throws Exception{
-        LockedControlCut locked=lockFrozenOriginal(c,namespace,task,assignment,proof,frozen);
+    public static long cancelOriginalFreeze(Connection c,JournalStoreProvider store,String namespace,String task,
+                                            String assignment,CutProof proof,OriginalFreeze frozen)throws Exception{
+        LockedControlCut locked=lockFrozenOriginal(c,store,namespace,task,assignment,proof,frozen);
         long epoch=Math.addExact(frozen.epoch(),1);
         String table=Sql.pg(namespace)+".rm_job";
         if(JdbcJournal.execute(c,"UPDATE "+table+" SET epoch=?,run_state='RUNNING',format_version=?"
@@ -355,27 +365,27 @@ public final class JournalWriterAssignment {
         return epoch;
     }
 
-    private static LockedControlCut lockFrozenOriginal(Connection c,String namespace,String task,String assignment,
-                                                        CutProof proof,OriginalFreeze frozen)throws Exception{
+    private static LockedControlCut lockFrozenOriginal(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                        String assignment,CutProof proof,OriginalFreeze frozen)throws Exception{
         if(proof==null||proof.managedWriter()==null||frozen==null||frozen.epoch()!=Math.addExact(proof.managedWriter().epoch(),1))
             throw new IllegalStateException("HANDOFF_ORIGINAL_FREEZE_CUT_CHANGED");
         ManagedCut cut=proof.managedWriter();
         var parked=new ManagedCut(cut.originalNode(),cut.originalAssignmentSha256(),frozen.epoch(),cut.sequence(),cut.checkpointSha256());
         var witness=new CutProof(proof.journalGenerationSha256(),proof.nativeEvidenceSha256(),proof.destinations(),proof.writerPlacementEnrolled(),parked);
-        LockedControlCut locked=lockManagedControlCut(c,namespace,task,assignment,witness,CutRole.FROZEN_ORIGINAL);
+        LockedControlCut locked=lockManagedControlCut(c,store,namespace,task,assignment,witness,CutRole.FROZEN_ORIGINAL);
         if(!locked.initialAssignment()||locked.format()!=JdbcJournal.withParkedAdmission(frozen.priorFormat()))
             throw new IllegalStateException("HANDOFF_ORIGINAL_FREEZE_CUT_CHANGED");
         return locked;
     }
 
     /** Consumes the already reserved, unclaimed frozen epoch for the STOPPED recipient. */
-    public static Placement placeFrozenRecipient(Connection c,String namespace,String task,String originalAssignment,
-                                                  CutProof proof,OriginalFreeze frozen,String next,String candidate)throws Exception{
+    public static Placement placeFrozenRecipient(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                  String originalAssignment,CutProof proof,OriginalFreeze frozen,String next,String candidate)throws Exception{
         if(proof==null||proof.managedWriter()==null||!validId(next)||next.equals(originalAssignment)
                 ||candidate==null||!candidate.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                 ||candidate.equals(proof.managedWriter().originalNode()))
             throw new IllegalStateException("HANDOFF_MANAGED_PLACEMENT_INVALID");
-        LockedControlCut locked=lockFrozenOriginal(c,namespace,task,originalAssignment,proof,frozen);
+        LockedControlCut locked=lockFrozenOriginal(c,store,namespace,task,originalAssignment,proof,frozen);
         var placement=new Placement(next,candidate,originalAssignment,locked.generation(),frozen.epoch(),
                 proof.managedWriter().sequence(),Codec.sha256(locked.captured()),proof.nativeEvidenceSha256());
         writeControlAssignment(c,Sql.pg(namespace),task,placement);
@@ -383,14 +393,14 @@ public final class JournalWriterAssignment {
     }
 
     /** Writes the journal half on the caller's control transaction. The caller must commit both halves together. */
-    public static Placement writeManagedControlPlacement(Connection c,String namespace,String task,String previous,
-                                                         CutProof proof,String next,String candidate)throws Exception{
+    public static Placement writeManagedControlPlacement(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                         String previous,CutProof proof,String next,String candidate)throws Exception{
         if(proof==null||proof.managedWriter()==null||!validId(next)||next.equals(previous)
                 ||candidate==null||!candidate.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                 ||candidate.equals(proof.managedWriter().originalNode())||proof.managedWriter().epoch()>=Long.MAX_VALUE
                 ||!Objects.toString(proof.nativeEvidenceSha256(),"").matches("[a-f0-9]{64}"))
             throw new IllegalStateException("HANDOFF_MANAGED_PLACEMENT_INVALID");
-        LockedControlCut locked=lockManagedControlCut(c,namespace,task,previous,proof,CutRole.ORIGINAL);
+        LockedControlCut locked=lockManagedControlCut(c,store,namespace,task,previous,proof,CutRole.ORIGINAL);
         ManagedCut cut=proof.managedWriter();
         long nextEpoch=Math.addExact(cut.epoch(),1);
         Placement placement=new Placement(next,candidate,previous,locked.generation,nextEpoch,cut.sequence(),
@@ -405,10 +415,15 @@ public final class JournalWriterAssignment {
         return placement;
     }
 
-    /** Retires the original writer or returns the exact already parked successor on journal-commit replay. */
     public static Placement parkExternalRecipient(Connection journal,String namespace,String task,String previous,
                                                    CutProof proof,String next,String candidate)throws Exception{
-        if(journal.getAutoCommit()||!"PostgreSQL".equals(journal.getMetaData().getDatabaseProductName())
+        return parkExternalRecipient(journal,legacyWriterStore(),namespace,task,previous,proof,next,candidate);
+    }
+
+    /** Retires the original writer or returns the exact already parked successor on journal-commit replay. */
+    public static Placement parkExternalRecipient(Connection journal,JournalStoreProvider store,String namespace,String task,
+                                                   String previous,CutProof proof,String next,String candidate)throws Exception{
+        if(journal.getAutoCommit()||!supportsWriterConnection(store,journal)
                 ||proof==null||proof.managedWriter()==null||!validId(previous)||!validId(next)||next.equals(previous)
                 ||candidate==null||!candidate.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                 ||candidate.equals(proof.managedWriter().originalNode())
@@ -429,14 +444,14 @@ public final class JournalWriterAssignment {
             }
         }
         if(previous.equals(current))
-            return writeManagedControlPlacement(journal,namespace,task,previous,proof,next,candidate);
+            return writeManagedControlPlacement(journal,store,namespace,task,previous,proof,next,candidate);
         if(!next.equals(current)||!MANAGED_PARKED.equals(state))
             throw new IllegalStateException("HANDOFF_MANAGED_CONTROL_CUT_CHANGED");
         ManagedCut old=proof.managedWriter();
         long epoch=Math.addExact(old.epoch(),1);
         CutProof parked=new CutProof(proof.journalGenerationSha256(),proof.nativeEvidenceSha256(),proof.destinations(),
                 proof.writerPlacementEnrolled(),new ManagedCut(candidate,Codec.sha256(next),epoch,old.sequence(),old.checkpointSha256()));
-        LockedControlCut locked=verifiedRecipientControlCut(journal,namespace,task,previous,next,parked);
+        LockedControlCut locked=verifiedRecipientControlCut(journal,store,namespace,task,previous,next,parked);
         return new Placement(next,candidate,previous,locked.generation(),epoch,old.sequence(),
                 Codec.sha256(locked.captured()),proof.nativeEvidenceSha256());
     }
@@ -451,16 +466,21 @@ public final class JournalWriterAssignment {
             throw new IllegalStateException("HANDOFF_MANAGED_CONTROL_CUT_CHANGED");
     }
 
-    /** A stopped recipient must see the exact committed native history before writing its local configuration. */
     public static void verifyRecipientControlCut(Connection c,String namespace,String task,String previousAssignment,
                                                  String assignment,CutProof proof)throws Exception{
-        verifiedRecipientControlCut(c,namespace,task,previousAssignment,assignment,proof);
+        verifyRecipientControlCut(c,legacyWriterStore(),namespace,task,previousAssignment,assignment,proof);
     }
-    private static LockedControlCut verifiedRecipientControlCut(Connection c,String namespace,String task,String previousAssignment,
-                                                                String assignment,CutProof proof)throws Exception{
+
+    /** A stopped recipient must see the exact committed native history before writing its local configuration. */
+    public static void verifyRecipientControlCut(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                 String previousAssignment,String assignment,CutProof proof)throws Exception{
+        verifiedRecipientControlCut(c,store,namespace,task,previousAssignment,assignment,proof);
+    }
+    private static LockedControlCut verifiedRecipientControlCut(Connection c,JournalStoreProvider store,String namespace,
+                                                                String task,String previousAssignment,String assignment,CutProof proof)throws Exception{
         if(!validId(previousAssignment)||Objects.equals(previousAssignment,assignment))
             throw new IllegalStateException("HANDOFF_RECIPIENT_NATIVE_HISTORY_CHANGED");
-        LockedControlCut locked=lockManagedControlCut(c,namespace,task,assignment,proof,CutRole.RECIPIENT);
+        LockedControlCut locked=lockManagedControlCut(c,store,namespace,task,assignment,proof,CutRole.RECIPIENT);
         ManagedCut cut=proof.managedWriter();
         try(PreparedStatement statement=c.prepareStatement("SELECT previous_assignment,activated_epoch,last_sequence,checkpoint_hash,evidence_hash"
                 +" FROM "+Sql.pg(namespace)+".rm_writer_assignment_history WHERE pipeline_id=? AND assignment_id=?")){
@@ -475,9 +495,10 @@ public final class JournalWriterAssignment {
         return locked;
     }
 
-    public static void verifyAdmittedPlacement(Connection c,String namespace,String task,String assignment,CutProof proof)throws Exception{
+    public static void verifyAdmittedPlacement(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                String assignment,CutProof proof)throws Exception{
         ManagedCut expected=proof.managedWriter();
-        if(c.getAutoCommit()||!validId(assignment)||!Codec.sha256(assignment).equals(expected.originalAssignmentSha256()))
+        if(c.getAutoCommit()||!supportsWriterConnection(store,c)||!validId(assignment)||!Codec.sha256(assignment).equals(expected.originalAssignmentSha256()))
             throw new IllegalStateException("HANDOFF_WORKER_JOURNAL_ADMISSION_CHANGED");
         String schema=Sql.pg(namespace);
         String sql="SELECT j.format_version,j.generation,j.epoch,j.run_state,h.node_id,h.generation,h.activated_epoch,h.evidence_hash"
@@ -496,16 +517,24 @@ public final class JournalWriterAssignment {
         }
     }
 
-    private static LockedControlCut lockManagedControlCut(Connection c,String namespace,String task,String assignment,
-                                                          CutProof proof,CutRole role)throws Exception{
-        if(c.getAutoCommit()||!"PostgreSQL".equals(c.getMetaData().getDatabaseProductName())||proof==null
+    private static JournalStoreProvider legacyWriterStore(){
+        return JournalStores.find(JournalStores.defaultProduct());
+    }
+
+    private static boolean supportsWriterConnection(JournalStoreProvider store,Connection connection)throws SQLException{
+        return store!=null&&store.supportsWriterAssignment()&&store.supportsWriterConnection(connection);
+    }
+
+    private static LockedControlCut lockManagedControlCut(Connection c,JournalStoreProvider store,String namespace,String task,
+                                                          String assignment,CutProof proof,CutRole role)throws Exception{
+        if(c.getAutoCommit()||!supportsWriterConnection(store,c)||proof==null
                 ||proof.managedWriter()==null||!validId(assignment)||!Codec.sha256(assignment).equals(proof.managedWriter().originalAssignmentSha256()))
             throw new IllegalStateException("HANDOFF_MANAGED_CONTROL_CUT_INVALID");
         ManagedCut expected=proof.managedWriter();
         String schema=Sql.pg(namespace);
         String sql="SELECT j.format_version,j.generation,j.epoch,j.next_seq,j.normalized_seq,j.captured,j.owner,j.lease_until,"
                 +"j.run_state,h.assignment_id,h.node_id,h.generation,h.activated_epoch,"
-                +"CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT),h.previous_assignment FROM "+schema+".rm_job j JOIN "
+                +store.writerEpochMillisExpression()+",h.previous_assignment FROM "+schema+".rm_job j JOIN "
                 +schema+".rm_writer_assignment a ON a.pipeline_id=j.pipeline_id JOIN "+schema+".rm_writer_assignment_history h"
                 +" ON h.pipeline_id=a.pipeline_id AND h.assignment_id=a.assignment_id WHERE j.pipeline_id=? FOR UPDATE OF j";
         LockedControlCut locked;
@@ -580,13 +609,12 @@ public final class JournalWriterAssignment {
         Map<String,Journal.SnapshotState> snapshots=new TreeMap<>();
         List<TableSchema> schemas;
         try(SourceAdapter source=sources.open(generation)){
-            JdbcJournal.Settings storage=j.settings;
-            source.requireSeparateDatabase(storage.driver,storage.url,storage.username,storage.password);
+            j.requireSeparateSource(source);
             source.validateFailover(Codec.decode(captured,SourcePosition.class),j.dependencies());
             schemas=source.discover();
             for(PipelineConfig.Target target:config.targets){
                 JdbcSink.Settings destination=config.targetSettings(target,generation);
-                source.requireSeparateDatabase(destination.driver,destination.url,destination.username,destination.password);
+                JdbcSink.checkSeparateSource(destination, source);
             }
         }
         if(schemas.isEmpty()||schemas.size()>256)throw new IllegalStateException("WRITER_ASSIGNMENT_TABLE_LIMIT");

@@ -1,51 +1,35 @@
 package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.mongodb.MongoSecurityException;
-import com.mongodb.MongoTimeoutException;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.NativeSnapshotProvider.CatalogSelection;
 import io.github.rivomesh.api.NativeSnapshotProvider.Login;
-import io.github.rivomesh.cdc.MongoWorkspace;
 import io.github.rivomesh.cdc.NativeSnapshots;
-import io.github.rivomesh.SyncFailure;
-import io.github.rivomesh.cdc.HBaseRest;
-import io.github.rivomesh.cdc.RedisKeyValueWorkspace;
-import io.github.rivomesh.cdc.MongoConnections;
-import redis.clients.jedis.exceptions.JedisConnectionException;
-import redis.clients.jedis.exceptions.JedisDataException;
+import io.github.rivomesh.cdc.DataWorkspaces;
+import io.github.rivomesh.cdc.DatabaseSources;
+import io.github.rivomesh.cdc.StatefulTargets;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Read-only native queries using a saved connection's endpoint and selected credential role. */
 final class NativeDataWorkspace {
-    private static final Set<String> PRODUCTS = Set.of("REDIS", "MONGODB", "HBASE");
-    private static final int CELL_LIMIT = 8_192;
-    private static final int RESPONSE_LIMIT = 262_144;
     private NativeDataWorkspace() {}
 
-    static boolean supports(String product) { return PRODUCTS.contains(product) || MountedFileWorkspace.supports(product)
-                || NativeSnapshotWorkspace.usesDataWorkspace(product); }
+    static boolean supports(String product) { return StatefulTargets.known(product)
+                || StatefulTargets.external(product) && DataWorkspaces.find(product) != null || MountedFileWorkspace.supports(product)
+                || NativeSnapshotWorkspace.usesDataWorkspace(product) || externalSource(product); }
+
+    static boolean externalSource(String product) {
+        return DatabaseSources.externalNative(product) && DataWorkspaces.find(product) != null;
+    }
 
     static void validateEndpoint(String product, String endpoint) {
         try {
-            if ("MONGODB".equals(product)) {
-                MongoConnections.address(endpoint);
-                return;
-            }
-            if ("REDIS".equals(product)) {
-                RedisKeyValueWorkspace.validateEndpoint(endpoint);
-                return;
-            }
-            HBaseRest.endpoint(endpoint);
+            DataWorkspaces.require(product).validateEndpoint(endpoint);
+        } catch (IllegalStateException unavailable) {
+            throw new TaskService.Conflict(unavailable.getMessage());
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
         }
@@ -53,20 +37,9 @@ final class NativeDataWorkspace {
 
     static String probe(ConnectionRegistry.Definition definition) {
         try {
-            switch (definition.product()) {
-                case "REDIS" -> {
-                    return RedisKeyValueWorkspace.probe(definition.endpoint(), definition.username(), definition.credential());
-                }
-                case "MONGODB" -> MongoWorkspace.probe(mongoLogin(definition));
-                case "HBASE" -> {
-                    if (!hbase(definition, "/version/cluster").path("Version").asText().matches("[0-9]+[.][0-9]+[.][0-9]+.*"))
-                        return "CONNECTION_PROFILE_MISMATCH";
-                }
-                default -> throw invalid();
-            }
-            return "CONNECTION_REACHABLE";
+            return DataWorkspaces.require(definition.product()).probe(login(definition));
         } catch (Exception failure) {
-            return connectionCode(failure);
+            return connectionCode(definition.product(), failure);
         }
     }
 
@@ -78,154 +51,51 @@ final class NativeDataWorkspace {
             JsonNode request = Model.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readTree(input);
             if (request == null || !request.isObject()) throw invalid();
-            return switch (definition.product()) {
-                case "REDIS" -> {
-                    var preview = RedisKeyValueWorkspace.query(definition.endpoint(), definition.username(),
-                            definition.credential(), request, limit);
-                    yield new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
-                }
-                case "MONGODB" -> {
-                    var preview = MongoWorkspace.query(mongoLogin(definition), request, limit);
-                    yield new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
-                }
-                case "HBASE" -> hbaseQuery(definition, request, limit);
-                default -> throw invalid();
-            };
+            var preview = DataWorkspaces.require(definition.product()).query(login(definition), request, limit);
+            return new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw invalid();
         } catch (IllegalArgumentException invalid) {
             throw invalid();
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            String code = connectionCode(failure);
+            String code = connectionCode(definition.product(), failure);
             throw new TaskService.Conflict("CONNECTION_PROBE_FAILED".equals(code) ? "DATA_WORKSPACE_QUERY_FAILED" : code);
         }
     }
 
-    static List<ConnectionExplorer.Item> mongoCatalog(ConnectionRegistry.Definition definition,
+    static List<ConnectionExplorer.Item> collectionCatalog(ConnectionRegistry.Definition definition,
             ConnectionExplorer.BrowseSelection scope) {
         try {
             var selection = new CatalogSelection(scope.catalog(), scope.schema(), scope.table(), scope.after(), scope.limit());
-            return MongoWorkspace.catalog(mongoLogin(definition), selection).stream()
+            return DataWorkspaces.require(definition.product()).catalog(login(definition), selection).stream()
                     .map(item -> new ConnectionExplorer.Item(item.name(), item.type(), item.position())).toList();
         } catch (Exception failure) {
-            String code = connectionCode(failure);
+            String code = connectionCode(definition.product(), failure);
             throw new TaskService.Conflict("CONNECTION_PROBE_FAILED".equals(code) ? "CONNECTION_EXPLORER_QUERY_FAILED" : code);
         }
     }
 
-    private static Login mongoLogin(ConnectionRegistry.Definition definition) {
+    private static Login login(ConnectionRegistry.Definition definition) {
         return NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential());
     }
 
-    private static NativeSqlWorkspace.Tabular hbaseQuery(ConnectionRegistry.Definition definition, JsonNode request, int limit)
-            throws Exception {
-        fields(request, "operation", "table", "row");
-        String operation = arg(request, "operation");
-        var rows = new ArrayList<List<String>>();
-        if ("tables".equals(operation)) {
-            if (request.size() != 1) throw invalid();
-            for (var table : hbase(definition, "/").path("table")) {
-                rows.add(List.of(bounded(table.path("name").asText())));
-                if (rows.size() > limit) break;
-            }
-            return table(List.of("table"), rows, limit);
-        }
-        if (!"get".equals(operation)) throw invalid();
-        String table = arg(request, "table");
-        if (!table.matches("(?:[A-Za-z0-9_]+:)?[A-Za-z0-9_][A-Za-z0-9_.-]*")) throw invalid();
-        String row = arg(request, "row");
-        // Asterisk has range semantics in the HBase REST row API. Slashes separate row/column/version.
-        if (row.equals(".") || row.equals("..") || row.contains("*") || row.contains("/") || row.contains("%")) throw invalid();
-        JsonNode response = hbase(definition, "/" + segment(table) + "/" + segment(row));
-        for (var record : response.path("Row")) {
-            for (var cell : record.path("Cell")) {
-                rows.add(List.of(bounded(record.path("key").asText()), bounded(cell.path("column").asText()),
-                        cell.path("timestamp").asText(), bounded(cell.path("$").asText())));
-                if (rows.size() > limit) return table(List.of("row_base64", "column_base64", "timestamp", "value_base64"), rows, limit);
-            }
-        }
-        return table(List.of("row_base64", "column_base64", "timestamp", "value_base64"), rows, limit);
-    }
-
-    private static JsonNode hbase(ConnectionRegistry.Definition definition, String path) throws Exception {
-        var rest = new HBaseRest(definition.endpoint(), definition.username(), definition.credential());
-        try { return rest.get(path, RESPONSE_LIMIT); }
-        catch (HBaseRest.ResponseError failure) {
-            if (failure.status == 401 || failure.status == 403)
-                throw new TaskService.Conflict("CONNECTION_AUTHENTICATION_REJECTED");
-            if (failure.status == 404 && !path.startsWith("/version"))
-                throw new TaskService.Conflict("DATA_WORKSPACE_OBJECT_NOT_FOUND");
-            if (failure.status == 413) throw new TaskService.Conflict("SQL_WORKSPACE_RESPONSE_LIMIT");
-            throw new TaskService.Conflict("CONNECTION_PROFILE_MISMATCH");
-        }
-    }
-
-    static List<ConnectionExplorer.Item> hbaseCatalog(ConnectionRegistry.Definition definition,
-                                                       ConnectionExplorer.BrowseSelection selection) throws Exception {
-        String catalog = selection.catalog();
-        if (selection.table() != null) {
-            String path = HBaseRest.tablePath(catalog, selection.table());
-            JsonNode families = hbase(definition, "/" + path + "/schema").path("ColumnSchema");
-            int first = selection.after() == null ? 0 : Integer.parseInt(selection.after());
-            var result = new ArrayList<ConnectionExplorer.Item>();
-            for (int index = first; index < families.size() && result.size() <= selection.limit(); index++)
-                result.add(new ConnectionExplorer.Item(families.get(index).path("name").asText(), "COLUMN FAMILY", index + 1));
-            return List.copyOf(result);
-        }
-        var names = new java.util.TreeSet<String>();
-        for (var table : hbase(definition, "/").path("table")) {
-            var parts = table.path("name").asText().split(":", 2);
-            String namespace = parts.length == 1 ? "default" : parts[0];
-            String name = parts[parts.length - 1];
-            if (!HBaseRest.namespace(namespace) || "hbase".equals(namespace) || !HBaseRest.table(name)) continue;
-            if (catalog == null) names.add(namespace);
-            else if (catalog.equals(namespace)) names.add(name);
-        }
-        return names.stream().filter(name -> selection.after() == null || name.compareTo(selection.after()) > 0)
-                .limit(selection.limit() + 1L)
-                .map(name -> new ConnectionExplorer.Item(name, catalog == null ? null : "TABLE", null)).toList();
-    }
-
-    private static String connectionCode(Throwable failure) {
+    private static String connectionCode(String product, Throwable failure) {
+        var provider = DataWorkspaces.find(product);
         for (var error = failure; error != null; error = error.getCause()) {
+            if (error instanceof IllegalStateException && "DATA_WORKSPACE_PROVIDER_NOT_INSTALLED".equals(error.getMessage()))
+                return error.getMessage();
             if (error instanceof TaskService.Conflict conflict) return conflict.getMessage();
             if (error instanceof AnalyticalCatalog.Conflict conflict) return conflict.getMessage();
-            if (error instanceof SyncFailure sync && "REDIS_WORKSPACE".equals(sync.stage)) return sync.code;
-            if (error instanceof MongoSecurityException) return "CONNECTION_AUTHENTICATION_REJECTED";
-            if (error instanceof MongoTimeoutException || error instanceof java.util.concurrent.TimeoutException
+            if (provider != null) {
+                String code = provider.failureCode(error);
+                if (code != null) return code;
+            }
+            if (error instanceof java.util.concurrent.TimeoutException
                     || error instanceof java.net.http.HttpTimeoutException) return "CONNECTION_TIMEOUT";
-            if (error instanceof JedisDataException && error.getMessage() != null
-                    && error.getMessage().matches("(?is)^(NOAUTH|WRONGPASS|NOPERM).*")) return "CONNECTION_AUTHENTICATION_REJECTED";
-            if (error instanceof JedisConnectionException || error instanceof java.net.ConnectException)
-                return "CONNECTION_NETWORK_UNAVAILABLE";
+            if (error instanceof java.net.ConnectException) return "CONNECTION_NETWORK_UNAVAILABLE";
         }
         return "CONNECTION_PROBE_FAILED";
-    }
-
-    private static NativeSqlWorkspace.Tabular table(List<String> columns, List<List<String>> rows, int limit) {
-        return new NativeSqlWorkspace.Tabular(columns, List.copyOf(rows.subList(0, Math.min(rows.size(), limit))), null, rows.size() > limit);
-    }
-
-    private static String segment(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    private static String bounded(String text) {
-        return text == null || text.length() <= CELL_LIMIT ? text : text.substring(0, CELL_LIMIT);
-    }
-
-    private static String arg(JsonNode request, String field) {
-        String value = request.path(field).textValue();
-        if (value == null || value.isEmpty() || value.length() > 512 || value.chars().anyMatch(Character::isISOControl))
-            throw invalid();
-        return value;
-    }
-
-    private static void fields(JsonNode request, String... allowed) {
-        var names = new HashSet<String>();
-        request.fieldNames().forEachRemaining(names::add);
-        if (!Set.of(allowed).containsAll(names)) throw invalid();
     }
 
     private static IllegalArgumentException invalid() {

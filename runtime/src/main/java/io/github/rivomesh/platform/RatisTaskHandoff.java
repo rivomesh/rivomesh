@@ -139,7 +139,7 @@ final class RatisTaskHandoff {
             var reserved = current;
             verifyAuthority(reserved, actor, lease);
             writer.journalTransaction(definition.workerYaml, tasks.workerEnvironment()::get, journal -> {
-                var placement = JournalWriterAssignment.parkExternalRecipient(journal, writer.namespace(), plan.taskId(),
+                var placement = JournalWriterAssignment.parkExternalRecipient(journal, writer.writerStore(), writer.namespace(), plan.taskId(),
                         plan.previousAssignment(), plan.cut(), plan.nextAssignment(), plan.recipientNode());
                 if (placement.epoch() != parked.managedWriter().epoch()) {
                     throw new TaskService.Conflict("HANDOFF_RECIPIENT_NATIVE_HISTORY_CHANGED");

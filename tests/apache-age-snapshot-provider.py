@@ -51,10 +51,13 @@ def main():
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--provider", type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--dependency", action="append", type=Path, default=[],
+                        help="additional JARs on the candidate classpath")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     java, artifact, output = (item.resolve() for item in (args.java, args.artifact, args.output))
     provider = args.provider.resolve() if args.provider else None
+    dependencies = [path.resolve(strict=True) for path in args.dependency]
     output.mkdir(parents=True, exist_ok=False)
     temporary = output / "tmp"
     temporary.mkdir()
@@ -76,7 +79,7 @@ def main():
                       "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
 
     def run_fixture(core, plugin, label, options=()):
-        files = [str(core)] + ([str(plugin)] if plugin else [])
+        files = [str(path) for path in (core, plugin, *(dependencies if core == artifact else [])) if path is not None]
         classpath = os.pathsep.join(files)
         classes = output / (label + "-classes")
         classes.mkdir()
@@ -128,7 +131,7 @@ def main():
             accepted = "AGE_CROSS_ARTIFACT_RETAINED_SOURCE_AND_TARGET_RECEIPTS_VERIFIED"
             assert accepted in run_fixture(artifact, provider, "cross-artifact-resume", ("resume", str(cross)))
             print(accepted, flush=True)
-        classpath = os.pathsep.join(str(path) for path in (artifact, provider) if path is not None)
+        classpath = os.pathsep.join(str(path) for path in (artifact, provider, *dependencies) if path is not None)
         verify_workspace(java, classpath, age_url, password, output, env, "native-workspace")
         print("AGE_NATIVE_SQL_AND_GRAPH_CATALOG_VERIFIED", flush=True)
         assert completion in run_fixture(artifact, provider, "native")

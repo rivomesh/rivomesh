@@ -1,0 +1,15 @@
+[
+  {
+    "product": "KINGBASE",
+    "logoPath": "/brand/connections/kingbase.png",
+    "connection": {
+      "name": "Kingbase",
+      "website": "https://www.kingbase.com.cn/",
+      "endpointPrefix": "jdbc:kingbase8://",
+      "endpointExample": "jdbc:kingbase8://kingbase.example:54321/test",
+      "targetEndpointExample": "jdbc:kingbase8://127.0.0.1:54321/test?connectTimeout=10&socketTimeout=30",
+      "catalogProtocol": "COMPATIBLE_PG",
+      "reviewedTransactions": false
+    }
+  }
+]

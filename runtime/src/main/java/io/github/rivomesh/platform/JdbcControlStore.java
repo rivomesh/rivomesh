@@ -1,7 +1,13 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.Model;
+import io.github.rivomesh.ControlStoreJdbcDialect;
+import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.JdbcControlDialect;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
@@ -9,19 +15,65 @@ import java.util.*;
 /** Row-lock/epoch based registry, isolated from per-pipeline data journals. */
 final class JdbcControlStore implements ControlStore {
     private final ClusterConfig config;
-    private final boolean mysql,h2;
+    private final boolean embedded;
+    private final JdbcControlDialect nativeDialect;
+
+    private static final class NativeDialects {
+        private static final Map<String, JdbcControlDialect> PROVIDERS = load();
+
+        private static Map<String, JdbcControlDialect> load() {
+            var providers = new HashMap<String, JdbcControlDialect>();
+            for (var provider : ServiceLoader.load(JdbcControlDialect.class)) {
+                ConnectorProtocol.SPI.requireSupported(provider.spiVersion());
+                String driver = provider.driver();
+                if (driver == null || driver.isBlank())
+                    throw new IllegalStateException("CONTROL_DIALECT_DRIVER_REQUIRED");
+                if (providers.putIfAbsent(driver, provider) != null)
+                    throw new IllegalStateException("CONTROL_DIALECT_DUPLICATE_DRIVER " + driver);
+            }
+            return Map.copyOf(providers);
+        }
+
+        private static JdbcControlDialect find(String driver) {
+            var provider = driver == null ? null : PROVIDERS.get(driver);
+            if (provider != null) return provider;
+            return ControlStoreJdbcDialect.JDBC_DRIVER.equals(driver) ? new ControlStoreJdbcDialect() : null;
+        }
+
+        private static JdbcControlDialect require(String driver) {
+            var provider = find(driver);
+            if (provider == null) throw new IllegalStateException("CONTROL_DIALECT_DRIVER_UNAVAILABLE");
+            return provider;
+        }
+    }
+
+    static boolean acceptsEndpoint(String driver, String url) {
+        var storage = EmbeddedStorage.installed();
+        if (storage != null && storage.driver().equals(driver)) return storage.acceptsMemoryControl(driver, url);
+        var dialect = NativeDialects.find(driver);
+        return dialect != null && dialect.acceptsEndpoint(url);
+    }
+
     JdbcControlStore(ClusterConfig config)throws Exception{
-        config.validate();this.config=config;mysql=config.driver.equals("com.mysql.cj.jdbc.Driver");h2=config.driver.equals("org.h2.Driver");
+        config.validate();this.config=config;
+        var storage = EmbeddedStorage.installed();
+        embedded = storage != null && storage.acceptsMemoryControl(config.driver, config.url);
+        nativeDialect = embedded ? null : NativeDialects.require(config.driver);
         initialize();
     }
-    private String q(String name){return (mysql?"`":"\"")+name+(mysql?"`":"\"");}
+    private String q(String name){return nativeDialect==null?"\""+name+"\"":nativeDialect.quote(name);}
     String table(String name){return q(config.namespace)+"."+q("rmc_"+name);}
     Connection connect()throws SQLException{
-        String url=config.url;
-        if(!h2){String separator=url.contains("?")?"&":"?";url+=separator+(mysql?"connectTimeout=5000&socketTimeout=5000":"connectTimeout=5&socketTimeout=5");}
+        String url = config.url;
+        if (nativeDialect != null) url = nativeDialect.connectionUrl(url);
         Connection connection=JdbcConnections.open(config.driver,url,config.username,config.password);
-        try{if(mysql)execute(connection,"SET SESSION innodb_lock_wait_timeout=5");else if(!h2)execute(connection,"SET lock_timeout='5s'");return connection;}
-        catch(SQLException failure){connection.close();throw failure;}
+        try {
+            if (nativeDialect != null) nativeDialect.initializeSession(connection);
+            return connection;
+        } catch (SQLException | RuntimeException | LinkageError failure) {
+            try { connection.close(); } catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
+        }
     }
     static void execute(Connection c,String sql)throws SQLException{try(Statement s=c.createStatement()){s.setQueryTimeout(5);s.execute(sql);}}
     PreparedStatement prepare(Connection c,String sql,Object...args)throws SQLException{
@@ -29,44 +81,54 @@ final class JdbcControlStore implements ControlStore {
     }
     int update(Connection c,String sql,Object...args)throws SQLException{try(PreparedStatement p=prepare(c,sql,args)){return p.executeUpdate();}}
     void requireDurableTaskTable(Connection c,String name)throws SQLException{
-        if(h2)return;
-        String sql=mysql?"SELECT ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_bin' FROM information_schema.TABLES "
-                +"WHERE TABLE_SCHEMA=? AND TABLE_NAME=?"
-                :"SELECT r.relkind='r' AND r.relpersistence='p' AND NOT r.relhasrules FROM pg_catalog.pg_class r "
-                +"JOIN pg_catalog.pg_namespace n ON r.relnamespace=n.oid WHERE n.nspname=? AND r.relname=?";
-        try(PreparedStatement p=prepare(c,sql,config.namespace,"rmc_"+name);ResultSet r=p.executeQuery()){
-            if(!r.next()||!r.getBoolean(1)||r.next())throw new TaskService.Conflict("KAFKA_HISTORY_ORIGIN_CONTROL_TABLE_INVALID");
-        }
+        if(embedded)return;
+        String table = "rmc_" + name;
+        if (nativeDialect.isDurableTable(c, config.namespace, table)) return;
+        throw new TaskService.Conflict(MessageRecoveryV1.HISTORY_ORIGIN_CONTROL_TABLE_INVALID);
     }
     long now(Connection c)throws SQLException{
-        String sql=mysql?"SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED)":h2?"SELECT CURRENT_TIMESTAMP":"SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)";
-        try(PreparedStatement p=prepare(c,sql);ResultSet rs=p.executeQuery()){rs.next();return h2?rs.getTimestamp(1).getTime():rs.getLong(1);}
-    }
-    void bootstrapLock(Connection c)throws SQLException{
-        if(!h2){
-            try(PreparedStatement p=prepare(c,mysql?"SELECT GET_LOCK(?,5)":"SELECT pg_advisory_lock(?)",mysql?"rmc-"+AccountDirectory.hash(config.namespace).substring(0,32):(Object)(long)config.namespace.hashCode());ResultSet rs=p.executeQuery()){
-                if(mysql&&(!rs.next()||rs.getInt(1)!=1))throw new Unavailable();
-            }
+        if (nativeDialect != null) return nativeDialect.nowMillis(c);
+        try(PreparedStatement p=prepare(c,"SELECT CURRENT_TIMESTAMP");ResultSet rs=p.executeQuery()){
+            rs.next();return rs.getTimestamp(1).getTime();
         }
     }
-    boolean mysql(){return mysql;}
-    boolean sharesPostgresUrl(String journalUrl){return "org.postgresql.Driver".equals(config.driver)&&config.url.equals(journalUrl);}
+
+    void bootstrapLock(Connection c)throws SQLException{
+        if(nativeDialect==null)return;
+        try { nativeDialect.lockBootstrap(c, config.namespace); }
+        catch (JdbcControlDialect.BootstrapUnavailable unavailable) { throw new Unavailable(); }
+    }
+
+    String tableSuffix(){return nativeDialect==null?"":nativeDialect.tableSuffix();}
+    String payloadType(){return nativeDialect==null?"TEXT":nativeDialect.payloadType();}
+    boolean supportsSplitStoreHandoff(){return nativeDialect==null||nativeDialect.supportsSplitStoreHandoff();}
+
+    void checkTables(Connection db, String failureCode, boolean missingIsInvalidEngine, String... names) throws SQLException {
+        if(nativeDialect==null)return;
+        try { nativeDialect.checkTables(db, config.namespace, List.of(names), missingIsInvalidEngine); }
+        catch (JdbcControlDialect.LayoutFailure failure) {
+            throw new TaskService.Conflict(failureCode==null?failure.getMessage():failureCode);
+        }
+    }
+
+    boolean sharesJournalEndpoint(String driver, String url) {
+        return nativeDialect != null && nativeDialect.sharesJournalTransaction()
+                && config.driver.equals(driver) && config.url.equals(url);
+    }
     void index(Connection c,String table,String name,String columns)throws SQLException{
         if(!table.matches("[a-z_]+")||!name.matches("rmc_[a-z_]+")||!columns.matches("[a-z_, ]+"))throw new IllegalArgumentException("CONTROL_INDEX_INVALID");
-        if(mysql){try(PreparedStatement p=prepare(c,"SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND INDEX_NAME=?",config.namespace,"rmc_"+table,name);ResultSet r=p.executeQuery()){r.next();if(r.getInt(1)>0)return;}}
-        execute(c,"CREATE INDEX "+(mysql?"":"IF NOT EXISTS ")+q(name)+" ON "+table(table)+" ("+columns+")");
+        if(nativeDialect==null)execute(c,"CREATE INDEX IF NOT EXISTS "+q(name)+" ON "+table(table)+" ("+columns+")");
+        else nativeDialect.ensureIndex(c,config.namespace,"rmc_"+table,name,columns);
     }
     private void initialize()throws Exception{
         try(Connection c=connect()){
             bootstrapLock(c);
-            execute(c,(mysql?"CREATE DATABASE IF NOT EXISTS ":"CREATE SCHEMA IF NOT EXISTS ")+q(config.namespace));
-            String suffix=mysql?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            execute(c,(nativeDialect==null?"CREATE SCHEMA IF NOT EXISTS ":nativeDialect.namespaceDdl())+q(config.namespace));
+            String suffix=tableSuffix();
             execute(c,"CREATE TABLE IF NOT EXISTS "+table("cluster")+" (cluster_id VARCHAR(128) PRIMARY KEY,format_version INTEGER NOT NULL,lease_millis BIGINT NOT NULL,maximum_nodes INTEGER NOT NULL)"+suffix);
             execute(c,"CREATE TABLE IF NOT EXISTS "+table("node")+" (cluster_id VARCHAR(128) NOT NULL,node_id VARCHAR(64) NOT NULL,incarnation VARCHAR(36) NOT NULL,epoch BIGINT NOT NULL,seen_at BIGINT NOT NULL,lease_until BIGINT NOT NULL,lifecycle VARCHAR(16) NOT NULL,metadata TEXT NOT NULL,PRIMARY KEY(cluster_id,node_id))"+suffix);
             execute(c,"CREATE TABLE IF NOT EXISTS "+table("node_task")+" (cluster_id VARCHAR(128) NOT NULL,node_id VARCHAR(64) NOT NULL,node_epoch BIGINT NOT NULL,task_id VARCHAR(128) NOT NULL,observation TEXT NOT NULL,PRIMARY KEY(cluster_id,node_id,task_id))"+suffix);
-            if(mysql)try(PreparedStatement p=prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('rmc_cluster','rmc_node','rmc_node_task')",config.namespace);ResultSet rs=p.executeQuery()){
-                int count=0;while(rs.next()){count++;if(!"InnoDB".equalsIgnoreCase(rs.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(rs.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}if(count!=3)throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            checkTables(c,null,false,"rmc_cluster","rmc_node","rmc_node_task");
             try{update(c,"INSERT INTO "+table("cluster")+" (cluster_id,format_version,lease_millis,maximum_nodes) VALUES (?,?,?,?)",config.id,requiredMode(),config.leaseMillis,config.maximumNodes);}
             catch(SQLException duplicate){if(duplicate.getSQLState()==null||!duplicate.getSQLState().startsWith("23"))throw duplicate;}
             c.setAutoCommit(false);cluster(c);c.commit();

@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 155,
+  "entry": {
+    "id": "VOLCENGINE_VIKINGDB",
+    "category": "VECTOR",
+    "name": "Volcengine VikingDB",
+    "nameZh": "火山引擎 VikingDB",
+    "mark": "VV",
+    "website": "https://www.volcengine.com/docs/84313",
+    "icon": "assessments/bytehouse.png",
+    "descriptionZh": "云向量数据库。评估SDK/REST。",
+    "description": "Evaluate managed vector access over REST and the SDK."
+  }
+}

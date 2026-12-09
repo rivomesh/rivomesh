@@ -1,0 +1,2 @@
+greenplum.png — Greenplum Database wordmark from the official archived project
+  Artwork https://raw.githubusercontent.com/greenplum-db/gpdb-archive/main/logo-greenplum.svg

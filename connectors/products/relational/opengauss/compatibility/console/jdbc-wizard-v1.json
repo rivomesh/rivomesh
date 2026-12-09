@@ -1,0 +1,157 @@
+{
+  "OPENGAUSS": {
+    "capture": {
+      "optionGroup": "postgresql",
+      "publication": true,
+      "databaseLabel": "openGaussDatabase",
+      "requirements": "openGaussSourceRequirements"
+    },
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:postgresql://"
+    },
+    "legacyTarget": true,
+    "brandName": "openGauss",
+    "brand": [
+      "opengauss.png",
+      "https://opengauss.org/"
+    ],
+    "brandAliases": [
+      "GAUSS"
+    ],
+    "versionedSource": true,
+    "wizardLabels": {
+      "SOURCE": "openGauss",
+      "SINK": "openGauss",
+      "JOURNAL": "openGauss"
+    },
+    "defaultWizardRoles": [
+      "SINK"
+    ],
+    "legacyTargetLabel": "openGauss / GaussDB",
+    "legacyTargetId": "GAUSS",
+    "savedEndpoint": "jdbc:postgresql://opengauss.example:5432/database",
+    "endpointHelp": "connectionOpenGaussEndpointHelp",
+    "compatibilityTargetPeers": [
+      "MYSQL",
+      "OPENGAUSS"
+    ],
+    "target": {
+      "supportsRouting": true,
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "baselineHint": "targetOpenGaussBaselineHint",
+      "incrementalBaselineProgress": true
+    },
+    "bindingUpgrade": {
+      "from": "GAUSS",
+      "equalEndpoint": true,
+      "label": "configurationOpenGaussBinding",
+      "help": "configurationOpenGaussHelp",
+      "verified": "configurationOpenGaussVerified"
+    },
+    "consoleText": {
+      "zh": {
+        "TARGET_BASELINE_OPENGAUSS_REQUIRED": "请连接 openGauss 才能使用既有表基线核验。",
+        "targetOpenGaussBaselineHint": "仅增量适用于 openGauss 普通行存表。先装载并核验原基线。",
+        "openGaussDatabase": "openGauss 数据库",
+        "openGaussSourceRequirements": "当前档案为 openGauss 7.0.0-RC3 单主、PG 兼容及 UTF-8。启用逻辑 WAL、订阅功能，为选定表建立显式发布，并设置 REPLICA IDENTITY FULL。",
+        "OPENGAUSS_LOGICAL_SETTINGS": "openGauss 逻辑采集设置",
+        "OPENGAUSS_LOGICAL_PRIMARY_OBSERVED": "已读取 openGauss 逻辑主库设置",
+        "OPENGAUSS_LOGICAL_PRIMARY_REQUIRED": "检查主库、PG 兼容、UTF-8、wal_level 和 enable_subscription。",
+        "OPENGAUSS_EXPLICIT_PUBLICATION_REQUIRED": "请选择包含指定业务表的发布，启用 INSERT、UPDATE、DELETE 和 TRUNCATE。",
+        "OPENGAUSS_FULL_REPLICA_IDENTITY_REQUIRED": "请为发布中的表设置 REPLICA IDENTITY FULL。",
+        "OPENGAUSS_REQUIRED_WAL_UNAVAILABLE": "原逻辑槽缺失或所需 WAL 不可用。保留日志与目标回执，评估恢复原库或重新建立基线。",
+        "connectionOpenGaussEndpointHelp": "填写业务数据库名。可配置多个 JDBC 地址及 sslmode=verify-full，按连接节点的证书配置校验身份。",
+        "configurationOpenGaussBinding": "改用 openGauss 档案",
+        "configurationOpenGaussHelp": "可选择与现有目标 JDBC 地址完全相同的 openGauss 目标连接。预览和保存都会核对数据库引擎。",
+        "configurationOpenGaussVerified": "已核对 openGauss 引擎。保存将沿用现有数据库、业务和管理命名空间及同步位点。",
+        "CONNECTION_GAUSS_ENDPOINT_CHANGED": "请选择 JDBC 地址与现有高斯目标完全相同的 openGauss 连接。",
+        "CONNECTION_GAUSS_DATABASE_REQUIRED": "现有目标的 JDBC 地址需要明确指定数据库，才能改用 openGauss 档案。"
+      },
+      "en": {
+        "TARGET_BASELINE_OPENGAUSS_REQUIRED": "Connect to openGauss to use existing-table baseline verification for this target.",
+        "targetOpenGaussBaselineHint": "Changes only supports ordinary openGauss row-store tables. Load and verify the original baseline first.",
+        "openGaussDatabase": "openGauss database",
+        "openGaussSourceRequirements": "Use an openGauss 7.0.0-RC3 PG-compatible UTF-8 primary. Enable logical WAL and subscriptions. Create an explicit publication with REPLICA IDENTITY FULL on every selected table.",
+        "OPENGAUSS_LOGICAL_SETTINGS": "openGauss logical capture settings",
+        "OPENGAUSS_LOGICAL_PRIMARY_OBSERVED": "Observed openGauss logical-primary settings",
+        "OPENGAUSS_LOGICAL_PRIMARY_REQUIRED": "Check the primary, PG compatibility, UTF-8, wal_level and enable_subscription.",
+        "OPENGAUSS_EXPLICIT_PUBLICATION_REQUIRED": "Use an explicit table publication with INSERT, UPDATE, DELETE and TRUNCATE enabled.",
+        "OPENGAUSS_FULL_REPLICA_IDENTITY_REQUIRED": "Set REPLICA IDENTITY FULL on each published table.",
+        "OPENGAUSS_REQUIRED_WAL_UNAVAILABLE": "The original logical slot or required WAL is unavailable. Preserve journal and target receipts before restoring the source or planning a new baseline.",
+        "connectionOpenGaussEndpointHelp": "Include the database name. JDBC supports multiple addresses and sslmode=verify-full with the node certificate configuration.",
+        "configurationOpenGaussBinding": "Switch to the openGauss profile",
+        "configurationOpenGaussHelp": "Choose an openGauss destination connection with the same JDBC URL. Preview and save both verify the database engine.",
+        "configurationOpenGaussVerified": "openGauss engine verified. Saving retains the database, business and management namespaces, and synchronization checkpoints.",
+        "CONNECTION_GAUSS_ENDPOINT_CHANGED": "Choose an openGauss connection with exactly the same JDBC URL as the existing Gauss destination.",
+        "CONNECTION_GAUSS_DATABASE_REQUIRED": "The current destination JDBC URL must name a database before switching to the openGauss profile."
+      }
+    },
+    "readiness": {
+      "OPENGAUSS_PRIMARY": [
+        "openGauss 主库",
+        "openGauss primary"
+      ],
+      "OPENGAUSS_PG_COMPATIBILITY": [
+        "openGauss PG 兼容模式",
+        "openGauss PG compatibility"
+      ],
+      "OPENGAUSS_UTF8": [
+        "openGauss 数据库编码",
+        "openGauss database encoding"
+      ],
+      "OPENGAUSS_LOGICAL_WAL": [
+        "openGauss WAL 级别",
+        "openGauss WAL level"
+      ],
+      "OPENGAUSS_SUBSCRIPTION": [
+        "openGauss 逻辑订阅开关",
+        "openGauss logical subscription setting"
+      ],
+      "OPENGAUSS_LOGICAL_SETTINGS": [
+        "openGauss 逻辑采集设置",
+        "openGauss logical capture settings"
+      ]
+    },
+    "readinessRepairs": {
+      "OPENGAUSS_PRIMARY": [
+        "请数据库管理员确认当前主库地址，由连接管理员更新 RivoMesh 连接。查询结果应为 false。",
+        "Ask the DBA for the current primary address. The connection administrator can then update the RivoMesh connection. Expect false.",
+        "SELECT pg_catalog.pg_is_in_recovery();"
+      ],
+      "OPENGAUSS_PG_COMPATIBILITY": [
+        "请数据库管理员确认业务表所在库的兼容模式。如果已有业务库是 A 或 B 模式，需要先把业务结构和数据迁到 PG 兼容库，再在 RivoMesh 更新数据库名。下方是新建空库的示例。",
+        "Ask the DBA to check the compatibility of the database containing the business tables. If it uses A or B mode, migrate the schema and data to a PG-compatible database before updating the RivoMesh connection. The example creates an empty database.",
+        "SHOW sql_compatibility;",
+        "CREATE DATABASE business_pg ENCODING 'UTF8' DBCOMPATIBILITY 'PG';"
+      ],
+      "OPENGAUSS_UTF8": [
+        "请数据库管理员核对业务库编码。如需换成 UTF8，请先安排迁移，再更新 RivoMesh 连接。",
+        "Ask the DBA to check the database encoding and plan a migration to UTF8 if needed. Update the RivoMesh connection afterward.",
+        "SHOW server_encoding;"
+      ],
+      "OPENGAUSS_LOGICAL_WAL": [
+        "请数据库运维在实例参数或 postgresql.conf 中修改 WAL 级别，安排数据库重启。重启后核对生效值。",
+        "Ask database operations to set the WAL level in the instance parameters or postgresql.conf and schedule a database restart. Verify the active setting after restart.",
+        "SHOW wal_level;",
+        "wal_level = logical"
+      ],
+      "OPENGAUSS_SUBSCRIPTION": [
+        "请数据库运维在实例参数或 postgresql.conf 中打开逻辑订阅，安排数据库重启。Docker 部署请同时更新持久化部署配置。重启后核对生效值。",
+        "Ask database operations to enable logical subscriptions in the instance parameters or postgresql.conf and schedule a database restart. Also update persistent Docker deployment configuration. Verify the active setting after restart.",
+        "SHOW enable_subscription;",
+        "enable_subscription = on"
+      ],
+      "OPENGAUSS_LOGICAL_SETTINGS": [
+        "请数据库管理员在主库核对五项条件。查询结果依次应为 false、PG、UTF8、logical、on。WAL 和订阅设置变更后需要重启。",
+        "Ask the DBA to check the five conditions on the primary. Expect false, PG, UTF8, logical and on, in that order. Changes to WAL and subscription settings require a restart.",
+        "SELECT pg_is_in_recovery(), current_setting('sql_compatibility'),\n       current_setting('server_encoding'), current_setting('wal_level'),\n       current_setting('enable_subscription');",
+        "wal_level = logical\nenable_subscription = on"
+      ]
+    }
+  }
+}

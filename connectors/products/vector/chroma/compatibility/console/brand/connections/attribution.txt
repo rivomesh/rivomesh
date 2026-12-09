@@ -1,0 +1,3 @@
+chroma.png — Chroma
+  Homepage https://www.trychroma.com/
+  Artwork  https://www.trychroma.com/img/favicon.ico

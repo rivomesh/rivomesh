@@ -1,0 +1,40 @@
+{
+  "GBASE_8S": [
+    {
+      "role": "SOURCE",
+      "status": "VERIFIED",
+      "note": "8.8 SQLI JDBC: owner tables in an unbuffered logged UTF-8 database, native snapshot to PostgreSQL verified.",
+      "noteZh": "8.8 已验证使用 SQLI JDBC 从启用无缓冲事务日志的 UTF-8 库读取账号自有表，全量写入 PostgreSQL。",
+      "profiles": [
+        {
+          "version": "8.8",
+          "topology": "SINGLE_LOGGED_UTF8_DATABASE",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER"
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "8.8 SQLI JDBC and one unbuffered UTF-8 logged database. Bounded MySQL snapshot and CDC. Use an independent journal database for external storage.",
+      "noteZh": "8.8 通过 SQLI JDBC 投递到一个启用无缓冲日志的 UTF-8 库，支持已验收范围内的 MySQL 全量和增量。外部日志使用独立的事务数据库。",
+      "profiles": [
+        {
+          "version": "8.8",
+          "topology": "SINGLE_LOGGED_UTF8_DATABASE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "connectionSetup": "AVAILABLE",
+      "sqlWorkspace": "AVAILABLE",
+      "taskJournal": "AVAILABLE",
+      "externalJournal": "UNSUPPORTED"
+    }
+  ]
+}

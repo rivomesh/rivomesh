@@ -1,0 +1,13 @@
+{
+  "sourcePeers": ["POSTGRESQL"],
+  "sinkPeers": ["POSTGRESQL"],
+  "products": [
+    {
+      "product": "PARQUET",
+      "explorerCapability": "LOCAL_PARQUET",
+      "endpointPrefix": "parquet://local/",
+      "logoPath": "/brand/connections/parquet.png",
+      "projectionType": "Parquet UTF8"
+    }
+  ]
+}

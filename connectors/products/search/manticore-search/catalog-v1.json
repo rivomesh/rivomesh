@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 99,
+  "entry": {
+    "id": "MANTICORE_SEARCH",
+    "category": "SEARCH",
+    "name": "Manticore Search",
+    "mark": "MS",
+    "website": "https://manual.manticoresearch.com/",
+    "icon": "assessments/manticore-search.png",
+    "descriptionZh": "全文搜索。评估SQL/HTTP。",
+    "description": "Evaluate SQL and HTTP index access."
+  }
+}

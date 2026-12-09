@@ -1,0 +1,16 @@
+[
+  {
+    "product": "SAP_HANA",
+    "logoPath": "/brand/connections/sap-hana.png",
+    "connection": {
+      "name": "SAP HANA",
+      "website": "https://www.sap.com/products/data-cloud/hana.html",
+      "endpointPrefix": "jdbc:sap://",
+      "endpointExample": "jdbc:sap://hana.example:30015/?encrypt=true",
+      "targetEndpointExample": "jdbc:sap://hana.example:30015",
+      "catalogProtocol": "BOUND",
+      "reviewedTransactions": false
+    },
+    "sqlRoleStatus": "AVAILABLE"
+  }
+]

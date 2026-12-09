@@ -1,0 +1,12 @@
+{
+  "DM": {
+    "reviewPrefix": "DM_TARGET_REVIEW",
+    "migrationPrefix": "DM_TARGET_MIGRATION",
+    "layoutReviewRequired": "DM_TARGET_LAYOUT_REVIEW_REQUIRED",
+    "catalogUnavailable": "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE",
+    "markerTable": "rm_dm_layout_migration",
+    "prepareCommand": "prepare-dm-target-layout",
+    "applyCommand": "apply-dm-target-layout",
+    "operatorManual": "dm"
+  }
+}

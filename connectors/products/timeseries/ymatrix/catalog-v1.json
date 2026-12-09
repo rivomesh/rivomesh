@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 176,
+  "entry": {
+    "id": "YMATRIX",
+    "category": "TIMESERIES",
+    "name": "YMatrix",
+    "mark": "YMA",
+    "website": "https://ymatrix.cn/",
+    "icon": "assessments/ymatrix.png",
+    "descriptionZh": "时序与分析数据库。评估JDBC、批量写入。",
+    "description": "Evaluate JDBC access and bulk writes for time-series analytics."
+  }
+}

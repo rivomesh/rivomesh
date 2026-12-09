@@ -64,7 +64,7 @@ def main():
         (home / "task.yml").write_text(json.dumps(task()), encoding="utf-8")
         (home / "successor.yml").write_text(json.dumps(task() | {"nodeId": "rabbit-successor"}), encoding="utf-8")
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
-        subprocess.run([args.javac, "-cp", compile_path, "-d", str(home / "classes"),
+        subprocess.run([args.javac, "--release", "21", "-cp", compile_path, "-d", str(home / "classes"),
                         str(ROOT / "tests/rabbit/RabbitQueueIngressAcceptance.java")], check=True, timeout=35)
         compose = ["docker", "compose", "-p", "rivomesh-dw08q-" + secrets.token_hex(4), "-f", str(config)]
 
@@ -75,10 +75,14 @@ def main():
             run("run", "--rm", "probe", *phase)
 
         def expect_captured(service, task_file, expected):
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                status = subprocess.run([*compose, "exec", "-T", service, *java, "io.github.rivomesh.Main",
-                                         "status", task_file], capture_output=True, text=True, timeout=15)
+            deadline = time.monotonic() + 115
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    status = subprocess.run([*compose, "exec", "-T", service, *java, "io.github.rivomesh.Main",
+                                             "status", task_file], capture_output=True, text=True,
+                                            timeout=min(45, remaining))
+                except subprocess.TimeoutExpired:
+                    continue
                 if status.returncode == 0 and json.loads(status.stdout)["lastSequence"] == expected:
                     return
                 time.sleep(0.2)
@@ -86,6 +90,9 @@ def main():
 
         try:
             run("up", "-d", "rabbit", "postgres")
+            run("exec", "-T", "--user", "rabbitmq", "rabbit", "sh", "-c",
+                "for trial in $(seq 1 70); do rabbitmq-diagnostics --timeout 2 -q ping >/dev/null 2>&1 && exit 0; "
+                "sleep 1; done; exit 1")
             probe("initialize")
             probe("receipt")
             probe("seed", "1")

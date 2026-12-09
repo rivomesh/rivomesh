@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 121,
+  "entry": {
+    "id": "SFTP",
+    "category": "LAKEHOUSE",
+    "name": "SFTP",
+    "mark": "SSH",
+    "website": "https://mina.apache.org/sshd-project/",
+    "icon": "assessments/sftp.png",
+    "descriptionZh": "安全文件传输。评估SSH 文件传输。",
+    "description": "Evaluate secure file transfer over SSH."
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "commands": [
+    {
+      "name": "migrate-oracle-target",
+      "operation": "PRODUCT_LAYOUT",
+      "product": "ORACLE",
+      "errorPrefix": "ORACLE_TARGET_MIGRATION"
+    },
+    {
+      "name": "plan-oracle-column",
+      "operation": "REVIEW_SOURCE_DDL",
+      "argumentCount": 3,
+      "approvalAction": "ORACLE_COLUMN_APPLY"
+    },
+    {
+      "name": "apply-oracle-column",
+      "operation": "APPLY_SOURCE_DDL",
+      "argumentCount": 5,
+      "approvalAction": "ORACLE_COLUMN_APPLY"
+    }
+  ],
+  "sourceUsage": [
+    "plan-oracle-column config.yml failureGeneration",
+    "apply-oracle-column config.yml failureGeneration approvedSha256 requestId"
+  ]
+}

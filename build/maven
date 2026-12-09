@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+reactor=$(mktemp -d "${TMPDIR:-/tmp}/rivomesh-reactor.XXXXXX")
+trap 'rm -rf "$reactor"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+products=all
+for argument in "$@"; do
+    case "$argument" in
+        -Drivomesh.products.include=*) products=${argument#*=} ;;
+    esac
+done
+
+cd "$root"
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" "$root/build/ProductReactor.java" "$root" "$reactor" "$products"
+mvn -f "$reactor/pom.xml" "$@"

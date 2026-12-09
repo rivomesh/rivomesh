@@ -96,9 +96,21 @@ public final class TaskDefinition {
     String stateIdentity(){JdbcJournal.Settings settings=pipeline.journalSettings();return pipeline.journal.mode+"\n"+settings.driver+"\n"+settings.url+"\n"+settings.namespace;}
     String sourceType(){return pipeline.effectiveSourceType();}
     List<Config.Endpoint> endpoints(){return pipeline.source.endpoints();}
-    Config.Source mysqlCapture() {
-        if ("MYSQL".equals(sourceType())) return source;
-        return pipeline.perconaCaptures() ? pipeline.perconaCaptureSource() : null;
+    record ServerIdentity(String namespace, Config.Source source) {
+        boolean conflictsWith(ServerIdentity other) {
+            return other != null && namespace.equals(other.namespace) && source.serverId == other.source.serverId
+                    && source.endpoints().stream().anyMatch(left -> other.source.endpoints().stream()
+                    .anyMatch(right -> left.host.equalsIgnoreCase(right.host) && left.port == right.port));
+        }
+    }
+
+    ServerIdentity sharedServerIdentity() {
+        var namespace = io.github.rivomesh.cdc.DatabaseSources.serverIdClaimNamespace(sourceType());
+        if (namespace != null) return new ServerIdentity(namespace, source);
+        var compatibility = pipeline.compatibleCapture();
+        if (compatibility == null) return null;
+        namespace = io.github.rivomesh.cdc.DatabaseSources.serverIdClaimNamespace(compatibility.providerProduct());
+        return namespace == null ? null : new ServerIdentity(namespace, pipeline.compatibleCaptureSource(compatibility));
     }
     String databases(){return String.join(", ",pipeline.databases);}
     /** Explicit allowlist for consumer setup; never return connection URLs or credentials. */
@@ -112,28 +124,11 @@ public final class TaskDefinition {
                 row.put("explicitTablesOnly",destination.explicitTablesOnly);
             }
             row.put("transactionSkipAvailable",io.github.rivomesh.cdc.TransactionSkipRecovery.supports(destination));
-            if(destination.product==TargetProduct.RABBITMQ&&destination.messaging.rabbitReceiptStream)
-                row.put("rabbitReceiptReviewAvailable",true);
-            if(destination.product==TargetProduct.IBM_MQ)row.put("resource",destination.messaging.stream);
-            if(destination.product==TargetProduct.KAFKA||destination.product==TargetProduct.EMQX)row.put("resource",destination.messaging.topic);
-            if(destination.product==TargetProduct.PULSAR){
-                String topic=destination.messaging.topic;
-                if(destination.messaging.pulsarDedicatedTopic){
-                    row.put("dedicatedTopic",true);
-                    row.put("topicNamespace",topic.substring(0,topic.lastIndexOf('/')));
-                    if(generation!=null)row.put("resource",io.github.rivomesh.transport.pulsar.PulsarTransport.dedicatedTopic(
-                            topic,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));
-                }else row.put("resource",topic);
+            if (destination.product.messaging()) {
+                io.github.rivomesh.cdc.BrokerMessageBindings.describeRetainedReceipt(destination, row);
+                io.github.rivomesh.cdc.BrokerMessageBindings.describeResource(destination, pipeline.pipelineId, generation, row);
             }
-            if(destination.product==TargetProduct.KAFKA&&destination.messaging.recoveryNotice!=null){
-                row.put("kafkaNoticePlanningAvailable",true);
-                if(pipeline.kafkaHistoryFromFirstSend&&destination.messaging.physicalTopic!=null
-                        &&destination.messaging.retainPublicationAttempts)row.put("kafkaSkipAvailable",true);
-            }
-            if(destination.product==TargetProduct.REDIS_STREAMS||destination.product==TargetProduct.NATS_JETSTREAM)row.put("resource",destination.messaging.stream);
-            if(destination.product==TargetProduct.ROCKETMQ){row.put("topicPrefix",destination.messaging.topic);if(generation!=null)row.put("resource",io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic(destination.messaging.topic,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));}
-            if(destination.product==TargetProduct.ACTIVEMQ_ARTEMIS){row.put("queuePrefix",destination.messaging.stream);if(generation!=null)row.put("resource",io.github.rivomesh.transport.artemis.ArtemisTransport.physicalQueue(destination.messaging.stream,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));}
-            if(destination.product==TargetProduct.ACTIVEMQ_CLASSIC){row.put("queuePrefix",destination.messaging.stream);if(generation!=null)row.put("resource",io.github.rivomesh.transport.classic.ClassicTransport.physicalQueue(destination.messaging.stream,io.github.rivomesh.cdc.MessagePublishers.binding(pipeline.pipelineId,destination.id,generation)));}
+            PublicationHistoryEnrollments.describeRecovery(pipeline,destination,row);
             result.add(row);
         }return result;
     }
@@ -149,32 +144,64 @@ public final class TaskDefinition {
         replacement.localKeeper=localKeeper;
         localKeeper=null;
     }
-    private static String destination(String url){
-        if (url.startsWith("ibmmq:") || url.startsWith("ibmmqs:"))
-            return io.github.rivomesh.transport.ibmmq.IbmMqAddress.parse(url).queueScope();
-        try{URI uri=URI.create(url.startsWith("jdbc:")?url.substring("jdbc:".length()):url);if(uri.getHost()!=null&&(uri.getScheme().equals("redis")||uri.getScheme().equals("rediss"))){String path=uri.getPath();return uri.getScheme()+"://"+uri.getHost().toLowerCase(Locale.ROOT)+":"+(uri.getPort()<0?6379:uri.getPort())+"/"+(path==null||path.isEmpty()?0:Integer.parseInt(path.substring(1)));}if(uri.getHost()!=null)return uri.getScheme()+"://"+uri.getHost().toLowerCase(Locale.ROOT)+":"+(uri.getPort()<0?(uri.getScheme().equals("http")?80:uri.getScheme().equals("https")?443:uri.getScheme().equals("mysql")?3306:uri.getScheme().equals("gbase")?5258:uri.getScheme().equals("postgresql")?5432:uri.getScheme().equals("amqp")?5672:uri.getScheme().equals("amqps")?5671:uri.getScheme().equals("kafka")?9092:uri.getScheme().equals("pulsar")?6650:uri.getScheme().equals("pulsar+ssl")?6651:uri.getScheme().equals("rocketmq")?9876:uri.getScheme().equals("activemq")?61616:uri.getScheme().equals("activemqs")?61617:uri.getScheme().equals("artemis")||uri.getScheme().equals("artemiss")?61616:4222):uri.getPort())+((uri.getScheme().equals("http")||uri.getScheme().equals("https"))&&("/".equals(uri.getPath())||uri.getPath().isEmpty())?"":uri.getPath());}
-        catch(RuntimeException ignored){/* exact conservative URL comparison */}return url.split("\\?",2)[0];
+    private static String destination(String url) {
+        try {
+            URI uri = URI.create(url.startsWith("jdbc:") ? url.substring("jdbc:".length()) : url);
+            if (uri.getHost() != null) {
+                String scheme = uri.getScheme();
+                int port = uri.getPort() < 0 ? defaultDestinationPort(url, scheme) : uri.getPort();
+                String path = uri.getPath();
+                if (("http".equals(scheme) || "https".equals(scheme)) && "/".equals(path)) path = "";
+                return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + ":" + port + path;
+            }
+        } catch (RuntimeException ignored) {
+            // Use the original address if its authority cannot be normalized.
+        }
+        return url.split("\\?", 2)[0];
     }
+
+    private static int defaultDestinationPort(String url, String scheme) {
+        String jdbcUrl = url.startsWith("jdbc:") ? url : "jdbc:" + url;
+        Integer declared = io.github.rivomesh.cdc.JdbcTargets.legacyDefaultPort(jdbcUrl);
+        if (declared != null) return declared;
+        Integer defaultPort = io.github.rivomesh.cdc.JdbcUrlProtocols.defaultPort(jdbcUrl);
+        if (defaultPort != null) return defaultPort;
+        Integer analyticalPort = io.github.rivomesh.cdc.AnalyticalConnectionV1.defaultPort(jdbcUrl);
+        if (analyticalPort != null) return analyticalPort;
+        return switch (scheme) {
+            case "http" -> 80;
+            case "https" -> 443;
+            default -> io.github.rivomesh.cdc.BrokerMessageBindings.defaultTargetPort(scheme, 4222);
+        };
+    }
+
+    private static String destination(PipelineConfig.Target target) {
+        if (target.providedJdbc()) return target.jdbcPolicy().entry().provider().destinationKey(target.url);
+        String product = target.productId();
+        String key = null;
+        if (io.github.rivomesh.cdc.StatefulTargets.supports(product))
+            key = io.github.rivomesh.cdc.StatefulTargets.require(product).destinationAddressKey(target.url);
+        else if (io.github.rivomesh.cdc.MessageConnectorV1.destination(product) != null
+                || io.github.rivomesh.cdc.BrokerMessageBindings.canonicalTargetAddress(product))
+            key = io.github.rivomesh.cdc.MessageConnectors.require(product).provider().destinationAddressKey(target.url);
+        return key == null ? destination(target.url) : key;
+    }
+
     Map<String,Set<String>> spaces(boolean metadata){
         Map<String,Set<String>> result=new HashMap<>();
         for(PipelineConfig.Target t:pipeline.targets){
-            Set<String> names=result.computeIfAbsent(t.providedJdbc()
-                    ? t.jdbcPolicy().entry().provider().destinationKey(t.url) : destination(t.url),
-                    key->new HashSet<>());
-            if(t.product==TargetProduct.KAFKA){
+            Set<String> names=result.computeIfAbsent(destination(t), key->new HashSet<>());
+            if(t.physicalMessageTarget()){
                 Set<String> topics=new HashSet<>();
-                topics.add("kafka-topic:"+t.messaging.topic);
-                if(t.messaging.recoveryNotice!=null)topics.add("kafka-topic:"+t.messaging.recoveryNotice.controlTopic);
+                topics.add(io.github.rivomesh.cdc.BrokerMessageBindings.topicClaim(t.productId(),t.messaging.topic));
+                if(t.messaging.recoveryNotice!=null)topics.add(io.github.rivomesh.cdc.BrokerMessageBindings.topicClaim(t.productId(),t.messaging.recoveryNotice.controlTopic));
                 names.addAll(topics);
                 for(String endpoint:t.messaging.endpoints)result.computeIfAbsent(destination(endpoint),key->new HashSet<>()).addAll(topics);
-            }else if(t.product==TargetProduct.IBM_MQ)names.add("ibmmq-queue:"+t.messaging.stream);
-            else if(t.product==TargetProduct.REDIS_STREAMS)names.add("redis-stream:"+t.messaging.stream);
-            else if(t.product==TargetProduct.PULSAR)names.add(t.messaging.pulsarDedicatedTopic
-                    ?"pulsar-dedicated-publication:"+pipeline.pipelineId+":"+t.id:"pulsar-topic:"+t.messaging.topic);
-            else if(t.product==TargetProduct.ROCKETMQ)names.add("rocketmq-publication:"+pipeline.pipelineId+":"+t.id);
-            else if(t.product==TargetProduct.ACTIVEMQ_CLASSIC)names.add("classic-publication:"+pipeline.pipelineId+":"+t.id);
-            else if(t.product==TargetProduct.ACTIVEMQ_ARTEMIS)names.add("artemis-publication:"+pipeline.pipelineId+":"+t.id);
-            else names.addAll(t.routing().namespaces());
+            } else {
+                String claim = io.github.rivomesh.cdc.BrokerMessageBindings.namespaceClaim(t, pipeline.pipelineId);
+                if (claim == null) names.addAll(t.routing().namespaces());
+                else names.add(claim);
+            }
             if(metadata&&!t.product.messaging()&&t.product!=TargetProduct.PROVIDED_FILE)names.add(t.metadataSchema);
         }
         return result;
@@ -183,7 +210,7 @@ public final class TaskDefinition {
         Map<String,Set<String>> result=new HashMap<>();
         for (PipelineConfig.Target target : pipeline.targets)
             if (!target.product.messaging() && target.product != TargetProduct.PROVIDED_FILE)
-                result.computeIfAbsent(destination(target.url), key -> new HashSet<>()).add(target.metadataSchema);
+                result.computeIfAbsent(destination(target), key -> new HashSet<>()).add(target.metadataSchema);
         return result;
     }
     boolean overlaps(TaskDefinition other){Map<String,Set<String>> mine=spaces(false),all=spaces(true),theirs=other.spaces(false),theirAll=other.spaces(true);return intersects(mine,theirAll)||intersects(theirs,all);}

@@ -15,7 +15,7 @@ import time
 IMAGE = 'liaosnet/gbase8s@sha256:e5faf7135eb40d9dcfb08ab08c6993539047a6732d1b03578864c113fe03d825'
 IMAGE_ID = 'sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb'
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = ROOT / 'runtime/src/main/java/io/github/rivomesh/cdc/Gbase8sProfile.java'
+PROFILE = ROOT / 'connectors/products/relational/gbase8s/src/main/java/io/github/rivomesh/cdc/Gbase8sProfile.java'
 NATIVE = ROOT / 'tests/gbase8s/TargetLayoutNative.java'
 
 
@@ -47,7 +47,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rivo-gbase8s-layout-') as classes:
         extra = [args.classes] if args.classes else []
         classpath = os.pathsep.join(map(str, [classes, *extra, args.artifact, args.jdbc_driver]))
-        run(args.java.with_name('javac'), '--release', '21', '-cp', classpath, '-d', classes, PROFILE, NATIVE)
+        run(args.java.with_name('javac'), '--release', '21', '-cp', classpath, '-d', classes, NATIVE)
         try:
             inspect = run('docker', 'image', 'inspect', '--format', '{{.Id}} {{.Architecture}}', args.image).stdout.strip()
             if inspect != f'{IMAGE_ID} arm64':

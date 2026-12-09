@@ -20,6 +20,7 @@ import uuid
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, help="Earlier bundled JAR used for original delivery and approval")
     parser.add_argument("--postgres-bin", type=Path, required=True)
     parser.add_argument("--mysql-image", default="mysql:8.4")
     parser.add_argument("--psql", default="psql")
@@ -33,6 +34,7 @@ def main():
     if args.journal_on_second_bucket and not args.expand_four:
         parser.error("--journal-on-second-bucket requires --expand-four")
     artifact = args.artifact.resolve(strict=True)
+    baseline = args.baseline.resolve(strict=True) if args.baseline else None
     password = secrets.token_hex(18)
     container = "rivomesh-bucket-test-" + secrets.token_hex(6)
     labels = ("local", "remote")
@@ -166,7 +168,7 @@ def main():
         jvm = [args.java, "-Xmx192m", "-XX:ActiveProcessorCount=2"]
         exchange = [*jvm, "-cp", str(classes) + os.pathsep + str(artifact),
                     "io.github.rivomesh.cdc." + driver, config, next_config]
-        worker = launch([*jvm, "-jar", artifact, "run", config], "worker-original.log")
+        worker = launch([*jvm, "-jar", baseline or artifact, "run", config], "worker-original.log")
 
         def rows(label):
             return pg(label, "SELECT coalesce(jsonb_agg(jsonb_build_array(id,note) ORDER BY id),'[]') FROM curated.orders")
@@ -247,9 +249,22 @@ def main():
             invalid_path.write_text(json.dumps(invalid))
             reject([*jvm, "-jar", artifact, "check", invalid_path], "SHARD_BUCKET_ASSIGNMENT_INVALID")
             assert len(json.loads(execute([*jvm, "-jar", artifact, "check", next_config]))["tableRoutes"]) == 4
+            wrong_system = copy.deepcopy(candidate)
+            left_url, right_url = [dest["url"] for dest in wrong_system["targets"][2:]]
+            wrong_system["targets"][2]["url"] = right_url
+            wrong_system["targets"][3]["url"] = left_url
+            wrong_system_path = root / "wrong-system.json"
+            wrong_system_path.touch(mode=0o600)
+            wrong_system_path.write_text(json.dumps(wrong_system))
+            reject([*jvm, "-jar", artifact, "review-postgres-bucket-expansion", config, wrong_system_path],
+                   "BUCKET_EXPANSION_CATALOG_TOPOLOGY_CHANGED")
+            print("PASS candidate catalogs attached to the wrong PostgreSQL systems are rejected", flush=True)
             review = approved()
-            cli_review = [*jvm, "-jar", artifact, "review-postgres-bucket-expansion", config, next_config]
-            assert json.loads(execute(cli_review)) == review
+            cli_review = ["review-postgres-bucket-expansion", config, next_config]
+            assert json.loads(execute([*jvm, "-jar", artifact, *cli_review])) == review
+            if baseline:
+                assert json.loads(execute([*jvm, "-jar", baseline, *cli_review])) == review
+                print("PASS original Worker receipts and baseline expansion approval are compatible", flush=True)
             assert review["candidateRows"] == [2, 2, 1, 1] and review["sequence"] == 1
             approval = review["reviewSha256"]
             pg("extra_local", "INSERT INTO curated.orders VALUES (2,'occupied')")
@@ -288,7 +303,7 @@ def main():
             expand(operation, "COMMITTED_2", expected=86)
             assert attempts() == ["1", "1", "0", "1"] and before_fingerprint == fingerprint()
             assert progress() == "1,1"
-            reject(cli_review, "BUCKET_EXPANSION_FOREIGN_PREPARED")
+            reject([*jvm, "-jar", artifact, *cli_review], "BUCKET_EXPANSION_FOREIGN_PREPARED")
             reject([*jvm, "-jar", artifact, "status", next_config], "JOURNAL_IDENTITY_MISMATCH")
             pg(journal_host, "SET lock_timeout='300ms'; UPDATE sync_log.rm_job SET owner='unwanted' "
                              "WHERE pipeline_id='bucket-exchange'", expected=1)
@@ -376,8 +391,11 @@ def main():
         approved = review()
         assert approved["sequence"] == 1 and approved["localRows"] == approved["remoteRows"] == 3
         digest = approved["reviewSha256"]
-        cli_review = [*jvm, "-jar", artifact, "review-postgres-bucket-exchange", config, next_config]
-        assert json.loads(execute(cli_review)) == approved
+        cli_review = ["review-postgres-bucket-exchange", config, next_config]
+        assert json.loads(execute([*jvm, "-jar", artifact, *cli_review])) == approved
+        if baseline:
+            assert json.loads(execute([*jvm, "-jar", baseline, *cli_review])) == approved
+            print("PASS original Worker receipts and baseline exchange approval are compatible", flush=True)
         pg("remote", "UPDATE curated.orders SET note='external change' WHERE id=1")
         reject(execution(uuid.uuid4(), digest, False, ""), "BUCKET_EXCHANGE_APPROVAL_CHANGED")
         pg("remote", "UPDATE curated.orders SET note='before' WHERE id=1")

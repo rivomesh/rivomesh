@@ -1,0 +1,7 @@
+{
+  "POSTGRESQL": {
+    "pathKey": "postgresQueryCaFile",
+    "order": 1,
+    "sharedCertificate": true
+  }
+}

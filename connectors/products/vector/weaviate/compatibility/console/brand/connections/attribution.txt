@@ -1,0 +1,3 @@
+weaviate.png — Weaviate
+  Homepage https://weaviate.io/
+  Artwork  https://weaviate.io/img/favicon.ico

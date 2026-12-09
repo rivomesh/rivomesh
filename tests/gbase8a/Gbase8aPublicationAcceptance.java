@@ -30,7 +30,7 @@ public final class Gbase8aPublicationAcceptance {
         var mappings = Map.of("source", DATA);
         settings = new Gbase8aMaterializer.Settings(url, env("RIVO_GBASE8A_USER"),
                 env("RIVO_GBASE8A_PASSWORD"), "9.5.3", META, "approval", "gbase", "generation", "fingerprint", mappings,
-                new TableRouting(mappings, List.of(), false, TargetProduct.GBASE_8A, META));
+                new TableRouting(mappings, List.of(), false, TargetProduct.PROVIDED_ANALYTICAL, META, "GBASE_8A"));
         Class.forName(nativeEngine ? Gbase8aMaterializer.DRIVER : "org.postgresql.Driver");
         try (Connection connection = open()) {
             DatabaseMetaData metadata = connection.getMetaData();
@@ -115,7 +115,7 @@ public final class Gbase8aPublicationAcceptance {
         config.databases.add("source");
         var target = new PipelineConfig.Target();
         target.id = "gbase";
-        target.product = TargetProduct.GBASE_8A;
+        target.setProductId("GBASE_8A");
         target.url = settings.url();
         target.username = settings.username();
         target.password = settings.password();
@@ -137,7 +137,7 @@ public final class Gbase8aPublicationAcceptance {
         String fingerprint = Codec.sha256(pipeline);
         Map<String,String> mappings = Map.of("source", sales, "inventory", inventory);
         var routing = new TableRouting(mappings, List.of(new TableRouting.Rule("source", TABLE, archive, "received")),
-                false, TargetProduct.GBASE_8A, META);
+                false, TargetProduct.PROVIDED_ANALYTICAL, META, "GBASE_8A");
         var destination = new Gbase8aMaterializer.Settings(settings.url(), settings.username(), settings.password(),
                 settings.version(), META, pipeline, subscription, generation, fingerprint, mappings, routing);
         var store = new JdbcJournal.Settings();

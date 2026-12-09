@@ -1,0 +1,32 @@
+[
+  {
+    "id": "HIVE",
+    "nativeProfiles": "4.0.1 / HIVESERVER2_TRANSACTIONAL_TABLES / SNAPSHOT",
+    "note": "HiveServer2 4.0.1: native full loads from transactional tables to PostgreSQL verified.",
+    "noteZh": "HiveServer2 4.0.1 已验证事务表按表全量到 PostgreSQL。",
+    "role": "SOURCE",
+    "sourcePositionVersion": "1",
+    "status": "VERIFIED",
+    "verificationScope": "LOCAL_MULTI_CONTAINER",
+    "category": "ANALYTICAL"
+  },
+  {
+    "connectionSetup": "AVAILABLE",
+    "externalJournal": "UNSUPPORTED",
+    "failureReceiptReview": "NATIVE_MATERIALIZED_PRECEDING_COMMIT",
+    "gapNotification": "UNAVAILABLE",
+    "id": "HIVE",
+    "nativeProfiles": "4.0.1 / ACID_ORC_POSTGRESQL_METASTORE / SNAPSHOT,INCREMENTAL",
+    "note": "4.0.1: native ACID ORC delivery and durable receipts. Use local journal or an independent transactional database.",
+    "noteZh": "4.0.1 支持原生 ACID ORC 投递与持久回执。任务可使用本地日志或独立的事务数据库作为日志库。",
+    "rebuildMode": "MANUAL_NEW_BASELINE",
+    "role": "SINK",
+    "sqlWorkspace": "AVAILABLE",
+    "status": "AVAILABLE",
+    "targetReceiptVersion": "1",
+    "taskJournal": "AVAILABLE",
+    "transactionCompensation": "UNAVAILABLE",
+    "transactionSkip": "UNAVAILABLE",
+    "category": "ANALYTICAL"
+  }
+]

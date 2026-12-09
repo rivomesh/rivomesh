@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 174,
+  "entry": {
+    "id": "CNOSDB",
+    "category": "TIMESERIES",
+    "name": "CnosDB",
+    "mark": "CNO",
+    "website": "https://docs.cnosdb.com/",
+    "icon": "assessments/cnosdb.png",
+    "descriptionZh": "分布式时序数据库。评估SQL/HTTP。",
+    "description": "Evaluate distributed time-series access over SQL and HTTP."
+  }
+}

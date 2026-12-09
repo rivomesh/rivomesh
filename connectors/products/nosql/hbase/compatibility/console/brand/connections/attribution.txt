@@ -1,0 +1,5 @@
+hbase.png — Apache HBase light-theme wordmark with the Orca mascot
+  Artwork https://hbase.apache.org/assets/large-logo-CXfkkzJH.svg
+  The HBase project credits the jumping-orca artwork to VectorFree under
+  Creative Commons Attribution 3.0. https://hbase.apache.org/docs/orca/
+  https://creativecommons.org/licenses/by/3.0/

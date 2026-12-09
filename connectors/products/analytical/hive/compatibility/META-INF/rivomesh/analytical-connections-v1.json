@@ -1,0 +1,10 @@
+[
+  {
+    "product": "HIVE",
+    "transport": "SESSION",
+    "endpointPrefix": "jdbc:hive2://",
+    "sqlStatus": "AVAILABLE",
+    "logoPath": "/brand/connections/hive.svg",
+    "operatorManual": "hive"
+  }
+]

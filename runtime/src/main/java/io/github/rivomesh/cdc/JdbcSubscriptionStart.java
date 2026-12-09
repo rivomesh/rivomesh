@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.JournalStoreProvider;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.sql.Connection;
@@ -15,7 +16,7 @@ final class JdbcSubscriptionStart {
     private JdbcSubscriptionStart() {}
 
     static void initialize(JdbcJournal journal,Connection c)throws Exception{
-        String introductionColumns=journal.localH2()
+        String introductionColumns=journal.embeddedJournal()
                 ?",previous_fingerprint VARCHAR(64),introduced_after BIGINT":"";
         journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+journal.table("subscription_start")
                 +" (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,"
@@ -24,12 +25,12 @@ final class JdbcSubscriptionStart {
                 +"PRIMARY KEY(pipeline_id,subscription_id))");
     }
 
-    static void introduced(JdbcJournal journal,Connection c,String subscription,String generation,
-                           String previousFingerprint,SourcePosition position,long sequence)throws Exception{
-        if(!journal.localH2()){
-            initialize(journal,c);
-            journal.ddl(c,"ALTER TABLE "+journal.table("subscription_start")
-                    +" ADD COLUMN IF NOT EXISTS previous_fingerprint VARCHAR(64), ADD COLUMN IF NOT EXISTS introduced_after BIGINT");
+    static void introduced(JdbcJournal journal, Connection c, JournalStoreProvider.OfflineTargetAddition external,
+                           String subscription, String generation, String previousFingerprint,
+                           SourcePosition position, long sequence) throws Exception {
+        if (external != null) {
+            initialize(journal, c);
+            external.prepareSubscriptionStart(c, journal.settings.namespace, journal.objectName("subscription_start"));
         }
         String encoded=Codec.encode(position);
         if(execute(c,"INSERT INTO "+journal.table("subscription_start")

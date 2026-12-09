@@ -1,0 +1,423 @@
+{
+  "GAUSSDB": {
+    "brandName": "GaussDB",
+    "brand": [
+      "gaussdb.png",
+      "https://www.huaweicloud.com/product/gaussdb"
+    ],
+    "savedEndpoint": "jdbc:postgresql://gaussdb.example:5432/database",
+    "versionedSource": true,
+    "endpointHelp": "connectionGaussDbEndpointHelp",
+    "catalogGuidance": {
+      "capability": "LOCAL_GAUSSDB",
+      "message": "connectionGaussCatalogScope",
+      "preview": false,
+      "preferSourceCatalog": true
+    },
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": true,
+      "endpointPrefix": "jdbc:postgresql://"
+    },
+    "legacyTarget": true,
+    "ddlReview": {
+      "kind": "DECODED",
+      "availability": "gaussDdlReviewAvailable",
+      "endpoint": "gauss-ddl",
+      "approval": "apply",
+      "action": "GAUSS_DDL_APPLY",
+      "receipt": false,
+      "review": "gaussDdlReview",
+      "apply": "gaussDdlApply",
+      "confirm": "gaussDdlConfirm"
+    },
+    "compatibilityTargetPeers": [
+      "MYSQL",
+      "OPENGAUSS",
+      "GAUSSDB"
+    ],
+    "bindingUpgrade": {
+      "from": "GAUSSDB_DEVELOPER",
+      "label": "configurationOpenGaussBinding",
+      "verified": "configurationOpenGaussVerified"
+    },
+    "consoleText": {
+      "zh": {
+        "gaussNativeTitle": "分布式 GaussDB 目标目录",
+        "gaussNativeDistribution": "分布列",
+        "gaussNativeCoverage": "行标识覆盖",
+        "gaussNativeUpdate": "更新分布键",
+        "gaussNativeIndexes": "已观察到的索引",
+        "gaussNativeIndexUnique": "唯一",
+        "gaussNativeIndexNonUnique": "非唯一",
+        "gaussNativeIndexValid": "有效",
+        "gaussNativeIndexInvalid": "无效",
+        "gaussNativeIndexReady": "已就绪",
+        "gaussNativeIndexNotReady": "未就绪",
+        "gaussNativeEmpty": "未返回匹配的目标表目录记录。",
+        "gaussNativeUnconfirmed": "未确认",
+        "gaussNativeWrite": "生产写入",
+        "gaussNativeRecovery": "故障恢复",
+        "gaussNativeManagementSchema": "管理 Schema",
+        "gaussNativeManagementDdl": "管理 Schema 建表权限",
+        "gaussNativeReceiptDml": "回执读写权限",
+        "gaussNativeSchemaDdl": "目标 Schema 建表权限",
+        "gaussNativeTableDml": "目标表读写权限",
+        "gaussNative_GAUSSDB_TARGET_WRITE_UNQUALIFIED": "待实库验收，写入未开放",
+        "gaussNative_NATIVE_RECOVERY_UNQUALIFIED": "待实库验收",
+        "gaussNative_DISTRIBUTED_RECEIPT_LAYOUT_UNQUALIFIED": "分布式回执布局待实库验收",
+        "gaussNative_GRANTS_OBSERVED": "已观察到所需授权",
+        "gaussNative_GRANTS_MISSING": "目录显示缺少所需授权",
+        "gaussNative_GRANTS_UNCONFIRMED": "授权未确认",
+        "gaussNative_ROW_SECURITY_UNCONFIRMED": "行级安全策略的影响未确认",
+        "gaussNative_CATALOG_OBSERVED": "已读取目标目录",
+        "gaussNative_REVIEW_LIMITED": "已达到目录检查上限",
+        "gaussNative_ENGINE_MISMATCH": "连接的引擎与配置的分布式 GaussDB 不符。",
+        "gaussNative_COORDINATOR_UNAVAILABLE": "无法确认分布式协调节点。请检查连接地址和目录权限。",
+        "gaussNative_CATALOG_UNAVAILABLE": "无法读取目标目录。请检查连接和目录权限。",
+        "gaussNative_HASH_COLUMNS_OBSERVED": "已观察到哈希分布",
+        "gaussNative_DISTRIBUTION_RULE_UNCONFIRMED": "分布规则未确认",
+        "gaussNative_TABLE_NOT_PRESENT": "目录中未找到目标表",
+        "gaussNative_RELATION_TYPE_UNSUPPORTED": "目标表类型超出本次检查范围",
+        "gaussNative_CATALOG_AMBIGUOUS": "目标目录结果存在歧义",
+        "gaussNative_INCLUDES_HASH_COLUMNS": "行标识覆盖所有哈希分布列",
+        "gaussNative_HASH_COLUMNS_MISSING_FROM_KEY": "行标识缺少部分哈希分布列",
+        "gaussNative_DISTRIBUTION_KEY_ASSIGNMENT_REQUIRES_NATIVE_PLAN": "涉及更新时需制定目标端方案",
+        "gaussNative_NOT_EXERCISED": "本次未执行更新",
+        "gaussNative_ORDINARY": "普通索引",
+        "gaussNative_GLOBAL_SECONDARY": "全局二级索引",
+        "gaussNative_PARTITION_INDEX": "分区索引",
+        "gaussNative_UNCONFIRMED": "索引类型未确认",
+        "connectionGaussCatalogScope": "单机档案支持全量读取、目标写入和外部同步日志。商用分布式档案可查看目录，写入待实库验收。",
+        "connectionGaussDbEndpointHelp": "填写业务数据库名和协调节点地址。分布式实例可配置多个协调节点，连接检查会识别实际拓扑。",
+        "connectionProduct_GAUSSDB": "GaussDB",
+        "gaussTopology_STANDALONE": "单机",
+        "gaussTopology_DISTRIBUTED": "商用分布式",
+        "gaussTopology_CENTRALIZED": "集中式",
+        "gaussTopology_DISTRIBUTED_DN": "分布式数据节点（DN）",
+        "gaussTopology_UNCONFIRMED": "拓扑待确认",
+        "diagnostic_GAUSS_DDL_OUTSIDE_SCOPE": "已确认结构变更不影响同步范围",
+        "diagnostic_GAUSS_DDL_REPLAYED": "已自动同步 GaussDB 结构变更",
+        "diagnostic_GAUSS_DDL_AUTO_BLOCKED": "结构变更校验未通过，已保留断点",
+        "diagnostic_GAUSS_CN_DN_CHECK_SKIPPED": "已按确认跳过主 DN 槽位权限检查",
+        "diagnosticsGaussSnapshot": "CN 一致性快照",
+        "diagnosticsGaussSnapshotVisible": "快照已覆盖至 CSN",
+        "diagnosticsGaussSnapshotRequired": "任务要求的初始 CSN",
+        "diagnosticsGaussSnapshotHelp": "保留专用槽和初始 CSN。先重新核对一致性快照和 CN 复制连接，两项均通过后再从原起点重试。",
+        "diagnosticsGaussReview": "槽位与复制端口",
+        "diagnosticsGaussCheck": "重新核对",
+        "diagnosticsGaussChecking": "正在只读核对主 DN 槽位和 CN 复制端口…",
+        "diagnosticsGaussUnavailable": "当前无法完成槽位与端口的只读核对。",
+        "diagnosticsGaussValidation": "主 DN 槽位校验",
+        "diagnosticsGaussSlotBlocked": "源端槽位已超过任务位点",
+        "diagnosticsGaussSlot": "专用复制槽",
+        "diagnosticsGaussStart": "任务配置的初始 CSN",
+        "diagnosticsGaussApprovedStart": "已确认采用的初始 CSN",
+        "diagnosticsGaussJournal": "任务日志的持久 CSN",
+        "diagnosticsGaussConfirmed": "已确认 CSN",
+        "diagnosticsGaussNode": "主 DN",
+        "diagnosticsGaussActive": "槽位占用",
+        "diagnosticsGaussActiveYes": "使用中",
+        "diagnosticsGaussActiveNo": "空闲",
+        "diagnosticsGaussMissing": "未读到",
+        "diagnosticsGaussAhead": "超过任务要求的 CSN",
+        "diagnosticsGaussBefore": "早于任务要求的 CSN",
+        "diagnosticsGaussEqual": "等于任务要求的 CSN",
+        "diagnosticsGaussCompare": "位点比较",
+        "diagnosticsGaussCheckedAt": "只读核对时间",
+        "diagnosticsGaussOriginalOrder": "这次 Worker 在槽位校验阶段停止，尚未连接 CN 复制端口。",
+        "diagnosticsGaussRecoverSlot": "请保留现有槽和任务日志，查找仍保留所需位置的日志或专用槽，并核对同步缺口。若日志已无法找回，请重新建立一致的全量基线。直接把起点改成更大的 CSN 可能漏掉变更。",
+        "diagnosticsGaussReplication": "独立 CN 复制连接探测",
+        "diagnosticsGaussProbeScope": "从任务执行节点使用任务绑定的账号连接复制端口，并执行 IDENTIFY_SYSTEM。该结果单独记录。",
+        "diagnosticsGaussProbeTimeout": "复制连接探测超时",
+        "diagnosticsGaussProbeFailed": "复制连接探测失败",
+        "diagnosticsGaussProbeVerified": "已验证复制连接及数据库身份",
+        "diagnosticsGaussProbeAuth": "复制端口拒绝了任务账号。请核对该账号的复制权限、复制端口的访问规则和代理映射。",
+        "diagnosticsGaussRoleTitle": "采集账号的复制权限",
+        "diagnosticsGaussRoleCheckHelp": "使用任务绑定的采集账号登录同一个 CN 的 SQL 端口，执行以下只读检查。",
+        "diagnosticsGaussRoleUnknown": "当前未能读取账号属性",
+        "diagnosticsGaussRoleLogin": "允许登录",
+        "diagnosticsGaussRoleDirect": "直接拥有 REPLICATION",
+        "diagnosticsGaussRoleInherited": "继承 gs_role_replication",
+        "diagnosticsGaussRoleYes": "是",
+        "diagnosticsGaussRoleNo": "否",
+        "diagnosticsGaussRoleGrantHelp": "已有 REPLICATION 时无需重复授权。只有确认缺少此属性且复制协议需要它时，才请 DBA 在 CN 的 SQL 端口执行以下授权。",
+        "diagnosticsGaussRoleProtocolHelp": "gs_role_replication 用于调用相关逻辑复制函数。复制协议能否连接仍以独立探测为准，HBA 规则需要单独满足。",
+        "diagnosticsGaussRoleGuide": "华为云官方文档 · ALTER USER",
+        "diagnosticsGaussProbeRepair": "请从任务执行节点核对复制端口的监听、网络访问和代理映射。SQL 登录通过后仍需单独验证复制端口。",
+        "accept_gauss_dn_risk": "接受主 DN 槽位核对风险",
+        "PREPARE_DEDICATED_GAUSS_LSN_SLOT": "由 DBA 在当前源库准备任务专用的空闲 LSN 槽。",
+        "VERIFY_INITIAL_GAUSS_CAPTURE_CONFIG": "核对同步范围和目标后，从已验证的初始配置启动。",
+        "indexPreviewSourceUnavailable": "当前源档案未提供高斯目标索引预检所需的索引目录。",
+        "indexPreviewGaussDistributed": "分布式 GaussDB 的索引结果基于源目录。真实分布键、索引和回执须在目标环境验收。"
+      },
+      "en": {
+        "gaussNativeTitle": "Distributed GaussDB target catalog",
+        "gaussNativeDistribution": "Distribution columns",
+        "gaussNativeCoverage": "Row identity coverage",
+        "gaussNativeUpdate": "Distribution key updates",
+        "gaussNativeIndexes": "Observed indexes",
+        "gaussNativeIndexUnique": "Unique",
+        "gaussNativeIndexNonUnique": "Non-unique",
+        "gaussNativeIndexValid": "Valid",
+        "gaussNativeIndexInvalid": "Invalid",
+        "gaussNativeIndexReady": "Ready",
+        "gaussNativeIndexNotReady": "Not ready",
+        "gaussNativeEmpty": "The catalog returned no matching target tables.",
+        "gaussNativeUnconfirmed": "Unconfirmed",
+        "gaussNativeWrite": "Production writes",
+        "gaussNativeRecovery": "Failure recovery",
+        "gaussNativeManagementSchema": "Management schema",
+        "gaussNativeManagementDdl": "Create tables in the management schema",
+        "gaussNativeReceiptDml": "Receipt read and write privileges",
+        "gaussNativeSchemaDdl": "Create tables in the target schema",
+        "gaussNativeTableDml": "Target table read and write privileges",
+        "gaussNative_GAUSSDB_TARGET_WRITE_UNQUALIFIED": "Writes disabled pending native qualification",
+        "gaussNative_NATIVE_RECOVERY_UNQUALIFIED": "Native qualification pending",
+        "gaussNative_DISTRIBUTED_RECEIPT_LAYOUT_UNQUALIFIED": "Distributed receipt layout pending native qualification",
+        "gaussNative_GRANTS_OBSERVED": "Required grants observed",
+        "gaussNative_GRANTS_MISSING": "Required grants missing from the catalog",
+        "gaussNative_GRANTS_UNCONFIRMED": "Grants unconfirmed",
+        "gaussNative_ROW_SECURITY_UNCONFIRMED": "Row security effects unconfirmed",
+        "gaussNative_CATALOG_OBSERVED": "Target catalog observed",
+        "gaussNative_REVIEW_LIMITED": "Catalog review limit reached",
+        "gaussNative_ENGINE_MISMATCH": "The endpoint did not match the configured distributed GaussDB engine.",
+        "gaussNative_COORDINATOR_UNAVAILABLE": "The distributed coordinator could not be confirmed. Check the endpoint and catalog permissions.",
+        "gaussNative_CATALOG_UNAVAILABLE": "The target catalog could not be read. Check the connection and catalog permissions.",
+        "gaussNative_HASH_COLUMNS_OBSERVED": "Hash distribution observed",
+        "gaussNative_DISTRIBUTION_RULE_UNCONFIRMED": "Distribution rule unconfirmed",
+        "gaussNative_TABLE_NOT_PRESENT": "Target table absent from the catalog",
+        "gaussNative_RELATION_TYPE_UNSUPPORTED": "Target relation type outside this review’s scope",
+        "gaussNative_CATALOG_AMBIGUOUS": "Ambiguous target catalog result",
+        "gaussNative_INCLUDES_HASH_COLUMNS": "Row identity includes every hash distribution column",
+        "gaussNative_HASH_COLUMNS_MISSING_FROM_KEY": "Row identity omits one or more hash distribution columns",
+        "gaussNative_DISTRIBUTION_KEY_ASSIGNMENT_REQUIRES_NATIVE_PLAN": "Updates that assign a distribution key need a native plan",
+        "gaussNative_NOT_EXERCISED": "Update execution untested",
+        "gaussNative_ORDINARY": "Ordinary index",
+        "gaussNative_GLOBAL_SECONDARY": "Global secondary index",
+        "gaussNative_PARTITION_INDEX": "Partition index",
+        "gaussNative_UNCONFIRMED": "Index type unconfirmed",
+        "connectionGaussCatalogScope": "The standalone profile supports snapshots, destination writes and external journals. The commercial distributed profile supports catalog browsing. Pipeline writes await native qualification.",
+        "connectionGaussDbEndpointHelp": "Include the database name and coordinator addresses. The connection check identifies the actual cluster topology.",
+        "connectionProduct_GAUSSDB": "GaussDB",
+        "gaussTopology_STANDALONE": "Standalone",
+        "gaussTopology_DISTRIBUTED": "Commercial distributed",
+        "gaussTopology_CENTRALIZED": "Centralized",
+        "gaussTopology_DISTRIBUTED_DN": "Distributed data node (DN)",
+        "gaussTopology_UNCONFIRMED": "Topology unconfirmed",
+        "diagnostic_GAUSS_DDL_OUTSIDE_SCOPE": "Schema change is outside the replication scope",
+        "diagnostic_GAUSS_DDL_REPLAYED": "GaussDB schema change applied automatically",
+        "diagnostic_GAUSS_DDL_AUTO_BLOCKED": "Schema change verification failed. Checkpoint retained.",
+        "diagnostic_GAUSS_CN_DN_CHECK_SKIPPED": "Primary DN slot check skipped after risk acceptance",
+        "diagnosticsGaussSnapshot": "CN consistent snapshot",
+        "diagnosticsGaussSnapshotVisible": "Snapshot covers through CSN",
+        "diagnosticsGaussSnapshotRequired": "Required initial CSN",
+        "diagnosticsGaussSnapshotHelp": "Preserve the dedicated slot and initial CSN. Recheck the consistent snapshot and CN replication connection, then retry at the original position when both pass.",
+        "diagnosticsGaussReview": "Slot and replication port",
+        "diagnosticsGaussCheck": "Recheck",
+        "diagnosticsGaussChecking": "Checking primary DN slots and the CN replication port…",
+        "diagnosticsGaussUnavailable": "The read-only slot and replication port checks could not be completed.",
+        "diagnosticsGaussValidation": "Primary DN slot validation",
+        "diagnosticsGaussSlotBlocked": "Source slot is ahead of the task position",
+        "diagnosticsGaussSlot": "Dedicated replication slot",
+        "diagnosticsGaussStart": "Task’s configured initial CSN",
+        "diagnosticsGaussApprovedStart": "Approved initial CSN",
+        "diagnosticsGaussJournal": "Durable CSN in the task journal",
+        "diagnosticsGaussConfirmed": "Confirmed CSN",
+        "diagnosticsGaussNode": "Primary DN",
+        "diagnosticsGaussActive": "Slot usage",
+        "diagnosticsGaussActiveYes": "In use",
+        "diagnosticsGaussActiveNo": "Idle",
+        "diagnosticsGaussMissing": "Unavailable",
+        "diagnosticsGaussAhead": "Ahead of the task CSN",
+        "diagnosticsGaussBefore": "Before the task CSN",
+        "diagnosticsGaussEqual": "Matches the task CSN",
+        "diagnosticsGaussCompare": "Position comparison",
+        "diagnosticsGaussCheckedAt": "Read-only check time",
+        "diagnosticsGaussOriginalOrder": "This Worker stopped at slot validation before opening the CN replication connection.",
+        "diagnosticsGaussRecoverSlot": "Preserve the existing slot and journal. Look for retained logs or a dedicated slot covering the required position, then check for any gap. If the logs cannot be recovered, establish a new consistent snapshot baseline. Starting at a higher CSN can skip changes.",
+        "diagnosticsGaussReplication": "Independent CN replication connection probe",
+        "diagnosticsGaussProbeScope": "The execution node connects to the replication port as the task login and runs IDENTIFY_SYSTEM. This result is recorded separately.",
+        "diagnosticsGaussProbeTimeout": "Replication connection probe timed out",
+        "diagnosticsGaussProbeFailed": "Replication connection probe failed",
+        "diagnosticsGaussProbeVerified": "Replication connection and database identity verified",
+        "diagnosticsGaussProbeAuth": "The replication port rejected the task login. Check replication privileges, access rules for the replication port, and proxy mapping.",
+        "diagnosticsGaussRoleTitle": "Capture account replication privileges",
+        "diagnosticsGaussRoleCheckHelp": "Sign in to the same CN SQL port as the task’s capture account and run this read-only check.",
+        "diagnosticsGaussRoleUnknown": "Account attributes could not be read",
+        "diagnosticsGaussRoleLogin": "Login allowed",
+        "diagnosticsGaussRoleDirect": "Direct REPLICATION attribute",
+        "diagnosticsGaussRoleInherited": "Inherits gs_role_replication",
+        "diagnosticsGaussRoleYes": "Yes",
+        "diagnosticsGaussRoleNo": "No",
+        "diagnosticsGaussRoleGrantHelp": "An account with REPLICATION needs no further grant. If the attribute is missing and required by the replication protocol, ask the DBA to run this grant on the CN SQL port.",
+        "diagnosticsGaussRoleProtocolHelp": "gs_role_replication grants access to logical replication functions. Use the separate probe to verify the replication protocol, and check the HBA rule independently.",
+        "diagnosticsGaussRoleGuide": "Huawei Cloud documentation · ALTER USER",
+        "diagnosticsGaussProbeRepair": "Check the replication port listener, network access and proxy mapping from the execution node. The replication port must be checked independently of the SQL login.",
+        "accept_gauss_dn_risk": "Accept primary DN slot check risk",
+        "PREPARE_DEDICATED_GAUSS_LSN_SLOT": "Ask the DBA to prepare an idle dedicated LSN slot on the current source database.",
+        "VERIFY_INITIAL_GAUSS_CAPTURE_CONFIG": "Review the scope and destination, then start from the verified initial configuration.",
+        "indexPreviewSourceUnavailable": "The source profile does not provide the catalog needed to review Gauss indexes.",
+        "indexPreviewGaussDistributed": "Distributed GaussDB index plans use the source catalog. Qualify distribution keys, indexes and receipts on the destination."
+      }
+    },
+    "readiness": {
+      "GAUSSDB_TOPOLOGY": [
+        "GaussDB 实例拓扑",
+        "GaussDB instance topology",
+        "请 GaussDB DBA 确认实例是集中式还是分布式。分布式实例请提供可读取节点目录的协调节点地址。集中式实例请核对当前账号可读取节点目录和系统参数。",
+        "Ask the GaussDB DBA to confirm the deployment type. For a distributed instance, use a coordinator that can read the node catalog. For a centralized instance, check access to the node catalog and server settings."
+      ],
+      "GAUSSDB_CENTRALIZED_WAL": [
+        "集中式 GaussDB 逻辑 WAL",
+        "Centralized GaussDB logical WAL"
+      ],
+      "GAUSSDB_CENTRALIZED_SLOTS": [
+        "当前库逻辑复制槽",
+        "Current-database logical slots"
+      ],
+      "GAUSSDB_SOURCE_MODE": [
+        "GaussDB 源端全量模式",
+        "GaussDB source snapshot mode",
+        "已验证的 GaussDB 开发版源端支持仅全量。请在同步任务中选择源表并验证读取权限。",
+        "The validated GaussDB Developer source supports snapshots. Select the source tables in a synchronization task and verify read access."
+      ],
+      "GAUSSDB_DATA_NODE": [
+        "GaussDB 数据节点（DN）",
+        "GaussDB data node (DN)"
+      ],
+      "GAUSSDB_DN_WAL": [
+        "DN 逻辑 WAL",
+        "Data node logical WAL"
+      ],
+      "GAUSSDB_DN_SLOTS": [
+        "DN 当前库的逻辑复制槽",
+        "Data node logical slots for the current database"
+      ],
+      "GAUSSDB_COORDINATOR": [
+        "GaussDB 分布式拓扑",
+        "GaussDB distributed topology"
+      ],
+      "GAUSSDB_COORDINATOR_WAL": [
+        "CN 逻辑 WAL",
+        "Coordinator logical WAL"
+      ],
+      "GAUSSDB_CAPTURE_ROLE": [
+        "源端复制权限",
+        "Source replication privileges"
+      ],
+      "GAUSSDB_COORDINATOR_SLOTS": [
+        "CN 可见的当前库逻辑复制槽",
+        "Current-database logical slots visible on the coordinator"
+      ]
+    },
+    "readinessRepairs": {
+      "GAUSSDB_COORDINATOR_WAL": [
+        "请 GaussDB DBA 在实际解码节点核对 WAL 级别、复制槽容量和发送进程容量，再按实例版本的流程修正缺失参数。",
+        "Ask the GaussDB DBA to check the WAL level, replication slot capacity and sender capacity on the decoding nodes. Follow the instance version’s procedure for changes."
+      ],
+      "GAUSSDB_CAPTURE_ROLE": [
+        "请 GaussDB DBA 为任务准备具备 REPLICATION 或等效权限的专用采集账号。更新连接的源端凭据后重新检查，确认 can_create_slot 为 true。分布式 CN 还需单独核对各主 DN 的槽位访问权限。",
+        "Ask the GaussDB DBA for a dedicated account with REPLICATION or equivalent privileges. Update the source credential and rerun the check for can_create_slot=true. For a distributed coordinator, verify access to slots on each primary DN separately.",
+        null,
+        "ALTER USER rivomesh_capture WITH REPLICATION;"
+      ],
+      "GAUSSDB_COORDINATOR_SLOTS": [
+        "请 GaussDB DBA 核对解码节点上的槽目录可见性。",
+        "Ask the GaussDB DBA to check slot catalog visibility on the decoding nodes."
+      ]
+    },
+    "readinessText": {
+      "zh": {
+        "connectionCheckGaussCentralized": "已识别为集中式 GaussDB。",
+        "connectionCheckGaussCentralizedSnapshot": "已确认源端支持仅全量。选择源表后，可在任务中检查读取权限与表结构。",
+        "connectionCheckGaussCentralizedSnapshotUnsupported": "请 GaussDB DBA 核对内核版本、B 兼容模式、UTF8 编码和主库入口。集中式全量当前支持 505.2.1.SPC0800 的 B/UTF8 主库。",
+        "connectionCheckGaussCentralizedCapture": "本次只读取 WAL、账号和槽目录配置。尚未验证集中式实例的实际解码与断点恢复。",
+        "connectionCheckGaussTopologyPending": "请先核对实例拓扑，再验证实际采集。",
+        "connectionCheckGaussDistributedSource": "请让 GaussDB DBA 确认连接拓扑。通过 CN 浏览库表或运行仅全量。要试用集群增量，请使用受支持的 GTM-lite CN 和专用 CSN 槽。",
+        "connectionCheckGaussSnapshotSupported": "此协调节点支持仅全量模式。选定源表后可在同步任务中检查表结构和读权限。",
+        "connectionCheckGaussCapturePending": "集群增量请在 CN 连接上试用 CSN 流。请让 DBA 准备专用 CSN 槽、复制端口和读取主 DN 槽位所需的权限，再在任务中预检。",
+        "connectionCheckGaussDnCapturePending": "选择「仅增量 · 分布式直连 DN（实验）」并填写该主 DN 的独占逻辑槽和原始 LSN，再在任务中预检。",
+        "connectionCheckGaussSlotScope": "该数量仅来自当前 CN。DN 上是否有可用槽需另行核实。"
+      },
+      "en": {
+        "connectionCheckGaussCentralized": "Identified as centralized GaussDB.",
+        "connectionCheckGaussCentralizedSnapshot": "Snapshot-only synchronization is available. In the task, select the source tables and check read permissions and table structure.",
+        "connectionCheckGaussCentralizedSnapshotUnsupported": "Ask the GaussDB DBA to verify the kernel, B compatibility mode, UTF8 and primary endpoint. Centralized snapshots support a 505.2.1.SPC0800 B/UTF8 primary.",
+        "connectionCheckGaussCentralizedCapture": "This check reads WAL, account and slot settings. Decoding and checkpoint recovery on this centralized instance have not been verified.",
+        "connectionCheckGaussTopologyPending": "Confirm the deployment type before verifying capture.",
+        "connectionCheckGaussDistributedSource": "Ask the GaussDB DBA to confirm the topology. Use a coordinator to browse or run snapshot-only tasks. For experimental cluster-wide capture, use a supported GTM-lite coordinator with a dedicated CSN slot.",
+        "connectionCheckGaussSnapshotSupported": "This coordinator supports snapshot-only tasks. Check table structure and read privileges once the source tables are selected.",
+        "connectionCheckGaussCapturePending": "For experimental cluster-wide CDC, use the CN CSN stream. Ask the DBA for a dedicated CSN slot, replication port and permission to read the primary DN slot positions, then run the task check.",
+        "connectionCheckGaussDnCapturePending": "Select experimental direct-DN capture, enter the exclusive slot and original LSN for this primary DN, and run the task check.",
+        "connectionCheckGaussSlotScope": "This count comes from the current coordinator. Check the relevant data nodes for usable slots."
+      }
+    },
+    "readinessHints": {
+      "GAUSSDB_SOURCE_TOPOLOGY_UNQUALIFIED": "connectionCheckGaussDistributedSource",
+      "GAUSSDB_CENTRALIZED_OBSERVED": "connectionCheckGaussCentralized",
+      "GAUSSDB_CENTRALIZED_SNAPSHOT_SUPPORTED": "connectionCheckGaussCentralizedSnapshot",
+      "GAUSSDB_CENTRALIZED_SNAPSHOT_PROFILE_UNSUPPORTED": "connectionCheckGaussCentralizedSnapshotUnsupported",
+      "GAUSSDB_CENTRALIZED_CAPTURE_NOT_ATTEMPTED": "connectionCheckGaussCentralizedCapture",
+      "GAUSSDB_CAPTURE_TOPOLOGY_NOT_CONFIRMED": "connectionCheckGaussTopologyPending",
+      "GAUSSDB_DN_CAPTURE_NOT_ATTEMPTED": "connectionCheckGaussDnCapturePending",
+      "GAUSSDB_DISTRIBUTED_CAPTURE_NOT_ATTEMPTED": "connectionCheckGaussCapturePending",
+      "GAUSSDB_DISTRIBUTED_SNAPSHOT_SUPPORTED": "connectionCheckGaussSnapshotSupported"
+    },
+    "readinessRepairAliases": {
+      "GAUSSDB_DN_WAL": "GAUSSDB_COORDINATOR_WAL",
+      "GAUSSDB_DN_SLOTS": "GAUSSDB_COORDINATOR_SLOTS",
+      "GAUSSDB_CENTRALIZED_WAL": "GAUSSDB_COORDINATOR_WAL",
+      "GAUSSDB_CENTRALIZED_SLOTS": "GAUSSDB_COORDINATOR_SLOTS"
+    },
+    "readinessExpanded": [
+      "GAUSSDB_TOPOLOGY"
+    ],
+    "readinessVerifiedNotes": {
+      "GAUSSDB_COORDINATOR_SLOTS": "connectionCheckGaussSlotScope"
+    },
+    "readinessAlwaysHint": [
+      "GAUSSDB_DISTRIBUTED_SNAPSHOT_SUPPORTED",
+      "GAUSSDB_CENTRALIZED_SNAPSHOT_SUPPORTED",
+      "GAUSSDB_CENTRALIZED_OBSERVED"
+    ],
+    "sourceBinding": {
+      "enabled": true,
+      "repair": true,
+      "endpointGroup": "postgresql"
+    },
+    "schemaDrift": {
+      "CURRENT_GAUSSDB_CATALOG_VS_JOURNAL": "gaussSchemaDriftTitle"
+    },
+    "catalogTargetOption": true,
+    "guardedLegacyPairing": true,
+    "catalogJournalOption": true,
+    "defaultLegacyTargetEndpoint": "jdbc:postgresql://127.0.0.1:8000/gaussdb?prepareThreshold=0&connectTimeout=10&socketTimeout=30",
+    "captureTimeouts": {
+      "settings": "gaussdbCdc",
+      "position": "startLsn",
+      "enabledField": "profile",
+      "disabledProfile": "DISTRIBUTED_CN_CSN_EXPERIMENTAL",
+      "heading": "gaussCaptureTimeouts",
+      "help": "gaussCaptureTimeoutHelp",
+      "invalidCode": "GAUSSDB_CDC_CAPTURE_TIMEOUT_INVALID",
+      "fields": [
+        [
+          "captureQueryTimeoutSeconds",
+          "gaussCaptureQueryTimeout",
+          15,
+          1
+        ],
+        [
+          "captureSocketTimeoutSeconds",
+          "gaussCaptureSocketTimeout",
+          30,
+          2
+        ]
+      ]
+    },
+    "databaseScopeLabel": "gaussScopeDatabase",
+    "topologyLabelPrefix": "gaussTopology_"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "SQLSERVER": {
+    "endpointPrefix": "jdbc:sqlserver://",
+    "requiresVendor": true,
+    "sourceVersionPattern": "(?:14|15|16|17)(?:[.][0-9]{1,8}){0,3}"
+  }
+}

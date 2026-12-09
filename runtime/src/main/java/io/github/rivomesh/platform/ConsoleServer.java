@@ -1,5 +1,14 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+import io.github.rivomesh.SourceCaptureRecovery;
+
+import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.cdc.DataWorkspaces;
+import io.github.rivomesh.cdc.StatefulTargets;
+import io.github.rivomesh.cdc.MessageConnectorV1;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -24,7 +33,6 @@ public final class ConsoleServer implements AutoCloseable {
     private final BrowserSessionPolicy browserSessionPolicy;
     private final ConnectionRegistry connections;
     private final ConnectionExplorer connectionExplorer;
-    private final WorkspaceAdvice workspaceAdvice;
     private final WorkspaceWrites workspaceWrites;
     private final ConnectionMetrics connectionMetrics;
     private final ConnectionQueryApi connectionQuery;
@@ -73,15 +81,11 @@ public final class ConsoleServer implements AutoCloseable {
             connectionExplorer = connections == null ? null : new ConnectionExplorer();
             connectionMetrics = connections == null ? null :
                     new ConnectionMetrics(java.nio.file.Path.of(config.dataDirectory).resolve("telemetry"));
-            var queryCa = config.postgresQueryCaFile == null ? null : java.nio.file.Path.of(config.postgresQueryCaFile);
-            var mysqlQueryTrust = config.mysqlQueryTrustStoreFile == null ? null : java.nio.file.Path.of(config.mysqlQueryTrustStoreFile);
-            var sqlServerQueryTrust = config.sqlServerQueryTrustStoreFile == null ? null
-                    : java.nio.file.Path.of(config.sqlServerQueryTrustStoreFile);
+            var queryCa = config.workspaceQueryTrust.sharedCertificate();
             connectionQuery = agentOnly || connections == null
                     ? null : new ConnectionQueryApi(new ConnectionQueryProfiles(
                     java.nio.file.Path.of(config.dataDirectory).resolve("query-profiles"), tasks.workspaceMetricsNodeId(),
-                    connections, queryCa, mysqlQueryTrust, config.mysqlQueryTrustStorePassword,
-                    sqlServerQueryTrust, config.sqlServerQueryTrustStorePassword),
+                    connections, queryCa, config.workspaceQueryTrust.stores()),
                     tasks.workspaceMetricsNodeId(), tasks::recordConnectionQuery);
             browser = agentOnly ? null :
                     new BrowserSessions(sessionConfig, selected.browserSessionStore(), sessionClock, browserSessionPolicy);
@@ -89,8 +93,6 @@ public final class ConsoleServer implements AutoCloseable {
             global = shared;
             this.control = control != null ? control : shared != null ? shared.plane : new LocalTaskPlane(tasks);
             sessions = browser;
-            workspaceAdvice = agentOnly || connections == null || config.workspaceAdvice == null ? null
-                    : new WorkspaceAdvice(new OpenAiAdviceProvider(config.workspaceAdvice));
             String executorId = Objects.toString(tasks.workspaceMetricsNodeId(), "local");
             workspaceWrites = agentOnly || connections == null || queryCa == null || !java.nio.file.Files.isRegularFile(queryCa)
                     ? null : new WorkspaceWrites(java.nio.file.Path.of(config.dataDirectory).resolve("workspace-writes"),
@@ -144,6 +146,14 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(!path.startsWith("/api/")) {
                 if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
+                if (path.startsWith("/brand/connections/")) {
+                    var legacyLogo = io.github.rivomesh.cdc.NativeSnapshots.legacyLogoAt(path);
+                    if (legacyLogo == null) legacyLogo = MessageConnectorV1.logoAt(path);
+                    if (legacyLogo == null) legacyLogo = StatefulTargets.legacyLogoAt(path);
+                    if (legacyLogo == null) legacyLogo = io.github.rivomesh.cdc.CatalogSnapshots.legacyLogoAt(path);
+                    if (legacyLogo == null) legacyLogo = JdbcWorkspaces.legacyLogoAt(path);
+                    if (legacyLogo != null) { connectorLogo(exchange, legacyLogo); return; }
+                }
                 if (path.startsWith("/connector-logo/")) {
                     String[] parts = path.split("/");
                     var message = parts.length == 4 ? io.github.rivomesh.cdc.MessageConnectors.find(parts[2]) : null;
@@ -153,57 +163,33 @@ public final class ConsoleServer implements AutoCloseable {
                     var logo = message != null && path.equals(message.logoUrl()) ? message.logo()
                             : jdbc != null && path.equals(jdbc.logoUrl()) ? jdbc.logo()
                             : analytical != null && path.equals(analytical.logoUrl()) ? analytical.logo()
-                            : file != null && path.equals(file.logoUrl()) ? file.logo() : null;
+                            : file != null && path.equals(file.logoUrl()) ? file.logo()
+                            : parts.length == 4 ? io.github.rivomesh.cdc.NativeSnapshots.logoAt(parts[2], path) : null;
+                    if (logo == null && parts.length == 4) logo = io.github.rivomesh.cdc.MessageSources.logoAt(parts[2], path);
+                    if (logo == null && parts.length == 4) logo = DataWorkspaces.logoAt(parts[2], path);
+                    if (logo == null && parts.length == 4)
+                        logo = io.github.rivomesh.cdc.CatalogSnapshots.logoAt(parts[2], path);
                     if (logo == null) { error(exchange,404,"ASSET_NOT_FOUND");return; }
-                    var body = logo.bytes();
-                    headers.set("Content-Type","image/png");
-                    headers.set("Cache-Control","public, max-age=31536000, immutable");
-                    headers.set("ETag","\""+logo.digest()+"\"");
-                    exchange.sendResponseHeaders(200,body.length);
-                    exchange.getResponseBody().write(body);
+                    connectorLogo(exchange, logo);
                     return;
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
-                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-advice.js","/workspace-writes.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/brand/favicon.svg","/brand/wordmark.svg",
-                         "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
-                         "/brand/connections/doris.png", "/brand/connections/hive.svg", "/brand/connections/kafka.png",
-                         "/brand/connections/pulsar.png", "/brand/connections/rocketmq.png", "/brand/connections/rabbitmq.svg",
-                         "/brand/connections/activemq-classic.png", "/brand/connections/artemis.png",
-                         "/brand/connections/nats.png", "/brand/connections/redis.png",
-                         "/brand/connections/kingbase.png", "/brand/connections/clickhouse.svg",
-                         "/brand/connections/dameng.png", "/brand/connections/gaussdb.png",
-                         "/brand/connections/gbase.png", "/brand/connections/mysql.png",
-                         "/brand/connections/oceanbase.png", "/brand/connections/opengauss.png",
-                         "/brand/connections/oracle.png", "/brand/connections/postgresql.svg",
-                         "/brand/connections/sql-server.svg", "/brand/connections/sap-hana.png",
-                         "/brand/connections/oscar.png", "/brand/connections/polardb.png", "/brand/connections/ibm-db2.png",
-                         "/brand/connections/mariadb.png", "/brand/connections/percona-server.png", "/brand/connections/hbase.png",
-                         "/brand/connections/transwarp-kundb.png", "/brand/connections/transwarp-inceptor.png",
-                         "/brand/connections/transwarp-argodb.png", "/brand/connections/tonglinkq.png",
-                         "/brand/connections/bes-mq.png", "/brand/connections/inforsuite-mq.png", "/brand/connections/apsaramq.png",
-                         "/brand/connections/huawei-dms.png", "/brand/connections/tencent-tdmq.png",
-                         "/brand/connections/tidb.png", "/brand/connections/yashandb.png", "/brand/connections/mongodb.png",
-                         "/brand/connections/starrocks.png", "/brand/connections/elasticsearch.png", "/brand/connections/opensearch.png",
-                         "/brand/connections/ibm-mq.png", "/brand/connections/apusic-admq.png", "/brand/connections/primeton-mq.png",
-                         "/brand/connections/iceberg.png", "/brand/connections/paimon.png", "/brand/connections/highgo.png",
-                         "/brand/connections/tdsql.png", "/brand/connections/greenplum.png", "/brand/connections/cloudberry.png",
-                         "/brand/connections/hologres.png", "/brand/connections/emqx.png", "/brand/connections/parquet.png",
-                         "/brand/connections/minio.png",
-                         "/brand/connections/neo4j.png", "/brand/connections/nebulagraph.png", "/brand/connections/apache-age.png",
-                         "/brand/connections/hugegraph.png", "/brand/connections/solr.png", "/brand/connections/meilisearch.png",
-                         "/brand/connections/typesense.png", "/brand/connections/vespa.png", "/brand/connections/milvus.png",
-                         "/brand/connections/qdrant.png", "/brand/connections/weaviate.png", "/brand/connections/pinecone.png",
-                         "/brand/connections/chroma.png", "/brand/connections/lancedb.png" -> path.substring(1);
+                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
+                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
+                         "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
                 };
-                if (resource == null && path.matches("/brand/assessments/[a-z0-9-]{1,64}\\.png"))
+                if (resource == null && (SnapshotFiles.legacyLogoPath(path) || StatefulTargets.legacyLogoPath(path)
+                        || io.github.rivomesh.cdc.AnalyticalConnectionV1.legacyAssetPath(path))) resource = path.substring(1);
+                if (resource == null && (path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)")
+                        || path.matches("/brand/assessments/[a-z0-9-]{1,64}\\.png")))
                     resource = path.substring(1);
-                if (resource == null && path.matches("/operations/(?:en|zh-CN)/"
-                        + "(?:console-and-deployment|configuration-editor|connector-roadmap|pipeline|dm|clickhouse|doris|hive|security-audit|"
+                if (resource == null && (io.github.rivomesh.cdc.CatalogSnapshots.legacyOperatorManualPath(path)
+                        || io.github.rivomesh.cdc.ReceiptMigrations.legacyOperatorManualPath(path) || path.matches("/operations/(?:en|zh-CN)/"
+                        + "(?:console-and-deployment|configuration-editor|connector-roadmap|pipeline|security-audit|"
                         + "capture-recovery|failed-transactions|managed-validation|nonempty-target-preview|release-inventory|messaging|"
-                        + "account-management|node-registry|execution-lifecycle)\\.md")) resource = path.substring(1);
+                        + "account-management|node-registry|execution-lifecycle)\\.md"))) resource = path.substring(1);
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}
                 try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {
                     if(in==null){error(exchange,404,"NOT_FOUND");return;}
@@ -470,13 +456,16 @@ public final class ConsoleServer implements AutoCloseable {
                     String kind = String.valueOf(product.get("id"));
                     view.put("nativeSql", queryAvailable && NativeSqlWorkspace.supports(kind));
                     if (NativeDataWorkspace.supports(kind)) view.put("nativeData", queryAvailable);
-                    if (ConnectionCatalog.supports(kind)) view.put("connectionCatalogFormats",
-                            "IBM_DB2".equals(kind) ? List.of("NATIVE") : List.of("NATIVE", "POSTGRESQL"));
-                    if ("GAUSSDB".equals(kind)) {
-                        view.put("connectionCatalogVerification", "NATIVE_STANDALONE_DOCUMENTATION_MODEL_DISTRIBUTED");
+                    if (ConnectionCatalog.supports(kind)) {
+                        var relational = RelationalConnections.profile(kind);
+                        view.put("connectionCatalogFormats", relational != null && relational.nativeCatalogOnly()
+                                ? List.of("NATIVE") : List.of("NATIVE", ConnectionCatalog.Format.PORTABLE.wireName()));
                     }
+                    var clusterCatalog = RelationalConnections.catalog(kind);
+                    if (clusterCatalog != null && clusterCatalog.verification() != null)
+                        view.put("connectionCatalogVerification", clusterCatalog.verification());
                     view.put("connectionExplorerPreview", ConnectionExplorer.previewSupported(kind));
-                    if ("NATS_JETSTREAM".equals(kind)) view.put("connectionExplorerRoles", List.of("SOURCE"));
+                    if (MessageConnectorV1.source(kind) != null) view.put("connectionExplorerRoles", List.of("SOURCE"));
                     if (nodes.connectionProbesRouted() && !"UNAVAILABLE".equals(product.get("connectionProbe")))
                         view.put("connectionProbeRouting", "RATIS_EXECUTOR");
                     if (nodes.connectionProbesRouted() && !"UNAVAILABLE".equals(product.get("connectionExplorer")))
@@ -507,10 +496,6 @@ public final class ConsoleServer implements AutoCloseable {
                 } catch (IOException unavailable) { throw new ControlStore.Unavailable(unavailable); }
                 tasks.currentPrincipal(actor);
                 json(exchange, 200, page);
-                return;
-            }
-            if (path.equals("/api/v1/workspace/advice")) {
-                workspaceAdvice(exchange, method, principal);
                 return;
             }
             if (path.matches("/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[a-f0-9-]{36})?)")) {
@@ -571,17 +556,16 @@ public final class ConsoleServer implements AutoCloseable {
                             json(exchange, 200, changed);
                             return;
                         }
-                        if (method.equals("POST") && id.endsWith("/gauss-source-options")) {
-                            String connectionId = id.substring(0, id.lastIndexOf('/'));
-                            json(exchange, 200, connections.gaussSourceOptions(connectionId, body(exchange)));
-                            return;
-                        }
-                        if (method.equals("POST") && id.endsWith("/gauss-replication-slot")) {
-                            String connectionId = id.substring(0, id.lastIndexOf('/'));
-                            json(exchange, 200, connections.provisionGaussSlot(connectionId, body(exchange), () -> {
-                                if (!tasks.currentPrincipal(principal).administers()) throw new SecurityException("FORBIDDEN");
-                            }));
-                            return;
+                        int operationSeparator = id.lastIndexOf('/');
+                        if (method.equals("POST") && operationSeparator > 0) {
+                            String operation = id.substring(operationSeparator + 1);
+                            if (SavedConnectionOperations.find(operation) != null) {
+                                String connectionId = id.substring(0, operationSeparator);
+                                json(exchange, 200, connections.productOperation(connectionId, operation, body(exchange), () -> {
+                                    if (!tasks.currentPrincipal(principal).administers()) throw new SecurityException("FORBIDDEN");
+                                }));
+                                return;
+                            }
                         }
                         if (method.equals("POST") && id.endsWith("/preflight")) {
                             String connectionId = id.substring(0, id.lastIndexOf('/'));
@@ -639,7 +623,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 return;
             }
-            if(path.equals("/api/capabilities")&&method.equals("GET")){json(exchange,200,AdapterCatalog.entries());return;}
+            if(path.equals("/api/capabilities")&&method.equals("GET")){json(exchange,200,AdapterCatalog.consoleEntries());return;}
             if (path.equals("/api/tasks/preview-mapping") && method.equals("POST")) {
                 runMappingPreview(exchange, tasks.currentPrincipal(principal));
                 return;
@@ -710,12 +694,12 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(parts.length>=5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("configuration")){
                 String id=parts[3];
-                if (parts.length==6 && Set.of("review-postgres-rekey","postgres-rekey").contains(parts[5]) && method.equals("POST")) {
+                if (parts.length==6 && Set.of(LegacyJdbcOperations.name("managedRekeyReviewRoute", "review-managed-rekey"),LegacyJdbcOperations.name("managedRekeyApplyRoute", "managed-rekey")).contains(parts[5]) && method.equals("POST")) {
                     if (!principal.administers()) throw new SecurityException("FORBIDDEN");
                     if (!principal.task(id)) throw new NoSuchElementException("TASK_NOT_FOUND");
                     var input=body(exchange);
-                    boolean reviewing=parts[5].equals("review-postgres-rekey");
-                    var request=TaskRequest.of(reviewing?TaskRequest.Kind.CONFIG_PREVIEW:TaskRequest.Kind.POSTGRES_REKEY,id);
+                    boolean reviewing=parts[5].equals(LegacyJdbcOperations.name("managedRekeyReviewRoute", "review-managed-rekey"));
+                    var request=TaskRequest.of(reviewing?TaskRequest.Kind.CONFIG_PREVIEW:TaskRequest.Kind.MANAGED_REKEY,id);
                     request.document=configurationDocument(input);
                     request.revision=input.path("expectedRevision").textValue();
                     request.ownerNodeId=input.path("expectedOwnerNodeId").textValue();
@@ -724,17 +708,17 @@ public final class ConsoleServer implements AutoCloseable {
                     if(plan.has("previousOperation"))fields++;
                     if(!plan.isObject()||plan.size()!=fields||!plan.path("role").isTextual()||!plan.path("passwordReference").isTextual()
                             ||!plan.path("operation").isTextual()||plan.has("previousOperation")&&!plan.path("previousOperation").isTextual())
-                        throw new IllegalArgumentException("POSTGRES_REKEY_REVIEW_INVALID");
-                    var review=new ManagedPostgresRekeyProfile.Review(new ManagedPostgresRekeyProfile.Selection(
+                        throw new IllegalArgumentException(LegacyJdbcOperations.rekeyCode("REVIEW_INVALID"));
+                    var review=new ManagedRekeyBinding.Review(new ManagedRekeyBinding.Selection(
                             plan.path("role").textValue(),plan.path("passwordReference").textValue()),
                             plan.path("operation").textValue(),plan.path("previousOperation").textValue());
-                    if(reviewing)request.postgresRekeyReview=review;
+                    if(reviewing)request.managedRekeyReview=review;
                     else{
                         if(!plan.path("document").isTextual()||!plan.path("sha256").isTextual()||!plan.path("reviewProof").isTextual()
                                 ||!plan.path("confirmOfflineExclusiveDatabase").isBoolean())
-                            throw new IllegalArgumentException("POSTGRES_REKEY_APPROVAL_CHANGED");
-                        request.postgresRekeyApproval=new ManagedPostgresRekeyProfile.Approved(review,
-                                new io.github.rivomesh.cdc.PostgresHashRekeyMaintenance.Approval(plan.path("document").textValue(),
+                            throw new IllegalArgumentException(LegacyJdbcOperations.rekeyCode("APPROVAL_CHANGED"));
+                        request.managedRekeyApproval=new ManagedRekeyBinding.Approved(review,
+                                new io.github.rivomesh.cdc.HashRekeyMaintenance.Approval(plan.path("document").textValue(),
                                         plan.path("sha256").textValue(),plan.path("confirmOfflineExclusiveDatabase").booleanValue()));
                         request.reference=plan.path("reviewProof").textValue();
                         request.requestId=singleHeader(exchange,"X-Request-ID");
@@ -830,7 +814,7 @@ public final class ConsoleServer implements AutoCloseable {
                                 || !approval.path("documentSha256").isTextual() || !approval.path("reviewProof").isTextual()
                                 || !approval.path("confirmOfflineExclusive").isBoolean())
                             throw new IllegalArgumentException("CROSS_DATABASE_ROUTE_REQUEST_INVALID");
-                        request.crossDatabaseRouteApproval = new io.github.rivomesh.cdc.PostgresCrossDatabaseRoutePlan.Approval(
+                        request.crossDatabaseRouteApproval = new io.github.rivomesh.cdc.CrossDatabaseRoutePlan.Approval(
                                 approval.path("document").textValue(), approval.path("documentSha256").textValue(),
                                 approval.path("confirmOfflineExclusive").booleanValue());
                         request.reference = approval.path("reviewProof").textValue();
@@ -898,67 +882,15 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 return;
             }
-            if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-notice-plan")&&method.equals("POST")){
-                JsonNode input=body(exchange);
-                if(input.size()!=(input.has("skipReason")?3:2)||!input.path("predecessorRequestId").isTextual()
-                        ||!input.path("expectedRevision").isTextual()||input.has("skipReason")&&!input.path("skipReason").isTextual())
-                    throw new IllegalArgumentException("KAFKA_NOTICE_REQUEST_INVALID");
-                TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,parts[3]);
-                request.reference=input.path("predecessorRequestId").asText();
-                request.revision=input.path("expectedRevision").asText();
-                request.kafkaSkipReason=input.path("skipReason").textValue();
-                try{invokeRatisOrLocal(exchange,request,principal,200);}
-                catch(NoSuchElementException missing){
-                    if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
-                    error(exchange,404,"RECOVERY_RECEIPT_NOT_FOUND");
-                }
-                return;
-            }
-            if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-notice-approvals")&&method.equals("POST")){
-                JsonNode input=body(exchange);
-                if(input.size()!=(input.has("skipReason")?4:3)||!input.path("predecessorRequestId").isTextual()
-                        ||!input.path("expectedRevision").isTextual()||!input.path("approvalScopeSha256").isTextual()
-                        ||input.has("skipReason")&&!input.path("skipReason").isTextual())
-                    throw new IllegalArgumentException("KAFKA_NOTICE_APPROVAL_REQUEST_INVALID");
-                TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_APPROVAL,parts[3]);
-                request.reference=input.path("predecessorRequestId").asText();request.revision=input.path("expectedRevision").asText();
-                request.identityHash=input.path("approvalScopeSha256").asText();request.requestId=singleHeader(exchange,"X-Request-ID");
-                request.kafkaSkipReason=input.path("skipReason").textValue();
-                try{
-                    var routed=nodes.routeKafkaNoticeApproval(request,principal);
-                    json(exchange,200,routed==null?control.invoke(request,principal):routed);
-                }
-                catch(NoSuchElementException missing){
-                    if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
-                    error(exchange,404,"RECOVERY_RECEIPT_NOT_FOUND");
-                }
-                catch(IOException unavailable){
-                    if(!nodes.ratisKafkaNotices())throw unavailable;
-                    throw new ControlStore.Unavailable(unavailable);
-                }
-                return;
-            }
-            if(parts.length==7&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-notice-approvals")
-                    &&Set.of("preflight","dispatch").contains(parts[6])&&method.equals("POST")){
-                boolean dispatch=parts[6].equals("dispatch");
-                JsonNode input=body(exchange);
-                if(input.size()!=2||!input.path("approvalScopeSha256").isTextual()||!input.path("expectedRevision").isTextual())
-                    throw new IllegalArgumentException(dispatch?"KAFKA_NOTICE_DISPATCH_REQUEST_INVALID":"KAFKA_NOTICE_PREFLIGHT_REQUEST_INVALID");
-                TaskRequest request=TaskRequest.of(dispatch?TaskRequest.Kind.KAFKA_NOTICE_DISPATCH:TaskRequest.Kind.KAFKA_NOTICE_PREFLIGHT,parts[3]);
-                if(dispatch)request.requestId=singleHeader(exchange,"X-Request-ID");
-                request.reference=parts[5];request.revision=input.path("expectedRevision").asText();
-                request.identityHash=input.path("approvalScopeSha256").asText();
-                try{
-                    var routed=dispatch?nodes.routeKafkaNoticeDispatch(request,principal):nodes.routeKafkaNoticePreflight(request,principal);
-                    json(exchange,200,routed==null?control.invoke(request,principal):routed);
-                }
-                catch(NoSuchElementException missing){
-                    if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
-                    error(exchange,404,"RECOVERY_RECEIPT_NOT_FOUND");
-                }
-                catch(IOException unavailable){
-                    if(!nodes.ratisKafkaNotices())throw unavailable;
-                    throw new ControlStore.Unavailable(unavailable);
+            for (var profile : LegacyMessageTaskRoutes.INSTALLED) {
+                var route = profile.match(method, parts);
+                if (route == null) continue;
+                try {
+                    json(exchange, 200, route.invoke(new LegacyMessageTaskRoutes.Host(nodes, control, principal),
+                            body(exchange), () -> singleHeader(exchange, "X-Request-ID")));
+                } catch (NoSuchElementException missing) {
+                    if (!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage())) throw missing;
+                    error(exchange, 404, "RECOVERY_RECEIPT_NOT_FOUND");
                 }
                 return;
             }
@@ -971,19 +903,6 @@ public final class ConsoleServer implements AutoCloseable {
                 request.revision=input.get("expectedRevision").textValue();request.subscriptionId=input.get("subscriptionId").textValue();
                 request.errorCount=input.get("errorGeneration").longValue();
                 invokeRatisOrLocal(exchange,request,principal,200);return;
-            }
-            if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("kafka-physical-receipt")&&method.equals("POST")){
-                JsonNode input=body(exchange);
-                if(input.size()!=2||!input.path("predecessorRequestId").isTextual()||!input.path("expectedRevision").isTextual())
-                    throw new IllegalArgumentException("KAFKA_PHYSICAL_RECEIPT_REQUEST_INVALID");
-                TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT,parts[3]);
-                request.reference=input.path("predecessorRequestId").asText();request.revision=input.path("expectedRevision").asText();
-                try{invokeRatisOrLocal(exchange,request,principal,200);}
-                catch(NoSuchElementException missing){
-                    if(!"RECOVERY_RECEIPT_NOT_FOUND".equals(missing.getMessage()))throw missing;
-                    error(exchange,404,"RECOVERY_RECEIPT_NOT_FOUND");
-                }
-                return;
             }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("handoff")){
                 if(method.equals("GET")){
@@ -1115,25 +1034,21 @@ public final class ConsoleServer implements AutoCloseable {
                 request.diagnosticSince=query.get("since");
                 invokeRatisOrLocal(exchange,request,principal,200);return;
             }
-            if(parts.length==6&&parts[1].equals("api")&&parts[2].equals("tasks")&&method.equals("POST")
-                    &&(parts[4].equals("mysql-ddl")&&(parts[5].equals("review")||parts[5].equals("apply"))
-                    ||parts[4].equals("gauss-ddl")&&(parts[5].equals("review")||parts[5].equals("apply"))
-                    ||parts[4].equals("oracle-column")&&(parts[5].equals("review")||parts[5].equals("apply"))
-                    ||parts[4].equals("postgres-truncate")&&(parts[5].equals("review")||parts[5].equals("approve")))){
-                if(!principal.administers())throw new SecurityException("FORBIDDEN");
-                boolean mysql=parts[4].equals("mysql-ddl"),oracle=parts[4].equals("oracle-column");
-                boolean gauss=parts[4].equals("gauss-ddl"),apply=!parts[5].equals("review");
+            var ddlRoute = parts.length == 6 && parts[1].equals("api") && parts[2].equals("tasks")
+                    && method.equals("POST") ? SourceDdlRoutes.find(parts[4], parts[5]) : null;
+            if (ddlRoute != null) {
+                if (!principal.administers()) throw new SecurityException("FORBIDDEN");
+                boolean apply = !parts[5].equals("review");
                 JsonNode input=body(exchange),generation=input.path("failureGeneration");
                 if(input.size()!=(apply?3:2)||!input.path("expectedRevision").isTextual()
                         ||!generation.isIntegralNumber()||!generation.canConvertToLong()
                         ||apply&&!input.path("approvedSha256").isTextual())
-                    throw new IllegalArgumentException(mysql?"MYSQL_DDL_REQUEST_INVALID":oracle?"ORACLE_DDL_REQUEST_INVALID":gauss?"GAUSSDB_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
-                TaskRequest.Kind kind=mysql?TaskRequest.Kind.MYSQL_DDL_REVIEW:oracle?TaskRequest.Kind.ORACLE_COLUMN_REVIEW:gauss?TaskRequest.Kind.GAUSS_DDL_REVIEW:TaskRequest.Kind.POSTGRES_TRUNCATE_REVIEW;
-                TaskRequest request=TaskRequest.of(apply?TaskRequest.Kind.ACTION:kind,parts[3]);
+                    throw new IllegalArgumentException(ddlRoute.invalidRequest());
+                TaskRequest request=apply?TaskRequest.of(TaskRequest.Kind.ACTION,parts[3]):TaskRequest.sourceDdlReview(ddlRoute,parts[3]);
                 request.revision=input.path("expectedRevision").textValue();
                 request.errorCount=generation.longValue();
                 if(apply){
-                    request.action=mysql?TaskRequest.MYSQL_DDL_APPLY:oracle?TaskRequest.ORACLE_COLUMN_APPLY:gauss?TaskRequest.GAUSS_DDL_APPLY:TaskRequest.POSTGRES_TRUNCATE_APPROVE;
+                    request.action=ddlRoute.action();
                     request.reference=input.path("approvedSha256").textValue();
                     request.requestId=singleHeader(exchange,"X-Request-ID");
                 }
@@ -1238,19 +1153,18 @@ public final class ConsoleServer implements AutoCloseable {
                 JsonNode body=body(exchange);
                 String action=body.path("action").asText(""),revision=body.path("expectedRevision").asText("");
                 if(!principal.administers()&&!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action)){error(exchange,403,"FORBIDDEN");return;}
-                if(TaskRequest.KAFKA_REVIEW_ACTION.equals(action)&&(!body.path("subscriptionId").isTextual()
-                        ||!body.path("errorCount").isIntegralNumber()||!body.path("errorCount").canConvertToLong()))
-                    throw new IllegalArgumentException("KAFKA_RECOVERY_REQUEST_INVALID");
+                for (var profile : LegacyMessageTaskRoutes.INSTALLED) profile.validateAction(action, body);
                 long generation=body.has("errorCount")&&body.get("errorCount").isIntegralNumber()?body.get("errorCount").asLong():-1;
                 ValidationRequest validation=body.hasNonNull("validation")?Model.JSON.treeToValue(body.get("validation"),ValidationRequest.class):null;
                 if(body.hasNonNull("skip")&&(!body.get("skip").isObject()||!body.get("skip").path("acceptDataLoss").isBoolean()))throw new IllegalArgumentException("SKIP_DATA_LOSS_APPROVAL_REQUIRED");
                 TaskRequest request=TaskRequest.of(TaskRequest.Kind.ACTION,parts[3]);request.action=action;if(request.recoveryCancel())request.reference=body.path("parentRequestId").textValue();if(request.captureRetention())request.reference=body.path("boundaryHash").textValue();request.revision=revision;request.requestId=exchange.getRequestHeaders().getFirst("X-Request-ID");request.errorCount=generation;request.subscriptionId=body.hasNonNull("subscriptionId")?body.get("subscriptionId").asText():null;request.validation=validation;request.repair=body.hasNonNull("repair")?Model.JSON.treeToValue(body.get("repair"),RepairRequest.class):null;request.commit=body.hasNonNull("commit")?Model.JSON.treeToValue(body.get("commit"),CommitRequest.class):null;request.skip=body.hasNonNull("skip")?Model.JSON.treeToValue(body.get("skip"),SkipRequest.class):null;request.gap=body.hasNonNull("gap")?Model.JSON.treeToValue(body.get("gap"),GapVerificationRequest.class):null;request.compensation=body.hasNonNull("compensation")?Model.JSON.treeToValue(body.get("compensation"),CompensationRequest.class):null;if(body.has("correction")||request.correctionAction())correctionInput(request,body);
                 if(body.hasNonNull("captureExclusion"))request.captureExclusion=Model.JSON.treeToValue(body.get("captureExclusion"),CaptureExclusionRequest.class);
                 if (TaskRequest.DELETE_ARCHIVED_TASK.equals(action)) request.reference = body.path("confirmedTaskId").textValue();
-                if (TaskRequest.ACCEPT_GAUSS_DN_RISK.equals(action)) {
-                    if (!body.path("acceptUnverifiedDnSlots").isBoolean() || !body.get("acceptUnverifiedDnSlots").booleanValue()
-                            || !body.path("errorCount").canConvertToLong())
-                        throw new IllegalArgumentException("GAUSSDB_CDC_CN_DN_RISK_CONFIRMATION_REQUIRED");
+                var topologyAction = SourceCaptureRecovery.topologyAction(action);
+                if (topologyAction != null) {
+                    var confirmed = body.path(topologyAction.confirmField());
+                    if (!confirmed.isBoolean() || !confirmed.booleanValue() || !body.path("errorCount").canConvertToLong())
+                        throw new IllegalArgumentException(topologyAction.confirmationCode());
                     request.reference = body.path("confirmedTaskId").textValue();
                 }
                 if (body.has("expectedOwnerNodeId")) {
@@ -1301,10 +1215,12 @@ public final class ConsoleServer implements AutoCloseable {
         catch(SecurityException e){error(exchange,403,"FORBIDDEN");}
         catch(IllegalArgumentException e){
             String message=e.getMessage();
-            boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||"PULSAR_LISTENER_NAME_INVALID".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|GAUSSDB_CDC|HANDOFF|KAFKA_RECOVERY|KAFKA_NOTICE|KAFKA_PHYSICAL_RECEIPT|MATERIALIZED_RECOVERY|MYSQL_DDL|ORACLE_DDL|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_ADVICE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
+            boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|HANDOFF|MATERIALIZED_RECOVERY|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
                     ||(exchange.getRequestURI().getPath().startsWith("/api/accounts")
                     || exchange.getRequestURI().getPath().equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP)_[A-Z_]+"));
-            error(exchange,400,known||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
+            error(exchange,400,known||LegacyJdbcOperations.publicError(message)||SourceDdlRoutes.publicError(message)||LegacyMessageTaskRoutes.INSTALLED.stream().anyMatch(profile -> profile.publicCode(message))
+                    ||io.github.rivomesh.cdc.BrokerMessageBindings.publicConfigurationCode(message)
+                    ||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
                     || MountedFileWorkspace.errorCode(message) || NativeSnapshotWorkspace.publicCode(message)
                     || "DATA_WORKSPACE_REQUEST_INVALID".equals(message) ? message : "REQUEST_INVALID");
         }
@@ -1374,13 +1290,12 @@ public final class ConsoleServer implements AutoCloseable {
         identity.put("taskControlScope", control.localOnly() ? "LOCAL" : "GLOBAL");
         if (nodes.ratisTaskRouting()) identity.put("ratisTaskCommands", true);
         if (nodes.dynamicVoters()) identity.put("ratisDynamicVoters", true);
-        if (nodes.ratisKafkaNotices()) identity.put("ratisKafkaNotices", true);
+        for (var profile : LegacyMessageTaskRoutes.INSTALLED) profile.sessionCapabilities(nodes, identity);
         identity.put("recoveryReview", tasks.failureReviewEnabled());
         identity.put("recoveryCommit", tasks.commitRecoveryEnabled());
         identity.put("recoverySkip", tasks.skipRecoveryEnabled());
         if (connectionQuery != null) identity.put("connectionQueryAvailable", true);
         if (connections != null && !agentOnly) identity.put("sqlWorkspaceAvailable", true);
-        if (workspaceAdvice != null) identity.put("workspaceAdviceAvailable", true);
         if (workspaceWrites != null) identity.put("workspaceWritesAvailable", true);
         if (connections != null) identity.put("connectionStatusAvailable", true);
         return identity;
@@ -1694,20 +1609,6 @@ public final class ConsoleServer implements AutoCloseable {
         } else error(exchange, 405, "METHOD_NOT_ALLOWED");
     }
 
-    private void workspaceAdvice(HttpExchange exchange, String method, AccessControl.Principal principal) throws Exception {
-        String executor = Objects.toString(tasks.workspaceMetricsNodeId(), "local");
-        var actor = tasks.currentPrincipal(principal);
-        WorkspaceAdvice.requireAccess(actor, executor);
-        pageQuery(exchange.getRequestURI().getRawQuery(), 0, "WORKSPACE_ADVICE_INVALID", List.of());
-        if (method.equals("GET")) json(exchange, 200, Map.of("available", workspaceAdvice != null));
-        else if (method.equals("POST")) {
-            if (workspaceAdvice == null) throw new TaskService.Conflict("WORKSPACE_ADVICE_MODEL_UNAVAILABLE");
-            json(exchange, 200, workspaceAdvice.propose(body(exchange), actor, executor,
-                    WorkspaceAdvice.local(connections, executor),
-                    () -> WorkspaceAdvice.requireAccess(tasks.currentPrincipal(actor), executor)));
-        } else error(exchange, 405, "METHOD_NOT_ALLOWED");
-    }
-
     private Object connectionCatalog(HttpExchange exchange, String path, AccessControl.Principal principal) throws Exception {
         var actor = tasks.currentPrincipal(principal);
         if (!actor.administers() || !actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
@@ -1773,7 +1674,7 @@ public final class ConsoleServer implements AutoCloseable {
             throw new IllegalArgumentException("CONNECTION_EXPLORER_REQUEST_INVALID");
         ConnectionCatalog.Format format = null;
         if (relation) {
-            try { format = ConnectionCatalog.Format.valueOf(query.getOrDefault("format", "NATIVE")); }
+            try { format = ConnectionCatalog.Format.fromWireName(query.getOrDefault("format", "NATIVE")); }
             catch (IllegalArgumentException invalid) {
                 throw new IllegalArgumentException("CONNECTION_EXPLORER_REQUEST_INVALID");
             }
@@ -1795,7 +1696,10 @@ public final class ConsoleServer implements AutoCloseable {
         if (preview) {
             result = connectionExplorer.preview(selected, executor, catalog, schema, table, limit);
         } else {
-            var selection = new ConnectionExplorer.BrowseSelection(catalog, schema, table, query.get("after"), limit, format);
+            boolean businessSchemas = (workspace || businessOnly) && !relation && catalog != null && schema == null
+                    && table == null && RelationalConnections.clusterCatalog(selected.product());
+            var selection = new ConnectionExplorer.BrowseSelection(catalog, schema, table, query.get("after"), limit,
+                    format, businessSchemas ? Boolean.TRUE : null);
             if (remote == null) {
                 var page = connectionExplorer.catalog(selected, executor, selection, role);
                 if (workspace && relation && page.relation() != null
@@ -1949,8 +1853,9 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/archive")) return "POST_CONNECTION_ARCHIVE";
         if (path.matches("/api/connections/[^/]+/restore")) return "POST_CONNECTION_RESTORE";
         if (path.matches("/api/connections/[^/]+/preflight")) return "POST_CONNECTION_PREFLIGHT";
-        if (path.matches("/api/connections/[^/]+/gauss-replication-slot")) return "POST_GAUSS_REPLICATION_SLOT";
-        if (path.equals("/api/v1/workspace/advice")) return method + "_WORKSPACE_ADVICE";
+        String slotAction = LegacyJdbcOperations.name("replicationSlotConnectionRoute", "replication-slot");
+        if (path.matches("/api/connections/[^/]+/" + java.util.regex.Pattern.quote(slotAction)))
+            return LegacyJdbcOperations.name("replicationSlotConnectionAudit", "POST_REPLICATION_SLOT");
         if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
@@ -1968,24 +1873,12 @@ public final class ConsoleServer implements AutoCloseable {
         if ("GET".equals(method) && path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/control-commands/(latest|[A-Za-z0-9_-]{8,128})")) {
             return "GET_CONTROL_COMMAND_RECEIPT";
         }
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/mysql-ddl/(review|apply)"))
-            return path.endsWith("/apply")?"POST_MYSQL_DDL_APPLY":"POST_MYSQL_DDL_REVIEW";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/gauss-ddl/(review|apply)"))
-            return path.endsWith("/apply")?"POST_GAUSS_DDL_APPLY":"POST_GAUSS_DDL_REVIEW";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/oracle-column/(review|apply)"))
-            return path.endsWith("/apply")?"POST_ORACLE_COLUMN_APPLY":"POST_ORACLE_COLUMN_REVIEW";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/postgres-truncate/(review|approve)"))
-            return path.endsWith("/approve")?"POST_POSTGRES_TRUNCATE_APPROVE":"POST_POSTGRES_TRUNCATE_REVIEW";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-plan"))
-            return "POST_KAFKA_NOTICE_PLAN";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-approvals"))
-            return "POST_KAFKA_NOTICE_APPROVAL";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-approvals/[A-Za-z0-9_-]{8,128}/preflight"))
-            return "POST_KAFKA_NOTICE_PREFLIGHT";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-notice-approvals/[A-Za-z0-9_-]{8,128}/dispatch"))
-            return "POST_KAFKA_NOTICE_DISPATCH";
-        if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/kafka-physical-receipt"))
-            return "POST_KAFKA_PHYSICAL_RECEIPT";
+        String sourceDdlAudit = SourceDdlRoutes.audit(method, path);
+        if (sourceDdlAudit != null) return sourceDdlAudit;
+        for (var profile : LegacyMessageTaskRoutes.INSTALLED) {
+            String operation = profile.auditAction(method, path);
+            if (operation != null) return operation;
+        }
         if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/(?:destination|materialization)-receipt"))
             return "POST_DESTINATION_RECEIPT";
         String action=(path.equals("/api/accounts")||path.startsWith("/api/accounts/"))?"ACCOUNTS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/ratis-handoff(?:/(plan|execute))?")?"RATIS_HANDOFF":path.startsWith("/api/nodes/recovery-backup")?"RATIS_NODE_RECOVERY":path.matches("/api/nodes/[^/]+/settings(/validate|/credentials/validate|/deployment(/validate)?)?")?"RATIS_NODE_SETTINGS":path.equals("/api/nodes")?"NODES":path.equals("/api/audit/export")?"AUDIT_EXPORT":path.equals("/api/audit")?"AUDIT_READ":(path.equals("/api/session")||path.equals("/api/session/logout"))?"SESSION":path.equals("/api/capabilities")?"CAPABILITIES":path.equals("/api/tasks")?"TASKS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/configuration(?:/.*)?")?"CONFIGURATION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions")?"TASK_ACTION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/validations(?:/.*)?")?"VALIDATION_READ":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/recovery-receipts/[A-Za-z0-9_-]{8,128}")?"RECOVERY_RECEIPT":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/(?:diagnostics|diagnostic-bundle)")?"TASK_DIAGNOSTICS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/structure")?"TASK_STRUCTURE":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")?"TASK_READ":"UNKNOWN_API";
@@ -2034,4 +1927,15 @@ public final class ConsoleServer implements AutoCloseable {
         e.sendResponseHeaders(status,bytes.length);e.getResponseBody().write(bytes);
     }
     @Override public void close(){if(closed.compareAndSet(false,true)){server.stop(1);executor.shutdownNow();if(global!=null)global.close();nodes.close();if(sessions!=null)sessions.close();if(connectionQuery!=null)connectionQuery.close();if(connections!=null)connections.close();if(connectionExplorer!=null)connectionExplorer.close();if(connectionMetrics!=null)connectionMetrics.close();}}
+    private static void connectorLogo(HttpExchange exchange, io.github.rivomesh.cdc.MessageConnectors.Logo logo) throws IOException {
+        var body = logo.bytes();
+        var headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", "image/png");
+        headers.set("Cache-Control", exchange.getRequestURI().getPath().startsWith("/connector-logo/")
+                ? "public, max-age=31536000, immutable" : "no-cache");
+        headers.set("ETag", "\"" + logo.digest() + "\"");
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+    }
+
 }

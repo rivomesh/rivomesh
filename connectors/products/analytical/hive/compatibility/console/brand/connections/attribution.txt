@@ -1,0 +1,4 @@
+hive.svg — Apache Hive
+  Homepage https://hive.apache.org/
+  Artwork  https://svn.apache.org/repos/asf/comdev/project-logos/originals/hive.svg
+  Mirrored from the RivoMesh website connector assets.

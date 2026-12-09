@@ -1,0 +1,2 @@
+ibm-mq.png — IBM MQ product icon from IBM Design Language
+  Artwork https://raw.githubusercontent.com/carbon-design-system/carbon/main/packages/icons/src/svg/32/ibm--mq.svg

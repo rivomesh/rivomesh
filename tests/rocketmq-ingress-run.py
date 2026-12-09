@@ -141,19 +141,22 @@ def main():
         (home / "platform.yml").write_text(json.dumps({"bind": "0.0.0.0", "port": 18080, "authToken": TOKEN,
                                                        "tasksDirectory": "tasks", "dataDirectory": "platform"}), encoding="utf-8")
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
-        subprocess.run([args.javac, "-cp", compile_path, "-d", str(home / "classes"),
+        subprocess.run([args.javac, "--release", "21", "-cp", compile_path, "-d", str(home / "classes"),
                         str(ROOT / "tests/rocketmq/RocketIngressAcceptance.java")], check=True, timeout=35)
         compose = ["docker", "compose", "-p", "rivomesh-dw08m-" + secrets.token_hex(4), "-f", str(config)]
 
-        def run(*phase):
-            subprocess.run([*compose, *phase], check=True, timeout=110)
+        def run(*phase, timeout=110):
+            subprocess.run([*compose, *phase], check=True, timeout=timeout)
 
         def probe(*phase):
             run("run", "--rm", "probe", *phase)
 
         def status(worker, task_file):
-            response = subprocess.run([*compose, "exec", "-T", worker, *java, "io.github.rivomesh.Main",
-                                       "status", task_file], capture_output=True, text=True, timeout=15)
+            try:
+                response = subprocess.run([*compose, "exec", "-T", worker, *java, "io.github.rivomesh.Main",
+                                           "status", task_file], capture_output=True, text=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                return None
             return json.loads(response.stdout) if response.returncode == 0 else None
 
         def captured():
@@ -180,6 +183,11 @@ def main():
         relay = (["kafka"] if args.relay_kafka else []) + (["rabbitstream"] if args.relay_stream else [])
         try:
             run("up", "-d", "rocketnamesrv", "rocketbroker", "postgres", "console", *relay)
+            run("exec", "-T", "rocketbroker", "sh", "-c",
+                "for trial in $(seq 1 16); do "
+                "timeout 9 sh mqadmin clusterList -n rocketnamesrv:9876 2>/dev/null | grep -q rivomesh-broker "
+                "&& exit 0; sleep 2; done; echo 'RocketMQ broker did not register with NameServer' >&2; exit 1",
+                timeout=185)
             probe("initialize")
             probe("seed", "1")
             probe("source-api", TOKEN)

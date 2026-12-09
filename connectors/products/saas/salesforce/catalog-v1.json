@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 195,
+  "entry": {
+    "id": "SALESFORCE",
+    "category": "SAAS",
+    "name": "Salesforce",
+    "mark": "SAL",
+    "website": "https://developer.salesforce.com/docs/",
+    "icon": "assessments/salesforce.png",
+    "descriptionZh": "CRM。评估Bulk API/CDC。",
+    "description": "Evaluate Bulk API and change capture for CRM data."
+  }
+}

@@ -17,8 +17,8 @@ public final class PostgresCrossDatabaseRouteRecoveryNative {
         var clean = inspect(original, candidate);
         require(!clean.needsRecoveryReview() && clean.operationId() == null, "Clean scope blocked the existing review");
         Path plan = Path.of(args[2]);
-        String digest = PostgresCrossDatabaseRoutePlan.export(original, candidate, plan).documentSha256();
-        var result = PostgresCrossDatabaseRouteExecution.execute(original, candidate, plan, digest, Path.of(args[3]), true,
+        String digest = CrossDatabaseRoutePlan.export(original, candidate, plan).documentSha256();
+        var result = CrossDatabaseRouteExecution.execute(original, candidate, plan, digest, Path.of(args[3]), true,
                 false, step -> {
                     switch (step) {
                         case ORIGINAL_PREPARED -> {
@@ -52,8 +52,8 @@ public final class PostgresCrossDatabaseRouteRecoveryNative {
         System.out.println("PASS matches both terminal reservations with read-only native witness hints");
     }
 
-    private static PostgresCrossDatabaseRouteRecovery.Report inspect(PipelineConfig original, PipelineConfig candidate) throws Exception {
-        return PostgresCrossDatabaseRouteRecovery.inspect(original, candidate, System.nanoTime() + TimeUnit.SECONDS.toNanos(8));
+    private static CrossDatabaseRouteRecovery.Report inspect(PipelineConfig original, PipelineConfig candidate) throws Exception {
+        return CrossDatabaseRouteRecovery.inspect(original, candidate, System.nanoTime() + TimeUnit.SECONDS.toNanos(8));
     }
 
     private static void verify(PipelineConfig original, PipelineConfig candidate, String originalReservation,

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 40,
+  "entry": {
+    "id": "NSQ",
+    "category": "MESSAGING",
+    "name": "NSQ",
+    "mark": "NSQ",
+    "website": "https://nsq.io/",
+    "icon": "assessments/nsq.png",
+    "descriptionZh": "分布式消息队列。评估NSQ Protocol。",
+    "description": "Evaluate the NSQ protocol for consuming and publishing messages."
+  }
+}

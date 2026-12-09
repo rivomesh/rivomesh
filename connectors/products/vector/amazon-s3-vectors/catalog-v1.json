@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 162,
+  "entry": {
+    "id": "AMAZON_S3_VECTORS",
+    "category": "VECTOR",
+    "name": "Amazon S3 Vectors",
+    "mark": "ASV",
+    "website": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html",
+    "icon": "assessments/amazon-s3.png",
+    "descriptionZh": "云向量存储。评估AWS SDK。",
+    "description": "Evaluate vector storage through the AWS SDK."
+  }
+}

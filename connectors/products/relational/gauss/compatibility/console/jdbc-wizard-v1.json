@@ -1,0 +1,16 @@
+{
+  "GAUSS": {
+    "legacyTarget": true,
+    "consoleText": {
+      "zh": {
+        "migrate_gauss_journal": "迁移 Gauss 系列日志对象"
+      },
+      "en": {
+        "migrate_gauss_journal": "Migrate Gauss-family journal objects"
+      }
+    },
+    "legacyBaselineProgress": true,
+    "hiddenLegacyAlias": true,
+    "brandName": "Gauss"
+  }
+}

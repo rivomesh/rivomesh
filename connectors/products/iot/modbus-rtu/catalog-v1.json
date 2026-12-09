@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 213,
+  "entry": {
+    "id": "MODBUS_RTU",
+    "category": "IOT",
+    "name": "Modbus RTU",
+    "mark": "RTU",
+    "website": "https://www.modbus.org/",
+    "icon": "assessments/modbus-tcp.png",
+    "descriptionZh": "工业通信。评估串口采集。",
+    "description": "Evaluate serial data collection over Modbus RTU."
+  }
+}

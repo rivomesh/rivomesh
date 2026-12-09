@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 94,
+  "entry": {
+    "id": "FOUNDATIONDB",
+    "category": "NOSQL",
+    "name": "FoundationDB",
+    "mark": "FOU",
+    "website": "https://apple.github.io/foundationdb/",
+    "icon": "assessments/keydb.png",
+    "descriptionZh": "分布式键值数据库。评估原生 SDK。",
+    "description": "Evaluate distributed key-value operations through the native SDK."
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "TIDB": {
+    "legacyTarget": true,
+    "consoleText": {
+      "zh": {
+        "connectionTidbEndpointHelp": "使用 TiDB 的 MySQL 协议 SQL 端口，通常为 4000。目标写入和同步日志使用悲观事务。"
+      },
+      "en": {
+        "connectionTidbEndpointHelp": "Use the TiDB SQL port, commonly 4000. Destination writes and journals use pessimistic transactions."
+      }
+    },
+    "legacyCatalog": {
+      "catalogSnapshot": true,
+      "wizardOrder": 3,
+      "name": "TiDB",
+      "brand": [
+        "tidb.png",
+        "https://www.pingcap.com/"
+      ],
+      "endpointExample": "jdbc:mysql://tidb.example:4000/",
+      "savedEndpoint": "jdbc:mysql://tidb.example:4000/",
+      "endpointHelp": "connectionTidbEndpointHelp",
+      "endpointPrefix": "jdbc:mysql://",
+      "identifierQuote": "`"
+    }
+  }
+}

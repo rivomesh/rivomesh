@@ -1,0 +1,17 @@
+{
+  "capture": [
+    "SQLSERVER_CDC_RETENTION_GAP"
+  ],
+  "evidence": {
+    "SQLSERVER_CDC_RETENTION_GAP": {
+      "key": "sqlServerRetention",
+      "fields": {
+        "table": "[A-Za-z_][A-Za-z0-9_]{0,127}\\.[A-Za-z_][A-Za-z0-9_]{0,127}",
+        "captureInstance": "[A-Za-z_][A-Za-z0-9_]{0,99}",
+        "checkpointLsn": "[0-9a-f]{20}",
+        "nextLsn": "[0-9a-f]{20}",
+        "minimumLsn": "[0-9a-f]{20}"
+      }
+    }
+  }
+}

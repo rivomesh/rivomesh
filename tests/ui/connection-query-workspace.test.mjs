@@ -5,8 +5,11 @@ import {JSDOM} from 'jsdom';
 
 const file = new URL('../../runtime/src/main/resources/console/connection-query-workspace.js', import.meta.url);
 const script = await readFile(file, 'utf8');
+const productProfiles = Object.assign({}, ...await Promise.all(['mysql', 'sqlserver'].map(async product =>
+  JSON.parse(await readFile(new URL(
+    `../../connectors/products/relational/${product}/compatibility/console/jdbc-wizard-v1.json`, import.meta.url), 'utf8')))));
 const endpoint = '/connections/orders';
-const entry = {id: 'orders', product: 'POSTGRESQL', name: 'Orders', revision: 'connection-revision'};
+const entry = {id: 'orders', product: 'POSTGRESQL', name: 'Orders', revision: 'connection-revision', restrictedQuery: true};
 const activeProfile = {profileRevision: 'profile-revision', state: 'ACTIVE', tableCount: 1,
   connectionRevision: entry.revision, executor: 'executor-a'};
 const deferred = () => {
@@ -19,6 +22,11 @@ function setup(context, handler, admin = true) {
   const dom = new JSDOM('<html lang="en"><body></body></html>', {runScripts: 'outside-only', url: 'http://localhost:8080/'});
   const {window} = dom, {document} = window;
   const calls = [], translations = {en: {}, 'zh-CN': {}};
+  window.RivomeshLegacyJdbcProfiles = productProfiles;
+  for (const profile of Object.values(productProfiles)) {
+    Object.assign(translations.en, profile.consoleText?.en);
+    Object.assign(translations['zh-CN'], profile.consoleText?.zh);
+  }
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   window.RivomeshConfiguration = {
     api: async (path, options = {}) => {
@@ -73,7 +81,7 @@ test('provisions an executor-local profile with typed redaction and clears the w
     assert.equal(request.method, 'PUT');
     return saving.promise;
   });
-  ui.view.open({...entry, product: 'ORACLE'});
+  ui.view.open({...entry, product: 'ORACLE', restrictedQuery: false});
   assert.equal(ui.calls.length, 0);
   ui.view.open(entry,true);
   await check(() => ui.document.body.textContent.includes('This executor has no query profile.'));
@@ -140,7 +148,7 @@ test('opens a MySQL profile and exports only the bounded result with spreadsheet
     rows: [['=1+1', 'private-value', '2'], ['a,b"c', null, null]],
     truncated: false
   }));
-  ui.view.open({...entry, product: 'MYSQL'});
+  ui.view.open({...entry, product: 'MYSQL', restrictedQuery: undefined});
   await check(() => !labelled(ui, 'queryWorkspaceRun').disabled);
   query(ui);
   await check(() => labelled(ui, 'queryWorkspaceDownload'));
@@ -164,7 +172,7 @@ test('opens a MySQL profile and exports only the bounded result with spreadsheet
 
 test('opens the SQL Server connection profile with dedicated-login instructions', async context => {
   const ui = setup(context, () => ({profile: activeProfile}));
-  ui.view.open({...entry, product: 'SQLSERVER'},true);
+  ui.view.open({...entry, product: 'SQLSERVER', restrictedQuery: undefined},true);
   await check(() => !labelled(ui, 'queryWorkspaceSave').disabled);
   assert.match(ui.document.body.textContent, /dedicated SQL Server login and matching database user/);
   assert.equal(ui.calls[0].path, endpoint + '/query-profile?revision=connection-revision');

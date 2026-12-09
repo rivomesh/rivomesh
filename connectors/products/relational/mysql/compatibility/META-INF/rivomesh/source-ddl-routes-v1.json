@@ -1,0 +1,13 @@
+[
+  {
+    "path": "mysql-ddl",
+    "approvalSegment": "apply",
+    "review": "MYSQL_DDL_REVIEW",
+    "action": "MYSQL_DDL_APPLY",
+    "invalidRequest": "MYSQL_DDL_REQUEST_INVALID",
+    "mode": "TRANSACTION",
+    "planProperty": "mysqlDdlPlanHash",
+    "errorPrefix": "MYSQL_DDL",
+    "receipt": true
+  }
+]

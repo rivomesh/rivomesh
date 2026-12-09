@@ -39,6 +39,7 @@ services:
       MAVEN_OPTS: -Xmx768m
       JAVA_TOOL_OPTIONS: -Djava.util.logging.config.file=/project/tests/logging.properties
       RIVOMESH_GBASE8C_DIR: ${RIVOMESH_GBASE8C_DIR:-/project/target/gbase8c-manual}
+      RIVOMESH_GBASE8C_INITIAL_ARTIFACT: ${RIVOMESH_GBASE8C_INITIAL_ARTIFACT:-${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}}
       RIVOMESH_GBASE8C_LEGACY_ARTIFACT: ${RIVOMESH_GBASE8C_LEGACY_ARTIFACT:-}
       RIVOMESH_TEST_ARTIFACT: ${RIVOMESH_TEST_ARTIFACT:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
     volumes:

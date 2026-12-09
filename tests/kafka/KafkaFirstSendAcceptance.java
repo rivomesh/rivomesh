@@ -63,7 +63,7 @@ public final class KafkaFirstSendAcceptance {
         PipelineConfig pipeline=pipeline(args[0],Integer.parseInt(args[1]),secret);
         pipeline.journal.path=home.resolve(OWNER).resolve("data").resolve("journals").resolve(TASK).toString();
         pipeline.validate();
-        require(pipeline.kafkaHistoryFromFirstSend,"Candidate does not contain enrolled Worker support");
+        require(pipeline.publicationHistoryFromFirstSend,"Candidate does not contain enrolled Worker support");
         if("--control-preflight".equals(args[0]))return;
         String sourceMysql="jdbc:mysql://127.0.0.1:"+args[1]+"/";
         String controlMysql="jdbc:mysql://127.0.0.1:"+args[2]+"/";
@@ -73,7 +73,7 @@ public final class KafkaFirstSendAcceptance {
         PlatformConfig controllerA=control(home,"first-send-controller-a",ClusterConfig.Role.CONTROLLER,controlMysql,key,token,secret);
         PlatformConfig controllerB=control(home,"first-send-controller-b",ClusterConfig.Role.CONTROLLER,controlMysql,key,token,secret);
         PlatformConfig owner=control(home,OWNER,ClusterConfig.Role.AGENT,controlMysql,key,token,secret);
-        owner.kafkaPhysicalOwnershipEvidence=true;
+        owner.publicationOwnershipEvidence=true;
         owner.cluster.username="fixture_agent";
         owner.cluster.password=secret+"-agent";
         try(Connection source=JdbcConnections.open(MYSQL_DRIVER,sourceMysql+SOURCE+MYSQL_OPTIONS,"root",secret+"-mysql");
@@ -92,11 +92,11 @@ public final class KafkaFirstSendAcceptance {
             }
             routes.add(acl(ResourceType.TOPIC,PEER_TOPIC,WRITE));
             broker.createAcls(routes).all().get(15,TimeUnit.SECONDS);
-            Properties business=KafkaMessagePublisher.connectionProperties(pipeline.targets.getFirst());
+            Properties business=KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(pipeline.targets.getFirst())));
             awaitTopicAccess(business,false);
             // START and topic preparation still have all the metadata permissions they require.
-            KafkaMessagePublisher.check(pipeline.targets.getFirst());
-            try(KafkaMessagePublisher metadata=new KafkaMessagePublisher(pipeline.targets.getFirst())){metadata.require(Set.of());}
+            KafkaMessagePublisher.check(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(pipeline.targets.getFirst())));
+            try(KafkaMessagePublisher metadata=new KafkaMessagePublisher(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(pipeline.targets.getFirst())))){metadata.require(Set.of());}
             execute(source,"CREATE TABLE items (id INT PRIMARY KEY, label VARCHAR(40)) ENGINE=InnoDB");
             insert(source,1);
 
@@ -194,7 +194,7 @@ public final class KafkaFirstSendAcceptance {
     private static PipelineConfig pipeline(String address,int port,String secret){
         String endpoint="--control-preflight".equals(address)?"127.0.0.1:1":address;
         var pipeline=new PipelineConfig();
-        pipeline.pipelineId=TASK;pipeline.kafkaHistoryFromFirstSend=true;pipeline.databases=List.of(SOURCE);
+        pipeline.pipelineId=TASK;pipeline.publicationHistoryFromFirstSend=true;pipeline.databases=List.of(SOURCE);
         pipeline.source.host="127.0.0.1";pipeline.source.port=port;pipeline.source.topology="ASYNC";
         pipeline.source.clusterId="fixture-first-send";pipeline.source.username="fixture_source";
         pipeline.source.password=secret+"-source";pipeline.source.serverId=99421;

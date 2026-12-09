@@ -1,0 +1,23 @@
+{
+  "names": {
+    "replicationSlotConnectionRoute": "gauss-replication-slot",
+    "replicationSlotConnectionAudit": "POST_GAUSS_REPLICATION_SLOT",
+    "pinnedEndpointChanged": "CONNECTION_GAUSS_ENDPOINT_CHANGED",
+    "pinnedDatabaseRequired": "CONNECTION_GAUSS_DATABASE_REQUIRED"
+  },
+  "properties": {
+    "topologyRisk": "gaussDnRisk"
+  },
+  "publicErrorPrefixes": [
+    "GAUSSDB_CDC"
+  ],
+  "statusFields": [
+    "gaussKeylessIdentityRiskTables"
+  ],
+  "diagnosticEvents": {
+    "GAUSS_DDL_OUTSIDE_SCOPE": "NONE",
+    "GAUSS_DDL_REPLAYED": "NONE",
+    "GAUSS_DDL_AUTO_BLOCKED": "SCHEMA_FAILURE",
+    "GAUSS_CN_DN_CHECK_SKIPPED": "NONE"
+  }
+}

@@ -449,8 +449,8 @@ final class RatisNodeDirectory implements ControlStore {
         return authorityId;
     }
 
-    io.github.rivomesh.cdc.KafkaPhysicalReceipt.Member kafkaMember(
-            io.github.rivomesh.cdc.KafkaPhysicalReceipt.Scope scope, Lease lease) throws IOException {
+    io.github.rivomesh.cdc.PublicationOwnership.Member publicationMember(
+            io.github.rivomesh.cdc.PublicationOwnership.Scope scope, Lease lease) throws IOException {
         var before = ownership(scope.task(), lease);
         var owner = before.owner();
         if (!owner.nodeId().equals(lease.nodeId) || !owner.directoryId().equals(scope.ownerDirectory())
@@ -462,11 +462,11 @@ final class RatisNodeDirectory implements ControlStore {
                 || ownership(scope.task(), lease).revision() != before.revision()) {
             throw new Fenced();
         }
-        return new io.github.rivomesh.cdc.KafkaPhysicalReceipt.Member(scope, lease.nodeId, lease.incarnation,
+        return new io.github.rivomesh.cdc.PublicationOwnership.Member(scope, lease.nodeId, lease.incarnation,
                 lease.epoch, member.observedAt(), member.expiresAt());
     }
 
-    void requireKafkaCommitWindow(Lease lease) throws IOException {
+    void requirePublicationCommitWindow(Lease lease) throws IOException {
         requireCommitWindow(lease,8000);
     }
 

@@ -159,7 +159,7 @@
       "dependsOn": [
         "OG-03"
       ],
-      "verification": "runtime/src/test/java/io/github/rivomesh/platform/ConnectionRoleChecksTest.java"
+      "verification": "tests/connectors/ConnectionRoleChecksTest.java"
     },
     {
       "id": "OG-11",
@@ -176,7 +176,7 @@
       "dependsOn": [
         "OG-09"
       ],
-      "verification": "runtime/src/test/java/io/github/rivomesh/GaussDbSqlDecodingTest.java"
+      "verification": "tests/connectors/GaussDbSqlDecodingTest.java"
     },
     {
       "id": "OG-12",
@@ -193,7 +193,7 @@
       "dependsOn": [
         "OG-11"
       ],
-      "verification": "runtime/src/test/java/io/github/rivomesh/GaussDbCdcSlotTest.java"
+      "verification": "tests/connectors/GaussDbCdcSlotTest.java"
     },
     {
       "id": "OG-13",
@@ -210,7 +210,7 @@
       "dependsOn": [
         "OG-10"
       ],
-      "verification": "runtime/src/test/java/io/github/rivomesh/platform/ConnectionRoleChecksTest.java"
+      "verification": "tests/connectors/ConnectionRoleChecksTest.java"
     }
   ]
 }

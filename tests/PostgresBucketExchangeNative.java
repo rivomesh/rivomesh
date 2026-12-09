@@ -11,10 +11,10 @@ public final class PostgresBucketExchangeNative {
         var original = PipelineConfig.load(Path.of(args[0]));
         var candidate = PipelineConfig.load(Path.of(args[1]));
         if (args.length == 2) {
-            System.out.println(Codec.encode(PostgresBucketExchange.review(original, candidate)));
+            System.out.println(Codec.encode(BucketExchange.review(original, candidate)));
             return;
         }
-        var result = PostgresBucketExchange.execute(original, candidate, Path.of(args[2]), UUID.fromString(args[3]),
+        var result = BucketExchange.execute(original, candidate, Path.of(args[2]), UUID.fromString(args[3]),
                 args[4], true, Boolean.parseBoolean(args[5]), step -> {
                     if (step.equals(args[6])) Runtime.getRuntime().halt(86);
                 });

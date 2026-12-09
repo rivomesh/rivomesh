@@ -30,6 +30,6 @@ if [ "${RIVOMESH_TEST_PREBUILT:-0}" = 1 ]; then
         org.junit.platform.console.ConsoleLauncher execute --select-class io.github.rivomesh.PipelineGroupIntegrationTest \
         --fail-if-no-tests --disable-ansi-colors
 else
-    "${compose[@]}" run "${run_flags[@]}" tests mvn -B -s build/settings.xml "${profile_flags[@]}" -DtestSuite=pipeline-group \
+    "${compose[@]}" run "${run_flags[@]}" tests ./build/maven -B -s build/settings.xml "${profile_flags[@]}" -DtestSuite=pipeline-group \
         -Dtest=PipelineGroupIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false verify
 fi

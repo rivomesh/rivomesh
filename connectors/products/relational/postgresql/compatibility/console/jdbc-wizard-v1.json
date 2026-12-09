@@ -1,0 +1,235 @@
+{
+  "POSTGRESQL": {
+    "capture": {
+      "optionGroup": "postgresql",
+      "publication": true,
+      "exactPublicationScope": true,
+      "failoverSlot": true,
+      "secondaryIndexes": true,
+      "historicalStart": true,
+      "requirements": "pgSourceRequirements",
+      "databaseLabel": "pgDatabase",
+      "sourceEndpointExample": "jdbc:postgresql://source:5432/business",
+      "history": {
+        "error": "POSTGRESQL_HISTORICAL_START_SCOPE_INVALID",
+        "fields": [
+          [
+            "pgStartLsn",
+            "startLsn",
+            "^[0-9a-fA-F]{1,8}/[0-9a-fA-F]{1,8}$"
+          ],
+          [
+            "pgStartSlot",
+            "startSlot",
+            "^[a-z0-9_]{1,63}$"
+          ],
+          [
+            "pgStartSystemId",
+            "startSystemId",
+            "^[1-9][0-9]{0,19}$"
+          ],
+          [
+            "pgStartTimeline",
+            "startTimeline",
+            "^[1-9][0-9]{0,9}$"
+          ]
+        ]
+      },
+      "publicationScopeHelp": "wizardPublicationMatch"
+    },
+    "workspace": {
+      "name": "PostgreSQL",
+      "website": "https://www.postgresql.org/",
+      "logoPath": "/brand/connections/postgresql.svg",
+      "endpointPrefix": "jdbc:postgresql://",
+      "endpointExample": "jdbc:postgresql://pg.example:5432/database",
+      "targetEndpointExample": "jdbc:postgresql://127.0.0.1:5432/business?connectTimeout=10&socketTimeout=30",
+      "sourceVersionPattern": "(?:17|18)(?:[.][0-9]{1,3})?",
+      "catalogProtocol": "PG",
+      "reviewedTransactions": true,
+      "legacyRelationalPeer": true,
+      "restrictedQuery": true,
+      "workspaceWrites": true,
+      "journalConnection": true,
+      "journalEndpointExample": "jdbc:postgresql://journal:5432/rivomesh"
+    },
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:postgresql://"
+    },
+    "target": {
+      "existingStructure": true,
+      "incrementalBaselineProgress": true,
+      "recovery": [
+        "VERIFIED_BASELINE",
+        "TRANSACTIONAL_SCHEMA_REPLAY",
+        "LOCAL_CHECKPOINT_REBUILD",
+        "AUTOMATIC_FAILOVER",
+        "HASH_PARTITIONS"
+      ],
+      "wizard": {
+        "baselineSources": [
+          "MYSQL",
+          "POSTGRESQL",
+          "PERCONA_SERVER"
+        ],
+        "hashShardSources": [
+          "MYSQL"
+        ],
+        "automaticFailoverSources": [
+          "MYSQL"
+        ],
+        "gaussCapture": true
+      }
+    },
+    "legacyTarget": true,
+    "ddlReview": {
+      "kind": "TRUNCATE",
+      "availability": "postgresTruncateReviewAvailable",
+      "endpoint": "postgres-truncate",
+      "approval": "approve",
+      "action": "POSTGRES_TRUNCATE_APPROVE",
+      "receipt": true,
+      "review": "postgresTruncateReview",
+      "apply": "postgresTruncateApprove",
+      "confirm": "postgresTruncateConfirm"
+    },
+    "schemaDrift": {
+      "CURRENT_POSTGRESQL_PUBLICATION_VS_JOURNAL": "postgresSchemaDriftTitle"
+    },
+    "consoleText": {
+      "zh": {
+        "migrate_postgres_journal": "迁移 PostgreSQL 日志对象",
+        "POSTGRES_JOURNAL_MIGRATION_APPLIED": "日志对象已迁移，原确认位点保留。",
+        "POSTGRES_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED": "停止使用此日志的 Worker，并等待租约释放。",
+        "POSTGRES_JOURNAL_MIGRATION_SHARED_NAMESPACE": "此日志 Schema 被多个任务使用，请在维护窗口迁移共享日志。",
+        "configurationRekey": "更换 PostgreSQL 分片键",
+        "postgres_rekey": "更换 PostgreSQL 分片键",
+        "configurationRekeyHelp": "用于专用目标库。先停止同步并暂停应用对该库的访问，核对后再执行。",
+        "configurationRekeyNewKey": "新分片键列名",
+        "configurationRekeyRole": "专用 PostgreSQL 维护角色",
+        "configurationRekeyReference": "维护密码的环境变量名",
+        "configurationRekeyPrevious": "上一次换键操作 ID（首次留空）",
+        "configurationRekeyCheck": "核对换键方案",
+        "configurationRekeyReady": "已核对原分片和续传位点",
+        "configurationRekeyConfirm": "确认专用目标库已进入停机窗口，可以关闭业务连接",
+        "configurationRekeyApply": "提交换键",
+        "configurationRekeyInvalid": "请输入不同的分片键和维护角色。环境变量只填名称，例如 PG_MAINTENANCE_PASSWORD。",
+        "POSTGRES_REKEY_APPLIED": "分片键更换完成",
+        "POSTGRES_REKEY_RECHECK_PENDING": "等待执行节点复核换键结果并恢复连接",
+        "ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED": "表和日志须共用同一个 PostgreSQL 数据库和账号。迁移到另一个存储需要单独核对断点和目标数据。",
+        "TARGET_ADDITION_PROFILE_UNSUPPORTED": "请选择使用同一个 PostgreSQL 库存放日志和旧目标数据的 MySQL 同步任务。",
+        "TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED": "日志库和所有旧目标必须使用同一 PostgreSQL 数据库及账号。",
+        "TARGET_ADDITION_DATABASE_UNAVAILABLE": "请检查现有任务使用的 PostgreSQL 地址和账号。",
+        "configurationAdditionMigrate": "请按 PostgreSQL 元数据迁移流程更新现有管理表，再执行预检。",
+        "configurationCrossRouteCheck": "预检 PostgreSQL 跨库迁移",
+        "configurationCrossRouteUrl": "新 PostgreSQL 数据库地址",
+        "CROSS_DATABASE_ROUTE_SAME_DATABASE": "两个连接指向同一个 PostgreSQL 数据库。跨库预检需要独立数据库。",
+        "configurationCrossRouteScope": "请选择只有一个 PostgreSQL 目标、表与日志原先同库的 MySQL 任务。保留原来的表范围，只修改新表的连接与路由。",
+        "configurationRouteRecoveryOriginal": "原 PostgreSQL 库",
+        "configurationRouteRecoveryCandidate": "候选 PostgreSQL 库",
+        "configurationRouteProfiles": "跨库预检适用于原日志和目标同库的 MySQL → PostgreSQL 单表路由。集群支持的分桶扩容另有预检。其他路由组织方式请查看手册，选择与当前日志和目标匹配的迁移流程。",
+        "configurationBucketExpansionCheck": "核对 PostgreSQL 四库扩容",
+        "configurationBucketExpansionReady": "已核对四个 PostgreSQL 数据库和原同步位点",
+        "configurationBucketExpansionHelp": "在高级配置中填写四个目标。保留两台原 PostgreSQL 实例及原日志库，并先准备新增业务表。",
+        "POSTGRES_OWNERSHIP_MIGRATION_REQUIRED": "业务 Schema 仍在使用旧归属表。停止相关任务并完成归属表迁移。",
+        "pgDatabase": "PostgreSQL 数据库",
+        "wizardPublicationMatch": "PostgreSQL 发布必须与所选表完全一致。",
+        "POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION": "PostgreSQL 日志存在冲突的对象名称。保留原日志，核对旧对象和候选名称。",
+        "POSTGRES_TARGET_MIGRATION_REQUIRED": "目标仍在使用旧回执表。停止相关任务并完成回执迁移后再启动。",
+        "operationsMigrationHelp": "停止相关任务，在执行节点使用同一版本的应用和原存储。PostgreSQL 跨库先导出预检计划，再用 apply-postgres-cross-database-route。",
+        "SNAPSHOT_FILE_POSTGRESQL_SNAPSHOT_REQUIRED": "此文件档案需要配对的 PostgreSQL 连接，并使用仅全量模式。",
+        "MPP_TARGET_PROFILE_UNSUPPORTED": "请选择 PostgreSQL 源端，使用仅全量或全量和增量模式，业务唯一索引转为普通索引。",
+        "adapterExternalJournalVerified": "此任务可选本地持久卷或已验证的独立 PostgreSQL 日志库。",
+        "connectionMppEndpointHelp": "填写协调节点的 PostgreSQL JDBC 地址，并在地址中指定数据库。",
+        "APPLY_POSTGRES_TARGET_ADDITION": "新增目标",
+        "POSTGRES_TARGET_MIGRATION_RELEASE_TARGET_WRITER_REQUIRED": "请按回切流程释放目标侧写入后再预检。",
+        "APPLY_POSTGRES_ROUTE_CUTOVER": "切换目标表路由",
+        "apply_postgres_route_cutover": "切换目标表路由",
+        "explorerPortableView": "PostgreSQL 风格",
+        "explorerProjection": "PostgreSQL 类型",
+        "explorerProjectedNamespace": "PG 风格 Schema 为展示映射，访问对象时仍使用原生路径。"
+      },
+      "en": {
+        "migrate_postgres_journal": "Migrate PostgreSQL journal objects",
+        "POSTGRES_JOURNAL_MIGRATION_APPLIED": "Journal objects migrated and original checkpoints preserved.",
+        "POSTGRES_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED": "Stop Workers using this journal and wait for their leases to release.",
+        "POSTGRES_JOURNAL_MIGRATION_SHARED_NAMESPACE": "Several tasks use this journal schema. Migrate the shared journal during a maintenance window.",
+        "configurationRekey": "Change PostgreSQL partition key",
+        "postgres_rekey": "Change PostgreSQL partition key",
+        "configurationRekeyHelp": "Use a dedicated target database. Stop the task and suspend application access while reviewing and applying the change.",
+        "configurationRekeyNewKey": "New partition key column",
+        "configurationRekeyRole": "Dedicated PostgreSQL maintenance role",
+        "configurationRekeyReference": "Environment variable name for the maintenance password",
+        "configurationRekeyPrevious": "Previous key change operation ID (leave empty for the first change)",
+        "configurationRekeyCheck": "Review the key change",
+        "configurationRekeyReady": "Original partitions and checkpoint verified",
+        "configurationRekeyConfirm": "The dedicated target is in a maintenance window and application connections can be closed",
+        "configurationRekeyApply": "Submit the key change",
+        "configurationRekeyInvalid": "Enter a different key, the maintenance role and the environment variable name. Use the variable name by itself.",
+        "POSTGRES_REKEY_APPLIED": "Partition key change completed",
+        "POSTGRES_REKEY_RECHECK_PENDING": "Waiting for an executor to verify the change and restore access",
+        "ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED": "The table and journal must share one PostgreSQL database and account. Moving to another store requires separate checkpoint and data verification.",
+        "TARGET_ADDITION_PROFILE_UNSUPPORTED": "Use a MySQL task whose journal and original destinations share one PostgreSQL database.",
+        "TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED": "The journal and all existing destinations must use the same PostgreSQL database and account.",
+        "TARGET_ADDITION_DATABASE_UNAVAILABLE": "Check the PostgreSQL address and credentials used by the task.",
+        "configurationAdditionMigrate": "Migrate the PostgreSQL metadata tables using the documented procedure, then review again.",
+        "configurationCrossRouteCheck": "Review a move to another PostgreSQL database",
+        "configurationCrossRouteUrl": "New PostgreSQL database address",
+        "CROSS_DATABASE_ROUTE_SAME_DATABASE": "Both connections reach the same PostgreSQL database. Select a separate database for the review.",
+        "configurationCrossRouteScope": "Use a MySQL task with one PostgreSQL destination in the same database as its journal. Keep the original table selection and change the new table connection and route.",
+        "configurationRouteRecoveryOriginal": "Original PostgreSQL database",
+        "configurationRouteRecoveryCandidate": "Candidate PostgreSQL database",
+        "configurationRouteProfiles": "Cross-database review covers a single MySQL to PostgreSQL table route with the original journal and destination in the same database. Cluster bucket expansion has its own review. See the manual for the procedure that matches your journal and destination.",
+        "configurationBucketExpansionCheck": "Review PostgreSQL expansion to four databases",
+        "configurationBucketExpansionReady": "Four PostgreSQL databases and their original checkpoint verified",
+        "configurationBucketExpansionHelp": "Enter the four destinations in Advanced configuration. Keep the original two PostgreSQL systems and journal database, and prepare the new business tables first.",
+        "POSTGRES_OWNERSHIP_MIGRATION_REQUIRED": "The business schema uses a legacy ownership table. Stop the affected tasks and migrate that table.",
+        "pgDatabase": "PostgreSQL database",
+        "wizardPublicationMatch": "The PostgreSQL publication must contain exactly the selected tables.",
+        "POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION": "PostgreSQL journal object names conflict. Keep the original journal and inspect both names.",
+        "POSTGRES_TARGET_MIGRATION_REQUIRED": "This destination uses legacy receipt tables. Stop the affected tasks and migrate the receipts before restarting.",
+        "operationsMigrationHelp": "Stop the affected tasks and use the same application version and storage on the execution node. Export a plan before running apply-postgres-cross-database-route.",
+        "SNAPSHOT_FILE_POSTGRESQL_SNAPSHOT_REQUIRED": "This file profile requires a PostgreSQL connection and Snapshot only mode.",
+        "MPP_TARGET_PROFILE_UNSUPPORTED": "Use a PostgreSQL source, choose snapshot or snapshot and incremental, and convert business unique indexes to ordinary indexes.",
+        "adapterExternalJournalVerified": "Tasks support a local persistent volume or a verified separate PostgreSQL journal database.",
+        "connectionMppEndpointHelp": "Enter the coordinator PostgreSQL JDBC endpoint and include the database.",
+        "APPLY_POSTGRES_TARGET_ADDITION": "Add destination",
+        "POSTGRES_TARGET_MIGRATION_RELEASE_TARGET_WRITER_REQUIRED": "Release target-side writes using the writer handoff procedure before reviewing again.",
+        "APPLY_POSTGRES_ROUTE_CUTOVER": "Switch target table route",
+        "apply_postgres_route_cutover": "Switch target table route",
+        "explorerPortableView": "PostgreSQL view",
+        "explorerProjection": "PostgreSQL type",
+        "explorerProjectedNamespace": "The PostgreSQL schema is a display mapping. Object access uses the native path."
+      }
+    },
+    "sourceBinding": {
+      "enabled": true
+    },
+    "managedRekey": {
+      "available": "postgresRekeyAvailable",
+      "review": "review-postgres-rekey",
+      "apply": "postgres-rekey",
+      "applied": "POSTGRES_REKEY_APPLIED"
+    },
+    "maintenanceReasonGroups": {
+      "crossRouteReasons": {
+        "CROSS_DATABASE_ROUTE_POSTGRES_PROFILE_UNSUPPORTED": "configurationCrossRouteScope"
+      },
+      "additionReasonGroups": {
+        "POSTGRES_TARGET_MIGRATION_REQUIRED": "configurationAdditionMigrate",
+        "POSTGRES_JOURNAL_MIGRATION_REQUIRED": "configurationAdditionMigrate",
+        "POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION": "configurationAdditionMigrate"
+      }
+    },
+    "crossRoutePlanSuffix": "-postgres-route-plan.json",
+    "catalogViews": [
+      {
+        "format": "POSTGRESQL",
+        "caption": "explorerPortableView"
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 38,
+  "entry": {
+    "id": "VERNEMQ",
+    "category": "MESSAGING",
+    "name": "VerneMQ",
+    "mark": "VER",
+    "website": "https://docs.vernemq.com/",
+    "icon": "assessments/vernemq.png",
+    "descriptionZh": "分布式 MQTT。评估MQTT。",
+    "description": "Evaluate MQTT sessions in a distributed broker."
+  }
+}

@@ -73,6 +73,7 @@ final class ConnectionQuery implements AutoCloseable {
         Connection open() throws SQLException;
         void secure(Connection connection, Attempt attempt, BoundedSelect query) throws SQLException;
         String sql(BoundedSelect query);
+        default boolean timedOut(SQLException failure) { return false; }
         default void bind(BoundedSelect query, PreparedStatement statement) throws SQLException { query.bind(statement); }
     }
 
@@ -156,7 +157,7 @@ final class ConnectionQuery implements AutoCloseable {
                     try {
                         attempt.result.complete(read(key, profile, query, attempt));
                     } catch (SQLException failure) {
-                        attempt.result.completeExceptionally(sqlFailure(failure));
+                        attempt.result.completeExceptionally(sqlFailure(profile, failure));
                     } catch (RuntimeException failure) {
                         attempt.result.completeExceptionally(failure instanceof Failure ? failure : new Failure(Code.FAILED));
                     } finally {
@@ -255,11 +256,9 @@ final class ConnectionQuery implements AutoCloseable {
         return new Key(scope, queryId);
     }
 
-    private static Failure sqlFailure(SQLException failure) {
-        // MySQL reports lock wait and statement timeouts by vendor code.
+    private static Failure sqlFailure(Profile profile, SQLException failure) {
         if (failure instanceof SQLTimeoutException || "57014".equals(failure.getSQLState())
-                || "55P03".equals(failure.getSQLState()) || failure.getErrorCode() == 1205
-                || failure.getErrorCode() == 3024 || failure.getErrorCode() == 1222) return new Failure(Code.TIMEOUT);
+                || "55P03".equals(failure.getSQLState()) || profile.timedOut(failure)) return new Failure(Code.TIMEOUT);
         if ("42501".equals(failure.getSQLState())) return new Failure(Code.FORBIDDEN);
         return new Failure(Code.FAILED);
     }

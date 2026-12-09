@@ -1,0 +1,14 @@
+{
+  "rocketmq": {
+    "defaults": {
+      "url": null,
+      "cluster": null,
+      "broker": null,
+      "topic": null,
+      "groupId": null,
+      "start": "EARLIEST",
+      "endpoints": []
+    },
+    "omitDefaults": []
+  }
+}

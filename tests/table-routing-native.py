@@ -23,6 +23,8 @@ parser.add_argument("--opengauss-image", help="Add a disposable openGauss target
 parser.add_argument("--opengauss-incremental", action="store_true",
                     help="Verify a preloaded openGauss destination before applying MySQL changes")
 parser.add_argument("--migrate-opengauss-from", help="Create real legacy receipts with an older Rivomesh image and migrate them")
+parser.add_argument("--model-opengauss-legacy-receipts", action="store_true",
+                    help="Rename receipts in a disposable stopped openGauss fixture and exercise migration")
 parser.add_argument("--kingbase-driver", type=Path, help="Add a KingbaseES PG-mode target with this JDBC driver")
 parser.add_argument("--kingbase-incremental", action="store_true",
                     help="Verify a preloaded KingbaseES PG-mode destination before applying MySQL changes")
@@ -42,6 +44,9 @@ if sum((args.sqlserver_incremental, args.opengauss_incremental, args.kingbase_in
     parser.error("Select one changes-only destination per run")
 if args.migrate_opengauss_from and not args.opengauss_image:
     parser.error("--migrate-opengauss-from requires --opengauss-image")
+if args.model_opengauss_legacy_receipts and (not args.opengauss_image
+        or args.migrate_opengauss_from or args.opengauss_incremental):
+    parser.error("--model-opengauss-legacy-receipts requires a full openGauss fixture and the current image")
 if args.migrate_kingbase_from and not args.kingbase_driver:
     parser.error("--migrate-kingbase-from requires --kingbase-driver")
 profiles = [value for value in (args.opengauss_image, args.kingbase_driver, args.gbase8c_incremental_image) if value]
@@ -204,13 +209,31 @@ with tempfile.TemporaryDirectory(prefix=scope + "-") as scratch:
 
         denied = receipts()
         assert denied.returncode and "POSTGRES_TARGET_MIGRATION_STOP_WORKER_REQUIRED" in denied.stderr, redact(denied.stderr)
+        if args.model_opengauss_legacy_receipts:
+            docker("stop", "--time", "15", worker)
+            docker("rm", worker)
+            until("the original Worker released its journal lease", lambda: psql(
+                "SELECT owner IS NULL OR lease_until<=extract(epoch FROM clock_timestamp())*1000 "
+                "FROM sync_log.rm_job WHERE pipeline_id='routing'") == "t")
+            renames = compatible_sql('''
+                SELECT 'ALTER ' || CASE c.relkind WHEN 'i' THEN 'INDEX ' ELSE 'TABLE ' END
+                     || quote_ident(n.nspname) || '.' || quote_ident(c.relname)
+                     || ' RENAME TO ' || quote_ident('rm3_' || substr(c.relname, 4)) || ';'
+                FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='sync_meta' AND left(c.relname,8)='rm_sink_' AND c.relkind IN ('r','i')
+                ORDER BY c.relkind DESC, c.relname;
+            ''')
+            assert len(renames.splitlines()) >= 4, renames
+            compatible_sql(renames + f"\nALTER TABLE {compatible_namespace}._rivomesh_owner RENAME TO _rivomesh_owner_v3;"
+                f"ALTER INDEX {compatible_namespace}._rivomesh_owner_pkey RENAME TO _rivomesh_owner_v3_pkey;")
         legacy = physical("rm3_sink_", "_rivomesh_owner_v3")
         check = app("check", "normal.json")
         assert check.returncode and "POSTGRES_TARGET_MIGRATION_REQUIRED" in check.stderr, redact(check.stderr)
         assert physical("rm3_sink_", "_rivomesh_owner_v3") == legacy
         print("PASS read-only preflight reports legacy receipts without modifying them", flush=True)
-        docker("stop", "--time", "15", worker)
-        docker("rm", worker)
+        if not args.model_opengauss_legacy_receipts:
+            docker("stop", "--time", "15", worker)
+            docker("rm", worker)
         app("run", "normal.json", worker_name=worker)
         until(f"new Worker refuses the old {compatible_name} receipt layout without replacing it",
               lambda: psql(f"SELECT error_code FROM sync_log.rm_subscription WHERE subscription_id='{compatible_target}'")
@@ -669,7 +692,7 @@ with tempfile.TemporaryDirectory(prefix=scope + "-") as scratch:
         assert resumed.returncode == 0, redact(resumed.stderr)
         until("resuming the failed target redelivers the original transaction to the routed table",
               lambda: observed("1:two", "1:paid,2:new,3:held", 3))
-        if legacy_image:
+        if legacy_image or args.model_opengauss_legacy_receipts:
             migrate_compatible_target()
         elif args.opengauss_image:
             assert compatible_sql("SELECT stream_seq FROM sync_meta.rm_sink_job;") == "3"

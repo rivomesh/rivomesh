@@ -1,0 +1,1 @@
+assessments/apache-avro.png | Apache Avro | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apacheavro.svg

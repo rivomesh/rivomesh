@@ -1,0 +1,13 @@
+{
+  "commands": [
+    {
+      "name": "migrate-mysql-target",
+      "operation": "PRODUCT_LAYOUT",
+      "product": "MYSQL",
+      "errorPrefix": "MYSQL_TARGET_MIGRATION"
+    }
+  ],
+  "layoutUsage": [
+    "migrate-mysql-target config.yml targetId --confirm-offline [--peer config.yml targetId ...] [--rollback checkpointSha256]"
+  ]
+}

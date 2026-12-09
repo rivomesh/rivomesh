@@ -1,6 +1,6 @@
 package io.github.rivomesh;
 
-import java.sql.Connection;
+import io.github.rivomesh.cdc.LegacySourceOptionGroups;
 import java.util.function.Function;
 
 import java.util.regex.Matcher;
@@ -17,39 +17,128 @@ public final class Config {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String expectedVersion;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public PostgresqlSource postgresql;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public GaussDbCdc gaussdbCdc;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public OracleSource oracle;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public SqlServerSource sqlserver;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public Db2Source db2;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public JdbcSource jdbc;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaSource kafka;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public RedisStreamsSource redisStreams;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public PulsarSource pulsar;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public NatsJetStreamSource natsJetStream;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public RabbitQueueSource rabbitQueue;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public EmqxSource emqx;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public IbmMqSource ibmMq;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public RocketMqSource rocketmq;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public RabbitStreamSource rabbitStream;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public ArtemisSource artemis;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public ClassicSource classic;
+        public MessageSource message;
+        private final java.util.Map<String, LegacyMessageSource> messageSources = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, JdbcSource> jdbcSources = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, Object> legacyNativeOptions = new java.util.LinkedHashMap<>();
+
+        JdbcSource legacyJdbcSource(String group) { return jdbcSources.get(group); }
+
+        public <T> T legacyNativeOptions(String group, Class<T> type) {
+            return type.cast(legacyNativeOptions.get(group));
+        }
+
+        public void setLegacyNativeOptions(String group, Object options) {
+            var profile = LegacySourceOptionGroups.find(group);
+            if (profile == null || !profile.optionsType().isInstance(options))
+                throw new IllegalArgumentException("SOURCE_OPTION_INVALID");
+            legacyNativeOptions.put(group, options);
+        }
+
+        void validateLegacyNativeOptions(String product) {
+            legacyNativeOptions.keySet().forEach(group -> {
+                var profile = LegacySourceOptionGroups.find(group);
+                if (!profile.product().equals(product)) throw new IllegalArgumentException(profile.mismatchedSourceCode());
+            });
+        }
+
+        void addLegacyNativeIdentity(java.util.Map<String, Object> identity) {
+            legacyNativeOptions.forEach((group, options) -> identity.putAll(LegacySourceOptionGroups.find(group)
+                    .identity(Model.JSON.valueToTree(options), expectedVersion)));
+        }
+
+        private final java.util.Map<String, com.fasterxml.jackson.databind.node.ObjectNode> structuredSourceOptions
+                = new java.util.LinkedHashMap<>();
+
+        public com.fasterxml.jackson.databind.node.ObjectNode structuredSourceOptions(String group) {
+            return structuredSourceOptions.get(group);
+        }
+
+        public com.fasterxml.jackson.databind.node.ObjectNode initializeStructuredSourceOptions(String group) {
+            var shape = DatabaseSourceV1.optionShape(group);
+            if (shape == null) throw new IllegalArgumentException("SOURCE_OPTION_UNKNOWN");
+            return structuredSourceOptions.computeIfAbsent(group, ignored -> shape.defaults().deepCopy());
+        }
+
+        private final java.util.Map<String, com.fasterxml.jackson.databind.node.ObjectNode> brokerSourceOptions
+                = new java.util.LinkedHashMap<>();
+
+        public com.fasterxml.jackson.databind.node.ObjectNode brokerSourceOptions(String group) {
+            return brokerSourceOptions.get(group);
+        }
+
+        public java.util.Map<String, LegacyMessageSource> legacyMessageSources() { return java.util.Map.copyOf(messageSources); }
+
+        @com.fasterxml.jackson.annotation.JsonAnyGetter
+        public java.util.Map<String, com.fasterxml.jackson.databind.JsonNode> legacySourceDocuments() {
+            var documents = new java.util.LinkedHashMap<String, com.fasterxml.jackson.databind.JsonNode>();
+            messageSources.forEach((group, settings) -> {
+                var profile = io.github.rivomesh.cdc.MessageConnectorV1.sourceGroup(group);
+                com.fasterxml.jackson.databind.node.ObjectNode fields = Model.JSON.valueToTree(settings);
+                fields.set(profile.consumerOption(), fields.remove("consumer"));
+                if (!profile.fallbackEndpoints()) fields.remove("endpoints");
+                documents.put(group, fields);
+            });
+            jdbcSources.forEach((group, settings) -> documents.put(group, Model.JSON.valueToTree(settings)));
+            structuredSourceOptions.forEach((group, settings) -> documents.put(group,
+                    DatabaseSourceV1.optionShape(group).document(settings)));
+            brokerSourceOptions.forEach((group, settings) -> documents.put(group,
+                    io.github.rivomesh.cdc.BrokerOptionsV1.sourceDocument(group, settings)));
+            legacyNativeOptions.forEach((group, settings) -> documents.put(group, Model.JSON.valueToTree(settings)));
+            return documents;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void legacySourceOption(String group, com.fasterxml.jackson.databind.JsonNode value) throws java.io.IOException {
+            var nativeGroup = LegacySourceOptionGroups.find(group);
+            if (nativeGroup != null) {
+                if (value != null && !value.isNull()) {
+                    nativeGroup.validateDocument(value);
+                    setLegacyNativeOptions(group, Model.JSON.treeToValue(value, nativeGroup.optionsType()));
+                }
+                return;
+            }
+            if (io.github.rivomesh.cdc.BrokerOptionsV1.sourceGroup(group)) {
+                if (value != null && !value.isNull())
+                    brokerSourceOptions.put(group, io.github.rivomesh.cdc.BrokerOptionsV1.readSource(group, value));
+                return;
+            }
+            if (DatabaseSourceV1.urlOnlyGroup(group)) {
+                if (value != null && !value.isNull()) jdbcSources.put(group, Model.JSON.treeToValue(value, JdbcSource.class));
+                return;
+            }
+            var shape = DatabaseSourceV1.optionShape(group);
+            if (shape != null) {
+                if (value != null && !value.isNull()) structuredSourceOptions.put(group, shape.read(value));
+                return;
+            }
+            var profile = io.github.rivomesh.cdc.MessageConnectorV1.sourceGroup(group);
+            if (profile == null) throw new IllegalArgumentException("SOURCE_OPTION_UNKNOWN");
+            if (value == null || value.isNull()) return;
+            if (!(value instanceof com.fasterxml.jackson.databind.node.ObjectNode object)
+                    || value.has("consumer") || value.has("endpoints") && !profile.fallbackEndpoints())
+                throw new IllegalArgumentException(profile.invalidCode());
+            var fields = object.deepCopy();
+            if (fields.has(profile.consumerOption())) fields.set("consumer", fields.remove(profile.consumerOption()));
+            messageSources.put(group, Model.JSON.treeToValue(fields, LegacyMessageSource.class));
+        }
+
+        public LegacyMessageSource messageSource(String product) {
+            var profile = io.github.rivomesh.cdc.MessageConnectorV1.source(product);
+            return profile == null ? null : messageSources.get(profile.group());
+        }
+
+        public LegacyMessageSource initializeMessageSource(String product) {
+            String group = io.github.rivomesh.cdc.MessageConnectorV1.source(product).group();
+            return messageSources.computeIfAbsent(group, ignored -> new LegacyMessageSource());
+        }
+        private transient Function<String, String> environment = System::getenv;
+
+        void environment(Function<String, String> lookup) { environment = lookup; }
+        String resolveVariables(String value) { return env(value, environment); }
+
         public String host = "127.0.0.1";
         public int port = 3306;
         public String database;
@@ -68,154 +157,22 @@ public final class Config {
             return nodes.isEmpty() ? java.util.List.of(new Endpoint(host, port)) : nodes;
         }
 
-        void validateMysql(int maxTransactionRows) {
-            if (nodes == null) throw new IllegalArgumentException("候选地址列表不能为空");
-            required(host, "source.host");
-            required(username, "source.username");
-            required(clusterId, "source.clusterId");
-            if (expectedVersion != null && !expectedVersion.matches("[1-9][0-9]{0,2}\\.(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,3}))?"))
-                throw new IllegalArgumentException("SOURCE_VERSION_PROFILE_INVALID");
-            if (clusterId.length() > 128 || healthCheckMillis < 100 || binlogIdleTimeoutMillis < 3000)
-                throw new IllegalArgumentException("源健康检查配置无效");
-            if (!java.util.Arrays.asList("AUTO", "ASYNC", "GROUP_REPLICATION").contains(topology))
-                throw new IllegalArgumentException("source.topology 必须为 AUTO、ASYNC 或 GROUP_REPLICATION");
-            var addresses = new java.util.HashSet<String>();
-            for (Endpoint endpoint : endpoints()) {
-                if (endpoint == null) throw new IllegalArgumentException("源节点地址无效或重复");
-                required(endpoint.host, "source.nodes.host");
-                if (endpoint.port < 1 || endpoint.port > 65535 || !addresses.add(endpoint.toString()))
-                    throw new IllegalArgumentException("源节点地址无效或重复");
-            }
-            if (maxTransactionRows < 1 || port < 1 || port > 65535 || serverId < 1 || serverId > 4294967295L)
-                throw new IllegalArgumentException("任务配置数值超出范围");
-            com.github.shyiko.mysql.binlog.network.SSLMode.valueOf(sslMode);
-        }
     }
 
-    public static final class KafkaSource {
-        public java.util.List<String> bootstrapServers = new java.util.ArrayList<>();
-        public String topic, groupId;
-        public String start = "EARLIEST";
-        public String securityProtocol = "PLAINTEXT", saslMechanism = "PLAIN";
+    public static final class MessageSource {
+        public String url;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String tlsTrustCertsFilePath;
+        public com.fasterxml.jackson.databind.JsonNode options;
     }
 
-    public static final class RedisStreamsSource {
-        public String url, stream, groupId;
-        public String start = "EARLIEST";
-    }
-
-    public static final class PulsarSource {
-        public String url, adminUrl, cluster, topic, subscription, listenerName, tlsTrustCertsFilePath;
-    }
-
-    public static final class NatsJetStreamSource {
-        public String url, stream, durable;
+    public static final class LegacyMessageSource {
+        public String url, stream, consumer;
         public String start = "EARLIEST";
         public java.util.List<String> endpoints = new java.util.ArrayList<>();
-    }
-
-    public static final class IbmMqSource {
-        public String url;
-        public String queue;
-        public int maxMessageBytes = 256 * 1024;
-    }
-    public static final class EmqxSource {
-        public String url;
-        public String topic;
-        public int maxMessageBytes = 256 * 1024;
-        public int sessionExpirySeconds = 86400;
-    }
-    public static final class RabbitQueueSource {
-        public String url, adminUrl, queue;
-    }
-
-    public static final class RocketMqSource {
-        public String url, cluster, broker, topic, groupId;
-        public String start = "EARLIEST";
-        public java.util.List<String> endpoints = new java.util.ArrayList<>();
-    }
-
-    public static final class RabbitStreamSource {
-        public String host, stream, consumer;
-        public String vhost = "/";
-        public int port = 5552, maxMessageBytes = 256 * 1024;
-        public boolean tls;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public int superStreamPartitions;
-        public java.util.List<String> additionalEndpoints = new java.util.ArrayList<>();
-    }
-
-    public static final class ArtemisSource {
-        public String url, queue, brokerName;
-        public int maxMessageBytes = 256 * 1024;
-    }
-
-    public static final class ClassicSource {
-        public String url, adminUrl, queue, brokerName;
-        public int maxMessageBytes = 256 * 1024;
-    }
-
-    public static final class PostgresqlSource {
-        public String url,publication;
-        public String slotPrefix="rivomesh";
-        public boolean failoverSlot;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean captureSecondaryIndexes;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-        public boolean commonCutValidation;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String startLsn,startSlot,startSystemId,startTimeline;
-    }
-
-    public static final class GaussDbCdc {
-        public String profile, slot, startLsn;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String nodeName, startCsn;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public Integer replicationPort;
     }
 
     public static final class JdbcSource {
         public String url;
-    }
-
-    public static final class Db2Source {
-        public String url;
-    }
-
-    public static final class SqlServerSource {
-        public String url;
-        public java.util.List<String> tables = new java.util.ArrayList<>();
-        public String fenceTable = "dbo.rivomesh_cdc_fence";
-        public long snapshotTimeoutMillis = 60000;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String startLsn, startDatabaseGuid;
-    }
-
-    public static final class OracleSource {
-        public OracleEndpoint root,pdb;
-        public java.util.List<String> tables=new java.util.ArrayList<>();
-        public long archivePollMillis=2000;
-        public boolean allowVirtualNumericColumns;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String archiveDictionaryStartScn,startCut,startScn;
-    }
-
-    public static final class OracleEndpoint {
-        public String url,username,password;
-        private transient Function<String,String> environment=System::getenv;
-
-        void environment(Function<String,String> lookup) { environment=lookup; }
-
-        Connection connect()throws Exception{
-            String endpoint=env(url,environment),user=env(username,environment);
-            if(!OracleJdbcAddress.isValid(endpoint))
-                throw new IllegalArgumentException("ORACLE_THIN_SERVICE_URL_REQUIRED");
-            if(user==null||user.trim().isEmpty())throw new IllegalArgumentException("ORACLE_USER_REQUIRED");
-            return JdbcConnections.open("oracle.jdbc.OracleDriver",OracleTcpsAddress.withRequiredIdentity(endpoint),user,env(password,environment));
-        }
     }
 
     public static final class Endpoint {
@@ -237,9 +194,5 @@ public final class Config {
         }
         matcher.appendTail(result);
         return result.toString();
-    }
-
-    private static void required(String value, String name) {
-        if (value == null || value.isBlank()) throw new IllegalArgumentException("缺少配置: " + name);
     }
 }

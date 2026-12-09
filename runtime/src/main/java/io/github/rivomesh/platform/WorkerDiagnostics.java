@@ -1,10 +1,14 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+
+import static io.github.rivomesh.api.WorkerDiagnosticProvider.copyText;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.FailureDiagnostics;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
-import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
 
 import java.io.ByteArrayOutputStream;
@@ -54,8 +58,6 @@ final class WorkerDiagnostics {
     enum Event {
         CAPTURE_READY, CAPTURE_FAILURE, RETRY, WORKER_EXITED, WORKER_START_FAILED, WORKER_RESTARTING,
         BACKPRESSURE, BACKPRESSURE_CLEARED, JOURNAL_CHECKPOINT_RECOVERED,
-        GAUSS_DDL_OUTSIDE_SCOPE, GAUSS_DDL_REPLAYED, GAUSS_DDL_AUTO_BLOCKED,
-        GAUSS_CN_DN_CHECK_SKIPPED,
         TARGET_PAUSED, TARGET_RETRYING, TARGET_RETRY_CLEARED;
 
         boolean target(){return this==TARGET_PAUSED||this==TARGET_RETRYING||this==TARGET_RETRY_CLEARED;}
@@ -78,41 +80,69 @@ final class WorkerDiagnostics {
     private static final Set<String> PUBLIC_CAPTURE_CODES = Set.of(
             LocalJournalCheckpointRecovery.DAMAGED, LocalJournalCheckpointRecovery.UNVERIFIED,
             "SOURCE_AUTHENTICATION_FAILED", "SOURCE_CONNECTION_UNAVAILABLE", "SOURCE_CONNECTION_TIMEOUT",
-            "SQLSERVER_CDC_RETENTION_GAP",
             "SOURCE_QUERY_INTERRUPTED", "SOURCE_CONNECTION_PERMISSION_DENIED",
-            "SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN", "GAUSSDB_DDL_REQUIRES_PLAN", "BEFORE_IMAGE_OCCURRENCE_MISSING",
-            "GAUSSDB_DDL_FRAME_INVALID", "GAUSSDB_DDL_STREAM_PROFILE_UNSUPPORTED",
-            "TRANSACTION_EXCEEDS_JOURNAL_QUOTA", "JOURNAL_WORKSPACE_REQUIRES_QUOTA_PLAN",
-            GaussTargetProfile.DISTRIBUTED_SOURCE_UNQUALIFIED, "GAUSSDB_DISTRIBUTED_COORDINATOR_REQUIRED",
-            "GAUSSDB_CENTRALIZED_SNAPSHOT_PROFILE_UNSUPPORTED", "GAUSSDB_CDC_BASELINE_SLOT_HAS_CHANGES",
-            "GAUSSDB_CDC_BASELINE_WAL_NOT_FLUSHED", "GAUSSDB_CDC_BASELINE_WAL_UNAVAILABLE",
-            "GAUSSDB_CDC_BASELINE_SNAPSHOT_MISSING", "GAUSSDB_CDC_CN_DN_CHECK_DENIED",
-            "GAUSSDB_CDC_CN_DN_CHECK_UNSUPPORTED",
-            "GAUSSDB_CDC_CN_REPLICATION_CONNECTION_UNAVAILABLE",
-            "GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED", "GAUSSDB_CDC_CN_SLOT_INVALID",
-            "GAUSSDB_CDC_CN_SLOT_MISSING", "GAUSSDB_CDC_CN_DISCONNECTED",
-            "GAUSSDB_CDC_COLUMN_TYPE_UNSUPPORTED", "GAUSSDB_CDC_DEVELOPER_UNAVAILABLE",
-            "POSTGRESQL_TYPE_UNSUPPORTED", "POSTGRESQL_NUMERIC_PRECISION_REQUIRED", "GAUSSDB_CHARACTER_LENGTH_UNSUPPORTED",
-            "POSTGRESQL_GENERATED_COLUMN_REQUIRES_PLAN",
-            "GAUSSDB_SOURCE_GENERATED_COLUMN_REQUIRES_PLAN", "GAUSSDB_CDC_VALUE_INVALID",
-            "GAUSSDB_CDC_CN_TEXT_FORMAT_UNSUPPORTED",
-            "GAUSSDB_CDC_EMPTY_SOURCE_BASELINE_REQUIRED", "GAUSSDB_CDC_FULL_ROW_IMAGE_REQUIRED",
-            "GAUSSDB_CDC_FULL_ROW_TABLE_REQUIRED", "GAUSSDB_CDC_KEYLESS_BASELINE_REQUIRED",
-            "GAUSSDB_CDC_KEYLESS_FULL_IDENTITY_REQUIRED", "GAUSSDB_CDC_OLD_PRIMARY_KEY_MISSING",
-            "GAUSSDB_CDC_PRIMARY_KEY_REQUIRED", "GAUSSDB_CDC_REGULAR_ROW_TABLE_REQUIRED",
-            "GAUSSDB_CDC_REPLICA_IDENTITY_UNSUPPORTED", "GAUSSDB_CDC_ROW_SECURITY_UNSUPPORTED",
-            "GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL", "GAUSSDB_CDC_SLOT_IN_USE", "GAUSSDB_CDC_SLOT_MISSING",
-            "GAUSSDB_CDC_SLOT_PROFILE_MISMATCH", "GAUSSDB_CDC_SLOT_REQUIRES_LSN",
-            "GAUSSDB_CDC_START_SLOT_MISMATCH", "GAUSSDB_CDC_TEXT_TUPLE_INVALID",
-            "GAUSSDB_SQL_DECODING", "GAUSSDB_CDC_DURABLE_BOUNDARY_MISSING", "GAUSSDB_CDC_TRANSACTION_INVALID",
-            "GAUSSDB_CDC_CLIENT_UTF8_REQUIRED", "GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8");
+            "SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN", "BEFORE_IMAGE_OCCURRENCE_MISSING",
+            "TRANSACTION_EXCEEDS_JOURNAL_QUOTA", "JOURNAL_WORKSPACE_REQUIRES_QUOTA_PLAN");
     private static final Set<String> PUBLIC_RETRY_CODES = Set.of("JOURNAL_BUSY", "JOURNAL_LEASE_LOST", "PIPELINE_PAUSED");
     private static final Set<String> PUBLIC_TARGET_CODES = Set.of(
-            "TARGET_CONNECTION_RETRY", "TARGET_PREPARE_ERROR", "TARGET_WRITE_FAILED",
-            "CLICKHOUSE_CONNECTION_RETRY", "DORIS_CONNECTION_RETRY", "DORIS_SQL_CONNECTION_RETRY",
-            "HIVE_CONNECTION_RETRY");
+            "TARGET_CONNECTION_RETRY", "TARGET_PREPARE_ERROR", "TARGET_WRITE_FAILED");
+
+    private record TextEvidence(String key, Map<String, String> fields) {
+        void validate() {
+            if (key == null || !key.matches("[a-z][A-Za-z0-9]{0,63}") || fields == null
+                    || fields.isEmpty() || fields.size() > 16)
+                throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID");
+            fields.forEach((name, pattern) -> {
+                if (!name.matches("[a-z][A-Za-z0-9]{0,63}") || pattern == null || pattern.length() > 256)
+                    throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID");
+                Pattern.compile(pattern);
+            });
+        }
+
+        void copy(JsonNode input, com.fasterxml.jackson.databind.node.ObjectNode context) {
+            var source = input.path(key);
+            if (!source.isObject()) return;
+            var evidence = Codec.JSON.createObjectNode();
+            fields.forEach((name, pattern) -> copyText(source, evidence, name, pattern));
+            if (evidence.size() == fields.size()) context.set(key, evidence);
+        }
+    }
+
+    private record RetainedCodes(Set<String> capture, Set<String> target, Set<String> control,
+                                 Map<String, TextEvidence> evidence) {}
+
+    private static final RetainedCodes RETAINED_CODES = loadRetainedCodes();
 
     private WorkerDiagnostics(){}
+
+    private static RetainedCodes loadRetainedCodes() {
+        try (var input = WorkerDiagnostics.class.getResourceAsStream("/META-INF/rivomesh/worker-diagnostics-v1.json")) {
+            if (input == null) throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_MISSING");
+            var codes = Codec.JSON.readValue(input, RetainedCodes.class);
+            var control = codes.control() == null ? Set.<String>of() : Set.copyOf(codes.control());
+            if (codes.capture() == null || codes.target() == null
+                    || java.util.stream.Stream.of(codes.capture(), codes.target(), control).flatMap(Set::stream)
+                            .anyMatch(code -> code == null || !code.matches("[A-Z][A-Z0-9_]{1,127}")))
+                throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID");
+            var evidence = codes.evidence() == null ? Map.<String, TextEvidence>of() : Map.copyOf(codes.evidence());
+            evidence.forEach((code, profile) -> {
+                if (!codes.capture().contains(code) && !codes.target().contains(code))
+                    throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID");
+                profile.validate();
+            });
+            return new RetainedCodes(Set.copyOf(codes.capture()), Set.copyOf(codes.target()), control, evidence);
+        } catch (IOException invalid) {
+            throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID", invalid);
+        }
+    }
+
+    private static boolean publicCaptureCode(String code) {
+        return code != null && (PUBLIC_CAPTURE_CODES.contains(code) || RETAINED_CODES.capture().contains(code));
+    }
+
+    private static boolean publicTargetCode(String code) {
+        return code != null && (PUBLIC_TARGET_CODES.contains(code) || RETAINED_CODES.target().contains(code));
+    }
 
     static Instant validatePage(String cursor,int limit,String subscription,String category,String since){
         if(cursor==null||(!cursor.isEmpty()&&!cursor.matches(EVENT_ID))||limit<1||limit>25
@@ -135,7 +165,7 @@ final class WorkerDiagnostics {
 
     static synchronized void captureFailure(Path rawLog, Phase phase, String code) throws IOException {
         String detail = phase.name();
-        if (code != null && PUBLIC_CAPTURE_CODES.contains(code)) detail += " " + code;
+        if (publicCaptureCode(code)) detail += " " + code;
         append(rawLog, Event.CAPTURE_FAILURE, detail);
     }
 
@@ -159,7 +189,7 @@ final class WorkerDiagnostics {
     }
 
     private static boolean publicRetryCode(String code) {
-        return PUBLIC_RETRY_CODES.contains(code) || PUBLIC_CAPTURE_CODES.contains(code);
+        return PUBLIC_RETRY_CODES.contains(code) || publicCaptureCode(code);
     }
 
     private static String legacyRetryCode(String exceptionName) {
@@ -183,9 +213,15 @@ final class WorkerDiagnostics {
         append(rawLog, event, exitCode == null ? "-" : Integer.toString(exitCode));
     }
 
-    static synchronized void gaussReplayBlocked(Path rawLog, String code) {
+    static synchronized void productEvent(Path rawLog, String event, String code) {
+        var kind = LegacyJdbcOperations.diagnosticEvent(event);
+        if (kind == null || !event.matches("[A-Z][A-Z0-9_]{0,127}")) return;
         String safe = publicCode(code);
-        try { append(rawLog,Event.GAUSS_DDL_AUTO_BLOCKED,safe == null ? "DDL" : "DDL "+safe); }
+        String detail = switch (kind) {
+            case NONE -> "-";
+            case SCHEMA_FAILURE -> safe == null ? "DDL" : "DDL " + safe;
+        };
+        try { append(rawLog, event, false, detail); }
         catch (IOException ignored) { /* Best effort. */ }
     }
 
@@ -195,15 +231,19 @@ final class WorkerDiagnostics {
         if (!fields.matches()) return;
         Event event = Event.valueOf(fields.group(1));
         String detail = fields.group(2);
-        if (event != Event.TARGET_RETRY_CLEARED && PUBLIC_TARGET_CODES.contains(fields.group(3)))
+        if (event != Event.TARGET_RETRY_CLEARED && publicTargetCode(fields.group(3)))
             detail += " " + fields.group(3);
         append(rawLog,event,detail);
     }
 
     private static void append(Path rawLog,Event event,String detail)throws IOException{
-        byte[] line=(UUID.randomUUID()+" "+Instant.now()+" "+event.name()+" "+detail+"\n")
+        append(rawLog, event.name(), event.target(), detail);
+    }
+
+    private static void append(Path rawLog, String event, boolean target, String detail) throws IOException {
+        byte[] line=(UUID.randomUUID()+" "+Instant.now()+" "+event+" "+detail+"\n")
                 .getBytes(StandardCharsets.US_ASCII);
-        appendLine(segment(rawLog,event.target(),false),segment(rawLog,event.target(),true),line);
+        appendLine(segment(rawLog,target,false),segment(rawLog,target,true),line);
     }
 
     private static void appendLine(Path current, Path previous, byte[] line) throws IOException {
@@ -235,18 +275,9 @@ final class WorkerDiagnostics {
 
     static String publicCode(String code) {
         if (code == null) return null;
-        return publicRetryCode(code) || PUBLIC_TARGET_CODES.contains(code) || MountedFileWorkspace.errorCode(code) || NativeSnapshotWorkspace.publicCode(code)
+        return publicRetryCode(code) || publicTargetCode(code) || RETAINED_CODES.control().contains(code) || MountedFileWorkspace.errorCode(code) || NativeSnapshotWorkspace.publicCode(code)
                 || code.matches("SQL_(?:[A-Z0-9]{5}|UNKNOWN)_-?[0-9]{1,10}|WORKER_EXIT_-?[0-9]{1,10}")
-                || Set.of("SOURCE_FAILED","JOURNAL_FAILED","CONTROL_FAILED","STORAGE_ERROR","CONFIG_INVALID",
-                "GAUSSDB_DDL_PROFILE_UNSUPPORTED","GAUSSDB_DDL_CAPTURE_CUT_CHANGED","GAUSSDB_DDL_SOURCE_CUT_CHANGED",
-                "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE","GAUSSDB_DDL_BATCH_UNSUPPORTED","GAUSSDB_DDL_CATALOG_CHANGED",
-                "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED",
-                "GAUSSDB_DDL_TABLE_NOT_CAPTURED","GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_APPROVAL_REQUIRED",
-                "GAUSSDB_DDL_INTENT_CHANGED","GAUSSDB_DDL_APPROVED_PLAN_CHANGED","GAUSSDB_DDL_MIGRATION_PENDING",
-                "GAUSSDB_DDL_DELIVERY_NOT_DRAINED","GAUSSDB_DDL_BACKFILL_UNVERIFIED","GAUSSDB_DDL_SNAPSHOT_INCOMPLETE",
-                "GAUSSDB_DDL_TARGET_SCOPE_INVALID","GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED",
-                "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED","GAUSSDB_CDC_CN_DN_RISK_ACCEPTED",
-                "GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED").contains(code) ? code : null;
+                || Set.of("SOURCE_FAILED","JOURNAL_FAILED","CONTROL_FAILED","STORAGE_ERROR","CONFIG_INVALID").contains(code) ? code : null;
     }
 
     private static JsonNode publicFailure(String json) throws IOException {
@@ -272,23 +303,9 @@ final class WorkerDiagnostics {
             if (sourceColumn.path("typeModifier").isInt()) evidence.put("typeModifier",sourceColumn.get("typeModifier").intValue());
             if (evidence.has("table") && evidence.has("column")) context.set("sourceColumn",evidence);
         }
-        var slotPosition = input.path("gaussSlotPosition");
-        if ("GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL".equals(code) && slotPosition.path("configuredStart").isBoolean()) {
-            var evidence = Codec.JSON.createObjectNode().put("configuredStart",slotPosition.get("configuredStart").booleanValue());
-            copyText(slotPosition,evidence,"slot","[a-z_][a-z0-9_]{0,62}");
-            copyText(slotPosition,evidence,"node","[^\\p{Cntrl}]{1,128}");
-            for (String key : List.of("requiredCsn","confirmedCsn")) copyText(slotPosition,evidence,key,"[0-9]{1,20}");
-            if (evidence.size() == 5) context.set("gaussSlotPosition",evidence);
-        }
-        var retention = input.path("sqlServerRetention");
-        if ("SQLSERVER_CDC_RETENTION_GAP".equals(code) && retention.isObject()) {
-            var evidence = Codec.JSON.createObjectNode();
-            copyText(retention,evidence,"table","[A-Za-z_][A-Za-z0-9_]{0,127}\\.[A-Za-z_][A-Za-z0-9_]{0,127}");
-            copyText(retention,evidence,"captureInstance","[A-Za-z_][A-Za-z0-9_]{0,99}");
-            for (String key : List.of("checkpointLsn","nextLsn","minimumLsn"))
-                copyText(retention,evidence,key,"[0-9a-f]{20}");
-            if (evidence.size()==5) context.set("sqlServerRetention",evidence);
-        }
+        WorkerProductDiagnostics.copyEvidence(code, input, context);
+        var productEvidence = code == null ? null : RETAINED_CODES.evidence().get(code);
+        if (productEvidence != null) productEvidence.copy(input, context);
         var causes = context.putArray("causes");
         for (var source : input.path("causes")) {
             if (causes.size() >= 4) break;
@@ -305,27 +322,7 @@ final class WorkerDiagnostics {
                 if (stack.path("line").isInt()) frame.put("line",stack.get("line").intValue());
             }
         }
-        var ddl = input.path("gaussDdl");
-        if (ddl.isObject() && ddl.path("statements").isInt() && ddl.path("mixed").isBoolean()) {
-            var evidence = context.putObject("gaussDdl").put("statements",ddl.get("statements").intValue())
-                    .put("mixed",ddl.get("mixed").booleanValue());
-            copyText(ddl,evidence,"commitLsn","[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}");
-            copyText(ddl,evidence,"transactionDigest","[a-f0-9]{64}");
-            var examples = evidence.putArray("examples");
-            for (var example : ddl.path("examples")) {
-                if (examples.size() >= 8) break;
-                var item = examples.addObject();
-                copyText(example,item,"format","TDDL|JDDL");
-                copyText(example,item,"operation","[A-Z_]{1,16}");
-                copyText(example,item,"kind","[A-Z_]{1,20}");
-            }
-        }
         return context;
-    }
-
-    private static void copyText(JsonNode input, com.fasterxml.jackson.databind.node.ObjectNode output, String field, String pattern) {
-        String value = input.path(field).textValue();
-        if (value != null && value.matches(pattern)) output.put(field,value);
     }
 
     static synchronized List<JsonNode> failureContexts(Path rawLog, Set<String> subscriptions) throws IOException {
@@ -496,7 +493,7 @@ final class WorkerDiagnostics {
         for (int index = 0; index < markers.size(); index++) {
             var marker = markers.get(index);
             var event = structured.get(index);
-            if (marker.event() == Event.CAPTURE_FAILURE && PUBLIC_CAPTURE_CODES.contains(marker.code())) {
+            if (marker.event() == Event.CAPTURE_FAILURE && publicCaptureCode(marker.code())) {
                 event.putIfAbsent("code", marker.code());
             }
             if (marker.event() != Event.RETRY || event.containsKey("phase")) continue;
@@ -552,23 +549,35 @@ final class WorkerDiagnostics {
                     Map<String,String> item=new LinkedHashMap<>();
                     item.put("id",fields[0]);
                     item.put("at",Instant.parse(fields[1]).toString());
+                    var productEvent = subscriptions == null ? LegacyJdbcOperations.diagnosticEvent(fields[2]) : null;
+                    if (productEvent != null) {
+                        switch (productEvent) {
+                            case NONE -> {
+                                if (fields.length != 4 || !"-".equals(fields[3])) continue;
+                            }
+                            case SCHEMA_FAILURE -> {
+                                if (fields.length > 5 || !"DDL".equals(fields[3])) continue;
+                                item.put("phase","DDL");
+                                if (fields.length == 5 && publicCode(fields[4]) != null) item.put("code",fields[4]);
+                            }
+                        }
+                        item.put("event", fields[2]);
+                        events.add(item);
+                        continue;
+                    }
                     Event event=Event.valueOf(fields[2]);
                     if(event.target()!=(subscriptions!=null))continue;
                     if(fields.length==6 && event!=Event.RETRY)continue;
-                    if(fields.length==5 && event!=Event.RETRY && event!=Event.CAPTURE_FAILURE && event!=Event.GAUSS_DDL_AUTO_BLOCKED
+                    if(fields.length==5 && event!=Event.RETRY && event!=Event.CAPTURE_FAILURE
                             && event!=Event.TARGET_PAUSED && event!=Event.TARGET_RETRYING)continue;
                     item.put("event",event.name());
                     if(event.target()){
                         if(!subscriptions.contains(fields[3]))continue;
                         item.put("subscriptionId",fields[3]);
-                        if(fields.length==5 && PUBLIC_TARGET_CODES.contains(fields[4]))item.put("code",fields[4]);
-                    } else if (event == Event.GAUSS_DDL_AUTO_BLOCKED) {
-                        if (!"DDL".equals(fields[3])) continue;
-                        item.put("phase","DDL");
-                        if (fields.length == 5 && publicCode(fields[4]) != null) item.put("code",fields[4]);
+                        if(fields.length==5 && publicTargetCode(fields[4]))item.put("code",fields[4]);
                     } else if (event == Event.CAPTURE_FAILURE) {
                         item.put("phase", Phase.valueOf(fields[3]).name());
-                        if (fields.length == 5 && PUBLIC_CAPTURE_CODES.contains(fields[4])) item.put("code", fields[4]);
+                        if (fields.length == 5 && publicCaptureCode(fields[4])) item.put("code", fields[4]);
                     } else if (event == Event.RETRY && !"-".equals(fields[3])) {
                         item.put("phase", Phase.valueOf(fields[3]).name());
                         if (fields.length >= 5 && publicRetryCode(fields[4])) item.put("code", fields[4]);

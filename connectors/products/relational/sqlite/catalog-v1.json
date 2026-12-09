@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 19,
+  "entry": {
+    "id": "SQLITE",
+    "category": "RELATIONAL",
+    "name": "SQLite",
+    "mark": "SQL",
+    "website": "https://sqlite.org/docs.html",
+    "icon": "assessments/sqlite.png",
+    "descriptionZh": "嵌入式关系库。评估本地文件、JDBC。",
+    "description": "Evaluate local database files and JDBC access."
+  }
+}

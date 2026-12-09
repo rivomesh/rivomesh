@@ -29,10 +29,10 @@ public final class KafkaNoticeWriterAcceptance {
         String endpoint=args[0],secret=System.getenv("RIVOMESH_KAFKA_FIXTURE_SECRET");
         if(secret==null||secret.length()<32)throw new IllegalArgumentException("Synthetic fixture secret required");
         var target=new PipelineConfig.Target();
-        target.id="destination";target.product=TargetProduct.KAFKA;target.url="kafka://"+endpoint;
+        target.id="destination";target.setProductId("KAFKA");target.url="kafka://"+endpoint;
         target.username=REVIEWER;target.password=secret+"-reviewer";target.messaging=new PipelineConfig.Messaging();
         target.messaging.topic=BUSINESS;target.messaging.securityProtocol="SASL_SSL";target.messaging.saslMechanism="SCRAM-SHA-512";
-        var settings=KafkaMessagePublisher.connectionProperties(target);
+        var settings=KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target)));
         KafkaMessagePublisher.configureSasl(settings,"SCRAM-SHA-512",ROOT,secret+"-admin");
         Admin admin=Admin.create(settings);
         try{
@@ -42,12 +42,12 @@ public final class KafkaNoticeWriterAcceptance {
             var control=topics.get(CONTROL).topicId();
             String cluster=admin.describeCluster().clusterId().get(15,TimeUnit.SECONDS);
             String clusterHash=Codec.sha256("KAFKA:"+cluster);
-            var plan=new KafkaNoticePlanning.Prepared(
-                    new KafkaNoticePlanning.TaskScope("task","node",id(),id(),id()),new KafkaNoticePlanning.Administrator("admin",id()),
+            var plan=new MessageNoticePlanning.Prepared(
+                    new MessageNoticePlanning.TaskScope("task","node",id(),id(),id()),new MessageNoticePlanning.Administrator("admin",id()),
                     "prior_test","admin",Codec.sha256("predecessor"),
-                    new KafkaNoticePlanning.TopicReservation(id(),"task","destination",CONTROL,clusterHash,control.toString()),
-                    null,Codec.sha256("notice"),Codec.sha256("payload"),new KafkaNoticePlanning.CatalogIdentity(
-                            KafkaRecoveryReview.topicIdentity(cluster,business),KafkaRecoveryReview.topicIdentity(cluster,control)));
+                    new MessageNoticePlanning.TopicReservation(id(),"task","destination",CONTROL,clusterHash,control.toString()),
+                    null,Codec.sha256("notice"),Codec.sha256("payload"),new MessageNoticePlanning.CatalogIdentity(
+                            KafkaPublicationProbe.topicIdentity(cluster,business),KafkaPublicationProbe.topicIdentity(cluster,control)));
             var writerBusiness=acl(WRITER,BUSINESS,WRITE,ALLOW);
             var reviewerControl=acl(REVIEWER,CONTROL,WRITE,ALLOW);
             var denyWriterBusinessDescribe=acl(WRITER,BUSINESS,DESCRIBE,DENY);
@@ -74,13 +74,13 @@ public final class KafkaNoticeWriterAcceptance {
         }finally{admin.close(Duration.ofSeconds(1));}
     }
 
-    private static void verify(PipelineConfig.Target target,KafkaNoticePlanning.Prepared plan,String endpoint,String password,
+    private static void verify(PipelineConfig.Target target,MessageNoticePlanning.Prepared plan,String endpoint,String password,
                                String expected)throws Exception{
         // The KRaft metadata image can lag the completed ACL administration request.
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12);
-        KafkaNoticeWriterReview.Result result;
+        io.github.rivomesh.cdc.MessageNoticeRecovery.WriterReview result;
         do{
-            result=KafkaNoticeWriterReview.inspect(target,plan,plan.controlTopic().kafkaClusterSha256(),
+            result=MessageNoticePlanning.inspectWriter(target,plan,plan.controlTopic().brokerClusterSha256(),
                     plan.controlTopic().topicId(),List.of(endpoint),WRITER,password);
             if(expected.equals(result.code()))return;
             Thread.sleep(100);

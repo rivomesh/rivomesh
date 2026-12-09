@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 33,
+  "entry": {
+    "id": "NEO4J",
+    "name": "Neo4j",
+    "category": "GRAPH",
+    "icon": "neo4j.png",
+    "website": "https://neo4j.com/",
+    "zh": [
+      "评估一致性图导出及 CDC 位点续读。",
+      "评估节点和关系标识、约束与重放。"
+    ],
+    "en": [
+      "Evaluate consistent graph exports and resumable CDC positions.",
+      "Evaluate node and relationship identity, constraints and replay."
+    ]
+  }
+}

@@ -75,13 +75,13 @@ public final class RabbitQueueIngressAcceptance {
 
     private static void receipt() throws Exception {
         var config = config();
-        config.source.rabbitQueue.queue = RECEIPT_QUEUE;
+        config.source.brokerSourceOptions("rabbitQueue").put("queue", RECEIPT_QUEUE);
         String generation = "receipt-fixture";
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var first = new AtomicReference<SourceTransaction>();
         SourcePosition boundary;
-        try (var source = new RabbitMqQueueCdcSource(config, generation)) {
+        try (var source = BrokerMessageBindings.open(config, generation)) {
             source.validateFailover(null, List.of());
             boundary = source.position();
             try (var stream = source.stream(boundary, transaction -> {
@@ -106,7 +106,7 @@ public final class RabbitQueueIngressAcceptance {
                 }, "journal failure");
             }
         }
-        try (var source = new RabbitMqQueueCdcSource(config, generation)) {
+        try (var source = BrokerMessageBindings.open(config, generation)) {
             source.validateFailover(boundary, List.of(boundary));
             var restored = new AtomicReference<SourceTransaction>();
             try (var stream = source.stream(boundary, restored::set)) {
@@ -151,8 +151,8 @@ public final class RabbitQueueIngressAcceptance {
 
     private static void identity() throws Exception {
         var config = config();
-        config.source.rabbitQueue.queue = RECEIPT_QUEUE;
-        try (var source = new RabbitMqQueueCdcSource(config, "identity"); var connection = connection();
+        config.source.brokerSourceOptions("rabbitQueue").put("queue", RECEIPT_QUEUE);
+        try (var source = BrokerMessageBindings.open(config, "identity"); var connection = connection();
                 var channel = connection.createChannel()) {
             var original = source.position();
             channel.queueDelete(RECEIPT_QUEUE);

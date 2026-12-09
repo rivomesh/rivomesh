@@ -249,7 +249,7 @@ def review_workflow(options, temp, target, run, endpoint, password):
         root = Path(__file__).resolve().parents[1] / 'runtime/src/main/java/io/github/rivomesh'
         review = root / 'cdc/FlowPermissionReview.java'
         run(options.java.with_name('javac'), '--release', '21', '-cp', options.artifact, '-d', temp, review,
-            root / 'PipelineEngine.java', root / 'SqlServerCdcSource.java')
+            root / 'PipelineEngine.java')
         classpath = os.pathsep.join((str(temp), str(options.artifact.resolve())))
         config = temp / 'candidate.yml'
         config.write_text(json.dumps({

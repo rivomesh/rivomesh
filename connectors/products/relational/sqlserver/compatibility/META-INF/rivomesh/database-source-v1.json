@@ -1,0 +1,21 @@
+[
+  {
+    "product": "SQLSERVER",
+    "optionsGroup": "sqlserver",
+    "compatibleProducts": [],
+    "optionsMismatchCode": "SQLSERVER_OPTIONS_REQUIRE_SQLSERVER_SOURCE",
+    "historicalStartOption": "startLsn",
+    "historicalTargetMismatchCode": "SQLSERVER_HISTORICAL_START_UNSUPPORTED_PROFILE",
+    "selectedTables": "tables",
+    "optionShape": {
+      "defaults": {"url": null, "tables": [], "fenceTable": "dbo.rivomesh_cdc_fence",
+        "snapshotTimeoutMillis": 60000, "startLsn": null, "startDatabaseGuid": null},
+      "omitNulls": ["startLsn", "startDatabaseGuid"],
+      "longOptions": ["snapshotTimeoutMillis"]
+    },
+    "identity": {"sourceUrl": "url", "sourceFenceTable": "fenceTable"},
+    "identityFlags": {},
+    "identitySets": {"sourceTables": "tables"},
+    "historicalIdentity": {"sqlServerStartLsn": "startLsn", "sqlServerStartDatabaseGuid": "startDatabaseGuid"}
+  }
+]

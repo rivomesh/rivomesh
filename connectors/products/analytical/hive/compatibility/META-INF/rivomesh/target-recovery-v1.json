@@ -1,0 +1,10 @@
+{
+  "maintenanceCommands": [
+    {
+      "name": "migrate-hive-receipts",
+      "product": "HIVE",
+      "operation": "RECEIPT_MIGRATION",
+      "prettyPrint": true
+    }
+  ]
+}

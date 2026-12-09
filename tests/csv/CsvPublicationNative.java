@@ -9,7 +9,7 @@ import io.github.rivomesh.cdc.Journal;
 import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.example.csv.CsvSnapshotProvider;
+import io.github.rivomesh.cdc.SnapshotFiles;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -34,8 +34,8 @@ public final class CsvPublicationNative {
         String operation = args[0];
         var config = PipelineConfig.load(Path.of(args[1]));
         Path proofFile = Path.of(args[2]);
-        var provider = new CsvSnapshotProvider();
         var target = config.targets.getFirst();
+        var provider = SnapshotFiles.require(target.productId()).provider();
         var fingerprint = config.fingerprint();
         var settings = new SnapshotFileProvider.SinkSettings(target.url, target.id, fingerprint, target.mappings);
         TableSchema table;
@@ -58,7 +58,7 @@ public final class CsvPublicationNative {
         }
     }
 
-    private static Proof interrupt(CsvSnapshotProvider provider, SnapshotFileProvider.SinkSettings settings,
+    private static Proof interrupt(SnapshotFileProvider provider, SnapshotFileProvider.SinkSettings settings,
                                    JdbcJournal journal, TableSchema table, Path file) throws Exception {
         var snapshot = snapshot(table.id, UUID.randomUUID().toString(), table.version);
         var lease = journal.claim("csv-interrupted", 60_000, settings.fingerprint());
@@ -93,7 +93,7 @@ public final class CsvPublicationNative {
         }
     }
 
-    private static void resume(CsvSnapshotProvider provider, SnapshotFileProvider.SinkSettings settings,
+    private static void resume(SnapshotFileProvider provider, SnapshotFileProvider.SinkSettings settings,
                                JdbcJournal journal, TableSchema table, Path file, Proof before) throws Exception {
         if (!settings.fingerprint().equals(before.fingerprint()) || !table.id.equals(before.tableId())
                 || table.version != before.schemaVersion()) throw new AssertionError("configuration or schema changed");

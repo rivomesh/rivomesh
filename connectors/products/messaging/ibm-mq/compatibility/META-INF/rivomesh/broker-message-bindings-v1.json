@@ -1,0 +1,79 @@
+[
+  {
+    "product": "IBM_MQ",
+    "probeCodes": {"IBM_MQ_SDK_UNAVAILABLE": "IBM_MQ_SDK_UNAVAILABLE"},
+    "savedRoleFields": {"source": ["username", "credential"], "sink": ["username", "credential"]},
+    "targetOperations": {
+      "namespaceClaim": {
+        "field": "stream",
+        "prefix": "ibmmq-queue:"
+      },
+      "singleLog": true
+    },
+    "source": {
+      "group": "ibmMq",
+      "namespace": "ibmmq",
+      "invalidCode": "IBM_MQ_SOURCE_CONFIG_INVALID",
+      "optionsMismatchCode": "IBM_MQ_OPTIONS_REQUIRE_IBM_MQ_SOURCE",
+      "targetScopeCode": "IBM_MQ_SOURCE_TARGET_PROFILE_UNAVAILABLE",
+      "managedTargetOnly": true,
+      "probeCapability": "LOCAL_IBM_MQ_SOURCE",
+      "fields": {
+        "queue": "queue",
+        "maxMessageBytes": "maxMessageBytes"
+      },
+      "identity": {
+        "sourceIbmMq": {
+          "members": {
+            "url": {
+              "field": "url"
+            },
+            "queue": {
+              "field": "queue"
+            }
+          }
+        }
+      },
+      "connectionFields": [
+        "url"
+      ]
+    },
+    "canonicalTargetAddress": true,
+    "targetFields": {
+      "queue": "stream",
+      "maxMessageBytes": "maxMessageBytes"
+    },
+    "uniqueTarget": true,
+    "targetAdmission": {
+      "sources": [
+        "MYSQL"
+      ],
+      "code": "IBM_MQ_TARGET_SOURCE_PROFILE_UNAVAILABLE"
+    },
+    "boundedTarget": {
+      "code": "IBM_MQ_TARGET_PROFILE_INVALID",
+      "providerValidation": "BEFORE",
+      "maxMessageBytes": 1048576,
+      "defaultFields": [
+        "gapNotice",
+        "retainPublicationAttempts",
+        "rabbitReceiptStream",
+        "rabbitOfflineOrigin",
+        "rocketmqControllerEndpoints",
+        "tlsTrustCertsFilePath",
+        "topic",
+        "rabbitOfflineOwnerNode",
+        "superStreamPartitions",
+        "physicalTopic",
+        "recoveryNotice"
+      ]
+    },
+    "targetResource": {
+      "field": "stream"
+    },
+    "connectionSchemes": [
+      "ibmmq",
+      "ibmmqs"
+    ]
+  }
+]

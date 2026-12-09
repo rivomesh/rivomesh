@@ -1,0 +1,12 @@
+[
+  {
+    "product": "IBM_DB2",
+    "optionsGroup": "db2",
+    "urlOnly": true,
+    "legacyTargetAdmission": true,
+    "compatibleProducts": [],
+    "optionsMismatchCode": "DB2_OPTIONS_REQUIRE_DB2_SOURCE",
+    "identity": {"sourceUrl":"url"},
+    "identityFlags": {}
+  }
+]

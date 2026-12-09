@@ -97,7 +97,7 @@ Temurin 21 构建的独立镜像 `rivomesh:sdd-004-candidate` 通过 `python3 te
 - AC-UX-02 制品 `72717ae7fa05a233c8609c0ff316be9fc438d2a113a3dac2230e8d9d9a3a6dcc` 通过 59 项 JDK 21 定向测试、210 项控制台测试、ClickHouse 三副本真库和开发容器健康检查。两条已有任务的回执核对通过。
 - AC-UX-02 MySQL 8.4.11 → PostgreSQL 17.12 真库验证单机控制台迁移独占日志。操作者权限、有效租约和共享 Schema 均拦截迁移。改名事务处理中强制终止控制台，数据库回滚，控制台重启后自动继续。重复请求返回同一核验结果，任务保持停止。手动启动后保留原快照，确认位点从 1 推进至 2。候选制品 SHA-256 为 `361728b7dee654bc12f5e66a96de1796bce44ee6ac0c5252497b6b8152b5a533`，215 项控制台测试通过。 [真库夹具](../../../tests/postgres-hash-shards.py)
 - AC-UX-02 使用独立 MySQL 8.4.11 InnoDB 日志和 MySQL 8.4.11 → PostgreSQL 17.12 链路，验证单机控制台迁移完整旧布局和两步 DDL 之间的中间布局。操作者权限、有效租约和共享日志均拦截。本机真库验证表标识不变、重复请求返回同一回执、原快照保留以及确认位点从 1 推进至 2。同一候选复测 PostgreSQL 日志及控制台崩溃恢复，并通过 55 项 JDK 21 定向测试和 216 项控制台测试。制品 SHA-256 为 `06575c8bd0ed9b250147af6abd9b9f0d222f6656705433ee768ddfba3ba8e1d7`。 [真库夹具](../../../tests/postgres-hash-shards.py)
-- AC-UX-02 独立控制台使用 H2 2.2.224，将 MySQL 8.4.11 → PostgreSQL 17.12 任务的旧日志命名空间迁至 `sync_log`。拒绝有效租约和 H2 持有的文件锁。迁移前中断保留原文件，重复请求核对同一结果，切换后重启控制台仍可读取迁移记录。任务保持停止，手动启动后在原快照上由确认位点 1 续传至 2。 [真库夹具](../../../tests/postgres-hash-shards.py) · [H2 文件锁及迁移测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/JournalTest.java)
+- AC-UX-02 独立控制台使用 H2 2.2.224，将 MySQL 8.4.11 → PostgreSQL 17.12 任务的旧日志命名空间迁至 `sync_log`。拒绝有效租约和 H2 持有的文件锁。迁移前中断保留原文件，重复请求核对同一结果，切换后重启控制台仍可读取迁移记录。任务保持停止，手动启动后在原快照上由确认位点 1 续传至 2。 [真库夹具](../../../tests/postgres-hash-shards.py) · [H2 文件锁及迁移测试](../../../tests/connectors/JournalTest.java)
 - AC-UX-02 openGauss 7.0.0-RC3 使用独立库的日志对象所有者执行控制台迁移。仅 PostgreSQL 档案设置 `lock_timeout`，openGauss 依靠 `NOWAIT` 表锁和语句超时。测试拒绝有效租约与共享日志，保留原表 OID、快照和回执。重复执行返回原核验结果，手动启动后由确认位点 1 续传至 2。制品 `8a8caebfc0edafab7d10dc9a1bfe5a8a1eab44924196511d25924d4718de65d2`。 [真库夹具](../../../tests/postgres-hash-shards.py)
 - AC-UX-03 中英文[兼容矩阵](../../zh-CN/compatibility.md)分别登记源和目标。补齐 Oracle、SQL Server、GBase 8a 的实测版本、驱动和拓扑，以及商用未验证范围。仓库检查确认目录中的源、数据库目标及消息目标各有对应表格行。
 - AC-UX-04 中英文[本地开发](../../zh-CN/local-development.md)和[部署手册](../../zh-CN/console-and-deployment.md)覆盖 JDK 21、本地、Linux、Docker 和两种 Kubernetes 部署方式。新增按 StatefulSet 任务执行节点定位原始与轮转日志的例子，核对了 systemd unit、Compose、原生清单和 Worker 的 8 MiB 日志轮转代码。部署检查通过 Helm lint 和原生 YAML 一致性检查。
@@ -193,29 +193,29 @@ AC-UX-11 在 PostgreSQL 17.12 和 Redis 8.0.2 上向已有任务追加 Redis Str
 
 AC-UX-11 在同一 PostgreSQL 17.12 日志档案离线追加标准 Kafka 3.9.0 KRaft 目标。真实 Broker 在迁移提交后仍没有主题，Worker 启动才创建专用主题并按顺序发送表结构及切点之后的两笔事务。验收活动租约、积压、事务回滚、旧回执、独立保留及重启。同一批次复验 Redis 8.0.2 通过。输入为送入真实日志的标准化 MySQL GTID 事务。[实库夹具](../../../tests/roles/TargetAdditionNative.java)
 
-AC-UX-14 的 PostgreSQL 切换预检及命令都会拒绝没有物理变更、涉及多目标物理迁移或更改源表范围的草稿。实际切换继续锁定日志并核对原始回执。31 项切换与配置测试通过。跨存储和既有分片表切换仍待单独验证。[聚焦测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/PostgresRouteCutoverTest.java)
+AC-UX-14 的 PostgreSQL 切换预检及命令都会拒绝没有物理变更、涉及多目标物理迁移或更改源表范围的草稿。实际切换继续锁定日志并核对原始回执。31 项切换与配置测试通过。跨存储和既有分片表切换仍待单独验证。[聚焦测试](../../../tests/connectors/RouteCutoverTest.java)
 
-AC-UX-02 的 `review-clickhouse-data-layout` 检查已停止的单机 Atomic 任务。真实 H2 日志和独立 HTTP 夹具验证原回执、视图定义、数据表 UUID、名称冲突、活动租约拒绝及重复检查。ClickHouse 25.8.33.6 Atomic 实库修正后台池限制后通过。旧物化表和业务视图保留原 UUID 及三行记录，原回执改名保留 UUID，再次预检发现目标名称占用及视图与元数据的迁移需求。发布沿原回执从 1 续传到 2。物化数据表实际改名仍待验收。[预检夹具](../../../runtime/src/test/java/io/github/rivomesh/cdc/ClickHouseDataLayoutReviewTest.java)
+AC-UX-02 的 `review-clickhouse-data-layout` 检查已停止的单机 Atomic 任务。真实 H2 日志和独立 HTTP 夹具验证原回执、视图定义、数据表 UUID、名称冲突、活动租约拒绝及重复检查。ClickHouse 25.8.33.6 Atomic 实库修正后台池限制后通过。旧物化表和业务视图保留原 UUID 及三行记录，原回执改名保留 UUID，再次预检发现目标名称占用及视图与元数据的迁移需求。发布沿原回执从 1 续传到 2。物化数据表实际改名仍待验收。[预检夹具](../../../tests/analytics/maintenance/ClickHouseDataLayoutReviewTest.java)
 
 - UX-02 · MySQL 8.4.13 → Oracle 26ai Free 23.26.4.0.0 已验收同一管理 Schema 的两个订阅。迁移及回退可从中途继续，保留五张表和主键索引的对象标识、原目标快照与回执。Worker 重启后继续 CDC，回执推进后旧回退证明被拒绝。七项原生检查通过，临时夹具已移除。 [Oracle fixture](../../../tests/oracle-target-run.py)
 
 AC-UX-11 在 PostgreSQL 17.12 共置日志上离线新增 Artemis 2.57.0 专用队列。实测发布端重新连接后从切点 1 投递表结构及两笔完整事务，保留原目标回执。投递前后分别验证已登记队列或回执丢失时拒绝投递。Redis 8.0.2、Kafka 3.9.0 回归通过。夹具向实际日志输入标准化 MySQL GTID 事件。[真库夹具](../../../tests/roles/TargetAdditionNative.java)
 
-AC-UX-02 的单机 Atomic 预检生成确定性计划摘要，绑定回执边界、业务视图与数据表 UUID、定义、登记记录及冲突对象。九项 JDK 21 测试验证刷新、漂移和重启；实际改名仍需验证视图、数据表与元数据之间的可恢复切换。[预检测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/ClickHouseDataLayoutReviewTest.java)
+AC-UX-02 的单机 Atomic 预检生成确定性计划摘要，绑定回执边界、业务视图与数据表 UUID、定义、登记记录及冲突对象。九项 JDK 21 测试验证刷新、漂移和重启；实际改名仍需验证视图、数据表与元数据之间的可恢复切换。[预检测试](../../../tests/analytics/maintenance/ClickHouseDataLayoutReviewTest.java)
 
 AC-UX-11 为共置 PostgreSQL 17.12 日志离线追加独立 JetStream 2.11.8 目标。发布进程在投递前重连，沿切点 1 投递表结构及两笔完整事务，七条事件有序到达。验证缺失回执、丢失已登记流、同名流替换和曾经写入后清空的拒绝行为。输入为标准化的 MySQL GTID 事件，Broker 进程未重启。[实库夹具](../../../tests/roles/TargetAdditionNative.java)
 
 AC-UX-11 的 `review-add-target` 用 PostgreSQL 17.12 只读快照核对现有任务。实测目标回执行持锁、Broker 不可达、原元数据保持、输入错误脱敏及预检后 Worker 启动时正式操作拒绝。Redis 8.0.2 原切点续传回归通过。[实库夹具](../../../tests/roles/TargetAdditionNative.java)
 
-AC-UX-14 的配置预检细化共置 PostgreSQL、修改范围、分片及停止 Worker 的说明。迁移受阻时界面显示原因，原配置修订保持。跨存储及已分片对象的实际迁移仍需要恢复验收。[路由测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/PostgresRouteCutoverTest.java)
+AC-UX-14 的配置预检细化共置 PostgreSQL、修改范围、分片及停止 Worker 的说明。迁移受阻时界面显示原因，原配置修订保持。跨存储及已分片对象的实际迁移仍需要恢复验收。[路由测试](../../../tests/connectors/RouteCutoverTest.java)
 
-AC-UX-02 ClickHouse 25.8.33.6 Atomic 的独立实库实验验证了底层表改名、普通视图拒绝 `MODIFY QUERY`、视图原子交换及 SCHEMA 登记变更。改名与视图交换之间存在读取空档，任一中间阶段启动 Worker 都会拒绝推进。完整变更后，独立进程沿原回执从 1 续传到 2。上线前仍需验证持久化的中断恢复、回退与依赖对象。[实验夹具](../../../runtime/src/test/java/io/github/rivomesh/cdc/ClickHouseDataRenameExperiment.java) · [ClickHouse EXCHANGE](https://clickhouse.com/docs/reference/statements/exchange)
+AC-UX-02 ClickHouse 25.8.33.6 Atomic 的独立实库实验验证了底层表改名、普通视图拒绝 `MODIFY QUERY`、视图原子交换及 SCHEMA 登记变更。改名与视图交换之间存在读取空档，任一中间阶段启动 Worker 都会拒绝推进。完整变更后，独立进程沿原回执从 1 续传到 2。上线前仍需验证持久化的中断恢复、回退与依赖对象。[实验夹具](../../../tests/analytics/maintenance/ClickHouseDataRenameExperiment.java) · [ClickHouse EXCHANGE](https://clickhouse.com/docs/reference/statements/exchange)
 
 AC-UX-14 的三节点 Ratis 实库使用 MySQL 8.4.13 → PostgreSQL 17.12。已有分区父表移到同库另一 Schema，验收叶分区和候选命名空间的占用冲突、事务失败回滚、归属节点强制终止及原命令回执恢复。原分区边界、父表和叶分区 OID、业务视图、所有权、原快照和回执保持。复跑从原日志代次确认一笔增量。[集群夹具](../../../tests/ratis-worker-recovery.py)
 
 AC-UX-11 单机控制台以 PostgreSQL 17.12 和 Redis 8.0.2 验收新增目标。覆盖预检起点和修订校验、越权和占用拒绝、提交后配置发布中断及从保存的原申请重放。原任务保持停止，旧目标快照及回执保持，重启投递时只收到七条切点后的结构与事务事件。该测试在同一 JVM 内重新打开控制器。 [原生夹具](../../../tests/roles/TargetAdditionNative.java)
 
-AC-UX-02 使用 ClickHouse 25.8.33.6 Atomic 真库和封存的预期对象，依次识别底层表、普通视图以及 SCHEMA 更新状态。暂停回执表后台合并可稳定验证 `MUTATION_PENDING`。CLI 判定临时视图清理后，独立发布进程沿原回执从 1 续传到 2。物理变更仍由实库夹具执行。 [实库夹具](../../../runtime/src/test/java/io/github/rivomesh/cdc/ClickHouseDataRenameExperiment.java)
+AC-UX-02 使用 ClickHouse 25.8.33.6 Atomic 真库和封存的预期对象，依次识别底层表、普通视图以及 SCHEMA 更新状态。暂停回执表后台合并可稳定验证 `MUTATION_PENDING`。CLI 判定临时视图清理后，独立发布进程沿原回执从 1 续传到 2。物理变更仍由实库夹具执行。 [实库夹具](../../../tests/analytics/maintenance/ClickHouseDataRenameExperiment.java)
 
 AC-UX-11 三节点 Ratis 和 PostgreSQL 17.12 验证从 B 查询 A 的新目标预检，结果与 A 一致。原生表锁阻塞时，第三个节点仍可读取任务，预检在八秒预算内返回受阻状态。验证查看者、过期修订及集群应用拒绝，原存储元数据保持。 [实库夹具](../../../tests/roles/TargetAdditionNative.java)
 
@@ -223,7 +223,7 @@ AC-UX-11 三节点 Ratis、PostgreSQL 17.12 和 Redis 8.0.2 验证集群应用�
 
 AC-UX-14 PostgreSQL 17.12 验证单个及批量叶分区 Schema 搬迁。第二张表索引冲突时整批回滚。三节点 Ratis 验证失败释放预留、所属节点退出期间两个候选 Schema 仍被保护、恢复后沿原位点确认一次。单机控制台另行验收原生哈希父表及派生叶表一起改名，保留表、索引、约束和视图身份。意外新增索引时拒绝认领原迁移回执。 [集群夹具](../../../tests/ratis-worker-recovery.py) · [分区实库夹具](../../../tests/postgres-hash-shards.py)
 
-AC-UX-02 使用多个 JVM 验证封存、创建并观察本地 H2 `MAINTENANCE`、拒绝源和目标恢复、解除门禁。真实 ClickHouse 25.8.33.6 验证写入账号禁止新登录后，已认证请求在 `system.processes` 为零时仍能继续提交。只读停写核查识别残留 HTTP/TCP/MySQL/PostgreSQL 连接、异步写入与未完成 mutation。精确对象、原回执及后台工作均符合时才返回 `OBSERVED_CLEAR`。物理变更继续单独验收。 [维护门禁测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/ClickHouseDataLayoutReviewTest.java)
+AC-UX-02 使用多个 JVM 验证封存、创建并观察本地 H2 `MAINTENANCE`、拒绝源和目标恢复、解除门禁。真实 ClickHouse 25.8.33.6 验证写入账号禁止新登录后，已认证请求在 `system.processes` 为零时仍能继续提交。只读停写核查识别残留 HTTP/TCP/MySQL/PostgreSQL 连接、异步写入与未完成 mutation。精确对象、原回执及后台工作均符合时才返回 `OBSERVED_CLEAR`。物理变更继续单独验收。 [维护门禁测试](../../../tests/analytics/maintenance/ClickHouseDataLayoutReviewTest.java)
 
 AC-UX-02 独立 ClickHouse 25.8.33.6 Atomic 真库夹具使用由产品生成并封存的草稿，验证临时视图 UUID、七个可观察阶段、回退到原布局后解除维护，以及原确认序号和回执表身份保持。前向终态下产品继续保持维护。夹具内另行验证独立发布 JVM 沿原回执从 1 推进到 2，数据库重开后保留三行业务数据。 [ClickHouse 操作说明](../../zh-CN/clickhouse.md)
 
@@ -246,7 +246,7 @@ AC-UX-11 PostgreSQL 17.12、三节点 Ratis 与 ActiveMQ Classic 5.19.12 实测�
 
 AC-UX-14 打包管理端在单机和三节点 Ratis 的纯投票入口执行 PostgreSQL 17.12 跨库只读预检。所属节点按已保存修订恢复凭据引用，报告和 CLI 完全一致。拒绝查看者与过期修订，业务行、原日志序号、候选元数据和已保存配置保持。 [管理端实库夹具](../../../tests/postgres-cross-database-route.py)
 
-AC-UX-02 达梦原生验收验证可观察到新版回执、混合布局或归属名冲突时，Worker 在初始化旧命名前拦截。普通所有者无需新增原始目录授权，可使用原权限初始化和读取。最终委派分支使用打包制品在达梦真库复验。已有委派权限保持原回执，受限目录查不到占用时保存原运行方式，而授予保留名称视图的 SELECT 后触发拦截。 [实库夹具](../../../tests/dm/DmTargetLayoutAdmissionNative.java) · [授权兼容测试](../../../runtime/src/test/java/io/github/rivomesh/cdc/DmTargetLayoutAdmissionTest.java)
+AC-UX-02 达梦原生验收验证可观察到新版回执、混合布局或归属名冲突时，Worker 在初始化旧命名前拦截。普通所有者无需新增原始目录授权，可使用原权限初始化和读取。最终委派分支使用打包制品在达梦真库复验。已有委派权限保持原回执，受限目录查不到占用时保存原运行方式，而授予保留名称视图的 SELECT 后触发拦截。 [实库夹具](../../../tests/dm/DmTargetLayoutAdmissionNative.java) · [授权兼容测试](../../../connectors/products/relational/dm/src/test/java/io/github/rivomesh/cdc/DmTargetLayoutAdmissionTest.java)
 
 AC-UX-11 Kafka 4.1.2、PostgreSQL 17.12 和三节点 Ratis 以 SASL_SSL/SCRAM 只读账号预检固定物理 Topic。覆盖已有归属、清空后仍使用过的位点、同名替换、多个分区、越权、旧修订和伪造应用。核对时查询持久及暂存归属；Broker 和业务日志保持。 [原生夹具](../../../tests/roles/TargetAdditionNative.java)
 

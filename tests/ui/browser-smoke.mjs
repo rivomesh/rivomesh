@@ -633,7 +633,7 @@ try{
     !document.querySelector('#query-workspace-view input[type=password]') &&
     document.querySelector('#query-workspace-nav').getAttribute('aria-current')==='page'`));
   assert(await evaluate(`document.querySelector('.sql-workspace-toolbar .connection-product-toggle img')
-    ?.src.endsWith('/postgresql.svg')`));
+    ?.getAttribute('src').startsWith('/connector-logo/POSTGRESQL/')`));
   const sqlLayout = await evaluate(`(()=>{
     const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select:not([hidden]),.sql-workspace-toolbar button:not(.connection-product-option)')];
     const labels=[...view.querySelectorAll('[data-sql-i18n]')];

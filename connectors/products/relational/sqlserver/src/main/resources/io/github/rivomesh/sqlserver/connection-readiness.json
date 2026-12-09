@@ -1,0 +1,42 @@
+{
+  "checks": {
+    "SQLSERVER_DATABASE_CDC": [
+      "SQL Server 数据库 CDC",
+      "SQL Server database CDC",
+      "检查选定数据库是否启用 CDC。",
+      "Check whether CDC is enabled for the selected database."
+    ],
+    "SQLSERVER_SNAPSHOT_ISOLATION": [
+      "SQL Server 快照隔离",
+      "SQL Server snapshot isolation",
+      "检查选定数据库的快照隔离配置。",
+      "Check snapshot isolation for the selected database."
+    ],
+    "SQLSERVER_WRITABLE_DATABASE": [
+      "SQL Server 读写状态",
+      "SQL Server read/write status",
+      "检查选定的数据库是否可读写。",
+      "Check that the selected database is read/write."
+    ]
+  },
+  "repairs": {
+    "SQLSERVER_DATABASE_CDC": [
+      "请 SQL Server DBA 在选定业务库内启用 CDC，再在同步任务中检查表级 CDC 和采集作业。",
+      "Ask the SQL Server DBA to enable CDC in the selected business database, then verify table CDC and the capture job in the synchronization task.",
+      "SELECT is_cdc_enabled FROM sys.databases WHERE database_id = DB_ID();",
+      "EXEC sys.sp_cdc_enable_db;"
+    ],
+    "SQLSERVER_SNAPSHOT_ISOLATION": [
+      "请 SQL Server DBA 核对行版本存储容量，再为业务库启用快照隔离。执行前请替换示例数据库名。",
+      "Ask the SQL Server DBA to review version store capacity before enabling snapshot isolation. Replace the example database name before execution.",
+      "SELECT snapshot_isolation_state_desc FROM sys.databases WHERE database_id = DB_ID();",
+      "ALTER DATABASE [business] SET ALLOW_SNAPSHOT_ISOLATION ON;"
+    ],
+    "SQLSERVER_WRITABLE_DATABASE": [
+      "请数据库管理员确认当前可写业务库，由连接管理员更新 RivoMesh 地址。",
+      "Ask the DBA for the current writable business database and update the RivoMesh endpoint.",
+      "SELECT DATABASEPROPERTYEX(DB_NAME(), 'Updateability');"
+    ]
+  },
+  "labels": {}
+}

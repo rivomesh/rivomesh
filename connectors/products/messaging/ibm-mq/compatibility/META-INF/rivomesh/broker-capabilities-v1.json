@@ -1,0 +1,30 @@
+[
+  {
+    "product": "IBM_MQ",
+    "role": "SOURCE",
+    "order": 4,
+    "afterProviderProfiles": false,
+    "note": "IBM MQ 9.4.5.1 to PostgreSQL 17.12 via MQI. Single queue manager: TCP and TLS, journal-first acknowledgment, original-volume restart and replacement queue refusal. External IBM Java client required.",
+    "noteZh": "IBM MQ 9.4.5.1 原生 MQI 到 PostgreSQL 17.12 已验证单 Queue Manager 的 TCP、TLS、日志先于确认、原卷重启和同名队列替换保护。需要外装 IBM Java 客户端。",
+    "profiles": [
+      {
+        "version": "9.4.5.1",
+        "topology": "STANDALONE_PERSISTENT_MQI"
+      }
+    ]
+  },
+  {
+    "product": "IBM_MQ",
+    "role": "SINK",
+    "order": 5,
+    "afterProviderProfiles": false,
+    "note": "MySQL 8.4.13 to IBM MQ 9.4.5.1 via MQI. Single queue manager: TCP and TLS, persistent broker commit, backlog recovery and replacement queue refusal. External IBM Java client required.",
+    "noteZh": "MySQL 8.4.13 到 IBM MQ 9.4.5.1 已验证单 Queue Manager 的 TCP、TLS、持久提交、积压补发和同名队列替换保护。需要外装 IBM Java 客户端。",
+    "profiles": [
+      {
+        "version": "9.4.5.1",
+        "topology": "STANDALONE_PERSISTENT_MQI"
+      }
+    ]
+  }
+]

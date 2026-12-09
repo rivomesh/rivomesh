@@ -8,8 +8,11 @@ import os
 from pathlib import Path
 import runpy
 import secrets
+import shutil
 import socket
 import subprocess
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -95,8 +98,14 @@ def program(java, classpath, command, args, env):
                           env=env, capture_output=True, text=True, timeout=45)
 
 
-def identities(java, classpath, paths, env):
-    result = program(java, classpath, ROOT / "tests/NativeSnapshotLegacyIdentity.java", paths, env)
+def identities(java, classpath, paths, env, *, mode=None):
+    # Java's source launcher requires the package path to match on current JDKs.
+    with TemporaryDirectory(prefix="rivomesh-legacy-identity-") as directory:
+        source = Path(directory) / "io/github/rivomesh/NativeSnapshotLegacyIdentity.java"
+        source.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "tests" / source.name, source)
+        args = [mode, *paths] if mode else paths
+        result = program(java, classpath, source, args, env)
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
     return json.loads(result.stdout)
@@ -116,15 +125,30 @@ def service_providers(file):
         return result
 
 
-def asset_digests(address):
+def asset_digests(address, expected, directory):
+    def png(path):
+        try:
+            with urlopen(f"http://127.0.0.1:{address}" + path, timeout=10) as response:
+                assert response.headers.get_content_type() == "image/png", path
+                data = response.read()
+                assert data.startswith(b"\x89PNG\r\n\x1a\n"), path
+                return hashlib.sha256(data).hexdigest()
+        except HTTPError as missing:
+            assert missing.code == 404, (path, missing.code)
+            return None
+
     logos = {}
-    for product, profile in PROFILES.items():
-        path = "/brand/connections/" + profile["logo"]
-        with urlopen(f"http://127.0.0.1:{address}" + path, timeout=10) as response:
-            assert response.headers.get_content_type() == "image/png", product
-            data = response.read()
-            assert data.startswith(b"\x89PNG\r\n\x1a\n"), product
-        logos[product] = hashlib.sha256(data).hexdigest()
+    for product, fixture in PROFILES.items():
+        alias = "/brand/connections/" + fixture["logo"]
+        data = png(alias)
+        if product not in expected:
+            assert data is None and "logo" not in directory[product], (product, data)
+            continue
+        assert data is not None, product
+        logos[product] = data
+        if product in directory:
+            url = directory[product]["logo"]
+            assert url == f"/connector-logo/{product}/{data}.png" and png(url) == data, (product, url)
     return logos
 
 
@@ -177,7 +201,7 @@ def task_identity(request, identity, product, role, missing, env):
     return result
 
 
-def app_mode(java, classpath, mode, output, tasks, configs, enabled, env):
+def app_mode(java, classpath, mode, output, tasks, configs, enabled, env, *, absent_logos=()):
     enabled = set(enabled)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -199,14 +223,39 @@ def app_mode(java, classpath, mode, output, tasks, configs, enabled, env):
                         for identity, (product, role, _) in configs.items()}
         capabilities = {(row["id"], row["role"]): row for row in request("/api/capabilities") if row["id"] in PROFILES}
         assert set(capabilities) == {(product, role) for product in PROFILES for role in ("SOURCE", "SINK")}, capabilities
-        statuses = {}
+        evidence, console_hints, directory = {}, {}, {}
         for (product, role), row in capabilities.items():
-            statuses.setdefault(product, {})[role] = row["status"]
+            if mode != "previous":
+                assert row["snapshotPeer"] == "POSTGRESQL", row
+            if mode != "previous" and role == "SOURCE":
+                native = row["nativeSnapshot"]
+                assert native["name"] and native["category"] and native["legacy"] is True, row
+                if product == "QDRANT" and product in enabled:
+                    assert native["legacyOption"]["group"] == "qdrant", native
+                    assert [option["key"] for option in native["integerOptions"]] == ["vectorDimensions"], native
+                directory[product] = native
+            if mode != "previous":
+                if role == "SOURCE" and product in enabled:
+                    ui = row["nativeSnapshotUi"]
+                    hints = ui["hints"]
+                    assert hints["endpointExample"] and hints["endpointPrefixes"] and hints["mappingPattern"], ui
+                    assert {"sourceRequirements", "sourceSelection", "targetMapping", "targetHelp"} <= hints["labels"].keys(), ui
+                    assert hints["mappingError"] in hints["errors"], ui
+                    assert all(code.startswith(ui["errorPrefix"] + "_") for code in hints["errors"]), ui
+                    for text in (*hints["labels"].values(), *hints["errors"].values()):
+                        assert text["zh"] and text["en"], ui
+                    console_hints[product] = ui
+                else:
+                    assert "nativeSnapshotUi" not in row, row
+            evidence.setdefault(product, {})[role] = {
+                key: row.get(key) for key in ("status", "note", "noteZh", "nativeProfiles", "providerProblem")}
             if product in enabled:
                 assert row["status"] in {"VERIFIED", "AVAILABLE"}, row
                 assert all(row[field] in {"VERIFIED", "AVAILABLE"} for field in ROLE_KEYS), row
+                assert row.get("nativeProfiles"), row
             else:
                 assert row["status"] in {"PLANNED", "UNAVAILABLE"}, row
+                assert "nativeProfiles" not in row and row["providerProblem"] == MISSING, row
         products = {row["id"]: row for row in request("/api/connection-products") if row["id"] in PROFILES}
         assert set(products) == PROFILES.keys(), products
         for product in PROFILES.keys() - enabled:
@@ -218,14 +267,16 @@ def app_mode(java, classpath, mode, output, tasks, configs, enabled, env):
         connections = {product: saved_connection_identity(request, product, mode == "previous", env)
                        for product in sorted(enabled)}
         return {"loadedTasks": sorted(loaded), "missingTasks": sorted(missing), "storedTaskConfigurations": task_configs,
-                "roleBadges": statuses, "logos": asset_digests(address), "connectionProducts": products,
+                "roleBadges": {product: {role: row["status"] for role, row in roles.items()} for product, roles in evidence.items()},
+                "catalogEvidence": evidence, "consoleHints": console_hints, "nativeDirectory": directory,
+                "logos": asset_digests(address, enabled - set(absent_logos), directory), "connectionProducts": products,
                 "savedConnections": connections}
 
 
 def legacy_connection_contract(products):
     features = ("connectionExplorer", "connectionExplorerPreview", "connectionQuery", "connectionProbe",
                 "connectionProbeRoles", "nativeData", "nativeSql")
-    role_attributes = (*ROLE_KEYS, "status", "nativeProfiles", "sourcePositionVersion", "targetReceiptVersion",
+    role_attributes = (*ROLE_KEYS, "status", "note", "noteZh", "nativeProfiles", "sourcePositionVersion", "targetReceiptVersion",
                        "connectorSpiVersion", "externalJournal")
     return {product: {"features": {key: present.get(key) for key in features},
                       "roles": {role["role"]: {key: role.get(key) for key in role_attributes}
@@ -241,6 +292,12 @@ def main():
     parser.add_argument("--bundled", required=True, type=Path)
     parser.add_argument("--thin", required=True, type=Path)
     parser.add_argument("--provider", required=True, action="append", metavar="PRODUCT=JAR")
+    parser.add_argument("--dependency", action="append", type=Path, default=[],
+                        help="Product JAR needed by every configuration, such as the PostgreSQL provider")
+    parser.add_argument("--open-search-ui-replacement", type=Path,
+                        help="optional alternate OpenSearch module with changed console hints")
+    parser.add_argument("--open-search-without-logo", type=Path,
+                        help="optional OpenSearch module with the logo resource removed")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     java, previous, bundled, thin, output = (path.resolve() for path in
@@ -250,6 +307,7 @@ def main():
             or len(pairings) != len(PROFILES):
         parser.error("supply exactly one --provider PRODUCT=JAR for OPENSEARCH, QDRANT and APACHE_AGE")
     providers = {product: Path(path).resolve() for product, path in pairings}
+    dependencies = [str(path.resolve(strict=True)) for path in args.dependency]
     output.mkdir(parents=True)
     configs = write_legacy_tasks(output / "tasks")
     paths = [path for _, _, path in configs.values()]
@@ -257,8 +315,8 @@ def main():
     env = os.environ | {"RM_NATIVE_FIXTURE_PASSWORD": "readonly-assembly-fixture",
                         "RM_NATIVE_FIXTURE_KEY": FIXTURE_KEY}
 
-    def classpath(enabled):
-        return os.pathsep.join([str(thin), *(str(providers[product]) for product in PROFILES if product in enabled)])
+    def classpath(enabled, modules=providers):
+        return os.pathsep.join([str(thin), *dependencies, *(str(modules[product]) for product in PROFILES if product in enabled)])
 
     def artifact_hashes():
         return {"previousSha256": digest(previous), "bundledSha256": digest(bundled), "thinSha256": digest(thin),
@@ -269,13 +327,20 @@ def main():
     external = {product: service_providers(file) for product, file in providers.items()}
     assert not service_providers(thin), "The provider-free core unexpectedly ships native snapshot service implementations"
     assert all(len(names) == 1 for names in external.values()), external
-    assert set(bundle) == {names[0] for names in external.values()}, (bundle, external)
+    # HBase is source-only and uses the separate HBase lifecycle fixture.
+    source_only = {"io.github.rivomesh.hbase.HBaseSnapshotProvider"}
+    assert set(bundle) == {names[0] for names in external.values()} | source_only, (bundle, external)
     with ZipFile(thin) as artifact:
         thin_classes = set(artifact.namelist())
         assert all(name.replace(".", "/") + ".class" not in thin_classes for name in bundle), bundle
-    for module in providers.values():
-        with ZipFile(module) as artifact:
+    for product, module in providers.items():
+        bundled_path = "META-INF/rivomesh/" + PROFILES[product]["logo"]
+        old_path = "console/brand/connections/" + PROFILES[product]["logo"]
+        with ZipFile(module) as artifact, ZipFile(bundled) as application:
             assert "io/github/rivomesh/api/NativeSnapshotProvider.class" not in artifact.namelist(), module
+            assert artifact.read(bundled_path) == application.read(bundled_path), product
+            assert {bundled_path, old_path}.isdisjoint(thin_classes), product
+            assert old_path not in application.namelist(), product
 
     old = identities(java, str(previous), paths, env)
     selected = PROFILES.keys() - {"QDRANT"}
@@ -285,7 +350,7 @@ def main():
     assert {name: record for name, record in old.items() if configs[name][0] in selected} == identities(java,
         classpath(selected), [path for product, _, path in configs.values() if product in selected], env)
     for _, _, path in configs.values():
-        result = program(java, str(thin), "io.github.rivomesh.Main", ["check", path], env)
+        result = program(java, classpath(set()), "io.github.rivomesh.Main", ["check", path], env)
         assert result.returncode != 0 and MISSING in result.stdout + result.stderr, (path.name, result.stdout, result.stderr)
     missing_qdrant = next(path for product, role, path in configs.values() if product == "QDRANT" and role == "SINK")
     edited = missing_qdrant.with_name("qdrant-dimension.identity-proof")
@@ -296,14 +361,30 @@ def main():
     edited_old = identities(java, str(previous), [edited], env)
     assert original != edited_old == identities(java, classpath(PROFILES), [edited], env)
 
+    age_target = next(path for product, role, path in configs.values() if product == "APACHE_AGE" and role == "SINK")
+    invalid_age = output / "age-missing-user.yml"
+    age_config = age_target.read_text()
+    assert age_config.count("    username: pg_fixture\n") == 1
+    invalid_age.write_text(age_config.replace("    username: pg_fixture\n", ""))
+    invalid_search = output / "search-invalid-index-prefix.yml"
+    _, search = legacy_task("OPENSEARCH", "SINK")
+    invalid_search.write_text(search.replace("sales: proof", "sales: '-invalid'"))
+    expected_codes = [
+        {"configCode": "TARGET_CONFIG_INVALID", "publicCode": "CONFIG_INVALID"},
+        {"configCode": "OPENSEARCH_TARGET_PREFIX_REQUIRED", "publicCode": "OPENSEARCH_TARGET_PREFIX_REQUIRED"},
+    ]
+    for packages in (str(previous), str(bundled), classpath(PROFILES)):
+        actual_codes = identities(java, packages, [invalid_age, invalid_search], env, mode="--check-errors")
+        assert actual_codes == expected_codes, actual_codes
+
     modes = {}
     saved_hashes = None
     for name, packages, enabled in (("previous", str(previous), PROFILES),
             ("bundled", str(bundled), PROFILES), ("external-all", classpath(PROFILES), PROFILES),
-            ("external-missing-qdrant", classpath(selected), selected), ("external-none", str(thin), set()),
+            ("external-missing-qdrant", classpath(selected), selected), ("external-none", classpath(set()), set()),
             ("external-restored", classpath(PROFILES), PROFILES)):
         modes[name] = app_mode(java, packages, name, output, output / "tasks", configs, enabled, env)
-        assert all(modes[name]["logos"] == other["logos"] for other in modes.values()), modes[name]["logos"]
+        assert modes[name]["logos"] == {product: modes["previous"]["logos"][product] for product in enabled}, modes[name]["logos"]
         assert modes[name]["storedTaskConfigurations"] == modes["previous"]["storedTaskConfigurations"]
         assert input_hashes == {path.name: digest(path) for path in paths}
         registry = output / "controller" / "connections"
@@ -314,10 +395,34 @@ def main():
         else:
             assert persisted == saved_hashes, persisted
     assert modes["bundled"] == modes["external-all"] == modes["external-restored"]
+    assert modes["previous"]["catalogEvidence"] == modes["bundled"]["catalogEvidence"]
     before_contract = legacy_connection_contract(modes["previous"]["connectionProducts"])
     after_contract = legacy_connection_contract(modes["bundled"]["connectionProducts"])
     assert before_contract == after_contract, (before_contract, after_contract)
     assert modes["previous"]["savedConnections"] == modes["external-restored"]["savedConnections"]
+    if args.open_search_ui_replacement:
+        replacement = args.open_search_ui_replacement.resolve(strict=True)
+        assert digest(replacement) != hashes["providerSha256"]["OPENSEARCH"]
+        modules = providers | {"OPENSEARCH": replacement}
+        modes["external-ui-replacement"] = app_mode(java, classpath(PROFILES, modules), "external-ui-replacement",
+                                                    output, output / "tasks", configs, PROFILES, env)
+        original, altered = modes["external-all"], modes["external-ui-replacement"]
+        assert original["consoleHints"]["OPENSEARCH"] != altered["consoleHints"]["OPENSEARCH"], altered["consoleHints"]
+        assert altered["consoleHints"]["OPENSEARCH"]["hints"]["endpointExample"] != original["consoleHints"]["OPENSEARCH"]["hints"]["endpointExample"]
+        metadata = {"consoleHints", "nativeDirectory", "logos"}
+        assert {key: value for key, value in original.items() if key not in metadata} == {
+            key: value for key, value in altered.items() if key not in metadata}
+        for product in PROFILES.keys() - {"OPENSEARCH"}:
+            assert original["logos"][product] == altered["logos"][product]
+        assert altered["logos"]["OPENSEARCH"] != original["logos"]["OPENSEARCH"]
+        assert altered["nativeDirectory"]["OPENSEARCH"]["name"] != original["nativeDirectory"]["OPENSEARCH"]["name"]
+        assert old == identities(java, classpath(PROFILES, modules), paths, env)
+    if args.open_search_without_logo:
+        modules = providers | {"OPENSEARCH": args.open_search_without_logo.resolve(strict=True)}
+        modes["external-logo-missing"] = app_mode(java, classpath(PROFILES, modules), "external-logo-missing",
+            output, output / "tasks", configs, PROFILES, env, absent_logos={"OPENSEARCH"})
+        assert modes["external-logo-missing"]["roleBadges"] == modes["external-all"]["roleBadges"]
+        assert old == identities(java, classpath(PROFILES, modules), paths, env)
     assert hashes == artifact_hashes()
     (output / "manifest.json").write_text(json.dumps({"status": "PASS", **hashes,
         "v1ConfigSha256": input_hashes, "legacyIdentity": old, "missingProvider": MISSING,

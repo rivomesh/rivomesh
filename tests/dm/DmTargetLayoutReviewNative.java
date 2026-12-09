@@ -27,12 +27,12 @@ public final class DmTargetLayoutReviewNative {
         var settings = config.targetSettings(target, GENERATION);
         String snapshotId = initializeLegacy(config);
 
-        var initial = DmTargetLayoutReview.review(config, target.id);
+        var initial = new ReceiptLayoutReview("DM").review(config, target.id);
         require(initial.version().startsWith("8.1.4.") && "LEGACY".equals(initial.layout()) && initial.acknowledged() == 1
                 && initial.snapshots() == 1 && initial.ownershipRows() == 1 && "1".equals(initial.ddlAutoCommit()),
                 "Unexpected legacy review");
-        require(initial.equals(DmTargetLayoutReview.review(config, target.id)), "Read-only proof must be repeatable");
-        var originalPlan = DmTargetLayoutReview.plan(config, target.id);
+        require(initial.equals(new ReceiptLayoutReview("DM").review(config, target.id)), "Read-only proof must be repeatable");
+        var originalPlan = new ReceiptLayoutReview("DM").plan(config, target.id);
         verifyObservation(config, originalPlan, "ORIGINAL_LAYOUT", 0);
         execute(settings, "CREATE TABLE " + CONTROL + ".\"rm_sink_job\" (ID INT)");
         refuses(config, "NAME_COLLISION");
@@ -47,7 +47,7 @@ public final class DmTargetLayoutReviewNative {
                 + "VALUES ('foreign_table','foreign_job','foreign_target','foreign_generation')");
         refuses(config, "SHARED_SCOPE");
         execute(settings, "DELETE FROM " + BUSINESS + ".\"_rivomesh_owner_v3\" WHERE table_name='foreign_table'");
-        require(initial.equals(DmTargetLayoutReview.review(config, target.id)), "Refusals preserve original proof");
+        require(initial.equals(new ReceiptLayoutReview("DM").review(config, target.id)), "Refusals preserve original proof");
 
         verifyDefaultDdlCommits(settings);
         execute(settings, "ALTER TABLE " + CONTROL + ".\"rm3_sink_table\" RENAME TO \"rm_sink_table\"");
@@ -57,17 +57,17 @@ public final class DmTargetLayoutReviewNative {
         refuses(config, "MIXED_LAYOUT");
         verifyObservation(config, originalPlan, "OWNERSHIP_RENAMED", 2);
         execute(settings, "ALTER TABLE " + RECEIPT + " RENAME TO \"rm_sink_job\"");
-        var renamed = DmTargetLayoutReview.review(config, target.id);
+        var renamed = new ReceiptLayoutReview("DM").review(config, target.id);
         require("CURRENT".equals(renamed.layout()) && initial.proofSha256().equals(renamed.proofSha256()),
                 "Native rename changed object IDs, snapshots, receipts or ownership");
         verifyObservation(config, originalPlan, "CURRENT_LAYOUT", 3);
         execute(settings, "ALTER TABLE " + CONTROL + ".\"rm_sink_job\" RENAME TO \"rm3_sink_job\"");
         execute(settings, "ALTER TABLE " + BUSINESS + ".\"_rivomesh_owner\" RENAME TO \"_rivomesh_owner_v3\"");
         execute(settings, "ALTER TABLE " + CONTROL + ".\"rm_sink_table\" RENAME TO \"rm3_sink_table\"");
-        require(initial.equals(DmTargetLayoutReview.review(config, target.id)), "Fixture restoration changed original proof");
+        require(initial.equals(new ReceiptLayoutReview("DM").review(config, target.id)), "Fixture restoration changed original proof");
 
         resume(config, snapshotId);
-        var latest = DmTargetLayoutReview.review(config, target.id);
+        var latest = new ReceiptLayoutReview("DM").review(config, target.id);
         require(latest.acknowledged() == 2 && !latest.proofSha256().equals(initial.proofSha256()),
                 "Pending transaction did not update original receipt");
         requireStalePlan(config, originalPlan);
@@ -168,19 +168,19 @@ public final class DmTargetLayoutReviewNative {
         }
     }
 
-    static void requireStalePlan(PipelineConfig config, DmTargetLayoutReview.Plan originalPlan) throws Exception {
+    static void requireStalePlan(PipelineConfig config, ReceiptLayoutReview.Plan originalPlan) throws Exception {
         try {
-            DmTargetLayoutReview.observe(config, config.targets.getFirst().id, originalPlan);
+            new ReceiptLayoutReview("DM").observe(config, config.targets.getFirst().id, originalPlan);
             throw new AssertionError("Original plan survived target and journal progress");
         } catch (IllegalStateException refused) {
             require("DM_TARGET_REVIEW_PLAN_CUT_MISMATCH".equals(refused.getMessage()), "Expected changed cut refusal");
         }
     }
 
-    static DmTargetLayoutReview.RenameObservation verifyObservation(PipelineConfig config, DmTargetLayoutReview.Plan plan,
+    static ReceiptLayoutReview.RenameObservation verifyObservation(PipelineConfig config, ReceiptLayoutReview.Plan plan,
                                                                     String stage, int count)
             throws Exception {
-        var observed = DmTargetLayoutReview.observe(config, "dm", plan);
+        var observed = new ReceiptLayoutReview("DM").observe(config, "dm", plan);
         require(stage.equals(observed.stage()) && observed.renamedObjects() == count
                 && observed.review().proofSha256().equals(plan.cut().receiptSha256()),
                 "Unexpected Dameng rename observation");
@@ -196,7 +196,7 @@ public final class DmTargetLayoutReviewNative {
         result.journal.path = journalDir;
         var target = new PipelineConfig.Target();
         target.id = "dm";
-        target.product = TargetProduct.DM;
+        target.setProductId("DM");
         target.url = System.getenv("DM_LAYOUT_URL");
         target.username = "SYSDBA";
         target.password = System.getenv("DM_LAYOUT_PASSWORD");
@@ -269,7 +269,7 @@ public final class DmTargetLayoutReviewNative {
 
     static void refuses(PipelineConfig config, String reason) throws Exception {
         try {
-            DmTargetLayoutReview.review(config, "dm");
+            new ReceiptLayoutReview("DM").review(config, "dm");
         } catch (IllegalStateException failure) {
             require(("DM_TARGET_REVIEW_" + reason).equals(failure.getMessage()),
                     "Unexpected Dameng refusal " + failure.getMessage());

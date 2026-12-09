@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 167,
+  "entry": {
+    "id": "INFLUXDB",
+    "category": "TIMESERIES",
+    "name": "InfluxDB",
+    "mark": "INF",
+    "website": "https://docs.influxdata.com/",
+    "icon": "assessments/influxdb.png",
+    "descriptionZh": "时序数据库。评估HTTP/SQL。按 1.x/2.x/3.x 分开验收。",
+    "description": "Evaluate HTTP and SQL interfaces for the selected InfluxDB major version. Qualify 1.x, 2.x and 3.x separately."
+  }
+}

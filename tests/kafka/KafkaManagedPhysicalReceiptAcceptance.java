@@ -105,7 +105,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                     acls.add(acl(ResourceType.CLUSTER,Resource.CLUSTER_NAME,DESCRIBE));
                     for(var target:List.of(destination,peer)){
                         var topic=describe(broker,target.messaging.topic);
-                        target.messaging.physicalTopic=new KafkaPhysicalReceipt.Topic(Codec.sha256("KAFKA:"+cluster),topic.topicId().toString());
+                        target.messaging.physicalTopic=new PublicationOwnership.Topic(Codec.sha256("KAFKA:"+cluster),topic.topicId().toString());
                     }
                     acls.add(new AclBinding(new ResourcePattern(ResourceType.TRANSACTIONAL_ID,"rivomesh-kafka-notice-",PatternType.PREFIXED),
                             new AccessControlEntry("User:fixture-writer","*",WRITE,AclPermissionType.ALLOW)));
@@ -127,16 +127,16 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     }
 
     private static void pinTopic(PipelineConfig.Target target,String cluster,Uuid topic){
-        target.messaging.physicalTopic=new KafkaPhysicalReceipt.Topic(cluster,topic.toString());
+        target.messaging.physicalTopic=new PublicationOwnership.Topic(cluster,topic.toString());
     }
 
-    private record NoticeProfile(PipelineConfig.Target peer,PlatformConfig.KafkaNoticeWriter writer){}
+    private record NoticeProfile(PipelineConfig.Target peer,PlatformConfig.MessageNoticeWriter writer){}
     private static NoticeProfile configureNotice(PipelineConfig.Target business,PipelineConfig.Target peer,List<String> bootstrap,
                                                    String secret,String cluster,Uuid topic){
-        var declared=new PipelineConfig.KafkaNotice();declared.reservationId=java.util.UUID.randomUUID().toString();
+        var declared=new PipelineConfig.MessageNotice();declared.reservationId=java.util.UUID.randomUUID().toString();
         declared.controlTopic=CONTROL;declared.clusterSha256=cluster;declared.topicId=topic.toString();
         business.messaging.recoveryNotice=declared;
-        var writer=new PlatformConfig.KafkaNoticeWriter();writer.taskId=TASK;writer.targetId=SUBSCRIPTION;
+        var writer=new PlatformConfig.MessageNoticeWriter();writer.taskId=TASK;writer.targetId=SUBSCRIPTION;
         writer.bootstrapServers=bootstrap;writer.username="fixture-writer";writer.password=secret+"-writer";
         writer.clusterSha256=cluster;writer.topicId=topic.toString();
         return new NoticeProfile(peer,writer);
@@ -159,14 +159,14 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         var a=management(home,"controller-a",ClusterConfig.Role.CONTROLLER,store,key,token,operator,peers);
         var b=management(home,"controller-b",ClusterConfig.Role.CONTROLLER,store,key,token,operator,peers);
         var owner=management(home,OWNER,ClusterConfig.Role.AGENT,store,key,token,operator,peers);
-        owner.kafkaPhysicalOwnershipEvidence=true;
+        owner.publicationOwnershipEvidence=true;
         if(ratis&&notice!=null){
             for(var member:List.of(a,b,owner)){
-                member.cluster.ratis.fixedKafkaRoutes=true;
-                member.kafkaPhysicalOwnershipEvidence=true;
+                member.cluster.ratis.fixedMessageRoutes=true;
+                member.publicationOwnershipEvidence=true;
             }
         }
-        if(notice!=null)owner.kafkaNoticeWriters=List.of(notice.writer());
+        if(notice!=null)owner.messageNoticeWriters=List.of(notice.writer());
         var worker=new SyntheticWorkerFactory();
         try(TaskService aService=new TaskService(a);TaskService bService=new TaskService(b);
             TaskService agentService=new TaskService(owner,new TaskBackend.Database(),worker);
@@ -205,7 +205,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
 
             PipelineConfig workerConfig=PipelineConfig.load(launched.configuration());
             boolean fixed=destination.messaging.physicalTopic!=null;
-            var settings=workerConfig.existingJournalSettings();settings.kafkaPhysicalGrant=launched.grant();
+            var settings=workerConfig.existingJournalSettings();settings.publicationOwnershipGrant=launched.grant();
             try(JdbcJournal journal=new JdbcJournal(settings)){
                 var physical=seedFailure(journal,workerConfig,launched.grant());
                 var topic=topicId(broker);
@@ -267,7 +267,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                         require(restored!=null&&launched.grant().historyOrigin().equals(restored.grant().historyOrigin()),
                                 "Restart did not preserve first-send enrollment");
                         require(offset(broker)==before&&physical.equals(new JdbcPublicationStore(journal,SUBSCRIPTION,null)
-                                .kafkaPhysicalReceipt(generation,restored.grant())),"Restart adapted the Kafka proof or wrote another event");
+                                .publicationReceipt(generation,restored.grant())),"Restart adapted the Kafka proof or wrote another event");
                         second.action("STOP","ratis_first_send_done");
                     }
                     System.out.println("PASS Ratis first-send retained its native topic, initial configuration, original journal generation and signed receipt after owner restart.");
@@ -285,7 +285,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                         &&"KAFKA_PHYSICAL_RECEIPT_TOPIC_CHANGED".equals(missing.path("code").asText())
                         &&!missing.has("receiptSha256")&&missing.equals(first.lookup(lookup,200)),"Replacement Topic received old evidence");
                 require(previous.equals(second.read(RECEIPTS+REVIEW))
-                        &&physical.equals(new JdbcPublicationStore(journal,SUBSCRIPTION,null).kafkaPhysicalReceipt(GENERATION,launched.grant())),
+                        &&physical.equals(new JdbcPublicationStore(journal,SUBSCRIPTION,null).publicationReceipt(GENERATION,launched.grant())),
                         "The lookup changed either retained receipt");
 
                 journal.resumePipeline(1);
@@ -302,7 +302,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     }
 
     private static KafkaPhysicalReceipt.Signed seedFailure(JdbcJournal journal,PipelineConfig config,
-                                                           KafkaPhysicalReceipt.Grant grant)throws Exception{
+                                                           PublicationOwnership.Grant grant)throws Exception{
         boolean fixed=config.targets.getFirst().messaging.physicalTopic!=null;
         String generation=fixed?grant.historyOrigin().generation():GENERATION;
         int acknowledged=fixed?2:1;
@@ -342,14 +342,14 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                     journal.acknowledge(lease,PEER,sequence);
                 }
             }
-            var proof=store.kafkaPhysicalReceipt(generation,grant);
-            require(proof!=null&&grant.verifies(proof)&&proof.receipt().sequence()==acknowledged,"The publication did not retain a signed exact receipt");
+            var proof=KafkaPublicationWire.proof(store.publicationReceipt(generation,grant));
+            require(proof!=null&&KafkaPublicationWire.grant(grant).verifies(proof)&&proof.receipt().sequence()==acknowledged,"The publication did not retain a signed exact receipt");
             return proof;
         }finally{journal.release(lease);}
     }
 
-    private static MessageSink nativeSink(PipelineConfig.Target target,JdbcPublicationStore store,KafkaPhysicalReceipt.Grant grant)throws Exception{
-        return new MessageSink(target.id,target.mappings,store,()->new KafkaMessagePublisher(target),target.messaging.maxMessageBytes,grant);
+    private static MessageSink nativeSink(PipelineConfig.Target target,JdbcPublicationStore store,PublicationOwnership.Grant grant)throws Exception{
+        return new MessageSink(target.id,target.mappings,store,()->new KafkaMessagePublisher(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target))),target.messaging.maxMessageBytes,grant);
     }
 
     private static void publishSnapshot(MessageSink sink,long epoch,Journal.SnapshotState snapshot)throws Exception{
@@ -422,7 +422,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
 
     private static void verifyDispatch(Management first,Management second,Management other,JdbcJournal journal,
                                        Admin broker,KafkaPhysicalReceipt.Signed physical,String revision,PipelineConfig config,
-                                       KafkaPhysicalReceipt.Grant grant,Read<AutoCloseable> restartAgent)throws Exception{
+                                       PublicationOwnership.Grant grant,Read<AutoCloseable> restartAgent)throws Exception{
         require("3.9.2".equals(org.apache.kafka.common.utils.AppInfoParser.getVersion())
                 &&"4.1.2".equals(io.github.rivomesh.kafka.notice.internal.common.utils.AppInfoParser.getVersion()),
                 "Packed Kafka clients do not resolve separate build identities");
@@ -452,7 +452,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         System.out.println("PASS both Controllers verify broker capabilities, complete managed route history, and the exact latest ACK.");
 
         first.exchange("POST",dispatch,send,input,200);
-        var receipt=await(()->second.read(RECEIPTS+send),row->"SUCCEEDED".equals(row.path("status").asText()));
+        var receipt=awaitDispatch(second,send,"SUCCEEDED");
         require(receipt.equals(first.read(RECEIPTS+send))&&receipt.equals(second.exchange("POST",dispatch,send,input,200)),
                 "Cross-entry dispatch replay changed the retained receipt");
         var nativeReceipt=receipt.path("nativeReceipt");
@@ -480,9 +480,9 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         first.exchange("POST",dispatch,"uuid_native_replaced",input,409);
         require(offsets(broker).get(CONTROL_PARTITION)==0L&&receipt.equals(second.read(RECEIPTS+send)),
                 "Replacement Topic had a write or changed the held receipt");
-        var proof=skipped.kafkaNotice;
+        var proof=skipped.terminalNotice;
         try{
-            KafkaTerminalSkip.verifyRetained(config,config.targets.getFirst(),proof);
+            MessageTerminalSkip.verifyRetained(config,config.targets.getFirst(),proof);
             throw new AssertionError("An identically named replacement Kafka Topic satisfied the original skip receipt");
         }catch(IllegalStateException refused){
             require("KAFKA_NOTICE_CONTROL_TOPIC_CHANGED".equals(refused.getMessage()),"Wrong replacement Topic refusal");
@@ -492,7 +492,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
 
     private static io.github.rivomesh.recovery.SkipReceipt verifyTerminalSkip(
             Management first,Management second,Management other,JdbcJournal journal,Admin broker,KafkaPhysicalReceipt.Signed physical,
-            String revision,PipelineConfig config,KafkaPhysicalReceipt.Grant grant,Read<AutoCloseable> restartAgent,
+            String revision,PipelineConfig config,PublicationOwnership.Grant grant,Read<AutoCloseable> restartAgent,
             Map<TopicPartition,Long> baseline)throws Exception{
         String approvalId="managed_terminal_approval",send="managed_terminal_dispatch";
         String reason="Approve the synthetic oversized transaction gap";
@@ -519,7 +519,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         }
         first.exchange("POST",dispatch,send,input,200);
         await(()->offsets(broker).get(CONTROL_PARTITION),offset->offset==baseline.get(CONTROL_PARTITION)+2);
-        await(()->second.read(RECEIPTS+send),row->"UNKNOWN".equals(row.path("status").asText()));
+        awaitDispatch(second,send,"UNKNOWN");
         require(journal.subscriptions().stream().allMatch(row->row.acknowledged==(SUBSCRIPTION.equals(row.id)?2:3)),
                 "A native confirmation without the journal commit changed an ACK");
         String noticeId=plan.path("noticeId").asText();
@@ -534,7 +534,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
             try(var c=journal.connect();var sql=c.createStatement()){
                 sql.execute("ALTER TABLE "+subscriptionTable+" DROP CONSTRAINT fixture_terminal_ack");
             }
-            var receipt=await(()->second.read(RECEIPTS+send),row->"SUCCEEDED".equals(row.path("status").asText()));
+            var receipt=awaitDispatch(second,send,"SUCCEEDED");
             require("KAFKA_NOTICE_TRANSACTION_SKIPPED".equals(receipt.path("code").asText())
                     &&"3".equals(receipt.path("nativeReceipt").path("skippedSequence").asText())
                     &&receipt.equals(first.read(RECEIPTS+send))&&receipt.equals(second.exchange("POST",dispatch,send,input,200)),
@@ -544,8 +544,8 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         var skip=stored.receipt;
         var after=offsets(broker);
         var publication=new JdbcPublicationStore(journal,SUBSCRIPTION,null);
-        require("COMPLETED".equals(stored.state)&&skip.kafkaNotice.offset()==baseline.get(CONTROL_PARTITION)
-                &&physical.equals(publication.kafkaPhysicalReceipt(stored.plan.generation,grant))
+        require("COMPLETED".equals(stored.state)&&skip.terminalNotice.offset()==baseline.get(CONTROL_PARTITION)
+                &&physical.equals(publication.publicationReceipt(stored.plan.generation,grant))
                 &&publication.checkpoint().sequence==3&&noticeId.equals(publication.checkpoint().skipOperation)
                 &&journal.subscriptions().stream().allMatch(row->row.acknowledged==3)
                 &&after.get(CONTROL_PARTITION)==baseline.get(CONTROL_PARTITION)+2
@@ -555,11 +555,12 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
 
         journal.resumePipeline(1);
         journal.resume(SUBSCRIPTION,2);
-        var grantField=PipelineConfig.class.getDeclaredField("kafkaPhysicalGrant");
+        var grantField=PipelineConfig.class.getDeclaredField("publicationOwnershipGrant");
         require(grantField.trySetAccessible(),"Fixture could not install the real Worker grant");
         grantField.set(config,grant);
         var lease=journal.claim("synthetic-source-restarted",120000);
-        try(var sink=PipelineSinks.open(config,config.targets.getFirst(),stored.plan.generation,journal,lease)){
+        try(var sink=PipelineSinks.open(config,config.targets.getFirst(),stored.plan.generation,journal,lease,
+                publication.checkpoint().sequence)){
             sink.activate(lease.epoch);
             sink.prepare(lease.epoch,TABLE);
             journal.append(lease,transaction(4,stored.plan.generation,false));
@@ -605,11 +606,11 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
     }
 
     private static final class SyntheticWorkerFactory implements TaskWorker.Factory {
-        record Launch(Path configuration,KafkaPhysicalReceipt.Grant grant){}
+        record Launch(Path configuration,PublicationOwnership.Grant grant){}
         final ArrayBlockingQueue<Launch> worker=new ArrayBlockingQueue<>(2);
         @Override public TaskWorker start(Path config,Path log,int heap){throw new AssertionError("Agent did not provide an ownership grant");}
-        @Override public TaskWorker start(Path config,Path log,int heap,KafkaPhysicalReceipt.Grant supplied)throws Exception{
-            var grant=KafkaPhysicalReceipt.Grant.open(supplied.encode(),TASK,Files.readAllBytes(config));
+        @Override public TaskWorker start(Path config,Path log,int heap,TaskWorker.LaunchOptions options)throws Exception{
+            var grant=PublicationReceiptProtocol.require().decodeGrant(options.grant().encoded(),TASK,Files.readAllBytes(config));
             worker.add(new Launch(config,grant));
             return new TaskWorker(){
                 private volatile boolean active=true;
@@ -659,7 +660,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
             clone.messaging.retainPublicationAttempts=false;
             var config=new PipelineConfig();
             config.pipelineId=id;config.source.username="fixture-source";config.source.serverId++;
-            config.databases=List.of("sales");config.targets.add(clone);config.kafkaHistoryFromFirstSend=true;
+            config.databases=List.of("sales");config.targets.add(clone);config.publicationHistoryFromFirstSend=true;
             ObjectNode document=Codec.JSON.valueToTree(config);((ObjectNode)document.path("journal")).remove("path");
             ObjectNode body=Codec.JSON.createObjectNode().put("ownerNodeId","controller-b");body.set("config",document);
             exchange("POST","/api/tasks",request,body,202);
@@ -671,7 +672,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         void create(List<PipelineConfig.Target> targets,boolean ratis)throws Exception{
             var config=new PipelineConfig();config.pipelineId=TASK;config.source.username="fixture-source";config.databases=List.of("sales");
             config.targets.addAll(targets);
-            config.kafkaHistoryFromFirstSend=targets.getFirst().messaging.physicalTopic!=null;
+            config.publicationHistoryFromFirstSend=targets.getFirst().messaging.physicalTopic!=null;
             ObjectNode document=Codec.JSON.valueToTree(config);((ObjectNode)document.path("journal")).remove("path");
             ObjectNode body=Codec.JSON.createObjectNode().put("ownerNodeId",OWNER);body.set("config",document);
             exchange("POST","/api/tasks","create_physical_fixture",body,202);
@@ -696,7 +697,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
             var body=actionBody("REVIEW_KAFKA_RECEIPTS").put("subscriptionId",SUBSCRIPTION).put("errorCount",1);
             exchange("POST",TASK_ROUTE+"/actions",REVIEW,body,202);operation(REVIEW);
             JsonNode receipt=read(RECEIPTS+REVIEW);
-            require(KafkaRecoveryReview.VERIFIED.equals(receipt.path("code").asText())&&OWNER.equals(receipt.path("ownerNodeId").asText()),
+            require(MessageReceiptReview.VERIFIED.equals(receipt.path("code").asText())&&OWNER.equals(receipt.path("ownerNodeId").asText()),
                     "Actual Agent native predecessor verification failed");
             return receipt;
         }
@@ -749,7 +750,7 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
         return offsets;
     }
     private static void awaitBusinessAccess(PipelineConfig.Target target)throws Exception{
-        try(Admin business=Admin.create(KafkaMessagePublisher.connectionProperties(target))){
+        try(Admin business=Admin.create(KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target))))){
             String topic=target.messaging.topic;
             await(()->{
                 try{return business.describeTopics(List.of(topic),new DescribeTopicsOptions().includeAuthorizedOperations(true))
@@ -780,6 +781,17 @@ public final class KafkaManagedPhysicalReceiptAcceptance {
                 "file","binlog.000001","offset",Integer.toString(104+sequence)));
     }
     @FunctionalInterface interface Read<T>{T get()throws Exception;}
+    private static JsonNode awaitDispatch(Management controller,String request,String expected)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(50);
+        JsonNode last;
+        do{
+            last=controller.read(RECEIPTS+request);
+            if(expected.equals(last.path("status").asText()))return last;
+            Thread.sleep(100);
+        }while(System.nanoTime()<until);
+        throw new AssertionError("Expected Kafka dispatch "+expected+", observed "+last.path("status").asText()
+                +" ("+last.path("code").asText()+")");
+    }
     private static <T>T await(Read<T> read,Predicate<T> condition)throws Exception{
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(18);
         while(System.nanoTime()<until){

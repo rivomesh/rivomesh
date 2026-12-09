@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 109,
+  "entry": {
+    "id": "APACHE_HUDI",
+    "category": "LAKEHOUSE",
+    "name": "Apache Hudi",
+    "mark": "AH",
+    "website": "https://hudi.apache.org/docs/overview/",
+    "icon": "assessments/apache-hudi.png",
+    "descriptionZh": "湖仓表格式。评估快照、增量查询、CDC。表格式不是独立服务。",
+    "description": "Evaluate snapshots, incremental queries and CDC. This is a table format."
+  }
+}

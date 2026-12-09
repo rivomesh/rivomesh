@@ -1,23 +1,23 @@
 (()=>{
 'use strict';
 const bridge=window.RivomeshConfiguration,t=bridge.t;
+const projectedViews=Object.values(window.RivomeshLegacyJdbcProfiles||{}).flatMap(profile=>profile.catalogViews||[]);
+const relationViews=[{format:'NATIVE',caption:'explorerNative'},...projectedViews];
 bridge.register({
  explorerOpen:'浏览库表',explorerStreamsOpen:'浏览消息流',explorerTopicsOpen:'浏览主题',explorerClose:'关闭',explorerBack:'返回上一级',explorerNext:'下一页',explorerRefresh:'重新读取',
  explorerPreview:'预览数据',explorerColumns:'查看字段',explorerEmpty:'当前账号在此范围内没有可见对象。',
  explorerExecutor:'目录读取节点',explorerLocalPreview:'从当前控制台预览数据',explorerPreviewScope:'业务行通过当前控制台连接读取。',
  explorerLimited:'预览按行数、列数和字段大小限制。',explorerNull:'NULL',explorerNode:'读取节点',
- explorerRelation:'查看结构详情',explorerNative:'原生格式',explorerPostgres:'PostgreSQL 风格',
- explorerNativeType:'原生类型',explorerProjection:'PostgreSQL 类型',explorerComment:'注释',explorerDefault:'默认值',
+ explorerRelation:'查看结构详情',explorerNative:'原生格式',
+ explorerNativeType:'原生类型',explorerComment:'注释',explorerDefault:'默认值',
  explorerGeneration:'生成表达式',explorerAttributes:'属性',explorerNullable:'可为空',explorerViewDefinition:'视图定义',
  explorerPrimaryKeys:'主键',explorerForeignKeys:'外键',explorerConstraints:'约束',explorerIndexes:'索引',
  explorerDetailUnavailable:'以下内容当前不可读取',explorerTextTruncated:'部分说明超过长度限制，已截断。',
- explorerProjectedNamespace:'PG 风格 Schema 为展示映射，访问对象时仍使用原生路径。',
  explorerProjection_NATIVE:'原生类型',explorerProjection_MAPPED:'已映射',explorerProjection_REVIEW_REQUIRED:'需核对',
  explorerProjection_UNMAPPED:'未映射',
  explorerReason_CHECK_NATIVE_PRECISION:'核对原始数值精度',explorerReason_CHECK_COLLATION:'核对字符集和排序规则',
  explorerReason_CHECK_ALLOWED_VALUES:'核对原有枚举约束',explorerReason_CHECK_JSON_REPRESENTATION:'核对 JSON 表示',
  explorerReason_CHECK_ZERO_DATE:'核对源端零日期',explorerReason_CHECK_SOURCE_TIME_ZONE:'核对源端时区',
- explorerReason_MYSQL_TIME_IS_SIGNED_DURATION:'保留 MySQL 的有符号时长语义',
  explorerReason_NATIVE_TYPE_UNAVAILABLE:'无法读取原生类型',explorerReason_NO_SAFE_NATIVE_MAPPING:'需要自定义转换',
  explorerYes:'是',explorerNo:'否',explorerMeta_name:'名称',explorerMeta_type:'类型',explorerMeta_column:'字段',
  explorerMeta_definition:'定义',explorerMeta_position:'序号',explorerMeta_direction:'排序',explorerMeta_unique:'唯一',
@@ -25,8 +25,7 @@ bridge.register({
  explorerMeta_viewDefinition:'视图定义',explorerMeta_columns:'字段',explorerMeta_primaryKeys:'主键',
  explorerMeta_foreignKeys:'外键',explorerMeta_constraints:'约束',explorerMeta_indexes:'索引',
  CONNECTION_CATALOG_RELATION_UNAVAILABLE:'此产品暂未开放结构详情。',
- explorer_CATALOG:'数据库',explorer_SCHEMA:'Schema',explorer_TABLE:'表',explorer_COLUMN:'字段',explorer_STREAM:'Redis 消息流',explorer_TOPIC:'Kafka 主题',
- explorerChoose:'使用此对象',explorerRouteScope:'在源端步骤选好同步范围后，可在这里选择该范围内的源表。',
+ explorer_CATALOG:'数据库',explorer_SCHEMA:'Schema',explorer_TABLE:'表',explorer_COLUMN:'字段',explorer_STREAM:'消息流',explorerChoose:'使用此对象',explorerRouteScope:'在源端步骤选好同步范围后，可在这里选择该范围内的源表。',
  CONNECTION_EXPLORER_REQUEST_INVALID:'目录请求中的库、Schema、表或分页参数无效。',
  CONNECTION_EXPLORER_SELECTION_INVALID:'目录请求中的库、Schema、表或分页参数无效。',
  CONNECTION_EXPLORER_UNAVAILABLE:'此产品暂不提供目录浏览。',
@@ -39,26 +38,23 @@ bridge.register({
  CONNECTION_EXPLORER_FORBIDDEN:'连接账号缺少浏览权限。请核对目录读取权限。',
  CONNECTION_EXPLORER_PROFILE_MISMATCH:'连接地址或服务类型与选择的产品不匹配。',
  CONNECTION_EXPLORER_RESPONSE_TOO_LARGE:'目录页超过执行节点回包上限。',
- CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE:'当前消息系统超出浏览范围。可在任务配置中直接填写名称。',
- CONNECTION_EXPLORER_KAFKA_SECURITY_UNAVAILABLE:'Kafka 主题浏览仅支持无需凭据的明文连接。可在任务配置中直接填写主题名称。'
+ CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE:'当前消息系统超出浏览范围。可在任务配置中直接填写名称。'
 },{
  explorerOpen:'Browse database objects',explorerStreamsOpen:'Browse streams',explorerTopicsOpen:'Browse topics',explorerClose:'Close',explorerBack:'Back',explorerNext:'Next page',
  explorerRefresh:'Refresh',explorerPreview:'Preview rows',explorerColumns:'Columns',
  explorerEmpty:'This account has no visible objects in the selected scope.',
  explorerExecutor:'Catalog executor',explorerLocalPreview:'Preview rows here',explorerPreviewScope:'Row previews use the current console node.',
  explorerLimited:'Row, column and value limits apply.',explorerNull:'NULL',explorerNode:'Read from',
- explorerRelation:'View object details',explorerNative:'Native format',explorerPostgres:'PostgreSQL view',
- explorerNativeType:'Native type',explorerProjection:'PostgreSQL type',explorerComment:'Comment',explorerDefault:'Default',
+ explorerRelation:'View object details',explorerNative:'Native format',
+ explorerNativeType:'Native type',explorerComment:'Comment',explorerDefault:'Default',
  explorerGeneration:'Generated expression',explorerAttributes:'Attributes',explorerNullable:'Nullable',explorerViewDefinition:'View definition',
  explorerPrimaryKeys:'Primary keys',explorerForeignKeys:'Foreign keys',explorerConstraints:'Constraints',explorerIndexes:'Indexes',
  explorerDetailUnavailable:'Details unavailable',explorerTextTruncated:'Some text exceeded the length limit and was truncated.',
- explorerProjectedNamespace:'The PostgreSQL schema is a display mapping. Object access uses the native path.',
  explorerProjection_NATIVE:'Native type',explorerProjection_MAPPED:'Mapped',explorerProjection_REVIEW_REQUIRED:'Review required',
  explorerProjection_UNMAPPED:'Unmapped',
  explorerReason_CHECK_NATIVE_PRECISION:'Review native precision',explorerReason_CHECK_COLLATION:'Review character set and collation',
  explorerReason_CHECK_ALLOWED_VALUES:'Review native allowed values',explorerReason_CHECK_JSON_REPRESENTATION:'Review JSON representation',
  explorerReason_CHECK_ZERO_DATE:'Review source zero dates',explorerReason_CHECK_SOURCE_TIME_ZONE:'Review the source time zone',
- explorerReason_MYSQL_TIME_IS_SIGNED_DURATION:'Preserve MySQL signed-duration semantics',
  explorerReason_NATIVE_TYPE_UNAVAILABLE:'Native type unavailable',explorerReason_NO_SAFE_NATIVE_MAPPING:'Custom conversion required',
  explorerYes:'Yes',explorerNo:'No',explorerMeta_name:'Name',explorerMeta_type:'Type',explorerMeta_column:'Column',
  explorerMeta_definition:'Definition',explorerMeta_position:'Position',explorerMeta_direction:'Direction',explorerMeta_unique:'Unique',
@@ -67,8 +63,7 @@ bridge.register({
  explorerMeta_columns:'Columns',explorerMeta_primaryKeys:'Primary keys',explorerMeta_foreignKeys:'Foreign keys',
  explorerMeta_constraints:'Constraints',explorerMeta_indexes:'Indexes',
  CONNECTION_CATALOG_RELATION_UNAVAILABLE:'Object details are unavailable for this product.',
- explorer_CATALOG:'Databases',explorer_SCHEMA:'Schemas',explorer_TABLE:'Tables',explorer_COLUMN:'Columns',explorer_STREAM:'Redis streams',explorer_TOPIC:'Kafka topics',
- explorerChoose:'Use this object',explorerRouteScope:'Choose the source scope in the Source step to make its tables available here.',
+ explorer_CATALOG:'Databases',explorer_SCHEMA:'Schemas',explorer_TABLE:'Tables',explorer_COLUMN:'Columns',explorer_STREAM:'Message streams',explorerChoose:'Use this object',explorerRouteScope:'Choose the source scope in the Source step to make its tables available here.',
  CONNECTION_EXPLORER_REQUEST_INVALID:'Check the database, schema, table and paging fields.',
  CONNECTION_EXPLORER_SELECTION_INVALID:'Check the database, schema, table and paging fields.',
  CONNECTION_EXPLORER_UNAVAILABLE:'Catalog browsing is unavailable for this product.',
@@ -81,32 +76,28 @@ bridge.register({
  CONNECTION_EXPLORER_FORBIDDEN:'The connection account lacks permission. Check its catalog read permissions.',
  CONNECTION_EXPLORER_PROFILE_MISMATCH:'Check that the endpoint and server type match the selected product.',
  CONNECTION_EXPLORER_RESPONSE_TOO_LARGE:'The catalogue page exceeds the executor response limit.',
- CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE:'This message service exceeds the browsing limit. Enter the name directly in the task configuration.',
- CONNECTION_EXPLORER_KAFKA_SECURITY_UNAVAILABLE:'Kafka browsing supports credential-free PLAINTEXT connections. Enter the topic name directly in the task configuration.'
+ CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE:'This message service exceeds the browsing limit. Enter the name directly in the task configuration.'
 });
 bridge.register({
- explorerPartitionColumns:'分区列',explorerDorisKeys:'Doris 键模型',explorerMeta_model:'模型',explorerSortingKey:'排序键',explorerPartitionKey:'分区键',
+ explorerPartitionColumns:'分区列',explorerMeta_model:'模型',explorerSortingKey:'排序键',explorerPartitionKey:'分区键',
  explorerMeta_distribution:'表分布',explorerMeta_locator:'目录分布标记',explorerMeta_distributionColumns:'分布键列',
  explorerMeta_distributionState:'目录读取结果',explorerDistribution_OBSERVED:'已从当前连接读取',
  explorerDistribution_CATALOG_UNAVAILABLE:'无法读取分布目录',explorerDistribution_DISTRIBUTION_RULE_UNCONFIRMED:'分布规则未确认',
  explorerMeta_kind:'索引种类',explorerIndex_ORDINARY:'普通索引',explorerIndex_GLOBAL_SECONDARY:'全局二级索引（GSI）',
  explorerIndex_PARTITION_INDEX:'分区索引',explorerIndex_UNCONFIRMED:'未确认',
  explorerReason_CHECK_UNSIGNED_RANGE:'核对原生无符号取值范围',
- explorerReason_ORACLE_DATE_INCLUDES_TIME:'Oracle DATE 包含时分秒',
  explorerReason_CHECK_XML_REPRESENTATION:'核对 XML 表示与约束',
  explorerReason_CHECK_COLLATION_AND_EMPTY_STRING_SEMANTICS:'核对排序规则和空字符串语义',
  explorerReason_CHECK_SQL_COMPATIBILITY_MODE:'核对数据库兼容模式',
- explorerReason_CHECK_GAUSSDB_BYTE_LENGTH:'源端按字节限制，PostgreSQL 按字符限制。',
  explorerReason_CHECK_NATIVE_BINARY_SEMANTICS:'核对原生二进制语义'
 },{
- explorerPartitionColumns:'Partition columns',explorerDorisKeys:'Doris key model',explorerMeta_model:'Model',explorerSortingKey:'Sorting key',explorerPartitionKey:'Partition key',
+ explorerPartitionColumns:'Partition columns',explorerMeta_model:'Model',explorerSortingKey:'Sorting key',explorerPartitionKey:'Partition key',
  explorerMeta_distribution:'Table distribution',explorerMeta_locator:'Catalog distribution marker',explorerMeta_distributionColumns:'Distribution key columns',
  explorerMeta_distributionState:'Catalog observation',explorerDistribution_OBSERVED:'Read from the current connection',
  explorerDistribution_CATALOG_UNAVAILABLE:'Distribution catalog unavailable',explorerDistribution_DISTRIBUTION_RULE_UNCONFIRMED:'Distribution rule unconfirmed',
  explorerMeta_kind:'Index kind',explorerIndex_ORDINARY:'Ordinary index',explorerIndex_GLOBAL_SECONDARY:'Global secondary index (GSI)',
  explorerIndex_PARTITION_INDEX:'Partition index',explorerIndex_UNCONFIRMED:'Unconfirmed',
  explorerReason_CHECK_UNSIGNED_RANGE:'Review the native unsigned range',
- explorerReason_ORACLE_DATE_INCLUDES_TIME:'Oracle DATE includes time of day',
  explorerReason_CHECK_XML_REPRESENTATION:'Review XML representation and constraints',
  explorerReason_CHECK_COLLATION_AND_EMPTY_STRING_SEMANTICS:'Review collation and empty-string semantics',
  explorerReason_CHECK_SQL_COMPATIBILITY_MODE:'Review the database compatibility mode',
@@ -123,7 +114,13 @@ bridge.register({
  explorerOpenForTables:'Open a database or schema to select tables.',
  explorerNoSelectionHere:'This page has no selectable objects.',explorerNoPageMatch:'No matches on this page. Browse the next page for more objects.'
 });
-const titles={REDIS_STREAMS:'explorerStreamsOpen',KAFKA:'explorerTopicsOpen'};
+const titles={};
+for(const [product,{resourceCatalog}] of Object.entries(window.RivomeshLegacyMessages?.brokerWizards||{})){
+ if(resourceCatalog)titles[product]=resourceCatalog.caption;
+}
+for(const [product,{source}] of Object.entries(window.RivomeshLegacyMessages?.products||{})){
+ if(source)titles[product]='explorerStreamsOpen';
+}
 let active=null;
 function text(tag,value,className){
  const node=document.createElement(tag);node.textContent=value||'';
@@ -147,7 +144,7 @@ function open(connection,routing=null,picker=null){
  const content=text('section','','catalog-browser-content'),controls=text('div','','detail-actions catalog-browser-actions');
  const state={dialog,connection,content,controls,picker,scope:{...picker?.scope},selected:new Map(picker?.selected||[]),preview:false,format:null,sequence:0,
   role:picker?.role||roles[0],executor:routing?.executor||'',formats:routing?.formats||[],
-  canPreview:routing?.preview!==false&&!routing?.gaussCatalog};
+  canPreview:routing?.preview!==false&&routing?.catalogGuidance?.preview!==false};
  active=state;
  const title=text('h2',t(titles[connection.product]||'explorerOpen')+' · '+connection.name);
  dialog.setAttribute('aria-label',title.textContent);
@@ -195,7 +192,7 @@ function open(connection,routing=null,picker=null){
   actions.append(selection,reset,apply,error);
  }
  bridge.layoutDialog(dialog,title,exit,[...(selectors.childElementCount?[selectors]:[]),
-  ...(routing?.gaussCatalog?[text('p',t('connectionGaussCatalogScope'),'callout')]:[]),
+  ...(routing?.catalogGuidance?.message?[text('p',t(routing.catalogGuidance.message),'callout')]:[]),
   ...(picker?.help?[text('p',t(picker.help),'subtle')]:[]),controls,content],picker?.apply?actions:undefined);
  document.body.append(dialog);
  bridge.showManagedDialog(dialog);
@@ -252,7 +249,9 @@ function rowTable(headers,rows){
  table.append(head,body);viewport.append(table);
  return viewport;
 }
-function renderRelation(content,relation){
+function renderRelation(content,relation,product){
+ const nativeSections=(bridge.catalogSnapshot?.(product)?.catalogSections||[]).map(({field,caption,columns})=>
+  [field,bridge.nativeLabel?.(product,caption)||caption,[...columns]]);
  if(relation.schema!==relation.nativeSchema)
   content.append(text('p',relation.catalog+' / '+relation.schema+' / '+relation.table+' · '+t('explorerProjectedNamespace'),'callout'));
  if(relation.comment)content.append(text('p',relation.comment));
@@ -278,7 +277,7 @@ function renderRelation(content,relation){
   definition.append(text('summary',t('explorerViewDefinition')),text('pre',relation.viewDefinition));
   content.append(definition);
  }
- const projected=relation.format==='POSTGRESQL';
+ const projected=projectedViews.some(view=>view.format===relation.format);
  const headings=['explorer_COLUMN','explorerNativeType',...(projected?['explorerProjection']:[]),
   'explorerNullable','explorerComment','explorerDefault','explorerGeneration','explorerAttributes'].map(t);
  content.append(rowTable(headings,relation.columns.map(column=>{
@@ -290,7 +289,7 @@ function renderRelation(content,relation){
  })));
  for(const [field,caption,columns] of [
   ['primaryKeys','explorerPrimaryKeys',['name','column','position']],
-  ['dorisKeys','explorerDorisKeys',['model','column','position']],
+  ...nativeSections,
   ['partitionKeys','explorerPartitionColumns',['column','position']],
   ['foreignKeys','explorerForeignKeys',['name','column','referencedSchema','referencedTable','referencedColumn']],
   ['constraints','explorerConstraints',['name','type','definition']],
@@ -345,7 +344,7 @@ async function load(state,after=null,focusLocation=false){
    ()=>{state.preview=!preview&&!format;state.format=null;load(state);}));
   if(scope.table&&!state.picker&&state.role&&state.formats.includes('NATIVE')){
    if(!format)controls.append(button('explorerRelation',()=>{state.preview=false;state.format='NATIVE';load(state);}));
-   else for(const [value,label] of [['NATIVE','explorerNative'],['POSTGRESQL','explorerPostgres']]){
+   else for(const {format:value,caption:label} of relationViews){
     if(!state.formats.includes(value))continue;
     const option=button(label,()=>{state.format=value;load(state);});
     option.setAttribute('aria-pressed',String(value===format));controls.append(option);
@@ -354,7 +353,7 @@ async function load(state,after=null,focusLocation=false){
   const path=showLocation(state,scope,names);
   content.replaceChildren(path,details);
   if(focusLocation){path.tabIndex=-1;path.focus({preventScroll:true});}
-  if(format){renderRelation(content,page.relation);return;}
+  if(format){renderRelation(content,page.relation,connection.product);return;}
   if(preview){
    if(state.executor)content.append(text('p',t('explorerPreviewScope'),'subtle'));
    if(page.truncated)content.append(text('p',t('explorerLimited'),'subtle'));

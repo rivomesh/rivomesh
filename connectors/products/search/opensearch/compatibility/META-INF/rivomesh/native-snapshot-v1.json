@@ -1,0 +1,11 @@
+{
+  "products": [
+    {
+      "product": "OPENSEARCH",
+      "name": "OpenSearch",
+      "category": "SEARCH",
+      "logoFile": "opensearch.png",
+      "website": "https://opensearch.org/"
+    }
+  ]
+}

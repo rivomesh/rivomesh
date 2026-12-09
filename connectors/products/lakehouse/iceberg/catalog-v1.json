@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 22,
+  "entry": {
+    "id": "ICEBERG",
+    "name": "Apache Iceberg",
+    "category": "LAKEHOUSE",
+    "icon": "iceberg.png",
+    "website": "https://iceberg.apache.org/",
+    "zh": [
+      "评估快照读取和增量扫描，区分追加与更新删除。",
+      "先评估提交、分区、更新删除及重试后的可见性。"
+    ],
+    "en": [
+      "Evaluate snapshot reads and incremental scans for appends and row changes.",
+      "Start with commits, partitioning, row changes and visibility after retries."
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "MARIADB": {
+    "versionSql": "SHOW VARIABLES LIKE 'version_comment'",
+    "marker": "mariadb",
+    "canVerifyWithoutServerUuid": true,
+    "sourceIdentitySql": "SELECT CONCAT(@@hostname, '/', @@server_id, '/', @@port)",
+    "readOnlySnapshotTransaction": true,
+    "journalDriverName": true
+  }
+}

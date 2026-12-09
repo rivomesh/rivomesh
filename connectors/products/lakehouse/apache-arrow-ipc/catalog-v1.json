@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 117,
+  "entry": {
+    "id": "APACHE_ARROW_IPC",
+    "category": "LAKEHOUSE",
+    "name": "Apache Arrow IPC",
+    "mark": "AAI",
+    "website": "https://arrow.apache.org/docs/format/Columnar.html",
+    "icon": "assessments/apache-arrow-ipc.png",
+    "descriptionZh": "列式交换格式。评估批量数据交换。",
+    "description": "Evaluate bulk data exchange using Arrow IPC."
+  }
+}

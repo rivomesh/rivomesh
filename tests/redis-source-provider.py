@@ -54,6 +54,19 @@ def verify_workspace(java, core, output, redis_port):
                                       cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             wait_for("Controller readiness", lambda: request("/readyz")["status"] == "UP")
+            capabilities = [row for row in request("/api/capabilities") if row["id"] == "REDIS"]
+            assert {row["role"] for row in capabilities} == {"SOURCE", "SINK"}
+            for row in capabilities:
+                assert all(row[key] == "VERIFIED" for key in
+                           ("status", "connectionSetup", "sqlWorkspace", "taskJournal", "journalConnection")), row
+            logo = capabilities[0]["logo"]
+            base = f"http://127.0.0.1:{address}"
+            with urlopen(base + logo, timeout=10) as response:
+                data = response.read()
+                assert response.headers.get_content_type() == "image/png"
+                assert hashlib.sha256(data).hexdigest() + ".png" == logo.rsplit("/", 1)[-1]
+            with urlopen(base + "/brand/connections/redis.png", timeout=10) as response:
+                assert response.read() == data
             connection = request("/api/connections", {
                 "id": "redis-kv-source", "name": "Redis KV source", "product": "REDIS",
                 "endpoint": f"redis://127.0.0.1:{redis_port}/5", "username": "rivo_source",

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 82,
+  "entry": {
+    "id": "DRAGONFLY",
+    "category": "NOSQL",
+    "name": "Dragonfly",
+    "mark": "DRA",
+    "website": "https://www.dragonflydb.io/docs",
+    "icon": "assessments/dragonfly.png",
+    "descriptionZh": "内存键值数据库。评估RESP。",
+    "description": "Evaluate in-memory key-value data over RESP."
+  }
+}

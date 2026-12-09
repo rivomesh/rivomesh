@@ -1,0 +1,62 @@
+{
+  "GBASE_8S": {
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:postgresql://"
+    },
+    "brand": [
+      "gbase.png",
+      "https://www.gbase.cn/"
+    ],
+    "workspace": {
+      "name": "GBase 8s",
+      "endpointExample": "jdbc:gbasedbt-sqli://gbase8s.example:9088/business:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8",
+      "targetEndpointExample": "jdbc:gbasedbt-sqli://127.0.0.1:9088/rivosync:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y",
+      "browseCapability": "LOCAL_GBASE8S"
+    },
+    "wizardLabels": {
+      "SOURCE": "GBase 8s",
+      "SINK": "GBase 8s (SQLI)"
+    },
+    "snapshotWizard": {
+      "databaseLabel": "wizardSourceDatabase",
+      "text": {
+        "zh": {
+          "targetGbase8sBaselineHint": "请在同一个启用事务日志的 GBase 8s 库内预装有主键的普通表，并允许同步账号读写和锁表。",
+          "GBASE8S_BASELINE_TABLE_BUSY": "GBase 8s 的表锁由其他会话持有。事务结束后任务会重试。",
+          "gbase8sHelp": "GBase 8s V8.8 SQLI 首批档案。将一个 MySQL 库映射到已创建的 UTF-8 日志数据库。业务表和回执在该库，使用外置 GBase 8s JDBC。",
+          "GBASE8S_ONE_LOGGED_DATABASE_REQUIRED": "请选择一个 MySQL 源库，并填写一个已启用事务日志的 GBase 8s 数据库。",
+          "GBASE8S_CONNECTED_DATABASE_MISMATCH": "JDBC 连接中的数据库名必须与目标映射一致。",
+          "GBASE8S_UNBUFFERED_NON_ANSI_LOG_REQUIRED": "目标库需预建为非 ANSI 模式并使用非缓冲事务日志。",
+          "GBASE8S_TEXT_IDENTITY_REQUIRES_PLAN": "GBase 8s 首批档案需要数值身份键。",
+          "GBASE8S_EMPTY_STRING_REQUIRES_PLAN": "GBase 8s 无法按本档案保留空字符串，请审阅源数据和目标映射。",
+          "GBASE8S_SOURCE_OWNER_LOGIN_REQUIRED": "请选择此源连接账号拥有的表。"
+        },
+        "en": {
+          "targetGbase8sBaselineHint": "Preload ordinary keyed tables in the same logged GBase 8s database. Grant the task account read, write and locking access.",
+          "GBASE8S_BASELINE_TABLE_BUSY": "Another GBase 8s session holds a lock. The task retries after that transaction ends.",
+          "gbase8sHelp": "Initial SQLI profile for GBase 8s V8.8. Map one MySQL database to a provisioned UTF-8 logged database. Data and receipts share that database and use an external GBase 8s JDBC driver.",
+          "GBASE8S_ONE_LOGGED_DATABASE_REQUIRED": "Choose one MySQL source database and one logged GBase 8s destination database.",
+          "GBASE8S_CONNECTED_DATABASE_MISMATCH": "The JDBC database must match the configured destination mapping.",
+          "GBASE8S_UNBUFFERED_NON_ANSI_LOG_REQUIRED": "Provision a non-ANSI database with unbuffered transaction logging.",
+          "GBASE8S_TEXT_IDENTITY_REQUIRES_PLAN": "The initial GBase 8s profile requires numeric identity columns.",
+          "GBASE8S_EMPTY_STRING_REQUIRES_PLAN": "Review the source data and mapping. This GBase 8s profile cannot preserve empty strings.",
+          "GBASE8S_SOURCE_OWNER_LOGIN_REQUIRED": "Select tables owned by the saved source account."
+        }
+      }
+    },
+    "target": {
+      "help": "gbase8sHelp",
+      "singleConnectedDatabase": true,
+      "singleDatabaseError": "GBASE8S_ONE_LOGGED_DATABASE_REQUIRED",
+      "targetNamespace": "CATALOG",
+      "supportsRouting": true,
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "baselineHint": "targetGbase8sBaselineHint"
+    }
+  }
+}

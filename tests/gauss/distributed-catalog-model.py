@@ -104,7 +104,7 @@ GRANT SELECT ON warehouse.model_multiple,warehouse.model_replicated TO gauss_mod
                        SELECT count(*) FROM fallback_warehouse.pending;
                        SELECT count(*) FROM pg_replication_slots;'''
             baseline = psql(state)
-            source = Path(__file__).resolve().parents[2] / 'runtime/src/main/java/io/github/rivomesh/GaussDistributionReview.java'
+            source = Path(__file__).resolve().parents[2] / 'connectors/products/relational/gaussdb/src/main/java/io/github/rivomesh/GaussDistributionReview.java'
             test = Path(__file__).with_name('DistributedCatalogModel.java').resolve()
             classpath = os.pathsep.join((str(temp), str(args.artifact.resolve())))
             run(args.java.with_name('javac'), '--release', '21', '-cp', args.artifact, '-d', temp, test)

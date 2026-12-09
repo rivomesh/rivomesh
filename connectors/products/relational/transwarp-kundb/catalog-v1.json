@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 7,
+  "entry": {
+    "id": "TRANSWARP_KUNDB",
+    "name": "Transwarp KunDB",
+    "category": "RELATIONAL",
+    "icon": "transwarp-kundb.png",
+    "website": "https://www.transwarp.cn/product/database",
+    "zh": [
+      "按兼容模式评估快照，向厂商确认分布式增量订阅。",
+      "评估分布式事务、分片键和回执重放。"
+    ],
+    "en": [
+      "Evaluate snapshots by compatibility mode and confirm distributed capture with the vendor.",
+      "Evaluate distributed transactions, shard keys and receipt replay."
+    ]
+  }
+}

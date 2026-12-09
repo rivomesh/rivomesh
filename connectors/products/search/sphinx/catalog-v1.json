@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 100,
+  "entry": {
+    "id": "SPHINX",
+    "category": "SEARCH",
+    "name": "Sphinx",
+    "mark": "SPH",
+    "website": "https://sphinxsearch.com/docs/",
+    "icon": "assessments/sphinx.png",
+    "descriptionZh": "全文搜索。评估SphinxQL。",
+    "description": "Evaluate full-text search over SphinxQL."
+  }
+}

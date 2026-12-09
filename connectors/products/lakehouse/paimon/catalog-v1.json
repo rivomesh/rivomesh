@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 23,
+  "entry": {
+    "id": "PAIMON",
+    "name": "Apache Paimon",
+    "category": "LAKEHOUSE",
+    "icon": "paimon.png",
+    "website": "https://paimon.apache.org/",
+    "zh": [
+      "评估快照、增量读取及变更日志的完整性。",
+      "先验证主键表更新删除、提交恢复和分区写入。"
+    ],
+    "en": [
+      "Evaluate snapshots, incremental reads and changelog completeness.",
+      "Start with primary-key updates and deletes, commit recovery and partition writes."
+    ]
+  }
+}

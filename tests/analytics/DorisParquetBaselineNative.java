@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.AnalyticalBaseline;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.nio.file.Files;
@@ -30,7 +32,7 @@ public final class DorisParquetBaselineNative {
             journal.initialize(FINGERPRINT, GENERATION, List.of(ID));
             var lease = journal.claim(phase, 60000);
             var store = new JdbcPublicationStore(journal, ID, lease);
-            try (var sink = new DorisSink(settings, store, 1024 * 1024)) {
+            try (var sink = new LegacyAnalyticalSink("DORIS", DorisTargetProvider.fromNative(settings), store, 1024 * 1024, false)) {
                 var snapshot = journal.snapshot("source", table.id);
                 if (snapshot == null) {
                     journal.baseline(lease, position(1));
@@ -71,7 +73,8 @@ public final class DorisParquetBaselineNative {
                     case "after-seal" -> {
                         sink.activate(lease.epoch);
                         try (var materializer = new DorisMaterializer(settings)) {
-                            materializer.verifyAndRetainParquetBaseline(journal, store, lease, table, snapshot, () -> {});
+                            materializer.verifyAndRetainParquetBaseline(journal, store, lease.epoch,
+                                    previousReceipt(journal, store), table, snapshot, () -> {});
                         }
                         sink.prepare(lease.epoch, table);
                         sink.beginSnapshot(lease.epoch, table, snapshot);
@@ -90,7 +93,8 @@ public final class DorisParquetBaselineNative {
                     case "after-visible" -> {
                         sink.activate(lease.epoch);
                         try (var materializer = new DorisMaterializer(settings)) {
-                            materializer.verifyAndRetainParquetBaseline(journal, store, lease, table, snapshot, () -> {});
+                            materializer.verifyAndRetainParquetBaseline(journal, store, lease.epoch,
+                                    previousReceipt(journal, store), table, snapshot, () -> {});
                         }
                         sink.prepare(lease.epoch, table);
                         var checkpoint = sink.beginSnapshot(lease.epoch, table, snapshot);
@@ -143,6 +147,15 @@ public final class DorisParquetBaselineNative {
         }
     }
 
+    private static AnalyticalBaseline.PriorReceipt previousReceipt(JdbcJournal journal, JdbcPublicationStore store)
+            throws Exception {
+        try (var connection = journal.connect()) {
+            var receipt = store.offlineReceipt(connection, GENERATION);
+            return new AnalyticalBaseline.PriorReceipt(receipt.progress(), receipt.sequence(), receipt.identityHash(),
+                    journal.hasTargetSnapshotReceipt(ID));
+        }
+    }
+
     private static DorisMaterializer.Settings settings(String phase) {
         var settings = new DorisMaterializer.Settings();
         settings.rowEncoder = RowValues::canonical;
@@ -166,12 +179,17 @@ public final class DorisParquetBaselineNative {
         settings.generation = GENERATION;
         settings.fingerprint = FINGERPRINT;
         settings.mappings = Map.of("source", output);
-        settings.routing = new TableRouting(settings.mappings, List.of(new TableRouting.Rule("source", "orders", output, "orders")),
-                true, TargetProduct.DORIS, settings.metadataDatabase);
+        var target = new PipelineConfig.Target();
+        target.setProductId("DORIS");
+        target.mappings = settings.mappings;
+        target.metadataSchema = settings.metadataDatabase;
+        target.tableRoutes = List.of(new TableRouting.Rule("source", "orders", output, "orders"));
+        target.explicitTablesOnly = true;
+        settings.routing = target.routing();
         settings.replicas = settings.buckets = 1;
         settings.secondaryIndexes = DorisIndexPlan.Mode.NONE;
         long backend = Long.parseLong(System.getenv("DORIS_NATIVE_BACKEND_ID"));
-        settings.parquetBaseline = new DorisMaterializer.ParquetBaseline("retained.parquet",
+        settings.parquetBaseline = new io.github.rivomesh.cdc.DorisOptions.ParquetBaseline("retained.parquet",
                 phase.equals("wrong-backend") ? backend + 1 : backend);
         return settings;
     }

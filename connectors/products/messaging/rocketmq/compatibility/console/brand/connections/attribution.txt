@@ -1,0 +1,3 @@
+rocketmq.png — Apache RocketMQ
+  Homepage https://rocketmq.apache.org/
+  Artwork  https://rocketmq.apache.org/img/favicon.ico

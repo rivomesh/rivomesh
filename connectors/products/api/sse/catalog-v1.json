@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 184,
+  "entry": {
+    "id": "SSE",
+    "category": "API",
+    "name": "SSE",
+    "mark": "SSE",
+    "website": "https://html.spec.whatwg.org/multipage/server-sent-events.html",
+    "icon": "assessments/sse.png",
+    "descriptionZh": "服务端事件。评估事件接收、服务端发送。",
+    "description": "Evaluate receiving and serving server-sent events."
+  }
+}

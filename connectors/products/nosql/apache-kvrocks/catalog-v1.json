@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 81,
+  "entry": {
+    "id": "APACHE_KVROCKS",
+    "category": "NOSQL",
+    "name": "Apache Kvrocks",
+    "mark": "AK",
+    "website": "https://kvrocks.apache.org/",
+    "icon": "assessments/apache-kvrocks.png",
+    "descriptionZh": "持久化键值数据库。评估Redis 兼容协议。",
+    "description": "Evaluate persistent key-value storage over the Redis-compatible protocol."
+  }
+}

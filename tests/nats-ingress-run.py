@@ -30,13 +30,21 @@ def task(relay_kafka):
     return config
 
 
-def fixture(home, artifact, overlay, relay_kafka, previous=None):
+def fixture(home, artifact, overlay, relay_kafka, previous=None, providers=()):
     mounts = [f"{home}:/fixture", f"{artifact}:/app/rivomesh.jar:ro"]
     classpath = "/fixture/classes:/app/rivomesh.jar"
     if overlay:
         mounts.append(f"{overlay}:/app/overlay:ro")
         classpath = "/fixture/classes:/app/overlay:/app/rivomesh.jar"
+    for index, provider in enumerate(providers):
+        path = f"/app/plugin-{index}.jar"
+        mounts.append(f"{provider}:{path}:ro")
+        classpath += ":" + path
     java = ["java", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-cp", classpath]
+    first_worker = java
+    if previous:
+        mounts.append(f"{previous}:/app/previous.jar:ro")
+        first_worker = ["java", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-cp", "/app/previous.jar"]
     app = {"image": "eclipse-temurin:21-jre-jammy", "volumes": mounts,
            "user": f"{os.getuid()}:{os.getgid()}"}
     config = {"services": {
@@ -44,7 +52,7 @@ def fixture(home, artifact, overlay, relay_kafka, previous=None):
                  "volumes": ["nats:/data"]},
         "postgres": {"image": "postgres:17.12", "environment": {"POSTGRES_PASSWORD": "fixture"},
                      "volumes": ["postgres:/var/lib/postgresql/data"]},
-        "worker": app | {"entrypoint": java + ["io.github.rivomesh.Main", "run", "/fixture/task.yml"]},
+        "worker": app | {"entrypoint": first_worker + ["io.github.rivomesh.Main", "run", "/fixture/task.yml"]},
         "successor": app | {"entrypoint": java + ["io.github.rivomesh.Main", "run", "/fixture/successor.yml"]},
         "console": app | {"entrypoint": java + ["io.github.rivomesh.Main", "serve", "/fixture/platform.yml"]},
         "probe": app | {"entrypoint": java + [PROBE]},
@@ -70,23 +78,26 @@ def main():
     parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
     parser.add_argument("--previous", type=Path, help="Use the older core for the first worker")
     parser.add_argument("--overlay", type=Path)
+    parser.add_argument("--provider", type=Path, action="append", default=[],
+                        help="Product JAR to mount alongside an external core")
     parser.add_argument("--relay-kafka", action="store_true")
     parser.add_argument("--javac", default=shutil.which("javac"))
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
     overlay = args.overlay.resolve(strict=True) if args.overlay else None
     previous = args.previous.resolve(strict=True) if args.previous else None
+    providers = [provider.resolve(strict=True) for provider in args.provider]
     with tempfile.TemporaryDirectory(prefix="rivomesh-nats-ingress-") as directory:
         home = Path(directory)
         config = home / "compose.json"
-        config.write_text(json.dumps(fixture(home, artifact, overlay, args.relay_kafka, previous)), encoding="utf-8")
+        config.write_text(json.dumps(fixture(home, artifact, overlay, args.relay_kafka, previous, providers)), encoding="utf-8")
         task_config = task(args.relay_kafka)
         (home / "task.yml").write_text(json.dumps(task_config), encoding="utf-8")
         (home / "successor.yml").write_text(json.dumps(task_config | {"nodeId": "nats-successor"}), encoding="utf-8")
         (home / "platform.yml").write_text(json.dumps({"bind": "0.0.0.0", "port": 18080, "authToken": CONTROL_TOKEN,
                                                        "tasksDirectory": "tasks", "dataDirectory": "platform"}), encoding="utf-8")
-        compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
-        subprocess.run([args.javac, "-cp", compile_path, "-d", str(home / "classes"),
+        compile_path = os.pathsep.join(str(path) for path in (overlay, artifact, *providers) if path)
+        subprocess.run([args.javac, "--release", "21", "-cp", compile_path, "-d", str(home / "classes"),
                         str(ROOT / "tests/nats/NatsIngressAcceptance.java")], check=True, timeout=35)
         compose = ["docker", "compose", "-p", "rivomesh-dw08n-" + secrets.token_hex(4), "-f", str(config)]
 
@@ -118,6 +129,8 @@ def main():
                 print("NATS_2_11_8_KAFKA_3_9_2_RELAY_RECOVERED_OK")
             probe("retention")
             print("NATS_2_11_8_POSTGRESQL_17_12_WORKER_TAKEOVER_OK")
+            if previous:
+                print("NATS_JETSTREAM_LEGACY_WORKER_UPGRADE_OK")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             subprocess.run([*compose, "logs", "--no-color", "--tail", "80", "nats", "worker", "successor", "console",
                             *(["kafka"] if args.relay_kafka else [])], timeout=25)

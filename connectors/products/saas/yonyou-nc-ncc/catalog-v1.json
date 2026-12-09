@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 198,
+  "entry": {
+    "id": "YONYOU_NC_NCC",
+    "category": "SAAS",
+    "name": "Yonyou NC / NCC",
+    "nameZh": "用友 NC / NCC",
+    "mark": "YNN",
+    "website": "https://www.yonyou.com/",
+    "icon": "assessments/yonyou-nc-ncc.png",
+    "descriptionZh": "国产 ERP。评估API/数据接口。",
+    "description": "Evaluate ERP data interfaces for the selected NC or NCC version."
+  }
+}

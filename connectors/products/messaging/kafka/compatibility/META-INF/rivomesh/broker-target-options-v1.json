@@ -1,0 +1,11 @@
+{
+  "messaging": {
+    "defaults": {
+      "kafkaAppend": false
+    },
+    "omitDefaults": [
+      "kafkaAppend"
+    ],
+    "nullableArrays": []
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "PERCONA_SERVER": {
+    "versionSql": "SHOW VARIABLES LIKE 'version_comment'",
+    "marker": "percona",
+    "sourceIdentitySql": "SELECT @@server_uuid",
+    "readOnlySnapshotTransaction": true,
+    "captureVersion": "8.4",
+    "captureAddressError": "PERCONA_CAPTURE_ADDRESS_INVALID"
+  }
+}

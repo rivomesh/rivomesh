@@ -34,7 +34,7 @@ class JdbcGapVerificationTest {
     void restoreLiveRows()throws Exception{
         JdbcSink.Settings s=fixture.target;String table=JdbcSinkTest.q(s,s.databases.get("sales"))+"."+JdbcSinkTest.q(s,"items");
         try(Connection c=JdbcConnections.open(s.driver,s.url,s.username,s.password);PreparedStatement p=c.prepareStatement("INSERT INTO "+table+" ("+JdbcSinkTest.q(s,"id")+","+JdbcSinkTest.q(s,"email")+","+JdbcSinkTest.q(s,"document")+","+JdbcSinkTest.q(s,"amount")+") VALUES (?,?,?,?)")){
-            for(Change change:fixture.normalized.changes){List<Cell> row=change.after;p.setLong(1,Long.parseLong(row.get(0).value));p.setString(2,row.get(1).value);if(s.product==TargetProduct.POSTGRESQL)p.setObject(3,JsonValues.text(row.get(2).value),Types.OTHER);else p.setString(3,JsonValues.text(row.get(2).value));p.setBigDecimal(4,new BigDecimal(row.get(3).value));p.executeUpdate();}
+            for(Change change:fixture.normalized.changes){List<Cell> row=change.after;p.setLong(1,Long.parseLong(row.get(0).value));p.setString(2,row.get(1).value);if(s.product==TargetProduct.PROVIDED_JDBC)p.setObject(3,JsonValues.text(row.get(2).value),Types.OTHER);else p.setString(3,JsonValues.text(row.get(2).value));p.setBigDecimal(4,new BigDecimal(row.get(3).value));p.executeUpdate();}
         }
     }
     void witness(Connection c,JdbcGapVerification.Observation observation)throws Exception{try(PreparedStatement p=c.prepareStatement("INSERT INTO "+fixture.journal.table("verification_witness")+" VALUES (?,?)")){p.setString(1,plan.id);p.setString(2,Codec.sha256(Codec.encode(observation)));p.executeUpdate();}}

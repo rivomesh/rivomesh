@@ -1,71 +1,48 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.JdbcAnalyticalProfile;
+
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.Locale;
+import java.util.Map;
+import java.util.ServiceLoader;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
-/** Verify the vendor behind a shared wire protocol before opening a workspace or a snapshot. */
+/** Dispatches product checks while the host owns the JDBC session and transaction. */
 public final class AnalyticalJdbcProfile {
+    private static final Map<String, JdbcAnalyticalProfile> PROFILES = ServiceLoader.load(JdbcAnalyticalProfile.class)
+            .stream().map(ServiceLoader.Provider::get)
+            .collect(Collectors.toUnmodifiableMap(JdbcAnalyticalProfile::product, Function.identity()));
+
     private AnalyticalJdbcProfile() {}
 
     public static boolean supports(TargetProduct product) {
-        return product == TargetProduct.SAP_HANA || product == TargetProduct.STARROCKS || product.mppPostgres();
+        return product.mppCatalog();
     }
 
-    public static String requireWritableCoordinator(Connection connection, TargetProduct product) throws SQLException {
-        if (!product.mppPostgres()) throw new IllegalArgumentException("MPP_COORDINATOR_REQUIRED");
-        String version = verify(connection, product);
-        if (!(product == TargetProduct.GREENPLUM ? "6.25.3" : "2.2.0").equals(version))
-            throw new IllegalStateException("MPP_WRITER_VERSION_UNSUPPORTED");
-        try (var query = connection.createStatement()) {
-            query.setQueryTimeout(5);
-            try (var row = query.executeQuery("""
-                    SELECT current_setting('gp_role'), current_setting('server_encoding'),
-                           current_setting('transaction_read_only')
-                    """)) {
-                if (!row.next() || !"dispatch".equals(row.getString(1)) || !"UTF8".equals(row.getString(2))
-                        || !"off".equals(row.getString(3)))
-                    throw new IllegalStateException("MPP_WRITABLE_UTF8_COORDINATOR_REQUIRED");
-            }
-        }
-        return version;
+    public static JdbcAnalyticalProfile require(String product) {
+        var profile = PROFILES.get(product);
+        if (profile == null) throw new IllegalStateException("ANALYTICAL_JDBC_PROVIDER_NOT_INSTALLED");
+        return profile;
     }
 
-    public static void configureWriter(Connection connection, TargetProduct product) throws SQLException {
-        requireWritableCoordinator(connection, product);
-        try (var query = connection.createStatement()) {
-            query.setQueryTimeout(5);
-            query.execute("SET synchronous_commit=on");
-            query.execute("SET gp_create_table_random_default_distribution=off");
-            if (product == TargetProduct.GREENPLUM)
-                query.execute("SET gp_default_storage_options='appendonly=false'");
-            else query.execute("SET default_table_access_method='heap'");
-            query.execute("SET lock_timeout='5s'");
-        }
+    public static JdbcAnalyticalProfile.Coordinator mpp(String product) {
+        if (!AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP)) throw new IllegalArgumentException("MPP_COORDINATOR_REQUIRED");
+        if (!(PROFILES.get(product) instanceof JdbcAnalyticalProfile.Coordinator profile))
+            throw new IllegalStateException("ANALYTICAL_JDBC_PROVIDER_NOT_INSTALLED");
+        return profile;
     }
 
-    public static String verify(Connection connection, TargetProduct product) throws SQLException {
-        if (product == TargetProduct.STARROCKS) return MysqlVariantProfile.verify(connection, product);
-        if (product == TargetProduct.SAP_HANA) {
-            var metadata = connection.getMetaData();
-            String engine = metadata.getDatabaseProductName();
-            if (engine == null || !("HDB".equalsIgnoreCase(engine) || engine.toLowerCase(Locale.ROOT).contains("hana")))
-                throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
-            return metadata.getDatabaseProductVersion();
-        }
-        if (!product.mppPostgres()) throw new IllegalArgumentException("PRODUCT_NOT_ENABLED");
-        try (var statement = connection.createStatement()) {
-            statement.setQueryTimeout(5);
-            try (var rows = statement.executeQuery("SELECT pg_catalog.version()")) {
-                if (!rows.next()) throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
-                String version = rows.getString(1);
-                String signature = version.toLowerCase(Locale.ROOT);
-                boolean cloudberry = signature.contains("cloudberry");
-                if (product == TargetProduct.CLOUDBERRY ? !cloudberry : cloudberry || !signature.contains("greenplum"))
-                    throw new IllegalStateException("CONNECTION_PROFILE_MISMATCH");
-                var release = java.util.regex.Pattern.compile("(?i)(?:greenplum|cloudberry)(?: database)?[ /]+([0-9]+(?:\\.[0-9]+)+)").matcher(version);
-                return release.find() ? release.group(1) : null;
-            }
-        }
+    public static String requireWritableCoordinator(Connection connection, String product) throws SQLException {
+        return mpp(product).requireWritableCoordinator(connection);
+    }
+
+    public static void configureWriter(Connection connection, String product) throws SQLException {
+        mpp(product).configureWriter(connection);
+    }
+
+    public static String verify(Connection connection, String product) throws SQLException {
+        return require(product).verify(connection);
     }
 }

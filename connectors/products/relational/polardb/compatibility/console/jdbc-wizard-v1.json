@@ -1,0 +1,50 @@
+{
+  "POLARDB": {
+    "legacyTarget": true,
+    "legacyJournalReadiness": true,
+    "readiness": {
+      "POLARDB_PRIMARY": [
+        "PolarDB 可写主节点",
+        "PolarDB writable primary",
+        "请改用 PolarDB 控制台的主地址。查询结果应为 0。",
+        "Use the primary endpoint from the PolarDB console. The query should return 0."
+      ],
+      "POLARDB_JOURNAL_DATABASE": [
+        "日志数据库可见性",
+        "Journal database visibility",
+        "请核对日志库名与账号的可见权限。新日志库可先由 DBA 创建。",
+        "Check the journal database name and account visibility. The DBA can pre-create a new journal database."
+      ],
+      "POLARDB_JOURNAL_WRITE": [
+        "日志表写入和事务锁",
+        "Journal writes and transaction locks",
+        "此项由任务实际打开日志时验证。",
+        "The pipeline verifies this when opening its journal."
+      ]
+    },
+    "consoleText": {
+      "zh": {
+        "connectionPolarEndpointHelp": "使用阿里云 PolarDB MySQL JDBC 地址。源端通过稳定入口读取 InnoDB 全量。目标端和日志库使用主地址。",
+        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "PolarDB 目标端或日志连接需要可写主节点。请在「连接」换用 PolarDB 控制台的主地址，并重新检查。"
+      },
+      "en": {
+        "connectionPolarEndpointHelp": "Use an Alibaba Cloud PolarDB for MySQL JDBC endpoint. The source reads full InnoDB snapshots through a stable endpoint. Destinations and journals use the primary endpoint.",
+        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "A PolarDB destination or journal requires a writable primary. Update the saved connection with the primary endpoint from the PolarDB console and rerun the check."
+      }
+    },
+    "legacyCatalog": {
+      "catalogSnapshot": true,
+      "wizardOrder": 0,
+      "name": "PolarDB MySQL",
+      "brand": [
+        "polardb.png",
+        "https://www.alibabacloud.com/product/polardb"
+      ],
+      "endpointExample": "jdbc:mysql://polardb.example:3306/",
+      "savedEndpoint": "jdbc:mysql://primary.example:3306/",
+      "endpointHelp": "connectionPolarEndpointHelp",
+      "endpointPrefix": "jdbc:mysql://",
+      "identifierQuote": "`"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 134,
+  "entry": {
+    "id": "TUGRAPH",
+    "category": "GRAPH",
+    "name": "TuGraph",
+    "mark": "TUG",
+    "website": "https://www.tugraph.org/",
+    "icon": "assessments/tugraph.png",
+    "wide": true,
+    "descriptionZh": "国产图数据库。评估Cypher/SDK。",
+    "description": "Evaluate graph reads and writes through Cypher or the SDK."
+  }
+}

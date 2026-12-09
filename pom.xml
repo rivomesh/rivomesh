@@ -11,23 +11,13 @@
   </licenses>
   <modules>
     <module>connector-api</module>
-    <module>connectors/products/postgresql</module>
-    <module>connectors/products/nats-jetstream</module>
-    <module>connectors/products/clickhouse</module>
-    <module>connectors/products/doris</module>
-    <module>connectors/products/starrocks</module>
-    <module>connectors/products/redis</module>
-    <module>connectors/products/mongodb</module>
-    <module>connectors/jdbc/gaussdb-driver</module>
-    <module>connectors/jdbc/gbase8c-driver</module>
-    <module>connectors/transports/pulsar-transport</module>
-    <module>connectors/transports/rabbitmq-stream-transport</module>
-    <module>connectors/transports/rocketmq-transport</module>
-    <module>connectors/transports/artemis-transport</module>
-    <module>connectors/transports/classic-transport</module>
-    <module>connectors/transports/ibm-mq-transport</module>
-    <module>connectors/transports/hive-transport</module>
-    <module>connectors/transports/kafka-notice-transport</module>
+    <module>connectors/jdbc/pg-sql-compat</module>
+    <module>runtime/control-store-jdbc</module>
+    <module>connectors/jdbc/pg-jdbc-client</module>
+    <module>connectors/jdbc/pg-logical-decoder</module>
+    <module>connectors/jdbc/mysql-wire</module>
+    <module>connectors/jdbc/gauss-catalog</module>
+    <module>connectors/jdbc/gauss-jdbc-driver</module>
     <module>runtime</module>
   </modules>
   <properties>
@@ -40,22 +30,4 @@
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-shade-plugin</artifactId><version>3.6.2</version></plugin>
   </plugins></pluginManagement></build>
-  <profiles>
-    <profile>
-      <id>bundled-parquet</id>
-      <activation><property><name>!rivomesh.parquet.external</name></property></activation>
-      <modules>
-        <module>connectors/products/parquet</module>
-      </modules>
-    </profile>
-    <profile>
-      <id>bundled-native-snapshots</id>
-      <activation><property><name>!rivomesh.nativeSnapshot.external</name></property></activation>
-      <modules>
-        <module>connectors/products/opensearch</module>
-        <module>connectors/products/qdrant</module>
-        <module>connectors/products/apache-age</module>
-      </modules>
-    </profile>
-  </profiles>
 </project>

@@ -1,0 +1,1 @@
+assessments/local-file-system.png | Local File System | Lucide folder-open pictogram, not a brand mark | https://lucide.dev/icons/folder-open

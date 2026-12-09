@@ -38,13 +38,17 @@ public final class LocalRedisTargetAdditionNative {
         System.setProperty("h2.bindAddress","127.0.0.1");
         var root=Path.of(arguments[0]).toRealPath();
         var mode=arguments[1];
+        if("seed-original".equals(mode)){
+            seedOriginal(load(root,"before"),load(root,"after"),table(),false);
+            return;
+        }
         if("pre-commit-crash".equals(mode)){
             var before=load(root,"before");
             var after=load(root,"after");
-            var preview=PostgresTargetAddition.approvalPreview(before,after);
+            var preview=OfflineTargetAddition.approvalPreview(before,after);
             require(preview.cutSha256()!=null,"A locked cut must first have approval");
             var checkpoints=new AtomicInteger();
-            PostgresTargetAddition.applyReviewed(before,after,preview.cutSha256(),
+            OfflineTargetAddition.applyReviewed(before,after,preview.cutSha256(),
                     ()->{if(checkpoints.incrementAndGet()==2)Runtime.getRuntime().halt(76);},()->{});
             throw new AssertionError("Precommit failpoint did not run");
         }
@@ -64,15 +68,8 @@ public final class LocalRedisTargetAdditionNative {
         System.out.println(Codec.encode(details));
     }
 
-    private static Map<String,Object> exercise(Path root,int redisPort,String operation)throws Exception{
-        var before=definition(root,redisPort,List.of("original"));
-        var after=definition(root,redisPort,List.of("original","newstream"));
-        write(root,"before",before);
-        write(root,"after",after);
+    private static void seedOriginal(PipelineConfig before,PipelineConfig after,TableSchema table, boolean reviewActiveWriter)throws Exception{
         var original=before.targets.getFirst();
-        var added=after.targets.getLast();
-        var table=table();
-        String snapshotId;
         try(var journal=new JdbcJournal(before.journalSettings())){
             journal.initialize(before.fingerprint(),GENERATION,before.subscribers());
             var lease=journal.claim("before",30000,before.fingerprint());
@@ -82,17 +79,38 @@ public final class LocalRedisTargetAdditionNative {
             journal.appendSnapshot(lease,snapshot,0,List.of(List.of(Cell.value("1"))));
             journal.finishSnapshot(lease,snapshot);
             snapshot=journal.snapshot("source",table.id);
-            snapshotId=snapshot.snapshotId;
             while(!journal.seedIdentities(lease,table,snapshot)){}
             require(journal.append(lease,transaction(table,2))==1,"Retained transaction follows a complete snapshot");
-            require("TARGET_ADDITION_STOP_WORKER_REQUIRED".equals(PostgresTargetAddition.review(before,after).code()),
-                    "Active H2 writer prevents a review");
+            if(reviewActiveWriter)
+                require("TARGET_ADDITION_STOP_WORKER_REQUIRED".equals(OfflineTargetAddition.review(before,after).code()),
+                        "Active H2 writer prevents a review");
             try(var sink=open(before,original,journal,lease)){
                 SnapshotDispatcher.prepare(journal,lease,sink,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                 require(drain(journal,lease,table,snapshot,List.of(sink))==1,"Original Redis advances to the cut");
             }
             require(journal.collect(lease,10)==1,"Journal reclaims original transaction payload");
             journal.release(lease);
+        }
+    }
+
+    private static Map<String,Object> exercise(Path root,int redisPort,String operation)throws Exception{
+        var before=definition(root,redisPort,List.of("original"));
+        var after=definition(root,redisPort,List.of("original","newstream"));
+        write(root,"before",before);
+        write(root,"after",after);
+        var original=before.targets.getFirst();
+        var added=after.targets.getLast();
+        var table=table();
+        String baseline=System.getenv("TARGET_ADDITION_REDIS_BASELINE");
+        if(baseline==null)seedOriginal(before,after,table,true);
+        else{
+            String classes=Path.of(LocalRedisTargetAdditionNative.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+            processWithClasspath(classes+java.io.File.pathSeparator+baseline,LocalRedisTargetAdditionNative.class.getName(),
+                    root,0,root.toString(),"seed-original");
+        }
+        String snapshotId;
+        try(var journal=new JdbcJournal(before.existingJournalSettings())){
+            snapshotId=journal.snapshot("source",table.id).snapshotId;
         }
         var oldEvents=events(original);
         require(oldEvents.stream().map(e->e.kind).toList().equals(List.of(
@@ -106,7 +124,7 @@ public final class LocalRedisTargetAdditionNative {
                 var last=redis.xinfoStream(original.messaging.stream).getLastEntry();
                 require(redis.xdel(original.messaging.stream,last.getID())==1,"Lost actual old Redis COMMIT entry");
             }
-            require("TARGET_ADDITION_LOCAL_REDIS_RECEIPT_CHANGED".equals(PostgresTargetAddition.review(before,after).code())
+            require("TARGET_ADDITION_LOCAL_REDIS_RECEIPT_CHANGED".equals(OfflineTargetAddition.review(before,after).code())
                             &&before.fingerprint().equals(fingerprint(before))&&oldIdentity.equals(storedReceipt(before,original.id))
                             &&additionRows(before,added.id)==0,
                     "Review refuses lost native COMMIT without changing old H2 identity or receipts");
@@ -114,7 +132,7 @@ public final class LocalRedisTargetAdditionNative {
         }
         try(var redis=redis(added)){
             redis.xadd(added.messaging.stream,StreamEntryID.NEW_ENTRY,Map.of("external","data"));
-            require("TARGET_ADDITION_LOCAL_REDIS_DESTINATION_OCCUPIED".equals(PostgresTargetAddition.review(before,after).code()),
+            require("TARGET_ADDITION_LOCAL_REDIS_DESTINATION_OCCUPIED".equals(OfflineTargetAddition.review(before,after).code()),
                     "A created native Redis key blocks review without any H2 mutation");
             redis.del(added.messaging.stream);
         }
@@ -198,8 +216,8 @@ public final class LocalRedisTargetAdditionNative {
             try(var sink=open(after,target,journal,lease)){
                 var start=sink.activate(lease.epoch);
                 require(start.sequence==1,"Exact H2 offline append sequence before first publication");
-                try(var publisher=new RedisMessagePublisher(target,MessagePublishers.binding(after.pipelineId,target.id,GENERATION))){
-                    publisher.prepareLocalIntroduction(false,MessageSink.redisStartMarker(after.pipelineId,GENERATION,target.id,
+                try(var publisher=(ConfirmedPublisher.RetainedCut) MessagePublishers.open(target,MessagePublishers.binding(after.pipelineId,target.id,GENERATION))){
+                    publisher.prepareLocalIntroduction(false,MessageSink.retainedCutMarker(publisher.introductionEventKey(),after.pipelineId,GENERATION,target.id,
                             target.mappings.get("origin"),start.sequence,lease.epoch));
                     require(publisher.confirmedProgress().startsWith("REDIS_V1:1-0:"),"Native AOF confirmed the real marker");
                     // Simulate loss immediately after the actual publisher returns, before H2 records transport identity or progress.
@@ -217,7 +235,7 @@ public final class LocalRedisTargetAdditionNative {
     }
 
     private static void verifyReplacedFile(PipelineConfig before,PipelineConfig after)throws Exception{
-        var approval=PostgresTargetAddition.approvalPreview(before,after).cutSha256();
+        var approval=OfflineTargetAddition.approvalPreview(before,after).cutSha256();
         var file=before.localDirectory().resolve("rivomesh.mv.db");
         var copy=file.resolveSibling("same-bytes-copy.mv.db");
         var original=file.resolveSibling("original-fenced.mv.db");
@@ -226,7 +244,7 @@ public final class LocalRedisTargetAdditionNative {
         try{
             Files.move(copy,file);
             try{
-                PostgresTargetAddition.applyReviewed(before,after,approval,()->{},()->{});
+                OfflineTargetAddition.applyReviewed(before,after,approval,()->{},()->{});
                 throw new AssertionError("Review authorized a replaced H2 file");
             }catch(IllegalStateException changed){
                 require("TARGET_ADDITION_PREVIEW_STALE".equals(changed.getMessage()),"The inode is part of the approved cut");
@@ -241,7 +259,7 @@ public final class LocalRedisTargetAdditionNative {
     }
 
     private static void requireApproved(PipelineConfig before,PipelineConfig after){
-        var preview=PostgresTargetAddition.approvalPreview(before,after);
+        var preview=OfflineTargetAddition.approvalPreview(before,after);
         require(preview.cutSha256()!=null&&preview.review().observedStartSequence()==1,
                 "Read-only H2/Redis preview reports the exact cut, got "+preview.review());
     }
@@ -407,8 +425,12 @@ public final class LocalRedisTargetAdditionNative {
     }
 
     private static String process(String main,Path root,int expected,String... arguments)throws Exception{
+        return processWithClasspath(System.getProperty("java.class.path"),main,root,expected,arguments);
+    }
+
+    private static String processWithClasspath(String classpath,String main,Path root,int expected,String... arguments)throws Exception{
         var command=new java.util.ArrayList<>(List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),
-                "-Xmx256m","-XX:ActiveProcessorCount=2","-Dh2.bindAddress=127.0.0.1","-cp",System.getProperty("java.class.path"),main));
+                "-Xmx256m","-XX:ActiveProcessorCount=2","-Dh2.bindAddress=127.0.0.1","-cp",classpath,main));
         command.addAll(List.of(arguments));
         var log=root.resolve("last-child.log");
         var process=new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
@@ -432,7 +454,7 @@ public final class LocalRedisTargetAdditionNative {
         for(String id:ids){
             var target=new PipelineConfig.Target();
             target.id=id;
-            target.product=TargetProduct.REDIS_STREAMS;
+            target.setProductId("REDIS_STREAMS");
             target.url="redis://"+("original".equals(id)?"127.0.0.1":"localhost")+":"+port+"/0";
             target.password=System.getenv("TARGET_ADDITION_REDIS_PASSWORD");
             target.messaging=new PipelineConfig.Messaging();

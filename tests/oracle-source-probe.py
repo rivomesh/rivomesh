@@ -2352,8 +2352,11 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
                 if options.hive_target:
                     required(lambda:analytics_values(hive_sql,'hive_app',0),'Oracle rows in the Hive ACID view',240)
                     observed('Hive retains exact Oracle NUMBER, civil DATE, RAW, SQL NULL and keyless duplicates')
-                snapshots=target_sql('SELECT snapshot_id FROM copy_meta.rm_sink_table ORDER BY table_id')
-                assert len(snapshots.splitlines())==len(source_tables)
+                snapshot_query = ("SELECT snapshot_id FROM copy_meta.rm_sink_table "
+                                  "WHERE snapshot_state='COMPLETE' ORDER BY table_id")
+                snapshots = required(
+                    lambda: ids if len((ids := target_sql(snapshot_query)).splitlines()) == len(source_tables) else None,
+                    'all Oracle-source snapshots have a complete target receipt', 90)
                 assert target_sql('SELECT COUNT(*) FROM copy_app."RIVO_KEYLESS"')=='1'
                 checkpoint=progress()['sourcePosition']['payload']
                 assert int(checkpoint['archiveStartScn'])<=int(before)<int(checkpoint['scn']), (before,checkpoint)

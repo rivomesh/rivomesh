@@ -1,0 +1,8 @@
+[
+  {
+    "product": "H2_DATABASE",
+    "sharedJdbc": true,
+    "legacyTargetAdmission": true,
+    "compatibleProducts": []
+  }
+]

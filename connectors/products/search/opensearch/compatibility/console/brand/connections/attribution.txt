@@ -1,0 +1,3 @@
+opensearch.png — Official OpenSearch site icon
+  Artwork https://opensearch.org/wp-content/uploads/2024/11/cropped-favicon-192x192.webp
+  Brand policy https://opensearch.org/trademark-brand-policy/

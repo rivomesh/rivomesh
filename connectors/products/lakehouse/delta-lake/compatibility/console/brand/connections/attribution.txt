@@ -1,0 +1,1 @@
+assessments/delta-lake.png | Delta Lake | https://www.google.com/s2/favicons?domain=docs.delta.io&sz=128

@@ -1,0 +1,1 @@
+assessments/cloudflare-vectorize.png | Cloudflare Vectorize | https://www.google.com/s2/favicons?domain=developers.cloudflare.com&sz=128

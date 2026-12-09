@@ -988,7 +988,10 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-hash-shards-") as scratch:
                         assert response.status==expected, response.status
                         return json.load(response)
                 except urllib.error.HTTPError as failure:
-                    response=json.load(failure)
+                    try:
+                        response=json.load(failure)
+                    except json.JSONDecodeError:
+                        raise RuntimeError(f"HTTP {failure.code} during {path} returned no JSON") from failure
                     if failure.code==expected:return response
                     raise RuntimeError(f"HTTP {failure.code} during {path}: {response}") from failure
                 except urllib.error.URLError as failure:
@@ -1205,11 +1208,12 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-hash-shards-") as scratch:
 
         if partitioned:
             repartitioned = copy.deepcopy(candidate)
-            repartitioned["targets"][0]["tableRoutes"][0].update(shardCount=3, shardSchemas=[*original_leaves, "extra_leaf"])
+            repartitioned["targets"][0]["tableRoutes"][0].update(
+                targetNamespace="reshape_and_move", shardCount=3, shardSchemas=[*original_leaves, "extra_leaf"])
             invalid = transition(previous_file, write("routes-repartition.json", repartitioned), True)
-            assert invalid.returncode and "ROUTE_CUTOVER_SHARDED_PLAN_REQUIRED" in invalid.stderr
+            assert invalid.returncode and "ROUTE_CUTOVER_SHARDED_PLAN_REQUIRED" in invalid.stderr, invalid.stderr
             assert partitions() == original_layout
-            print("PASS changing the hash partition count requires a separate migration", flush=True)
+            print("PASS moving the hash parent and resizing it requires separate migrations", flush=True)
 
         if args.cutover_fanout:
             peer_receipt = "WHERE pipeline_id='route-cutover' AND subscription_id='peer'"
@@ -1219,6 +1223,19 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-hash-shards-") as scratch:
             assert inconsistent.returncode and "WRITER_ASSIGNMENT_TARGET_CHECKPOINT_CHANGED" in inconsistent.stderr
             assert pg("SELECT 'old_route.old_orders'::regclass::oid") == original_id
             pg("UPDATE sync_meta.rm_sink_job SET stream_seq=1 " + peer_receipt)
+
+        if not partitioned:
+            pg(f"CREATE SCHEMA {destination_schema}; CREATE TABLE {destination_relation}(id int)")
+            occupied = transition(previous_file, candidate_file, True)
+            assert occupied.returncode and "ROUTE_CUTOVER_DESTINATION_EXISTS" in occupied.stderr, occupied.stderr
+            pg(f"DROP TABLE {destination_relation}; CREATE TABLE {destination_schema}._rivomesh_owner_v3(marker int)")
+            legacy = transition(previous_file, candidate_file, True)
+            assert legacy.returncode and "POSTGRES_OWNERSHIP_MIGRATION_REQUIRED" in legacy.stderr, legacy.stderr
+            assert pg("SELECT 'old_route.old_orders'::regclass::oid") == original_id
+            assert manifest() == original_snapshot
+            assert settled(1, "old_route.old_orders", "1:original,2:before")
+            pg(f"DROP TABLE {destination_schema}._rivomesh_owner_v3")
+            print("PASS occupied destinations and legacy ownership leave the original cut untouched", flush=True)
 
         collision_index = "old_orders_pkey"
         collision_schema = destination_schema
@@ -1282,6 +1299,8 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-hash-shards-") as scratch:
                 return
             if not leaf_batch:
                 assert receipt["relationOid"] == original_moved_id
+                assert receipt["from"] == ".".join(f'"{part}"' for part in source_relation.split("."))
+                assert receipt["to"] == ".".join(f'"{part}"' for part in destination_relation.split("."))
                 return
             assert receipt["relations"] == [
                 {"from": f'"{old}"."old_orders_p{r}"', "to": f'"{new}"."old_orders_p{r}"', "relationOid": oid}

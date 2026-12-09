@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 232,
+  "entry": {
+    "id": "GOOGLE_CLOUD_LOGGING",
+    "category": "OBSERVABILITY",
+    "name": "Google Cloud Logging",
+    "mark": "GCL",
+    "website": "https://cloud.google.com/logging/docs",
+    "icon": "assessments/google-cloud-spanner.png",
+    "descriptionZh": "云日志服务。评估SDK、导出接口。",
+    "description": "Evaluate managed log access and exports through the Google SDK."
+  }
+}

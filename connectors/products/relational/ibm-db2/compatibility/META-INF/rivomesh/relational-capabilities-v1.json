@@ -1,0 +1,16 @@
+{
+  "IBM_DB2": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "Db2 LUW 11.5.9.0. Repeatable-read snapshot to an independent Db2 database, external journal and restart verified. Snapshot only.",
+      "noteZh": "Db2 LUW 11.5.9.0 已验证可重复读快照写入另一 Db2 库、外部日志和重启恢复。源端仅支持全量。"
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "Db2 LUW MySQL snapshot, CDC insert, update and delete, and Worker restart against the original Db2 journal verified.",
+      "noteZh": "已实测 MySQL 全量、增量插入更新删除，以及 Worker 使用原 Db2 日志重启续传。"
+    }
+  ]
+}

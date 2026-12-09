@@ -84,10 +84,10 @@ public final class MongoSinkNative {
         config.source.database = "postgres";
         config.source.username = "postgres";
         config.source.password = PASSWORD;
-        config.source.postgresql = new Config.PostgresqlSource();
-        config.source.postgresql.url = pg;
-        config.source.postgresql.publication = id;
-        config.source.postgresql.slotPrefix = id;
+        config.source.initializeStructuredSourceOptions("postgresql");
+        config.source.structuredSourceOptions("postgresql").put("url", pg);
+        config.source.structuredSourceOptions("postgresql").put("publication", id);
+        config.source.structuredSourceOptions("postgresql").put("slotPrefix", id);
         config.databases = List.of(id);
         config.sourceTables.put(id, List.of("orders", "lines"));
         config.chunkSize = 1;
@@ -95,7 +95,7 @@ public final class MongoSinkNative {
             config.journal.path = Files.createTempDirectory("rivomesh-mongo-sink-").toString();
         } else {
             config.journal.mode = "EXTERNAL";
-            config.journal.product = TargetProduct.POSTGRESQL;
+            config.journal.product = TargetProduct.fromName("POSTGRESQL");
             config.journal.url = storage;
             config.journal.username = "postgres";
             config.journal.password = PASSWORD;
@@ -103,7 +103,7 @@ public final class MongoSinkNative {
         config.journal.namespace = id + "_log";
         var target = new PipelineConfig.Target();
         target.id = "mongo";
-        target.product = TargetProduct.MONGODB;
+        target.setProductId("MONGODB");
         target.url = mongo;
         target.username = writer;
         target.password = PASSWORD;
@@ -125,7 +125,7 @@ public final class MongoSinkNative {
             sql(source, "INSERT INTO " + schema + ".orders VALUES (1,'original',10.25,decode('00ff','hex'),"
                     + "(SELECT string_agg(md5(n::text),'') FROM generate_series(1,1000) n)), (2,NULL,NULL,NULL,NULL)");
             sql(source, "INSERT INTO " + schema + ".lines VALUES (1,'initial line')");
-            sql(source, "CREATE PUBLICATION " + config.source.postgresql.publication + " FOR TABLE " + schema + ".orders," + schema + ".lines");
+            sql(source, "CREATE PUBLICATION " + config.source.structuredSourceOptions("postgresql").path("publication").textValue() + " FOR TABLE " + schema + ".orders," + schema + ".lines");
         }
     }
 

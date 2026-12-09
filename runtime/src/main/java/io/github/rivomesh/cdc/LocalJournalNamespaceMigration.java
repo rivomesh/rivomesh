@@ -1,5 +1,8 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.JdbcConnections;
 
@@ -32,7 +35,7 @@ public final class LocalJournalNamespaceMigration {
                          long lastSequence, long normalizedSequence, Map<String,Long> acknowledgments) {}
 
     private record Checkpoint(String digest, String generation, long lastSequence, long normalizedSequence,
-                              Map<String,Long> acknowledgments, H2JournalObjects.Catalog catalog) {
+                              Map<String,Long> acknowledgments, EmbeddedStorage.Catalog catalog) {
         Checkpoint renamed() {
             return new Checkpoint(digest, generation, lastSequence, normalizedSequence, acknowledgments,
                     catalog.renamed());
@@ -41,7 +44,7 @@ public final class LocalJournalNamespaceMigration {
 
     public static boolean supportsManaged(PipelineConfig config) {
         return "LOCAL".equals(config.journal.mode) && !config.journal.replicateLocalJournal
-                && config.journal.writerAssignment == null && !config.kafkaHistoryFromFirstSend
+                && config.journal.writerAssignment == null && !config.publicationHistoryFromFirstSend
                 && !config.journal.managedWriter && !config.journal.splitStoreHandoff;
     }
 
@@ -59,7 +62,7 @@ public final class LocalJournalNamespaceMigration {
                 || directory.toString().chars().anyMatch(ch -> ch == ';' || ch < 32))
             throw new IllegalArgumentException("LOCAL_JOURNAL_MIGRATION_PATH_INVALID");
 
-        // H2's MVStore takes the same exclusive file lock. Keep it through atomic publication.
+        // The embedded store takes the same exclusive file lock. Keep it through atomic publication.
         try (var live = FileChannel.open(active, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              var lock = exclusive(live)) {
             cleanStage(stage);
@@ -135,10 +138,10 @@ public final class LocalJournalNamespaceMigration {
         Files.delete(stage);
     }
 
-    private static JdbcJournal.LocalJob imageJob(PipelineConfig config, Path directory) throws Exception {
+    private static EmbeddedStorage.JournalTable imageJob(PipelineConfig config, Path directory) throws Exception {
         var settings = offlineSettings(config, directory);
         try (var connection = JdbcConnections.open(settings.driver, settings.url, settings.username, settings.password)) {
-            var job = JdbcJournal.findLocalJob(connection, config.pipelineId);
+            var job = EmbeddedStorage.require().findJournal(connection, config.pipelineId);
             if (job == null) throw new IllegalStateException("LOCAL_JOURNAL_MIGRATION_JOB_MISSING");
             return job;
         }
@@ -204,7 +207,7 @@ public final class LocalJournalNamespaceMigration {
             forceDirectory(parent);
             return result(original, former, renamed, before);
         } catch (SQLException failure) {
-            if (failure.getErrorCode() == 90020)
+            if (EmbeddedStorage.require().fileInUse(failure))
                 throw new IllegalStateException("LOCAL_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED", failure);
             throw failure;
         } finally {
@@ -220,13 +223,10 @@ public final class LocalJournalNamespaceMigration {
         settings.namespace = former;
         String renamed = candidate.journal.namespace;
         try (var copy = JdbcJournal.openForLocalMigration(settings);
-             var db = copy.connect(); var command = db.createStatement()) {
+             var db = copy.connect()) {
             if (!before.equals(checkpoint(original, copy, db)))
                 throw new IllegalStateException("LOCAL_JOURNAL_MIGRATION_CHECKPOINT_CHANGED");
-            H2JournalObjects.rename(db, former, before.catalog);
-            if (!former.equals(renamed))
-                command.execute("ALTER SCHEMA " + H2JournalObjects.quote(former)
-                        + " RENAME TO " + H2JournalObjects.quote(renamed));
+            EmbeddedStorage.require().renameJournal(db, former, before.catalog, renamed);
         }
         try (var copy = new JdbcJournal(offlineSettings(candidate, stage)); var db = copy.connect()) {
             if (!before.renamed().equals(checkpoint(candidate, copy, db)))
@@ -241,27 +241,18 @@ public final class LocalJournalNamespaceMigration {
 
     private static void requireOfflineProfile(PipelineConfig config) {
         if (!"LOCAL".equals(config.journal.mode) || config.journal.replicateLocalJournal
-                || config.journal.writerAssignment != null || config.kafkaHistoryFromFirstSend)
+                || config.journal.writerAssignment != null || config.publicationHistoryFromFirstSend)
             throw new IllegalArgumentException("LOCAL_JOURNAL_MIGRATION_PROFILE_UNSUPPORTED");
     }
 
     private static JdbcJournal.Settings offlineSettings(PipelineConfig config, Path location) {
         JdbcJournal.Settings settings = config.journalSettings();
-        settings.url = "jdbc:h2:file:" + location.resolve("rivomesh")
-                + ";IFEXISTS=TRUE;AUTO_SERVER=FALSE;WRITE_DELAY=0;TRACE_LEVEL_FILE=0";
+        settings.url = EmbeddedStorage.require().url(location.resolve("rivomesh"), FileMode.JOURNAL_OFFLINE);
         return settings;
     }
 
     private static void requireExclusive(Connection connection) throws SQLException {
-        try (var command = connection.createStatement()) {
-            command.execute("SET EXCLUSIVE 1");
-            try (var sessions = command.executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS")) {
-                sessions.next();
-                // The journal owns an anchor and this connection.
-                if (sessions.getLong(1) != 2)
-                    throw new IllegalStateException("LOCAL_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED");
-            }
-        }
+        EmbeddedStorage.require().exclusive(connection, true);
     }
 
     private static Checkpoint checkpoint(PipelineConfig config, JdbcJournal journal, Connection connection) throws Exception {
@@ -292,7 +283,7 @@ public final class LocalJournalNamespaceMigration {
 
         return new Checkpoint(Codec.sha256(Codec.encode(List.of(state, subscribers))),
                 (String)state.get("generation"), next - 1, normalized,
-                Map.copyOf(receipts), H2JournalObjects.catalog(connection, journal.settings.namespace));
+                Map.copyOf(receipts), EmbeddedStorage.require().catalog(connection, journal.settings.namespace));
     }
 
     private static void extract(Path archive, Path image) throws IOException {

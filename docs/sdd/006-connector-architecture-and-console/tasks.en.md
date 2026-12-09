@@ -40,3 +40,54 @@
 - [x] T-PE-36 · StarRocks product module · P2 · DONE · PE-29, PE-33
 - [x] T-PE-37 · Consistent product directory names · P1 · DONE · PE-33, PE-36
 - [x] T-PE-38 · Native operations in existing product modules · P1 · DONE · PE-35, PE-37
+- [x] T-PE-39 · Independent product assembly and replacement · P0 · DONE · PE-35, PE-38
+- [ ] T-PE-40 · Move native operations for all existing products out of the core · P0 · PARTIAL · PE-39
+- [x] T-PE-41 · Standalone extension profiles in product directories · P0 · DONE · PE-39
+- [x] T-PE-42 · Unified role catalog and pairing · P0 · DONE · PE-41
+- [x] T-PE-43 · Remove direct production dependencies between products · P0 · DONE · PE-39
+- [x] T-PE-44 · Explicit compatibility boundaries · P0 · DONE · PE-42, PE-43
+
+### Product-directory installation
+
+- [x] Freeze the original source tree and both distribution profiles. Record source and artifact digests separately.
+- [x] Generate the default Maven assembly and verify a new message target with an external core, the console, a Worker, and restart recovery.
+- [x] Move roadmap entries, assessments, artwork, and V1 profiles into product directories. Retain the catalog status and artwork URLs.
+- [x] Use a declaration for JDBC connections and catalog browsing that are bound to one database. Migrate Oscar and track native driver and server verification separately.
+- [x] Migrate the existing SAP HANA snapshot source, catalog, SQL workspace, and wizard. Compare the previous, bundled, and external product builds with one JDBC fixture.
+- [ ] Qualify the snapshot source and SQL workspace with the native driver and an SAP HANA server.
+- [x] Migrate the Kingbase driver, snapshot source, target admission and receipts, journal, workspace, and wizard. Verify prior settings and positions on native Kingbase, plus bundled restart and external loading.
+- [x] Declare the Kingbase and GBase 8c V1 compatibility IDs in their product modules. Move the GBase 8c full-load source, JDBC target profile, journal, connection probes, catalog, workspace, and wizard.
+- [x] Move the GBase 8s, DM, and Db2 full-load sources and physical connection profiles. Compare V1 fingerprints, source settings, and target settings.
+- [x] Load GBase 8s, DM, and Db2 native catalog queries, workspace SQL rules, and JDBC session options from their product modules. Move DM and Db2 driver dependencies and journal SQL dialects into those modules.
+- [x] Load the GBase 8s, DM, and Db2 target write dialects from product modules. Move GBase 8s legacy receipt selection, table locking, and the V1 destination ID into its product.
+- [x] Move role evidence, version profiles, and connection endpoints for 13 relational products into product declarations. Use product declarations for Db2 and GBase 8s wizard settings, branding, and V1 IDs.
+- [x] Move Oracle and SQL Server target SQL, type conversion, and JDBC sessions into their product modules. Load the Oracle journal dialect from its product module.
+- [x] Move Oracle and SQL Server target grant observations and historical receipt migration into their product modules. Keep journal fences in the host. Verify Oracle forward migration, rollback, shared subscriptions and checkpoint continuity on a native database.
+- [x] Load SQL Server CDC and historical LSN verification, plus Oracle LogMiner, archive evidence and Flashback, through database source providers. Retain V1 options and source fingerprints.
+- [x] Load restricted SQL Server query compilation, permission checks and scoped metadata from its product module.
+- [x] Load V1 broker options and recovery command identifiers from product declarations. Compare old task fingerprints and stored control operations.
+- [ ] Move the remaining DM historical receipt maintenance. Qualify Db2 and SQL Server paths on native databases.
+- [ ] Migrate MySQL family and OceanBase capture, targets, journals, native recovery and catalogs. Load GaussDB and openGauss replication, dialects and recovery from product modules.
+- [ ] Consolidate the remaining Oracle and SQL Server catalogs, wizard profiles and recovery admission rules. Move local journal storage and the remaining product roles out of the host, and remove copied host adapters.
+
+### MySQL product migration
+
+- [x] Load MySQL DDL review, replay and retained transaction archives from the product JAR. Preserve V1 configuration, pending intents and receipts, and audit remaining host references.
+
+### MySQL core reference audit
+
+- [x] Resolve the V1 default source, engine names, saved group field, catalog handling, and query rules through product declarations. Relocate integration fixtures, require a clean runtime scan, and verify registry compatibility in both directions.
+
+### Gauss family and PostgreSQL migration
+
+- [x] Load GaussDB capture recovery, source schema migration, and target review through connector contracts. Remove the host-compiled sources.
+- [x] Declare V1 DDL policy, Worker events, topology acceptance, pairings, and wizard data in the product directories.
+- [x] Declare PostgreSQL maintenance commands, approval requests, receipt errors, and historical starts in the product module. Keep transaction fencing, authorization, and durable state in the shared control plane.
+- [ ] Qualify native capture and automatic DDL replay on commercial centralized, coordinator, and direct data node deployments.
+
+
+### Gauss family and PostgreSQL residue cleanup
+
+- [x] Resolve JDBC URL grammar, default ports, database names, and catalog observation settings through a protocol provider.
+- [x] Extract coordinator snapshots, shared relation safety checks, and temporal encoding. Preserve partition admission, data types, and checkpoint semantics.
+- [x] Declare historical errors, maintenance guidance, plan filenames, and catalog format metadata in the product module. Verify all four product boundaries with the case-insensitive residue scan.

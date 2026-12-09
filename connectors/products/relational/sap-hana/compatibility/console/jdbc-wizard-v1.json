@@ -1,0 +1,47 @@
+{
+  "SAP_HANA": {
+    "brand": [
+      "sap-hana.png"
+    ],
+    "workspace": {
+      "name": "SAP HANA",
+      "endpointExample": "jdbc:sap://hana.example:30015/?encrypt=true",
+      "targetEndpointExample": "jdbc:sap://hana.example:30015",
+      "endpointHelp": {
+        "zh": "填写 SAP HANA JDBC 租户地址，执行节点需要 ngdbc 驱动。HANA Cloud 通常使用 443 端口和 TLS。",
+        "en": "Use a SAP HANA tenant JDBC endpoint. The execution node needs ngdbc. HANA Cloud typically uses TLS on port 443."
+      }
+    },
+    "snapshotWizard": {
+      "databaseLabel": "hanaSourceDatabase",
+      "requirements": "hanaSnapshotRequirements",
+      "targetProducts": [
+        "POSTGRESQL"
+      ],
+      "text": {
+        "zh": {
+          "hanaSourceDatabase": "SAP HANA 租户数据库",
+          "hanaSnapshotRequirements": "实验性全量。选择 SAP HANA 租户和普通业务表，目标使用 PostgreSQL。此链路待 SAP HANA 实库验收。",
+          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "请选择 PostgreSQL 目标，使用仅全量及缺失时创建表结构。",
+          "SAP_HANA_SOURCE_DATABASE_CHANGED": "连接打开的 SAP HANA 租户与任务选择不一致，请核对地址和租户。",
+          "SAP_HANA_SOURCE_IDENTITY_UNAVAILABLE": "请核对源端账号读取 SYS.M_DATABASE 的权限。",
+          "SAP_HANA_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "源表包含超过 PostgreSQL 六位小数精度的时间戳。请改选表。"
+        },
+        "en": {
+          "hanaSourceDatabase": "SAP HANA tenant database",
+          "hanaSnapshotRequirements": "Experimental full load. Select a SAP HANA tenant and ordinary business tables, and use PostgreSQL as the destination. Native SAP HANA verification is pending.",
+          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "Choose PostgreSQL with Snapshot only and Create if missing.",
+          "SAP_HANA_SOURCE_DATABASE_CHANGED": "The SAP HANA connection opened a different tenant than selected. Check the endpoint and tenant.",
+          "SAP_HANA_SOURCE_IDENTITY_UNAVAILABLE": "Check the source account’s access to SYS.M_DATABASE.",
+          "SAP_HANA_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "A source timestamp exceeds the six fractional digits supported by PostgreSQL. Select a different table."
+        }
+      }
+    },
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:sap://"
+    }
+  }
+}

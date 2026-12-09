@@ -7,7 +7,7 @@ Rivomesh 提供数据库全量与增量同步，目标包括关系数据库、�
 在仓库根目录使用 Eclipse Temurin 21 LTS 与 Maven 构建。
 
 ```sh
-mvn -B -s build/settings.xml -DskipTests package
+./build/maven -B -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
 java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 ```
@@ -22,17 +22,48 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | --- | --- |
 | [connector-api/](../../connector-api/) | 源、目标和日志接口，共享数据模型及协议测试。产品模块只需依赖该制品即可编译，无需引入运行程序及其原生驱动。 |
 | [runtime/](../../runtime/) | 可执行应用，同步引擎、控制面、控制台资源和 Java 单元测试。 |
-| [connectors/products/](../../connectors/products/) | 正式产品连接器，包括随默认包交付的模块和可选装配的 CSV。 |
-| [connectors/jdbc/](../../connectors/jdbc/) | GaussDB、GBase 8c 驱动封装与厂商依赖打包。 |
-| [connectors/transports/](../../connectors/transports/) | Artemis、ActiveMQ Classic、Hive、IBM MQ、Kafka 通知、Pulsar、RabbitMQ Stream 和 RocketMQ 客户端隔离模块。 |
-| [connectors/examples/](../../connectors/examples/) | 供连接器作者参考的独立 Provider 和扩展契约示例。 |
+| [connectors/products/](../../connectors/products/) | 正式产品连接器、产品资源和需要供旧任务使用的兼容声明。 |
+| [connectors/jdbc/](../../connectors/jdbc/) | PostgreSQL 系列共享 JDBC 传输与协议。GaussDB、GBase 8c 的原生驱动归入各自产品目录。 |
+| [Hive 客户端](../../connectors/products/analytical/hive/transport/pom.xml) | HiveServer2 客户端与私有 SDK 随 Hive 产品装配。消息客户端也由各自产品维护。 |
+| 产品目录内的可选档案 | [HTTP 回执](../../connectors/products/messaging/http-receipt/)、[PostgreSQL Text](../../connectors/products/relational/postgresql/profiles/text/)、[ClickHouse Atomic](../../connectors/products/analytical/clickhouse/profiles/atomic/)。可独立构建和外置加载。 |
 | [config/](../../config/) | 任务与运行配置示例。 |
 | [deploy/](../../deploy/) | Linux 服务、Docker Compose、Kubernetes 清单与 Helm chart。 |
 | [tests/](../../tests/) | 跨进程实库、消息服务、控制台和制品验收。 |
 | [docs/](../../docs/) | 中英文手册、SDD 需求和验证记录。 |
 | [build/](../../build/) 和 [tools/](../../tools/) | Maven 配置与审计运维工具。 |
 
-根 POM 声明默认构建及按档案装配的模块。可用 Maven artifact ID 选择连接器，例如 `mvn -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。CSV 单独构建和部署。Parquet 随默认包交付，也可装配独立 Provider。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/csv/README.md) · [Parquet 构建说明](../../connectors/products/parquet/README.md) 内置 StarRocks 模块包含 JDBC 档案、连接目录和原生快照发布。运行时提供通用的全量调度和日志存储。[StarRocks 模块](../../connectors/products/starrocks/README.md)
+产品目录采用 `connectors/products/<分类>/<产品>/`。Redis 的键值和 Streams 共用 `nosql/redis/`。Kafka 的协议和隔离 Topic ID 客户端共用 `messaging/kafka/`。
+
+| 分类目录 | 产品 |
+| --- | --- |
+| `relational/` | PostgreSQL |
+| `analytical/` | ClickHouse、Doris、StarRocks |
+| `messaging/` | ActiveMQ Classic、Artemis、EMQX、IBM MQ、Kafka、NATS JetStream、Pulsar、RabbitMQ、RocketMQ |
+| `nosql/` | HBase、MongoDB、Redis |
+| `graph/` | Apache AGE |
+| `search/` | OpenSearch |
+| `vector/` | Qdrant |
+| `lakehouse/` | CSV、Parquet |
+
+`./build/maven` 从产品目录发现模块并生成 Maven reactor 和默认包装配清单。根 POM 保存共享模块和构建设置。可用 Maven artifact ID 选择连接器，例如 `./build/maven -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。CSV 单独构建和部署。Parquet 随默认包交付，也可装配独立 Provider。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/lakehouse/csv/README.md) · [Parquet 构建说明](../../connectors/products/lakehouse/parquet/README.md) 内置 StarRocks 模块包含 JDBC 档案、连接目录和原生快照发布。运行时提供通用的全量调度和日志存储。[StarRocks 模块](../../connectors/products/analytical/starrocks/README.md)
+
+## 独立安装产品模块
+
+MongoDB、Redis 和 HBase 各自在产品目录的 `compatibility/` 中维护旧任务声明和控制台兼容资源。构建将这些内容装入默认包和外置核心，缺 Provider 时也能识别旧任务并显示缺失提示。
+
+默认发行包选入各产品 POM 声明的 JAR。多模块、独立交付和特殊发行档案可在产品自己的 `connector-build.properties` 中设置 `modules`、`bundled` 或 `omitWith`。CSV 单独安装。下面以 PostgreSQL 和 StarRocks 为例。
+
+```sh
+./build/maven -B -s build/settings.xml -Drivomesh.products.external=true -pl :rivomesh-app -am -Dmaven.test.skip=true package
+./build/maven -B -s build/settings.xml -pl :rivomesh-postgresql-connector,:rivomesh-starrocks-connector -am -DskipTests package
+core=$(python3 build/runtime_artifact.py --profile external-products)
+products="connectors/products/relational/postgresql/target/rivomesh-postgresql-connector-0.1.0-SNAPSHOT.jar:connectors/products/analytical/starrocks/target/rivomesh-starrocks-connector-0.1.0-SNAPSHOT.jar"
+java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
+```
+
+Controller、Agent 和 CLI 使用同一套类路径，本地启动的 Worker 会继承。按产品补齐第三方依赖，例如 Parquet 所需的 DuckDB JDBC。外置 Redis 键值或 Streams 任务需装配 Redis 产品 JAR 和它的 Maven 运行时依赖。每个产品角色装载一份实现，替换 JAR 后重启相关进程。兼容替换需要保留存量任务使用的产品 ID、V1 配置格式、原生位点和目标回执格式。 [Provider 兼容门禁](../../tests/product-bundle-isolation.py) · [Parquet 依赖](../../connectors/products/lakehouse/parquet/README.md)
+
+在产品目录中放置 POM、Provider 实现、各角色的 `META-INF/services/<接口全名>` 注册文件，以及随 JAR 打包的资源。可选的 `catalog-v1.json` 声明路线图或评估条目。纯目录产品可只提交该声明及 `compatibility/console/brand/` 下的图标。V1 协议档案和图标署名归入产品的 `compatibility/`。隔离验收会检查可执行产品和纯目录产品的新增差异。 [角色契约](../../connector-api/src/main/java/io/github/rivomesh/api/) · [产品目录验收](../../tests/product-directory-assembly.py)
 
 ## 适配器与控制面接口
 
@@ -47,7 +78,7 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | 配置与能力目录 | [PipelineConfig](../../runtime/src/main/java/io/github/rivomesh/PipelineConfig.java)、[AdapterCatalog](../../runtime/src/main/java/io/github/rivomesh/platform/AdapterCatalog.java) |
 | CLI 与管理界面 | [Main](../../runtime/src/main/java/io/github/rivomesh/Main.java)、[TaskControlPlane](../../runtime/src/main/java/io/github/rivomesh/platform/TaskControlPlane.java)、[控制台资源](../../runtime/src/main/resources/console/) |
 
-新增适配器时沿用已有快照、行事件、断点与回执契约。需要隔离协议客户端或 SDK 依赖时，在 `connectors/transports/` 放置客户端模块。测试覆盖通用语义和引擎特有行为。[测试入口](../../tests/README.md) · [贡献指南](../../CONTRIBUTING.md)
+新增适配器时沿用已有快照、行事件、断点与回执契约。产品专属客户端或 SDK 使用产品目录内的独立制品隔离。测试覆盖通用语义和引擎特有行为。[测试入口](../../tests/README.md) · [贡献指南](../../CONTRIBUTING.md)
 
 运行 `mvn -B -pl connector-api -am test` 检查连接器接口。能力档案按产品和角色标识适配器。HTTP 目录给出 SPI 版本以及对应角色的位点或回执契约版本。`nativeProfiles` 汇总已有实测的服务端版本、拓扑和同步模式。任务使用连接时，由运行时检查实例身份、账号权限和运行条件。 [协议设计](../sdd/006-connector-architecture-and-console/design.md)
 

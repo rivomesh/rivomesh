@@ -1,8 +1,5 @@
 package io.github.rivomesh.platform;
 
-import io.github.rivomesh.Model;
-import io.github.rivomesh.cdc.KafkaNoticePlanning;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.*;
@@ -104,15 +101,15 @@ final class NodeDirectory implements AutoCloseable {
                 if (config.ratisManagedAccess()) {
                     tasks.bindRatisManagedAccess(new RatisManagedAccess(ratis.controlStore(), commands, config.cluster));
                 }
-                if (config.kafkaPhysicalOwnershipEvidence) {
-                    tasks.bindKafkaGrantIssuer((task, projection) ->
-                            commands.kafkaGrant(task, projection, currentLease()));
+                if (config.publicationOwnershipEvidence) {
+                    tasks.bindPublicationGrantIssuer((task, projection) ->
+                            commands.messageRecovery().publicationGrant(task, projection, currentLease()));
                 }
                 ownerQueries = new RatisOwnerQueries(tasks, ratis, commands, directory, this::currentLease, connectionProbe, connectionBrowse, draftPreflight);
                 tasks.bindRatisTargetAdditionAdmission(commands::admitTargetAddition);
                 if (config.cluster.leaseMillis > config.cluster.heartbeatMillis + 6000)
                     tasks.bindRatisCrossDatabaseRouteAdmission(commands::admitCrossDatabaseRoute,commands::crossDatabaseRouteCoordinator);
-                    if(commands.supportsManagedRekey())tasks.bindRatisPostgresRekey(commands::admitPostgresRekey,commands::retainPostgresRekey);
+                    if(commands.supportsManagedRekey())tasks.bindRatisManagedRekey(commands::admitManagedRekey,commands::retainManagedRekey);
                 settings = new RatisNodeSettings(config, tasks, ratis, this::currentLease);
                 settingsMonitor = executor("rivomesh-ratis-node-settings");
                 settingsMonitor.scheduleWithFixedDelay(this::stageSettings, 0, 5, TimeUnit.SECONDS);
@@ -448,76 +445,6 @@ final class NodeDirectory implements AutoCloseable {
         return commands == null || request.ownerNodeId == null ? null : routeCommand(request, actor);
     }
 
-    Map<String, Object> routeKafkaNoticeApproval(TaskRequest supplied, AccessControl.Principal actor) throws Exception {
-        if (commands == null || !config.cluster.ratis.fixedKafkaRoutes) return null;
-        var request = supplied.snapshot();
-        var previous = commands.replayKafkaNoticeApproval(request, actor);
-        if (previous != null) return previous;
-
-        var review = TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN, request.taskId);
-        review.reference = request.reference;
-        review.revision = request.revision;
-        review.kafkaSkipReason = request.kafkaSkipReason;
-        var preview = routeOwnerQuery(review, actor);
-        return commands.recordKafkaNoticeApproval(request, actor, kafkaNoticeScope(preview));
-    }
-
-    Map<String, Object> routeKafkaNoticePreflight(TaskRequest supplied, AccessControl.Principal actor) throws Exception {
-        if (commands == null || !config.cluster.ratis.fixedKafkaRoutes) return null;
-        var request = supplied.snapshot();
-        var retained = commands.kafkaNoticeApproval(request, actor);
-        var approval = retained.approval();
-        var plan = approval.plan();
-        var check = TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN, request.taskId);
-        check.reference = plan.predecessorRequestId();
-        check.revision = request.revision;
-        check.kafkaSkipReason = plan.skipReason();
-        if (!approval.equals(kafkaNoticeScope(routeOwnerQuery(check, actor)))) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        }
-        check.kind = TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT;
-        check.kafkaSkipReason = null;
-        Map<String, Object> physical;
-        try {
-            physical = routeOwnerQuery(check, actor);
-        } catch (TaskService.Conflict unavailable) {
-            String code = unavailable.getMessage();
-            if (!Set.of("OWNER_QUERY_UNAVAILABLE", "OWNER_QUERY_TIMEOUT", "OWNER_QUERY_EXPIRED", "OWNER_QUERY_FAILED")
-                    .contains(code)) throw unavailable;
-            physical = Map.of("status", "UNREACHABLE", "code", code);
-        }
-        if (physical == null) throw new TaskService.Conflict("KAFKA_NOTICE_PREFLIGHT_RECEIPT_CHANGED");
-        return KafkaNoticeApproval.senderPreflight(request.reference, approval, physical);
-    }
-
-    Map<String, Object> routeKafkaNoticeDispatch(TaskRequest supplied, AccessControl.Principal actor) throws Exception {
-        if (commands == null || !config.cluster.ratis.fixedKafkaRoutes) return null;
-        var request = supplied.snapshot();
-        try {
-            var previous = commands.replayKafkaDispatch(request, actor);
-            if (previous != null) return previous;
-            var verify = TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PREFLIGHT, request.taskId);
-            verify.reference = request.reference;
-            verify.revision = request.revision;
-            verify.identityHash = request.identityHash;
-            if (!"SENDER_READY".equals(routeKafkaNoticePreflight(verify, actor).get("status"))) {
-                throw new TaskService.Conflict("KAFKA_NOTICE_SENDER_BLOCKED");
-            }
-            return commands.route(request, actor);
-        } catch (IOException failure) {
-            throw new ControlStore.Unavailable(failure);
-        }
-    }
-
-    private static KafkaNoticeApproval.Scope kafkaNoticeScope(Map<String, Object> preview) {
-        if (preview == null || !(preview.get("catalogCoverage") instanceof Map<?, ?> catalog)) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CATALOG_UNVERIFIED");
-        }
-        var plan = Model.JSON.convertValue(preview.get("plan"), KafkaNoticePlanning.Prepared.class);
-        var coverage = Model.JSON.convertValue(catalog, new TypeReference<Map<String, Object>>() {});
-        return KafkaNoticeApproval.reviewed(plan, coverage, preview.get("writerEntitlement"));
-    }
-
     ConnectionRegistry connectionRegistry() {
         if (store instanceof RatisNodeDirectory ratis) {
             if (config.cluster.ratis.commandKey == null) return null;
@@ -556,8 +483,8 @@ final class NodeDirectory implements AutoCloseable {
         return voterMonitor != null;
     }
 
-    boolean ratisKafkaNotices() {
-        return commands != null && config.cluster.ratis.fixedKafkaRoutes;
+    RatisTaskCommands messageCommands() {
+        return commands != null && config.cluster.ratis.fixedMessageRoutes ? commands : null;
     }
 
     boolean ratisTaskRouting() {

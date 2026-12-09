@@ -16,10 +16,10 @@ public final class HiveStructureAcceptance {
         config.databases.add("sales");
         var sink = new PipelineConfig.Target();
         sink.id = "hive";
-        sink.product = TargetProduct.HIVE;
+        sink.setProductId("HIVE");
         sink.url = args[0];
         sink.username = "hive";
-        sink.hive = new PipelineConfig.Hive();
+        sink.setLegacyAnalyticalGroup("hive", io.github.rivomesh.cdc.Codec.JSON.createObjectNode());
         sink.mappings.put("sales", namespace);
         config.targets.add(sink);
 

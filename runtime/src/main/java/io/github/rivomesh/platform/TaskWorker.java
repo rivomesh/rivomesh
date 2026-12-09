@@ -3,7 +3,7 @@ package io.github.rivomesh.platform;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
 import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.FailureDiagnostics;
-import io.github.rivomesh.GaussDbCnSlots;
+import io.github.rivomesh.api.SourceCaptureRecoveryProvider.WorkerPermit;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.TimeUnit;
@@ -31,16 +31,26 @@ public interface TaskWorker {
             this.code=code;
         }
     }
+    record LaunchGrant(String variable, String encoded, String projectionSha256,
+                       String requiredCode, String projectionChangedCode) {
+        @Override public String toString() { return variable + "=[redacted]"; }
+
+        void install(byte[] projection, Map<String,String> environment) {
+            if (!io.github.rivomesh.cdc.Codec.sha256(projection).equals(projectionSha256))
+                throw new IllegalStateException(projectionChangedCode);
+            environment.put(variable, encoded);
+        }
+    }
+
+    record LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit) {}
+
     interface Factory {
         TaskWorker start(Path config, Path log, int heapMiB) throws Exception;
-        default TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
-            if(grant!=null)throw new IllegalStateException("KAFKA_PHYSICAL_WORKER_REQUIRED");
-            return start(config,log,heapMiB);
-        }
-        default TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
-                                 String uncheckedGaussTask)throws Exception{
-            if (uncheckedGaussTask != null) throw new IllegalStateException("GAUSSDB_CDC_CN_DN_OVERRIDE_WORKER_REQUIRED");
-            return start(config,log,heapMiB,grant);
+        default TaskWorker start(Path config, Path log, int heapMiB, LaunchOptions options) throws Exception {
+            if (options.capturePermit() != null)
+                throw new IllegalStateException(options.capturePermit().unsupportedCode());
+            if (options.grant() != null) throw new IllegalStateException(options.grant().requiredCode());
+            return start(config, log, heapMiB);
         }
     }
 
@@ -65,26 +75,24 @@ public interface TaskWorker {
         }
         Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
             Map<String,String> parent,String main)throws Exception{
-            this(config,log,heapMiB,protectedNames,grants,parent,main,null,null,false,null);
+            this(config,log,heapMiB,protectedNames,grants,parent,main,new LaunchOptions(null,null),null,false);
         }
         static Factory factory(PlatformConfig deployment){
             return new Factory(){
-                @Override public TaskWorker start(Path config,Path log,int heapMiB)throws Exception{return start(config,log,heapMiB,null);}
-                @Override public TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant)throws Exception{
-                    return start(config,log,heapMiB,grant,null);
+                @Override public TaskWorker start(Path config,Path log,int heapMiB)throws Exception{
+                    return start(config,log,heapMiB,new LaunchOptions(null,null));
                 }
-                @Override public TaskWorker start(Path config,Path log,int heapMiB,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
-                                                  String uncheckedGaussTask)throws Exception{
+                @Override public TaskWorker start(Path config,Path log,int heapMiB,LaunchOptions options)throws Exception{
                     return new Jvm(config,log,heapMiB,deployment.protectedEnvironment,deployment.workerSecretReferences,
-                            deployment.workerEnvironment(),"io.github.rivomesh.Main",grant,deployment.dataReplicaWorker,
-                            deployment.cluster!=null&&deployment.cluster.ratis!=null,uncheckedGaussTask);
+                            deployment.workerEnvironment(),"io.github.rivomesh.Main",options,deployment.dataReplicaWorker,
+                            deployment.cluster!=null&&deployment.cluster.ratis!=null);
                 }
             };
         }
         static Path javaExecutable(){return Paths.get(System.getProperty("java.home"),"bin","java");}
         private Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
-                    Map<String,String> parent,String main,io.github.rivomesh.cdc.KafkaPhysicalReceipt.Grant grant,
-                    RatisDataArchiveCommand.WorkerProfile replica,boolean requireController,String uncheckedGaussTask)throws Exception{
+                    Map<String,String> parent,String main,LaunchOptions options,
+                    RatisDataArchiveCommand.WorkerProfile replica,boolean requireController)throws Exception{
             String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
             byte[] projection=PrivateFiles.read(config,1024*1024);
             String definition=new String(projection,StandardCharsets.UTF_8);
@@ -93,10 +101,11 @@ public interface TaskWorker {
                     "-XX:ActiveProcessorCount=" + Runtime.getRuntime().availableProcessors()));
             command.add("-D" + JvmTelemetry.WORKER_SAMPLING + "=true");
             if(requireController)command.add("-D"+ManagedWorkerLifetime.CONTROLLER_PIPE+"=true");
-            if (uncheckedGaussTask != null) {
-                if (!uncheckedGaussTask.equals(TaskDefinition.yamlTaskId(definition)))
-                    throw new IllegalStateException("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
-                command.add("-D"+GaussDbCnSlots.ALLOW_DENIED_DN_CHECK_TASK+"="+uncheckedGaussTask);
+            var capturePermit = options.capturePermit();
+            if (capturePermit != null) {
+                if (!capturePermit.task().equals(TaskDefinition.yamlTaskId(definition)))
+                    throw new IllegalStateException(capturePermit.scopeChangedCode());
+                command.add("-D" + capturePermit.property() + "=" + capturePermit.task());
             }
             command.addAll(List.of("-cp", cp, main));
             var journal = replica == null ? null : WorkerSecretReferences.taskDocument(definition).path("journal");
@@ -109,11 +118,7 @@ public interface TaskWorker {
             }
             command.add(config.toAbsolutePath().toString());
             ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
-            if(grant!=null){
-                if(!io.github.rivomesh.cdc.Codec.sha256(projection).equals(grant.scope().workerProjectionSha256()))
-                    throw new IllegalStateException("KAFKA_PHYSICAL_WORKER_PROJECTION_CHANGED");
-                environment.put(io.github.rivomesh.cdc.KafkaPhysicalReceipt.GRANT_ENV,grant.encode());
-            }
+            if (options.grant() != null) options.grant().install(projection, environment);
             builder.environment().clear();builder.environment().putAll(environment);process=builder.start();
             output = new Thread(() -> {
                 try (InputStream in = process.getInputStream()) {
@@ -146,8 +151,8 @@ public interface TaskWorker {
             String message=line.toString().trim();
             if(message.startsWith(FailureDiagnostics.CONTEXT_PREFIX)){
                 WorkerDiagnostics.observeFailure(log,message.substring(FailureDiagnostics.CONTEXT_PREFIX.length()));
-            }else if(GaussDbCnSlots.DN_CHECK_SKIPPED.equals(message)){
-                WorkerDiagnostics.supervisorEvent(log,WorkerDiagnostics.Event.GAUSS_CN_DN_CHECK_SKIPPED,null);
+            }else if(WorkerProductDiagnostics.observe(message, log)){
+                return;
             }else if(message.startsWith(JvmTelemetry.SAMPLE_PREFIX)){
                 var sample = JvmTelemetry.read(message, Instant.now(), processEpoch);
                 if (sample != null) jvmSample = sample;
@@ -196,13 +201,14 @@ public interface TaskWorker {
         static Map<String,String> environment(Map<String,String> parent,String yaml,Set<String> protectedNames,
                                               Map<String,List<String>> grants)throws IOException{
             Map<String,String> result=new LinkedHashMap<>();for(String key:Arrays.asList("PATH","HOME","LANG","LC_ALL","LC_CTYPE","TZ","TMPDIR","TEMP","TMP","SystemRoot","WINDIR"))if(parent.containsKey(key)&&!protectedNames.contains(key))result.put(key,parent.get(key));
-            String seedDirectory=io.github.rivomesh.cdc.Gbase8aMaterializer.EXPORT_BASELINE_DIRECTORY_ENV;
-            if(parent.containsKey(seedDirectory)&&!protectedNames.contains(seedDirectory)){
-                for(var target:WorkerSecretReferences.taskDocument(yaml).path("targets")){
-                    if("GBASE_8A".equals(target.path("product").asText())
-                            &&"INCREMENTAL_ONLY".equals(target.path("syncMode").asText())
-                            &&target.path("gbase8a").hasNonNull("exportBaseline")){
-                        result.put(seedDirectory,parent.get(seedDirectory));
+            for (var profile : io.github.rivomesh.cdc.AnalyticalTargetV1.profiles()) {
+                String directory = profile.baselineEnvironment();
+                if (directory == null || !parent.containsKey(directory) || protectedNames.contains(directory)) continue;
+                for (var target : WorkerSecretReferences.taskDocument(yaml).path("targets")) {
+                    if (profile.product().equals(target.path("product").asText())
+                            && "INCREMENTAL_ONLY".equals(target.path("syncMode").asText())
+                            && target.path(profile.group()).hasNonNull(profile.baselineField())) {
+                        result.put(directory, parent.get(directory));
                         break;
                     }
                 }
@@ -213,17 +219,20 @@ public interface TaskWorker {
                 for (var target : task.path("targets"))
                     forwardMountRoot(SnapshotFiles.find(target.path("product").asText()), parent, protectedNames, result);
             }
-            String rabbitAuthority = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV;
-            if (parent.containsKey(rabbitAuthority) && !protectedNames.contains(rabbitAuthority)) {
+            for (var entry : io.github.rivomesh.cdc.BrokerMessageBindings.workerEnvironmentProfiles().entrySet()) {
+                String product = entry.getKey();
+                var profile = entry.getValue();
+                String variable = profile.variable();
+                if (!parent.containsKey(variable) || protectedNames.contains(variable)) continue;
                 var task = WorkerSecretReferences.taskDocument(yaml);
                 var source = task.path("source");
-                boolean tls = "RABBITMQ_STREAM".equals(source.path("type").asText())
-                        && source.path("rabbitStream").path("tls").asBoolean();
+                boolean required = product.equals(source.path("type").asText())
+                        && source.path(profile.sourceGroup()).path(profile.sourceFlag()).asBoolean();
                 for (var target : task.path("targets")) {
-                    tls |= "RABBITMQ_STREAM".equals(target.path("product").asText())
-                            && target.path("url").asText().startsWith("rabbitmq-stream+tls://");
+                    required |= product.equals(target.path("product").asText())
+                            && target.path("url").asText().startsWith(profile.targetEndpointPrefix());
                 }
-                if (tls) result.put(rabbitAuthority, parent.get(rabbitAuthority));
+                if (required) result.put(variable, parent.get(variable));
             }
             for(String key:WorkerSecretReferences.permitted(yaml,grants)){
                 if(WorkerSecretReferences.protectedName(key,protectedNames))throw new IllegalArgumentException("WORKER_ENVIRONMENT_DENIED");

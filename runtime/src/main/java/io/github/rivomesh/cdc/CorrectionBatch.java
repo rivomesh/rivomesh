@@ -1,9 +1,6 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.rivomesh.MysqlDuration;
-import io.github.rivomesh.PostgresClock;
-import io.github.rivomesh.PostgresTimestamp;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -130,10 +127,9 @@ public final class CorrectionBatch {
                     if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?")
                             || LocalDateTime.parse(value.replace(' ','T')).getYear()<1)
                         throw invalid("CORRECTION_DATE_INVALID");
-                    value=value.replace('T',' ');
-                    if(PostgresTimestamp.isColumn(column))value=PostgresTimestamp.format(PostgresTimestamp.localTime(value));
+                    value=TemporalValues.correctionTimestamp(column,value);
                     break;
-                case TIME: value=PostgresClock.isColumn(column)?PostgresClock.canonical(value):MysqlDuration.canonical(value);break;
+                case TIME: value=TemporalValues.time(column,value);break;
                 case JSON: value=strictJson(value);break;
                 case BYTES: value=Base64.getEncoder().encodeToString(Base64.getDecoder().decode(value));break;
                 case GEOMETRY: throw invalid("CORRECTION_TYPE_UNSUPPORTED");

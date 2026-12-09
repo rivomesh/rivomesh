@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Holds one journal row lock per participating task through an offline target migration. */
@@ -38,10 +39,19 @@ public final class TargetMigrationJournals implements AutoCloseable {
             .thenComparing(MemberKey::targetId);
 
     static Member member(Subscription subscription, TargetProduct product, String unsupported) {
+        return member(subscription, target -> target.product == product, unsupported);
+    }
+
+    static Member member(Subscription subscription, String product, String unsupported) {
+        return member(subscription, target -> product.equals(target.productId()), unsupported);
+    }
+
+    private static Member member(Subscription subscription, Predicate<PipelineConfig.Target> matches,
+                                 String unsupported) {
         var config = subscription.config;
         var target = config.targets.stream().filter(item -> item.id.equals(subscription.targetId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("SINK_ID_INVALID"));
-        if (target.product != product) throw new IllegalArgumentException(unsupported);
+        if (!matches.test(target)) throw new IllegalArgumentException(unsupported);
         return new Member(config, target);
     }
 
@@ -55,12 +65,12 @@ public final class TargetMigrationJournals implements AutoCloseable {
         return cuts;
     }
 
-    LockedCut lockClickHouseCut(Member member, String errorPrefix, boolean allowMaintenance) throws Exception {
+    LockedCut lockDataLayoutCut(Member member, String errorPrefix, boolean allowMaintenance) throws Exception {
         return lockJournalCuts(Map.of(member.key(), member), errorPrefix, 30000, allowMaintenance).get(member.key());
     }
 
-    LockedCut lockDmCut(Member member) throws Exception {
-        return lockJournalCuts(Map.of(member.key(), member), "DM_TARGET_MIGRATION", 120000, true).get(member.key());
+    LockedCut lockMaintenanceCut(Member member, String errorPrefix, long fenceMillis) throws Exception {
+        return lockJournalCuts(Map.of(member.key(), member), errorPrefix, fenceMillis, true).get(member.key());
     }
 
     private Map<MemberKey,LockedCut> lockJournalCuts(Map<MemberKey,Member> members, String errorPrefix,
@@ -86,8 +96,8 @@ public final class TargetMigrationJournals implements AutoCloseable {
             connection.setAutoCommit(false);
             var state = new TreeMap<>(journal.assignmentLock(connection));
             if (!allowMaintenance) {
-                DmTargetLayoutExecution.requireInactive(state);
-                ClickHouseDataMaintenance.requireInactive(state);
+                ReceiptMigrations.requireInactive(state);
+                TargetDataMaintenance.requireInactive(state);
             }
             if (state.get("owner") != null && (long) state.get("lease") > journal.now(connection))
                 throw new IllegalStateException(errorPrefix + "_STOP_WORKER_REQUIRED");

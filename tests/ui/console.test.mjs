@@ -3,26 +3,84 @@ import {registerHandoffTests} from './handoff-cases.mjs';
 import {registerRecoveryTests} from './recovery-cases.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 
 const root=new URL('../../runtime/src/main/resources/console/',import.meta.url);
 const html=await readFile(new URL('index.html',root),'utf8');
 const script=await readFile(new URL('app.js',root),'utf8');
-const adapterRoadmapScript=await readFile(new URL('adapter-roadmap.js',root),'utf8');
-const adapterAssessmentsScript=await readFile(new URL('adapter-assessments.js',root),'utf8');
+const sharedCatalog=new URL('../../build/connector-resources/console/',import.meta.url);
+const productsRoot=new URL('../../connectors/products/',import.meta.url);
+const directories=async root=>(await readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);
+const productLocations=(await Promise.all((await directories(productsRoot)).map(async category=>{
+ const categoryRoot=new URL(category+'/',productsRoot);
+ return (await directories(categoryRoot)).map(name=>[name,new URL(name+'/',categoryRoot)]);
+}))).flat().sort(([name, location],[other, otherLocation])=>name.localeCompare(other)
+ || location.href.localeCompare(otherLocation.href));
+const productDirectories=new Map(productLocations);
+const compatibilityRoots=productLocations.map(([,location])=>new URL('compatibility/console/',location));
+async function catalogFiles(path,encoding){
+ const fragments=await Promise.all([sharedCatalog,...compatibilityRoots].map(location=>{
+  return readFile(new URL(path,location),encoding).catch(error=>{
+   if(error.code==='ENOENT')return null;
+   throw error;
+  });
+ }));
+ return fragments.filter(fragment=>fragment!==null);
+}
+const analyticalLegacyScript=(await catalogFiles('analytical-profiles.js','utf8')).join('\n');
+const messageProfilesScript=(await catalogFiles('message-profiles.js','utf8')).join('\n');
+const candidateDeclarations=(await Promise.all(productLocations.map(async ([,location])=>{
+ try{return JSON.parse(await readFile(new URL('catalog-v1.json',location),'utf8'));}
+ catch(error){if(error.code==='ENOENT')return null;throw error;}
+}))).filter(Boolean).sort((a,b)=>(a.order??Infinity)-(b.order??Infinity)||a.entry.id.localeCompare(b.entry.id));
+const candidates=track=>JSON.stringify(candidateDeclarations.filter(row=>row.track===track).map(row=>row.entry));
+const legacyJdbcProfiles=Object.assign({},...(await catalogFiles('jdbc-wizard-v1.json','utf8')).map(fragment=>JSON.parse(fragment)));
+const adapterRoadmapScript='window.RivomeshAdapterRoadmap='+candidates('roadmap')+';\n'+
+ 'window.RivomeshLegacyJdbcProfiles='+JSON.stringify(legacyJdbcProfiles)+';\n'+
+ (await catalogFiles('adapter-roadmap.js','utf8')).join('\n');
+const adapterAssessmentsScript='window.RivomeshAdapterAssessments='+candidates('assessment')+';';
 const configurationScript=await readFile(new URL('configuration-editor.js',root),'utf8');
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
 const connectionsScript=await readFile(new URL('connections.js',root),'utf8');
 const readinessScript=await readFile(new URL('connection-readiness.js',root),'utf8');
 const explorerScript=await readFile(new URL('connection-explorer.js',root),'utf8');
+const sqlWorkspaceScript=await readFile(new URL('sql-workspace.js',root),'utf8');
 const voterScript=await readFile(new URL('voters.js',root),'utf8');
 const nodeRecoveryScript=await readFile(new URL('node-recovery.js',root),'utf8');
 const nodeSettingsScript=await readFile(new URL('node-settings.js',root),'utf8');
 const validationScript=await readFile(new URL('validation.js',root),'utf8');
 const recoveryScript=await readFile(new URL('recovery.js',root),'utf8');
 const handoffScript=await readFile(new URL('handoff.js',root),'utf8');
+const analyticalProfiles=Object.fromEntries(await Promise.all(['DORIS','CLICKHOUSE'].map(async id=>{
+ const slug=id.toLowerCase();
+ const wizard=JSON.parse(await readFile(new URL(
+  `../../connectors/products/analytical/${slug}/src/main/resources/META-INF/rivomesh/${slug}/target-wizard.json`,import.meta.url),'utf8'));
+ return [id,{available:true,name:id==='DORIS'?'Doris':'ClickHouse',endpointExample:wizard.endpointExample,
+  external:false,receiptReview:true,wizard}];
+})));
+const analyticalTargets=Object.entries(analyticalProfiles).map(([id,analyticalConnector])=>({
+ id,role:'SINK',status:'VERIFIED',analyticalConnector
+}));
+const postgresConsoleText=JSON.parse(await readFile(new URL(
+ '../../connectors/products/relational/postgresql/src/main/resources/META-INF/rivomesh/postgresql/console-text.json',import.meta.url),'utf8'));
+function fixtureCapabilities(caps){
+ return caps.map(row=>{
+  if(row.id==='POSTGRESQL'&&!row.providerProblem&&row.status!=='PLANNED')
+   return {...row,jdbcConsoleText:row.jdbcConsoleText||postgresConsoleText};
+  const analyticalConnector=analyticalProfiles[row.id];
+  if(!analyticalConnector||row.providerProblem||row.status==='PLANNED')return row;
+  const operatorManual=row.operatorManual||row.id.toLowerCase();
+  if(row.role==='SINK')return {...row,operatorManual,analyticalConnector:row.analyticalConnector||analyticalConnector};
+  if(row.role!=='SOURCE')return row;
+  const http=row.id==='CLICKHOUSE';
+  return {...row,operatorManual,catalogSnapshot:{snapshotTarget:false,name:analyticalConnector.name,
+   endpointPrefixes:http?['http://','https://']:['jdbc:mysql://'],
+   hints:{endpointExample:analyticalConnector.endpointExample},browseProfile:http?'LOCAL_CLICKHOUSE':'LOCAL_DORIS',
+   workspaceSyntax:'MYSQL',...(http?{sourceTableTypePattern:'MergeTree$'}:{}),...row.catalogSnapshot}};
+ });
+}
 const token='test-console-token-at-least-24-bytes';
 const flush=async()=>{for(let i=0;i<4;i++)await new Promise(setImmediate);};
 function setup(initial=[],role='ADMIN',browser={authenticated:false}){
@@ -68,7 +126,8 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     if(path==='/api/session/logout'){browser.authenticated=false;return{ok:true,status:200,json:async()=>({status:'SIGNED_OUT'})};}
     let data;
     if(path==='/api/session'||path==='/api/session/password')data={id:'test-user',role,recoveryReview:Boolean(browser.recoveryReview),recoveryCommit:Boolean(browser.recoveryCommit),recoverySkip:Boolean(browser.recoverySkip),ratisTaskCommands:Boolean(browser.ratisTaskCommands),authentication:'COOKIE',csrfToken:'test-csrf',nodeId:'node-a',nodeRole:browser.nodeRole||'CONTROLLER_WORKER',taskControlScope:browser.taskControlScope||'LOCAL',nodeScope:browser.nodeIds??null,permissions:['TASK_READ',...(role!=='VIEWER'?['TASK_CONTROL']:[]),...(role==='ADMIN'?['TASK_CREATE','TASK_CONFIG','AUDIT_READ','ACCOUNT_ADMIN']:[])]};
-    else if(path==='/api/capabilities')data=browser.capabilities??[{id:'MYSQL',role:'SOURCE',status:'AVAILABLE',note:''},{id:'PULSAR',role:'SINK',status:'PLANNED',note:''}];
+    else if(path==='/api/capabilities')data=fixtureCapabilities(browser.capabilities??[{id:'MYSQL',role:'SOURCE',status:'AVAILABLE',note:''},{id:'PULSAR',role:'SINK',status:'PLANNED',note:''},
+      {id:'POSTGRESQL',role:'SINK',status:'VERIFIED'},...analyticalTargets]);
     else if(options.method==='POST'&&['/api/tasks','/api/v1/tasks'].includes(path)){
       const config=JSON.parse(options.body).config;
       const task={id:config.pipelineId,revision:'revision-1',formatVersion:config.formatVersion,desired:'STOPPED',workerState:'STOPPED',sourceDatabase:config.databases.join(', '),sourceCluster:config.source.clusterId,targetSchema:config.targets.length+' targets',status:{},statusAvailable:true,observedAt:null,operations:[]};tasks.push(task);data=task;
@@ -76,7 +135,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(adapterRoadmapScript);w.eval(adapterAssessmentsScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(adapterRoadmapScript);w.eval(adapterAssessmentsScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
@@ -927,14 +986,14 @@ for(const kind of ['index','add','setDefault','dropDefault','widen'])test('Gauss
  const batch=kind!=='index';
  const defaultChange=kind==='setDefault'||kind==='dropDefault';
  const columnBatch=defaultChange?[{
-  change:{schema:'ai_gateway',table:'tokenhub_api_key',column:'rpm',columnDefault:kind==='setDefault'?{integerValue:'10'}:{}},
-  destination:{relation:'ai_gateway_2.tokenhub_api_key',defaultBeforeHash:'c'.repeat(64)}
+  change:{schema:'demo_gateway',table:'tokenhub_api_key',column:'rpm',columnDefault:kind==='setDefault'?{integerValue:'10'}:{}},
+  destination:{relation:'demo_gateway_2.tokenhub_api_key',defaultBeforeHash:'c'.repeat(64)}
  }]:kind==='widen'?[{
-  change:{schema:'ai_gateway',table:'tokenhub_route',column:'route_code',width:100},
-  destination:{relation:'ai_gateway_2.tokenhub_route',varcharBeforeHash:'c'.repeat(64)}
- }]:['tokenhub_provider','tokenhub_route'].map((table,index)=>({
-  change:{schema:'ai_gateway',table,column:'config_version',defaultInteger:'1',width:0},
-  destination:{relation:'ai_gateway_2.'+table,constantRows:{count:index===0?2:9}}
+  change:{schema:'demo_gateway',table:'tokenhub_route',column:'route_code',width:100},
+  destination:{relation:'demo_gateway_2.tokenhub_route',varcharBeforeHash:'c'.repeat(64)}
+ }]:['demo_provider','tokenhub_route'].map((table,index)=>({
+  change:{schema:'demo_gateway',table,column:'config_version',defaultInteger:'1',width:0},
+  destination:{relation:'demo_gateway_2.'+table,constantRows:{count:index===0?2:9}}
  }));
  ui.w.fetch=async(path,options)=>{
   if(path.endsWith('/capture-recovery'))return {ok:true,status:200,json:async()=>({
@@ -944,8 +1003,8 @@ for(const kind of ['index','add','setDefault','dropDefault','widen'])test('Gauss
   ui.calls.push({path,...options});
   return {ok:true,status:200,json:async()=>path.endsWith('/review')?{
    sha256,plan:{failureGeneration:4,checkpointBefore:'f02/c5936b0',checkpointAfter:'f02/c59a518',
-    ...(batch?{destinations:{},columnBatch}:{change:{schema:'ai_gateway',table:'tokenhub_provider',column:'provider_code_lower',width:50,formerConstraint:'uk_provider_code'},
-     rows:{count:2},destinations:{pg:{relation:'ai_gateway_2.tokenhub_provider',index:{targetName:'rm_lower',unique:false}}}})}
+    ...(batch?{destinations:{},columnBatch}:{change:{schema:'demo_gateway',table:'demo_provider',column:'provider_code_lower',width:50,formerConstraint:'uk_provider_code'},
+     rows:{count:2},destinations:{pg:{relation:'demo_gateway_2.demo_provider',index:{targetName:'rm_lower',unique:false}}}})}
   }:task};
  };
  try{
@@ -958,9 +1017,9 @@ for(const kind of ['index','add','setDefault','dropDefault','widen'])test('Gauss
    assert.ok(dialog.textContent.includes('tokenhub_api_key · rpm '+(kind==='setDefault'?'设置默认值 10':'移除默认值')));
    assert.doesNotMatch(dialog.textContent,/核对的回填行数/);
   }else if(kind==='widen'){
-   assert.match(dialog.textContent,/tokenhub_route · route_code 扩宽至 VARCHAR\(100\)/);
+   assert.match(dialog.textContent,/tokenhub_route · route_code 设置列类型为 VARCHAR\(100\)/);
   }else if(batch){
-   assert.match(dialog.textContent,/tokenhub_provider · config_version BIGINT NOT NULL DEFAULT 1/);
+   assert.match(dialog.textContent,/demo_provider · config_version BIGINT NOT NULL DEFAULT 1/);
    assert.match(dialog.textContent,/tokenhub_route · config_version BIGINT NOT NULL DEFAULT 1/);
   }else{
    assert.match(dialog.textContent,/provider_code_lower VARCHAR\(50\) NOT NULL/);
@@ -1217,12 +1276,17 @@ test('operations guide exposes offline manuals without enabling management actio
   assert.equal(guide.classList.contains('hidden'),false);
   assert.equal(ui.d.activeElement,ui.d.querySelector('#operations-tasks summary'));
   assert.equal(guide.querySelector('[data-operator-manual=pipeline]').getAttribute('href'),'/operations/zh-CN/pipeline.md');
+  const hiveManual=()=>guide.querySelectorAll('[data-operator-manual=hive]');
+  assert.equal(hiveManual().length,1);
+  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/zh-CN/hive.md');
   ui.d.getElementById('tasks-nav').click();
   ui.d.getElementById('maintenance-operations').click();
   assert.ok(ui.d.getElementById('operations-migration').open);
   assert.match(ui.d.getElementById('operations-migration').textContent,/apply-dm-target-layout/);
   ui.d.getElementById('language').click();
   assert.equal(guide.querySelector('[data-operator-manual=dm]').getAttribute('href'),'/operations/en/dm.md');
+  assert.equal(hiveManual().length,1);
+  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/en/hive.md');
   assert.equal(guide.querySelector('[data-operator-manual=dm]').textContent,'Dameng receipt and ownership migration');
   assert.equal(ui.calls.some(call=>call.method==='POST'||call.method==='PUT'),false);
   ui.d.getElementById('logout').click();
@@ -1282,6 +1346,50 @@ test('source discovery diagnostics show the failed column and a separate driver 
  }finally{ui.dom.window.close();}
 });
 
+test('GaussDB diagnostics show the CN to DN authentication failure and endpoint',async()=>{
+ const code='GAUSSDB_CDC_CN_DN_REPLICATION_AUTH_REQUIRED';
+ const task={id:'internal-auth',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,
+  status:{run_state:'ERROR',error_stage:'SOURCE_READ',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/tasks/internal-auth/diagnostics?'))return {ok:true,status:200,json:async()=>({
+   events:[],failureContexts:[{at:'2026-12-07T05:17:21Z',phase:'SOURCE_READ',code,sqlState:'42809',
+    gaussDnReplicationAccess:{node:'dn_test_1',port:30501}}]
+  })};
+  if(path==='/api/tasks/internal-auth/capture-recovery')return {ok:true,status:200,json:async()=>({
+   phase:'SOURCE_READ',failureCode:code,sourceAdmission:code,gaussCnHbaLogin:'capture_reader',
+   actions:['REPAIR_CAPTURE_CAUSE','RETRY_ORIGINAL_CHECKPOINT'],affectedSubscriptions:['target-1'],
+   gaussCnRecovery:{slot:'rm_orders_cn',requiredCsn:'31106988763',observedAt:'2026-12-07T05:20:00Z',
+    primaries:{expectedNodes:1,nodes:[{node:'dn_test_1',confirmedCsn:'31106988763',active:false}]},
+    replication:{port:8001,state:'VERIFIED'}}
+  })};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  assert.match(ui.d.querySelector('.pipeline-failure').textContent,/CN 到主 DN 复制认证失败.*trust 或 GSS/s);
+  ui.d.querySelector('[data-worker-diagnostics]').click();await flush();
+  const details=ui.d.querySelector('.diagnostics-failure-contexts');
+  assert.match(details.textContent,/dn_test_1:30501/);
+  const guide=ui.d.querySelector('.diagnostics-gauss-review .diagnostics-gauss-hba-example');
+  const [worker,cn]=guide.querySelectorAll('input');
+  worker.value='0.0.0.0/0';worker.dispatchEvent(new ui.w.Event('input'));
+  cn.value='198.18.0.0/16';cn.dispatchEvent(new ui.w.Event('input'));
+  assert.deepEqual(Array.from(guide.querySelectorAll('pre'),node=>node.textContent),[
+   'host all capture_reader 0.0.0.0/0 sha256\nhost replication capture_reader 0.0.0.0/0 sha256',
+   'host replication capture_reader 198.18.0.0/16 trust'
+  ]);
+  assert.match(guide.textContent,/通用 sha256 复制规则前面/);
+  ui.d.querySelector('.worker-diagnostics .dialog-heading button').click();
+  [...ui.d.querySelectorAll('.pipeline-failure button')].find(button=>button.textContent==='检查采集恢复').click();
+  await flush();
+  const recovery=ui.d.querySelector('.failure-review-dialog');
+  assert.ok(recovery.querySelector('.diagnostics-gauss-hba-example'));
+  assert.doesNotMatch(recovery.textContent,/尚未证明缺口|使用最新确认 CSN/);
+ }finally{ui.dom.window.close();}
+});
+
 test('GaussDB slot diagnostics distinguish the Worker failure from a separate port timeout',async()=>{
  const code='GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL';
  const task={id:'diagnose',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
@@ -1320,6 +1428,234 @@ test('GaussDB slot diagnostics distinguish the Worker failure from a separate po
   assert.equal(probeRequests,1);
   observation.querySelector('button').click();await flush();
   assert.equal(probeRequests,2);
+ }finally{ui.dom.window.close();}
+});
+
+test('GaussDB snapshot startup recovery shows earlier primary CSNs and a missing replication rule separately',async()=>{
+ const code='GAUSSDB_CDC_START_SLOT_MISMATCH';
+ const task={id:'gauss-snapshot-start',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'ERROR',error_stage:'SOURCE_CONNECT',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ const plan={planHash:'a'.repeat(64),tables:['bdp_hub.databasechangelog'],affectedSubscriptions:['target-1']};
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/gauss-snapshot-start/capture-recovery')return fallback(path,options);
+  return {ok:true,status:200,json:async()=>({phase:'SOURCE_CONNECT',failureCode:code,
+   sourceAdmission:'GAUSSDB_CDC_CN_PRIMARY_SLOTS_COVER_START',errorGeneration:4,
+   actions:['RETRY_ORIGINAL_CHECKPOINT'],affectedSubscriptions:['target-1'],
+   gaussBlockedSourceTable:{table:plan.tables[0],code:'GAUSSDB_CDC_KEYLESS_FULL_IDENTITY_REQUIRED',
+    rowIdentity:{storage:'Astore',replicaIdentity:'d',primaryKey:false}},gaussKeylessRiskPlan:plan,gaussCnRecovery:{
+    slot:'rm_snapshot',requiredCsn:'31104544677',configuredStart:true,observedAt:'2026-12-04T12:27:28Z',
+    primaries:{expectedNodes:2,nodes:[
+     {node:'dn1',confirmedCsn:'31104544674',active:false,restartLsn:'1/11'},
+     {node:'dn2',confirmedCsn:'31104544677',active:false,restartLsn:'2/11'}]},
+    replication:{port:8001,state:'FAILED',sqlState:'28000',code:'GAUSSDB_CDC_CN_REPLICATION_HBA_MISSING',
+    hbaExample:'hostssl replication capture_user 192.0.2.17/32 sha256'},
+    replicationRole:{login:'capture_user',canLogin:true,replicationAttribute:true,inheritsReplicationRole:false,
+     checkSql:'SELECT r.rolreplication FROM pg_catalog.pg_roles r WHERE r.rolname = SESSION_USER;',
+     grantSql:'ALTER USER "capture_user" WITH REPLICATION;'}
+   }})};
+ };
+ try{
+  await login(ui);
+  [...ui.d.querySelectorAll('.pipeline-failure button')].find(b=>b.textContent==='检查采集恢复').click();
+  await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/各主 DN 槽位均覆盖原起点/);
+  assert.match(dialog.textContent,/dn1.*31104544674.*早于任务要求的 CSN/s);
+  assert.match(dialog.textContent,/复制连接探测失败 · SQLSTATE 28000.*CN 没有匹配此连接的复制访问规则.*gs_hba.conf/s);
+  assert.doesNotMatch(dialog.textContent,/使用最新确认 CSN 并继续|直接把起点改成更大的 CSN|尚未证明缺口/);
+  const guide=dialog.querySelector('a');
+  assert.equal(guide.href,'https://support.huaweicloud.com/drs_faq/drs_16_1204.html');
+  assert.match(guide.textContent,/华为云官方文档/);
+  assert.equal(dialog.querySelector('.diagnostics-gauss-hba-example pre').textContent,
+   'host all capture_user 192.0.2.17/32 sha256\nhostssl replication capture_user 192.0.2.17/32 sha256');
+  assert.match(dialog.querySelector('.diagnostics-gauss-hba-example').textContent,/DN 的 gs_hba.conf/);
+  const role=dialog.querySelector('.diagnostics-gauss-replication-role');
+  assert.equal(role.open,true);
+  assert.match(role.textContent,/capture_user.*直接拥有 REPLICATION · 是.*继承 gs_role_replication · 否/s);
+  assert.match(role.textContent,/已有 REPLICATION 时无需重复授权/);
+  assert.match(role.querySelector('pre').textContent,/pg_catalog.pg_roles/);
+  assert.equal(role.querySelectorAll('pre')[1].textContent,'ALTER USER "capture_user" WITH REPLICATION;');
+  assert.match(role.querySelector('a').href,/gaussdb-12-0516.html$/);
+  assert.match([...dialog.querySelectorAll('pre')].find(node=>node.textContent.startsWith('ALTER TABLE')).textContent,/ALTER TABLE "bdp_hub"\."databasechangelog" REPLICA IDENTITY FULL/);
+  [...dialog.querySelectorAll('button')].find(button=>button.textContent==='审核通过').click();
+  const approval=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(approval.textContent,/bdp_hub.databasechangelog/);
+  assert.match(approval.textContent,/CN 复制连接尚未验证通过/);
+  assert.equal(approval.querySelector('button.danger').disabled,true);
+  assert.equal(ui.calls.some(call=>call.path.endsWith('/actions')),false);
+ }finally{ui.dom.window.close();}
+});
+
+test('GaussDB snapshot CSN failure reports the snapshot cut and replication access independently',async()=>{
+ const code='GAUSSDB_CDC_SNAPSHOT_BEFORE_SLOT';
+ const task={id:'gauss-csn-snapshot',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'ERROR',error_stage:'SOURCE_READ',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/gauss-csn-snapshot/capture-recovery')return fallback(path,options);
+  return {ok:true,status:200,json:async()=>({phase:'SOURCE_READ',failureCode:code,
+   sourceAdmission:'GAUSSDB_CDC_SNAPSHOT_CSN_VERIFIED',errorGeneration:1,
+   actions:['PRESERVE_SOURCE_LOGS','RETRY_ORIGINAL_CHECKPOINT'],affectedSubscriptions:['target-1'],
+   gaussCnSnapshot:{requiredCsn:'31104544677',visibleThroughCsn:'31106978885'},
+   gaussCnRecovery:{slot:'rm_orders_cn',configuredStart:true,requiredCsn:'31104544677',observedAt:'2026-12-07T02:19:01Z',
+    primaries:{expectedNodes:1,nodes:[{node:'dn1',confirmedCsn:'31104544677',active:false}]},
+    replication:{port:8001,state:'FAILED',sqlState:'28000',code:'GAUSSDB_CDC_CN_REPLICATION_HBA_MISSING'}}
+  })};
+ };
+ try{
+  await login(ui);
+  const fault=ui.d.querySelector('.pipeline-failure');
+  assert.match(fault.textContent,/CN 一致性快照.*全量快照的可见位点早于/s);
+  assert.doesNotMatch(fault.textContent,/binlog/);
+  [...fault.querySelectorAll('button')].find(button=>button.textContent==='检查采集恢复').click();
+  await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/新的只读一致性快照已覆盖.*CN 一致性快照.*31104544677.*31106978885/s);
+  assert.match(dialog.textContent,/独立 CN 复制连接探测 · 8001.*SQLSTATE 28000/s);
+  assert.doesNotMatch(dialog.textContent,/尚未证明缺口|使用最新确认 CSN 并继续/);
+ }finally{ui.dom.window.close();}
+});
+
+test('GaussDB replication recovery offers an audited later CSN and creates an isolated full rebuild draft',async()=>{
+ const code='GAUSSDB_CDC_CN_REPLICATION_HBA_MISSING';
+ const task={id:'gauss-rebuild',revision:'r1',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  destinations:[],operations:[],statusAvailable:true,status:{run_state:'ERROR',error_stage:'SOURCE_CONNECT',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch,submitted=[];
+ const plan={planHash:'a'.repeat(64),slot:'rm_original',requiredCsn:'31106988763',resumeCsn:'31106990000',
+  affectedSubscriptions:['target-1']};
+ const config={formatVersion:1,pipelineId:task.id,nodeId:'console-worker',databases:['app'],sourceTables:{app:['orders']},
+  source:{clusterId:'cluster',type:'GAUSSDB',database:'tenant',topology:'SINGLE',expectedVersion:'505.2.1.SPC0800',
+   gaussdbCdc:{profile:'DISTRIBUTED_CN_CSN_EXPERIMENTAL',slot:'rm_original',startCsn:'31104544677'}},
+  targets:[{id:'target-1',product:'POSTGRESQL',metadataSchema:'sync_meta',mappings:{app:'copy'}}],
+  journal:{mode:'LOCAL',path:'/original/log',namespace:'sync_log'},
+  connectionBindings:{source:{id:'source',revision:'s',role:'SOURCE'},targets:{'target-1':{id:'sink',revision:'t',role:'SINK'}}}};
+ const ok=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/tasks/gauss-rebuild/capture-recovery')return ok({failureCode:code,phase:'SOURCE_CONNECT',
+   sourceAdmission:'SOURCE_CHECKPOINT_AVAILABLE',errorGeneration:1,actions:['RETRY_ORIGINAL_CHECKPOINT'],
+   affectedSubscriptions:plan.affectedSubscriptions,gaussCnGapPlan:plan,gaussCnRecovery:{slot:plan.slot,
+    requiredCsn:plan.requiredCsn,observedAt:'2026-12-07T03:41:58Z',primaries:{expectedNodes:1,nodes:[]},
+    replication:{port:8001,state:'VERIFIED'}}});
+  if(path==='/api/tasks/gauss-rebuild/configuration')return ok({config});
+  if(['/api/tasks/preview-mapping','/api/v1/tasks','/api/tasks/gauss-rebuild/actions'].includes(path)){
+   submitted.push([path,JSON.parse(options.body)]);
+   return ok(path.endsWith('preview-mapping')?{nodeId:'local',observedAt:'2026-12-07T03:41:58Z',
+    projectionPreview:{wizardChecks:[]}}:{id:'gauss-replacement'});
+  }
+  return fallback(path,options);
+ };
+ const click=(root,label)=>[...root.querySelectorAll('button')].find(button=>button.textContent===label).click();
+ try{
+  await login(ui);
+  click(ui.d.querySelector('.pipeline-failure'),'检查采集恢复');await flush();
+  let dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  click(dialog,'对齐到新 CSN，仅继续增量');
+  dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/31106988763.*31106990000/s);
+  const reason=dialog.querySelector('textarea');reason.value='确认采用已核验的位点';reason.dispatchEvent(new ui.w.Event('input'));
+  const agreement=dialog.querySelector('input[type=checkbox]');agreement.checked=true;agreement.dispatchEvent(new ui.w.Event('change'));
+  click(dialog,'对齐到新 CSN，仅继续增量');await flush();
+  assert.equal(submitted[0][1].captureExclusion.resumeCsn,'31106990000');
+  click(ui.d.querySelector('.pipeline-failure'),'检查采集恢复');await flush();
+  click(ui.d.querySelector('dialog.failure-review-dialog'),'从新全量基线重新同步');await flush();
+  dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  const [newId,newSlot,csn]=dialog.querySelectorAll('input');
+  assert.notEqual(newId.value,task.id);assert.notEqual(newSlot.value,plan.slot);
+  csn.value='31106991000';csn.dispatchEvent(new ui.w.Event('input'));
+  click(dialog,'预检全量重建');await flush();
+  click(dialog,'创建恢复任务');await flush();
+  assert.deepEqual(submitted[1][1],submitted[2][1]);
+  assert.equal(submitted[2][0],'/api/v1/tasks');
+  const saved=submitted[2][1].config;
+  assert.equal(saved.targets[0].syncMode,'SNAPSHOT_AND_INCREMENTAL');
+  assert.match(saved.targets[0].mappings.app,/^copy_rb_/);
+  assert.equal(saved.journal.path,undefined);
+  assert.equal(saved.source.gaussdbCdc.startCsn,'31106991000');
+ }finally{ui.dom.window.close();}
+});
+
+test('GaussDB capture recovery confirms the exact latest CSN even when replication authentication fails',async()=>{
+ const code='GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL';
+ const task={id:'gauss-gap',revision:'task-revision',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'ERROR',error_stage:'SOURCE_CONNECT',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ const plan={planHash:'e'.repeat(64),slot:'rm_dedicated',requiredCsn:'31104966577',resumeCsn:'31104966578',
+  afterSequence:'0',startup:true,affectedSubscriptions:['target-1']};
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/gauss-gap/capture-recovery')return fallback(path,options);
+  return {ok:true,status:200,json:async()=>({phase:'SOURCE_CONNECT',failureCode:code,sourceAdmission:code,errorGeneration:4,
+   actions:['PRESERVE_SOURCE_LOGS'],affectedSubscriptions:plan.affectedSubscriptions,gaussCnGapPlan:plan,gaussCnRecovery:{
+    slot:plan.slot,requiredCsn:plan.requiredCsn,configuredStart:true,observedAt:'2026-12-04T12:27:28Z',
+    primaries:{expectedNodes:2,nodes:[
+     {node:'dn1',confirmedCsn:plan.requiredCsn,active:false,restartLsn:'1/11'},
+     {node:'dn2',confirmedCsn:plan.resumeCsn,active:false,restartLsn:'2/11',ahead:true}]},
+    replication:{port:8001,state:'FAILED',sqlState:'28000',code:'SOURCE_AUTHENTICATION_FAILED'}
+   }})};
+ };
+ try{
+  await login(ui);
+  [...ui.d.querySelectorAll('.pipeline-failure button')].find(b=>b.textContent==='检查采集恢复').click();
+  await flush();
+  let dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/8001.*SQLSTATE 28000/s);
+  [...dialog.querySelectorAll('button')].find(b=>b.textContent==='使用最新确认 CSN 并继续').click();
+  dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/31104966577 → 31104966578/);
+  assert.match(dialog.textContent,/变更可能漏同步/);
+  assert.match(dialog.textContent,/复制连接尚未验证通过/);
+  const reason=dialog.querySelector('textarea'),consent=dialog.querySelector('input[type=checkbox]');
+  const confirm=dialog.querySelector('button.danger');
+  assert.equal(confirm.disabled,true);
+  reason.value='确认可以承担此次采集缺口';
+  reason.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(confirm.disabled,true);
+  consent.click();
+  assert.equal(confirm.disabled,false);
+  confirm.click();await flush();
+  const sent=ui.calls.find(call=>call.path.endsWith('/actions'));
+  assert.deepEqual(JSON.parse(sent.body),{action:'CAPTURE_EXCLUDE',expectedRevision:task.revision,errorCount:4,
+   captureExclusion:{scope:'GAUSS_CN_CSN_RANGE',planHash:plan.planHash,reason:reason.value,acceptDataLoss:true}});
+ }finally{ui.dom.window.close();}
+});
+
+test('GaussDB keyless approval warns about source omissions and requires explicit consent to continue normal capture',async()=>{
+ const code='GAUSSDB_CDC_KEYLESS_FULL_IDENTITY_REQUIRED';
+ const task={id:'gauss-keyless',revision:'task-revision',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'ERROR',error_stage:'SOURCE_DISCOVERY',error_code:code}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ const plan={planHash:'e'.repeat(64),tables:['irp_adapter.databasechangelog','irp_adapter.irp_sequence'],affectedSubscriptions:['target-1']};
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/gauss-keyless/capture-recovery')return fallback(path,options);
+  return {ok:true,status:200,json:async()=>({phase:'SOURCE_DISCOVERY',failureCode:code,sourceAdmission:'SOURCE_POSITION_UNAVAILABLE',
+   errorGeneration:3,actions:['PRESERVE_SOURCE_LOGS'],affectedSubscriptions:plan.affectedSubscriptions,
+   gaussBlockedSourceTable:{table:plan.tables[0],code,rowIdentity:{storage:'Astore',replicaIdentity:'d',primaryKey:false}},
+   gaussKeylessRiskPlan:plan})};
+ };
+ try{
+  await login(ui);
+  [...ui.d.querySelectorAll('.pipeline-failure button')].find(b=>b.textContent==='检查采集恢复').click();
+  await flush();
+  let dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/WAL 和槽位空间占用/);
+  assert.match(dialog.querySelector('pre').textContent,/ALTER TABLE "irp_adapter"\."databasechangelog" REPLICA IDENTITY FULL/);
+  assert.match(dialog.querySelector('pre').textContent,/ALTER TABLE "irp_adapter"\."irp_sequence" REPLICA IDENTITY FULL/);
+  [...dialog.querySelectorAll('button')].find(b=>b.textContent==='审核通过').click();
+  dialog=ui.d.querySelector('dialog.failure-review-dialog');
+  assert.match(dialog.textContent,/按正常流程同步新增、更新和删除/);
+  assert.match(dialog.textContent,/缺少可用于定位行的完整旧值/);
+  assert.match(dialog.textContent,/irp_adapter.irp_sequence/);
+  const reason=dialog.querySelector('textarea'),consent=dialog.querySelector('input[type=checkbox]');
+  const confirm=dialog.querySelector('button.danger');
+  reason.value='确认可以承担复制标识风险';
+  reason.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(confirm.disabled,true);
+  consent.click();
+  assert.equal(confirm.disabled,false);
+  confirm.click();await flush();
+  const sent=ui.calls.find(call=>call.path.endsWith('/actions'));
+  assert.deepEqual(JSON.parse(sent.body),{action:'CAPTURE_EXCLUDE',expectedRevision:task.revision,errorCount:3,
+   captureExclusion:{scope:'GAUSS_KEYLESS_IDENTITY_RISK',planHash:plan.planHash,reason:reason.value,acceptDataLoss:true}});
  }finally{ui.dom.window.close();}
 });
 
@@ -1621,7 +1957,9 @@ test('analytics capabilities distinguish a usable journal from use as the journa
 test('filters the capability page by category with display-only plans, localized roles and official logos',async()=>{
  const ui=setup([],'ADMIN',{capabilities:[
   {id:'MYSQL',role:'SOURCE',status:'VERIFIED'},{id:'CLICKHOUSE',role:'SINK',status:'VERIFIED'},
-  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'}
+  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'},
+  ...[['APACHE_AGE','Apache AGE','GRAPH'],['OPENSEARCH','OpenSearch','SEARCH'],['QDRANT','Qdrant','VECTOR']]
+   .map(([id,name,category])=>({id,role:'SOURCE',status:'PLANNED',snapshotPeer:'POSTGRESQL',nativeSnapshot:{name,category,legacy:true}}))
  ]});
  try{
   await login(ui);ui.d.getElementById('adapters-nav').click();
@@ -1629,16 +1967,30 @@ test('filters the capability page by category with display-only plans, localized
   const cards=()=>[...ui.d.querySelectorAll('#adapter-list article')];
   const products=()=>cards().filter(row=>row.dataset.adapterStatus!=='ASSESSMENT').map(row=>row.dataset.adapterProduct).sort();
   const planned=cards().filter(row=>row.hasAttribute('data-adapter-roadmap'));
-  assert.equal(planned.length,51);
+  assert.equal(planned.length,48);
   for(const card of planned){
    assert.deepEqual([...card.querySelectorAll('.badge')].map(badge=>badge.textContent),['规划中','规划中']);
    const mark=card.querySelector('a.connection-mark');
    assert.ok(mark.href.startsWith('https://'));
-   if(card.dataset.adapterProduct==='CSV'){
-    assert.equal(mark.querySelector('.adapter-format-mark').textContent,'CSV');
+   if(['CSV','STARROCKS'].includes(card.dataset.adapterProduct)){
+    assert.equal(mark.querySelector('.adapter-format-mark').textContent,card.dataset.adapterProduct==='CSV'?'CSV':'StarRocks');
+    assert.equal(mark.querySelector('img'),null);
     continue;
    }
-   const image=await readFile(new URL(mark.querySelector('img').getAttribute('src').slice(1),root));
+   const asset=mark.querySelector('img').getAttribute('src').slice(1);
+   if(card.dataset.adapterProduct==='HBASE'){
+    const logo=await readFile(new URL('../../connectors/products/nosql/hbase/src/main/resources/META-INF/rivomesh/hbase.png',import.meta.url));
+    assert.equal(logo.subarray(1,4).toString(),'PNG');
+    mark.querySelector('img').dispatchEvent(new ui.w.Event('error'));
+    assert.equal(mark.querySelector('.adapter-format-mark').textContent,'Apache HBase');
+    continue;
+   }
+   const image=await readFile(new URL(asset,root)).catch(async error=>{
+    if(error.code!=='ENOENT')throw error;
+    const images=await catalogFiles(asset);
+    assert.equal(images.length,1,asset);
+    return images[0];
+   });
    assert.equal(image.subarray(1,4).toString(),'PNG');
   }
   for(const [category,expected] of [
@@ -1919,8 +2271,46 @@ test('V1 wizard maps two databases to independent targets and masks every creden
 const additionalSources=[
   {id:'MYSQL',role:'SOURCE',status:'AVAILABLE'},
   {id:'POSTGRESQL',role:'SOURCE',status:'VERIFIED'},
-  {id:'ORACLE',role:'SOURCE',status:'EXPERIMENTAL'}
+  {id:'ORACLE',role:'SOURCE',status:'EXPERIMENTAL'},
+  ...analyticalTargets
 ];
+
+test('the wizard honors capabilities reported by the installed JDBC source and target',async()=>{
+ const capabilities=[
+  {id:'MYSQL',role:'SOURCE',status:'AVAILABLE'},
+  {id:'POSTGRESQL',role:'SOURCE',status:'VERIFIED',
+   sourceObjectScope:{level:'SCHEMA',explicitTables:false,wholeDatabase:false,endpointPrefix:'jdbc:postgresql://'},
+   legacyWizardTargets:['POSTGRESQL'],jdbcCaptureWizard:{
+   optionGroup:'postgresql',publication:true,exactPublicationScope:true,failoverSlot:false,
+   secondaryIndexes:true,historicalStart:false
+  }},
+  {id:'POSTGRESQL',role:'SINK',status:'VERIFIED',jdbcConnector:{
+   available:true,external:false,existingStructure:false,recovery:[],
+   wizard:{baselineSources:['MYSQL'],hashShardSources:['MYSQL'],automaticFailoverSources:['MYSQL']}
+  }}
+ ];
+ const ui=setup([],'ADMIN',{authenticated:false,capabilities});
+ try{
+  await login(ui);await openBoundWizard(ui);
+  const fields=ui.d.getElementById('create-form').elements;
+  const change=(field,value)=>{
+   field.value=value;field.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+  };
+  change(fields.sourceType,'POSTGRESQL');
+  assert.equal(fields.pgPublication.disabled,false);
+  assert.equal(fields.pgSecondaryIndexes.disabled,false);
+  assert.equal(fields.pgFailoverSlot.disabled,true);
+  assert.equal(fields.pgStartLsn.disabled,true);
+  assert.equal(fields.sourceScope.disabled,true);
+  assert.equal(fields.targetType.querySelector('[value=MYSQL]').disabled,true);
+  change(fields.sourceType,'MYSQL');
+  change(fields.targetType,'POSTGRESQL');
+  assert.equal(fields.businessStructurePolicy.disabled,true);
+  assert.equal(fields.syncMode.querySelector('[value=INCREMENTAL_ONLY]').disabled,true);
+  ui.d.querySelector('#primary-table-routes [data-i18n=addTableRoute]').click();
+  assert.equal(ui.d.querySelector('#primary-table-routes [data-field=shardKey]').disabled,true);
+ }finally{ui.dom.window.close();}
+});
 
 test('verified PostgreSQL source remains selectable and submits a masked failover-slot task',async()=>{
   const ui=setup([],'ADMIN',{authenticated:false,capabilities:additionalSources});
@@ -1994,7 +2384,7 @@ test('Oracle source wizard derives owner mappings and keeps root and PDB credent
     ui.d.getElementById('next-step').click();
     f.targetType.value='DM';f.targetType.dispatchEvent(new ui.w.Event('change'));
     f.targetSchema.value='sales_copy';
-    ui.d.querySelector('#primary-messaging [data-field=dmAcknowledgement]').checked=true;
+    ui.d.querySelector('#primary-messaging [data-field=jdbcAcknowledgement]').checked=true;
     const mapping=ui.d.querySelector('#first-extra-mappings input');assert.equal(mapping.dataset.database,'BILLING');mapping.value='billing_copy';
     ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/PRIVATE_ROOT|PRIVATE_PDB/);
     form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
@@ -2265,6 +2655,39 @@ test('each task state has a stable presentation and keeps measured progress duri
  }finally{ui.dom.window.close();}
 });
 
+test('source retries keep the Worker alive and show historical progress until capture recovers',async()=>{
+ const task={id:'test222',revision:'revision',formatVersion:1,sourceType:'GAUSSDB',desired:'RUNNING',
+  workerState:'RUNNING',workerSlotOccupied:true,statusAvailable:true,operations:[],
+  destinations:[{id:'pg',product:'POSTGRESQL'}],status:{run_state:'RUNNING',phase:'STREAMING',
+   worker_error_stage:'SOURCE_CONNECT',worker_error_code:'SOURCE_CONNECTION_UNAVAILABLE',
+   table_count:9,snapshot_rows:'119',lastSequence:396,pending_transactions:0,
+   subscriptions:[{id:'pg',state:'RUNNING',syncMode:'SNAPSHOT_AND_INCREMENTAL',acknowledged:396}]}};
+ const ui=setup([task],'ADMIN');
+ try{
+  await login(ui);
+  const row=ui.d.querySelector('[data-task-id=test222]');
+  assert.match(row.querySelector('.task-status-badge').textContent,/源端重试中/);
+  assert.match(row.querySelector('.task-list-progress').textContent,/历史进度.*396/);
+  assert.equal(ui.d.getElementById('attention-count').textContent,'1');
+  assert.equal(ui.d.getElementById('running-count').textContent,'1');
+  row.click();
+  const detail=ui.d.getElementById('task-detail');
+  assert.equal(detail.querySelector('[data-flow-source]').dataset.flowState,'flowRetries');
+  assert.equal(detail.querySelector('[data-flow-journal]').dataset.flowState,'flowWaiting');
+  assert.match(detail.querySelector('[data-task-status=flowCapture]').textContent,/源端重试中/);
+  assert.equal(detail.querySelector('[data-task-action=START]').disabled,true);
+  assert.equal(detail.querySelector('[data-task-action=RESUME]').disabled,true);
+
+  delete task.status.worker_error_stage;
+  delete task.status.worker_error_code;
+  task.status.lastSequence=397;
+  await ui.w.RivomeshConfiguration.refresh();
+  assert.match(row.querySelector('.task-status-badge').textContent,/运行中/);
+  assert.match(row.querySelector('.task-list-progress').textContent,/增量同步中/);
+  assert.equal(detail.querySelector('[data-flow-source]').dataset.flowState,'flowMoving');
+ }finally{ui.dom.window.close();}
+});
+
 test('retryable destination failures remain automatic and visible without a manual resume action',async()=>{
   const task={id:'retrying',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',status:{run_state:'RUNNING',lastSequence:4,subscriptions:[{id:'redis',state:'RUNNING',acknowledged:3,errorGeneration:0,errorCode:'TARGET_CONNECTION_RETRY'}]},statusAvailable:true,operations:[]};
   const ui=setup([task]);try{await login(ui);assert.match(ui.d.getElementById('task-list').textContent,/正在重试/);assert.equal(ui.d.getElementById('attention-count').textContent,'1');const card=ui.d.querySelector('.subscription-card');assert.match(card.textContent,/自动重试/);assert.equal(card.querySelectorAll('button').length,0);assert.equal(card.querySelectorAll('.error').length,0);}finally{ui.dom.window.close();}
@@ -2470,6 +2893,42 @@ test('wizard offers ClickHouse changes-only with the single-server profile',asyn
     assert.equal(option.disabled,true);
     assert.equal(f.syncMode.value,'SNAPSHOT_AND_INCREMENTAL');
   }finally{ui.dom.window.close();}
+});
+
+test('the wizard discovers available analytical roles independently of each other',async()=>{
+ const capabilities=[{id:'CLICKHOUSE',role:'SOURCE',status:'VERIFIED'},
+  {id:'CLICKHOUSE',role:'SINK',status:'PLANNED',providerProblem:'ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED'},
+  {id:'DORIS',role:'SINK',status:'VERIFIED'}];
+ const ui=setup([],'ADMIN',{capabilities});
+ try{
+  await login(ui);
+  ui.d.getElementById('new-task').click();
+  const fields=ui.d.getElementById('create-form').elements;
+  assert.ok(fields.sourceType.querySelector('[value=CLICKHOUSE]'));
+  assert.equal(fields.targetType.querySelector('[value=CLICKHOUSE]'),null);
+  assert.ok(fields.targetType.querySelector('[value=DORIS]'));
+  fields.targetType.value='DORIS';
+  fields.targetType.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(fields.syncMode.value,'SNAPSHOT_AND_INCREMENTAL');
+  assert.ok(ui.d.querySelector('[data-field=dorisReplicas]'));
+  assert.equal(ui.d.querySelector('[data-field=keeperReplicas]'),null);
+ }finally{ui.dom.window.close();}
+});
+
+test('the wizard falls back when the default target provider is missing',async()=>{
+ const ui=setup([],'ADMIN',{capabilities:[{id:'MYSQL',role:'SOURCE',status:'VERIFIED'},
+  {id:'POSTGRESQL',role:'SINK',status:'PLANNED',providerProblem:'JDBC_TARGET_PROVIDER_NOT_INSTALLED'},
+  ...analyticalTargets]});
+ try{
+  await login(ui);
+  ui.d.getElementById('new-task').click();
+  const target=ui.d.getElementById('create-form').elements.targetType;
+  target.value='POSTGRESQL';
+  target.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(target.querySelector('[value=POSTGRESQL]').disabled,true);
+  assert.notEqual(target.value,'POSTGRESQL');
+  assert.equal(target.selectedOptions[0]?.disabled,false);
+ }finally{ui.dom.window.close();}
 });
 
 test('ClickHouse changes-only wizard accepts a prepared backup only with one explicit route',async()=>{
@@ -2793,6 +3252,88 @@ function setupConfiguration(role='ADMIN'){
  return Object.assign(ui,{task,configuration:control});
 }
 async function openConfiguration(ui){await login(ui);[...ui.d.querySelectorAll('.detail-actions button')].find(button=>button.textContent==='配置和历史').click();await flush();}
+
+test('configuration editor validates and saves only journal capacity',async()=>{
+ const ui=setupConfiguration(),config={formatVersion:1,pipelineId:'editable',
+  source:{type:'GAUSSDB'},targets:[{id:'target-1',product:'POSTGRESQL'}],
+  journal:{mode:'LOCAL',namespace:'sync_log',maxBytes:1073741824}};
+ ui.configuration.deferRead=async()=>({ok:true,status:200,json:async()=>({revision:ui.task.revision,config:structuredClone(config)})});
+ try{
+  await openConfiguration(ui);
+  const field=ui.d.querySelector('[data-configuration-journal-capacity]');
+  assert.equal(field.value,'1024');
+  field.value='0';field.dispatchEvent(new ui.w.Event('input'));
+  ui.d.getElementById('configuration-check').click();await flush();
+  assert.equal(ui.calls.some(call=>call.path.endsWith('/configuration/validate')),false);
+  field.value='2048';field.dispatchEvent(new ui.w.Event('input'));
+  ui.d.getElementById('configuration-check').click();await flush();
+  ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const saved=JSON.parse(ui.calls.find(call=>call.method==='PUT').body).config;
+  assert.deepEqual(saved,{...config,journal:{...config.journal,maxBytes:2147483648}});
+ }finally{ui.dom.window.close();}
+});
+
+test('journal capacity preview keeps the draft while stopping a running task',async()=>{
+ const ui=setupConfiguration(),fallback=ui.w.fetch;
+ Object.assign(ui.task,{desired:'RUNNING',workerState:'RUNNING'});
+ ui.configuration.deferRead=async()=>({ok:true,status:200,json:async()=>({revision:ui.task.revision,config:{
+  formatVersion:1,pipelineId:'editable',source:{type:'GAUSSDB',password:{$rivomeshSecret:ui.task.revision}},
+  targets:[{id:'target-1',product:'POSTGRESQL'}],journal:{mode:'LOCAL',maxBytes:1073741824}
+ }})});
+ ui.configuration.deferPreview=async()=>({ok:true,status:200,json:async()=>({
+  migrationRequired:false,changedPaths:['/journal/maxBytes']
+ })});
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/editable/actions')return fallback(path,options);
+  assert.equal(JSON.parse(options.body).action,'STOP');
+  Object.assign(ui.task,{desired:'STOPPED',workerState:'STOPPED',revision:'after-stop'});
+  return {ok:true,status:200,json:async()=>ui.task};
+ };
+ try{
+  await openConfiguration(ui);
+  const capacity=()=>ui.d.querySelector('[data-configuration-journal-capacity]');
+  const save=ui.d.getElementById('configuration-save');
+  capacity().value='2048';capacity().dispatchEvent(new ui.w.Event('input'));
+  ui.d.getElementById('configuration-check').click();await flush();
+  assert.equal(save.disabled,true);
+  const stop=[...ui.d.querySelectorAll('button')].find(button=>button.textContent==='停止任务并保留容量修改');
+  assert.equal(stop.hidden,false);
+  assert.equal(stop.nextElementSibling,save);
+  stop.click();await flush();
+  assert.equal(capacity().value,'2048');
+  const previews=ui.calls.filter(call=>call.path.endsWith('/configuration/validate'));
+  assert.equal(previews.length,2);
+  const reviewed=JSON.parse(previews.at(-1).body);
+  assert.equal(reviewed.expectedRevision,'after-stop');
+  assert.equal(reviewed.config.source.password.$rivomeshSecret,'after-stop');
+  assert.equal(reviewed.config.journal.maxBytes,2147483648);
+  assert.equal(save.disabled,false);
+  assert.equal(ui.calls.some(call=>call.method==='PUT'),false);
+ }finally{ui.dom.window.close();}
+});
+
+test('configuration editor saves GaussDB SQL slot read timeouts without changing the start',async()=>{
+ const ui=setupConfiguration();
+ ui.configuration.deferRead=async()=>({ok:true,status:200,json:async()=>({revision:ui.task.revision,config:{
+  formatVersion:1,pipelineId:'editable',source:{type:'GAUSSDB',gaussdbCdc:{
+   profile:'CENTRALIZED_B_SQL_LSN_EXPERIMENTAL',slot:'rm_slot',startLsn:'1/23'}},targets:[{id:'target-1',product:'POSTGRESQL'}]
+ }})});
+ try{
+  await openConfiguration(ui);
+  const query=ui.d.querySelector('[data-capture-timeout=captureQueryTimeoutSeconds]');
+  const socket=ui.d.querySelector('[data-capture-timeout=captureSocketTimeoutSeconds]');
+  assert.equal(query.placeholder,'15');assert.equal(socket.placeholder,'30');
+  query.value='60';query.dispatchEvent(new ui.w.Event('input'));
+  ui.d.getElementById('configuration-check').click();await flush();
+  assert.equal(ui.calls.some(call=>call.path.endsWith('/configuration/validate')),false);
+  socket.value='90';socket.dispatchEvent(new ui.w.Event('input'));
+  ui.d.getElementById('configuration-check').click();await flush();
+  ui.d.getElementById('configuration-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const saved=JSON.parse(ui.calls.find(call=>call.method==='PUT').body).config.source.gaussdbCdc;
+  assert.deepEqual(saved,{profile:'CENTRALIZED_B_SQL_LSN_EXPERIMENTAL',slot:'rm_slot',startLsn:'1/23',
+   captureQueryTimeoutSeconds:60,captureSocketTimeoutSeconds:90});
+ }finally{ui.dom.window.close();}
+});
 
 test('configuration mapping previews the unsaved draft and drops responses after an edit',async()=>{
  const ui=setupConfiguration(),fallback=ui.w.fetch,requests=[];
@@ -3421,7 +3962,7 @@ for(const archived of [false,true])test(
   assert.equal(picker().disabled,false);
   assert.deepEqual([...picker().options].map(option=>option.value),['','eligible']);
   assert.equal(ui.d.querySelector('select[data-configuration-binding="target"]'),null);
-  ui.d.querySelector('[data-config-i18n="configurationGaussRepairCreate"]').click();await flush();
+  ui.d.querySelector('[data-config-i18n="configurationSourceRepairCreate"]').click();await flush();
   assert.equal(get('connection-dialog').open,true);
   const form=get('connection-form'),fields=form.elements;
   assert.equal(fields.endpoint.value,endpoint);
@@ -3718,7 +4259,16 @@ test('connection and capability cards use local official artwork and category ic
   ...['GBASE_8A','GBASE_8C','GBASE_8S'].map(product=>[product,[['gbase.png','https://www.gbase.cn/']]])
  ];
  const products=[...brands.map(([id])=>id),'UNRECOGNIZED_CONNECTOR'];
- const capabilities=products.map(id=>({id,role:'SINK',status:'AVAILABLE'}));
+ const moduleLogo=id=>'/connector-logo/'+id+'/'+ 'a'.repeat(64)+'.png';
+ const moduleBrands=new Set(['CLICKHOUSE','DORIS','POSTGRESQL']);
+ const capabilities=products.map(id=>{
+  const row={id,role:'SINK',status:'AVAILABLE'};
+  if(!moduleBrands.has(id))return row;
+  const [,website]=brands.find(([product])=>product===id)[1][0];
+  const name={CLICKHOUSE:'ClickHouse',DORIS:'Doris',POSTGRESQL:'PostgreSQL'}[id];
+  const brand={name,website,category:id==='POSTGRESQL'?'RELATIONAL':'ANALYTICAL',logo:moduleLogo(id)};
+  return {...row,...brand,catalogSnapshotBrand:brand};
+ });
  const entries=products.map(product=>({id:product.toLowerCase(),name:product,product,status:'UNTESTED'}));
  const ui=setup([],'ADMIN',{capabilities}),fallback=ui.w.fetch;
  ui.w.fetch=async(path,options)=>{
@@ -3731,15 +4281,24 @@ test('connection and capability cards use local official artwork and category ic
   ui.d.getElementById('connections-nav').click();await flush();
   const verifyMarks=async cards=>{
    assert.equal(cards.length,products.length);
-   for(const [index,[,expected]] of brands.entries()){
+   for(const [index,[product,expected]] of brands.entries()){
     const marks=cards[index].querySelectorAll('a.connection-mark');
-    assert.equal(marks.length,expected.length);
+    assert.equal(marks.length,expected.length,product);
     for(const [position,[asset,homepage,name]] of expected.entries()){
      const mark=marks[position];
      assert.equal(mark.href,homepage);
-     assert.equal(mark.querySelector('img').getAttribute('src'),'/brand/connections/'+asset);
+     assert.equal(mark.querySelector('img').getAttribute('src'),moduleBrands.has(product)?moduleLogo(product):'/brand/connections/'+asset);
      if(name)assert.equal(mark.getAttribute('aria-label'),'访问产品官网 · '+name);
-     assert.ok((await readFile(new URL('brand/connections/'+asset,root))).length>0);
+     const module=moduleBrands.has(product)?product.toLowerCase():asset==='redis.png'?'redis':null;
+     const assetUrl=module
+      ?new URL('src/main/resources/META-INF/rivomesh/'+module+'/logo.png',productDirectories.get(module))
+      :new URL('brand/connections/'+asset,root);
+     const artwork=await readFile(assetUrl).catch(async error=>{
+      if(error.code!=='ENOENT'||module)throw error;
+      const [assetBody]=await catalogFiles('brand/connections/'+asset);
+      return assetBody;
+     });
+     assert.ok(artwork?.length>0,asset);
     }
    }
    const fallbackCard=cards[brands.length];
@@ -3747,12 +4306,12 @@ test('connection and capability cards use local official artwork and category ic
    assert.equal(fallbackCard.querySelector('.connection-mark-neutral').getAttribute('aria-hidden'),'true');
   };
   await verifyMarks([...ui.d.querySelectorAll('#connection-list article')]);
-  assert.equal(ui.d.getElementById('connection-redis-trademark').classList.contains('hidden'),false);
+  assert.equal(ui.d.getElementById('connection-trademarks').classList.contains('hidden'),false);
   ui.d.getElementById('adapters-nav').click();
   const liveCards=ui.d.querySelectorAll('#adapter-list article[data-adapter-status=AVAILABLE]');
   assert.equal(liveCards.length,products.length);
   await verifyMarks(products.map(id=>ui.d.querySelector('[data-adapter-product='+id+']')));
-  const attribution=ui.d.getElementById('adapter-redis-trademark');
+  const attribution=ui.d.getElementById('adapter-trademarks');
   assert.equal(attribution.classList.contains('hidden'),false);
   ui.d.getElementById('language').click();
   assert.match(attribution.textContent,/Redis® is a registered trademark of Redis Ltd/);
@@ -4004,22 +4563,493 @@ function wizardCatalogue(connections,profiles,browse,capabilities=additionalSour
  return {...ui,root,change,picker,navigate,choice,requests};
 }
 
-for(const journalProduct of ['TIDB','POLARDB','OCEANBASE'])test('Wizard selects source tables and binds a '+journalProduct+' journal independently',async()=>{
- const oceanBase=journalProduct==='OCEANBASE',sourceProduct=oceanBase?'OCEANBASE':'CLICKHOUSE';
+test('Native snapshot wizard uses the advertised peer and only permits full loads',async()=>{
+ const localized=(zh,en)=>({zh,en});
+ const nativeSnapshotUi={errorPrefix:'OPENSEARCH',hints:{
+  endpointExample:'https://replacement.example:9443',endpointPrefixes:['https://'],
+  workspaceExample:'{ "operation": "indices" }',tablesOnly:true,mappingPattern:'[a-z][a-z0-9]{0,30}',mappingError:'OPENSEARCH_TARGET_PREFIX_REQUIRED',
+  labels:{sourceEndpoint:localized('索引端点','Index endpoint'),sourceRequirements:localized('<b>目录检查</b>','Check indexes'),
+   sourceSelection:localized('源索引范围','Source index scope'),targetMapping:localized('独立别名前缀','Dedicated alias prefix'),
+   targetHelp:localized('按目标档案发布','Publish using the destination profile'),workspaceHelp:localized('查询目录里的索引','Query an index from the catalog')},
+  errors:{OPENSEARCH_TARGET_PREFIX_REQUIRED:localized('只填写小写字母和数字','Use lowercase letters and digits')}
+ }};
+ const capabilities=[...additionalSources,
+  {id:'OPENSEARCH',role:'SOURCE',status:'VERIFIED',snapshotPeer:'POSTGRESQL',nativeSnapshotUi,
+   nativeSnapshot:{name:'Search provider',category:'SEARCH',legacy:true}},
+  {id:'OPENSEARCH',role:'SINK',status:'VERIFIED',snapshotPeer:'POSTGRESQL'},
+  {id:'QDRANT',role:'SINK',status:'PLANNED',snapshotPeer:'POSTGRESQL',providerProblem:'NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED'}];
+ const postgres={id:'pg-source',name:'Postgres source',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/postgres',
+  revision:'pg-pin',roles:{SOURCE:{}}};
+ const search={id:'search',name:'Search target',product:'OPENSEARCH',endpoint:'https://replacement.example:9443',
+  revision:'search-pin',roles:{SINK:{},SQL:{}}};
+ const ui=wizardCatalogue([postgres,search],[{id:'POSTGRESQL'},{id:'OPENSEARCH',nativeSql:true,nativeData:true}],
+  ()=>({items:[]}),capabilities);
+ try {
+  await login(ui);ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements;
+  const target=product=>f.targetType.querySelector('option[value="'+product+'"]');
+  ui.change(f.sourceType,'OPENSEARCH');
+  assert.equal(f.catalogSourceUrl.disabled,false);
+  assert.equal(f.catalogSourceUrl.placeholder,'https://replacement.example:9443');
+  assert.equal(f.catalogSourceUrl.closest('label').querySelector('span').textContent,'索引端点');
+  assert.equal(ui.root('source-requirements').textContent,'<b>目录检查</b>');
+  assert.equal(ui.root('source-requirements').querySelector('b'),null);
+  assert.equal(f.sourceScope.value,'TABLES');
+  ui.root('language').click();
+  assert.equal(ui.root('source-requirements').textContent,'Check indexes');
+  ui.root('language').click();
+  assert.equal(f.targetType.value,'POSTGRESQL');
+  assert.equal(target('MYSQL').disabled,true);
+  assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+  assert.equal(f.businessStructurePolicy.disabled,true);
+
+  ui.change(f.sourceType,'POSTGRESQL');
+  assert.equal(target('QDRANT').disabled,true);
+  assert.equal(target('OPENSEARCH').disabled,false);
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),'pg-source');
+  f.jobId.value='snapshot-ui';f.clusterId.value='snapshot-cluster';
+  f.pgDatabase.value='postgres';f.pgSchemas.value='sales';f.pgUrl.value='jdbc:postgresql://pg:5432/postgres';
+  f.pgPublication.value='snapshot_ui';
+  ui.change(f.sourceScope,'NAMESPACE');
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-1').classList.contains('current'));
+  ui.change(f.targetType,'OPENSEARCH');
+  assert.equal(f.targetUrl.value,'https://replacement.example:9443');
+  assert.equal(ui.d.querySelector('#step-1 [data-wizard-structure-note]').textContent,'按目标档案发布');
+  assert.equal(ui.w.RivomeshConfiguration.explain('OPENSEARCH_TARGET_PREFIX_REQUIRED'),
+   '只填写小写字母和数字');
+  ui.change(ui.root('wizard-target-connection').querySelector('select'),'search');
+  f.targetSchema.value='bad_name';
+  ui.root('next-step').click();
+  assert.equal(ui.root('create-error').textContent,'只填写小写字母和数字');
+  assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+  assert.equal(f.syncMode.querySelector('option[value=INCREMENTAL_ONLY]').disabled,true);
+  assert.equal(f.uniquePolicy.querySelector('option[value=PRESERVE]').disabled,true);
+  assert.equal(f.uniquePolicy.value,'DOWNGRADE_BUSINESS');
+  ui.change(f.sourceType,'MYSQL');
+  assert.equal(target('OPENSEARCH').disabled,true);
+  ui.root('close-create').click();
+
+  const fetch=ui.w.fetch;
+  ui.w.fetch=(path,options)=>path==='/api/v1/connections?limit=50'
+   ?Promise.resolve({ok:true,status:200,json:async()=>({connections:[search]})}):fetch(path,options);
+  ui.w.eval(sqlWorkspaceScript);ui.w.RivomeshSqlWorkspace.setVisible(true);await flush();
+  assert.equal(ui.root('sql-input').placeholder,'{ "operation": "indices" }');
+  assert.equal(ui.root('sql-execution-mode').textContent,'查询目录里的索引');
+ }finally{ui.dom.window.close();}
+});
+
+test('Native snapshot product metadata supplies the picker, logo fallback and option wire format',async()=>{
+ const source={id:'pg-source',name:'Postgres source',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/postgres',
+  revision:'pg-pin',roles:{SOURCE:{}}};
+ const definitions=[
+  {id:'QDRANT',name:'Legacy vectors',legacy:true,legacyOption:{group:'qdrant',field:'dimensions',key:'vectorDimensions'}},
+  {id:'FRESH_SNAPSHOT',name:'Fresh snapshot product',legacy:false}
+ ];
+ const capabilities=[...additionalSources,...definitions.flatMap(profile=>{
+  const nativeSnapshot={...profile,category:'VECTOR',integerOptions:[
+   {key:'vectorDimensions',minimum:1,maximum:4096,label:{zh:'向量维度',en:'Vector dimensions'}}],
+   logo:'/connector-logo/'+profile.id+'/'+ 'a'.repeat(64)+'.png'};
+  return [{id:profile.id,role:'SOURCE',status:'AVAILABLE',snapshotPeer:'POSTGRESQL',nativeSnapshot},
+   {id:profile.id,role:'SINK',status:'AVAILABLE',snapshotPeer:'POSTGRESQL'}];
+ })];
+ const connections=[source,...definitions.map(profile=>({id:profile.id.toLowerCase(),product:profile.id,name:profile.name,
+  endpoint:'https://vector.example:443',revision:'native-pin',roles:{SINK:{}}}))];
+ const ui=wizardCatalogue(connections,connections.map(connection=>({id:connection.product})),()=>({items:[]}),capabilities);
+ try{
+  await login(ui);
+  for(const profile of definitions){
+   ui.root('new-task').click();await flush();
+   const f=ui.root('create-form').elements;
+   assert.equal(f.sourceType.querySelector('option[value="'+profile.id+'"]').textContent,profile.name);
+   ui.change(f.sourceType,'POSTGRESQL');
+   ui.change(ui.root('wizard-source-connections').querySelector('select'),'pg-source');
+   f.jobId.value='vector-task';f.clusterId.value='pg-cluster';f.pgDatabase.value='postgres';
+   f.pgSchemas.value='sales';f.pgPublication.value='vector_pub';
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-1').classList.contains('current'));
+   ui.change(f.targetType,profile.id);
+   ui.change(ui.root('wizard-target-connection').querySelector('select'),profile.id.toLowerCase());
+   f.targetSchema.value='archive';
+   const dimension=ui.d.querySelector('[data-native-target-option="vectorDimensions"]');
+   assert.equal(dimension.min,'1');assert.equal(dimension.max,'4096');
+   assert.equal(dimension.previousElementSibling.textContent,'向量维度');
+   dimension.value='3';
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-2').classList.contains('current'));
+   const target=JSON.parse(ui.root('plan-preview').textContent).targets[0];
+   assert.equal(target.product,profile.id);
+   if(profile.legacy){
+    assert.deepEqual(target.qdrant,{dimensions:3});
+    assert.equal(target.connectorKind,undefined);
+   }else{
+    assert.deepEqual(target.connectorOptions,{vectorDimensions:'3'});
+    assert.equal(target.connectorKind,'NATIVE_SNAPSHOT');
+   }
+   ui.root('close-create').click();
+  }
+  const mark=ui.w.RivomeshConnections.brandMark('FRESH_SNAPSHOT');
+  ui.d.body.append(mark);
+  const img=mark.querySelector('img');
+  assert.match(img.getAttribute('src'),/^\/connector-logo\/FRESH_SNAPSHOT\//);
+  img.dispatchEvent(new ui.w.Event('error'));
+  assert.ok(ui.d.querySelector('.connection-mark-neutral'));
+  assert.equal(mark.isConnected,false);
+ }finally{ui.dom.window.close();}
+});
+
+const catalogFixtureProduct='CATALOG_FIXTURE';
+const catalogFixtureDescriptor={
+ product:catalogFixtureProduct,name:'Catalog snapshot fixture',browseProfile:'LOCAL_CATALOG_FIXTURE',
+ external:true,snapshotTarget:true,
+ endpointPrefix:'jdbc:mysql://',errorPrefix:catalogFixtureProduct,
+ hints:{endpointExample:'jdbc:mysql://warehouse:9030/inventory',endpointPrefixes:['jdbc:mysql://'],tablesOnly:false,
+  labels:{connectionHelp:{zh:'使用仓库 SQL 端口',en:'Use the warehouse SQL endpoint'},
+   targetHelp:{zh:'使用仓库全量发布',en:'Use warehouse snapshot publication'}},errors:{}}
+};
+const catalogFixtureCapabilities=[...additionalSources,...['SOURCE','SINK'].map(role=>({
+ id:catalogFixtureProduct,role,status:'VERIFIED',catalogSnapshot:catalogFixtureDescriptor
+}))];
+test('Catalog snapshot provider metadata activates connection, source scope and target wizard controls',async()=>{
+ const product=catalogFixtureProduct,profile=catalogFixtureDescriptor;
+ const source={id:'warehouse-source',name:'Warehouse source',product,
+  endpoint:profile.hints.endpointExample,revision:'warehouse-pin',roles:{SOURCE:{}}};
+ const postgres={id:'pg-source',name:'PostgreSQL source',product:'POSTGRESQL',
+  endpoint:'jdbc:postgresql://pg:5432/postgres',revision:'pg-pin',roles:{SOURCE:{},SINK:{}}};
+ const destination={...source,id:'warehouse-target',name:'Warehouse target',roles:{SINK:{}}};
+ const ui=wizardCatalogue([source,postgres,destination],[
+  {id:'POSTGRESQL'},{id:product,roles:[{role:'SOURCE'},{role:'SINK'}],catalogSnapshot:profile,
+   connectionExplorer:profile.browseProfile}
+ ],request=>request.catalog
+  ?{kind:'TABLE',items:[{name:'events',type:'BASE TABLE'}]}
+  :{kind:'CATALOG',items:[{name:'inventory'}]},catalogFixtureCapabilities);
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements,sourceContainer=ui.root('wizard-source-connections');
+  const option=select=>select.querySelector('option[value="'+product+'"]');
+  assert.equal(option(f.sourceType).textContent,profile.name);
+  assert.equal(option(f.targetType).disabled,true);
+  ui.change(f.sourceType,product);
+  assert.equal(f.catalogSourceUrl.placeholder,profile.hints.endpointExample);
+  assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+  sourceContainer.querySelector('[data-wizard-create-connection]').click();
+  const editor=ui.root('connection-form');
+  assert.equal(editor.elements.product.value,product);
+  assert.equal(editor.elements.endpoint.placeholder,profile.hints.endpointExample);
+  assert.equal(ui.root('connection-endpoint-help').textContent,'使用仓库 SQL 端口');
+  ui.root('connection-close').click();
+  ui.change(sourceContainer.querySelector('select'),source.id);
+  assert.equal(f.catalogSourceDatabases.readOnly,true);
+  assert.equal(f.sourceScope.querySelector('option[value=NAMESPACE]').disabled,false);
+  ui.change(f.sourceScope,'TABLES');
+  const dialog=await ui.picker(f.catalogSourceDatabases.closest('label'));
+  await ui.navigate(dialog,'inventory');
+  ui.choice(dialog,'events').click();
+  await ui.navigate(dialog,'应用勾选');
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.w.RivomeshConnections.wizardSelectedTables())),{inventory:['events']});
+  f.jobId.value='catalog-copy';f.clusterId.value='warehouse-cluster';
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-1').classList.contains('current'));
+  ui.change(f.targetType,'POSTGRESQL');
+  ui.change(ui.root('wizard-target-connection').querySelector('select'),postgres.id);
+  f.targetSchema.value='published';
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-2').classList.contains('current'),ui.root('create-error').textContent
+   ||[...ui.root('step-1').querySelectorAll(':invalid')].map(field=>field.name||field.dataset.field));
+  const sourcePlan=JSON.parse(ui.root('plan-preview').textContent);
+  assert.deepEqual(sourcePlan.source,{clusterId:'warehouse-cluster',type:product,topology:'SINGLE',jdbc:{},connectorKind:'CATALOG_SNAPSHOT'});
+  assert.deepEqual(sourcePlan.sourceTables,{inventory:['events']});
+  assert.equal(sourcePlan.connectionBindings.source.id,source.id);
+  ui.root('close-create').click();
+  ui.root('new-task').click();await flush();
+  ui.change(f.sourceType,'POSTGRESQL');
+  ui.change(sourceContainer.querySelector('select'),postgres.id);
+  ui.change(f.sourceScope,'NAMESPACE');
+  f.jobId.value='catalog-copy';f.clusterId.value='pg-cluster';f.pgDatabase.value='postgres';
+  f.pgSchemas.value='sales';f.pgPublication.value='catalog_pub';
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-1').classList.contains('current'));
+  assert.equal(option(f.targetType).disabled,false);
+  ui.change(f.targetType,product);
+  ui.change(ui.root('wizard-target-connection').querySelector('select'),destination.id);
+  assert.equal(f.targetUrl.value,profile.hints.endpointExample);
+  assert.equal(f.metadataSchema.disabled,false);
+  assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+  assert.equal(f.uniquePolicy.closest('.wizard-target-index-policy').hidden,true);
+  assert.equal(ui.d.querySelector('#step-1 [data-wizard-structure-note]').textContent,'使用仓库全量发布');
+  f.targetSchema.value='published';
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-2').classList.contains('current'));
+  const plan=JSON.parse(ui.root('plan-preview').textContent);
+  assert.equal(plan.targets[0].product,product);
+  assert.equal(plan.targets[0].connectorKind,'CATALOG_SNAPSHOT');
+  assert.deepEqual(plan.targets[0].mappings,{sales:'published'});
+  assert.equal(plan.connectionBindings.targets['target-1'].id,destination.id);
+ }finally{ui.dom.window.close();}
+});
+
+test('Source Provider metadata drives bound message options and native database scope',async()=>{
+ const message='EVENT_SOURCE_FIXTURE',database='DATA_SOURCE_FIXTURE';
+ const messageSource={name:'Event collector',namespace:'events',available:true,options:[
+  {key:'consumer',label:'Consumer',labelZh:'消费者',required:true},
+  {key:'batch',label:'Batch size',labelZh:'批量',defaultValue:'100'}
+ ]};
+ const databaseSource={name:'Native store',available:true,peer:'POSTGRESQL',sourceChanges:false,
+  hints:{endpointExample:'native://database:2048',endpointPrefixes:['native://']}};
+ const events={id:'events-source',name:'Events',product:message,endpoint:'event://broker:8001',revision:'event-pin',roles:{SOURCE:{}}};
+ const native={id:'data-source',name:'Store',product:database,endpoint:databaseSource.hints.endpointExample,revision:'data-pin',roles:{SOURCE:{}}};
+ const sink={id:'sink',name:'Destination',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/postgres',revision:'pg-pin',roles:{SINK:{}}};
+ const ui=wizardCatalogue([events,native,sink],[
+  {id:message,roles:[{role:'SOURCE'}],messageSource,connectionExplorer:'LOCAL_MESSAGE_SOURCE'},
+  {id:database,roles:[{role:'SOURCE'},{role:'SQL'}],databaseSource,connectionExplorer:'LOCAL_DATABASE_SOURCE'},
+  {id:'POSTGRESQL',roles:[{role:'SINK'}]}
+ ],request=>request.catalog?{kind:'TABLE',items:[{name:'items',type:'TABLE'}]}
+  :{kind:'CATALOG',items:[{name:'inventory'}]},[...additionalSources,
+  {id:message,role:'SOURCE',status:'AVAILABLE',messageSource},
+  {id:database,role:'SOURCE',status:'AVAILABLE',databaseSource}]);
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements;
+  const chooseSource=source=>{
+   ui.change(f.sourceType,source.product);
+   ui.change(ui.root('wizard-source-connections').querySelector('select'),source.id);
+   f.jobId.value='source-task';f.clusterId.value='fixture-cluster';
+  };
+  const review=async mode=>{
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-1').classList.contains('current'),ui.root('create-error').textContent);
+   ui.change(ui.root('wizard-target-connection').querySelector('select'),sink.id);
+   assert.equal(f.syncMode.value,mode);
+   f.targetSchema.value='archive';
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-2').classList.contains('current'),ui.root('create-error').textContent);
+   return JSON.parse(ui.root('plan-preview').textContent);
+  };
+  chooseSource(events);
+  const consumer=ui.d.querySelector('[data-source-option=consumer]');
+  assert.equal(consumer.closest('label').textContent,'消费者');
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-0').classList.contains('current'));
+  consumer.value='run-events';
+  const eventPlan=await review('INCREMENTAL_ONLY');
+  assert.deepEqual(eventPlan.source,{clusterId:'fixture-cluster',type:message,connectorKind:'MESSAGE_SOURCE',
+   message:{options:{consumer:'run-events',batch:'100'}}});
+  assert.deepEqual(eventPlan.databases,['events']);
+  assert.equal(eventPlan.connectionBindings.source.revision,'event-pin');
+
+  ui.root('close-create').click();ui.root('new-task').click();await flush();
+  chooseSource(native);
+  assert.equal(f.catalogSourceUrl.value,native.endpoint);
+  assert.equal(ui.d.querySelector('[data-source-option=consumer]'),null);
+  ui.change(f.sourceScope,'TABLES');
+  const picker=await ui.picker(f.catalogSourceDatabases.closest('label'));
+  await ui.navigate(picker,'inventory');
+  ui.choice(picker,'items').click();
+  await ui.navigate(picker,'应用勾选');
+  const dataPlan=await review('SNAPSHOT_ONLY');
+  assert.deepEqual(dataPlan.source,{clusterId:'fixture-cluster',type:database,topology:'SINGLE',
+   connectorKind:'DATABASE_SOURCE',jdbc:{}});
+  assert.deepEqual(dataPlan.sourceTables,{inventory:['items']});
+  assert.equal(dataPlan.connectionBindings.source.revision,'data-pin');
+ }finally{ui.dom.window.close();}
+});
+
+test('H2 appears as an installed connector and allows its qualified external journal in the wizard',async()=>{
+ const product='H2_DATABASE',endpointExample='jdbc:h2:tcp://127.0.0.1:9092/database';
+ const jdbcConnector={name:'H2 Database',available:true,external:true,options:[],endpointExample,
+  externalJournalProducts:[product],
+  taskProfile:{sourceProducts:['MYSQL',product],modes:['SNAPSHOT_AND_INCREMENTAL','SNAPSHOT_ONLY']}};
+ const source={id:'mysql-source',name:'MySQL source',product:'MYSQL',
+  endpoint:'jdbc:mysql://mysql:3306/fixture',revision:'source-pin',roles:{SOURCE:{}}};
+ const ui=wizardCatalogue([source],[
+  {id:'MYSQL',roles:[{role:'SOURCE'}]},
+  {id:product,jdbcConnector,roles:[{role:'SOURCE'},{role:'SINK'},{role:'SQL'}]}
+ ],()=>({items:[]}),[...additionalSources,
+  {id:product,name:'H2 Database',role:'SOURCE',status:'AVAILABLE',sqlWorkspace:'AVAILABLE'},
+  {id:product,name:'H2 Database',role:'SINK',status:'AVAILABLE',jdbcConnector},
+  {id:product,name:'H2 Database',role:'JOURNAL',status:'AVAILABLE',journalConnection:'AVAILABLE'}
+ ]);
+ try{
+  await login(ui);
+  ui.root('adapters-nav').click();
+  const card=ui.d.querySelector('[data-adapter-product=H2_DATABASE]');
+  assert.equal(card.dataset.adapterStatus,'AVAILABLE');
+  assert.equal(card.querySelector('.adapter-assessment-description'),null);
+  ui.root('new-task').click();await flush();
+  const form=ui.root('create-form').elements;
+  ui.change(form.targetType,product);
+  assert.equal(form.targetType.value,product);
+  assert.equal(form.journalMode.querySelector('option[value=EXTERNAL]').disabled,false);
+  ui.change(form.journalMode,'EXTERNAL');
+  assert.equal(form.journalProduct.value,product);
+  assert.ok([...form.journalProduct.options].every(option=>option.value===product||option.disabled));
+ }finally{ui.dom.window.close();}
+});
+
+test('A new configured JDBC product uses schema fields and the same declared target pairing as the runtime',async()=>{
+ const product='NEW_SCHEMA_DATABASE', endpointExample='jdbc:h2:tcp://127.0.0.1:9092/source';
+ const databaseSource={name:'Schema database',available:true,configuredJdbc:true,sourceChanges:false,
+  hints:{endpointExample,endpointPrefixes:['jdbc:h2:tcp://']}};
+ const jdbcConnector={name:'Schema database',available:true,external:true,options:[],endpointExample,
+  taskPairing:{sourceProducts:[product],modes:['SNAPSHOT_ONLY'],externalJournalProducts:[product]}};
+ const sourceObjectScope={level:'SCHEMA',explicitTables:true,wholeDatabase:false,endpointPrefix:'jdbc:h2:tcp://'};
+ const source={id:'schema-source',name:'Schema source',product,endpoint:endpointExample,revision:'source-pin',roles:{SOURCE:{}}};
+ const ui=wizardCatalogue([source],[
+  {id:product,databaseSource,jdbcConnector,sourceObjectScope,roles:[{role:'SOURCE'},{role:'SINK'},{role:'SQL'}]}
+ ],()=>({items:[]}),[...additionalSources,
+  {id:product,role:'SOURCE',status:'AVAILABLE',databaseSource,sourceObjectScope},
+  {id:product,role:'SINK',status:'AVAILABLE',jdbcConnector},
+  {id:product,role:'JOURNAL',status:'AVAILABLE',journalConnection:'AVAILABLE'}
+ ]);
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const form=ui.root('create-form').elements;
+  assert.equal(form.targetType.querySelector('option[value='+product+']').disabled,true);
+  ui.change(form.sourceType,product);
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),source.id);
+  ui.change(form.targetType,product);
+  assert.equal(form.pgDatabase.disabled,false);
+  assert.equal(form.catalogSourceDatabases.disabled,true);
+  assert.equal(form.syncMode.value,'SNAPSHOT_ONLY');
+  assert.ok([...form.syncMode.options].every(option=>option.value==='SNAPSHOT_ONLY'||option.disabled));
+  ui.change(form.journalMode,'EXTERNAL');
+  assert.equal(form.journalProduct.value,product);
+  assert.ok([...form.journalProduct.options].every(option=>option.value===product||option.disabled));
+ }finally{ui.dom.window.close();}
+});
+
+test('Mounted-file wizard only offers declared installed peers and builds both full-load directions',async()=>{
+ const file='FILE_PAIR_FIXTURE',target='JDBC_FILE_FIXTURE',database='DB_FILE_FIXTURE',absent='JDBC_FILE_ABSENT';
+ const fileConnector={name:'Mounted dataset',endpointExample:'fixture-file://dataset',namespace:'files',available:true,
+  external:true,sourcePeers:[target,absent],sinkPeers:[database]};
+ const jdbcConnector={name:'Import database',available:true,external:true,options:[],engine:'H2_MVSTORE',
+  endpointExample:'jdbc:h2:tcp://127.0.0.1:9092/fixture',
+  taskProfile:{sourceProducts:[file,database],modes:['SNAPSHOT_ONLY']}};
+ const databaseSource={name:'Export database',available:true,peer:'POSTGRESQL',sourceChanges:false,
+  hints:{endpointExample:'jdbc:postgresql://pg:5432/export_db',endpointPrefixes:['jdbc:postgresql://']}};
+ const connections=[
+  {id:'mounted',product:file,endpoint:fileConnector.endpointExample,roles:{SOURCE:{},SINK:{}}},
+  {id:'import-db',product:target,endpoint:'jdbc:postgresql://pg:5432/import_db',roles:{SINK:{}}},
+  {id:'export-db',product:database,endpoint:databaseSource.hints.endpointExample,roles:{SOURCE:{}}}
+ ].map(connection=>({...connection,name:connection.id,revision:'pinned'}));
+ const ui=wizardCatalogue(connections,[
+  {id:file,fileConnector,connectionExplorer:'LOCAL_MOUNTED_FILES',roles:[{role:'SOURCE'},{role:'SINK'}]},
+  {id:target,jdbcConnector,roles:[{role:'SINK'}]},
+  {id:absent,jdbcConnector:{...jdbcConnector,name:'Missing database'},providerProblem:'JDBC_TARGET_PROVIDER_NOT_INSTALLED',roles:[{role:'SINK'}]},
+  {id:database,databaseSource,connectionExplorer:'LOCAL_DATABASE_SOURCE',roles:[{role:'SOURCE'}]}
+ ],request=>request.catalog?{kind:'TABLE',items:[{name:'orders',type:'TABLE'}]}
+  :{kind:'CATALOG',items:[{name:request.id==='mounted'?'files':'sales'}]},[...additionalSources,
+  {id:file,role:'SOURCE',status:'AVAILABLE'},{id:file,role:'SINK',status:'AVAILABLE'},
+  {id:target,role:'SINK',status:'AVAILABLE'},{id:absent,role:'SINK',status:'PLANNED'},
+  {id:database,role:'SOURCE',status:'AVAILABLE',databaseSource}
+ ]);
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements;
+  const option=id=>f.targetType.querySelector('option[value="'+id+'"]');
+  const source=async (product,connection,namespace)=>{
+   ui.change(f.sourceType,product);
+   ui.change(ui.root('wizard-source-connections').querySelector('select'),connection);
+   ui.change(f.sourceScope,'TABLES');
+   const picker=await ui.picker(f.catalogSourceDatabases.closest('label'));
+   await ui.navigate(picker,namespace);
+   ui.choice(picker,'orders').click();
+   await ui.navigate(picker,'应用勾选');
+   f.jobId.value='file-copy';f.clusterId.value='fixture-cluster';
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-1').classList.contains('current'),ui.root('create-error').textContent);
+  };
+  const review=async (product,connection)=>{
+   ui.change(f.targetType,product);
+   ui.change(ui.root('wizard-target-connection').querySelector('select'),connection);
+   assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+   assert.equal(f.syncMode.querySelector('option[value=INCREMENTAL_ONLY]').disabled,true);
+   f.targetSchema.value='archive';
+   await ui.root('next-step').onclick();
+   assert.ok(ui.root('step-label-2').classList.contains('current'),ui.root('create-error').textContent);
+   return JSON.parse(ui.root('plan-preview').textContent);
+  };
+  await source(file,'mounted','files');
+  assert.equal(option(target).disabled,false);
+  assert.equal(option('POSTGRESQL').disabled,true);
+  assert.equal(option(absent).disabled,true);
+  assert.equal(f.targetType.value,target);
+  assert.equal(f.journalMode.querySelector('option[value=EXTERNAL]').disabled,true);
+  const load=await review(target,'import-db');
+  assert.equal(load.source.connectorKind,'FILE_SNAPSHOT');
+  assert.equal(load.targets[0].connectorKind,'JDBC');
+  assert.deepEqual(load.sourceTables,{files:['orders']});
+  assert.equal(load.connectionBindings.targets['target-1'].id,'import-db');
+  ui.root('close-create').click();ui.root('new-task').click();await flush();
+  await source(database,'export-db','sales');
+  assert.equal(option(file).disabled,false);
+  assert.equal(option(target).disabled,false);
+  const exportPlan=await review(file,'mounted');
+  assert.equal(exportPlan.source.connectorKind,'DATABASE_SOURCE');
+  assert.equal(exportPlan.targets[0].connectorKind,'FILE_SNAPSHOT');
+  assert.deepEqual(exportPlan.targets[0].mappings,{sales:'archive'});
+  assert.equal(f.journalMode.querySelector('option[value=EXTERNAL]').disabled,false);
+ }finally{ui.dom.window.close();}
+});
+
+test('Data connector metadata supplies the wizard pairing, fixed catalog and receipt label',async()=>{
+ const data='DOCUMENT_FIXTURE';
+ const source={id:'pg-source',name:'Postgres source',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/postgres',
+  revision:'pg-pin',roles:{SOURCE:{}}};
+ const destination={id:'document-sink',name:'Documents',product:data,endpoint:'doc://data:27017/warehouse?authSource=admin',
+  revision:'doc-pin',roles:{SINK:{}}};
+ const profile={peer:'POSTGRESQL',sourceChanges:true,targetNamespacePattern:'^doc://[^/?#]+/([^/?#]+)'};
+ const hints={endpointExample:destination.endpoint,endpointPrefixes:['doc://'],tablesOnly:true,
+  labels:{targetReceipt:{zh:'回执集合',en:'Receipt collection'}},errors:{}};
+ const capabilities=[...additionalSources,
+  {id:data,role:'SOURCE',status:'VERIFIED',dataSnapshot:profile,dataWorkspaceUi:{hints,errorPrefix:data}},
+  {id:data,role:'SINK',status:'VERIFIED'}];
+ const products=[{id:'POSTGRESQL'},{id:data,dataConnector:{name:'Documents',category:'NOSQL',available:true}}];
+ const ui=wizardCatalogue([source,destination],products,()=>({items:[]}),capabilities);
+ try{
+  await login(ui);
+  ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements;
+  assert.equal(f.sourceType.querySelector('option[value="'+data+'"]').textContent,'Documents');
+  ui.change(f.sourceType,'POSTGRESQL');
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),source.id);
+  f.jobId.value='document-task';f.clusterId.value='pg-cluster';f.pgDatabase.value='postgres';
+  f.pgSchemas.value='sales';f.pgPublication.value='document_pub';
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-1').classList.contains('current'));
+  ui.change(f.targetType,data);
+  ui.change(ui.root('wizard-target-connection').querySelector('select'),destination.id);
+  assert.equal(f.targetSchema.value,'warehouse');
+  assert.equal(f.targetSchema.readOnly,true);
+  assert.equal(f.metadataSchema.previousElementSibling.textContent,'回执集合');
+  await ui.root('next-step').onclick();
+  assert.ok(ui.root('step-label-2').classList.contains('current'));
+  const target=JSON.parse(ui.root('plan-preview').textContent).targets[0];
+  assert.equal(target.product,data);
+  assert.equal(target.connectorKind,undefined);
+  assert.deepEqual(target.mappings,{sales:'warehouse'});
+ }finally{ui.dom.window.close();}
+});
+
+for(const journalProduct of ['TIDB','POLARDB','OCEANBASE','FIXTURE_JOURNAL'])test('Wizard selects source tables and binds a '+journalProduct+' journal independently',async()=>{
+ const oceanBase=journalProduct==='OCEANBASE',provided=journalProduct==='FIXTURE_JOURNAL',sourceProduct=oceanBase?'OCEANBASE':'CLICKHOUSE';
+ const journalEndpoint=provided?'jdbc:fixture-journal://journal-db:5432/store':'jdbc:mysql://journal-db:3306';
+ const journalProfile=provided?{journalOnly:true,journalConnector:{profile:'TEST',endpointPrefix:'jdbc:fixture-journal://'}}:{};
  const ui=wizardCatalogue([
   {id:'analytical-source',name:sourceProduct+' source',product:sourceProduct,endpoint:oceanBase?'jdbc:mysql://ob:2881':'https://clickhouse:8443',
    revision:'ch-pin',roles:{SOURCE:{}}},
   {id:'warehouse',name:'PostgreSQL target',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/wh',
    revision:'pg-pin',roles:{SINK:{}}},
-  {id:'journal',name:journalProduct+' journal',product:journalProduct,endpoint:'jdbc:mysql://journal-db:3306',
+  {id:'journal',name:journalProduct+' journal',product:journalProduct,endpoint:journalEndpoint,
    revision:'db-pin',roles:{SINK:{}}}
  ],[
   {id:sourceProduct,connectionExplorer:oceanBase?'LOCAL_JDBC':'LOCAL_CLICKHOUSE'},
-  {id:'POSTGRESQL'},...(oceanBase?[]:[{id:journalProduct}])
+  {id:'POSTGRESQL'},...(oceanBase?[]:[{id:journalProduct,...journalProfile}])
  ],request=>request.catalog
   ?{kind:'TABLE',items:[{name:'events',type:oceanBase?'BASE TABLE':'MergeTree'},{name:'events_view',type:'View'}]}
   :{kind:'CATALOG',items:[{name:'warehouse'}]},[
-  ...additionalSources,{id:sourceProduct,role:'SOURCE',status:'AVAILABLE'}
+  ...additionalSources,{id:sourceProduct,role:'SOURCE',status:'AVAILABLE'},
+  ...(provided?[{id:journalProduct,role:'JOURNAL',status:'AVAILABLE',journalConnection:'AVAILABLE'}]:[])
  ]);
  try{
   await login(ui);ui.root('new-task').click();await flush();
@@ -4043,13 +5073,19 @@ for(const journalProduct of ['TIDB','POLARDB','OCEANBASE'])test('Wizard selects 
   assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
   assert.equal(f.syncMode.querySelector('[value=SNAPSHOT_AND_INCREMENTAL]').disabled,true);
   ui.root('next-step').click();
-  ui.change(f.journalMode,'EXTERNAL');ui.change(f.journalProduct,journalProduct);
+  ui.change(f.journalMode,'EXTERNAL');
+  if(provided){
+   assert.ok([...f.journalProduct.options].some(option=>option.value===journalProduct&&!option.disabled));
+   assert.ok([...f.targetType.options].every(option=>option.value!==journalProduct));
+  }
+  ui.change(f.journalProduct,journalProduct);
   ui.change(ui.root('wizard-journal-connection').querySelector('select'),'journal');
   const binding=ui.w.RivomeshConnections.wizardBinding();
   assert.equal(binding.source.id,'analytical-source');
   assert.equal(binding.targets['target-1'].id,'warehouse');
   assert.equal(binding.journal.id,'journal');
   assert.equal(binding.journal.revision,'db-pin');
+  assert.equal(f.journalUrl.value,journalEndpoint);
   const check=ui.root('wizard-journal-connection').querySelector('[data-wizard-check-journal]');
   if(journalProduct!=='TIDB'){
    const fallback=ui.w.fetch;
@@ -4059,7 +5095,7 @@ for(const journalProduct of ['TIDB','POLARDB','OCEANBASE'])test('Wizard selects 
     preflight=JSON.parse(options.body);
     return {ok:true,status:200,json:async()=>({revision:'db-pin',role:'SINK',journalNamespace:'task_log',
      nodeId:'here',observedAt:'2026-11-27T10:00:00Z',checks:[
-      ...(oceanBase?[]:[{id:'POLARDB_PRIMARY',status:'FAILED',evidence:'POLARDB_PRIMARY_ENDPOINT_REQUIRED'}]),
+      ...(oceanBase||provided?[]:[{id:'POLARDB_PRIMARY',status:'FAILED',evidence:'POLARDB_PRIMARY_ENDPOINT_REQUIRED'}]),
       {id:journalProduct+'_JOURNAL_DATABASE',status:'VERIFIED'},
       {id:journalProduct+'_JOURNAL_WRITE',status:'NOT_CHECKED'}
      ]})};
@@ -4069,8 +5105,82 @@ for(const journalProduct of ['TIDB','POLARDB','OCEANBASE'])test('Wizard selects 
    assert.deepEqual(preflight,{expectedRevision:'db-pin',role:'SINK',journalNamespace:'task_log'});
    const readiness=[...ui.d.querySelectorAll('dialog[open]')].find(node=>node.querySelector('h2')?.textContent.startsWith('检查日志库条件'));
    assert.ok(readiness.textContent.includes(journalProduct+' journal · task_log'));
-   assert.match(readiness.textContent,oceanBase?/日志表写入和事务锁/:/POLARDB_PRIMARY_ENDPOINT_REQUIRED/);
+   assert.match(readiness.textContent,oceanBase||provided?/日志表写入和事务锁/:/POLARDB_PRIMARY_ENDPOINT_REQUIRED/);
   }else assert.equal(check,null);
+ }finally{ui.dom.window.close();}
+});
+
+test('the analytical product profiles enable native source catalog selection',async()=>{
+ for(const [product,connectionExplorer,endpoint] of [
+  ['HIVE','LOCAL_HIVE','jdbc:hive2://hive:10000/default'],
+  ['GBASE_8A','LOCAL_GBASE8A','jdbc:gbase://gbase:5258/default']
+ ]){
+  const ui=wizardCatalogue([
+   {id:'analytical-source',name:product,product,endpoint,revision:'source-pin',roles:{SOURCE:{}}}
+  ],[{id:product,connectionExplorer}],()=>({kind:'CATALOG',items:[{name:'warehouse'}]}),[
+   ...additionalSources,{id:product,role:'SOURCE',status:'AVAILABLE'}
+  ]);
+  try{
+   await login(ui);ui.root('new-task').click();await flush();
+   const fields=ui.root('create-form').elements;
+   ui.change(fields.sourceType,product);await flush();
+   ui.change(ui.root('wizard-source-connections').querySelector('select'),'analytical-source');
+   const databases=fields.catalogSourceDatabases;
+   assert.equal(databases.readOnly,true,product);
+   const dialog=await ui.picker(databases.closest('label'));
+   ui.choice(dialog,'warehouse').click();
+   await ui.navigate(dialog,'应用勾选');
+   assert.equal(databases.value,'warehouse',product);
+  }finally{ui.dom.window.close();}
+ }
+});
+
+test('the SAP HANA product declaration renders the tenant and limits destinations to PostgreSQL',async()=>{
+ const product='SAP_HANA',source={id:'fixture-hana',name:'HANA fixture',product,
+  endpoint:'jdbc:sap://hana:30015',username:'reader',revision:'hana-pin',roles:{SOURCE:{}}};
+ const capabilities=[...additionalSources,{id:product,role:'SOURCE',status:'EXPERIMENTAL'}];
+ const ui=wizardCatalogue([source],[{id:product,connectionExplorer:'LOCAL_JDBC'}],request=>request.catalog
+  ?{kind:'SCHEMA',items:[{name:'BUSINESS'}]}
+  :{kind:'CATALOG',items:[{name:'TENANT'}]},capabilities);
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const fields=ui.root('create-form').elements;
+  assert.ok(fields.sourceType.querySelector(`option[data-native-snapshot][value="${product}"]`));
+  ui.change(fields.sourceType,product);await flush();
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),source.id);
+  assert.equal(fields.pgUrl.value,source.endpoint);
+  assert.equal(fields.pgUrl.disabled,false);
+  assert.equal(fields.pgPublication.disabled,true);
+  assert.equal(ui.root('wizard-pg-database-label').textContent,'SAP HANA 租户数据库');
+  assert.match(ui.root('source-requirements').textContent,/待 SAP HANA 实库验收/);
+  assert.equal(fields.targetType.value,'POSTGRESQL');
+  assert.equal(fields.targetType.querySelector('option[value="MYSQL"]').disabled,true);
+  assert.equal(fields.syncMode.value,'SNAPSHOT_ONLY');
+  assert.equal(fields.businessStructurePolicy.disabled,true);
+ }finally{ui.dom.window.close();}
+});
+
+test('external stateful connector is a wizard destination and never a source',async()=>{
+ const id='FIXTURE_STATEFUL';
+ const statefulTarget={available:true,statefulTarget:true,name:'Fixture KV',profile:'FIXTURE_V1',peer:'POSTGRESQL',kind:'KEY_VALUE'};
+ const ui=setup([],'ADMIN',{capabilities:[
+  {id:'POSTGRESQL',role:'SOURCE',status:'VERIFIED'},{id:'POSTGRESQL',role:'SINK',status:'VERIFIED'},
+  {id,role:'SINK',status:'AVAILABLE',statefulTarget}
+ ]}),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options={})=>path==='/api/connection-products'
+  ?{ok:true,status:200,json:async()=>[{id,roles:[{role:'SINK',status:'AVAILABLE'}],dataConnector:statefulTarget}]}
+  :fallback(path,options);
+ try{
+  await login(ui);
+  ui.d.getElementById('new-task').click();
+  await flush();
+  const form=ui.d.getElementById('create-form').elements;
+  form.sourceType.value='POSTGRESQL';
+  form.sourceType.dispatchEvent(new ui.w.Event('change'));
+  assert.ok(!form.sourceType.querySelector(`option[value="${id}"]`));
+  const destination=form.targetType.querySelector(`option[value="${id}"]`);
+  assert.ok(destination&&!destination.disabled);
+  assert.equal(destination.textContent,'Fixture KV');
  }finally{ui.dom.window.close();}
 });
 
@@ -4534,7 +5644,7 @@ test('GaussDB wizard detects topology, translates modes, and fills a dedicated s
    assert.equal(ui.root('step-1').classList.contains('hidden'),false);
    assert.equal(f.targetType.value,product);
    assert.equal(f.syncMode.value,syncMode);
-   const canSetPolicy=topology==='CENTRALIZED'&&mode==='FULL_AND_INCREMENTAL';
+   const canSetPolicy=cluster||(topology==='CENTRALIZED'&&mode==='FULL_AND_INCREMENTAL');
    assert.equal(f.gaussDdlPolicy.disabled,!canSetPolicy);
    if(canSetPolicy){
     assert.equal(f.gaussDdlPolicy.value,'AUTO');
@@ -4745,6 +5855,49 @@ test('wizard catalogue uses the correct message destination and rejects stale re
  }finally{ui.dom.window.close();}
 });
 
+test('key-value source wizard pins a saved connection and the configured snapshot scope',async()=>{
+ const product='REDIS';
+ const endpoint='redis://cache:6379/4';
+ const ui=wizardCatalogue([
+  {id:'cache',name:'Cache',product,endpoint,revision:'cache-1',roles:{SOURCE:{}}},
+  {id:'warehouse',name:'Warehouse',product:'POSTGRESQL',endpoint:'jdbc:postgresql://warehouse/db',
+   username:'writer',revision:'target-1',roles:{SINK:{}}}
+ ],[{id:product,dataConnector:{name:'Redis',category:'NOSQL',available:true},roles:[{role:'SOURCE'}]},
+    {id:'POSTGRESQL',connectionExplorer:'LOCAL_JDBC'}],
+  ()=>({kind:'CATALOG',items:[]}),[...additionalSources,{id:product,role:'SOURCE',status:'VERIFIED'}]);
+ const fetch=ui.w.fetch;
+ let payload;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/v1/tasks'&&options?.method==='POST'){
+   payload=JSON.parse(options.body);
+   return {ok:true,status:201,json:async()=>({id:'cache-load'})};
+  }
+  return fetch(path,options);
+ };
+ try{
+  await login(ui);
+  ui.root('new-task').click();
+  const form=ui.root('create-form'),f=form.elements;
+  f.jobId.value='cache-load';f.clusterId.value='saved-cache';
+  ui.change(f.sourceType,product);
+  await flush();
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),'cache');
+  assert.equal(f.fixedDataSourceUrl.value,endpoint);
+  ui.root('next-step').click();
+  assert.equal(f.targetType.value,'POSTGRESQL');
+  assert.equal(f.syncMode.value,'SNAPSHOT_ONLY');
+  ui.change(ui.root('wizard-target-connection').querySelector('select'),'warehouse');
+  f.targetSchema.value='cache_landing';
+  ui.root('next-step').click();
+  assert.equal(ui.root('step-2').classList.contains('hidden'),false);
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.deepEqual(payload.config.databases,['redis']);
+  assert.deepEqual(payload.config.source,{clusterId:'saved-cache',type:product,topology:'SINGLE',jdbc:{}});
+  assert.deepEqual(payload.bindings.source,{id:'cache',revision:'cache-1',role:'SOURCE'});
+ }finally{ui.dom.window.close();}
+});
+
 test('message source wizard uses a source-scoped picker and creates a credential-free task reference',async()=>{
  for(const [product,kind,endpoint,stream,scope,group] of [
   ['KAFKA','TOPIC','kafka://localhost','shipment.batch','kafka','durable-group'],
@@ -4779,7 +5932,7 @@ test('message source wizard uses a source-scoped picker and creates a credential
    const dialog=await ui.picker(source);
    ui.choice(dialog,stream).click();
    assert.equal(ui.requests.at(-1).role,'SOURCE');
-   (product==='KAFKA'?f.kafkaSourceGroup:f.redisSourceGroup).value=group;
+   (product==='KAFKA'?f.kafkaSourceGroup:f.legacyStreamSourceDurable).value=group;
    ui.root('next-step').click();
    assert.equal(f.targetType.value,'POSTGRESQL');
    assert.equal(f.syncMode.value,'INCREMENTAL_ONLY');
@@ -5496,7 +6649,7 @@ test('DM wizard exposes its lossless text plan and requires acknowledgement befo
   await login(ui);await openBoundWizard(ui);const form=ui.d.getElementById('create-form');
   for(const[name,value]of Object.entries({jobId:'dm-copy',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
   ui.d.getElementById('next-step').click();form.elements.targetType.value='DM';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_copy';
-  const root=ui.d.getElementById('primary-messaging'),ack=root.querySelector('[data-field=dmAcknowledgement]');assert.match(form.elements.targetUrl.value,/^jdbc:dm:.*5236/);assert.equal(ack.disabled,false);assert.equal(ack.checked,false);assert.equal(ack.required,true);assert.match(root.querySelector('p').textContent,/38位/);assert.equal(root.querySelector('[data-field=stream]').disabled,true);
+  const root=ui.d.getElementById('primary-messaging'),ack=root.querySelector('[data-field=jdbcAcknowledgement]');assert.match(form.elements.targetUrl.value,/^jdbc:dm:.*5236/);assert.equal(ack.disabled,false);assert.equal(ack.checked,false);assert.equal(ack.required,true);assert.match(root.querySelector('p').textContent,/38位/);assert.equal(root.querySelector('[data-field=stream]').disabled,true);
   ui.d.getElementById('next-step').click();assert.equal(ui.d.getElementById('step-2').classList.contains('hidden'),true);ack.checked=true;ui.d.getElementById('language').click();assert.match(root.querySelector('p').textContent,/First DM profile/);
   ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-dm-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'DM');assert.equal(target.dm.acknowledgeTextConversions,true);assert.equal('messaging'in target,false);
  }finally{ui.dom.window.close();}
@@ -6626,6 +7779,42 @@ test('SQL workspace shows connection marks and distinguishes generated fields, i
   assert.equal(ui.d.getElementById('sql-execute').disabled,true);
   completeDirectory();await flush();
   assert.equal(ui.d.getElementById('sql-execute').disabled,false);
+ }finally{ui.dom.window.close();}
+});
+
+test('SQL workspace qualifies and escapes catalog snapshot tables using the provider JDBC profile',async()=>{
+ const ui=setup([],'ADMIN',{authenticated:false,capabilities:catalogFixtureCapabilities}),fallback=ui.w.fetch;
+ const reply=value=>({ok:true,status:200,json:async()=>value});
+ const catalog='warehouse`2026',table='audit`events';
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),sqlWorkspaceAvailable:true}):response;
+  }
+  if(path==='/api/connection-products')return reply([{
+   id:catalogFixtureProduct,nativeSql:true,catalogSnapshot:catalogFixtureDescriptor
+  }]);
+  if(path==='/api/v1/connections?limit=50')return reply({connections:[{
+   id:'warehouse',name:'Warehouse',product:catalogFixtureProduct,revision:'catalog-pin',roles:{SQL:{username:'reader'}}
+  }]});
+  if(path.includes('/sql-databases?'))return reply({databases:[catalog]});
+  if(path.includes('/sql-catalog?'))return reply({kind:'TABLE',items:[{name:table,type:'BASE TABLE'}]});
+  if(path.includes('/sql-relation?'))return reply({relation:{catalog,table,type:'BASE TABLE',columns:[]}});
+  return fallback(path,options);
+ };
+ try{
+  ui.w.eval(await readFile(new URL('sql-workspace.js',root),'utf8'));
+  const byId=id=>ui.d.getElementById(id);
+  await login(ui);byId('query-workspace-nav').click();await flush();
+  let branch;
+  for(let attempt=0;attempt<30&&!branch;attempt++){
+   branch=ui.d.querySelector('[data-sql-kind=TABLE]');
+   if(!branch)await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.ok(branch);branch.open=true;
+  await new Promise(resolve=>setTimeout(resolve,15));await flush();
+  byId('sql-generate').click();
+  assert.equal(byId('sql-input').value,'SELECT * FROM `warehouse``2026`.`audit``events`');
  }finally{ui.dom.window.close();}
 });
 

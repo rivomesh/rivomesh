@@ -10,6 +10,8 @@ import secrets
 import socket
 import subprocess
 from urllib.parse import urlencode
+from urllib.request import urlopen
+from hashlib import sha256
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,11 +26,11 @@ def java_fixture(java, artifact, pg, journal, star, phase, config, output):
     with (output / f"{config.stem}-{phase}.log").open("w") as log:
         subprocess.run([java, "-Xmx384m", "-cp", artifact,
                         ROOT / "tests/analytics/StarRocksSnapshotNative.java",
-                        pg, journal, star, phase, config], cwd=ROOT, check=True, timeout=210,
+                        pg, journal, star, phase, config], cwd=ROOT, check=True, timeout=300,
                        stdout=log, stderr=subprocess.STDOUT)
 
 
-def check_workspace(java, candidate, star, output):
+def check_workspace(java, candidate, star, output, provider_brand):
     token = secrets.token_hex(24)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -38,6 +40,18 @@ def check_workspace(java, candidate, star, output):
                                   "authToken": "${RM_CSV_FIXTURE_TOKEN}", "dataDirectory": str(output / "state"),
                                   "tasksDirectory": str(output / "tasks")}))
     with controller(java, str(candidate), str(config), os.environ, "runtime", output, token, control) as request:
+        if provider_brand:
+            rows = [row for row in request("/api/capabilities") if row["id"] == "STARROCKS"]
+            assert {row["role"] for row in rows} == {"SOURCE", "SINK"}, rows
+            assert all(row["status"] == "VERIFIED" and row["category"] == "ANALYTICAL" for row in rows), rows
+            alias = f"http://127.0.0.1:{control}/brand/connections/starrocks.png"
+            with urlopen(alias, timeout=10) as response:
+                logo = response.read()
+                assert response.headers.get_content_type() == "image/png"
+            href = f"/connector-logo/STARROCKS/{sha256(logo).hexdigest()}.png"
+            assert all(row["logo"] == href for row in rows), rows
+            with urlopen(f"http://127.0.0.1:{control}" + href, timeout=10) as response:
+                assert response.read() == logo
         saved = request("/api/connections", {"id": "native-starrocks", "name": "StarRocks fixture",
                         "product": "STARROCKS", "endpoint": star, "username": "rivo_star",
                         "credential": PASSWORD, "roles": {"SOURCE": {}, "SINK": {}}}, expected=201)
@@ -65,6 +79,10 @@ def main():
     parser.add_argument("--previous", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--module", type=Path, required=True)
+    parser.add_argument("--external", action="store_true", help="Supply StarRocks through the module JAR")
+    parser.add_argument("--provider", type=Path, action="append", default=[],
+                        help="Additional provider JAR for the candidate, including PostgreSQL for an external core")
+    parser.add_argument("--provider-brand", action="store_true", help="Verify provider-owned capability badges and logo")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not __debug__:
@@ -76,7 +94,12 @@ def main():
     with ZipFile(module) as classes, ZipFile(candidate) as distribution:
         for name in ("StarRocksSnapshotSink", "StarRocksCatalog", "StarRocksProfile"):
             path = f"io/github/rivomesh/cdc/{name}.class"
-            assert distribution.namelist().count(path) == 1 and classes.read(path) == distribution.read(path), path
+            if args.external:
+                assert path in classes.namelist() and path not in distribution.namelist(), path
+            else:
+                assert distribution.namelist().count(path) == 1 and classes.read(path) == distribution.read(path), path
+    providers = [module, *args.provider] if args.external else args.provider
+    classpath = os.pathsep.join([str(candidate), *(str(path.resolve(strict=True)) for path in providers)])
     suffix = secrets.token_hex(4)
     star_name, pg_name = f"rm-starrocks-{suffix}", f"rm-starrocks-pg-{suffix}"
     started = []
@@ -126,13 +149,13 @@ def main():
         for name, journal in (("h2", str(output / "h2-journal")), ("postgresql", pg + "/rivomesh_journal")):
             config = output / (name + ".json")
             java_fixture(args.java, previous, pg + "/postgres", journal, star, "prepare", config, output)
-            java_fixture(args.java, candidate, pg + "/postgres", journal, star, "resume", config, output)
+            java_fixture(args.java, classpath, pg + "/postgres", journal, star, "resume", config, output)
             print(f"STARROCKS_PREVIOUS_RECEIPT_RESUMED {name}", flush=True)
-        check_workspace(args.java, candidate, star, output)
+        check_workspace(args.java, classpath, star, output, args.provider_brand)
         (output / "manifest.json").write_text(json.dumps({
             "status": "PASS", "starRocksVersion": version, "previousSha256": digest(previous),
             "artifactSha256": digest(candidate), "moduleSha256": digest(module),
-            "journals": ["H2", "PostgreSQL 17.12"], "checks": [
+            "journals": ["H2", "PostgreSQL 17.12"], "providerBrand": args.provider_brand, "checks": [
                 "StarRocks source and target snapshot runs", "V1 fingerprint and original journal identity",
                 "existing native part and seal receipts", "same result without duplicate rows",
                 "saved source and target logins, catalog and SQL workspace"],

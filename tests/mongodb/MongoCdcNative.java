@@ -127,7 +127,7 @@ public class MongoCdcNative {
         config.sourceTables.put(database, List.of("orders", "lines"));
         if (journal.startsWith("jdbc:")) {
             config.journal.mode = "EXTERNAL";
-            config.journal.product = TargetProduct.POSTGRESQL;
+            config.journal.product = TargetProduct.fromName("POSTGRESQL");
             config.journal.url = journal;
             config.journal.username = "postgres";
             config.journal.password = FIXTURE_PASSWORD;
@@ -138,7 +138,7 @@ public class MongoCdcNative {
         config.journal.namespace = config.pipelineId + "_log";
         var target = new PipelineConfig.Target();
         target.id = "pg";
-        target.product = TargetProduct.POSTGRESQL;
+        target.product = TargetProduct.fromName("POSTGRESQL");
         target.url = pg;
         target.username = "postgres";
         target.password = FIXTURE_PASSWORD;

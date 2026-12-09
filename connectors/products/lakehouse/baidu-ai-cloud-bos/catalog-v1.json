@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 128,
+  "entry": {
+    "id": "BAIDU_AI_CLOUD_BOS",
+    "category": "LAKEHOUSE",
+    "name": "Baidu AI Cloud BOS",
+    "nameZh": "百度智能云 BOS",
+    "mark": "BACB",
+    "website": "https://cloud.baidu.com/doc/BOS/",
+    "icon": "assessments/baidu-ai-cloud-bos.png",
+    "descriptionZh": "对象存储。评估BOS SDK。",
+    "description": "Evaluate object storage through the BOS SDK."
+  }
+}

@@ -1,0 +1,42 @@
+package io.github.rivomesh.platform;
+
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class WorkerProductEnvironmentTest {
+    @Test void gbaseExportDirectoryIsAvailableOnlyToTheMatchingWorkerProfile() throws Exception {
+        String key=io.github.rivomesh.cdc.AnalyticalTargetV1.product("GBASE_8A").baselineEnvironment();
+        var parent=Map.of(key,"/seeds");
+        String baseline="""
+                formatVersion: 1
+                pipelineId: data-flow
+                targets:
+                  - product: GBASE_8A
+                    syncMode: INCREMENTAL_ONLY
+                    gbase8a:
+                      exportBaseline:
+                        file: orders.psv
+                """;
+        assertEquals("/seeds",TaskWorker.Jvm.environment(parent,baseline,Set.of()).get(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,baseline,Set.of(key)).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,baseline.replace("INCREMENTAL_ONLY","SNAPSHOT_ONLY"),Set.of()).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,baseline.replace("GBASE_8A","POSTGRESQL"),Set.of()).containsKey(key));
+        assertEquals("WORKER_ENVIRONMENT_DENIED",assertThrows(IllegalArgumentException.class,
+                ()->TaskWorker.Jvm.environment(parent,baseline+"source:\n  password: ${"+key+"}\n",Set.of())).getMessage());
+    }
+    @Test void rabbitStreamCaIsAvailableOnlyToTlsWorkers() throws Exception {
+        String key = io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress.CA_PEM_ENV;
+        var parent = Map.of(key, "/fixture/ca.pem");
+        String header = "formatVersion: 1\npipelineId: stream-fixture\n";
+        String sink = header + "targets:\n - product: RABBITMQ_STREAM\n   url: rabbitmq-stream+tls://broker:5551\n";
+        String source = header + "source:\n type: RABBITMQ_STREAM\n rabbitStream:\n  tls: true\n";
+        assertEquals("/fixture/ca.pem", TaskWorker.Jvm.environment(parent, sink, Set.of()).get(key));
+        assertEquals("/fixture/ca.pem", TaskWorker.Jvm.environment(parent, source, Set.of()).get(key));
+        assertFalse(TaskWorker.Jvm.environment(parent, sink.replace("+tls", ""), Set.of()).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent, sink, Set.of(key)).containsKey(key));
+        assertThrows(IllegalArgumentException.class, () -> TaskWorker.Jvm.environment(parent,
+                source + " password: ${" + key + "}\n", Set.of()));
+    }
+}

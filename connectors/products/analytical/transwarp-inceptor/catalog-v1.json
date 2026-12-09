@@ -1,0 +1,20 @@
+{
+  "track": "roadmap",
+  "order": 8,
+  "entry": {
+    "id": "TRANSWARP_INCEPTOR",
+    "name": "Transwarp Inceptor",
+    "category": "ANALYTICAL",
+    "icon": "transwarp-inceptor.png",
+    "onDark": true,
+    "website": "https://www.transwarp.cn/product/tdh/",
+    "zh": [
+      "优先评估可重复读取的快照或分区导出，增量接口待确认。",
+      "评估批量装载、分区和失败重试后的可见性。"
+    ],
+    "en": [
+      "Start with consistent snapshots or partition exports. Confirm change interfaces.",
+      "Evaluate bulk loading, partition handling and visibility after retry."
+    ]
+  }
+}

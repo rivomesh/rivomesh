@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 102,
+  "entry": {
+    "id": "OPENOBSERVE",
+    "category": "SEARCH",
+    "name": "OpenObserve",
+    "mark": "OPE",
+    "website": "https://openobserve.ai/docs/",
+    "icon": "assessments/openobserve.png",
+    "descriptionZh": "日志与搜索分析。评估HTTP/Ingestion API。",
+    "description": "Evaluate log queries and ingestion over HTTP."
+  }
+}

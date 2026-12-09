@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 211,
+  "entry": {
+    "id": "OPC_DA",
+    "category": "IOT",
+    "name": "OPC DA",
+    "mark": "DA",
+    "website": "https://opcfoundation.org/",
+    "icon": "assessments/opc-ua.png",
+    "descriptionZh": "工业通信。评估Windows 工业数据采集。",
+    "description": "Evaluate Windows-based industrial data collection."
+  }
+}

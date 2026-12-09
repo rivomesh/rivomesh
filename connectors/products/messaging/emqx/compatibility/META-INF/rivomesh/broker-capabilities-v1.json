@@ -1,0 +1,38 @@
+[
+  {
+    "product": "EMQX",
+    "role": "SINK",
+    "order": 6,
+    "afterProviderProfiles": false,
+    "note": "EMQX 5.8.8 MQTT 5 QoS 1 from MySQL 8.4.13. TLS, broker ACK and replay after broker or Worker restart verified.",
+    "noteZh": "MySQL 8.4.13 到 EMQX 5.8.8 的 MQTT 5 QoS 1 已验证 TLS、Broker 确认及 Broker 或 Worker 重启后补发。",
+    "profiles": [
+      {
+        "version": "5.8.8",
+        "topology": "STANDALONE_MQTT5_QOS1"
+      },
+      {
+        "version": "5.8.8",
+        "topology": "STANDALONE_MQTT5_QOS1_TLS"
+      }
+    ]
+  },
+  {
+    "product": "EMQX",
+    "role": "SOURCE",
+    "order": 7,
+    "afterProviderProfiles": false,
+    "note": "EMQX 5.8.8 single durable broker to PostgreSQL 17.12: MQTT 5 QoS 1, TLS, journal-before-PUBACK, event ID deduplication and original-session restart.",
+    "noteZh": "EMQX 5.8.8 单 Broker 持久会话到 PostgreSQL 17.12 已验证 MQTT 5 QoS 1、TLS、同步日志写入后确认、事件 ID 去重和原会话重启续传。",
+    "profiles": [
+      {
+        "version": "5.8.8",
+        "topology": "STANDALONE_DURABLE_MQTT5_QOS1"
+      },
+      {
+        "version": "5.8.8",
+        "topology": "STANDALONE_DURABLE_MQTT5_QOS1_TLS"
+      }
+    ]
+  }
+]

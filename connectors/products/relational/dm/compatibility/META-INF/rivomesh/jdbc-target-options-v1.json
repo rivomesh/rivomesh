@@ -1,0 +1,7 @@
+{
+  "dm": {
+    "product": "DM",
+    "storageProfile": "DM_LOSSLESS_V1",
+    "wrongProductCode": "DM_OPTIONS_ON_OTHER_TARGET"
+  }
+}

@@ -1,11 +1,11 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.PipelineConfig;
 
 import io.github.rivomesh.Model;
-import io.github.rivomesh.cdc.Codec;
-import io.github.rivomesh.cdc.KafkaNoticePlanning;
-import io.github.rivomesh.cdc.KafkaRecoveryReview;
+import io.github.rivomesh.cdc.MessageNoticePlanning;
+import io.github.rivomesh.cdc.MessageReceiptReview;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.time.Instant;
@@ -13,6 +13,7 @@ import java.util.*;
 
 /** Durable admission and authenticated receipts. Owner dispatch is a separate, fenced step. */
 final class DurableCommands {
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     static final class Stored {
         public int version=1,priority=1;
         public String id,task,owner,directory,actor,actorRole,actorRevision,inputHash,acceptedRevision,configurationVersion;
@@ -24,11 +25,11 @@ final class DurableCommands {
         public TaskRequest localRequest;
         public TaskRequest executionTemplate;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaRecoveryReview.Observation kafkaReview;
+        public MessageReceiptReview.Observation messageReceiptReview;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaNoticeApproval.Scope kafkaNoticeApproval;
+        public MessageNoticeApproval.Scope noticeApproval;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaNoticePlanning.DispatchReceipt kafkaNoticeReceipt;
+        public MessageNoticePlanning.DispatchReceipt noticeReceipt;
     }
     static final class Dispatch {
         final Stored command;
@@ -44,20 +45,22 @@ final class DurableCommands {
     private final GlobalResources resources;
     private final boolean executionRoles;
     private final boolean recoveryReview,recoveryCommit,recoverySkip;
+    private final DurableMessageRecovery recovery;
+
+    DurableMessageRecovery messageRecovery() { return recovery; }
     DurableCommands(ClusterConfig config,SharedAccessStore access,GlobalTaskStore tasks,int maximum)throws Exception{
         if(!access.controls(config)||!tasks.accessIdentity().equals(access.identity)||maximum<1||maximum>100000)throw new IllegalArgumentException("COMMAND_POLICY_INVALID");
         this.tasks=tasks;this.access=access;this.maximum=maximum;db=tasks.database();cipher=tasks.commandCipher();cluster=config.id;executionRoles=config.separateExecution;recoveryReview=config.recoveryReview;recoveryCommit=config.recoveryCommit;recoverySkip=config.recoverySkip;
         anchor=UUID.nameUUIDFromBytes(("rivomesh-command-authority/"+tasks.identity).getBytes(StandardCharsets.UTF_8)).toString();
         resources=new GlobalResources(config,tasks,access,2000000);
+        recovery=new DurableMessageRecovery(this,tasks,access,db,cluster,recoveryReview);
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
+            db.bootstrapLock(c);String suffix=db.tableSuffix();
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("command_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,maximum_pending INTEGER NOT NULL,policy_hash VARCHAR(43) NOT NULL,accepted_count BIGINT NOT NULL,state_hash VARCHAR(43) NOT NULL)"+suffix);
-            JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("command")+" (cluster_id VARCHAR(128) NOT NULL,request_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,owner_id VARCHAR(64) NOT NULL,phase VARCHAR(16) NOT NULL,priority INTEGER NOT NULL,created_at BIGINT NOT NULL,envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,PRIMARY KEY(cluster_id,request_id))"+suffix);
+            JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("command")+" (cluster_id VARCHAR(128) NOT NULL,request_id VARCHAR(128) NOT NULL,task_id VARCHAR(128) NOT NULL,owner_id VARCHAR(64) NOT NULL,phase VARCHAR(16) NOT NULL,priority INTEGER NOT NULL,created_at BIGINT NOT NULL,envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,request_id))"+suffix);
             db.index(c,"command","rmc_command_owner_pending","cluster_id, owner_id, phase, priority, created_at, request_id");
             db.index(c,"command","rmc_command_task_history","cluster_id, task_id, created_at, request_id");
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('rmc_command_root','rmc_command')",config.namespace);ResultSet r=p.executeQuery()){
-                int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}if(count!=2)throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            db.checkTables(c,null,false,"rmc_command_root","rmc_command");
             c.setAutoCommit(false);tasks.service(c,(transaction,directory)->{
                 boolean exists;try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("command_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){exists=r.next();}
                 boolean recorded=access.containsReceipt(c,anchor);
@@ -73,8 +76,8 @@ final class DurableCommands {
     }
     private String policy(){return cipher.signature("command-policy\n"+tasks.identity+"\n"+maximum);}
     private String stateHash(long count){return cipher.signature("command-state\n"+tasks.identity+"\n"+maximum+"\n"+count);}
-    private long root(Connection c)throws Exception{return root(c,true);}
-    private long root(Connection c,boolean lock)throws Exception{
+    long root(Connection c)throws Exception{return root(c,true);}
+    long root(Connection c,boolean lock)throws Exception{
         long count;
         try(PreparedStatement p=db.prepare(c,"SELECT store_id,maximum_pending,policy_hash,accepted_count,state_hash FROM "+db.table("command_root")+" WHERE cluster_id=?"+(lock?" FOR UPDATE":""),cluster);ResultSet r=p.executeQuery()){
             if(!r.next()||!tasks.identity.equals(r.getString(1)))throw new TaskService.Conflict("COMMAND_STATE_REQUIRED");
@@ -83,8 +86,8 @@ final class DurableCommands {
         }
         if(!access.containsReceipt(c,anchor))throw new TaskService.Conflict("COMMAND_ANCHOR_REQUIRED");return count;
     }
-    private String signature(TaskRequest request,AccessControl.Principal actor)throws Exception{return cipher.signature("command-input\n"+actor.id+"\n"+Model.JSON.writeValueAsString(request));}
-    private Stored read(Connection c,String id)throws Exception{
+    String signature(TaskRequest request,AccessControl.Principal actor)throws Exception{return cipher.signature("command-input\n"+actor.id+"\n"+Model.JSON.writeValueAsString(request));}
+    Stored read(Connection c,String id)throws Exception{
         try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("command")+" WHERE cluster_id=? AND request_id=?",cluster,id);ResultSet r=p.executeQuery()){
             return r.next()?authenticated(r,id):null;
         }
@@ -95,36 +98,21 @@ final class DurableCommands {
                 ||!Objects.equals(command.owner,r.getString("owner_id"))||!Objects.equals(command.phase,r.getString("phase"))
                 ||command.priority!=r.getInt("priority")||command.createdAt!=r.getLong("created_at")||command.request==null
                 ||!id.equals(command.request.requestId)||!Objects.equals(command.task,command.request.taskId)
-                ||!validKafkaObservation(command.request,command.phase,command.code,command.kafkaReview)
-                ||!validApproval(command)||!validKafkaNoticeReceipt(command))
+                ||!DurableMessageRecovery.validMessageObservation(command.request,command.phase,command.code,command.messageReceiptReview)
+                ||!DurableMessageRecovery.validApproval(command)||!DurableMessageRecovery.validNoticeReceipt(command))
             throw new TaskService.Conflict("COMMAND_RECORD_INVALID");
         return command;
     }
-    private static void authorize(TaskRequest request,AccessControl.Principal actor){if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operates())throw new SecurityException("FORBIDDEN");}
-    private Stored replay(Connection c,TaskRequest request,AccessControl.Principal actor)throws Exception{
+    static void authorize(TaskRequest request,AccessControl.Principal actor){if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operates())throw new SecurityException("FORBIDDEN");}
+    Stored replay(Connection c,TaskRequest request,AccessControl.Principal actor)throws Exception{
         Stored previous=read(c,request.requestId);if(previous==null)return null;if(!actor.id.equals(previous.actor))throw new TaskService.Conflict("REQUEST_IDENTITY_CHANGED");if(!signature(request,actor).equals(previous.inputHash))throw new TaskService.Conflict("REQUEST_ID_REUSED");return previous;
     }
-    private static boolean validApproval(Stored command){
-        if(command.request.kind!=TaskRequest.Kind.KAFKA_NOTICE_APPROVAL)return command.kafkaNoticeApproval==null;
-        var scope=command.kafkaNoticeApproval;
-        if(scope==null||!"SUCCEEDED".equals(command.phase)||!KafkaNoticeApproval.recordedCode(scope).equals(command.code)
-                ||command.localRequest!=null||command.executionTemplate!=null||command.dispatchEpoch!=0||command.dispatchIncarnation!=null)
-            return false;
-        var plan=scope.plan();
-        return Objects.equals(command.request.identityHash,scope.digest())&&Objects.equals(command.request.reference,plan.predecessorRequestId())
-                &&Objects.equals(command.request.kafkaSkipReason,plan.skipReason())
-                &&Objects.equals(command.task,plan.task().taskId())&&Objects.equals(command.owner,plan.task().ownerNodeId())
-                &&Objects.equals(command.directory,plan.task().ownerDirectoryId())&&Objects.equals(command.actor,plan.administrator().actorId())
-                &&Objects.equals(command.actorRevision,plan.administrator().authorizationRevision())&&"ADMIN".equals(command.actorRole)
-                &&Objects.equals(command.configurationVersion,plan.task().configurationVersion())
-                &&Objects.equals(command.acceptedRevision,plan.task().revision())&&Objects.equals(command.request.revision,command.acceptedRevision);
-    }
-    private Stored insert(Connection c,GlobalTaskStore.Record task,TaskRequest request,AccessControl.Principal actor)throws Exception{return insert(c,task,request,actor,null);}
-    private Stored insert(Connection c,GlobalTaskStore.Record task,TaskRequest request,AccessControl.Principal actor,TaskRequest template)throws Exception{
+    Stored insert(Connection c,GlobalTaskStore.Record task,TaskRequest request,AccessControl.Principal actor)throws Exception{return insert(c,task,request,actor,null);}
+    Stored insert(Connection c,GlobalTaskStore.Record task,TaskRequest request,AccessControl.Principal actor,TaskRequest template)throws Exception{
         // Recheck inside the committing transaction: a previously read Agent binding may already be stale.
         if(executionRoles)db.requireExecutionRole(c,task.owner);
         long acceptedCount=root(c);authorize(request,actor);if(read(c,request.requestId)!=null)throw new TaskService.Conflict("REQUEST_ID_REUSED");
-        if(request.kind==TaskRequest.Kind.ACTION||request.kind==TaskRequest.Kind.KAFKA_NOTICE_DISPATCH)try(PreparedStatement p=db.prepare(c,"SELECT request_id FROM "+db.table("task_request")+" WHERE cluster_id=? AND request_id=?",cluster,request.requestId);ResultSet r=p.executeQuery()){if(r.next())throw new TaskService.Conflict("REQUEST_ID_REUSED");}
+        if(request.kind==TaskRequest.Kind.ACTION||request.kind==TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH)try(PreparedStatement p=db.prepare(c,"SELECT request_id FROM "+db.table("task_request")+" WHERE cluster_id=? AND request_id=?",cluster,request.requestId);ResultSet r=p.executeQuery()){if(r.next())throw new TaskService.Conflict("REQUEST_ID_REUSED");}
         boolean cancellation=request.recoveryCancel()||request.kind==TaskRequest.Kind.ACTION&&Arrays.asList("VALIDATE_CANCEL","REPAIR_CANCEL","GAP_VERIFY_CANCEL").contains(request.action);Stored parent=null;
         try(PreparedStatement p=db.prepare(c,"SELECT request_id FROM "+db.table("command")+" WHERE cluster_id=? AND task_id=? AND phase IN ('PENDING','DISPATCHED','ACCEPTED','UNKNOWN') ORDER BY priority,created_at,request_id",cluster,task.id);ResultSet rows=p.executeQuery()){
             while(rows.next()){
@@ -137,9 +125,9 @@ final class DurableCommands {
         if(!cancellation)try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("command")+" WHERE cluster_id=? AND priority>0 AND phase IN ('PENDING','DISPATCHED','ACCEPTED','UNKNOWN')",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getLong(1)>=maximum)throw new TaskService.Conflict("COMMAND_CAPACITY");}
         Stored command=new Stored();command.id=request.requestId;command.task=task.id;command.owner=task.owner;command.directory=task.directory;command.actor=actor.id;command.actorRole=actor.role.name();command.actorRevision=actor.authorizationRevision;command.inputHash=signature(request,actor);command.acceptedRevision=task.revision;command.configurationVersion=request.kind==TaskRequest.Kind.ACTION&&task.activeConfigurationVersion!=null?task.activeConfigurationVersion:task.configurationVersion;command.request=request;command.executionTemplate=template;command.createdAt=db.now(c);command.priority=cancellation?0:1;command.parent=parent==null?null:parent.id;
         storeAccepted(c,command,acceptedCount);
-        AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_ACCEPTED";event.taskId=task.id;event.action=request.action==null?request.kind.name():request.action;event.actorId=actor.id;event.actorRole=actor.role.name();event.clientRequestHash=AuditStore.hash(command.id);event.status="PENDING";access.append(c,event);return command;
+        AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_ACCEPTED";event.taskId=task.id;event.action=request.action==null?request.kind.wireName():request.action;event.actorId=actor.id;event.actorRole=actor.role.name();event.clientRequestHash=AuditStore.hash(command.id);event.status="PENDING";access.append(c,event);return command;
     }
-    private void storeAccepted(Connection c,Stored command,long acceptedCount)throws Exception{
+    void storeAccepted(Connection c,Stored command,long acceptedCount)throws Exception{
         db.update(c,"INSERT INTO "+db.table("command")+" (cluster_id,request_id,task_id,owner_id,phase,priority,created_at,envelope) VALUES (?,?,?,?,?,?,?,?)",cluster,command.id,command.task,command.owner,command.phase,command.priority,command.createdAt,cipher.seal("command/"+command.id,Model.JSON.writeValueAsString(command)));
         long nextCount=Math.addExact(acceptedCount,1);
         db.update(c,"UPDATE "+db.table("command_root")+" SET accepted_count=?,state_hash=? WHERE cluster_id=?",nextCount,stateHash(nextCount),cluster);
@@ -172,12 +160,12 @@ final class DurableCommands {
     private void write(Connection c,Stored command)throws Exception{
         if(db.update(c,"UPDATE "+db.table("command")+" SET phase=?,envelope=? WHERE cluster_id=? AND request_id=?",command.phase,cipher.seal("command/"+command.id,Model.JSON.writeValueAsString(command)),cluster,command.id)!=1)throw new TaskService.Conflict("COMMAND_STATE_REQUIRED");
     }
-    private static boolean terminal(String phase){return Arrays.asList("SUCCEEDED","FAILED","REJECTED","CANCELLED").contains(phase);}
-    private void outcome(Connection c,Stored command,String phase,String code)throws Exception{
+    static boolean terminal(String phase){return Arrays.asList("SUCCEEDED","FAILED","REJECTED","CANCELLED").contains(phase);}
+    void outcome(Connection c,Stored command,String phase,String code)throws Exception{
         command.phase=phase;command.code=code;write(c,command);
-        AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_OUTCOME";event.taskId=command.task;event.subjectId=command.owner;event.actorId=command.actor;event.clientRequestHash=AuditStore.hash(command.id);event.action=command.request.action==null?command.request.kind.name():command.request.action;event.status=phase;event.code=code;access.append(c,event);
+        AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_OUTCOME";event.taskId=command.task;event.subjectId=command.owner;event.actorId=command.actor;event.clientRequestHash=AuditStore.hash(command.id);event.action=command.request.action==null?command.request.kind.wireName():command.request.action;event.status=phase;event.code=code;access.append(c,event);
     }
-    private static AccessControl.Principal actor(AccountDirectory.State state,Stored command){
+    static AccessControl.Principal actor(AccountDirectory.State state,Stored command){
         AccountDirectory.User user=state.users.get(command.actor);
         if(user==null||!user.enabled||user.deleted||!Objects.equals(command.actorRevision,state.revision))return null;
         AccessControl.Principal actor=new AccessControl.Principal(user.id,user.role,user.taskIds,state.revision,user.nodeIds);
@@ -244,7 +232,7 @@ final class DurableCommands {
             command.localRequest=request;write(c,command);return request;
         });
     }
-    private Stored dispatched(Connection c,Dispatch dispatch,ControlStore.Lease lease,String directory)throws Exception{
+    Stored dispatched(Connection c,Dispatch dispatch,ControlStore.Lease lease,String directory)throws Exception{
         Stored command=read(c,dispatch.command.id);
         if(command==null)throw new TaskService.Conflict("COMMAND_STATE_REQUIRED");
         if(!lease.nodeId.equals(command.owner)||!directory.equals(command.directory)||command.dispatchEpoch!=lease.epoch||!Objects.equals(command.dispatchIncarnation,lease.incarnation)||dispatch.command.dispatchEpoch!=lease.epoch||!Objects.equals(dispatch.command.dispatchIncarnation,lease.incarnation))throw new ControlStore.Fenced();return command;
@@ -252,25 +240,21 @@ final class DurableCommands {
     void complete(Dispatch dispatch,String phase,String code,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
         complete(dispatch,phase,code,null,agents,lease,directory);
     }
-    void complete(Dispatch dispatch,String phase,String code,KafkaRecoveryReview.Observation kafkaReview,
+    void complete(Dispatch dispatch,String phase,String code,MessageReceiptReview.Observation messageReceiptReview,
                   AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
         if(!Arrays.asList("DISPATCHED","ACCEPTED","UNKNOWN","SUCCEEDED","FAILED","REJECTED","CANCELLED").contains(phase)||code==null||!code.matches("[A-Z0-9_]{1,120}"))throw new IllegalArgumentException("COMMAND_OUTCOME_INVALID");
         tasks.service((c,accounts)->{
             agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);
-            if(!validKafkaObservation(command.request,phase,code,kafkaReview))
-                throw new TaskService.Conflict("KAFKA_RECOVERY_OBSERVATION_INVALID");
-            if(terminal(command.phase)){if(!command.phase.equals(phase)||!Objects.equals(command.code,code)||!Objects.equals(command.kafkaReview,kafkaReview))throw new TaskService.Conflict("COMMAND_OUTCOME_CHANGED");return null;}
+            if(!DurableMessageRecovery.validMessageObservation(command.request,phase,code,messageReceiptReview))
+                throw new TaskService.Conflict(MessageRecoveryV1.RECOVERY_OBSERVATION_INVALID);
+            if(terminal(command.phase)){if(!command.phase.equals(phase)||!Objects.equals(command.code,code)||!Objects.equals(command.messageReceiptReview,messageReceiptReview))throw new TaskService.Conflict("COMMAND_OUTCOME_CHANGED");return null;}
             if(("ACCEPTED".equals(command.phase)||"UNKNOWN".equals(command.phase))&&Arrays.asList("DISPATCHED","REJECTED").contains(phase))throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");
             if(command.localRequest==null&&!Arrays.asList("REJECTED","UNKNOWN").contains(phase))throw new TaskService.Conflict("COMMAND_LOCAL_REQUEST_REQUIRED");
             if(command.phase.equals(phase)&&Objects.equals(command.code,code))return null;
             if("SUCCEEDED".equals(phase)&&Arrays.asList(TaskRequest.Kind.CREATE,TaskRequest.Kind.CONFIG_UPDATE,TaskRequest.Kind.RESTORE).contains(command.request.kind))tasks.applied(c,tasks.record(c,command.task),command.configurationVersion);
-            command.kafkaReview=kafkaReview;
+            command.messageReceiptReview=messageReceiptReview;
             outcome(c,command,phase,code);agents.require(c,lease,directory);return null;
         });
-    }
-    private static boolean validKafkaObservation(TaskRequest request,String phase,String code,KafkaRecoveryReview.Observation observation){
-        if(!request.kafkaReview()||!"SUCCEEDED".equals(phase))return observation==null;
-        return KafkaRecoveryReview.VERIFIED.equals(code)&&observation!=null&&observation.matches(request.subscriptionId,request.errorCount);
     }
     void verifyDispatch(Dispatch dispatch,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
         tasks.service((c,accounts)->{agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);if(terminal(command.phase))throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");return null;});
@@ -337,11 +321,11 @@ final class DurableCommands {
                 Stored command=authenticated(r,requestId);
                 if(!current.node(command.owner))
                     throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
-                if(command.kafkaNoticeApproval!=null){
-                    requireApprovalAudit(c,command.id);
-                    return approvalView(command);
+                if(command.noticeApproval!=null){
+                    recovery.requireApprovalAudit(c,command.id);
+                    return DurableMessageRecovery.approvalView(command);
                 }
-                if(command.request.kind==TaskRequest.Kind.KAFKA_NOTICE_DISPATCH)return kafkaNoticeDispatchView(command);
+                if(command.request.kind==TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH)return DurableMessageRecovery.noticeDispatchView(command);
                 if(!RecoveryReceipts.supports(command.request))
                     throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
                 Map<String,Object> result=view(command);
@@ -350,276 +334,11 @@ final class DurableCommands {
                 String target=command.request.subscriptionId;
                 if(target!=null&&target.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))result.put("subscriptionId",target);
                 result.put("references",RecoveryReceipts.references(command.request));
-                if(command.kafkaReview!=null)result.put("kafkaReview",command.kafkaReview);
+                if(command.messageReceiptReview!=null)result.put(MessageRecoveryV1.REVIEW_PROPERTY,command.messageReceiptReview);
                 return result;
             }
         });
     }
-    record KafkaNoticePredecessor(KafkaNoticePlanning.TaskScope task,KafkaNoticePlanning.Administrator administrator,
-                                  KafkaNoticePlanning.Predecessor receipt) {}
-
-    KafkaNoticePredecessor kafkaNoticePredecessor(String task,String requestId,String expectedRevision,
-                                                  AccessControl.Principal actor)throws Exception{
-        if(requestId==null||!requestId.matches("[A-Za-z0-9_-]{8,128}"))
-            throw new IllegalArgumentException("RECOVERY_RECEIPT_ID_INVALID");
-        return tasks.transaction(task,actor,(c,record,current)->kafkaNoticePredecessor(c,record,current,requestId,expectedRevision));
-    }
-
-    private KafkaNoticePredecessor kafkaNoticePredecessor(Connection c,GlobalTaskStore.Record record,AccessControl.Principal current,
-                                                         String requestId,String expectedRevision)throws Exception{
-            if(!current.administers())throw new SecurityException("FORBIDDEN");
-            if(!recoveryReview)throw new TaskService.Conflict("FAILURE_REVIEW_DISABLED");
-            if(!Objects.equals(record.revision,expectedRevision))throw new TaskService.Conflict("REVISION_CHANGED");
-            if(record.activeConfigurationVersion==null||!record.activeConfigurationVersion.equals(record.configurationVersion))
-                throw new TaskService.Conflict("TASK_CONFIGURATION_NOT_APPLIED");
-            root(c,false);
-            Stored command=read(c,requestId);
-            if(command==null||!record.id.equals(command.task)||!command.request.kafkaReview())
-                throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
-            if(!record.owner.equals(command.owner)||!record.directory.equals(command.directory)
-                    ||!record.activeConfigurationVersion.equals(command.configurationVersion))
-                throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
-            if(!"SUCCEEDED".equals(command.phase)||!KafkaRecoveryReview.VERIFIED.equals(command.code)
-                    ||!"ADMIN".equals(command.actorRole)||command.localRequest==null||command.kafkaReview==null)
-                throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_NOT_VERIFIED");
-            if(command.kafkaReview.originalFailure()==null)
-                throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_REFRESH_REQUIRED");
-
-            KafkaNoticePlanning.TaskScope scope=new KafkaNoticePlanning.TaskScope(record.id,record.owner,record.directory,
-                    record.activeConfigurationVersion,record.revision);
-            KafkaNoticePlanning.Administrator administrator=new KafkaNoticePlanning.Administrator(current.id,current.authorizationRevision);
-            KafkaNoticePlanning.Predecessor receipt=new KafkaNoticePlanning.Predecessor(command.id,command.task,command.owner,
-                    command.directory,command.configurationVersion,command.actor,command.kafkaReview);
-            return new KafkaNoticePredecessor(scope,administrator,receipt);
-    }
-
-    Map<String,Object> replayKafkaNoticeApproval(TaskRequest request,AccessControl.Principal actor)throws Exception{
-        return tasks.transaction(request.taskId,actor,(c,task,current)->{
-            authorize(request,current);root(c,false);
-            return replayApproval(c,task,request,current);
-        });
-    }
-
-    record KafkaNoticePreflight(KafkaNoticeApproval.Scope approval,KafkaNoticePredecessor predecessor){}
-
-    KafkaNoticePreflight kafkaNoticePreflight(TaskRequest request,AccessControl.Principal actor)throws Exception{
-        if(request.kind!=TaskRequest.Kind.KAFKA_NOTICE_PREFLIGHT)throw new IllegalArgumentException("KAFKA_NOTICE_PREFLIGHT_REQUEST_INVALID");
-        return tasks.transaction(request.taskId,actor,(c,task,current)->{
-            authorize(request,current);root(c,false);
-            var retained=requireNoticeApproval(c,task,current,request);
-            if(hasUnresolved(c,task.id))throw new TaskService.Conflict("OPERATION_PENDING");
-            return retained;
-        });
-    }
-
-    private KafkaNoticePreflight requireNoticeApproval(Connection c,GlobalTaskStore.Record task,
-                                                        AccessControl.Principal current,TaskRequest request)throws Exception{
-            if(!task.revision.equals(request.revision))throw new TaskService.Conflict("REVISION_CHANGED");
-            var retained=read(c,request.reference);
-            if(retained==null||!task.id.equals(retained.task)||retained.kafkaNoticeApproval==null)
-                throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
-            if(!current.id.equals(retained.actor))throw new SecurityException("FORBIDDEN");
-            if(!Objects.equals(current.authorizationRevision,retained.actorRevision))
-                throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-            if(!request.revision.equals(retained.acceptedRevision))throw new TaskService.Conflict("REVISION_CHANGED");
-            var scope=retained.kafkaNoticeApproval;
-            if(!request.identityHash.equals(scope.digest()))throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-            requireApprovalAudit(c,retained.id);
-            return new KafkaNoticePreflight(scope,requireApprovalCut(c,task,retained.request,current,scope));
-    }
-
-    Map<String,Object> replayKafkaNoticeDispatch(TaskRequest request,AccessControl.Principal actor)throws Exception{
-        return tasks.transaction(request.taskId,actor,(c,task,current)->{
-            authorize(request,current);root(c,false);
-            var previous=replay(c,request,current);
-            if(previous==null)return null;
-            if(!Objects.equals(previous.actorRevision,current.authorizationRevision))
-                throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-            return kafkaNoticeDispatchView(previous);
-        });
-    }
-
-    Map<String,Object> enqueueKafkaNoticeDispatch(TaskRequest request,AccessControl.Principal actor,KafkaNoticePreflight observed)throws Exception{
-        return tasks.transaction(request.taskId,actor,(c,task,current)->{
-            authorize(request,current);root(c);
-            var previous=replay(c,request,current);
-            if(previous!=null){
-                if(!Objects.equals(previous.actorRevision,current.authorizationRevision))
-                    throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-                return kafkaNoticeDispatchView(previous);
-            }
-            var approval=requireNoticeApproval(c,task,current,request);
-            if(!approval.equals(observed)||!KafkaNoticeApproval.READY.equals(KafkaNoticeApproval.recordedCode(approval.approval())))
-                throw new TaskService.Conflict("KAFKA_NOTICE_SENDER_BLOCKED");
-            return kafkaNoticeDispatchView(insert(c,task,request,current));
-        });
-    }
-
-    KafkaNoticePreflight verifyKafkaNoticeDispatch(Dispatch dispatch,AgentDirectory agents,ControlStore.Lease lease,
-                                                   String directory,KafkaNoticePlanning.CommitAction commit)throws Exception{
-        return tasks.service((c,accounts)->{
-            var live=agents.require(c,lease,directory);
-            root(c);
-            Stored command=dispatched(c,dispatch,lease,directory);
-            if(command.request.kind!=TaskRequest.Kind.KAFKA_NOTICE_DISPATCH||terminal(command.phase))
-                throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");
-            var current=actor(accounts,command);
-            if(current==null)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-            var task=tasks.record(c,command.task);
-            if(!lease.nodeId.equals(task.owner)||!directory.equals(task.directory)
-                    ||!command.configurationVersion.equals(task.activeConfigurationVersion))throw new ControlStore.Fenced();
-            var approval=requireNoticeApproval(c,task,current,command.request);
-            if(!KafkaNoticeApproval.READY.equals(KafkaNoticeApproval.recordedCode(approval.approval())))
-                throw new TaskService.Conflict("KAFKA_NOTICE_SENDER_BLOCKED");
-            if(commit!=null){
-                live=agents.require(c,lease,directory);
-                if(live.expiresUtcMillis()-live.observedUtcMillis()<8000)
-                    throw new TaskService.Conflict("KAFKA_NOTICE_LEASE_WINDOW_REQUIRED");
-                commit.run();
-                agents.require(c,lease,directory);
-            }
-            return approval;
-        });
-    }
-
-    void completeKafkaNoticeDispatch(Dispatch dispatch,String phase,String code,KafkaNoticePlanning.DispatchReceipt receipt,
-                                      AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
-        tasks.service((c,accounts)->{
-            agents.require(c,lease,directory);root(c);
-            var command=dispatched(c,dispatch,lease,directory);
-            if(command.request.kind!=TaskRequest.Kind.KAFKA_NOTICE_DISPATCH||terminal(command.phase))
-                throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");
-            if(receipt!=null){
-                var current=actor(accounts,command);
-                if(current==null)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-                var scope=requireNoticeApproval(c,tasks.record(c,command.task),current,command.request).approval();
-                var plan=scope.plan();
-                if(!plan.noticeId().equals(receipt.noticeId())||!plan.failure().targetId().equals(receipt.targetId())
-                        ||!plan.controlTopic().topicId().equals(receipt.topicId())||!plan.payloadSha256().equals(receipt.payloadSha256())
-                        ||!Objects.equals(receipt.skippedSequence(),plan.terminal()==null?null:plan.failure().failedSequence()))
-                    throw new TaskService.Conflict("KAFKA_NOTICE_RECEIPT_INVALID");
-            }
-            command.kafkaNoticeReceipt=receipt;
-            if(!validKafkaNoticeReceipt(command.request,phase,code,receipt))
-                throw new TaskService.Conflict("KAFKA_NOTICE_RECEIPT_INVALID");
-            if(!phase.equals(command.phase)||!code.equals(command.code))outcome(c,command,phase,code);
-            return null;
-        });
-    }
-
-    private static boolean validKafkaNoticeReceipt(Stored command){
-        return validKafkaNoticeReceipt(command.request,command.phase,command.code,command.kafkaNoticeReceipt);
-    }
-    private static boolean validKafkaNoticeReceipt(TaskRequest request,String phase,String code,KafkaNoticePlanning.DispatchReceipt receipt){
-        if(request.kind!=TaskRequest.Kind.KAFKA_NOTICE_DISPATCH||!"SUCCEEDED".equals(phase))return receipt==null;
-        return receipt!=null&&KafkaNoticeApproval.dispatchCode(receipt).equals(code);
-    }
-    private static Map<String,Object> kafkaNoticeDispatchView(Stored command){
-        Map<String,Object> result=view(command);
-        result.put("kind","KAFKA_NOTICE_DISPATCH");
-        result.put("approvalRequestId",command.request.reference);
-        result.put("approvalScopeSha256",command.request.identityHash);
-        if(command.kafkaNoticeReceipt!=null)result.put("nativeReceipt",command.kafkaNoticeReceipt);
-        return result;
-    }
-
-    Map<String,Object> recordKafkaNoticeApproval(TaskRequest request,AccessControl.Principal actor,
-                                                KafkaNoticeApproval.Scope approval)throws Exception{
-        return tasks.transaction(request.taskId,actor,(c,task,current)->{
-            authorize(request,current);long accepted=root(c);
-            Map<String,Object> previous=replayApproval(c,task,request,current);
-            if(previous!=null)return previous;
-            if(approval==null||!request.identityHash.equals(approval.digest()))
-                throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-            requireApprovalCut(c,task,request,current,approval);
-            if(hasUnresolved(c,task.id))throw new TaskService.Conflict("OPERATION_PENDING");
-            try(PreparedStatement query=db.prepare(c,"SELECT request_id FROM "+db.table("task_request")
-                    +" WHERE cluster_id=? AND request_id=?",cluster,request.requestId);ResultSet found=query.executeQuery()){
-                if(found.next())throw new TaskService.Conflict("REQUEST_ID_REUSED");
-            }
-            var command=new Stored();
-            command.id=request.requestId;command.task=task.id;command.owner=task.owner;command.directory=task.directory;
-            command.actor=current.id;command.actorRole=current.role.name();command.actorRevision=current.authorizationRevision;
-            command.inputHash=signature(request,current);command.acceptedRevision=task.revision;
-            command.configurationVersion=task.activeConfigurationVersion;command.request=request;command.createdAt=db.now(c);
-            command.phase="SUCCEEDED";command.code=KafkaNoticeApproval.recordedCode(approval);command.kafkaNoticeApproval=approval;
-            if(!validApproval(command))throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_EVIDENCE_INVALID");
-            String eventId=approvalAuditId(command.id);
-            if(access.containsReceipt(c,eventId))throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_RECORD_REQUIRED");
-            storeAccepted(c,command,accepted);
-            AuditStore.Event audit=new AuditStore.Event();
-            audit.id=eventId;audit.kind="KAFKA_NOTICE_APPROVAL_RECORDED";audit.taskId=task.id;audit.action=request.kind.name();
-            audit.actorId=current.id;audit.actorRole=current.role.name();audit.clientRequestHash=AuditStore.hash(command.id);
-            audit.operationHash=approval.digest();audit.status=KafkaNoticeApproval.READY.equals(command.code)?"RECORDED":"RECORDED_BLOCKED";
-            audit.code=command.code;
-            access.append(c,audit);
-            return approvalView(command);
-        });
-    }
-
-    private Map<String,Object> replayApproval(Connection c,GlobalTaskStore.Record task,TaskRequest request,
-                                              AccessControl.Principal actor)throws Exception{
-        Stored previous=replay(c,request,actor);
-        if(previous==null)return null;
-        if(previous.kafkaNoticeApproval==null)throw new TaskService.Conflict("REQUEST_ID_REUSED");
-        if(!Objects.equals(previous.actorRevision,actor.authorizationRevision))
-            throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-        requireApprovalAudit(c,previous.id);
-        requireApprovalCut(c,task,request,actor,previous.kafkaNoticeApproval);
-        return approvalView(previous);
-    }
-
-    private String approvalAuditId(String request){
-        return UUID.nameUUIDFromBytes(("rivomesh-kafka-notice-approval/"+tasks.identity+"/"+request)
-                .getBytes(StandardCharsets.UTF_8)).toString();
-    }
-
-    private void requireApprovalAudit(Connection c,String request)throws SQLException{
-        if(!access.containsReceipt(c,approvalAuditId(request)))throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_AUDIT_REQUIRED");
-    }
-
-    private KafkaNoticePredecessor requireApprovalCut(Connection c,GlobalTaskStore.Record task,TaskRequest request,
-                                    AccessControl.Principal actor,KafkaNoticeApproval.Scope approval)throws Exception{
-        var proof=kafkaNoticePredecessor(c,task,actor,request.reference,request.revision);
-        var plan=approval.plan();
-        if(!proof.administrator().equals(plan.administrator()))
-            throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-        var observed=proof.receipt().observation();
-        var original=observed.originalFailure();
-        var failed=plan.failure();
-        if(!proof.task().equals(plan.task())||!proof.receipt().requestId().equals(plan.predecessorRequestId())
-                ||!proof.receipt().actorId().equals(plan.predecessorActorId())
-                ||!Codec.sha256(Codec.encode(proof.receipt())).equals(plan.predecessorReceiptSha256())
-                ||!observed.target().equals(failed.targetId())||!observed.target().equals(plan.controlTopic().targetId())
-                ||!observed.epoch().equals(failed.epoch())||!observed.errorGeneration().equals(failed.errorGeneration())
-                ||!observed.acknowledgedSequence().equals(failed.acknowledgedSequence())
-                ||!observed.failedSequence().equals(failed.failedSequence())||!original.journalGeneration().equals(failed.journalGeneration())
-                ||!original.contentSha256().equals(failed.contentSha256())
-                ||!original.kafkaClusterSha256().equals(plan.controlTopic().kafkaClusterSha256())
-                ||!observed.observedTopicIdentitySha256().equals(plan.catalogIdentity().businessTopicSha256()))
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        if(plan.terminal()!=null&&(!"REJECTED_BEFORE_SEND".equals(observed.deliveryAttempt())
-                ||!observed.observedAt().equals(plan.terminal().predecessorObservedAt())))
-            throw new TaskService.Conflict("KAFKA_NOTICE_PRE_SEND_REJECTION_REQUIRED");
-        KafkaNoticeCatalog.requireConfigurationCut(tasks,c,task,plan,approval.configurationCutSha256(),approval.fixedHistory());
-        return proof;
-    }
-
-    private static Map<String,Object> approvalView(Stored command){
-        Map<String,Object> result=view(command);
-        KafkaNoticeApproval.Scope approval=command.kafkaNoticeApproval;
-        result.put("status",KafkaNoticeApproval.READY.equals(command.code)?"RECORDED":"RECORDED_BLOCKED");
-        result.put("kind","KAFKA_NOTICE_APPROVAL");
-        result.put("executionAuthorized",false);
-        result.put("approvalScopeSha256",approval.digest());
-        result.put("plan",approval.plan());
-        result.put("configurationCutSha256",approval.configurationCutSha256());
-        result.put("physicalRoutesSha256",approval.physicalRoutesSha256());
-        result.put("writerEntitlement",approval.writer());
-        result.put("blockers",approval.blockers());
-        return result;
-    }
-
     List<Map<String,Object>> operations(Connection c,String task,AccessControl.Principal actor)throws Exception{
         root(c,false);List<Map<String,Object>> result=new ArrayList<>();
         try(PreparedStatement p=db.prepare(c,"SELECT request_id FROM "+db.table("command")+" WHERE cluster_id=? AND task_id=? ORDER BY created_at DESC,request_id DESC LIMIT 20",cluster,task);ResultSet r=p.executeQuery()){
@@ -664,5 +383,5 @@ final class DurableCommands {
         }
         return new SharedHandoffEvidence.ReceiptPlan(receipts,null);
     }
-    private static Map<String,Object> view(Stored command){Map<String,Object> view=new LinkedHashMap<>();view.put("id",command.id);view.put("taskId",command.task);view.put("ownerNodeId",command.owner);view.put("action",command.request.action==null?command.request.kind.name():command.request.action);view.put("status",command.phase);view.put("code",command.code);view.put("actorId",command.actor);view.put("revision",command.acceptedRevision);view.put("createdAt",Instant.ofEpochMilli(command.createdAt).toString());view.put("parentRequestId",command.parent);return view;}
+    static Map<String,Object> view(Stored command){Map<String,Object> view=new LinkedHashMap<>();view.put("id",command.id);view.put("taskId",command.task);view.put("ownerNodeId",command.owner);view.put("action",command.request.action==null?command.request.kind.wireName():command.request.action);view.put("status",command.phase);view.put("code",command.code);view.put("actorId",command.actor);view.put("revision",command.acceptedRevision);view.put("createdAt",Instant.ofEpochMilli(command.createdAt).toString());view.put("parentRequestId",command.parent);return view;}
 }

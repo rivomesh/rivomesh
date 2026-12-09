@@ -1,0 +1,13 @@
+[
+  {
+    "path": "postgres-truncate",
+    "approvalSegment": "approve",
+    "review": "POSTGRES_TRUNCATE_REVIEW",
+    "action": "POSTGRES_TRUNCATE_APPROVE",
+    "invalidRequest": "POSTGRESQL_TRUNCATE_REQUEST_INVALID",
+    "mode": "PROVIDER",
+    "planProperty": "postgresTruncatePlanHash",
+    "errorPrefix": "POSTGRESQL_TRUNCATE",
+    "receipt": true
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "products": [
+    {
+      "product": "APACHE_AGE",
+      "name": "Apache AGE",
+      "category": "GRAPH",
+      "logoFile": "apache-age.png",
+      "website": "https://age.apache.org/",
+      "jdbcWorkspaceDriver": "org.postgresql.Driver"
+    }
+  ]
+}

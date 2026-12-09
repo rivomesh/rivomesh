@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 10,
+  "entry": {
+    "id": "LIGHTDB",
+    "category": "RELATIONAL",
+    "name": "LightDB",
+    "mark": "LIG",
+    "website": "https://www.light-pg.com/",
+    "icon": "assessments/lightdb.png",
+    "wide": true,
+    "descriptionZh": "国产关系库。评估JDBC、逻辑复制。",
+    "description": "Evaluate JDBC access and logical replication."
+  }
+}

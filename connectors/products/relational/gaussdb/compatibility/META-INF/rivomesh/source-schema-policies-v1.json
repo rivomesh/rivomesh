@@ -1,0 +1,9 @@
+[
+  {
+    "property": "gaussDdlPolicy",
+    "source": "GAUSSDB",
+    "values": ["AUTO", "REVIEW"],
+    "requiresHistorical": true,
+    "unsupportedCode": "GAUSSDB_DDL_PROFILE_UNSUPPORTED"
+  }
+]

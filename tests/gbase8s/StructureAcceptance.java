@@ -11,7 +11,7 @@ public final class StructureAcceptance {
         var config = new PipelineConfig();
         config.databases.add("sales");
         var target = new PipelineConfig.Target();
-        target.product = TargetProduct.GBASE_8S;
+        target.setProductId("GBASE_8S");
         target.id = "gbase8s";
         target.url = args[0];
         String database = args[1];

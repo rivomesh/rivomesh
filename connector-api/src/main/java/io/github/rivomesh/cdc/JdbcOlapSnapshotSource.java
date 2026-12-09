@@ -17,6 +17,9 @@ public final class JdbcOlapSnapshotSource extends CatalogSnapshotAdapter {
     private static final Map<String, String> OPTIONS = Map.of("connectTimeout", "5000", "socketTimeout", "60000",
             "connectionTimeZone", "UTC", "tinyInt1isBit", "false");
     private final Profile profile;
+    private final String driver;
+    private final Map<String, String> connectionOptions;
+    private final boolean versionIdentity;
     private final Predicate<String> engine;
     private final boolean protectsJournal;
 
@@ -27,8 +30,18 @@ public final class JdbcOlapSnapshotSource extends CatalogSnapshotAdapter {
 
     public JdbcOlapSnapshotSource(String product, SourceSettings settings, Profile profile, Predicate<String> engine,
                                   boolean protectsJournal) throws Exception {
+        this(product, settings, profile, engine, protectsJournal, MYSQL, OPTIONS, false);
+    }
+
+    /** An older snapshot profile may use the server version as its physical identity. */
+    public JdbcOlapSnapshotSource(String product, SourceSettings settings, Profile profile, Predicate<String> engine,
+                                  boolean protectsJournal, String driver, Map<String, String> connectionOptions,
+                                  boolean versionIdentity) throws Exception {
         super(product, settings);
         this.profile = profile;
+        this.driver = driver;
+        this.connectionOptions = Map.copyOf(connectionOptions);
+        this.versionIdentity = versionIdentity;
         this.engine = engine;
         this.protectsJournal = protectsJournal;
         baseline = position();
@@ -36,7 +49,7 @@ public final class JdbcOlapSnapshotSource extends CatalogSnapshotAdapter {
 
     private Connection connect() throws SQLException {
         var login = settings.login();
-        return login.jdbc().open(MYSQL, login.endpoint(), login.username(), login.credential(), OPTIONS);
+        return login.jdbc().open(driver, login.endpoint(), login.username(), login.credential(), connectionOptions);
     }
 
     @Override
@@ -47,13 +60,17 @@ public final class JdbcOlapSnapshotSource extends CatalogSnapshotAdapter {
     }
 
     private String identity(Connection db) throws SQLException {
-        profile.verify(db);
+        String version = profile.verify(db);
+        if (versionIdentity) return endpointAuthority() + "/" + version;
         try (var query = db.createStatement(); var row = query.executeQuery("SELECT DATABASE()")) {
             if (!row.next()) throw new IllegalStateException("CATALOG_SOURCE_IDENTITY_UNAVAILABLE");
             String database = row.getString(1);
-            var endpoint = URI.create(settings.login().endpoint().substring(5));
-            return endpoint.getRawAuthority() + "/" + (database == null ? "" : database);
+            return endpointAuthority() + "/" + (database == null ? "" : database);
         }
+    }
+
+    private String endpointAuthority() {
+        return URI.create(settings.login().endpoint().substring(5)).getRawAuthority();
     }
 
     private Connection begin() throws SQLException {

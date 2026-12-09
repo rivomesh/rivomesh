@@ -18,18 +18,18 @@ final class TargetConversion {
     static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
                                JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical) {
-        return plan(targetId, product, uniquePolicy, routing, schema, destination, policy, analytical, null);
+        return plan(targetId, product, product.wireId(), uniquePolicy, routing, schema, destination, policy, analytical, null);
     }
 
-    static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
+    static ConversionPlan plan(String targetId, TargetProduct product, String wireProduct, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
                                JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot) {
         var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
                 Codec.sha256(Codec.encode(schema)));
         String productId = snapshot != null ? snapshot.profile().product() : analytical != null ? analytical.profile().product()
-                : policy == null ? product.name() : policy.entry().profile().product();
+                : policy == null ? wireProduct : policy.entry().profile().product();
         var target = new ConversionPlan.Destination(targetId, productId, destination.namespace(), destination.table());
-        var columns = schema.columns.stream().map(column -> column(product, column, policy, analytical, snapshot)).toList();
+        var columns = schema.columns.stream().map(column -> column(product, wireProduct, column, policy, analytical, snapshot)).toList();
         return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
                 uniquePolicy.name(), partition(routing, schema), columns);
     }
@@ -46,17 +46,26 @@ final class TargetConversion {
     }
 
     static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy) {
-        return column(product, column, policy, null, null);
+        return column(product, product.wireId(), column, policy, null, null);
     }
 
-    private static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy,
+    static ConversionPlan.Column column(TargetProduct product, String wireProduct, TableSchema.Column column, JdbcTargets.Policy policy) {
+        return column(product, wireProduct, column, policy, null, null);
+    }
+
+    private static ConversionPlan.Column column(TargetProduct product, String wireProduct, TableSchema.Column column, JdbcTargets.Policy policy,
                                                 AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot) {
         String name = column.name;
         try {
-            if (product == TargetProduct.GBASE_8A) name = Gbase8aMaterializer.identifier(name);
-            if (product == TargetProduct.STARROCKS) name = StarRocksSnapshotSink.businessIdentifier(name);
+            if (analytical != null && analytical.provider() instanceof io.github.rivomesh.api.AnalyticalOperations operations)
+                name = operations.businessIdentifier(name);
+            if (CatalogSnapshots.hasCatalogTargetProfile(wireProduct))
+                name = CatalogSnapshots.target(wireProduct).businessIdentifier(name);
             String type = snapshot != null ? snapshot.columnType(column)
-                    : analytical == null ? type(product, column) : analytical.provider().columnType(column);
+                    : analytical != null ? analytical.provider().columnType(column)
+                    : policy != null && policy.entry().providerEngine()
+                        ? JdbcSink.columnType(product, column, policy.entry().provider().dialect())
+                        : type(product, wireProduct, column);
             if (policy != null) type = policy.type(column, type);
             return new ConversionPlan.Column(column.name, name, type, column.nullable, null);
         } catch (IllegalArgumentException blocked) {
@@ -64,17 +73,15 @@ final class TargetConversion {
         }
     }
 
-    private static String type(TargetProduct product, TableSchema.Column column) {
+    private static String type(TargetProduct product, String wireProduct, TableSchema.Column column) {
         if (product.messaging()) return "CELL";
-        if (StatefulTargets.supports(product.name())) return StatefulTargets.columnType(product.name(), column);
-        if (NativeSnapshots.legacy(product.name())) return NativeSnapshots.require(product.name()).columnType(column);
+        if (StatefulTargets.supports(wireProduct)) return StatefulTargets.columnType(wireProduct, column);
+        if (CatalogSnapshots.hasCatalogTargetProfile(wireProduct)) return CatalogSnapshots.target(wireProduct).columnType(column);
+        var sqlTarget = JdbcVendorProfiles.sqlTarget(wireProduct);
+        if (sqlTarget != null) return sqlTarget.columnType(column);
         return switch (product) {
-            case CLICKHOUSE, DORIS -> AnalyticalTargets.require(product.name()).provider().columnType(column);
-            case STARROCKS -> StarRocksSnapshotSink.type(column);
-            case PARQUET -> "Parquet UTF8";
-            case PROVIDED_FILE -> "FILE_VALUE";
-            case HIVE -> HiveRows.type(column);
-            case GBASE_8A -> Gbase8aMaterializer.type(column);
+            case PROVIDED_ANALYTICAL -> AnalyticalTargets.require(wireProduct).provider().columnType(column);
+            case PROVIDED_FILE -> SnapshotFiles.projectionType(wireProduct);
             default -> JdbcSink.columnType(product, column);
         };
     }

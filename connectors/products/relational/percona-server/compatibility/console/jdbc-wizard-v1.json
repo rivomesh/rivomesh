@@ -1,0 +1,31 @@
+{
+  "PERCONA_SERVER": {
+    "legacyTarget": true,
+    "consoleText": {
+      "zh": {
+        "connectionMysqlVariantEndpointHelp": "使用 MySQL JDBC 地址，可附带 SSL 和超时参数。在下方可选用独立的源端、目标端和 SQL 账号。",
+        "perconaSourceRequirements": "仅全量可直接读取 InnoDB 表。增量使用 Percona 8.4 可写主库，需开启 GTID、ROW binlog 和完整行镜像。"
+      },
+      "en": {
+        "connectionMysqlVariantEndpointHelp": "Use a MySQL JDBC address with optional SSL and timeout parameters. You can assign separate source, destination and SQL accounts below.",
+        "perconaSourceRequirements": "Full loads read InnoDB tables directly. Incremental capture requires a Percona 8.4 primary with GTID, ROW binlog and full row images."
+      }
+    },
+    "legacyCatalog": {
+      "catalogSnapshot": true,
+      "wizardOrder": 2,
+      "name": "Percona Server for MySQL",
+      "brand": [
+        "percona-server.png",
+        "https://www.percona.com/software/mysql-database/percona-server"
+      ],
+      "endpointExample": "jdbc:mysql://percona.example:3306/",
+      "savedEndpoint": "jdbc:mysql://percona.example:3306/",
+      "endpointHelp": "connectionMysqlVariantEndpointHelp",
+      "capture": true,
+      "sourceRequirements": "perconaSourceRequirements",
+      "endpointPrefix": "jdbc:mysql://",
+      "identifierQuote": "`"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+cloudberry.png — Apache Cloudberry project mark
+  Artwork https://www.apache.org/logos/res/cloudberry/cloudberry-8.png
+  Brand guidance https://cloudberry.apache.org/community/brand/

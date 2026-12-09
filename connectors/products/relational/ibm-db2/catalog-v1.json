@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 4,
+  "entry": {
+    "id": "IBM_DB2",
+    "name": "IBM Db2",
+    "category": "RELATIONAL",
+    "icon": "ibm-db2.png",
+    "website": "https://www.ibm.com/products/db2",
+    "zh": [
+      "Db2 LUW 全量快照、保存连接和 SQL 工作区已实测。",
+      "MySQL 全量和增量写入、外部日志及重启续传已实测。"
+    ],
+    "en": [
+      "Db2 LUW snapshots, saved connections, and native SQL are verified.",
+      "MySQL snapshots, CDC, an external journal, and Worker restart are verified."
+    ]
+  }
+}

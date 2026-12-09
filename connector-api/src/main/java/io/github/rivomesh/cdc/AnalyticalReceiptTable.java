@@ -1,7 +1,7 @@
 package io.github.rivomesh.cdc;
 
 /** Native receipt table access used by the offline migration coordinator. */
-interface AnalyticalReceiptTable extends AutoCloseable {
+public interface AnalyticalReceiptTable extends AutoCloseable {
     boolean hasReceiptRoot() throws Exception;
     String verifyReceiptRoot(String progress, String expectedIdentity) throws Exception;
     void renameReceiptRoot(boolean destinationLegacy) throws Exception;

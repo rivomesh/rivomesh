@@ -1,0 +1,208 @@
+{
+  "SQLSERVER": {
+    "legacyTarget": true,
+    "name": "SQL Server",
+    "brand": [
+      "sql-server.svg",
+      "https://www.microsoft.com/en-us/sql-server/"
+    ],
+    "wizardLabels": {
+      "SOURCE": "SQL Server",
+      "SINK": "SQL Server"
+    },
+    "versionedSource": true,
+    "identifierStyle": "BRACKET",
+    "savedEndpoint": "jdbc:sqlserver://sql.example:1433;databaseName=database",
+    "targetEndpoint": "jdbc:sqlserver://127.0.0.1:1433;databaseName=warehouse;encrypt=true",
+    "restrictedQueryHelp": "queryWorkspaceSqlServerProfileHelp",
+    "target": {
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "incrementalBaselineProgress": true
+    },
+    "namedTableSource": {
+      "group": "sqlserver",
+      "databaseField": "sqlServerDatabase",
+      "tablesField": "sqlServerTables",
+      "endpointField": "sqlServerUrl",
+      "endpointPrefix": "jdbc:sqlserver://",
+      "requirements": "sqlServerSourceRequirements",
+      "fieldError": "sqlServerTableListInvalid",
+      "tablePattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}\\.[A-Za-z_][A-Za-z0-9_]{0,127}$",
+      "foldNames": true,
+      "exclusiveTable": {
+        "field": "sqlServerFence",
+        "option": "fenceTable"
+      },
+      "history": {
+        "field": "sqlServerStartLsn",
+        "option": "startLsn",
+        "pattern": "^(?:0x)?[0-9a-f]{20}$",
+        "otherField": "sqlServerStartDatabaseGuid",
+        "otherOption": "startDatabaseGuid",
+        "otherPattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+        "error": "SQLSERVER_HISTORICAL_START_IDENTITY_REQUIRED"
+      },
+      "fields": [
+        {
+          "name": "sqlServerUrl",
+          "label": "sourceJdbc",
+          "required": true,
+          "placeholder": "jdbc:sqlserver://source:1433;databaseName=sales;encrypt=true"
+        },
+        {
+          "name": "sqlServerDatabase",
+          "label": "sqlServerDatabase",
+          "required": true,
+          "placeholder": "sales"
+        },
+        {
+          "name": "sqlServerTables",
+          "label": "sqlServerTables",
+          "required": true,
+          "rows": 3,
+          "placeholder": "dbo.orders\ndbo.order_items"
+        },
+        {
+          "name": "sqlServerFence",
+          "label": "sqlServerFence",
+          "required": true,
+          "value": "dbo.rivomesh_cdc_fence"
+        },
+        {
+          "name": "sqlServerStartLsn",
+          "label": "sqlServerStartLsn",
+          "placeholder": "0x00000000000000000000"
+        },
+        {
+          "name": "sqlServerStartDatabaseGuid",
+          "label": "sqlServerStartDatabaseGuid"
+        }
+      ]
+    },
+    "failureDisplay": {
+      "key": "sqlServerRetention",
+      "step": {
+        "type": "io.github.rivomesh.SqlServerCdcSource",
+        "method": "requireHistory",
+        "label": "diagnosticsConnectionHistory"
+      },
+      "fields": [
+        {
+          "label": "diagnosticsCaptureInstance",
+          "names": [
+            "table",
+            "captureInstance"
+          ],
+          "separator": " · "
+        },
+        {
+          "label": "diagnosticsPreviousLsn",
+          "names": [
+            "checkpointLsn"
+          ],
+          "prefix": "0x"
+        },
+        {
+          "label": "diagnosticsRequiredLsn",
+          "names": [
+            "nextLsn"
+          ],
+          "prefix": "0x"
+        },
+        {
+          "label": "diagnosticsMinimumLsn",
+          "names": [
+            "minimumLsn"
+          ],
+          "prefix": "0x"
+        }
+      ]
+    },
+    "consoleText": {
+      "zh": {
+        "permission_SQLSERVER_SCHEMA_BOOTSTRAP_OBSERVED": "已观察到创建目标 Schema 和表所需的数据库权限。",
+        "permission_SQLSERVER_CDC_MINIMUM_LSN_UNAVAILABLE": "暂时无法确认该捕获实例的 CDC 保留下界。",
+        "diagnosticsCaptureInstance": "CDC 捕获实例",
+        "permission_SQLSERVER_DATABASE_CREATE_SCHEMA_MISSING": "目标 Schema 尚未创建，数据库也未授予 CREATE SCHEMA。可由 DBA 提前创建。",
+        "diagnosticsMinimumLsn": "当前最早保留 LSN",
+        "diagnosticsRequiredLsn": "任务下一条所需 LSN",
+        "permission_SQLSERVER_CDC_GATING_ROLE_MISSING": "采集账号缺少此捕获实例配置的 CDC 角色。",
+        "diagnosticsConnectionHistory": "查询 SQL Server CDC 保留范围",
+        "diagnosticsPreviousLsn": "任务断点 LSN",
+        "permission_SQLSERVER_RECEIPTS_NOT_ATTEMPTED": "请单独核对 SQL Server 管理 Schema 中的回执表授权。",
+        "permission_REVIEW_SQLSERVER_CDC_SELECT": "核对采集账号对已配置 CDC 变更表和 cdc.ddl_history 所需列的 SELECT 权限。",
+        "permission_VERIFY_SQLSERVER_CAPTURE_AND_RESUME": "在测试任务中确认 CDC 捕获作业和日志保留，并核对保存的 LSN。",
+        "permission_SQLSERVER_SCHEMA_CREATE_TABLE_OBSERVED": "已观察到在现有 Schema 创建表所需的 CREATE TABLE 和 ALTER 权限。",
+        "permission_REVIEW_SQLSERVER_RECEIPT_GRANTS": "请核对同步回执及归属表的读取、插入和相关列的更新授权。",
+        "permission_SQLSERVER_CDC_MAXIMUM_LSN_OBSERVED": "数据库报告了 CDC 已处理的上界。请单独确认捕获作业持续推进。",
+        "permission_SQLSERVER_SCHEMA_ALTER_MISSING": "写入账号没有在此 Schema 中创建表所需的 ALTER 权限。",
+        "permission_REVIEW_SQLSERVER_FENCE_INSERT": "核对采集账号对专用快照边界表所需列的 INSERT 权限。",
+        "permission_SQLSERVER_RECEIPT_GRANTS_OBSERVED": "已观察到常规写入流程需要的回执表权限。",
+        "permission_SQLSERVER_DATABASE_CREATE_TABLE_MISSING": "数据库未授予 CREATE TABLE。可由 DBA 提前创建所需表。",
+        "permission_SQLSERVER_CREATE_NOT_ATTEMPTED": "请单独核对 SQL Server 的业务 Schema 和建表授权。",
+        "permission_REVIEW_SQLSERVER_CDC_GATING_ROLE": "请 DBA 核对捕获实例的 CDC 访问角色及采集账号的成员资格。",
+        "sqlServerSourceRequirements": "2017、2019、2022 和 2025 已通过本机功能验收。请在执行节点安装 SQL Server JDBC 驱动，并为选定表和快照标记表启用 CDC。",
+        "sqlServerDatabase": "SQL Server 数据库",
+        "permission_SQLSERVER_CDC_NOT_READ": "此次检查未读取 CDC 变更表。请用测试任务核对捕获和原位点续传。",
+        "sqlServerStartLsn": "历史 CDC 提交 LSN（可选）",
+        "permission_SQLSERVER_CDC_MAXIMUM_LSN_UNAVAILABLE": "暂时无法确认 CDC 已处理的上界。请核对数据库 CDC 状态和捕获作业。",
+        "permission_SQLSERVER_CDC_MINIMUM_LSN_OBSERVED": "该捕获实例的 CDC 保留下界可读。请另行核对任务保存的位点。",
+        "SQLSERVER_TARGET_MIGRATION_REQUIRED": "SQL Server 目标仍使用旧回执或归属表。停止任务并完成目标迁移后再启动。",
+        "SQLSERVER_CDC_RETENTION_GAP": "源库 CDC 的保留起点已超过任务断点。保留日志和目标回执，核对归档或备份。",
+        "queryWorkspaceSqlServerProfileHelp": "使用独立 SQL Server 登录名和同名数据库用户，只授予批准表的 SELECT 权限。保存会替换整个读取范围。",
+        "TARGET_BASELINE_SQLSERVER_METADATA_VISIBILITY_REQUIRED": "SQL Server 目标账号需要数据库级 VIEW DEFINITION 权限，以核对影响同步的约束和策略。",
+        "sqlServerStartDatabaseGuid": "历史 LSN 所属的数据库 GUID",
+        "SQLSERVER_HISTORICAL_START_IDENTITY_REQUIRED": "指定历史起点时，请同时填写 20 位十六进制 LSN 和原库 GUID。",
+        "SQLSERVER_HISTORICAL_START_UNSUPPORTED_PROFILE": "历史 LSN 用于仅增量的消息目标。",
+        "SQLSERVER_HISTORICAL_START_DATABASE_CHANGED": "连接的 SQL Server 数据库与历史 LSN 所属数据库不一致。",
+        "SQLSERVER_HISTORICAL_START_BOUNDARY_UNAVAILABLE": "CDC 保留窗口中找不到此提交 LSN。",
+        "sqlServerTables": "源表（schema.table，每行一张）",
+        "sqlServerFence": "CDC 快照标记表",
+        "sqlServerTableListInvalid": "填写 1–200 张互不重复的源表，标记表必须独立。"
+      },
+      "en": {
+        "permission_SQLSERVER_SCHEMA_BOOTSTRAP_OBSERVED": "The database grants needed to create the target schema and tables were observed.",
+        "permission_SQLSERVER_CDC_MINIMUM_LSN_UNAVAILABLE": "The retention floor could not be confirmed for this capture instance.",
+        "diagnosticsCaptureInstance": "CDC capture instance",
+        "permission_SQLSERVER_DATABASE_CREATE_SCHEMA_MISSING": "The target schema is absent and the login lacks CREATE SCHEMA. Ask the DBA to provision it.",
+        "diagnosticsMinimumLsn": "Earliest retained LSN",
+        "diagnosticsRequiredLsn": "Next required LSN",
+        "permission_SQLSERVER_CDC_GATING_ROLE_MISSING": "The capture account lacks the CDC access role configured for this capture instance.",
+        "diagnosticsConnectionHistory": "Query the SQL Server CDC retention range",
+        "diagnosticsPreviousLsn": "Task checkpoint LSN",
+        "permission_SQLSERVER_RECEIPTS_NOT_ATTEMPTED": "Review receipt-table grants in the SQL Server management schema separately.",
+        "permission_REVIEW_SQLSERVER_CDC_SELECT": "Review SELECT privileges for the capture account on the required columns in the configured CDC change tables and cdc.ddl_history.",
+        "permission_VERIFY_SQLSERVER_CAPTURE_AND_RESUME": "Use a test flow to verify the CDC capture job, log retention and saved LSN.",
+        "permission_SQLSERVER_SCHEMA_CREATE_TABLE_OBSERVED": "The CREATE TABLE and ALTER grants needed to create tables in this schema were observed.",
+        "permission_REVIEW_SQLSERVER_RECEIPT_GRANTS": "Verify read and insert access and the required column update permissions on the receipt and ownership tables.",
+        "permission_SQLSERVER_CDC_MAXIMUM_LSN_OBSERVED": "The database reported its latest processed CDC position. Verify that the capture job continues to advance.",
+        "permission_SQLSERVER_SCHEMA_ALTER_MISSING": "The writer lacks the ALTER privilege required to create tables in this schema.",
+        "permission_REVIEW_SQLSERVER_FENCE_INSERT": "Review INSERT privileges for the capture account on the required columns in the dedicated snapshot boundary table.",
+        "permission_SQLSERVER_RECEIPT_GRANTS_OBSERVED": "The receipt grants required by the normal writer were observed.",
+        "permission_SQLSERVER_DATABASE_CREATE_TABLE_MISSING": "The login lacks CREATE TABLE. Ask the DBA to provision the required tables.",
+        "permission_SQLSERVER_CREATE_NOT_ATTEMPTED": "Review SQL Server business-schema and table creation grants separately.",
+        "permission_REVIEW_SQLSERVER_CDC_GATING_ROLE": "Ask the DBA to verify the capture instance’s CDC access role and the capture account’s membership.",
+        "sqlServerSourceRequirements": "Local functional tests cover 2017, 2019, 2022 and 2025. Install Microsoft JDBC on the execution node and enable CDC on the selected tables and snapshot fence table.",
+        "sqlServerDatabase": "SQL Server database",
+        "permission_SQLSERVER_CDC_NOT_READ": "This check did not read CDC change tables. Use a test flow to verify capture and checkpoint recovery.",
+        "sqlServerStartLsn": "Historical CDC commit LSN (optional)",
+        "permission_SQLSERVER_CDC_MAXIMUM_LSN_UNAVAILABLE": "The latest processed CDC position could not be confirmed. Check database CDC status and its capture job.",
+        "permission_SQLSERVER_CDC_MINIMUM_LSN_OBSERVED": "The retention floor is readable for this capture instance. Verify the task’s saved position separately.",
+        "SQLSERVER_TARGET_MIGRATION_REQUIRED": "The SQL Server target uses legacy receipt or ownership tables. Stop the task and migrate the target before restarting.",
+        "SQLSERVER_CDC_RETENTION_GAP": "SQL Server CDC retention has passed the saved position. Keep the journal and target receipts, and check the available archive or backup.",
+        "queryWorkspaceSqlServerProfileHelp": "Use a dedicated SQL Server login and matching database user. Grant SELECT on the approved tables. Saving replaces the full allowlist.",
+        "TARGET_BASELINE_SQLSERVER_METADATA_VISIBILITY_REQUIRED": "The SQL Server target account needs database-level VIEW DEFINITION to verify constraints and policies.",
+        "sqlServerStartDatabaseGuid": "Database GUID for the historical LSN",
+        "SQLSERVER_HISTORICAL_START_IDENTITY_REQUIRED": "Enter both the 20-digit hexadecimal LSN and the original database GUID.",
+        "SQLSERVER_HISTORICAL_START_UNSUPPORTED_PROFILE": "Historical LSNs require incremental-only message targets.",
+        "SQLSERVER_HISTORICAL_START_DATABASE_CHANGED": "The connected SQL Server database differs from the database that supplied the LSN.",
+        "SQLSERVER_HISTORICAL_START_BOUNDARY_UNAVAILABLE": "The CDC retention window no longer contains this commit LSN.",
+        "sqlServerTables": "Source tables (schema.table, one per line)",
+        "sqlServerFence": "CDC snapshot fence table",
+        "sqlServerTableListInvalid": "Enter 1–200 distinct source tables and a separate snapshot fence."
+      }
+    }
+  }
+}

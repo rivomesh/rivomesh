@@ -1,5 +1,8 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+
+import io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
 
@@ -14,7 +17,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/** Repairs a missing H2 checkpoint LOB using an independently confirmed, fully delivered commit. */
+/** Repairs a missing embedded checkpoint payload using an independently confirmed, fully delivered commit. */
 public final class LocalJournalCheckpointRecovery {
     public static final String DAMAGED = "LOCAL_JOURNAL_CHECKPOINT_DAMAGED";
     public static final String UNVERIFIED = "LOCAL_JOURNAL_RECOVERY_UNVERIFIED";
@@ -37,33 +40,18 @@ public final class LocalJournalCheckpointRecovery {
     private LocalJournalCheckpointRecovery() {}
 
     public static boolean missingLob(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (!(cause instanceof SQLException sql) || sql.getErrorCode() != org.h2.api.ErrorCode.GENERAL_ERROR_1
-                    || !sql.getClass().getName().startsWith("org.h2.") || !"HY000".equals(sql.getSQLState())) continue;
-            // AUTO_SERVER serializes the H2 exception message across JVMs without its original cause.
-            if (sql.getMessage() != null && sql.getMessage().contains("java.lang.NullPointerException: Cannot read field")
-                    && sql.getMessage().contains("streamStoreId")) return true;
-            for (Throwable detail = sql.getCause(); detail != null; detail = detail.getCause()) {
-                if (detail instanceof NullPointerException && detail.getMessage() != null
-                        && detail.getMessage().contains("streamStoreId")) {
-                    for (StackTraceElement frame : detail.getStackTrace()) {
-                        if (frame.getClassName().equals("org.h2.mvstore.db.LobStorageMap")) return true;
-                    }
-                }
-            }
-        }
-        return false;
+        var storage = EmbeddedStorage.installed();
+        return storage != null && storage.missingCheckpointPayload(failure);
     }
 
     public static boolean recover(PipelineConfig config, JdbcJournal journal, BoundaryVerifier verifier,
                                   BooleanSupplier stopping) throws Exception {
         if (!LocalJournalNamespaceMigration.supportsManaged(config) || config.targets.size() != 1
-                || config.targets.getFirst().product != TargetProduct.POSTGRESQL
+                || !JdbcTargets.supportsRecovery(config.targets.getFirst().productId(), RecoveryCapability.LOCAL_CHECKPOINT_REBUILD)
                 || config.targets.getFirst().effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL)
             throw new IllegalStateException(UNVERIFIED);
-        try (Connection db = journal.connect(); var control = db.createStatement()) {
-            // H2 releases exclusive mode when this connection closes.
-            control.execute("SET EXCLUSIVE 1");
+        try (Connection db = journal.connect()) {
+            EmbeddedStorage.require().exclusive(db, false);
             if (!damageConfirmed(journal, db)) return false;
             var target = config.targets.getFirst();
             Commit commit = lastCommit(config, journal, db, target.id);

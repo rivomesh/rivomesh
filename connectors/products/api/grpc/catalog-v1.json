@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 185,
+  "entry": {
+    "id": "GRPC",
+    "category": "API",
+    "name": "gRPC",
+    "mark": "RPC",
+    "website": "https://grpc.io/docs/languages/java/",
+    "icon": "assessments/grpc.png",
+    "descriptionZh": "RPC 协议。评估Unary/Streaming RPC。",
+    "description": "Evaluate unary and streaming RPC calls."
+  }
+}

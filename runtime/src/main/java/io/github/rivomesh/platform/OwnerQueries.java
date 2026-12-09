@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.JournalWriterAssignment;
 import java.sql.*;
@@ -20,7 +21,7 @@ final class OwnerQueries {
     record PlacementReview(String query,String candidate,GlobalTaskStore.Record replay){}
     record PlacementResult(boolean eligible,GlobalTaskStore.Record replay){}
     private static final long PLACEMENT_QUERY_MILLIS=8500;
-    private record Execution(TaskRequest request,AccessControl.Principal actor,KafkaNoticeCatalog.Selection kafkaCatalog){
+    private record Execution(TaskRequest request,AccessControl.Principal actor,MessageNoticeCatalog.Selection noticeCatalog){
         Execution(TaskRequest request,AccessControl.Principal actor){this(request,actor,null);}
     }
     private record PreparedResume(Execution execution,ManagedHandoff.CandidateAdmission admission){}
@@ -49,12 +50,10 @@ final class OwnerQueries {
         this.handoff=handoff;
         sharedHandoffEvidence=config.handoffEvidenceRoot!=null;
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("owner_query")+" (cluster_id VARCHAR(128) NOT NULL,query_id VARCHAR(36) NOT NULL,task_id VARCHAR(128) NOT NULL,owner_id VARCHAR(64) NOT NULL,node_epoch BIGINT NOT NULL,phase VARCHAR(16) NOT NULL,expires_at BIGINT NOT NULL,envelope "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,PRIMARY KEY(cluster_id,query_id))"+(db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":""));
+            db.bootstrapLock(c);JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("owner_query")+" (cluster_id VARCHAR(128) NOT NULL,query_id VARCHAR(36) NOT NULL,task_id VARCHAR(128) NOT NULL,owner_id VARCHAR(64) NOT NULL,node_epoch BIGINT NOT NULL,phase VARCHAR(16) NOT NULL,expires_at BIGINT NOT NULL,envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,query_id))"+db.tableSuffix());
             db.index(c,"owner_query","rmc_owner_query_pending","cluster_id, owner_id, node_epoch, phase, expires_at, query_id");
             db.index(c,"owner_query","rmc_owner_query_expiry","cluster_id, expires_at");
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='rmc_owner_query'",config.namespace);ResultSet r=p.executeQuery()){
-                if(!r.next()||!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");
-            }
+            db.checkTables(c,null,true,"rmc_owner_query");
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     private static void readonly(TaskRequest request){
@@ -87,7 +86,7 @@ final class OwnerQueries {
         if(request.failureReview()&&!recoveryReview)throw new TaskService.Conflict("FAILURE_REVIEW_DISABLED");
         return tasks.transaction(request.taskId,actor,(c,task,current)->{
             authorize(request,current);if(request.readAtRevision()&&!Objects.equals(request.revision,task.revision))throw new TaskService.Conflict("REVISION_CHANGED");
-            if(request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)requireKafkaPhysicalScope(task,current,request);
+            if(request.kind==TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT)requirePublicationReceiptScope(task,current,request);
             AgentDirectory.Binding owner=agents.owner(c,task.owner,task.directory);
             if(!"HEALTHY".equals(owner.state))throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
             if(request.readsAdoptedEvidence())request.adoptedEvidence=adoptedEvidence(c,task);
@@ -304,13 +303,13 @@ final class OwnerQueries {
         if(entry.request.readsAdoptedEvidence()&&!Objects.equals(entry.request.adoptedEvidence,adoptedEvidence(c,tasks.record(c,entry.task))))
             throw new TaskService.Conflict("HANDOFF_ADOPTED_SCOPE_CHANGED");
     }
-    private static void requireKafkaPhysicalScope(GlobalTaskStore.Record task,AccessControl.Principal actor,TaskRequest request){
-        var predecessor=request.kafkaNoticePredecessor;
+    private static void requirePublicationReceiptScope(GlobalTaskStore.Record task,AccessControl.Principal actor,TaskRequest request){
+        var predecessor=request.noticePredecessor;
         if(predecessor==null||!task.id.equals(predecessor.task().taskId())||!task.revision.equals(predecessor.task().revision())
                 ||!task.owner.equals(predecessor.task().ownerNodeId())||!task.directory.equals(predecessor.task().ownerDirectoryId())
                 ||!Objects.equals(task.configurationVersion,predecessor.task().configurationVersion())
                 ||!Objects.equals(task.activeConfigurationVersion,predecessor.task().configurationVersion()))
-            throw new TaskService.Conflict("KAFKA_PHYSICAL_RECEIPT_SCOPE_CHANGED");
+            throw new TaskService.Conflict(MessageRecoveryV1.PHYSICAL_RECEIPT_SCOPE_CHANGED);
         if(!actor.id.equals(predecessor.administrator().actorId())
                 ||!Objects.equals(actor.authorizationRevision,predecessor.administrator().authorizationRevision()))
             throw new SecurityException("FORBIDDEN");
@@ -348,12 +347,12 @@ final class OwnerQueries {
                     verifyPlacementRoute(c,entry,actor);
                     return new Execution(entry.request,actor);
                 }
-                if(entry.request.kind==TaskRequest.Kind.KAFKA_CATALOG_PROBE){
+                if(entry.request.kind==TaskRequest.Kind.MESSAGE_NOTICE_CATALOG_PROBE){
                     if(!recoveryReview)throw new TaskService.Conflict("FAILURE_REVIEW_DISABLED");
-                    return new Execution(entry.request,actor,KafkaNoticeCatalog.probeInput(tasks,c,entry.request));
+                    return new Execution(entry.request,actor,MessageNoticeCatalog.probeInput(tasks,c,entry.request));
                 }
-                if(entry.request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)
-                    requireKafkaPhysicalScope(tasks.record(c,entry.task),actor,entry.request);
+                if(entry.request.kind==TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT)
+                    requirePublicationReceiptScope(tasks.record(c,entry.task),actor,entry.request);
                 if(!entry.request.handoffRpc()){
                     verifyAdoptedEvidence(c,entry);
                     return new Execution(entry.request,actor);
@@ -389,10 +388,10 @@ final class OwnerQueries {
                 return new Execution(scoped,actor);
             });
             Map<String,Object> returned;
-            if(execution.request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)
-                returned=local.ownerKafkaPhysicalReceipt(execution.request,execution.actor,tasks.identity,cipher);
-            else returned=execution.kafkaCatalog==null?local.ownerQuery(execution.request,execution.actor)
-                    :local.ownerKafkaCatalog(execution.kafkaCatalog,execution.actor);
+            if(execution.request.kind==TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT)
+                returned=local.ownerPublicationReceipt(execution.request,execution.actor,tasks.identity,cipher);
+            else returned=execution.noticeCatalog==null?local.ownerQuery(execution.request,execution.actor)
+                    :local.ownerMessageNoticeCatalog(execution.noticeCatalog,execution.actor);
             response=entry.request.kind==TaskRequest.Kind.HANDOFF_READINESS_RPC||entry.request.offlineReadyRpc()?readinessResponse(entry,returned)
                     :entry.request.originalFreezeRpc()?freezeOriginResponse(entry,returned):returned;
             if(entry.request.placementProbe()&&!AutomaticPlacement.receipt(entry.request).equals(response))
@@ -415,8 +414,8 @@ final class OwnerQueries {
                 else if(current.request.originalFreezeRpc())verifyFreezeOrigin(c,tasks.record(c,current.task),actor,current);
                 else if(current.request.offlineReadyRpc())verifyOfflineCandidate(c,tasks.record(c,current.task),actor,current);
                 else if(current.request.handoffRpc())verifyHandoff(c,tasks.record(c,current.task),actor,current);
-                else if(current.request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)
-                    requireKafkaPhysicalScope(tasks.record(c,current.task),actor,current.request);
+                else if(current.request.kind==TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT)
+                    requirePublicationReceiptScope(tasks.record(c,current.task),actor,current.request);
                 else verifyAdoptedEvidence(c,current);
             }catch(SecurityException|TaskService.Conflict revoked){
                 current.phase="REJECTED";current.code=revoked instanceof SecurityException?"AUTHORIZATION_CHANGED":revoked.getMessage();
@@ -556,7 +555,7 @@ final class OwnerQueries {
             else if(entry.request.offlineReadyRpc())verifyOfflineCandidate(c,record,current,entry);
             else if(entry.request.handoffRpc())verifyHandoff(c,record,current,entry);
             else{
-                if(entry.request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)requireKafkaPhysicalScope(record,current,entry.request);
+                if(entry.request.kind==TaskRequest.Kind.MESSAGE_PUBLICATION_RECEIPT)requirePublicationReceiptScope(record,current,entry.request);
                 else verifyAdoptedEvidence(c,entry);
                 AgentDirectory.Binding owner=agents.owner(c,record.owner,record.directory);
                 if(!entry.owner.equals(owner.node)||!entry.directory.equals(owner.directory)||entry.epoch!=owner.epoch||!entry.incarnation.equals(owner.incarnation)||!"HEALTHY".equals(owner.state))throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");

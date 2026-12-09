@@ -2,23 +2,13 @@ package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.github.shyiko.mysql.binlog.event.deserialization.json.JsonBinary;
 
-/** Never decode MySQL binary JSON as UTF-8 or route JSON numbers through double. */
+/** Durable JSON comparison without floating-point conversion. */
 public final class JsonValues {
     private static final ObjectMapper JSON=new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
     private JsonValues(){}
-    public static String text(String value){
-        if(value==null)return null;
-        try{JsonNode node=JSON.readTree(value);if(node==null)throw new IllegalArgumentException("JSON_VALUE_EMPTY");return JSON.writeValueAsString(node);}
-        catch(Exception e){throw new IllegalArgumentException("JSON_VALUE_INVALID",e);}
-    }
-    public static String mysql(Object value){
-        if(value==null)return null;
-        try{return text(value instanceof byte[]?JsonBinary.parseAsString((byte[])value):value.toString());}
-        catch(Exception e){throw new IllegalArgumentException("MYSQL_JSON_INVALID",e);}
-    }
+    public static String text(String value) { return JsonText.normalize(value); }
     /** Canonical form for durable row matching, independent of object key order and numeric scale. */
     public static String canonical(String value){
         if(value==null)return null;

@@ -778,6 +778,8 @@ targets:
       test_schema: replica_schema
 ```
 
+For SQL-based LSN slots, set task-level timeouts in the creation wizard or in Configuration and history. The YAML fields are `source.gaussdbCdc.captureQueryTimeoutSeconds` and `captureSocketTimeoutSeconds`, defaulting to 15 and 30 seconds. The slot query timeout covers log reads and position acknowledgments. Set the JDBC read timeout above the slot query timeout. Stop an existing task before saving these settings, then restart it at its original checkpoint. Distributed CN CSN streaming uses a separate replication connection.
+
 ### Centralized snapshot followed by incremental capture
 
 Choose the centralized B snapshot and incremental mode in the wizard, or use the preceding profile with `SNAPSHOT_AND_INCREMENTAL` on all PostgreSQL destinations. Pause writes to selected tables before creating a fresh dedicated slot. Start with an empty destination or let the task create its tables. The Worker checks the original slot LSN, flushed WAL and the absence of changes to selected tables before and after the initial read. It acknowledges changes only after all snapshots and their starting boundary are durable. Resume source writes after this boundary has been established. Existing snapshot task adoption requires a separate migration.

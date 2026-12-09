@@ -1,0 +1,5 @@
+gaussdb.png — Huawei Cloud GaussDB
+  Product icon https://www.huaweicloud.com/intl/en-us/product/database.html
+
+openGauss and GaussDB have separate connector entries and link to their
+respective websites. Existing combined connections show both marks.

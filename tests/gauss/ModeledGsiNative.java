@@ -17,7 +17,7 @@ class ModeledGsiNative {
         settings.username = "sync_test";
         settings.password = System.getenv("RM_INDEX_TARGET_PASSWORD");
         settings.driver = "io.github.rivomesh.gaussdb.jdbc.Driver";
-        settings.product = TargetProduct.GAUSS;
+        settings.product = TargetProduct.fromName("GAUSS");
         settings.pipelineId = "modeled-gsi";
         settings.id = "gauss";
         settings.generation = "model-fixture";
@@ -73,7 +73,7 @@ class ModeledGsiNative {
         var config = new PipelineConfig();
         config.databases.add("allowed");
         var target = new PipelineConfig.Target();
-        target.product = TargetProduct.GAUSS;
+        target.product = TargetProduct.fromName("GAUSS");
         target.id = settings.id;
         target.url = settings.url;
         target.username = settings.username;

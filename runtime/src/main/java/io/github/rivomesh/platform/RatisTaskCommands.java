@@ -1,14 +1,20 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+import io.github.rivomesh.SourceCaptureRecovery;
+
+import io.github.rivomesh.MessageRecoveryV1;
+import io.github.rivomesh.cdc.BrokerMessageBindings;
+import io.github.rivomesh.cdc.MessageConnectorV1;
+
 import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
-import io.github.rivomesh.cdc.KafkaNoticePlanning;
-import io.github.rivomesh.cdc.KafkaFixedTopicReadiness;
-import io.github.rivomesh.cdc.KafkaPhysicalReceipt;
-import io.github.rivomesh.cdc.KafkaRecoveryReview;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRouteExecution;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRoutePlan;
-import io.github.rivomesh.cdc.PostgresBucketExpansion;
+import io.github.rivomesh.cdc.PublicationOwnership;
+import io.github.rivomesh.cdc.MessageReceiptReview;
+import io.github.rivomesh.cdc.CrossDatabaseRouteExecution;
+import io.github.rivomesh.cdc.CrossDatabaseRoutePlan;
+import io.github.rivomesh.cdc.BucketExpansion;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.ByteArrayOutputStream;
@@ -46,13 +52,12 @@ final class RatisTaskCommands implements AutoCloseable {
     private static final String AUTOMATIC_PLACEMENT = "automatic/";
     private static final String ROUTE_DECISIONS_PREFIX = "commands/route-decisions/";
     private static final String ROUTE_RECOVERY_PLACEMENT = "route-recovery/";
-    private static final Set<String> TASK_ACTIONS = Set.of("CHECK", "START", "STOP", "PAUSE", "RESUME", "RESUME_TARGET",
-            TaskRequest.ACCEPT_GAUSS_DN_RISK);
+    private static final Set<String> TASK_ACTIONS = Set.of("CHECK", "START", "STOP", "PAUSE", "RESUME", "RESUME_TARGET");
     private static final int PART_BYTES = 64 * 1024;
     private static final int MAX_PARTS = 32;
     private static final int MAX_RETRIES = 8;
     private static final int PAGE = 32;
-    private static final int JETSTREAM_REVIEW_CONFIG_LIMIT = 16;
+    private static final int MESSAGE_REVIEW_CONFIG_LIMIT = 16;
 
     record Principal(String id, PlatformConfig.Role role, String revision) {
         static Principal from(AccessControl.Principal principal) {
@@ -68,13 +73,14 @@ final class RatisTaskCommands implements AutoCloseable {
 
     record Payload(TaskRequest request, Principal actor) {}
     record Inbox(List<String> keys) {}
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     record Binding(String keyProof, int limit,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                    String bootstrapCodeSha256,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                    String recoveryCodeSha256,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                   Boolean fixedKafkaRoutes) {}
+                   Boolean fixedMessageRoutes) {}
     record RecoveryYaml(String signature, String sealed) {}
     record RouteRecovery(String taskId,String requestId,RecoveryYaml configuration,
                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -84,13 +90,13 @@ final class RatisTaskCommands implements AutoCloseable {
         RouteRecovery(String taskId,String requestId,RecoveryYaml configuration,String rekeyApprovalSha256){
             this(taskId,requestId,configuration,rekeyApprovalSha256,null);
         }
-        TaskRequest.Kind kind(){return rekeyApprovalSha256==null?TaskRequest.Kind.ROUTE_CUTOVER:TaskRequest.Kind.POSTGRES_REKEY;}
+        TaskRequest.Kind kind(){return rekeyApprovalSha256==null?TaskRequest.Kind.ROUTE_CUTOVER:TaskRequest.Kind.MANAGED_REKEY;}
         boolean matches(TaskRequest request){
             return request.kind==kind() && taskId.equals(request.taskId) && requestId.equals(request.requestId)
-                    && (rekeyApprovalSha256!=null ? request.postgresRekeyApproval!=null
-                            &&rekeyApprovalSha256.equals(request.postgresRekeyApproval.approval().sha256())
+                    && (rekeyApprovalSha256!=null ? request.managedRekeyApproval!=null
+                            &&rekeyApprovalSha256.equals(request.managedRekeyApproval.approval().sha256())
                         : request.crossDatabaseRouteApproval!=null
-                            &&(PostgresBucketExpansion.managedProfile(request.crossDatabaseRouteApproval)
+                            &&(BucketExpansion.managedProfile(request.crossDatabaseRouteApproval)
                                 ? request.crossDatabaseRouteApproval.documentSha256().equals(bucketExpansionApprovalSha256)
                                 : bucketExpansionApprovalSha256==null));
         }
@@ -103,29 +109,28 @@ final class RatisTaskCommands implements AutoCloseable {
                              @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                              AutomaticFailover automaticFailover) {}
     record EvidenceSummary(String node, String signature, String sealed) {}
-    record ApprovalRecord(String signature, String sealed) {}
-    record NoticeResult(KafkaNoticePlanning.DispatchReceipt receipt) {}
 
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     record Command(String requestId, String taskId, String node, String directory, String action, String signature,
                    String sealed, String phase, String code, String actorId, String actorRole,
-                   String createdAt, String failureEvidenceId, KafkaRecoveryReview.Observation kafkaReview,
-                   String kafkaConfigurationVersion) {
+                   String createdAt, String failureEvidenceId, MessageReceiptReview.Observation messageReceiptReview,
+                   String messageConfigurationVersion) {
         Command completed(String state, String reason) {
             return new Command(requestId, taskId, node, directory, action, signature, sealed, state, reason,
-                    actorId, actorRole, createdAt, failureEvidenceId, kafkaReview, kafkaConfigurationVersion);
+                    actorId, actorRole, createdAt, failureEvidenceId, messageReceiptReview, messageConfigurationVersion);
         }
 
         Command placed(String nextNode,String nextDirectory) {
             return new Command(requestId, taskId, nextNode, nextDirectory, action, signature, sealed, phase, code,
-                    actorId, actorRole, createdAt, failureEvidenceId, kafkaReview, kafkaConfigurationVersion);
+                    actorId, actorRole, createdAt, failureEvidenceId, messageReceiptReview, messageConfigurationVersion);
         }
 
         Command withEvidence(String evidence) {
             return new Command(requestId, taskId, node, directory, action, signature, sealed, phase, code,
-                    actorId, actorRole, createdAt, evidence, kafkaReview, kafkaConfigurationVersion);
+                    actorId, actorRole, createdAt, evidence, messageReceiptReview, messageConfigurationVersion);
         }
 
-        Command withKafkaReview(KafkaRecoveryReview.Observation proof, String configurationVersion) {
+        Command withMessageReceiptReview(MessageReceiptReview.Observation proof, String configurationVersion) {
             return new Command(requestId, taskId, node, directory, action, signature, sealed, phase, code,
                     actorId, actorRole, createdAt, failureEvidenceId, proof, configurationVersion);
         }
@@ -142,10 +147,10 @@ final class RatisTaskCommands implements AutoCloseable {
     private final Supplier<ControlStore.Lease> lease;
     private final ControlCipher cipher;
     private final RatisCommandAudit audit;
-    private final RatisKafkaHistory kafkaHistory;
+    private final ReplicatedMessageRecovery recovery;
     private final int limit;
     private final String bootstrapCodeSha256, recoveryCodeSha256;
-    private final boolean fixedKafkaRoutes;
+    private final boolean fixedMessageRoutes;
     private final String directory;
     private final ScheduledExecutorService executor;
     private final ScheduledExecutorService failoverExecutor;
@@ -159,7 +164,9 @@ final class RatisTaskCommands implements AutoCloseable {
     private long nextRouteRecoveryPoll;
     private String routeRecoveryCursor="";
     private final Map<String, String> configurationRevisions = new ConcurrentHashMap<>();
-    private final Map<String, Long> kafkaRetryAt = new java.util.HashMap<>();
+
+
+    ReplicatedMessageRecovery messageRecovery() { return recovery; }
 
     RatisTaskCommands(TaskService tasks, RatisNodeDirectory nodes, Supplier<ControlStore.Lease> lease,
                       ClusterConfig cluster, String directory) {
@@ -171,11 +178,11 @@ final class RatisTaskCommands implements AutoCloseable {
         this.directory = directory;
         cipher = new ControlCipher(cluster.ratis.commandKey, cluster.id, "ratis-task-commands");
         audit = new RatisCommandAudit(store, cluster.id);
-        kafkaHistory = new RatisKafkaHistory(nodes, cipher);
         limit = cluster.maximumCommands;
         bootstrapCodeSha256 = cluster.ratis.bootstrapCodeSha256;
         recoveryCodeSha256 = cluster.ratis.recoveryCodeSha256;
-        fixedKafkaRoutes = cluster.ratis.fixedKafkaRoutes;
+        fixedMessageRoutes = cluster.ratis.fixedMessageRoutes;
+        recovery = new ReplicatedMessageRecovery(this, tasks, local, nodes, store, lease, cipher, directory, fixedMessageRoutes);
         executor = Executors.newSingleThreadScheduledExecutor(action -> {
             var thread = new Thread(action, "rivomesh-ratis-task-commands");
             thread.setDaemon(true);
@@ -194,19 +201,20 @@ final class RatisTaskCommands implements AutoCloseable {
 
     private static String operation(TaskRequest request) {
         return switch (request.kind) {
-            case ACTION -> request.action != null && (TASK_ACTIONS.contains(request.action) || TaskRequest.archivalAction(request.action)
+            case ACTION -> request.action != null && (TASK_ACTIONS.contains(request.action)
+                    || SourceCaptureRecovery.topologyAction(request.action) != null || TaskRequest.archivalAction(request.action)
                     || TaskRequest.journalMigration(request.action) || RecoveryReceipts.supports(request))
                     ? request.action : null;
-            case CONFIG_UPDATE, ROUTE_CUTOVER, POSTGRES_REKEY, TARGET_ADDITION, RESTORE, KAFKA_NOTICE_APPROVAL, KAFKA_NOTICE_DISPATCH -> request.kind.name();
-            case CREATE -> request.ownerNodeId == null ? null : request.kind.name();
+            case CONFIG_UPDATE, ROUTE_CUTOVER, MANAGED_REKEY, TARGET_ADDITION, RESTORE, MESSAGE_NOTICE_APPROVAL, MESSAGE_NOTICE_DISPATCH -> request.kind.wireName();
+            case CREATE -> request.ownerNodeId == null ? null : request.kind.wireName();
             default -> null;
         };
     }
 
     Map<String, Object> route(TaskRequest supplied, AccessControl.Principal actor) throws Exception {
         String operation = operation(supplied);
-        if (supplied.kind == TaskRequest.Kind.KAFKA_NOTICE_APPROVAL) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_RECORD_REQUIRED");
+        if (supplied.kind == TaskRequest.Kind.MESSAGE_NOTICE_APPROVAL) {
+            throw new TaskService.Conflict(MessageRecoveryV1.NOTICE_APPROVAL_RECORD_REQUIRED);
         }
         if (operation == null) {
             if (supplied.ownerNodeId != null || supplied.kind == TaskRequest.Kind.ACTION && tasks.automaticFailover(supplied.taskId))
@@ -235,7 +243,7 @@ final class RatisTaskCommands implements AutoCloseable {
                     if (!principal.node(saved.node()) || !cipher.matches(content, saved.signature())) {
                         throw new TaskService.Conflict("REQUEST_ID_REUSED");
                     }
-                    return request.kind == TaskRequest.Kind.KAFKA_NOTICE_DISPATCH ? kafkaDispatchView(saved) : saved.view();
+                    return request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH ? recovery.noticeDispatchView(saved) : saved.view();
                 }
 
                 RatisNodeDirectory.TaskOwner owner;
@@ -263,10 +271,10 @@ final class RatisTaskCommands implements AutoCloseable {
                         throw new TaskService.Conflict("HANDOFF_IN_PROGRESS");
                     }
                     guards = List.of(nodes.ownershipGuard(ownership));
-                    if (request.kind == TaskRequest.Kind.KAFKA_NOTICE_DISPATCH) {
-                        var approved = kafkaNoticeApproval(request, principal);
-                        if (!KafkaNoticeApproval.READY.equals(KafkaNoticeApproval.recordedCode(approved.approval()))) {
-                            throw new TaskService.Conflict("KAFKA_NOTICE_SENDER_BLOCKED");
+                    if (request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH) {
+                        var approved = recovery.noticeApproval(request, principal);
+                        if (!MessageNoticeApproval.READY.equals(MessageNoticeApproval.recordedCode(approved.approval()))) {
+                            throw new TaskService.Conflict(MessageRecoveryV1.NOTICE_SENDER_BLOCKED);
                         }
                     }
                 }
@@ -307,7 +315,7 @@ final class RatisTaskCommands implements AutoCloseable {
                         new Change(active, prior.revision(), key), new Change(latest, previous.revision(), key)));
                 changes.addAll(guards);
                 if (commitAudited(changes, command)) {
-                    return request.kind == TaskRequest.Kind.KAFKA_NOTICE_DISPATCH ? kafkaDispatchView(command) : command.view();
+                    return request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH ? recovery.noticeDispatchView(command) : command.view();
                 }
             }
         } catch (IOException failure) {
@@ -386,10 +394,10 @@ final class RatisTaskCommands implements AutoCloseable {
             }
             var payload = verifiedPayload(key, command);
             var request = payload.request();
-            if (request.kind == TaskRequest.Kind.KAFKA_NOTICE_APPROVAL) {
-                return kafkaApprovalView(command, readKafkaApproval(command));
+            if (request.kind == TaskRequest.Kind.MESSAGE_NOTICE_APPROVAL) {
+                return ReplicatedMessageRecovery.noticeApprovalView(command, recovery.readNoticeApproval(command));
             }
-            if (request.kind == TaskRequest.Kind.KAFKA_NOTICE_DISPATCH) return kafkaDispatchView(command);
+            if (request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH) return recovery.noticeDispatchView(command);
             if (!RecoveryReceipts.supports(request)) throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
             var references = RecoveryReceipts.references(request);
             if (command.failureEvidenceId() != null) references.put("failureEvidenceId", command.failureEvidenceId());
@@ -407,303 +415,39 @@ final class RatisTaskCommands implements AutoCloseable {
             view.put("subscriptionId", request.subscriptionId);
             if (request.recoveryCancel()) view.put("parentRequestId", request.reference);
             view.put("references", references);
-            if (command.kafkaReview() != null) view.put("kafkaReview", command.kafkaReview());
+            if (command.messageReceiptReview() != null) view.put(MessageRecoveryV1.REVIEW_PROPERTY, command.messageReceiptReview());
             return view;
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);
         }
     }
 
-    DurableCommands.KafkaNoticePredecessor kafkaNoticePredecessor(TaskRequest request, RatisNodeDirectory.TaskOwner owner,
-                                                                  AccessControl.Principal principal) throws Exception {
-        String key = commandKey(request.reference);
-        var command = decode(store.value(key), Command.class);
-        if (command == null || !request.taskId.equals(command.taskId()) || !principal.node(command.node())
-                || !verifiedPayload(key, command).request().kafkaReview()) {
-            throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
-        }
-        if (!owner.nodeId().equals(command.node()) || !owner.directoryId().equals(command.directory())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
-        }
-        if (!"SUCCEEDED".equals(command.phase()) || !KafkaRecoveryReview.VERIFIED.equals(command.code())
-                || !"ADMIN".equals(command.actorRole()) || command.kafkaReview() == null) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_NOT_VERIFIED");
-        }
-        if (command.kafkaConfigurationVersion() == null || command.kafkaReview().originalFailure() == null) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_PREDECESSOR_REFRESH_REQUIRED");
-        }
-        var scope = new KafkaNoticePlanning.TaskScope(request.taskId, command.node(), command.directory(),
-                command.kafkaConfigurationVersion(), request.revision);
-        var administrator = new KafkaNoticePlanning.Administrator(principal.id, principal.authorizationRevision);
-        var receipt = new KafkaNoticePlanning.Predecessor(command.requestId(), command.taskId(), command.node(),
-                command.directory(), command.kafkaConfigurationVersion(), command.actorId(), command.kafkaReview());
-        return new DurableCommands.KafkaNoticePredecessor(scope, administrator, receipt);
-    }
-
-    KafkaPhysicalReceipt.Grant kafkaGrant(String task, String projection, ControlStore.Lease current) throws Exception {
-        confirmPolicy();
-        var input = tasks.kafkaGrantInput(task, projection);
-        var scope = new KafkaPhysicalReceipt.Scope(nodes.authorityId(), task, directory, input.version(),
-                Codec.sha256(projection.getBytes(StandardCharsets.UTF_8)));
-        if (!input.pipeline().kafkaHistoryFromFirstSend) return kafkaHistory.grant(scope, current, null);
-        return kafkaHistory.prepare(scope, input.pipeline(), current, () -> {
-            var initial = tasks.kafkaHistoryInitial(task);
-            String key = commandKey(initial.requestId());
-            var creation = decode(store.value(key), Command.class);
-            if (creation == null || !task.equals(creation.taskId()) || !current.nodeId.equals(creation.node())
-                    || !directory.equals(creation.directory()) || !"CREATE".equals(creation.action())
-                    || !"SUCCEEDED".equals(creation.phase())) {
-                throw new TaskService.Conflict("KAFKA_HISTORY_ORIGIN_CREATE_REQUIRED");
-            }
-            var request = verifiedPayload(key, creation).request();
-            if (!KafkaHistoryEnrollments.requested(request.yaml)
-                    || !initial.routes().equals(KafkaHistoryEnrollments.fixedRoutes(request.yaml))) {
-                throw new TaskService.Conflict("KAFKA_HISTORY_ORIGIN_AUTHORITY_CHANGED");
-            }
-            return initial.version();
-        });
-    }
-
-    Map<String, Object> kafkaPhysicalReceipt(TaskRequest request, AccessControl.Principal actor) throws Exception {
-        return local.ownerKafkaPhysicalReceipt(request, actor, nodes.authorityId(), cipher);
-    }
-
-    Map<String, Object> qualifyKafkaNotice(TaskRequest request, AccessControl.Principal actor, Map<String, Object> preview)
-            throws Exception {
-        if (!fixedKafkaRoutes) return preview;
-        var current = lease.get();
-        var definition = tasks.kafkaNoticeConfiguration(request, actor);
-        var plan = Model.JSON.convertValue(preview.get("plan"), KafkaNoticePlanning.Prepared.class);
-        var authority = plan.task();
-        var selected = definition.pipeline.targets.stream().filter(target -> target.id.equals(plan.controlTopic().targetId()))
-                .findFirst().orElseThrow(() -> new TaskService.Conflict("KAFKA_NOTICE_TARGET_UNSUPPORTED"));
-        var nativeTopic = selected.messaging.physicalTopic;
-        var predecessor = request.kafkaNoticePredecessor.receipt().observation();
-        var scope = new KafkaPhysicalReceipt.Scope(nodes.authorityId(), authority.taskId(), authority.ownerDirectoryId(),
-                authority.configurationVersion(), Codec.sha256(definition.workerYaml.getBytes(StandardCharsets.UTF_8)));
-        nodes.kafkaMember(scope, current);
-        if (nativeTopic == null || plan.catalogIdentity() == null
-                || !nativeTopic.clusterSha256().equals(predecessor.originalFailure().kafkaClusterSha256())
-                || !predecessor.observedTopicIdentitySha256().equals(plan.catalogIdentity().businessTopicSha256())
-                || plan.catalogIdentity().businessTopicSha256().equals(plan.catalogIdentity().controlTopicSha256())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_CATALOG_IDENTITY_CHANGED");
-        }
-        var resources = resources(definition);
-        String digest = AuditStore.hash(encode(resources.claims()));
-        if (!digest.equals(store.value("resources/task-plans/" + resources.taskHash()).value())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_CATALOG_CHANGED");
-        }
-        String historyProof = kafkaHistory.fixedProof(scope, plan);
-        String cut = Codec.sha256(Codec.encode(List.of(authority, digest, historyProof)));
-        String routes = Codec.sha256(Codec.encode(List.of(cut, plan.catalogIdentity())));
-        var coverage = Map.<String, Object>of("status", "VERIFIED_AT_REVIEW", "code", "KAFKA_NOTICE_CATALOG_FIXED_ROUTES_VERIFIED",
-                "configurationCutSha256", cut, "physicalRoutesSha256", routes, "fixedHistorySha256", historyProof);
-        var approved = KafkaNoticeApproval.reviewed(plan, coverage, preview.get("writerEntitlement"));
-        var response = new LinkedHashMap<String, Object>(preview);
-        response.put("catalogCoverage", coverage);
-        response.put("approvalScopeSha256", approved.digest());
-        response.put("approvalBlockers", approved.blockers());
-        response.put("publicationBlockCode", KafkaNoticeApproval.READY.equals(KafkaNoticeApproval.recordedCode(approved))
-                ? "KAFKA_NOTICE_APPROVAL_REQUIRED" : "KAFKA_NOTICE_WRITER_UNVERIFIED");
-        return response;
-    }
-
-    Map<String, Object> replayKafkaNoticeApproval(TaskRequest request, AccessControl.Principal actor) throws Exception {
-        var principal = kafkaAdministrator(request.taskId, actor);
-        confirmPolicy();
-        String content = encode(new Payload(request, Principal.from(principal)));
-        return replayKafkaNoticeApproval(request, principal, content, store.value(commandKey(request.requestId)));
-    }
-
-    private Map<String, Object> replayKafkaNoticeApproval(TaskRequest request, AccessControl.Principal principal,
-                                                          String content, Value previous) throws Exception {
-        if (previous.revision() == 0) return null;
-        var command = decode(previous, Command.class);
-        if (!TaskRequest.Kind.KAFKA_NOTICE_APPROVAL.name().equals(command.action()) || !principal.node(command.node())
-                || !cipher.matches(content, command.signature())) {
-            throw new TaskService.Conflict("REQUEST_ID_REUSED");
-        }
-        var approved = readKafkaApproval(command);
-        var owner = nodes.ownership(request.taskId, lease.get()).owner();
-        kafkaNoticePredecessor(request, owner, principal);
-        var configuration = store.value(configurationKey(request.taskId));
-        requireApprovalRevision(approved, configuration);
-        return kafkaApprovalView(command, approved);
-    }
-
-    Map<String, Object> recordKafkaNoticeApproval(TaskRequest request, AccessControl.Principal actor,
-                                                   KafkaNoticeApproval.Scope approval) throws Exception {
-        var principal = kafkaAdministrator(request.taskId, actor);
-        confirmPolicy();
-        if (approval == null || !request.identityHash.equals(approval.digest())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        }
-        var plan = approval.plan();
-        String key = commandKey(request.requestId);
-        String content = encode(new Payload(request, Principal.from(principal)));
-        String signature = cipher.signature(content);
-        String approvalKey = kafkaApprovalKey(request.requestId);
-        String approved = encode(approval);
-        String proof = cipher.signature(approved);
-        var retained = new ApprovalRecord(proof, stagePayload(approvalKey, proof, approved));
-        String sealed = stagePayload(key, signature, content);
-        for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
-            var existing = store.value(key);
-            var earlier = replayKafkaNoticeApproval(request, principal, content, existing);
-            if (earlier != null) return earlier;
-            var ownership = nodes.ownership(request.taskId, lease.get());
-            var owner = ownership.owner();
-            var predecessor = kafkaNoticePredecessor(request, owner, principal);
-            if (!predecessor.task().equals(plan.task()) || !predecessor.administrator().equals(plan.administrator())
-                    || !Codec.sha256(Codec.encode(predecessor.receipt())).equals(plan.predecessorReceiptSha256())
-                    || !java.util.Objects.equals(request.kafkaSkipReason, plan.skipReason())
-                    || owner.transfer() != null && !owner.transfer().complete()) {
-                throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-            }
-            String configurationKey = configurationKey(request.taskId);
-            var configuration = store.value(configurationKey);
-            requireApprovalRevision(approval, configuration);
-            String activeKey = activeKey(request.taskId);
-            var active = store.value(activeKey);
-            if (active.value() != null && !active.value().isEmpty()) throw new TaskService.Conflict("OPERATION_PENDING");
-            tasks.currentPrincipal(principal);
-            var command = new Command(request.requestId, request.taskId, owner.nodeId(), owner.directoryId(),
-                    request.kind.name(), signature, sealed, "SUCCEEDED", KafkaNoticeApproval.recordedCode(approval),
-                    principal.id, principal.role.name(), Instant.now().toString(), null, null, null);
-            if (commitAudited(List.of(new Change(key, 0, encode(command)),
-                    new Change(approvalKey, 0, encode(retained)), nodes.ownershipGuard(ownership),
-                    new Change(configurationKey, configuration.revision(), configuration.value()),
-                    new Change(activeKey, active.revision(), "")), command)) {
-                return kafkaApprovalView(command, approval);
-            }
-        }
-        throw new ControlStore.Unavailable();
-    }
-
-    DurableCommands.KafkaNoticePreflight kafkaNoticeApproval(TaskRequest request, AccessControl.Principal actor) throws Exception {
-        var principal = kafkaAdministrator(request.taskId, actor);
-        confirmPolicy();
-        String key = commandKey(request.reference);
-        var entry = decode(store.value(key), Command.class);
-        if (entry == null || !request.taskId.equals(entry.taskId()) || !principal.node(entry.node())
-                || !TaskRequest.Kind.KAFKA_NOTICE_APPROVAL.name().equals(entry.action())) {
-            throw new NoSuchElementException("RECOVERY_RECEIPT_NOT_FOUND");
-        }
-        var saved = readKafkaApproval(entry);
-        var original = verifiedPayload(key, entry);
-        if (!request.revision.equals(saved.plan().task().revision()) || !request.identityHash.equals(saved.digest())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        }
-        if (!Principal.from(principal).equals(original.actor())) throw new SecurityException("FORBIDDEN");
-        var owner = nodes.ownership(request.taskId, lease.get()).owner();
-        var predecessor = kafkaNoticePredecessor(original.request(), owner, principal);
-        if (!predecessor.task().equals(saved.plan().task())
-                || !Codec.sha256(Codec.encode(predecessor.receipt())).equals(saved.plan().predecessorReceiptSha256())) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        }
-        requireApprovalRevision(saved, store.value(configurationKey(request.taskId)));
-        return new DurableCommands.KafkaNoticePreflight(saved, predecessor);
-    }
-
-    private AccessControl.Principal kafkaAdministrator(String task, AccessControl.Principal actor) {
-        var principal = tasks.currentPrincipal(actor);
-        if (!principal.administers()) throw new SecurityException("FORBIDDEN");
-        if (!principal.task(task)) throw new NoSuchElementException("TASK_NOT_FOUND");
-        return principal;
-    }
-
-    private void requireApprovalRevision(KafkaNoticeApproval.Scope approval, Value stored) throws IOException {
-        var scope = approval.plan().task();
-        var configuration = decode(stored, ConfigurationView.class);
-        if (configuration == null || !scope.revision().equals(configuration.revision())
-                || !scope.ownerNodeId().equals(configuration.node()) || !scope.ownerDirectoryId().equals(configuration.directory())) {
-            throw new TaskService.Conflict("REVISION_CHANGED");
-        }
-    }
-
-    private KafkaNoticeApproval.Scope readKafkaApproval(Command command) throws IOException {
-        String key = kafkaApprovalKey(command.requestId());
-        var saved = decode(store.value(key), ApprovalRecord.class);
-        if (saved == null) throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_RECORD_REQUIRED");
-        var approval = Model.JSON.readValue(readVerifiedPayload(key, saved.signature(), saved.sealed()), KafkaNoticeApproval.Scope.class);
-        if (!command.code().equals(KafkaNoticeApproval.recordedCode(approval))) {
-            throw new TaskService.Conflict("KAFKA_NOTICE_APPROVAL_EVIDENCE_INVALID");
-        }
-        return approval;
-    }
-
-    Map<String, Object> replayKafkaDispatch(TaskRequest request, AccessControl.Principal actor) throws Exception {
-        var principal = kafkaAdministrator(request.taskId, actor);
-        confirmPolicy();
-        var command = decode(store.value(commandKey(request.requestId)), Command.class);
-        if (command == null) return null;
-        if (!TaskRequest.Kind.KAFKA_NOTICE_DISPATCH.name().equals(command.action()) || !principal.node(command.node())
-                || !cipher.matches(encode(new Payload(request, Principal.from(principal))), command.signature())) {
-            throw new TaskService.Conflict("REQUEST_ID_REUSED");
-        }
-        return kafkaDispatchView(command);
-    }
-
-    private Map<String, Object> kafkaDispatchView(Command command) throws Exception {
-        var result = new LinkedHashMap<String, Object>(command.view());
-        result.put("id", command.requestId());
-        result.put("kind", "KAFKA_NOTICE_DISPATCH");
-        result.put("status", command.phase());
-        var request = verifiedPayload(commandKey(command.requestId()), command).request();
-        result.put("approvalRequestId", request.reference);
-        result.put("approvalScopeSha256", request.identityHash);
-        var receipt = decode(store.value(kafkaDispatchKey(command.requestId())), NoticeResult.class);
-        if (receipt != null) result.put("nativeReceipt", receipt.receipt());
-        return result;
-    }
-
-    private static String kafkaDispatchKey(String id) {
-        return "kafka/dispatch/" + AuditStore.hash(id);
-    }
-
-    private static String kafkaApprovalKey(String id) {
-        return "kafka/approvals/" + AuditStore.hash(id);
-    }
-
-    private static Map<String, Object> kafkaApprovalView(Command command, KafkaNoticeApproval.Scope approval) {
-        var response = new LinkedHashMap<String, Object>(command.view());
-        response.put("id", command.requestId());
-        response.put("kind", "KAFKA_NOTICE_APPROVAL");
-        response.put("status", KafkaNoticeApproval.READY.equals(command.code()) ? "RECORDED" : "RECORDED_BLOCKED");
-        response.put("executionAuthorized", false);
-        response.put("approvalScopeSha256", approval.digest());
-        response.put("plan", approval.plan());
-        response.put("configurationCutSha256", approval.configurationCutSha256());
-        response.put("physicalRoutesSha256", approval.physicalRoutesSha256());
-        response.put("writerEntitlement", approval.writer());
-        response.put("blockers", approval.blockers());
-        return response;
-    }
-
     void invalidateConfiguration(String taskId) {
         configurationRevisions.remove(taskId);
     }
 
-    Map<String,Object> qualifyFixedKafkaTopic(TaskRequest request,Map<String,Object> preview,long deadline)
+    Map<String,Object> qualifyFixedMessageTopic(TaskRequest request,Map<String,Object> preview,long deadline)
             throws InterruptedException {
-        if (!(preview.get("fixedKafkaReadiness") instanceof Map<?,?> reviewed)
+        var targets = request.document.path("targets");
+        if (targets.isEmpty()) return preview;
+        var selected = targets.get(targets.size() - 1);
+        var profile = BrokerMessageBindings.physicalTopicProfile(selected);
+        if (profile == null || !(preview.get(profile.previewKey()) instanceof Map<?,?> reviewed)
                 || !(reviewed.get("sourceCutSha256") instanceof String cut)) return preview;
-        var targets=request.document.path("targets");
-        var selected=targets.get(targets.size()-1);
         var result=new LinkedHashMap<String,Object>();
         reviewed.forEach((key,value)->result.put(key.toString(),value));
         var ownerApproval=result.remove("ownerApproval");
         String brokerCode=(String)result.get("code");
         try {
             confirmPolicy();
-            var identity=Model.JSON.treeToValue(selected.path("messaging").path("physicalTopic"),KafkaPhysicalReceipt.Topic.class);
-            var resource=cipher.signature(TaskResourceClaims.kafkaPhysicalTopic(identity.clusterSha256(),identity.topicId()));
+            var identity=Model.JSON.treeToValue(selected.path("messaging").path(profile.identityField()),PublicationOwnership.Topic.class);
+            var resource=cipher.signature(profile.reservation(identity.clusterSha256(),identity.topicId()));
             boolean claimed=store.physicalClaimOccupied(new RatisControlStore.PhysicalClaim(resource,AuditStore.hash(request.taskId)),deadline);
             result.put("authorityClaim",claimed?"OCCUPIED":"NO_CONFLICT_OBSERVED");
-            if(claimed&&!KafkaFixedTopicReadiness.REPLACED.equals(brokerCode)){
-                result.put("code","KAFKA_FIXED_TOPIC_OWNED");
-                result.put("nextAction",KafkaFixedTopicReadiness.action("KAFKA_FIXED_TOPIC_OWNED"));
-            }else if(!claimed&&KafkaFixedTopicReadiness.OBSERVED.equals(brokerCode)){
+            if(claimed&&!profile.codes().replaced().equals(brokerCode)){
+                result.put("code",profile.codes().occupied());
+                result.put("nextAction",profile.action(profile.codes().occupied()));
+            }else if(!claimed&&profile.codes().observed().equals(brokerCode)){
                 result.put("status","OBSERVED");
                 result.put("readinessSha256",Codec.sha256(Codec.encode(List.of(request.taskId,request.revision,cut,
                         selected.path("id").asText(),selected.path("messaging").path("topic").asText(),identity,0,0))));
@@ -718,78 +462,77 @@ final class RatisTaskCommands implements AutoCloseable {
             }
         } catch(IOException|TaskService.Conflict unavailable){
             result.put("authorityClaim","UNAVAILABLE");
-            if(KafkaFixedTopicReadiness.OBSERVED.equals(brokerCode)){
-                result.put("code",KafkaFixedTopicReadiness.UNAVAILABLE);
-                result.put("nextAction",KafkaFixedTopicReadiness.action(KafkaFixedTopicReadiness.UNAVAILABLE));
+            if(profile.codes().observed().equals(brokerCode)){
+                result.put("code",profile.codes().unavailable());
+                result.put("nextAction",profile.action(profile.codes().unavailable()));
             }
         }
-        return Map.of("fixedKafkaReadiness",result);
+        return Map.of(profile.previewKey(),result);
     }
 
     /** A locally applied projection can identify a conflict, but cannot establish exclusive admission. */
-    Map<String,Object> qualifyJetStreamAddition(TaskRequest request,Map<String,Object> preview,long deadline) throws InterruptedException {
+    Map<String,Object> qualifyMessageAddition(TaskRequest request,Map<String,Object> preview,long deadline) throws InterruptedException {
         if (!(preview.get("targetAdditionReview") instanceof Map<?,?> reviewed)
                 || !"READY".equals(reviewed.get("status"))) return preview;
         var targets = request.document.path("targets");
         var target = targets.path(targets.size() - 1);
-        if (!jetStream(target) || !target.path("id").asText().equals(reviewed.get("targetId"))) return preview;
+        String product = target.path("product").asText();
+        var policy = MessageConnectorV1.destinationReview(product);
+        if (policy == null || !target.path("id").asText().equals(reviewed.get("targetId"))) return preview;
 
         String proposedStream = target.path("messaging").path("stream").textValue();
-        if (io.github.rivomesh.cdc.JetStreamReservedRoutes.name(proposedStream) && reviewed.containsKey("clusterApproval")) {
-            String code = reservedJetStreamConflict(request.taskId, target, proposedStream, deadline);
+        if (io.github.rivomesh.cdc.MessageDestinationReservations.reservedDestination(product, proposedStream) && reviewed.containsKey("clusterApproval")) {
+            String code = reservedMessageConflict(request.taskId, product, target, proposedStream, deadline);
             if (code == null) return preview;
             var denied = new LinkedHashMap<String,Object>();
             reviewed.forEach((key, value) -> denied.put(key.toString(), value));
             denied.remove("clusterApproval");
             denied.put("status", "BLOCKED");
             denied.put("code", code);
-            denied.put("nextAction", io.github.rivomesh.cdc.JetStreamReservedRoutes.action(code));
+            denied.put("nextAction", io.github.rivomesh.cdc.MessageDestinationReservations.action(product, code));
             var result = new LinkedHashMap<>(preview);
             result.put("targetAdditionReview", denied);
             return result;
         }
 
-        var scope = JetStreamScope.read(target);
-        var code = scope == null ? "TARGET_ADDITION_JETSTREAM_ISOLATION_UNCONFIRMED"
-                : observedJetStreamOverlap(request.taskId, scope, deadline);
-        boolean collision = !code.equals("TARGET_ADDITION_JETSTREAM_ISOLATION_UNCONFIRMED");
+        var scope = MessageScope.read(target, policy);
+        String unconfirmed = policy.code("ISOLATION_UNCONFIRMED");
+        var code = scope == null ? unconfirmed : observedMessageOverlap(request.taskId, product, policy, scope, deadline);
+        boolean collision = !code.equals(unconfirmed);
         var details = new LinkedHashMap<String,Object>();
         reviewed.forEach((key, value) -> details.put(key.toString(), value));
         details.put("status", collision ? "BLOCKED" : "UNSUPPORTED");
         details.put("code", code);
-        details.put("nextAction", switch (code) {
-            case "TARGET_ADDITION_JETSTREAM_STREAM_OBSERVED" -> "Choose a distinct JetStream stream name and rerun the review.";
-            case "TARGET_ADDITION_JETSTREAM_SUBJECT_OBSERVED" -> "Choose a distinct target mapping namespace and rerun the review.";
-            default -> "Clustered application requires exclusive ownership of the stream and its subjects.";
-        });
+        details.put("nextAction", io.github.rivomesh.cdc.MessageDestinationReservations.action(product, code));
         var qualified = new LinkedHashMap<>(preview);
         qualified.put("targetAdditionReview", details);
         return qualified;
     }
 
-    private String reservedJetStreamConflict(String task, JsonNode target, String proposedStream, long deadline)
+    private String reservedMessageConflict(String task, String product, JsonNode target, String proposedStream, long deadline)
             throws InterruptedException {
         var namespaces = new HashSet<String>();
         target.path("mappings").forEach(namespace -> namespaces.add(namespace.textValue()));
         try {
-            var route = new io.github.rivomesh.cdc.JetStreamReservedRoutes.Route(proposedStream, namespaces);
+            var route = io.github.rivomesh.cdc.MessageDestinationReservations.reservation(product, proposedStream, namespaces);
             String taskHash = AuditStore.hash(task);
-            if (store.physicalClaimOccupied(new RatisControlStore.PhysicalClaim(cipher.signature(route.streamClaim()), taskHash), deadline))
-                return io.github.rivomesh.cdc.JetStreamReservedRoutes.STREAM_OWNED;
-            for (String subject : route.subjectClaims()) {
+            if (store.physicalClaimOccupied(new RatisControlStore.PhysicalClaim(cipher.signature(route.destinationClaim()), taskHash), deadline))
+                return io.github.rivomesh.cdc.MessageDestinationReservations.code(product, "STREAM_OWNED");
+            for (String subject : route.namespaceClaims()) {
                 if (store.physicalClaimOccupied(new RatisControlStore.PhysicalClaim(cipher.signature(subject), taskHash), deadline))
-                    return io.github.rivomesh.cdc.JetStreamReservedRoutes.SUBJECT_OWNED;
+                    return io.github.rivomesh.cdc.MessageDestinationReservations.code(product, "SUBJECT_OWNED");
             }
             return null;
         } catch (IOException | IllegalArgumentException unavailable) {
-            return io.github.rivomesh.cdc.JetStreamReservedRoutes.CLAIMS_UNAVAILABLE;
+            return io.github.rivomesh.cdc.MessageDestinationReservations.code(product, "CLAIMS_UNAVAILABLE");
         }
     }
 
-    private String observedJetStreamOverlap(String task,JetStreamScope proposed,long deadline) {
+    private String observedMessageOverlap(String task, String product, MessageConnectorV1.DestinationReview policy,
+                                          MessageScope proposed, long deadline) {
         boolean subjectOverlap = false;
         try {
-            for (var item : store.appliedPageHint(CONFIGURATION_PREFIX, "", JETSTREAM_REVIEW_CONFIG_LIMIT)) {
+            for (var item : store.appliedPageHint(CONFIGURATION_PREFIX, "", MESSAGE_REVIEW_CONFIG_LIMIT)) {
                 if (System.nanoTime() >= deadline) break;
                 var view = decode(item.value(), ConfigurationView.class);
                 if (view == null || view.sealed().startsWith("parts.")) continue;
@@ -803,36 +546,31 @@ final class RatisTaskCommands implements AutoCloseable {
                         || owner.transfer() != null && !owner.transfer().complete()
                         || !view.node().equals(owner.nodeId()) || !view.directory().equals(owner.directoryId())) continue;
                 for (var target : document.path("targets")) {
-                    if (!jetStream(target)) continue;
-                    var known = JetStreamScope.read(target);
+                    if (!product.equals(target.path("product").asText())) continue;
+                    var known = MessageScope.read(target, policy);
                     if (known == null) continue;
-                    if (proposed.stream().equals(known.stream())) return "TARGET_ADDITION_JETSTREAM_STREAM_OBSERVED";
+                    if (proposed.stream().equals(known.stream())) return policy.code("STREAM_OBSERVED");
                     if (!java.util.Collections.disjoint(proposed.namespaces(), known.namespaces())) subjectOverlap = true;
                 }
             }
         } catch (IOException | TaskService.Conflict unavailable) {
             // A stale, partial, or unavailable inventory cannot authorize application.
         }
-        return subjectOverlap ? "TARGET_ADDITION_JETSTREAM_SUBJECT_OBSERVED"
-                : "TARGET_ADDITION_JETSTREAM_ISOLATION_UNCONFIRMED";
+        return subjectOverlap ? policy.code("SUBJECT_OBSERVED") : policy.code("ISOLATION_UNCONFIRMED");
     }
 
-    private static boolean jetStream(JsonNode target) {
-        return "NATS_JETSTREAM".equals(target.path("product").asText());
-    }
-
-    private record JetStreamScope(String stream,Set<String> namespaces) {
-        static JetStreamScope read(JsonNode target) {
+    private record MessageScope(String stream,Set<String> namespaces) {
+        static MessageScope read(JsonNode target, MessageConnectorV1.DestinationReview policy) {
             var stream = target.path("messaging").path("stream").textValue();
             var mappings = target.path("mappings");
-            if (stream == null || !stream.matches("[A-Za-z][A-Za-z0-9_-]{0,127}")
+            if (stream == null || !stream.matches(policy.destinationName())
                     || !mappings.isObject() || mappings.isEmpty()) return null;
             var namespaces = new HashSet<String>();
             for (var namespace : mappings) {
-                if (!namespace.isTextual() || !namespace.textValue().matches("[A-Za-z][A-Za-z0-9_]{0,62}")) return null;
+                if (!namespace.isTextual() || !namespace.textValue().matches(policy.namespaceName())) return null;
                 namespaces.add(namespace.textValue());
             }
-            return new JetStreamScope(stream, namespaces);
+            return new MessageScope(stream, namespaces);
         }
     }
 
@@ -862,21 +600,21 @@ final class RatisTaskCommands implements AutoCloseable {
 
     boolean supportsManagedRekey(){return canRecoverRoutes;}
 
-    void admitPostgresRekey(TaskDefinition original,TaskDefinition candidate,String requestId,ControlStore.Lease expected) {
+    void admitManagedRekey(TaskDefinition original,TaskDefinition candidate,String requestId,ControlStore.Lease expected) {
         try {
             String key=crossDatabaseDecisionKey(requestId);
             var value=store.value(key);
             var recovery=routeRecovery(crossDatabaseDecisions(key,value));
-            if(recovery==null||recovery.kind()!=TaskRequest.Kind.POSTGRES_REKEY||!original.jobId.equals(recovery.taskId())
+            if(recovery==null||recovery.kind()!=TaskRequest.Kind.MANAGED_REKEY||!original.jobId.equals(recovery.taskId())
                     ||!requestId.equals(recovery.requestId()))throw new ControlStore.Fenced();
-            admitOwnerMaintenance(original,candidate,requestId,expected,TaskRequest.Kind.POSTGRES_REKEY,6000,
+            admitOwnerMaintenance(original,candidate,requestId,expected,TaskRequest.Kind.MANAGED_REKEY,6000,
                     List.of(new Change(key,value.revision(),value.value())));
         }catch(IOException failure){throw new ControlStore.Unavailable(failure);}
     }
 
-    void retainPostgresRekey(TaskDefinition original,TaskDefinition candidate,TaskRequest request,String actorRevision,
+    void retainManagedRekey(TaskDefinition original,TaskDefinition candidate,TaskRequest request,String actorRevision,
                             ControlStore.Lease lease)throws IOException {
-        if(!canRecoverRoutes||request.kind!=TaskRequest.Kind.POSTGRES_REKEY)throw new ControlStore.Fenced();
+        if(!canRecoverRoutes||request.kind!=TaskRequest.Kind.MANAGED_REKEY)throw new ControlStore.Fenced();
         String requestId=request.requestId,key=crossDatabaseDecisionKey(request.requestId);
         var value=store.value(key);
         var decisions=crossDatabaseDecisions(key,value);
@@ -890,15 +628,15 @@ final class RatisTaskCommands implements AutoCloseable {
         String signature=cipher.signature(configured);
         var retained=new RecoveryYaml(signature,stagePayload(key+"/configuration",signature,configured));
         decisions.set("recovery",Model.JSON.valueToTree(new RouteRecovery(original.jobId,requestId,retained,
-                request.postgresRekeyApproval.approval().sha256())));
-        retainCrossDatabaseRecovery(original.jobId,requestId,lease,TaskRequest.Kind.POSTGRES_REKEY,
+                request.managedRekeyApproval.approval().sha256())));
+        retainCrossDatabaseRecovery(original.jobId,requestId,lease,TaskRequest.Kind.MANAGED_REKEY,
                 new Change(key,value.revision(),cipher.seal(key,encode(decisions))));
     }
 
-    PostgresCrossDatabaseRouteExecution.Coordinator crossDatabaseRouteCoordinator(
+    CrossDatabaseRouteExecution.Coordinator crossDatabaseRouteCoordinator(
             TaskDefinition original,TaskDefinition candidate,String requestId,String actorRevision,
-            PostgresCrossDatabaseRoutePlan.Approval approval,ControlStore.Lease expected) throws IOException {
-        boolean expansion=PostgresBucketExpansion.managedProfile(approval);
+            CrossDatabaseRoutePlan.Approval approval,ControlStore.Lease expected) throws IOException {
+        boolean expansion=BucketExpansion.managedProfile(approval);
         if(expansion&&!canRecoverRoutes)throw new ControlStore.Fenced();
         String expansionDigest=expansion?approval.documentSha256():null;
         String key = crossDatabaseDecisionKey(requestId);
@@ -920,7 +658,7 @@ final class RatisTaskCommands implements AutoCloseable {
                 || !cipher.matches(configurations,recovery.configuration().signature())) {
             throw new TaskService.Conflict("CROSS_DATABASE_ROUTE_RECOVERY_IDENTITY_CHANGED");
         }
-        return new PostgresCrossDatabaseRouteExecution.Coordinator() {
+        return new CrossDatabaseRouteExecution.Coordinator() {
             @Override public byte[] read(String slot) throws IOException {
                 return readSlot(crossDatabaseDecisions(key, store.value(key)), slot,expansion);
             }
@@ -992,7 +730,7 @@ final class RatisTaskCommands implements AutoCloseable {
         var pending=store.value(commandKey);
         var command=decode(pending,Command.class);
         if(!commandKey.equals(active.value())||command==null||!task.equals(command.taskId())
-                ||!requestId.equals(command.requestId())||!kind.name().equals(command.action())
+                ||!requestId.equals(command.requestId())||!kind.wireName().equals(command.action())
                 ||!current.nodeId.equals(command.node())||!directory.equals(command.directory())
                 ||!Set.of("QUEUED","ACCEPTED").contains(command.phase()))throw new ControlStore.Fenced();
         return List.of(new Change(activeKey,active.revision(),active.value()),new Change(commandKey,pending.revision(),pending.value()));
@@ -1109,7 +847,7 @@ final class RatisTaskCommands implements AutoCloseable {
         var result = new LinkedHashMap<String, Object>();
         result.put("revision", view.revision());
         result.put("configurationVersion", projected.get("configurationVersion"));
-        if(projected.path("postgresRekeyAvailable").booleanValue())result.put("postgresRekeyAvailable",true);
+        if(projected.path(LegacyJdbcOperations.property("managedRekeyAvailable")).booleanValue())result.put(LegacyJdbcOperations.property("managedRekeyAvailable"),true);
         result.put("config", projected.get("config"));
         result.put("ownerNodeId", view.node());
         result.put("observedAt", view.observedAt());
@@ -1383,13 +1121,13 @@ final class RatisTaskCommands implements AutoCloseable {
         var value=store.value(key);
         var command=decode(value,Command.class);
         if (command==null||!command.taskId().equals(recovery.taskId())||!command.requestId().equals(recovery.requestId())
-                ||!recovery.kind().name().equals(command.action())||!Set.of("QUEUED","ACCEPTED").contains(command.phase())
+                ||!recovery.kind().wireName().equals(command.action())||!Set.of("QUEUED","ACCEPTED").contains(command.phase())
                 ||!owner.nodeId().equals(command.node())||!owner.directoryId().equals(command.directory())) return;
         var payload=verifiedPayload(key,command);
         if(!recovery.matches(payload.request()))return;
         var retained=readRouteRecoveryConfiguration(decisionKey,recovery);
-        boolean eligible=recovery.kind()==TaskRequest.Kind.POSTGRES_REKEY
-                ?tasks.canRecoverPostgresRekey(payload.request(),retained,payload.actor().role())
+        boolean eligible=recovery.kind()==TaskRequest.Kind.MANAGED_REKEY
+                ?tasks.canRecoverManagedRekey(payload.request(),retained,payload.actor().role())
                 :tasks.canRecoverCrossDatabaseRoute(payload.request(),retained,payload.actor().role());
         if(!eligible)return;
         var hold=executionPolicy.transferGuard(owner.nodeId(),current.nodeId);
@@ -1427,8 +1165,8 @@ final class RatisTaskCommands implements AutoCloseable {
         var active=store.value(activeKey);
         if (!key.equals(active.value())) throw new ControlStore.Fenced();
         var definition=readRouteRecoveryConfiguration(decisionKey,recovery);
-        boolean rekey=recovery.kind()==TaskRequest.Kind.POSTGRES_REKEY;
-        if(rekey)tasks.recoverPostgresRekey(payload.request(),definition,payload.actor().id(),payload.actor().role());
+        boolean rekey=recovery.kind()==TaskRequest.Kind.MANAGED_REKEY;
+        if(rekey)tasks.recoverManagedRekey(payload.request(),definition,payload.actor().id(),payload.actor().role());
         else tasks.recoverCrossDatabaseRoute(payload.request(),definition,payload.actor().id(),payload.actor().role());
         String configurationKey=configurationKey(command.taskId());
         var configuration=store.value(configurationKey);
@@ -1437,7 +1175,7 @@ final class RatisTaskCommands implements AutoCloseable {
                 configurationChange(configurationKey,configuration,current.nodeId,tasks.ratisConfiguration(command.taskId()))));
         if(rekey)changes.add(new Change(decisionKey,decision.revision(),decision.value()));
         var event=new AuditStore.Event();
-        event.kind="TASK_OWNERSHIP";event.action=rekey?"POSTGRES_REKEY_RECOVERY":"CROSS_DATABASE_ROUTE_RECOVERY";event.actorId="system";
+        event.kind="TASK_OWNERSHIP";event.action=rekey?LegacyJdbcOperations.name("managedRekeyRecovery", "MANAGED_REKEY_RECOVERY"):"CROSS_DATABASE_ROUTE_RECOVERY";event.actorId="system";
         event.taskId=command.taskId();event.subjectId=current.nodeId;event.status="COMMITTED";
         changes.addAll(audit.append(event));
         commit(changes.toArray(Change[]::new));
@@ -1465,13 +1203,13 @@ final class RatisTaskCommands implements AutoCloseable {
         }
         var request = payload.request();
         if (((request.kind==TaskRequest.Kind.ROUTE_CUTOVER&&request.crossDatabaseRouteApproval!=null)
-                ||request.kind==TaskRequest.Kind.POSTGRES_REKEY)&&restoreMaintenanceRoute(key,value,command,payload,current))return;
+                ||request.kind==TaskRequest.Kind.MANAGED_REKEY)&&restoreMaintenanceRoute(key,value,command,payload,current))return;
         if (request.kind == TaskRequest.Kind.CREATE) {
             place(value, command, request, payload.actor(), current);
             return;
         }
-        if (request.kind == TaskRequest.Kind.KAFKA_NOTICE_DISPATCH) {
-            dispatchKafkaNotice(value, command, payload, current);
+        if (request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH) {
+            recovery.dispatchMessageNotice(value, command, payload, current);
             return;
         }
         TaskService.OwnerReceipt receipt;
@@ -1486,16 +1224,16 @@ final class RatisTaskCommands implements AutoCloseable {
             if ("FAILURE_REVIEW".equals(command.action()) && "SUCCEEDED".equals(receipt.phase)) {
                 var summary = tasks.ownerFailureSummary(command.taskId(), command.requestId());
                 finish(value, command, result.withEvidence((String) summary.get("id")), archiveFailureSummary(command, summary));
-            } else if (TaskRequest.KAFKA_REVIEW_ACTION.equals(command.action()) && "SUCCEEDED".equals(receipt.phase)) {
-                if (receipt.kafkaReview == null || !receipt.kafkaReview.matches(request.subscriptionId, request.errorCount)) {
-                    finish(value, command, command.completed("UNKNOWN", "KAFKA_RECOVERY_OBSERVATION_INVALID"));
+            } else if (TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION.equals(command.action()) && "SUCCEEDED".equals(receipt.phase)) {
+                if (receipt.messageReceiptReview == null || !receipt.messageReceiptReview.matches(request.subscriptionId, request.errorCount)) {
+                    finish(value, command, command.completed("UNKNOWN", MessageRecoveryV1.RECOVERY_OBSERVATION_INVALID));
                 } else {
                     var ownership = nodes.ownership(command.taskId(), current);
                     var owner = ownership.owner();
                     if (!command.node().equals(owner.nodeId()) || !command.directory().equals(owner.directoryId())
                             || owner.transfer() != null && !owner.transfer().complete()) return;
                     String version = (String) tasks.configuration(command.taskId()).get("configurationVersion");
-                    finish(value, command, result.withKafkaReview(receipt.kafkaReview, version), nodes.ownershipGuard(ownership));
+                    finish(value, command, result.withMessageReceiptReview(receipt.messageReceiptReview, version), nodes.ownershipGuard(ownership));
                 }
             } else if ("SUCCEEDED".equals(receipt.phase) && TaskRequest.DELETE_ARCHIVED_TASK.equals(command.action())) {
                 var ownership = nodes.ownership(command.taskId(), current);
@@ -1509,11 +1247,11 @@ final class RatisTaskCommands implements AutoCloseable {
                 finish(value, command, result, nodes.ownershipGuard(ownership), completedConfiguration(command));
             } else if (request.kind == TaskRequest.Kind.TARGET_ADDITION && !"ACCEPTED".equals(receipt.phase)) {
                 finishTargetAddition(value,command,result,current);
-            } else if(request.kind==TaskRequest.Kind.POSTGRES_REKEY&&!"ACCEPTED".equals(receipt.phase)){
-                finishApprovedPostgresMaintenance(value,command,result,request,current);
+            } else if(request.kind==TaskRequest.Kind.MANAGED_REKEY&&!"ACCEPTED".equals(receipt.phase)){
+                finishApprovedJdbcMaintenance(value,command,result,request,current);
             } else if (request.kind == TaskRequest.Kind.ROUTE_CUTOVER && !"ACCEPTED".equals(receipt.phase)) {
-                if(PostgresBucketExpansion.managedProfile(request.crossDatabaseRouteApproval)){
-                    finishApprovedPostgresMaintenance(value,command,result,request,current);
+                if(BucketExpansion.managedProfile(request.crossDatabaseRouteApproval)){
+                    finishApprovedJdbcMaintenance(value,command,result,request,current);
                     return;
                 }
                 if (request.crossDatabaseRouteApproval == null && "SUCCEEDED".equals(receipt.phase)
@@ -1569,7 +1307,7 @@ final class RatisTaskCommands implements AutoCloseable {
         }
     }
 
-    private void finishApprovedPostgresMaintenance(Value value,Command command,Command result,TaskRequest request,
+    private void finishApprovedJdbcMaintenance(Value value,Command command,Command result,TaskRequest request,
                                       ControlStore.Lease current)throws Exception {
         var ownership=nodes.ownership(command.taskId(),current);
         var owner=ownership.owner();
@@ -1630,7 +1368,7 @@ final class RatisTaskCommands implements AutoCloseable {
         finish(value,command,result,plan,guards.toArray(Change[]::new));
     }
 
-    private Payload verifiedPayload(String key, Command command) throws Exception {
+    Payload verifiedPayload(String key, Command command) throws Exception {
         String content = readVerifiedPayload(key, command.signature(), command.sealed());
         var payload = Model.JSON.readValue(content, Payload.class);
         var request = payload.request().snapshot();
@@ -1675,108 +1413,16 @@ final class RatisTaskCommands implements AutoCloseable {
         }
     }
 
-    private void dispatchKafkaNotice(Value entry, Command command, Payload payload, ControlStore.Lease current)
-            throws Exception {
-        if ("QUEUED".equals(command.phase())) {
-            finish(entry, command, command.completed("ACCEPTED", "RATIS_COMMAND_ACCEPTED"));
-            return;
-        }
-        var request = payload.request();
-        var retryAt = kafkaRetryAt.get(request.requestId);
-        if (retryAt != null && System.nanoTime() - retryAt < 0) return;
-        kafkaRetryAt.remove(request.requestId);
-        var fence = new KafkaNoticePlanning.DispatchFence() {
-            @Override public void verify() throws Exception {
-                verifyKafkaDispatch(entry, request, payload.actor(), current, false);
-            }
-
-            @Override public void commit(KafkaNoticePlanning.CommitAction commit) throws Exception {
-                verifyKafkaDispatch(entry, request, payload.actor(), current, true);
-                commit.run();
-                verify();
-            }
-        };
-
-        KafkaNoticePlanning.DispatchReceipt receipt;
-        try {
-            var principal = payload.actor().resolve(tasks);
-            var approved = verifyKafkaDispatch(entry, request, payload.actor(), current, false);
-            receipt = tasks.dispatchKafkaNotice(approved, principal, fence);
-            if (receipt != null && (!approved.approval().plan().noticeId().equals(receipt.noticeId())
-                    || !approved.approval().plan().payloadSha256().equals(receipt.payloadSha256())
-                    || !approved.approval().plan().failure().targetId().equals(receipt.targetId())
-                    || !approved.approval().plan().controlTopic().topicId().equals(receipt.topicId())
-                    || !java.util.Objects.equals(receipt.skippedSequence(), approved.approval().plan().terminal() == null
-                            ? null : approved.approval().plan().failure().failedSequence()))) {
-                throw new TaskService.Conflict("KAFKA_NOTICE_RECEIPT_INVALID");
-            }
-        } catch (IOException | ControlStore.Unavailable | ControlStore.Fenced | ControlStore.Expired unavailable) {
-            throw unavailable;
-        } catch (Exception unconfirmed) {
-            String reason = unconfirmed.getMessage();
-            String code = reason != null && reason.matches("KAFKA_NOTICE_[A-Z_]{1,80}")
-                    ? reason : "KAFKA_NOTICE_NATIVE_DELIVERY_UNCONFIRMED";
-            if (unconfirmed instanceof java.sql.SQLException) {
-                retryKafkaDispatch(entry, command, current, code);
-            } else {
-                var owner = nodes.ownership(request.taskId, current);
-                finish(entry, command, command.completed("UNKNOWN", code), nodes.ownershipGuard(owner));
-            }
-            return;
-        }
-        if (receipt == null) {
-            retryKafkaDispatch(entry, command, current, "KAFKA_NOTICE_NATIVE_RECEIPT_PENDING");
-        } else {
-            var owner = nodes.ownership(request.taskId, current);
-            var result = command.completed("SUCCEEDED", KafkaNoticeApproval.dispatchCode(receipt));
-            var saved = new Change(kafkaDispatchKey(command.requestId()), 0, encode(new NoticeResult(receipt)));
-            finish(entry, command, result, nodes.ownershipGuard(owner), saved);
-        }
-    }
-
-    private void retryKafkaDispatch(Value entry, Command command, ControlStore.Lease current, String code)
-            throws IOException {
-        var unknown = command.completed("UNKNOWN", code);
-        if (!unknown.equals(command)) {
-            var owner = nodes.ownership(command.taskId(), current);
-            if (!commitAudited(List.of(new Change(commandKey(command.requestId()), entry.revision(), encode(unknown)),
-                    nodes.ownershipGuard(owner)), unknown)) return;
-        }
-        // Keep the same durable command and active pointer. The native layer reads its journal and broker ledger on retry.
-        kafkaRetryAt.put(command.requestId(), System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
-    }
-
-    private DurableCommands.KafkaNoticePreflight verifyKafkaDispatch(Value entry, TaskRequest request, Principal actor,
-                                                                      ControlStore.Lease current, boolean commit)
-            throws Exception {
-        var live = lease.get();
-        if (!current.nodeId.equals(live.nodeId) || !current.incarnation.equals(live.incarnation)
-                || current.epoch != live.epoch
-                || store.value(commandKey(request.requestId)).revision() != entry.revision()
-                || !commandKey(request.requestId).equals(store.value(activeKey(request.taskId)).value())) {
-            throw new ControlStore.Fenced();
-        }
-        var approved = kafkaNoticeApproval(request, actor.resolve(tasks));
-        var task = approved.approval().plan().task();
-        if (!task.ownerNodeId().equals(live.nodeId) || !task.ownerDirectoryId().equals(directory)) {
-            throw new ControlStore.Fenced();
-        }
-        if (commit) {
-            nodes.requireKafkaCommitWindow(live);
-        }
-        return approved;
-    }
-
     private Change completedConfiguration(Command command) throws Exception {
         String key = configurationKey(command.taskId());
         return configurationChange(key, store.value(key), command.node(), tasks.ratisConfiguration(command.taskId()));
     }
 
-    private boolean finish(Value entry, Command prior, Command next, Change... guards) throws IOException {
+    boolean finish(Value entry, Command prior, Command next, Change... guards) throws IOException {
         return finish(entry,prior,next,null,guards);
     }
 
-    private boolean finish(Value entry,Command prior,Command next,RatisControlStore.ResourcePlan resources,Change... guards)throws IOException{
+    boolean finish(Value entry,Command prior,Command next,RatisControlStore.ResourcePlan resources,Change... guards)throws IOException{
         String key = commandKey(prior.requestId());
         if ("ACCEPTED".equals(next.phase())) {
             return prior.equals(next) || commitAudited(List.of(new Change(key, entry.revision(), encode(next))), next);
@@ -1801,11 +1447,11 @@ final class RatisTaskCommands implements AutoCloseable {
         return true;
     }
 
-    private boolean commitAudited(List<Change> changes, Command command) throws IOException {
+    boolean commitAudited(List<Change> changes, Command command) throws IOException {
         return commitAudited(changes,command,null);
     }
 
-    private boolean commitAudited(List<Change> changes,Command command,RatisControlStore.ResourcePlan resources)throws IOException{
+    boolean commitAudited(List<Change> changes,Command command,RatisControlStore.ResourcePlan resources)throws IOException{
         var event = new AuditStore.Event();
         event.kind = switch (command.phase()) {
             case "QUEUED" -> "RATIS_COMMAND_ADMITTED";
@@ -1906,7 +1552,7 @@ final class RatisTaskCommands implements AutoCloseable {
     synchronized void confirmPolicy() throws IOException {
         if (policyConfirmed) return;
         var expected = new Binding(cipher.signature(BINDING), limit, bootstrapCodeSha256, recoveryCodeSha256,
-                fixedKafkaRoutes ? Boolean.TRUE : null);
+                fixedMessageRoutes ? Boolean.TRUE : null);
         var current = store.value(BINDING);
         if (current.revision() == 0) {
             commit(new Change(BINDING, 0, encode(expected)));
@@ -1922,7 +1568,7 @@ final class RatisTaskCommands implements AutoCloseable {
         return store.mutate(new Mutation(UUID.randomUUID(), List.of(changes))).status() == Status.APPLIED;
     }
 
-    private static String commandKey(String id) {
+    static String commandKey(String id) {
         if (id == null || !id.matches("[A-Za-z0-9_-]{8,128}")) {
             throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
         }
@@ -1933,11 +1579,11 @@ final class RatisTaskCommands implements AutoCloseable {
         return "commands/inbox/" + node;
     }
 
-    private static String configurationKey(String task) {
+    static String configurationKey(String task) {
         return CONFIGURATION_PREFIX + AuditStore.hash(task);
     }
 
-    private static String activeKey(String task) {
+    static String activeKey(String task) {
         return "commands/active/" + AuditStore.hash(task);
     }
 
@@ -1967,11 +1613,11 @@ final class RatisTaskCommands implements AutoCloseable {
         return "commands/latest/" + AuditStore.hash(task);
     }
 
-    private static String encode(Object value) throws IOException {
+    static String encode(Object value) throws IOException {
         return Model.JSON.writeValueAsString(value);
     }
 
-    private static <T> T decode(Value value, Class<T> type) throws IOException {
+    static <T> T decode(Value value, Class<T> type) throws IOException {
         return value.revision() == 0 ? null : Model.JSON.readValue(value.value(), type);
     }
 

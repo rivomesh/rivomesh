@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 108,
+  "entry": {
+    "id": "DELTA_LAKE",
+    "category": "LAKEHOUSE",
+    "name": "Delta Lake",
+    "mark": "DL",
+    "website": "https://docs.delta.io/",
+    "icon": "assessments/delta-lake.png",
+    "descriptionZh": "湖仓表格式。评估快照、Change Data Feed。表格式不是独立服务。",
+    "description": "Evaluate snapshots and the Change Data Feed. This is a table format."
+  }
+}

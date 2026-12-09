@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 62,
+  "entry": {
+    "id": "ANALYTICDB",
+    "category": "ANALYTICAL",
+    "name": "AnalyticDB",
+    "mark": "ANA",
+    "website": "https://help.aliyun.com/zh/analyticdb/",
+    "icon": "assessments/analyticdb.png",
+    "descriptionZh": "国产云分析库。评估MySQL/PostgreSQL 协议。区分 MySQL 与 PostgreSQL 版本。",
+    "description": "Evaluate the MySQL and PostgreSQL editions separately. The MySQL and PostgreSQL editions require separate qualification."
+  }
+}

@@ -1,6 +1,7 @@
 package io.github.rivomesh.acceptance;
 
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.cdc.MessagePublishers;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.SyncFailure;
@@ -10,7 +11,6 @@ import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcPublicationStore;
 import io.github.rivomesh.cdc.MessageEvent;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.RocketMessagePublisher;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.transport.rocketmq.RocketTransport;
 import org.apache.rocketmq.client.exception.MQBrokerException;
@@ -153,7 +153,7 @@ public final class RocketControllerPromotionAcceptance {
             MQClientAPIImpl api = api(inspector);
             Path configuration = markers.resolve("worker.json");
             PipelineConfig config = PipelineConfig.load(configuration);
-            List<String> controllerEndpoints = config.targets.getFirst().messaging.rocketmqControllerEndpoints.stream()
+            List<String> controllerEndpoints = java.util.stream.StreamSupport.stream(config.targets.getFirst().messaging.legacyBrokerOption("rocketmqControllerEndpoints").spliterator(),false).map(com.fasterxml.jackson.databind.JsonNode::asText)
                     .map(URI::create).map(URI::getAuthority).toList();
             activeController = until(() -> controllerLeader(api, controllerEndpoints), "the initial Controller leader");
             Election initial = until(() -> election(api, 1, null), "the distinguished Worker-test primary");
@@ -359,9 +359,9 @@ public final class RocketControllerPromotionAcceptance {
 
             PipelineConfig.Target target = target();
             target.messaging.replicas = 2;
-            target.messaging.rocketmqControllerEndpoints = List.of("rocketmq://" + CONTROLLER);
-            RocketMessagePublisher.check(target);
-            try (RocketMessagePublisher publisher = new RocketMessagePublisher(target, binding)) {
+            target.messaging.setLegacyBrokerOption("rocketmqControllerEndpoints",io.github.rivomesh.cdc.Codec.JSON.valueToTree(List.of("rocketmq://" + CONTROLLER)));
+            MessagePublishers.check(target);
+            try (var publisher = MessagePublishers.open(target, binding)) {
                 until(() -> {
                     try {
                         publisher.prepare(channels);
@@ -399,7 +399,7 @@ public final class RocketControllerPromotionAcceptance {
                 require(after.queueOffset() == before.queueOffset() + 1 && after.commitLogOffset() > before.commitLogOffset(),
                         "Production publisher did not append at the next logical and a later physical offset");
                 for (String address : promoted.liveInSync()) verify(api, address, after, "appended-after-promotion");
-                try (RocketMessagePublisher reopened = new RocketMessagePublisher(target, binding)) {
+                try (var reopened = MessagePublishers.open(target, binding)) {
                     reopened.resumeProgress(newProgress);
                     reopened.require(channels);
                     require(newProgress.equals(reopened.confirmedProgress()), "Reopening did not authenticate the promoted native receipt");
@@ -633,7 +633,7 @@ public final class RocketControllerPromotionAcceptance {
 
     private static PipelineConfig.Target target() {
         PipelineConfig.Target target = new PipelineConfig.Target();
-        target.product = TargetProduct.ROCKETMQ;
+        target.setProductId("ROCKETMQ");
         target.url = "rocketmq://" + NAMESERVER;
         target.messaging = new PipelineConfig.Messaging();
         target.messaging.cluster = CLUSTER;
@@ -645,7 +645,7 @@ public final class RocketControllerPromotionAcceptance {
 
     private static void requireRejectedAdapter() throws Exception {
         try {
-            RocketMessagePublisher.check(target());
+            MessagePublishers.check(target());
             throw new AssertionError("The existing adapter accepted an unsupported replication profile");
         } catch (SyncFailure refusal) {
             require(!refusal.retryable && "ROCKETMQ_REPLICATION_PROFILE_REQUIRES_PLAN".equals(refusal.code),

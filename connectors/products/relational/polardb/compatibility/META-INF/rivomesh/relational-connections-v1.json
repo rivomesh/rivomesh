@@ -1,0 +1,6 @@
+{
+  "POLARDB": {
+    "endpointPrefix": "jdbc:mysql://",
+    "sqlRoleStatus": "AVAILABLE"
+  }
+}

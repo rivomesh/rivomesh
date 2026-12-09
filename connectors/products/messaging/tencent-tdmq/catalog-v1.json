@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 15,
+  "entry": {
+    "id": "TENCENT_TDMQ",
+    "name": "Tencent Cloud TDMQ",
+    "category": "MESSAGING",
+    "icon": "tencent-tdmq.png",
+    "website": "https://cloud.tencent.com/product/message-queue-catalog",
+    "zh": [
+      "按 CKafka、RocketMQ、RabbitMQ 和 Pulsar 验证订阅恢复。MQTT 单独评估。",
+      "按协议验证生产确认、TLS、重试和服务限制。"
+    ],
+    "en": [
+      "Qualify subscription recovery for CKafka, RocketMQ, RabbitMQ and Pulsar. Evaluate MQTT separately.",
+      "Qualify producer confirmations, TLS, retries and service limits by protocol."
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "product": "OPENGAUSS",
+    "optionsGroup": "postgresql",
+    "compatibleProducts": [],
+    "legacyTargetAdmission": true,
+    "optionsMismatchCode": "POSTGRESQL_OPTIONS_REQUIRE_POSTGRESQL_SOURCE",
+    "objectScopes": {
+      "OPENGAUSS": {
+        "level": "SCHEMA",
+        "explicitTables": true,
+        "wholeDatabase": false,
+        "endpointPrefix": "jdbc:postgresql://"
+      }
+    },
+    "captureWizards": {
+      "OPENGAUSS": {
+        "optionGroup": "postgresql",
+        "publication": true
+      }
+    },
+    "targetAdmission": {
+      "engines": [
+        "MYSQL",
+        "OPENGAUSS"
+      ],
+      "standardJdbc": true,
+      "allowVendorPeers": false,
+      "refusal": "OPENGAUSS_SOURCE_TARGET_PROFILE_UNAVAILABLE"
+    },
+    "identity": {
+      "sourceUrl": "url",
+      "publication": "publication",
+      "slotPrefix": "slotPrefix"
+    },
+    "identityFlags": {
+      "failoverSlot": "failoverSlot",
+      "capturePostgresSecondaryIndexes": "captureSecondaryIndexes"
+    },
+    "legacyCompatibilityAlias": true
+  }
+]

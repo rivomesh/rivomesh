@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.JdbcJournal;
@@ -30,7 +33,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipInputStream;
 
-/** Explicitly managed publication and recovery of an H2 task archive in a separate data replica group. */
+/** Explicitly managed publication and recovery of a local journal archive in a separate data replica group. */
 public final class RatisDataArchiveCommand {
     private static final String IMAGE = "rivomesh.mv.db";
     private static final long MAX_DATABASE_BYTES = 128L * 1024 * 1024;
@@ -498,7 +501,7 @@ public final class RatisDataArchiveCommand {
     }
 
     private static void requireLocal(PipelineConfig pipeline) {
-        if (!"LOCAL".equals(pipeline.journal.mode) || pipeline.kafkaHistoryFromFirstSend || pipeline.journal.managedWriter) {
+        if (!"LOCAL".equals(pipeline.journal.mode) || pipeline.publicationHistoryFromFirstSend || pipeline.journal.managedWriter) {
             throw new IllegalArgumentException("DATA_REPLICA_LOCAL_JOURNAL_REQUIRED");
         }
     }
@@ -507,7 +510,7 @@ public final class RatisDataArchiveCommand {
         var configuration = pipeline.journalSettings();
         String database = dir.toAbsolutePath().resolve("rivomesh").toString();
         if (database.chars().anyMatch(c -> c == ';' || c < 32)) throw new IllegalArgumentException("DATA_REPLICA_PATH_INVALID");
-        configuration.url = "jdbc:h2:file:" + database + ";IFEXISTS=TRUE;TRACE_LEVEL_FILE=0;AUTO_SERVER=FALSE";
+        configuration.url = EmbeddedStorage.require().url(Path.of(database), FileMode.JOURNAL_ARCHIVED);
         try (var journal = new JdbcJournal(configuration)) {
             journal.verifyIdentity(pipeline.fingerprint(), pipeline.subscribers());
             var status = journal.status();

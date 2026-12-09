@@ -1,5 +1,7 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.ConversionPlan;
@@ -36,8 +38,14 @@ public final class ProjectionPreview {
                     truncated = true;
                     break targets;
                 }
-                var plan = TargetConversion.plan(target.id, target.product, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
-                        AnalyticalTargets.find(target.productId()), target.providedNative() ? NativeSnapshots.require(target.productId()) : null);
+                String wireProduct = target.product == TargetProduct.PROVIDED_CATALOG || StatefulTargets.supports(target.productId())
+                        || SnapshotFiles.legacy(target.productId())
+                        || target.product == TargetProduct.PROVIDED_LEGACY_MESSAGE || target.product.genericJdbcProduct()
+                        ? target.productId() : target.product.wireId();
+                var analytical = AnalyticalTargets.find(target.productId());
+                if (analytical != null && !analytical.providerEngine()) wireProduct = analytical.engineId();
+                var plan = TargetConversion.plan(target.id, target.product, wireProduct, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
+                        analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null);
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());
@@ -89,7 +97,7 @@ public final class ProjectionPreview {
             });
             try { provider.validateTable(target.statefulSettings(null, null), source); }
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
-        } else if (target.providedFile() || product == TargetProduct.PARQUET) {
+        } else if (target.providedFile()) {
             var provider = SnapshotFiles.require(target.productId()).provider();
             row.put("kind", provider.projectionKind(source).name());
             var settings = target.fileSettings(null);
@@ -108,17 +116,17 @@ public final class ProjectionPreview {
             catch (IllegalArgumentException blocked) { row.put("reason", TargetConversion.reason(blocked)); }
         } else if (product.materialized()) {
             row.put("kind", "MATERIALIZED_COLUMNS");
-            if (product == TargetProduct.STARROCKS) {
+            if (CatalogSnapshots.hasCatalogTargetProfile(target.productId())) {
                 try {
-                    StarRocksSnapshotSink.businessIdentifier(destination.table());
+                    CatalogSnapshots.target(target.productId()).businessIdentifier(destination.table());
                 } catch (IllegalArgumentException blocked) {
                     row.put("reason", TargetConversion.reason(blocked));
                 }
             }
-            if (product == TargetProduct.GBASE_8A) {
+            if (AnalyticalTargets.legacy(target.productId())) {
                 try {
-                    row.put("targetNamespace", Gbase8aMaterializer.identifier(destination.namespace()));
-                    row.put("targetTable", Gbase8aMaterializer.identifier(destination.table()));
+                    row.put("targetNamespace", AnalyticalTargets.operations(target.productId()).businessIdentifier(destination.namespace()));
+                    row.put("targetTable", AnalyticalTargets.operations(target.productId()).businessIdentifier(destination.table()));
                 } catch (IllegalArgumentException blocked) {
                     row.put("reason", TargetConversion.reason(blocked));
                 }
@@ -128,11 +136,11 @@ public final class ProjectionPreview {
         var shards = routing.shards(source);
         var bucket = routing.bucket(source);
         if (shards != null) {
-            row.put("shardKind", "POSTGRES_HASH_PARTITIONS");
+            row.put("shardKind", LegacyJdbcOperations.name("hashShardKind", "HASH_SHARD_KIND"));
             row.put("shardKey", shards.key());
             row.put("shardCount", shards.partitions().size());
         } else if (bucket != null) {
-            row.put("shardKind", "POSTGRES_HASH_BUCKET");
+            row.put("shardKind", LegacyJdbcOperations.name("hashBucketKind", "HASH_BUCKET_KIND"));
             row.put("shardKey", bucket.key());
             row.put("shardCount", bucket.count());
             row.put("shardBucket", bucket.bucket());

@@ -28,7 +28,7 @@ public final class KafkaTopicIdLedgerAcceptance {
     private static final String TARGET = "blocked";
     private static final Map<String, String> POLICY = Map.of("cleanup.policy","delete","retention.ms","-1",
             "retention.bytes","-1","unclean.leader.election.enable","false","min.insync.replicas","2","max.message.bytes","65536");
-    private static final KafkaRecoveryNotice.Authority APPROVED_FIXTURE = () -> {};
+    private static final KafkaNoticeProtocol.Authority APPROVED_FIXTURE = () -> {};
 
     public static void main(String[] args) throws Exception {
         String secret = System.getenv("RIVOMESH_KAFKA_FIXTURE_SECRET");
@@ -37,26 +37,26 @@ public final class KafkaTopicIdLedgerAcceptance {
         PipelineConfig.Target reviewer = KafkaPhysicalOwnershipAcceptance.target(addresses.getFirst(), secret, BUSINESS);
         reviewer.id = TARGET;
         reviewer.messaging.endpoints = addresses.stream().skip(1).map(endpoint -> "kafka://" + endpoint).toList();
-        var reviewerProperties = KafkaMessagePublisher.connectionProperties(reviewer);
+        var reviewerProperties = KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(reviewer)));
         try (Admin admin = Admin.create(KafkaPhysicalOwnershipAcceptance.adminProperties(reviewer, secret))) {
             awaitCluster(admin,addresses.size());
             admin.createTopics(List.of(topic(BUSINESS), topic(PEER), topic(CONTROL))).all().get(20, TimeUnit.SECONDS);
             Uuid original = awaitTopic(admin, null);
             String cluster = Codec.sha256("KAFKA:" + admin.describeCluster().clusterId().get(10, TimeUnit.SECONDS));
-            var controlTopic = new KafkaRecoveryNotice.Topic(CONTROL, cluster, original.toString());
+            var controlTopic = new KafkaNoticeProtocol.Topic(CONTROL, cluster, original.toString());
             JdbcJournal.Settings store = new JdbcJournal.Settings();
             store.driver = "org.h2.Driver";
             store.url = "jdbc:h2:file:" + Path.of(args[1]).toRealPath().resolve("uuid-notice-ledger") + ";WRITE_DELAY=0";
             store.pipelineId = "notice-fixture";
-            KafkaRecoveryNotice.Plan plan;
+            KafkaNoticeProtocol.Plan plan;
             long confirmedOffset;
             String rawHash;
             String normalizedHash;
-            var broker = KafkaNoticeBroker.physicallyAddressed(reviewer, addresses, "fixture-writer", secret + "-writer");
+            var broker = MessageConnectors.noticeBroker(reviewer,new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret + "-writer"));
 
             try (JdbcJournal journal = new JdbcJournal(store)) {
                 KafkaRecoveryNoticeAcceptance.seed(journal);
-                var ledger = new JdbcKafkaNoticeLedger(journal);
+                var ledger = new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(journal));
                 ledger.provision();
                 plan = ledger.prepare(TARGET, 1, controlTopic, Codec.sha256("reviewed predecessor"), APPROVED_FIXTURE);
                 var cut = journal.inspectFailure(TARGET, 1, 100_000);
@@ -73,7 +73,7 @@ public final class KafkaTopicIdLedgerAcceptance {
                     awaitReader(authorized);
                 }
                 broker.inspectControlTopic(plan);
-                var protocol = new KafkaRecoveryNotice(ledger, loseCommitReply(broker));
+                var protocol = new KafkaNoticePublication(ledger, loseCommitReply(broker));
                 try {
                     protocol.publish(plan, plan.hash(), APPROVED_FIXTURE);
                     throw new AssertionError("Expected lost commit reply");
@@ -86,8 +86,8 @@ public final class KafkaTopicIdLedgerAcceptance {
             }
 
             try (JdbcJournal reopened = new JdbcJournal(store)) {
-                var ledger = new JdbcKafkaNoticeLedger(reopened);
-                var replay = new KafkaRecoveryNotice(ledger, readOnly(broker));
+                var ledger = new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(reopened));
+                var replay = new KafkaNoticePublication(ledger, readOnly(broker));
                 var receipt = replay.publish(plan, plan.hash(), APPROVED_FIXTURE);
                 check(receipt != null && receipt.offset() == confirmedOffset && receipt.topic().topicId().equals(original.toString())
                         && receipt.payloadSha256().equals(plan.payloadSha256()) && ledger.existing(plan).verified(), "Exact native receipt missing");
@@ -124,16 +124,16 @@ public final class KafkaTopicIdLedgerAcceptance {
         String control="uuid-notice-abort";
         admin.createTopics(List.of(topic(control))).all().get(18,TimeUnit.SECONDS);
         var id=admin.describeTopics(List.of(control)).allTopicNames().get(8,TimeUnit.SECONDS).get(control).topicId();
-        var address=new KafkaRecoveryNotice.Topic(control,cluster,id.toString());
+        var address=new KafkaNoticeProtocol.Topic(control,cluster,id.toString());
         var settings=new JdbcJournal.Settings();
         settings.driver="org.h2.Driver";
         settings.url="jdbc:h2:file:"+path.resolve("uuid-notice-abort-ledger")+";WRITE_DELAY=0";
         settings.pipelineId="notice-abort-fixture";
-        var broker=KafkaNoticeBroker.physicallyAddressed(target,addresses,"fixture-writer",secret+"-writer");
-        KafkaRecoveryNotice.Plan plan;
+        var broker=MessageConnectors.noticeBroker(target,new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret+"-writer"));
+        KafkaNoticeProtocol.Plan plan;
         try(var journal=new JdbcJournal(settings)){
             KafkaRecoveryNoticeAcceptance.seed(journal);
-            var ledger=new JdbcKafkaNoticeLedger(journal);
+            var ledger=new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(journal));
             ledger.provision();
             plan=ledger.prepare(TARGET,1,address,Codec.sha256("same predecessor for interrupted attempt"),APPROVED_FIXTURE);
             admin.createAcls(List.of(
@@ -142,7 +142,7 @@ public final class KafkaTopicIdLedgerAcceptance {
                     acl("writer",ResourceType.TOPIC,control,AclOperation.WRITE),
                     acl("writer",ResourceType.TRANSACTIONAL_ID,plan.transactionalId(),AclOperation.WRITE)))
                     .all().get(15,TimeUnit.SECONDS);
-            var interrupted=new KafkaRecoveryNotice(ledger,interruptedBeforeCommit(broker));
+            var interrupted=new KafkaNoticePublication(ledger,interruptedBeforeCommit(broker));
             try{
                 interrupted.publish(plan,plan.hash(),APPROVED_FIXTURE);
                 throw new AssertionError("Expected an interruption before committing the Kafka transaction");
@@ -154,8 +154,8 @@ public final class KafkaTopicIdLedgerAcceptance {
             check(broker.read(plan,pending.offset())==null,"A transaction interrupted before commit became visible");
         }
         try(var reopened=new JdbcJournal(settings)){
-            var ledger=new JdbcKafkaNoticeLedger(reopened);
-            var recovery=new KafkaRecoveryNotice(ledger,broker);
+            var ledger=new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(reopened));
+            var recovery=new KafkaNoticePublication(ledger,broker);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(80);
             while(ledger.existing(plan).hasCommitIntent()&&System.nanoTime()<deadline){
                 check(recovery.publish(plan,plan.hash(),APPROVED_FIXTURE)==null,
@@ -175,14 +175,14 @@ public final class KafkaTopicIdLedgerAcceptance {
         System.out.println("PASS an interrupted native Kafka transaction remains uncertain until broker abort, then the exact notice retries once.");
     }
 
-    private static KafkaRecoveryNotice.Broker interruptedBeforeCommit(KafkaNoticeBroker broker){
-        return new KafkaRecoveryNotice.Broker(){
-            @Override public KafkaRecoveryNotice.Receipt read(KafkaRecoveryNotice.Plan plan,Long offset)throws Exception{
+    private static KafkaNoticeProtocol.Broker interruptedBeforeCommit(KafkaNoticeProtocol.Broker broker){
+        return new KafkaNoticeProtocol.Broker(){
+            @Override public KafkaNoticeProtocol.Receipt read(KafkaNoticeProtocol.Plan plan,Long offset)throws Exception{
                 return broker.read(plan,offset);
             }
-            @Override public KafkaRecoveryNotice.Attempt begin(KafkaRecoveryNotice.Plan plan)throws Exception{
+            @Override public KafkaNoticeProtocol.Attempt begin(KafkaNoticeProtocol.Plan plan)throws Exception{
                 var nativeAttempt=broker.begin(plan);
-                return new KafkaRecoveryNotice.Attempt(){
+                return new KafkaNoticeProtocol.Attempt(){
                     private long offset;
                     @Override public long send(byte[] payload)throws Exception{
                         offset=nativeAttempt.send(payload);
@@ -206,14 +206,14 @@ public final class KafkaTopicIdLedgerAcceptance {
                 && cut.normalizedHash.equals(normalizedHash), "Native notice changed a subscription ACK or source transaction");
     }
 
-    private static KafkaRecoveryNotice.Broker loseCommitReply(KafkaNoticeBroker broker) {
-        return new KafkaRecoveryNotice.Broker() {
-            @Override public KafkaRecoveryNotice.Receipt read(KafkaRecoveryNotice.Plan plan, Long offset) throws Exception {
+    private static KafkaNoticeProtocol.Broker loseCommitReply(KafkaNoticeProtocol.Broker broker) {
+        return new KafkaNoticeProtocol.Broker() {
+            @Override public KafkaNoticeProtocol.Receipt read(KafkaNoticeProtocol.Plan plan, Long offset) throws Exception {
                 return broker.read(plan, offset);
             }
-            @Override public KafkaRecoveryNotice.Attempt begin(KafkaRecoveryNotice.Plan plan) throws Exception {
+            @Override public KafkaNoticeProtocol.Attempt begin(KafkaNoticeProtocol.Plan plan) throws Exception {
                 var real = broker.begin(plan);
-                return new KafkaRecoveryNotice.Attempt() {
+                return new KafkaNoticeProtocol.Attempt() {
                     @Override public long send(byte[] payload) throws Exception { return real.send(payload); }
                     @Override public void commit() throws Exception { real.commit(); throw new IOException("fixture lost commit reply"); }
                     @Override public void close() { real.close(); }
@@ -222,12 +222,12 @@ public final class KafkaTopicIdLedgerAcceptance {
         };
     }
 
-    private static KafkaRecoveryNotice.Broker readOnly(KafkaNoticeBroker broker) {
-        return new KafkaRecoveryNotice.Broker() {
-            @Override public KafkaRecoveryNotice.Receipt read(KafkaRecoveryNotice.Plan plan, Long offset) throws Exception {
+    private static KafkaNoticeProtocol.Broker readOnly(KafkaNoticeProtocol.Broker broker) {
+        return new KafkaNoticeProtocol.Broker() {
+            @Override public KafkaNoticeProtocol.Receipt read(KafkaNoticeProtocol.Plan plan, Long offset) throws Exception {
                 return broker.read(plan, offset);
             }
-            @Override public KafkaRecoveryNotice.Attempt begin(KafkaRecoveryNotice.Plan plan) {
+            @Override public KafkaNoticeProtocol.Attempt begin(KafkaNoticeProtocol.Plan plan) {
                 throw new AssertionError("Replay started another Kafka producer");
             }
         };

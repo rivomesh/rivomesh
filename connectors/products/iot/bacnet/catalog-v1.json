@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 215,
+  "entry": {
+    "id": "BACNET",
+    "category": "IOT",
+    "name": "BACnet",
+    "mark": "BAC",
+    "website": "https://bacnet.org/",
+    "icon": "assessments/bacnet.png",
+    "descriptionZh": "建筑自动化。评估设备数据采集。",
+    "description": "Evaluate device data access for building automation."
+  }
+}

@@ -73,6 +73,16 @@ def verify(capture=None, baseline=None, expected_artifact=None):
             state['bindings'] = bindings(task_id)
         capture.write_text(json.dumps(snapshot, indent=2) + '\n')
         return
+    connection_count = 0
+    cursor = ''
+    while True:
+        query = '?limit=20&archive=ALL' + ('&after=' + quote(cursor, safe='') if cursor else '')
+        page = json.loads(read('/api/connections' + query))
+        connection_count += len(page['connections'])
+        if not page.get('next'):
+            break
+        assert page['next'] > cursor, 'Connection pagination did not advance'
+        cursor = page['next']
     manuals = sorted(set(re.findall(rb'data-operator-manual="([a-z-]+)"', console)))
     assert manuals and b'id="operations-nav"' in console, 'The operations guide is missing'
     for language in ('zh-CN', 'en'):
@@ -92,8 +102,9 @@ def verify(capture=None, baseline=None, expected_artifact=None):
     if expected_artifact is not None and jar != expected_artifact:
         raise RuntimeError('Running development JAR does not match the refresh candidate')
     result = {'image': image, 'artifactSha256': jar, 'origin': origin,
-              'checks': ['readiness', 'console', 'login', 'session refresh', 'adapter catalog', 'operations manuals'],
-              'capabilities': capabilities}
+              'checks': ['readiness', 'console', 'login', 'session refresh', 'connection registry', 'adapter catalog',
+                         'operations manuals'],
+              'connectionCount': connection_count, 'capabilities': capabilities}
     if baseline is not None:
         prior = json.loads(baseline.read_text())
         deadline = time.monotonic() + 30

@@ -1,0 +1,1 @@
+assessments/amazon-redshift.png | Amazon Redshift | https://github.com/gilbarbara/logos/blob/main/logos/aws-redshift.svg

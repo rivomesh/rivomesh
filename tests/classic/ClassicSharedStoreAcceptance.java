@@ -1,9 +1,9 @@
 package io.github.rivomesh.acceptance;
 
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.cdc.MessagePublishers;
 import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.cdc.ClassicAdminClient;
-import io.github.rivomesh.cdc.ClassicMessagePublisher;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.ConfirmedPublisher;
 import io.github.rivomesh.cdc.TargetProduct;
@@ -37,7 +37,7 @@ public final class ClassicSharedStoreAcceptance {
         int jolokiaPort = Integer.parseInt(args[1]);
         Path markers = Path.of(args[2]);
         PipelineConfig.Target target = new PipelineConfig.Target();
-        target.product = TargetProduct.ACTIVEMQ_CLASSIC;
+        target.setProductId("ACTIVEMQ_CLASSIC");
         target.url = "activemq://" + wireAddress;
         target.username = "admin";
         target.password = System.getenv("RIVO_CLASSIC_TEST_PUBLISHER");
@@ -54,12 +54,12 @@ public final class ClassicSharedStoreAcceptance {
         String receipts = queue + ".receipts";
 
         String activeId = brokerId(management);
-        ClassicMessagePublisher.check(target);
+        MessagePublishers.check(target);
         require(!management.exists(queue) && !management.exists(receipts), "Connection check created queues");
 
         String owner;
         Path progress = markers.resolve("confirmed-progress");
-        try (ClassicMessagePublisher first = new ClassicMessagePublisher(target, binding)) {
+        try (var first = MessagePublishers.open(target, binding)) {
             first.prepare(DESTINATIONS);
             owner = first.identity();
             require(owner != null && owner.startsWith("CLASSIC_OWNER_V1:"), "Owner absent");
@@ -87,7 +87,7 @@ public final class ClassicSharedStoreAcceptance {
 
         String promotedId = brokerId(management);
         require(!activeId.equals(promotedId), "Management still sees the original broker instance");
-        try (ClassicMessagePublisher promoted = new ClassicMessagePublisher(target, binding)) {
+        try (var promoted = MessagePublishers.open(target, binding)) {
             String confirmed = Files.readString(progress);
             promoted.resumeProgress(confirmed);
             promoted.require(DESTINATIONS);

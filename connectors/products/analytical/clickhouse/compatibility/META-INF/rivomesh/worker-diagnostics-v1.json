@@ -1,0 +1,5 @@
+{
+  "target": [
+    "CLICKHOUSE_CONNECTION_RETRY"
+  ]
+}

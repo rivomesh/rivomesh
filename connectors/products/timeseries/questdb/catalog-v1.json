@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 172,
+  "entry": {
+    "id": "QUESTDB",
+    "category": "TIMESERIES",
+    "name": "QuestDB",
+    "mark": "QUE",
+    "website": "https://questdb.com/docs/",
+    "icon": "assessments/questdb.png",
+    "descriptionZh": "高性能时序数据库。评估PostgreSQL 协议/ILP。",
+    "description": "Evaluate the PostgreSQL protocol and InfluxDB Line Protocol."
+  }
+}

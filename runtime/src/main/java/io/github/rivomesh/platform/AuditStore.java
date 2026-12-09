@@ -1,5 +1,9 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+import io.github.rivomesh.api.EmbeddedStorage.FileMode;
+import io.github.rivomesh.api.EmbeddedStorage.FileKind;
+
 import io.github.rivomesh.Model;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -44,9 +48,11 @@ final class AuditStore implements AutoCloseable {
             Path directory=data.resolve("audit");PrivateFiles.directory(directory);
             try{Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));}catch(UnsupportedOperationException ignored){}
             Path file=directory.resolve("events").toAbsolutePath().normalize();
-            if(file.toString().contains(";")||Files.isSymbolicLink(directory.resolve("events.mv.db")))throw new IOException("AUDIT_PATH_INVALID");
-            opened=DriverManager.getConnection("jdbc:h2:file:"+file+";DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0","sa","");
-            connection=opened;PrivateFiles.ownerOnly(directory.resolve("events.mv.db"));
+            var storage = EmbeddedStorage.require();
+            String databaseFile = storage.fileName("events", FileKind.DATA);
+            if(file.toString().contains(";")||Files.isSymbolicLink(directory.resolve(databaseFile)))throw new IOException("AUDIT_PATH_INVALID");
+            opened=DriverManager.getConnection(storage.url(file, FileMode.AUDIT),"sa","");
+            connection=opened;PrivateFiles.ownerOnly(directory.resolve(databaseFile));
             try(Statement sql=connection.createStatement()){
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_state (id INT PRIMARY KEY, anchor_seq BIGINT NOT NULL, anchor_hash VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL, last_hash VARCHAR(64) NOT NULL, store_id VARCHAR(36) NOT NULL)");
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_event (event_seq BIGINT PRIMARY KEY, event_key VARCHAR(64) NOT NULL UNIQUE, payload VARCHAR(8192) NOT NULL, previous_hash VARCHAR(64) NOT NULL, event_hash VARCHAR(64) NOT NULL)");
@@ -85,7 +91,7 @@ final class AuditStore implements AutoCloseable {
             long checked = anchor;
             long lowerBound = Long.MIN_VALUE;
             String previous = anchorHash;
-            // H2 may materialize an unbounded ordered result in a temporary store.
+            // The embedded store may materialize an unbounded ordered result in a temporary store.
             try (PreparedStatement query = connection.prepareStatement("""
                     SELECT event_seq, event_key, payload, previous_hash, event_hash
                     FROM rm_audit_event WHERE event_seq >= ? ORDER BY event_seq LIMIT ?

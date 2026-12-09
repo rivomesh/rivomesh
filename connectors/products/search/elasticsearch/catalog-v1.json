@@ -1,0 +1,19 @@
+{
+  "track": "roadmap",
+  "order": 19,
+  "entry": {
+    "id": "ELASTICSEARCH",
+    "name": "Elasticsearch",
+    "category": "SEARCH",
+    "icon": "elasticsearch.png",
+    "website": "https://www.elastic.co/elasticsearch/",
+    "zh": [
+      "评估索引快照式导出，单独确认可恢复的变更来源。",
+      "先评估批量建索引、文档 ID、逐条失败、更新与删除。"
+    ],
+    "en": [
+      "Evaluate consistent index export and a separate resumable change feed.",
+      "Start with bulk indexing, document IDs, item failures, updates and deletes."
+    ]
+  }
+}

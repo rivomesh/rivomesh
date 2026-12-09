@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 163,
+  "entry": {
+    "id": "GOOGLE_VERTEX_AI_VECTOR_SEARCH",
+    "category": "VECTOR",
+    "name": "Google Vertex AI Vector Search",
+    "mark": "GVAV",
+    "website": "https://cloud.google.com/vertex-ai/docs/vector-search/overview",
+    "icon": "assessments/google-cloud-spanner.png",
+    "descriptionZh": "云向量检索。评估Google SDK。",
+    "description": "Evaluate managed vector search through the Google SDK."
+  }
+}

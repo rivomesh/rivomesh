@@ -1,14 +1,11 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
 import io.github.rivomesh.api.SourcePosition;
-import io.github.rivomesh.OracleDate;
-import io.github.rivomesh.PostgresDate;
-import io.github.rivomesh.PostgresClock;
-import io.github.rivomesh.PostgresTimestamp;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
-import java.time.LocalDate;
 import java.util.*;
 
 import static io.github.rivomesh.cdc.JdbcJournal.execute;
@@ -21,18 +18,10 @@ final class JdbcNormalization {
     private String t(String name){return journal.table(name);}
     void initialize(Connection c)throws Exception{
         String text=journal.text();
-        try(Statement st=c.createStatement()){
-            journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("normalized")+" (pipeline_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,raw_hash VARCHAR(64) NOT NULL,payload "+text+" NOT NULL,payload_hash VARCHAR(64) NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,stream_seq))");
-            journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("identity_seed")+" (pipeline_id VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,snapshot_id VARCHAR(36) NOT NULL,next_part INTEGER NOT NULL,run_state VARCHAR(16) NOT NULL,PRIMARY KEY(pipeline_id,table_id))");
-            journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("identity")+" (pipeline_id VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,row_id VARCHAR(64) NOT NULL,row_hash VARCHAR(64) NOT NULL,payload "+text+" NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,table_id,row_id))");
-            boolean mysql=c.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT).contains("mysql");
-            String index=journal.objectName("identity_hash");
-            String name=mysql?"`"+index+"`":"\""+index+"\"";
-            if(mysql){
-                boolean found=false;try(ResultSet indexes=c.getMetaData().getIndexInfo(journal.settings.namespace,null,journal.objectName("identity"),false,false)){while(indexes.next())if(index.equals(indexes.getString("INDEX_NAME")))found=true;}
-                if(!found)try{st.execute("CREATE INDEX "+name+" ON "+t("identity")+" (pipeline_id,table_id,row_hash,row_id)");}catch(SQLException e){if(e.getErrorCode()!=1061)throw e;}
-            }else journal.ddl(c,"CREATE INDEX IF NOT EXISTS "+name+" ON "+t("identity")+" (pipeline_id,table_id,row_hash,row_id)");
-        }
+        journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("normalized")+" (pipeline_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,raw_hash VARCHAR(64) NOT NULL,payload "+text+" NOT NULL,payload_hash VARCHAR(64) NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,stream_seq))");
+        journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("identity_seed")+" (pipeline_id VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,snapshot_id VARCHAR(36) NOT NULL,next_part INTEGER NOT NULL,run_state VARCHAR(16) NOT NULL,PRIMARY KEY(pipeline_id,table_id))");
+        journal.ddl(c,"CREATE TABLE IF NOT EXISTS "+t("identity")+" (pipeline_id VARCHAR(128) NOT NULL,table_id VARCHAR(64) NOT NULL,row_id VARCHAR(64) NOT NULL,row_hash VARCHAR(64) NOT NULL,payload "+text+" NOT NULL,payload_bytes BIGINT NOT NULL,PRIMARY KEY(pipeline_id,table_id,row_id))");
+        journal.createIndexIfAbsent(c, "identity", "identity_hash", "pipeline_id,table_id,row_hash,row_id");
     }
     static String canonical(TableSchema table,List<Cell> row){
         if(row==null||row.size()!=table.columns.size())throw new IllegalArgumentException("ROW_WIDTH_INVALID");List<Cell> result=new ArrayList<>();
@@ -43,17 +32,8 @@ final class JdbcNormalization {
                 case FLOAT32:float f=Float.parseFloat(value);if(!Float.isFinite(f))throw new IllegalArgumentException("FLOAT_VALUE_INVALID");value=f==0?"0":Float.toHexString(f);break;
                 case FLOAT64:double d=Double.parseDouble(value);if(!Double.isFinite(d))throw new IllegalArgumentException("FLOAT_VALUE_INVALID");value=d==0?"0":Double.toHexString(d);break;
                 case JSON:value=JsonValues.canonical(value);break;
-                case DATETIME:case TIMESTAMP:
-                    TableSchema.Column temporal=table.columns.get(i);
-                    if(PostgresTimestamp.isColumn(temporal))value=PostgresTimestamp.localTime(value).toString();
-                    else value=(OracleDate.isColumn(temporal)?OracleDate.localTime(value):Timestamp.valueOf(value).toLocalDateTime()).toString();
-                    break;
-                case DATE:
-                    value=PostgresDate.isColumn(table.columns.get(i))?LocalDate.parse(value).toString():java.sql.Date.valueOf(value).toString();
-                    break;
-                case TIME:
-                    value=PostgresClock.isColumn(table.columns.get(i))?PostgresClock.canonical(value)
-                            :io.github.rivomesh.MysqlDuration.canonical(value);
+                case DATETIME:case TIMESTAMP:case DATE:case TIME:
+                    value=TemporalValues.identity(table.columns.get(i),value);
                     break;
                 case BOOLEAN:if(!Arrays.asList("true","false","0","1").contains(value))throw new IllegalArgumentException("BOOLEAN_VALUE_INVALID");value=(value.equals("true")||value.equals("1"))?"true":"false";break;
                 case BYTES:case GEOMETRY:value=Base64.getEncoder().encodeToString(Base64.getDecoder().decode(value));break;
@@ -101,10 +81,10 @@ final class JdbcNormalization {
         if(change.operation==Change.Operation.INSERT){change.rowId=Codec.sha256(change.eventId);return insertIdentity(c,table,change.rowId,change.after);}
         if(change.operation!=Change.Operation.UPDATE&&change.operation!=Change.Operation.DELETE)throw new IllegalStateException("DDL_PLAN_REQUIRED");
         String before=canonical(table,change.before);long oldBytes;
-        // The job row is already fenced and locked. Oracle disallows combining a row limit with FOR UPDATE.
+        // The job row is already fenced and locked. Some dialects disallow combining a row limit with a row lock.
         String sql = "SELECT row_id,payload,payload_bytes FROM "+t("identity")
                 +" WHERE pipeline_id=? AND table_id=? AND row_hash=? ORDER BY row_id"+journal.limit("1")
-                +(journal.oracle()||journal.db2()?"":journal.updateLock());
+                +(journal.lockLimitedReads()?journal.updateLock():"");
         try(PreparedStatement p=c.prepareStatement(sql)){
             p.setString(1,pipeline);p.setString(2,table.id);p.setString(3,Codec.sha256(before));try(ResultSet rs=p.executeQuery()){
                 if(!rs.next())throw new IllegalStateException("BEFORE_IMAGE_OCCURRENCE_MISSING");change.rowId=rs.getString(1);if(!before.equals(rs.getString(2)))throw new IllegalStateException("ROW_HASH_COLLISION");oldBytes=rs.getLong(3);
@@ -137,7 +117,7 @@ final class JdbcNormalization {
                 if(table.version!=change.schemaVersion)throw new IllegalStateException("HISTORICAL_SCHEMA_VERSION_MISSING");
                 if(change.operation==Change.Operation.DDL||change.operation==Change.Operation.SNAPSHOT)throw new IllegalStateException("DDL_OR_SNAPSHOT_PLAN_REQUIRED");
                 if(change.operation==Change.Operation.TRUNCATE&&table.primaryKey.isEmpty())
-                    throw new IllegalStateException("POSTGRESQL_TRUNCATE_PRIMARY_KEY_REQUIRED");
+                    throw new IllegalStateException(LegacyJdbcOperations.name("truncateIdentityRequired", "TRUNCATE_PRIMARY_KEY_REQUIRED"));
                 if(table.keyless()){if(seeds.add(table.id))requireSeed(c,table);delta=Math.addExact(delta,identify(c,table,change));}
                 changes.add(change);
             }

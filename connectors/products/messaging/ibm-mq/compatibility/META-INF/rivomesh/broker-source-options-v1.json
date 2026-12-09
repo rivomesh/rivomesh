@@ -1,0 +1,10 @@
+{
+  "ibmMq": {
+    "defaults": {
+      "url": null,
+      "queue": null,
+      "maxMessageBytes": 262144
+    },
+    "omitDefaults": []
+  }
+}

@@ -39,6 +39,9 @@ def eventually(predicate, label, timeout=120):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact', type=Path, required=True)
+    parser.add_argument('--module', type=Path, help='Load a connector JAR beside an external-products core')
+    parser.add_argument('--previous-artifact', type=Path,
+                        help='Persist the split UNIQUE intent with the previous release before recovering with the candidate')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--target-count', type=int, choices=(1, 2), default=2)
     parser.add_argument('--split-journal', action='store_true',
@@ -48,7 +51,11 @@ def main():
     args = parser.parse_args()
     if args.split_journal and args.target_count != 2:
         parser.error('--split-journal requires two PostgreSQL destinations')
+    if args.previous_artifact and not args.split_journal:
+        parser.error('--previous-artifact requires --split-journal')
     artifact = args.artifact.resolve(strict=True)
+    previous = args.previous_artifact.resolve(strict=True) if args.previous_artifact else None
+    module = args.module.resolve(strict=True) if args.module else None
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     project = 'rivomesh-mysql-ddl-' + secrets.token_hex(5)
@@ -59,6 +66,10 @@ def main():
                   checks=[], harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   mysqlImage=mysql_image, postgresImage=POSTGRES, runtimeImage=JAVA, targetCount=args.target_count,
                   splitJournal=args.split_journal, routed=args.routed)
+    if previous:
+        report['previousArtifactSha256'] = hashlib.sha256(previous.read_bytes()).hexdigest()
+    if module:
+        report['moduleSha256'] = hashlib.sha256(module.read_bytes()).hexdigest()
 
     def passed(label):
         report['checks'].append(label)
@@ -80,6 +91,14 @@ def main():
                            volumes=[str(fixture)+':/fixture:ro',str(artifact)+':/app/rivomesh.jar:ro'],
                            entrypoint=['java','-jar','/app/rivomesh.jar'], command=['run','/fixture/task.yml']),
         }
+        if module:
+            runner = services['runner']
+            runner['volumes'].append(str(module) + ':/app/connector.jar:ro')
+            runner['entrypoint'] = ['java', '-cp', '/app/rivomesh.jar:/app/connector.jar', 'io.github.rivomesh.Main']
+        if previous:
+            services['previous-runner'] = dict(services['runner'],
+                volumes=[str(fixture)+':/fixture:ro',str(previous)+':/app/rivomesh.jar:ro'],
+                entrypoint=['java','-jar','/app/rivomesh.jar'])
         if args.mysql_version == '5.7':
             services['mysql']['platform'] = 'linux/amd64'
             services['mysql']['command'].append('--log-slave-updates=ON')
@@ -131,11 +150,12 @@ def main():
         def pg(sql, service='pg'):
             return compose('exec','-T',service,'psql','-XAt','-U','postgres','-d','ddl_test','-v','ON_ERROR_STOP=1','-c',sql).stdout.strip()
 
-        def cli(command,*parameters,check=True):
-            return compose('run','--rm','--no-deps','runner',command,'/fixture/task.yml',*parameters,check=check)
+        def cli(command,*parameters,check=True,old=False):
+            return compose('run','--rm','--no-deps','previous-runner' if old else 'runner',command,
+                           '/fixture/task.yml',*parameters,check=check)
 
-        def failed(command, expected, *parameters):
-            result=cli(command,*parameters,check=False)
+        def failed(command, expected, *parameters, old=False):
+            result=cli(command,*parameters,check=False,old=old)
             if result.returncode==0 or expected not in result.stderr+result.stdout:
                 raise AssertionError((expected,result.returncode,
                                       (result.stderr+result.stdout).replace(password,'[REDACTED]')[-1800:]))
@@ -269,13 +289,17 @@ def main():
                 eventually(lambda:journal_state()[2]=='DDL_PLAN_REQUIRED','split index DDL did not stop capture')
                 next_generation=journal_state()[1]
                 idx=json.loads(cli('plan-mysql-ddl','--binlog',next_generation).stdout)
+                if previous:
+                    assert json.loads(cli('plan-mysql-ddl','--binlog',next_generation,old=True).stdout)==idx
                 index=idx['plan']['destinations']['pg']['index']['targetName']
                 assert index.isalnum() or all(ch.isalnum() or ch=='_' for ch in index)
                 blocked_id=str(uuid.uuid4())
                 block_second()
                 failed('apply-mysql-ddl','MYSQL_DDL_TARGET_EVENT_TRIGGER_PRESENT','--binlog',
-                       next_generation,idx['sha256'],blocked_id)
+                       next_generation,idx['sha256'],blocked_id,old=previous is not None)
                 assert journal_state()[2]=='MYSQL_DDL_MIGRATION_PENDING'
+                if previous:
+                    assert json.loads(cli('plan-mysql-ddl','--binlog',next_generation).stdout)==dict(idx,commitInProgress=True)
                 pg(f'DROP INDEX {primary_namespace}."{index}"; CREATE UNIQUE INDEX "{index}" ON {primary_namespace}.{primary_table}(note)','pg-target')
                 restore_second()
                 failed('apply-mysql-ddl','MYSQL_DDL_TARGET_CUT_CHANGED','--binlog',next_generation,idx['sha256'],blocked_id)
@@ -283,6 +307,10 @@ def main():
                 pg(f'DROP INDEX {primary_namespace}."{index}"; CREATE INDEX "{index}" ON {primary_namespace}.{primary_table}(note)','pg-target')
                 final=json.loads(cli('apply-mysql-ddl','--binlog',next_generation,idx['sha256'],blocked_id).stdout)
                 assert final['state']=='APPLIED'
+                if previous:
+                    replayed=json.loads(cli('apply-mysql-ddl','--binlog',next_generation,idx['sha256'],blocked_id,old=True).stdout)
+                    assert replayed['state']=='REPLAYED' and replayed['receipt']==final['receipt']
+                    passed('Previous and candidate releases share the plan digest, recover an old split intent and replay the new receipt')
                 for target in targets:
                     dest=idx['plan']['destinations'][target['id']]['index']
                     schema,table=destination(target)

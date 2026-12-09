@@ -15,10 +15,8 @@ final class PipelineBackend {
                 // The connection succeeded. These errors identify a missing journal object or namespace
                 // during the first qualified metadata read.
                 if ("EXTERNAL".equals(c.journal.mode) && (
-                        c.journal.product!=null && c.journal.product.mysqlDialect() && missing.getErrorCode()==1049 && "42000".equals(missing.getSQLState())
-                        || c.journal.product==TargetProduct.ORACLE && missing.getErrorCode()==942
-                        || c.journal.product==TargetProduct.DM && DmProfile.missingTable(missing)
-                        || c.journal.product==TargetProduct.IBM_DB2 && Db2Profile.missingTable(missing))) return Collections.emptyMap();
+                        JournalStores.missingCatalogNamespace(c.existingJournalSettings().driver, missing)
+                        || JournalStores.missingSqlTable(c.journal.productId(), missing))) return Collections.emptyMap();
                 throw missing;
             }
             Map<String,Object> status=journal.status(),preview=journal.snapshotSummary(100);status.putAll(preview);
@@ -45,7 +43,7 @@ final class PipelineBackend {
                     minimum=Math.min(minimum,covered);
                     sub.put("pendingTransactions",Long.toString(captured-covered));
                 }
-                sub.put("progressSemantics",target.product==TargetProduct.PROVIDED_FILE?"FILE_PUBLISHED":target.product.messaging()?"BROKER_ACCEPTED":(target.product.materialized()||target.product==TargetProduct.OPENSEARCH||target.product==TargetProduct.QDRANT||target.product==TargetProduct.APACHE_AGE||target.product==TargetProduct.PARQUET)?"MATERIALIZER_ACKNOWLEDGED":target.product==TargetProduct.MONGODB?"DOCUMENT_COMMITTED":target.product==TargetProduct.REDIS?"KEY_VALUE_COMMITTED":"SQL_COMMITTED");
+                sub.put("progressSemantics",target.providedFile()&&!SnapshotFiles.legacy(target.productId())?"FILE_PUBLISHED":target.product.messaging()?"BROKER_ACCEPTED":(target.product.materialized()||target.providedNative()||target.providedFile())?"MATERIALIZER_ACKNOWLEDGED":StatefulTargets.supports(target.productId())?StatefulTargets.progressSemantics(target.productId()):"SQL_COMMITTED");
             }
             status.put("captured_sequence",Long.toString(captured));status.put("covered_sequence",Long.toString(minimum));status.put("pending_transactions",captured-minimum);status.put("node_id",status.get("owner"));status.put("error_code",status.get("errorCode"));status.put("error_count",status.get("errorGeneration"));
             if(status.containsKey("errorStage"))status.put("error_stage",status.get("errorStage"));
@@ -55,15 +53,10 @@ final class PipelineBackend {
             status.put("phase",snapshotComplete?Journal.SNAPSHOT_DONE:totalSnapshots==0?"DISCOVERY":!preview.get("table_count").equals(preview.get("completed_tables"))?"SNAPSHOT":!targetsReady||c.onlySnapshots()?"TARGET_SNAPSHOT":((Number)status.get("pending_transactions")).longValue()>0?"CATCHUP":"STREAMING");
             SourcePosition position=journal.captured();
             if(position!=null){
-                if ("MONGODB".equals(position.getSourceType()) && position.getPayload().containsKey("resumeToken")) {
-                    var summary = new TreeMap<>(position.getPayload());
-                    summary.put("resumeTokenSha256", Codec.sha256(summary.remove("resumeToken")));
-                    status.put("sourcePosition", new SourcePosition(position.getFormatVersion(), position.getSourceType(),
-                            position.getSourceId(), summary));
-                } else status.put("sourcePosition",position);
-                if("MYSQL".equals(position.getSourceType()))status.put("capture_gtid",position.getPayload().get("gtidSet"));
-                if("POSTGRESQL".equals(position.getSourceType()))status.put("capture_lsn",position.getPayload().get("lsn"));
-                if("ORACLE".equals(position.getSourceType()))status.put("capture_scn",position.getPayload().get("scn"));
+                status.put("sourcePosition", StatefulTargets.displayPosition(position));
+                var provider=io.github.rivomesh.cdc.DatabaseSources.find(position.getSourceType());
+                if(provider!=null)provider.addPositionStatus(position,status);
+                io.github.rivomesh.DatabaseSourceV1.addPositionStatus(position,status);
             }
             status.put("subscriptions",subscriptions);status.put("maxBytes",c.journal.maxBytes);return status;
         }catch(IllegalStateException e){if("JOURNAL_NOT_INITIALIZED".equals(e.getMessage()))return Collections.emptyMap();throw e;}

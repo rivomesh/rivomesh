@@ -1,0 +1,4 @@
+{
+  "defaultPeerProduct": "POSTGRESQL",
+  "sourceAdmissionSuffix": "_SOURCE_POSTGRESQL_FULL_REQUIRED"
+}

@@ -2,10 +2,10 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
-import io.github.rivomesh.cdc.KafkaRecoveryNotice.Attempt;
-import io.github.rivomesh.cdc.KafkaRecoveryNotice.Plan;
-import io.github.rivomesh.cdc.KafkaRecoveryNotice.Receipt;
-import io.github.rivomesh.cdc.KafkaRecoveryNotice.Topic;
+import io.github.rivomesh.cdc.KafkaNoticeProtocol.Attempt;
+import io.github.rivomesh.cdc.KafkaNoticeProtocol.Plan;
+import io.github.rivomesh.cdc.KafkaNoticeProtocol.Receipt;
+import io.github.rivomesh.cdc.KafkaNoticeProtocol.Topic;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -40,7 +40,7 @@ public final class KafkaRecoveryNoticeAcceptance {
     private static final TopicPartition CONTROL_PARTITION=new TopicPartition(CONTROL,0);
     private static final TopicPartition BUSINESS_PARTITION=new TopicPartition(BUSINESS,0),PEER_PARTITION=new TopicPartition(PEER,0);
     private static final Set<TopicPartition> BUSINESS_PARTITIONS=Set.of(BUSINESS_PARTITION,PEER_PARTITION);
-    private static final KafkaRecoveryNotice.Authority TEST_AUTHORITY=()->{};
+    private static final KafkaNoticeProtocol.Authority TEST_AUTHORITY=()->{};
 
     private record Business(long targetEnd,long peerEnd,long targetOffset,long peerOffset) {}
 
@@ -54,7 +54,7 @@ public final class KafkaRecoveryNoticeAcceptance {
         settings.driver="org.h2.Driver";
         settings.url="jdbc:h2:file:"+directory.resolve("notice-journal")+";WRITE_DELAY=0";
         settings.pipelineId="notice-fixture";
-        KafkaNoticeBroker broker=new KafkaNoticeBroker(target);
+        KafkaNoticeProtocol.Broker broker=MessageConnectors.noticeBroker(target,null);
         Plan plan;
         Receipt recovered;
         long oldOffset;
@@ -68,7 +68,7 @@ public final class KafkaRecoveryNoticeAcceptance {
 
             try(JdbcJournal journal=new JdbcJournal(settings)){
                 seed(journal);
-                JdbcKafkaNoticeLedger ledger=new JdbcKafkaNoticeLedger(journal);
+                JdbcKafkaNoticeLedger ledger=new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(journal));
                 ledger.provision();
                 plan=ledger.prepare(TARGET,1,topic,Codec.sha256("fixture reviewed prior Kafka record"),TEST_AUTHORITY);
                 Journal.FailureReview failure=journal.inspectFailure(TARGET,1,100000);
@@ -80,7 +80,7 @@ public final class KafkaRecoveryNoticeAcceptance {
                 try(Attempt old=broker.begin(plan)){
                     oldOffset=old.send(plan.payload());
                     require(broker.read(plan,oldOffset)==null,"An uncommitted notice was visible");
-                    KafkaRecoveryNotice protocol=new KafkaRecoveryNotice(ledger,lostResponse(broker));
+                    KafkaNoticePublication protocol=new KafkaNoticePublication(ledger,lostResponse(broker));
                     try{
                         protocol.publish(plan,plan.hash(),TEST_AUTHORITY);
                         throw new AssertionError("Expected emulated lost commit response");
@@ -99,7 +99,7 @@ public final class KafkaRecoveryNoticeAcceptance {
             }
 
             try(JdbcJournal reopened=new JdbcJournal(settings)){
-                KafkaRecoveryNotice protocol=new KafkaRecoveryNotice(new JdbcKafkaNoticeLedger(reopened),receiveOnly(broker));
+                KafkaNoticePublication protocol=new KafkaNoticePublication(new JdbcKafkaNoticeLedger(new JdbcNoticeJournal(reopened)),receiveOnly(broker));
                 recovered=protocol.publish(plan,plan.hash(),TEST_AUTHORITY);
                 require(recovered!=null&&recovered.offset()>oldOffset&&recovered.equals(protocol.publish(plan,plan.hash(),TEST_AUTHORITY)),
                         "Reopen or replay failed to recover the exact persisted Kafka offset");
@@ -119,8 +119,8 @@ public final class KafkaRecoveryNoticeAcceptance {
         }
     }
 
-    private static KafkaRecoveryNotice.Broker lostResponse(KafkaNoticeBroker broker){
-        return new KafkaRecoveryNotice.Broker(){
+    private static KafkaNoticeProtocol.Broker lostResponse(KafkaNoticeProtocol.Broker broker){
+        return new KafkaNoticeProtocol.Broker(){
             @Override public Receipt read(Plan plan,Long offset)throws Exception{return broker.read(plan,offset);}
             @Override public Attempt begin(Plan plan)throws Exception{
                 Attempt nativeAttempt=broker.begin(plan);
@@ -136,15 +136,15 @@ public final class KafkaRecoveryNoticeAcceptance {
         };
     }
 
-    private static KafkaRecoveryNotice.Broker receiveOnly(KafkaNoticeBroker broker){
-        return new KafkaRecoveryNotice.Broker(){
+    private static KafkaNoticeProtocol.Broker receiveOnly(KafkaNoticeProtocol.Broker broker){
+        return new KafkaNoticeProtocol.Broker(){
             @Override public Receipt read(Plan plan,Long offset)throws Exception{return broker.read(plan,offset);}
             @Override public Attempt begin(Plan plan){throw new AssertionError("Recovery opened a second producer");}
         };
     }
 
     private static Topic topics(PipelineConfig.Target target)throws Exception{
-        Properties properties=KafkaMessagePublisher.connectionProperties(target);
+        Properties properties=KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target)));
         properties.setProperty("default.api.timeout.ms","25000");
         properties.setProperty("request.timeout.ms","10000");
         Admin admin=Admin.create(properties);
@@ -196,7 +196,7 @@ public final class KafkaRecoveryNoticeAcceptance {
     private static PipelineConfig.Target target(){
         PipelineConfig.Target target=new PipelineConfig.Target();
         target.id=TARGET;
-        target.product=TargetProduct.KAFKA;
+        target.setProductId("KAFKA");
         target.url="kafka://kafka-a:9092";
         target.messaging=new PipelineConfig.Messaging();
         target.messaging.topic=BUSINESS;
@@ -207,7 +207,7 @@ public final class KafkaRecoveryNoticeAcceptance {
     }
 
     private static void publishBusiness(PipelineConfig.Target config)throws Exception{
-        KafkaProducer<String,byte[]> producer=new KafkaProducer<>(KafkaMessagePublisher.properties(config));
+        KafkaProducer<String,byte[]> producer=new KafkaProducer<>(KafkaMessagePublisher.properties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(config))));
         try{
             for(String topic:List.of(BUSINESS,PEER)){
                 producer.send(new ProducerRecord<>(topic,0,"position-one",new byte[]{(byte)0xe7,13})).get(12,TimeUnit.SECONDS);
@@ -242,7 +242,7 @@ public final class KafkaRecoveryNoticeAcceptance {
     }
 
     private static Properties consumerProperties(PipelineConfig.Target target,String group)throws Exception{
-        Properties properties=KafkaMessagePublisher.connectionProperties(target);
+        Properties properties=KafkaMessagePublisher.connectionProperties(KafkaTargetProvider.profile(BrokerMessageBindings.targetSettings(target)));
         properties.setProperty("key.deserializer","org.apache.kafka.common.serialization.StringDeserializer");
         properties.setProperty("value.deserializer","org.apache.kafka.common.serialization.ByteArrayDeserializer");
         properties.setProperty("enable.auto.commit","false");

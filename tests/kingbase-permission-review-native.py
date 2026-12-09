@@ -124,7 +124,7 @@ INSERT INTO source.orders VALUES (1,'source');
             java_root = root / 'runtime/src/main/java/io/github/rivomesh'
             reviews = java_root / 'cdc/FlowPermissionReview.java'
             run(args.java.with_name('javac'), '--release', '21', '-cp', args.artifact, '-d', temp,
-                reviews, java_root / 'PipelineEngine.java', java_root / 'SqlServerCdcSource.java')
+                reviews, java_root / 'PipelineEngine.java')
             classpath = os.pathsep.join((str(temp), str(args.artifact.resolve())))
             task = temp / 'task.yml'
             task.write_text(json.dumps({

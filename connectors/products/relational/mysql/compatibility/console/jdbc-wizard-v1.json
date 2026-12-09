@@ -1,0 +1,216 @@
+{
+  "MYSQL": {
+    "brandName": "MySQL",
+    "brand": [
+      "mysql.png",
+      "https://www.mysql.com/"
+    ],
+    "savedEndpoint": "jdbc:mysql://mysql.example:3306",
+    "versionedSource": true,
+    "legacyTarget": true,
+    "restrictedQueryHelp": "queryWorkspaceMysqlProfileHelp",
+    "restrictedQueryNamespace": "DATABASE",
+    "ddlReview": {
+      "kind": "TRANSACTION",
+      "availability": "mysqlDdlReviewAvailable",
+      "endpoint": "mysql-ddl",
+      "approval": "apply",
+      "action": "MYSQL_DDL_APPLY",
+      "receipt": true,
+      "review": "mysqlDdlReview",
+      "apply": "mysqlDdlApply",
+      "confirm": "mysqlDdlConfirm",
+      "planChanged": "mysqlDdlPlanChanged"
+    },
+    "consoleText": {
+      "zh": {
+        "queryWorkspaceMysqlProfileHelp": "使用独立 MySQL 账号，授予数据库的 LOCK TABLES 权限和批准表的 SELECT 权限。布尔字段使用 BIT(1)。保存会替换整个读取范围。",
+        "migrate_mysql_journal": "迁移 MySQL 日志对象",
+        "MYSQL_JOURNAL_MIGRATION_APPLIED": "日志对象已迁移，原确认位点保留。",
+        "MYSQL_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED": "停止使用此日志的 Worker，并等待租约释放。",
+        "MYSQL_JOURNAL_MIGRATION_SHARED_NAMESPACE": "此日志 Schema 被多个任务使用，请在维护窗口迁移共享日志。",
+        "mysqlHistoricalStart": "历史 MySQL GTID（可选）",
+        "mysqlHistoricalHint": "用于 MySQL 8.4 的单实例或单主组复制。所有目标须为仅增量消息。留空则自动选择当前起点。",
+        "mysqlTopology": "MySQL 拓扑",
+        "mysqlAutomaticTopology": "自动识别",
+        "mysqlGroupTopology": "单主组复制",
+        "mysqlGroupNodes": "候选节点",
+        "mysqlGroupNodesHint": "每行一个地址和端口。请至少填写两个可直连的节点，例如 mysql-a:3306。使用下方的任务账号连接这些节点。",
+        "mysqlGroupNodesInvalid": "请填写至少两个不同的节点地址和端口。",
+        "MYSQL_HISTORICAL_GROUP_GTID_SET_INVALID": "请输入完整的 GTID 集。用逗号分隔不同标识的区间，例如 UUID:1-120。",
+        "MYSQL_HISTORICAL_GROUP_BOUNDARY_UNVERIFIED": "当前主库日志无法证明这个切点。请选择能在保留日志中核对的更新位点。",
+        "MYSQL_HISTORICAL_GTID_CUT_NOT_PREFIX": "指定 GTID 集不是当前主库日志中的连续事务切点。",
+        "MYSQL_HISTORICAL_GROUP_UNKNOWN": "当前节点未报告有效的组复制标识，请检查候选节点。",
+        "MYSQL_HISTORICAL_GROUP_CHANGED": "当前主库的组标识与原任务不同，请检查候选节点。",
+        "MYSQL_HISTORICAL_GROUP_TRANSACTION_UNSUPPORTED": "保留日志中存在当前无法验证的事务类型，请选择更新的已确认位点。",
+        "MYSQL_HISTORICAL_START_UNSUPPORTED_PROFILE": "历史起点要求 MySQL 8.4，且所有目标均为仅增量消息。",
+        "MYSQL_HISTORICAL_DDL_REQUIRES_COMPATIBLE_WINDOW": "保留的日志包含 DDL，请选择结构变更后的已确认起点。",
+        "MYSQL_HISTORICAL_PROOF_TIMEOUT": "扫描历史日志超时，请选择更近的已确认起点。",
+        "MYSQL_HISTORICAL_PRIMARY_KEY_REQUIRED": "历史重放要求所有同步表都有主键。",
+        "MYSQL_HISTORICAL_POSITION_NOT_ON_WRITER": "该 GTID 不属于当前写入实例或超出当前已提交位置。",
+        "MYSQL_HISTORICAL_GTID_PREFIX_REQUIRED": "请输入同一 MySQL 实例从 1 开始的连续 GTID 集，如 UUID:1-120。",
+        "schemaDriftTitle": "MySQL 结构差异",
+        "mysqlSourceRequirements": "需要 GTID、ROW/FULL 日志及受支持的有主键 InnoDB 表。",
+        "MYSQL_JOURNAL_MIGRATION_NAME_COLLISION": "MySQL 日志对象名称冲突。保留原日志并核对两个布局。",
+        "MYSQL_TARGET_MIGRATION_REQUIRED": "MySQL 目标仍使用旧回执或归属表。停止任务并完成目标迁移后再启动。",
+        "TARGET_BASELINE_MYSQL84_REQUIRED": "MySQL 目标的基线核验需要 MySQL 8.4。",
+        "permission_MYSQL_BINLOG_NOT_READ": "检查未开启 binlog 消费。可在测试任务中验证采集权限、日志保留和原位点续传。",
+        "permission_MYSQL_SELECT_PLAN_OBSERVED": "账号获准执行所选列的零行读取。",
+        "permission_MYSQL_DML_PLANS_OBSERVED": "账号通过读取、插入、更新和删除的语句计划检查。",
+        "permission_MYSQL_CREATE_NOT_ATTEMPTED": "请单独查验业务库的建表和结构变更授权。",
+        "permission_MYSQL_RECEIPTS_NOT_ATTEMPTED": "请单独查验管理库的回执权限。",
+        "permission_MYSQL_PLAN_UNCONFIRMED": "MySQL 未能生成该对象的权限检查结果，请核对表类型、结构和账号。",
+        "AUTOMATIC_FAILOVER_PROFILE_UNSUPPORTED": "自动接管适用于本地复制日志的 MySQL → PostgreSQL 全量加增量任务。",
+        "connectionMysqlGroupMembers": "其他 MySQL Group Replication 成员（主机:端口，逗号分隔）",
+        "CONNECTION_MYSQL_GROUP_INVALID": "请使用不同的组成员地址，并将首选地址填写在连接地址中。",
+        "CONNECTION_MYSQL_GROUP_PROFILE_REQUIRED": "为此任务选择保存了全部候选成员的 MySQL 源连接。",
+        "CONNECTION_MYSQL_CAPTURE_TLS_MISMATCH": "当前任务的 binlog TLS 模式与连接不同。请先核对并更新任务的 TLS 配置。",
+        "CONNECTION_MYSQL_CAPTURE_TLS_INVALID": "请核对 MySQL 地址中的 TLS 参数。",
+        "CONNECTION_MYSQL_CAPTURE_TLS_PROFILE_REQUIRED": "请使用执行节点的 JVM 信任库。JDBC 专用证书配置不能直接用于 binlog 连接。",
+        "CONNECTION_MYSQL_SINGLE_ADDRESS_REQUIRED": "此绑定需要单地址 MySQL。多地址请在任务配置中设置。",
+        "explorerReason_MYSQL_TIME_IS_SIGNED_DURATION": "保留 MySQL 的有符号时长语义",
+        "REPAIR_METADATA_VISIBILITY_REQUIRED": "无法确认 MySQL 元数据完整可见。首版需要直接授予全局 SELECT 和 TRIGGER，暂不解析仅通过角色授予的权限。"
+      },
+      "en": {
+        "queryWorkspaceMysqlProfileHelp": "Use a dedicated MySQL login with LOCK TABLES on the database and SELECT on the approved tables. Use BIT(1) for Boolean fields. Saving replaces the full allowlist.",
+        "migrate_mysql_journal": "Migrate MySQL journal objects",
+        "MYSQL_JOURNAL_MIGRATION_APPLIED": "Journal objects migrated and original checkpoints preserved.",
+        "MYSQL_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED": "Stop Workers using this journal and wait for their leases to release.",
+        "MYSQL_JOURNAL_MIGRATION_SHARED_NAMESPACE": "Several tasks use this journal schema. Migrate the shared journal during a maintenance window.",
+        "mysqlHistoricalStart": "Historical MySQL GTID (optional)",
+        "mysqlHistoricalHint": "For MySQL 8.4 standalone or single-primary Group Replication with changes-only messaging targets. Leave blank to choose the current position.",
+        "mysqlTopology": "MySQL topology",
+        "mysqlAutomaticTopology": "Auto-detect",
+        "mysqlGroupTopology": "Single-primary Group Replication",
+        "mysqlGroupNodes": "Candidate members",
+        "mysqlGroupNodesHint": "Enter at least two directly reachable members, one host and port per line, such as mysql-a:3306. The task uses the credentials below for these members.",
+        "mysqlGroupNodesInvalid": "Enter at least two distinct member addresses with ports.",
+        "MYSQL_HISTORICAL_GROUP_GTID_SET_INVALID": "Enter the full GTID set. Use commas between identifiers, with intervals such as UUID:1-120.",
+        "MYSQL_HISTORICAL_GROUP_BOUNDARY_UNVERIFIED": "The current primary log cannot prove this cut. Choose a newer position that can be verified in the retained log.",
+        "MYSQL_HISTORICAL_GTID_CUT_NOT_PREFIX": "The GTID set is not a contiguous transaction boundary in the current primary log.",
+        "MYSQL_HISTORICAL_GROUP_UNKNOWN": "The current member has no valid Group Replication identifier. Check the candidate members.",
+        "MYSQL_HISTORICAL_GROUP_CHANGED": "The current primary belongs to a different group. Check the candidate members.",
+        "MYSQL_HISTORICAL_GROUP_TRANSACTION_UNSUPPORTED": "The retained log contains a transaction type that cannot be verified. Choose a newer confirmed position.",
+        "MYSQL_HISTORICAL_START_UNSUPPORTED_PROFILE": "Historical replay requires MySQL 8.4 and changes-only messaging targets.",
+        "MYSQL_HISTORICAL_DDL_REQUIRES_COMPATIBLE_WINDOW": "Retained logs contain DDL. Choose a confirmed position after the schema change.",
+        "MYSQL_HISTORICAL_PROOF_TIMEOUT": "Scanning historical logs timed out. Choose a later confirmed position.",
+        "MYSQL_HISTORICAL_PRIMARY_KEY_REQUIRED": "Historical replay requires a primary key on every synchronized table.",
+        "MYSQL_HISTORICAL_POSITION_NOT_ON_WRITER": "This GTID does not belong to the current writer or is ahead of its committed position.",
+        "MYSQL_HISTORICAL_GTID_PREFIX_REQUIRED": "Enter a contiguous GTID set from one MySQL instance, starting at 1, such as UUID:1-120.",
+        "schemaDriftTitle": "MySQL schema differences",
+        "mysqlSourceRequirements": "Requires GTID, ROW/FULL logging and supported InnoDB tables with primary keys.",
+        "MYSQL_JOURNAL_MIGRATION_NAME_COLLISION": "MySQL journal object names conflict. Keep the original journal and inspect both layouts.",
+        "MYSQL_TARGET_MIGRATION_REQUIRED": "The MySQL target uses legacy receipt or ownership tables. Stop the task and migrate the target before restarting.",
+        "TARGET_BASELINE_MYSQL84_REQUIRED": "Baseline verification for a MySQL target requires MySQL 8.4.",
+        "permission_MYSQL_BINLOG_NOT_READ": "Use a test flow to verify capture grants, binlog retention and restart from a saved position.",
+        "permission_MYSQL_SELECT_PLAN_OBSERVED": "The account passed a zero-row read of the selected columns.",
+        "permission_MYSQL_DML_PLANS_OBSERVED": "The account passed statement planning for reads, inserts, updates and deletes.",
+        "permission_MYSQL_CREATE_NOT_ATTEMPTED": "Review privileges for target table creation and structure changes separately.",
+        "permission_MYSQL_RECEIPTS_NOT_ATTEMPTED": "Review receipt privileges in the management database separately.",
+        "permission_MYSQL_PLAN_UNCONFIRMED": "MySQL could not verify this plan. Review the table type, structure and account.",
+        "AUTOMATIC_FAILOVER_PROFILE_UNSUPPORTED": "Automatic failover requires a MySQL to PostgreSQL snapshot and CDC task with a replicated local journal.",
+        "connectionMysqlGroupMembers": "Additional MySQL Group Replication members (host:port, comma-separated)",
+        "CONNECTION_MYSQL_GROUP_INVALID": "Use distinct group members. Enter the preferred member as the connection endpoint.",
+        "CONNECTION_MYSQL_GROUP_PROFILE_REQUIRED": "Choose a saved MySQL source with the group members configured.",
+        "CONNECTION_MYSQL_CAPTURE_TLS_MISMATCH": "The current binlog TLS mode differs from the saved connection. Review and update the task TLS settings first.",
+        "CONNECTION_MYSQL_CAPTURE_TLS_INVALID": "Review the TLS options in the MySQL endpoint.",
+        "CONNECTION_MYSQL_CAPTURE_TLS_PROFILE_REQUIRED": "Use the worker JVM trust store. JDBC-specific certificate settings cannot be applied to binlog sessions.",
+        "CONNECTION_MYSQL_SINGLE_ADDRESS_REQUIRED": "This binding uses one MySQL address. Set multiple addresses in the task configuration.",
+        "explorerReason_MYSQL_TIME_IS_SIGNED_DURATION": "Preserve MySQL signed-duration semantics",
+        "REPAIR_METADATA_VISIBILITY_REQUIRED": "Complete MySQL metadata visibility is unconfirmed. Initial support requires direct global SELECT and TRIGGER grants; role-only grants are not resolved."
+      }
+    },
+    "flatHistoricalStart": {
+      "property": "mysqlStartGtidSet",
+      "label": "mysqlHistoricalStart",
+      "help": "mysqlHistoricalHint",
+      "maxLength": 262144,
+      "versionPattern": "^8[.]4(?:[.][0-9]{1,3})?$",
+      "unsupported": "MYSQL_HISTORICAL_START_UNSUPPORTED_PROFILE",
+      "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:1(?:-[1-9][0-9]{0,18})?$",
+      "invalid": "MYSQL_HISTORICAL_GTID_PREFIX_REQUIRED",
+      "alternate": {
+        "field": "mysqlTopology",
+        "value": "GROUP_REPLICATION",
+        "ignoreWhitespace": true,
+        "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?::[1-9][0-9]{0,18}(?:-[1-9][0-9]{0,18})?)+(?:,[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?::[1-9][0-9]{0,18}(?:-[1-9][0-9]{0,18})?)+)*$",
+        "invalid": "MYSQL_HISTORICAL_GROUP_GTID_SET_INVALID"
+      }
+    },
+    "readiness": {
+      "MYSQL_BINARY_LOG": [
+        "MySQL binlog",
+        "MySQL binlog",
+        "核对 MySQL 的 binlog 开关。",
+        "Check whether binary logging is enabled."
+      ],
+      "MYSQL_ROW_FORMAT": [
+        "MySQL 行日志格式",
+        "MySQL row logging",
+        "将 binlog_format 配置为 ROW。",
+        "Set binlog_format to ROW."
+      ],
+      "MYSQL_FULL_ROW_IMAGE": [
+        "MySQL 完整行镜像",
+        "MySQL full row image",
+        "将 binlog_row_image 配置为 FULL。",
+        "Set binlog_row_image to FULL."
+      ],
+      "MYSQL_GTID": [
+        "MySQL GTID",
+        "MySQL GTID",
+        "核对 GTID 与一致性配置。",
+        "Check GTID mode and GTID consistency."
+      ]
+    },
+    "readinessRepairs": {
+      "MYSQL_BINARY_LOG": [
+        "请数据库运维在实例参数中开启 log_bin，安排重启并检查生效值。",
+        "Ask database operations to enable log_bin in the instance configuration, schedule a restart and verify the setting.",
+        "SELECT @@GLOBAL.log_bin;"
+      ],
+      "MYSQL_ROW_FORMAT": [
+        "请数据库管理员把实例参数 binlog_format 设为 ROW，并核对业务写入会话的设置。",
+        "Ask the DBA to set binlog_format to ROW and verify the setting in business writer sessions.",
+        "SELECT @@GLOBAL.binlog_format, @@SESSION.binlog_format;"
+      ],
+      "MYSQL_FULL_ROW_IMAGE": [
+        "请数据库管理员把实例参数 binlog_row_image 设为 FULL，并核对业务写入会话的设置。",
+        "Ask the DBA to set binlog_row_image to FULL and verify the setting in business writer sessions.",
+        "SELECT @@GLOBAL.binlog_row_image, @@SESSION.binlog_row_image;"
+      ],
+      "MYSQL_GTID": [
+        "请数据库管理员核对复制拓扑，按 MySQL 版本的迁移步骤把 GTID 和一致性设置切换到 ON。",
+        "Ask the DBA to review the replication topology and follow the MySQL version’s procedure to enable GTID mode and consistency.",
+        "SELECT @@GLOBAL.gtid_mode, @@GLOBAL.enforce_gtid_consistency;"
+      ]
+    },
+    "sourceBinding": {
+      "enabled": true
+    },
+    "defaultTaskSource": true,
+    "targetEndpoint": "jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=30000",
+    "schemaDrift": {
+      "CURRENT_MYSQL_CATALOG_VS_JOURNAL": "schemaDriftTitle"
+    },
+    "binlogFaultLabels": true,
+    "databaseMapping": true,
+    "savedSourceMembers": {
+      "group": "mysqlGroup",
+      "field": "additionalMembers",
+      "label": "connectionMysqlGroupMembers"
+    },
+    "historicalTask": {
+      "routes": true,
+      "changesOnlyProgress": true,
+      "existingStructure": true,
+      "receiptRecovery": true,
+      "baselineTargets": [
+        "MYSQL",
+        "GAUSS"
+      ],
+      "externalSourcePairing": true
+    },
+    "identifierQuote": "`"
+  }
+}

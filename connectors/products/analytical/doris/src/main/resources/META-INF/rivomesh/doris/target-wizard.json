@@ -1,0 +1,203 @@
+{
+  "endpointExample": "jdbc:mysql://127.0.0.1:9030/?useSSL=false&connectTimeout=5000&socketTimeout=30000",
+  "optionGroup": "doris",
+  "fields": [
+    {
+      "name": "dorisLoadUrl",
+      "option": "loadUrl",
+      "type": "TEXT",
+      "initial": "http://127.0.0.1:8040",
+      "label": "dorisLoadUrl"
+    },
+    {
+      "name": "dorisRedirectOrigins",
+      "option": "redirectOrigins",
+      "type": "CSV",
+      "initial": "",
+      "label": "dorisRedirectOrigins",
+      "optional": true
+    },
+    {
+      "name": "dorisReplicas",
+      "option": "replicas",
+      "type": "INTEGER",
+      "initial": "3",
+      "label": "dorisReplicas",
+      "minimum": 1,
+      "maximum": 5
+    },
+    {
+      "name": "dorisBuckets",
+      "option": "buckets",
+      "type": "INTEGER",
+      "initial": "4",
+      "label": "dorisBuckets",
+      "minimum": 1,
+      "maximum": 64
+    },
+    {
+      "name": "dorisIndexes",
+      "option": "secondaryIndexes",
+      "type": "ENUM",
+      "initial": "INVERTED",
+      "label": "dorisIndexes",
+      "choices": [
+        {
+          "value": "INVERTED"
+        },
+        {
+          "value": "NONE"
+        }
+      ]
+    },
+    {
+      "name": "maxKiB",
+      "option": "maxMessageBytes",
+      "type": "KIBIBYTES",
+      "initial": "1024",
+      "label": "messageMaxKiB",
+      "minimum": 1,
+      "maximum": 16384
+    },
+    {
+      "name": "dorisBaselineFile",
+      "option": "file",
+      "type": "TEXT",
+      "initial": "",
+      "label": "dorisBaselineFile",
+      "placeholder": "retained.parquet",
+      "maxLength": 72,
+      "pattern": "[A-Za-z0-9_]{1,64}\\.parquet",
+      "error": "dorisBaselineFileInvalid"
+    },
+    {
+      "name": "dorisBaselineBackend",
+      "option": "backendId",
+      "type": "POSITIVE_SAFE_INTEGER",
+      "initial": "",
+      "label": "dorisBaselineBackend",
+      "inputMode": "numeric",
+      "maxLength": 16,
+      "pattern": "[1-9][0-9]*",
+      "error": "dorisBaselineBackendInvalid"
+    }
+  ],
+  "fixedOptions": {},
+  "baseline": {
+    "optionGroup": "parquetBaseline",
+    "sourceProducts": [
+      "MYSQL"
+    ],
+    "fields": [
+      "dorisBaselineFile",
+      "dorisBaselineBackend"
+    ],
+    "lockedFields": {
+      "dorisReplicas": "1",
+      "dorisBuckets": "1"
+    },
+    "hint": "targetDorisBaselineHint",
+    "help": "dorisBaselineHelp",
+    "routeError": "DORIS_PARQUET_BASELINE_PROFILE_UNSUPPORTED"
+  },
+  "changesOnlySnapshotProgress": true,
+  "help": "dorisHelp",
+  "messages": {
+    "dorisLoadUrl": {
+      "zh": "Doris BE 或 Stream Load 网关 HTTP 地址",
+      "en": "Doris BE or Stream Load gateway HTTP origin"
+    },
+    "dorisRedirectOrigins": {
+      "zh": "允许重定向的 HTTP 源地址（逗号分隔，可空）",
+      "en": "Allowed redirect origins (comma-separated, optional)"
+    },
+    "dorisReplicas": {
+      "zh": "Doris 数据副本数",
+      "en": "Doris data replicas"
+    },
+    "dorisBuckets": {
+      "zh": "每表分桶数",
+      "en": "Buckets per table"
+    },
+    "dorisIndexes": {
+      "zh": "次级索引策略",
+      "en": "Secondary index policy"
+    },
+    "dorisHelp": {
+      "zh": "Doris 使用 Unique Key/MoW、源事件版本号及删除标记，事务可能分批可见。JSON/日期时间保留文本，二进制为base64；业务 UNIQUE/GSI 转为非唯一倒排索引，检查结果列出限制。仅同步服务写入；首批元数据身份校验需要 Doris ADMIN 权限。HTTP地址可直接使用BE，FE重定向需显式允许目标地址。默认3副本，单BE测试必须显式选择1。",
+      "en": "Doris uses Unique Key/MoW, event versions and retained tombstones; transactions can appear in separate batches. JSON/temporal values remain text and binary is base64. Business UNIQUE/GSI become nonunique inverted indexes; check results list limits. Only the sync service writes. Initial identity verification requires Doris ADMIN. Use BE HTTP directly, or explicitly allow FE redirect origins. Default3 replicas; a one-BE test must select1."
+    },
+    "DORIS_CONNECTION_RETRY": {
+      "zh": "Doris HTTP连接暂时中断，断点保留并自动重试。",
+      "en": "Doris HTTP connection was interrupted; retrying with retained checkpoints."
+    },
+    "DORIS_SQL_CONNECTION_RETRY": {
+      "zh": "Doris SQL入口暂不可用，正在重试。",
+      "en": "Doris SQL entry point is temporarily unavailable; retrying."
+    },
+    "DORIS_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": {
+      "zh": "Doris确认回执缺失，可能恢复了旧备份；需核验后制定重建计划。",
+      "en": "A confirmed Doris receipt is missing, possibly after an older backup. Verify history and plan a rebuild."
+    },
+    "DORIS_INDEX_CONVERSION_REQUIRES_PLAN": {
+      "zh": "Doris索引转换需要计划，请查看检查结果中的dorisIndexPlans。",
+      "en": "A Doris index needs a conversion plan; review dorisIndexPlans in check results."
+    },
+    "DORIS_RESOURCE_ID_CHANGED": {
+      "zh": "Doris对象身份改变，不能复用原断点。",
+      "en": "Doris object identity changed; the previous checkpoint cannot be reused."
+    },
+    "DORIS_REDIRECT_REJECTED": {
+      "zh": "Doris HTTP重定向目标未获允许，请核对同一集群的BE地址。",
+      "en": "Doris redirected to an unapproved origin. Verify BE addresses in the same cluster."
+    },
+    "dorisBaselineFile": {
+      "zh": "只读 Parquet 文件名",
+      "en": "Read-only Parquet file name"
+    },
+    "dorisBaselineBackend": {
+      "zh": "Doris BE 编号",
+      "en": "Doris BE ID"
+    },
+    "dorisBaselineHelp": {
+      "zh": "将源表数据与 Doris 管理员准备的只读 Parquet 核对。核验后生成新查询视图，保留原表。",
+      "en": "RivoMesh compares the source table to the read-only Parquet prepared by your Doris administrator. A successful check publishes a new view and preserves the original table."
+    },
+    "targetDorisBaselineHint": {
+      "zh": "在表级路由中仅选择一张有主键的表。使用单 BE，填入只读文件名和 BE 编号。最多核对 4,096 行。",
+      "en": "Select one table with a primary key in Table routing. Use one backend and enter its ID and the read-only file name. The check covers up to 4,096 rows."
+    },
+    "dorisBaselineFileInvalid": {
+      "zh": "输入文件名，例如 retained.parquet。文件名只能包含字母、数字和下划线。",
+      "en": "Enter a file name such as retained.parquet. Use letters, digits and underscores in the name."
+    },
+    "dorisBaselineBackendInvalid": {
+      "zh": "填入 Doris 管理员提供的 BE 编号。编号应为有效正整数。",
+      "en": "Enter the positive BE ID supplied by your Doris administrator."
+    },
+    "DORIS_PARQUET_BASELINE_PROFILE_UNSUPPORTED": {
+      "zh": "在表级路由中勾选仅同步已列出的表，并配置一张源表。",
+      "en": "Enable the explicit table list in Table routing and configure one source table."
+    },
+    "DORIS_PARQUET_BASELINE_SERVER_PROFILE_UNSUPPORTED": {
+      "zh": "该基线需要通过验收的 Doris 4.1.3 单 FE、单 BE 构建。请检查目标版本与节点。",
+      "en": "The baseline requires the verified single-FE, single-BE Doris 4.1.3 build. Check the destination version and nodes."
+    },
+    "DORIS_PARQUET_BASELINE_BACKEND_CHANGED": {
+      "zh": "Parquet 实际读取节点与所填 BE 不一致。请核对只读挂载和 BE 编号。",
+      "en": "Doris read the Parquet from a different backend. Check the read-only mount and BE ID."
+    },
+    "DORIS_PARQUET_BASELINE_CONTENT_MISMATCH": {
+      "zh": "Parquet 里的数据与源端切点不一致。请核对切点并重新准备导出。",
+      "en": "The Parquet rows differ from the source checkpoint. Verify the checkpoint and prepare a new export."
+    },
+    "DORIS_PARQUET_BASELINE_OUTPUT_ALREADY_EXISTS": {
+      "zh": "目标名称已占用。请在表级路由中选择一个新的视图名称。",
+      "en": "The destination name is occupied. Choose a new view name in Table routing."
+    },
+    "DORIS_RECEIPT_MIGRATION_REQUIRED": {
+      "zh": "检测到旧的 Doris 回执表。停止任务并迁移回执表后再启动。",
+      "en": "A legacy Doris receipt table was found. Stop the task and migrate its receipt table before restarting."
+    }
+  }
+}

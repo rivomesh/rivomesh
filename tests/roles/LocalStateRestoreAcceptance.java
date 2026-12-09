@@ -87,7 +87,7 @@ public final class LocalStateRestoreAcceptance {
         settings.pipelineId = PIPELINE;
         settings.generation = generation;
         settings.fingerprint = FINGERPRINT;
-        settings.product = TargetProduct.H2;
+        settings.product = TargetProduct.fromName("H2");
         settings.driver = "org.h2.Driver";
         settings.url = "jdbc:h2:file:" + root.resolve("target") + ";WRITE_DELAY=0"
                 + (existing ? ";IFEXISTS=TRUE" : "");

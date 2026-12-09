@@ -1,0 +1,11 @@
+{
+  "TIDB": {
+    "versionSql": "SHOW VARIABLES LIKE 'version_comment'",
+    "marker": "tidb",
+    "writerSql": "SET SESSION tidb_txn_mode = 'pessimistic'",
+    "canVerifyWithoutServerUuid": true,
+    "sourceIdentitySql": "SELECT CONCAT(@@hostname, '/', @@port)",
+    "readOnlySnapshotTransaction": false,
+    "fixedRoleProbe": true
+  }
+}

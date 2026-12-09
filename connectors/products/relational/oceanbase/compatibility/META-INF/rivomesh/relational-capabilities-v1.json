@@ -1,0 +1,42 @@
+{
+  "OCEANBASE": [
+    {
+      "role": "SOURCE",
+      "status": "VERIFIED",
+      "note": "CE 4.3.5.6 MySQL-mode user tenant. Strong, repeatable-read snapshots to OceanBase and PostgreSQL verified. Source supports full loads.",
+      "noteZh": "CE 4.3.5.6 MySQL 模式业务租户，已验证强一致、可重复读全量到 OceanBase 和 PostgreSQL。源端支持仅全量。",
+      "profiles": [
+        {
+          "version": "4.3.5.6",
+          "topology": "CE_SINGLE_OBSERVER_MYSQL",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER"
+    },
+    {
+      "role": "SINK",
+      "status": "VERIFIED",
+      "note": "CE 4.3.5.6 MySQL-mode user tenant. Native target delivery, saved SQL workspace, external journal restart and writer fencing verified. Oracle mode and clustered profiles need qualification.",
+      "noteZh": "CE 4.3.5.6 MySQL 模式业务租户已验证目标投递、保存连接的 SQL 工作区、外部日志重开和旧写入者拒绝。Oracle 模式及集群待验收。",
+      "profiles": [
+        {
+          "version": "4.3.5.6",
+          "topology": "CE_SINGLE_OBSERVER_MYSQL",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER",
+      "connectionSetup": "VERIFIED",
+      "sqlWorkspace": "VERIFIED",
+      "taskJournal": "VERIFIED",
+      "externalJournal": "VERIFIED",
+      "journalConnection": "VERIFIED"
+    }
+  ]
+}

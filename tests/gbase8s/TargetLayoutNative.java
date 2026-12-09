@@ -21,10 +21,10 @@ public class TargetLayoutNative {
         Class.forName("com.gbasedbt.jdbc.Driver");
         try (var db = connect(args[0]); var contender = connect(args[0])) {
             System.out.println(db.getMetaData().getDatabaseProductVersion());
-            Gbase8sProfile.check(db, "rivosync");
+            JdbcVendorProfiles.require("GBASE_8S").checkWriter(db, "rivosync");
             var settings = settings(args[0], "rivosync");
             require(Gbase8sProfile.controlTableIds(db).isEmpty(), "fresh database");
-            require(Gbase8sProfile.receiptLayout(db, settings) == Gbase8sProfile.ReceiptLayout.CURRENT,
+            require(Gbase8sProfile.receiptLayout(db, settings.receiptIdentity()) == Gbase8sProfile.ReceiptLayout.CURRENT,
                     "fresh canonical layout");
             Gbase8sProfile.requireCurrentLayout(db);
             require(Gbase8sProfile.reservedReceiptName("RM3_SINK_job")
@@ -44,7 +44,7 @@ public class TargetLayoutNative {
             var original = Gbase8sProfile.controlTableIds(db);
             denied(db, "GBASE8S_TARGET_MIGRATION_REQUIRED");
             var legacy = Gbase8sProfile.ReceiptLayout.LEGACY;
-            Gbase8sProfile.requireReceiptLayout(db, settings, legacy);
+            Gbase8sProfile.requireReceiptLayout(db, settings.receiptIdentity(), legacy);
             settings.id = "not-the-existing-subscription";
             deniedLayout(db, settings, "GBASE8S_TARGET_MIGRATION_REQUIRED");
             if (args.length > 1) refusedWriter(settings, "GBASE8S_TARGET_MIGRATION_REQUIRED");
@@ -104,11 +104,11 @@ public class TargetLayoutNative {
             require(value(contender, "rm_sink_job", "stream_seq") == 37, "checkpoint row preserved");
             require(value(contender, "rm_sink_table", "row_count") == 37, "snapshot row preserved");
             require(value(contender, "_rivomesh_owner", "count(*)") == 1, "ownership row preserved");
-            Gbase8sProfile.requireControlTable(contender, "rm_sink_job", List.of("pipeline_id", "subscription_id"));
-            Gbase8sProfile.requireControlTable(contender, "rm_sink_table", List.of("pipeline_id", "subscription_id", "table_id"));
-            Gbase8sProfile.requireControlTable(contender, "_rivomesh_owner", List.of("table_name"));
+            Gbase8sProfile.checkControlTable(contender, "rm_sink_job", List.of("pipeline_id", "subscription_id"));
+            Gbase8sProfile.checkControlTable(contender, "rm_sink_table", List.of("pipeline_id", "subscription_id", "table_id"));
+            Gbase8sProfile.checkControlTable(contender, "_rivomesh_owner", List.of("table_name"));
             try {
-                Gbase8sProfile.requireReceiptLayout(contender, settings, legacy);
+                Gbase8sProfile.requireReceiptLayout(contender, settings.receiptIdentity(), legacy);
                 throw new AssertionError("Stale legacy writer accepted an already canonical database");
             } catch (IllegalStateException expected) {
                 require("GBASE8S_TARGET_LAYOUT_CHANGED".equals(expected.getMessage()), "pending legacy writer refused after rename");
@@ -126,7 +126,7 @@ public class TargetLayoutNative {
         result.driver = "com.gbasedbt.jdbc.Driver";
         result.username = "gbasedbt";
         result.password = System.getenv("RIVOMESH_GBASE8S_TEST_PASSWORD");
-        result.product = TargetProduct.GBASE_8S;
+        result.setWireProduct("GBASE_8S");
         result.pipelineId = "fixture";
         result.id = "writer";
         result.fingerprint = FINGERPRINT;
@@ -151,7 +151,7 @@ public class TargetLayoutNative {
                 """);
         sql(db, "INSERT INTO rm3_sink_job VALUES ('fixture','writer','" + FINGERPRINT
                 + "','fixture-generation',2,0,NULL,NULL)");
-        Gbase8sProfile.requireReceiptLayout(db, settings, Gbase8sProfile.ReceiptLayout.LEGACY);
+        Gbase8sProfile.requireReceiptLayout(db, settings.receiptIdentity(), Gbase8sProfile.ReceiptLayout.LEGACY);
         sql(db, "INSERT INTO rm3_sink_table VALUES ('fixture','writer','a-table',1,'" + FINGERPRINT
                 + "','snapshot','COMPLETE',1,37,'" + FINGERPRINT + "')");
         deniedLayout(db, settings, "GBASE8S_TARGET_LAYOUT_INCOMPLETE");
@@ -267,7 +267,7 @@ public class TargetLayoutNative {
     }
 
     private static void deniedLayout(Connection db, JdbcSink.Settings settings, String code) throws SQLException {
-        try { Gbase8sProfile.receiptLayout(db, settings); }
+        try { Gbase8sProfile.receiptLayout(db, settings.receiptIdentity()); }
         catch (IllegalStateException expected) {
             if (code.equals(expected.getMessage())) return;
             throw expected;

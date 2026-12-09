@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 210,
+  "entry": {
+    "id": "OPC_UA",
+    "category": "IOT",
+    "name": "OPC UA",
+    "mark": "UA",
+    "website": "https://opcfoundation.org/developer-tools/",
+    "icon": "assessments/opc-ua.png",
+    "descriptionZh": "工业通信。评估数据订阅、节点读写。",
+    "description": "Evaluate industrial data subscriptions and node reads and writes."
+  }
+}

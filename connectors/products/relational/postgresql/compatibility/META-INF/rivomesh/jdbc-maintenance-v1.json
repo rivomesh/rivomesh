@@ -1,0 +1,96 @@
+{
+  "commands": [
+    {
+      "name": "migrate-postgres-route",
+      "operation": "MOVE_ROUTE"
+    },
+    {
+      "name": "review-postgres-hash-key",
+      "operation": "REVIEW_HASH_KEY",
+      "product": "POSTGRESQL"
+    },
+    {
+      "name": "apply-postgres-hash-key",
+      "operation": "APPLY_HASH_KEY",
+      "product": "POSTGRESQL"
+    },
+    {
+      "name": "review-postgres-staged-reshape",
+      "operation": "REVIEW_RESHAPE",
+      "product": "POSTGRESQL"
+    },
+    {
+      "name": "apply-postgres-staged-reshape",
+      "operation": "APPLY_RESHAPE",
+      "product": "POSTGRESQL"
+    },
+    {
+      "name": "review-postgres-cross-database-route",
+      "operation": "REVIEW_DATABASE_ROUTE"
+    },
+    {
+      "name": "apply-postgres-cross-database-route",
+      "operation": "APPLY_DATABASE_ROUTE"
+    },
+    {
+      "name": "review-postgres-bucket-exchange",
+      "operation": "REVIEW_BUCKET_EXCHANGE"
+    },
+    {
+      "name": "apply-postgres-bucket-exchange",
+      "operation": "APPLY_BUCKET_EXCHANGE"
+    },
+    {
+      "name": "review-postgres-bucket-expansion",
+      "operation": "REVIEW_BUCKET_EXPANSION"
+    },
+    {
+      "name": "apply-postgres-bucket-expansion",
+      "operation": "APPLY_BUCKET_EXPANSION"
+    },
+    {
+      "name": "migrate-postgres-target",
+      "operation": "JDBC_LAYOUT",
+      "errorPrefix": "POSTGRES_TARGET_MIGRATION"
+    },
+    {
+      "name": "migrate-postgres-ownership",
+      "operation": "JDBC_OWNERSHIP",
+      "errorPrefix": "POSTGRES_TARGET_MIGRATION",
+      "ownershipErrorPrefix": "POSTGRES_OWNERSHIP"
+    },
+    {
+      "name": "plan-postgres-truncate",
+      "operation": "REVIEW_SOURCE_DDL",
+      "unsupportedCode": "POSTGRESQL_TRUNCATE_SHARED_POSTGRESQL_REQUIRED",
+      "argumentCount": 3,
+      "approvalAction": "POSTGRES_TRUNCATE_APPROVE"
+    },
+    {
+      "name": "approve-postgres-truncate",
+      "operation": "APPLY_SOURCE_DDL",
+      "unsupportedCode": "POSTGRESQL_TRUNCATE_SHARED_POSTGRESQL_REQUIRED",
+      "argumentCount": 5,
+      "approvalAction": "POSTGRES_TRUNCATE_APPROVE"
+    }
+  ],
+  "routeUsage": [
+    "migrate-postgres-route original.yml candidate.yml --confirm-offline",
+    "review-postgres-staged-reshape original.yml candidate.yml --operation id --export-plan plan.json [--previous-operation id]",
+    "apply-postgres-staged-reshape original.yml candidate.yml --plan plan.json --expect-plan-sha256 digest --confirm-offline-exclusive-database [--abort]",
+    "review-postgres-cross-database-route original.yml candidate.yml [--export-plan plan.json | --verify-plan plan.json --expect-plan-sha256 digest]",
+    "apply-postgres-cross-database-route original.yml candidate.yml --plan plan.json --expect-plan-sha256 digest --state-directory path --confirm-offline-exclusive-writers [--abort]",
+    "review-postgres-bucket-exchange original.yml candidate.yml",
+    "apply-postgres-bucket-exchange original.yml candidate.yml --review-sha256 digest --operation uuid --state-directory path --confirm-offline-exclusive-readers-writers [--abort]",
+    "review-postgres-bucket-expansion original.yml candidate.yml",
+    "apply-postgres-bucket-expansion original.yml candidate.yml --review-sha256 digest --operation uuid --state-directory path --confirm-offline-exclusive-readers-writers [--abort]"
+  ],
+  "layoutUsage": [
+    "migrate-postgres-target config.yml targetId --confirm-offline [--peer config.yml targetId ...] [--rollback checkpointSha256]",
+    "migrate-postgres-ownership config.yml targetId businessSchema --confirm-offline [--peer config.yml targetId ...] [--rollback checkpointSha256]"
+  ],
+  "sourceUsage": [
+    "plan-postgres-truncate config.yml failureGeneration",
+    "approve-postgres-truncate config.yml failureGeneration approvedSha256 requestUUID"
+  ]
+}

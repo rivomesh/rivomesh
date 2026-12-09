@@ -1,0 +1,1 @@
+assessments/amazon-sns.png | Amazon SNS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sns.svg

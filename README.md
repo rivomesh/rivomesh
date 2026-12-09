@@ -11,7 +11,7 @@ Rivomesh 提供一致性全量、日志增量和断点续传，支持逐库映�
 首版只支持 Eclipse Temurin 21 LTS。构建、Controller、Agent 和 Worker 均使用该版本。请先确认 `mvn -version` 和 `java -version` 均指向 Temurin 21。
 
 ```sh
-mvn -s build/settings.xml -DskipTests package
+./build/maven -s build/settings.xml -DskipTests package
 export RIVOMESH_TOKEN='replace-with-at-least-24-random-bytes'
 java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.yml
 ```
@@ -23,7 +23,7 @@ java -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/platform.y
 ```text
 runtime/               同步引擎、CLI、管理 API 和控制台
 connectors/jdbc/        隔离的厂商 JDBC 驱动模块
-connectors/transports/  隔离的消息与 Hive 客户端模块
+connectors/products/    按品类存放的产品实现、能力档案和品牌资源
 config/                 任务配置示例
 deploy/                 Linux、Docker Compose、Helm 和 Kubernetes 部署
 docs/                   中英文手册、SDD 和验证证据
@@ -32,7 +32,7 @@ build/                  Maven 构建配置
 tools/                  审计导出和留存工具
 ```
 
-驱动和传输模块由根 Maven reactor 统一构建。新增适配器可从 Source、Sink、日志库契约和注册入口开始阅读。[仓库目录与接口](docs/zh-CN/repository-layout.md) · [测试入口](tests/README.md)
+`./build/maven` 从产品目录发现模块，并组装默认发行包。新增适配器可从 Source、Sink、日志库契约和注册入口开始阅读。[仓库目录与接口](docs/zh-CN/repository-layout.md) · [测试入口](tests/README.md)
 
 | 文档 | 中文 | English |
 |---|---|---|
@@ -65,11 +65,34 @@ tools/                  审计导出和留存工具
 仅修改应用层时，可先安装连接器模块，再单独测试应用模块。
 
 ```sh
-mvn -s build/settings.xml -pl '!runtime' -DskipTests install
+./build/maven -s build/settings.xml -pl '!:rivomesh-app' -DskipTests install
 mvn -s build/settings.xml -f runtime/pom.xml test
 ```
 
 连接器源码或依赖变化后重新安装对应模块。实库测试的临时服务由 `tests/` 中的夹具管理。任务 YAML 和控制台向导统一使用 `formatVersion: 1`。[贡献指南](CONTRIBUTING.md)
+
+### 构建产品组合
+
+默认构建继续使用完整发行包。以下命令分别构建指定产品组合、单独的 PostgreSQL 连接器，以及只带本地存储的核心。
+
+```sh
+./build/maven -s build/settings.xml -pl :rivomesh-app -am -Dmaven.test.skip=true -Drivomesh.products.include=relational/mysql,relational/gaussdb,relational/opengauss,relational/oceanbase,relational/h2-database package
+./build/maven -s build/settings.xml -pl :rivomesh-postgresql-connector -am package
+./build/maven -s build/settings.xml -pl :rivomesh-app -am -Dmaven.test.skip=true -Drivomesh.products.include=none -Drivomesh.control.pgjdbc.external=true package
+```
+
+`rivomesh.products.include` 接受逗号分隔的产品目录名，也支持 `all` 和 `none`。自选组合输出 `*-selected-products.jar`。Maven 会构建选中模块的依赖，例如 openGauss 目前依赖 GaussDB，OceanBase 依赖 MySQL。H2 本地日志随核心构建，H2 Database TCP 连接器可选。核心默认包含共享控制库所用的 PG JDBC 客户端，自行提供该驱动时可设置 `rivomesh.control.pgjdbc.external=true`。如果所选产品依赖 PG JDBC，发行包仍会随这些产品装配驱动。现有 `rivomesh.products.external` 仍用于保留原有标准产品的外置发行包。
+
+### 外置本地存储和消息恢复
+
+标准包通过产品的构建声明装配 H2 本地存储与 Kafka V1 物理回执实现。可以单独构建这两个模块，并交给 JVM 的 classpath 装配。
+
+```sh
+./build/maven -s build/settings.xml -pl :rivomesh-h2-local-storage,:rivomesh-kafka-recovery -am package
+./build/maven -s build/settings.xml -pl :rivomesh-app -am -Dmaven.test.skip=true -Drivomesh.products.include=none -Drivomesh.localStorage.external=true -Drivomesh.messageRecovery.external=true -Drivomesh.control.pgjdbc.external=true package
+```
+
+核心通过 `connector-api` 的消息恢复契约接入产品，Kafka V1 的原生回执和签名格式随 Kafka 产品的 `wire/` 模块装配。外置本地存储时，使用本地日志或启动控制台前需要提供 H2 本地 Provider 与 JDBC 驱动。外置消息恢复时，固定路由、物理回执和控制通知需要同时提供同版本的 Kafka `recovery` 和 `wire` 制品。接入 Kafka 数据源或目标时还需要 Kafka 传输制品及其依赖。缺失本地存储和物理回执实现分别返回 `EMBEDDED_STORAGE_PROVIDER_NOT_INSTALLED` 和 `PUBLICATION_RECEIPT_PROVIDER_NOT_INSTALLED`。
 
 ## 许可
 

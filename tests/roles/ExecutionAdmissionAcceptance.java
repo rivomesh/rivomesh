@@ -26,7 +26,7 @@ public final class ExecutionAdmissionAcceptance {
             c.source.password = "fixture-source-private";
             var target = new PipelineConfig.Target();
             target.id = "destination";
-            target.product = io.github.rivomesh.cdc.TargetProduct.POSTGRESQL;
+            target.product = io.github.rivomesh.cdc.TargetProduct.fromName("POSTGRESQL");
             target.url = "jdbc:postgresql://fixture-target:5432/business";
             target.username = "writer";
             target.password = "fixture-target-private";

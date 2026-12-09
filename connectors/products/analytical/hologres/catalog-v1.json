@@ -1,0 +1,20 @@
+{
+  "track": "roadmap",
+  "order": 29,
+  "entry": {
+    "id": "HOLOGRES",
+    "name": "Hologres",
+    "nameZh": "阿里云 Hologres",
+    "category": "ANALYTICAL",
+    "icon": "hologres.png",
+    "website": "https://www.alibabacloud.com/help/en/hologres/product-overview/what-is-hologres",
+    "zh": [
+      "评估全量读取接续 Hologres binlog、保留范围和位点。",
+      "评估批量写入、主键更新删除及恢复。"
+    ],
+    "en": [
+      "Evaluate snapshot-to-binlog handoff, retention and offsets.",
+      "Evaluate bulk writes, primary-key updates and deletes, and recovery."
+    ]
+  }
+}

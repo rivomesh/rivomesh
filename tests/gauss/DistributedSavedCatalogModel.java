@@ -84,13 +84,13 @@ public final class DistributedSavedCatalogModel {
             require(hasNonUniqueIndex(indexes, "model_gsi", "GLOBAL_SECONDARY"), indexes);
             require(hasNonUniqueIndex(indexes, "model_ordinary", "ORDINARY"), indexes);
 
-            var projected = relation(explorer, definition, "orders", ConnectionCatalog.Format.POSTGRESQL);
+            var projected = relation(explorer, definition, "orders", ConnectionCatalog.Format.PORTABLE);
             var projection = projected.path("columns").get(0).path("projection");
             require(projection.path("type").asText().equals("integer") && projection.path("status").asText().equals("MAPPED"), projected);
             require(projected.path("columns").get(2).path("projection").path("status").asText().equals("REVIEW_REQUIRED"), projected);
             require(distribution(projected).equals(nativeDistribution), projected);
 
-            var partial = relation(explorer, definition, "catalog_partial", ConnectionCatalog.Format.POSTGRESQL);
+            var partial = relation(explorer, definition, "catalog_partial", ConnectionCatalog.Format.PORTABLE);
             require(partial.path("columns").size() == 1 && partial.path("columns").get(0).path("name").asText()
                     .equals("visible_value"), partial);
             require(!partial.hasNonNull("comment") && distribution(partial).isMissingNode()
@@ -120,7 +120,7 @@ public final class DistributedSavedCatalogModel {
             }
             try (var dataNode = model(DriverManager.getConnection(address, username, secret), "model_dn1")) {
                 try {
-                    GaussTargetProfile.check(dataNode, TargetProduct.GAUSSDB);
+                    GaussTargetProfile.check(dataNode, "GAUSSDB");
                     throw new AssertionError("A direct DN is ineligible for the GaussDB target profile");
                 } catch (IllegalStateException refusal) {
                     require(GaussTargetProfile.COORDINATOR_REQUIRED.equals(refusal.getMessage()), refusal);

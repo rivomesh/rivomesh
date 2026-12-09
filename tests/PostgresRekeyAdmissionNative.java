@@ -3,6 +3,7 @@ package io.github.rivomesh.cdc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.api.JdbcReaderAdmission;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,10 +20,11 @@ public final class PostgresRekeyAdmissionNative {
     }
 
     public static void main(String[] args) throws Exception {
+        var admission = JdbcTargets.requireMaintenance("POSTGRESQL").readerAdmission();
         String mode = args[0], target = args[1];
         if (mode.equals("inspect")) {
             try (var connection = open(target)) {
-                var identity = PostgresRekeyAdmission.inspect(connection);
+                var identity = admission.inspect(connection);
                 System.out.println(String.join("|", identity.systemId(), identity.database(), "" + identity.databaseOid(),
                         identity.owner(), "" + identity.ownerOid()));
             }
@@ -30,14 +32,14 @@ public final class PostgresRekeyAdmissionNative {
         }
 
         String[] binding = args[3].split("\\|", -1);
-        var identity = new PostgresRekeyAdmission.Identity(binding[0], binding[1], Long.parseLong(binding[2]),
+        var identity = new JdbcReaderAdmission.Identity(binding[0], binding[1], Long.parseLong(binding[2]),
                 binding[3], Long.parseLong(binding[4]));
-        var request = new PostgresRekeyAdmission.Request(identity, args[4], "-".equals(args[5]) ? null : args[5], args[6]);
+        var request = new JdbcReaderAdmission.Request(identity, args[4], "-".equals(args[5]) ? null : args[5], args[6]);
         var folder = Path.of(args[7]);
         var before = JSON.readTree(Files.readString(folder.resolve("before.json")));
         String observe = Files.readString(folder.resolve("observe.sql"));
         String swap = Files.readString(folder.resolve("swap.sql"));
-        var result = PostgresRekeyAdmission.execute(request, () -> open(args[2]), () -> {
+        var result = admission.execute(request, () -> open(args[2]), () -> {
             if ("recover-window".equals(mode)) {
                 System.out.println("OWNER_RECONNECT_WINDOW");
                 try { Thread.sleep(4000); }
@@ -59,9 +61,9 @@ public final class PostgresRekeyAdmissionNative {
                 connection.setAutoCommit(true);
                 pause("NATIVE_COMMITTED");
             }
-            if (before.equals(observed)) return PostgresRekeyAdmission.Decision.ORIGINAL;
+            if (before.equals(observed)) return JdbcReaderAdmission.Decision.ORIGINAL;
             requireApplied(before, observed);
-            return PostgresRekeyAdmission.Decision.APPLIED;
+            return JdbcReaderAdmission.Decision.APPLIED;
         }, 15_000);
         System.out.println(result.decision() + ":" + result.replay());
     }

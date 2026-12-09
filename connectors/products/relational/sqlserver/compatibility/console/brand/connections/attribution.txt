@@ -1,0 +1,2 @@
+sql-server.svg — Microsoft SQL Server
+  Product icon https://www.microsoft.com/en-us/sql-server/sql-server-downloads

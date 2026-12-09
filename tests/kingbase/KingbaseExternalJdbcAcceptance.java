@@ -45,7 +45,7 @@ public final class KingbaseExternalJdbcAcceptance {
 
     private static JdbcSink.Settings settings(String url, String password) {
         JdbcSink.Settings value = new JdbcSink.Settings();
-        value.product = TargetProduct.KINGBASE;
+        value.setProductId("KINGBASE");
         value.driver = DRIVER;
         value.url = url;
         value.username = "system";
@@ -187,7 +187,7 @@ public final class KingbaseExternalJdbcAcceptance {
         SourceTransaction first = transaction(model, settings.generation, 1, 2);
         SourceTransaction second = transaction(model, settings.generation, 2, 3);
         JdbcJournal.Settings log = new JdbcJournal.Settings();
-        log.product = TargetProduct.KINGBASE;
+        log.setProductId("KINGBASE");
         log.driver = DRIVER;
         log.url = url;
         log.username = settings.username;

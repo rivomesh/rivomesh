@@ -1,0 +1,1 @@
+assessments/amazon-s3.png | Amazon S3, Amazon S3 Vectors | https://github.com/gilbarbara/logos/blob/main/logos/aws-s3.svg

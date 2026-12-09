@@ -34,7 +34,7 @@ public final class Gbase8sExistingBaselineNative {
         var settings=new JdbcSink.Settings();
         settings.id=TARGET; settings.pipelineId=pipeline; settings.generation=GENERATION; settings.fingerprint=FINGERPRINT;
         settings.databases=Map.of("sales",database); settings.metadataSchema=database; settings.incrementalOnly=true;
-        settings.driver=DRIVER; settings.url=url; settings.product=TargetProduct.GBASE_8S;
+        settings.driver=DRIVER; settings.url=url; settings.setWireProduct("GBASE_8S");
         settings.username=WRITER; settings.password=System.getenv("GBASE_NATIVE_VERIFIER");
         var journalSettings=new JdbcJournal.Settings();
         journalSettings.driver="org.h2.Driver"; journalSettings.pipelineId=pipeline;
@@ -89,7 +89,7 @@ public final class Gbase8sExistingBaselineNative {
             }
             journal.release(lease);
             System.out.println(Codec.encode(Map.of("status","PASS","case",mode,"sequence",sink.checkpoint().sequence,
-                    "server",Gbase8sProfile.check(admin,database))));
+                    "server",JdbcVendorProfiles.require("GBASE_8S").checkWriter(admin,database))));
         }
     }
 

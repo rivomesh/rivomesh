@@ -1,11 +1,19 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
+import io.github.rivomesh.api.FrozenSource;
+
+import io.github.rivomesh.api.JournalStoreProvider.Maintenance;
+import io.github.rivomesh.cdc.JournalStores;
+
+import io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability;
+import io.github.rivomesh.cdc.JdbcTargets;
+
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcJournal;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.PausedRepairFence;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.recovery.UniqueRestoreOperation;
 import io.github.rivomesh.repair.RepairProbe;
 import io.github.rivomesh.validation.ValidationStore;
@@ -17,7 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Review and explicit restoration of one verified PostgreSQL business UNIQUE. */
+/** Review and explicit restoration of one verified business UNIQUE constraint. */
 final class PipelineUniqueRestoration {
     private static final long MAXIMUM_MILLIS = 30_000;
     private static final long MAXIMUM_BYTES = 16L * 1024 * 1024;
@@ -42,7 +50,7 @@ final class PipelineUniqueRestoration {
                     if (PipelineConstraintReview.exclusionsRecorded(journal, targetId, cut.sequence)) {
                         throw failure("UNIQUE_RESTORE_EXCLUSIONS_RECORDED");
                     }
-                    try (MysqlUniqueFreeze source = new MysqlUniqueFreeze(config, cut.sourcePosition, MAXIMUM_MILLIS)) {
+                    try (FrozenSource source = PipelineSources.openFrozen(config, cut.sourcePosition, MAXIMUM_MILLIS)) {
                         scanSource(source, probe, review);
                         observation = sink.planUniqueRestoration(cut.targetCheckpoints.get(targetId), review.table, sourceIndex,
                                 fence, probe, MAXIMUM_ROW_BYTES, MAXIMUM_MILLIS);
@@ -70,7 +78,7 @@ final class PipelineUniqueRestoration {
         if (!acknowledgedExclusiveFreeze) throw failure("UNIQUE_RESTORE_EXCLUSIVE_FREEZE_ACK_REQUIRED");
         if (expectedHash == null) throw failure("UNIQUE_RESTORE_DIGEST_INVALID");
         PipelineConfig.Target target = target(config, targetId, tableId, sourceIndex, expectedHash);
-        if (!"EXTERNAL".equals(config.journal.mode) || config.journal.product != TargetProduct.POSTGRESQL
+        if (!JournalStores.supportsTargetMaintenance(config.journal, target.productId(), Maintenance.COLOCATED)
                 || config.targets.size() != 1 || !target.url.equals(config.journal.url)) {
             throw failure("UNIQUE_RESTORE_SHARED_DATABASE_REQUIRED");
         }
@@ -90,7 +98,7 @@ final class PipelineUniqueRestoration {
                     PipelineValidationBarrier.verifyCertificate(config, cut);
                     try (JdbcJournal journal = new JdbcJournal(config.existingJournalSettings());
                          RepairProbe probe = probe(reports, reportId, review.table);
-                         MysqlUniqueFreeze source = new MysqlUniqueFreeze(config, cut.sourcePosition, MAXIMUM_MILLIS)) {
+                         FrozenSource source = PipelineSources.openFrozen(config, cut.sourcePosition, MAXIMUM_MILLIS)) {
                         source.verifyDurable();
                         scanSource(source, probe, review);
                         result = sink.executeUniqueRestoration(journal, cut, review.table, approval, probe,
@@ -149,11 +157,11 @@ final class PipelineUniqueRestoration {
         if (expectedHash != null && !expectedHash.matches("[a-f0-9]{64}")) {
             throw failure("UNIQUE_RESTORE_DIGEST_INVALID");
         }
-        if (!"MYSQL".equals(config.effectiveSourceType()) || !"AUTO".equals(config.source.topology)
+        if (!config.supportsLegacyTask(LegacyTaskFeature.RESTORE_TARGET_UNIQUENESS) || !"AUTO".equals(config.source.topology)
                 || !config.source.nodes.isEmpty()) throw failure("UNIQUE_RESTORE_SOURCE_PROFILE_UNSUPPORTED");
         PipelineConfig.Target target = config.targets.stream().filter(item -> item.id.equals(targetId))
                 .findFirst().orElseThrow(() -> failure("UNIQUE_RESTORE_TARGET_UNKNOWN"));
-        if (target.product != TargetProduct.POSTGRESQL) throw failure("UNIQUE_RESTORE_TARGET_PROFILE_UNSUPPORTED");
+        if (!JdbcTargets.supportsRecovery(target.productId(), RecoveryCapability.UNIQUE_RESTORATION)) throw failure("UNIQUE_RESTORE_TARGET_PROFILE_UNSUPPORTED");
         return target;
     }
 
@@ -162,7 +170,7 @@ final class PipelineUniqueRestoration {
                 table, MAXIMUM_BYTES, MAXIMUM_ROWS, MAXIMUM_ROW_BYTES);
     }
 
-    private static void verifyExecutionFreeze(MysqlUniqueFreeze source) {
+    private static void verifyExecutionFreeze(FrozenSource source) {
         try {
             source.verifyDurable();
         } catch (IllegalStateException verifiedRejection) {
@@ -172,8 +180,13 @@ final class PipelineUniqueRestoration {
         }
     }
 
-    private static void scanSource(MysqlUniqueFreeze source, RepairProbe probe, Review review) throws Exception {
-        RepairProbe.Result current = source.scan(review.table, probe);
+    private static void scanSource(FrozenSource source, RepairProbe probe, Review review) throws Exception {
+        source.scanRows(review.table, 0, 0, values -> {
+            var row = new io.github.rivomesh.cdc.TargetRead.Row();
+            row.values = values;
+            probe.append(row);
+        });
+        RepairProbe.Result current = probe.finish();
         if (current.rows != review.expected.sourceRows || !review.expected.sourceRoot.equals(current.root)) {
             throw failure("UNIQUE_RESTORE_SOURCE_CONTENT_CHANGED");
         }

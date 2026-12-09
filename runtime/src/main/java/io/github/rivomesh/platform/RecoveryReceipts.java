@@ -10,16 +10,15 @@ import java.util.Set;
 final class RecoveryReceipts {
     private static final Set<String> ACTIONS=Set.of(
             "VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL",
-            "FAILURE_REVIEW",TaskRequest.KAFKA_REVIEW_ACTION,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL",
+            "FAILURE_REVIEW",TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL",
             "GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL","COMPENSATION_PLAN","COMPENSATION_EXECUTE",
-            "CORRECTION_EXECUTE","RECOVERY_CANCEL","CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MYSQL_DDL_APPLY,
-            TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,ValidationRetention.ACTION,
+            "CORRECTION_EXECUTE","RECOVERY_CANCEL","CAPTURE_RETAIN","CAPTURE_EXCLUDE",ValidationRetention.ACTION,
             ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM);
 
     private RecoveryReceipts(){}
 
     static boolean supports(TaskRequest request){
-        return request.kind==TaskRequest.Kind.ACTION&&request.action!=null&&ACTIONS.contains(request.action);
+        return request.kind==TaskRequest.Kind.ACTION&&request.action!=null&&(ACTIONS.contains(request.action)||SourceDdlRoutes.receiptAction(request.action));
     }
 
     static Map<String,String> references(TaskRequest request){

@@ -25,8 +25,8 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
         policy=AuditStore.hash(config.sessions.enabled+":"+config.sessions.secureCookie+":"+config.sessions.rememberBrowser+":"+config.sessions.idleSeconds+":"+config.sessions.absoluteSeconds+":"+config.sessions.maximum+":"+config.auditMaxEvents);
         String chosen;
         try(Connection c=db.connect()){
-            db.bootstrapLock(c);String suffix=db.mysql()?" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin":"";
-            JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("access_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,policy_hash VARCHAR(64) NOT NULL,state_payload "+(db.mysql()?"LONGTEXT":"TEXT")+" NOT NULL,state_hash VARCHAR(64) NOT NULL)"+suffix);
+            db.bootstrapLock(c);String suffix=db.tableSuffix();
+            JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("access_root")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,policy_hash VARCHAR(64) NOT NULL,state_payload "+db.payloadType()+" NOT NULL,state_hash VARCHAR(64) NOT NULL)"+suffix);
             JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("session")+" (cluster_id VARCHAR(128) NOT NULL,session_hash VARCHAR(64) NOT NULL,user_id VARCHAR(64) NOT NULL,authorization_revision VARCHAR(64) NOT NULL,csrf VARCHAR(43) NOT NULL,issued_at BIGINT NOT NULL,last_seen BIGINT NOT NULL,expires_at BIGINT NOT NULL,PRIMARY KEY(cluster_id,session_hash))"+suffix);
             if(config.oidc!=null){
                 JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("oidc_attempt")
@@ -44,14 +44,10 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                         +"PRIMARY KEY(cluster_id,provider_session_hash))"+suffix);
             }
             audit.initialize(c);
-            String expectedTables="'rmc_access_root','rmc_session','rmc_audit_head','rmc_audit_event','rmc_audit_receipt'";
-            if(config.oidc!=null)expectedTables+=",'rmc_oidc_attempt'";
-            if(providerLogout)expectedTables+=",'rmc_oidc_session','rmc_oidc_logout'";
-            if(db.mysql())try(PreparedStatement p=db.prepare(c,"SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES "
-                    +"WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ("+expectedTables+")",config.cluster.namespace);ResultSet r=p.executeQuery()){
-                int count=0;while(r.next()){count++;if(!"InnoDB".equalsIgnoreCase(r.getString(1)))throw new TaskService.Conflict("CONTROL_STORE_ENGINE_INVALID");if(!"utf8mb4_bin".equalsIgnoreCase(r.getString(2)))throw new TaskService.Conflict("CONTROL_STORE_COLLATION_INVALID");}
-                if(count!=(config.oidc==null?5:providerLogout?8:6))throw new TaskService.Conflict("CONTROL_STORE_TABLES_MISSING");
-            }
+            var expectedTables=new ArrayList<>(List.of("rmc_access_root","rmc_session","rmc_audit_head","rmc_audit_event","rmc_audit_receipt"));
+            if(config.oidc!=null)expectedTables.add("rmc_oidc_attempt");
+            if(providerLogout)expectedTables.addAll(List.of("rmc_oidc_session","rmc_oidc_logout"));
+            db.checkTables(c,null,false,expectedTables.toArray(String[]::new));
             c.setAutoCommit(false);
             try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("access_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){
                 chosen=r.next()?r.getString(1):null;

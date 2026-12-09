@@ -1,0 +1,1 @@
+assessments/mogdb.png | MogDB | https://www.google.com/s2/favicons?domain=docs.mogdb.io&sz=128

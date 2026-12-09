@@ -1,0 +1,6 @@
+{
+  "TIDB": {
+    "endpointPrefix": "jdbc:mysql://",
+    "sqlRoleStatus": "AVAILABLE"
+  }
+}

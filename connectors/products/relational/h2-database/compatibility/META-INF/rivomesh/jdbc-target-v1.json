@@ -1,0 +1,7 @@
+[
+  {
+    "product": "H2",
+    "runtimeEngine": "LEGACY_EMBEDDED",
+    "internalOnly": true
+  }
+]

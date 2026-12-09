@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 16,
+  "entry": {
+    "id": "SUNDB",
+    "category": "RELATIONAL",
+    "name": "SUNDB",
+    "mark": "SUN",
+    "website": "https://www.csii.com.cn/",
+    "icon": "assessments/sundb.png",
+    "descriptionZh": "国产关系库。评估JDBC、增量接口。",
+    "description": "Evaluate JDBC access and incremental data interfaces."
+  }
+}

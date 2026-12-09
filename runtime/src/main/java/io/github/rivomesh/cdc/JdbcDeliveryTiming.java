@@ -18,28 +18,14 @@ final class JdbcDeliveryTiming {
 
     private JdbcDeliveryTiming(){}
 
-    static void initialize(JdbcJournal journal,Connection connection,boolean mysql)throws SQLException{
+    static void initialize(JdbcJournal journal,Connection connection)throws SQLException{
         journal.ddl(connection,"CREATE TABLE IF NOT EXISTS "+journal.table("source_commit_time")
                 +" (pipeline_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,source_at VARCHAR(40) NOT NULL,"
                 +"PRIMARY KEY(pipeline_id,stream_seq))");
         journal.ddl(connection,"CREATE TABLE IF NOT EXISTS "+journal.table("delivery_timing")
                 +" (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,stream_seq BIGINT NOT NULL,"
                 +"source_at VARCHAR(40) NOT NULL,confirmed_at VARCHAR(40) NOT NULL,PRIMARY KEY(pipeline_id,subscription_id))");
-        if(mysql)try(PreparedStatement query=connection.prepareStatement("SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES"
-                +" WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?,?)")){
-            query.setString(1,journal.settings.namespace);
-            query.setString(2,journal.objectName("source_commit_time"));
-            query.setString(3,journal.objectName("delivery_timing"));
-            try(ResultSet rows=query.executeQuery()){
-                int count=0;
-                while(rows.next()){
-                    if(!"InnoDB".equalsIgnoreCase(rows.getString(1))||!"utf8mb4_bin".equalsIgnoreCase(rows.getString(2)))
-                        throw new IllegalStateException("DELIVERY_TIMING_STORAGE_INVALID");
-                    count++;
-                }
-                if(count!=2)throw new IllegalStateException("DELIVERY_TIMING_STORAGE_INVALID");
-            }
-        }
+        journal.verifyDeliveryTimingLayout(connection);
     }
 
     static void capture(JdbcJournal journal,Connection connection,long sequence,Instant committedAt)throws SQLException{

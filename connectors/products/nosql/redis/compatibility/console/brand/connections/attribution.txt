@@ -1,0 +1,8 @@
+redis.png — Redis Streams
+  Documentation https://redis.io/docs/latest/develop/data-types/streams/
+  Artwork       https://redis.io/favicon.ico
+  The RivoMesh website asset matches the official 96 × 96 favicon frame.
+
+Redis® is a registered trademark of Redis Ltd. All rights therein are
+reserved to Redis Ltd. The Redis mark links to the Redis Streams documentation.
+https://redis.io/legal/trademark-policy/

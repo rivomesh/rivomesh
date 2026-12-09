@@ -1,0 +1,3 @@
+hugegraph.png — Apache HugeGraph
+  Homepage https://hugegraph.apache.org/
+  Artwork  https://hugegraph.apache.org/img/logo.svg

@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 190,
+  "entry": {
+    "id": "SYSLOG",
+    "category": "API",
+    "name": "Syslog",
+    "mark": "LOG",
+    "website": "https://www.rfc-editor.org/rfc/rfc5424",
+    "icon": "assessments/syslog.png",
+    "descriptionZh": "日志协议。评估日志接收、日志转发。",
+    "description": "Evaluate receiving and forwarding system logs."
+  }
+}

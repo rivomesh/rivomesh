@@ -1,7 +1,7 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.MysqlQueryEvidence;
 import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.api.DatabaseSourceProvider.FailureEvidence;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -16,18 +16,16 @@ import java.util.function.BiPredicate;
 final class JdbcDdlEvidence<T> {
     private static final List<String> MISSING_TABLE = List.of("42P01", "42S02", "42102", "42104");
 
-    static final JdbcDdlEvidence<MysqlQueryEvidence> MYSQL = new JdbcDdlEvidence<>(
-            "mysql_query_failure", "MYSQL_QUERY_EVIDENCE", MysqlQueryEvidence.class, 4096,
-            "protocol", "MYSQL_BINLOG_QUERY_V1", MysqlQueryEvidence::binds);
-    static final JdbcDdlEvidence<OracleDdlEvidence> ORACLE = new JdbcDdlEvidence<>(
-            "oracle_ddl_failure", "ORACLE_DDL_EVIDENCE", OracleDdlEvidence.class, 2048,
-            "dictionaryMode", "ONLINE_CATALOG", OracleDdlEvidence::binds);
-    static final JdbcDdlEvidence<PostgresRelationEvidence> POSTGRESQL = new JdbcDdlEvidence<>(
-            "postgres_relation_failure", "POSTGRESQL_RELATION_EVIDENCE", PostgresRelationEvidence.class,
-            2 * 1024 * 1024, "protocol", "PGOUTPUT_V1_RELATION", PostgresRelationEvidence::binds);
-    static final JdbcDdlEvidence<PostgresTruncateEvidence> POSTGRESQL_TRUNCATE = new JdbcDdlEvidence<>(
-            "postgres_truncate_failure", "POSTGRESQL_TRUNCATE_EVIDENCE", PostgresTruncateEvidence.class,
-            2 * 1024 * 1024, "protocol", "PGOUTPUT_V1_TRUNCATE", PostgresTruncateEvidence::binds);
+    static <T> JdbcDdlEvidence<T> supplied(FailureEvidence<T> profile) {
+        return new JdbcDdlEvidence<>(profile.table(), profile.diagnosticPrefix(), profile.type(),
+                profile.maximumChars(), profile.modeKey(), profile.mode(), profile.binds());
+    }
+
+    static <T> void record(JdbcJournal journal, Connection connection, long generation, String captured,
+                           FailureEvidence<T> profile, Throwable failure) throws SQLException {
+        T observed = profile.observe().apply(failure);
+        if (observed != null) supplied(profile).record(journal, connection, generation, captured, observed);
+    }
 
     private final String name, errorCode, modeKey, mode;
     private final Class<T> type;
@@ -74,7 +72,7 @@ final class JdbcDdlEvidence<T> {
             // The optional evidence is absent rather than committing a partial replacement or losing the DDL stop.
             connection.rollback(beforeEvidence);
         }
-        if (!journal.oracle()) connection.releaseSavepoint(beforeEvidence);
+        if (journal.releasesSavepoints()) connection.releaseSavepoint(beforeEvidence);
     }
 
     Map<String, Object> review(JdbcJournal journal, long generation, SourcePosition checkpoint) throws SQLException {

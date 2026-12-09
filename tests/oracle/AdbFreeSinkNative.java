@@ -8,7 +8,6 @@ import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.Journal;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -45,7 +44,7 @@ public final class AdbFreeSinkNative {
         settings.fingerprint = Codec.sha256(GENERATION);
         settings.url = url;
         settings.driver = DRIVER;
-        settings.product = TargetProduct.ORACLE;
+        settings.setWireProduct("ORACLE");
         settings.username = CONTROL;
         settings.password = writer;
         settings.metadataSchema = CONTROL;

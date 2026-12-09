@@ -1,0 +1,42 @@
+{
+  "MARIADB": [
+    {
+      "role": "SOURCE",
+      "status": "VERIFIED",
+      "note": "MariaDB 11.4.13 InnoDB snapshot to PostgreSQL 17.12. Snapshot-only source.",
+      "noteZh": "MariaDB 11.4.13 已验证 InnoDB 全量到 PostgreSQL 17.12，源端仅全量。",
+      "profiles": [
+        {
+          "version": "11.4.13",
+          "topology": "SINGLE_INNODB",
+          "modes": [
+            "SNAPSHOT"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER"
+    },
+    {
+      "role": "SINK",
+      "status": "VERIFIED",
+      "note": "MariaDB 11.4.13 received snapshots and GTID row changes with original external journal recovery.",
+      "noteZh": "MariaDB 11.4.13 已验证全量、GTID 行级增量及原外部日志重启续传。",
+      "profiles": [
+        {
+          "version": "11.4.13",
+          "topology": "SINGLE_INNODB",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ],
+      "verificationScope": "LOCAL_MULTI_CONTAINER",
+      "connectionSetup": "VERIFIED",
+      "sqlWorkspace": "VERIFIED",
+      "taskJournal": "VERIFIED",
+      "externalJournal": "VERIFIED",
+      "journalConnection": "VERIFIED"
+    }
+  ]
+}

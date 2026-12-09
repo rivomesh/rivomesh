@@ -1,0 +1,13 @@
+{
+  "OSCAR": {
+    "workspace": {
+      "name": "Oscar",
+      "logoPath": "/brand/connections/oscar.png",
+      "endpointExample": "jdbc:oscar://oscar.example:2003/OSRDB",
+      "endpointHelp": {
+        "zh": "填写原生 JDBC 地址和数据库名。执行节点需要厂商提供的 Oscar JDBC 驱动。",
+        "en": "Enter a native JDBC endpoint including the database. Install the vendor Oscar JDBC driver on the execution node."
+      }
+    }
+  }
+}

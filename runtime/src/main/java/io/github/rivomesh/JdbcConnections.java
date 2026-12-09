@@ -1,13 +1,56 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.EmbeddedStorage;
+
+import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.JdbcSessionProvider;
+
 import java.lang.reflect.InvocationTargetException;
 import java.sql.*;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.ServiceLoader;
 
-/** Select the requested driver explicitly when several PostgreSQL-protocol drivers coexist. */
+/** Select the requested driver explicitly when several compatible drivers coexist. */
 public final class JdbcConnections {
     private JdbcConnections(){}
+
+    private static final class Sessions {
+        private static final Map<String, JdbcSessionProvider> PROVIDERS = load();
+
+        private static Map<String, JdbcSessionProvider> load() {
+            var providers = new HashMap<String, JdbcSessionProvider>();
+            var fallbacks = new HashMap<String, JdbcSessionProvider>();
+            for (var provider : ServiceLoader.load(JdbcSessionProvider.class)) {
+                ConnectorProtocol.SPI.requireSupported(provider.spiVersion());
+                String driver = provider.driver();
+                if (driver == null || driver.isBlank())
+                    throw new IllegalStateException("JDBC_SESSION_DRIVER_REQUIRED");
+                var registrations = provider.fallback() ? fallbacks : providers;
+                if (registrations.putIfAbsent(driver, provider) != null)
+                    throw new IllegalStateException("JDBC_SESSION_DUPLICATE_DRIVER " + driver);
+            }
+            fallbacks.putAll(providers);
+            return Map.copyOf(fallbacks);
+        }
+    }
+
+    public static JdbcSessionProvider.EndpointPolicy endpointPolicy(String driver) {
+        var provider = driver == null ? null : Sessions.PROVIDERS.get(driver);
+        return provider == null ? null : provider.endpointPolicy();
+    }
+
+    public static JdbcSessionProvider.EndpointPolicy requireEndpointPolicy(String driver) {
+        var policy = endpointPolicy(driver);
+        if (policy == null) throw new IllegalArgumentException("JDBC_SESSION_PROVIDER_NOT_INSTALLED");
+        return policy;
+    }
+
+    public static boolean tlsRejected(String driver, SQLException failure) {
+        var policy = endpointPolicy(driver);
+        return policy != null && policy.tlsRejected(failure);
+    }
 
     public static final class DriverFailure extends SQLException {
         private DriverFailure(String code,Throwable cause){super(code,"0A000",cause);}
@@ -19,47 +62,36 @@ public final class JdbcConnections {
 
     public static Connection open(String driver, String url, String username, String password,
                                   Map<String, String> driverProperties) throws SQLException {
+        var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
         try{
             Driver instance=Class.forName(driver).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
             Properties properties = new Properties();
             properties.putAll(driverProperties);
             if (username != null) properties.setProperty("user", username);
             if (password != null) properties.setProperty("password", password);
-            if (io.github.rivomesh.cdc.OracleSinkProfile.DRIVER.equals(driver)) {
-                url = OracleJdbcAddress.forDriver(url);
-                properties.putIfAbsent("oracle.net.CONNECT_TIMEOUT", "5000");
-            }
-            if (io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)) {
-                properties.putIfAbsent("loginTimeout", "5");
-                properties.putIfAbsent("socketTimeout", "30000");
-            }
-            if (io.github.rivomesh.cdc.Db2Profile.DRIVER.equals(driver)) {
-                properties.putIfAbsent("loginTimeout", "5");
-                properties.putIfAbsent("blockingReadConnectionTimeout", "12");
-                properties.putIfAbsent("sslClientHostnameValidation", "BASIC");
-                properties.setProperty("connectionCloseWithInFlightTransaction",
-                        Integer.toString(com.ibm.db2.jcc.DB2BaseDataSource.CONNECTION_CLOSE_WITH_ROLLBACK));
-            }
+            if (session != null && session.endpointPolicy() != null) url = session.endpointPolicy().forDriver(url);
+            if (session != null) session.configure(properties);
             Connection c;
             long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
             while(true)try{c=instance.connect(url,properties);break;}
             catch(SQLException e){
-                if (e.getErrorCode() == 18456 && io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)
-                        && sqlServerDatabaseRetry(instance, url, properties))
-                    throw new SQLTransientConnectionException("SQLSERVER_DATABASE_CONNECTION_RETRY", "08006", e);
+                if (session != null) {
+                    SQLException failure = session.loginFailure(instance,url,properties,e);
+                    if (failure != e) throw failure;
+                }
                 if(!localAutomaticServer(driver,url)||!automaticServerTransition(e)||System.nanoTime()-deadline>=0)throw e;
                 try{Thread.sleep(150);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new SQLTransientConnectionException("JDBC_CONNECT_INTERRUPTED","08001",interrupted);}
             }
             if(c==null)throw new SQLException("DRIVER_URL_MISMATCH","08001");
-            if(driver.equals("org.postgresql.Driver")||driver.equals("io.github.rivomesh.gaussdb.jdbc.Driver"))try{postgresSession(c);}catch(SQLException e){c.close();throw e;}return c;
+            try {
+                if (session != null) session.initialize(c);
+            } catch (SQLException | RuntimeException | LinkageError failure) {
+                try { c.close(); } catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
+                throw failure;
+            }
+            return c;
         }catch(SQLException e){
-            if (io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)
-                    && (e.getErrorCode() == 4060 || e.getErrorCode() == 927 || e.getErrorCode() == 942 || e.getErrorCode() == 945))
-                throw new SQLTransientConnectionException("SQLSERVER_DATABASE_CONNECTION_RETRY", "08006", e);
-            // GBase 8s rejects SQL connections while restart passes through quiescent mode.
-            if ("com.gbasedbt.jdbc.Driver".equals(driver) && e.getErrorCode() == -27002)
-                throw new SQLTransientConnectionException("GBASE8S_QUIESCENT_RETRY","08006",e);
-            throw e;
+            throw session == null ? e : session.connectionFailure(e);
         }catch(LinkageError error){
             throw incompatibleDriver(error);
         }catch(InvocationTargetException failure){
@@ -70,72 +102,30 @@ public final class JdbcConnections {
         }
     }
 
-    public static boolean maskedSqlServerLogin(String driver,Throwable failure) {
-        if (!io.github.rivomesh.cdc.SqlServerSinkProfile.DRIVER.equals(driver)) return false;
+    public static boolean maskedDatabaseLogin(String driver, Throwable failure) {
+        var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
         SQLException databaseError = Sql.sqlCause(failure);
-        return databaseError != null && databaseError.getErrorCode() == 18456;
+        return session != null && databaseError != null && session.maskedDatabaseLogin(databaseError);
     }
 
-    public static boolean retrySqlServerDatabase(String driver,String url,String username,String password) {
+    public static boolean retryDatabaseLogin(String driver, String url, String username, String password) {
+        var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
+        if (session == null) return false;
         try {
             Driver instance = Class.forName(driver).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
             Properties credentials = new Properties();
             if (username != null) credentials.setProperty("user", username);
             if (password != null) credentials.setProperty("password", password);
-            credentials.setProperty("loginTimeout", "5");
-            credentials.setProperty("socketTimeout", "5000");
-            return sqlServerDatabaseRetry(instance, url, credentials);
+            return session.retryDatabaseLogin(instance, url, credentials);
         } catch (ReflectiveOperationException unavailable) {
             return false;
         }
-    }
-
-    private static boolean sqlServerDatabaseRetry(Driver instance,String url,Properties credentials) {
-        // The login error can hide the underlying state. Confirm an outage or a recovered
-        // database using the same login on master before converting it to a retryable error.
-        try {
-            for (DriverPropertyInfo property : instance.getPropertyInfo(url, credentials)) {
-                if (!"databaseName".equalsIgnoreCase(property.name) || property.value == null
-                        || property.value.isBlank() || "master".equalsIgnoreCase(property.value)) continue;
-                Properties probe = new Properties();
-                probe.putAll(credentials);
-                probe.setProperty("databaseName", "master");
-                try (Connection c = instance.connect(url, probe); PreparedStatement check = c.prepareStatement("""
-                        SELECT CONVERT(varchar(24),DATABASEPROPERTYEX(?,'Status')),HAS_DBACCESS(?)
-                        WHERE DB_NAME()='master'
-                        """)) {
-                    check.setQueryTimeout(5);
-                    check.setNString(1, property.value);
-                    check.setNString(2, property.value);
-                    try (ResultSet result = check.executeQuery()) {
-                        if (!result.next()) return false;
-                        String state = result.getString(1);
-                        return "OFFLINE".equals(state) || "RESTORING".equals(state) || "RECOVERING".equals(state)
-                                || "RECOVERY_PENDING".equals(state) || "ONLINE".equals(state) && result.getInt(2) == 1;
-                    }
-                }
-            }
-        } catch (SQLException unavailable) {
-            // Preserve the original authentication error when the diagnostic connection cannot authenticate.
-        }
-        return false;
     }
 
     private static DriverFailure incompatibleDriver(LinkageError failure){
         return new DriverFailure(failure instanceof UnsupportedClassVersionError
                 ?"JDBC_DRIVER_JAVA_VERSION_UNSUPPORTED":"JDBC_DRIVER_LINKAGE_INVALID",failure);
     }
-    public static boolean localAutomaticServer(String driver,String url){return "org.h2.Driver".equals(driver)&&url!=null&&url.contains(";AUTO_SERVER=TRUE");}
-    public static boolean automaticServerTransition(SQLException error){return error.getErrorCode()==90020||error.getErrorCode()==8000||error.getErrorCode()==90067;}
-    private static void postgresSession(Connection c)throws SQLException{
-        try(Statement st=c.createStatement()){
-            st.execute("SET TIME ZONE 'UTC'");boolean emptyIsNull;
-            try(ResultSet rs=st.executeQuery("SELECT CAST('' AS varchar) IS NULL")){rs.next();emptyIsNull=rs.getBoolean(1);}
-            if(emptyIsNull){
-                String options;try(ResultSet rs=st.executeQuery("SHOW behavior_compat_options")){rs.next();options=rs.getString(1);}
-                try(PreparedStatement p=c.prepareStatement("SELECT set_config('behavior_compat_options',?,false)")){p.setString(1,(options==null||options.isEmpty()?"":options+",")+"accept_empty_str");try(ResultSet ignored=p.executeQuery()){/* preserve other compatibility options */}}
-                try(ResultSet rs=st.executeQuery("SELECT CAST('' AS varchar) IS NULL")){rs.next();if(rs.getBoolean(1))throw new SQLException("TARGET_EMPTY_STRING_SEMANTICS_UNSUPPORTED","0A000");}
-            }
-        }
-    }
+    public static boolean localAutomaticServer(String driver,String url){var storage=EmbeddedStorage.installed();return storage!=null&&storage.automaticServer(driver,url);}
+    public static boolean automaticServerTransition(SQLException error){var storage=EmbeddedStorage.installed();return storage!=null&&storage.automaticServerTransition(error);}
 }

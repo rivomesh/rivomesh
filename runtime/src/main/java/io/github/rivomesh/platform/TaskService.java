@@ -1,33 +1,36 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.LegacyJdbcOperations;
+
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
-import io.github.rivomesh.cdc.GaussTargetProfile;
+import io.github.rivomesh.cdc.JdbcEndpointProfiles;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
-import io.github.rivomesh.cdc.JdbcMysqlSchemaMigration;
-import io.github.rivomesh.cdc.JdbcOracleColumnMigration;
-import io.github.rivomesh.cdc.JdbcGaussDdlReplay;
+import io.github.rivomesh.cdc.SourceSchemaWorkflows;
+import io.github.rivomesh.SourceCaptureRecovery;
 import io.github.rivomesh.cdc.JdbcJournal;
+import io.github.rivomesh.cdc.DatabaseSources;
 import io.github.rivomesh.cdc.LocalJournalNamespaceMigration;
-import io.github.rivomesh.cdc.MysqlJournalObjectMigration;
-import io.github.rivomesh.cdc.PostgresJournalObjectMigration;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRoutePreflight;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRouteExecution;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRouteRecovery;
-import io.github.rivomesh.cdc.PostgresCrossDatabaseRoutePlan;
-import io.github.rivomesh.cdc.PostgresRouteCutover;
-import io.github.rivomesh.cdc.PostgresHashRekeyMaintenance;
-import io.github.rivomesh.cdc.PostgresBucketExpansion;
-import io.github.rivomesh.cdc.PostgresTargetAddition;
-import io.github.rivomesh.cdc.RabbitOfflineAppend;
-import io.github.rivomesh.cdc.PostgresTruncateRecovery;
+import io.github.rivomesh.cdc.JournalObjectMigration;
+import io.github.rivomesh.cdc.JournalStores;
+import io.github.rivomesh.cdc.CrossDatabaseRoutePreflight;
+import io.github.rivomesh.cdc.CrossDatabaseRouteExecution;
+import io.github.rivomesh.cdc.CrossDatabaseRouteRecovery;
+import io.github.rivomesh.cdc.CrossDatabaseRoutePlan;
+import io.github.rivomesh.cdc.RouteCutover;
+import io.github.rivomesh.cdc.HashRekeyMaintenance;
+import io.github.rivomesh.cdc.BucketExpansion;
+import io.github.rivomesh.cdc.OfflineTargetAddition;
+import io.github.rivomesh.cdc.PreparedMessageTargets;
+import io.github.rivomesh.cdc.SourceDdlRecovery;
+import io.github.rivomesh.api.RetainedCaptureArchive;
 import io.github.rivomesh.*;
-import io.github.rivomesh.api.SourcePosition;
-import io.github.rivomesh.cdc.KafkaNoticePlanning;
-import io.github.rivomesh.cdc.KafkaPhysicalReceipt;
-import io.github.rivomesh.cdc.KafkaFixedTopicReadiness;
-import io.github.rivomesh.cdc.KafkaNoticeWriterReview;
-import io.github.rivomesh.cdc.KafkaRecoveryReview;
-import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.cdc.MessageNoticePlanning;
+import io.github.rivomesh.cdc.PublicationOwnership;
+import io.github.rivomesh.cdc.BrokerMessageBindings;
+import io.github.rivomesh.cdc.MessageReceiptReview;
+import io.github.rivomesh.cdc.TargetDataMaintenance;
+import io.github.rivomesh.cdc.TargetRecoveryCompatibility;
 import io.github.rivomesh.platform.HistoricalMetrics.Lifecycle;
 import io.github.rivomesh.platform.HistoricalMetrics.ProcessEvent;
 import io.github.rivomesh.platform.HistoricalMetrics.ProcessRole;
@@ -48,17 +51,18 @@ import java.util.stream.Stream;
 
 /** Durable operator intent, bounded asynchronous controls, and an isolated JVM for each configuration. */
 public final class TaskService implements AutoCloseable {
-    static final String ROUTE_CUTOVER = "APPLY_POSTGRES_ROUTE_CUTOVER";
-    static final String POSTGRES_REKEY = "APPLY_POSTGRES_REKEY";
-    static final String TARGET_ADDITION = "APPLY_POSTGRES_TARGET_ADDITION";
+    static final String ROUTE_CUTOVER = LegacyJdbcOperations.name("routeCutoverAction", "APPLY_ROUTE_CUTOVER");
+    static final String MANAGED_REKEY = LegacyJdbcOperations.name("managedRekeyAction", "APPLY_MANAGED_REKEY");
+    static final String TARGET_ADDITION = LegacyJdbcOperations.name("targetAdditionAction", "APPLY_TARGET_ADDITION");
     public static final class Conflict extends IllegalStateException { public Conflict(String code) { super(code); } }
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(TaskPropertyNames.class)
     public static final class Operation {
         public String id, action, subscriptionId, status="PENDING", code, createdAt=Instant.now().toString(), finishedAt;
         public long errorCount=-1;
         public String actorId,actorRole;
         public Map<String,Object> result=new LinkedHashMap<>();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public KafkaRecoveryReview.Observation kafkaReview;
+        public MessageReceiptReview.Observation messageReceiptReview;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public ValidationRequest validation;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -83,16 +87,28 @@ public final class TaskService implements AutoCloseable {
         public String failureActorRevision;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String captureBoundaryHash;
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String mysqlDdlPlanHash,postgresTruncatePlanHash,oracleColumnPlanHash,gaussDdlPlanHash;
+        private final Map<String, String> sourceDdlPlans = new LinkedHashMap<>();
+
+        @com.fasterxml.jackson.annotation.JsonAnyGetter
+        public Map<String, String> sourceDdlPlans() { return sourceDdlPlans; }
+
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void sourceDdlPlan(String property, Object hash) {
+            if (SourceDdlRoutes.planProperty(property) && hash instanceof String value) sourceDdlPlans.put(property, value);
+        }
+
+        private String ddlPlanHash() {
+            var route = SourceDdlRoutes.forAction(action);
+            return route == null ? null : sourceDdlPlans.get(route.planProperty());
+        }
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String routeCutoverVersion,routeCutoverHash;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public PostgresCrossDatabaseRoutePlan.Approval crossDatabaseRoute;
+        public CrossDatabaseRoutePlan.Approval crossDatabaseRoute;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public Boolean crossDatabaseRouteRatisDecision;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public ManagedPostgresRekeyProfile.Approved postgresRekey;
+        public ManagedRekeyBinding.Approved managedRekey;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public TargetAdditionStage targetAddition;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -103,6 +119,7 @@ public final class TaskService implements AutoCloseable {
         public ValidationArchive.Request validationArchive;
         public boolean cancelRequested;
     }
+    @com.fasterxml.jackson.databind.annotation.JsonNaming(TaskPropertyNames.class)
     public static final class Control {
         public String revision=UUID.randomUUID().toString(), desired="STOPPED", fingerprint;
         public String createdBy,createdRole,createdAt;
@@ -118,10 +135,10 @@ public final class TaskService implements AutoCloseable {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String automaticRecovery;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public GaussDnRisk gaussDnRisk;
+        public TopologyRiskAcceptance topologyRisk;
         public List<Operation> operations=new ArrayList<>();
     }
-    public record GaussDnRisk(String projectionHash, String acceptedAt) {}
+    public record TopologyRiskAcceptance(String projectionHash, String acceptedAt) {}
     public static final class Receipt {
         public String taskId, signature, actorId,actorRole;
         public Receipt() {}
@@ -160,8 +177,8 @@ public final class TaskService implements AutoCloseable {
         volatile String observedAt, problem, workerState="STOPPED";
         long routeCutoverRetryAt;
         long targetAdditionRetryAt;
-        volatile long gaussDdlGeneration = -1, gaussDdlRetryAt;
-        volatile int gaussDdlAttempts;
+        volatile long schemaReplayGeneration = -1, schemaReplayRetryAt;
+        volatile int schemaReplayAttempts;
         volatile boolean statusAvailable;
         volatile int exits; volatile long retryAt;
         volatile boolean sourceStartBlocked, waitingForWorkerSlot;
@@ -172,6 +189,7 @@ public final class TaskService implements AutoCloseable {
     }
     private final PlatformConfig config;
     private final TaskBackend backend;
+    private final OwnerMessageRecovery messageRecovery;
     private final ConfigurationVersions versions;
     private AuditStore audit;
     private SharedAccessStore sharedAccess;
@@ -197,8 +215,8 @@ public final class TaskService implements AutoCloseable {
     private volatile RatisTaskAdmission ratisTaskAdmission;
     private volatile RatisTaskAdmission ratisCrossDatabaseRouteAdmission;
     @FunctionalInterface interface CrossDatabaseRouteCoordinator {
-        PostgresCrossDatabaseRouteExecution.Coordinator open(TaskDefinition original, TaskDefinition candidate,
-                                                            String operation, String actorRevision, PostgresCrossDatabaseRoutePlan.Approval approval,
+        CrossDatabaseRouteExecution.Coordinator open(TaskDefinition original, TaskDefinition candidate,
+                                                            String operation, String actorRevision, CrossDatabaseRoutePlan.Approval approval,
                                                             ControlStore.Lease lease) throws IOException;
     }
     private volatile CrossDatabaseRouteCoordinator ratisCrossDatabaseRouteCoordinator;
@@ -206,15 +224,15 @@ public final class TaskService implements AutoCloseable {
         void retain(TaskDefinition original,TaskDefinition candidate,TaskRequest request,String actorRevision,
                     ControlStore.Lease lease) throws IOException;
     }
-    private volatile RekeyEscrow ratisPostgresRekeyEscrow;
-    private volatile RatisTaskAdmission ratisPostgresRekeyAdmission;
+    private volatile RekeyEscrow ratisManagedRekeyEscrow;
+    private volatile RatisTaskAdmission ratisManagedRekeyAdmission;
     @FunctionalInterface interface RatisTargetAdditionAdmission {
         void require(TaskDefinition task,TaskDefinition proposed,String operation,ControlStore.Lease lease);
     }
     private volatile RatisTargetAdditionAdmission ratisTargetAdditionAdmission;
     private java.util.function.Predicate<String> ratisWorkerStartAllowed;
-    @FunctionalInterface interface KafkaGrantIssuer {KafkaPhysicalReceipt.Grant issue(String task,String projection)throws Exception;}
-    private volatile KafkaGrantIssuer kafkaGrantIssuer;
+    @FunctionalInterface interface PublicationGrantIssuer {PublicationOwnership.Grant issue(String task,String projection)throws Exception;}
+    private volatile PublicationGrantIssuer publicationGrantIssuer;
     private final List<Map<String,String>> invalid=new ArrayList<>();
     private final Path statePath, logDirectory, workerDirectory, workspaceMetricsDirectory;
     private final FileChannel lockChannel;
@@ -242,7 +260,7 @@ public final class TaskService implements AutoCloseable {
         this(c,backend,workers,true);
     }
     private TaskService(PlatformConfig c,TaskBackend backend,TaskWorker.Factory workers,boolean online) throws Exception {
-        c.validate();configuredAccounts=AccountDirectory.configured(c); this.config=c; this.backend=backend; this.workers=workers;slots=new Semaphore(c.maxRunningTasks);
+        c.validate();configuredAccounts=AccountDirectory.configured(c); this.config=c; this.backend=backend; this.messageRecovery=new OwnerMessageRecovery(this,c,backend); this.workers=workers;slots=new Semaphore(c.maxRunningTasks);
         if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.commandKey != null) {
             var referenceCipher = new ControlCipher(c.cluster.ratis.commandKey, c.cluster.id, "ratis-task-configuration");
             var referenceKey = Base64.getUrlDecoder().decode(referenceCipher.signature(c.cluster.nodeId));
@@ -360,18 +378,19 @@ public final class TaskService implements AutoCloseable {
         ratisCrossDatabaseRouteAdmission=Objects.requireNonNull(admission);
     }
 
-    void bindRatisPostgresRekey(RatisTaskAdmission admission,RekeyEscrow escrow) {
-        ratisPostgresRekeyEscrow=Objects.requireNonNull(escrow);
-        ratisPostgresRekeyAdmission=Objects.requireNonNull(admission);
+    void bindRatisManagedRekey(RatisTaskAdmission admission,RekeyEscrow escrow) {
+        ratisManagedRekeyEscrow=Objects.requireNonNull(escrow);
+        ratisManagedRekeyAdmission=Objects.requireNonNull(admission);
     }
 
     private boolean confirmRatisTask(Entry entry) {
         RatisTaskAdmission admission = ratisTaskAdmission;
         if (admission == null) return true;
-        for(var target:entry.config.pipeline.targets)
-            if(target.messaging!=null&&target.messaging.rabbitOfflineOwnerNode!=null
-                    &&!target.messaging.rabbitOfflineOwnerNode.equals(config.cluster.nodeId))
-                throw new Conflict("RABBIT_OFFLINE_RATIS_WRONG_OWNER");
+        for(var target:entry.config.pipeline.targets) {
+            String owner = PreparedMessageTargets.ownerNode(target);
+            if (owner != null && !owner.equals(config.cluster.nodeId))
+                throw new Conflict(PreparedMessageTargets.wrongOwner(target));
+        }
         var lease = ownerWorkerLease.launchGeneration();
         if (lease != null) {
             try {
@@ -385,51 +404,51 @@ public final class TaskService implements AutoCloseable {
         return false;
     }
 
-    void bindKafkaGrantIssuer(KafkaGrantIssuer issuer){kafkaGrantIssuer=Objects.requireNonNull(issuer);}
+    void bindPublicationGrantIssuer(PublicationGrantIssuer issuer){publicationGrantIssuer=Objects.requireNonNull(issuer);}
 
-    record KafkaGrantInput(String version, PipelineConfig pipeline) {}
-    record KafkaHistoryInitial(String version, String requestId, Map<String, KafkaHistoryEnrollments.FixedRoute> routes) {}
+    record PublicationGrantInput(String version, PipelineConfig pipeline) {}
+    record PublicationHistoryInitial(String version, String requestId, Map<String, PublicationHistoryEnrollments.FixedRoute> routes) {}
 
-    synchronized KafkaGrantInput kafkaGrantInput(String task, String projection) {
+    synchronized PublicationGrantInput publicationGrantInput(String task, String projection) {
         var entry = require(task);
         var current = registry.tasks.get(task);
         if (current.configurationVersion == null) {
-            throw new Conflict("KAFKA_PHYSICAL_CONFIGURATION_NOT_ACTIVE");
+            throw new Conflict(MessageRecoveryV1.PHYSICAL_CONFIGURATION_NOT_ACTIVE);
         }
         if (!entry.config.workerYaml.equals(projection)) {
-            throw new Conflict("KAFKA_PHYSICAL_WORKER_PROJECTION_CHANGED");
+            throw new Conflict(MessageRecoveryV1.PHYSICAL_WORKER_PROJECTION_CHANGED);
         }
-        return new KafkaGrantInput(current.configurationVersion, entry.config.pipeline);
+        return new PublicationGrantInput(current.configurationVersion, entry.config.pipeline);
     }
 
-    synchronized KafkaHistoryInitial kafkaHistoryInitial(String task) throws Exception {
+    synchronized PublicationHistoryInitial publicationHistoryInitial(String task) throws Exception {
         var current = registry.tasks.get(task);
         String version = current.configurationVersion, hash = current.configurationHash;
-        var activeRoutes = KafkaHistoryEnrollments.fixedRoutes(require(task).config.workerYaml);
+        var activeRoutes = PublicationHistoryEnrollments.fixedRoutes(require(task).config.workerYaml);
         Set<String> seen = new HashSet<>();
         while (version != null && seen.add(version)) {
             var stored = versions.read(task, version, hash);
-            if (!KafkaHistoryEnrollments.requested(stored.yaml)
-                    || !activeRoutes.equals(KafkaHistoryEnrollments.fixedRoutes(stored.yaml))) {
-                throw new Conflict("KAFKA_HISTORY_ORIGIN_AUTHORITY_CHANGED");
+            if (!PublicationHistoryEnrollments.requested(stored.yaml)
+                    || !activeRoutes.equals(PublicationHistoryEnrollments.fixedRoutes(stored.yaml))) {
+                throw new Conflict(MessageRecoveryV1.HISTORY_ORIGIN_AUTHORITY_CHANGED);
             }
             var metadata = stored.version;
             if (metadata.parent == null && "CREATE".equals(metadata.action) && metadata.requestId != null) {
-                return new KafkaHistoryInitial(metadata.id, metadata.requestId, activeRoutes);
+                return new PublicationHistoryInitial(metadata.id, metadata.requestId, activeRoutes);
             }
             version = metadata.parent;
             hash = metadata.parentHash;
         }
-        throw new Conflict("KAFKA_HISTORY_ORIGIN_CREATE_REQUIRED");
+        throw new Conflict(MessageRecoveryV1.HISTORY_ORIGIN_CREATE_REQUIRED);
     }
 
-    private KafkaPhysicalReceipt.Grant kafkaGrant(Entry entry)throws Exception{
-        KafkaGrantIssuer issuer=kafkaGrantIssuer;
+    private PublicationOwnership.Grant publicationGrant(Entry entry)throws Exception{
+        PublicationGrantIssuer issuer=publicationGrantIssuer;
         PipelineConfig pipeline=entry.config.pipeline;
-        boolean enrolled=pipeline.kafkaHistoryFromFirstSend;
-        if(issuer==null&&enrolled)throw new Conflict("KAFKA_HISTORY_ORIGIN_MANAGED_GRANT_REQUIRED");
-        KafkaPhysicalReceipt.Grant grant=issuer!=null
-                &&pipeline.targets.stream().anyMatch(target->target.product==TargetProduct.KAFKA)
+        boolean enrolled=pipeline.publicationHistoryFromFirstSend;
+        if(issuer==null&&enrolled)throw new Conflict(MessageRecoveryV1.HISTORY_ORIGIN_MANAGED_GRANT_REQUIRED);
+        PublicationOwnership.Grant grant=issuer!=null
+                &&pipeline.targets.stream().anyMatch(target->target.physicalMessageTarget())
                 ?issuer.issue(entry.config.jobId,entry.config.workerYaml):null;
         if(enrolled)entry.config.holdExistingLocalJournal();
         return grant;
@@ -438,7 +457,7 @@ public final class TaskService implements AutoCloseable {
     private OwnerWorkerLease managedWorkerLease(Entry entry){
         if (config.cluster != null && config.cluster.ratis != null) return ownerWorkerLease;
         PipelineConfig pipeline=entry.config.pipeline;
-        return pipeline.journal.managedWriter||pipeline.kafkaHistoryFromFirstSend?ownerWorkerLease:null;
+        return pipeline.journal.managedWriter||pipeline.publicationHistoryFromFirstSend?ownerWorkerLease:null;
     }
     synchronized void holdOwnerStart(String task,boolean hold){if(hold)ownerStartBlocks.add(task);else ownerStartBlocks.remove(task);}
     synchronized ManagedRecipientImport.Receipt installStoppedRecipient(ManagedRecipientImport.Grant grant,
@@ -610,7 +629,7 @@ public final class TaskService implements AutoCloseable {
         row.put("operations", List.of());
         row.put("destinations", List.of());
         row.put("configurationReadOnly", true);
-        row.put("sourceType", blocked.document().path("source").path("type").asText("MYSQL"));
+        row.put("sourceType", DatabaseSources.v1Product(blocked.document().path("source")));
         var targets = blocked.document().path("targets");
         if (targets.isArray() && !targets.isEmpty()) {
             row.put("targetCount", targets.size());
@@ -626,6 +645,7 @@ public final class TaskService implements AutoCloseable {
     private static boolean uuid(String value){try{return value!=null&&UUID.fromString(value).toString().equals(value);}catch(IllegalArgumentException invalid){return false;}}
     SharedAccessStore sharedAccess(){if(sharedAccess==null)throw new Conflict("SHARED_ACCESS_REQUIRED");return sharedAccess;}
     synchronized String globalTaskIdentity(){return registry.globalTaskIdentity;}
+    synchronized String boundOwnerDirectoryIdentity(){return registry.ownerDirectoryIdentity;}
     synchronized String ownerDirectoryIdentity()throws IOException{
         Path file=statePath.getParent().resolve("owner-directory-id");if(Files.isSymbolicLink(file))throw new IOException("OWNER_DIRECTORY_INVALID");String id;
         if(Files.exists(file))id=new String(PrivateFiles.read(file,64),StandardCharsets.US_ASCII).trim();
@@ -815,11 +835,13 @@ public final class TaskService implements AutoCloseable {
                     "JDBC_TARGET_PROVIDER_NOT_INSTALLED", "ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED",
                     "STATEFUL_TARGET_PROVIDER_NOT_INSTALLED", "HISTORICAL_START_PROVIDER_NOT_INSTALLED",
                     "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED", "NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED",
+                    "DATABASE_SOURCE_PROVIDER_NOT_INSTALLED", "JOURNAL_STORE_PROVIDER_NOT_INSTALLED",
+                    "CATALOG_SNAPSHOT_PROVIDER_NOT_INSTALLED", "CATALOG_SNAPSHOT_TARGET_PROVIDER_NOT_INSTALLED",
                     "CONNECTOR_SPI_VERSION_UNSUPPORTED" -> true;
             default -> false;
         };
     }
-    private TaskDefinition parseTask(String yaml)throws Exception{
+    TaskDefinition parseTask(String yaml)throws Exception{
         return parseTask(yaml,Paths.get(config.tasksDirectory));
     }
     Map<String, Object> previewNewTaskProjection(String yaml, AccessControl.Principal actor) throws Exception {
@@ -867,19 +889,19 @@ public final class TaskService implements AutoCloseable {
                     original = stoppedCrossDatabaseRoute(id, revision, actor);
                     draft = candidate(id, supplied, revision);
                 }
-                PostgresCrossDatabaseRoutePreflight.ManagementReview managed;
+                CrossDatabaseRoutePreflight.ManagementReview managed;
                 try {
-                    if(PostgresBucketExpansion.supportsManaged(original.pipeline,draft.pipeline)){
+                    if(BucketExpansion.supportsManaged(original.pipeline,draft.pipeline)){
                         if(!bucketExpansionRatisAvailable())throw new Conflict("BUCKET_EXPANSION_RATIS_REQUIRED");
-                        var review=PostgresBucketExpansion.review(original.pipeline,draft.pipeline);
+                        var review=BucketExpansion.review(original.pipeline,draft.pipeline);
                         synchronized(this){stoppedCrossDatabaseRoute(id,revision,actor);}
-                        var plan=PostgresBucketExpansion.prepareManaged(original.pipeline,draft.pipeline,review);
+                        var plan=BucketExpansion.prepareManaged(original.pipeline,draft.pipeline,review);
                         return Map.of("bucketExpansionReview",review,"nodeId",config.cluster.nodeId,
                                 "observedAt",Instant.now().toString(),
                                 "planDownload",Map.of("document",plan.document(),"documentSha256",plan.documentSha256()),
                                 "managedReviewProof",crossDatabaseRouteProof(id,revision,supplied,actor,plan.documentSha256()));
                     }
-                    var recovery = PostgresCrossDatabaseRouteRecovery.inspect(original.pipeline, draft.pipeline, deadline);
+                    var recovery = CrossDatabaseRouteRecovery.inspect(original.pipeline, draft.pipeline, deadline);
                     if (recovery.needsRecoveryReview()) {
                         synchronized (this) {
                             stoppedCrossDatabaseRoute(id, revision, actor);
@@ -887,7 +909,7 @@ public final class TaskService implements AutoCloseable {
                         return Map.of("routeRecovery", recovery, "nodeId", Objects.toString(workspaceMetricsNodeId(), "local"),
                                 "observedAt", Instant.now().toString());
                     }
-                    managed = PostgresCrossDatabaseRoutePreflight.reviewForManagement(original.pipeline, draft.pipeline, deadline);
+                    managed = CrossDatabaseRoutePreflight.reviewForManagement(original.pipeline, draft.pipeline, deadline);
                 } catch (IllegalStateException failure) {
                     String code = failure.getMessage();
                     if (code != null && code.matches("(?:CROSS_DATABASE_ROUTE|BUCKET_EXPANSION)_[A-Z_]+")) throw new Conflict(code);
@@ -897,7 +919,7 @@ public final class TaskService implements AutoCloseable {
                     stoppedCrossDatabaseRoute(id, revision, actor);
                 }
                 var review=managed.review();
-                var download=PostgresCrossDatabaseRoutePlan.prepare(original.pipeline,draft.pipeline,review);
+                var download=CrossDatabaseRoutePlan.prepare(original.pipeline,draft.pipeline,review);
                 var result=new LinkedHashMap<String,Object>();
                 result.put("routeReview",review);
                 result.put("nodeId",Objects.toString(workspaceMetricsNodeId(),"local"));
@@ -927,33 +949,33 @@ public final class TaskService implements AutoCloseable {
         return entry.config;
     }
 
-    Map<String,Object> reviewPostgresRekey(TaskRequest request,AccessControl.Principal actor,long deadline)throws Exception {
+    Map<String,Object> reviewManagedRekey(TaskRequest request,AccessControl.Principal actor,long deadline)throws Exception {
         return awaitTaskProjection(()->{
             TaskDefinition original,draft;
             synchronized(this){
-                original=stoppedPostgresRekey(request,actor);
+                original=stoppedManagedRekey(request,actor);
                 draft=candidate(request.taskId,request.document,request.revision);
             }
-            var selection=request.postgresRekeyReview;
-            var maintenance=postgresRekeyProfile(original,draft,selection).maintenanceUrl();
-            var review=PostgresHashRekeyMaintenance.reviewForManagement(original.pipeline,draft.pipeline,maintenance,
+            var selection=request.managedRekeyReview;
+            var maintenance=managedRekeyProfile(original,draft,selection).maintenanceUrl();
+            var review=HashRekeyMaintenance.reviewForManagement(original.pipeline,draft.pipeline,maintenance,
                     selection.operation(),selection.previousOperation());
-            synchronized(this){stoppedPostgresRekey(request,actor);}
-            return Map.of("rekeyPlan",review,"reviewProof",postgresRekeyProof(request,actor,selection,review.sha256()),
+            synchronized(this){stoppedManagedRekey(request,actor);}
+            return Map.of("rekeyPlan",review,"reviewProof",managedRekeyProof(request,actor,selection,review.sha256()),
                     "nodeId",config.cluster.nodeId);
         },deadline);
     }
 
-    private TaskDefinition stoppedPostgresRekey(TaskRequest request,AccessControl.Principal actor) {
-        if(config.cluster==null||ratisPostgresRekeyAdmission==null||ratisPostgresRekeyEscrow==null)
-            throw new Conflict("POSTGRES_REKEY_RATIS_REQUIRED");
+    private TaskDefinition stoppedManagedRekey(TaskRequest request,AccessControl.Principal actor) {
+        if(config.cluster==null||ratisManagedRekeyAdmission==null||ratisManagedRekeyEscrow==null)
+            throw new Conflict(LegacyJdbcOperations.rekeyCode("RATIS_REQUIRED"));
         if(!config.cluster.nodeId.equals(request.ownerNodeId))throw new Conflict("RATIS_TASK_OWNER_MISMATCH");
         return stoppedCrossDatabaseRoute(request.taskId,request.revision,actor);
     }
 
-    private ManagedPostgresRekeyProfile.Bound postgresRekeyProfile(TaskDefinition original,TaskDefinition draft,
-                                                                  ManagedPostgresRekeyProfile.Review review)throws Exception {
-        return ManagedPostgresRekeyProfile.bind(original.jobId,original.workerYaml,draft.workerYaml,review.selection(),
+    private ManagedRekeyBinding.Bound managedRekeyProfile(TaskDefinition original,TaskDefinition draft,
+                                                                  ManagedRekeyBinding.Review review)throws Exception {
+        return ManagedRekeyBinding.bind(original.jobId,original.workerYaml,draft.workerYaml,review.selection(),
                 config.workerSecretReferences,config.workerEnvironment());
     }
 
@@ -981,7 +1003,7 @@ public final class TaskService implements AutoCloseable {
         }
     }
 
-    private TaskDefinition parseTask(String yaml,Path directory)throws Exception{
+    TaskDefinition parseTask(String yaml,Path directory)throws Exception{
         String expected=config.cluster != null && config.cluster.executes()
                 && (config.cluster.sharedTasks || config.cluster.ratis != null) ? config.cluster.nodeId : null;
         return parseTask(yaml,directory,expected);
@@ -994,15 +1016,15 @@ public final class TaskService implements AutoCloseable {
         }
         return TaskDefinition.parse(yaml,directory,Paths.get(config.dataDirectory),expectedOwner,config.workerEnvironment()::get);
     }
-    private boolean strictRatisKafka() {
-        return config.cluster != null && config.cluster.ratis != null && config.cluster.ratis.fixedKafkaRoutes;
+    private boolean strictFixedMessageRoutes() {
+        return MessageRecoveryAdmission.strictFixedMessageRoutes(config);
     }
 
     private void validateTask(TaskDefinition task,String replacing) throws Exception {
         task.validate();
-        if (config.cluster != null && (config.cluster.ratis == null || config.cluster.ratis.commandKey == null)
-                && !io.github.rivomesh.cdc.JetStreamReservedRoutes.scopes(task.pipeline).isEmpty()) {
-            throw new Conflict("JETSTREAM_RESERVED_ROUTE_RATIS_COMMANDS_REQUIRED");
+        if (config.cluster != null && (config.cluster.ratis == null || config.cluster.ratis.commandKey == null)) {
+            String refusal = io.github.rivomesh.cdc.MessageDestinationReservations.commandRequirement(task.pipeline);
+            if (refusal != null) throw new Conflict(refusal);
         }
         if (task.pipeline.journal.replicateLocalJournal && config.dataReplicaWorker == null) {
             throw new Conflict("DATA_REPLICA_PROFILE_REQUIRED");
@@ -1011,42 +1033,23 @@ public final class TaskService implements AutoCloseable {
                 || config.cluster.ratis.commandKey == null || !config.cluster.executes())) {
             throw new Conflict("AUTOMATIC_FAILOVER_RATIS_REQUIRED");
         }
-        boolean ratisKafkaAuthority = config.cluster != null && config.cluster.ratis != null
-                && config.cluster.ratis.commandKey != null && config.kafkaPhysicalOwnershipEvidence;
-        if(task.pipeline.kafkaHistoryFromFirstSend
-                && (config.cluster==null || !config.cluster.sharedTasks && !ratisKafkaAuthority))
-            throw new Conflict("KAFKA_HISTORY_ORIGIN_MANAGED_GRANT_REQUIRED");
-        if (strictRatisKafka() && task.pipeline.targets.stream()
-                .anyMatch(target -> target.product == TargetProduct.KAFKA
-                        && (target.messaging.physicalTopic == null
-                        || !task.pipeline.kafkaHistoryFromFirstSend && !target.fixedKafkaAppend()))) {
-            throw new Conflict("RATIS_FIXED_KAFKA_PROFILE_REQUIRED");
-        }
-        if(task.pipeline.targets.stream().anyMatch(PipelineConfig.Target::fixedKafkaAppend)
-                &&(!strictRatisKafka()||!ratisKafkaAuthority))
-            throw new Conflict("KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED");
+        MessageRecoveryAdmission.validateTask(config, task);
         if (!task.jobId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) throw new Conflict("TASK_ID_INVALID");
         if (replacing == null && !deleted(task.jobId)
                 && entries.keySet().stream().filter(id -> !deleted(id)).count() >= config.maxTasks)
             throw new Conflict("TASK_LIMIT");
-        var mysqlCapture = task.mysqlCapture();
+        var serverIdentity = task.sharedServerIdentity();
+        String sourceClaim = io.github.rivomesh.DatabaseSourceV1.resourceClaim(task.source, task.sourceType());
         for (Entry entry:entries.values()) {
             TaskDefinition other=entry.config;
             if (other.jobId.equals(replacing)) continue;
             if (other.jobId.equals(task.jobId)) throw new Conflict("TASK_EXISTS");
             if (other.overlaps(task))
                 throw new Conflict("DESTINATION_OVERLAP");
-            var otherMysqlCapture = other.mysqlCapture();
-            if (mysqlCapture != null && otherMysqlCapture != null && mysqlCapture.serverId == otherMysqlCapture.serverId
-                    && mysqlCapture.endpoints().stream().anyMatch(a -> otherMysqlCapture.endpoints().stream()
-                    .anyMatch(b -> a.host.equalsIgnoreCase(b.host) && a.port == b.port)))
+            if (serverIdentity != null && serverIdentity.conflictsWith(other.sharedServerIdentity()))
                 throw new Conflict("REPLICATION_SERVER_ID_COLLISION");
-            if("POSTGRESQL".equals(other.sourceType())&&"POSTGRESQL".equals(task.sourceType())){
-                var previous=other.source.postgresql;
-                var source=task.source.postgresql;
-                if(source.startSlot!=null&&source.startSlot.equals(previous.startSlot)&&source.startSystemId.equals(previous.startSystemId))
-                    throw new Conflict("POSTGRESQL_SLOT_ALREADY_ASSIGNED");
-            }
+            if (sourceClaim != null && sourceClaim.equals(io.github.rivomesh.DatabaseSourceV1.resourceClaim(other.source, other.sourceType())))
+                throw new Conflict(io.github.rivomesh.DatabaseSourceV1.resourceCollision(task.sourceType()));
         }
         for(var registered:registry.tasks.entrySet()){
             if(registered.getKey().equals(task.jobId)||registered.getKey().equals(replacing))continue;
@@ -1073,10 +1076,7 @@ public final class TaskService implements AutoCloseable {
                 if(old!=null&&Objects.equals(old.status,operation.status))continue;
                 AuditStore.Event event=new AuditStore.Event();event.kind="OPERATION_COMMITTED";event.taskId=task.getKey();event.action=operation.action;event.status=operation.status;event.code=operation.code;event.actorId=operation.actorId;event.actorRole=operation.actorRole;event.operationHash=AuditStore.hash(operation.id);event.clientRequestHash=event.operationHash;next.auditOutbox.add(event);
                 if(operation.captureExclusion!=null){event.subjectId=operation.id;event.operationHash=operation.captureExclusion.planHash;}
-                else if(operation.mysqlDdlPlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.mysqlDdlPlanHash;}
-                else if(operation.postgresTruncatePlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.postgresTruncatePlanHash;}
-                else if(operation.oracleColumnPlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.oracleColumnPlanHash;}
-                else if(operation.gaussDdlPlanHash!=null){event.subjectId=operation.id;event.operationHash=operation.gaussDdlPlanHash;}
+                else if(operation.ddlPlanHash()!=null){event.subjectId=operation.id;event.operationHash=operation.ddlPlanHash();}
                 else if(operation.validation!=null)event.subjectId=operation.validation.reportId;
                 else if(operation.validationRetention!=null)event.subjectId=operation.validationRetention.reportId();
                 else if(operation.validationArchive!=null){
@@ -1094,7 +1094,7 @@ public final class TaskService implements AutoCloseable {
         try{flushAudit();}catch(AuditStore.Unavailable failure){auditProblem="AUDIT_UNAVAILABLE";}
     }
     private void writeRegistry(Registry next)throws IOException{PrivateFiles.write(statePath,Model.JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(next));registry=next;}
-    private void appendAudit(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);if(sharedAccess!=null)sharedAccess.append(event);}
+    void appendAudit(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);if(sharedAccess!=null)sharedAccess.append(event);}
     void recordConnectionQuery(ConnectionQuery.AuditEvent observation) {
         var event = new AuditStore.Event();
         event.kind = "CONNECTION_QUERY_" + observation.stage().name();
@@ -1502,24 +1502,24 @@ public final class TaskService implements AutoCloseable {
                 +"\n"+actor.id+"\n"+actor.authorizationRevision+"\n"+sha256);
     }
 
-    private static String postgresRekeySignature(TaskRequest request)throws Exception {
-        return digest(POSTGRES_REKEY+"\n"+configurationSignature(request.taskId,request.revision,request.document)+"\n"
-                +Model.JSON.writeValueAsString(request.postgresRekeyApproval)+"\n"+request.reference+"\n"+request.ownerNodeId);
+    private static String managedRekeySignature(TaskRequest request)throws Exception {
+        return digest(MANAGED_REKEY+"\n"+configurationSignature(request.taskId,request.revision,request.document)+"\n"
+                +Model.JSON.writeValueAsString(request.managedRekeyApproval)+"\n"+request.reference+"\n"+request.ownerNodeId);
     }
 
-    private String postgresRekeyProof(TaskRequest request,AccessControl.Principal actor,
-                                      ManagedPostgresRekeyProfile.Review review,String planDigest)throws Exception {
-        return documents.signature("postgres-rekey-v1\n"+configurationSignature(request.taskId,request.revision,request.document)
+    private String managedRekeyProof(TaskRequest request,AccessControl.Principal actor,
+                                      ManagedRekeyBinding.Review review,String planDigest)throws Exception {
+        return documents.signature(LegacyJdbcOperations.name("managedRekeyProofDomain", "managed-rekey-v1")+"\n"+configurationSignature(request.taskId,request.revision,request.document)
                 +"\n"+actor.id+"\n"+actor.authorizationRevision+"\n"+request.ownerNodeId+"\n"
                 +Model.JSON.writeValueAsString(review)+"\n"+planDigest);
     }
     private static String restoreSignature(String id,String revision,String reference)throws Exception{return digest("RESTORE_CONFIG\n"+id+"\n"+revision+"\n"+reference);}
     static final class OwnerReceipt {
         final String phase,code;
-        final KafkaRecoveryReview.Observation kafkaReview;
+        final MessageReceiptReview.Observation messageReceiptReview;
         OwnerReceipt(String phase,String code){this(phase,code,null);}
-        OwnerReceipt(String phase,String code,KafkaRecoveryReview.Observation kafkaReview){
-            this.phase=phase;this.code=code;this.kafkaReview=kafkaReview;
+        OwnerReceipt(String phase,String code,MessageReceiptReview.Observation messageReceiptReview){
+            this.phase=phase;this.code=code;this.messageReceiptReview=messageReceiptReview;
         }
     }
     synchronized void pinOwnerRequest(String id){ensureOpen();requestId(id);if(!ownerRequests.contains(id)&&ownerRequests.size()>=config.maxTasks*2)throw new Conflict("OWNER_RECEIPT_CAPACITY");ownerRequests.add(id);}
@@ -1611,7 +1611,7 @@ public final class TaskService implements AutoCloseable {
             case CREATE->digest("CREATE\n"+request.yaml);
             case CONFIG_UPDATE->configurationSignature(request.taskId,request.revision,request.document);
             case ROUTE_CUTOVER->routeCutoverSignature(request);
-            case POSTGRES_REKEY->postgresRekeySignature(request);
+            case MANAGED_REKEY->managedRekeySignature(request);
             case TARGET_ADDITION->targetAdditionSignature(request.taskId,request.revision,request.document,request.reference);
             case RESTORE->restoreSignature(request.taskId,request.revision,request.reference);
             case ACTION->{
@@ -1627,7 +1627,7 @@ public final class TaskService implements AutoCloseable {
         if(kind==TaskRequest.Kind.CONFIG_UPDATE||kind==TaskRequest.Kind.RESTORE)return new OwnerReceipt("SUCCEEDED","CONFIG_UPDATED");
         for(Operation operation:registry.tasks.get(task).operations)if(request.equals(operation.id))return new OwnerReceipt(
                 "PENDING".equals(operation.status)?"ACCEPTED":operation.status,
-                operation.code==null?"LOCAL_OPERATION_ACCEPTED":operation.code,operation.kafkaReview);
+                operation.code==null?"LOCAL_OPERATION_ACCEPTED":operation.code,operation.messageReceiptReview);
         return new OwnerReceipt("UNKNOWN","OWNER_OPERATION_EVIDENCE_REQUIRED");
     }
 
@@ -1661,8 +1661,10 @@ public final class TaskService implements AutoCloseable {
         if(previous!=null&&entries.containsKey(previous.taskId))return view(previous.taskId);
         TaskDefinition task=parseTask(yaml);
         if (deleted(task.jobId)) throw new Conflict("TASK_EXISTS");
-        if(task.pipeline.targets.stream().anyMatch(PipelineConfig.Target::fixedKafkaAppend))
-            throw new Conflict("KAFKA_FIXED_TOPIC_APPEND_REQUIRES_ACTIVE_TASK");
+        for (var target : task.pipeline.targets) {
+            if (target.fixedMessageAppend())
+                throw new Conflict(BrokerMessageBindings.physicalTopicProfile(target.productId()).codes().appendRequiresActiveTask());
+        }
         validateTask(task,null);
         Path path=Paths.get(config.tasksDirectory).resolve(task.jobId+".yml").toAbsolutePath();
         if(Files.exists(path))throw new Conflict("CONFIG_FILE_EXISTS");
@@ -1708,22 +1710,20 @@ public final class TaskService implements AutoCloseable {
         if (blocked != null) {
             result.put("readOnly", true);
             result.put("problem", blocked.code());
-        } else if (postgresRekeyConfigured(entry.config)) result.put("postgresRekeyAvailable", true);
+        } else if (managedRekeyConfigured(entry.config)) result.put(LegacyJdbcOperations.property("managedRekeyAvailable"), true);
         return result;
     }
 
-    private boolean postgresRekeyConfigured(TaskDefinition task) {
-        if(ratisPostgresRekeyAdmission==null||config.workerSecretReferences==null||task.pipeline.targets.size()!=1)return false;
+    private boolean managedRekeyConfigured(TaskDefinition task) {
+        if(ratisManagedRekeyAdmission==null||config.workerSecretReferences==null||task.pipeline.targets.size()!=1)return false;
         var target=task.pipeline.targets.getFirst();
-        if(!target.explicitTablesOnly||target.tableRoutes.size()!=1)return false;
-        var rule=target.tableRoutes.getFirst();
-        if(!Integer.valueOf(2).equals(rule.shardCount())||rule.shardKey()==null||rule.shardSchemas()!=null||rule.shardBucket()!=null)return false;
         try {
+            if (!HashRekeyMaintenance.supportsManagedRoute(task.pipeline.effectiveSourceType(),target)) return false;
             var original=WorkerSecretReferences.taskDocument(task.workerYaml);
             String password=original.path("journal").path("password").asText();
             if(!password.matches("\\$\\{[A-Za-z_][A-Za-z0-9_]{0,127}}"))return false;
-            var selection=new ManagedPostgresRekeyProfile.Selection(task.pipeline.journal.username,password.substring(2,password.length()-1));
-            ManagedPostgresRekeyProfile.bind(task.jobId,task.workerYaml,task.workerYaml,selection,
+            var selection=new ManagedRekeyBinding.Selection(task.pipeline.journal.username,password.substring(2,password.length()-1));
+            ManagedRekeyBinding.bind(task.jobId,task.workerYaml,task.workerYaml,selection,
                     config.workerSecretReferences,config.workerEnvironment());
             return true;
         }catch(Exception unsupported){return false;}
@@ -1777,8 +1777,12 @@ public final class TaskService implements AutoCloseable {
 
     Map<String,Object> previewConfiguration(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision,
                                              AccessControl.Principal actor,long ownerDeadlineNanos)throws Exception{
-        if(KafkaFixedTopicReadiness.requested(supplied)){
-            var readiness=previewFixedKafkaTopic(id,supplied,revision,actor,ownerDeadlineNanos);
+        var suppliedTargets = supplied == null ? null : supplied.path("targets");
+        if (suppliedTargets != null && suppliedTargets.isArray() && !suppliedTargets.isEmpty()) {
+            var last = suppliedTargets.get(suppliedTargets.size() - 1);
+            var profile = BrokerMessageBindings.physicalTopicProfile(last);
+            var readiness = profile != null && profile.requested(last)
+                    ? previewFixedMessageTopic(id, supplied, revision, actor, ownerDeadlineNanos, profile) : null;
             if(readiness!=null)return readiness;
         }
         boolean standalone=config.cluster==null;
@@ -1821,17 +1825,17 @@ public final class TaskService implements AutoCloseable {
             return preview;
         }
         try{
-            RabbitOfflineAppend.OwnerAuthority rabbit=null;
+            PreparedMessageTargets.OwnerAuthority preparedAuthority=null;
             if(!standalone){
-                try{rabbit=rabbitAdditionAuthority(next);}
+                try{preparedAuthority=preparedAdditionAuthority(next);}
                 catch(IllegalStateException unavailable){
                     preview.put("targetAdditionReview",Map.of("status","BLOCKED","targetId",targetId,
                             "code",unavailable.getMessage(),"readOnly",true));
                     return preview;
                 }
             }
-            var checked=standalone?PostgresTargetAddition.approvalPreview(original.pipeline,next.pipeline)
-                    :PostgresTargetAddition.ownerReview(original.pipeline,next.pipeline,ownerDeadlineNanos,rabbit);
+            var checked=standalone?OfflineTargetAddition.approvalPreview(original.pipeline,next.pipeline)
+                    :OfflineTargetAddition.ownerReview(original.pipeline,next.pipeline,ownerDeadlineNanos,preparedAuthority);
             var review=checked.review();
             synchronized(this){
                 ensureOpen();
@@ -1864,10 +1868,11 @@ public final class TaskService implements AutoCloseable {
         }
     }
 
-    private Map<String,Object> previewFixedKafkaTopic(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision,
-                                                      AccessControl.Principal actor,long deadline)throws Exception{
+    private Map<String,Object> previewFixedMessageTopic(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision,
+                                                      AccessControl.Principal actor,long deadline,
+                                                      BrokerMessageBindings.PhysicalTopic profile)throws Exception{
         TaskDefinition original,candidate;
-        KafkaPhysicalReceipt.Topic topic;
+        PublicationOwnership.Topic topic;
         String targetId,version,hash,authority;
         synchronized(this){
             ensureOpen();
@@ -1882,29 +1887,22 @@ public final class TaskService implements AutoCloseable {
             targetId=last.path("id").asText();
             if(!targetId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))
                 throw new IllegalArgumentException("TARGET_ADDITION_CONFIG_SCOPE_CHANGED");
-            if(!strictRatisKafka()||deadline==0)
-                return Map.of("fixedKafkaReadiness",fixedTopicResult(targetId,"KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED"));
+            if(!strictFixedMessageRoutes()||deadline==0)
+                return Map.of(profile.previewKey(),fixedTopicResult(profile,targetId,profile.codes().clusterRequired()));
             String blocker=targetAdditionReviewBlocker(state,entry);
-            if(blocker!=null)return Map.of("fixedKafkaReadiness",fixedTopicResult(targetId,blocker));
+            if(blocker!=null)return Map.of(profile.previewKey(),fixedTopicResult(profile,targetId,blocker));
 
             var restored=documents.restore(supplied,document(original),id,revision);
             var newTarget=restored.path("targets").get(targets.size()-1);
-            if(!(newTarget.path("messaging") instanceof com.fasterxml.jackson.databind.node.ObjectNode options)
-                    ||!"INCREMENTAL_ONLY".equals(newTarget.path("syncMode").asText())||!options.path("autoCreate").isBoolean()
-                    ||options.path("autoCreate").asBoolean()||!"SASL_SSL".equals(options.path("securityProtocol").asText())
-                    ||!Set.of("SCRAM-SHA-256","SCRAM-SHA-512").contains(options.path("saslMechanism").asText())
-                    ||options.hasNonNull("recoveryNotice")||options.path("retainPublicationAttempts").asBoolean()
-                    ||options.path("gapNotice").asBoolean())
-                return Map.of("fixedKafkaReadiness",fixedTopicResult(targetId,"KAFKA_FIXED_TOPIC_PROFILE_INVALID"));
+            var options = profile.previewOptions(newTarget);
+            if (options == null)
+                return Map.of(profile.previewKey(), fixedTopicResult(profile, targetId, profile.codes().invalidPreview()));
             try{
-                topic=Model.JSON.treeToValue(options.path("physicalTopic"),KafkaPhysicalReceipt.Topic.class);
+                topic=Model.JSON.treeToValue(options.path(profile.identityField()),PublicationOwnership.Topic.class);
             }catch(com.fasterxml.jackson.core.JsonProcessingException invalid){
-                return Map.of("fixedKafkaReadiness",fixedTopicResult(targetId,"KAFKA_FIXED_TOPIC_PROFILE_INVALID"));
+                return Map.of(profile.previewKey(),fixedTopicResult(profile,targetId,profile.codes().invalidPreview()));
             }
-            if(!options.path("kafkaAppend").asBoolean()){
-                options.remove("physicalTopic");
-                options.put("autoCreate",true);
-            }
+            profile.preparePreviewOptions(options);
             String yaml=new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
                     .writeValueAsString(restored);
             candidate=parseTask(yaml);
@@ -1915,12 +1913,12 @@ public final class TaskService implements AutoCloseable {
             authority=accounts().revision;
         }
         if(!targetAdditionReads.tryAcquire())
-            return Map.of("fixedKafkaReadiness",fixedTopicResult(targetId,"TARGET_ADDITION_REVIEW_BUSY"));
+            return Map.of(profile.previewKey(),fixedTopicResult(profile,targetId,"TARGET_ADDITION_REVIEW_BUSY"));
         try{
             long brokerReserve=TimeUnit.MILLISECONDS.toNanos(250);
-            var cut=PostgresTargetAddition.ownerReview(original.pipeline,candidate.pipeline,deadline-brokerReserve);
+            var cut=OfflineTargetAddition.ownerReview(original.pipeline,candidate.pipeline,deadline-brokerReserve);
             var observed=cut.cutSha256()==null?null
-                    :KafkaFixedTopicReadiness.inspect(candidate.pipeline.targets.getLast(),topic,deadline-brokerReserve);
+                    :profile.inspect(candidate.pipeline.targets.getLast(),topic,deadline-brokerReserve);
             synchronized(this){
                 ensureOpen();
                 requireTargetAdditionAdmin(id,actor);
@@ -1931,31 +1929,31 @@ public final class TaskService implements AutoCloseable {
                         ||!Objects.equals(hash,state.configurationHash))throw new Conflict("REVISION_CHANGED");
                 String blocker=targetAdditionReviewBlocker(state,entry);
                 if(blocker!=null)throw new Conflict(blocker);
-                var result=fixedTopicResult(targetId,observed==null?cut.review().code():observed.code());
+                var result=fixedTopicResult(profile,targetId,observed==null?cut.review().code():observed.code());
                 if(observed==null)result.put("nextAction",cut.review().nextAction());
                 else{
                     result.put("observedStartSequence",Long.toString(cut.review().observedStartSequence()));
                     result.put("sourceCutSha256",cut.cutSha256());
                     if(observed.earliestOffset()!=null)result.put("earliestOffset",Long.toString(observed.earliestOffset()));
                     if(observed.latestOffset()!=null)result.put("latestOffset",Long.toString(observed.latestOffset()));
-                    if(KafkaFixedTopicReadiness.OBSERVED.equals(observed.code())
-                            &&candidate.pipeline.targets.getLast().fixedKafkaAppend()&&ratisTargetAdditionSupported(candidate))
+                    if(profile.codes().observed().equals(observed.code())
+                            &&candidate.pipeline.targets.getLast().fixedMessageAppend()&&ratisTargetAdditionSupported(candidate))
                         result.put("ownerApproval",targetAdditionApproval(id,revision,supplied,actor,authority,cut.cutSha256(),true));
                 }
-                return Map.of("fixedKafkaReadiness",result);
+                return Map.of(profile.previewKey(),result);
             }
         }finally{
             targetAdditionReads.release();
         }
     }
 
-    private static Map<String,Object> fixedTopicResult(String targetId,String code){
+    private static Map<String,Object> fixedTopicResult(BrokerMessageBindings.PhysicalTopic profile, String targetId, String code){
         var result=new LinkedHashMap<String,Object>();
         result.put("targetId",targetId);
         result.put("status","BLOCKED");
         result.put("code",code);
         result.put("readOnly",true);
-        result.put("nextAction",KafkaFixedTopicReadiness.action(code));
+        result.put("nextAction",profile.action(code));
         return result;
     }
 
@@ -1989,16 +1987,17 @@ public final class TaskService implements AutoCloseable {
 
     private boolean ratisTargetAdditionSupported(TaskDefinition candidate){
         var target=candidate.pipeline.targets.getLast();
+        String preparedOwner = PreparedMessageTargets.ownerNode(target);
         return config.cluster!=null&&config.cluster.executes()&&ratisTargetAdditionAdmission!=null
-                &&stoppedMaintenanceAvailable()&&PostgresTargetAddition.supportsOwnerApply(target)
-                &&(target.messaging.rabbitOfflineOwnerNode==null||target.messaging.rabbitOfflineOwnerNode.equals(config.cluster.nodeId))
-                &&(!target.fixedKafkaAppend()||strictRatisKafka()&&config.kafkaPhysicalOwnershipEvidence&&kafkaGrantIssuer!=null);
+                &&stoppedMaintenanceAvailable()&&OfflineTargetAddition.supportsOwnerApply(target)
+                &&(preparedOwner==null||preparedOwner.equals(config.cluster.nodeId))
+                &&(!target.fixedMessageAppend()||strictFixedMessageRoutes()&&config.publicationOwnershipEvidence&&publicationGrantIssuer!=null);
     }
 
-    private RabbitOfflineAppend.OwnerAuthority rabbitAdditionAuthority(TaskDefinition candidate)throws IOException{
+    private PreparedMessageTargets.OwnerAuthority preparedAdditionAuthority(TaskDefinition candidate)throws IOException{
         var target=candidate.pipeline.targets.getLast();
-        if(target.messaging==null||target.messaging.rabbitOfflineOwnerNode==null)return null;
-        return RabbitOfflineAppend.ownerAuthority(target,config.cluster.nodeId,ownerDirectoryIdentity());
+        if(PreparedMessageTargets.ownerNode(target)==null)return null;
+        return PreparedMessageTargets.ownerAuthority(target,config.cluster.nodeId,ownerDirectoryIdentity());
     }
 
     synchronized Map<String,Object> stageTargetAddition(String id,com.fasterxml.jackson.databind.JsonNode supplied,
@@ -2082,27 +2081,27 @@ public final class TaskService implements AutoCloseable {
         var lease=stage.clustered&&ratisTargetAdditionAdmission!=null?ownerWorkerLease.launchGeneration():null;
         if(stage.clustered&&lease==null)return;
         var original=new AtomicBoolean();
-        PostgresTargetAddition.Result applied=null;
+        OfflineTargetAddition.Result applied=null;
         String code;
         try{
             if(stage.clustered){
-                applied=PostgresTargetAddition.applyOwnerReviewed(entry.config.pipeline,candidate.pipeline,stage.approvedCut,
+                applied=OfflineTargetAddition.applyOwnerReviewed(entry.config.pipeline,candidate.pipeline,stage.approvedCut,
                         ()->{
                             authorizeStoppedMaintenance(id,entry,pending,"TARGET_ADDITION_STOP_WORKER_REQUIRED");
                             requireRatisTargetAddition(entry,candidate,pending,lease);
-                        },()->original.set(true),rabbitAdditionAuthority(candidate));
+                        },()->original.set(true),preparedAdditionAuthority(candidate));
                 // Reconfirm the same request reservation before publishing, including recovery after an ambiguous commit.
                 requireRatisTargetAddition(entry,candidate,pending,lease);
             }else{
-                applied=PostgresTargetAddition.applyReviewed(entry.config.pipeline,candidate.pipeline,stage.approvedCut,
+                applied=OfflineTargetAddition.applyReviewed(entry.config.pipeline,candidate.pipeline,stage.approvedCut,
                         stoppedMaintenanceAuthority(id,entry,pending,"TARGET_ADDITION_STOP_WORKER_REQUIRED"),
                         ()->original.set(true));
             }
             code=applied.code();
         }catch(Exception failure){
-            if(applied!=null||!original.get()||failure instanceof PostgresTargetAddition.CommitUncertain
+            if(applied!=null||!original.get()||failure instanceof OfflineTargetAddition.CommitUncertain
                     ||failure instanceof ControlStore.Fenced||failure instanceof ControlStore.Expired||failure instanceof ControlStore.Unavailable
-                    ||retryRabbitAddition(candidate,failure)
+                    ||retryPreparedAddition(candidate,failure)
                     ||failure instanceof SQLException sql&&sql.getSQLState()!=null&&sql.getSQLState().startsWith("08")){
                 recheckTargetAddition(entry);
                 return;
@@ -2137,12 +2136,11 @@ public final class TaskService implements AutoCloseable {
         ratisTargetAdditionAdmission.require(entry.config,candidate,pending.id,lease);
         if(!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
     }
-    private static boolean retryRabbitAddition(TaskDefinition candidate,Exception failure){
+    private static boolean retryPreparedAddition(TaskDefinition candidate,Exception failure){
         var target=candidate.pipeline.targets.getLast();
-        if(target.messaging==null||target.messaging.rabbitOfflineOwnerNode==null)return false;
+        if(PreparedMessageTargets.ownerNode(target)==null)return false;
         return failure instanceof IOException||failure instanceof java.util.concurrent.TimeoutException
-                ||Set.of("RABBIT_OFFLINE_WRITER_CONNECTION_LOST","RABBIT_OFFLINE_BROKER_AUTHORITY_UNVERIFIED",
-                        "RABBIT_OFFLINE_REVIEW_TIMED_OUT").contains(safeCode(failure));
+                ||PreparedMessageTargets.retryable(target,safeCode(failure));
     }
     private static void recheckTargetAddition(Entry entry){
         entry.targetAdditionRetryAt=System.currentTimeMillis()+5000;
@@ -2153,7 +2151,7 @@ public final class TaskService implements AutoCloseable {
         if (!"STOPPED".equals(current.desired) || entry.worker != null) return "ROUTE_CUTOVER_STOP_WORKER_REQUIRED";
         if (current.operations.stream().anyMatch(op -> "PENDING".equals(op.status))) return "TASK_BUSY";
         if (!entry.config.stateIdentity().equals(candidate.stateIdentity())) return "ROUTE_CUTOVER_CONFIG_SCOPE_CHANGED";
-        String blocker = PostgresRouteCutover.managedBlocker(entry.config.pipeline, candidate.pipeline);
+        String blocker = RouteCutover.managedBlocker(entry.config.pipeline, candidate.pipeline);
         if (blocker != null) return blocker;
         var before=document(entry.config);var after=document(candidate);
         for(var target:before.path("targets"))((com.fasterxml.jackson.databind.node.ObjectNode)target).remove("tableRoutes");
@@ -2207,25 +2205,25 @@ public final class TaskService implements AutoCloseable {
         return view(id);
     }
 
-    synchronized Map<String,Object> stagePostgresRekey(TaskRequest request,AccessControl.Principal actor)throws Exception {
+    synchronized Map<String,Object> stageManagedRekey(TaskRequest request,AccessControl.Principal actor)throws Exception {
         ensureOpen();currentActor(actor);requestId(request.requestId);
         if(actor==null||!actor.administers()||!actor.task(request.taskId))throw new SecurityException("FORBIDDEN");
-        var signature=postgresRekeySignature(request);
+        var signature=managedRekeySignature(request);
         if(replay(request.requestId,signature,actor)!=null)return view(request.taskId);
-        if(!ownerRequests.contains(request.requestId))throw new Conflict("POSTGRES_REKEY_OWNER_REQUIRED");
+        if(!ownerRequests.contains(request.requestId))throw new Conflict(LegacyJdbcOperations.rekeyCode("OWNER_REQUIRED"));
         String id=request.taskId;
-        var original=stoppedPostgresRekey(request,actor);
+        var original=stoppedManagedRekey(request,actor);
         var draft=candidate(id,request.document,request.revision);
-        var approval=request.postgresRekeyApproval;
-        var expected=postgresRekeyProof(request,actor,approval.review(),approval.approval().sha256());
+        var approval=request.managedRekeyApproval;
+        var expected=managedRekeyProof(request,actor,approval.review(),approval.approval().sha256());
         if(!java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),request.reference.getBytes(StandardCharsets.US_ASCII)))
-            throw new Conflict("POSTGRES_REKEY_APPROVAL_CHANGED");
-        var maintenance=postgresRekeyProfile(original,draft,approval.review()).maintenanceUrl();
-        var verified=PostgresHashRekeyMaintenance.validateManaged(original.pipeline,draft.pipeline,maintenance,request.requestId,approval.approval());
+            throw new Conflict(LegacyJdbcOperations.rekeyCode("APPROVAL_CHANGED"));
+        var maintenance=managedRekeyProfile(original,draft,approval.review()).maintenanceUrl();
+        var verified=HashRekeyMaintenance.validateManaged(original.pipeline,draft.pipeline,maintenance,request.requestId,approval.approval());
         var lease=ownerWorkerLease.launchGeneration();
         if(lease==null)throw new ControlStore.Fenced();
         var actorRevision=accounts().revision;
-        ratisPostgresRekeyEscrow.retain(original,draft,request,actorRevision,lease);
+        ratisManagedRekeyEscrow.retain(original,draft,request,actorRevision,lease);
         var entry=require(id);
         Registry next=copy();Control state=next.tasks.get(id);
         if(state.configurationVersion==null){
@@ -2233,21 +2231,21 @@ public final class TaskService implements AutoCloseable {
             state.configurationVersion=baseline.version.id;state.configurationHash=baseline.hash;
             state.configurationFile=entry.configurationFile.getFileName().toString();
         }
-        var staged=versions.create(id,draft.workerYaml,POSTGRES_REKEY,request.requestId,actor,state.configurationVersion,state.configurationHash);
-        state.operations.add(pendingPostgresRekey(request,actor,verified,staged,actorRevision));
+        var staged=versions.create(id,draft.workerYaml,MANAGED_REKEY,request.requestId,actor,state.configurationVersion,state.configurationHash);
+        state.operations.add(pendingManagedRekey(request,actor,verified,staged,actorRevision));
         while(state.operations.size()>40)state.operations.remove(0);
         state.revision=UUID.randomUUID().toString();
         receipt(next,request.requestId,id,signature,actor);persist(next);
         return view(id);
     }
 
-    private static Operation pendingPostgresRekey(TaskRequest request,AccessControl.Principal actor,
-                                                 PostgresHashRekeyMaintenance.ManagementPlan approved,
+    private static Operation pendingManagedRekey(TaskRequest request,AccessControl.Principal actor,
+                                                 HashRekeyMaintenance.ManagementPlan approved,
                                                  ConfigurationVersions.Stored staged,String actorRevision) {
-        var pending=new Operation();pending.id=request.requestId;pending.action=POSTGRES_REKEY;
+        var pending=new Operation();pending.id=request.requestId;pending.action=MANAGED_REKEY;
         pending.actorId=actor.id;pending.actorRole=actor.role.name();pending.failureActorRevision=actorRevision;
         pending.routeCutoverVersion=staged.version.id;pending.routeCutoverHash=staged.hash;
-        pending.postgresRekey=request.postgresRekeyApproval;
+        pending.managedRekey=request.managedRekeyApproval;
         pending.result=Map.of("operation",approved.operation(),"documentSha256",approved.sha256(),"sequence",approved.sequence());
         return pending;
     }
@@ -2262,13 +2260,13 @@ public final class TaskService implements AutoCloseable {
     }
 
     private RouteApproval validateRouteApproval(TaskDefinition original,TaskDefinition candidate,
-                                                PostgresCrossDatabaseRoutePlan.Approval approval)throws Exception{
-        if(PostgresBucketExpansion.managedProfile(approval)){
+                                                CrossDatabaseRoutePlan.Approval approval)throws Exception{
+        if(BucketExpansion.managedProfile(approval)){
             if(!bucketExpansionRatisAvailable())throw new Conflict("BUCKET_EXPANSION_RATIS_REQUIRED");
-            var plan=PostgresBucketExpansion.readManaged(original.pipeline,candidate.pipeline,approval);
+            var plan=BucketExpansion.readManaged(original.pipeline,candidate.pipeline,approval);
             return new RouteApproval(plan.operationId(),plan.review().sequence());
         }
-        var plan=PostgresCrossDatabaseRouteExecution.validateManagedPlan(original.pipeline,candidate.pipeline,approval);
+        var plan=CrossDatabaseRouteExecution.validateManagedPlan(original.pipeline,candidate.pipeline,approval);
         return new RouteApproval(plan.operationId(),plan.review().cut().sequence());
     }
 
@@ -2335,90 +2333,71 @@ public final class TaskService implements AutoCloseable {
         return new RecoveredRoute(original,candidate,file,plan);
     }
 
-    private record RecoveredPostgresRekey(TaskDefinition original,TaskDefinition candidate,Path file,
-                                          PostgresHashRekeyMaintenance.ManagementPlan plan) {}
+    private record RecoveredManagedRekey(TaskDefinition original,TaskDefinition candidate,Path file,
+                                          HashRekeyMaintenance.ManagementPlan plan) {}
 
-    synchronized boolean canRecoverPostgresRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
+    synchronized boolean canRecoverManagedRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
                                                  PlatformConfig.Role actorRole) {
-        try { prepareRecoveredPostgresRekey(request,saved,actorRole);return true; }
+        try { prepareRecoveredManagedRekey(request,saved,actorRole);return true; }
         catch(Exception unavailable){return false;}
     }
 
-    synchronized void recoverPostgresRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
+    synchronized void recoverManagedRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
                                            String actorId,PlatformConfig.Role actorRole)throws Exception {
         ensureOpen();
         if(ownerReceipt(request,actorId,actorRole.name())!=null)return;
-        var recovered=prepareRecoveredPostgresRekey(request,saved,actorRole);
+        var recovered=prepareRecoveredManagedRekey(request,saved,actorRole);
         String id=request.taskId;
         pinOwnerRequest(request.requestId);
-        var baseline=versions.create(id,recovered.original().workerYaml,"POSTGRES_REKEY_RECOVERY",request.requestId,null,null,null);
+        var baseline=versions.create(id,recovered.original().workerYaml,LegacyJdbcOperations.name("managedRekeyRecovery", "MANAGED_REKEY_RECOVERY"),request.requestId,null,null,null);
         var actor=new AccessControl.Principal(actorId,actorRole,null,saved.actorRevision());
-        var staged=versions.create(id,recovered.candidate().workerYaml,POSTGRES_REKEY,request.requestId,actor,baseline.version.id,baseline.hash);
+        var staged=versions.create(id,recovered.candidate().workerYaml,MANAGED_REKEY,request.requestId,actor,baseline.version.id,baseline.hash);
         Registry next=copy();Control state=new Control();
         state.configurationVersion=baseline.version.id;state.configurationHash=baseline.hash;
         state.configurationFile=recovered.file().getFileName().toString();state.fingerprint=recovered.original().fingerprint();
-        state.operations.add(pendingPostgresRekey(request,actor,recovered.plan(),staged,saved.actorRevision()));
+        state.operations.add(pendingManagedRekey(request,actor,recovered.plan(),staged,saved.actorRevision()));
         next.tasks.put(id,state);
-        receipt(next,request.requestId,id,postgresRekeySignature(request),actor);persist(next);
+        receipt(next,request.requestId,id,managedRekeySignature(request),actor);persist(next);
         var replacement=new Entry(baseline.document,recovered.file(),recovered.original());
         entries.put(id,replacement);project(replacement);
     }
 
-    private RecoveredPostgresRekey prepareRecoveredPostgresRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
+    private RecoveredManagedRekey prepareRecoveredManagedRekey(TaskRequest request,CrossDatabaseRouteRecoveryConfiguration saved,
                                                                 PlatformConfig.Role actorRole)throws Exception {
         ensureOpen();
-        if(config.cluster==null||!config.cluster.executes()||ratisPostgresRekeyAdmission==null||ratisPostgresRekeyEscrow==null
-                ||request.kind!=TaskRequest.Kind.POSTGRES_REKEY||request.postgresRekeyApproval==null
-                ||actorRole!=PlatformConfig.Role.ADMIN||saved.actorRevision()==null)throw new Conflict("POSTGRES_REKEY_RATIS_REQUIRED");
+        if(config.cluster==null||!config.cluster.executes()||ratisManagedRekeyAdmission==null||ratisManagedRekeyEscrow==null
+                ||request.kind!=TaskRequest.Kind.MANAGED_REKEY||request.managedRekeyApproval==null
+                ||actorRole!=PlatformConfig.Role.ADMIN||saved.actorRevision()==null)throw new Conflict(LegacyJdbcOperations.rekeyCode("RATIS_REQUIRED"));
         String id=request.taskId;
         Path file=configurationFile(id+".yml");
         if(registry.tasks.containsKey(id)||entries.containsKey(id)||Files.exists(file,LinkOption.NOFOLLOW_LINKS))
-            throw new Conflict("POSTGRES_REKEY_RECIPIENT_TASK_EXISTS");
+            throw new Conflict(LegacyJdbcOperations.rekeyCode("RECIPIENT_TASK_EXISTS"));
         if(!ownerRequests.contains(request.requestId)&&ownerRequests.size()>=config.maxTasks*2)throw new Conflict("OWNER_RECEIPT_CAPACITY");
         var original=parseTask(saved.originalYaml());var draft=parseTask(saved.candidateYaml());
-        if(!id.equals(original.jobId)||!id.equals(draft.jobId))throw new Conflict("POSTGRES_REKEY_APPROVAL_CHANGED");
+        if(!id.equals(original.jobId)||!id.equals(draft.jobId))throw new Conflict(LegacyJdbcOperations.rekeyCode("APPROVAL_CHANGED"));
         validateTask(original,null);validateTask(draft,null);
-        var approval=request.postgresRekeyApproval;
-        var profile=postgresRekeyProfile(original,draft,approval.review());
-        var verified=PostgresHashRekeyMaintenance.validateManaged(original.pipeline,draft.pipeline,profile.maintenanceUrl(),
+        var approval=request.managedRekeyApproval;
+        var profile=managedRekeyProfile(original,draft,approval.review());
+        var verified=HashRekeyMaintenance.validateManaged(original.pipeline,draft.pipeline,profile.maintenanceUrl(),
                 request.requestId,approval.approval());
-        return new RecoveredPostgresRekey(original,draft,file,verified);
+        return new RecoveredManagedRekey(original,draft,file,verified);
     }
 
-    private void applyPostgresRekey(String id,Entry entry,Operation pending)throws Exception {
+    private void applyManagedRekey(String id,Entry entry,Operation pending)throws Exception {
         if(System.currentTimeMillis()<entry.routeCutoverRetryAt)return;
-        if(pending.postgresRekey==null||ratisPostgresRekeyAdmission==null)throw new Conflict("POSTGRES_REKEY_RATIS_REQUIRED");
+        if(pending.managedRekey==null||ratisManagedRekeyAdmission==null)throw new Conflict(LegacyJdbcOperations.rekeyCode("RATIS_REQUIRED"));
         var staged=versions.read(id,pending.routeCutoverVersion,pending.routeCutoverHash);
         var candidate=parseTask(staged.yaml);
         var lease=ownerWorkerLease.launchGeneration();
         if(lease==null)return;
-        var pristine=new AtomicBoolean();
-        Map<String,Object> applied=null;
-        String code;
-        try {
-            var profile=postgresRekeyProfile(entry.config,candidate,pending.postgresRekey.review());
-            java.util.function.Consumer<Boolean> authority=recovering->{
-                if(recovering)requireStoppedMaintenance(id,entry,pending,"POSTGRES_REKEY_STOP_WORKER_REQUIRED");
-                else authorizeStoppedMaintenance(id,entry,pending,"POSTGRES_REKEY_STOP_WORKER_REQUIRED");
-                if(!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
-                ratisPostgresRekeyAdmission.require(entry.config,candidate,pending.id,lease);
-                if(!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
-            };
-            var result=PostgresHashRekeyMaintenance.applyManaged(entry.config.pipeline,candidate.pipeline,profile.maintenanceUrl(),
-                    pending.id,pending.postgresRekey.approval(),authority,pristine::set);
-            authority.accept(true);
-            code=String.valueOf(result.get("code"));
-            if("POSTGRES_REKEY_APPLIED".equals(code))applied=result;
-        } catch(Exception failure) {
-            if(!pristine.get()||failure instanceof ControlStore.Fenced||failure instanceof ControlStore.Expired
-                    ||failure instanceof ControlStore.Unavailable) {
-                entry.routeCutoverRetryAt=System.currentTimeMillis()+5000;
-                entry.problem="POSTGRES_REKEY_RECHECK_PENDING";
-                return;
-            }
-            code=safeCode(failure);
-        }
-        completeRouteCutover(id,entry,pending,staged,candidate,applied,code,lease);
+        runAdmittedMaintenance(id,entry,pending,staged,candidate,lease,ratisManagedRekeyAdmission,
+                LegacyJdbcOperations.rekeyCode("STOP_WORKER_REQUIRED"),LegacyJdbcOperations.rekeyCode("RECHECK_PENDING"),(authority,pristine)->{
+                    var profile=managedRekeyProfile(entry.config,candidate,pending.managedRekey.review());
+                    var result=HashRekeyMaintenance.applyManaged(entry.config.pipeline,candidate.pipeline,profile.maintenanceUrl(),
+                            pending.id,pending.managedRekey.approval(),authority,pristine);
+                    String code=String.valueOf(result.get("code"));
+                    return new MaintenanceOutcome(code,LegacyJdbcOperations.rekeyCode("APPLIED").equals(code)?result:null);
+                });
     }
 
     private void applyRouteCutover(String id,Entry entry,Operation pending)throws Exception{
@@ -2434,7 +2413,7 @@ public final class TaskService implements AutoCloseable {
         var original = new AtomicBoolean();
         Map<String,Object> applied=null;String code;
         try {
-            applied=PostgresRouteCutover.apply(entry.config.pipeline,candidate.pipeline,
+            applied=RouteCutover.apply(entry.config.pipeline,candidate.pipeline,
                     stoppedMaintenanceAuthority(id,entry,pending,"ROUTE_CUTOVER_STOP_WORKER_REQUIRED",candidate,lease),
                     ()->original.set(true));
             if(config.cluster!=null&&!ownerWorkerLease.permitsStart(lease))return;
@@ -2443,7 +2422,7 @@ public final class TaskService implements AutoCloseable {
             // An earlier attempt can have committed the new route. Preserve both claims until the original layout is proved.
             if(config.cluster!=null&&!original.get()
                     ||failure instanceof ControlStore.Fenced||failure instanceof ControlStore.Expired||failure instanceof ControlStore.Unavailable
-                    ||failure instanceof PostgresRouteCutover.CommitUncertain
+                    ||failure instanceof RouteCutover.CommitUncertain
                     ||failure instanceof SQLException sql&&sql.getSQLState()!=null&&sql.getSQLState().startsWith("08")){
                 entry.routeCutoverRetryAt=System.currentTimeMillis()+5000;
                 entry.problem="ROUTE_CUTOVER_RECHECK_PENDING";
@@ -2458,70 +2437,82 @@ public final class TaskService implements AutoCloseable {
         return config.cluster==null||ratisCrossDatabaseRouteAdmission!=null;
     }
 
-    private void requireCrossDatabaseRouteAuthority(String id,Entry entry,Operation pending,TaskDefinition candidate,
-                                                    ControlStore.Lease lease,boolean recovering){
-        if(recovering)requireStoppedMaintenance(id,entry,pending,"CROSS_DATABASE_ROUTE_STOP_WORKER_REQUIRED");
-        else authorizeStoppedMaintenance(id,entry,pending,"CROSS_DATABASE_ROUTE_STOP_WORKER_REQUIRED");
-        if(config.cluster==null)return;
-        if(!ownerWorkerLease.permitsStart(lease)||ratisCrossDatabaseRouteAdmission==null)throw new ControlStore.Fenced();
-        ratisCrossDatabaseRouteAdmission.require(entry.config,candidate,pending.id,lease);
-        if(!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
+    @FunctionalInterface
+    private interface AdmittedMaintenance {
+        MaintenanceOutcome execute(java.util.function.Consumer<Boolean> authority,
+                                   java.util.function.Consumer<Boolean> pristine) throws Exception;
     }
 
-    private void applyCrossDatabaseRoute(String id,Entry entry,Operation pending,ConfigurationVersions.Stored staged,
-                                        TaskDefinition candidate,ControlStore.Lease lease)throws Exception{
+    private record MaintenanceOutcome(String code, Map<String,Object> applied) {}
+
+    private void runAdmittedMaintenance(String id,Entry entry,Operation pending,ConfigurationVersions.Stored staged,
+                                        TaskDefinition candidate,ControlStore.Lease lease,RatisTaskAdmission admission,
+                                        String stopCode,String retryCode,AdmittedMaintenance operation)throws Exception {
         var pristine=new AtomicBoolean();
-        Map<String,Object> applied=null;
-        String code;
+        java.util.function.Consumer<Boolean> authority=recovering->{
+            if(recovering)requireStoppedMaintenance(id,entry,pending,stopCode);
+            else authorizeStoppedMaintenance(id,entry,pending,stopCode);
+            if(config.cluster==null)return;
+            if(admission==null||!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
+            admission.require(entry.config,candidate,pending.id,lease);
+            if(!ownerWorkerLease.permitsStart(lease))throw new ControlStore.Fenced();
+        };
+        MaintenanceOutcome outcome;
         try{
-            java.util.function.Consumer<Boolean> authority=
-                    recovering->requireCrossDatabaseRouteAuthority(id,entry,pending,candidate,lease,recovering);
-            PostgresCrossDatabaseRouteExecution.Result result;
-            if(PostgresBucketExpansion.managedProfile(pending.crossDatabaseRoute)){
-                if(!Boolean.TRUE.equals(pending.crossDatabaseRouteRatisDecision)||!bucketExpansionRatisAvailable())throw new ControlStore.Fenced();
-                var approval=PostgresBucketExpansion.readManaged(entry.config.pipeline,candidate.pipeline,pending.crossDatabaseRoute);
-                var state=ratisCrossDatabaseRouteCoordinator.open(entry.config,candidate,pending.id,pending.failureActorRevision,
-                        pending.crossDatabaseRoute,lease);
-                var expansion=PostgresBucketExpansion.executeManaged(entry.config.pipeline,candidate.pipeline,
-                        new PostgresBucketExpansion.ManagedApproval(approval.operationId(),approval.review().reviewSha256(),true),
-                        state,()-> {
-                            try{authority.accept(state.read("intent")!=null);}
-                            catch(IOException unavailable){throw new ControlStore.Unavailable(unavailable);}
-                        },step->{},pristine::set);
-                authority.accept(true);
-                var stateCode=expansion.code();
-                boolean succeeded=Set.of("BUCKET_EXPANSION_APPLIED","BUCKET_EXPANSION_ALREADY_APPLIED").contains(stateCode);
-                completeRouteCutover(id,entry,pending,staged,candidate,succeeded?crossDatabaseRouteSummary(
-                        expansion.operationId(),pending.crossDatabaseRoute.documentSha256(),expansion.sequence()):null,stateCode,lease);
-                return;
-            }
-            if(Boolean.TRUE.equals(pending.crossDatabaseRouteRatisDecision)){
-                if(ratisCrossDatabaseRouteCoordinator==null)throw new ControlStore.Fenced();
-                var state=ratisCrossDatabaseRouteCoordinator.open(entry.config,candidate,pending.id,pending.failureActorRevision,pending.crossDatabaseRoute,lease);
-                result=PostgresCrossDatabaseRouteExecution.executeManaged(entry.config.pipeline,candidate.pipeline,
-                        pending.crossDatabaseRoute,state,authority,pristine::set);
-            }else{
-                Path state=statePath.getParent().toRealPath().resolve("postgres-route-cutovers");
-                try{Files.createDirectory(state,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));}
-                catch(FileAlreadyExistsException present){/* The native coordinator verifies ownership and permissions. */}
-                result=PostgresCrossDatabaseRouteExecution.executeManaged(entry.config.pipeline,candidate.pipeline,
-                        pending.crossDatabaseRoute,state,authority,pristine::set);
-            }
-            requireCrossDatabaseRouteAuthority(id,entry,pending,candidate,lease,true);
-            code=result.state();
-            if("CROSS_DATABASE_ROUTE_APPLIED".equals(code))
-                applied=crossDatabaseRouteSummary(result.operationId(),result.documentSha256(),result.sequence());
+            outcome=operation.execute(authority,pristine::set);
+            authority.accept(true);
         }catch(Exception failure){
             if(!pristine.get()||failure instanceof ControlStore.Fenced||failure instanceof ControlStore.Expired
                     ||failure instanceof ControlStore.Unavailable){
                 entry.routeCutoverRetryAt=System.currentTimeMillis()+5000;
-                entry.problem="CROSS_DATABASE_ROUTE_RECHECK_PENDING";
+                entry.problem=retryCode;
                 return;
             }
-            code=safeCode(failure);
+            outcome=new MaintenanceOutcome(safeCode(failure),null);
         }
-        completeRouteCutover(id,entry,pending,staged,candidate,applied,code,lease);
+        completeRouteCutover(id,entry,pending,staged,candidate,outcome.applied(),outcome.code(),lease);
+    }
+
+    private void applyCrossDatabaseRoute(String id,Entry entry,Operation pending,ConfigurationVersions.Stored staged,
+                                        TaskDefinition candidate,ControlStore.Lease lease)throws Exception{
+        runAdmittedMaintenance(id,entry,pending,staged,candidate,lease,ratisCrossDatabaseRouteAdmission,
+                "CROSS_DATABASE_ROUTE_STOP_WORKER_REQUIRED","CROSS_DATABASE_ROUTE_RECHECK_PENDING",(authority,pristine)->{
+                    if(BucketExpansion.managedProfile(pending.crossDatabaseRoute)){
+                        if(!Boolean.TRUE.equals(pending.crossDatabaseRouteRatisDecision)||!bucketExpansionRatisAvailable())
+                            throw new ControlStore.Fenced();
+                        var approval=BucketExpansion.readManaged(entry.config.pipeline,candidate.pipeline,pending.crossDatabaseRoute);
+                        var state=ratisCrossDatabaseRouteCoordinator.open(entry.config,candidate,pending.id,pending.failureActorRevision,
+                                pending.crossDatabaseRoute,lease);
+                        var expansion=BucketExpansion.executeManaged(entry.config.pipeline,candidate.pipeline,
+                                new BucketExpansion.ManagedApproval(approval.operationId(),approval.review().reviewSha256(),true),
+                                state,()-> {
+                                    try{authority.accept(state.read("intent")!=null);}
+                                    catch(IOException unavailable){throw new ControlStore.Unavailable(unavailable);}
+                                },step->{},pristine);
+                        String code=expansion.code();
+                        boolean succeeded=Set.of("BUCKET_EXPANSION_APPLIED","BUCKET_EXPANSION_ALREADY_APPLIED").contains(code);
+                        return new MaintenanceOutcome(code,succeeded?crossDatabaseRouteSummary(expansion.operationId(),
+                                pending.crossDatabaseRoute.documentSha256(),expansion.sequence()):null);
+                    }
+                    CrossDatabaseRouteExecution.Result result;
+                    if(Boolean.TRUE.equals(pending.crossDatabaseRouteRatisDecision)){
+                        if(ratisCrossDatabaseRouteCoordinator==null)throw new ControlStore.Fenced();
+                        var state=ratisCrossDatabaseRouteCoordinator.open(entry.config,candidate,pending.id,pending.failureActorRevision,
+                                pending.crossDatabaseRoute,lease);
+                        result=CrossDatabaseRouteExecution.executeManaged(entry.config.pipeline,candidate.pipeline,
+                                pending.crossDatabaseRoute,state,authority,pristine);
+                    }else{
+                        Path state=statePath.getParent().toRealPath().resolve(LegacyJdbcOperations.name("routeCutoverStateDirectory", "route-cutovers"));
+                        try{Files.createDirectory(state,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));}
+                        catch(FileAlreadyExistsException present){/* The native coordinator verifies ownership and permissions. */}
+                        result=CrossDatabaseRouteExecution.executeManaged(entry.config.pipeline,candidate.pipeline,
+                                pending.crossDatabaseRoute,state,authority,pristine);
+                    }
+                    String code=result.state();
+                    return new MaintenanceOutcome(code,"CROSS_DATABASE_ROUTE_APPLIED".equals(code)
+                            ?crossDatabaseRouteSummary(result.operationId(),result.documentSha256(),result.sequence()):null);
+                });
     }
 
     private static Map<String,Object> crossDatabaseRouteSummary(UUID operation,String documentSha256,long sequence){
@@ -2537,7 +2528,7 @@ public final class TaskService implements AutoCloseable {
         op.status=applied==null?"FAILED":"SUCCEEDED";op.code=code;op.finishedAt=Instant.now().toString();
         op.crossDatabaseRoute=null;
         op.crossDatabaseRouteRatisDecision=null;
-        op.postgresRekey=null;
+        op.managedRekey=null;
         if(applied==null){persist(next);return;}
         op.result=applied;state.configurationVersion=staged.version.id;state.configurationHash=staged.hash;
         state.fingerprint=candidate.fingerprint();
@@ -2551,28 +2542,28 @@ public final class TaskService implements AutoCloseable {
     }
     private Map<String,Object> commitConfiguration(String id,TaskDefinition candidate,String revision,String request,String signature,AccessControl.Principal actor,String action)throws Exception{
         Entry entry=require(id);Control current=registry.tasks.get(id);if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");if(current.operations.stream().anyMatch(o->"PENDING".equals(o.status)))throw new Conflict("OPERATION_PENDING");if("RUNNING".equals(current.desired)||entry.worker!=null&&entry.worker.alive())throw new Conflict("CONFIG_STOP_REQUIRED");
-        if (config.cluster != null && !io.github.rivomesh.cdc.JetStreamReservedRoutes.scopes(entry.config.pipeline)
-                .equals(io.github.rivomesh.cdc.JetStreamReservedRoutes.scopes(candidate.pipeline))) {
-            throw new Conflict("JETSTREAM_RESERVED_ROUTE_CREATE_OR_APPEND_ONLY");
+        if (config.cluster != null) {
+            String refusal = io.github.rivomesh.cdc.MessageDestinationReservations.routeChange(entry.config.pipeline, candidate.pipeline);
+            if (refusal != null) throw new Conflict(refusal);
         }
         Map<String,Object> differences=comparison(entry,candidate);if(Boolean.TRUE.equals(differences.get("migrationRequired")))throw new Conflict("CONFIG_MIGRATION_REQUIRED");if(!entry.busy.compareAndSet(false,true))throw new Conflict("TASK_BUSY");
         try{
-            if (strictRatisKafka()) {
-                KafkaHistoryEnrollments.requireUnchangedRoutes(entry.config.workerYaml, candidate.workerYaml);
+            if (strictFixedMessageRoutes()) {
+                PublicationHistoryEnrollments.requireUnchangedRoutes(entry.config.workerYaml, candidate.workerYaml);
                 if (!noticeReservations(entry.config).equals(noticeReservations(candidate))) {
-                    throw new Conflict("KAFKA_NOTICE_RESERVATION_CREATE_ONLY");
+                    throw new Conflict(MessageRecoveryV1.NOTICE_RESERVATION_CREATE_ONLY);
                 }
             }
             if(current.configurationVersion!=null)versions.read(id,current.configurationVersion,current.configurationHash);stop(entry);entry.config.closeLocalJournal();String parent=current.configurationVersion,parentHash=current.configurationHash;if(parent==null){ConfigurationVersions.Stored baseline=versions.create(id,entry.config.workerYaml,"IMPORT_BASELINE",null,null,null,null);parent=baseline.version.id;parentHash=baseline.hash;}
             ConfigurationVersions.Stored stored=versions.create(id,candidate.workerYaml,action,request,actor,parent,parentHash);Registry next=copy();Control state=next.tasks.get(id);state.revision=UUID.randomUUID().toString();state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=entry.configurationFile.getFileName().toString();Operation op=new Operation();op.id=request;op.action=action;op.status="SUCCEEDED";op.code="CONFIG_UPDATED";op.finishedAt=Instant.now().toString();op.result=differences;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);while(state.operations.size()>40)state.operations.remove(0);receipt(next,request,id,signature,actor);persist(next);Entry replacement=new Entry(stored.document,entry.configurationFile,candidate);replacement.database=entry.database;replacement.observedAt=entry.observedAt;replacement.statusAvailable=entry.statusAvailable;replacement.problem=entry.problem;entries.put(id,replacement);project(replacement);return view(id);
         }finally{if(entries.get(id)==entry)entry.busy.set(false);}
     }
-    private static Map<String, KafkaNoticePlanning.TopicReservation> noticeReservations(TaskDefinition task) {
-        Map<String, KafkaNoticePlanning.TopicReservation> reservations = new TreeMap<>();
+    private static Map<String, MessageNoticePlanning.TopicReservation> noticeReservations(TaskDefinition task) {
+        Map<String, MessageNoticePlanning.TopicReservation> reservations = new TreeMap<>();
         for (var target : task.pipeline.targets) {
-            if (target.product != TargetProduct.KAFKA || target.messaging.recoveryNotice == null) continue;
+            if (!target.physicalMessageTarget() || target.messaging.recoveryNotice == null) continue;
             var notice = target.messaging.recoveryNotice;
-            reservations.put(target.id, new KafkaNoticePlanning.TopicReservation(notice.reservationId, task.jobId,
+            reservations.put(target.id, new MessageNoticePlanning.TopicReservation(notice.reservationId, task.jobId,
                     target.id, notice.controlTopic, notice.clusterSha256, notice.topicId));
         }
         return reservations;
@@ -2669,8 +2660,9 @@ public final class TaskService implements AutoCloseable {
         ensureOpen();requestId(request);
         boolean correcting="CORRECTION_EXECUTE".equals(action);
         boolean migratingJournal=TaskRequest.journalMigration(action);
-        boolean acceptingGaussDnRisk=TaskRequest.ACCEPT_GAUSS_DN_RISK.equals(action);
-        if (acceptingGaussDnRisk && (actor == null || !actor.administers() || !actor.task(id)))
+        var topologyAction = SourceCaptureRecovery.topologyAction(action);
+        boolean acceptingTopologyRisk = topologyAction != null;
+        if (acceptingTopologyRisk && (actor == null || !actor.administers() || !actor.task(id)))
             throw new SecurityException("FORBIDDEN");
         if(migratingJournal&&(actor==null||!actor.administers()||!actor.task(id)))throw new SecurityException("FORBIDDEN");
         if(correcting){
@@ -2697,18 +2689,11 @@ public final class TaskService implements AutoCloseable {
             if(errorCount<0||subscription!=null||captureDigest==null||!captureDigest.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("CAPTURE_EVIDENCE_REQUEST_INVALID");
         }
-        boolean mysqlDdl=TaskRequest.MYSQL_DDL_APPLY.equals(action);
-        boolean postgresTruncate=TaskRequest.POSTGRES_TRUNCATE_APPROVE.equals(action);
-        boolean oracleColumn=TaskRequest.ORACLE_COLUMN_APPLY.equals(action);
-        boolean gaussDdl=TaskRequest.GAUSS_DDL_APPLY.equals(action);
-        if(mysqlDdl||postgresTruncate||oracleColumn||gaussDdl){
+        var sourceDdl = SourceDdlRoutes.forAction(action);
+        if(sourceDdl!=null){
             if(actor==null||!actor.administers()||!actor.task(id)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
-            if(errorCount<0||subscription!=null)throw new IllegalArgumentException(
-                    mysqlDdl?"MYSQL_DDL_REQUEST_INVALID":oracleColumn?"ORACLE_DDL_REQUEST_INVALID":gaussDdl?"GAUSSDB_DDL_REQUEST_INVALID":"POSTGRESQL_TRUNCATE_REQUEST_INVALID");
-            if(mysqlDdl)JdbcMysqlSchemaMigration.validateApproval(captureDigest,request);
-            else if(oracleColumn)JdbcOracleColumnMigration.validateApproval(captureDigest,request);
-            else if(gaussDdl)JdbcGaussDdlReplay.validateApproval(captureDigest,request);
-            else PostgresTruncateRecovery.validateApproval(captureDigest,request);
+            if(errorCount<0||subscription!=null)throw new IllegalArgumentException(sourceDdl.invalidRequest());
+            sourceDdl.validateApproval(captureDigest,request);
         }
         boolean excluding="CAPTURE_EXCLUDE".equals(action);
         if(excluding){
@@ -2718,14 +2703,14 @@ public final class TaskService implements AutoCloseable {
             captureExclusion.validate();
         }else if(captureExclusion!=null)throw new IllegalArgumentException("CAPTURE_EXCLUSION_ACTION_REQUIRED");
         boolean reviewing="FAILURE_REVIEW".equals(action);
-        boolean kafkaReview=TaskRequest.KAFKA_REVIEW_ACTION.equals(action);
-        if(kafkaReview){
+        boolean messageReceiptReview=TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION.equals(action);
+        if(messageReceiptReview){
             if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");
             boolean routedByRatis = config.cluster != null && config.cluster.ratis != null
                     && config.cluster.ratis.commandKey != null && ownerRequests.contains(request);
             if(config.cluster==null||!config.cluster.sharedTasks&&!routedByRatis)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
             if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");
-            TaskRequest.validateKafkaScope(revision,subscription,errorCount);
+            TaskRequest.validateMessageReceiptScope(revision,subscription,errorCount);
         }
         boolean confirming="CONFIRM_COMMIT".equals(action);
         boolean skipping=Arrays.asList("SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL").contains(action);
@@ -2739,7 +2724,7 @@ public final class TaskService implements AutoCloseable {
         if(repairing){if(repair==null)throw new IllegalArgumentException("REPAIR_OPTIONS_REQUIRED");repair=Model.JSON.readValue(Model.JSON.writeValueAsBytes(repair),RepairRequest.class);repair.validate("REPAIR_EXECUTE".equals(action));}
         else if(repair!=null)throw new IllegalArgumentException("REPAIR_ACTION_REQUIRED");
         boolean validating=Arrays.asList("VALIDATE","VALIDATE_RETRY").contains(action);
-        if(!TaskRequest.archivalAction(action)&&!correcting&&!compensating&&!kafkaReview&&!mysqlDdl&&!postgresTruncate&&!oracleColumn&&!gaussDdl&&!migratingJournal&&!acceptingGaussDnRisk&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
+        if(!TaskRequest.archivalAction(action)&&!correcting&&!compensating&&!messageReceiptReview&&sourceDdl==null&&!migratingJournal&&!acceptingTopologyRisk&&!Arrays.asList("START","STOP","PAUSE","RESUME","CHECK","RESUME_TARGET","VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL","REPAIR_PLAN","REPAIR_EXECUTE","REPAIR_CANCEL","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE","CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","GAP_VERIFY_CANCEL").contains(action))throw new IllegalArgumentException("ACTION_INVALID");
         if("VALIDATE_CANCEL".equals(action)&&(actor==null||!actor.administers()||!actor.task(id)))throw new SecurityException("FORBIDDEN");
         if(validating){if(actor==null||!actor.administers()||!actor.task(id))throw new SecurityException("FORBIDDEN");if(validation==null)throw new IllegalArgumentException("VALIDATION_OPTIONS_REQUIRED");validation=Model.JSON.readValue(Model.JSON.writeValueAsBytes(validation),ValidationRequest.class);validation.validate("VALIDATE_RETRY".equals(action));}
         else if(validation!=null)throw new IllegalArgumentException("VALIDATION_ACTION_REQUIRED");
@@ -2769,9 +2754,9 @@ public final class TaskService implements AutoCloseable {
             Operation cancel=new Operation();cancel.id=request;cancel.action=action;cancel.status="SUCCEEDED";cancel.code="VALIDATION_CANCEL_REQUESTED";cancel.finishedAt=Instant.now().toString();cancel.actorId=actor.id;cancel.actorRole=actor.role.name();cancel.result.put("reportId",pending.validation.reportId);cancel.result.put("subjectId",pending.validation.reportId);state.operations.add(cancel);receipt(next,request,id,signature,actor);persist(next);Thread thread=operationThreads.get(id);if(thread!=null)thread.interrupt();return view(id);
         }
         if(current.operations.stream().anyMatch(o -> "PENDING".equals(o.status)))throw new Conflict("OPERATION_PENDING");
-        if (acceptingGaussDnRisk && (!e.statusAvailable || !GaussDbCnSlots.supportsPermissionRisk(e.config.pipeline)
-                || !gaussDnPermissionFailure(e.database,errorCount)))
-            throw new Conflict("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
+        if (acceptingTopologyRisk && (!e.config.pipeline.effectiveSourceType().equals(topologyAction.product())
+                || !e.statusAvailable || !topologyPermissionFailure(e,errorCount)))
+            throw new Conflict(topologyAction.staleCode());
         if(migratingJournal){
             if(!stoppedMaintenanceAvailable()||!action.equals(journalMigrationAction(e.config.pipeline)))
                 throw new Conflict("JOURNAL_OBJECT_MIGRATION_PROFILE_UNSUPPORTED");
@@ -2797,44 +2782,40 @@ public final class TaskService implements AutoCloseable {
         if(correcting&&!"PAUSED".equals(current.desired))throw new Conflict("CORRECTION_REQUIRES_PIPELINE_PAUSED");
         if(compensating&&!"PAUSED".equals(current.desired))throw new Conflict("COMPENSATION_REQUIRES_PIPELINE_PAUSED");
         if(gapping&&!"PAUSED".equals(current.desired))throw new Conflict("SKIP_REQUIRES_PIPELINE_PAUSED");
-        if(kafkaReview){
-            if(e.config.pipeline.targets.stream().noneMatch(t->t.id.equals(subscription)&&t.product==TargetProduct.KAFKA))
-                throw new Conflict("KAFKA_RECOVERY_TARGET_UNSUPPORTED");
-            if(!"PAUSED".equals(current.desired))throw new Conflict("KAFKA_RECOVERY_REQUIRES_PIPELINE_PAUSED");
+        if(messageReceiptReview){
+            if(e.config.pipeline.targets.stream().noneMatch(t->t.id.equals(subscription)&&t.physicalMessageTarget()))
+                throw new Conflict(MessageRecoveryV1.RECOVERY_TARGET_UNSUPPORTED);
+            if(!"PAUSED".equals(current.desired))throw new Conflict(MessageRecoveryV1.RECOVERY_REQUIRES_PIPELINE_PAUSED);
         }
         Registry next=copy();Control state=next.tasks.get(id);state.revision=UUID.randomUUID().toString();
         Operation op=new Operation();op.id=request;op.action=action;op.errorCount=errorCount;op.subscriptionId=subscription;op.validation=validation;op.repair=repair;op.commit=commit;op.skip=skip;op.gap=gap;op.compensation=compensation;op.correction=correction;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);
         if(migratingJournal)op.failureActorRevision=accounts().revision;
-        if(acceptingGaussDnRisk)op.failureActorRevision=accounts().revision;
+        if(acceptingTopologyRisk)op.failureActorRevision=accounts().revision;
         if(retaining||excluding){
-            if(!"MYSQL".equals(e.config.pipeline.effectiveSourceType()))throw new Conflict("MYSQL_BINLOG_CONTENT_REVIEW_UNAVAILABLE");
+            var nativeScope = excluding ? captureExclusion.nativeScope() : null;
+            if (nativeScope != null) {
+                if (!nativeScope.eligible().test(e.config.pipeline)) throw new Conflict(nativeScope.unavailableCode());
+            } else if (!e.config.pipeline.supportsRetainedTransactionReview()) {
+                var archive = DatabaseSources.retainedArchive(e.config.pipeline.effectiveSourceType());
+                throw new Conflict(archive == null
+                        ? DatabaseSources.defaultV1Error("archiveUnavailable", "SOURCE_RETAINED_ARCHIVE_UNAVAILABLE")
+                        : archive.unavailableCode());
+            }
             op.captureBoundaryHash=captureDigest;op.captureExclusion=captureExclusion;op.failureActorRevision=accounts().revision;
         }
-        if(mysqlDdl){
-            if(!JdbcMysqlSchemaMigration.supported(e.config.pipeline))
-                throw new Conflict("MYSQL_DDL_SHARED_POSTGRESQL_REQUIRED");
-            op.mysqlDdlPlanHash=captureDigest;
-            op.failureActorRevision=accounts().revision;
-        }
-        if(postgresTruncate){
-            if(!PostgresTruncateRecovery.supports(e.config.pipeline))
-                throw new Conflict("POSTGRESQL_TRUNCATE_SHARED_POSTGRESQL_REQUIRED");
-            op.postgresTruncatePlanHash=captureDigest;
-            op.failureActorRevision=accounts().revision;
-        }
-        if(gaussDdl){
-            if(!JdbcGaussDdlReplay.supports(e.config.pipeline))throw new Conflict("GAUSSDB_DDL_PROFILE_UNSUPPORTED");
-            op.gaussDdlPlanHash=captureDigest;
-            op.failureActorRevision=accounts().revision;
-        }
-        if(oracleColumn){
-            if(!JdbcOracleColumnMigration.supports(e.config.pipeline))
-                throw new Conflict("ORACLE_DDL_SHARED_POSTGRESQL_REQUIRED");
-            op.oracleColumnPlanHash=captureDigest;
+        if(sourceDdl!=null){
+            if (sourceDdl.providerOwned()) {
+                if (!SourceDdlRecovery.supports(e.config.pipeline, sourceDdl.action()))
+                    throw new Conflict(SourceDdlRecovery.unsupportedCodeForAction(sourceDdl.action()));
+            } else {
+                var workflow = SourceSchemaWorkflows.forAction(sourceDdl.action());
+                if (!workflow.supports(e.config.pipeline)) throw new Conflict(workflow.unsupportedCode());
+            }
+            op.sourceDdlPlan(sourceDdl.planProperty(),captureDigest);
             op.failureActorRevision=accounts().revision;
         }
         if(reviewing){op.failureEvidenceId=UUID.randomUUID().toString();op.failureActorRevision=accounts().revision;op.result.put("configurationRevision",revision);}
-        if(kafkaReview)op.failureActorRevision=accounts().revision;
+        if(messageReceiptReview)op.failureActorRevision=accounts().revision;
         if(correcting){op.failureEvidenceId=correction.evidenceId;op.failureActorRevision=accounts().revision;}
         if(compensating){op.failureEvidenceId=compensation.evidenceId;op.failureActorRevision=accounts().revision;}
         if(confirming){op.failureEvidenceId=commit.evidenceId;op.failureActorRevision=accounts().revision;}
@@ -2843,9 +2824,9 @@ public final class TaskService implements AutoCloseable {
         while(state.operations.size()>40)state.operations.remove(0);
         if("STOP".equals(action))state.desired="STOPPED";
         if("PAUSE".equals(action))state.desired="PAUSED";
-        if ("STOP".equals(action) || "PAUSE".equals(action)) state.gaussDnRisk=null;
+        if ("STOP".equals(action) || "PAUSE".equals(action)) state.topologyRisk=null;
         receipt(next,request,id,signature,actor);persist(next);
-        if(Arrays.asList("START","RESUME","RESUME_TARGET",TaskRequest.ACCEPT_GAUSS_DN_RISK).contains(action)){e.exits=0;e.retryAt=0;}
+        if(acceptingTopologyRisk || Arrays.asList("START","RESUME","RESUME_TARGET").contains(action)){e.exits=0;e.retryAt=0;}
         if("START".equals(action)&&e.sourceStartBlocked){
             e.sourceStartBlocked=false;e.workerDiagnostic=null;
         }
@@ -2918,8 +2899,8 @@ public final class TaskService implements AutoCloseable {
         observeWorkspaceNode();
         for(Map.Entry<String,Entry> task:tasks)if(task.getValue().busy.compareAndSet(false,true)) {
             try {
-                boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MIGRATE_POSTGRES_JOURNAL,TaskRequest.MIGRATE_MYSQL_JOURNAL,TaskRequest.MIGRATE_LOCAL_JOURNAL,TaskRequest.MIGRATE_GAUSS_JOURNAL,ROUTE_CUTOVER,POSTGRES_REKEY,TARGET_ADDITION,TaskRequest.MYSQL_DDL_APPLY,TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,TaskRequest.GAUSS_DDL_APPLY,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.KAFKA_REVIEW_ACTION).contains(o.action));}
-                (validation||automaticGaussDdlDue(task.getValue())?validations:controls).execute(() -> {
+                boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&(TaskRequest.journalMigration(o.action)||SourceDdlRoutes.forAction(o.action)!=null||Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE",ROUTE_CUTOVER,MANAGED_REKEY,TARGET_ADDITION,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION).contains(o.action)));}
+                (validation||automaticSchemaReplayDue(task.getValue())?validations:controls).execute(() -> {
                 try { reconcile(task.getKey(),task.getValue()); }
                 catch(Exception e){task.getValue().problem=safeCode(e);}
                 finally{task.getValue().busy.set(false);}
@@ -3000,7 +2981,7 @@ public final class TaskService implements AutoCloseable {
         } catch (RuntimeException unavailable) { /* Optional telemetry. */ }
     }
     private void reconcile(String id,Entry entry) throws Exception {
-        // Paused/status/CLI access must not repeatedly replace H2 AUTO_SERVER endpoints.
+        // Paused/status/CLI access must not repeatedly replace embedded automatic-server endpoints.
         synchronized(this){if(closed||deleted(id))return;}
         entry.waitingForWorkerSlot=false;
         Operation pending;String desired;
@@ -3009,8 +2990,8 @@ public final class TaskService implements AutoCloseable {
             applyTargetAddition(id,entry,pending);
             return;
         }
-        if(pending!=null&&POSTGRES_REKEY.equals(pending.action)){
-            applyPostgresRekey(id,entry,pending);
+        if(pending!=null&&MANAGED_REKEY.equals(pending.action)){
+            applyManagedRekey(id,entry,pending);
             return;
         }
         if(pending!=null&&ROUTE_CUTOVER.equals(pending.action)){
@@ -3021,7 +3002,8 @@ public final class TaskService implements AutoCloseable {
         if(entry.projectionPending)project(entry);
         if(pending!=null) {
             String code="OK";Map<String,Object> result=new LinkedHashMap<>();Exception failure=null;
-            KafkaRecoveryReview.Observation kafkaReview=null;
+            var pendingTopology = SourceCaptureRecovery.topologyAction(pending.action);
+            MessageReceiptReview.Observation messageReceiptReview=null;
             boolean cancellableRecovery=TaskRequest.cancellableRecovery(pending.action);
             boolean recoveryCancelled=false;
             AtomicBoolean cancellation=new AtomicBoolean();
@@ -3039,11 +3021,45 @@ public final class TaskService implements AutoCloseable {
                         recoveryCancellations.put(id,cancellation);
                     }
                 }
+                var ddl = SourceDdlRoutes.forAction(pending.action);
                 if(recoveryCancelled){
                     result="COMPENSATION_PLAN".equals(pending.action)?null:backend.recoveryReceipt(entry.config,
                             failureEvidenceDirectory(id),failureEvidenceScope(id),pending);
                     code=result==null?"RECOVERY_CANCELLED":String.valueOf(result.get("code"));
-                }else switch(pending.action) {
+                } else if (TaskRequest.journalMigration(pending.action)
+                        && !TaskRequest.MIGRATE_LOCAL_JOURNAL.equals(pending.action)) {
+                    var authorize = stoppedMaintenanceAuthority(id,entry,pending,"JOURNAL_OBJECT_MIGRATION_STOP_WORKER_REQUIRED");
+                    var migration = JournalObjectMigration.managedProfile(entry.config.pipeline);
+                    if (migration == null || !migration.action().equals(pending.action))
+                        throw new Conflict("JOURNAL_OBJECT_MIGRATION_PROFILE_UNSUPPORTED");
+                    var migrated = JournalObjectMigration.migrateManaged(entry.config.pipeline, authorize);
+                    result = Model.JSON.convertValue(migrated,new com.fasterxml.jackson.core.type.TypeReference<>() {});
+                    code = migration.code("APPLIED");
+                } else if (TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION.equals(pending.action)) {
+                    synchronized(this){authorizeMessageReceiptReview(id,pending);}
+                    messageReceiptReview=backend.reviewMessageReceipts(entry.config,pending.subscriptionId,pending.errorCount);
+                    if(messageReceiptReview==null||!messageReceiptReview.matches(pending.subscriptionId,pending.errorCount))
+                        throw new Conflict(MessageRecoveryV1.RECOVERY_OBSERVATION_INVALID);
+                    code=MessageReceiptReview.VERIFIED;
+                } else if (ddl != null) {
+                    String approvalHash=pending.ddlPlanHash();
+                    if (ddl.providerOwned()) {
+                        authorizeCapture(pending);
+                        result=SourceDdlRecovery.approveForAction(entry.config.pipeline,pending.action,pending.errorCount,
+                                approvalHash,pending.id,()->authorizeCapture(pending));
+                        code=SourceDdlRecovery.approvedCode(entry.config.pipeline);
+                    } else {
+                        var workflow = SourceSchemaWorkflows.forAction(ddl.action());
+                        if (workflow.authorizeBeforeStop()) authorizeCapture(pending);
+                        stop(entry);
+                        result=workflow.apply(entry.config.pipeline,pending.errorCount,approvalHash,pending.id,
+                                ()->authorizeCapture(pending));
+                        code=workflow.appliedCode();
+                    }
+                } else if (pendingTopology != null) {
+                    resumeWithTopologyRisk(id, entry, pending, pendingTopology);
+                    code = pendingTopology.acceptedCode();
+                } else switch(pending.action) {
                     case "CHECK":result=backend.check(entry.config);break;
                     case TaskRequest.MIGRATE_LOCAL_JOURNAL:
                         entry.config.closeLocalJournal();
@@ -3051,51 +3067,30 @@ public final class TaskService implements AutoCloseable {
                                 stoppedMaintenanceAuthority(id,entry,pending,"JOURNAL_OBJECT_MIGRATION_STOP_WORKER_REQUIRED"));
                         result=Model.JSON.convertValue(local,new com.fasterxml.jackson.core.type.TypeReference<>() {});
                         code="LOCAL_JOURNAL_MIGRATION_APPLIED";break;
-                    case TaskRequest.MIGRATE_POSTGRES_JOURNAL,TaskRequest.MIGRATE_MYSQL_JOURNAL,TaskRequest.MIGRATE_GAUSS_JOURNAL:
-                        Runnable authorize=stoppedMaintenanceAuthority(id,entry,pending,"JOURNAL_OBJECT_MIGRATION_STOP_WORKER_REQUIRED");
-                        var migrated=TaskRequest.MIGRATE_MYSQL_JOURNAL.equals(pending.action)
-                                ?MysqlJournalObjectMigration.migrateManaged(entry.config.pipeline,authorize)
-                                :PostgresJournalObjectMigration.migrateManaged(entry.config.pipeline,authorize);
-                        result=Model.JSON.convertValue(migrated,new com.fasterxml.jackson.core.type.TypeReference<>() {});
-                        code=TaskRequest.MIGRATE_MYSQL_JOURNAL.equals(pending.action)
-                                ?"MYSQL_JOURNAL_MIGRATION_APPLIED":"POSTGRES_JOURNAL_MIGRATION_APPLIED";
-                        break;
                     case "CAPTURE_RETAIN":
                         if(pending.actorId==null||pending.captureBoundaryHash==null)
                             throw new Conflict("CAPTURE_EVIDENCE_REQUEST_INVALID");
                         result=CaptureRecoveryReview.retain(entry.config.pipeline,captureEvidenceDirectory(id),
                                 pending.errorCount,pending.captureBoundaryHash,captureReceiptOwner(id),()->authorizeCapture(pending));
                         code="CAPTURE_EVIDENCE_RETAINED";break;
-                    case TaskRequest.MYSQL_DDL_APPLY:
-                        stop(entry);
-                        result=JdbcMysqlSchemaMigration.applyNative(entry.config.pipeline,pending.errorCount,
-                                pending.mysqlDdlPlanHash,pending.id,()->authorizeCapture(pending));
-                        code="MYSQL_DDL_MIGRATION_APPLIED";break;
-                    case TaskRequest.POSTGRES_TRUNCATE_APPROVE:
-                        authorizeCapture(pending);
-                        result=PostgresTruncateRecovery.approve(entry.config.pipeline,pending.errorCount,
-                                pending.postgresTruncatePlanHash,pending.id,()->authorizeCapture(pending));
-                        code="POSTGRESQL_TRUNCATE_APPROVED";break;
-                    case TaskRequest.GAUSS_DDL_APPLY:
-                        authorizeCapture(pending);
-                        stop(entry);
-                        result=JdbcGaussDdlReplay.apply(entry.config.pipeline,pending.errorCount,
-                                pending.gaussDdlPlanHash,pending.id,()->authorizeCapture(pending));
-                        code=JdbcGaussDdlReplay.APPLIED;break;
-                    case TaskRequest.ORACLE_COLUMN_APPLY:
-                        authorizeCapture(pending);
-                        result=JdbcOracleColumnMigration.apply(entry.config.pipeline,pending.errorCount,
-                                pending.oracleColumnPlanHash,pending.id,()->authorizeCapture(pending));
-                        code="ORACLE_DDL_MIGRATION_APPLIED";break;
                     case "CAPTURE_EXCLUDE":
                         if(pending.actorId==null||pending.captureExclusion==null)
                             throw new Conflict("CAPTURE_EXCLUSION_APPROVAL_REQUIRED");
                         stop(entry);
                         CaptureExclusionRequest approval=pending.captureExclusion;
-                        result=CaptureRecoveryReview.exclude(entry.config.pipeline,captureEvidenceDirectory(id),
-                                pending.errorCount,approval.boundaryHash,approval.archiveSha256,approval.planHash,
-                                pending.id,pending.actorId,approval.reason,()->authorizeCapture(pending));
-                        code="CAPTURE_TRANSACTION_EXCLUDED";break;
+                        var nativeScope = approval.nativeScope();
+                        if (nativeScope != null) {
+                            result = nativeScope.apply().approve(entry.config.pipeline, new io.github.rivomesh.api.SourceCaptureRecoveryProvider.Approval(
+                                    pending.errorCount, approval.planHash, approval.resumeCsn, pending.id, pending.actorId,
+                                    approval.reason, () -> authorizeCapture(pending)));
+                            code = nativeScope.appliedCode();
+                        } else {
+                            result=CaptureRecoveryReview.exclude(entry.config.pipeline,captureEvidenceDirectory(id),
+                                    pending.errorCount,approval.boundaryHash,approval.archiveSha256,approval.planHash,
+                                    pending.id,pending.actorId,approval.reason,()->authorizeCapture(pending));
+                            code="CAPTURE_TRANSACTION_EXCLUDED";
+                        }
+                        break;
                     case ValidationRetention.ACTION:
                         synchronized(this){
                             authorizeValidationMaintenance(pending);
@@ -3167,26 +3162,18 @@ public final class TaskService implements AutoCloseable {
                         if(pending.failureEvidenceId==null||pending.actorId==null)throw new Conflict("FAILURE_REVIEW_OPTIONS_REQUIRED");
                         synchronized(this){AccountDirectory.State access=accounts();AccountDirectory.User user=access.users.get(pending.actorId);if(!Objects.equals(pending.failureActorRevision,access.revision)||user==null||!user.enabled||user.deleted||user.role!=PlatformConfig.Role.ADMIN)throw new SecurityException("FORBIDDEN");}
                         result=backend.reviewFailure(entry.config,failureEvidenceDirectory(id),failureEvidenceScope(id),pending.failureEvidenceId,pending.id,String.valueOf(pending.result.get("configurationRevision")),pending.actorId,pending.subscriptionId,pending.errorCount);code="FAILURE_EVIDENCE_READY";break;
-                    case TaskRequest.KAFKA_REVIEW_ACTION:
-                        synchronized(this){authorizeKafkaReview(id,pending);}
-                        kafkaReview=backend.reviewKafkaReceipts(entry.config,pending.subscriptionId,pending.errorCount);
-                        if(kafkaReview==null||!kafkaReview.matches(pending.subscriptionId,pending.errorCount))
-                            throw new Conflict("KAFKA_RECOVERY_OBSERVATION_INVALID");
-                        code=KafkaRecoveryReview.VERIFIED;break;
                     case "STOP":stop(entry);code="LOCAL_STOPPED";break;
                     case "PAUSE":
                         stop(entry);
                         if(backend.status(entry.config).isEmpty())code="LOCAL_PAUSED_NOT_INITIALIZED";
                         else {result=backend.pause(entry.config);code="SHARED_PAUSED";if(result.containsKey("targetFences")&&((Map<?,?>)result.get("targetFences")).values().stream().anyMatch(v->String.valueOf(v).startsWith("UNCONFIRMED")))code="PAUSE_PENDING_TARGET_FENCE";}break;
                     case "RESUME":backend.resume(entry.config,pending.errorCount);code="RESUME_REQUESTED";break;
-                    case TaskRequest.ACCEPT_GAUSS_DN_RISK:
-                        resumeWithGaussDnRisk(id,entry,pending);
-                        code="GAUSSDB_CDC_CN_DN_RISK_ACCEPTED";
-                        break;
                     case "RESUME_TARGET":backend.subscription(entry.config,pending.subscriptionId,pending.action,pending.errorCount);result.put("pipelineState",backend.status(entry.config).get("run_state"));code="TARGET_RESUME_REQUESTED";break;
                     case "START":
-                        Object runState=backend.status(entry.config).get("run_state");
-                        if("MAINTENANCE".equals(runState))throw new Conflict("CLICKHOUSE_DATA_MAINTENANCE_ACTIVE");
+                        var startStatus=backend.status(entry.config);
+                        Object runState=startStatus.get("run_state");
+                        String maintenance=TargetDataMaintenance.activeError(runState,startStatus.get("errorCode"));
+                        if(maintenance!=null)throw new Conflict(maintenance);
                         if(Arrays.asList("PAUSED","ERROR").contains(runState))throw new Conflict("TASK_PAUSED_USE_RESUME");
                         code="START_REQUESTED";break;
                     default:throw new Conflict("ACTION_INVALID");
@@ -3198,12 +3185,12 @@ public final class TaskService implements AutoCloseable {
             finally{if(pending.validation!=null||pending.repair!=null||pending.gap!=null){operationThreads.remove(id,Thread.currentThread());Thread.interrupted();}}
             synchronized(this) {
                 if(cancellableRecovery)recoveryCancellations.remove(id);
-                if(TaskRequest.KAFKA_REVIEW_ACTION.equals(pending.action)){
+                if(TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION.equals(pending.action)){
                     if(closed)return;
-                    if(failure==null)try{authorizeKafkaReview(id,pending);}
+                    if(failure==null)try{authorizeMessageReceiptReview(id,pending);}
                     catch(Conflict changed){failure=changed;code=changed.getMessage();}
                 }
-                if(closed&&failure!=null&&(cancellableRecovery||Arrays.asList("CAPTURE_RETAIN","CAPTURE_EXCLUDE",TaskRequest.MYSQL_DDL_APPLY,TaskRequest.POSTGRES_TRUNCATE_APPROVE,TaskRequest.ORACLE_COLUMN_APPLY,TaskRequest.GAUSS_DDL_APPLY,
+                if(closed&&failure!=null&&(cancellableRecovery||SourceDdlRoutes.forAction(pending.action)!=null||Arrays.asList("CAPTURE_RETAIN","CAPTURE_EXCLUDE",
                         ValidationRetention.ACTION,ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM).contains(pending.action)))return;
                 Registry next=copy();
                 Control state=next.tasks.get(id);
@@ -3217,14 +3204,14 @@ public final class TaskService implements AutoCloseable {
                     return;
                 }
                 op.status=failure==null?"SUCCEEDED":"FAILED";op.correction=null;op.code=code;
-                op.kafkaReview=failure==null?kafkaReview:null;
+                op.messageReceiptReview=failure==null?messageReceiptReview:null;
                 op.result=result==null?new LinkedHashMap<>():result;op.finishedAt=Instant.now().toString();
                 if ("CHECK".equals(op.action)) {
                     op.result = new LinkedHashMap<>(op.result);
                     op.result.put("checkExecution", Map.of("nodeId", Objects.toString(workspaceMetricsNodeId(), "local"),
                             "observedAt", op.finishedAt));
                     if (entry.worker == null && "RUNNING".equals(state.desired)
-                            && GaussTargetProfile.blocksSnapshotStart(code)) {
+                            && JdbcEndpointProfiles.blocksSnapshotStart(code)) {
                         entry.workerDiagnostic = new TaskWorker.Diagnostic(Phase.SOURCE_CONNECT, code);
                         entry.sourceStartBlocked = true;
                     }
@@ -3238,10 +3225,20 @@ public final class TaskService implements AutoCloseable {
                     }
                 }else if(op.cancelRequested){op.status="FAILED";op.code=op.gap!=null?"GAP_VERIFICATION_CANCELLED_CHECK_RECEIPT":op.repair==null?"VALIDATION_CANCELLED":"REPAIR_CANCELLED";}
                 if(Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_EXECUTE").contains(op.action))state.desired="PAUSED";
-                if(failure==null&&(TaskRequest.MYSQL_DDL_APPLY.equals(op.action)||TaskRequest.POSTGRES_TRUNCATE_APPROVE.equals(op.action)||TaskRequest.ORACLE_COLUMN_APPLY.equals(op.action)||TaskRequest.GAUSS_DDL_APPLY.equals(op.action)||"CAPTURE_EXCLUDE".equals(op.action)))state.desired="PAUSED";
+                if(failure==null&&(SourceDdlRoutes.forAction(op.action)!=null||"CAPTURE_EXCLUDE".equals(op.action))) {
+                    var nativeScope = op.captureExclusion == null ? null : op.captureExclusion.nativeScope();
+                    boolean resumeAfterApply = nativeScope != null && nativeScope.resumeAfterApply();
+                    state.desired = resumeAfterApply ? "RUNNING" : "PAUSED";
+                    if (resumeAfterApply) {
+                        entry.exits = 0;
+                        entry.retryAt = 0;
+                        entry.sourceStartBlocked = false;
+                        entry.workerDiagnostic = null;
+                    }
+                }
                 if(failure==null&&Arrays.asList("START","RESUME").contains(op.action))state.desired="RUNNING";
-                if (failure == null && TaskRequest.ACCEPT_GAUSS_DN_RISK.equals(op.action)) {
-                    state.gaussDnRisk=new GaussDnRisk(gaussDnRiskProjection(entry),op.finishedAt);
+                if (failure == null && SourceCaptureRecovery.topologyAction(op.action) != null) {
+                    state.topologyRisk=new TopologyRiskAcceptance(topologyRiskProjection(entry),op.finishedAt);
                     state.desired="RUNNING";
                     entry.sourceStartBlocked=false;
                     entry.workerDiagnostic=null;
@@ -3302,7 +3299,7 @@ public final class TaskService implements AutoCloseable {
         if ("RUNNING".equals(desired) && "ERROR".equals(entry.database.get("run_state"))) {
             if (entry.worker != null || entry.permit) stop(entry);
             entry.workerState = "ERROR";
-            if (automaticGaussDdlDue(entry)) automaticallyReplayGaussDdl(id,entry);
+            if (automaticSchemaReplayDue(entry)) automaticallyReplaySchema(id,entry);
             return;
         }
         if(!"RUNNING".equals(desired)){stop(entry);entry.workerState="PAUSED".equals(desired)?"PAUSED":"STOPPED";}
@@ -3321,7 +3318,7 @@ public final class TaskService implements AutoCloseable {
                 if(entry.permit){slots.release();entry.permit=false;}
                 entry.sourceStartBlocked=!fenced&&exitCode!=0&&entry.workerDiagnostic!=null
                         &&entry.workerDiagnostic.phase==Phase.SOURCE_CONNECT
-                        &&GaussTargetProfile.blocksSnapshotStart(entry.workerDiagnostic.code);
+                        &&JdbcEndpointProfiles.blocksSnapshotStart(entry.workerDiagnostic.code);
                 if(fenced){entry.retryAt=0;entry.exits=0;}
                 else if(!entry.sourceStartBlocked)
                     entry.retryAt=System.currentTimeMillis()+Math.min(60000,1000L<<Math.min(entry.exits++,6));
@@ -3355,16 +3352,19 @@ public final class TaskService implements AutoCloseable {
                             Control committed=registry.tasks.get(id);
                             if(committed.configurationVersion!=null)versions.read(id,committed.configurationVersion,committed.configurationHash);
                             else PrivateFiles.write(entry.path,entry.config.workerYaml.getBytes(StandardCharsets.UTF_8));
-                            if(!entry.config.pipeline.kafkaHistoryFromFirstSend)entry.config.holdLocalJournal();
+                            if(!entry.config.pipeline.publicationHistoryFromFirstSend)entry.config.holdLocalJournal();
                             Path log=logDirectory.resolve(id+".log");
-                            OwnerWorkerLease.PreparedStart<KafkaPhysicalReceipt.Grant> start = grant -> {
+                            OwnerWorkerLease.PreparedStart<PublicationOwnership.Grant> start = grant -> {
                                 entry.workerRuntime = new WorkerRuntime(runtimeSubject);
                                 recordWorkerLifecycle(entry, ProcessEvent.START_ATTEMPT, Instant.now(), null);
-                                String gaussTask = gaussDnRiskActive(entry,committed) ? id : null;
-                                return workers.start(entry.path,log,config.workerHeapMiB,grant,gaussTask);
+                                var topologyRisk = SourceCaptureRecovery.topologyRisk(entry.config.pipeline);
+                                var capturePermit = topologyRisk != null && topologyRiskActive(entry,committed)
+                                        ? topologyRisk.workerPermit(id) : null;
+                                return workers.start(entry.path,log,config.workerHeapMiB,
+                                        new TaskWorker.LaunchOptions(PublicationHistoryEnrollments.workerGrant(grant),capturePermit));
                             };
-                            entry.worker=workerLease==null?start.start(kafkaGrant(entry))
-                                    :workerLease.prepareAndLaunch(()->kafkaGrant(entry), start);
+                            entry.worker=workerLease==null?start.start(publicationGrant(entry))
+                                    :workerLease.prepareAndLaunch(()->publicationGrant(entry), start);
                             if(entry.worker==null){slots.release();entry.permit=false;}
                             else {
                                 entry.workerState="RUNNING";
@@ -3394,30 +3394,31 @@ public final class TaskService implements AutoCloseable {
             }}
         }
     }
-    private static boolean gaussDnPermissionFailure(Map<String,Object> status,long generation) {
-        return generation >= 0 && "ERROR".equals(status.get("run_state"))
-                && GaussDbCnSlots.DN_CHECK_DENIED.equals(status.get("error_code"))
-                && status.get("error_count") instanceof Number observed && observed.longValue() == generation;
+    private static boolean topologyPermissionFailure(Entry entry, long generation) {
+        var risk = SourceCaptureRecovery.topologyRisk(entry.config.pipeline);
+        return risk != null && risk.permissionFailure(entry.database, generation);
     }
 
-    private static String gaussDnRiskProjection(Entry entry) {
+    private static String topologyRiskProjection(Entry entry) {
         return io.github.rivomesh.cdc.Codec.sha256(entry.config.workerYaml);
     }
 
-    private static boolean gaussDnRiskActive(Entry entry,Control control) {
-        return control.gaussDnRisk != null && GaussDbCnSlots.supportsPermissionRisk(entry.config.pipeline)
-                && gaussDnRiskProjection(entry).equals(control.gaussDnRisk.projectionHash());
+    private static boolean topologyRiskActive(Entry entry,Control control) {
+        return control.topologyRisk != null && entry.config.pipeline.supportsIncompleteTopologyApproval()
+                && topologyRiskProjection(entry).equals(control.topologyRisk.projectionHash());
     }
 
-    private void resumeWithGaussDnRisk(String id,Entry entry,Operation pending) throws Exception {
-        if (!GaussDbCnSlots.supportsPermissionRisk(entry.config.pipeline))
-            throw new Conflict("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
+    private void resumeWithTopologyRisk(String id, Entry entry, Operation pending,
+                                        io.github.rivomesh.api.SourceCaptureRecoveryProvider.TopologyAction action) throws Exception {
+        var risk = SourceCaptureRecovery.topologyRisk(entry.config.pipeline);
+        if (risk == null || !action.product().equals(entry.config.pipeline.effectiveSourceType()))
+            throw new Conflict(action.staleCode());
         stop(entry);
         var status=backend.status(entry.config);
         boolean alreadyResumed="RUNNING".equals(status.get("run_state")) && status.get("error_code")==null
                 && status.get("error_count") instanceof Number generation && generation.longValue()==pending.errorCount;
-        if (!alreadyResumed && !gaussDnPermissionFailure(status,pending.errorCount))
-            throw new Conflict("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
+        if (!alreadyResumed && !risk.permissionFailure(status,pending.errorCount))
+            throw new Conflict(risk.staleApprovalCode());
         synchronized (this) {
             var access=accounts();
             var actor=access.users.get(pending.actorId);
@@ -3426,52 +3427,60 @@ public final class TaskService implements AutoCloseable {
                 throw new SecurityException("FORBIDDEN");
             if (entries.get(id)!=entry || retiredOwners.contains(id)
                     || registry.tasks.get(id).operations.stream().noneMatch(op -> op.id.equals(pending.id) && "PENDING".equals(op.status)))
-                throw new Conflict("GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED");
+                throw new Conflict(risk.staleApprovalCode());
         }
         if (!alreadyResumed) backend.resume(entry.config,pending.errorCount);
     }
 
-    private static boolean automaticGaussDdlDue(Entry entry) {
+    private static boolean automaticSchemaReplayDue(Entry entry) {
         var status = entry.database;
-        return entry.config.pipeline.automaticGaussDdl() && entry.statusAvailable && "ERROR".equals(status.get("run_state"))
+        return entry.statusAvailable && "ERROR".equals(status.get("run_state"))
                 && status.get("error_count") instanceof Number generation
-                && JdbcGaussDdlReplay.canReview(entry.config.pipeline,(String)status.get("error_code"))
-                && (generation.longValue() != entry.gaussDdlGeneration
-                    || entry.gaussDdlAttempts < 3 && System.currentTimeMillis() >= entry.gaussDdlRetryAt);
+                && (generation.longValue() != entry.schemaReplayGeneration
+                    || entry.schemaReplayAttempts < 3 && System.currentTimeMillis() >= entry.schemaReplayRetryAt)
+                && automaticReplayPolicy(entry) != null;
     }
 
-    private void automaticallyReplayGaussDdl(String id, Entry entry) {
+    private static SourceSchemaWorkflows.AutomaticReplay automaticReplayPolicy(Entry entry) {
+        var workflow = SourceSchemaWorkflows.forTask(entry.config.pipeline);
+        return workflow == null ? null : workflow.automatic(entry.config.pipeline, (String) entry.database.get("error_code"));
+    }
+
+    private void automaticallyReplaySchema(String id, Entry entry) {
+        var policy = automaticReplayPolicy(entry);
+        if (policy == null) return;
+        var workflow = SourceSchemaWorkflows.forTask(entry.config.pipeline);
         long generation = ((Number)entry.database.get("error_count")).longValue();
         String revision;
         synchronized (this) { revision = registry.tasks.get(id).revision; }
-        Runnable authorize = () -> requireAutomaticGaussDdl(id,entry,revision);
-        if (entry.gaussDdlGeneration != generation) {
-            entry.gaussDdlAttempts = 0;
-            entry.gaussDdlGeneration = generation;
+        Runnable authorize = () -> requireAutomaticSchemaReplay(id,entry,revision,policy.deferredCode());
+        if (entry.schemaReplayGeneration != generation) {
+            entry.schemaReplayAttempts = 0;
+            entry.schemaReplayGeneration = generation;
         }
         Path log = logDirectory.resolve(id+".log");
         try {
             authorize.run();
-            String state = JdbcGaussDdlReplay.automaticallyReplay(entry.config.pipeline,generation,authorize);
-            entry.gaussDdlAttempts = 3;
+            String state = workflow.replay(entry.config.pipeline,generation,authorize);
+            entry.schemaReplayAttempts = 3;
             entry.exits = 0;
             entry.retryAt = 0;
             entry.sourceStartBlocked = false;
-            WorkerDiagnostics.supervisorEvent(log, "OUTSIDE_SCOPE".equals(state)
-                    ? WorkerDiagnostics.Event.GAUSS_DDL_OUTSIDE_SCOPE : WorkerDiagnostics.Event.GAUSS_DDL_REPLAYED, null);
+            WorkerDiagnostics.productEvent(log, "OUTSIDE_SCOPE".equals(state)
+                    ? policy.outsideScopeEvent() : policy.replayedEvent(), null);
         } catch (Exception failure) {
             String code = safeCode(failure);
-            boolean deferred = "GAUSSDB_DDL_AUTO_DEFERRED".equals(code);
+            boolean deferred = policy.deferredCode().equals(code);
             if (!deferred) {
-                entry.gaussDdlAttempts = temporaryGaussDdlFailure(failure) ? entry.gaussDdlAttempts+1 : 3;
-                WorkerDiagnostics.gaussReplayBlocked(log,code);
+                entry.schemaReplayAttempts = temporarySchemaReplayFailure(failure) ? entry.schemaReplayAttempts+1 : 3;
+                WorkerDiagnostics.productEvent(log, policy.blockedEvent(), code);
                 WorkerDiagnostics.recordFailure(log,"DDL",code,null,failure);
             }
-            entry.gaussDdlRetryAt = System.currentTimeMillis() + 5000L * (1L << entry.gaussDdlAttempts);
+            entry.schemaReplayRetryAt = System.currentTimeMillis() + 5000L * (1L << entry.schemaReplayAttempts);
         }
     }
 
-    private void requireAutomaticGaussDdl(String id, Entry entry, String revision) {
+    private void requireAutomaticSchemaReplay(String id, Entry entry, String revision, String deferredCode) {
         synchronized (this) {
             Control control = registry.tasks.get(id);
             if (closed || control == null || entries.get(id) != entry || deleted(id)
@@ -3479,15 +3488,15 @@ public final class TaskService implements AutoCloseable {
                     || entry.projectionPending || retiredOwners.contains(id) || ownerStartBlocks.contains(id)
                     || control.recipientImport != null && control.recipientStart == null
                     || control.operations.stream().anyMatch(operation -> "PENDING".equals(operation.status)))
-                throw new Conflict("GAUSSDB_DDL_AUTO_DEFERRED");
+                throw new Conflict(deferredCode);
         }
         OwnerWorkerLease lease = managedWorkerLease(entry);
         if (lease != null && !lease.permitsExecution()
                 || ratisTaskAdmission != null && (!ratisWorkerStartAllowed.test(id) || !confirmRatisTask(entry)))
-            throw new Conflict("GAUSSDB_DDL_AUTO_DEFERRED");
+            throw new Conflict(deferredCode);
     }
 
-    private static boolean temporaryGaussDdlFailure(Throwable failure) {
+    private static boolean temporarySchemaReplayFailure(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof JdbcJournal.Busy || cause instanceof ControlStore.Unavailable) return true;
             if (cause instanceof SQLException sql && sql.getSQLState() != null
@@ -3520,6 +3529,8 @@ public final class TaskService implements AutoCloseable {
         Map<String,Object> out=new LinkedHashMap<>();
         for(String key:Arrays.asList("phase","run_state","node_id","source_address","capture_gtid","capture_lsn","capture_scn","required_gtid","applied_sequence","covered_sequence","captured_sequence","updated_at","error_code","error_stage","error_sqlstate","error_vendor","error_table","error_sequence","error_gtid","error_count","pending_transactions","table_count","epoch","lastSequence","pendingBytes","snapshotBytes","identityBytes","maxBytes","completed_tables","snapshot_rows","sourcePosition","dataFormat","hasGaps","gapCount","gapCountLimited","openGapCount","verifiedGapCount","hasOpenGaps","hasSourceExclusions"))
             if(db.containsKey(key))out.put(key,db.get(key));
+        for (String key : LegacyJdbcOperations.statusFields())
+            if (db.containsKey(key)) out.put(key, db.get(key));
         Object captureLease=db.get("captureLeaseState");
         if(Arrays.asList("CLAIMED","EXPIRED","UNCLAIMED").contains(captureLease))
             out.put("captureLeaseState",captureLease);
@@ -3548,9 +3559,9 @@ public final class TaskService implements AutoCloseable {
         }
         if(db.containsKey("subscriptions"))out.put("subscriptions",Model.JSON.valueToTree(db.get("subscriptions")));
         if(!db.isEmpty()&&!out.containsKey("sourcePosition")) {
-            Map<String,String> payload=new LinkedHashMap<>();
-            payload.put("capturedGtid",String.valueOf(db.get("capture_gtid")));payload.put("requiredGtid",String.valueOf(db.get("required_gtid")));
-            out.put("sourcePosition",new SourcePosition(1,"MYSQL",config.source.clusterId,payload));
+            var provider=DatabaseSources.find(config.pipeline.effectiveSourceType());
+            var position=provider==null?null:provider.legacyStatusPosition(config.source.clusterId,db);
+            if(position!=null)out.put("sourcePosition",position);
         }return out;
     }
     synchronized List<ControlStore.Task> nodeObservations(){
@@ -3601,21 +3612,20 @@ public final class TaskService implements AutoCloseable {
             row.put("ratisHandoff", true);
         }
         row.put("sourceType",e.config.sourceType());
-        if (JdbcGaussDdlReplay.supports(e.config.pipeline))
-            row.put("gaussDdlPolicy",e.config.pipeline.automaticGaussDdl() ? "AUTO" : "REVIEW");
-        if (gaussDnRiskActive(e,c)) row.put("gaussDnRiskAcceptedAt",c.gaussDnRisk.acceptedAt());
-        if (GaussDbCnSlots.supportsPermissionRisk(e.config.pipeline) && e.statusAvailable
+        var schemaWorkflow = SourceSchemaWorkflows.forTask(e.config.pipeline);
+        if (schemaWorkflow != null) row.putAll(schemaWorkflow.taskPolicy(e.config.pipeline));
+        var topologyAction = SourceCaptureRecovery.topologyActionForProduct(e.config.pipeline.effectiveSourceType());
+        if (topologyAction != null && topologyRiskActive(e,c)) row.put(topologyAction.acceptedAtKey(),c.topologyRisk.acceptedAt());
+        var topologyRisk = SourceCaptureRecovery.topologyRisk(e.config.pipeline);
+        if (topologyAction != null && topologyRisk != null && e.statusAvailable
                 && !"ARCHIVED".equals(c.desired) && e.database.get("error_count") instanceof Number generation
-                && gaussDnPermissionFailure(e.database,generation.longValue())) {
-            var position=Model.JSON.valueToTree(e.database.get("sourcePosition")).path("payload").path("csn").asText();
-            if (!position.matches("[0-9]{1,20}")) position=e.config.source.gaussdbCdc.startCsn;
-            row.put("gaussDnRiskScope",Map.of("database",e.config.source.database,
-                    "slot",e.config.source.gaussdbCdc.slot,"resumeCsn",position));
+                && topologyRisk.permissionFailure(e.database, generation.longValue())) {
+            row.put(topologyAction.scopeKey(), topologyRisk.scope(e.database));
         }
         // Copy operation views: serialization must never race a later request mutating controller state.
         com.fasterxml.jackson.databind.node.ArrayNode operations=Model.JSON.valueToTree(c.operations);
         for(com.fasterxml.jackson.databind.JsonNode operation:operations)
-            ((com.fasterxml.jackson.databind.node.ObjectNode)operation).remove(List.of("correction","validationRetention","validationArchive","kafkaReview","targetAddition","crossDatabaseRoute","crossDatabaseRouteRatisDecision","postgresRekey"));
+            ((com.fasterxml.jackson.databind.node.ObjectNode)operation).remove(List.of("correction","validationRetention","validationArchive",MessageRecoveryV1.REVIEW_PROPERTY,"targetAddition","crossDatabaseRoute","crossDatabaseRouteRatisDecision",LegacyJdbcOperations.property("managedRekey")));
         TaskWorker.Diagnostic startup=e.workerDiagnostic;
         if(startup!=null&&!e.statusAvailable&&"RUNNING".equals(c.desired)){
             row.put("workerErrorStage",startup.phase.name());
@@ -3634,7 +3644,8 @@ public final class TaskService implements AutoCloseable {
         Map<String,Object> originalEvidence=null;
         SharedHandoffEvidence.ReceiptPlan closedReceipts=null;
         SharedHandoffEvidence.Failures failureArchive=null;
-        CaptureArchiveReceipt.Owner rawCaptureOwner=null;
+        RetainedCaptureArchive.Owner rawCaptureOwner=null;
+        RetainedCaptureArchive rawCaptureArchive=null;
         synchronized(this){
             ensureOpen();currentActor(actor);
             if(!actor.administers()||!actor.task(request.taskId)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
@@ -3654,7 +3665,10 @@ public final class TaskService implements AutoCloseable {
                     if(!"ABSENT".equals(inventory.get("failureEvidence")))
                         failureArchive=new SharedHandoffEvidence.Failures(failureEvidenceDirectory(request.taskId),
                                 failureEvidenceScope(request.taskId));
-                    if(!"ABSENT".equals(inventory.get("sourceEvidence")))rawCaptureOwner=captureReceiptOwner(request.taskId);
+                    if(!"ABSENT".equals(inventory.get("sourceEvidence"))){
+                        rawCaptureOwner=captureReceiptOwner(request.taskId);
+                        rawCaptureArchive=io.github.rivomesh.cdc.DatabaseSources.retainedArchive(entry.config.pipeline.effectiveSourceType());
+                    }
                 }
             }else{
                 if(entries.containsKey(request.taskId))throw new Conflict("CANDIDATE_TASK_ALREADY_PRESENT");
@@ -3685,7 +3699,7 @@ public final class TaskService implements AutoCloseable {
             if(rawCaptureOwner!=null){
                 try{
                     SharedHandoffEvidence.Archive archive=SharedHandoffEvidence.exportCapture(archiveRoot,
-                            request.handoffEvidenceScope,captureEvidenceDirectory(request.taskId),rawCaptureOwner);
+                            request.handoffEvidenceScope,captureEvidenceDirectory(request.taskId),rawCaptureOwner,rawCaptureArchive);
                     originalEvidence.put("rawCaptureEvidence",Map.of("state","ARCHIVED","archive",archive));
                 }catch(Exception failed){originalEvidence.put("rawCaptureEvidence",archiveRefusal(failed));}
             }
@@ -4053,29 +4067,20 @@ public final class TaskService implements AutoCloseable {
 
     Map<String,Object> taskDiagnosticBundle(TaskRequest request,AccessControl.Principal actor) throws Exception {
         var bundle=readTaskDiagnosticBundle(request,actor);
-        if (Boolean.TRUE.equals(bundle.get("statusAvailable")) && "GAUSSDB".equals(bundle.get("sourceProduct"))
-                && bundle.get("status") instanceof Map<?,?> status) {
-            boolean legacyColumn = "SOURCE_DISCOVERY".equals(status.get("error_stage"))
-                    && "POSTGRESQL_TYPE_UNSUPPORTED".equals(status.get("error_code"));
-            boolean slotAhead = "SOURCE_CONNECT".equals(status.get("error_stage"))
-                    && "GAUSSDB_CDC_SLOT_AHEAD_OF_JOURNAL".equals(status.get("error_code"));
-            if (legacyColumn || slotAhead) {
-                String from = legacyColumn ? "gaussBlockedSourceColumn" : "gaussCnRecovery";
-                String to = legacyColumn ? "sourceDiscoveryReview" : from;
+        if (Boolean.TRUE.equals(bundle.get("statusAvailable")) && bundle.get("status") instanceof Map<?,?> status) {
+            var diagnostic = SourceCaptureRecovery.diagnosticReview((String) bundle.get("sourceProduct"), status);
+            if (diagnostic != null) {
                 try {
                     var review = captureRecovery(request.taskId,actor);
-                    if (Objects.equals(status.get("error_count"),review.get("errorGeneration"))) {
-                        if (review.get(from)!=null) bundle.put(to,review.get(from));
-                        if (slotAhead && review.get("gaussCnRecoveryUnavailable")!=null)
-                            bundle.put("gaussCnRecoveryUnavailable",review.get("gaussCnRecoveryUnavailable"));
-                    }
+                    if (Objects.equals(status.get("error_count"),review.get("errorGeneration")))
+                        diagnostic.copy(review, bundle);
                 } catch (SecurityException | InterruptedException interrupted) {
                     throw interrupted;
                 } catch (Conflict conflict) {
                     if ("AUTHORIZATION_CHANGED".equals(conflict.getMessage())) throw conflict;
-                    bundle.put(to+"Unavailable",true);
+                    diagnostic.unavailable(bundle);
                 } catch (Exception unavailable) {
-                    bundle.put(to+"Unavailable",true);
+                    diagnostic.unavailable(bundle);
                 }
             }
         }
@@ -4150,16 +4155,17 @@ public final class TaskService implements AutoCloseable {
         bundle.put("journalMode",entry.config.pipeline.journal.mode);
         bundle.put("status",status);
         bundle.put("checkpoint",checkpoint);
-        if (gaussDnRiskActive(entry,control)) bundle.put("gaussDnRiskAcceptedAt",control.gaussDnRisk.acceptedAt());
+        var topologyAction = SourceCaptureRecovery.topologyActionForProduct(entry.config.pipeline.effectiveSourceType());
+        if (topologyAction != null && topologyRiskActive(entry,control))
+            bundle.put(topologyAction.acceptedAtKey(),control.topologyRisk.acceptedAt());
         bundle.put("targets",targets);
         bundle.put("operations",operations);
         return bundle;
     }
 
     Map<String,Object> reviewNativeDdl(TaskRequest request,AccessControl.Principal actor)throws Exception{
-        boolean mysql=request.kind==TaskRequest.Kind.MYSQL_DDL_REVIEW;
-        boolean oracle=request.kind==TaskRequest.Kind.ORACLE_COLUMN_REVIEW;
-        boolean gauss=request.kind==TaskRequest.Kind.GAUSS_DDL_REVIEW;
+        var route=request.ddlRoute();
+        if (route == null) throw new IllegalArgumentException("SOURCE_DDL_REVIEW_UNAVAILABLE");
         TaskDefinition definition;
         synchronized(this){
             ensureOpen();currentActor(actor);
@@ -4169,12 +4175,14 @@ public final class TaskService implements AutoCloseable {
             requireDdlRevision(request);
         }
         Map<String,Object> reviewed;
-        try{reviewed=mysql?JdbcMysqlSchemaMigration.reviewNative(definition.pipeline,request.errorCount)
-                :oracle?JdbcOracleColumnMigration.review(definition.pipeline,request.errorCount)
-                :gauss?JdbcGaussDdlReplay.review(definition.pipeline,request.errorCount)
-                :PostgresTruncateRecovery.review(definition.pipeline,request.errorCount);}
+        try {
+            reviewed=route.providerOwned()
+                    ? SourceDdlRecovery.reviewForAction(definition.pipeline,route.action(),request.errorCount)
+                    : SourceSchemaWorkflows.forAction(route.action()).review(definition.pipeline,request.errorCount);
+        }
         catch(IllegalStateException rejected){
-            if(rejected.getMessage()!=null&&rejected.getMessage().matches("(?:MYSQL_DDL|ORACLE_DDL|GAUSSDB_DDL|POSTGRESQL_TRUNCATE)_[A-Z0-9_]+"))
+            if(rejected.getMessage()!=null&&(route.publicError(rejected.getMessage())
+                    || SourceDdlRecovery.isFailure(definition.pipeline, rejected.getMessage())))
                 throw new Conflict(rejected.getMessage());
             throw rejected;
         }
@@ -4244,9 +4252,9 @@ public final class TaskService implements AutoCloseable {
             throw new SecurityException("FORBIDDEN");
         return null;
     }
-    private CaptureArchiveReceipt.Owner captureReceiptOwner(String id)throws Exception{
+    private RetainedCaptureArchive.Owner captureReceiptOwner(String id)throws Exception{
         if(config.cluster==null||!config.cluster.sharedTasks)return null;
-        return new CaptureArchiveReceipt.Owner(id,config.cluster.nodeId,ownerDirectoryIdentity());
+        return new RetainedCaptureArchive.Owner(id,config.cluster.nodeId,ownerDirectoryIdentity());
     }
     private Path captureEvidenceDirectory(String id){
         return Paths.get(config.dataDirectory).toAbsolutePath().normalize().resolve("capture-evidence").resolve(id);
@@ -4327,11 +4335,19 @@ public final class TaskService implements AutoCloseable {
         try{
             result=backend.reviewDestinationReceipt(definition,request.subscriptionId,request.errorCount);
         }catch(io.github.rivomesh.SyncFailure refused){
-            if(refused.code!=null&&refused.code.matches("(?:ARTEMIS|CLASSIC|ROCKETMQ|PULSAR)_[A-Z_]{3,100}"))throw new Conflict(refused.code);
+            if (BrokerMessageBindings.receiptReviewError(refused.code, true)) throw new Conflict(refused.code);
             throw refused;
         }catch(IllegalStateException|IllegalArgumentException invalid){
             String code=invalid.getMessage();
-            if(code!=null&&code.matches("(?:CLICKHOUSE|DORIS|STARROCKS|HIVE|ARTEMIS|CLASSIC|ROCKETMQ|REDIS_STREAMS|NATS_JETSTREAM|PULSAR|RABBIT|DESTINATION_RECEIPT)_[A-Z_]{3,100}"))
+            if (code != null && (code.matches("DESTINATION_RECEIPT_[A-Z_]{3,100}") || BrokerMessageBindings.receiptReviewError(code, false)
+                    || TargetRecoveryCompatibility.matchesError(code)
+                    || io.github.rivomesh.cdc.AnalyticalTargetV1.profiles().stream().anyMatch(profile ->
+                    profile.receiptErrorPrefix() != null && code.startsWith(profile.receiptErrorPrefix())
+                            && code.substring(profile.receiptErrorPrefix().length()).matches("[A-Z_]{3,100}"))
+                    || io.github.rivomesh.cdc.CatalogSnapshots.catalogProducts().stream().anyMatch(product ->
+                    code.startsWith(product + "_") && code.substring(product.length() + 1).matches("[A-Z_]{3,100}"))
+                    || io.github.rivomesh.cdc.MessageConnectorV1.providerCatalogProducts().stream().anyMatch(product ->
+                    code.matches(product + "_[A-Z_]{3,100}"))))
                 throw new Conflict(code);
             throw invalid;
         }
@@ -4360,162 +4376,41 @@ public final class TaskService implements AutoCloseable {
         return entry;
     }
 
-    Map<String,Object> planKafkaNotice(TaskRequest request,AccessControl.Principal actor)throws Exception{
-        DurableCommands.KafkaNoticePredecessor predecessor=request.kafkaNoticePredecessor;
-        TaskDefinition definition;
-        String localRevision;
-        KafkaNoticePlanning.TopicReservation reservation;
-        PipelineConfig.Target target;
-        synchronized(this){
-            definition=kafkaNoticeTask(request,actor).config;
-            localRevision=registry.tasks.get(request.taskId).revision;
-            String targetId=predecessor.receipt().observation().target();
-            target=definition.pipeline.targets.stream().filter(item->item.id.equals(targetId)
-                            &&item.product==TargetProduct.KAFKA).findFirst()
-                    .orElseThrow(()->new Conflict("KAFKA_NOTICE_TARGET_UNSUPPORTED"));
-            PipelineConfig.KafkaNotice notice=target.messaging.recoveryNotice;
-            if(notice==null)throw new Conflict("KAFKA_NOTICE_CONTROL_TOPIC_REQUIRED");
-            reservation=new KafkaNoticePlanning.TopicReservation(notice.reservationId,request.taskId,targetId,
-                    notice.controlTopic,notice.clusterSha256,notice.topicId);
-        }
-        KafkaNoticePlanning.Prepared plan;
-        try{
-            if(request.kafkaSkipReason==null)
-                plan=backend.planKafkaNotice(definition,predecessor.task(),predecessor.administrator(),predecessor.receipt(),reservation);
-            else
-                plan=KafkaNoticePlanning.inspect(definition.pipeline,predecessor.task(),predecessor.administrator(),
-                        predecessor.receipt(),reservation,request.kafkaSkipReason);
-        }
-        catch(IllegalArgumentException|IllegalStateException failed){
-            String code=failed.getMessage();
-            if(code!=null&&code.matches("(?:KAFKA_NOTICE|KAFKA_RECOVERY)_[A-Z0-9_]{1,90}"))
-                throw new Conflict(code);
-            throw failed;
-        }
-        if(plan==null||!predecessor.task().equals(plan.task())||!predecessor.administrator().equals(plan.administrator())
-                ||!request.reference.equals(plan.predecessorRequestId())||!reservation.equals(plan.controlTopic()))
-            throw new Conflict("KAFKA_NOTICE_PLAN_CHANGED");
-        PlatformConfig.KafkaNoticeWriter identity=config.kafkaNoticeWriters.stream()
-                .filter(item->request.taskId.equals(item.taskId)&&target.id.equals(item.targetId)).findFirst().orElse(null);
-        KafkaNoticeWriterReview.Result writerEntitlement=identity==null?KafkaNoticeWriterReview.Result.notConfigured():
-                KafkaNoticeWriterReview.inspect(target,plan,identity.clusterSha256,identity.topicId,identity.bootstrapServers,
-                        identity.username,identity.password);
-        synchronized(this){
-            if(kafkaNoticeTask(request,actor).config!=definition||!localRevision.equals(registry.tasks.get(request.taskId).revision))
-                throw new Conflict("REVISION_CHANGED");
-            AuditStore.Event event=new AuditStore.Event();
-            event.kind="KAFKA_NOTICE_PLAN_READ";event.action="READ_KAFKA_NOTICE_PLAN";event.taskId=request.taskId;
-            event.subjectId=request.reference;event.actorId=actor.id;event.actorRole=actor.role.name();
-            event.operationHash=plan.approvalSha256();event.status="RESPONSE_PREPARED";appendAudit(event);
-            return Map.of("status","KAFKA_NOTICE_PLAN_REVIEWED","plan",plan,"approvalSha256",plan.approvalSha256(),
-                    "executionAuthorized",false,"publicationBlockCode","KAFKA_NOTICE_GLOBAL_OWNERSHIP_UNVERIFIED",
-                    "writerEntitlement",writerEntitlement);
-        }
+    record RecoveryState(TaskDefinition definition,Path path,String revision,String configurationVersion,
+                         String desired,boolean operationPending) {}
+
+    synchronized RecoveryState recoveryState(String task) {
+        Entry entry=require(task);
+        Control control=registry.tasks.get(task);
+        return new RecoveryState(entry.config,entry.path,control.revision,control.configurationVersion,
+                control.desired,control.operations.stream().anyMatch(op->"PENDING".equals(op.status)));
     }
 
-    KafkaNoticePlanning.DispatchReceipt dispatchKafkaNotice(DurableCommands.KafkaNoticePreflight retained,
-                                                            AccessControl.Principal actor,KafkaNoticePlanning.DispatchFence fence)throws Exception{
-        var approved=retained.approval();
-        var plan=approved.plan();
-        TaskRequest request=TaskRequest.of(TaskRequest.Kind.KAFKA_NOTICE_PLAN,plan.task().taskId());
-        request.revision=plan.task().revision();request.reference=plan.predecessorRequestId();
-        request.kafkaNoticePredecessor=retained.predecessor();
-        request.kafkaSkipReason=plan.skipReason();
-        PlatformConfig.KafkaNoticeWriter writer=config.kafkaNoticeWriters.stream()
-                .filter(item->request.taskId.equals(item.taskId)&&plan.failure().targetId().equals(item.targetId))
-                .findFirst().orElseThrow(()->new Conflict("KAFKA_NOTICE_WRITER_NOT_CONFIGURED"));
-        PipelineConfig pipeline;
-        synchronized(this){
-            Entry entry=kafkaNoticeTask(request,actor);
-            pipeline=parseTask(entry.config.workerYaml,entry.path.getParent()).pipeline;
-        }
-        var completed=KafkaNoticePlanning.completedTerminal(pipeline,plan,fence);
-        if(completed!=null)return completed;
-        var current=planKafkaNotice(request,actor);
-        if(!plan.equals(current.get("plan"))||!approved.writer().equals(current.get("writerEntitlement")))
-            throw new Conflict("KAFKA_NOTICE_APPROVAL_CHANGED");
-        return KafkaNoticePlanning.dispatch(pipeline,plan,writer.bootstrapServers,writer.username,writer.password,fence);
-    }
-
-    Map<String,Object> probeKafkaCatalog(KafkaNoticeCatalog.Selection selection,AccessControl.Principal actor)throws Exception{
-        synchronized(this){
-            ensureOpen();currentActor(actor);
-            if(actor==null||!actor.administers()||!actor.task(selection.task())||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
-            if(config.cluster==null||!config.cluster.sharedTasks||!config.cluster.executes()||!failureReviewEnabled())
-                throw new Conflict("OWNER_QUERY_UNAVAILABLE");
-            if(!Objects.equals(selection.owner(),nodeId())||!Objects.equals(selection.directory(),registry.ownerDirectoryIdentity))
-                throw new Conflict("KAFKA_NOTICE_CATALOG_CHANGED");
-        }
-        return KafkaNoticeCatalog.observe(selection,yaml->{
-            TaskDefinition definition=parseTask(yaml);
-            if(!selection.task().equals(definition.jobId))
-                throw new Conflict("KAFKA_NOTICE_CATALOG_CHANGED");
-            return definition.pipeline;
-        });
-    }
-
-    Map<String,Object> reviewKafkaPhysicalReceipt(TaskRequest request,AccessControl.Principal actor,String authority,
-                                                  ControlCipher cipher)throws Exception{
-        var predecessor=request.kafkaNoticePredecessor;
-        TaskDefinition definition;
-        TaskDefinition current;
-        String localRevision;
-        synchronized(this){
-            Entry entry=kafkaNoticeTask(request,actor);
-            definition=entry.config;
-            localRevision=registry.tasks.get(request.taskId).revision;
-            current=parseTask(definition.workerYaml,entry.path.getParent());
-        }
-        var scope=new KafkaPhysicalReceipt.Scope(authority,request.taskId,predecessor.task().ownerDirectoryId(),
-                predecessor.task().configurationVersion(),io.github.rivomesh.cdc.Codec.sha256(definition.workerYaml.getBytes(StandardCharsets.UTF_8)));
-        Map<String,Object> result;
-        try{
-            result=backend.reviewKafkaPhysicalReceipt(current,scope,predecessor.receipt(),cipher.signature(scope.keyDomain()),
-                    witness->cipher.matches(witness.member().signatureDomain(),witness.signature()));
-        }catch(IllegalStateException rejected){
-            String code=rejected.getMessage();
-            if(code!=null&&code.matches("KAFKA_PHYSICAL_RECEIPT_[A-Z_]{1,70}"))throw new Conflict(code);
-            throw rejected;
-        }
-        synchronized(this){
-            if(kafkaNoticeTask(request,actor).config!=definition||!localRevision.equals(registry.tasks.get(request.taskId).revision))
-                throw new Conflict("REVISION_CHANGED");
-            AuditStore.Event event=new AuditStore.Event();
-            event.kind="KAFKA_PHYSICAL_RECEIPT_READ";event.action="READ_KAFKA_PHYSICAL_RECEIPT";event.taskId=request.taskId;
-            event.subjectId=request.reference;event.actorId=actor.id;event.actorRole=actor.role.name();
-            event.operationHash=(String)result.get("receiptSha256");event.status="RESPONSE_PREPARED";appendAudit(event);
-        }
-        return result;
-    }
-
-    synchronized TaskDefinition kafkaNoticeConfiguration(TaskRequest request, AccessControl.Principal actor) throws IOException {
-        return kafkaNoticeTask(request, actor).config;
-    }
-
-    private Entry kafkaNoticeTask(TaskRequest request,AccessControl.Principal actor)throws IOException{
+    synchronized void requireRecoveryController(AccessControl.Principal actor,String task) {
         ensureOpen();currentActor(actor);
-        if(actor==null||!actor.administers()||!actor.task(request.taskId)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
-        boolean ratisPreview=(request.kind==TaskRequest.Kind.KAFKA_NOTICE_PLAN
-                ||request.kind==TaskRequest.Kind.KAFKA_PHYSICAL_RECEIPT)&&config.cluster!=null
-                &&config.cluster.ratis!=null&&config.cluster.ratis.commandKey!=null;
-        if(config.cluster==null||!config.cluster.sharedTasks&&!ratisPreview)throw new Conflict("GLOBAL_RECOVERY_RECEIPTS_REQUIRED");
-        if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");
-        DurableCommands.KafkaNoticePredecessor predecessor=request.kafkaNoticePredecessor;
-        if(predecessor==null||!Objects.equals(nodeId(),predecessor.task().ownerNodeId())
-                ||!Objects.equals(ownerDirectoryIdentity(),predecessor.task().ownerDirectoryId()))
-            throw new Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
-        if(!actor.id.equals(predecessor.administrator().actorId())
-                ||!Objects.equals(actor.authorizationRevision,predecessor.administrator().authorizationRevision()))
-            throw new SecurityException("FORBIDDEN");
-        Entry entry=require(request.taskId);Control control=registry.tasks.get(request.taskId);
-        if(ratisPreview){
-            if(!request.revision.equals(control.revision))throw new Conflict("REVISION_CHANGED");
-            if(!predecessor.task().configurationVersion().equals(control.configurationVersion))
-                throw new Conflict("KAFKA_NOTICE_PREDECESSOR_SCOPE_CHANGED");
-        }
-        if(!"PAUSED".equals(control.desired))throw new Conflict("KAFKA_NOTICE_REQUIRES_PIPELINE_PAUSED");
-        if(control.operations.stream().anyMatch(op->"PENDING".equals(op.status)))throw new Conflict("OPERATION_PENDING");
-        return entry;
+        if(actor==null||!actor.administers()||!actor.task(task)||!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");
+    }
+
+    Map<String,Object> planMessageNotice(TaskRequest request,AccessControl.Principal actor)throws Exception {
+        return messageRecovery.planMessageNotice(request,actor);
+    }
+
+    MessageNoticePlanning.DispatchReceipt dispatchMessageNotice(DurableMessageRecovery.MessageNoticePreflight retained,
+            AccessControl.Principal actor,MessageNoticePlanning.DispatchFence fence)throws Exception {
+        return messageRecovery.dispatchMessageNotice(retained,actor,fence);
+    }
+
+    Map<String,Object> probeMessageNoticeCatalog(MessageNoticeCatalog.Selection selection,AccessControl.Principal actor)throws Exception {
+        return messageRecovery.probeMessageNoticeCatalog(selection,actor);
+    }
+
+    Map<String,Object> reviewPublicationReceipt(TaskRequest request,AccessControl.Principal actor,String authority,
+                                                  ControlCipher cipher)throws Exception {
+        return messageRecovery.reviewPublicationReceipt(request,actor,authority,cipher);
+    }
+
+    TaskDefinition noticeConfiguration(TaskRequest request,AccessControl.Principal actor)throws IOException {
+        return messageRecovery.configuration(request,actor);
     }
 
     private Entry recoveryRead(String id,AccessControl.Principal actor)throws Exception{
@@ -4660,9 +4555,8 @@ public final class TaskService implements AutoCloseable {
     }
     private static String journalMigrationAction(PipelineConfig pipeline){
         if(LocalJournalNamespaceMigration.supportsManaged(pipeline))return TaskRequest.MIGRATE_LOCAL_JOURNAL;
-        if(PostgresJournalObjectMigration.supportsManaged(pipeline))return pipeline.journal.product==TargetProduct.GAUSS
-                ?TaskRequest.MIGRATE_GAUSS_JOURNAL:TaskRequest.MIGRATE_POSTGRES_JOURNAL;
-        if(MysqlJournalObjectMigration.supportsManaged(pipeline))return TaskRequest.MIGRATE_MYSQL_JOURNAL;
+        var migration = JournalObjectMigration.managedProfile(pipeline);
+        if (migration != null) return migration.action();
         return null;
     }
     private boolean stoppedMaintenanceAvailable() {
@@ -4695,7 +4589,7 @@ public final class TaskService implements AutoCloseable {
                 ||entry.worker!=null||state.operations.stream().noneMatch(op->op.id.equals(pending.id)&&"PENDING".equals(op.status)))
             throw new Conflict(conflict);
     }
-    private void authorizeKafkaReview(String task,Operation pending){
+    private void authorizeMessageReceiptReview(String task,Operation pending){
         if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");
         AccountDirectory.State access=accounts();
         AccountDirectory.User user=access.users.get(pending.actorId);
@@ -4704,7 +4598,7 @@ public final class TaskService implements AutoCloseable {
                 ||user.nodeIds!=null&&!user.nodeIds.contains(nodeId()))
             throw new Conflict("FORBIDDEN");
         if(!"PAUSED".equals(registry.tasks.get(task).desired))
-            throw new Conflict("KAFKA_RECOVERY_REQUIRES_PIPELINE_PAUSED");
+            throw new Conflict(MessageRecoveryV1.RECOVERY_REQUIRES_PIPELINE_PAUSED);
     }
     private void requireArchiveReclaim(String taskId,String currentRequest){
         if(!config.validationArchiveReclaim)throw new Conflict("VALIDATION_ARCHIVE_RECLAIM_DISABLED");
@@ -4775,9 +4669,10 @@ public final class TaskService implements AutoCloseable {
     private void ensureOpen(){if(closed)throw new Conflict("CONTROLLER_STOPPING");}
     public static String safeCode(Throwable error) {
         if(error instanceof Conflict)return error.getMessage();
+        String message = error.getMessage();
+        if (message != null && (error instanceof IllegalStateException || error instanceof IllegalArgumentException)
+                && (unavailableConnector(message) || PreparedMessageTargets.publicError(message) || MessageRecoveryV1.publicError(message))) return message;
         if (LocalJournalCheckpointRecovery.missingLob(error)) return LocalJournalCheckpointRecovery.DAMAGED;
-        if (error instanceof IllegalStateException && "POLARDB_PRIMARY_ENDPOINT_REQUIRED".equals(error.getMessage()))
-            return error.getMessage();
         if(error instanceof SyncFailure)return ((SyncFailure)error).code;
         if (error instanceof IllegalArgumentException
                 && io.github.rivomesh.cdc.MessageConnectors.configurationCode(error.getMessage()))
@@ -4786,26 +4681,23 @@ public final class TaskService implements AutoCloseable {
                 && (MountedFileWorkspace.errorCode(error.getMessage()) || NativeSnapshotWorkspace.publicCode(error.getMessage())))
             return error.getMessage();
         if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
-                && error.getMessage() != null && error.getMessage().matches("(?:OPENSEARCH|QDRANT|AGE|PARQUET|(?:HBASE|SAP_HANA)_(?:SOURCE|REST))_[A-Z0-9_]+"))
-            return error.getMessage();
-        if((error instanceof IllegalStateException||error instanceof IllegalArgumentException)&&error.getMessage()!=null&&error.getMessage().matches("(?:VALIDATION|REPAIR|FAILURE|SKIP|SINK|GAP|COMPENSATION|CORRECTION|KAFKA_RECOVERY|KAFKA_HISTORY_ORIGIN|RABBIT_OFFLINE|MYSQL_DDL|ORACLE_DDL|POSTGRESQL_TRUNCATE|GAUSSDB_CDC|GAUSSDB_DDL|POSTGRES_JOURNAL_MIGRATION|MYSQL_JOURNAL_MIGRATION|LOCAL_JOURNAL_MIGRATION|ROUTE_CUTOVER|CROSS_DATABASE_ROUTE|TARGET_ADDITION)_[A-Z0-9_]+"))return error.getMessage();
-        if(error instanceof IllegalStateException && GaussTargetProfile.blocksSnapshotStart(error.getMessage()))
-            return error.getMessage();
-        if(error instanceof IllegalStateException&&"POSTGRESQL_PUBLICATION_TRUNCATE_REQUIRED".equals(error.getMessage()))
-            return error.getMessage();
-        if(error instanceof IllegalStateException&&"CLICKHOUSE_DATA_MAINTENANCE_ACTIVE".equals(error.getMessage()))
-            return error.getMessage();
-        if (error instanceof IllegalStateException && ("DM_TARGET_LAYOUT_REVIEW_REQUIRED".equals(error.getMessage())
-                || "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE".equals(error.getMessage()))) return error.getMessage();
-        if("ERROR_GENERATION_CHANGED".equals(error.getMessage()))return "ERROR_GENERATION_CHANGED";
-        String message=error.getMessage();
-        if (message != null && (error instanceof IllegalStateException || error instanceof IllegalArgumentException)
-                && message.matches("(?:KINGBASE|DM)_SOURCE_(?:CONFIGURATION_INVALID|SNAPSHOT_ONLY|DATABASE_CHANGED|"
-                + "IDENTITY_UNAVAILABLE|IDENTITY_CHANGED|POSITION_CHANGED|TABLE_SCOPE_UNAVAILABLE|"
-                + "TABLE_PROFILE_UNSUPPORTED|COLUMN_TYPE_UNSUPPORTED|TIMESTAMP_PRECISION_UNSUPPORTED)"))
+                && io.github.rivomesh.cdc.DatabaseSources.publicDiagnostic(message))
             return message;
+        if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
+                && JournalStores.isMigrationDiagnostic(error.getMessage())) return error.getMessage();
+        if ((error instanceof IllegalStateException||error instanceof IllegalArgumentException) && SourceDdlRoutes.publicError(message))
+            return message;
+        if((error instanceof IllegalStateException||error instanceof IllegalArgumentException)&&error.getMessage()!=null&&(LegacyJdbcOperations.publicError(error.getMessage()) || error.getMessage().matches("(?:VALIDATION|REPAIR|FAILURE|SKIP|SINK|GAP|COMPENSATION|CORRECTION|LOCAL_JOURNAL_MIGRATION|ROUTE_CUTOVER|CROSS_DATABASE_ROUTE|TARGET_ADDITION)_[A-Z0-9_]+")))return error.getMessage();
+        if(error instanceof IllegalStateException && JdbcEndpointProfiles.blocksSnapshotStart(error.getMessage()))
+            return error.getMessage();
+        if(error instanceof TargetDataMaintenance.Active)
+            return error.getMessage();
+        if (error instanceof IllegalStateException && io.github.rivomesh.cdc.ReceiptMigrations.publicLayoutError(message)) return error.getMessage();
+        if("ERROR_GENERATION_CHANGED".equals(error.getMessage()))return "ERROR_GENERATION_CHANGED";
+        if ((error instanceof IllegalStateException || error instanceof IllegalArgumentException)
+                && io.github.rivomesh.DatabaseSourceV1.publicError(message)) return message;
         if(message!=null&&(error instanceof IllegalStateException||error instanceof IOException)
-                &&("SOURCE_REVIEW_STALE".equals(message)||message.matches("CAPTURE_EXCLUSION_[A-Z0-9_]+")||message.matches("MYSQL_BINLOG_(?:CONTENT_REVIEW_UNAVAILABLE|EVIDENCE_[A-Z0-9_]+)")))
+                &&("SOURCE_REVIEW_STALE".equals(message)||message.matches("CAPTURE_EXCLUSION_[A-Z0-9_]+")||DatabaseSources.publicArchiveDiagnostic(message)))
             return message;
         if(Arrays.asList("CONFIG_VERSION_CORRUPT","CONFIG_VERSION_INVALID","JOURNAL_IDENTITY_MISMATCH","JOURNAL_OBJECT_NAMES_MIGRATION_REQUIRED","JOURNAL_NAMESPACE_MIGRATION_REQUIRED","SUBSCRIPTION_MIGRATION_REQUIRED","DESTINATION_ALREADY_OWNED","WORKER_ENVIRONMENT_DENIED").contains(error.getMessage()))return error.getMessage();
         for(Throwable e=error;e!=null;e=e.getCause())if(e instanceof SQLException sql) {
@@ -4824,7 +4716,7 @@ public final class TaskService implements AutoCloseable {
         }
         for(Entry e:entries.values())synchronized(e){if(e.worker!=null)e.worker.requestStop();}
         scheduler.shutdownNow();controls.shutdown();projectionChecks.shutdownNow();
-        // The recovery thread holds a journal fence, possibly on an embedded H2 FileChannel.
+        // The recovery thread holds a journal fence, possibly on an embedded store FileChannel.
         if(recovering)validations.shutdown();else validations.shutdownNow();
         boolean terminated=controls.awaitTermination(20,TimeUnit.SECONDS);
         if(!terminated){controls.shutdownNow();terminated=controls.awaitTermination(10,TimeUnit.SECONDS);}

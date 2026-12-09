@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 86,
+  "entry": {
+    "id": "HAZELCAST",
+    "category": "NOSQL",
+    "name": "Hazelcast",
+    "mark": "HAZ",
+    "website": "https://docs.hazelcast.com/",
+    "icon": "assessments/hazelcast.png",
+    "descriptionZh": "分布式数据网格。评估Java Client、Map API。",
+    "description": "Evaluate the Java client and distributed Map API."
+  }
+}

@@ -38,7 +38,7 @@ def direct_rollback(arguments, home, pg_port, root, writer_credential, sql, ddl_
         setup = """
         var table = new WorkspaceWrites.TableSpec(new BoundedSelect.Table("business", "stock"), "id",
                 BoundedSelect.Type.BIGINT, Map.of("note", BoundedSelect.Type.TEXT, "available", BoundedSelect.Type.BOOLEAN));
-        var identity = writer.inspect(address, "workspace_writer", credential, table);
+        var identity = writer.inspect(address, "workspace_writer", credential, table, false);
         var profile = new WorkspaceWrites.Profile("fixture", "revision", "profile", "workspace_writer", credential, table, identity);
         var change = new WorkspaceWrites.Change(WorkspaceWrites.Operation.UPDATE, value.numberNode(1),
                 Map.of("note", value.textNode("would-have-committed")), Map.of("note", value.textNode("approved")));
@@ -47,13 +47,15 @@ def direct_rollback(arguments, home, pg_port, root, writer_credential, sql, ddl_
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.Model;
+import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import java.nio.file.Path;
 import java.util.Map;
 
 public final class WorkspaceWriteRollbackProbe {
     public static void main(String[] args) throws Exception {
-        var address = new ConnectionQueryProfiles.Address("POSTGRESQL", "localhost", Integer.parseInt(args[0]), "postgres");
-        var writer = new PostgresWorkspaceWriter(Path.of(args[1]));
+        var address = new ConnectionQueryProfiles.Address("POSTGRESQL", "localhost", Integer.parseInt(args[0]),
+                "postgres", "verify-full", false, false);
+        var writer = new WorkspaceWriter(Path.of(args[1]));
         String credential = System.getenv("RM_WRITE_DATABASE");
         var value = Model.JSON.getNodeFactory();
 """ + setup + """
@@ -62,7 +64,7 @@ public final class WorkspaceWriteRollbackProbe {
             checked.set(true);
             throw new SecurityException("simulated authority change before commit");
         });
-        if (!checked.get() || outcome.state() != PostgresWorkspaceWriter.State.ROLLED_BACK
+        if (!checked.get() || outcome.state() != JdbcWorkspaceWriteProvider.State.ROLLED_BACK
                 || !outcome.code().equals("WORKSPACE_WRITE_REAUTHORIZATION_FAILED")) throw new AssertionError(outcome);
     }
 }
@@ -70,8 +72,9 @@ public final class WorkspaceWriteRollbackProbe {
     artifact = str(arguments.artifact.resolve())
     java = str(arguments.java_home / "bin/java")
     javac = str(arguments.java_home / "bin/javac")
-    subprocess.run([javac, "--release", "21", "-cp", artifact, "-d", home, probe],
-                   check=True, capture_output=True, timeout=30)
+    compiled = subprocess.run([javac, "--release", "21", "-cp", artifact, "-d", home, probe],
+                              capture_output=True, text=True, timeout=30)
+    assert compiled.returncode == 0, compiled.stderr
     launch = [java, "-cp", os.pathsep.join([str(home), artifact]), "io.github.rivomesh.platform.WorkspaceWriteRollbackProbe",
               str(pg_port), root]
     subprocess.run(launch, env=os.environ | {"RM_WRITE_DATABASE": ddl_credential or writer_credential},

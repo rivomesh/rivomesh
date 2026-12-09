@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.ConnectorCapability.Role;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.JdbcSink;
 import io.github.rivomesh.cdc.NativeSnapshots;
@@ -7,7 +8,6 @@ import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.cdc.TargetProduct;
 
 import java.util.List;
 import java.util.Set;
@@ -33,16 +33,21 @@ final class PipelineNativeSnapshots {
             throw new IllegalArgumentException(errorPrefix + "_SOURCE_CONFIGURATION_INVALID");
         provider.validateSource(sourceSettings(config));
         provider.validateEndpoint(source.jdbc.url);
+        String peer = NativeSnapshots.peerProduct(config.effectiveSourceType(), Role.SOURCE);
         if (!config.onlySnapshots() || config.targets.stream().anyMatch(target -> target == null
-                || target.product != TargetProduct.POSTGRESQL || target.reuseBusinessStructure()))
-            throw new IllegalArgumentException(errorPrefix + "_SOURCE_POSTGRESQL_FULL_REQUIRED");
+                || !peer.equals(target.productId()) || target.reuseBusinessStructure()))
+            throw new IllegalArgumentException(provider.sourceAdmissionError() == null
+                    ? errorPrefix + NativeSnapshots.sourceAdmissionSuffix(peer) : provider.sourceAdmissionError());
+        if (!NativeSnapshots.legacy(config.effectiveSourceType())) source.connectorKind = NativeSnapshotProvider.KIND;
     }
 
     static void validateTarget(PipelineConfig config, PipelineConfig.Target target) {
         var provider = NativeSnapshots.require(target.productId());
         if (target.connectorKind != null && !NativeSnapshotProvider.KIND.equals(target.connectorKind))
             throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
-        if (!"POSTGRESQL".equals(config.effectiveSourceType())
+        String peer = NativeSnapshots.peerProduct(target.productId(), Role.SINK);
+        if (peer == null) throw new IllegalArgumentException("NATIVE_SNAPSHOT_TARGET_UNSUPPORTED");
+        if (!peer.equals(config.effectiveSourceType())
                 || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
                 || target.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || target.reuseBusinessStructure()
                 || target.explicitTablesOnly || target.tableRoutes != null && !target.tableRoutes.isEmpty()
@@ -50,6 +55,7 @@ final class PipelineNativeSnapshots {
             throw new IllegalArgumentException(provider.profile().errorPrefix() + "_TARGET_SNAPSHOT_ONLY");
         provider.validateSink(target.nativeSettings(null));
         provider.validateEndpoint(target.url);
+        if (!NativeSnapshots.legacy(target.productId())) target.connectorKind = NativeSnapshotProvider.KIND;
     }
 
     private static NativeSnapshotProvider.SourceSettings sourceSettings(PipelineConfig config) {

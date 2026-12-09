@@ -1,0 +1,20 @@
+[
+  {
+    "product": "SAP_HANA",
+    "sharedJdbc": true,
+    "compatibleProducts": [],
+    "objectScopes": {
+      "SAP_HANA": {
+        "level": "SCHEMA",
+        "explicitTables": true,
+        "wholeDatabase": false,
+        "endpointPrefix": "jdbc:sap://"
+      }
+    },
+    "wizardTargets": {
+      "SAP_HANA": [
+        "POSTGRESQL"
+      ]
+    }
+  }
+]

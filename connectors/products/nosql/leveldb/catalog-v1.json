@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 97,
+  "entry": {
+    "id": "LEVELDB",
+    "category": "NOSQL",
+    "name": "LevelDB",
+    "mark": "LDB",
+    "website": "https://github.com/google/leveldb",
+    "icon": "assessments/leveldb.png",
+    "descriptionZh": "嵌入式键值存储。评估本地访问接口。优先离线文件。",
+    "description": "Evaluate offline key-value reads through the local interface. Use offline data files for initial evaluation."
+  }
+}

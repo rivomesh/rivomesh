@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 15,
+  "entry": {
+    "id": "SINODB",
+    "category": "RELATIONAL",
+    "name": "SinoDB",
+    "mark": "SIN",
+    "website": "https://forum.sinoregal.cn/t/topic/321",
+    "icon": "assessments/sinodb.png",
+    "wide": true,
+    "descriptionZh": "国产关系库。评估JDBC、事务日志。",
+    "description": "Evaluate JDBC access and transaction log capture."
+  }
+}

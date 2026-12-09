@@ -1,0 +1,7 @@
+{
+  "GBASE_8S": {
+    "endpointPrefix": "jdbc:gbasedbt-sqli://",
+    "sqlRoleStatus": "AVAILABLE",
+    "requiresVendor": true
+  }
+}

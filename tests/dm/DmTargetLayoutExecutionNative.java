@@ -22,7 +22,7 @@ public final class DmTargetLayoutExecutionNative {
                 || !settings.pipelineId.equals("dm-layout-exec") || !settings.metadataSchema.equals("DM_EXEC_CONTROL"))
             throw new IllegalArgumentException("Dedicated disposable fixture required");
         switch (args[0]) {
-            case "halt" -> DmTargetLayoutExecution.apply(config, target.id, Path.of(args[2]), args[3], true, step -> {
+            case "halt" -> new ReceiptLayoutExecution("DM").apply(config, target.id, Path.of(args[2]), args[3], true, step -> {
                 if (step.name().equals(args[4])) Runtime.getRuntime().halt(87);
             });
             case "probe" -> observe(config, settings);
@@ -84,7 +84,7 @@ public final class DmTargetLayoutExecutionNative {
             facts.put("owner", status.get("owner"));
             facts.put("capturedHash", journal.captured() == null ? null : Codec.sha256(Codec.encode(journal.captured())));
             if (journal.subscriptions().size() == 1) facts.put("ack", journal.subscriptions().getFirst().acknowledged);
-            var marker = DmTargetLayoutCertificate.read(db, settings.metadataSchema);
+            var marker = new ReceiptLayoutCertificate("DM").read(db, settings.metadataSchema);
             facts.put("marker", marker == null ? null : marker.phase());
             var ownerSchema = "DM_EXEC_BUSINESS";
             boolean ownership = DmProfile.tableExists(db, ownerSchema, "_rivomesh_owner");

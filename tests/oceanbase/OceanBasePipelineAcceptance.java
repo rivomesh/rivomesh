@@ -29,8 +29,8 @@ public final class OceanBasePipelineAcceptance {
     Connection oceanbase()throws Exception{PipelineConfig.Target target=config.targets.get(0);return JdbcConnections.open("com.mysql.cj.jdbc.Driver",target.url,target.username,target.password);}
     void ob(String statement)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(Connection c=JdbcConnections.open("com.mysql.cj.jdbc.Driver",target.url.replace("socketTimeout=60000","socketTimeout=120000"),target.username,target.password);Statement sql=c.createStatement()){sql.execute(statement);}}
     String routedTable(String table){
-        return "items".equals(table)?Sql.mysql(id+"_history")+"."+Sql.mysql("orders")
-                :Sql.mysql(id+"_copy")+"."+Sql.mysql(table);
+        return "items".equals(table)?Sql.quoteCatalogIdentifier("MYSQL", id+"_history")+"."+Sql.quoteCatalogIdentifier("MYSQL", "orders")
+                :Sql.quoteCatalogIdentifier("MYSQL", id+"_copy")+"."+Sql.quoteCatalogIdentifier("MYSQL", table);
     }
     long obCount(String table)throws Exception{try(Connection c=oceanbase();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+routedTable(table))){rows.next();return rows.getLong(1);}}
     Journal.Subscription subscription(JdbcJournal journal,String id)throws Exception{return journal.subscriptions().stream().filter(item->item.id.equals(id)).findFirst().get();}
@@ -38,11 +38,11 @@ public final class OceanBasePipelineAcceptance {
     void start()throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",JAR,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
     void kill()throws Exception{if(worker!=null){worker.destroyForcibly();require(worker.waitFor(20,TimeUnit.SECONDS),"Worker SIGKILL was not confirmed");worker=null;}}
     void command(String... arguments)throws Exception{List<String> args=new ArrayList<>(Arrays.asList("java","-Xmx128m","-jar",JAR));args.addAll(Arrays.asList(arguments));Process operation=new ProcessBuilder(args).redirectErrorStream(true).redirectOutput(directory.resolve("command-"+UUID.randomUUID()+".log").toFile()).start();require(operation.waitFor(45,TimeUnit.SECONDS),"CLI operation did not finish");require(operation.exitValue()==0,"CLI operation failed");}
-    void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
+    void insert(int value)throws Exception{source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".items WHERE id=3");}
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=5000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="oceanbase";ob.product=TargetProduct.OCEANBASE;ob.url="jdbc:mysql://oceanbase:2881/?useSSL=false&connectTimeout=3000&socketTimeout=60000";ob.username="root@test";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");ob.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));config.targets.add(ob);
-        PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
+        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="oceanbase";ob.setProductId("OCEANBASE");ob.url="jdbc:mysql://oceanbase:2881/?useSSL=false&connectTimeout=3000&socketTimeout=60000";ob.username="root@test";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");ob.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));config.targets.add(ob);
+        PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.fromName("POSTGRESQL");pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     void verifyTypes()throws Exception{
         try(Connection connection=oceanbase();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT CAST(u AS CHAR),CAST(amount AS CHAR),JSON_UNQUOTE(JSON_EXTRACT(payload,'$.n')),HEX(bytes),calc FROM "+routedTable("items")+" WHERE id=1")){
@@ -68,7 +68,7 @@ public final class OceanBasePipelineAcceptance {
             SourceTransaction broken=new SourceTransaction();broken.id="native-broken";broken.streamGeneration=settings.generation;broken.position=new io.github.rivomesh.api.SourcePosition(1,"MYSQL","source",Collections.singletonMap("gtid","aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:2"));broken.changes=Arrays.asList(nativeInsert(table,2),nativeInsert(second,1));
             try{target.apply(1,2,broken);throw new AssertionError("Duplicate-PK transaction was accepted");}catch(SQLException expected){require(!Sql.retryable(expected),"Duplicate PK was treated as transient");}
             require(target.checkpoint().sequence==1,"Failed native transaction advanced checkpoint");
-            try(Connection c=oceanbase();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.mysql(id+"_contract")+".contract_rows")){require(rows.next()&&rows.getLong(1)==1,"Failed native transaction partially committed");}
+            try(Connection c=oceanbase();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.quoteCatalogIdentifier("MYSQL", id+"_contract")+".contract_rows")){require(rows.next()&&rows.getLong(1)==1,"Failed native transaction partially committed");}
             target.activate(2);try{target.apply(1,2,broken);throw new AssertionError("Old epoch could still write");}catch(IllegalStateException expected){require(expected.getMessage().equals("SINK_FENCED"),"Wrong old-epoch guard");}
         }
         try(JdbcSink target=new JdbcSink(settings)){require(target.activate(3).sequence==1,"Native reopen lost checkpoint");target.prepare(3,table);target.apply(3,1,first);}
@@ -76,7 +76,7 @@ public final class OceanBasePipelineAcceptance {
     }
     static Change nativeInsert(TableSchema table,int id){Change change=new Change();change.eventId=table.id+":native-"+id;change.tableId=table.id;change.operation=Change.Operation.INSERT;change.after=Collections.singletonList(Cell.value(Integer.toString(id)));return change;}
     void run()throws Exception{
-        configure();nativeContract();source("CREATE DATABASE "+Sql.mysql(id));String items=Sql.mysql(id)+".items",duplicates=Sql.mysql(id)+".duplicates";
+        configure();nativeContract();source("CREATE DATABASE "+Sql.quoteCatalogIdentifier("MYSQL", id));String items=Sql.quoteCatalogIdentifier("MYSQL", id)+".items",duplicates=Sql.quoteCatalogIdentifier("MYSQL", id)+".duplicates";
         try{
             source("CREATE TABLE "+items+" (id BIGINT PRIMARY KEY,u BIGINT UNSIGNED,amount DECIMAL(65,30),payload JSON,bytes VARBINARY(100),base_value INT,calc INT GENERATED ALWAYS AS (base_value*2) STORED,UNIQUE KEY uq_base(base_value)) ENGINE=InnoDB");source("CREATE TABLE "+duplicates+" (value INT,payload JSON) ENGINE=InnoDB");source("INSERT INTO "+items+"(id,u,amount,payload,bytes,base_value) VALUES(1,18446744073709551615,12345678901234567890123456789012345.123456789012345678901234567890,JSON_OBJECT('n',CAST(18446744073709551615 AS UNSIGNED)),0x00ff80,7)");source("INSERT INTO "+duplicates+" VALUES(7,JSON_OBJECT('same',true)),(7,JSON_OBJECT('same',true))");command("check",configuration.toString());
             try(JdbcJournal journal=new JdbcJournal(config.journalSettings())){
@@ -89,7 +89,7 @@ public final class OceanBasePipelineAcceptance {
                 ob("DROP TABLE "+routedTable("items"));insert(8);await(()->pgCount("items")==6&&"PAUSED".equals(subscription(journal,"oceanbase").state));require(Arrays.asList("TARGET_TABLE_MISSING_REBUILD_REQUIRED","SQL_42S02").contains(subscription(journal,"oceanbase").errorCode),"Missing table did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&"FENCED".equals(fences.get("oceanbase")),"Transactional target fences unconfirmed");
             }
             System.out.println("OCEANBASE_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+OceanBase4.3.5 MySQL tenant, snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, target outage with independent SQL progress/catchup, worker SIGKILL resume, independent SQL error rollback/repair/retry, persistent pause, missing-table isolation and transactional fences");
-        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
+        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.quoteCatalogIdentifier("MYSQL", id));}
     }
     public static void main(String[] args)throws Exception{new OceanBasePipelineAcceptance().run();}
 }

@@ -1,0 +1,9 @@
+nats.png — NATS (JetStream)
+  Homepage https://nats.io/
+  Artwork  https://raw.githubusercontent.com/cncf/artwork/main/projects/nats/icon/color/nats-icon-color.png
+
+NATS and the NATS logo are trademarks or registered trademarks of The Linux
+Foundation. CNCF publishes the NATS artwork under The Linux Foundation's
+trademark usage guidelines, which permit using official logo artwork as a
+link to the project homepage. https://github.com/cncf/artwork/blob/main/LICENSE.md
+https://www.linuxfoundation.org/legal/trademark-usage

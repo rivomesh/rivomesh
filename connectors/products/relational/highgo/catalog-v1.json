@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 24,
+  "entry": {
+    "id": "HIGHGO",
+    "name": "HighGo HGDB",
+    "nameZh": "瀚高 HGDB",
+    "category": "RELATIONAL",
+    "icon": "highgo.png",
+    "wide": true,
+    "website": "https://www.highgo.com/",
+    "zh": [
+      "评估 JDBC 快照，确认各档案的逻辑解码与位点能力。",
+      "按部署形态验证类型、写入语义和事务回执。"
+    ],
+    "en": [
+      "Evaluate JDBC snapshots and confirm logical decoding and offset support by profile.",
+      "Qualify types, write semantics and transaction receipts by deployment."
+    ]
+  }
+}

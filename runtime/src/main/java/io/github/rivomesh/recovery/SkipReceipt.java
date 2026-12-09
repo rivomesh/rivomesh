@@ -1,12 +1,14 @@
 package io.github.rivomesh.recovery;
 
+import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.DestinationGapNotice;
-import io.github.rivomesh.cdc.KafkaTerminalSkip;
+import io.github.rivomesh.cdc.MessageTerminalSkip;
 import java.time.Instant;
 import java.util.*;
 
 /** Native receipt describes SKIPPED explicitly; it never claims business rows were applied. */
+@com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
 public final class SkipReceipt {
     public int version=1;
     public String outcome="SKIPPED",operationId,planHash,pipelineId,subscriptionId,generation,fingerprint,transactionId,projectedHash,committedAt;
@@ -15,14 +17,14 @@ public final class SkipReceipt {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public DestinationGapNotice.Receipt nativeGapNotice;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public KafkaTerminalSkip.Proof kafkaNotice;
+    public MessageTerminalSkip.Proof terminalNotice;
     public void validate(SkipPlan plan){
         plan.validate();
         if(version!=1||!"SKIPPED".equals(outcome)||!Objects.equals(operationId,plan.id)||!Objects.equals(planHash,plan.hash())||!Objects.equals(pipelineId,plan.pipelineId)||!Objects.equals(subscriptionId,plan.subscriptionId)||!Objects.equals(generation,plan.generation)||!Objects.equals(fingerprint,plan.fingerprint)||!Objects.equals(transactionId,plan.transactionId)||!Objects.equals(projectedHash,plan.projectedHash)||epoch!=plan.epoch||sequence!=plan.sequence)throw new IllegalStateException("SKIP_RECEIPT_SCOPE_CHANGED");
-        if(plan.kafkaTerminal) {
+        if(plan.terminalMessageNotice) {
             if(nativeGapNotice!=null)throw new IllegalStateException("SKIP_RECEIPT_SCOPE_CHANGED");
-            KafkaTerminalSkip.verifyReceipt(plan,kafkaNotice);
-        }else if(kafkaNotice!=null)throw new IllegalStateException("SKIP_RECEIPT_SCOPE_CHANGED");
+            MessageTerminalSkip.verifyReceipt(plan,terminalNotice);
+        }else if(terminalNotice!=null)throw new IllegalStateException("SKIP_RECEIPT_SCOPE_CHANGED");
         else if(plan.messageSkip)DestinationGapNotice.verifySkipReceipt(plan,nativeGapNotice);
         else if(nativeGapNotice!=null)throw new IllegalStateException("SKIP_RECEIPT_SCOPE_CHANGED");
         try{Instant.parse(committedAt);}catch(Exception malformed){throw new IllegalStateException("SKIP_RECEIPT_INVALID");}

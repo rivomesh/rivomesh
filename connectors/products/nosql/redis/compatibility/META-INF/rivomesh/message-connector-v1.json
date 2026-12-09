@@ -1,0 +1,44 @@
+[
+  {
+    "id": "REDIS_STREAMS",
+    "providerCatalog": true,
+    "source": {
+      "group": "redisStreams",
+      "invalidCode": "REDIS_SOURCE_CONFIG_INVALID",
+      "probeCapability": "LOCAL_REDIS_SOURCE",
+      "catalogCapability": "LOCAL_REDIS_STREAMS",
+      "fingerprint": {
+        "url": "sourceRedisAddress",
+        "stream": "sourceRedisStream",
+        "consumer": "sourceRedisGroup",
+        "start": "sourceRedisStart"
+      },
+      "optionsMismatchCode": "REDIS_OPTIONS_REQUIRE_REDIS_STREAMS_SOURCE",
+      "consumerOption": "groupId",
+      "pagedCatalog": true
+    },
+    "name": "Redis Streams",
+    "website": "https://redis.io/docs/latest/develop/data-types/streams/",
+    "logoPath": "/brand/connections/redis.png",
+    "destination": {
+      "schemes": [
+        "redis",
+        "rediss"
+      ],
+      "retainedReview": true,
+      "offlineAppend": true,
+      "singleLog": true,
+      "fingerprintReplicas": true,
+      "streamClaimPrefix": "redis-stream:",
+      "localAppendErrorPrefix": "TARGET_ADDITION_LOCAL_REDIS",
+      "localAppendActions": {
+        "PROFILE_UNSUPPORTED": "For a local H2 journal, use the standalone profile with existing full-and-incremental Redis Streams targets and a new incremental Redis Stream.",
+        "NONZERO_CUT_REQUIRED": "Let the existing Redis targets confirm at least one complete source transaction before stopping and reviewing again.",
+        "SCOPE_TOO_LARGE": "Local Redis addition supports at most 128 captured source tables per task.",
+        "RECEIPT_CHANGED": "Verify that each existing stream still owns and retains its latest committed event and original snapshot receipt.",
+        "DESTINATION_OCCUPIED": "Choose a fresh Redis stream that has neither a business key nor a publication owner record.",
+        "UNAVAILABLE": "Verify access to the direct Redis primary and its durable stream settings."
+      }
+    }
+  }
+]

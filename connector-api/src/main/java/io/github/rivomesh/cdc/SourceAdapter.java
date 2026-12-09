@@ -1,6 +1,8 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.SourcePosition;
+import io.github.rivomesh.api.JdbcPermissionReview;
+import io.github.rivomesh.api.TaskScope;
 import java.util.*;
 
 /**
@@ -34,13 +36,59 @@ public interface SourceAdapter extends AutoCloseable {
     String type();
     /** Message sources expose a schema and starting position without snapshot rows. */
     default boolean hasRelationalSnapshot() { return true; }
+    enum DraftReadAccess { PERMISSIONS, CHECK_RESOURCE, VERIFY_BEFORE_PROJECTION }
+
+    default DraftReadAccess draftReadAccess() { return DraftReadAccess.PERMISSIONS; }
+
+    record SnapshotStructure(String objectKind, String catalog) {}
+
+    default SnapshotStructure projectedSnapshotStructure() {
+        throw new UnsupportedOperationException("STRUCTURE_PROFILE_UNSUPPORTED");
+    }
+
     List<TableSchema> discover()throws Exception;
+    default List<TableSchema> discoverForPermissionReview(java.util.function.Supplier<JdbcPermissionReview> review)
+            throws Exception { return discover(); }
+    default List<TableSchema> discoverForPermissionReview(java.util.function.Supplier<JdbcPermissionReview> review,
+                                                          boolean projectionOnly) throws Exception {
+        return discoverForPermissionReview(review);
+    }
+
+    @FunctionalInterface
+    interface SnapshotLookup { Journal.SnapshotState find(String scope, String tableId) throws Exception; }
+
+    default List<TableSchema> discoverForReplay(List<TableSchema> history, SnapshotLookup snapshots) throws Exception {
+        return discover();
+    }
+
+    /** Read-only check for source capabilities required after discovery. */
+    default void checkReadAccess() throws Exception {}
     Snapshot snapshot(TableSchema table)throws Exception;
     Stream stream(SourcePosition captured,Receiver receiver)throws Exception;
     SourcePosition position()throws Exception;
+    /** Proves a requested start against the position observed before discovering its schema. */
+    default SourcePosition proveHistoricalStart(String requested, SourcePosition headBeforeDiscovery) throws Exception {
+        throw new UnsupportedOperationException("SOURCE_HISTORICAL_START_UNSUPPORTED");
+    }
+
     void validateFailover(SourcePosition captured,List<SourcePosition> snapshotDependencies)throws Exception;
     void checkTopology(SourcePosition captured,List<SourcePosition> snapshotDependencies)throws Exception;
     void requireSeparateDatabase(String driver,String url,String username,String password)throws Exception;
+
+    /** Returns true after comparing physical identity on the opened journal connection. */
+    default boolean verifySeparateJournalDatabase(java.sql.Connection connection, String driver, String url,
+                                                  String username, String password) throws Exception {
+        requireSeparateDatabase(driver, url, username, password);
+        return false;
+    }
+
+    /** Returns true after a read-only physical identity check on the opened destination connection. */
+    default boolean verifySeparateDestinationDatabase(java.sql.Connection connection, String driver, String url,
+                                                       String username, String password) throws Exception {
+        return verifySeparateJournalDatabase(connection, driver, url, username, password);
+    }
+
+    default boolean requiresSeparateDestination(TaskScope.Target target) { return false; }
     boolean includes(SourcePosition position,String transactionId);
     default boolean covers(SourcePosition captured,SourcePosition required){throw new UnsupportedOperationException("SOURCE_POSITION_COMPARISON_UNSUPPORTED");}
     default ConsistentRead consistentRead(List<TableSchema> tables,long maximumGateMillis,long maximumReadMillis)throws Exception{

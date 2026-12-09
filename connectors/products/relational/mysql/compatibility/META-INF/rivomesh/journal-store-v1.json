@@ -1,0 +1,11 @@
+[
+  {
+    "product": "MYSQL",
+    "migration": {
+      "command": "migrate-mysql-journal",
+      "action": "MIGRATE_MYSQL_JOURNAL",
+      "diagnosticPrefix": "MYSQL_JOURNAL_MIGRATION",
+      "offlineLayout": true
+    }
+  }
+]

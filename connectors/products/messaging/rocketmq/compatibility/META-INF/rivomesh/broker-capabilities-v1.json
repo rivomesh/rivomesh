@@ -1,0 +1,32 @@
+[
+  {
+    "product": "ROCKETMQ",
+    "role": "SINK",
+    "order": 12,
+    "afterProviderProfiles": true,
+    "note": "5.5.0: Controller election, synchronized replica recovery, retained CommitLog and consumer group offsets.",
+    "noteZh": "5.5.0 已验证 Controller 选举、同步副本恢复，并保留 CommitLog 和消费者组位点。",
+    "profiles": [
+      {
+        "version": "5.5.0",
+        "topology": "CONTROLLER_SYNC_REPLICA"
+      }
+    ],
+    "receiptReview": "NATIVE_BROKER_PRECEDING_COMMIT"
+  },
+  {
+    "product": "ROCKETMQ",
+    "role": "SOURCE",
+    "order": 13,
+    "afterProviderProfiles": true,
+    "note": "RocketMQ 5.5.0 standalone Pull to PostgreSQL 17.12 and Kafka 3.9.2. Verified ACL 2.0 signing, journal-first offset acknowledgement and same-store takeover.",
+    "noteZh": "RocketMQ 5.5.0 单 Broker Pull 到 PostgreSQL 17.12 和 Kafka 3.9.2，已验证 ACL 2.0 签名、日志先于位点确认和原存储接管。",
+    "profiles": [
+      {
+        "version": "5.5.0",
+        "topology": "STANDALONE_SINGLE_QUEUE_PULL"
+      }
+    ],
+    "transportSecurity": "PLAINTEXT_OR_ACL2"
+  }
+]

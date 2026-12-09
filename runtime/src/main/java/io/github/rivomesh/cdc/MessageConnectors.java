@@ -1,6 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.ConnectorProvider;
 import io.github.rivomesh.SyncFailure;
 import java.io.IOException;
@@ -51,7 +52,9 @@ public final class MessageConnectors {
     }
 
     public static boolean configurationCode(String code) {
-        return code != null && code.matches("CONNECTOR_SPI_VERSION_UNSUPPORTED|MESSAGE_SOURCE_PROVIDER_NOT_INSTALLED|TARGET_CONNECTOR_KIND_INVALID|"
+        return code != null && code.matches("CONNECTOR_SPI_VERSION_UNSUPPORTED|TARGET_CONNECTOR_KIND_INVALID|"
+                + "MESSAGE_NATIVE_RELAY_UNAVAILABLE|MESSAGE_PREPARED_DESTINATION_UNAVAILABLE|"
+                + "MESSAGE_SOURCE_(?:PROVIDER_NOT_INSTALLED|PROFILE_UNSUPPORTED|CONFIG_INVALID|TARGET_PROFILE_UNAVAILABLE|OPTION_INVALID|OPTION_REQUIRED|OPTION_UNKNOWN)|"
                 + "STATEFUL_TARGET_PROVIDER_NOT_INSTALLED|HISTORICAL_START_PROVIDER_NOT_INSTALLED|SNAPSHOT_FILE_[A-Z_]+|NATIVE_SNAPSHOT_[A-Z_]+|SOURCE_CONNECTOR_KIND_INVALID|"
                 + "ANALYTICAL_TARGET_(?:PROVIDER_NOT_INSTALLED|PROFILE_UNSUPPORTED|OPTION_INVALID|OPTION_REQUIRED|OPTION_UNKNOWN|ENDPOINT_INVALID)|"
                 + "JDBC_TARGET_(?:PROVIDER_NOT_INSTALLED|ENDPOINT_INVALID|OPTION_INVALID|OPTION_REQUIRED|OPTION_UNKNOWN|PROFILE_UNSUPPORTED|IDENTITY_UNAVAILABLE)|MESSAGE_CONNECTOR_(?:"
@@ -61,7 +64,7 @@ public final class MessageConnectors {
 
     public static boolean externalProduct(String product) {
         var entry = find(product);
-        return entry != null && !"NATS_JETSTREAM".equals(product);
+        return entry != null && !MessageConnectorV1.known(product) && !BrokerMessageBindings.target(product);
     }
 
     static Map<String,Entry> discover(Iterable<ConnectorProvider> providers) {
@@ -71,7 +74,7 @@ public final class MessageConnectors {
             String id = profile.product();
             if (!productId(id) || id.equals("PROVIDED_MESSAGE"))
                 throw new IllegalStateException("MESSAGE_CONNECTOR_DESCRIPTOR_INVALID");
-            if (!id.equals("NATS_JETSTREAM") && Arrays.stream(TargetProduct.values()).anyMatch(product -> product.name().equals(id)))
+            if (!MessageConnectorV1.known(id) && !BrokerMessageBindings.target(id) && (TargetProduct.legacyJdbcAlias(id) || Arrays.stream(TargetProduct.values()).anyMatch(product -> product.name().equals(id) || product.wireId().equals(id))))
                 throw new IllegalStateException("MESSAGE_CONNECTOR_PRODUCT_RESERVED " + id);
             Set<String> options = new HashSet<>();
             for (var option : profile.options()) {
@@ -83,6 +86,10 @@ public final class MessageConnectors {
             if (codeSource != null) origin += "@" + codeSource.getLocation();
             String problem = ConnectorProtocol.SPI.supports(provider.spiVersion())
                     ? null : "CONNECTOR_SPI_VERSION_UNSUPPORTED";
+            var pairing = problem == null ? provider.taskPairing() : null;
+            if (pairing != null && (!pairing.externalJournalProducts().isEmpty()
+                    || !pairing.modes().equals(Set.of(TaskScope.Mode.SNAPSHOT_AND_INCREMENTAL))))
+                throw new IllegalStateException("MESSAGE_CONNECTOR_DESCRIPTOR_INVALID");
             var entry = new Entry(provider,profile,origin,loadLogo(provider,profile.logoResource()),problem);
             var previous = entries.putIfAbsent(id,entry);
             if (previous != null) throw new IllegalStateException(
@@ -118,9 +125,11 @@ public final class MessageConnectors {
     }
 
     public static Map<String,Object> describe(Entry entry) {
-        return Map.of("name",entry.profile().name(),"profile",entry.profile().profile(),
+        var catalog = new TreeMap<String, Object>(Map.of("name",entry.profile().name(),"profile",entry.profile().profile(),
                 "logo",Objects.toString(entry.logoUrl(),""),"options",entry.profile().options(),
-                "external",externalProduct(entry.profile().product()),"available",entry.problem() == null);
+                "external",externalProduct(entry.profile().product()),"available",entry.problem() == null));
+        if (entry.problem() == null) TargetPairings.describe(catalog, entry.provider().taskPairing());
+        return Map.copyOf(catalog);
     }
 
     public static ConfirmedPublisher open(Entry entry, ConnectorProvider.Settings settings, String binding) throws Exception {

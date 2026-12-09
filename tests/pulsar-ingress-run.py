@@ -69,13 +69,13 @@ def main():
         (home / "task.yml").write_text(json.dumps(task()), encoding="utf-8")
         (home / "successor.yml").write_text(json.dumps(task() | {"nodeId": "pulsar-successor"}), encoding="utf-8")
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
-        subprocess.run([args.javac, "-cp", compile_path, "-d", str(home / "classes"),
+        subprocess.run([args.javac, "--release", "21", "-cp", compile_path, "-d", str(home / "classes"),
                         str(ROOT / "tests/pulsar/PulsarIngressAcceptance.java"),
                         str(ROOT / "tests/pulsar/VendorPulsarAcceptance.java")], check=True, timeout=35)
         compose = ["docker", "compose", "-p", "rivomesh-dw08p-" + secrets.token_hex(4), "-f", str(config)]
 
-        def run(*phase):
-            subprocess.run([*compose, *phase], check=True, timeout=100)
+        def run(*phase, timeout=100):
+            subprocess.run([*compose, *phase], check=True, timeout=timeout)
 
         def probe(*phase):
             run("run", "--rm", "probe", *phase)
@@ -91,6 +91,10 @@ def main():
 
         try:
             run("up", "-d", "pulsar", "postgres")
+            run("exec", "-T", "pulsar", "sh", "-c",
+                "for trial in $(seq 1 85); do "
+                "curl -fsS --max-time 2 http://127.0.0.1:8080/admin/v2/brokers/health >/dev/null 2>&1 && exit 0; "
+                "sleep 2; done; echo 'Pulsar broker did not become healthy' >&2; exit 1", timeout=185)
             probe("initialize")
             produced = vendor("publish")
             native_id = next(line.split()[1] for line in produced.splitlines() if line.startswith("VENDOR_PULSAR_PUBLISHED_ID "))

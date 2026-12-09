@@ -16,4 +16,4 @@ services:
     depends_on:
       mysql-replica:
         condition: service_healthy
-    command: ["mvn", "-B", "-s", "build/settings.xml", "-Dsync.ha=true", "-DtestSuite=ha", "-Dtest=ClusterIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]
+    command: ["./build/maven", "-B", "-s", "build/settings.xml", "-Dsync.ha=true", "-DtestSuite=ha", "-Dtest=ClusterIntegrationTest", "-Dsurefire.failIfNoSpecifiedTests=false", "verify"]

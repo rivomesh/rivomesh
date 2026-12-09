@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 46,
+  "entry": {
+    "id": "GOOGLE_CLOUD_PUB_SUB",
+    "category": "MESSAGING",
+    "name": "Google Cloud Pub/Sub",
+    "mark": "GCPS",
+    "website": "https://cloud.google.com/pubsub/docs",
+    "icon": "assessments/google-cloud-spanner.png",
+    "descriptionZh": "云消息服务。评估Google SDK。",
+    "description": "Evaluate publishing and subscriptions through the Google SDK."
+  }
+}

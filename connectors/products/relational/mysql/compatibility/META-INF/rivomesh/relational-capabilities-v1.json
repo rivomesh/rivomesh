@@ -1,0 +1,124 @@
+{
+  "MYSQL": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "5.7.44, 8.0.46, 8.2.0 and 8.4.13 standalone, GTID promotion and single-primary Group Replication",
+      "noteZh": "5.7.44、8.0.46、8.2.0 和 8.4.13 已验证单机、GTID 主库提升和单主组复制。",
+      "profiles": [
+        {
+          "version": "5.7.44",
+          "topology": "STANDALONE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "5.7.44",
+          "topology": "ASYNC_GTID_PROMOTION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "5.7.44",
+          "topology": "SINGLE_PRIMARY_GROUP_REPLICATION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.0.46",
+          "topology": "STANDALONE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.0.46",
+          "topology": "ASYNC_GTID_PROMOTION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.0.46",
+          "topology": "SINGLE_PRIMARY_GROUP_REPLICATION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.2.0",
+          "topology": "STANDALONE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.2.0",
+          "topology": "ASYNC_GTID_PROMOTION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.2.0",
+          "topology": "SINGLE_PRIMARY_GROUP_REPLICATION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.4.13",
+          "topology": "STANDALONE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.4.13",
+          "topology": "ASYNC_GTID_PROMOTION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "8.4.13",
+          "topology": "SINGLE_PRIMARY_GROUP_REPLICATION",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "Web/CLI: separate MySQL 8.4 instance; PG/Gauss/MySQL fan-out and both journal recovery modes verified",
+      "noteZh": "支持独立的 MySQL 8.4 目标。已验证 PostgreSQL、Gauss 和 MySQL 多目标投递，以及两种日志存储的恢复。",
+      "profiles": [
+        {
+          "version": "8.4.13",
+          "topology": "STANDALONE",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    }
+  ]
+}

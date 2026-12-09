@@ -11,7 +11,7 @@ On macOS, the default JVM temporary directory can pass through the `/var` symbol
 ```bash
 mkdir -p target/surefire-tmp
 test_tmp="$(cd target/surefire-tmp && pwd -P)"
-mvn -B -s build/settings.xml "-DargLine=-Djava.io.tmpdir=\"$test_tmp\"" verify
+./build/maven -B -s build/settings.xml "-DargLine=-Djava.io.tmpdir=\"$test_tmp\"" verify
 ```
 
 ## MySQL 5.7.44 source profile

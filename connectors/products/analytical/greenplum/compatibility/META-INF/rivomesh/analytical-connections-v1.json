@@ -1,0 +1,10 @@
+[
+  {
+    "product": "GREENPLUM",
+    "transport": "PG_MPP",
+    "endpointPrefix": "jdbc:postgresql://",
+    "sqlStatus": "VERIFIED",
+    "driver": "org.postgresql.Driver",
+    "logoPath": "/brand/connections/greenplum.png"
+  }
+]

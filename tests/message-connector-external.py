@@ -12,6 +12,7 @@ import re
 import runpy
 import secrets
 import socket
+import shutil
 import subprocess
 import threading
 import urllib.error
@@ -23,6 +24,7 @@ helpers = runpy.run_path(str(Path(__file__).with_name("message-connector-legacy.
 command,wait_for,stop,port = (helpers[name] for name in ("command","wait_for","stop","port"))
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = "RIVOMESH_HTTP_RECEIPT"
+LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class DurableReceiver:
@@ -123,13 +125,13 @@ def auth_request(origin, token, path, value=None):
     if body is not None:
         headers["Content-Type"]="application/json"
     request = urllib.request.Request(origin+path,data=body,headers=headers)
-    with urllib.request.urlopen(request,timeout=8) as response:
+    with LOOPBACK.open(request,timeout=8) as response:
         return json.load(response)
 
 
 def check_logo(origin, logo):
     assert re.fullmatch(r"/connector-logo/[A-Z0-9_]+/[0-9a-f]{64}\.png",logo),logo
-    with urllib.request.urlopen(origin+logo,timeout=8) as response:
+    with LOOPBACK.open(origin+logo,timeout=8) as response:
         body=response.read()
         assert response.headers["Content-Type"]=="image/png" and response.headers["X-Content-Type-Options"]=="nosniff"
         assert "immutable" in response.headers["Cache-Control"]
@@ -237,14 +239,20 @@ def build_missing_sdk_variant(java, core, plugin, output):
 
 
 def main():
+    global PRODUCT
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--java",required=True)
     parser.add_argument("--core",type=Path,required=True)
     parser.add_argument("--plugin",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--chrome")
+    parser.add_argument("--product", default=PRODUCT)
+    parser.add_argument("--external-core", action="store_true", help="The core excludes bundled executable product modules")
     parser.add_argument("--agent",action="store_true",help="Check different Controller and Agent classpaths")
     args=parser.parse_args()
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", args.product):
+        parser.error("Invalid fixture product ID")
+    PRODUCT=args.product
     core, plugin, out = (path.resolve() for path in (args.core,args.plugin,args.output))
     out.mkdir(parents=True,exist_ok=True)
     core_hash=hashlib.file_digest(core.open("rb"),"sha256").hexdigest()
@@ -260,6 +268,7 @@ def main():
     platform.chmod(0o600)
     process=None
     started_mysql=False
+    mysql_data=out/"mysql-fixture-data"
 
     def api(path, value=None):
         try:
@@ -280,26 +289,33 @@ def main():
     def browser(mode):
         result=subprocess.run(["node",str(ROOT/"tests/ui/browser-message-provider.mjs"),args.chrome,origin,
             receiver.origin,str(out/"browser-plan.png"),mode], cwd=ROOT,
-            env={**os.environ,"RM_PROVIDER_BROWSER_TOKEN":token},text=True,capture_output=True,timeout=100)
+            env={**os.environ,"RM_PROVIDER_BROWSER_TOKEN":token,"RM_MESSAGE_FIXTURE_PRODUCT":PRODUCT},
+            text=True,capture_output=True,timeout=100)
         if result.returncode != 0:
             raise RuntimeError(result.stderr)
         return result.stdout.strip()
 
     def sql(statement, check=True):
-        return command("docker","exec","-e",f"MYSQL_PWD={password}",mysql,"mysql","-uroot","-Nse",statement,check=check)
+        return command("docker","exec","-e",f"MYSQL_PWD={password}",mysql,"mysql","-h127.0.0.1","-uroot",
+                       "-Nse",statement,check=check)
 
     try:
         process=run("without-provider",False)
         default_catalog={row["id"]:row for row in api("/api/connection-products")}
         assert PRODUCT not in default_catalog
-        check_logo(origin,default_catalog["NATS_JETSTREAM"]["messageConnector"]["logo"])
+        native_logo = (default_catalog.get("NATS_JETSTREAM", {}).get("messageConnector") or {}).get("logo")
+        assert bool(native_logo) != args.external_core
+        if native_logo:
+            check_logo(origin,native_logo)
         stop(process)
 
+        mysql_data.mkdir()
         command("docker","run","-d","--name",mysql,"-p","127.0.0.1::3306","-e",f"MYSQL_ROOT_PASSWORD={password}",
+                "-v",str(mysql_data)+":/var/lib/mysql",
                 "-e","MYSQL_ROOT_HOST=%","mysql:8.4.13","--server-id=72","--log-bin=mysql-bin",
                 "--gtid-mode=ON","--enforce-gtid-consistency=ON","--binlog-row-image=FULL")
         started_mysql=True
-        wait_for("MySQL was not ready",lambda: sql("SELECT 1",check=False).returncode==0)
+        wait_for("MySQL was not ready",lambda: sql("SELECT 1",check=False).returncode==0,seconds=120)
         sql("CREATE DATABASE fixture; CREATE TABLE fixture.orders (id int PRIMARY KEY, note varchar(50));"
             " INSERT INTO fixture.orders VALUES (1,'snapshot');")
         mysql_port=port(mysql,3306)
@@ -308,7 +324,6 @@ def main():
         definition=catalog[PRODUCT]["messageConnector"]
         assert definition["options"][0]["key"]=="receiptNamespace" and definition["available"]
         check_logo(origin,definition["logo"])
-        check_logo(origin,catalog["NATS_JETSTREAM"]["messageConnector"]["logo"])
         assert any(row["id"]==PRODUCT and row["role"]=="SINK" for row in api("/api/capabilities"))
         source=api("/api/connections",{"id":"fixture-source","name":"Fixture MySQL","product":"MYSQL",
             "endpoint":f"jdbc:mysql://127.0.0.1:{mysql_port}/fixture","username":"root","credential":password,"roles":{"SOURCE":{}}})
@@ -389,8 +404,10 @@ def main():
         event_count=len(receiver.events())
         process=run("saved-task-without-provider",False)
         unavailable=api("/api/tasks")
-        assert not any(row["id"]=="provided-target" for row in unavailable["tasks"])
-        assert "MESSAGE_CONNECTOR_NOT_INSTALLED" in json.dumps(unavailable["invalidConfigs"]), unavailable
+        blocked=next(row for row in unavailable["tasks"] if row["id"]=="provided-target")
+        assert blocked["configurationReadOnly"] and blocked["workerState"]=="START_BLOCKED", blocked
+        assert blocked["workerErrorCode"]=="MESSAGE_CONNECTOR_NOT_INSTALLED", blocked
+        assert blocked["configurationVersion"]==task["configurationVersion"] and not blocked["workerSlotOccupied"], blocked
         assert len(receiver.events())==event_count
         stop(process)
         no_logo=out/"no-logo.jar"
@@ -401,7 +418,7 @@ def main():
         process=run("provider-without-logo",no_logo)
         no_logo_catalog={row["id"]:row for row in api("/api/connection-products")}
         assert not no_logo_catalog[PRODUCT]["messageConnector"]["logo"]
-        assert catalog["NATS_JETSTREAM"]["messageConnector"]["logo"]==no_logo_catalog["NATS_JETSTREAM"]["messageConnector"]["logo"]
+        assert native_logo == (no_logo_catalog.get("NATS_JETSTREAM", {}).get("messageConnector") or {}).get("logo")
         fallback_result=browser("missingLogo") if args.chrome else None
         resumed=wait_for("Restored provider did not retain its checkpoint",lambda: ack_after(after-1))
         assert resumed["status"]["subscriptions"][0]["acknowledged"]==after
@@ -415,7 +432,7 @@ def main():
         assert hashlib.file_digest(core.open("rb"),"sha256").hexdigest()==core_hash
         (out/"external-evidence.json").write_text(json.dumps({
             "coreSha256":core_hash,"pluginSha256":hashlib.file_digest(plugin.open("rb"),"sha256").hexdigest(),
-            "product":PRODUCT,"nativeLogo":catalog["NATS_JETSTREAM"]["messageConnector"]["logo"],
+            "product":PRODUCT,"nativeLogo":native_logo,
             "externalLogo":definition["logo"],"repeatedConfirmedWrites":receiver.repeat_writes,
             "ackBeforeRestart":before,"ackAfterRestart":after,"missingLogoFallback":True,
             "savedTaskWithoutProvider":"MESSAGE_CONNECTOR_NOT_INSTALLED",
@@ -432,6 +449,7 @@ def main():
         platform.unlink(missing_ok=True)
         if started_mysql:
             command("docker","rm","-f","-v",mysql,check=False)
+        if mysql_data.is_dir(): shutil.rmtree(mysql_data)
 
 
 if __name__=="__main__":

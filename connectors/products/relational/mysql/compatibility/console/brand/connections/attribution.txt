@@ -1,0 +1,2 @@
+mysql.png — MySQL
+  Artwork https://www.mysql.com/favicon-48x48.png

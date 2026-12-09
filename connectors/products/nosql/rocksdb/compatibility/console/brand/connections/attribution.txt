@@ -1,0 +1,1 @@
+assessments/rocksdb.png | RocksDB | https://github.com/gilbarbara/logos/blob/main/logos/rocksdb.svg

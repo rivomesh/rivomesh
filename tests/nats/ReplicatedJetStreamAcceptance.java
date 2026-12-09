@@ -27,7 +27,7 @@ public final class ReplicatedJetStreamAcceptance {
 
     static PipelineConfig.Target target(){
         PipelineConfig.Target target=new PipelineConfig.Target();
-        target.product=TargetProduct.NATS_JETSTREAM;
+        target.setProductId("NATS_JETSTREAM");
         target.id="js";
         target.url=ENDPOINTS[0];
         target.mappings.put("sales","orders");

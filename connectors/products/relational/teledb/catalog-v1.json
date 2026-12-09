@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 13,
+  "entry": {
+    "id": "TELEDB",
+    "category": "RELATIONAL",
+    "name": "TeleDB",
+    "mark": "TEL",
+    "website": "https://www.ctyun.cn/document/",
+    "icon": "assessments/teledb.png",
+    "descriptionZh": "国产云关系库。评估按具体产品形态适配。具体 TeleDB 子产品需确认。",
+    "description": "Evaluate integration interfaces for the selected TeleDB product. Confirm the product edition with the vendor."
+  }
+}

@@ -1,17 +1,20 @@
 (()=>{
 'use strict';
 const bridge=window.RivomeshConfiguration;if(!bridge)return;
+const legacyJdbcProfiles=window.RivomeshLegacyJdbcProfiles||{};
+const defaultJdbcWorkspace=bridge.defaultJdbcWorkspace??Object.keys(legacyJdbcProfiles).find(product=>legacyJdbcProfiles[product].workspace?.reviewedTransactions);
+const defaultTaskSource=Object.keys(legacyJdbcProfiles).find(product=>legacyJdbcProfiles[product].defaultTaskSource);
+const historicalTask=product=>legacyJdbcProfiles[product]?.historicalTask;
+const supportsSqlReceiptRecovery=product=>Boolean(historicalTask(product)?.receiptRecovery||product===defaultJdbcWorkspace);
 const {api,can,t,explain,notify,refresh,requestId}=bridge,$=id=>document.getElementById(id),dialog=$('configuration-dialog');
 bridge.register({configuration:'配置和历史',configurationHistory:'已提交版本',previewConfiguration:'预览变化',saveConfiguration:'保存新版本',restoreConfiguration:'恢复为此版本',previewRestore:'查看恢复差异',moreVersions:'更多版本',reloadConfiguration:'放弃修改并重读',advancedConfiguration:'高级 JSON 配置',advancedConfigurationHelp:'保留凭据引用即可沿用原值。映射和日志位置等语义变化需要迁移；你本次输入的新凭据在高级配置中可见。',configurationSource:'源连接',configurationTarget:'目标连接',configurationUsername:'用户名',configurationPassword:'密码',configurationToken:'访问令牌',keepCredential:'保留当前值',replaceCredential:'替换',clearCredential:'清空',configurationChunk:'全量分块行数',configurationPoll:'增量轮询间隔（毫秒）',configurationRetry:'重试间隔（毫秒）',configurationReady:'此任务已停止或暂停，可保存配置；原同步断点保留。',configurationRunning:'可以查看和准备修改；保存前请先停止本地任务或完成暂停。',configurationSaved:'配置已提交。检查连接后再显式启动或恢复。',configurationRatisQueued:'配置变更正在等待所属节点应用。可在节点目录查询命令回执。',configurationRestoreSelected:'将恢复版本：',configurationNoChanges:'配置内容没有变化。',configurationNoHistory:'此任务尚无托管版本；首次保存会保留当前配置作为基线。',configurationChanges:'变化路径：',configurationCanApply:'可保留当前断点应用。',configurationMigration:'这些变化需要迁移计划，不能直接覆盖当前任务。',configurationJsonInvalid:'高级配置必须是合法的 JSON 对象。',configurationHistoryFailed:'版本历史暂不可读，可重读后重试。',CREATE:'创建',EDIT_CONFIG:'修改配置',RESTORE_CONFIG:'恢复配置',IMPORT_BASELINE:'导入原配置基线',CONFIG_UPDATED:'配置已更新',CONFIG_STOP_REQUIRED:'本地 Worker 仍在运行，请先停止或完成暂停。',TASK_BUSY:'控制器正在处理该任务，请稍后重试。',CONFIG_MIGRATION_REQUIRED:'同步身份或日志位置改变，需要迁移计划，原断点未重置。',CONFIG_TASK_ID_CHANGED:'当前任务ID不能直接更改，请建立独立迁移任务。',CONFIG_SECRET_REFERENCE_CHANGED:'凭据引用已失效或移位，请重新读取配置。',CONFIG_HISTORY_CHANGED:'版本历史或控制器会话已改变，请重新读取历史。',CONFIG_VERSION_CORRUPT:'已提交的配置版本损坏，请恢复正确的版本备份；任务不会回退到旧文件。',CONFIG_PROJECTION_PENDING:'配置已提交，任务文件投影等待修复；请检查持久目录空间与权限。',WORKER_STOP_UNCONFIRMED:'旧 Worker 尚未确认停止，配置更新和接管仍被阻止。'},
 {configuration:'Configuration & history',configurationHistory:'Committed revisions',previewConfiguration:'Preview changes',saveConfiguration:'Save new revision',restoreConfiguration:'Restore this revision',previewRestore:'Review restore changes',moreVersions:'More revisions',reloadConfiguration:'Discard changes and reload',advancedConfiguration:'Advanced JSON configuration',advancedConfigurationHelp:'Keep credential references to retain current values. Mapping/journal identity changes require migration. Newly entered credentials are visible in advanced configuration.',configurationSource:'Source connection',configurationTarget:'Target connection',configurationUsername:'Username',configurationPassword:'Password',configurationToken:'Access token',keepCredential:'Keep current value',replaceCredential:'Replace',clearCredential:'Clear',configurationChunk:'Snapshot chunk rows',configurationPoll:'CDC poll interval (ms)',configurationRetry:'Retry delay (ms)',configurationReady:'Task stopped/paused. Changes can retain the current checkpoints.',configurationRunning:'You may inspect and prepare changes. Stop the local worker or complete pause before saving.',configurationSaved:'Configuration committed. Check connections, then explicitly start or resume.',configurationRatisQueued:'Configuration change is waiting for the owner. Check the command receipt in the node registry.',configurationRestoreSelected:'Restore revision: ',configurationNoChanges:'No configuration changes.',configurationNoHistory:'No managed revisions yet. The first save preserves the loaded configuration as a baseline.',configurationChanges:'Changed paths: ',configurationCanApply:'Can apply while retaining checkpoints.',configurationMigration:'These changes need a migration plan; the current task cannot be overwritten.',configurationJsonInvalid:'Advanced configuration must be a valid JSON object.',configurationHistoryFailed:'History is temporarily unavailable. Reload to retry.',CREATE:'Created',EDIT_CONFIG:'Edited configuration',RESTORE_CONFIG:'Restored configuration',IMPORT_BASELINE:'Imported baseline',CONFIG_UPDATED:'Configuration updated',CONFIG_STOP_REQUIRED:'The local worker is still running. Stop it or complete pause first.',TASK_BUSY:'The controller is processing this task. Retry shortly.',CONFIG_MIGRATION_REQUIRED:'Synchronization identity or journal location changed. A migration plan is required; checkpoints were not reset.',CONFIG_TASK_ID_CHANGED:'Task IDs cannot be changed in place. Create a separate migration task.',CONFIG_SECRET_REFERENCE_CHANGED:'Credential references expired or moved. Reload the configuration.',CONFIG_HISTORY_CHANGED:'History or the controller session changed. Reload history.',CONFIG_VERSION_CORRUPT:'The committed revision is damaged. Restore the correct backup; the task will not fall back to an older file.',CONFIG_PROJECTION_PENDING:'Configuration committed; file projections need repair. Check persistent storage space and permissions.',WORKER_STOP_UNCONFIRMED:'The previous worker has not confirmed stopping. Configuration updates/takeover remain blocked.'});
 bridge.register({applyRouteCutover:'切换目标表路由',configurationRouteQueued:'路由切换已受理。请在任务详情核对结果。',
  configurationRouteHelp:'此操作会移动已有目标表并保留同步位点。切换后任务保持停止。',
  configurationHashReshapeDrain:'调整分区前请结束业务事务，暂停目标库的业务读写和结构变更，直到切换完成。',
- apply_postgres_route_cutover:'切换目标表路由',APPLY_POSTGRES_ROUTE_CUTOVER:'切换目标表路由',
  ROUTE_CUTOVER_APPLIED:'目标表路由已切换。',ROUTE_CUTOVER_ALREADY_APPLIED:'已核对切换结果。',
  ROUTE_CUTOVER_RECHECK_PENDING:'正在核对数据库提交结果。',
  ROUTE_CUTOVER_STOP_WORKER_REQUIRED:'先停止任务，并等待 Worker 退出，再预览切换。',
- ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED:'表和日志须共用同一个 PostgreSQL 数据库和账号。迁移到另一个存储需要单独核对断点和目标数据。',
  ROUTE_CUTOVER_PROFILE_UNSUPPORTED:'当前部署或连接器组合不支持直接移动已有表。请检查路由迁移档案。',
  ROUTE_CUTOVER_SHARDED_PLAN_REQUIRED:'变更现有分片布局或跨分片存储迁移时，需要单独制定迁移计划。',
  ROUTE_CUTOVER_RESHAPE_DEPENDENCY_UNSUPPORTED:'现有对象或字段类型超出分区调整范围。请检查叶分区的视图、发布、约束、权限和字段定义。',
@@ -25,11 +28,9 @@ bridge.register({applyRouteCutover:'切换目标表路由',configurationRouteQue
  {applyRouteCutover:'Switch target table route',configurationRouteQueued:'Route cutover accepted. Check the result in the task details.',
  configurationRouteHelp:'This operation moves the existing target table and preserves its checkpoints. The task stays stopped.',
  configurationHashReshapeDrain:'Before resizing partitions, end open application transactions and pause application reads, writes and schema changes in the target database until the cutover finishes.',
- apply_postgres_route_cutover:'Switch target table route',APPLY_POSTGRES_ROUTE_CUTOVER:'Switch target table route',
  ROUTE_CUTOVER_APPLIED:'Target table route switched.',ROUTE_CUTOVER_ALREADY_APPLIED:'The completed cutover was verified.',
  ROUTE_CUTOVER_RECHECK_PENDING:'Checking whether the database committed the cutover.',
  ROUTE_CUTOVER_STOP_WORKER_REQUIRED:'Stop the task and wait for the Worker to exit before reviewing the cutover.',
- ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED:'The table and journal must share one PostgreSQL database and account. Moving to another store requires separate checkpoint and data verification.',
  ROUTE_CUTOVER_PROFILE_UNSUPPORTED:'This deployment or connector combination cannot move the existing table in place. Check the documented route migration profiles.',
  ROUTE_CUTOVER_SHARDED_PLAN_REQUIRED:'Changing an existing shard layout or moving shards across stores requires a separate migration plan.',
  ROUTE_CUTOVER_RESHAPE_DEPENDENCY_UNSUPPORTED:'The table has objects or column types outside the partition split profile. Review its views, publications, constraints, permissions and columns.',
@@ -40,8 +41,6 @@ bridge.register({applyRouteCutover:'切换目标表路由',configurationRouteQue
  ROUTE_CUTOVER_TABLE_SCOPE_CHANGED:'Keep the set of synchronized tables unchanged. Revert the scope edit and review the route again.',
  ROUTE_CUTOVER_CONFIG_SCOPE_CHANGED:'Keep the existing connections and synchronization settings. Change only the destination of one table.',
  ROUTE_CUTOVER_ONE_TABLE_REQUIRED:'A cutover moves one target table. Check the destination name and the routes changed in this draft.'});
-bridge.register({configurationOracleRoot:'Oracle 根库账号（读取归档）',configurationOraclePdb:'Oracle PDB 账号（读取业务表）'},
- {configurationOracleRoot:'Oracle root account (archive capture)',configurationOraclePdb:'Oracle PDB account (business tables)'});
 bridge.register({
  configurationAdditionReady:'新增目标的离线预检通过',
  configurationAdditionBlocked:'暂时无法新增目标',
@@ -52,20 +51,8 @@ bridge.register({
  TARGET_ADDITION_REVIEW_READY:'请保持任务停止。正式应用前会重新检查起点，新增目标启动时会检查消息系统。',
  applyTargetAddition:'应用新增目标',
  configurationAdditionQueued:'新增目标已进入处理队列。请在任务详情查看结果，完成后任务仍保持停止。',
- APPLY_POSTGRES_TARGET_ADDITION:'新增目标',
  TARGET_ADDITION:'新增目标',
  TARGET_ADDITION_RATIS_PROFILE_UNSUPPORTED:'此目标无法从集群界面直接追加。请核对产品和部署档案中的离线追加方法。',
- TARGET_ADDITION_JETSTREAM_STREAM_OBSERVED:'集群中已有任务配置了同名 JetStream 流。请为新目标使用独立的流名称。',
- TARGET_ADDITION_JETSTREAM_STREAM_OWNED:'集群中已有任务占用了该保留流名，请为新目标选择其他名称。',
- TARGET_ADDITION_JETSTREAM_SUBJECT_OWNED:'集群中已有任务占用了该保留主题范围，请更改目标映射。',
- TARGET_ADDITION_JETSTREAM_BROKER_STREAM_EXISTS:'Broker 上已经存在这个流，请为新目标使用未创建的流名称。',
- TARGET_ADDITION_JETSTREAM_BROKER_SUBJECT_EXISTS:'Broker 上已有流接收该主题范围，请选择独立的范围。',
- TARGET_ADDITION_JETSTREAM_BROKER_UNVERIFIED:'无法核对 Broker 上的流或主题范围，请检查连接和查看权限。',
- TARGET_ADDITION_JETSTREAM_CLAIMS_UNAVAILABLE:'无法核对集群资源占用。请检查集群多数派状态后重试。',
- JETSTREAM_RESERVED_ROUTE_CREATE_OR_APPEND_ONLY:'改动保留流名或主题范围需要新建任务，或按停机追加流程添加独立目标。',
- TARGET_ADDITION_JETSTREAM_SUBJECT_OBSERVED:'集群中已有任务使用该 JetStream 消息主题范围。请修改目标映射，使用独立的命名空间。',
- TARGET_ADDITION_JETSTREAM_ISOLATION_UNCONFIRMED:'尚未确认 JetStream 流和消息主题范围的独占使用。请按离线新增流程核对资源。',
- TARGET_ADDITION_PULSAR_ISOLATION_UNCONFIRMED:'尚未确认 Pulsar Topic 只由当前任务使用。请核对 Broker 的不同访问地址是否指向同一 Topic，再按单机离线新增流程处理。',
  TARGET_ADDITION_APPROVAL_INVALID:'预检与当前配置或账号不匹配，请重新预检。',
  TARGET_ADDITION_PREVIEW_STALE:'同步日志的起点已变化，请重新预检。',
  TARGET_ADDITION_CONFIRM_OFFLINE_REQUIRED:'请在预检后确认离线新增目标。',
@@ -81,26 +68,12 @@ bridge.register({
  TARGET_ADDITION_DRAIN_REQUIRED:'等待旧目标处理完积压数据并完成全量同步，然后停止任务再预检。',
  TARGET_ADDITION_HEALTHY_TASK_REQUIRED:'先处理任务错误，恢复正常同步，然后停止任务再预检。',
  TARGET_ADDITION_REVIEW_BUSY:'系统正在执行预检或等待数据库，请稍后重试。',
- TARGET_ADDITION_PROFILE_UNSUPPORTED:'请选择使用同一个 PostgreSQL 库存放日志和旧目标数据的 MySQL 同步任务。',
  TARGET_ADDITION_JOURNAL_PROFILE_UNSUPPORTED:'此任务的日志类型暂不支持离线新增目标。',
  TARGET_ADDITION_NEW_TARGET_UNSUPPORTED:'请使用支持自动创建的增量档案。请核对消息产品的部署档案和保留要求。',
- TARGET_ADDITION_RABBIT_OPERATOR_REQUIRED:'请在通过验收的 RabbitMQ 4.3.8 Broker 主机上使用 add-prepared-rabbit-target 核验并追加准备好的目标。',
- RABBIT_OFFLINE_RATIS_OWNER_REQUIRED:'请在准备好的 RabbitMQ 目标中填入当前任务所属节点的 ID。',
- RABBIT_OFFLINE_RATIS_WRONG_OWNER:'当前任务所属节点与 RabbitMQ 准备记录不符。请在 Broker 主机上的原所属节点恢复任务，再重新预检。',
- RABBIT_OFFLINE_RATIS_TOOLS_REQUIRED:'请让管理员为 Broker 主机上的任务所属节点配置 RabbitMQ 命令和只读审计凭据，再重新预检。',
- RABBIT_OFFLINE_RATIS_VHOST_RESERVED:'该 vhost 已为另一个管理操作保留。请核对目标地址和进行中的追加记录。',
- RABBIT_OFFLINE_BROKER_AUTHORITY_UNVERIFIED:'请检查 Broker 健康状态、集群成员及流副本，待相关节点状态一致后再预检。',
- RABBIT_OFFLINE_BROKER_PROTOCOL_UNSUPPORTED:'请核对各 Broker 的监听协议。三 Broker 档案已验收 AMQP、Stream、HTTP 管理及集群监听。',
- RABBIT_OFFLINE_EXCLUSIVE_WRITER_REQUIRED:'请核对发布账号的连接上限和专用 vhost 的维护权限。三 Broker 档案需要在追加期间保持发布关闭。',
- RABBIT_OFFLINE_WRITER_DRAIN_UNVERIFIED:'专用 vhost 中仍可能有其他连接。请排空旧客户端和 Stream 连接，再重新预检。',
- RABBIT_OFFLINE_VHOST_ACL_UNVERIFIED:'请核对专用 vhost 在各节点上的账号权限，并保持维护期间的权限配置。',
- RABBIT_OFFLINE_ORIGIN_HEAD_CHANGED:'起点标记或流末尾已经变化。请核对原生回执和各副本，保留原任务位点。',
- TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED:'日志库和所有旧目标必须使用同一 PostgreSQL 数据库及账号。',
  TARGET_ADDITION_CONFIG_SCOPE_CHANGED:'保留原任务的其它配置，一次只新增一个目标。',
  TARGET_ADDITION_SCOPE_EMPTY:'请选择任务已经同步的至少一张源表。',
  TARGET_ADDITION_SNAPSHOT_AHEAD_OF_CUT:'请让源日志追上全量同步结束的位置，并等待旧目标完成投递。',
  TARGET_ADDITION_GAP_REQUIRES_PLAN:'请检查历史跳过事务并补齐旧目标数据，再尝试新增。',
- TARGET_ADDITION_DATABASE_UNAVAILABLE:'请检查现有任务使用的 PostgreSQL 地址和账号。',
  TARGET_ADDITION_READ_PERMISSION_REQUIRED:'请检查任务账号是否可以读取日志、目标管理数据和业务表。',
  TARGET_ADDITION_METADATA_MISSING:'请核对现有日志和目标的管理 Schema，按要求完成版本迁移。',
  TARGET_ADDITION_PROVENANCE_MISSING:'请检查此前新增目标留下的记录。',
@@ -108,8 +81,6 @@ bridge.register({
  TARGET_ADDITION_REVIEW_FAILED:'请检查日志和目标管理数据，再执行预检。',
  configurationAdditionJournalIdentity:'请核对原任务配置与现有日志库的身份和订阅记录。',
  configurationAdditionReconcile:'请核对旧目标的同步断点、表归属和表结构，修复后再执行预检。',
- configurationAdditionMigrate:'请按 PostgreSQL 元数据迁移流程更新现有管理表，再执行预检。',
- POSTGRES_TARGET_MIGRATION_RELEASE_TARGET_WRITER_REQUIRED:'请按回切流程释放目标侧写入后再预检。'
 },{
  configurationAdditionReady:'Destination addition review passed',
  configurationAdditionBlocked:'Destination addition is blocked',
@@ -120,20 +91,8 @@ bridge.register({
  TARGET_ADDITION_REVIEW_READY:'Keep the task stopped. The controller rechecks the starting sequence before applying, and the destination checks the broker at startup.',
  applyTargetAddition:'Apply destination addition',
  configurationAdditionQueued:'Destination addition queued. Check the task details for the result. The task will stay stopped.',
- APPLY_POSTGRES_TARGET_ADDITION:'Add destination',
  TARGET_ADDITION:'Add destination',
  TARGET_ADDITION_RATIS_PROFILE_UNSUPPORTED:'The cluster cannot apply this destination from the console. Check the offline addition procedure for your product and deployment.',
- TARGET_ADDITION_JETSTREAM_STREAM_OBSERVED:'A registered task already uses this JetStream stream name. Choose a dedicated stream name for the new destination.',
- TARGET_ADDITION_JETSTREAM_STREAM_OWNED:'Another task holds this reserved stream name. Choose a different name.',
- TARGET_ADDITION_JETSTREAM_SUBJECT_OWNED:'Another task holds this reserved subject range. Change the destination mapping.',
- TARGET_ADDITION_JETSTREAM_BROKER_STREAM_EXISTS:'This stream exists on the broker. Choose a name that has never been provisioned.',
- TARGET_ADDITION_JETSTREAM_BROKER_SUBJECT_EXISTS:'An existing broker stream receives this subject range. Choose a separate range.',
- TARGET_ADDITION_JETSTREAM_BROKER_UNVERIFIED:'The broker stream or subject scope is unconfirmed. Check connectivity and catalog permissions.',
- TARGET_ADDITION_JETSTREAM_CLAIMS_UNAVAILABLE:'Cluster reservations could not be verified. Check the control majority and retry.',
- JETSTREAM_RESERVED_ROUTE_CREATE_OR_APPEND_ONLY:'Create a new task or append a separate destination to change a reserved stream or subject range.',
- TARGET_ADDITION_JETSTREAM_SUBJECT_OBSERVED:'A registered task already uses this JetStream subject range. Use a separate target mapping namespace.',
- TARGET_ADDITION_JETSTREAM_ISOLATION_UNCONFIRMED:'Exclusive ownership of the JetStream stream and subject range has yet to be verified. Check the resources before an offline addition.',
- TARGET_ADDITION_PULSAR_ISOLATION_UNCONFIRMED:'Pulsar Topic ownership is unconfirmed. Check whether broker aliases reach the same Topic before using the standalone offline workflow.',
  TARGET_ADDITION_APPROVAL_INVALID:'This review does not match the current configuration or account. Review the change again.',
  TARGET_ADDITION_PREVIEW_STALE:'The journal starting sequence changed. Review the change again.',
  TARGET_ADDITION_CONFIRM_OFFLINE_REQUIRED:'Confirm the offline destination addition after reviewing the change.',
@@ -149,26 +108,12 @@ bridge.register({
  TARGET_ADDITION_DRAIN_REQUIRED:'Let the original destinations finish the snapshot and pending deliveries, then stop the task and review again.',
  TARGET_ADDITION_HEALTHY_TASK_REQUIRED:'Resolve the task error, resume healthy synchronization, then stop the task and review again.',
  TARGET_ADDITION_REVIEW_BUSY:'Another review is active or waiting for the database. Try again shortly.',
- TARGET_ADDITION_PROFILE_UNSUPPORTED:'Use a MySQL task whose journal and original destinations share one PostgreSQL database.',
  TARGET_ADDITION_JOURNAL_PROFILE_UNSUPPORTED:'This journal profile does not support offline destination addition.',
  TARGET_ADDITION_NEW_TARGET_UNSUPPORTED:'Use an incremental profile with automatic creation. Check the broker deployment profile and retention requirements.',
- TARGET_ADDITION_RABBIT_OPERATOR_REQUIRED:'Run add-prepared-rabbit-target on the verified RabbitMQ 4.3.8 broker host to verify and append the prepared destination.',
- RABBIT_OFFLINE_RATIS_OWNER_REQUIRED:'Enter the current task owner ID in the prepared RabbitMQ destination.',
- RABBIT_OFFLINE_RATIS_WRONG_OWNER:'The task owner differs from the RabbitMQ preparation. Recover the task on its original owner on the broker host and review again.',
- RABBIT_OFFLINE_RATIS_TOOLS_REQUIRED:'Ask an administrator to configure the RabbitMQ tools and read-only audit credentials for the owner on the broker host, then review again.',
- RABBIT_OFFLINE_RATIS_VHOST_RESERVED:'Another management operation reserved this vhost. Check the destination and in-progress additions.',
- RABBIT_OFFLINE_BROKER_AUTHORITY_UNVERIFIED:'Check broker health, membership and stream replicas. Run the review again when the relevant nodes agree.',
- RABBIT_OFFLINE_BROKER_PROTOCOL_UNSUPPORTED:'Check the listeners on each broker. This profile covers AMQP, Stream, management HTTP and cluster listeners.',
- RABBIT_OFFLINE_EXCLUSIVE_WRITER_REQUIRED:'Check the publisher connection limit and maintenance permissions on the dedicated vhost. Keep publishing disabled during a three-broker addition.',
- RABBIT_OFFLINE_WRITER_DRAIN_UNVERIFIED:'Drain previous clients and Stream connections on the dedicated vhost, then review again.',
- RABBIT_OFFLINE_VHOST_ACL_UNVERIFIED:'Check account permissions on the dedicated vhost on each node and retain the maintenance permissions.',
- RABBIT_OFFLINE_ORIGIN_HEAD_CHANGED:'The origin marker or stream tail changed. Check the native receipt and its replicas and retain the original task position.',
- TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED:'The journal and all existing destinations must use the same PostgreSQL database and account.',
  TARGET_ADDITION_CONFIG_SCOPE_CHANGED:'Keep the original task settings and add one destination at a time.',
  TARGET_ADDITION_SCOPE_EMPTY:'Select at least one source table already synchronized by the task.',
  TARGET_ADDITION_SNAPSHOT_AHEAD_OF_CUT:'Let capture catch up to the snapshot and wait for all existing destinations to finish delivery.',
  TARGET_ADDITION_GAP_REQUIRES_PLAN:'Review previously skipped transactions and reconcile the original destinations before proceeding.',
- TARGET_ADDITION_DATABASE_UNAVAILABLE:'Check the PostgreSQL address and credentials used by the task.',
  TARGET_ADDITION_READ_PERMISSION_REQUIRED:'Check whether the task account can read the journal, target metadata and business tables.',
  TARGET_ADDITION_METADATA_MISSING:'Check the existing journal and target management schemas and complete the required migration.',
  TARGET_ADDITION_PROVENANCE_MISSING:'Inspect the records from the earlier destination addition.',
@@ -176,12 +121,8 @@ bridge.register({
  TARGET_ADDITION_REVIEW_FAILED:'Check the journal and target metadata before reviewing again.',
  configurationAdditionJournalIdentity:'Check the original task configuration against the journal identity and subscriptions.',
  configurationAdditionReconcile:'Reconcile the original destination checkpoints, table ownership and structure before reviewing again.',
- configurationAdditionMigrate:'Migrate the PostgreSQL metadata tables using the documented procedure, then review again.',
- POSTGRES_TARGET_MIGRATION_RELEASE_TARGET_WRITER_REQUIRED:'Release target-side writes using the writer handoff procedure before reviewing again.'
 });
 bridge.register({
- configurationCrossRouteCheck:'预检 PostgreSQL 跨库迁移',
- configurationCrossRouteUrl:'新 PostgreSQL 数据库地址',
  configurationCrossRouteKeepUrl:'留空沿用已保存地址',
  configurationCrossRouteNamespace:'新表 Schema',
  configurationCrossRouteTable:'新表名称',
@@ -195,19 +136,15 @@ bridge.register({
  configurationCrossRouteFileDigest:'计划文件摘要',
  configurationCrossRouteDownload:'导出跨库预检计划',
  CROSS_DATABASE_ROUTE_STOP_WORKER_REQUIRED:'停止任务并等待同步进程退出，然后重新预检。',
- CROSS_DATABASE_ROUTE_SAME_DATABASE:'两个连接指向同一个 PostgreSQL 数据库。跨库预检需要独立数据库。',
  CROSS_DATABASE_ROUTE_CANDIDATE_NOT_ISOLATED:'新表已登记了同步元数据。请选择未接管的预复制表。',
  CROSS_DATABASE_ROUTE_ROWS_MISMATCH:'两端表的数据不一致。以原表为准核对预复制结果，然后重新预检。',
  CROSS_DATABASE_ROUTE_TARGET_CATALOG_MISMATCH:'两端表的结构或索引不一致。修正新表结构后重新预检。',
  CROSS_DATABASE_ROUTE_REVIEW_STALE:'两次读取间的表、数据或位点发生变化。保持任务停止并重新预检。',
  CROSS_DATABASE_ROUTE_REVIEW_TIMEOUT:'本次核对超时。检查两个数据库的响应时间和锁等待后重试。',
  configurationCrossRouteDrain:'先处理任务错误、跳过记录与待处理的数据，完成同步后停止任务，再重新预检。',
- configurationCrossRouteScope:'请选择只有一个 PostgreSQL 目标、表与日志原先同库的 MySQL 任务。保留原来的表范围，只修改新表的连接与路由。',
  configurationCrossRouteRead:'核对目标表和管理表是否存在，并检查数据库连接、读取权限和锁等待。',
  configurationCrossRouteLimit:'本次超出可核对的数据或目录范围。请使用迁移文档中的命令和适用范围核对。'
 },{
- configurationCrossRouteCheck:'Review a move to another PostgreSQL database',
- configurationCrossRouteUrl:'New PostgreSQL database address',
  configurationCrossRouteKeepUrl:'Leave blank to use the saved address',
  configurationCrossRouteNamespace:'New table schema',
  configurationCrossRouteTable:'New table name',
@@ -221,51 +158,19 @@ bridge.register({
  configurationCrossRouteFileDigest:'Plan file digest',
  configurationCrossRouteDownload:'Export route review plan',
  CROSS_DATABASE_ROUTE_STOP_WORKER_REQUIRED:'Stop the task, wait for its worker to exit, and run the review again.',
- CROSS_DATABASE_ROUTE_SAME_DATABASE:'Both connections reach the same PostgreSQL database. Select a separate database for the review.',
  CROSS_DATABASE_ROUTE_CANDIDATE_NOT_ISOLATED:'The new table is already registered for synchronization. Select a pre-copied table with no owner.',
  CROSS_DATABASE_ROUTE_ROWS_MISMATCH:'The tables contain different data. Reconcile the pre-copied table against the original and run the review again.',
  CROSS_DATABASE_ROUTE_TARGET_CATALOG_MISMATCH:'The table structures or indexes differ. Fix the new table and run the review again.',
  CROSS_DATABASE_ROUTE_REVIEW_STALE:'The table, data, or position changed between reads. Keep the task stopped and run the review again.',
  CROSS_DATABASE_ROUTE_REVIEW_TIMEOUT:'The review timed out. Check response times and lock waits on both databases, then retry.',
  configurationCrossRouteDrain:'Resolve task errors, skipped transactions, and pending deliveries. Let synchronization catch up, stop the task, and run the review again.',
- configurationCrossRouteScope:'Use a MySQL task with one PostgreSQL destination in the same database as its journal. Keep the original table selection and change the new table connection and route.',
  configurationCrossRouteRead:'Check that the destination and management tables exist, and verify connection settings, read access, and lock waits.',
  configurationCrossRouteLimit:'The review reached its data or catalog limit. Check the documented command and its supported limits.'
 });
+const productReadinessProfiles=Object.values(window.RivomeshLegacyMessages?.brokerWizards||{})
+ .map(profile=>profile.target?.configurationReadiness).filter(Boolean);
+for(const profile of productReadinessProfiles)profile.register?.(bridge);
 bridge.register({
- configurationKafkaTopicReview:'固定 Kafka Topic 预检',
- configurationKafkaTopicReadOnly:'此结果供迁移评审和权限核对使用。',
- configurationKafkaTopicEarliest:'分区最早位点',
- configurationKafkaTopicLatest:'分区最新位点',
- configurationKafkaTopicEvidence:'预检摘要',
- KAFKA_FIXED_TOPIC_PREREQUISITES_OBSERVED:'已核对 Topic 身份、空分区和当前日志切点。',
- KAFKA_FIXED_TOPIC_OWNED:'此 Topic 已有集群归属。请使用未登记的专用 Topic。',
- KAFKA_FIXED_TOPIC_NONEMPTY:'此 Topic 存在历史位点。请为新目标准备一个从未使用的专用 Topic。',
- KAFKA_FIXED_TOPIC_ID_CHANGED:'实际 Topic ID 与配置不同。核对是否重建过 Topic，并更新候选配置。',
- KAFKA_FIXED_TOPIC_MISSING:'未观察到指定 Topic。请核对 Broker、Topic 名及账号的查看权限。',
- KAFKA_FIXED_TOPIC_PARTITION_INVALID:'请使用只有分区 0 的专用 Topic，再次运行预检。',
- KAFKA_FIXED_TOPIC_READ_UNAVAILABLE:'无法核对 Kafka 目录或位点。请检查连接、权限和集群状态。',
- KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED:'请在已启用固定 Topic 物理路由的 Ratis 集群中预检。',
- KAFKA_FIXED_TOPIC_PROFILE_INVALID:'保留原任务配置，追加一个预建 Topic 的仅增量 Kafka 目标。'
-},{
- configurationKafkaTopicReview:'Fixed Kafka topic review',
- configurationKafkaTopicReadOnly:'Use this result to evaluate the migration and verify permissions.',
- configurationKafkaTopicEarliest:'Earliest partition offset',
- configurationKafkaTopicLatest:'Latest partition offset',
- configurationKafkaTopicEvidence:'Review digest',
- KAFKA_FIXED_TOPIC_PREREQUISITES_OBSERVED:'Topic identity, empty partition and current journal cut were verified.',
- KAFKA_FIXED_TOPIC_OWNED:'This topic has a cluster owner. Use a dedicated topic without an existing claim.',
- KAFKA_FIXED_TOPIC_NONEMPTY:'This topic has offset history. Provision an unused dedicated topic for the new destination.',
- KAFKA_FIXED_TOPIC_ID_CHANGED:'The broker returned a different topic ID. Check whether the topic was recreated and update the candidate.',
- KAFKA_FIXED_TOPIC_MISSING:'The topic was not observed. Check the broker address, topic name and catalog permissions.',
- KAFKA_FIXED_TOPIC_PARTITION_INVALID:'Use a dedicated topic with partition 0 only and run the review again.',
- KAFKA_FIXED_TOPIC_READ_UNAVAILABLE:'Kafka catalog or offsets could not be verified. Check connectivity, privileges and cluster status.',
- KAFKA_FIXED_TOPIC_STRICT_CLUSTER_REQUIRED:'Run this review in a Ratis cluster configured for fixed physical topic routing.',
- KAFKA_FIXED_TOPIC_PROFILE_INVALID:'Keep the existing task configuration and append one changes-only Kafka destination with a pre-created topic.'
-});
-bridge.register({
- configurationRouteRecoveryOriginal:'原 PostgreSQL 库',
- configurationRouteRecoveryCandidate:'候选 PostgreSQL 库',
  configurationRouteRecoveryOperation:'迁移操作标识',
  configurationRouteRecoveryReservation:'占用状态',
  configurationRouteRecoveryPrepared:'预备事务线索',
@@ -287,8 +192,6 @@ bridge.register({
  routeRecovery_NOT_SCOPED:'当前范围无法核对',
  routeRecovery_CONFLICT:'证据冲突'
 },{
- configurationRouteRecoveryOriginal:'Original PostgreSQL database',
- configurationRouteRecoveryCandidate:'Candidate PostgreSQL database',
  configurationRouteRecoveryOperation:'Migration operation ID',
  configurationRouteRecoveryReservation:'Reservation state',
  configurationRouteRecoveryPrepared:'Prepared transaction evidence',
@@ -311,6 +214,7 @@ bridge.register({
  routeRecovery_CONFLICT:'Conflicting evidence'
 });
 const crossRouteReasons={
+ ...Object.assign({},...Object.values(legacyJdbcProfiles).map(profile=>profile.maintenanceReasonGroups?.crossRouteReasons)),
  CROSS_DATABASE_ROUTE_DRAIN_REQUIRED:'configurationCrossRouteDrain',
  CROSS_DATABASE_ROUTE_GAPS_REQUIRE_PLAN:'configurationCrossRouteDrain',
  CROSS_DATABASE_ROUTE_HEALTHY_CUT_REQUIRED:'configurationCrossRouteDrain',
@@ -319,7 +223,6 @@ const crossRouteReasons={
  CROSS_DATABASE_ROUTE_CONFIG_SCOPE_CHANGED:'configurationCrossRouteScope',
  CROSS_DATABASE_ROUTE_ORIGINAL_JOURNAL_NOT_COLOCATED:'configurationCrossRouteScope',
  CROSS_DATABASE_ROUTE_PROFILE_UNSUPPORTED:'configurationCrossRouteScope',
- CROSS_DATABASE_ROUTE_POSTGRES_PROFILE_UNSUPPORTED:'configurationCrossRouteScope',
  CROSS_DATABASE_ROUTE_TABLE_SCOPE_UNSUPPORTED:'configurationCrossRouteScope',
  CROSS_DATABASE_ROUTE_RELATION_UNSUPPORTED:'configurationCrossRouteScope',
  CROSS_DATABASE_ROUTE_RELATION_MISSING:'configurationCrossRouteRead',
@@ -331,12 +234,10 @@ const crossRouteReasons={
  CROSS_DATABASE_ROUTE_SCAN_LIMIT:'configurationCrossRouteLimit'
 };
 const additionReasonGroups={
+ ...Object.assign({},...Object.values(legacyJdbcProfiles).map(profile=>profile.maintenanceReasonGroups?.additionReasonGroups)),
  JOURNAL_IDENTITY_MISMATCH:'configurationAdditionJournalIdentity',
  JOURNAL_NOT_INITIALIZED:'configurationAdditionJournalIdentity',
  SUBSCRIPTION_MIGRATION_REQUIRED:'configurationAdditionJournalIdentity',
- POSTGRES_TARGET_MIGRATION_REQUIRED:'configurationAdditionMigrate',
- POSTGRES_JOURNAL_MIGRATION_REQUIRED:'configurationAdditionMigrate',
- POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION:'configurationAdditionMigrate',
  WRITER_ASSIGNMENT_TARGET_CHECKPOINT_CHANGED:'configurationAdditionReconcile',
  WRITER_ASSIGNMENT_TARGET_SNAPSHOT_CHANGED:'configurationAdditionReconcile',
  DESTINATION_ALREADY_OWNED:'configurationAdditionReconcile',
@@ -369,16 +270,10 @@ bridge.register({
  configurationBindingNoMatch:'当前没有适用于此角色和产品的已保存连接。',
  configurationBindingReview:'预览连接变更',configurationBindingSave:'保存连接绑定',
  configurationBindingReset:'清除待更换的选择',configurationBindingManualPending:'请先保存或放弃当前任务配置的修改，再更换已保存的连接。',
- configurationGaussRepairHelp:'选择 JDBC 地址与当前连接相同的 GaussDB 源连接，或手动填写 DBA 提供的采集账号和密码。保存连接绑定后，先检查连接与对象，再恢复任务。',
- configurationGaussRepairCreate:'手动填写新采集账号',
- configurationGaussRepairSelected:'新连接已保存并选中。请预览连接变更，再保存到任务。',
- configurationGaussRepairArchived:'任务已归档。请先恢复为停止状态，再配置源端连接。',
- configurationBindingOraclePair:'请选择两个不同的 Oracle 源连接，分别用于根库和 PDB。',
- configurationOpenGaussBinding:'改用 openGauss 档案',
- configurationOpenGaussHelp:'可选择与现有目标 JDBC 地址完全相同的 openGauss 目标连接。预览和保存都会核对数据库引擎。',
- configurationOpenGaussVerified:'已核对 openGauss 引擎。保存将沿用现有数据库、业务和管理命名空间及同步位点。',
- CONNECTION_GAUSS_ENDPOINT_CHANGED:'请选择 JDBC 地址与现有高斯目标完全相同的 openGauss 连接。',
- CONNECTION_GAUSS_DATABASE_REQUIRED:'现有目标的 JDBC 地址需要明确指定数据库，才能改用 openGauss 档案。'
+ configurationSourceRepairHelp:'选择 JDBC 地址与当前连接相同的 源连接，或手动填写 DBA 提供的采集账号和密码。保存连接绑定后，先检查连接与对象，再恢复任务。',
+ configurationSourceRepairCreate:'手动填写新采集账号',
+ configurationSourceRepairSelected:'新连接已保存并选中。请预览连接变更，再保存到任务。',
+ configurationSourceRepairArchived:'任务已归档。请先恢复为停止状态，再配置源端连接。',
 },{
  configurationBoundAccount:'Manage the account and credentials on the Connections page',
  configurationPlanHeading:'Current configuration',configurationShowHistory:'View revision history',configurationScopeMigration:'Before changing scope, mappings or start positions on an existing task, preview the change and validate its checkpoints through the migration workflow.',
@@ -397,16 +292,10 @@ bridge.register({
  configurationBindingNoMatch:'No saved connections match this product and role.',
  configurationBindingReview:'Preview connection changes',configurationBindingSave:'Save connection bindings',
  configurationBindingReset:'Clear pending selections',configurationBindingManualPending:'Save or discard the current task configuration edits before changing saved connections.',
- configurationGaussRepairHelp:'Choose a GaussDB source connection with the current JDBC address, or enter the capture account and password from your DBA. After saving the binding, check connections and objects before resuming.',
- configurationGaussRepairCreate:'Enter new capture credentials',
- configurationGaussRepairSelected:'The new connection is saved and selected. Preview the binding change and save it to the pipeline.',
- configurationGaussRepairArchived:'The pipeline is archived. Restore it to the stopped state before configuring its source connection.',
- configurationBindingOraclePair:'Choose two distinct Oracle source connections for the root and the PDB.',
- configurationOpenGaussBinding:'Switch to the openGauss profile',
- configurationOpenGaussHelp:'Choose an openGauss destination connection with the same JDBC URL. Preview and save both verify the database engine.',
- configurationOpenGaussVerified:'openGauss engine verified. Saving retains the database, business and management namespaces, and synchronization checkpoints.',
- CONNECTION_GAUSS_ENDPOINT_CHANGED:'Choose an openGauss connection with exactly the same JDBC URL as the existing Gauss destination.',
- CONNECTION_GAUSS_DATABASE_REQUIRED:'The current destination JDBC URL must name a database before switching to the openGauss profile.'
+ configurationSourceRepairHelp:'Choose a source connection with the current JDBC address, or enter the capture account and password from your DBA. After saving the binding, check connections and objects before resuming.',
+ configurationSourceRepairCreate:'Enter new capture credentials',
+ configurationSourceRepairSelected:'The new connection is saved and selected. Preview the binding change and save it to the pipeline.',
+ configurationSourceRepairArchived:'The pipeline is archived. Restore it to the stopped state before configuring its source connection.',
 });
 let state=null,generation=0;
 const element=(tag,value,cls)=>{const node=document.createElement(tag);if(value!=null)node.textContent=value;if(cls)node.className=cls;return node;},clone=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
@@ -421,12 +310,11 @@ bridge.register({
   configurationExport:'导出 V1 YAML',configurationExportReferences:'导出连接引用 YAML',configurationExportHelp:'导出当前已保存的配置。导入前在执行节点配置文件中的环境变量引用。',
   configurationAddDestination:'新增目标',
   configurationAdditionInstructions:'保留原有源、日志和目标。在高级 JSON 的 targets 中追加一个仅增量消息目标，点击「预览变化」检查起点和限制。应用前停止任务，并确认原目标的快照和待投递事务已处理完毕。',
-  configurationAdditionProfiles:'支持外部 PostgreSQL 日志与原 PostgreSQL 目标共用数据库和账号的 MySQL 任务。单机本地日志另支持独立 Redis Streams 档案。集群应用还取决于任务所属节点和消息产品档案，以预检结果为准。',
+
   configurationAdditionStopFirst:'当前任务尚未停止。请先停止，等待 Worker 退出，然后重新预检。',
   configurationReviewRoutes:'调整表路由',
   configurationRouteGuide:'表路由迁移指引',
   configurationRouteInstructions:'先处理积压、失败事务和待核对的跳过记录，再停止任务。在目标的表路由中填写新位置，预检数据和位点。确认后从操作历史核对提交结果。',
-  configurationRouteProfiles:'跨库预检适用于原日志和目标同库的 MySQL → PostgreSQL 单表路由。集群支持的分桶扩容另有预检。其他路由组织方式请查看手册，选择与当前日志和目标匹配的迁移流程。',
   configurationRouteManual:'查看表路由和迁移档案',
   CONFIG_EXPORT_INLINE_CREDENTIALS:'此配置包含内嵌凭据。请将凭据移到专用密码或令牌字段后再导出。',
   CONFIG_EXPORT_TOO_LARGE:'导出的 YAML 超过导入大小限制。',
@@ -435,12 +323,11 @@ bridge.register({
   configurationExport:'Export V1 YAML',configurationExportReferences:'Export connection references',configurationExportHelp:'Export the saved configuration. Set the environment variables from the file on the execution node before importing.',
   configurationAddDestination:'Add destination',
   configurationAdditionInstructions:'Keep the original source, journal and destinations. Append one changes-only messaging destination to targets in Advanced JSON and select Preview changes to check its starting point and restrictions. Before applying, stop the task and make sure the original snapshots and pending deliveries are finished.',
-  configurationAdditionProfiles:'Supported MySQL tasks use an external PostgreSQL journal that shares the database and account with the original PostgreSQL destinations. Standalone local journals also support a dedicated Redis Streams profile. Cluster apply depends on the task owner and broker profile. Check the preview for the result.',
+
   configurationAdditionStopFirst:'The task is not fully stopped. Stop it, wait for the Worker to exit, then run the preview again.',
   configurationReviewRoutes:'Change table routing',
   configurationRouteGuide:'Table route migration guide',
   configurationRouteInstructions:'Resolve pending delivery, failed transactions and gaps awaiting verification before stopping the task. Set the new location in the destination table route. Review the data and its checkpoint, then use operation history to verify the result after applying.',
-  configurationRouteProfiles:'Cross-database review covers a single MySQL to PostgreSQL table route with the original journal and destination in the same database. Cluster bucket expansion has its own review. See the manual for the procedure that matches your journal and destination.',
   configurationRouteManual:'Read the table routing and migration profiles',
   CONFIG_EXPORT_INLINE_CREDENTIALS:'This configuration contains inline credentials. Move them to dedicated password or token fields before exporting.',
   CONFIG_EXPORT_TOO_LARGE:'The exported YAML exceeds the import size limit.',
@@ -465,10 +352,12 @@ async function downloadSaved(task,button){
  catch(error){if(active())notify(error.message);}
  finally{button.disabled=false;}
 }
+const namedSource=product=>window.RivomeshLegacyJdbcProfiles?.[String(product||'').toUpperCase()]?.namedTableSource;
+
 function referenceExportAvailable(){
  const config=state?.document,bindings=config?.connectionBindings;
  return can('ACCOUNT_ADMIN')&&Boolean(bindings?.source)
-  &&(config.source.type!=='ORACLE'||bindings.oracleRoot)
+  &&(!namedSource(config.source.type)?.bindings||bindings[namedSource(config.source.type).bindings.additional.key])
   &&Array.isArray(config.targets)&&config.targets.every(target=>bindings.targets?.[target.id])
   &&(config.journal?.mode!=='EXTERNAL'||bindings.journal);
 }
@@ -498,9 +387,9 @@ bridge.register(
   CONFIG_BACKUP_TOO_LARGE:'The encrypted archive exceeds the size limit.'});
 function crossRouteProfile(config){
  const [target]=config.targets||[];
- return (config.source?.type??'MYSQL')==='MYSQL'
-  &&config.journal?.mode==='EXTERNAL'&&(config.journal.product??'POSTGRESQL')==='POSTGRESQL'
-  &&config.targets?.length===1&&target.product==='POSTGRESQL'&&target.explicitTablesOnly===true
+ return historicalTask(config.source?.type??defaultTaskSource)?.externalSourcePairing
+  &&config.journal?.mode==='EXTERNAL'&&(config.journal.product??defaultJdbcWorkspace)===defaultJdbcWorkspace
+  &&config.targets?.length===1&&target.product===defaultJdbcWorkspace&&target.explicitTablesOnly===true
   &&target.tableRoutes?.length===1;
 }
 function bucketExpansionProfile(config){
@@ -520,20 +409,35 @@ function refreshState(){
   $('configuration-state').textContent=t(state.problem);
   return;
  }
- $('configuration-controls').disabled=state.saving||!state.document;$('configuration-state').textContent=t(stopped()?'configurationReady':'configurationRunning');$('configuration-save').disabled=!can('TASK_CONFIG')||!stopped()||!state.validated||state.migration&&!state.routeCutover&&!mayApplyAddition()||state.saving||Boolean(state.bindingChange)&&!mayEditBindings();$('configuration-check').disabled=state.saving||!state.document;$('configuration-reload').disabled=state.saving;refreshBindingState();
+ const ready=stopped();
+ const busy=state.saving||state.stopping;
+ $('configuration-controls').disabled=busy||!state.document;
+ $('configuration-state').textContent=t(ready?'configurationReady':
+  state.quotaPreviewed?'configurationQuotaStopRequired':'configurationRunning');
+ $('configuration-save').disabled=!can('TASK_CONFIG')||!ready||!state.validated||busy
+  ||state.migration&&!state.routeCutover&&!mayApplyAddition()||Boolean(state.bindingChange)&&!mayEditBindings();
+ $('configuration-check').disabled=busy||!state.document;
+ $('configuration-reload').disabled=busy;
+ refreshBindingState();
  $('configuration-export-references').classList.toggle('hidden',!referenceExportAvailable());
  const task=currentTask();
- if(state.section==='source-repair'){
+ if(state.section==='source-repair'||state.section==='quota'||state.quotaPreviewed){
   const archived=task.desired==='ARCHIVED';
-  if(archived)$('configuration-state').textContent=t('configurationGaussRepairArchived');
-  sourceRepairStop.dataset.configI18n=archived?'restore_archived_task':'taskStopIntent';
+  if(archived)$('configuration-state').textContent=t('configurationSourceRepairArchived');
+  sourceRepairStop.dataset.configI18n=archived?'restore_archived_task':
+   state.quotaPreviewed?'configurationQuotaStop':'taskStopIntent';
   sourceRepairStop.textContent=t(sourceRepairStop.dataset.configI18n);
-  sourceRepairStop.hidden=stopped()||!can('TASK_CONTROL')||(archived&&!bridge.canRestoreArchivedTask?.());
-  sourceRepairStop.disabled=state.saving||state.stopping||Boolean(task.operations?.some(op=>op.status==='PENDING'))
+  const stopAnchor=$(state.quotaPreviewed?'configuration-save':'configuration-state');
+  if(sourceRepairStop.parentElement!==stopAnchor.parentElement){
+   if(state.quotaPreviewed)stopAnchor.before(sourceRepairStop);
+   else stopAnchor.after(sourceRepairStop);
+  }
+  sourceRepairStop.hidden=ready||!can('TASK_CONTROL')||(archived&&!bridge.canRestoreArchivedTask?.());
+  sourceRepairStop.disabled=busy||Boolean(task.operations?.some(op=>op.status==='PENDING'))
    ||archived&&task.workerState!=='STOPPED';
   const editor=state.bindingEditor;
-  if(editor&&!state.stopping&&stopped()&&!editor.loaded&&!editor.loading&&!editor.error)void loadBindingCatalog();
- }
+  if(editor&&!state.stopping&&ready&&!editor.loaded&&!editor.loading&&!editor.error)void loadBindingCatalog();
+ }else sourceRepairStop.hidden=true;
  $('configuration-addition-stop').hidden=state.section!=='addition'||task.desired==='STOPPED'&&task.workerState==='STOPPED';
  const readPending=state.saving||state.mappingPending||!state.revision;
  $('configuration-mapping-check').disabled=readPending;
@@ -549,7 +453,7 @@ function refreshState(){
  if(apply)apply.disabled=readPending||!mayApplyCrossRoute($('configuration-cross-route-preview').querySelector('[data-cross-route-confirm]'));
  refreshRekeyState(readPending);
 }
-function dirty(){if(!state)return;clearRekeyPreview();state.serial=(state.serial||0)+1;state.validated=false;state.routeCutover=false;state.additionApproval=null;state.restore=null;state.backup=null;state.imported=null;state.bindingChange=null;state.request=null;state.mappingPending=false;$('configuration-mapping-preview').replaceChildren();$('configuration-cross-route-preview').replaceChildren();$('configuration-error').textContent='';$('configuration-preview').replaceChildren();$('configuration-preview').classList.add('hidden');$('configuration-save').textContent=t('saveConfiguration');refreshState();}
+function dirty(){if(!state)return;clearRekeyPreview();state.serial=(state.serial||0)+1;state.validated=false;state.quotaPreviewed=false;state.routeCutover=false;state.additionApproval=null;state.restore=null;state.backup=null;state.imported=null;state.bindingChange=null;state.request=null;state.mappingPending=false;$('configuration-mapping-preview').replaceChildren();$('configuration-cross-route-preview').replaceChildren();$('configuration-error').textContent='';$('configuration-preview').replaceChildren();$('configuration-preview').classList.add('hidden');$('configuration-save').textContent=t('saveConfiguration');refreshState();}
 function synchronize(){if(!state)return;$('configuration-document').value=JSON.stringify(state.document,null,2);dirty();}
 function caption(key){const span=element('span',t(key));span.dataset.configI18n=key;return span;}
 function textField(root,label,path,{keepBlank=false}={}){
@@ -583,17 +487,91 @@ function connectionAccountFields(root,path,reference){
  note.append(caption('configurationBoundAccount'),' · ',element('code',reference.id));
  root.append(note);
 }
+function captureTimeoutFields(root){
+ const source=state.base.source,spec=legacyJdbcProfiles[source?.type]?.captureTimeouts;
+ const capture=source?.[spec?.settings];
+ if(!spec||!capture?.[spec.position]||capture[spec.enabledField]===spec.disabledProfile)return;
+ const path=['source',spec.settings];
+ const heading=element('h4'),help=element('p',null,'subtle');
+ heading.append(caption(spec.heading));help.append(caption(spec.help));
+ root.append(heading);
+ const inputs=[];
+ for(const [name,label,fallback,min] of spec.fields){
+  const input=element('input'),box=element('label');
+  input.type='number';input.min=min;input.max=2147483;input.step=1;
+  input.value=capture[name]??'';input.placeholder=fallback;
+  input.dataset.captureTimeout=name;
+  input.oninput=()=>{
+   if(!state||state.saving)return;
+   inputs[1].setCustomValidity('');
+   put(state.document,[...path,name],input.value===''?undefined:input.valueAsNumber);
+   synchronize();
+  };
+  box.append(caption(label),input);root.append(box);inputs.push(input);
+ }
+ root.append(help);
+}
+
+function validCaptureTimeouts(){
+ const [query,socket]=$('configuration-fields').querySelectorAll('[data-capture-timeout]');
+ if(!socket)return true;
+ const spec=legacyJdbcProfiles[state.base.source?.type]?.captureTimeouts;
+ socket.setCustomValidity(Number(socket.value||spec.fields[1][2])>Number(query.value||spec.fields[0][2])?'':t(spec.invalidCode));
+ return query.reportValidity()&&socket.reportValidity();
+}
+
+const journalMiB=1024*1024;
+function journalCapacityField(root){
+ const original=state.base.journal?.maxBytes;
+ const box=element('label'),input=document.createElement('input'),help=element('small',null,'subtle');
+ input.type='number';
+ input.step='any';
+ input.required=true;
+ input.value=(original??1024*journalMiB)/journalMiB;
+ input.dataset.configurationJournalCapacity='';
+ help.append(caption('configurationJournalCapacityHelp'));
+ box.append(caption('configurationJournalCapacity'),input,help);
+ input.oninput=()=>{
+  if(!state||state.saving)return;
+  const bytes=input.valueAsNumber*journalMiB;
+  input.setCustomValidity(Number.isSafeInteger(bytes)&&bytes>0?'':t('configurationJournalCapacityInvalid'));
+  if(!input.validity.valid){dirty();return;}
+  put(state.document,['journal','maxBytes'],original===undefined&&bytes===1024*journalMiB?undefined:bytes);
+  synchronize();
+ };
+ root.append(box);
+}
+bridge.register({
+ configurationJournalCapacity:'同步日志容量上限（MiB）',
+ configurationJournalCapacityHelp:'调整同步日志的逻辑容量。任务停止或暂停后可保存新版本，现有断点和回执会保留。',
+ configurationJournalCapacityInvalid:'请输入大于零、可精确换算为字节的容量。',
+ configurationQuotaStopRequired:'容量变更已通过预览。请先让 Worker 停止，再保存新版本。',
+ configurationQuotaStop:'停止任务并保留容量修改'
+},{
+ configurationJournalCapacity:'Sync journal capacity (MiB)',
+ configurationJournalCapacityHelp:'Adjust the logical journal quota. Save after stopping or pausing the task to retain its checkpoints and receipts.',
+ configurationJournalCapacityInvalid:'Enter a positive capacity that can be expressed as an exact number of bytes.',
+ configurationQuotaStopRequired:'The capacity change passed preview. Stop the Worker before saving the new revision.',
+ configurationQuotaStop:'Stop task and keep capacity change'
+});
+function validJournalCapacity(){
+ return $('configuration-fields').querySelector('[data-configuration-journal-capacity]')?.reportValidity()??true;
+}
+
 function fields(){
  const root=$('configuration-fields');root.replaceChildren();
  if(!state)return;
  const bindings=state.base.connectionBindings??state.connectionBindings??{};
  const source=element('h3');source.append(caption('configurationSource'));root.append(source);
- if(String(state.base.source?.type||'').toUpperCase()==='ORACLE'){
-  for(const [role,label] of [['root','configurationOracleRoot'],['pdb','configurationOraclePdb']]){
-   const heading=element('h4');heading.append(caption(label));root.append(heading);
-   connectionAccountFields(root,['source','oracle',role],role==='root'?bindings.oracleRoot:bindings.source);
+ const named=namedSource(state.base.source?.type);
+ if(named?.bindings){
+  const {primary,additional}=named.bindings;
+  for(const account of [additional,primary]){
+   const heading=element('h4');heading.append(caption(account.label));root.append(heading);
+   connectionAccountFields(root,['source',named.group,account.segment],bindings[account.key||'source']);
   }
  }else connectionAccountFields(root,['source'],bindings.source);
+ captureTimeoutFields(root);
  const targets=Array.isArray(state.base.targets)?state.base.targets:[state.base.target];
  targets.forEach((target,index)=>{
   if(!target)return;
@@ -602,7 +580,7 @@ function fields(){
   const path=Array.isArray(state.base.targets)?['targets',index]:['target'];
   const binding=bindings.targets?.[target.id];
   connectionAccountFields(root,path,binding);
-  if(['MYSQL','POSTGRESQL'].includes(target.product)){
+  if(supportsSqlReceiptRecovery(target.product)){
    const label=element('label'),choice=element('select');
    label.append(caption('businessStructurePolicy'),choice);
    for(const value of ['CREATE_IF_MISSING','USE_EXISTING']){
@@ -623,9 +601,10 @@ function fields(){
    textField(root,'configurationCrossRouteTable',[...path,'tableRoutes',0,'targetTable']);
    textField(root,'configurationCrossRouteManagement',[...path,'metadataSchema']);
   }
-  if(!binding?.id&&target.messaging&&('token'in target.messaging||['NATS_JETSTREAM','PULSAR'].includes(target.product)))
+  if(!binding?.id&&target.messaging&&('token'in target.messaging||(window.RivomeshLegacyMessages?.products?.[target.product]?.destination?.tokenWithoutUsername||window.RivomeshLegacyMessages?.brokerWizards?.[target.product]?.unboundToken)))
    secretField(root,'configurationToken',[...path,'messaging','token']);
  });
+ if(state.base.formatVersion===1)journalCapacityField(root);
  for(const[name,label,fallback,min,max]of [['chunkSize','configurationChunk',1000,1,state.base.formatVersion===1?10000:100000],['pollIntervalMillis','configurationPoll',state.base.formatVersion===1?200:1000,10,600000],['retryDelayMillis','configurationRetry',state.base.formatVersion===1?2000:5000,10,600000]]){const original=state.base[name],box=element('label'),input=document.createElement('input');box.append(caption(label),input);input.type='number';input.min=min;input.max=max;input.value=original??fallback;input.dataset.configurationNumber=name;input.oninput=()=>{if(!state||state.saving)return;put(state.document,[name],original===undefined&&input.value===String(fallback)?undefined:Number(input.value));synchronize();};root.append(box);}}
 
 const revisionPanel=element('section',null,'configuration-revisions');
@@ -648,16 +627,20 @@ const sourceRepairStop=bindingButton('taskStopIntent');
 sourceRepairStop.id='configuration-repair-stop';
 sourceRepairStop.hidden=true;
 $('configuration-state').after(sourceRepairStop);
-const sourceRepairCreate=bindingButton('configurationGaussRepairCreate');
+const sourceRepairCreate=bindingButton('configurationSourceRepairCreate');
 sourceRepairCreate.hidden=true;
 bindingActions.prepend(sourceRepairCreate);
 sourceRepairStop.onclick=async()=>{
- if(state?.section!=='source-repair'||sourceRepairStop.hidden||sourceRepairStop.disabled)return;
+ if(!state||sourceRepairStop.hidden||sourceRepairStop.disabled)return;
  const model=state,task=currentTask();
+ const quota=model.quotaPreviewed?model.document.journal.maxBytes:undefined;
  model.stopping=true;refreshState();
  try{
   const result=await bridge.command(task,task.desired==='ARCHIVED'?'RESTORE_ARCHIVED_TASK':'STOP');
-  if(result&&state===model)await open(result.id===task.id&&result.revision?result:currentTask(),model.section);
+  if(result&&state===model){
+   const updated=result.id===task.id&&result.revision?result:currentTask();
+   await open(updated,model.section,quota);
+  }
  }finally{
   if(state===model){model.stopping=false;refreshState();}
  }
@@ -667,7 +650,7 @@ sourceRepairCreate.onclick=async()=>{
  const model=state,editor=model.bindingEditor,slot=editor.slots[0];
  editor.error='';editor.openingSource=true;refreshBindingState();
  try{
-  await window.RivomeshConnections.openSourceRepair(slot.endpoint,model.document.source.database,
+  await window.RivomeshConnections.openSourceRepair(slot.product,slot.endpoint,model.document.source.database,
    ()=>state===model, saved=>{
     if(state!==model)return;
     const entry=connectionEntry(saved);
@@ -691,13 +674,13 @@ function bindingReference(value,role){
     ||value.role&&value.role!==role)return null;
  return {id:value.id,revision:value.revision,role};
 }
-function openGaussUpgrade(slot,entry){
- return slot.product==='GAUSSDB_DEVELOPER'&&entry?.product==='GAUSSDB'
-  ||slot.product==='GAUSS'&&entry?.product==='OPENGAUSS'
-  &&Boolean(slot.endpoint)&&entry.endpoint===slot.endpoint;
+function bindingUpgrade(slot,entry){
+ const profile=window.RivomeshLegacyJdbcProfiles?.[entry?.product]?.bindingUpgrade;
+ return profile?.from===slot.product&&(!profile.equalEndpoint||slot.endpoint&&entry.endpoint===slot.endpoint)
+  ?profile:null;
 }
 function matchesBinding(slot,entry){
- return entry?.roles.includes(slot.role)&&(entry.product===slot.product||openGaussUpgrade(slot,entry))
+ return entry?.roles.includes(slot.role)&&(entry.product===slot.product||bindingUpgrade(slot,entry))
   &&(!slot.sourceRepair||!slot.endpoint||slot.endpoint===entry.endpoint);
 }
 function newBindingSlot(editor,key,label,product,role,prior,subscription=null,endpoint=null){
@@ -725,23 +708,29 @@ function initializeBindings(data){
  if(!Array.isArray(config?.targets)||!config.source)return;
  const prior=config.connectionBindings??data.connectionBindings??{};
  const editor={slots:[],catalog:new Map(),pinned:new Map(),loaded:false,loading:false,next:null,error:''};
- const source=String(config.source.type??'MYSQL').toUpperCase();
+ const source=String(config.source.type??defaultTaskSource).toUpperCase();
  const sourceRepair=state.section==='source-repair';
- if(sourceRepair&&source!=='GAUSSDB')return;
- if(['MYSQL','POSTGRESQL','GAUSSDB','SQLSERVER','ORACLE','POLARDB','MARIADB','PERCONA_SERVER','TIDB','DORIS','CLICKHOUSE','KAFKA','REDIS_STREAMS','PULSAR','NATS_JETSTREAM','RABBITMQ_QUEUE','RABBITMQ_STREAM','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'].includes(source)){
-  const url=config.source.postgresql?.url;
-  const endpoint=source==='GAUSSDB'&&typeof url==='string'&&url.startsWith('jdbc:')?url:null;
-  newBindingSlot(editor,'source',source==='ORACLE'?'configurationOraclePdb':'configurationSource',source,'SOURCE',prior.source,null,endpoint);
+ const sourceProfile=window.RivomeshLegacyJdbcProfiles?.[source];
+ const binding=sourceProfile?.sourceBinding;
+ if(sourceRepair&&!binding?.repair)return;
+ if(binding?.enabled||sourceProfile?.legacyCatalog||sourceProfile?.namedTableSource||window.RivomeshLegacyMessages?.brokerWizards?.[source]?.revisionSource||bridge.catalogSnapshot?.(source)||window.RivomeshLegacyMessages?.products?.[source]?.source){
+  const url=binding?.endpointGroup?config.source[binding.endpointGroup]?.url:null;
+  const endpoint=typeof url==='string'&&url.startsWith('jdbc:')?url:null;
+  const pair=namedSource(source)?.bindings;
+  editor.sourcePair=pair;
+  newBindingSlot(editor,'source',pair?.primary.label||'configurationSource',source,'SOURCE',prior.source,null,endpoint);
   editor.slots.at(-1).sourceRepair=sourceRepair;
-  if(source==='ORACLE')newBindingSlot(editor,'oracleRoot','configurationOracleRoot',source,'SOURCE',prior.oracleRoot);
+  if(pair){const additional=pair.additional;newBindingSlot(editor,additional.key,additional.label,source,'SOURCE',prior[additional.key]);}
  }
  for(const target of sourceRepair?[]:config.targets){
   if(typeof target?.id!=='string'||typeof target.product!=='string')continue;
   newBindingSlot(editor,'target','configurationTarget',target.product,'SINK',prior.targets?.[target.id],target.id,
    typeof target.url==='string'?target.url:null);
  }
- if(!sourceRepair&&config.journal?.mode==='EXTERNAL'&&['POSTGRESQL','MYSQL','POLARDB','MARIADB','PERCONA_SERVER','TIDB'].includes(config.journal.product)){
-  newBindingSlot(editor,'journal','connectionJournalChoice',config.journal.product,'SINK',prior.journal);
+ const journalProduct=config.journal?.product??defaultJdbcWorkspace;
+ if(!sourceRepair&&config.journal?.mode==='EXTERNAL'&&
+    ((supportsSqlReceiptRecovery(journalProduct)||window.RivomeshLegacyJdbcProfiles?.[journalProduct]?.legacyCatalog)||bridge.providedJournal?.(journalProduct))){
+  newBindingSlot(editor,'journal','connectionJournalChoice',journalProduct,'SINK',prior.journal);
  }
  if(!editor.slots.length)return;
  state.bindingEditor=editor;
@@ -749,7 +738,7 @@ function initializeBindings(data){
  if(sourceRepair){
   $('configuration-plan').before(bindingSection);
   bindingHeading.firstElementChild.dataset.configI18n='configurationSource';
-  bindingHelp.firstElementChild.dataset.configI18n='configurationGaussRepairHelp';
+  bindingHelp.firstElementChild.dataset.configI18n='configurationSourceRepairHelp';
   translate();
  }
  if(sourceRepair||state.section==='bindings')bindingSection.open=true;
@@ -840,7 +829,8 @@ function renderBindingOptions(){
    &&(!slot.sourceRepair||entry.id!==slot.prior?.id||entry.revision!==slot.prior.revision));
   const keep=element('option',t('configurationBindingKeep'));keep.value='';
   const options=entries.map(entry=>{
-   const profile=openGaussUpgrade(slot,entry)?` · ${t('configurationOpenGaussBinding')}`:'';
+   const upgrade=bindingUpgrade(slot,entry);
+   const profile=upgrade?.label?` · ${t(upgrade.label)}`:'';
    const item=element('option',`${entry.name} · ${entry.id} · ${role} · ${revision} ${entry.revision}${profile}`);
    item.value=entry.id;return item;
   });
@@ -849,7 +839,8 @@ function renderBindingOptions(){
   const initial=slot.prior?`${t('configurationBindingCurrent')} · ${badge(slot.prior)}`:`${t('configurationBindingNoCurrent')} · ${role}`;
   const pending=slot.selection?` · ${t('configurationBindingChange')} · ${badge(slot.selection)}`:'';
   const empty=editor.loaded&&entries.length===0?` · ${t('configurationBindingNoMatch')}`:'';
-  const conversion=slot.product==='GAUSS'&&slot.endpoint?` ${t('configurationOpenGaussHelp')}`:'';
+  const upgrade=Object.values(window.RivomeshLegacyJdbcProfiles||{}).map(profile=>profile.bindingUpgrade).find(profile=>profile?.from===slot.product&&profile.help);
+  const conversion=upgrade&&slot.endpoint?` ${t(upgrade.help)}`:'';
   slot.details.textContent=initial+pending+empty+conversion;
   if(slot.batch)slot.batch.textContent=t('connectionBatch');
  }
@@ -866,10 +857,11 @@ function bindingPatch(editor){
  return changed;
 }
 function validBindingPair(editor,patch){
- const root=editor.slots.find(slot=>slot.key==='oracleRoot');
- if(!root||!patch.source&&!patch.oracleRoot)return true;
+ const key=editor.sourcePair?.additional.key;
+ const root=editor.slots.find(slot=>slot.key===key);
+ if(!root||!patch.source&&!patch[key])return true;
  const source=editor.slots.find(slot=>slot.key==='source');
- const left=patch.source??source.prior,right=patch.oracleRoot??root.prior;
+ const left=patch.source??source.prior,right=patch[key]??root.prior;
  return Boolean(left&&right&&left.id!==right.id);
 }
 function refreshBindingState(){
@@ -889,7 +881,7 @@ function refreshBindingState(){
  sourceRepairCreate.hidden=state.section!=='source-repair'||!editor.slots[0].endpoint||!window.RivomeshConnections?.openSourceRepair;
  sourceRepairCreate.disabled=!allowed||editor.loading||editor.openingSource;
  bindingNote.textContent=draft?t('configurationBindingManualPending')
-  :!valid?t('configurationBindingOraclePair'):editor.sourceCreated&&pending?t('configurationGaussRepairSelected'):'';
+  :!valid?t(editor.sourcePair.editorInvalid):editor.sourceCreated&&pending?t('configurationSourceRepairSelected'):'';
  bindingError.textContent=editor.error;
  renderConnectionRevisions();
 }
@@ -964,29 +956,25 @@ function showAdditionReview(root,review){
  }
  root.append(panel);
 }
-function showFixedKafkaReadiness(root,review){
+function showProductReadiness(root,review,profile){
  const panel=element('section',null,review.status==='OBSERVED'?'callout':'callout warning');
  const heading=element('strong');
- heading.append(caption('configurationKafkaTopicReview'));
+ heading.append(caption(profile.heading));
  if(review.targetId)heading.append(' · '+review.targetId);
  const reason=additionReasonGroups[review.code]||review.code;
  const localized=reason&&t(reason);
  const detail=element('p',localized&&localized!==reason?localized:review.nextAction||explain(review.code));
  if(localized&&localized!==reason)detail.dataset.configI18n=reason;
  const evidence=element('dl');
- for(const [key,value] of [
-  ['configurationAdditionSequence',review.observedStartSequence],
-  ['configurationKafkaTopicEarliest',review.earliestOffset],
-  ['configurationKafkaTopicLatest',review.latestOffset],
-  ['configurationKafkaTopicEvidence',review.readinessSha256]
- ])if(value!=null){
+ for(const [field,key] of profile.facts)if(review[field]!=null){
+  const value=review[field];
   const label=element('dt');label.append(caption(key));
   evidence.append(label,element('dd',String(value)));
  }
  panel.append(heading,detail);
  if(evidence.children.length)panel.append(evidence);
  const scope=element('p',null,'subtle');
- scope.append(caption('configurationKafkaTopicReadOnly'));
+ scope.append(caption(profile.scope));
  panel.append(scope);
  root.append(panel);
 }
@@ -995,29 +983,32 @@ function showPreview(result){
  if(state.restore)root.append(element('strong',t('configurationRestoreSelected')+state.restore.version));
  if(state.backup)root.append(element('strong',t('configurationBackupSelected')));
  if(state.imported)root.append(element('strong',t('configurationImportSelected')+' · '+state.imported.name));
- const fixedKafka=result.fixedKafkaReadiness;
+ const readinessProfile=productReadinessProfiles.find(profile=>result[profile.key]);
+ const readiness=readinessProfile?result[readinessProfile.key]:null;
  const paths=result.changedPaths||[];
- const addition=fixedKafka?null:additionReview(result);
+ const addition=readiness?null:additionReview(result);
  const proof=addition?.readOnly?addition.clusterApproval:addition?.approval;
  const proofPattern=addition?.readOnly?/^ratis\.[a-f0-9]{64}\.[a-f0-9]{64}$/:/^[a-f0-9]{64}\.[a-f0-9]{64}$/;
  state.additionApproval=addition?.status==='READY'&&typeof proof==='string'&&proofPattern.test(proof)
   &&!state.restore&&!state.backup&&!state.bindingChange?proof:null;
- state.routeCutover=Boolean(result.routeCutoverAvailable)&&!state.restore&&!state.backup&&!state.bindingChange&&!addition&&!fixedKafka;
- if(fixedKafka)showFixedKafkaReadiness(root,fixedKafka);
+ state.routeCutover=Boolean(result.routeCutoverAvailable)&&!state.restore&&!state.backup&&!state.bindingChange&&!addition&&!readiness;
+ if(readiness)showProductReadiness(root,readiness,readinessProfile);
  else if(addition)showAdditionReview(root,addition);
  else root.append(element('p',t(state.routeCutover?'configurationRouteHelp':result.migrationRequired?'configurationMigration':'configurationCanApply')));
  if(state.routeCutover&&paths.some(path=>/^\/targets\/\d+\/tableRoutes\/\d+\/shardCount$/.test(path)))
   root.append(element('p',t('configurationHashReshapeDrain'),'callout warning'));
  if(result.routeCutoverBlocker)root.append(element('p',explain(result.routeCutoverBlocker),'callout warning'));
- if(state.bindingChange&&!result.migrationRequired&&state.bindingEditor.slots.some(slot=>slot.selection
-   &&openGaussUpgrade(slot,state.bindingEditor.catalog.get(slot.selection.id))))
-  root.append(element('p',t('configurationOpenGaussVerified'),'subtle'));
- if(!paths.length&&!fixedKafka)root.append(element('p',t('configurationNoChanges')));
+ const upgraded=state.bindingChange&&!result.migrationRequired&&state.bindingEditor.slots
+  .map(slot=>slot.selection&&bindingUpgrade(slot,state.bindingEditor.catalog.get(slot.selection.id))).find(Boolean);
+ if(upgraded?.verified)root.append(element('p',t(upgraded.verified),'subtle'));
+ if(!paths.length&&!readiness)root.append(element('p',t('configurationNoChanges')));
  else if(paths.length){
   const list=element('ul');for(const path of paths)list.append(element('li',path));
   root.append(element('strong',t('configurationChanges')),list);
  }
- state.migration=Boolean(result.migrationRequired)||Boolean(addition)||Boolean(fixedKafka);state.validated=true;state.request=requestId();
+ state.migration=Boolean(result.migrationRequired)||Boolean(addition)||Boolean(readiness);state.validated=true;state.request=requestId();
+ state.quotaPreviewed=!state.migration&&!state.restore&&!state.backup&&!state.imported&&!state.bindingChange
+  &&paths.length===1&&paths[0]==='/journal/maxBytes'&&Number.isSafeInteger(state.document.journal?.maxBytes);
  $('configuration-save').textContent=t(saveLabel());refreshState();
 }
 function renderHistory(items,append){const root=$('configuration-history');if(!append)root.replaceChildren();if(!items.length&&!root.children.length)root.append(element('p',t('configurationNoHistory'),'subtle'));for(const version of items){const row=element('article',null,'configuration-version'),description=element('p',t(version.action)+' · '+(version.createdAt?new Date(version.createdAt).toLocaleString():'')+(version.actorId?' · '+version.actorId:'')),id=element('code',version.version),button=element('button',t('previewRestore'));button.type='button';button.dataset.configI18n='previewRestore';button.onclick=async()=>{if(!state||state.saving)return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/restore/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:version.reference,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.restore=version;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};if(version.active)row.append(element('strong',t('configurationActive'),'badge good'));if(version.desired)row.append(element('span',t('configurationDesired'),'badge'));row.append(description,id,button);root.append(row);}}
@@ -1040,12 +1031,12 @@ function clear(){
  routeGuide.open=false;
  rekeyPanel.open=false;rekeyPanel.classList.add('hidden');$('configuration-bucket-expansion-help').hidden=true;rekeyFields.forEach(input=>input.value='');clearRekeyPreview();bindingSection.open=false;bindingSection.classList.add('hidden');revisionPanel.hidden=true;revisionPanel.replaceChildren();$('configuration-plan').hidden=true;$('configuration-plan-summary').replaceChildren();bindingFields.replaceChildren();bindingNote.textContent='';bindingError.textContent='';$('configuration-backup-key').value='';$('configuration-backup-file').value='';$('configuration-import-file').value='';$('configuration-backup').open=false;$('configuration-document').value='';$('configuration-fields').replaceChildren();$('configuration-history').replaceChildren();$('configuration-preview').replaceChildren();$('configuration-mapping-preview').replaceChildren();$('configuration-cross-route-preview').replaceChildren();$('configuration-mapping-check').disabled=true;$('configuration-cross-route-check').disabled=true;$('configuration-cross-route-check').classList.add('hidden');$('configuration-error').textContent='';$('configuration-more').classList.add('hidden');$('configuration-preview').classList.add('hidden');$('configuration-controls').disabled=false;}
 function close(){window.RivomeshConnectionBatch?.close();clear();dialog.close();}
-async function open(task,section=null){
- if(!can('TASK_CONFIG')||section&&!can('ACCOUNT_ADMIN'))return;
+async function open(task,section=null,quota){
+ if(!can('TASK_CONFIG')||section&&section!=='quota'&&!can('ACCOUNT_ADMIN'))return;
  clear();
  const g=++generation;
  state={id:task.id,task,generation:g,saving:false,validated:false,section};
- $('configuration-title').textContent=t(section==='source-repair'?'gaussRepairSource':'configuration')+' · '+task.id;
+ $('configuration-title').textContent=t(section==='source-repair'?'editSourceCredentials':'configuration')+' · '+task.id;
  $('configuration-check').hidden=section==='source-repair';
  if(section==='source-repair')dialog.dataset.sourceRepair='';
  refreshState();
@@ -1057,7 +1048,9 @@ async function open(task,section=null){
  try{
   const data=await api('/tasks/'+encodeURIComponent(task.id)+'/configuration');
   if(!current(g))return;
-  state.revision=data.revision;state.rekeyAvailable=data.postgresRekeyAvailable===true;
+  state.revision=data.revision;
+  state.rekeyProfile=legacyJdbcProfiles[data.config?.targets?.[0]?.product]?.managedRekey;
+  state.rekeyAvailable=Boolean(state.rekeyProfile&&data[state.rekeyProfile.available]===true);
   state.reviewOwner=data.ownerNodeId||task.ownerNodeId;
   state.savedConfig=clone(data.config);state.base=state.savedConfig;state.document=clone(data.config);
   if(data.readOnly){
@@ -1080,6 +1073,12 @@ async function open(task,section=null){
   $('configuration-document').value=state.initialDocument;
   initializeBindings(data);
   refreshState();
+  const capacity=$('configuration-fields').querySelector('[data-configuration-journal-capacity]');
+  if(quota!==undefined&&capacity&&state.document.journal?.maxBytes!==quota){
+   capacity.value=quota/journalMiB;
+   capacity.dispatchEvent(new Event('input'));
+   $('configuration-check').click();
+  }
   if(section!=='source-repair')await history();
  }catch(error){if(current(g))$('configuration-error').textContent=error.message;}
 }
@@ -1097,7 +1096,7 @@ $('configuration-show-history').onclick=()=>{
  heading.scrollIntoView?.({block:'start'});
 };
 $('configuration-document').addEventListener('input',()=>{if(!state||state.saving)return;dirty();try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();state.document=value;state.base=clone(value);fields();}catch(error){$('configuration-error').textContent=t('configurationJsonInvalid');$('configuration-fields').querySelectorAll('input,select').forEach(input=>input.disabled=true);}});
-$('configuration-check').onclick=async()=>{if(!state?.document||state.saving)return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(t('configurationJsonInvalid'));const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:value,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.document=value;state.restore=null;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};
+$('configuration-check').onclick=async()=>{if(!state?.document||state.saving||!validCaptureTimeouts()||!validJournalCapacity())return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(t('configurationJsonInvalid'));const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:value,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.document=value;state.restore=null;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};
 async function runDraftReview(path,root,render){
  if(!state?.revision||state.saving||state.mappingPending||!can('TASK_CONFIG'))return;
  const draft=state,serial=draft.serial;
@@ -1166,7 +1165,8 @@ function renderCrossRouteReview(root,result){
  summary.append(element('strong',t('configurationCrossRouteReady')),element('p',relations.join(' → ')),
   details,element('p',t('configurationCrossRouteHelp'),'subtle'));
  if(mayDownload){
-  const filename=state.id+'-postgres-route-plan.json';
+  const profile=legacyJdbcProfiles[state.base?.targets?.[0]?.product];
+  const filename=state.id+(profile?.crossRoutePlanSuffix||'-route-plan.json');
   const download=element('button',t('configurationCrossRouteDownload'),'quiet');
   download.type='button';
   download.dataset.configI18n='configurationCrossRouteDownload';
@@ -1178,18 +1178,12 @@ function renderCrossRouteReview(root,result){
  root.replaceChildren(summary);
 }
 bridge.register({
- configurationBucketExpansionCheck:'核对 PostgreSQL 四库扩容',
- configurationBucketExpansionReady:'已核对四个 PostgreSQL 数据库和原同步位点',
- configurationBucketExpansionHelp:'在高级配置中填写四个目标。保留两台原 PostgreSQL 实例及原日志库，并先准备新增业务表。',
  configurationBucketExpansionConfirm:'确认四个目标库的应用读写已暂停，扩容完成前保持暂停',
  configurationBucketExpansionApply:'提交四库扩容',
  configurationBucketExpansionManagedHelp:'通过操作历史跟踪同一请求。原执行节点退出后，符合条件的节点可以接手。',
  BUCKET_EXPANSION_APPLIED:'四库扩容已完成',
  BUCKET_EXPANSION_ALREADY_APPLIED:'已核对四库扩容回执'
 },{
- configurationBucketExpansionCheck:'Review PostgreSQL expansion to four databases',
- configurationBucketExpansionReady:'Four PostgreSQL databases and their original checkpoint verified',
- configurationBucketExpansionHelp:'Enter the four destinations in Advanced configuration. Keep the original two PostgreSQL systems and journal database, and prepare the new business tables first.',
  configurationBucketExpansionConfirm:'Application access to all four databases is suspended until the expansion finishes',
  configurationBucketExpansionApply:'Submit the four-database expansion',
  configurationBucketExpansionManagedHelp:'Follow the same request in operation history. An eligible executor can recover it if the original executor exits.',
@@ -1255,37 +1249,6 @@ function mayApplyCrossRoute(confirm){
  const task=currentTask();
  return confirm?.checked&&can('ACCOUNT_ADMIN')&&stopped()&&task.desired==='STOPPED'&&task.workerState==='STOPPED';
 }
-bridge.register({
- configurationRekey:'更换 PostgreSQL 分片键',
- postgres_rekey:'更换 PostgreSQL 分片键',
- configurationRekeyHelp:'用于专用目标库。先停止同步并暂停应用对该库的访问，核对后再执行。',
- configurationRekeyNewKey:'新分片键列名',
- configurationRekeyRole:'专用 PostgreSQL 维护角色',
- configurationRekeyReference:'维护密码的环境变量名',
- configurationRekeyPrevious:'上一次换键操作 ID（首次留空）',
- configurationRekeyCheck:'核对换键方案',
- configurationRekeyReady:'已核对原分片和续传位点',
- configurationRekeyConfirm:'确认专用目标库已进入停机窗口，可以关闭业务连接',
- configurationRekeyApply:'提交换键',
- configurationRekeyInvalid:'请输入不同的分片键和维护角色。环境变量只填名称，例如 PG_MAINTENANCE_PASSWORD。',
- POSTGRES_REKEY_APPLIED:'分片键更换完成',
- POSTGRES_REKEY_RECHECK_PENDING:'等待执行节点复核换键结果并恢复连接'
-},{
- configurationRekey:'Change PostgreSQL partition key',
- postgres_rekey:'Change PostgreSQL partition key',
- configurationRekeyHelp:'Use a dedicated target database. Stop the task and suspend application access while reviewing and applying the change.',
- configurationRekeyNewKey:'New partition key column',
- configurationRekeyRole:'Dedicated PostgreSQL maintenance role',
- configurationRekeyReference:'Environment variable name for the maintenance password',
- configurationRekeyPrevious:'Previous key change operation ID (leave empty for the first change)',
- configurationRekeyCheck:'Review the key change',
- configurationRekeyReady:'Original partitions and checkpoint verified',
- configurationRekeyConfirm:'The dedicated target is in a maintenance window and application connections can be closed',
- configurationRekeyApply:'Submit the key change',
- configurationRekeyInvalid:'Enter a different key, the maintenance role and the environment variable name. Use the variable name by itself.',
- POSTGRES_REKEY_APPLIED:'Partition key change completed',
- POSTGRES_REKEY_RECHECK_PENDING:'Waiting for an executor to verify the change and restore access'
-});
 const rekeyFields=['key','role','reference','previous'].map(name=>$('configuration-rekey-'+name));
 const rekeyPanel=$('configuration-rekey'),rekeyPreview=$('configuration-rekey-preview');
 const rekeyCheck=$('configuration-rekey-check');
@@ -1325,7 +1288,7 @@ rekeyCheck.onclick=async()=>{
  const endpoint='/tasks/'+encodeURIComponent(model.id)+'/configuration/';
  const options={method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':body.rekey.operation}};
  try{
-  const review=await api(endpoint+'review-postgres-rekey',{...options,body:JSON.stringify(body)});
+  const review=await api(endpoint+model.rekeyProfile.review,{...options,body:JSON.stringify(body)});
   if(!stillCurrent())return;
   const plan=review?.rekeyPlan,proof=review?.reviewProof;
   if(plan?.operation!==body.rekey.operation||typeof plan.document!=='string'
@@ -1341,10 +1304,10 @@ rekeyCheck.onclick=async()=>{
    model.saving=true;refreshState();
    try{
     const rekey={...body.rekey,document:plan.document,sha256:plan.sha256,reviewProof:proof,confirmOfflineExclusiveDatabase:true};
-    const receipt=await api(endpoint+'postgres-rekey',{...options,body:JSON.stringify({...body,rekey})});
+    const receipt=await api(endpoint+model.rekeyProfile.apply,{...options,body:JSON.stringify({...body,rekey})});
     if(!stillCurrent())return;
     if(receipt.phase&&!['QUEUED','ACCEPTED','SUCCEEDED'].includes(receipt.phase))throw new Error(explain(receipt.code));
-    close();notify(t(receipt.phase==='SUCCEEDED'?'POSTGRES_REKEY_APPLIED':'configurationRatisQueued'));await refresh();
+    close();notify(t(receipt.phase==='SUCCEEDED'?model.rekeyProfile.applied:'configurationRatisQueued'));await refresh();
    }catch(error){if(stillCurrent())$('configuration-error').textContent=error.message;}
    finally{if(stillCurrent()){model.saving=false;refreshState();}}
   };
@@ -1425,7 +1388,7 @@ $('configuration-backup-check').onclick=async()=>{
 };
 $('configuration-form').onsubmit=async event=>{
  event.preventDefault();
- if(!state?.validated||!can('TASK_CONFIG')||state.migration&&!state.routeCutover&&!mayApplyAddition()||!stopped()||state.saving||state.bindingChange&&!mayEditBindings())return;
+ if(!state?.validated||!can('TASK_CONFIG')||state.migration&&!state.routeCutover&&!mayApplyAddition()||!stopped()||state.saving||state.stopping||state.bindingChange&&!mayEditBindings())return;
  const g=state.generation,model=state;
  state.saving=true;refreshState();
  try{

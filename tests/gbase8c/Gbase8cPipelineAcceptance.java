@@ -26,7 +26,10 @@ public final class Gbase8cPipelineAcceptance {
     Connection postgres()throws Exception{return JdbcConnections.open("org.postgresql.Driver","jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10","sync_test","Sync@Test123");}
     void pg(String statement)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement()){sql.execute(statement);}}
     long pgCount(String table)throws Exception{try(Connection connection=postgres();Statement sql=connection.createStatement();ResultSet rows=sql.executeQuery("SELECT count(*) FROM "+Sql.pg(id+"_pg")+"."+Sql.pg(table))){rows.next();return rows.getLong(1);}}
-    Connection gbase8c()throws Exception{PipelineConfig.Target target=config.targets.get(0);return JdbcConnections.open("com.gbase8c.Driver",target.url,target.username,target.password);}
+    Connection gbase8c()throws Exception{
+        PipelineConfig.Target target=config.targets.get(0);
+        return JdbcConnections.open("com.gbase8c.Driver",target.url,target.username,target.password);
+    }
     void ob(String statement)throws Exception{PipelineConfig.Target target=config.targets.get(0);try(Connection c=JdbcConnections.open("com.gbase8c.Driver",target.url,target.username,target.password);Statement sql=c.createStatement()){sql.execute(statement);}}
     String routedTable(String table){
         return "items".equals(table)?Sql.pg(id+"_history")+"."+Sql.pg("orders")
@@ -39,15 +42,15 @@ public final class Gbase8cPipelineAcceptance {
     void start(String artifact)throws Exception{worker=new ProcessBuilder("java","-Xmx256m","-jar",artifact,"run",configuration.toString()).redirectErrorStream(true).redirectOutput(directory.resolve("worker-"+(++starts)+".log").toFile()).start();}
     void kill()throws Exception{if(worker!=null){worker.destroyForcibly();require(worker.waitFor(20,TimeUnit.SECONDS),"Worker SIGKILL was not confirmed");worker=null;}}
     void command(String... arguments)throws Exception{List<String> args=new ArrayList<>(Arrays.asList("java","-Xmx128m","-jar",JAR));args.addAll(Arrays.asList(arguments));Process operation=new ProcessBuilder(args).redirectErrorStream(true).redirectOutput(directory.resolve("command-"+UUID.randomUUID()+".log").toFile()).start();require(operation.waitFor(45,TimeUnit.SECONDS),"CLI operation did not finish");require(operation.exitValue()==0,"CLI operation failed");}
-    void insert(int value)throws Exception{source("INSERT INTO "+Sql.mysql(id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.mysql(id)+".items WHERE id=3");}
+    void insert(int value)throws Exception{source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".items(id,u,amount,payload,bytes,base_value) SELECT "+value+",u,amount,payload,bytes,"+(value*10)+" FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".items WHERE id=3");}
     void versions()throws Exception{
         try(Connection c=JdbcConnections.open("com.mysql.cj.jdbc.Driver","jdbc:mysql://mysql:3306/?useSSL=false&allowPublicKeyRetrieval=true","root","Sync@Test123");Statement q=c.createStatement();ResultSet r=q.executeQuery("SELECT VERSION()")){require(r.next(),"Source version unavailable");System.out.println("GBASE8C_FIXTURE_MYSQL_VERSION: "+r.getString(1));}
         try(Connection c=postgres();Statement q=c.createStatement();ResultSet r=q.executeQuery("SELECT VERSION()")){require(r.next(),"PG version unavailable");System.out.println("GBASE8C_FIXTURE_POSTGRES_VERSION: "+r.getString(1));}
     }
     void configure()throws Exception{
         Files.createDirectories(directory);Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));config.pipelineId=id;config.nodeId="worker";config.source.clusterId=id;config.source.host="mysql";config.source.database=id;config.source.username="root";config.source.password="Sync@Test123";config.source.serverId=991716;config.databases=Collections.singletonList(id);config.chunkSize=1;config.pollIntervalMillis=100;config.retryDelayMillis=300;config.leaseMillis=5000;config.heartbeatMillis=300;config.journal.path=directory.resolve("journal").toString();config.journal.maxBytes=128*1024*1024;
-        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="gbase8c";ob.product=TargetProduct.GBASE_8C;ob.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=3&socketTimeout=15";ob.username="rivomesh_writer";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");ob.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));config.targets.add(ob);
-        PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.POSTGRESQL;pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
+        PipelineConfig.Target ob=new PipelineConfig.Target();ob.id="gbase8c";ob.setProductId("GBASE_8C");ob.url="jdbc:gbase8c://gbase8c:5432/postgres?connectTimeout=3&socketTimeout=15";ob.username="rivomesh_writer";ob.password="Sync@Test123";ob.metadataSchema=id+"_meta";ob.mappings.put(id,id+"_copy");ob.tableRoutes=List.of(new TableRouting.Rule(id,"items",id+"_history","orders"));config.targets.add(ob);
+        PipelineConfig.Target pg=new PipelineConfig.Target();pg.id="postgres";pg.product=TargetProduct.fromName("POSTGRESQL");pg.url="jdbc:postgresql://postgres:5432/sync_test?connectTimeout=3&socketTimeout=10";pg.username="sync_test";pg.password="Sync@Test123";pg.metadataSchema=id+"_pg_meta";pg.mappings.put(id,id+"_pg");config.targets.add(pg);config.validate();config.prepareLocalDirectory();configuration=directory.resolve("task.yml");Files.write(configuration,new ObjectMapper(new YAMLFactory()).writeValueAsBytes(config));Files.setPosixFilePermissions(configuration,PosixFilePermissions.fromString("rw-------"));
     }
     boolean textKeyChanged()throws Exception{
         try(Connection c=gbase8c();PreparedStatement p=c.prepareStatement("SELECT \"value\" FROM "+Sql.pg(id+"_copy")+".\"TextKeys\" WHERE \"id\"=?")){p.setString(1,"a  ");try(ResultSet r=p.executeQuery()){return r.next()&&r.getInt(1)==5&&!r.next();}}
@@ -61,10 +64,10 @@ public final class Gbase8cPipelineAcceptance {
     boolean durationNegative()throws Exception{try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet r=sql.executeQuery("SELECT extract(epoch from t6)<0 FROM "+Sql.pg(id+"_copy")+".durations")){return r.next()&&r.getBoolean(1);}}
     boolean duplicateMicrosecond()throws Exception{try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet r=sql.executeQuery("SELECT CAST(extract(epoch from clock) AS NUMERIC(20,6)) FROM "+Sql.pg(id+"_copy")+".duration_duplicates")){return r.next()&&new java.math.BigDecimal("-0.000001").compareTo(r.getBigDecimal(1))==0;}}
     void verifyDurations(boolean negative)throws Exception{
-        try(Connection c=JdbcConnections.open("com.mysql.cj.jdbc.Driver","jdbc:mysql://mysql:3306/?useSSL=false&allowPublicKeyRetrieval=true","root","Sync@Test123");Statement q=c.createStatement();ResultSet r=q.executeQuery("SELECT CAST(t1 AS CHAR),TIME_TO_SEC(t1),MICROSECOND(t1) FROM "+Sql.mysql(id)+".durations")){require(r.next(),"Source TIME probe missing");System.out.println("GBASE8C_TIME_SOURCE_PROBE: native="+r.getString(1)+",TIME_TO_SEC="+r.getString(2)+",MICROSECOND="+r.getString(3));}
+        try(Connection c=JdbcConnections.open("com.mysql.cj.jdbc.Driver","jdbc:mysql://mysql:3306/?useSSL=false&allowPublicKeyRetrieval=true","root","Sync@Test123");Statement q=c.createStatement();ResultSet r=q.executeQuery("SELECT CAST(t1 AS CHAR),TIME_TO_SEC(t1),MICROSECOND(t1) FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".durations")){require(r.next(),"Source TIME probe missing");System.out.println("GBASE8C_TIME_SOURCE_PROBE: native="+r.getString(1)+",TIME_TO_SEC="+r.getString(2)+",MICROSECOND="+r.getString(3));}
         // Integer microseconds: TIME_TO_SEC loses fractions, and default SQL division rounds to four places.
         List<String> sourceFields=new ArrayList<>(),targetFields=new ArrayList<>();for(int i=0;i<=6;i++){sourceFields.add("TIMESTAMPDIFF(MICROSECOND,'2000-01-01 00:00:00.000000',ADDTIME('2000-01-01 00:00:00.000000',t"+i+"))");targetFields.add("CAST(CAST(extract(epoch from t"+i+") AS NUMERIC(20,6))*1000000 AS NUMERIC(20,0))");}
-        try(Connection source=JdbcConnections.open("com.mysql.cj.jdbc.Driver","jdbc:mysql://mysql:3306/?useSSL=false&allowPublicKeyRetrieval=true","root","Sync@Test123");Connection target=gbase8c();Statement a=source.createStatement();Statement b=target.createStatement();ResultSet expected=a.executeQuery("SELECT "+String.join(",",sourceFields)+" FROM "+Sql.mysql(id)+".durations");ResultSet actual=b.executeQuery("SELECT "+String.join(",",targetFields)+" FROM "+Sql.pg(id+"_copy")+".durations")){
+        try(Connection source=JdbcConnections.open("com.mysql.cj.jdbc.Driver","jdbc:mysql://mysql:3306/?useSSL=false&allowPublicKeyRetrieval=true","root","Sync@Test123");Connection target=gbase8c();Statement a=source.createStatement();Statement b=target.createStatement();ResultSet expected=a.executeQuery("SELECT "+String.join(",",sourceFields)+" FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".durations");ResultSet actual=b.executeQuery("SELECT "+String.join(",",targetFields)+" FROM "+Sql.pg(id+"_copy")+".durations")){
             require(expected.next()&&actual.next(),"Duration matrix missing");for(int i=1;i<=7;i++){require(expected.getBigDecimal(i).compareTo(actual.getBigDecimal(i))==0,"TIME precision/sign mismatch fsp="+(i-1)+" expected="+expected.getBigDecimal(i)+" actual="+actual.getBigDecimal(i));require((actual.getBigDecimal(i).signum()<0)==negative,"Duration sign changed");}
         }
     }
@@ -91,7 +94,10 @@ public final class Gbase8cPipelineAcceptance {
             try{Gbase8cProfile.check(c);throw new AssertionError("PostgreSQL was accepted as Gbase8c");}catch(IllegalArgumentException expected){require(expected.getMessage().equals("GBASE8C_PRODUCT_REQUIRED"),"Wrong vendor guard");}
         }
         String incompatible=id+"_oracle_mode";
-        try(Connection c=gbase8c();Statement sql=c.createStatement()){sql.execute("CREATE DATABASE "+Sql.pg(incompatible)+" DBCOMPATIBILITY='A'");}
+        try(Connection c=gbase8c();Statement sql=c.createStatement()){
+            c.setNetworkTimeout(Runnable::run,60000);
+            sql.execute("CREATE DATABASE "+Sql.pg(incompatible)+" DBCOMPATIBILITY='A'");
+        }
         try{
             try(Connection c=JdbcConnections.open("com.gbase8c.Driver","jdbc:gbase8c://gbase8c:5432/"+incompatible+"?connectTimeout=3&socketTimeout=15","rivomesh_writer","Sync@Test123")){
                 try{Gbase8cProfile.check(c);throw new AssertionError("Oracle compatibility mode was accepted");}catch(IllegalArgumentException expected){require(expected.getMessage().equals("GBASE8C_PG_MODE_REQUIRED"),"Wrong compatibility guard");}
@@ -118,29 +124,35 @@ public final class Gbase8cPipelineAcceptance {
     }
     static Change nativeInsert(TableSchema table,int id){Change change=new Change();change.eventId=table.id+":native-"+id;change.tableId=table.id;change.operation=Change.Operation.INSERT;change.after=Collections.singletonList(Cell.value(Integer.toString(id)));return change;}
     void run()throws Exception{
-        configure();versions();nativeContract();source("CREATE DATABASE "+Sql.mysql(id));String items=Sql.mysql(id)+".items",duplicates=Sql.mysql(id)+".duplicates";
+        String initialWorker = System.getenv().getOrDefault("RIVOMESH_GBASE8C_INITIAL_ARTIFACT", JAR);
+        configure();versions();nativeContract();source("CREATE DATABASE "+Sql.quoteCatalogIdentifier("MYSQL", id));String items=Sql.quoteCatalogIdentifier("MYSQL", id)+".items",duplicates=Sql.quoteCatalogIdentifier("MYSQL", id)+".duplicates";
         try{
-            source("CREATE TABLE "+items+" (id BIGINT PRIMARY KEY,u BIGINT UNSIGNED,amount DECIMAL(65,30),payload JSON,bytes VARBINARY(100),base_value INT,calc INT GENERATED ALWAYS AS (base_value*2) STORED,UNIQUE KEY uq_base(base_value)) ENGINE=InnoDB");source("CREATE TABLE "+duplicates+" (value INT,payload JSON) ENGINE=InnoDB");source("INSERT INTO "+items+"(id,u,amount,payload,bytes,base_value) VALUES(1,18446744073709551615,12345678901234567890123456789012345.123456789012345678901234567890,JSON_OBJECT('n',CAST(18446744073709551615 AS UNSIGNED)),0x00ff80,7)");source("INSERT INTO "+duplicates+" VALUES(7,JSON_OBJECT('same',true)),(7,JSON_OBJECT('same',true))");source("CREATE TABLE "+Sql.mysql(id)+".typed (id BIGINT PRIMARY KEY,note VARCHAR(100),dt DATETIME(6),clock TIME(6),day DATE,ts TIMESTAMP(6)) ENGINE=InnoDB");
-            source("INSERT INTO "+Sql.mysql(id)+".typed VALUES(1,'','2026-11-15 12:34:56.123456','-25:01:02.123456','2026-11-15','2026-11-15 12:34:56.123456'),(2,CONVERT(0xe68aa5e4bbb727e29883 USING utf8mb4),NULL,NULL,NULL,NULL)");source("CREATE TABLE "+Sql.mysql(id)+".durations (id BIGINT PRIMARY KEY,t0 TIME,t1 TIME(1),t2 TIME(2),t3 TIME(3),t4 TIME(4),t5 TIME(5),t6 TIME(6)) ENGINE=InnoDB");
-            source("INSERT INTO "+Sql.mysql(id)+".durations VALUES(1,'25:01:02','25:01:02.1','25:01:02.12','25:01:02.123','25:01:02.1234','25:01:02.12345','25:01:02.123456')");
-            source("CREATE TABLE "+Sql.mysql(id)+".duration_duplicates (clock TIME(6),note VARCHAR(20)) ENGINE=InnoDB");source("INSERT INTO "+Sql.mysql(id)+".duration_duplicates VALUES('-25:01:02.123456','same'),('-25:01:02.123456','same')");
-            source("CREATE TABLE "+Sql.mysql(id)+".TextKeys (id VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin PRIMARY KEY, value INT) ENGINE=InnoDB");source("INSERT INTO "+Sql.mysql(id)+".TextKeys VALUES('a',1),('a ',2),('A',3),(CONVERT(0xf09f9880 USING utf8mb4),4)");command("check",configuration.toString());
+            source("CREATE TABLE "+items+" (id BIGINT PRIMARY KEY,u BIGINT UNSIGNED,amount DECIMAL(65,30),payload JSON,bytes VARBINARY(100),base_value INT,calc INT GENERATED ALWAYS AS (base_value*2) STORED,UNIQUE KEY uq_base(base_value)) ENGINE=InnoDB");source("CREATE TABLE "+duplicates+" (value INT,payload JSON) ENGINE=InnoDB");source("INSERT INTO "+items+"(id,u,amount,payload,bytes,base_value) VALUES(1,18446744073709551615,12345678901234567890123456789012345.123456789012345678901234567890,JSON_OBJECT('n',CAST(18446744073709551615 AS UNSIGNED)),0x00ff80,7)");source("INSERT INTO "+duplicates+" VALUES(7,JSON_OBJECT('same',true)),(7,JSON_OBJECT('same',true))");source("CREATE TABLE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".typed (id BIGINT PRIMARY KEY,note VARCHAR(100),dt DATETIME(6),clock TIME(6),day DATE,ts TIMESTAMP(6)) ENGINE=InnoDB");
+            source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".typed VALUES(1,'','2026-11-15 12:34:56.123456','-25:01:02.123456','2026-11-15','2026-11-15 12:34:56.123456'),(2,CONVERT(0xe68aa5e4bbb727e29883 USING utf8mb4),NULL,NULL,NULL,NULL)");source("CREATE TABLE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".durations (id BIGINT PRIMARY KEY,t0 TIME,t1 TIME(1),t2 TIME(2),t3 TIME(3),t4 TIME(4),t5 TIME(5),t6 TIME(6)) ENGINE=InnoDB");
+            source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".durations VALUES(1,'25:01:02','25:01:02.1','25:01:02.12','25:01:02.123','25:01:02.1234','25:01:02.12345','25:01:02.123456')");
+            source("CREATE TABLE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".duration_duplicates (clock TIME(6),note VARCHAR(20)) ENGINE=InnoDB");source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".duration_duplicates VALUES('-25:01:02.123456','same'),('-25:01:02.123456','same')");
+            source("CREATE TABLE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".TextKeys (id VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin PRIMARY KEY, value INT) ENGINE=InnoDB");source("INSERT INTO "+Sql.quoteCatalogIdentifier("MYSQL", id)+".TextKeys VALUES('a',1),('a ',2),('A',3),(CONVERT(0xf09f9880 USING utf8mb4),4)");command("check",configuration.toString());
             try(JdbcJournal journal=new JdbcJournal(config.journalSettings())){
-                start();await(()->pgCount("items")==1&&obCount("items")==1&&obCount("duplicates")==2);await(()->obCount("typed")==2);await(()->obCount("durations")==1&&obCount("duration_duplicates")==2&&obCount("TextKeys")==4);verifyTypes();verifyAdditionalTypes();verifyDurations(false);System.out.println("GBASE8C_SNAPSHOT_ACCEPTED");String generation=(String)journal.status().get("generation"),snapshot=journal.snapshot("source",TableSchema.identity(id,"","items")).snapshotId;
+                start(initialWorker);await(()->pgCount("items")==1&&obCount("items")==1&&obCount("duplicates")==2);await(()->obCount("typed")==2);await(()->obCount("durations")==1&&obCount("duration_duplicates")==2&&obCount("TextKeys")==4);verifyTypes();verifyAdditionalTypes();verifyDurations(false);System.out.println("GBASE8C_SNAPSHOT_ACCEPTED");String generation=(String)journal.status().get("generation"),snapshot=journal.snapshot("source",TableSchema.identity(id,"","items")).snapshotId;
                 source("UPDATE "+items+" SET id=3,base_value=9 WHERE id=1");source("DELETE FROM "+duplicates+" LIMIT 1");await(()->pgCount("duplicates")==1&&obCount("duplicates")==1);await(()->subscription(journal,"gbase8c").acknowledged==((Number)journal.status().get("lastSequence")).longValue());
-                source("UPDATE "+Sql.mysql(id)+".durations SET t0='-25:01:02',t1='-25:01:02.1',t2='-25:01:02.12',t3='-25:01:02.123',t4='-25:01:02.1234',t5='-25:01:02.12345',t6='-25:01:02.123456' WHERE id=1");
+                source("UPDATE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".durations SET t0='-25:01:02',t1='-25:01:02.1',t2='-25:01:02.12',t3='-25:01:02.123',t4='-25:01:02.1234',t5='-25:01:02.12345',t6='-25:01:02.123456' WHERE id=1");
                 await(()->durationNegative());verifyDurations(true);
-                source("DELETE FROM "+Sql.mysql(id)+".duration_duplicates LIMIT 1");await(()->obCount("duration_duplicates")==1&&pgCount("duration_duplicates")==1);
-                source("UPDATE "+Sql.mysql(id)+".duration_duplicates SET clock='-00:00:00.000001'");await(()->duplicateMicrosecond());
-                source("UPDATE "+Sql.mysql(id)+".TextKeys SET id='a  ',value=5 WHERE id='a '");source("DELETE FROM "+Sql.mysql(id)+".TextKeys WHERE id='A'");await(()->obCount("TextKeys")==3&&textKeyChanged());
+                source("DELETE FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".duration_duplicates LIMIT 1");await(()->obCount("duration_duplicates")==1&&pgCount("duration_duplicates")==1);
+                source("UPDATE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".duration_duplicates SET clock='-00:00:00.000001'");await(()->duplicateMicrosecond());
+                source("UPDATE "+Sql.quoteCatalogIdentifier("MYSQL", id)+".TextKeys SET id='a  ',value=5 WHERE id='a '");source("DELETE FROM "+Sql.quoteCatalogIdentifier("MYSQL", id)+".TextKeys WHERE id='A'");await(()->obCount("TextKeys")==3&&textKeyChanged());
                 System.out.println("GBASE8C_CDC_KEYLESS_ACCEPTED: allTIME precisions including negative fractions, keyless duration identity/delete/update");phase("stop");insert(4);await(()->pgCount("items")==2&&subscription(journal,"postgres").acknowledged>subscription(journal,"gbase8c").acknowledged);phase("start");await(()->obCount("items")==2&&subscription(journal,"gbase8c").acknowledged==subscription(journal,"postgres").acknowledged);
                 System.out.println("GBASE8C_OUTAGE_CATCHUP_ACCEPTED");kill();insert(5);start();await(()->pgCount("items")==3&&obCount("items")==3);require(generation.equals(journal.status().get("generation"))&&snapshot.equals(journal.snapshot("source",TableSchema.identity(id,"","items")).snapshotId),"Worker restart repeated/reset snapshot identity");
+                if (!JAR.equals(initialWorker)) {
+                    await(() -> Long.toString(subscription(journal,"gbase8c").acknowledged).equals(
+                            nativeValue("SELECT stream_seq::text FROM "+Sql.pg(id+"_meta")+".rm_sink_job")));
+                    System.out.println("GBASE8C_V1_WORKER_UPGRADE_ACCEPTED");
+                }
                 System.out.println("GBASE8C_WORKER_RESTART_ACCEPTED");pg("ALTER TABLE "+Sql.pg(id+"_pg")+".items ADD CONSTRAINT block_next CHECK(id<6)");insert(6);await(()->"PAUSED".equals(subscription(journal,"postgres").state)&&obCount("items")==4);require(pgCount("items")==3,"Failed SQL transaction was committed");long error=subscription(journal,"postgres").errorGeneration;pg("ALTER TABLE "+Sql.pg(id+"_pg")+".items DROP CONSTRAINT block_next");command("resume",configuration.toString(),"postgres",Long.toString(error));await(()->pgCount("items")==4&&subscription(journal,"postgres").acknowledged==subscription(journal,"gbase8c").acknowledged);
                 System.out.println("GBASE8C_POSTGRES_REPAIR_ACCEPTED");ob("ALTER TABLE "+routedTable("items")+" ADD CONSTRAINT block_ob CHECK(id<7)");long acknowledged=subscription(journal,"gbase8c").acknowledged;insert(7);await(()->pgCount("items")==5&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4&&subscription(journal,"gbase8c").acknowledged==acknowledged,"Failed Gbase8c transaction or checkpoint committed");long obError=subscription(journal,"gbase8c").errorGeneration;kill();start();await(()->"PAUSED".equals(subscription(journal,"gbase8c").state));require(obCount("items")==4,"Restart bypassed SQL pause");ob("ALTER TABLE "+routedTable("items")+" DROP CONSTRAINT block_ob");command("resume",configuration.toString(),"gbase8c",Long.toString(obError));await(()->obCount("items")==5&&subscription(journal,"gbase8c").acknowledged==subscription(journal,"postgres").acknowledged);
                 System.out.println("GBASE8C_NATIVE_SQL_REPAIR_ACCEPTED");ob("DROP TABLE "+routedTable("items"));insert(8);await(()->pgCount("items")==6&&"PAUSED".equals(subscription(journal,"gbase8c").state));require(Arrays.asList("TARGET_TABLE_MISSING_REBUILD_REQUIRED","SQL_42P01").contains(subscription(journal,"gbase8c").errorCode),"Missing table did not isolate its target");Map<String,Object> paused=PipelineControls.pause(config);Map<?,?> fences=(Map<?,?>)paused.get("targetFences");require("FENCED".equals(fences.get("postgres"))&&"FENCED".equals(fences.get("gbase8c")),"Transactional target fences unconfirmed");
             }
             System.out.println("GBASE8C_PIPELINE_ACCEPTED: actual MySQL8.4 to PostgreSQL17+Gbase8cV6_S1.3.0B19 PG mode, snapshot/CDC/uint64/decimal/JSON/binary/generated/keyless, target outage with independent SQL progress/catchup, worker SIGKILL resume, independent SQL error rollback/repair/retry, persistent pause, missing-table isolation and transactional fences");
-        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
+        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.quoteCatalogIdentifier("MYSQL", id));}
     }
     String nativeValue(String statement)throws Exception {
         try(Connection c=gbase8c();Statement sql=c.createStatement();ResultSet rows=sql.executeQuery(statement)){
@@ -167,9 +179,9 @@ public final class Gbase8cPipelineAcceptance {
 
     void migrateReceipts(String legacyArtifact)throws Exception {
         configure();versions();
-        String items=Sql.mysql(id)+".items";
+        String items=Sql.quoteCatalogIdentifier("MYSQL", id)+".items";
         try{
-            source("CREATE DATABASE "+Sql.mysql(id));
+            source("CREATE DATABASE "+Sql.quoteCatalogIdentifier("MYSQL", id));
             source("CREATE TABLE "+items+"(id BIGINT PRIMARY KEY,note VARCHAR(30))");
             source("INSERT INTO "+items+" VALUES(1,'snapshot')");
             try(var journal=new JdbcJournal(config.journalSettings())){
@@ -205,7 +217,7 @@ public final class Gbase8cPipelineAcceptance {
                 require("2".equals(nativeValue("SELECT stream_seq::text FROM "+meta+".rm_sink_job")),"Native receipt did not advance exactly once");
                 System.out.println("GBASE8C_RECEIPT_MIGRATION_ACCEPTED: original OID, rollback and snapshot/CDC continuation");
             }
-        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.mysql(id));}
+        }finally{kill();source("DROP DATABASE IF EXISTS "+Sql.quoteCatalogIdentifier("MYSQL", id));}
     }
 
     public static void main(String[] args)throws Exception{

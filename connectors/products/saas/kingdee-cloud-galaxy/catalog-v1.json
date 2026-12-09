@@ -1,0 +1,16 @@
+{
+  "track": "assessment",
+  "order": 200,
+  "entry": {
+    "id": "KINGDEE_CLOUD_GALAXY",
+    "category": "SAAS",
+    "name": "Kingdee Cloud Galaxy",
+    "nameZh": "金蝶云·星空",
+    "mark": "KCG",
+    "website": "https://open.kingdee.com/",
+    "icon": "assessments/kingdee-cloud-galaxy.png",
+    "wide": true,
+    "descriptionZh": "国产 ERP。评估WebAPI。",
+    "description": "Evaluate ERP data access through WebAPI."
+  }
+}

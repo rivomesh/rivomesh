@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 44,
+  "entry": {
+    "id": "AMAZON_SNS",
+    "category": "MESSAGING",
+    "name": "Amazon SNS",
+    "mark": "AS",
+    "website": "https://docs.aws.amazon.com/sns/latest/dg/welcome.html",
+    "icon": "assessments/amazon-sns.png",
+    "descriptionZh": "云发布订阅。评估AWS SDK、订阅端适配。",
+    "description": "Evaluate publishing with the AWS SDK and subscriber delivery."
+  }
+}

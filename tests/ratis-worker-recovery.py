@@ -66,6 +66,9 @@ parser.add_argument("--runtime-image", default="rivomesh:dev-latest")
 profile = parser.add_mutually_exclusive_group()
 profile.add_argument("--handoff", action="store_true",
                      help="Transfer an expired writer through the external journal and SQL target fences")
+parser.add_argument("--handoff-journal-provider", type=Path, help="Use the independent fixture journal JAR for --handoff")
+parser.add_argument("--handoff-journal-replacement", type=Path, help="Replace the fixture journal JAR on recipient restart")
+parser.add_argument("--handoff-postgresql-provider", type=Path, help="Load PostgreSQL targets into an external core for --handoff")
 profile.add_argument("--routed", action="store_true",
                      help="Submit a durable STOP through another entry while the task owner is offline")
 profile.add_argument("--data-archives", action="store_true",
@@ -115,8 +118,20 @@ if args.runtime_processors < 0 or args.runtime_processors > 32:
     parser.error("--runtime-processors must be in 0..32")
 if not 128 <= args.controller_heap <= 2048 or not 64 <= args.worker_heap <= 2048:
     parser.error("Controller heap must be 128..2048 MiB and Worker heap must be 64..2048 MiB")
+if not args.handoff and (args.handoff_journal_provider or args.handoff_journal_replacement
+                         or args.handoff_postgresql_provider):
+    parser.error("handoff provider options require --handoff")
+if args.handoff_journal_replacement and not args.handoff_journal_provider:
+    parser.error("the replacement requires --handoff-journal-provider")
 jar = args.artifact.resolve(strict=True)
 provider = args.jdbc_provider.resolve(strict=True) if args.jdbc_provider else None
+handoff_journal = args.handoff_journal_provider.resolve(strict=True) if args.handoff_journal_provider else None
+handoff_replacement = (args.handoff_journal_replacement.resolve(strict=True)
+                       if args.handoff_journal_replacement else None)
+handoff_postgresql = (args.handoff_postgresql_provider.resolve(strict=True)
+                      if args.handoff_postgresql_provider else None)
+handoff_product = "RIVOMESH_EXTERNAL_JOURNAL" if handoff_journal else "POSTGRESQL"
+handoff_endpoint = "jdbc:fixture-journal://" if handoff_journal else "jdbc:postgresql://"
 provider_nodes = {"a", "c"} if provider else set()
 image = args.runtime_image
 state_volume = tag + "-state"
@@ -217,10 +232,21 @@ def soak_control(node, endpoint, expected, record, cycle, phase, body=None, requ
             time.sleep(min(0.4, remaining))
 
 
-def start(node, configuration=None):
+def handoff_launch(journal=True, replacement=False):
+    classpath = ["/candidate.jar"]
+    if handoff_postgresql:
+        classpath.append("/postgresql.jar")
+    if journal and handoff_journal:
+        classpath.append("/journal-replacement.jar" if replacement and handoff_replacement else "/journal.jar")
+    return ("-cp", ":".join(classpath), "io.github.rivomesh.Main") if len(classpath) > 1 else ("-jar", classpath[0])
+
+
+def start(node, configuration=None, replacement_journal=False):
     log_level = "-Dorg.slf4j.simpleLogger.defaultLogLevel=warn " if args.soak_seconds else ""
     processors = f"-XX:ActiveProcessorCount={args.runtime_processors} " if args.runtime_processors else ""
     launch = "-cp /candidate.jar:/provider.jar io.github.rivomesh.Main" if node in provider_nodes else "-jar /candidate.jar"
+    if args.handoff:
+        launch = " ".join(handoff_launch(replacement=replacement_journal))
     docker("exec", "-d", names["runtime"], "bash", "-c",
            f'echo $$ >/tmp/{node}.pid && exec java -Xmx{args.controller_heap}m {processors}{log_level}{launch} serve "$1" >/tmp/{node}.log 2>&1',
            "start-controller", configuration or f"/fixture/{node}.json")
@@ -231,7 +257,12 @@ def start_runtime(config, volume=None, restored=False, seed_tasks=True):
     credentials = ["-e", "RATIS_FIXTURE_PASSWORD="+password] if args.routed and not restored else []
     if archive_key:
         credentials += ["-e", "RATIS_ARCHIVE_KEY="+archive_key]
-    plugin_mount = ["--mount", f"type=bind,source={provider},target=/provider.jar,readonly"] if provider else []
+    plugin_mount = []
+    for module, mounted_path in ((provider, "/provider.jar"), (handoff_journal, "/journal.jar"),
+                                 (handoff_replacement, "/journal-replacement.jar"),
+                                 (handoff_postgresql, "/postgresql.jar")):
+        if module:
+            plugin_mount += ["--mount", f"type=bind,source={module},target={mounted_path},readonly"]
     docker("run", "-d", "--name", names["runtime"], "--network", tag, "--memory", args.runtime_memory,
            "--no-healthcheck", "-e", "RIVOMESH_TEST_TOKEN="+token, *credentials, *state,
            "--mount", f"type=bind,source={jar},target=/candidate.jar,readonly", *plugin_mount,
@@ -767,6 +798,10 @@ def handoff():
     until(lambda: all(rows(node) == "1:snapshot,2:previous-owner" for node in ("pg", "pg2")),
           "original worker delivers CDC to both targets before losing its node")
     original_checkpoints = {node: checkpoint(node) for node in ("pg", "pg2")}
+    original_fingerprint = psql("SELECT fingerprint FROM handoff_log.rm_job WHERE pipeline_id='orders'", "handoff_journal")
+    original_position = psql("SELECT captured FROM handoff_log.rm_job WHERE pipeline_id='orders'", "handoff_journal")
+    require(re.fullmatch("[0-9a-f]{64}", original_fingerprint) and bool(original_position),
+            "The original Writer did not persist its configuration identity and source position")
     expected_fences = {node: (generation, epoch + 1, sequence)
                        for node, (generation, epoch, sequence) in original_checkpoints.items()}
     until(lambda: worker_pid().isdigit(), "the original Worker is running")
@@ -819,8 +854,12 @@ def handoff():
     kill_process(docker("exec", names["runtime"], "cat", "/tmp/b.pid"))
     psql("DROP TRIGGER hold_fence ON sync_meta.rm_sink_job; DROP FUNCTION sync_meta.hold_fence()", node="pg2")
     start("a")
-    start("b")
+    start("b", replacement_journal=bool(handoff_replacement))
     until(lambda: 'UP' in api("b", "readyz"), "handoff recipient restored its original control directory")
+    if handoff_replacement:
+        command = docker("exec", names["runtime"], "bash", "-c", r'tr "\0" " " </proc/$(cat /tmp/b.pid)/cmdline')
+        require("/journal-replacement.jar" in command, "Recipient restart did not load the replacement journal JAR")
+        print("PASS Recipient restarted with an independently built journal Provider", flush=True)
     wrong_id = execute("different_handoff")
     require(wrong_id.get("code") == "HANDOFF_CONTROL_CHANGED",
             "A different request was allowed to replace the parked handoff: " + str(wrong_id))
@@ -830,12 +869,17 @@ def handoff():
     require(execute(execute_id) == executed, "The completion receipt changed when replayed")
     require(all(checkpoint(node) == expected_fences[node] for node in ("pg", "pg2")),
             "Replaying the fences changed the original generation or stream sequence")
+    require(psql("SELECT fingerprint FROM handoff_log.rm_job WHERE pipeline_id='orders'", "handoff_journal")
+            == original_fingerprint
+            and psql("SELECT captured FROM handoff_log.rm_job WHERE pipeline_id='orders'", "handoff_journal")
+            == original_position, "Handoff changed the pinned fingerprint or source position")
     print("PASS Same request resumes across restart and advances only the native target epoch", flush=True)
 
     until(lambda: 'UP' in api("a", "readyz"), "old node restores its control directory")
     require_duplicate_start_refused("retired_writer_restart", "a")
+    original_launch = " ".join(handoff_launch())
     docker("exec", "-d", names["runtime"], "bash", "-c",
-           "timeout 8s java -Xmx100m -jar /candidate.jar run /fixture/orders-a.yaml >/tmp/retired-worker.log 2>&1")
+           f"timeout 8s java -Xmx100m {original_launch} run /fixture/orders-a.yaml >/tmp/retired-worker.log 2>&1")
     until(lambda: "PIPELINE_RETRY Fenced" in docker("exec", names["runtime"], "cat", "/tmp/retired-worker.log"),
           "old Worker is rejected by the native journal even when invoked directly", 12)
     require(all(checkpoint(node) == expected_fences[node] for node in ("pg", "pg2")),
@@ -2407,8 +2451,8 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
         if args.data_failover:
             document["journal"] = dict(task["journal"], path=f"/tmp/state/{member}/journals/orders")
         if args.handoff:
-            document["journal"] = {"mode":"EXTERNAL", "product":"POSTGRESQL",
-                                   "url":"jdbc:postgresql://sink:5432/handoff_journal", "namespace":"handoff_log",
+            document["journal"] = {"mode":"EXTERNAL", "product":handoff_product,
+                                   "url":handoff_endpoint + "sink:5432/handoff_journal", "namespace":"handoff_log",
                                    "username":"postgres", "password":password, "managedWriter":True,
                                    "splitStoreHandoff":True, "writerAssignment":assignments[member]}
             document["targets"] = [*task["targets"], dict(task["targets"][0], id="pg2",
@@ -2466,7 +2510,18 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
             verify_replicated_delivery()
             raise SystemExit(0)
         if args.handoff:
-            docker("exec", names["runtime"], "java", "-Xmx140m", "-jar", "/candidate.jar",
+            if handoff_journal:
+                try:
+                    docker("exec", names["runtime"], "java", "-Xmx140m", *handoff_launch(journal=False),
+                           "init-writer", "/fixture/orders-a.yaml")
+                except RuntimeError as missing:
+                    require("JOURNAL_STORE_PROVIDER_NOT_INSTALLED" in str(missing), "Wrong missing journal error")
+                else:
+                    raise RuntimeError("Managed writer registration unexpectedly worked without the journal Provider")
+                require(psql("SELECT to_regnamespace('handoff_log') IS NULL", "handoff_journal") == "t",
+                        "Missing journal registration changed database objects")
+                print("PASS Missing journal Provider blocks writer registration before DDL", flush=True)
+            docker("exec", names["runtime"], "java", "-Xmx140m", *handoff_launch(),
                    "init-writer", "/fixture/orders-a.yaml")
         if args.control_topology:
             for node in peers:

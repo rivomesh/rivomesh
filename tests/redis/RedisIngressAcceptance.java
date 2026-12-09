@@ -59,11 +59,11 @@ public final class RedisIngressAcceptance {
         var config = configuration();
         config.pipelineId = "relay-receipt-probe";
         String generation = "receipt-generation";
-        String group = config.source.redisStreams.groupId + "." + Codec.sha256(config.pipelineId + "\u0000" + generation);
+        String group = config.source.messageSource(config.source.type).consumer + "." + Codec.sha256(config.pipelineId + "\u0000" + generation);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicReference<SourceTransaction> first = new AtomicReference<>();
         SourcePosition captured;
-        try (var source = new RedisStreamsCdcSource(config, generation); var client = connect()) {
+        try (var source = LegacyMessageSources.open(config, generation); var client = connect()) {
             source.validateFailover(null, List.of());
             captured = source.position();
             try (var stream = source.stream(captured, transaction -> {
@@ -95,7 +95,7 @@ public final class RedisIngressAcceptance {
                         "Failed entry left the pending list");
             }
         }
-        try (var source = new RedisStreamsCdcSource(config, generation); var client = connect()) {
+        try (var source = LegacyMessageSources.open(config, generation); var client = connect()) {
             source.validateFailover(captured, List.of(captured));
             var replayed = new AtomicReference<SourceTransaction>();
             try (var stream = source.stream(captured, replayed::set)) {
@@ -139,8 +139,8 @@ public final class RedisIngressAcceptance {
 
     private static void retention() throws Exception {
         var config = configuration();
-        config.source.redisStreams.start = "LATEST";
-        try (var source = new RedisStreamsCdcSource(config, "trim-check"); var client = connect()) {
+        config.source.messageSource(config.source.type).start = "LATEST";
+        try (var source = LegacyMessageSources.open(config, "trim-check"); var client = connect()) {
             var position = source.position();
             require("2-0".equals(position.getPayload().get("last")), "LATEST rewound");
             client.sendCommand(Command.XDEL, RedisIngressStream.binary(STREAM), RedisIngressStream.binary("2-0"));

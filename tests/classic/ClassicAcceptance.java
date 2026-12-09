@@ -30,7 +30,7 @@ public final class ClassicAcceptance {
     }
     public static void main(String[] args)throws Exception{
         String binding="rivomesh:"+Codec.sha256(UUID.randomUUID().toString()),queue=ClassicTransport.physicalQueue("rivomesh",binding);ClassicAdminClient management=admin();
-        require(!management.exists(queue),"Fixture queue already exists");PipelineConfig.Target target=new PipelineConfig.Target();target.product=TargetProduct.ACTIVEMQ_CLASSIC;target.url=settings().url;target.username=settings().username;target.password=settings().password;target.messaging=new PipelineConfig.Messaging();target.messaging.stream="rivomesh";target.messaging.broker="rivomesh-core";target.messaging.adminUrl="http://classic:8161/api/jolokia/";ClassicMessagePublisher.check(target);require(!management.exists(queue),"Read-only check created a business queue");
+        require(!management.exists(queue),"Fixture queue already exists");PipelineConfig.Target target=new PipelineConfig.Target();target.setProductId("ACTIVEMQ_CLASSIC");target.url=settings().url;target.username=settings().username;target.password=settings().password;target.messaging=new PipelineConfig.Messaging();target.messaging.stream="rivomesh";target.messaging.broker="rivomesh-core";target.messaging.adminUrl="http://classic:8161/api/jolokia/";MessagePublishers.check(target);require(!management.exists(queue),"Read-only check created a business queue");
         String token,identity;
         try(ClassicTransport transport=open(binding)){
             transport.prepare(true);identity=transport.identity();transport.publish(Collections.singletonList(event("first")));

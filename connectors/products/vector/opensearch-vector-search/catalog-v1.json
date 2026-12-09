@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 151,
+  "entry": {
+    "id": "OPENSEARCH_VECTOR_SEARCH",
+    "category": "VECTOR",
+    "name": "OpenSearch Vector Search",
+    "mark": "OVS",
+    "website": "https://docs.opensearch.org/latest/vector-search/",
+    "icon": "opensearch.png",
+    "descriptionZh": "混合搜索。评估REST/Bulk API。复用 OpenSearch connector。",
+    "description": "Evaluate hybrid and vector indexing through REST and Bulk APIs. Start by reusing the OpenSearch connector."
+  }
+}

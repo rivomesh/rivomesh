@@ -1,228 +1,112 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.TaskScopes;
+import io.github.rivomesh.api.AnalyticalMaintenanceProvider;
+import io.github.rivomesh.api.AnalyticalTargetProvider;
 
-import java.net.URI;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-import static io.github.rivomesh.cdc.AnalyticalReceipts.*;
-
-/** Fences the journal and checks the native receipt before renaming its physical table. */
+/** Keeps journal locks and durable receipt proofs inside the host. */
 public final class AnalyticalReceiptMigration {
     private AnalyticalReceiptMigration() {}
-
-    private static final String CLICKHOUSE_DATA_REVIEW = "CLICKHOUSE_DATA_LAYOUT_REVIEW";
 
     public record Result(String target, String generation, long acknowledged, String tableIdentity,
                          String checkpointSha256, String layout) {}
 
-    /** Checks materialization identities and dependencies at the stopped task's durable receipt. */
-    public static DataReview reviewClickHouseData(PipelineConfig config, String targetId) throws Exception {
-        return withClickHouseData(config, targetId, false, (fences, cut, receipt, materializer, identity, generation) -> {
-            var relations = materializer.reviewDataLayout(fences::verify);
-            String checkpoint = dataCheckpoint(cut, receipt, identity);
-            return new DataReview(targetId, generation, receipt.sequence(), identity, relations,
-                    CLICKHOUSE_DATA_PLAN_FORMAT, checkpoint, dataPlanDigest(checkpoint, relations));
-        }, (result, locked) -> result);
+    public static AnalyticalMaintenanceProvider.Context context(PipelineConfig config, String targetId, String product) {
+        return new MaintenanceContext(config, targetId, product);
     }
 
-    public static ClickHouseDataLayoutRecovery.Report reviewClickHouseRecovery(PipelineConfig config, String targetId,
-            ClickHouseDataLayoutRecovery.Intent intent) throws Exception {
-        return reviewClickHouseRecovery(config, targetId, intent, (report, locked) -> report);
-    }
-
-    /** Derives a draft from the pinned catalog and registration at the same original durable cut. */
-    public static ClickHouseDataLayoutRecovery.Intent draftClickHouseRecovery(PipelineConfig config, String targetId) throws Exception {
-        requireMaintenanceProfile(config);
-        return withClickHouseData(config, targetId, false, (fences, cut, receipt, materializer, identity, generation) -> {
-            var relations = materializer.reviewDataLayout(fences::verify);
-            String checkpoint = dataCheckpoint(cut, receipt, identity);
-            var review = new DataReview(targetId, generation, receipt.sequence(), identity, relations,
-                    CLICKHOUSE_DATA_PLAN_FORMAT, checkpoint, dataPlanDigest(checkpoint, relations));
-            var intent = materializer.draftDataRecovery(review, fences::verify);
-            var relation = ClickHouseDataLayoutRecovery.validate(intent);
-            var verified = inspectClickHouseRecovery(intent, relation, fences, cut, receipt, materializer,
-                    identity, generation, targetId);
-            if (verified.state() != ClickHouseDataLayoutRecovery.State.ORIGINAL)
-                throw new IllegalStateException("CLICKHOUSE_DATA_RECOVERY_DRAFT_CATALOG_CHANGED");
-            return intent;
-        }, (intent, locked) -> intent);
-    }
-
-    /** Saves approval evidence while the journal is still fenced and the original objects are observable. */
-    public static ClickHouseDataLayoutRecovery.Report sealClickHouseRecovery(PipelineConfig config, String targetId,
-            ClickHouseDataLayoutRecovery.Intent intent, String approvedDigest, Path output) throws Exception {
-        if (!ClickHouseDataLayoutRecovery.intentDigest(intent).equals(approvedDigest))
-            throw new IllegalArgumentException("CLICKHOUSE_DATA_RECOVERY_APPROVAL_MISMATCH");
-        return reviewClickHouseRecovery(config, targetId, intent, (report, locked) -> {
-            if (report.state() != ClickHouseDataLayoutRecovery.State.ORIGINAL)
-                throw new IllegalStateException("CLICKHOUSE_DATA_RECOVERY_SEAL_REQUIRES_ORIGINAL_STATE");
-            ClickHouseDataMaintenance.requireInactive(locked.cut().task());
-            ClickHouseDataLayoutRecovery.writeSeal(output, intent, approvedDigest);
-            return report;
-        });
-    }
-
-    public static ClickHouseDataLayoutRecovery.Report updateClickHouseRecoveryMaintenance(PipelineConfig config,
-            String targetId, Path sealedIntent, String approvedDigest, boolean reserve) throws Exception {
-        requireMaintenanceProfile(config);
-        var intent = ClickHouseDataLayoutRecovery.readSealedIntent(sealedIntent);
-        if (!ClickHouseDataLayoutRecovery.intentDigest(intent).equals(approvedDigest))
-            throw new IllegalArgumentException("CLICKHOUSE_DATA_RECOVERY_APPROVAL_MISMATCH");
-        return reviewClickHouseRecovery(config, targetId, intent, (report, locked) -> {
-            if (report.state() != ClickHouseDataLayoutRecovery.State.ORIGINAL)
-                throw new IllegalStateException("CLICKHOUSE_DATA_MAINTENANCE_REQUIRES_ORIGINAL_STATE");
-            ClickHouseDataMaintenance.change(locked, approvedDigest, reserve);
-            return report.withMaintenance(reserve);
-        });
-    }
-
-    public static ClickHouseDataQuiescence.Report observeClickHouseRecoveryQuiescence(PipelineConfig config,
-            String targetId, Path sealedIntent, String observer, String observerPassword) throws Exception {
-        requireMaintenanceProfile(config);
-        var target = config.targets.getFirst();
-        if (target.providedAnalytical() || target.product != TargetProduct.CLICKHOUSE || !"http".equals(URI.create(target.url).getScheme()))
-            throw new IllegalArgumentException("CLICKHOUSE_DATA_QUIESCENCE_PROFILE_UNSUPPORTED");
-        if (observer == null || observer.isBlank() || observerPassword == null || observer.equals(target.username))
-            throw new IllegalArgumentException("CLICKHOUSE_DATA_QUIESCENCE_SEPARATE_OBSERVER_REQUIRED");
-        var intent = ClickHouseDataLayoutRecovery.readSealedIntent(sealedIntent);
-        var relation = ClickHouseDataLayoutRecovery.validate(intent);
-        var credentials = new QuiescenceCredentials(observer, observerPassword);
-        return withClickHouseData(config, targetId, true, credentials,
-                (fences, cut, receipt, materializer, identity, generation) -> {
-                    materializer.verifyDataQuiescenceProfile(observer, fences::verify);
-                    var first = materializer.observeDataQuiescence(target.username, relation, fences::verify);
-                    var recovered = inspectClickHouseRecovery(intent, relation, fences, cut, receipt, materializer,
-                            identity, generation, targetId);
-                    if (recovered.state() != ClickHouseDataLayoutRecovery.State.ORIGINAL)
-                        throw new IllegalStateException("CLICKHOUSE_DATA_QUIESCENCE_REQUIRES_ORIGINAL_STATE");
-                    var last = materializer.observeDataQuiescence(target.username, relation, fences::verify);
-                    return ClickHouseDataQuiescence.review(recovered, first, last);
-                }, (report, locked) -> report);
-    }
-
-    private static void requireMaintenanceProfile(PipelineConfig config) {
-        if (!"LOCAL".equals(config.journal.mode) || config.journal.replicateLocalJournal || config.targets.size() != 1)
-            throw new IllegalArgumentException("CLICKHOUSE_DATA_MAINTENANCE_PROFILE_UNSUPPORTED");
-    }
-
-    private static ClickHouseDataLayoutRecovery.Report reviewClickHouseRecovery(PipelineConfig config, String targetId,
-            ClickHouseDataLayoutRecovery.Intent intent, DataConfirmation<ClickHouseDataLayoutRecovery.Report> confirmation)
-            throws Exception {
-        var relation = ClickHouseDataLayoutRecovery.validate(intent);
-        return withClickHouseData(config, targetId, true, (fences, cut, receipt, materializer, identity, generation) ->
-                inspectClickHouseRecovery(intent, relation, fences, cut, receipt, materializer, identity, generation, targetId),
-                confirmation);
-    }
-
-    private static ClickHouseDataLayoutRecovery.Report inspectClickHouseRecovery(ClickHouseDataLayoutRecovery.Intent intent,
-            DataRelation relation, TargetMigrationJournals fences, TargetMigrationJournals.Cut cut,
-            JdbcPublicationStore.OfflineReceipt receipt, ClickHouseMaterializer materializer,
-            String identity, String generation, String targetId) throws Exception {
-        var original = ClickHouseDataMaintenance.originalCut(cut, ClickHouseDataLayoutRecovery.intentDigest(intent));
-        String checkpoint = dataCheckpoint(original, receipt, identity);
-        ClickHouseDataLayoutRecovery.Observation observation = null;
-        if (checkpoint.equals(intent.review().checkpointSha256())) {
-            var first = materializer.observeDataRecovery(intent, relation, fences::verify);
-            var last = materializer.observeDataRecovery(intent, relation, fences::verify);
-            if (first.equals(last)) observation = last;
+    private record MaintenanceContext(PipelineConfig config, String targetId, String product)
+            implements AnalyticalMaintenanceProvider.Context {
+        @Override public boolean singleTargetLocalJournal() {
+            return "LOCAL".equals(config.journal.mode) && !config.journal.replicateLocalJournal
+                    && config.targets.size() == 1;
         }
-        return ClickHouseDataLayoutRecovery.report(intent, targetId, generation, receipt.sequence(), identity,
-                checkpoint, observation).withMaintenance(ClickHouseDataMaintenance.active(cut.task()));
-    }
 
-    private static String dataCheckpoint(TargetMigrationJournals.Cut cut, JdbcPublicationStore.OfflineReceipt receipt,
-                                         String receiptIdentity) {
-        return Codec.sha256(Codec.encode(List.of(CLICKHOUSE_DATA_PLAN_FORMAT, cut, receipt, receiptIdentity)));
-    }
+        @Override public AnalyticalMaintenanceProvider.Target target(String missing, String unsupported) {
+            var target = config.targets.stream().filter(item -> item.id.equals(targetId)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(missing));
+            if (!product.equals(target.productId())) throw new IllegalArgumentException(unsupported);
+            var scope = TaskScopes.target(config, target);
+            var route = scope.routeCount() != null && scope.routeCount() == 1 && !scope.shardedRoute()
+                    ? target.tableRoutes.getFirst() : null;
+            var destination = route == null ? null
+                    : new AnalyticalMaintenanceProvider.Route(route.targetNamespace(), route.targetTable());
+            return new AnalyticalMaintenanceProvider.Target(scope, config.analyticalSettings(target, null),
+                    target.providedAnalytical(), destination);
+        }
 
-    @FunctionalInterface private interface DataInspection<T> {
-        T read(TargetMigrationJournals fences, TargetMigrationJournals.Cut cut, JdbcPublicationStore.OfflineReceipt receipt,
-               ClickHouseMaterializer materializer, String receiptIdentity, String generation) throws Exception;
-    }
-
-    @FunctionalInterface private interface DataConfirmation<T> {
-        T afterReceiptCheck(T result, TargetMigrationJournals.LockedCut locked) throws Exception;
-    }
-
-    private record QuiescenceCredentials(String user, String password) {}
-
-    private static <T> T withClickHouseData(PipelineConfig config, String targetId, boolean allowMaintenance,
-                                            DataInspection<T> inspection, DataConfirmation<T> confirmation) throws Exception {
-        return withClickHouseData(config, targetId, allowMaintenance, null, inspection, confirmation);
-    }
-
-    private static <T> T withClickHouseData(PipelineConfig config, String targetId, boolean allowMaintenance,
-                                            QuiescenceCredentials observer,
-                                            DataInspection<T> inspection, DataConfirmation<T> confirmation) throws Exception {
-        String prefix = CLICKHOUSE_DATA_REVIEW;
-        var member = TargetMigrationJournals.member(new TargetMigrationJournals.Subscription(config, targetId),
-                TargetProduct.CLICKHOUSE, prefix + "_PROFILE_UNSUPPORTED");
-        if (member.target.providedAnalytical() || member.target.clickhouse.keeperReplicas > 0)
-            throw new IllegalArgumentException(prefix + "_PROFILE_UNSUPPORTED");
-
-        try (var fences = new TargetMigrationJournals()) {
-            var locked = fences.lockClickHouseCut(member, prefix, allowMaintenance);
-            var cut = locked.cut();
-            if (observer != null && !ClickHouseDataMaintenance.active(cut.task()))
-                throw new IllegalStateException("CLICKHOUSE_DATA_QUIESCENCE_MAINTENANCE_REQUIRED");
-            String generation = (String) cut.task().get("generation");
-            var receipt = publicationReceipt(config, targetId, generation);
-            if (receipt.sequence() != cut.subscriber().acknowledged || receipt.progress() == null
-                    || receipt.identityHash() == null)
-                throw new IllegalStateException(prefix + "_CHECKPOINT_CHANGED");
-
-            var settings = config.clickHouseSettings(member.target, generation);
-            if (observer != null) {
-                settings.http.username = observer.user();
-                settings.http.password = observer.password();
-                settings.http.closeConnectionAfterRequest = true;
-            }
-            settings.http.connectTimeoutMillis = Math.min(settings.http.connectTimeoutMillis, 2000);
-            settings.http.requestTimeoutMillis = Math.min(settings.http.requestTimeoutMillis, 3000);
-            try (var materializer = new ClickHouseMaterializer(settings)) {
-                fences.verify();
-                String identity = materializer.verifyReceiptRoot(receipt.progress(), receipt.identityHash());
-                T result = inspection.read(fences, cut, receipt, materializer, identity, generation);
-                fences.verify();
-                materializer.recheckDataReviewReceipt();
-                fences.verify();
-                result = confirmation.afterReceiptCheck(result, locked);
-                fences.verify();
-                return result;
+        @Override public <T> T withDataCut(String prefix, boolean allowMaintenance, String maintenanceRequired,
+                                           AnalyticalMaintenanceProvider.DataInspection<T> inspection) throws Exception {
+            var member = TargetMigrationJournals.member(new TargetMigrationJournals.Subscription(config, targetId),
+                    product, prefix + "_PROFILE_UNSUPPORTED");
+            try (var fences = new TargetMigrationJournals()) {
+                var locked = fences.lockDataLayoutCut(member, prefix, allowMaintenance);
+                var cut = locked.cut();
+                if (maintenanceRequired != null && !TargetDataMaintenance.active(cut.task()))
+                    throw new IllegalStateException(maintenanceRequired);
+                String generation = (String) cut.task().get("generation");
+                var receipt = publicationReceipt(config, targetId, generation);
+                requireReceiptAtCut(cut, receipt, prefix + "_CHECKPOINT_CHANGED");
+                return inspection.inspect(new DataCut(fences, locked, receipt, generation,
+                        config.analyticalSettings(member.target, generation),
+                        TargetRecoveryCompatibility.maintenanceCode(product)));
             }
         }
     }
 
-    public static Result migrate(PipelineConfig config, String targetId, TargetProduct product, String rollbackProof)
+    private record DataCut(TargetMigrationJournals fences, TargetMigrationJournals.LockedCut locked,
+                           JdbcPublicationStore.OfflineReceipt receipt, String generation,
+                           AnalyticalTargetProvider.Settings settings, String maintenanceCode)
+            implements AnalyticalMaintenanceProvider.DataCut {
+        @Override public long sequence() { return receipt.sequence(); }
+        @Override public String progress() { return receipt.progress(); }
+        @Override public String receiptIdentity() { return receipt.identityHash(); }
+        @Override public boolean maintenanceActive() { return TargetDataMaintenance.active(locked.cut().task()); }
+        @Override public void verify() { fences.verify(); }
+        @Override public void requireInactive() { TargetDataMaintenance.requireInactive(locked.cut().task()); }
+
+        @Override public String checkpoint(String format, String nativeIdentity) {
+            return digest(format, locked.cut(), nativeIdentity);
+        }
+
+        @Override public String originalCheckpoint(String format, String nativeIdentity, String intentDigest) {
+            return digest(format, TargetDataMaintenance.originalCut(locked.cut(), intentDigest, maintenanceCode),
+                    nativeIdentity);
+        }
+
+        private String digest(String format, TargetMigrationJournals.Cut cut, String nativeIdentity) {
+            return Codec.sha256(Codec.encode(List.of(format, cut, receipt, nativeIdentity)));
+        }
+
+        @Override public void changeMaintenance(String intentDigest, boolean reserve) throws Exception {
+            TargetDataMaintenance.change(locked, intentDigest, reserve, maintenanceCode);
+        }
+    }
+
+    public static Result migrate(PipelineConfig config, String targetId, String product, String rollbackProof)
             throws Exception {
-        String prefix = product.name() + "_RECEIPT_MIGRATION";
+        String prefix = product + "_RECEIPT_MIGRATION";
         String changed = prefix + "_CHECKPOINT_CHANGED";
         if (rollbackProof != null && !rollbackProof.matches("[a-f0-9]{64}"))
             throw new IllegalArgumentException(prefix + "_RECEIPT_INVALID");
         var member = TargetMigrationJournals.member(new TargetMigrationJournals.Subscription(config, targetId),
                 product, prefix + "_PROFILE_UNSUPPORTED");
-        if (member.target.providedAnalytical()) throw new IllegalArgumentException(prefix + "_PROFILE_UNSUPPORTED");
+        if (member.target.providedAnalytical() || !AnalyticalTargets.operations(product).supportsReceiptMigration())
+            throw new IllegalArgumentException(prefix + "_PROFILE_UNSUPPORTED");
         boolean forward = rollbackProof == null;
-        // The synchronous Hive DDL may spend a query timeout and one socket read waiting for its result.
-        int querySeconds = product == TargetProduct.HIVE ? member.target.hive.queryTimeoutSeconds : 0;
-        long renameMillis = querySeconds == 0 ? 0 : Duration.ofSeconds(
-                querySeconds + Math.max(5, Math.min(120, querySeconds))).toMillis();
-        if (product == TargetProduct.CLICKHOUSE && member.target.clickhouse.keeperReplicas > 0) {
-            var http = member.target.clickhouse;
-            renameMillis = (long) http.connectTimeoutMillis + 2L * http.requestTimeoutMillis;
-        }
+        // Reserve time for the native DDL and receipt verification before and after the rename.
+        long renameMillis = receiptRenameMillis(member);
         long fenceMillis = Duration.ofSeconds(30).toMillis() + 2 * renameMillis;
         try (var fences = new TargetMigrationJournals()) {
             var cut = fences.lockCuts(Map.of(member.key(), member), prefix, fenceMillis).get(member.key());
             String generation = (String) cut.task().get("generation");
             var receipt = publicationReceipt(config, targetId, generation);
-            if (receipt.sequence() != cut.subscriber().acknowledged || receipt.progress() == null
-                    || receipt.identityHash() == null)
-                throw new IllegalStateException(changed);
+            requireReceiptAtCut(cut, receipt, changed);
             try (var from = table(member, generation, forward);
                  var to = table(member, generation, !forward)) {
                 boolean before = from.hasReceiptRoot(), after = to.hasReceiptRoot();
@@ -247,12 +131,22 @@ public final class AnalyticalReceiptMigration {
 
     private static AnalyticalReceiptTable table(TargetMigrationJournals.Member member, String generation, boolean legacy)
             throws Exception {
-        return switch(member.target.product) {
-            case CLICKHOUSE -> new ClickHouseMaterializer(member.config.clickHouseSettings(member.target,generation),legacy);
-            case DORIS -> new DorisMaterializer(member.config.dorisSettings(member.target,generation),legacy);
-            case HIVE -> new HiveMaterializer(member.config.hiveSettings(member.target,generation),legacy);
-            default -> throw new IllegalArgumentException("TARGET_RECEIPT_MIGRATION_PROFILE_UNSUPPORTED");
-        };
+        return AnalyticalTargets.operations(member.target.productId())
+                .openReceiptTable(member.config.analyticalSettings(member.target, generation), legacy);
+    }
+
+    private static long receiptRenameMillis(TargetMigrationJournals.Member member) {
+        var provider = AnalyticalTargets.operations(member.target.productId());
+        var settings = member.config.analyticalSettings(member.target, null);
+        return provider instanceof AnalyticalMaintenanceProvider maintenance
+                ? maintenance.receiptRenameMillis(settings) : provider.legacyReceiptRenameMillis(settings);
+    }
+
+    private static void requireReceiptAtCut(TargetMigrationJournals.Cut cut, JdbcPublicationStore.OfflineReceipt receipt,
+                                            String changed) {
+        if (receipt.sequence() != cut.subscriber().acknowledged || receipt.progress() == null
+                || receipt.identityHash() == null)
+            throw new IllegalStateException(changed);
     }
 
     private static JdbcPublicationStore.OfflineReceipt publicationReceipt(PipelineConfig config,

@@ -1,0 +1,3 @@
+activemq-classic.png — Apache ActiveMQ Classic
+  Homepage https://activemq.apache.org/
+  Artwork  https://activemq.apache.org/assets/img/favicon.png

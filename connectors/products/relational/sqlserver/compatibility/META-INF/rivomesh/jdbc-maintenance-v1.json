@@ -1,0 +1,13 @@
+{
+  "commands": [
+    {
+      "name": "migrate-sqlserver-target",
+      "operation": "PRODUCT_LAYOUT",
+      "product": "SQLSERVER",
+      "errorPrefix": "SQLSERVER_TARGET_MIGRATION"
+    }
+  ],
+  "layoutUsage": [
+    "migrate-sqlserver-target|migrate-oracle-target config.yml targetId --confirm-offline [--peer config.yml targetId ...] [--rollback checkpointSha256]"
+  ]
+}

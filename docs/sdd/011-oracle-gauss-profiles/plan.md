@@ -1,5 +1,7 @@
 # Oracle、openGauss 与分布式 GaussDB
 
+GaussDB DDL 的版本范围、异构重放场景和 LSN／CSN 验收用例见 [GaussDB 到 PostgreSQL 的 DDL 同步](design-gaussdb-ddl.md)。
+
 先验证保存连接和外部日志，再按数据库版本验证源端与目标端恢复。
 
 ## 商用 GaussDB 增量采集
@@ -21,3 +23,10 @@
 公有云开发者试用需先确认集中式或分布式形态、能否直连所需入口、开启逻辑日志以及获得复制权限。本阶段结项包括官方接口和验收设计，商用采集的实库验收由 OG-04 跟踪。
 
 OG-11 已用文档记录格式验证集中式 SQL LSN 事务边界。模拟槽只有在日志持久化后才推进，槽确认丢失后复读到原提交 LSN 再继续。实库接入前需验证独占槽与实例身份、`confirmed_flush` 的实际推进结果、更新与删除的完整旧像，以及 NULL、生成列和 DDL 的输出边界。分布式 CSN、跨 DN 合并和全量切点单独验收。 [集中式逻辑复制函数](https://support.huaweicloud.com/intl/en-us/centralized-ref-v10-gaussdb/gaussdb-38-0076.html)
+
+### 分布式 CN 的全量起点与字段类型
+
+- 全量和增量使用一致性快照的 CSN 衔接增量。各主 DN 的同名槽必须完整、空闲且保留有效日志，各节点的确认 CSN 可以早于任务起点或持久断点。任何主 DN 已超过所需位置时仍阻断，保留已记录的缺口处理流程。
+- 对于起点不一致的旧报错，采集恢复展示主 DN 各自的确认 CSN，并独立探测 CN 复制端口。两个检查分别报告结果。服务端明确报告缺少复制访问规则时，诊断保留 SQLSTATE 28000，并提示核对 CN 的 `gs_hba.conf`。恢复页链接到[华为云复制访问规则文档](https://support.huaweicloud.com/drs_faq/drs_16_1204.html)。
+- 分布式 CN 档案支持有精度的 `numeric`、`date`、`double precision`、十六进制 `bytea` 和映射为 PostgreSQL `text` 的 `clob`。本地验证覆盖旧行和新行，商用 CN 增量输出待实库验收。
+- 全量基线建立前，旧的起点校验失败可以在重新验证原 CSN 和当前源表目录后审阅无主键表风险。审核绑定任务版本、表身份与核对的初始 CSN，确认后保留原位点并记录审核结果。

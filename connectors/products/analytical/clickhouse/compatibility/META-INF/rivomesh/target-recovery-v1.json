@@ -1,0 +1,42 @@
+{
+  "maintenanceCommands": [
+    {
+      "name": "plan-clickhouse-backup-baseline",
+      "product": "CLICKHOUSE",
+      "operation": "PLAN_BACKUP",
+      "prettyPrint": false
+    },
+    {
+      "name": "prepare-clickhouse-backup-baseline",
+      "product": "CLICKHOUSE",
+      "operation": "PREPARE_BACKUP",
+      "prettyPrint": false
+    },
+    {
+      "name": "review-clickhouse-data-layout",
+      "product": "CLICKHOUSE",
+      "operation": "DATA_LAYOUT",
+      "prettyPrint": true
+    },
+    {
+      "name": "migrate-clickhouse-receipts",
+      "product": "CLICKHOUSE",
+      "operation": "RECEIPT_MIGRATION",
+      "prettyPrint": true
+    }
+  ],
+  "profiles": [
+    {
+      "product": "CLICKHOUSE",
+      "receiptReviewCommand": "review-clickhouse-recovery",
+      "maintenanceCode": "CLICKHOUSE_DATA_MAINTENANCE"
+    }
+  ],
+  "legacyMaintenanceProduct": "CLICKHOUSE",
+  "maintenanceUsage": [
+    "plan-clickhouse-backup-baseline config.yml targetId existingDatabase existingTable plan.json",
+    "prepare-clickhouse-backup-baseline config.yml targetId plan.json --expect-plan-sha256 digest",
+    "review-clickhouse-data-layout config.yml targetId --confirm-offline [--draft-recovery-intent | --recovery-intent file.json | --seal-recovery-intent draft.json sealed.json --expect-intent-sha256 digest | --reserve-recovery-maintenance sealed.json --expect-intent-sha256 digest | --release-recovery-maintenance sealed.json --expect-intent-sha256 digest | --observe-recovery-quiescence sealed.json --confirm-exclusive-standalone]",
+    "migrate-clickhouse-receipts|migrate-doris-receipts|migrate-hive-receipts config.yml targetId --confirm-offline [--rollback checkpointSha256]"
+  ]
+}

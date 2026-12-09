@@ -1,0 +1,278 @@
+{
+  "ORACLE": {
+    "legacyTarget": true,
+    "legacySourcePeer": true,
+    "consoleText": {
+      "zh": {
+        "oracleSourceRequirements": "当前已验证单 PDB 归档采集。Agent 需安装 Oracle JDBC 驱动。填写 CDB 根和可写 PDB 两个服务，并配置归档模式与全列补充日志。OceanBase 目标使用 MySQL 模式业务租户。Gauss 目标使用 openGauss A 模式。创建后先执行检查。",
+        "targetOracleBaselineHint": "在 Oracle 23 系列 PDB 预装目标表。请给同步账号授予目标表的直接读取权限，并允许检查目录和锁表。",
+        "ORACLE_BASELINE_VERSION_UNQUALIFIED": "已有表接管要求 Oracle 23 系列 PDB。",
+        "ORACLE_BASELINE_ROW_POLICY_UNQUALIFIED": "请核对目标表和 PDB 的行级安全策略。",
+        "ORACLE_BASELINE_LOCK_GRANT_REQUIRED": "请直接向同步账号授予对应 Oracle 表的 SELECT 权限，再核对锁表权限。",
+        "ORACLE_BASELINE_CATALOG_GRANTS_REQUIRED": "Oracle 账号需要读取已有表的依赖、约束和行策略目录。",
+        "ORACLE_BASELINE_TABLE_BUSY": "Oracle 表正在被其他会话使用。写入结束后任务会重试。",
+        "oracleSchemaDriftTitle": "Oracle PDB 结构差异",
+        "oracleArchiveEvent": "Oracle 归档故障指纹",
+        "oracleArchiveEventUnavailable": "当前无可核对的原始故障指纹。",
+        "oracleArchiveWindow": "归档区间",
+        "oracleDecodedSqlDigest": "SQL 文本摘要",
+        "oracleArchiveAddNullableColumn": "归档中的可空列新增",
+        "oracleArchiveOperationUnavailable": "无法从保留归档重新核对该操作。",
+        "oracleColumnReview": "审阅 Oracle 列新增",
+        "oracleColumnApply": "应用已审阅列新增",
+        "oracleColumnConfirm": "确认对下列订阅应用列新增，并保留原快照。",
+        "oracleClosedScn": "闭合归档 SCN",
+        "permission_ORACLE_LOGMINER_NOT_READ": "此次权限检查未读取 Oracle 归档日志。",
+        "permission_ORACLE_CREATE_NOT_ATTEMPTED": "请单独核对 Oracle 目标 Schema 的配额和建表授权。",
+        "permission_ORACLE_RECEIPTS_NOT_ATTEMPTED": "请单独核对 Oracle 管理 Schema 的回执表权限。",
+        "permission_VERIFY_ORACLE_LOGMINER_AND_RESUME": "用测试任务验证根库账号的 LogMiner 权限、所需归档和原 SCN 续传。",
+        "permission_REVIEW_ORACLE_SOURCE_FLASHBACK": "核对 PDB 账号对所选对象的 READ 或 SELECT，以及 FLASHBACK 授权。",
+        "oracleHistoricalStart": "指定 Oracle 起点",
+        "oraclePreparedCut": "已准备的 SCN 起点",
+        "oracleRequestedScn": "同一保留窗口内的后续 SCN（可选）",
+        "oracleHistoricalHint": "从同一源库和同一组表的一次连接检查中取得。只用于仅增量消息目标。留空则从当前位点开始。",
+        "oracleCutReady": "复制下方起点，供新任务从此 SCN 重放。源库需保留本次检查覆盖的归档。",
+        "ORACLE_HISTORICAL_CUT_INVALID": "请粘贴从连接检查结果复制的完整 Oracle 起点。",
+        "ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE": "Oracle 历史起点只用于在线字典和仅增量消息目标。",
+        "ORACLE_HISTORICAL_START_NOT_ARCHIVED": "归档还未覆盖指定 SCN。归档日志完成切换后重新检查。",
+        "ORACLE_HISTORICAL_SCHEMA_CHANGED": "表范围或表结构与起点对不上。请检查源表并重新准备起点。",
+        "ORACLE_HISTORICAL_START_BEFORE_CUT": "所选 SCN 不能早于已准备的起点。",
+        "ORACLE_HISTORICAL_START_AHEAD": "指定 SCN 超过了当前主库的位点。",
+        "ORACLE_HISTORICAL_PRIMARY_KEY_REQUIRED": "为每张选定的 Oracle 源表提供主键后再准备历史起点。",
+        "oraclePdb": "可写 PDB 名称",
+        "oracleRootService": "CDB 根服务（归档读取）",
+        "oraclePdbService": "PDB 服务（读取快照）",
+        "oracleTables": "源表（大写 OWNER.TABLE，每行一张）",
+        "OPENGAUSS_ORACLE_MODE_A_REQUIRED": "Oracle 源的 Gauss 目标需要 openGauss A 模式数据库。请核对版本和数据库兼容模式。",
+        "OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN": "已有目标的文本主键需使用 C 排序规则的 VARCHAR。先检查并迁移目标表结构。",
+        "oracleVirtualNumeric": "同步受支持的数值虚拟列",
+        "oracleTableListInvalid": "填写 1–200 张不重复的表，每张表使用大写 OWNER.TABLE。",
+        "connectionOracleRootChoice": "Oracle 根库连接",
+        "connectionOraclePair": "请同时选择两个不同的连接，分别用于 Oracle 根库和 PDB。",
+        "CONNECTION_ORACLE_ROOT_REQUIRED": "Oracle 同步需要一个独立的根库连接。",
+        "CONNECTION_ORACLE_SERVICE_REQUIRED": "请填写有效的 Oracle JDBC 地址，包含服务名或 SID。",
+        "connectionOracleEndpointHelp": "TCP 可使用 //主机:1521/服务名、主机:1521:SID 或逗号分隔的服务地址。TCPS 使用 DNS 主机名和服务名，通过 JVM 信任库校验服务器身份。",
+        "ORACLE_JOURNAL_OWNER_REQUIRED": "Oracle 日志命名空间必须是已建好的 PDB 专用日志账号所属 Schema。",
+        "ORACLE_JOURNAL_CREATE_TABLE_REQUIRED": "请给 Oracle 日志账号授权 CREATE TABLE，并配置专用表空间配额。",
+        "CONNECTION_ORACLE_TCPS_OPTIONS_UNSUPPORTED": "请输入单个 DNS 主机、端口和服务名，例如 jdbc:oracle:thin:@tcps://oracle.example:2484/FREEPDB1。身份校验由系统自动启用。",
+        "configurationOracleRoot": "Oracle 根库账号（读取归档）",
+        "configurationOraclePdb": "Oracle PDB 账号（读取业务表）",
+        "configurationBindingOraclePair": "请选择两个不同的 Oracle 源连接，分别用于根库和 PDB。",
+        "explorerReason_ORACLE_DATE_INCLUDES_TIME": "Oracle DATE 包含时分秒"
+      },
+      "en": {
+        "oracleSourceRequirements": "Use the validated single-PDB archive capture profile. Install Oracle JDBC on the Agent. Supply the CDB root and writable PDB services with archive mode and all-column supplemental logging. Use a MySQL-mode user tenant for OceanBase and an openGauss A-mode database for Gauss. Run Check after creating the task.",
+        "targetOracleBaselineHint": "Preload the tables in an Oracle 23-series PDB. Grant the task user direct table reads, catalog visibility and table locking access.",
+        "ORACLE_BASELINE_VERSION_UNQUALIFIED": "Existing-table adoption requires an Oracle 23-series PDB.",
+        "ORACLE_BASELINE_ROW_POLICY_UNQUALIFIED": "Review the destination table and PDB row policies.",
+        "ORACLE_BASELINE_LOCK_GRANT_REQUIRED": "Grant direct SELECT on the routed Oracle table and check the task user’s lock privileges.",
+        "ORACLE_BASELINE_CATALOG_GRANTS_REQUIRED": "Grant catalog reads for Oracle table dependencies, constraints and row policies.",
+        "ORACLE_BASELINE_TABLE_BUSY": "Another Oracle session holds the table. The task retries after that write ends.",
+        "oracleSchemaDriftTitle": "Oracle PDB schema differences",
+        "oracleArchiveEvent": "Blocked Oracle archive event",
+        "oracleArchiveEventUnavailable": "The original fault fingerprint is unavailable.",
+        "oracleArchiveWindow": "Archive interval",
+        "oracleDecodedSqlDigest": "SQL text digest",
+        "oracleArchiveAddNullableColumn": "Archived addition of a nullable column",
+        "oracleArchiveOperationUnavailable": "The archived operation could not be reverified.",
+        "oracleColumnReview": "Review Oracle column addition",
+        "oracleColumnApply": "Apply reviewed column addition",
+        "oracleColumnConfirm": "Apply the column addition to these destinations and retain their original snapshots.",
+        "oracleClosedScn": "Closed archive SCN",
+        "permission_ORACLE_LOGMINER_NOT_READ": "This grant check did not read Oracle archived redo.",
+        "permission_ORACLE_CREATE_NOT_ATTEMPTED": "Review quota and table creation grants in the Oracle destination schema separately.",
+        "permission_ORACLE_RECEIPTS_NOT_ATTEMPTED": "Review receipt-table privileges in the Oracle management schema separately.",
+        "permission_VERIFY_ORACLE_LOGMINER_AND_RESUME": "Use a test flow to verify root credentials, required redo and recovery from the original SCN.",
+        "permission_REVIEW_ORACLE_SOURCE_FLASHBACK": "Review READ or SELECT and FLASHBACK grants for the selected objects under the PDB account.",
+        "oracleHistoricalStart": "Specify an Oracle start position",
+        "oraclePreparedCut": "Prepared SCN start position",
+        "oracleRequestedScn": "Later SCN in the same retained window (optional)",
+        "oracleHistoricalHint": "Copy the result of a connection check for the same Oracle source and tables. Use changes-only messaging destinations. Leave blank to start at the current position.",
+        "oracleCutReady": "Copy this start position to replay from this SCN in a new task. Keep the archive logs that cover the check.",
+        "ORACLE_HISTORICAL_CUT_INVALID": "Paste the complete Oracle start position from the connection check.",
+        "ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE": "An Oracle historical start requires an online dictionary and changes-only messaging destinations.",
+        "ORACLE_HISTORICAL_START_NOT_ARCHIVED": "Archived redo does not yet reach the requested SCN. Complete a log switch and check again.",
+        "ORACLE_HISTORICAL_SCHEMA_CHANGED": "The table scope or schema differs from the prepared position. Review the source tables and prepare a new position.",
+        "ORACLE_HISTORICAL_START_BEFORE_CUT": "The requested SCN precedes the prepared start.",
+        "ORACLE_HISTORICAL_START_AHEAD": "The requested SCN is ahead of the current primary.",
+        "ORACLE_HISTORICAL_PRIMARY_KEY_REQUIRED": "Every selected Oracle source table needs a primary key for a historical start.",
+        "oraclePdb": "Writable PDB name",
+        "oracleRootService": "CDB root service (archive capture)",
+        "oraclePdbService": "PDB service (snapshot reads)",
+        "oracleTables": "Source tables (uppercase OWNER.TABLE, one per line)",
+        "OPENGAUSS_ORACLE_MODE_A_REQUIRED": "Oracle sources require an openGauss A-mode database for the Gauss target. Check the version and database compatibility mode.",
+        "OPENGAUSS_ORACLE_TEXT_KEY_COLLATION_REQUIRES_PLAN": "Existing target text keys need VARCHAR with C collation. Review and migrate the target table first.",
+        "oracleVirtualNumeric": "Sync supported numeric virtual columns",
+        "oracleTableListInvalid": "Enter 1–200 distinct tables using uppercase OWNER.TABLE.",
+        "connectionOracleRootChoice": "Oracle root connection",
+        "connectionOraclePair": "Choose two distinct connections for the Oracle root and the PDB.",
+        "CONNECTION_ORACLE_ROOT_REQUIRED": "Oracle synchronization needs a separate root connection.",
+        "CONNECTION_ORACLE_SERVICE_REQUIRED": "Enter a valid Oracle JDBC address with a service name or SID.",
+        "connectionOracleEndpointHelp": "For TCP use //host:1521/service, host:1521:SID, or a comma-separated service address list. TCPS uses a DNS hostname and service with JVM trust and identity checks.",
+        "ORACLE_JOURNAL_OWNER_REQUIRED": "Use the schema of the provisioned Oracle PDB account dedicated to journal storage.",
+        "ORACLE_JOURNAL_CREATE_TABLE_REQUIRED": "Grant CREATE TABLE and provision a tablespace quota for the Oracle journal account.",
+        "CONNECTION_ORACLE_TCPS_OPTIONS_UNSUPPORTED": "Enter one DNS hostname, port and service name, for example jdbc:oracle:thin:@tcps://oracle.example:2484/FREEPDB1. Identity verification is enabled automatically.",
+        "configurationOracleRoot": "Oracle root account (archive capture)",
+        "configurationOraclePdb": "Oracle PDB account (business tables)",
+        "configurationBindingOraclePair": "Choose two distinct Oracle source connections for the root and the PDB.",
+        "explorerReason_ORACLE_DATE_INCLUDES_TIME": "Oracle DATE includes time of day"
+      }
+    },
+    "versionedSource": true,
+    "wizardLabels": {
+      "SOURCE": "Oracle",
+      "SINK": "Oracle",
+      "JOURNAL": "Oracle"
+    },
+    "brandName": "Oracle",
+    "brand": [
+      "oracle.png",
+      "https://www.oracle.com/database/"
+    ],
+    "savedEndpoint": "jdbc:oracle:thin:@//oracle.example:1521/service",
+    "endpointHelp": "connectionOracleEndpointHelp",
+    "targetEndpoint": "jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1",
+    "target": {
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "baselineHint": "targetOracleBaselineHint",
+      "supportsRouting": true
+    },
+    "journalNamespaceFromAccount": "UPPERCASE",
+    "namedTableSource": {
+      "group": "oracle",
+      "databaseField": "oraclePdb",
+      "endpointField": "oraclePdbUrl",
+      "endpointPrefix": "jdbc:oracle:thin:@",
+      "tablesField": "oracleTables",
+      "tablePattern": "^[A-Z][A-Z0-9_]{0,127}\\.[A-Z][A-Z0-9_]{0,127}$",
+      "databasePattern": "^[A-Z][A-Z0-9_]{0,127}$",
+      "requirements": "oracleSourceRequirements",
+      "fieldError": "oracleTableListInvalid",
+      "flags": {
+        "allowVirtualNumericColumns": "oracleVirtualNumeric"
+      },
+      "history": {
+        "field": "oracleStartCut",
+        "option": "startCut",
+        "pattern": "^[A-Za-z0-9_-]{1,1800}\\.[a-f0-9]{64}$",
+        "otherField": "oracleStartScn",
+        "otherOption": "startScn",
+        "otherPattern": "^[1-9][0-9]{0,19}$",
+        "otherOptional": true,
+        "exactPatternCase": true,
+        "error": "ORACLE_HISTORICAL_CUT_INVALID",
+        "unsupported": "ORACLE_HISTORICAL_START_UNSUPPORTED_PROFILE",
+        "prepared": {
+          "result": "oracleStartCut",
+          "value": "preparedCut",
+          "position": "scn",
+          "unit": "SCN",
+          "label": "oraclePreparedCut",
+          "hint": "oracleCutReady"
+        }
+      },
+      "bindings": {
+        "primary": {
+          "segment": "pdb",
+          "label": "configurationOraclePdb"
+        },
+        "additional": {
+          "key": "oracleRoot",
+          "segment": "root",
+          "endpointField": "oracleRootUrl",
+          "label": "configurationOracleRoot",
+          "wizardLabel": "connectionOracleRootChoice"
+        },
+        "invalid": "connectionOraclePair",
+        "editorInvalid": "configurationBindingOraclePair"
+      },
+      "fields": [
+        {
+          "name": "oraclePdb",
+          "label": "oraclePdb",
+          "required": true,
+          "pattern": "[A-Z][A-Z0-9_]{0,127}",
+          "placeholder": "FREEPDB1"
+        },
+        {
+          "name": "oracleRootUrl",
+          "label": "sourceJdbc",
+          "required": true,
+          "placeholder": "jdbc:oracle:thin:@//source:1521/FREE",
+          "fieldset": "oracleRootService"
+        },
+        {
+          "name": "oraclePdbUrl",
+          "label": "sourceJdbc",
+          "required": true,
+          "placeholder": "jdbc:oracle:thin:@//source:1521/FREEPDB1",
+          "fieldset": "oraclePdbService"
+        },
+        {
+          "name": "oracleTables",
+          "label": "oracleTables",
+          "required": true,
+          "rows": 3,
+          "placeholder": "APP.ORDERS\nAPP.ORDER_ITEMS"
+        },
+        {
+          "name": "oracleVirtualNumeric",
+          "label": "oracleVirtualNumeric",
+          "type": "checkbox"
+        },
+        {
+          "name": "oracleStartCut",
+          "label": "oraclePreparedCut",
+          "rows": 3,
+          "maxLength": 1865,
+          "spellcheck": false,
+          "details": "oracleHistoricalStart",
+          "help": "oracleHistoricalHint"
+        },
+        {
+          "name": "oracleStartScn",
+          "label": "oracleRequestedScn",
+          "inputMode": "numeric",
+          "maxLength": 20,
+          "details": "oracleHistoricalStart"
+        }
+      ]
+    },
+    "schemaDrift": {
+      "CURRENT_ORACLE_PDB_CATALOG_VS_JOURNAL": "oracleSchemaDriftTitle"
+    },
+    "archiveEvidence": {
+      "entry": "blockedArchiveEvent",
+      "operation": "blockedArchiveOperation",
+      "unit": "SCN",
+      "typeField": "oracleType",
+      "title": "oracleArchiveEvent",
+      "window": "oracleArchiveWindow",
+      "digest": "oracleDecodedSqlDigest",
+      "match": "oracleArchiveAddNullableColumn",
+      "operationUnavailable": "oracleArchiveOperationUnavailable",
+      "entryUnavailable": "oracleArchiveEventUnavailable",
+      "operationKinds": [
+        "ADD_NULLABLE_NUMBER",
+        "ADD_NULLABLE_DATE",
+        "ADD_NULLABLE_RAW"
+      ]
+    },
+    "ddlReview": {
+      "kind": "ARCHIVED_COLUMN",
+      "availability": "oracleColumnReviewAvailable",
+      "endpoint": "oracle-column",
+      "approval": "apply",
+      "action": "ORACLE_COLUMN_APPLY",
+      "receipt": true,
+      "review": "oracleColumnReview",
+      "apply": "oracleColumnApply",
+      "confirm": "oracleColumnConfirm",
+      "unit": "SCN",
+      "typeField": "oracleType",
+      "end": "oracleClosedScn"
+    }
+  }
+}

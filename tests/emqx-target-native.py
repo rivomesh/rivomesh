@@ -21,8 +21,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--java", default="java")
+    parser.add_argument("--module", type=Path, action="append", default=[], help="Load a product or SDK JAR")
     parser.add_argument("--tls", action="store_true", help="Use a private trust anchor and strict hostname checking")
     args = parser.parse_args()
+    artifact = args.artifact.resolve(strict=True)
+    if args.module:
+        classpath = os.pathsep.join(str(path.resolve(strict=True)) for path in (artifact, *args.module))
+        launch = ["-cp", classpath, "io.github.rivomesh.Main"]
+    else:
+        launch = ["-jar", str(artifact)]
     run = "rivomesh-emqx-target-" + secrets.token_hex(5)
     broker, mysql = run + "-broker", run + "-mysql"
     topic = "rivomesh/fixture/orders"
@@ -92,8 +99,8 @@ def main():
             config.chmod(0o600)
             with (home / "runtime.log").open("w") as log:
                 def start():
-                    worker = subprocess.Popen([java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar",
-                                               str(args.artifact.resolve()), "serve", str(config)],
+                    worker = subprocess.Popen([java, "-Xmx256m", "-XX:ActiveProcessorCount=2",
+                                               *launch, "serve", str(config)],
                                               stdout=log, stderr=subprocess.STDOUT)
                     return worker
 

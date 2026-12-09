@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 216,
+  "entry": {
+    "id": "COAP",
+    "category": "IOT",
+    "name": "CoAP",
+    "mark": "CoAP",
+    "website": "https://www.rfc-editor.org/rfc/rfc7252",
+    "icon": "assessments/coap.png",
+    "descriptionZh": "物联网通信。评估资源读取与订阅。",
+    "description": "Evaluate resource reads and subscriptions over CoAP."
+  }
+}

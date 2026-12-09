@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 180,
+  "entry": {
+    "id": "PSPACE",
+    "category": "TIMESERIES",
+    "name": "pSpace",
+    "mark": "PSP",
+    "website": "https://www.sunwayland.com.cn/product-info/120.html",
+    "icon": "assessments/pspace.png",
+    "descriptionZh": "国产工业实时数据库。评估厂商 SDK。",
+    "description": "Evaluate Java and JDBC interfaces for industrial history."
+  }
+}

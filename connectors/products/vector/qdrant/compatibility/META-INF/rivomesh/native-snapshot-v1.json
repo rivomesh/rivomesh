@@ -1,0 +1,17 @@
+{
+  "products": [
+    {
+      "product": "QDRANT",
+      "name": "Qdrant",
+      "category": "VECTOR",
+      "logoFile": "qdrant.png",
+      "option": {
+        "group": "qdrant",
+        "field": "dimensions",
+        "key": "vectorDimensions",
+        "wrongProductCode": "QDRANT_OPTIONS_REQUIRE_QDRANT_TARGET"
+      },
+      "website": "https://qdrant.tech/"
+    }
+  ]
+}

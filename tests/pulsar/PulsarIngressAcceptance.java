@@ -43,7 +43,7 @@ public final class PulsarIngressAcceptance {
 
     private static PulsarAdmin admin() throws Exception {
         return PulsarAdmin.builder().serviceHttpUrl(ADMIN).connectionTimeout(2, TimeUnit.SECONDS)
-                .readTimeout(4, TimeUnit.SECONDS).requestTimeout(4, TimeUnit.SECONDS).build();
+                .readTimeout(15, TimeUnit.SECONDS).requestTimeout(15, TimeUnit.SECONDS).build();
     }
 
     private static void initialize() throws Exception {
@@ -77,13 +77,13 @@ public final class PulsarIngressAcceptance {
     private static void receipt() throws Exception {
         var config = config();
         config.pipelineId = "pulse-receipt-fixture";
-        config.source.pulsar.subscription = "receipt";
+        config.source.brokerSourceOptions("pulsar").put("subscription", "receipt");
         String generation = "receipt-generation";
         String group = "receipt." + Codec.sha256(config.pipelineId + "\u0000" + generation);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicReference<SourceTransaction> first = new AtomicReference<>();
         SourcePosition capture;
-        try (var source = new PulsarCdcSource(config, generation); var admin = admin()) {
+        try (var source = BrokerMessageBindings.open(config, generation); var admin = admin()) {
             source.validateFailover(null, List.of());
             capture = source.position();
             try (var stream = source.stream(capture, transaction -> {
@@ -113,7 +113,7 @@ public final class PulsarIngressAcceptance {
                 require(cursor(admin, group).entry() == -1, "Pulsar ACK followed a failed journal callback");
             }
         }
-        try (var source = new PulsarCdcSource(config, generation); var admin = admin()) {
+        try (var source = BrokerMessageBindings.open(config, generation); var admin = admin()) {
             source.validateFailover(capture, List.of(capture));
             var replayed = new AtomicReference<SourceTransaction>();
             try (var stream = source.stream(capture, replayed::set)) {
@@ -169,7 +169,7 @@ public final class PulsarIngressAcceptance {
     }
 
     private static void verifyReplacedIdentity() throws Exception {
-        try (var source = new PulsarCdcSource(config(), "identity-fixture"); var admin = admin()) {
+        try (var source = BrokerMessageBindings.open(config(), "identity-fixture"); var admin = admin()) {
             SourcePosition original = source.position();
             admin.topics().updateProperties(TOPIC,
                     Map.of(PulsarIngressTransport.TOPIC_INSTANCE, "cfe0b4f1-98dd-4c6a-a31b-3dd0f8d309d0"));

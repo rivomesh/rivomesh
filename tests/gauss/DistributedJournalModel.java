@@ -38,37 +38,37 @@ public final class DistributedJournalModel {
                 }
             });
             expect("POSTGRES_JOURNAL_MIGRATION_SHARED_NAMESPACE",
-                    () -> PostgresJournalObjectMigration.migrate(primary, null, false));
+                    () -> JournalObjectMigration.migrate(primary, null, false));
 
             try (var blocker = first.connect()) {
                 blocker.setAutoCommit(false);
                 execute(blocker, "LOCK TABLE sync_log.rm3_log IN ACCESS SHARE MODE");
                 expect("POSTGRES_JOURNAL_MIGRATION_STOP_WORKER_REQUIRED",
-                        () -> PostgresJournalObjectMigration.migrate(primary, null, true));
+                        () -> JournalObjectMigration.migrate(primary, null, true));
                 blocker.rollback();
             }
             execute(observe, "CREATE VIEW sync_log.rm_identity_hash AS SELECT 1 AS blocker");
             expect("POSTGRES_JOURNAL_MIGRATION_NAME_COLLISION",
-                    () -> PostgresJournalObjectMigration.migrate(primary, null, true));
+                    () -> JournalObjectMigration.migrate(primary, null, true));
             execute(observe, "DROP VIEW sync_log.rm_identity_hash");
             check(original.equals(witness(observe, tables, ORIGINAL)), "A late index collision changed the journal");
 
-            var result = PostgresJournalObjectMigration.migrate(primary, null, true);
+            var result = JournalObjectMigration.migrate(primary, null, true);
             check(CURRENT.equals(result.prefix()) && primaryGeneration.equals(result.generation())
                     && result.lastSequence() == 2 && result.normalizedSequence() == 2
                     && result.acknowledgments().equals(Map.of("pg", 1L)) && result.affectedTasks() == 2,
                     "Unexpected shared migration receipt");
             check(original.equals(witness(observe, tables, CURRENT)), "Current layout changed cut or objects");
-            var reverted = PostgresJournalObjectMigration.migrate(primary, result.checkpointSha256(), true);
+            var reverted = JournalObjectMigration.migrate(primary, result.checkpointSha256(), true);
             check(ORIGINAL.equals(reverted.prefix()) && original.equals(witness(observe, tables, ORIGINAL)),
                     "Rollback changed the original cut or catalog");
-            check(result.equals(PostgresJournalObjectMigration.migrate(primary, null, true))
+            check(result.equals(JournalObjectMigration.migrate(primary, null, true))
                     && original.equals(witness(observe, tables, CURRENT)), "Reapplying the same cut changed the proof");
 
             consumeOriginalCut(peer, peerGeneration);
             check(first.subscriptions().getFirst().acknowledged == 1, "Peer progress changed the primary task");
             expect("POSTGRES_JOURNAL_MIGRATION_CHECKPOINT_CHANGED",
-                    () -> PostgresJournalObjectMigration.migrate(primary, result.checkpointSha256(), true));
+                    () -> JournalObjectMigration.migrate(primary, result.checkpointSha256(), true));
             consumeOriginalCut(primary, primaryGeneration);
             check(first.subscriptions().getFirst().acknowledged == 2 && second.subscriptions().getFirst().acknowledged == 2,
                     "A reopened task did not consume the retained commit");

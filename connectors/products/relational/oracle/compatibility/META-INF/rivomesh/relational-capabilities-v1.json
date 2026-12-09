@@ -1,0 +1,52 @@
+{
+  "ORACLE": [
+    {
+      "role": "SOURCE",
+      "status": "AVAILABLE",
+      "note": "19c, 21c XE and 26ai Free single-PDB Flashback and archived LogMiner preserve the original SCN. 26ai Free was tested across 18 target profiles. RAC, native binary JSON and complete LOB image capture require further qualification.",
+      "noteZh": "19c、21c XE 和 26ai Free 已验证单 PDB Flashback、归档 LogMiner 和原 SCN 恢复。26ai Free 已验证 18 种目标档案。RAC、原生二进制 JSON 和完整 LOB 镜像待验证。",
+      "profiles": [
+        {
+          "version": "19.3.0.0.0",
+          "topology": "SINGLE_PDB_ARCHIVED_LOGMINER",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "21.3.0.0.0",
+          "topology": "SINGLE_PDB_ARCHIVED_LOGMINER",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        },
+        {
+          "version": "23.26.4.0.0",
+          "topology": "SINGLE_PDB_ARCHIVED_LOGMINER",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "SINK",
+      "status": "AVAILABLE",
+      "note": "MySQL 8.4.13 to Oracle 26ai Free 23.26.4.0.0: native snapshots, CDC restart and atomic SQL rollback/retry passed. Oracle 19c and 21c pending.",
+      "noteZh": "MySQL 8.4.13 到 Oracle 26ai Free 23.26.4.0.0 已验证原生全量、增量重启和 SQL 原子回滚重试。19c 和 21c 目标待验证。",
+      "profiles": [
+        {
+          "version": "23.26.4.0.0",
+          "topology": "FREE_WRITABLE_PDB",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
+    }
+  ]
+}

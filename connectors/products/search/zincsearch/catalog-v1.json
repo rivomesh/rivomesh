@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 101,
+  "entry": {
+    "id": "ZINCSEARCH",
+    "category": "SEARCH",
+    "name": "ZincSearch",
+    "mark": "ZIN",
+    "website": "https://github.com/zincsearch/zincsearch",
+    "icon": "assessments/zincsearch.png",
+    "descriptionZh": "轻量搜索。评估REST API。维护状态需确认。",
+    "description": "Evaluate index reads and writes over REST. Project maintenance status is pending review."
+  }
+}

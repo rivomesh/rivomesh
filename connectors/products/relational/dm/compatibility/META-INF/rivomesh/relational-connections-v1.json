@@ -1,0 +1,7 @@
+{
+  "DM": {
+    "endpointPrefix": "jdbc:dm://",
+    "requiresVendor": true,
+    "snapshotRoleCheck": true
+  }
+}

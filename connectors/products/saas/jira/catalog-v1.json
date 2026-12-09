@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 206,
+  "entry": {
+    "id": "JIRA",
+    "category": "SAAS",
+    "name": "Jira",
+    "mark": "JIR",
+    "website": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/",
+    "icon": "assessments/jira.png",
+    "descriptionZh": "项目管理。评估REST/Webhook。",
+    "description": "Evaluate project records with REST and webhooks."
+  }
+}

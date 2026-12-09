@@ -1,0 +1,11 @@
+{
+  "messaging": {
+    "defaults": {
+      "pulsarDedicatedTopic": false
+    },
+    "omitDefaults": [
+      "pulsarDedicatedTopic"
+    ],
+    "nullableArrays": []
+  }
+}

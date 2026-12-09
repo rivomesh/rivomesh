@@ -1,0 +1,2 @@
+elasticsearch.png — Elasticsearch product mark from Elastic UI
+  Artwork https://raw.githubusercontent.com/elastic/eui/main/packages/eui/src/components/icon/svgs/logo_elasticsearch.svg

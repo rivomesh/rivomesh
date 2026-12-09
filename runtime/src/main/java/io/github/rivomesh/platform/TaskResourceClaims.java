@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.cdc.BrokerMessageBindings;
+
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -37,55 +39,49 @@ final class TaskResourceClaims {
             add(claims,hash,"message-provider\n"+target.productId()+"\n"
                     +provider.provider().destinationKey(target.providedMessageSettings(provider)),BUSINESS);
         }
-        var source = task.mysqlCapture();
-        if (source != null) {
+        var identity = task.sharedServerIdentity();
+        if (identity != null) {
+            var source = identity.source();
+            String prefix = identity.namespace() + "\n";
             if (!"default".equals(source.clusterId)) {
-                add(claims, hash, "mysql-source\ncluster/" + source.clusterId + "\n" + source.serverId, SOURCE);
+                add(claims, hash, prefix + "cluster/" + source.clusterId + "\n" + source.serverId, SOURCE);
             }
             for (var endpoint : source.endpoints()) {
-                add(claims, hash, "mysql-source\nendpoint/" + endpoint.host.toLowerCase(Locale.ROOT)
+                add(claims, hash, prefix + "endpoint/" + endpoint.host.toLowerCase(Locale.ROOT)
                         + ":" + endpoint.port + "\n" + source.serverId, SOURCE);
             }
         }
-        if ("POSTGRESQL".equals(task.sourceType()) && task.source.postgresql.startSlot != null) {
-            var postgres = task.source.postgresql;
-            add(claims, hash, "postgresql-source\n" + postgres.startSystemId + "\n" + postgres.startSlot, SOURCE);
-        }
+        String sourceClaim = io.github.rivomesh.DatabaseSourceV1.resourceClaim(task.source, task.sourceType());
+        if (sourceClaim != null) add(claims, hash, sourceClaim, SOURCE);
         if (claims.size() > MAX_PLAN) throw new IllegalArgumentException("RESOURCE_PLAN_LIMIT");
         return claims;
     }
 
     static Map<String, Integer> ratisPlan(TaskDefinition task, Function<String, String> hash) {
         var claims = plan(task, hash);
-        for (var route : io.github.rivomesh.cdc.JetStreamReservedRoutes.scopes(task.pipeline).values()) {
-            add(claims, hash, route.streamClaim(), BUSINESS);
-            route.subjectClaims().forEach(subject -> add(claims, hash, subject, BUSINESS));
+        for (var route : io.github.rivomesh.cdc.MessageDestinationReservations.scopes(task.pipeline).values()) {
+            add(claims, hash, route.destinationClaim(), BUSINESS);
+            route.namespaceClaims().forEach(subject -> add(claims, hash, subject, BUSINESS));
         }
         // Broker-assigned IDs detect aliases among routes that declare a fixed identity.
         for (var target : task.pipeline.targets) {
-            if (target.product == io.github.rivomesh.cdc.TargetProduct.RABBITMQ) {
-                var claim = io.github.rivomesh.cdc.RabbitOfflineAppend.ratisVhostClaim(target);
-                if (claim != null) add(claims, hash, claim, BUSINESS);
-            }
-            if (target.product == io.github.rivomesh.cdc.TargetProduct.PULSAR && target.messaging.pulsarDedicatedTopic) {
-                add(claims, hash, "pulsar-dedicated-publication\n" + task.jobId + "\n" + target.id, BUSINESS);
-            }
-            if (target.product != io.github.rivomesh.cdc.TargetProduct.KAFKA) continue;
+            String prepared = io.github.rivomesh.cdc.PreparedMessageTargets.ownerReservation(target);
+            if (prepared != null) add(claims, hash, prepared, BUSINESS);
+            String namespace = BrokerMessageBindings.ratisNamespaceClaim(target, task.jobId);
+            if (namespace != null) add(claims, hash, namespace, BUSINESS);
+            var physical = BrokerMessageBindings.physicalTopicProfile(target.productId());
+            if (physical == null || !target.physicalMessageTarget()) continue;
             var business = target.messaging.physicalTopic;
             if (business != null) {
-                add(claims, hash, kafkaPhysicalTopic(business.clusterSha256(), business.topicId()), BUSINESS);
+                add(claims, hash, physical.reservation(business.clusterSha256(), business.topicId()), BUSINESS);
             }
             var notice = target.messaging.recoveryNotice;
             if (notice != null) {
-                add(claims, hash, kafkaPhysicalTopic(notice.clusterSha256, notice.topicId), BUSINESS);
+                add(claims, hash, physical.reservation(notice.clusterSha256, notice.topicId), BUSINESS);
             }
         }
         if (claims.size() > MAX_PLAN) throw new IllegalArgumentException("RESOURCE_PLAN_LIMIT");
         return claims;
-    }
-
-    static String kafkaPhysicalTopic(String cluster,String topic) {
-        return "kafka-physical-topic\n" + cluster + "\n" + topic;
     }
 
     static int businessConflictMask() {

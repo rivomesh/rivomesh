@@ -1,0 +1,15 @@
+{
+  "track": "assessment",
+  "order": 146,
+  "entry": {
+    "id": "HUAWEI_CLOUD_GES",
+    "category": "GRAPH",
+    "name": "Huawei Cloud GES",
+    "nameZh": "华为云 GES",
+    "mark": "HCG",
+    "website": "https://support.huaweicloud.com/ges/",
+    "icon": "assessments/taurusdb.png",
+    "descriptionZh": "云图服务。评估REST/SDK。",
+    "description": "Evaluate managed graph access over REST and the SDK."
+  }
+}

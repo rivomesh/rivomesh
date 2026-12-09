@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 145,
+  "entry": {
+    "id": "AMAZON_NEPTUNE",
+    "category": "GRAPH",
+    "name": "Amazon Neptune",
+    "mark": "AN",
+    "website": "https://docs.aws.amazon.com/neptune/",
+    "icon": "assessments/amazon-neptune.png",
+    "descriptionZh": "云图数据库。评估Gremlin/SPARQL/openCypher。",
+    "description": "Evaluate managed graph access over Gremlin, SPARQL and openCypher."
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "OCEANBASE": {
+    "legacyTarget": true,
+    "legacyJournalReadiness": true,
+    "catalogSnapshotSource": true,
+    "databaseMapping": true,
+    "identifierStyle": "BACKTICK",
+    "wizardLabels": {
+      "SOURCE": "OceanBase MySQL",
+      "SINK": "OceanBase (MySQL)",
+      "JOURNAL": "OceanBase MySQL"
+    },
+    "brand": [
+      "oceanbase.png",
+      "https://www.oceanbase.com/"
+    ],
+    "targetEndpoint": "jdbc:mysql://127.0.0.1:2881/?useSSL=false&connectTimeout=5000&socketTimeout=30000",
+    "target": {
+      "baselineSources": [
+        "MYSQL"
+      ],
+      "baselineHint": "targetOceanBaseBaselineHint",
+      "incrementalBaselineProgress": true,
+      "help": "oceanBaseHelp"
+    },
+    "consoleText": {
+      "zh": {
+        "targetOceanBaseBaselineHint": "预装目标表，并核对账号可读取目录和锁住业务表。仅增量接入支持 OceanBase MySQL 租户的单观察节点直连配置。",
+        "OCEANBASE_MYSQL_USER_TENANT_REQUIRED": "需要 OceanBase MySQL 兼容的业务租户，请核对目标地址、模式及用户名@租户名。",
+        "TARGET_BASELINE_OCEANBASE4356_REQUIRED": "已有表接管要求 OceanBase CE 4.3.5.6 的 MySQL 租户。",
+        "TARGET_BASELINE_OCEANBASE_DIRECT_SESSION_REQUIRED": "请直连单观察节点，并关闭 JDBC 自动重连。",
+        "TARGET_BASELINE_OCEANBASE_TABLE_LOCK_REQUIRED": "请检查租户的 enable_lock_priority 和账号的 LOCK TABLES 权限。",
+        "permission_OCEANBASE_DDL_NOT_ATTEMPTED": "本次检查采用只读计划。请 DBA 核对目标 Schema 的创建和管理权限。",
+        "permission_OCEANBASE_DML_PLANS_OBSERVED": "已核对现有表的只读查询与写入计划所需的有效权限。",
+        "permission_OCEANBASE_PLAN_UNCONFIRMED": "暂时无法核对权限计划。请检查租户、账号权限和对象状态。",
+        "permission_OCEANBASE_TARGET_LAYOUT_LEGACY": "已观察到旧回执布局。已有任务须沿原回执恢复。",
+        "permission_OCEANBASE_TARGET_LAYOUT_UNCONFIRMED": "暂时无法读取 OceanBase 的回执目录。",
+        "permission_OCEANBASE_TARGET_LAYOUT_MIXED": "同一目标使用了两套回执名称。请先核对原回执和归属表。",
+        "permission_OCEANBASE_TARGET_LAYOUT_OBJECT_INVALID": "回执保留名称被其他类型的对象占用。",
+        "permission_OCEANBASE_TARGET_LAYOUT_OBJECT_SHAPE_INVALID": "目标回执结构与任务预期不一致。",
+        "permission_OCEANBASE_TARGET_LAYOUT_RECEIPT_LOST": "已有目标的回执不完整。请核对原管理库。",
+        "OCEANBASE_TARGET_LAYOUT_REBUILD_REQUIRED": "此管理库保留旧任务回执。为新任务选择独立且干净的管理库和业务目标。",
+        "OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED": "Oracle 源需要能区分大小写和尾部空格的 utf8mb4_0900_bin。请核对 OceanBase 版本和租户。",
+        "oceanBaseHelp": "OceanBase 首批支持 MySQL 兼容的业务租户，请使用 用户名@租户名。启动会核验产品、租户及强一致读取；自动创建映射数据库，不创建租户。业务 UNIQUE/GSI 可按策略转为普通索引，接管前需重建约束。Oracle 兼容模式尚未支持。"
+      },
+      "en": {
+        "targetOceanBaseBaselineHint": "Preload the destination tables and grant catalog and table locking access. Changes-only adoption uses a directly connected single-observer OceanBase MySQL tenant.",
+        "OCEANBASE_MYSQL_USER_TENANT_REQUIRED": "An OceanBase MySQL-mode user tenant is required. Check the endpoint, mode and user@tenant.",
+        "TARGET_BASELINE_OCEANBASE4356_REQUIRED": "Existing-table adoption requires an OceanBase CE 4.3.5.6 MySQL tenant.",
+        "TARGET_BASELINE_OCEANBASE_DIRECT_SESSION_REQUIRED": "Connect directly to a single observer and disable JDBC automatic reconnect.",
+        "TARGET_BASELINE_OCEANBASE_TABLE_LOCK_REQUIRED": "Check enable_lock_priority and the task account’s LOCK TABLES privileges.",
+        "permission_OCEANBASE_DDL_NOT_ATTEMPTED": "This check uses read-only plans. Ask the DBA to review schema creation and management privileges.",
+        "permission_OCEANBASE_DML_PLANS_OBSERVED": "The required read and write-plan privileges were observed for the existing table.",
+        "permission_OCEANBASE_PLAN_UNCONFIRMED": "The privilege plan could not be verified. Check the tenant, account grants and object status.",
+        "permission_OCEANBASE_TARGET_LAYOUT_LEGACY": "Legacy receipts were observed. An existing task resumes with its original receipt.",
+        "permission_OCEANBASE_TARGET_LAYOUT_UNCONFIRMED": "The OceanBase receipt catalog could not be read.",
+        "permission_OCEANBASE_TARGET_LAYOUT_MIXED": "The destination contains both receipt layouts. Verify the original receipts and ownership table.",
+        "permission_OCEANBASE_TARGET_LAYOUT_OBJECT_INVALID": "A reserved receipt name is occupied by another type of object.",
+        "permission_OCEANBASE_TARGET_LAYOUT_OBJECT_SHAPE_INVALID": "The destination receipt definition differs from what the task expects.",
+        "permission_OCEANBASE_TARGET_LAYOUT_RECEIPT_LOST": "Existing destination receipts are incomplete. Verify the original management database.",
+        "OCEANBASE_TARGET_LAYOUT_REBUILD_REQUIRED": "This management database holds legacy receipts. Give a new task separate clean management and business destinations.",
+        "OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED": "Oracle sources require utf8mb4_0900_bin with distinct case and trailing spaces. Check the OceanBase version and tenant.",
+        "oceanBaseHelp": "The first OceanBase profile requires a MySQL-mode user tenant; use user@tenant. Startup verifies the vendor, tenant and strong reads. Mapped databases are created, tenants are not. Business UNIQUE/GSI can become ordinary indexes under the selected policy; restore constraints before takeover. Oracle mode is pending."
+      }
+    },
+    "brandName": "OceanBase",
+    "readiness": {
+      "OCEANBASE_JOURNAL_DATABASE": [
+        "日志数据库可见性",
+        "Journal database visibility",
+        "请核对日志库名与账号的可见权限。新日志库可先由 DBA 创建。",
+        "Check the journal database name and account visibility. The DBA can pre-create a new journal database."
+      ],
+      "OCEANBASE_JOURNAL_WRITE": [
+        "日志表写入和事务锁",
+        "Journal writes and transaction locks",
+        "此项由任务实际打开日志时验证。",
+        "The pipeline verifies this when opening its journal."
+      ]
+    }
+  }
+}

@@ -7,6 +7,13 @@ import java.util.Map;
 
 /** A message source owns its resource identity, native position and broker acknowledgments. */
 public interface MessageSourceProvider {
+    String KIND = "MESSAGE_SOURCE";
+
+    /** Declares a product's stable configuration profile and the namespace of captured events. */
+    record Profile(String name, String id, String namespace, String logoResource, List<ConnectorProvider.Option> options) {
+        public Profile { options = List.copyOf(options); }
+    }
+
     record Login(String endpoint, String username, String credential, List<String> fallbackEndpoints) {
         public Login { fallbackEndpoints = List.copyOf(fallbackEndpoints); }
         @Override public String toString() { return "Message source login"; }
@@ -19,9 +26,60 @@ public interface MessageSourceProvider {
 
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     String product();
+    default Profile profile() { return null; }
+    default NativeSnapshotProvider.CatalogEvidence catalogEvidence() { return null; }
+    /** Canonical endpoint used when preserving a legacy physical source identifier. */
+    default String sourceAddressKey(String endpoint) { return endpoint; }
+
     void validateLogin(Login login);
+    /** Validates a saved connection whose broker settings include more than an endpoint and credentials. */
+    default void validateConnection(Settings settings) { validateLogin(settings.login()); }
     void validate(Settings settings);
+    default void validateTask(Settings settings, TaskScope.Source scope) { validate(settings); }
     void probe(Login login) throws Exception;
+    default void probeConnection(Settings settings) throws Exception { probe(settings.login()); }
     List<String> resources(Login login) throws Exception;
+
+    /** Uses the saved role options without requiring a task resource. */
+    default String probeStatus(Settings settings) { return probeStatus(settings.login()); }
+
+    default String probeStatus(Login login) {
+        try {
+            probe(login);
+            return "CONNECTION_REACHABLE";
+        } catch (IllegalArgumentException | IllegalStateException unsupported) {
+            return "CONNECTION_PROFILE_MISMATCH";
+        } catch (Exception unavailable) {
+            return "CONNECTION_PROBE_FAILED";
+        }
+    }
+
+    record Endpoint(String uri, String host, int port, String path, boolean tls) {}
+
+    /** Describe the original failover endpoints for a V1 connection stored as a single value. */
+    default List<Endpoint> connectionEndpoints(String endpoint) {
+        throw new IllegalArgumentException("MESSAGE_SOURCE_ENDPOINT_PROFILE_UNAVAILABLE");
+    }
+
+    record CatalogResource(String name, boolean internal) {}
+
+    default List<CatalogResource> catalogResources(Settings settings) throws Exception {
+        return resources(settings.login()).stream().map(name -> new CatalogResource(name, false)).toList();
+    }
+
+    default String catalogFailureCode(Throwable failure) { return null; }
+
+    record ResourcePage(String after, int limit) {}
+
+    default boolean validResourceName(String name) { return name != null; }
+
+    default List<String> browse(Login login, ResourcePage page) throws Exception {
+        return resources(login).stream().filter(this::validResourceName).distinct().sorted()
+                .filter(name -> page.after() == null || name.compareTo(page.after()) > 0).limit(page.limit()).toList();
+    }
+
+    final class CatalogFailure extends IllegalStateException {
+        public CatalogFailure(String code) { super(code); }
+    }
     SourceAdapter open(Settings settings, String pipelineId, String generation) throws Exception;
 }

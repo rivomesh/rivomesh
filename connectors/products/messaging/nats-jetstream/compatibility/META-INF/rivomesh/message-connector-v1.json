@@ -1,0 +1,56 @@
+[
+  {
+    "id": "NATS_JETSTREAM",
+    "providerCatalog": true,
+    "name": "NATS JetStream",
+    "website": "https://nats.io/",
+    "logoPath": "/brand/connections/nats.png",
+    "source": {
+      "group": "natsJetStream",
+      "invalidCode": "NATS_SOURCE_CONFIG_INVALID",
+      "probeCapability": "LOCAL_NATS_SOURCE",
+      "catalogCapability": "LOCAL_NATS_STREAMS",
+      "fingerprint": {
+        "url": "sourceNatsAddress",
+        "endpoints": "sourceNatsEndpoints",
+        "stream": "sourceNatsStream",
+        "start": "sourceNatsStart",
+        "consumer": "sourceNatsDurable"
+      },
+      "optionsMismatchCode": "NATS_OPTIONS_REQUIRE_JETSTREAM_SOURCE",
+      "resourceName": "[A-Za-z][A-Za-z0-9_-]{0,62}",
+      "maxResources": 1024,
+      "connectionOptionsCode": "CONNECTION_NATS_SOURCE_PROFILE_INVALID",
+      "consumerOption": "durable"
+    },
+    "destinationReview": {
+      "codePrefix": "TARGET_ADDITION_JETSTREAM",
+      "destinationName": "[A-Za-z][A-Za-z0-9_-]{0,127}",
+      "namespaceName": "[A-Za-z][A-Za-z0-9_]{0,62}",
+      "requireCommandsCode": "JETSTREAM_RESERVED_ROUTE_RATIS_COMMANDS_REQUIRED",
+      "changeRouteCode": "JETSTREAM_RESERVED_ROUTE_CREATE_OR_APPEND_ONLY",
+      "actions": {
+        "STREAM_OWNED": "Choose an unused reserved stream name and rerun the review.",
+        "BROKER_STREAM_EXISTS": "Choose an unused reserved stream name and rerun the review.",
+        "SUBJECT_OWNED": "Choose an unused reserved subject namespace and rerun the review.",
+        "BROKER_SUBJECT_EXISTS": "Choose an unused reserved subject namespace and rerun the review.",
+        "CLAIMS_UNAVAILABLE": "Restore access to the Ratis majority and rerun the review.",
+        "BROKER_UNVERIFIED": "Verify access to stream information and subject lookup on the configured JetStream endpoint.",
+        "STREAM_OBSERVED": "Choose a distinct JetStream stream name and rerun the review.",
+        "SUBJECT_OBSERVED": "Choose a distinct target mapping namespace and rerun the review.",
+        "ISOLATION_UNCONFIRMED": "Clustered application requires exclusive ownership of the stream and its subjects."
+      }
+    },
+    "destination": {
+      "schemes": [
+        "nats",
+        "tls"
+      ],
+      "tokenWithoutUsername": true,
+      "retainedReview": true,
+      "offlineAppend": true,
+      "noticeSuffix": ".notice",
+      "implicitSink": true
+    }
+  }
+]

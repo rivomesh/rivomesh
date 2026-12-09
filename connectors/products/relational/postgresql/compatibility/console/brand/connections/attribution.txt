@@ -1,0 +1,2 @@
+PostgreSQL — packaged product PNG and legacy postgresql.svg URL
+  Artwork https://wiki.postgresql.org/wiki/Logo

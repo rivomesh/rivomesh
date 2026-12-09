@@ -12,7 +12,7 @@ public final class HiveWorkerSeedEvidence {
         var config=PipelineConfig.load(Path.of(args[0]));
         var target=config.targets.getFirst();
         if(args[1].equals("verify-fixture")){
-            var seed=target.hive.hdfsBaseline;
+            var seed=Codec.decode(Codec.encode(target.legacyAnalyticalGroup("hive").get("hdfsBaseline")), HiveMaterializer.HdfsBaseline.class);
             require(config.pipelineId.equals("hive-hdfs-live")&&config.source.host.equals("127.0.0.1")
                     &&("127.0.0.1:"+config.source.port).equals(args[2])&&"source_live".equals(config.source.database),
                     "Wrong isolated source configuration");

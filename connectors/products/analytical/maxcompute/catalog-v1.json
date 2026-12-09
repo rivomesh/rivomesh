@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 63,
+  "entry": {
+    "id": "MAXCOMPUTE",
+    "category": "ANALYTICAL",
+    "name": "MaxCompute",
+    "mark": "MAX",
+    "website": "https://help.aliyun.com/zh/maxcompute/",
+    "icon": "assessments/analyticdb.png",
+    "descriptionZh": "国产大数据仓库。评估Tunnel API/SDK。",
+    "description": "Evaluate data transfer through the Tunnel API and SDK."
+  }
+}
