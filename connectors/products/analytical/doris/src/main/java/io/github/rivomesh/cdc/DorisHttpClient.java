@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.*;
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.AnalyticalHttpLimits;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -10,10 +11,9 @@ import javax.net.ssl.SSLException;
 
 /** Native Stream Load only. Redirect credentials are restricted to explicitly configured origins. */
 public final class DorisHttpClient implements AutoCloseable {
-    public static final class Settings {
+    public static final class Settings extends AnalyticalHttpLimits {
         public String url,username,password;
         public List<String> redirectOrigins=new ArrayList<>();
-        public int connectTimeoutMillis=5000,requestTimeoutMillis=30000,maximumRequestBytes=16*1024*1024,maximumResponseBytes=1024*1024;
     }
     private final Settings settings;
     private final URI origin;
@@ -21,7 +21,7 @@ public final class DorisHttpClient implements AutoCloseable {
     private final String authorization;
     private final ObjectMapper json=new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     public DorisHttpClient(Settings s){
-        if(s==null||s.username==null||s.username.isEmpty()||s.username.contains(":")||s.password==null||s.username.chars().anyMatch(c->c<32||c==127)||s.password.chars().anyMatch(c->c<32||c==127)||s.redirectOrigins==null||s.redirectOrigins.size()>64||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000||s.maximumRequestBytes<1024||s.maximumRequestBytes>64*1024*1024||s.maximumResponseBytes<1024||s.maximumResponseBytes>16*1024*1024)throw new IllegalArgumentException("DORIS_HTTP_CONFIG_INVALID");
+        if(s==null||s.username==null||s.username.isEmpty()||s.username.contains(":")||s.password==null||s.username.chars().anyMatch(c->c<32||c==127)||s.password.chars().anyMatch(c->c<32||c==127)||s.redirectOrigins==null||s.redirectOrigins.size()>64||!s.validHttpLimits())throw new IllegalArgumentException("DORIS_HTTP_CONFIG_INVALID");
         settings=s;origin=origin(s.url);for(String allowed:s.redirectOrigins){URI target=origin(allowed);if(origin.getScheme().equals("https")&&!target.getScheme().equals("https"))throw new IllegalArgumentException("DORIS_TLS_DOWNGRADE_REJECTED");redirects.add(key(target));}authorization="Basic "+Base64.getEncoder().encodeToString((s.username+":"+s.password).getBytes(StandardCharsets.UTF_8));
     }
     private static URI origin(String value){try{URI uri=URI.create(value);if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPort()==0||uri.getRawPath()!=null&&!uri.getRawPath().isEmpty()&&!uri.getRawPath().equals("/"))throw new IllegalArgumentException();return uri;}catch(Exception invalid){throw new IllegalArgumentException("DORIS_HTTP_ORIGIN_INVALID");}}

@@ -723,7 +723,7 @@ final class ConnectionRegistry implements AutoCloseable {
                                     login.username().isEmpty() ? null : login.username(), login.credential(), properties);
                         }
                         @Override public String sqlError(SQLException error) {
-                            return jdbcError(TargetProduct.fromName(product()), error);
+                            return jdbcError(TargetProduct.fromName(product()), product(), error);
                         }
                         @Override public Map<String, String> observationProperties() {
                             return ConnectionExplorer.timeoutProperties(product());
@@ -834,7 +834,7 @@ final class ConnectionRegistry implements AutoCloseable {
             var database = JdbcTargets.require(definition.product).provider().inspect(connection);
             return new ProbeResult("CONNECTION_REACHABLE", database.version());
         } catch (SQLException failure) {
-            return new ProbeResult(jdbcError(JdbcTargets.require(definition.product).engine(), failure));
+            return new ProbeResult(jdbcError(JdbcTargets.require(definition.product).engine(), definition.product, failure));
         } catch (IllegalStateException invalid) {
             return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         }
@@ -845,7 +845,7 @@ final class ConnectionRegistry implements AutoCloseable {
             try (var database = EndpointJdbcCatalog.open(connection)) {
                 return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
             } catch (SQLException failure) {
-                return new ProbeResult(jdbcError(null, failure));
+                return new ProbeResult(jdbcError(failure));
             } catch (TaskService.Conflict mismatch) {
                 return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
             }
@@ -866,7 +866,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 JdbcWorkspaces.inspect(connection.product, database);
                 return new ProbeResult("CONNECTION_REACHABLE", serverVersion(database));
             } catch (SQLException rejected) {
-                return new ProbeResult(jdbcError(null, rejected));
+                return new ProbeResult(jdbcError(rejected));
             } catch (TaskService.Conflict mismatch) {
                 return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
             }
@@ -877,7 +877,7 @@ final class ConnectionRegistry implements AutoCloseable {
                     connection.credential, ConnectionExplorer.timeoutProperties(connection.product))) {
                 return new ProbeResult("CONNECTION_REACHABLE", AnalyticalJdbcProfile.require(connection.product).verify(database));
             } catch (SQLException rejected) {
-                return new ProbeResult(jdbcError(null, rejected));
+                return new ProbeResult(jdbcError(rejected));
             } catch (IllegalArgumentException | IllegalStateException mismatch) {
                 return new ProbeResult("CONNECTION_PROBE_FAILED");
             }
@@ -887,7 +887,7 @@ final class ConnectionRegistry implements AutoCloseable {
             try (var database = open(connection, null)) {
                 return new ProbeResult("CONNECTION_REACHABLE", provider.inspect(database));
             } catch (SQLException failure) {
-                return new ProbeResult(jdbcError(null, failure));
+                return new ProbeResult(jdbcError(failure));
             } catch (IllegalArgumentException | IllegalStateException mismatch) {
                 return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
             }
@@ -914,7 +914,7 @@ final class ConnectionRegistry implements AutoCloseable {
             };
             return new ProbeResult("CONNECTION_REACHABLE", version);
         } catch (SQLException rejected) {
-            return new ProbeResult(jdbcError(product, rejected));
+            return new ProbeResult(jdbcError(product, connection.product, rejected));
         } catch (TaskService.Conflict mismatch) {
             return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         } catch (IllegalArgumentException | IllegalStateException profile) {
@@ -1147,7 +1147,7 @@ final class ConnectionRegistry implements AutoCloseable {
             var observation = JournalStores.require(login.product).inspect(connection);
             return new ProbeResult("CONNECTION_REACHABLE", observation.version());
         } catch (SQLException failure) {
-            return new ProbeResult(jdbcError(null, failure));
+            return new ProbeResult(jdbcError(failure));
         } catch (IllegalArgumentException | IllegalStateException failure) {
             return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         }
@@ -1161,7 +1161,7 @@ final class ConnectionRegistry implements AutoCloseable {
             catch (SQLFeatureNotSupportedException unsupported) { /* Provider probes are read-only. */ }
             return ConnectionRoleChecks.inspectJournal(login.product, connection, namespace, null);
         } catch (SQLException failure) {
-            return failedLogin(jdbcError(null, failure));
+            return failedLogin(jdbcError(failure));
         } catch (IllegalArgumentException | IllegalStateException failure) {
             return failedLogin("CONNECTION_PROFILE_MISMATCH");
         }
@@ -1177,7 +1177,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 try {
                     endpointIdentity = JdbcEndpointProfiles.require(login.product).inspect(connection, Purpose.OBSERVE);
                 } catch (SQLException failure) {
-                    return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(null, failure));
+                    return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(failure));
                 } catch (IllegalStateException mismatch) {
                     return ConnectionRoleChecks.profileMismatch(connection, login.product);
                 }
@@ -1207,7 +1207,7 @@ final class ConnectionRegistry implements AutoCloseable {
             } catch (IllegalStateException | IllegalArgumentException mismatch) {
                 return ConnectionRoleChecks.profileMismatch(connection, login.product);
             } catch (SQLException failure) {
-                return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(product, failure));
+                return ConnectionRoleChecks.profileUnavailable(connection, jdbcError(product, login.product, failure));
             }
             // Some server profiles accept fixed SELECTs but reject JDBC session setup.
             if (product != TargetProduct.PROVIDED_CATALOG && (review == null || !review.fixedRoleProbe(login.product))
@@ -1228,7 +1228,7 @@ final class ConnectionRegistry implements AutoCloseable {
             vendorChecks.add(1, ConnectionRoleChecks.vendorIdentity(login.product, vendorVersion));
             return List.copyOf(vendorChecks);
         } catch (SQLException failure) {
-            return failedLogin(jdbcError(product, failure));
+            return failedLogin(jdbcError(product, login.product, failure));
         } catch (IllegalArgumentException | IllegalStateException profile) {
             return failedLogin("CONNECTION_PROFILE_MISMATCH");
         }
@@ -1238,13 +1238,17 @@ final class ConnectionRegistry implements AutoCloseable {
         return List.of(new ConnectionRoleChecks.Check("LOGIN", ConnectionRoleChecks.Status.FAILED, code, "REVIEW_CONNECTION_LOGIN"));
     }
 
-    static String jdbcError(TargetProduct product, SQLException failure) {
+    private static String jdbcError(SQLException failure) {
+        return jdbcError(null, null, failure);
+    }
+
+    private static String jdbcError(TargetProduct product, String productId, SQLException failure) {
         if (failure instanceof JdbcConnections.DriverFailure) return "CONNECTION_DRIVER_UNAVAILABLE";
-        String productId = product == null ? null : product.wireId();
         var vendor = JdbcVendorProfiles.find(productId);
+        if (vendor == null && product != null) vendor = JdbcVendorProfiles.find(product.wireId());
         if (vendor != null && JdbcConnections.tlsRejected(vendor.driver(), failure)) return "CONNECTION_TLS_REJECTED";
         String state = failure.getSQLState();
-        if (state != null && state.startsWith("28") || JdbcVendorProfiles.authenticationRejected(productId, failure))
+        if (state != null && state.startsWith("28") || vendor != null && vendor.authenticationRejected(failure))
             return "CONNECTION_AUTHENTICATION_REJECTED";
         if (failure instanceof SQLTimeoutException || "HYT00".equals(state) || "HYT01".equals(state)) return "CONNECTION_TIMEOUT";
         if (state != null && state.startsWith("08")) return "CONNECTION_NETWORK_UNAVAILABLE";

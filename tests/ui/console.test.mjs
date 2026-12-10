@@ -37,6 +37,7 @@ const candidateDeclarations=(await Promise.all(productLocations.map(async ([,loc
 const candidates=track=>JSON.stringify(candidateDeclarations.filter(row=>row.track===track).map(row=>row.entry));
 const legacyJdbcProfiles=Object.assign({},...(await catalogFiles('jdbc-wizard-v1.json','utf8')).map(fragment=>JSON.parse(fragment)));
 const adapterRoadmapScript='window.RivomeshAdapterRoadmap='+candidates('roadmap')+';\n'+
+ 'window.RivomeshAdapterProductDetails='+candidates('product')+';\n'+
  'window.RivomeshLegacyJdbcProfiles='+JSON.stringify(legacyJdbcProfiles)+';\n'+
  (await catalogFiles('adapter-roadmap.js','utf8')).join('\n');
 const adapterAssessmentsScript='window.RivomeshAdapterAssessments='+candidates('assessment')+';';
@@ -46,7 +47,7 @@ const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
 const connectionsScript=await readFile(new URL('connections.js',root),'utf8');
 const readinessScript=await readFile(new URL('connection-readiness.js',root),'utf8');
 const explorerScript=await readFile(new URL('connection-explorer.js',root),'utf8');
-const sqlWorkspaceScript=await readFile(new URL('sql-workspace.js',root),'utf8');
+const sqlWorkspaceScript=(await Promise.all(['sql-editor.js','sql-workspace.js'].map(name=>readFile(new URL(name,root),'utf8')))).join('\n');
 const voterScript=await readFile(new URL('voters.js',root),'utf8');
 const nodeRecoveryScript=await readFile(new URL('node-recovery.js',root),'utf8');
 const nodeSettingsScript=await readFile(new URL('node-settings.js',root),'utf8');
@@ -1275,18 +1276,18 @@ test('operations guide exposes offline manuals without enabling management actio
   ui.d.getElementById('operations-nav').click();
   assert.equal(guide.classList.contains('hidden'),false);
   assert.equal(ui.d.activeElement,ui.d.querySelector('#operations-tasks summary'));
-  assert.equal(guide.querySelector('[data-operator-manual=pipeline]').getAttribute('href'),'/operations/zh-CN/pipeline.md');
+  assert.equal(guide.querySelector('[data-operator-manual=pipeline]').getAttribute('href'),'/operations/zh-CN/pipeline');
   const hiveManual=()=>guide.querySelectorAll('[data-operator-manual=hive]');
   assert.equal(hiveManual().length,1);
-  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/zh-CN/hive.md');
+  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/zh-CN/hive');
   ui.d.getElementById('tasks-nav').click();
   ui.d.getElementById('maintenance-operations').click();
   assert.ok(ui.d.getElementById('operations-migration').open);
   assert.match(ui.d.getElementById('operations-migration').textContent,/apply-dm-target-layout/);
   ui.d.getElementById('language').click();
-  assert.equal(guide.querySelector('[data-operator-manual=dm]').getAttribute('href'),'/operations/en/dm.md');
+  assert.equal(guide.querySelector('[data-operator-manual=dm]').getAttribute('href'),'/operations/en/dm');
   assert.equal(hiveManual().length,1);
-  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/en/hive.md');
+  assert.equal(hiveManual()[0].getAttribute('href'),'/operations/en/hive');
   assert.equal(guide.querySelector('[data-operator-manual=dm]').textContent,'Dameng receipt and ownership migration');
   assert.equal(ui.calls.some(call=>call.method==='POST'||call.method==='PUT'),false);
   ui.d.getElementById('logout').click();
@@ -1733,6 +1734,7 @@ test('the task timeline interleaves durable operations and worker retries across
   if(!path.startsWith('/api/tasks/diagnose/diagnostics?'))return fallback(path,options);
   const older=path.endsWith('&after=first');
   const events=older?[{at:at('04'),event:'CAPTURE_READY'}]:[
+   {at:at('10'),event:'CAPTURE_RECOVERED'},
    {at:at('09'),event:'WORKER_RESTARTING'},
    {at:at('08'),event:'WORKER_EXITED',exitCode:'17'},
    {id:'failure-07',at:at('07'),event:'CAPTURE_FAILURE',phase:'SOURCE_CONNECT',code:'SOURCE_AUTHENTICATION_FAILED'},
@@ -1745,6 +1747,8 @@ test('the task timeline interleaves durable operations and worker retries across
   assert.match(timeline.textContent,/任务时间线/);
   assert.match(timeline.textContent,/源库拒绝登录/);
   assert.match(timeline.textContent,/退出码 17/);
+  assert.match(timeline.querySelector('.diagnostic-ready').textContent,/采集已恢复/);
+  assert.match(timeline.textContent,/正在自动重启执行进程/);
   const findFailureDetails=()=>[...timeline.querySelectorAll('details')].find(item=>item.textContent.includes('failure-07'));
   const failure=findFailureDetails();
   assert.equal(failure.querySelector('summary').textContent,'详情');
@@ -1756,7 +1760,7 @@ test('the task timeline interleaves durable operations and worker retries across
   timeline.querySelector('button').click();await flush();
   assert.equal(findFailureDetails().open,true);
   const times=[...timeline.querySelectorAll('li time')].map(item=>item.dateTime);
-  assert.deepEqual(times,[at('09'),at('08'),at('07'),at('04'),at('04'),at('03'),at('02'),at('01'),at('00')]);
+  assert.deepEqual(times,[at('10'),at('09'),at('08'),at('07'),at('04'),at('04'),at('03'),at('02'),at('01'),at('00')]);
   assert.match(timeline.textContent,/已受理已保存启动意图 · operator/);
   assert.match(timeline.textContent,/检查连接与对象.*inspector/);
   const created=timeline.querySelector('.diagnostic-entry:last-child');
@@ -1903,7 +1907,7 @@ test('login keeps the token out of persistent browser storage and renders availa
     ui.d.getElementById('adapters-nav').click();
     const pulsar=ui.d.querySelector('[data-adapter-product=PULSAR]');
     assert.match(pulsar.textContent,/Pulsar.*规划中/);
-    assert.equal(ui.d.querySelectorAll('#adapter-list button').length,0);
+    assert.equal(ui.d.querySelectorAll('#adapter-list button:not(.adapter-details-button)').length,0);
     ui.d.getElementById('language').click();assert.match(ui.d.getElementById('adapter-list').textContent,/Planned/);
     assert.equal(ui.d.getElementById('page-title').textContent,'Adapter capabilities');
   }finally{ui.dom.window.close();}
@@ -1933,7 +1937,7 @@ test('target capabilities distinguish reviewed SQL recovery, manual rebuild and 
     assert.equal(card('KAFKA').querySelector('.badge').textContent,'Verified');
     assert.match(card('KAFKA').textContent,/Local multi-container verification.*consumers receive the retained backlog/);
     assert.match(card('KAFKA').textContent,/Skip transaction · Unavailable.*Rebuild · Plan a new baseline manually/);
-    assert.equal(ui.d.querySelectorAll('#adapter-list button').length,0);
+    assert.equal(ui.d.querySelectorAll('#adapter-list button:not(.adapter-details-button)').length,0);
   }finally{ui.dom.window.close();}
 });
 
@@ -1970,8 +1974,9 @@ test('filters the capability page by category with display-only plans, localized
   assert.equal(planned.length,48);
   for(const card of planned){
    assert.deepEqual([...card.querySelectorAll('.badge')].map(badge=>badge.textContent),['规划中','规划中']);
-   const mark=card.querySelector('a.connection-mark');
-   assert.ok(mark.href.startsWith('https://'));
+   const mark=card.querySelector('.connection-mark');
+   assert.equal(mark.tagName,'SPAN');
+   assert.ok(mark.dataset.website.startsWith('https://'));
    if(['CSV','STARROCKS'].includes(card.dataset.adapterProduct)){
     assert.equal(mark.querySelector('.adapter-format-mark').textContent,card.dataset.adapterProduct==='CSV'?'CSV':'StarRocks');
     assert.equal(mark.querySelector('img'),null);
@@ -2011,11 +2016,11 @@ test('filters the capability page by category with display-only plans, localized
    assert.equal(filter(category).getAttribute('aria-pressed'),'true');
   }
   const guide=ui.d.getElementById('adapter-roadmap-guide');
-  assert.equal(guide.getAttribute('href'),'/operations/zh-CN/connector-roadmap.md');
+  assert.equal(guide.getAttribute('href'),'/operations/zh-CN/connector-roadmap');
   ui.d.getElementById('language').click();
   assert.equal(filter('MESSAGING').getAttribute('aria-pressed'),'true');
   assert.match(ui.d.getElementById('adapter-list').textContent,/InforSuite MQ.*Planned.*AMQP/);
-  assert.equal(guide.getAttribute('href'),'/operations/en/connector-roadmap.md');
+  assert.equal(guide.getAttribute('href'),'/operations/en/connector-roadmap');
   filter('ALL').click();
   assert.equal(cards().length,54+233);
   assert.match(ui.d.getElementById('adapter-count').textContent,/287$/);
@@ -2036,6 +2041,7 @@ test('sorts connector statuses and combines search, category, status and role wi
   byId('adapters-nav').click();
   const cards=()=>[...byId('adapter-list').querySelectorAll('article')];
   const products=()=>cards().map(card=>card.dataset.adapterProduct);
+  assert(!products().includes('POSTGRESQL'),'descriptive metadata does not install a connector');
   assert.deepEqual([...new Set(cards().map(card=>card.dataset.adapterStatus))],
     ['AVAILABLE','VERIFIED','EXPERIMENTAL','PLANNED','ASSESSMENT']);
   const assessments=cards().filter(card=>card.dataset.adapterStatus==='ASSESSMENT');
@@ -2044,12 +2050,15 @@ test('sorts connector statuses and combines search, category, status and role wi
    assert.equal(card.querySelector('.badge').textContent,'评估中');
    assert.ok(card.querySelector('.connection-mark img'));
    assert.match(card.querySelector('.adapter-assessment-description').textContent,/评估.+。/);
-   assert.equal(card.querySelectorAll('.adapter-role, button').length,0);
+   assert.equal(card.querySelectorAll('.adapter-role, button:not(.adapter-details-button)').length,0);
   }
   const change=(id,value,event='change')=>{
    byId(id).value=value;
    byId(id).dispatchEvent(new ui.w.Event(event,{bubbles:true}));
   };
+  change('adapter-search','事件流平台','input');
+  assert.deepEqual(products(),['KAFKA']);
+  change('adapter-search','','input');
   change('adapter-status-filter','VERIFIED');
   change('adapter-role-filter','SOURCE');
   assert.deepEqual(products(),['KAFKA']);
@@ -3433,7 +3442,7 @@ test('cross-database route review binds the unsaved candidate to its saved revis
   guide.querySelector('summary').click();
   assert.equal(guide.open,true);
   assert.equal(ui.d.getElementById('configuration-route-profile-limits').hidden,true);
-  assert.equal(ui.d.getElementById('configuration-route-manual').getAttribute('href'),'/operations/zh-CN/pipeline.md');
+  assert.equal(ui.d.getElementById('configuration-route-manual').getAttribute('href'),'/operations/zh-CN/pipeline');
   const button=ui.d.getElementById('configuration-cross-route-check');
   const panel=ui.d.getElementById('configuration-cross-route-preview');
   const draft=ui.d.getElementById('configuration-document');
@@ -4095,6 +4104,28 @@ test('audit permission, safe rendering, fixed-window pagination and page export'
 test('late audit responses after logout cannot restore security records',async()=>{
  const ui=setup();try{await login(ui);const original=ui.w.fetch;let resolve;ui.w.fetch=(path,options)=>path.startsWith('/api/audit')?new Promise(done=>resolve=done):original(path,options);ui.d.getElementById('audit-nav').click();await flush();ui.d.getElementById('logout').click();resolve({ok:true,status:200,json:async()=>auditPage()});await flush();assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),true);assert.equal(ui.d.getElementById('audit-events').textContent,'');assert.equal(ui.d.getElementById('audit-proof').textContent,'');}finally{ui.dom.window.close();}
 });
+test('audit applies combined server filters and displays structured SQL without a chain proof',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,requests=[];
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  requests.push(path);
+  return {ok:true,status:200,json:async()=>path.includes('actor=alice')?{
+   after:0,through:10,next:null,filtered:true,
+   events:[{sequence:2,at:'2026-11-27T11:00:00Z',kind:'HTTP_END',actorId:'alice',action:'EXECUTE_NATIVE_SQL',
+    sql:{statement:'SELECT * FROM ?',returnedRows:2,outcome:'EXECUTED',executor:'node-a'}}]
+  }:auditPage()};
+ };
+ try{
+  await login(ui);ui.d.getElementById('audit-nav').click();await flush();
+  const filters=ui.d.getElementById('audit-filters');filters.elements.actor.value='alice';filters.elements.node.value='node-a';
+  filters.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.match(requests.at(-1),/actor=alice&node=node-a/);
+  assert.equal(ui.d.getElementById('audit-proof-panel').hidden,true);
+  assert.match(ui.d.getElementById('audit-events').textContent,/SELECT \* FROM \?/);
+  assert.match(ui.d.getElementById('audit-events').textContent,/返回行数 · 2/);
+ }finally{ui.dom.window.close();}
+});
+
 test('audit export refuses a changed retention boundary',async()=>{
  const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>path.startsWith('/api/audit')?{ok:true,status:200,json:async()=>path.includes('/export')?{...auditPage(),after:1}:auditPage()}:original(path,options);ui.d.getElementById('audit-nav').click();await flush();let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:bad';};ui.d.getElementById('audit-export').click();await flush();assert.equal(blobs,0);assert.match(ui.d.getElementById('audit-error').textContent,/窗口已变化/);}finally{ui.dom.window.close();}
 });
@@ -4279,16 +4310,16 @@ test('connection and capability cards use local official artwork and category ic
  try{
   await login(ui);
   ui.d.getElementById('connections-nav').click();await flush();
-  const verifyMarks=async cards=>{
+  const verifyMarks=async (cards,catalog=false)=>{
    assert.equal(cards.length,products.length);
    for(const [index,[product,expected]] of brands.entries()){
-    const marks=cards[index].querySelectorAll('a.connection-mark');
+    const marks=cards[index].querySelectorAll(catalog?'.connection-mark[data-website]':'a.connection-mark');
     assert.equal(marks.length,expected.length,product);
     for(const [position,[asset,homepage,name]] of expected.entries()){
      const mark=marks[position];
-     assert.equal(mark.href,homepage);
+     assert.equal(catalog?mark.dataset.website:mark.href,homepage);
      assert.equal(mark.querySelector('img').getAttribute('src'),moduleBrands.has(product)?moduleLogo(product):'/brand/connections/'+asset);
-     if(name)assert.equal(mark.getAttribute('aria-label'),'访问产品官网 · '+name);
+     if(name&&!catalog)assert.equal(mark.getAttribute('aria-label'),'访问产品官网 · '+name);
      const module=moduleBrands.has(product)?product.toLowerCase():asset==='redis.png'?'redis':null;
      const assetUrl=module
       ?new URL('src/main/resources/META-INF/rivomesh/'+module+'/logo.png',productDirectories.get(module))
@@ -4310,7 +4341,16 @@ test('connection and capability cards use local official artwork and category ic
   ui.d.getElementById('adapters-nav').click();
   const liveCards=ui.d.querySelectorAll('#adapter-list article[data-adapter-status=AVAILABLE]');
   assert.equal(liveCards.length,products.length);
-  await verifyMarks(products.map(id=>ui.d.querySelector('[data-adapter-product='+id+']')));
+  await verifyMarks(products.map(id=>ui.d.querySelector('[data-adapter-product='+id+']')),true);
+  ui.d.querySelector('[data-adapter-product=POSTGRESQL] .adapter-details-button').click();
+  const details=ui.d.querySelector('dialog.adapter-detail-dialog');
+  assert.ok(details.open);
+  assert.match(details.querySelector('.adapter-product-overview').textContent,/逻辑复制/);
+  assert.match(details.querySelector('.adapter-product-support').textContent,/独立厂商/);
+  assert.match(details.querySelector('.adapter-detail-capabilities').textContent,/RivoMesh 连接器能力/);
+  assert.deepEqual([...details.querySelectorAll('a')].map(link=>link.href),
+   ['https://www.postgresql.org/','https://www.postgresql.org/support/professional_support/']);
+  details.querySelector('button').click();
   const attribution=ui.d.getElementById('adapter-trademarks');
   assert.equal(attribution.classList.contains('hidden'),false);
   ui.d.getElementById('language').click();
@@ -4513,6 +4553,7 @@ test('the wizard loads later saved connections and can add a connection for the 
   assert.ok([...sourceChoice.options].some(option=>option.value==='sales'));
   sourceChoice.value='sales';sourceChoice.dispatchEvent(new ui.w.Event('change'));
   const draft=ui.d.getElementById('create-form').elements;
+  assert.match(draft.jobId.value,/^task-[a-f0-9]{16}$/);
   Object.assign(draft.jobId,{value:'wizard-create-connection'});
   draft.clusterId.value='source';draft.sourceDatabase.value='sales';
   ui.d.getElementById('next-step').click();
@@ -4520,6 +4561,7 @@ test('the wizard loads later saved connections and can add a connection for the 
   destination.querySelector('[data-wizard-create-connection]').click();
   const editor=ui.d.getElementById('connection-form'),f=editor.elements;
   assert.equal(f.product.value,'POSTGRESQL');
+  assert.match(f.connectionId.value,/^conn-postgresql-[a-f0-9]{16}$/);
   assert.equal(f.product.disabled,true);
   const sink=editor.querySelector('[data-connection-role=SINK] [data-role-enabled]');
   assert.equal(sink.checked,true);assert.equal(sink.disabled,true);
@@ -5078,8 +5120,12 @@ for(const journalProduct of ['TIDB','POLARDB','OCEANBASE','FIXTURE_JOURNAL'])tes
    assert.ok([...f.journalProduct.options].some(option=>option.value===journalProduct&&!option.disabled));
    assert.ok([...f.targetType.options].every(option=>option.value!==journalProduct));
   }
+  const journalPicker=ui.root('wizard-journal-connection');
+  assert.match(f.journalProduct.closest('label').textContent,/日志数据库产品/);
+  assert.ok(f.journalProduct.compareDocumentPosition(journalPicker)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(journalPicker.compareDocumentPosition(f.journalUrl)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING);
   ui.change(f.journalProduct,journalProduct);
-  ui.change(ui.root('wizard-journal-connection').querySelector('select'),'journal');
+  ui.change(journalPicker.querySelector('select'),'journal');
   const binding=ui.w.RivomeshConnections.wizardBinding();
   assert.equal(binding.source.id,'analytical-source');
   assert.equal(binding.targets['target-1'].id,'warehouse');
@@ -7005,7 +7051,7 @@ function setupNodes(role='ADMIN'){
  };return Object.assign(ui,{nodes:control});
 }
 test('administrator sees shared node metadata and task observations without suggesting remote task control',async()=>{
- const ui=setupNodes();try{await login(ui);ui.d.getElementById('nodes-nav').click();await flush();assert.equal(ui.d.getElementById('nodes-view').classList.contains('hidden'),false);const content=ui.d.getElementById('nodes-list').textContent;assert.match(content,/node-a/);assert.match(content,/25.0.1.*aarch64/);assert.match(content,/orders <img src=x>/);assert.equal(ui.d.querySelector('#nodes-list img'),null);assert.match(ui.d.getElementById('nodes-state').textContent,/共享节点目录.*migration/);assert.equal(ui.d.querySelectorAll('#nodes-list button').length,0);ui.d.getElementById('language').click();assert.match(ui.d.getElementById('page-title').textContent,/Node registry/);assert.match(ui.d.getElementById('nodes-list').textContent,/Heartbeat valid/);}finally{ui.dom.window.close();}
+ const ui=setupNodes();try{await login(ui);ui.d.getElementById('nodes-nav').click();await flush();assert.equal(ui.d.getElementById('nodes-view').classList.contains('hidden'),false);const content=ui.d.getElementById('nodes-list').textContent;assert.match(content,/node-a/);assert.match(content,/25.0.1.*aarch64/);assert.match(content,/orders <img src=x>/);assert.equal(ui.d.querySelector('#nodes-list img'),null);assert.match(ui.d.getElementById('nodes-state').textContent,/共享节点目录.*migration/);assert.equal(ui.d.querySelectorAll('#nodes-list button:not([data-node-focus$="/diagnostics"])').length,0);ui.d.getElementById('language').click();assert.match(ui.d.getElementById('page-title').textContent,/Node registry/);assert.match(ui.d.getElementById('nodes-list').textContent,/Heartbeat valid/);}finally{ui.dom.window.close();}
 });
 test('standalone overview shows readable times and preserves expanded technical details during refresh',async()=>{
  const ui=setupNodes(),fallback=ui.w.fetch;
@@ -7024,6 +7070,7 @@ test('standalone overview shows readable times and preserves expanded technical 
   assert.equal(time.dateTime,timestamp);assert.doesNotMatch(time.textContent,/534670424|T00:/);
   assert.equal(ui.d.querySelector('.node-name h2').textContent,'本机节点');
   assert.match(ui.d.querySelector('.node-task-row').textContent,/orders.*运行中/);
+  assert.equal(ui.d.querySelector('.node-task-row time'),null);
   const details=ui.d.querySelector('.node-technical');
   assert.equal(details.open,false);assert.match(details.textContent,new RegExp(id));
   assert.doesNotMatch(details.textContent,/租约到期/);
@@ -7031,6 +7078,37 @@ test('standalone overview shows readable times and preserves expanded technical 
   await ui.w.RivomeshConfiguration.refresh();
   const refreshed=ui.d.querySelector('.node-technical');
   assert.equal(refreshed.open,true);assert.equal(ui.d.activeElement,refreshed.querySelector('summary'));
+ }finally{ui.dom.window.close();}
+});
+
+test('node logs filter by task and keep cleanup scoped to the selected node',async()=>{
+ const ui=setupNodes(),fallback=ui.w.fetch,requests=[];
+ ui.w.fetch=async(path,options)=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path.startsWith('/api/nodes?'))return reply({controlBackend:'RATIS',mode:'SHARED_REGISTRY',
+   ratisNodeMetrics:true,localNodeId:'node-a',observedAt:'2026-11-27T11:00:00Z',
+   nodes:[{id:'node-a',state:'HEALTHY',role:'AGENT',tasks:[]},{id:'node-b',state:'HEALTHY',role:'AGENT',tasks:[]}]});
+  if(path.startsWith('/api/nodes/node-b/diagnostics')){
+   requests.push({path,method:options?.method,body:options?.body});
+   if(options?.method==='POST')return reply({removedSegments:2});
+   return reply({nodeId:'node-b',coverage:'NODE_LOCAL',observedAt:'2026-11-27T11:00:00Z',nextCursor:null,
+    events:[{id:'event-id',event:'SNAPSHOT_COMPLETE',at:'2026-11-27T10:00:00Z',taskId:'orders'}]});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('nodes-nav').click();await flush();
+  ui.d.querySelector('[data-node-focus="node-b/diagnostics"]').click();await flush();
+  const dialog=ui.d.querySelector('dialog.worker-diagnostics');
+  assert.match(dialog.textContent,/表快照已写入同步日志/);
+  assert.match(dialog.textContent,/orders/);
+  const form=dialog.querySelector('form');form.querySelector('input').value='orders';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.ok(requests.at(-1).path.includes('taskId=orders'));
+  dialog.querySelector('details select').value='7';
+  dialog.querySelector('details select').closest('details').querySelector('button').click();await flush();
+  assert.deepEqual(JSON.parse(requests.find(item=>item.method==='POST').body),{days:7});
+  assert.match(dialog.textContent,/已清理日志段数 · 2/);
  }finally{ui.dom.window.close();}
 });
 
@@ -7734,7 +7812,7 @@ test('SQL workspace shows connection marks and distinguishes generated fields, i
   return fallback(path,options);
  };
  try{
-  ui.w.eval(await readFile(new URL('sql-workspace.js',root),'utf8'));
+  ui.w.eval(sqlWorkspaceScript);
   await login(ui);ui.d.getElementById('query-workspace-nav').click();await flush();
   const picker=ui.d.querySelector('.sql-workspace-toolbar .connection-product-toggle');
   assert.match(picker.querySelector('img').src,/postgresql.svg$/);
@@ -7803,7 +7881,7 @@ test('SQL workspace qualifies and escapes catalog snapshot tables using the prov
   return fallback(path,options);
  };
  try{
-  ui.w.eval(await readFile(new URL('sql-workspace.js',root),'utf8'));
+  ui.w.eval(sqlWorkspaceScript);
   const byId=id=>ui.d.getElementById(id);
   await login(ui);byId('query-workspace-nav').click();await flush();
   let branch;
@@ -7848,7 +7926,7 @@ test('SQL workspace lists discovered databases for each saved account and execut
   return fallback(path,options);
  };
  try{
-  ui.w.eval(await readFile(new URL('sql-workspace.js',root),'utf8'));
+  ui.w.eval(sqlWorkspaceScript);
   await login(ui);
   const byId=id=>ui.d.getElementById(id);
   byId('query-workspace-nav').click();await flush();
@@ -7857,6 +7935,14 @@ test('SQL workspace lists discovered databases for each saved account and execut
   assert.deepEqual(names(),['data warehouse','postgres']);
   assert.equal(database.value,'postgres');
   assert.ok(byId('sql-object-tree').querySelector('[data-sql-name=postgres]').open);
+  const editor=byId('sql-input');
+  editor.value='SEL';
+  editor.setSelectionRange(3,3);
+  editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  assert.equal(byId('sql-completions').querySelector('[role=option]').textContent,'SELECT');
+  editor.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
+  assert.equal(editor.value,'SELECT');
+  assert.equal(byId('sql-completions').hidden,true);
 
   database.value='data warehouse';
   database.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
@@ -7905,7 +7991,7 @@ test('SQL results collapse large values and format JSON details without changing
   return fallback(path,options);
  };
  try{
-  ui.w.eval(await readFile(new URL('sql-workspace.js',root),'utf8'));
+  ui.w.eval(sqlWorkspaceScript);
   await login(ui);
   ui.d.getElementById('query-workspace-nav').click();await flush();
   ui.d.getElementById('sql-input').value='SELECT payload, note, partial, count FROM items';

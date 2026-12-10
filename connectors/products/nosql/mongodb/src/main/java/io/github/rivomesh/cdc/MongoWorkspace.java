@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 
 /** Bounded, read-only MongoDB catalog and query operations. */
 public final class MongoWorkspace {
-    private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
     private static final int QUERY_MILLIS = 5_000;
 
@@ -76,7 +75,7 @@ public final class MongoWorkspace {
             if ("collections".equals(operation)) {
                 if (request.size() != 1) throw invalid();
                 try (var cursor = database.listCollectionNames().batchSize(limit + 1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
-                    while (rows.size() <= limit && cursor.hasNext()) rows.add(List.of(bounded(cursor.next())));
+                    while (rows.size() <= limit && cursor.hasNext()) rows.add(List.of(Preview.clipCell(cursor.next())));
                 }
                 return table(List.of("collection"), rows, limit);
             }
@@ -106,7 +105,7 @@ public final class MongoWorkspace {
                     .limit(limit + 1).batchSize(1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
                 while (rows.size() < limit && cursor.hasNext()) {
                     String value = cursor.next().toJson();
-                    String display = bounded(value);
+                    String display = Preview.clipCell(value);
                     chars += display.length();
                     if (chars > RESPONSE_LIMIT) return new Preview(List.of("document"), List.copyOf(rows), true);
                     truncated |= !value.equals(display);
@@ -122,9 +121,6 @@ public final class MongoWorkspace {
         return new Preview(columns, List.copyOf(rows.subList(0, Math.min(rows.size(), limit))), rows.size() > limit);
     }
 
-    private static String bounded(String text) {
-        return text == null || text.length() <= CELL_LIMIT ? text : text.substring(0, CELL_LIMIT);
-    }
 
     private static String arg(JsonNode request, String field) {
         String value = request.path(field).textValue();

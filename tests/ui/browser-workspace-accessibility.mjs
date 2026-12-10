@@ -7,7 +7,7 @@ import {launchChrome, waitFor} from './chromium.mjs';
 
 const [binary] = process.argv.slice(2);
 assert(binary, 'Usage: node tests/ui/browser-workspace-accessibility.mjs <Chrome executable>');
-const assets = resolve('runtime/src/main/resources/console');
+const assets = resolve('runtime/target/classes/console');
 const profile = await mkdtemp(join(tmpdir(), 'rivomesh-workspace-a11y-'));
 const route = '/api/connections/orders';
 const revision = 'b9bc6d85-bc92-4316-8bd9-3d3d9784a985';
@@ -199,10 +199,10 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (replies.has(path)) { json(replies.get(path)); return; }
-  const manual = path.match(/^\/operations\/(en|zh-CN)\/([a-z-]+\.md)$/);
+  const manual = path.match(/^\/operations\/(en|zh-CN)\/([a-z-]+)$/);
   if (manual) {
     try {
-      const content = await readFile(resolve('docs', manual[1], manual[2]));
+      const content = await readFile(resolve('docs', manual[1], manual[2] + '.md'));
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.end(content);
     } catch { res.writeHead(404).end(); }
@@ -294,6 +294,12 @@ try {
       await waitFor(() => evaluate(`!document.getElementById('${view}-view').classList.contains('hidden')`), view);
       await withinViewport(`#${view}-view`, `${view} at ${width}px`);
     }
+    const titleSpacing = await evaluate(`(() => {
+      const title = document.querySelector('.adapter-card-identity .adapter-details-button');
+      const label = title.parentElement.querySelector('.adapter-category-label');
+      return label.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
+    })()`);
+    assert.ok(titleSpacing >= 4, 'product title is separated from the category');
     await evaluate("document.querySelector('#operations-nav').focus()");
     await key('Enter', 13);
     const guide = '#operations-view:not(.hidden)';
@@ -306,7 +312,7 @@ try {
       const link = document.querySelector('#operations-migration [data-operator-manual=dm]');
       return [link.getAttribute('href'), getComputedStyle(link).color, link.textContent];
     })()`);
-    assert.equal(manual[0], '/operations/' + language + '/dm.md');
+    assert.equal(manual[0], '/operations/' + language + '/dm');
     assert.equal(manual[1], theme === 'dark' ? 'rgb(148, 188, 250)' : 'rgb(40, 89, 166)');
     assert.match(manual[2], language === 'en' ? /Dameng receipt/ : /达梦回执/);
     assert.ok(await evaluate(`fetch(${JSON.stringify(manual[0])}).then(r => r.text()).then(text => text.includes('apply-dm-target-layout'))`));
@@ -324,8 +330,21 @@ try {
 
     await click('#connections-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#connection-list article'))"), 'connection card');
+    await withinViewport('.connection-list-footer', 'connection directory footer');
+    const footerLayout = await evaluate(`(() => {
+      const footer = document.querySelector('.connection-list-footer');
+      const status = footer.querySelector('#connection-page-status'), refresh = footer.querySelector('#connection-reload');
+      const statusBox = status.getBoundingClientRect(), refreshBox = refresh.getBoundingClientRect();
+      return {status: status.textContent, pagination: getComputedStyle(footer.querySelector('#connection-pagination')).display,
+        aligned: Math.abs(statusBox.top + statusBox.height / 2 - refreshBox.top - refreshBox.height / 2) < 2};
+    })()`);
+    assert.match(footerLayout.status, /1/);
+    assert.equal(footerLayout.pagination, 'none');
     if (width === 1280) {
+      assert.ok(footerLayout.aligned, 'single-page status and refresh share a row on desktop');
       await click('#connection-create');
+      const generatedId = await evaluate(`document.querySelector('#connection-form').elements.connectionId.value`);
+      assert.match(generatedId, /^conn-[a-z0-9-]+-[a-f0-9]{16}$/);
       const available = await evaluate(`(async () => {
         const form = document.querySelector('#connection-form'), selection = form.elements.product;
         return Promise.all([...selection.options].map(async ({value}) => {

@@ -13,7 +13,6 @@ import java.util.Set;
 
 /** Restricted, read-only workspace for Redis key-value connections. */
 public final class RedisKeyValueWorkspace {
-    private static final int CELL_LIMIT = 8_192;
     private static final int SOCKET_MILLIS = 1_500;
     private RedisKeyValueWorkspace() {}
 
@@ -43,14 +42,14 @@ public final class RedisKeyValueWorkspace {
                 if (page.getResult().size() > 200) throw refused("SQL_WORKSPACE_RESPONSE_LIMIT");
                 return new Preview(List.of("cursor", "key"), page.getResult().isEmpty()
                         ? List.of(Arrays.asList(page.getCursor(), null))
-                        : page.getResult().stream().map(key -> List.of(page.getCursor(), bounded(key))).toList(), false);
+                        : page.getResult().stream().map(key -> List.of(page.getCursor(), Preview.clipCell(key))).toList(), false);
             }
             if (request.has("cursor") || request.has("pattern")) throw invalid();
             String key = arg(request, "key");
             String result = switch (operation) {
                 case "get" -> {
                     if (!client.exists(key)) yield null;
-                    yield client.getrange(key, 0, CELL_LIMIT);
+                    yield client.getrange(key, 0, Preview.CELL_LIMIT);
                 }
                 case "type" -> client.type(key);
                 case "ttl" -> String.valueOf(client.ttl(key));
@@ -64,7 +63,7 @@ public final class RedisKeyValueWorkspace {
                 default -> throw invalid();
             };
             return new Preview(List.of("key", "value"),
-                    List.of(Arrays.asList(key, bounded(result))), result != null && result.length() > CELL_LIMIT);
+                    List.of(Arrays.asList(key, Preview.clipCell(result))), result != null && result.length() > Preview.CELL_LIMIT);
         }
     }
 
@@ -80,9 +79,6 @@ public final class RedisKeyValueWorkspace {
         return RedisConnections.direct(uri, username, password, SOCKET_MILLIS, SOCKET_MILLIS);
     }
 
-    private static String bounded(String text) {
-        return text == null || text.length() <= CELL_LIMIT ? text : text.substring(0, CELL_LIMIT);
-    }
 
     private static String arg(JsonNode request, String field) {
         String value = request.path(field).textValue();

@@ -58,7 +58,8 @@ final class ConnectionQuery implements AutoCloseable {
         }
     }
 
-    record AuditEvent(Scope scope, UUID queryId, Action action, Stage stage, Code code, Instant at) {}
+    record AuditEvent(Scope scope, UUID queryId, Action action, Stage stage, Code code, Instant at, WorkspaceSqlAudit sql,
+                      String historyScope) {}
     record OutputColumn(String name, boolean redacted) {}
     record Result(UUID queryId, String revision, String executor, Instant observedAt,
                   List<OutputColumn> columns, List<List<String>> rows, boolean truncated) {}
@@ -105,12 +106,15 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit) {
-        return execute(scope, queryId, sql, parameters, limit, () -> {});
+        return execute(scope, queryId, sql, parameters, limit, () -> {}, null);
     }
 
-    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult) {
+    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
+                   String historyScope) {
         Key key = key(scope, queryId);
-        record(key, Action.EXECUTE, Stage.REQUESTED, null);
+        long began=System.nanoTime();
+        var summary=WorkspaceSqlAudit.start(sql,scope.revision(),scope.executor(),"READ_ONLY");
+        record(key, Action.EXECUTE, Stage.REQUESTED, null, summary, null);
         Result result;
         try {
             authorize(scope, Action.EXECUTE);
@@ -122,10 +126,13 @@ final class ConnectionQuery implements AutoCloseable {
             authorizeResult.run();
         } catch (RuntimeException failure) {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
-            record(key, Action.EXECUTE, Stage.FINISHED, sanitized.code());
+            record(key, Action.EXECUTE, Stage.FINISHED, sanitized.code(),
+                    summary.finished(sanitized.code().name(),WorkspaceSqlAudit.elapsed(began),null,null,null,null),historyScope);
             throw sanitized;
         }
-        record(key, Action.EXECUTE, Stage.FINISHED, Code.SUCCEEDED);
+        record(key, Action.EXECUTE, Stage.FINISHED, Code.SUCCEEDED,
+                summary.finished("READ",WorkspaceSqlAudit.elapsed(began),(long)result.rows().size(),null,result.truncated(),null),
+                historyScope);
         return result;
     }
 
@@ -234,8 +241,12 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     private void record(Key key, Action action, Stage stage, Code code) {
+        record(key,action,stage,code,null,null);
+    }
+
+    private void record(Key key, Action action, Stage stage, Code code, WorkspaceSqlAudit sql, String historyScope) {
         try {
-            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now()));
+            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now(),sql,historyScope));
         } catch (RuntimeException failure) {
             throw new Failure(Code.AUDIT_UNAVAILABLE);
         }
@@ -253,6 +264,9 @@ final class ConnectionQuery implements AutoCloseable {
 
     private static Key key(Scope scope, UUID queryId) {
         if (scope == null || queryId == null) throw new Failure(Code.INVALID);
+        // Administrators can cancel their in-flight queries even after the profile is replaced.
+        if (scope.actorRole() == PlatformConfig.Role.ADMIN && scope.profileRevision() != null)
+            scope = new Scope(scope.actor(), scope.actorRole(), scope.connectionId(), scope.revision(), scope.executor(), null);
         return new Key(scope, queryId);
     }
 

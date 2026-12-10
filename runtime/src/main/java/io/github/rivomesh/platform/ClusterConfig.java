@@ -104,7 +104,7 @@ public final class ClusterConfig {
     /** Existing private shared mount on an execution Agent, used only during a handoff evidence probe. */
     public String handoffEvidenceRoot;
     public int maximumTasks=10000,maximumCommands=1000;
-    public String driver=io.github.rivomesh.ControlStoreJdbcDialect.JDBC_DRIVER, namespace="rivomesh_control", advertiseUrl;
+    public String driver=ControlStoreJdbcDialect.JDBC_DRIVER, namespace="rivomesh_control", advertiseUrl;
     public long heartbeatMillis=2000, leaseMillis=15000;
     public int maximumNodes=1000;
     void validate() {

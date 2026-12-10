@@ -21,6 +21,7 @@ bridge.register({
  CONNECTION_ROLE_DISABLED:'这个连接尚未启用所需的用途。请编辑连接后再试。',
  CONNECTION_ROLE_UNAVAILABLE:'这个产品的该用途暂不可用。请查看适配器能力。',
  connectionSave:'保存连接',connectionSaved:'连接已保存。',connectionReload:'刷新连接',connectionNext:'下一页',
+ connectionPrevious:'上一页',connectionPages:'连接分页',
  connectionEmpty:'尚未添加连接。可以先保存连接地址及账号。',connectionClose:'关闭',
  connectionOpenSite:'访问产品官网',connectionBrandCredits:'产品标识来源与归属',
 
@@ -79,6 +80,7 @@ bridge.register({
  CONNECTION_ROLE_DISABLED:'This connection does not have the required role enabled. Edit the connection and try again.',
  CONNECTION_ROLE_UNAVAILABLE:'This product role is currently unavailable. Check the adapter capabilities.',
  connectionSave:'Save connection',connectionSaved:'Connection saved.',connectionReload:'Refresh connections',connectionNext:'Next page',
+ connectionPrevious:'Previous page',connectionPages:'Connection pages',
  connectionEmpty:'No connections yet. Add a connection address and account to get started.',connectionClose:'Close',
  connectionOpenSite:'Open product website',connectionBrandCredits:'Logo sources and attribution',
 
@@ -492,11 +494,13 @@ function setRoleValues(entry){
  }
  setInputs();
 }
-function brandLink(file,website,name,layout){
- const link=text('a','','connection-mark');
+function brandLink(file,website,name,layout,linked=true){
+ const link=text(linked?'a':'span','','connection-mark');
  if(layout)link.classList.add(layout);
- link.href=website;link.target='_blank';link.rel='noopener noreferrer';
- link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
+ if(linked){
+  link.href=website;link.target='_blank';link.rel='noopener noreferrer';
+  link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
+ }else link.dataset.website=website;
  const logo=text('img');logo.src='/brand/connections/'+file;logo.alt='';
  link.append(logo);return link;
 }
@@ -512,15 +516,17 @@ function connectorLogo(product){
   analyticalConnector(product),fileConnector(product),databaseSource(product),messageSource(product),dataConnector(product),catalogSnapshotBrand(product)]
   .map(profile=>profile?.logo).find(Boolean);
 }
-function brandMark(product,logo=connectorLogo(product),profile){
+function brandMark(product,logo=connectorLogo(product),profile,linked=true){
  const officialSite=profile?.website||bridge.nativeSnapshot?.(product)?.website||messageBrand(product)?.website;
- const ownLink=typeof officialSite==='string'&&officialSite.startsWith('https://');
+ const hasSite=typeof officialSite==='string'&&officialSite.startsWith('https://');
+ const ownLink=linked&&hasSite;
  const mark=text(ownLink?'a':'span','','connection-mark');
  if(ownLink){
   mark.href=officialSite;mark.target='_blank';mark.rel='noopener noreferrer';
   mark.setAttribute('aria-label',t('connectionOpenSite')+' · '+(profile?.name||productLabel(product)));
  }
- const provider=providerImage(product,logo,mark,()=>brandMark(product,'',profile));
+ if(!linked&&hasSite)mark.dataset.website=officialSite;
+ const provider=providerImage(product,logo,mark,()=>brandMark(product,'',profile,linked));
  if(provider)return provider;
  const brand=marks[product]||window.RivomeshLegacyJdbcProfiles?.[product]?.brand||legacyAnalytical(product)?.brand||staticConnectorBrand(product)||roadmapBrand(product);
  if(!brand){
@@ -536,7 +542,7 @@ function brandMark(product,logo=connectorLogo(product),profile){
   icon.append(path);badge.append(icon);return badge;
  }
  const [file,website,layout]=brand;
- return brandLink(file,website,productLabel(product),layout);
+ return brandLink(file,website,productLabel(product),layout,linked);
 }
 const productPickers=new WeakMap();
 let productPickerId=0;
@@ -629,8 +635,11 @@ function createProductPicker(select, settings={}){
   const top=viewport?.offsetTop??0, height=viewport?.height??document.documentElement.clientHeight;
   const below=top+height-trigger.bottom-12,above=trigger.top-top-12;
   const placeAbove=below<220&&above>below;
-  panel.style.left=trigger.left+'px';
-  panel.style.width=trigger.width+'px';
+  const left=viewport?.offsetLeft??0, viewportWidth=viewport?.width??document.documentElement.clientWidth;
+  const width=viewportWidth>24?Math.min(trigger.width,viewportWidth-24):trigger.width;
+  const start=viewportWidth>24?Math.max(left+12,Math.min(trigger.left,left+viewportWidth-width-12)):trigger.left;
+  panel.style.left=start+'px';
+  panel.style.width=width+'px';
   panel.style.maxHeight=Math.max(0,Math.min(384,placeAbove?above:below))+'px';
   panel.style.top=placeAbove?'auto':trigger.bottom+6+'px';
   panel.style.bottom=placeAbove?document.documentElement.clientHeight-trigger.top+6+'px':'auto';
@@ -671,20 +680,19 @@ function createProductPicker(select, settings={}){
    item.type='button';item.disabled=family?!available.length:option.disabled;
    item.dataset.product=family?family:option.value;
    item.setAttribute('aria-pressed',String(family?profileFor(select.selectedOptions[0])?.family===family:option.selected));
-   const name=text('span',family?familyName:optionName(option),'connection-product-name');
+   const identity=text('span','','connection-product-identity');
+   identity.append(text('span',family?familyName:optionName(option),'connection-product-name'));
    if(settings.compact){
-    const identity=text('span','','connection-product-identity');
-    identity.append(name);
     if(optionContext(option))identity.append(text('span',optionContext(option),'connection-product-context'));
-    item.append(productIcon(productFor(option)),identity);
     item.title=option.textContent;
-   }else item.append(productIcon(productFor(option)),name);
+   }
    if(family){
-    if(available.length)item.append(text('small',available.map(profile=>t(profileFor(profile).label)).join(' · ')));
+    if(available.length)identity.append(text('small',available.map(profile=>t(profileFor(profile).label)).join(' · ')));
    }else if(select===$('connection-form')?.elements.product){
     const roles=availableRoles(option.value);
-    if(roles.length)item.append(text('small',roles.map(role=>t('connection_'+role)).join(' · ')));
+    if(roles.length)identity.append(text('small',roles.map(role=>t('connection_'+role)).join(' · ')));
    }
+   item.append(productIcon(productFor(option)),identity);
    item.onclick=()=>{
     close();toggle.focus({preventScroll:true});
     if(family){
@@ -866,6 +874,7 @@ function render(){
  $('connections-nav').textContent=t('connections');
  $('connections-nav').disabled=!admin&&!bridge.session?.()?.connectionStatusAvailable;
  document.querySelectorAll('[data-connections-i18n]').forEach(item=>item.textContent=t(item.dataset.connectionsI18n));
+ $('connection-pagination').setAttribute('aria-label',t('connectionPages'));
  if(!visible)return;
  renderConnectionFilters();
  renderProbeNodes();
@@ -874,7 +883,9 @@ function render(){
  $('connection-reload').disabled=pending;
  $('connection-create').disabled=pending||!catalog?.length;
  $('connection-next').disabled=pending||!next;
- $('connection-first').disabled=pending||!connectionPages.length;
+ $('connection-pagination').classList.toggle('hidden',!connectionPages.length&&!next);
+ $('connection-first').classList.toggle('hidden',connectionPages.length<2);
+ $('connection-first').disabled=pending||connectionPages.length<2;
  $('connection-previous').disabled=pending||!connectionPages.length;
  $('connection-page-status').textContent=pending?'':t('listPage').replace('{page}',connectionPages.length+1).replace('{count}',entries.length);
  const trademarks=[...new Set(entries.map(({product})=>legacyMessages[product]?.trademark||fixedData(product)?.trademark).filter(Boolean))];
@@ -886,64 +897,78 @@ function render(){
  const focused=root.contains(document.activeElement)?document.activeElement:null;
  root.replaceChildren();
  for(const entry of entries){
-  const card=text('article','','subscription-card');
+  const card=text('article','','saved-connection-card');
+  const identity=text('header','','saved-connection-heading'),summary=text('div','','saved-connection-summary');
+  const actions=text('div','','saved-connection-actions');
+  card.append(identity,summary);
   card.dataset.connectionCard=entry.id;
-  const logo=brandMark(entry.product);if(logo)card.append(logo);
+  const logo=brandMark(entry.product);if(logo)identity.append(logo);
   const product=catalog?.find(row=>row.id===entry.product);
   const identityOnly=['LOCAL_IDENTITY','NATIVE_ENGINE_IDENTITY'].includes(product?.connectionProbe);
-  if(product?.providerProblem)card.append(text('p',t(product.providerProblem),'subtle'));
+  if(product?.providerProblem)summary.append(text('p',t(product.providerProblem),'subtle'));
   const roles=Array.isArray(entry.roles)?entry.roles:entry.roles?Object.keys(entry.roles):availableRoles(entry.product);
   const edit=text('button',t('connectionEdit'),'quiet');edit.type='button';edit.onclick=()=>openEditor(entry);
   edit.dataset.connectionAction='edit';
   const protocol=brokerProtocol(entry.product);
   const productCaption=protocol?[productLabel(protocol.family),t(protocol.label)]:[productLabel(entry.product)];
-  card.append(text('strong',entry.name),text('p',[...productCaption,...roles.map(role=>t('connection_'+(role==='SINK'&&product?.journalOnly?'JOURNAL':role)))].join(' · ')),
+  const title=text('div','','saved-connection-name');
+  const meta=text('div','','saved-connection-meta');
+  meta.append(text('p',[...productCaption,
+   ...roles.map(role=>t('connection_'+(role==='SINK'&&product?.journalOnly?'JOURNAL':role)))].join(' · ')),
    text('span',t(!admin&&entry.status==='UNTESTED'?'connectionStatusNotObserved':'connection_'+entry.status),'badge'));
-  if(admin)card.append(text('code',entry.id),text('p',entry.endpoint,'route'));
+  title.append(text('strong',entry.name),meta);
+  identity.append(title);
+  if(admin){
+   const address=text('div','','saved-connection-address');
+   address.append(text('code',entry.id),text('p',entry.endpoint,'route'));
+   summary.append(address);
+  }
   if(entry.archivedAt){
    const archiveState=text('div','','connection-archive-status');
    const time=text('time',new Date(entry.archivedAt).toLocaleString());time.dateTime=entry.archivedAt;
    archiveState.append(text('span',t('ARCHIVED'),'badge'),time);
-   card.append(archiveState);
+   summary.append(archiveState);
   }
   if(admin){
    const archive=text('button',t(entry.archivedAt?'connectionRestore':'connectionArchive'),'quiet');
    archive.dataset.connectionAction=entry.archivedAt?'restore':'archive';
    archive.type='button';archive.disabled=pending||archivingConnections.has(entry.id)||testing.has(entry.id);
    archive.onclick=()=>changeConnectionArchive(entry);
-   card.append(entry.archivedAt?archive:edit);
-   if(!entry.archivedAt)card.append(archive);
+   actions.append(entry.archivedAt?archive:edit);
+   if(!entry.archivedAt)actions.append(archive);
   }
   const catalogGuidance=jdbcProfile(entry.product)?.catalogGuidance;
   if(catalogGuidance){
    const scope=product?.connectionExplorer===catalogGuidance.capability?catalogGuidance.message:identityOnly?'connectionIdentityOnly':null;
-   if(scope)card.append(text('p',t(scope),'subtle'));
+   if(scope)summary.append(text('p',t(scope),'subtle'));
   }
   if(entry.lastTest){
    const last=entry.lastTest;
    const code=last.code==='CONNECTION_REACHABLE'
     ?fileConnector(entry.product)?'mountedFileReachable':identityOnly?'connectionIdentityVerified':last.code:last.code;
-   const evidence=text('p',[
-    last.role?t('connection_'+last.role):t('connectionTestShared'),
-    last.serverTopology?t((jdbcProfile(entry.product)?.topologyLabelPrefix||'topology_')+last.serverTopology):null,
-    `${t('connectionTestNode')} ${last.nodeId}`,
-    `${t('connectionTestRevision')} ${last.revision}`,
-    t('connectionTestObservedAt')
-   ].join(' · ')+' ','subtle');
-   const time=text('time',new Date(last.observedAt).toLocaleString());time.dateTime=last.observedAt;
-   evidence.append(time);card.append(text('p',t(code),'subtle'),evidence);
-   if(last.serverVersion)card.append(text('p',t('connectionDetectedVersion')+' · '+last.serverVersion,'subtle'));
+   const evidence=text('details','','saved-connection-test'),facts=text('dl');
+   const field=(key,value)=>{
+    if(value)facts.append(text('dt',t(key)),text('dd',value));
+   };
+   field('connectionTestObservedAt',new Date(last.observedAt).toLocaleString());
+   field('connectionTestNode',last.nodeId);
+   field('connectionTestRevision',last.revision);
+   field('connectionDetectedVersion',last.serverVersion);
+   const origin=[last.role?t('connection_'+last.role):t('connectionTestShared'),
+    last.serverTopology?t((jdbcProfile(entry.product)?.topologyLabelPrefix||'topology_')+last.serverTopology):null].filter(Boolean);
+   evidence.append(text('summary',[t(code),...origin].join(' · ')),facts);
+   summary.append(evidence);
   }
-  if(!admin||entry.archivedAt){root.append(card);continue;}
+  if(!admin||entry.archivedAt){appendCardActions(card,actions);root.append(card);continue;}
   const batch=window.RivomeshConnectionBatch?.button(entry.id);
-  if(batch){batch.dataset.connectionAction='batch';card.append(batch);}
+  if(batch){batch.dataset.connectionAction='batch';actions.append(batch);}
   const browseCaption=explorerCaption(product);
   if(window.RivomeshConnectionExplorer&&browseCaption
     &&(!product.connectionExplorerRoles||roles.some(role=>product.connectionExplorerRoles.includes(role)))){
    const browse=text('button',t(browseCaption),'quiet');
    browse.dataset.connectionAction='browse';
    browse.type='button';browse.onclick=()=>window.RivomeshConnectionExplorer.open(entry,explorerRouting(product,entry));
-   card.append(browse);
+   actions.append(browse);
   }
   const sourceProbe=typeof product?.connectionProbe==='string'&&product.connectionProbe.startsWith('LOCAL_')
    &&product.connectionProbe.endsWith('_SOURCE');
@@ -959,22 +984,22 @@ function render(){
     test.dataset.connectionAction='test-'+(role||'shared');
     test.dataset.connectionTest=role||'shared';
     test.type='button';test.disabled=Boolean(inProgress);
-    test.onclick=()=>testConnection(entry,role);card.append(test);
+    test.onclick=()=>testConnection(entry,role);actions.append(test);
    }
    if(window.RivomeshConnectionMetrics){
     const trend=text('button',t('connectionHistory'),'quiet');
     trend.dataset.connectionAction='history';
-    trend.type='button';trend.onclick=()=>openHistory(entry);card.append(trend);
+    trend.type='button';trend.onclick=()=>openHistory(entry);actions.append(trend);
    }
   }
   if(window.RivomeshConnectionReadiness&&catalog?.some(row=>row.id===entry.product&&row.connectionPreflight==='LOCAL_JDBC')){
-   const actions=text('section','','detail-actions');
+   const checks=text('div','','saved-connection-checks');
    for(const role of roles.filter(role=>role!=='SQL')){
     const check=text('button',t(role==='SOURCE'?'connectionCheckSource':product?.journalOnly?'connectionCheckJournal':'connectionCheckSink'),'quiet');
     check.type='button';check.dataset.connectionCheck=role;
-    check.onclick=()=>window.RivomeshConnectionReadiness.open(entry,role,undefined,role==='SINK'&&product?.journalOnly);actions.append(check);
+    check.onclick=()=>window.RivomeshConnectionReadiness.open(entry,role,undefined,role==='SINK'&&product?.journalOnly);checks.append(check);
    }
-   card.append(actions);
+   actions.append(checks);
   }
   const nativeWorkspace=bridge.session()?.sqlWorkspaceAvailable&&window.RivomeshSqlWorkspace;
   if(nativeWorkspace&&(product?.nativeSql||product?.connectionCatalogFormats?.length)
@@ -982,12 +1007,40 @@ function render(){
    const query=text('button',t(nativeWorkspace?(((fixedData(entry.product)||dataConnector(entry.product))||bridge.nativeSnapshot?.(entry.product)?.dataWorkspaceButton)?'dataWorkspaceButton':'query-workspace'):'connectionQueryWorkspace'),'quiet');query.type='button';
    query.dataset.connectionAction='query';
    query.onclick=()=>nativeWorkspace?window.RivomeshSqlWorkspace.open(entry):window.RivomeshConnectionQueryWorkspace.open(entry);
-   card.append(query);
+   actions.append(query);
   }
+  appendCardActions(card,actions);
   root.append(card);
  }
  replacementFor(focused)?.focus({preventScroll:true});
  if(dialog.open)setInputs();
+}
+function appendCardActions(card,actions){
+ if(!actions.children.length)return;
+ const paths={
+  edit:'M4 15v5h5L20 9l-5-5L4 15zm9-9l5 5',
+  archive:'M4 8h16v12H4z M3 4h18v4H3z M9 12h6',
+  restore:'M4 8h16v12H4z M12 16V4m-4 4l4-4 4 4',
+  batch:'M8 3h12v14M4 7h12v14H4z M7 13h6m-3-3v6',
+  browse:'M3 6h7l2 2h9v11H3z',
+  history:'M3 12a9 9 0 1 1 3 6.7M3 7v5h5m4-4v5l3 2',
+  query:'M3 5h18v14H3z M7 9l3 3-3 3m6 0h4',
+  test:'M3 12h4l3-6 4 12 3-6h4',
+  check:'M12 3l8 4v5c0 4-4 7-8 9-4-2-8-5-8-9V7zm-4 9l3 3 5-6'
+ };
+ for(const button of actions.querySelectorAll('button')){
+  const action=button.dataset.connectionAction;
+  const path=paths[button.dataset.connectionCheck?'check':action?.startsWith('test-')?'test':action];
+  if(!path)continue;
+  const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'path');
+  icon.setAttribute('viewBox','0 0 24 24');
+  icon.setAttribute('aria-hidden','true');
+  line.setAttribute('d',path);
+  line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');
+  line.setAttribute('stroke-width','1.7');line.setAttribute('stroke-linecap','round');line.setAttribute('stroke-linejoin','round');
+  icon.append(line);button.prepend(icon);
+ }
+ card.append(actions);
 }
 function closeHistory(){
  if(!history)return;
@@ -1159,8 +1212,10 @@ function openEditor(entry=null,fromWizard=null,sourceRepair=null){
  fields.product.replaceChildren(...[...products].map(id=>{
   const option=text('option',productLabel(id));option.value=id;return option;
  }));
- fields.connectionId.value=entry?.id||'';fields.connectionId.readOnly=Boolean(entry);
  fields.name.value=entry?.name||'';fields.product.value=entry?.product||editorProduct||catalog[0].id;
+ fields.connectionId.readOnly=Boolean(entry);
+ fields.connectionId.value=entry?.id||bridge.suggestedResourceId('conn',fields.product.value);
+ fields.connectionId.dataset.suggestion=entry?'':fields.connectionId.value;
  fields.username.value=entry?.username||'';fields.endpoint.value=entry?.endpoint||sourceRepair?.endpoint||'';
  $('connection-clear-label').classList.toggle('hidden',entry?.credentialConfigured!==true);
  setRoleValues(entry);
@@ -1254,7 +1309,13 @@ form.onsubmit=async event=>{
   if(ticket===editorGeneration){saving=false;setInputs();$('connection-error').textContent=cause.message;}
  }
 };
-fields.product.onchange=()=>setRoleValues(null);
+fields.product.onchange=()=>{
+ if(!selected&&fields.connectionId.value===fields.connectionId.dataset.suggestion){
+  fields.connectionId.value=bridge.suggestedResourceId('conn',fields.product.value);
+  fields.connectionId.dataset.suggestion=fields.connectionId.value;
+ }
+ setRoleValues(null);
+};
 for(const group of roleForms){
  group.querySelector('[data-role-enabled]').onchange=setInputs;
  group.querySelector('[data-role-clear]').onchange=setInputs;

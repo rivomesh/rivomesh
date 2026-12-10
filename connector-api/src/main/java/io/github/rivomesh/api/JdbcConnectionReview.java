@@ -15,6 +15,7 @@ public interface JdbcConnectionReview {
     default String legacySourceUrlGroup(String product) { return null; }
 
     default String workspaceDatabasesSql() { return null; }
+    default JdbcWorkspaceProvider.EditorDialect editorDialect() { return null; }
 
     default boolean visibleWorkspaceDatabase(String name) { return true; }
 
@@ -27,6 +28,9 @@ public interface JdbcConnectionReview {
     default void openWorkspace(Connection connection, String product) throws SQLException {}
 
     default String workspaceMismatch(String product, RuntimeException failure) { return null; }
+
+    /** Recognizes driver errors caused by a requested JDBC statement cancellation. */
+    default boolean workspaceStatementCancelled(SQLException failure) { return false; }
 
     /** Browse catalogs available on the same physical connection. */
     default JdbcWorkspaceProvider.CatalogDialect multiCatalogDialect() { return null; }

@@ -78,6 +78,12 @@ PostgreSQL 17.12 也分别通过 Artemis 2.57.0 Core 和 RocketMQ 5.5.0 与 Post
 
 给下方夹具命令追加 `--source-image postgres:17.12 --numeric-values`，可验证 PostgreSQL 和 MySQL 两目标快照、主键变更、无主键重复行的更新和删除、原 LSN 重启，以及对含 `NaN` 事务的拒绝。
 
+### 同库原生类型映射
+
+在新建的 PostgreSQL 到 PostgreSQL 任务中，可在目标的 YAML 配置下设置 `nativeTypeProfile: postgresql-scalar-v2`。它保留 `smallint`、`integer`、有长度限制及无长度限制的 `varchar`，并核对标准 `numeric(p,s)` 的精度和小数位。负小数位和小数位大于精度的 `numeric` 沿用上表的通用转换。
+
+新档案拥有独立的配置指纹，用于新任务或重新建立基线。已有任务继续使用原来的映射。旧选项 `preserveNativeTypes: true` 保留整数类型，与新档案互斥。当前通过 YAML 配置。[实库验收](../sdd/014-sync-performance/acceptance.md#postgresql-原生类型映射)
+
 ### 浮点类型
 
 PostgreSQL `REAL` 和 `DOUBLE PRECISION` 分别映射成 PostgreSQL 目标的同名类型，以及 MySQL 目标的 `FLOAT`、`DOUBLE`。快照和 pgoutput 会话固定使用精确的浮点文本输出。实库对比验证相邻浮点值、次正规数、SQL NULL、无主键重复及重启续传。正零和负零统一写为零，使用同一行身份。[PostgreSQL 浮点类型](https://www.postgresql.org/docs/17/datatype-numeric.html#DATATYPE-FLOAT) · [MySQL 浮点类型](https://dev.mysql.com/doc/refman/8.4/en/floating-point-types.html)

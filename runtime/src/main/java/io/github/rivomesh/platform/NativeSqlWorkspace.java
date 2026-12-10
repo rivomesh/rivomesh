@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.api.JdbcDatabasePath;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.CatalogSnapshots;
@@ -19,8 +20,6 @@ import io.github.rivomesh.cdc.NativeSnapshotV1;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -35,11 +34,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
-import java.util.regex.Pattern;
 
 /** Native SQL under an explicitly chosen saved database role. Each execution owns its session. */
 final class NativeSqlWorkspace {
-    private static final Pattern JDBC_PATH = Pattern.compile("(jdbc:[a-zA-Z0-9]+://[^/?#]+)(?:/[^?#]*)?(\\?[^#]*)?");
     private static final int MAX_SQL_LENGTH = 16384;
     private static final int MAX_SQL_BYTES = MAX_SQL_LENGTH * 4;
     private static final int QUERY_TIMEOUT_SECONDS = 10;
@@ -51,6 +48,44 @@ final class NativeSqlWorkspace {
     private static final int MAX_DATABASES = 500;
     private static final int MAX_TABLE_TEXT = 120_000;
     private final Semaphore concurrent = new Semaphore(3);
+
+    static final class Cancellation {
+        private java.sql.Statement statement;
+        private boolean requested;
+
+        synchronized void attach(java.sql.Statement running) throws SQLException {
+            check();
+            statement=running;
+        }
+
+        synchronized void check() throws SQLException {
+            if (requested) throw new SQLException("SQL_WORKSPACE_CANCELLED","57014");
+        }
+
+        synchronized boolean requested() {
+            return requested;
+        }
+
+        synchronized void request() throws SQLException {
+            if (requested) return;
+            if (statement!=null) statement.cancel();
+            requested=true;
+        }
+    }
+
+    static boolean supportsCancellation(String product) {
+        return supports(product) && !NativeDataWorkspace.supports(product)
+                && !CatalogSnapshots.httpWorkspaceProfile(product)
+                && !AnalyticalConnectionV1.uses(product,AnalyticalConnectionV1.Transport.SESSION);
+    }
+
+    static boolean statementCancelled(String product, SQLException failure) {
+        if ("57014".equals(failure.getSQLState())) return true;
+        var provider = JdbcWorkspaces.find(product);
+        if (provider != null && provider.statementCancelled(failure)) return true;
+        var review = JdbcConnectionReviews.workspace(product);
+        return review != null && review.workspaceStatementCancelled(failure);
+    }
 
     record DatabasePage(List<String> databases, boolean truncated,
                         @JsonInclude(JsonInclude.Include.NON_NULL) String currentDatabase) {}
@@ -116,7 +151,7 @@ final class NativeSqlWorkspace {
                 : AnalyticalConnectionV1.known(product) ? AnalyticalJdbcProfile.require(product).databaseListSql()
                 : review != null ? review.workspaceDatabasesSql()
                 : RelationalConnections.requireCatalog(product).databasesSql();
-        try (var connection = open(definition); var statement = connection.createStatement()) {
+        try (var connection = open(definition, false); var statement = connection.createStatement()) {
             String active = currentDatabase(connection, product);
             statement.setQueryTimeout(5);
             try (var rows = statement.executeQuery(sql)) {
@@ -217,6 +252,11 @@ final class NativeSqlWorkspace {
 
     Execution execute(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit)
             throws SQLException, IOException {
+        return execute(definition,selectedDatabase,sql,rowLimit,new Cancellation());
+    }
+
+    Execution execute(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit,
+                      Cancellation cancellation) throws SQLException, IOException {
         if (sql == null || sql.isBlank() || sql.length() > MAX_SQL_LENGTH || sql.indexOf(0) >= 0
                 || rowLimit < 1 || rowLimit > 200) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product());
@@ -233,16 +273,16 @@ final class NativeSqlWorkspace {
                     ? new Execution(analytical(scoped, selectedDatabase, prepared.sql(), rowLimit), elapsed(began), false)
                     : AnalyticalConnectionV1.uses(scoped.product(), AnalyticalConnectionV1.Transport.SESSION)
                         ? new Execution(nativeSession(scoped, selectedDatabase, prepared.sql(), rowLimit), elapsed(began), false)
-                        : jdbc(scoped, selectedDatabase, prepared.sql(), rowLimit, began);
+                        : jdbc(scoped, selectedDatabase, prepared.sql(), rowLimit, began,cancellation);
             return new Execution(execution.results(), execution.elapsedMillis(), execution.moreResults(), prepared.automaticLimit());
         } finally {
             concurrent.release();
         }
     }
 
-    private static Execution jdbc(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit, long began)
+    private static Execution jdbc(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit, long began,Cancellation cancellation)
             throws SQLException, IOException {
-        try (var connection = open(definition); var statement = connection.createStatement()) {
+        try (var connection = open(definition, true); var statement = connection.createStatement()) {
             var workspace = JdbcWorkspaces.find(definition.product());
             if (workspace != null && workspace.boundRead() != null && workspace.boundRead().autoCommit()) {
                 JdbcWorkspaces.inspect(definition.product(), connection);
@@ -265,6 +305,8 @@ final class NativeSqlWorkspace {
                 // The HTTP response remains bounded when the driver does not implement fetch sizing.
             }
             // setMaxRows can cap writes on some drivers. Bound only the returned table instead.
+            cancellation.attach(statement);
+            cancellation.check();
             boolean table = statement.execute(sql);
             var results = new ArrayList<Tabular>();
             while (results.size() < MAX_RESULTS) {
@@ -450,10 +492,7 @@ final class NativeSqlWorkspace {
         if (!selectableDatabase(database)) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         String endpoint = definition.endpoint();
         if (pathDatabase(definition.product())) {
-            var path = JDBC_PATH.matcher(endpoint);
-            if (!path.matches()) throw new IllegalArgumentException("SQL_WORKSPACE_DATABASE_UNSUPPORTED");
-            endpoint = path.group(1) + "/" + URLEncoder.encode(database, StandardCharsets.UTF_8).replace("+", "%20")
-                    + (path.group(2) == null ? "" : path.group(2));
+            endpoint = JdbcDatabasePath.select(endpoint, database);
         } else {
             var selection = databaseSelection(definition.product());
             if (selection == null) return definition;
@@ -479,7 +518,7 @@ final class NativeSqlWorkspace {
         return "SQL_WORKSPACE_DATABASE_ERROR";
     }
 
-    private static Connection open(ConnectionRegistry.Definition definition) throws SQLException {
+    private static Connection open(ConnectionRegistry.Definition definition, boolean execution) throws SQLException {
         if (!supports(definition.product())) throw new IllegalArgumentException("SQL_WORKSPACE_PRODUCT_UNAVAILABLE");
         if (EndpointJdbcCatalog.supports(definition.product())) return EndpointJdbcCatalog.open(definition);
         var nativeProvider = NativeSnapshots.find(definition.product());
@@ -490,6 +529,7 @@ final class NativeSqlWorkspace {
                 : analytical != null && analytical.driver() != null ? analytical.driver()
                 : PipelineConfig.driver(TargetProduct.fromName(definition.product()), definition.product());
         var settings = new LinkedHashMap<>(ConnectionExplorer.timeoutProperties(definition.product()));
+        if (execution && workspace != null) settings.putAll(workspace.executionProperties(QUERY_TIMEOUT_SECONDS));
         var review = JdbcConnectionReviews.workspace(definition.product());
         var driverDefaults = JdbcConnectionReviews.forWorkspaceDriver(driver);
         if (driverDefaults != null) driverDefaults.workspaceConnectionDefaults().forEach(settings::putIfAbsent);

@@ -1,1 +1,2 @@
 io.github.rivomesh.cdc.OracleMysqlTargetPairing
+io.github.rivomesh.cdc.MysqlNativeTargetPairing

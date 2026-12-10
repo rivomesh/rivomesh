@@ -4,6 +4,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -23,6 +24,8 @@ def main():
     parser.add_argument("--payload-bytes", type=int, default=256)
     parser.add_argument("--chunk-size", type=int, default=1000)
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--latency-samples", type=int, default=0,
+                        help="Measure a burst of single-row commits after catch-up; 0 disables the burst")
     parser.add_argument("--journal-mode", choices=("LOCAL", "EXTERNAL"), default="LOCAL")
     parser.add_argument("--artifact", type=Path, default=ROOT / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
     parser.add_argument("--worker-heap-mib", type=int, default=256)
@@ -32,6 +35,8 @@ def main():
     if not (10 <= args.rows <= 1000000 and 32 <= args.payload_bytes <= 8192
             and 1 <= args.chunk_size <= 10000 and 30 <= args.timeout <= 86400):
         parser.error("rows 10..1000000, payload 32..8192, chunk 1..10000, timeout 30..86400 required")
+    if args.latency_samples != 0 and not 100 <= args.latency_samples <= 10000:
+        parser.error("--latency-samples must be 0 or 100..10000")
     if not 128 <= args.worker_heap_mib <= 16384:
         parser.error("--worker-heap-mib must be between 128 and 16384")
     run_id = "rivomesh-bench-" + uuid.uuid4().hex[:12]
@@ -43,6 +48,7 @@ def main():
     shutil.copyfile(artifact, directory / "app.jar")
     env = dict(os.environ, RIVOMESH_BENCH_DIR=str(directory),
                RIVOMESH_BENCH_WORKER_HEAP_MIB=str(args.worker_heap_mib),
+               RIVOMESH_BENCH_COMMIT_TIMESTAMPS="on" if args.latency_samples else "off",
                RIVOMESH_BENCH_WORKER_IMAGE="eclipse-temurin:21-jre-jammy")
     compose = ["docker", "compose", "-p", run_id, "-f", str(ROOT / "tests/benchmark-compose.yml")]
     report = {"formatVersion": 1, "runId": run_id, "status": "RUNNING",
@@ -59,7 +65,8 @@ def main():
                          "workerHeapMiB": args.worker_heap_mib},
               "scope": "One source, one target, one keyed table, " + args.journal_mode + " journal, ASCII payload; "
                        "startup-inclusive snapshot visibility and write-inclusive CDC catch-up. "
-                       "Not peak throughput, p99 latency, crash recovery, a hardware standard or an SLO."}
+                       "The optional burst measures source statement start to target commit over one VM clock. "
+                       "Results apply to the selected workload and resource limits."}
     try:
         report["host"]["physicalMemoryBytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (ValueError, OSError, AttributeError):
@@ -153,6 +160,35 @@ def main():
             time.sleep(0.25)
         raise RuntimeError("TARGET_CATCH_UP_TIMEOUT")
 
+    def measure_latency(removed):
+        first = args.rows + removed + 1
+        last = first + args.latency_samples - 1
+        # Keep one autocommit per statement and read the target row's actual commit time.
+        statements = (
+            f"INSERT INTO bench.items VALUES ({row_id},2,"
+            "RPAD(DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f'),"
+            f"{args.payload_bytes},'x'));"
+            for row_id in range(first, last + 1)
+        )
+        sql("mysql", "\n".join(statements))
+        await_target(args.rows + args.latency_samples, args.rows + 2 * args.latency_samples, removed + 1, last)
+        result = sql("postgres", "SELECT extract(epoch FROM (pg_xact_commit_timestamp(xmin) - "
+                     "(left(payload,26)::timestamp AT TIME ZONE 'UTC')))*1000 FROM bench_copy.items "
+                     f"WHERE id BETWEEN {first} AND {last} AND version=2;")
+        rows = result.stdout.splitlines()
+        if len(rows) != args.latency_samples or any(not row for row in rows):
+            raise RuntimeError("LATENCY_COMMIT_TIMESTAMPS_MISSING")
+        milliseconds = sorted(map(float, rows))
+        if milliseconds[0] < 0:
+            raise RuntimeError("LATENCY_CLOCK_ORDER_INVALID")
+        report["measurements"]["singleRowBurstLatencyMillis"] = {
+            "samples": len(milliseconds),
+            **{f"p{percentile}": milliseconds[math.ceil(len(milliseconds) * percentile / 100) - 1]
+               for percentile in (50, 95, 99)},
+            "max": milliseconds[-1],
+        }
+        verify_content("latencyBurst")
+
     config = {"formatVersion": 1, "pipelineId": "bench", "nodeId": "bench-node",
               "source": {"type": "MYSQL", "clusterId": "bench-source", "host": "mysql", "port": 3306,
                          "username": "root", "password": "Bench@Test123", "serverId": 910991,
@@ -232,6 +268,8 @@ def main():
                                       cdcChangesPerSecond=(args.rows + 2 * removed) / seconds,
                                       afterWritesCatchUpSeconds=cdc_end - write_end)
         verify_content("cdc")
+        if args.latency_samples:
+            measure_latency(removed)
         if args.journal_mode == "LOCAL":
             database = directory / "journal/rivomesh.mv.db"
             if not database.is_file() or database.stat().st_size == 0:
@@ -259,7 +297,7 @@ def main():
         # Commands/stderr can contain credentials: retain only the exception class here.
         report["failureClass"] = type(failure).__name__
         if isinstance(failure, RuntimeError) and str(failure).startswith(
-                ("CONTENT_", "WORKER_EXITED", "TARGET_CATCH_UP_")):
+                ("CONTENT_", "WORKER_EXITED", "TARGET_CATCH_UP_", "LATENCY_")):
             report["failureCode"] = str(failure)
         raise
     finally:

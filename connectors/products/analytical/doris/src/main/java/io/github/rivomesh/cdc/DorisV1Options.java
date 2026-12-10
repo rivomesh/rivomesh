@@ -1,7 +1,9 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.AnalyticalHttpLimits;
 import io.github.rivomesh.api.AnalyticalOperations.V1Configuration;
 
 import java.io.IOException;
@@ -11,7 +13,10 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** V1 task options and persisted identity for Doris. */
-public final class DorisV1Options {
+@JsonPropertyOrder({"loadUrl", "redirectOrigins", "secondaryIndexes", "replicas", "buckets", "parquetBaseline",
+        "connectTimeoutMillis", "requestTimeoutMillis", "maximumRequestBytes", "maximumResponseBytes",
+        "maxMessageBytes", "autoCreate"})
+public final class DorisV1Options extends AnalyticalHttpLimits {
     public String loadUrl;
     public List<String> redirectOrigins = new ArrayList<>();
     public DorisOptions.Indexes secondaryIndexes = DorisOptions.Indexes.INVERTED;
@@ -19,10 +24,6 @@ public final class DorisV1Options {
     public int buckets = 4;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public DorisOptions.ParquetBaseline parquetBaseline;
-    public int connectTimeoutMillis = 5000;
-    public int requestTimeoutMillis = 30000;
-    public int maximumRequestBytes = 16 * 1024 * 1024;
-    public int maximumResponseBytes = 1024 * 1024;
     public int maxMessageBytes = 4 * 1024 * 1024;
     public boolean autoCreate = true;
 
@@ -38,10 +39,7 @@ public final class DorisV1Options {
 
     private V1Configuration configuration() {
         Map<String, String> options = new TreeMap<>();
-        options.put("connectTimeoutMillis", Integer.toString(connectTimeoutMillis));
-        options.put("requestTimeoutMillis", Integer.toString(requestTimeoutMillis));
-        options.put("maximumRequestBytes", Integer.toString(maximumRequestBytes));
-        options.put("maximumResponseBytes", Integer.toString(maximumResponseBytes));
+        writeLimits(options);
         options.put("autoCreate", Boolean.toString(autoCreate));
         if (loadUrl != null) options.put("loadUrl", loadUrl);
         if (redirectOrigins != null) options.put("redirectOrigins", Codec.encode(redirectOrigins));

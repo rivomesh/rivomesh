@@ -38,7 +38,8 @@ final class WorkspaceWrites {
     enum Stage { REQUESTED, FINISHED }
 
     record Actor(String id, String authorizationRevision) {}
-    record AuditEvent(Action action, Stage stage, String actor, String connectionId, String correlation, String code) {}
+    record AuditEvent(Action action, Stage stage, String actor, String connectionId, String correlation, String code,
+                      String executor, WorkspaceSqlAudit sql) {}
 
     @FunctionalInterface
     interface Accounts {
@@ -306,24 +307,35 @@ final class WorkspaceWrites {
             Intent started;
             Profile profile;
             ConnectionQueryProfiles.Address address;
+            WorkspaceSqlAudit observation;
             synchronized (this) {
                 Intent stored = expectedIntent(connectionId, id, version);
                 if (state(stored) != State.APPROVED || !actor.equals(stored.proposer())) throw changed();
                 profile = validateExecution(stored);
                 address = address(connection(connectionId, stored.connectionRevision()));
                 WorkspaceWriter.requireProvider(address.product());
-                record(Action.EXECUTE.scoped(stored.change().operation().ddl()), Stage.REQUESTED, actor, connectionId, id, null);
+                observation = executionObservation(stored);
+                record(Action.EXECUTE.scoped(stored.change().operation().ddl()), Stage.REQUESTED, actor, connectionId, id,
+                        null, observation);
                 started = stored.transition(State.EXECUTING, stored.approver(), null);
                 // A restart that sees an admitted write without a terminal receipt must never submit it a second time.
                 store.put(intentKey(connectionId, id), started);
                 executing.add(id);
             }
             try {
+                long began = System.nanoTime();
                 var result = writer.execute(address, profile, started.change(), () -> recheckExecution(started));
                 synchronized (this) {
                     Intent completed = started.transition(State.valueOf(result.state().name()), started.approver(), result.code());
                     store.put(intentKey(connectionId, id), completed);
-                    record(Action.EXECUTE.scoped(started.change().operation().ddl()), Stage.FINISHED, actor, connectionId, id, completed.code());
+                    boolean ddl = started.change().operation().ddl();
+                    Long affected = ddl ? null : switch (completed.state()) {
+                        case COMMITTED -> 1L;
+                        case ROLLED_BACK -> 0L;
+                        default -> null;
+                    };
+                    record(Action.EXECUTE.scoped(ddl), Stage.FINISHED, actor, connectionId, id, completed.code(),
+                            observation.finished(completed.state().name(), WorkspaceSqlAudit.elapsed(began), null, affected, null, null));
                     return view(completed);
                 }
             } finally {
@@ -365,7 +377,22 @@ final class WorkspaceWrites {
     }
 
     private void record(Action action, Stage stage, Actor actor, String id, String correlation, String code) {
-        audit.record(new AuditEvent(action, stage, actor.id(), id, correlation, code));
+        record(action, stage, actor, id, correlation, code, null);
+    }
+
+    private void record(Action action, Stage stage, Actor actor, String id, String correlation, String code, WorkspaceSqlAudit sql) {
+        audit.record(new AuditEvent(action, stage, actor.id(), id, correlation, code, executor, sql));
+    }
+
+    private WorkspaceSqlAudit executionObservation(Intent intent) {
+        String template = switch (intent.change().operation()) {
+            case INSERT -> "INSERT INTO ? (?) VALUES (?)";
+            case UPDATE -> "UPDATE ? SET ? = ? WHERE ? = ?";
+            case ADD_COLUMN -> "ALTER TABLE ? ADD COLUMN ?";
+        };
+        String role = intent.change().operation().ddl() ? "SCHEMA_OWNER" : "RESTRICTED_WRITER";
+        return new WorkspaceSqlAudit(template, intent.connectionRevision(), executor, role, "REQUESTED",
+                null, null, null, null, null);
     }
 
     private void requireSeparate(ConnectionRegistry.Definition definition, String login, String credential, boolean ddl) throws IOException {

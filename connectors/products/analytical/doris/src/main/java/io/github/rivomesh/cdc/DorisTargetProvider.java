@@ -9,17 +9,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 public final class DorisTargetProvider implements AnalyticalOperations {
-    private static final Wizard WIZARD = readWizard();
-
-    private static Wizard readWizard() {
-        try (var input = DorisTargetProvider.class.getResourceAsStream(
-                "/META-INF/rivomesh/doris/target-wizard.json")) {
-            if (input == null) throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_MISSING");
-            return Codec.JSON.readValue(input, Wizard.class);
-        } catch (java.io.IOException invalid) {
-            throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_INVALID", invalid);
-        }
-    }
+    private static final Wizard WIZARD = Wizard.fromResource(DorisTargetProvider.class,
+            "/META-INF/rivomesh/doris/target-wizard.json");
 
     @Override public Wizard consoleWizard() { return WIZARD; }
 
@@ -71,8 +62,7 @@ public final class DorisTargetProvider implements AnalyticalOperations {
 
     @Override public void verifyPrecedingCommit(Settings settings, PrecedingCommit commit) throws Exception {
         var nativeSettings = nativeSettings(settings);
-        nativeSettings.http.connectTimeoutMillis = Math.min(nativeSettings.http.connectTimeoutMillis, 3000);
-        nativeSettings.http.requestTimeoutMillis = Math.min(nativeSettings.http.requestTimeoutMillis, 3000);
+        nativeSettings.http.capTimeouts(3000, 3000);
         try (var materializer = new DorisMaterializer(nativeSettings)) {
             materializer.verifyPrecedingCommit(commit.progress(), commit.nativeIdentitySha256(), commit.eventId());
         }
@@ -82,10 +72,7 @@ public final class DorisTargetProvider implements AnalyticalOperations {
         var options = new TreeMap<String,String>();
         options.put("loadUrl", value.http.url);
         options.put("redirectOrigins", Codec.encode(value.http.redirectOrigins));
-        options.put("connectTimeoutMillis", Integer.toString(value.http.connectTimeoutMillis));
-        options.put("requestTimeoutMillis", Integer.toString(value.http.requestTimeoutMillis));
-        options.put("maximumRequestBytes", Integer.toString(value.http.maximumRequestBytes));
-        options.put("maximumResponseBytes", Integer.toString(value.http.maximumResponseBytes));
+        value.http.writeLimits(options);
         options.put("replicas", Integer.toString(value.replicas));
         options.put("buckets", Integer.toString(value.buckets));
         options.put("autoCreate", Boolean.toString(value.autoCreate));
@@ -115,10 +102,7 @@ public final class DorisTargetProvider implements AnalyticalOperations {
         result.http.username = result.username;
         result.http.password = result.password == null ? "" : result.password;
         result.http.redirectOrigins = List.of(Codec.decode(options.get("redirectOrigins"), String[].class));
-        result.http.connectTimeoutMillis = Integer.parseInt(options.get("connectTimeoutMillis"));
-        result.http.requestTimeoutMillis = Integer.parseInt(options.get("requestTimeoutMillis"));
-        result.http.maximumRequestBytes = Integer.parseInt(options.get("maximumRequestBytes"));
-        result.http.maximumResponseBytes = Integer.parseInt(options.get("maximumResponseBytes"));
+        result.http.readLimits(options, true);
         result.replicas = Integer.parseInt(options.get("replicas"));
         result.buckets = Integer.parseInt(options.get("buckets"));
         result.autoCreate = Boolean.parseBoolean(options.get("autoCreate"));

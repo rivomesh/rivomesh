@@ -11,6 +11,7 @@ import io.github.rivomesh.api.NativeSnapshotProvider.CatalogSelection;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -61,7 +62,25 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
     @Override public Map<String, String> catalogConnectionProperties() {
         return Map.of("LOGINTIMEOUT", "5000", "IFX_SOC_TIMEOUT", "5000");
     }
-    @Override public String catalogFailure(SQLException failure) { return GbaseCatalog.errorCode(failure); }
+    @Override public String catalogFailure(SQLException failure) { return errorCode(failure); }
+
+    private static String errorCode(SQLException failure) {
+        String state = failure.getSQLState();
+        if (failure instanceof SQLTimeoutException || List.of("HYT00", "HYT01", "57014").contains(state == null ? "" : state))
+            return "CONNECTION_EXPLORER_TIMEOUT";
+        if (failure.getErrorCode() == 1045 || failure.getErrorCode() == -951
+                || state != null && state.startsWith("28"))
+            return "CONNECTION_EXPLORER_AUTHENTICATION_REJECTED";
+        if (forbidden(failure)) return "CONNECTION_EXPLORER_FORBIDDEN";
+        if (state != null && state.startsWith("08")) return "CONNECTION_EXPLORER_NETWORK_UNAVAILABLE";
+        return "CONNECTION_EXPLORER_QUERY_FAILED";
+    }
+
+    private static boolean forbidden(SQLException failure) {
+        return "42501".equals(failure.getSQLState())
+                || List.of(1044, 1142, 1143, -272, -551).contains(failure.getErrorCode());
+    }
+
     @Override public boolean validateSqlConnection() { return true; }
     @Override public boolean nextResultWithoutCloseFlag() { return true; }
 
@@ -79,8 +98,8 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         String database = page.catalog(), owner = page.schema(), table = page.table(), after = page.after();
         int limit = page.limit();
         Kind kind = database == null ? Kind.CATALOG : owner == null ? Kind.SCHEMA : table == null ? Kind.TABLE : Kind.COLUMN;
-        if (database == null && owner != null || table != null && owner == null) throw GbaseCatalog.invalid();
-        if (table != null) GbaseCatalog.position(after);
+        if (database == null && owner != null || table != null && owner == null) throw AnalyticalCatalog.invalidSelection();
+        if (table != null) AnalyticalCatalog.columnPosition(after);
         String current = database(connection);
         if (kind == Kind.CATALOG)
             return after == null || current.compareTo(after) > 0 ? List.of(new Item(current, null, null)) : List.of();
@@ -91,8 +110,8 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
                     + " AND " + VISIBLE + " AND t.owner>? GROUP BY t.owner ORDER BY t.owner", false, cursor);
             case TABLE -> names(connection, limit, "SELECT FIRST " + limit + " t.tabname,t.tabtype FROM systables t WHERE "
                     + OBJECT + " AND " + VISIBLE + " AND t.owner=? AND t.tabname>? ORDER BY t.tabname", true, owner, cursor);
-            case COLUMN -> columnItems(connection, table(connection, owner, table), GbaseCatalog.position(after), limit);
-            case CATALOG -> throw GbaseCatalog.invalid();
+            case COLUMN -> columnItems(connection, table(connection, owner, table), AnalyticalCatalog.columnPosition(after), limit);
+            case CATALOG -> throw AnalyticalCatalog.invalidSelection();
         };
     }
 
@@ -106,7 +125,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         Map<Integer, String> columnNames = new HashMap<>();
         var comments = columnComments(connection, selected, text);
         var defaults = defaults(connection, selected);
-        try (var query = GbaseCatalog.details(connection, "SELECT" + COLUMN_FIELDS + COLS
+        try (var query = AnalyticalCatalog.detailQuery(connection, "SELECT" + COLUMN_FIELDS + COLS
                 + visibleColumns() + " ORDER BY c.colno", selected.id()); var rows = query.executeQuery()) {
             while (rows.next()) {
                 String name = name(rows, 1);
@@ -116,12 +135,12 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
                 if (value != null && value.expression() == null && !unavailable.contains("defaultExpressions"))
                     unavailable.add("defaultExpressions");
                 columnNames.put(position, name);
-                GbaseCatalog.add(columns, new Column(name, type, position, (code & 256) == 0,
+                AnalyticalCatalog.addDetail(columns, new Column(name, type, position, (code & 256) == 0,
                         comments.get(position), value == null ? null : text.read(value.expression()), null, null,
                         postgresProjection ? project(type, rows) : null));
             }
         }
-        if (columns.isEmpty()) throw GbaseCatalog.notVisible();
+        if (columns.isEmpty()) throw AnalyticalCatalog.tableNotVisible();
 
         String view = null, comment = null;
         var emptyKeys = Map.<String, Object>of("primaryKeys", List.of(), "foreignKeys", List.of(),
@@ -146,7 +165,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
     }
 
     private static String database(Connection connection) throws SQLException {
-        try (var query = GbaseCatalog.query(connection, 1, "SELECT FIRST 1 DBINFO('dbname') FROM systables");
+        try (var query = AnalyticalCatalog.boundedQuery(connection, 1, "SELECT FIRST 1 DBINFO('dbname') FROM systables");
              var row = query.executeQuery()) {
             String value = row.next() ? name(row, 1) : null;
             if (value != null && !value.isEmpty()) return value;
@@ -159,20 +178,20 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
     }
 
     private static Table table(Connection connection, String owner, String table) throws SQLException {
-        try (var query = GbaseCatalog.query(connection, 1, "SELECT t.tabid,t.owner,t.tabname,t.tabtype,CASE WHEN "
+        try (var query = AnalyticalCatalog.boundedQuery(connection, 1, "SELECT t.tabid,t.owner,t.tabname,t.tabtype,CASE WHEN "
                 + SELECT_TABLE + " THEN 1 ELSE 0 END,CASE WHEN " + ADMIN + " THEN 1 ELSE 0 END"
                 + " FROM systables t WHERE " + OBJECT + " AND " + VISIBLE + " AND t.owner=? AND t.tabname=?",
                 owner, table); var row = query.executeQuery()) {
             if (row.next() && owner.equals(name(row, 2)) && table.equals(name(row, 3)))
                 return new Table(row.getInt(1), table, "V".equals(row.getString(4)), row.getInt(5) == 1, row.getInt(6) == 1);
         }
-        throw GbaseCatalog.notVisible();
+        throw AnalyticalCatalog.tableNotVisible();
     }
 
     private static List<Item> names(Connection connection, int limit, String sql, boolean tables,
                                                        Object... params) throws SQLException {
         var result = new ArrayList<Item>();
-        try (var query = GbaseCatalog.query(connection, limit, sql, params); var rows = query.executeQuery()) {
+        try (var query = AnalyticalCatalog.boundedQuery(connection, limit, sql, params); var rows = query.executeQuery()) {
             while (rows.next()) result.add(new Item(name(rows, 1),
                     tables ? kind("V".equals(rows.getString(2))) : null, null));
         }
@@ -182,7 +201,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
     private static List<Item> columnItems(Connection connection, Table table, int after, int limit)
             throws SQLException {
         var result = new ArrayList<Item>();
-        try (var query = GbaseCatalog.query(connection, limit, "SELECT FIRST " + limit + COLUMN_FIELDS
+        try (var query = AnalyticalCatalog.boundedQuery(connection, limit, "SELECT FIRST " + limit + COLUMN_FIELDS
                 + COLS + visibleColumns() + " AND c.colno>? ORDER BY c.colno", table.id(), after);
              var rows = query.executeQuery()) {
             while (rows.next()) result.add(new Item(name(rows, 1), nativeType(rows),
@@ -198,7 +217,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
     private static String tableComment(Connection connection, Table table, TextLimit text,
                                        List<String> unavailable) throws SQLException {
         // syscomments keys by name and kind and does not identify an owner.
-        try (var query = GbaseCatalog.query(connection, 1, "SELECT COUNT(*) FROM systables WHERE tabname=? AND tabtype=?",
+        try (var query = AnalyticalCatalog.boundedQuery(connection, 1, "SELECT COUNT(*) FROM systables WHERE tabname=? AND tabtype=?",
                 table.name(), table.view() ? "V" : "T"); var rows = query.executeQuery()) {
             if (!rows.next() || rows.getInt(1) != 1) {
                 unavailable.add("relationComment");
@@ -215,7 +234,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         String sql = "SELECT c.colno,m.comments FROM systables t JOIN syscolumns c ON c.tabid=t.tabid"
                 + " JOIN syscolcomms m ON m.tabid=c.tabid AND m.colno=c.colno WHERE t.tabid=?"
                 + visibleColumns() + " ORDER BY c.colno,m.segno";
-        try (var query = GbaseCatalog.details(connection, sql, table.id()); var rows = query.executeQuery()) {
+        try (var query = AnalyticalCatalog.detailQuery(connection, sql, table.id()); var rows = query.executeQuery()) {
             int count = 0;
             while (rows.next()) {
                 ensureMetadataBound(++count);
@@ -230,7 +249,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         String sql = "SELECT c.colno,d.type,d.\"default\",c.coltype,c.extended_id FROM systables t JOIN syscolumns c ON c.tabid=t.tabid"
                 + " JOIN sysdefaults d ON d.tabid=c.tabid AND d.colno=c.colno WHERE t.tabid=? AND d.class='T'"
                 + visibleColumns() + " ORDER BY c.colno";
-        try (var query = GbaseCatalog.details(connection, sql, table.id()); var rows = query.executeQuery()) {
+        try (var query = AnalyticalCatalog.detailQuery(connection, sql, table.id()); var rows = query.executeQuery()) {
             int count = 0;
             while (rows.next()) {
                 ensureMetadataBound(++count);
@@ -278,12 +297,12 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
             for (int part : index.parts()) {
                 String column = columns.get(Math.abs(part));
                 if (column == null) continue;
-                GbaseCatalog.add(indexes, Map.of("name", index.name(), "column", column, "position", ++position,
+                AnalyticalCatalog.addDetail(indexes, Map.of("name", index.name(), "column", column, "position", ++position,
                         "unique", index.unique(), "direction", part < 0 ? "DESC" : "ASC"));
             }
         }
         boolean hiddenReference = false;
-        try (var query = GbaseCatalog.details(connection, """
+        try (var query = AnalyticalCatalog.detailQuery(connection, """
                 SELECT c.constrid,c.constrname,c.constrtype,c.idxname,r.ptabid,r.primary,r.updrule,r.delrule
                 FROM sysconstraints c LEFT JOIN sysreferences r ON r.constrid=c.constrid
                 WHERE c.tabid=? AND c.constrtype IN ('P','R','U','C') ORDER BY c.constrid
@@ -300,12 +319,12 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
                     String expression = segments(connection, text,
                             "SELECT checktext FROM syschecks WHERE constrid=? AND type='T' ORDER BY seqno", rows.getInt(1));
                     if (expression != null) check.put("definition", expression);
-                    GbaseCatalog.add(constraints, Map.copyOf(check));
+                    AnalyticalCatalog.addDetail(constraints, Map.copyOf(check));
                 } else if (index != null) {
                     if ("P".equals(kind)) appendKey(primary, constraint, index, columns);
                     if ("U".equals(kind)) {
                         var names = index.parts().stream().map(part -> columns.get(Math.abs(part))).toList();
-                        if (!names.contains(null)) GbaseCatalog.add(constraints, Map.of("name", constraint, "type", "UNIQUE",
+                        if (!names.contains(null)) AnalyticalCatalog.addDetail(constraints, Map.of("name", constraint, "type", "UNIQUE",
                                 "columns", names));
                     }
                     if ("R".equals(kind)) {
@@ -315,7 +334,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
                             for (int position = 0; position < index.parts().size(); position++) {
                                 String column = columns.get(Math.abs(index.parts().get(position)));
                                 if (column == null) continue;
-                                GbaseCatalog.add(foreign, Map.of("name", constraint, "column", column, "position", position + 1,
+                                AnalyticalCatalog.addDetail(foreign, Map.of("name", constraint, "column", column, "position", position + 1,
                                         "referencedSchema", reference.owner(), "referencedTable", reference.table(),
                                         "referencedColumn", reference.columns().get(position), "nativeUpdateRule", rows.getString(7),
                                         "nativeDeleteRule", rows.getString(8)));
@@ -332,7 +351,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
 
     private static Map<String, Index> indexes(Connection connection, int table) throws SQLException {
         var result = new LinkedHashMap<String, Index>();
-        try (var query = GbaseCatalog.details(connection, "SELECT i.idxname,i.idxtype," + PARTS
+        try (var query = AnalyticalCatalog.detailQuery(connection, "SELECT i.idxname,i.idxtype," + PARTS
                 + " FROM sysindexes i WHERE i.tabid=? AND i.idxtype IN ('U','D') ORDER BY i.idxname", table);
              var rows = query.executeQuery()) {
             while (rows.next()) {
@@ -350,7 +369,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
                 + " WHERE " + OBJECT + " AND " + SELECT_TABLE + " AND t.tabid=? AND c.constrid=?";
         String owner, relation;
         List<Integer> positions;
-        try (var query = GbaseCatalog.query(connection, 1, statement, table, constraint); var rows = query.executeQuery()) {
+        try (var query = AnalyticalCatalog.boundedQuery(connection, 1, statement, table, constraint); var rows = query.executeQuery()) {
             if (!rows.next()) return null;
             owner = name(rows, 1);
             relation = name(rows, 2);
@@ -362,7 +381,7 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         arguments.add(table);
         positions.forEach(position -> arguments.add(Math.abs(position)));
         var columns = new HashMap<Integer, String>();
-        try (var query = GbaseCatalog.query(connection, INDEX_COLUMNS,
+        try (var query = AnalyticalCatalog.boundedQuery(connection, INDEX_COLUMNS,
                 "SELECT c.colno,c.colname FROM syscolumns c WHERE c.tabid=? AND " + USER_COLUMN
                         + " AND c.colno IN (" + parameters + ")", arguments.toArray());
              var rows = query.executeQuery()) {
@@ -387,14 +406,14 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         for (int part : index.parts()) {
             String column = columns.get(Math.abs(part));
             if (column != null)
-                GbaseCatalog.add(rows, Map.of("name", constraint, "column", column, "position", ++position));
+                AnalyticalCatalog.addDetail(rows, Map.of("name", constraint, "column", column, "position", ++position));
         }
     }
 
     private static String segments(Connection connection, TextLimit text, String sql, Object... params)
             throws SQLException {
         String value = null;
-        try (var query = GbaseCatalog.details(connection, sql, params); var rows = query.executeQuery()) {
+        try (var query = AnalyticalCatalog.detailQuery(connection, sql, params); var rows = query.executeQuery()) {
             int count = 0;
             while (rows.next()) {
                 ensureMetadataBound(++count);

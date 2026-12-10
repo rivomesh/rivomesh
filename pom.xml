@@ -12,7 +12,6 @@
   <modules>
     <module>connector-api</module>
     <module>connectors/jdbc/pg-sql-compat</module>
-    <module>runtime/control-store-jdbc</module>
     <module>connectors/jdbc/pg-jdbc-client</module>
     <module>connectors/jdbc/pg-logical-decoder</module>
     <module>connectors/jdbc/mysql-wire</module>

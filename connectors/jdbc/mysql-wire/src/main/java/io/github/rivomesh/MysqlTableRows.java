@@ -76,8 +76,16 @@ final class MysqlTableRows {
         TableSchema.Column col=table.columns.get(column);if(table.properties.get("mysql.type."+col.name).equals("year")){int year=rs.getInt(resultColumn);return Cell.value(rs.wasNull()?null:Integer.toString(year));}
         return Cell.value(converter(table,col).fromJdbc(rs,resultColumn));
     }
-    static String readColumns(TableSchema table){return table.columns.stream().map(col->readExpression(quote(col.name),col.type)).collect(Collectors.joining(","));}
-    static String readExpression(String expression,TableSchema.Type type){return type==TableSchema.Type.TIME?"CAST(("+expression+") AS CHAR)":expression;}
+    static String readColumns(TableSchema table){
+        return table.columns.stream().map(column -> readExpression(quote(column.name), column))
+                .collect(Collectors.joining(","));
+    }
+    static String readExpression(String expression, TableSchema.Column column){
+        if (column.type == TableSchema.Type.TIME) return "CAST((" + expression + ") AS CHAR)";
+        if ("latin1".equals(column.charset))
+            return "CONVERT((" + expression + ") USING utf8mb4)";
+        return expression;
+    }
     private static void validateExpression(String expression){
         if(expression==null||expression.isEmpty()||expression.indexOf(';')>=0||expression.indexOf('@')>=0)throw new IllegalArgumentException("GENERATED_EXPRESSION_REQUIRES_PLAN");
         Set<String> allowed=new HashSet<>(Arrays.asList("abs","ceil","ceiling","floor","round","truncate","mod","pow","power","sqrt","sign","concat","concat_ws","lower","lcase","upper","ucase","length","char_length","character_length","substring","substr","left","right","trim","ltrim","rtrim","replace","reverse","coalesce","ifnull","nullif","if","cast","convert","json_extract","json_unquote","json_length","json_type","json_valid","json_object","json_array"));

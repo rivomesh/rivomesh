@@ -7,7 +7,6 @@ import io.github.rivomesh.transport.artemis.ArtemisTransport;
 import java.net.URI;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Captures a pre-provisioned, durable, exclusive Artemis ANYCAST queue using CORE. */
 public final class ArtemisCdcSource implements SourceAdapter {
@@ -143,12 +142,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema table) {
         if (origin == null || !TABLE_ID.equals(table.id)) throw invalid("BASELINE_REQUIRED");
-        SourcePosition baseline = origin.encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return baseline; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(origin.encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {
@@ -156,7 +150,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
         origin = initial.initial();
         var result = new Capture(initial, receiver);
         capture = result;
-        result.thread.start();
+        result.start();
         return result;
     }
 
@@ -189,48 +183,39 @@ public final class ArtemisCdcSource implements SourceAdapter {
         return error;
     }
 
-    private final class Capture implements Stream {
-        final Receiver receiver;
-        final Thread thread;
-        final AtomicBoolean closed = new AtomicBoolean();
-        volatile Exception failure;
-        ArtemisQueuePosition durable;
-
-        Capture(ArtemisQueuePosition durable, Receiver receiver) {
-            this.receiver = receiver;
-            this.durable = durable;
-            thread = Thread.ofPlatform().name("rivomesh-artemis-capture").daemon().unstarted(this::run);
+    private final class Capture extends OrderedQueueCapture<ArtemisQueuePosition, ArtemisTransport.Received> {
+        private Capture(ArtemisQueuePosition initial, Receiver receiver) {
+            super(initial, receiver, "rivomesh-artemis-capture", "ARTEMIS_SOURCE_CLOSE_TIMEOUT");
         }
 
-        void run() {
-            try {
-                transport.subscribe(durable.identity());
-                while (!closed.get()) {
-                    var message = transport.receive();
-                    if (message == null || closed.get()) continue;
-                    byte[] body = message.body();
-                    String digest = Codec.sha256(body);
-                    long id = message.nativeId();
-                    if (id < durable.last()) throw invalid("NATIVE_ID_MOVED_BACKWARD");
-                    if (id == durable.last() && !digest.equals(durable.digest())) throw invalid("REDELIVERY_CONTENT_CHANGED");
-                    if (id > durable.last()) {
-                        var advanced = durable.following(id, digest);
-                        receiver.committed(transaction(advanced, body));
-                        durable = advanced;
-                    }
-                    if (!closed.get()) transport.acknowledge(message);
-                }
-            } catch (Exception error) {
-                if (!closed.get()) failure = translated(error);
+        @Override protected void subscribe(ArtemisQueuePosition position) throws Exception {
+            transport.subscribe(position.identity());
+        }
+
+        @Override protected ArtemisTransport.Received receive() throws Exception {
+            return transport.receive();
+        }
+
+        @Override protected PendingDelivery<ArtemisQueuePosition> prepare(ArtemisQueuePosition durable,
+                ArtemisTransport.Received message) {
+            byte[] body = message.body();
+            String digest = Codec.sha256(body);
+            long sequence = message.nativeId();
+            if (sequence < durable.last()) throw invalid("NATIVE_ID_MOVED_BACKWARD");
+            if (sequence == durable.last()) {
+                if (!digest.equals(durable.digest())) throw invalid("REDELIVERY_CONTENT_CHANGED");
+                return null;
             }
+            var advanced = durable.following(sequence, digest);
+            return new PendingDelivery<>(advanced, transaction(advanced, body));
         }
 
-        @Override public void check() throws Exception { if (failure != null) throw failure; }
+        @Override protected void acknowledge(ArtemisTransport.Received message) throws Exception {
+            transport.acknowledge(message);
+        }
 
-        @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) receiver.cancelled();
-            thread.join(10_000);
-            if (thread.isAlive()) throw invalid("CLOSE_TIMEOUT");
+        @Override protected Exception translateFailure(Exception error) {
+            return translated(error);
         }
     }
 }

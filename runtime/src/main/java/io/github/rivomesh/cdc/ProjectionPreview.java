@@ -22,6 +22,11 @@ public final class ProjectionPreview {
     private ProjectionPreview() {}
 
     public static Map<String, Object> inspect(List<PipelineConfig.Target> targets, List<TableSchema> sourceTables) {
+        return inspect(targets, sourceTables, null);
+    }
+
+    public static Map<String, Object> inspect(List<PipelineConfig.Target> targets, List<TableSchema> sourceTables,
+                                              String sourceProduct) {
         var result = new LinkedHashMap<String, Object>();
         var tables = new ArrayList<Map<String, Object>>();
         result.put("tables", tables);
@@ -45,7 +50,8 @@ public final class ProjectionPreview {
                 var analytical = AnalyticalTargets.find(target.productId());
                 if (analytical != null && !analytical.providerEngine()) wireProduct = analytical.engineId();
                 var plan = TargetConversion.plan(target.id, target.product, wireProduct, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
-                        analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null);
+                        analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null,
+                        target.preserveNativeTypes, target.nativeTypeProfile, sourceProduct);
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());

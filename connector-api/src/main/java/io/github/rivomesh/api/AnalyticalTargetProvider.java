@@ -1,9 +1,11 @@
 package io.github.rivomesh.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.ConfirmedPublisher;
 import io.github.rivomesh.cdc.TableSchema;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -59,6 +61,16 @@ public interface AnalyticalTargetProvider {
             fields = List.copyOf(fields);
             fixedOptions = Map.copyOf(fixedOptions);
             messages = Map.copyOf(messages);
+        }
+
+        /** Reads the wizard packaged in the provider's module. */
+        public static Wizard fromResource(Class<?> provider, String resource) {
+            try (var input = provider.getResourceAsStream(resource)) {
+                if (input == null) throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_MISSING");
+                return Codec.JSON.readValue(input, Wizard.class);
+            } catch (IOException invalid) {
+                throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_INVALID", invalid);
+            }
         }
     }
 

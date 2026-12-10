@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Verify opt-in native types and legacy receipt compatibility on separate MySQL servers."""
+import argparse
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+
+
+def run(*args, env, check=True):
+    return subprocess.run(args, text=True, capture_output=True, check=check, env=env, timeout=60)
+
+
+def wait_for(label, ready, log=None):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if ready():
+            return
+        time.sleep(0.25)
+    raise AssertionError(label + ("\n" + log.read_text()[-5000:] if log else ""))
+
+
+def stop(worker):
+    if worker.poll() is None:
+        worker.kill()
+        worker.wait(timeout=15)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifact", type=Path, required=True)
+    parser.add_argument("--baseline-artifact", type=Path)
+    parser.add_argument("--java", default="java")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    secret = secrets.token_hex(20)
+    env = dict(os.environ, MYSQL_ROOT_PASSWORD=secret, MYSQL_PWD=secret)
+    cli = (args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar")
+    prefix = "rvm-mysql-pair-" + secrets.token_hex(5)
+    report = {"status": "FAIL", "checks": []}
+
+    def accepted(check):
+        report["checks"].append(check)
+        print("PASS " + check, flush=True)
+
+    try:
+        with ExitStack() as cleanup:
+            root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=prefix))).resolve()
+
+            def database(role, server_id):
+                name = prefix + "-" + role
+                run("docker", "run", "--rm", "-d", "--pull=never", "--name", name,
+                    "-p", "127.0.0.1::3306", "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_ROOT_HOST=%",
+                    "mysql:8.4.13", "--server-id=" + str(server_id), "--log-bin=mysql-bin", "--gtid-mode=ON",
+                    "--enforce-gtid-consistency=ON", "--binlog-row-image=FULL", "--binlog-transaction-compression=OFF",
+                    env=env)
+                cleanup.callback(run, "docker", "stop", name, env=env, check=False)
+                port = run("docker", "port", name, "3306/tcp", env=env).stdout.strip().rsplit(":", 1)[1]
+
+                def query(statement, check=True):
+                    return run("docker", "exec", "-e", "MYSQL_PWD", name, "mysql", "--protocol=TCP",
+                               "-h127.0.0.1", "-uroot", "--default-character-set=utf8mb4",
+                               "-BN", "-e", statement, env=env, check=check).stdout.strip()
+
+                wait_for(role + " ready", lambda: query("SELECT 1", check=False) == "1")
+                return query, int(port)
+
+            src, source_port = database("source", 201)
+            dst, target_port = database("target", 202)
+            report["sourceVersion"] = src("SELECT @@version")
+            report["targetVersion"] = dst("SELECT @@version")
+            for key, artifact in (("artifactSha256", args.artifact), ("baselineSha256", args.baseline_artifact)):
+                if artifact:
+                    with artifact.open("rb") as jar:
+                        report[key] = hashlib.file_digest(jar, "sha256").hexdigest()
+
+            schema = (
+                "id INT UNSIGNED PRIMARY KEY, tiny TINYINT, small SMALLINT UNSIGNED, medium MEDIUMINT, "
+                "medium_u MEDIUMINT UNSIGNED, large BIGINT UNSIGNED, money DECIMAL(24,5), "
+                "fixed_bytes BINARY(4), variable_bytes VARBINARY(12), "
+                "note VARCHAR(40), timestamp_value DATETIME(6), large_bytes LONGBLOB"
+            )
+            src("CREATE DATABASE sample; CREATE TABLE sample.items(" + schema + "); "
+                "INSERT INTO sample.items VALUES "
+                "(4294967295,-128,65535,-8388608,16777215,18446744073709551615,9999999999999999999.12345,"
+                "X'80FF',X'0080FF00','初始 ', '2026-12-01 01:02:03.004000',X'01FF'), "
+                "(2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
+            key_schema = "(id BINARY(4) PRIMARY KEY, amount SMALLINT)"
+            src("CREATE TABLE sample.binary_keys" + key_schema + "; "
+                "INSERT INTO sample.binary_keys VALUES (X'80',1),(X'84',2);")
+            dst("CREATE DATABASE existing_copy; CREATE TABLE existing_copy.items(" + schema + "); "
+                "CREATE TABLE existing_copy.binary_keys" + key_schema + ";")
+
+            def target(name, **options):
+                return {"id": name, "product": "MYSQL", "url": f"jdbc:mysql://127.0.0.1:{target_port}/"
+                        "?allowPublicKeyRetrieval=true&sslMode=DISABLED&connectionTimeZone=UTC",
+                        "username": "root", "password": "${MYSQL_ROOT_PASSWORD}", "metadataSchema": name + "_meta",
+                        "mappings": {"sample": name}, **options}
+
+            def task(name, targets, replica_id=93201, tables=("items", "binary_keys")):
+                config = root / (name + ".json")
+                config.touch(mode=0o600)
+                config.write_text(json.dumps({
+                    "formatVersion": 1, "pipelineId": name, "nodeId": "mysql-type-pair",
+                    "databases": ["sample"], "sourceTables": {"sample": list(tables)},
+                    "source": {"type": "MYSQL", "host": "127.0.0.1", "port": source_port,
+                               "username": "root", "password": "${MYSQL_ROOT_PASSWORD}", "serverId": replica_id,
+                               "clusterId": "mysql-type-pair", "expectedVersion": "8.4"},
+                    "pollIntervalMillis": 100, "leaseMillis": 4000, "heartbeatMillis": 500,
+                    "journal": {"mode": "LOCAL", "path": str(root / name)}, "targets": targets
+                }))
+                return config
+
+            profile = {"nativeTypeProfile": "mysql-scalar-v1"}
+            native = task("mysql-native", [target("native_copy", **profile),
+                target("existing_copy", businessStructurePolicy="USE_EXISTING", **profile)])
+            legacy = task("mysql-legacy", [target("legacy_copy")], replica_id=93202, tables=("items",))
+
+            def check(config):
+                return run(*cli, args.artifact, "check", config, env=env, check=False)
+
+            result = check(native)
+            assert result.returncode == 0, result
+            for declaration in ("INT UNSIGNED", "TINYINT", "SMALLINT UNSIGNED", "MEDIUMINT",
+                                "MEDIUMINT UNSIGNED", "BIGINT UNSIGNED", "DECIMAL(24,5)", "BINARY(4)", "VARBINARY(12)"):
+                assert '"' + declaration + '"' in result.stdout, (declaration, result.stdout)
+            wrong_target = target("wrong_pair", **profile) | {"product": "POSTGRESQL",
+                "url": "jdbc:postgresql://127.0.0.1:5432/sample"}
+            invalid = check(task("mysql-wrong-target", [wrong_target]))
+            assert invalid.returncode != 0 and "TARGET_NATIVE_TYPE_PROFILE_UNSUPPORTED" in invalid.stderr, invalid
+            accepted("CLI previews native declarations and rejects a cross-product profile")
+
+            for wrong, right in (
+                ("MODIFY small SMALLINT", "MODIFY small SMALLINT UNSIGNED"),
+                ("MODIFY id BIGINT UNSIGNED NOT NULL", "MODIFY id INT UNSIGNED NOT NULL"),
+                ("MODIFY fixed_bytes BINARY(3)", "MODIFY fixed_bytes BINARY(4)"),
+                ("MODIFY variable_bytes VARBINARY(13)", "MODIFY variable_bytes VARBINARY(12)"),
+                ("MODIFY money DECIMAL(25,5)", "MODIFY money DECIMAL(24,5)"),
+                ("MODIFY money DECIMAL(24,4)", "MODIFY money DECIMAL(24,5)"),
+            ):
+                dst("ALTER TABLE existing_copy.items " + wrong)
+                result = check(native)
+                assert result.returncode != 0 and "TARGET_COLUMN_TYPE_MISMATCH" in result.stderr, (wrong, result)
+                dst("ALTER TABLE existing_copy.items " + right)
+            accepted("existing tables require exact type, signedness, length, precision and scale")
+
+            def start(config, artifact):
+                path = config.with_suffix(".log")
+                with path.open("ab") as log:
+                    worker = subprocess.Popen([*cli, artifact, "run", config], env=env, stdout=log, stderr=subprocess.STDOUT)
+                cleanup.callback(stop, worker)
+                return worker
+
+            def read(query, database, check_rows=True, trim_legacy_padding=False):
+                fixed = "TRIM(TRAILING X'00' FROM fixed_bytes)" if trim_legacy_padding else "fixed_bytes"
+                return query(f"SELECT id,tiny,small,medium,medium_u,large,money,HEX({fixed}),HEX(variable_bytes),"
+                             f"HEX(note),timestamp_value,HEX(large_bytes) FROM {database}.items ORDER BY id",
+                             check=check_rows)
+
+            def synchronized(label, config, *destinations, trim_legacy_padding=False):
+                expected = read(src, "sample", trim_legacy_padding=trim_legacy_padding)
+                assert expected, label
+
+                def target_rows():
+                    return {name: read(dst, name, False, trim_legacy_padding) for name in destinations}
+
+                try:
+                    wait_for(label, lambda: all(rows == expected for rows in target_rows().values()),
+                             config.with_suffix(".log"))
+                except AssertionError as failure:
+                    raise AssertionError(f"{failure}\nSource rows: {expected!r}\nTarget rows: {target_rows()!r}") from None
+
+            def binary_keys_synced(label):
+                select = "SELECT HEX(id),amount FROM {}.binary_keys ORDER BY id"
+                expected = src(select.format("sample"))
+                wait_for(label, lambda: all(dst(select.format(name), check=False) == expected
+                                            for name in ("native_copy", "existing_copy")), native.with_suffix(".log"))
+
+            native_worker = start(native, args.artifact)
+            legacy_worker = start(legacy, args.baseline_artifact or args.artifact)
+            synchronized("native snapshot", native, "native_copy", "existing_copy")
+            binary_keys_synced("binary primary key snapshot")
+            synchronized("legacy snapshot", legacy, "legacy_copy")
+            native_types = "int unsigned,tinyint,smallint unsigned,mediumint,mediumint unsigned,bigint unsigned," \
+                "decimal(24,5),binary(4),varbinary(12),varchar(40),datetime(6),longblob"
+            legacy_types = "decimal(20,0),bigint,decimal(20,0),bigint,decimal(20,0),decimal(20,0)," \
+                "decimal(24,5),longblob,longblob,varchar(40),datetime(6),longblob"
+            for name, types in (("native_copy", native_types), ("legacy_copy", legacy_types)):
+                observed = dst("SELECT GROUP_CONCAT(COLUMN_TYPE ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS "
+                               f"WHERE TABLE_SCHEMA='{name}' AND TABLE_NAME='items'")
+                assert observed == types, (name, types, observed)
+            accepted("snapshot preserves native definitions and byte values while default projection still runs")
+
+            src("START TRANSACTION; UPDATE sample.items SET tiny=127,medium=8388607,money=-0.12345,note='更新 ' WHERE id=4294967295; "
+                "DELETE FROM sample.items WHERE id=2; INSERT INTO sample.items VALUES "
+                "(3,0,0,0,8388608,9223372036854775808,1.23456,X'00002000',X'FF',NULL,NULL,X'00'); "
+                "UPDATE sample.binary_keys SET amount=17 WHERE id=CAST(X'80' AS BINARY(4)); "
+                "DELETE FROM sample.binary_keys WHERE id=CAST(X'84' AS BINARY(4)); "
+                "INSERT INTO sample.binary_keys VALUES (X'91',3); COMMIT;")
+            synchronized("native CDC", native, "native_copy", "existing_copy")
+            binary_keys_synced("binary primary key CDC")
+            synchronized("legacy CDC", legacy, "legacy_copy", trim_legacy_padding=True)
+            assert dst("SELECT HEX(fixed_bytes) FROM legacy_copy.items WHERE id=3") == "000020"
+            assert dst("SELECT HEX(fixed_bytes) FROM native_copy.items WHERE id=3") == "00002000"
+            accepted("CDC preserves unsigned limits, decimals, NULL and binary padding including fixed binary keys")
+            accepted("the old artifact still writes its historical unpadded BLOB for fixed binary values")
+
+            def receipt(name):
+                row = dst("SELECT fingerprint,generation,stream_seq,transaction_hash "
+                          f"FROM {name}_meta.rm_sink_job WHERE subscription_id='{name}'")
+                fingerprint, generation, sequence, digest = row.split("\t")
+                assert len(fingerprint) == 64 and generation and len(digest) == 64, row
+                return fingerprint, generation, int(sequence), digest
+
+            names = ("native_copy", "existing_copy", "legacy_copy")
+            before = {name: receipt(name) for name in names}
+            stop(native_worker)
+            stop(legacy_worker)
+            src("START TRANSACTION; UPDATE sample.items SET small=32768,medium_u=16777215,note='重启 ' WHERE id=3; "
+                "UPDATE sample.binary_keys SET amount=23 WHERE id=CAST(X'91' AS BINARY(4)); COMMIT;")
+            start(native, args.artifact)
+            start(legacy, args.artifact)
+            synchronized("native restart", native, "native_copy", "existing_copy")
+            binary_keys_synced("binary primary key restart")
+            synchronized("legacy restart", legacy, "legacy_copy", trim_legacy_padding=True)
+            for name in names:
+                after = receipt(name)
+                assert after[:2] == before[name][:2] and after[2] == before[name][2] + 1 and after[3] != before[name][3]
+            assert dst("SELECT HEX(fixed_bytes) FROM legacy_copy.items WHERE id=3") == "000020"
+            for config, tables in ((native, 2), (legacy, 1)):
+                log = config.with_suffix(".log").read_text()
+                assert log.count("PIPELINE_STAGE SNAPSHOT_COMPLETE ") == tables, log[-5000:]
+            accepted("forced restart retains fingerprints, generations and receipt sequence without a new snapshot")
+            report["status"] = "PASS"
+    finally:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

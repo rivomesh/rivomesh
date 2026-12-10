@@ -18,7 +18,7 @@ import java.util.logging.Logger;
 import static io.github.rivomesh.platform.RatisControlStore.Change;
 import static io.github.rivomesh.platform.RatisControlStore.Mutation;
 
-/** Replays locally committed security events into the shared audit chain. */
+/** Replays locally committed security and workspace execution events into the shared audit chain. */
 final class RatisSecurityAudit implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(RatisSecurityAudit.class.getName());
     private static final Set<String> SESSION_ACTIONS = Set.of("POST_SESSION", "POST_SESSION_LOGIN", "POST_SESSION_LOGOUT",
@@ -125,6 +125,13 @@ final class RatisSecurityAudit implements AutoCloseable {
         String kind = event.path("kind").asText();
         String action = event.path("action").asText();
         if ("ACCOUNT_COMMITTED".equals(kind)) return true;
+        if (event.path("sql").isObject() && switch (kind) {
+            case "HTTP_END" -> "EXECUTE_NATIVE_SQL".equals(action);
+            case "CONNECTION_QUERY_FINISHED" -> "EXECUTE_CONNECTION_QUERY".equals(action);
+            case "WORKSPACE_WRITE_FINISHED" -> "EXECUTE_WORKSPACE_WRITE".equals(action)
+                    || "EXECUTE_DDL_WORKSPACE_WRITE".equals(action);
+            default -> false;
+        }) return true;
         if (!"HTTP_BEGIN".equals(kind) && !"HTTP_END".equals(kind)) return false;
         return SESSION_ACTIONS.contains(action) || action.endsWith("_ACCOUNTS") && !action.startsWith("GET_")
                 || DENIAL_CODES.contains(event.path("code").asText());

@@ -38,10 +38,13 @@ CPU 和数据库内存限制分别作用于**每个**数据库容器，CPU 限�
 | `cdcChangesPerSecond` | 变更行数（含删除和新增）除以上述耗时 |
 | `afterWritesCatchUpSeconds` | 源端写完后，到观察到目标最终状态的耗时 |
 | `snapshotContentSha256`、`cdcContentSha256` | 源/目标按 ID 排序的行字节流必须一致，覆盖 ID、版本和正文原始字节 |
+| `singleRowBurstLatencyMillis` | 使用 `--latency-samples 200` 额外测量连续单行事务，报告 p50、p95、p99 和最大值 |
 
 每个源事务最多变更 500 行。校验采用流式读取，不把全部数据集载入 Python 内存。两阶段计时结束后分别执行字节校验，仅行数一致不能产生通过结果。最终目标需要同时包含更新、预期删除和新增。轮询与 Docker CLI 开销包含在观察耗时内。
 
-首个配置限定为单 MySQL 8.4 源、单 PostgreSQL 17.12 目标、单主键表、固定宽度 ASCII 正文和 LOCAL 日志。加载源数据会预热缓存，不是冷存储试验。它不测目标极限吞吐、p95/p99 事件延迟、持久化 SNAPSHOT_END 确认、故障切换 RTO 或稳态饱和性能，也不能证明 JSON/无主键/大量表、多目标、外部日志、商业数据库或集群的性能。
+选择 `--latency-samples 200` 后，脚本在增量追平后连续发出 200 条单行自动提交。源端用 MySQL 的 UTC 语句时间，目标端用 PostgreSQL 实际提交时间。两个数据库容器共用 Docker VM 时钟。延迟包含源端单行写入和目标排队，取样时间来自数据库，结果同时校验源目标内容。[PostgreSQL 提交时间](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP)
+
+该配置覆盖单 MySQL 8.4 源、单 PostgreSQL 17.12 目标、单主键表和固定宽度 ASCII 正文，可使用 LOCAL 或 EXTERNAL 日志。加载源数据会预热缓存。极限吞吐、故障切换、稳态饱和以及多表、多目标等场景需要单独量测。
 
 ## 10 万行实测参考
 
@@ -104,6 +107,20 @@ python3 tests/catalog-benchmark.py --slow-target \
 夹具在目标暂停期间强杀 Worker，解除目标暂停后启动新 Worker。恢复后必须使用原日志世代及更高的租约纪元，追至源端的最终偏移和目标确认序号，并逐字节核对排序后的源目标数据及原快照 ID。恢复耗时从启动新 Worker 计至最终事务确认。
 
 使用同一 Temurin 21 候选包、每个服务 2 CPU 时，源端提交 768 条变更并写入 12,724,136 字节 binlog。采集序号 3 与目标确认序号 0 在 9 次观测、共 5.34 秒内保持稳定。观测到的日志逻辑峰值为 3,244,602 字节，配额为 3,538,944 字节。停滞点的日志表空间为 638,976 字节。强杀重启后 18.76 秒追到源端最终偏移及确认序号 24。64 行数据全部一致，32 个快照 ID 保持一致，回收后待确认日志逻辑字节归零。[候选包、实测与内容摘要](../verification/baseline.json)
+
+添加 `--fanout --hold-seconds 60` 会启动第二个独立的 PostgreSQL 目标。在线目标需应用已持久化的事务，暂停目标的确认位点保持原值。每次观测核对采集断点、两个订阅的确认位点和日志配额，并在强杀 Worker 前确认租约仍在续期。恢复后逐笔比较 MySQL 的 GTID 与日志回执顺序，核对两个目标的最终回执、数据内容和快照 ID，再确认原始与规范化日志均已回收。报告同时记录源端写入、观察到背压、在线目标确认保留事务及重启后的追平耗时。
+
+### 持续写入与分阶段计时
+
+双目标夹具可连续发送单事务写入，每笔提交后等待 250 毫秒，两个目标都有确认后暂停其中一个。解除暂停后，夹具要求两个目标都在源端仍写入时恢复推进。等待追平后，核对所有 GTID、回执、快照 ID 和数据内容。
+
+```bash
+python3 tests/catalog-benchmark.py --slow-target --fanout --sustained-seconds 300 \
+  --hold-seconds 45 --schemas 12 --timeout 420 --jfr "$JAVA_HOME/bin/jfr" \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --output target/catalog-sustained
+```
+
+夹具显式启用默认关闭的 `io.github.rivomesh.CdcPhase` JFR 事件。它记录正常投递路径中成功阶段的事务序号、订阅、租约纪元和耗时。用同一 Docker VM 内的 MySQL 和 PostgreSQL 原生提交时间计量源提交至日志提交。目标排队使用同一 Worker 的单调时钟。日志提交发生在追加调用期间，因此以追加调用起止到目标端准备起点的间隔报告排队上下界。报告另列成功日志追加、归一化和投影、目标应用、日志确认的 p50、p95、p99 和最大值。保留 `cdc-phases.jfr`、`journal-commit-times.tsv` 和 `manifest.json` 供复核。[JFR 配置](https://docs.oracle.com/en/java/javase/21/jfapi/flight-recorder-configurations.html) · [PostgreSQL 提交时间](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP)
 
 ## 分析库写入样本
 

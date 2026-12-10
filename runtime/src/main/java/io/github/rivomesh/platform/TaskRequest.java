@@ -28,7 +28,7 @@ final class TaskRequest {
         MESSAGE_NOTICE_PREFLIGHT(MessageRecoveryV1.NOTICE_PREFLIGHT_COMMAND),
         MESSAGE_NOTICE_DISPATCH(MessageRecoveryV1.NOTICE_DISPATCH_COMMAND),
         MESSAGE_NOTICE_CATALOG_PROBE(MessageRecoveryV1.NOTICE_CATALOG_PROBE_COMMAND),
-        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT;
+        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT,NODE_DIAGNOSTICS,NODE_DIAGNOSTICS_CLEANUP,DIAGNOSTICS_CLEANUP;
         private final String wireName;
         Kind() { this.wireName = null; }
         Kind(String wireName) { this.wireName = wireName; }
@@ -77,7 +77,7 @@ final class TaskRequest {
     public String taskId,requestId,revision,yaml,reference,cursor,reportId,planId,target,tableId,after,identityHash,action,subscriptionId,ownerNodeId;
     public String placement;
     public TaskListFilter listFilter;
-    public String diagnosticCategory,diagnosticSince;
+    public String diagnosticCategory,diagnosticSince,diagnosticTaskId;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String workspaceMetric;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -136,6 +136,10 @@ final class TaskRequest {
     boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.MESSAGE_NOTICE_APPROVAL||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.ACTION;}
     private boolean rekeyRevision(){return revision!=null&&revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");}
     boolean admin(){return kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&(kind!=Kind.ACTION||!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action));}
+    boolean nodeDiagnostics() {
+        return kind == Kind.NODE_DIAGNOSTICS || kind == Kind.NODE_DIAGNOSTICS_CLEANUP;
+    }
+
     void validate(){
         if(version!=1)throw new IllegalArgumentException("TASK_REQUEST_VERSION_INVALID");
         if(kind==null)throw new IllegalArgumentException("TASK_REQUEST_KIND_REQUIRED");
@@ -196,7 +200,7 @@ final class TaskRequest {
                     || workspacePartition == null || !workspacePartition.matches("[a-f0-9]{64}"))
                 throw new IllegalArgumentException("WORKSPACE_METRICS_RANGE_INVALID");
         } else if (workspacePartition != null || workspacePriorAssignment != null && kind != Kind.TASK_METRICS
-                || workspaceNodeCollector != null && kind != Kind.NODE_METRICS)
+                || workspaceNodeCollector != null && kind != Kind.NODE_METRICS && !nodeDiagnostics())
             throw new IllegalArgumentException("WORKSPACE_METRICS_RANGE_INVALID");
         if(mutation()&&(requestId==null||!requestId.matches("[A-Za-z0-9_-]{8,128}")))throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
         if(kind==Kind.HANDOFF_ASSESS&&(ownerNodeId==null||revision==null||!revision.matches("[0-9a-f-]{36}")
@@ -310,8 +314,16 @@ final class TaskRequest {
                 throw new IllegalArgumentException("STRUCTURE_SELECTION_INVALID");
             structure.validate();
         } else if (structure != null) throw new IllegalArgumentException("STRUCTURE_SELECTION_INVALID");
-        if(kind==Kind.DIAGNOSTICS)WorkerDiagnostics.validatePage(cursor,limit,subscriptionId,diagnosticCategory,diagnosticSince);
-        else if(diagnosticCategory!=null||diagnosticSince!=null)throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        if (nodeDiagnostics() && (taskId.length()>64
+                || workspaceNodeCollector!=null && !workspaceNodeCollector.validFor(taskId)))
+            throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        if (kind==Kind.DIAGNOSTICS) WorkerDiagnostics.validatePage(cursor,limit,subscriptionId,diagnosticCategory,diagnosticSince);
+        else if (kind==Kind.NODE_DIAGNOSTICS) WorkerDiagnostics.validatePage(cursor,limit,diagnosticTaskId,null,diagnosticSince);
+        else if (kind==Kind.DIAGNOSTICS_CLEANUP || kind==Kind.NODE_DIAGNOSTICS_CLEANUP)
+            WorkerDiagnostics.cleanupCutoff(diagnosticSince);
+        else if (diagnosticCategory!=null || diagnosticSince!=null) throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        if (diagnosticTaskId!=null && kind!=Kind.NODE_DIAGNOSTICS)
+            throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
         if(kind==Kind.CAPTURE_EXCLUSIONS&&(cursor==null||!cursor.isEmpty()&&!cursor.matches("[A-Za-z0-9_-]{8,128}")
                 ||limit<1||limit>25))throw new IllegalArgumentException("CAPTURE_EXCLUSION_PAGE_INVALID");
         var ddlRoute = ddlRoute();

@@ -187,11 +187,7 @@ public final class EmqxCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema table) {
         if (!TABLE_ID.equals(table.id)) throw new IllegalStateException("EMQX_SOURCE_POSITION_INVALID");
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return position(""); }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(position(""));
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) throws Exception {

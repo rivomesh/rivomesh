@@ -25,7 +25,7 @@ final class HiveCatalog {
     static AnalyticalCatalog.Kind kind(String database, String schema, String table, String after) {
         if (schema != null || table != null && database == null || !identifier(database) || !identifier(table))
             throw invalid();
-        if (database != null) position(after);
+        if (database != null) AnalyticalCatalog.columnPosition(after);
         return database == null ? AnalyticalCatalog.Kind.CATALOG :
                 table == null ? AnalyticalCatalog.Kind.TABLE : AnalyticalCatalog.Kind.COLUMN;
     }
@@ -39,7 +39,7 @@ final class HiveCatalog {
                         ? List.of(new AnalyticalCatalog.Item(scope, null, null)) : List.of();
                 case COLUMN -> {
                     var relation = describe(client, database, table, false);
-                    int cursor = position(after);
+                    int cursor = AnalyticalCatalog.columnPosition(after);
                     yield relation.columns().stream().filter(column -> column.position() > cursor).limit(limit)
                             .map(column -> new AnalyticalCatalog.Item(column.name(), column.nativeType(),
                                     column.position())).toList();
@@ -54,7 +54,7 @@ final class HiveCatalog {
         try (var client = open(definition)) {
             List<String> inventory = List.copyOf(tables(client, database));
             var views = names(query(client, "SHOW VIEWS IN " + quote(database)), "tab_name");
-            int position = position(after);
+            int position = AnalyticalCatalog.columnPosition(after);
             List<AnalyticalCatalog.Item> items = new ArrayList<>();
             for (int visited = 0; position < inventory.size() && visited < TABLE_SCAN_LIMIT && items.size() < limit; visited++) {
                 String table = inventory.get(position++);
@@ -208,15 +208,6 @@ final class HiveCatalog {
 
     private static boolean identifier(String value) {
         return value == null || value.matches("[A-Za-z_][A-Za-z0-9_]{0,127}");
-    }
-
-    private static int position(String value) {
-        if (value == null) return 0;
-        try {
-            int ordinal = Integer.parseInt(value);
-            if (ordinal > 0 && value.equals(Integer.toString(ordinal))) return ordinal;
-        } catch (NumberFormatException ignored) { }
-        throw invalid();
     }
 
     private static IllegalArgumentException invalid() {

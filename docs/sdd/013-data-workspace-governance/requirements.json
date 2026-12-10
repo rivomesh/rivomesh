@@ -6,7 +6,7 @@
     {
       "id": "DW-01",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "数据工作区保留原生 SQL 与原生数据查询入口。非管理员只使用获授权的受限查询，服务端拒绝超范围或有副作用的语句。",
         "en": "The data workspace exposes native SQL and native data querying. Non-admins use only their granted restricted query profiles, with out-of-scope or side-effecting statements rejected by the server."
@@ -15,12 +15,13 @@
         "zh-CN": "数据工作区保留原生 SQL 与原生数据查询入口。非管理员只使用获授权的受限查询，服务端拒绝超范围或有副作用的语句。",
         "en": "The data workspace exposes native SQL and native data querying. Non-admins use only their granted restricted query profiles, with out-of-scope or side-effecting statements rejected by the server."
       },
-      "dependsOn": []
+      "dependsOn": [],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
     },
     {
       "id": "DW-02",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "SQL 审计记录脱敏语句和执行结果摘要。服务端可以组合筛选审计事件，并保留连续审计链导出。",
         "en": "SQL audits record sanitized statements and execution summaries. The server supports combined audit filters and retains contiguous audit-chain export."
@@ -29,12 +30,13 @@
         "zh-CN": "SQL 审计记录脱敏语句和执行结果摘要。服务端可以组合筛选审计事件，并保留连续审计链导出。",
         "en": "SQL audits record sanitized statements and execution summaries. The server supports combined audit filters and retains contiguous audit-chain export."
       },
-      "dependsOn": []
+      "dependsOn": [],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
     },
     {
       "id": "DW-03",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "编辑器提供方言与对象补全、格式化、当前语句执行、取消、结果导出和查询历史，查询操作采用当前连接的授权边界。",
         "en": "The editor supports dialect and object completion, formatting, current statement execution, cancellation, result export and query history within current connection grants."
@@ -43,12 +45,13 @@
         "zh-CN": "编辑器提供方言与对象补全、格式化、当前语句执行、取消、结果导出和查询历史，查询操作采用当前连接的授权边界。",
         "en": "The editor supports dialect and object completion, formatting, current statement execution, cancellation, result export and query history within current connection grants."
       },
-      "dependsOn": []
+      "dependsOn": [],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
     },
     {
       "id": "DW-04",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "title": {
         "zh-CN": "修复中英文添加连接布局。连接卡片分组操作，连接器卡片打开站内详情。会话和 OIDC 页面展示当前策略与配置条件。",
         "en": "Fix connection creation layout in both locales, group connection card actions, open first-party connector details and show effective session and OIDC eligibility in the console."
@@ -57,7 +60,8 @@
         "zh-CN": "修复中英文添加连接布局。连接卡片分组操作，连接器卡片打开站内详情。会话和 OIDC 页面展示当前策略与配置条件。",
         "en": "Fix connection creation layout in both locales, group connection card actions, open first-party connector details and show effective session and OIDC eligibility in the console."
       },
-      "dependsOn": []
+      "dependsOn": [],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
     }
   ]
 }

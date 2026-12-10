@@ -1,7 +1,9 @@
 package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.AnalyticalHttpLimits;
 import io.github.rivomesh.api.AnalyticalOperations.V1Configuration;
 
 import java.io.IOException;
@@ -9,15 +11,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** V1 task options and persisted identity for ClickHouse. */
-public final class ClickHouseV1Options {
+@JsonPropertyOrder({"secondaryIndexes", "keeperReplicas", "backupBaseline",
+        "connectTimeoutMillis", "requestTimeoutMillis", "maximumRequestBytes", "maximumResponseBytes",
+        "maxMessageBytes", "autoCreate"})
+public final class ClickHouseV1Options extends AnalyticalHttpLimits {
     public ClickHouseOptions.Indexes secondaryIndexes = ClickHouseOptions.Indexes.NONE;
     public int keeperReplicas;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public ClickHouseOptions.BackupBaseline backupBaseline;
-    public int connectTimeoutMillis = 5000;
-    public int requestTimeoutMillis = 30000;
-    public int maximumRequestBytes = 16 * 1024 * 1024;
-    public int maximumResponseBytes = 1024 * 1024;
     public int maxMessageBytes = 4 * 1024 * 1024;
     public boolean autoCreate = true;
 
@@ -33,10 +34,7 @@ public final class ClickHouseV1Options {
 
     private V1Configuration configuration() {
         Map<String, String> options = new TreeMap<>();
-        options.put("connectTimeoutMillis", Integer.toString(connectTimeoutMillis));
-        options.put("requestTimeoutMillis", Integer.toString(requestTimeoutMillis));
-        options.put("maximumRequestBytes", Integer.toString(maximumRequestBytes));
-        options.put("maximumResponseBytes", Integer.toString(maximumResponseBytes));
+        writeLimits(options);
         options.put("autoCreate", Boolean.toString(autoCreate));
         options.put("keeperReplicas", Integer.toString(keeperReplicas));
         if (secondaryIndexes != null) options.put("secondaryIndexes", secondaryIndexes.name());

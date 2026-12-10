@@ -20,6 +20,7 @@
   <script src="/accounts.js" defer></script>
   <script src="/connections.js" defer></script>
   <script src="/connection-readiness.js" defer></script>
+  <script src="/sql-editor.js" defer></script>
   <script src="/sql-workspace.js" defer></script>
   <script src="/connection-explorer.js" defer></script>
   <script src="/workspace-writes.js" defer></script>
@@ -124,14 +125,17 @@
   </form>
   <div id="connection-list" class="adapter-grid"></div>
   <p id="connection-message" class="subtle" role="status"></p>
-  <div class="detail-actions connection-list-actions">
-    <button id="connection-reload" type="button" data-connections-i18n="connectionReload"></button>
-    <button id="connection-first" type="button" data-i18n="tasksFirst" disabled></button>
-    <button id="connection-previous" type="button" data-i18n="previous" disabled></button>
-    <button id="connection-next" type="button" data-connections-i18n="connectionNext" disabled></button>
-    <a href="/brand/connections/attribution.txt" target="_blank" rel="noopener noreferrer" data-connections-i18n="connectionBrandCredits"></a>
-  </div>
-  <p id="connection-page-status" class="subtle connection-page-status" role="status"></p>
+  <footer class="connection-list-footer">
+    <p id="connection-page-status" class="subtle" role="status"></p>
+    <div class="connection-list-controls">
+      <button id="connection-reload" class="quiet" type="button" data-connections-i18n="connectionReload"></button>
+      <div id="connection-pagination" class="connection-pagination hidden" role="group">
+        <button id="connection-first" class="quiet hidden" type="button" data-i18n="tasksFirst" disabled></button>
+        <button id="connection-previous" class="quiet" type="button" data-connections-i18n="connectionPrevious" disabled></button>
+        <button id="connection-next" class="quiet" type="button" data-connections-i18n="connectionNext" disabled></button>
+      </div>
+    </div>
+  </footer>
   <p id="connection-trademarks" class="subtle hidden"></p>
 </section>
 <section id="query-workspace-view" class="hidden">
@@ -153,12 +157,25 @@
       <form class="panel sql-editor" id="sql-workspace-form">
         <div class="panel-heading"><h2 id="sql-editor-title" data-sql-i18n="sqlEditor"></h2></div>
         <div class="sql-workspace-body">
-          <textarea id="sql-input" rows="8" maxlength="16384" spellcheck="false" autocomplete="off" aria-labelledby="sql-editor-title"></textarea>
+          <div class="sql-editor-input">
+            <pre id="sql-highlight" aria-hidden="true" hidden></pre>
+            <textarea id="sql-input" rows="8" maxlength="16384" spellcheck="false" autocomplete="off" aria-labelledby="sql-editor-title"></textarea>
+            <ul id="sql-completions" class="sql-suggestions" role="listbox" hidden></ul>
+          </div>
           <div class="sql-editor-actions">
             <button id="sql-execute" class="primary" type="submit" data-sql-i18n="sqlRun"></button>
+            <button id="sql-cancel" class="quiet" type="button" data-sql-i18n="sqlCancel" hidden></button>
+            <button id="sql-execute-current" class="quiet" type="button" data-sql-i18n="sqlRunCurrent" hidden></button>
+            <button id="sql-format" class="quiet" type="button" data-sql-i18n="sqlFormat" hidden></button>
             <kbd>Ctrl / ⌘ + Enter</kbd><span id="sql-execution-mode" class="subtle"></span>
           </div>
           <p id="sql-error" role="alert" class="error"></p>
+          <details id="sql-history" hidden>
+            <summary data-sql-i18n="sqlHistory"></summary>
+            <button id="sql-history-refresh" class="quiet" type="button" data-sql-i18n="sqlHistoryRefresh"></button>
+            <p id="sql-history-status" class="subtle" role="status"></p>
+            <ol id="sql-history-list"></ol>
+          </details>
         </div>
       </form>
       <section id="sql-results-panel" class="panel" aria-labelledby="sql-result-title" hidden>
@@ -308,6 +325,7 @@
 <details id="accounts-sessions" class="hidden">
  <summary data-accounts-i18n="sessionSettings"></summary>
  <p class="subtle" data-accounts-i18n="sessionSettingsHelp"></p>
+ <p id="accounts-session-effective" class="subtle"></p>
  <form id="accounts-sessions-form">
   <fieldset id="accounts-sessions-fields" class="form-grid">
    <label><input name="rememberBrowser" type="checkbox"><span data-accounts-i18n="sessionRemember"></span></label>
@@ -323,6 +341,7 @@
  </form>
  <p id="accounts-sessions-result" aria-live="polite"></p>
 </details>
+<p id="accounts-oidc-eligibility" class="subtle hidden"></p>
 <details id="accounts-oidc" class="hidden">
  <summary data-accounts-i18n="oidcSettings"></summary>
  <p id="accounts-oidc-status" class="callout" role="status"></p>
@@ -373,6 +392,27 @@
       <button id="audit-reload" type="button" data-audit-i18n="auditReload"></button>
       <button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button>
     </div>
+    <details id="audit-filter-panel">
+      <summary data-audit-i18n="auditFilter"></summary>
+      <form id="audit-filters">
+        <div class="form-grid">
+          <label><span data-audit-i18n="auditFrom"></span><input name="from" type="datetime-local" maxlength="128"></label>
+          <label><span data-audit-i18n="auditTo"></span><input name="to" type="datetime-local" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterActor"></span><input name="actor" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterNode"></span><input name="node" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterTask"></span><input name="task" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterConnection"></span><input name="connection" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterAction"></span><input name="action" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterOutcome"></span><input name="outcome" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterCode"></span><input name="code" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditFilterRequest"></span><input name="request" type="text" maxlength="128"></label>
+        </div>
+        <div class="detail-actions">
+          <button type="submit" class="primary" data-audit-i18n="auditApply"></button>
+          <button id="audit-clear-filters" type="button" data-audit-i18n="auditClear"></button>
+        </div>
+      </form>
+    </details>
     <p id="audit-window" class="callout"></p>
     <p id="audit-error" class="error" role="alert"></p>
     <div id="audit-events" class="audit-events"></div>
@@ -519,7 +559,7 @@
 </dialog>
 <dialog id="create-dialog" aria-labelledby="create-title" class="managed-dialog"><form class="dialog-frame" id="create-form" novalidate><div class="dialog-heading"><h2 id="create-title" data-i18n="createTitle"></h2><button type="button" id="close-create" class="quiet" aria-label="Close">×</button></div><div id="create-dialog-body" class="dialog-content"><div class="steps"><span id="step-label-0"></span><span id="step-label-1"></span><span id="step-label-2"></span></div>
 <section class="form-step" id="step-0"><label id="create-owner-row" class="hidden"><span data-i18n="ownerNode"></span><input id="create-owner" name="ownerNodeId" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><label id="create-placement-row" class="placement-option hidden"><input id="create-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><label><span data-i18n="sourceEngine"></span><select name="sourceType" data-analytical-role="source"><option data-default-task-source></option><option data-default-jdbc-workspace></option><option data-catalog-target-options></option><option hidden disabled data-broker-options></option><option hidden disabled data-jdbc-v1-option="SOURCE"></option><option hidden disabled data-legacy-catalog-options></option></select></label><div class="form-grid hidden" id="wizard-source-connections"></div><p id="wizard-source-version" class="subtle" role="status" hidden></p><template data-capture-source-options></template>
-<div id="wizard-source-scope" hidden><label><span data-i18n="wizardScope"></span><select name="sourceScope" aria-describedby="wizard-source-scope-error"><option value="NAMESPACE" data-i18n="wizardScopeNamespace"></option><option value="DATABASE" hidden disabled></option><option value="TABLES" data-i18n="wizardScopeTables"></option></select></label><p id="wizard-source-tables" class="subtle" role="status" hidden></p><p id="wizard-source-scope-error" class="error" role="alert"></p></div><div class="form-grid"><label><span data-i18n="taskId"></span><input name="jobId" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="sales-migration"></label><label><span data-i18n="sourceCluster"></span><input name="clusterId" required maxlength="128" placeholder="sales-source"></label><template data-flat-source-connection></template><span data-jdbc-flat-history hidden></span><template data-flat-source-scope></template></div><div class="form-grid hidden" data-wizard-source="JDBC_SCHEMA">
+<div id="wizard-source-scope" hidden><label><span data-i18n="wizardScope"></span><select name="sourceScope" aria-describedby="wizard-source-scope-error"><option value="NAMESPACE" data-i18n="wizardScopeNamespace"></option><option value="DATABASE" hidden disabled></option><option value="TABLES" data-i18n="wizardScopeTables"></option></select></label><p id="wizard-source-tables" class="subtle" role="status" hidden></p><p id="wizard-source-scope-error" class="error" role="alert"></p></div><div class="form-grid"><label><span data-i18n="taskId"></span><input name="jobId" required maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,127}" placeholder="sales-migration"></label><label><span data-i18n="sourceCluster"></span><input name="clusterId" required maxlength="128" placeholder="sales-source"></label><template data-flat-source-connection></template><span data-jdbc-flat-history hidden></span><template data-flat-source-scope></template></div><div class="form-grid hidden" data-wizard-source="JDBC_SCHEMA">
 <label><span data-i18n="sourceJdbc"></span><input name="pgUrl" required disabled></label>
 <label><span id="wizard-pg-database-label" data-i18n="pgDatabase"></span><input name="pgDatabase" required disabled placeholder="business"></label>
 <label><span data-i18n="pgSchemas"></span><input name="pgSchemas" required disabled placeholder="sales, billing"></label>
@@ -565,7 +605,26 @@
     <input name="targetSchema" required placeholder="business">
   </label>
   <div id="first-extra-mappings"></div>
-</section><div class="form-grid wizard-target-fields"><label><span data-i18n="metadataSchema"></span><input name="metadataSchema" required value="sync_meta"></label><label><span data-i18n="syncMode"></span><select name="syncMode"><option value="SNAPSHOT_AND_INCREMENTAL" data-i18n="mode_SNAPSHOT_AND_INCREMENTAL"></option><option value="SNAPSHOT_ONLY" data-i18n="mode_SNAPSHOT_ONLY"></option><option value="INCREMENTAL_ONLY" data-i18n="mode_INCREMENTAL_ONLY"></option></select></label><label><span data-i18n="businessStructurePolicy"></span><select name="businessStructurePolicy"><option value="CREATE_IF_MISSING" data-i18n="structurePolicy_CREATE_IF_MISSING"></option><option value="USE_EXISTING" data-i18n="structurePolicy_USE_EXISTING"></option></select></label></div><details class="wizard-target-index-policy"><summary data-i18n="uniqueIndexPolicy"></summary><label><span class="sr-only" data-i18n="uniqueIndexPolicy"></span><select name="uniquePolicy"><option value="DOWNGRADE_BUSINESS" data-i18n="uniquePolicy_DOWNGRADE_BUSINESS"></option><option value="PRESERVE" data-i18n="uniquePolicy_PRESERVE"></option></select></label></details><div id="primary-messaging" class="messaging-settings hidden"></div><details id="primary-table-routes" class="table-routes hidden"></details><div id="extra-targets"></div><button type="button" id="add-target" class="quiet" data-i18n="addTarget"></button><section class="journal-settings"><h3 data-i18n="journal"></h3><label><span data-i18n="journalMode"></span><select name="journalMode"><option value="LOCAL" data-i18n="journalLocal"></option><option value="EXTERNAL" data-i18n="journalExternal"></option></select></label><p class="subtle" data-i18n="journalHelp"></p><p class="subtle" id="provided-jdbc-journal-help" data-i18n="providedJdbcLocalJournal" hidden></p><div id="automatic-failover-options" class="hidden"><label><input type="checkbox" name="automaticFailover" disabled><span data-i18n="automaticFailover"></span></label><p class="subtle" data-i18n="automaticFailoverHelp"></p></div><label><span data-i18n="journalQuota"></span><input name="journalMaxMiB" type="number" min="16" max="1073741824" value="1024" required></label><div id="external-journal" class="hidden"><div id="wizard-journal-connection" class="hidden"></div><label><span data-i18n="targetType"></span><select name="journalProduct" data-analytical-role="journal"><option data-default-jdbc-workspace></option><option data-catalog-journal-options></option><option hidden disabled data-jdbc-v1-option="JOURNAL"></option><option data-historical-jdbc-target></option><option hidden disabled data-legacy-catalog-options></option></select></label><p id="wizard-journal-storage-help" class="subtle" data-i18n="wizardJournalStorageHelp"></p><label>JDBC URL<input name="journalUrl" required disabled></label><div class="form-grid"><label><span data-i18n="journalNamespaceLabel"></span><input name="journalNamespace" value="rivomesh_journal" maxlength="63" pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" required disabled></label></div></div></section>
+</section><div class="form-grid wizard-target-fields"><label><span data-i18n="metadataSchema"></span><input name="metadataSchema" required value="sync_meta"></label><label><span data-i18n="syncMode"></span><select name="syncMode"><option value="SNAPSHOT_AND_INCREMENTAL" data-i18n="mode_SNAPSHOT_AND_INCREMENTAL"></option><option value="SNAPSHOT_ONLY" data-i18n="mode_SNAPSHOT_ONLY"></option><option value="INCREMENTAL_ONLY" data-i18n="mode_INCREMENTAL_ONLY"></option></select></label><label><span data-i18n="businessStructurePolicy"></span><select name="businessStructurePolicy"><option value="CREATE_IF_MISSING" data-i18n="structurePolicy_CREATE_IF_MISSING"></option><option value="USE_EXISTING" data-i18n="structurePolicy_USE_EXISTING"></option></select></label></div><details class="wizard-target-index-policy"><summary data-i18n="uniqueIndexPolicy"></summary><label><span class="sr-only" data-i18n="uniqueIndexPolicy"></span><select name="uniquePolicy"><option value="DOWNGRADE_BUSINESS" data-i18n="uniquePolicy_DOWNGRADE_BUSINESS"></option><option value="PRESERVE" data-i18n="uniquePolicy_PRESERVE"></option></select></label></details><div id="primary-messaging" class="messaging-settings hidden"></div><details id="primary-table-routes" class="table-routes hidden"></details><div id="extra-targets"></div><button type="button" id="add-target" class="quiet" data-i18n="addTarget"></button><section class="journal-settings" aria-labelledby="wizard-journal-title">
+  <h3 id="wizard-journal-title" data-i18n="journal"></h3>
+  <div class="form-grid">
+    <label><span data-i18n="journalMode"></span><select name="journalMode" aria-controls="external-journal"><option value="LOCAL" data-i18n="journalLocal"></option><option value="EXTERNAL" data-i18n="journalExternal"></option></select></label>
+    <label><span data-i18n="journalQuota"></span><input name="journalMaxMiB" type="number" min="16" max="1073741824" value="1024" required></label>
+  </div>
+  <p class="subtle" data-i18n="journalHelp"></p>
+  <p class="subtle" id="provided-jdbc-journal-help" data-i18n="providedJdbcLocalJournal" hidden></p>
+  <fieldset id="external-journal" class="wizard-external-journal hidden">
+    <legend data-i18n="journalExternal"></legend>
+    <label><span data-i18n="wizardJournalProduct"></span><select name="journalProduct" data-analytical-role="journal"><option data-default-jdbc-workspace></option><option data-catalog-journal-options></option><option hidden disabled data-jdbc-v1-option="JOURNAL"></option><option data-historical-jdbc-target></option><option hidden disabled data-legacy-catalog-options></option></select></label>
+    <div id="wizard-journal-connection" class="hidden"></div>
+    <p id="wizard-journal-storage-help" class="subtle" data-i18n="wizardJournalStorageHelp"></p>
+    <div class="form-grid">
+      <label>JDBC URL<input name="journalUrl" required disabled></label>
+      <label><span data-i18n="journalNamespaceLabel"></span><input name="journalNamespace" value="rivomesh_journal" maxlength="63" pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" required disabled></label>
+    </div>
+  </fieldset>
+  <div id="automatic-failover-options" class="hidden"><label><input type="checkbox" name="automaticFailover" disabled><span data-i18n="automaticFailover"></span></label><p class="subtle" data-i18n="automaticFailoverHelp"></p></div>
+</section>
 <template data-capture-task-options></template>
 <details id="wizard-runtime-settings" class="journal-settings"><summary data-i18n="wizardRuntimeSettings"></summary>
   <p class="subtle" data-i18n="wizardRuntimeSettingsHelp"></p>

@@ -10,17 +10,8 @@ import java.util.TreeMap;
 
 /** Reusable ClickHouse HTTP/RowBinary protocol used by the built-in and packaged profiles. */
 public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvider {
-    private static final Wizard WIZARD = readWizard();
-
-    private static Wizard readWizard() {
-        try (var input = ClickHouseTargetProvider.class.getResourceAsStream(
-                "/META-INF/rivomesh/clickhouse/target-wizard.json")) {
-            if (input == null) throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_MISSING");
-            return Codec.JSON.readValue(input, Wizard.class);
-        } catch (java.io.IOException invalid) {
-            throw new IllegalStateException("ANALYTICAL_WIZARD_RESOURCE_INVALID", invalid);
-        }
-    }
+    private static final Wizard WIZARD = Wizard.fromResource(ClickHouseTargetProvider.class,
+            "/META-INF/rivomesh/clickhouse/target-wizard.json");
 
     @Override public Wizard consoleWizard() { return WIZARD; }
 
@@ -98,8 +89,7 @@ public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvide
 
     @Override public void verifyPrecedingCommit(Settings settings, PrecedingCommit commit) throws Exception {
         var nativeSettings = nativeSettings(settings);
-        nativeSettings.http.connectTimeoutMillis = Math.min(nativeSettings.http.connectTimeoutMillis, 3000);
-        nativeSettings.http.requestTimeoutMillis = Math.min(nativeSettings.http.requestTimeoutMillis, 3000);
+        nativeSettings.http.capTimeouts(3000, 3000);
         try (var materializer = new ClickHouseMaterializer(nativeSettings)) {
             materializer.verifyPrecedingCommit(commit.progress(), commit.nativeIdentitySha256(), commit.eventId());
         }
@@ -110,10 +100,7 @@ public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvide
         result.url = login.endpoint();
         result.username = login.username();
         result.password = login.credential();
-        result.connectTimeoutMillis = integer(options, "connectTimeoutMillis", result.connectTimeoutMillis);
-        result.requestTimeoutMillis = integer(options, "requestTimeoutMillis", result.requestTimeoutMillis);
-        result.maximumRequestBytes = integer(options, "maximumRequestBytes", result.maximumRequestBytes);
-        result.maximumResponseBytes = integer(options, "maximumResponseBytes", result.maximumResponseBytes);
+        result.readLimits(options, false);
         result.keeperReplicas = integer(options, "keeperReplicas", result.keeperReplicas);
         return result;
     }
@@ -125,10 +112,7 @@ public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvide
 
     public static Settings fromNative(ClickHouseMaterializer.Settings value) {
         var options = new TreeMap<String,String>();
-        options.put("connectTimeoutMillis", Integer.toString(value.http.connectTimeoutMillis));
-        options.put("requestTimeoutMillis", Integer.toString(value.http.requestTimeoutMillis));
-        options.put("maximumRequestBytes", Integer.toString(value.http.maximumRequestBytes));
-        options.put("maximumResponseBytes", Integer.toString(value.http.maximumResponseBytes));
+        value.http.writeLimits(options);
         options.put("keeperReplicas", Integer.toString(value.http.keeperReplicas));
         options.put("autoCreate", Boolean.toString(value.autoCreate));
         options.put("secondaryIndexes", value.secondaryIndexes.name());
@@ -265,8 +249,7 @@ public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvide
             configuration.http.password = observer.credential();
             configuration.http.closeConnectionAfterRequest = true;
         }
-        configuration.http.connectTimeoutMillis = Math.min(configuration.http.connectTimeoutMillis, 2000);
-        configuration.http.requestTimeoutMillis = Math.min(configuration.http.requestTimeoutMillis, 3000);
+        configuration.http.capTimeouts(2000, 3000);
         return new ClickHouseMaterializer(configuration);
     }
 

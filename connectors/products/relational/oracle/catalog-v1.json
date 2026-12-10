@@ -1,0 +1,14 @@
+{
+  "track": "product",
+  "entry": {
+    "id": "ORACLE",
+    "name": "Oracle Database",
+    "category": "RELATIONAL",
+    "website": "https://www.oracle.com/database/",
+    "description": "An enterprise database for transactional and analytical workloads, with multitenant databases and options for clustering and disaster recovery.",
+    "descriptionZh": "用于事务和分析负载的企业数据库，提供多租户数据库以及集群和容灾选项。",
+    "commercialSupport": "Oracle Support provides commercial support for eligible cloud and on-premises deployments. Coverage follows the applicable agreement.",
+    "commercialSupportZh": "Oracle Support 面向符合条件的云端和本地部署提供商业支持，范围以相应协议为准。",
+    "supportWebsite": "https://www.oracle.com/support/"
+  }
+}

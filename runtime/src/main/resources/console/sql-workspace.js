@@ -27,7 +27,7 @@
   if (!controls.connection) return;
 
   bridge.register({
-    'query-workspace': 'SQL 工作区', sqlConnection: '连接', sqlAccount: '数据库账号',
+    'query-workspace': '数据工作区', sqlConnection: '连接', sqlAccount: '数据库账号',
     sqlDatabase: '数据库', sqlRefresh: '刷新目录', sqlObjects: '数据库对象', sqlFilter: '筛选已加载对象',
     sqlEditor: 'SQL 编辑器', sqlRun: '执行 SQL', sqlResults: '执行结果', sqlStructure: '对象结构',
     sqlGenerate: '生成 SELECT', sqlSchemas: 'Schema', sqlTables: '表', sqlViews: '视图', sqlFields: '字段',
@@ -49,7 +49,7 @@
     SQL_WORKSPACE_CONNECTION_FAILED: '数据库连接失败，请核对连接、账号和网络。',
     SQL_WORKSPACE_DATABASE_UNSUPPORTED: '此连接无法切换到所选数据库。'
   }, {
-    'query-workspace': 'SQL workspace', sqlConnection: 'Connection', sqlAccount: 'Database account',
+    'query-workspace': 'Data workspace', sqlConnection: 'Connection', sqlAccount: 'Database account',
     sqlDatabase: 'Database', sqlRefresh: 'Refresh catalog', sqlObjects: 'Database objects', sqlFilter: 'Filter loaded objects',
     sqlEditor: 'SQL editor', sqlRun: 'Run SQL', sqlResults: 'Results', sqlStructure: 'Object properties',
     sqlGenerate: 'Generate SELECT', sqlSchemas: 'Schemas', sqlTables: 'Tables', sqlViews: 'Views', sqlFields: 'Columns',
@@ -133,6 +133,7 @@
   let catalogGeneration = 0;
   let detailGeneration = 0;
   let running = false;
+  let execution = null;
   let directoryLoading = false;
   let catalogLoading = false;
   let cellDialog = null;
@@ -204,6 +205,145 @@
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'The table or row was not found.'
   });
 
+  bridge.register({
+    sqlRunCurrent:'执行当前语句',sqlRunBatch:'执行当前批次',sqlSuggestions:'SQL 候选',
+    sqlClientCommand:'请选择要执行的 SQL 部分，或使用「执行当前批次」处理单独一行的 GO。',sqlHistory:'查询历史',
+    sqlHistoryEmpty:'当前连接、账号和数据库暂无查询记录。',
+    sqlHistoryUnavailable:'无法读取查询历史。',sqlHistoryRefresh:'刷新历史',
+    sqlHistoryReturned:'返回行数',sqlHistoryAffected:'影响行数',
+    sqlExportCsv:'导出结果 CSV',sqlSelectStatement:'请选择需要执行的完整语句。',
+    sqlCancel:'请求取消',
+    sqlFormat:'格式化 SQL',sqlFormatUnavailable:'当前 SQL 无法安全格式化。请检查引号、注释或客户端批处理分隔符。',
+    sqlCancelRequested:'已向数据库请求取消。写入结果以数据库状态为准。',
+    sqlCancelNotRunning:'执行已结束或还未开始。',
+    SQL_WORKSPACE_CANCELLED:'已取消本次执行。',SQL_WORKSPACE_CANCEL_UNAVAILABLE:'驱动未能接受取消请求。'
+  },{
+    sqlRunCurrent:'Run current statement',sqlRunBatch:'Run current batch',sqlSuggestions:'SQL suggestions',
+    sqlClientCommand:'Select the SQL to run, or use Run current batch for a script with standalone GO separators.',sqlHistory:'Query history',
+    sqlHistoryEmpty:'No queries for this connection, role and database.',
+    sqlHistoryUnavailable:'Query history is unavailable.',sqlHistoryRefresh:'Refresh history',
+    sqlHistoryReturned:'Rows returned',sqlHistoryAffected:'Rows affected',
+    sqlExportCsv:'Export results as CSV',sqlSelectStatement:'Select a complete statement to run.',
+    sqlCancel:'Request cancellation',
+    sqlFormat:'Format SQL',sqlFormatUnavailable:'This SQL cannot be formatted safely. Check quotes, comments, or client batch delimiters.',
+    sqlCancelRequested:'Cancellation was requested. Check the database for the outcome of writes.',
+    sqlCancelNotRunning:'Execution has already ended or has yet to start.',
+    SQL_WORKSPACE_CANCELLED:'Execution was cancelled.',SQL_WORKSPACE_CANCEL_UNAVAILABLE:'The driver could not accept cancellation.'
+  });
+  let historyRoute='', historyRequest=0, historyLoading=false, historyFailed=false, historyEntries=null;
+  const editorKeywords=['SELECT','FROM','WHERE','JOIN','ON','GROUP BY','ORDER BY','LIMIT','UPDATE',
+    'INSERT INTO','DELETE FROM','VALUES','WITH','HAVING','DISTINCT','NULL','EXPLAIN'];
+  const sqlEditor=window.RivomeshSqlEditor;
+
+  function editorOptions() {
+    const product=selected?.product;
+    const dialect=products.get(product)?.sqlEditorDialect;
+    const style=window.RivomeshLegacyJdbcProfiles?.[product]?.identifierStyle;
+    const backticks=dialect==='MYSQL'||style==='BACKTICK'||usesBacktickIdentifiers(product);
+    const identifierQuote=dialect==='SQL_SERVER'||style==='BRACKET'?'[':backticks?'`':'"';
+    return {dialect,backticks,identifierQuote};
+  }
+
+  function syncHighlightScroll() {
+    const highlight=$('sql-highlight');
+    highlight.scrollTop=controls.input.scrollTop;
+    highlight.scrollLeft=controls.input.scrollLeft;
+  }
+
+  function renderHighlight() {
+    const highlight=$('sql-highlight');
+    const enabled=!$('sql-format').hidden;
+    highlight.hidden=!enabled;
+    controls.input.classList.toggle('sql-highlighted',enabled);
+    if(!enabled){highlight.replaceChildren();return;}
+    const {tokens}=sqlEditor.lex(controls.input.value,editorOptions());
+    const content=document.createDocumentFragment();
+    let plain='';
+    for(const token of tokens){
+      if(token.kind==='keyword'||token.kind==='literal'||token.kind==='comment'){
+        if(plain){content.append(document.createTextNode(plain));plain='';}
+        content.append(node('span',token.value,'sql-token-'+token.kind));
+      }else plain+=token.value;
+    }
+    content.append(document.createTextNode(plain+'\n'));
+    highlight.replaceChildren(content);
+    syncHighlightScroll();
+  }
+
+  function completionChoices() {
+    const database=controls.database.value;
+    const loaded=[...controls.tree.querySelectorAll('[data-sql-kind="SCHEMA"],[data-sql-leaf="true"]')]
+      .filter(item=>item.closest('[data-sql-kind="DATABASE"]')?.dataset.sqlName===database)
+      .map(item=>item.dataset.sqlName);
+    const objects=new Set([...(currentRelation?.columns||[]).map(column=>column.name),...loaded]);
+    return [...[...objects].map(value=>({label:value,value:quote(value),identifier:true})),
+      ...editorKeywords.map(value=>({label:value,value}))];
+  }
+
+  function renderExecutionHistory() {
+    const panel=$('sql-history'), list=$('sql-history-list'), status=$('sql-history-status');
+    const context=visible&&selected&&!catalogLoading&&controls.role.value&&products.get(selected.product)?.nativeSql
+      ?route('sql/history')+'?'+params(controls.database.value?{database:controls.database.value}:{})
+      :'';
+    if(context!==historyRoute){
+      historyRoute=context;
+      ++historyRequest;
+      historyLoading=false;
+      historyFailed=false;
+      historyEntries=null;
+      if(context&&panel.open)void refreshExecutionHistory();
+    }
+    panel.hidden=!context;
+    $('sql-history-refresh').disabled=historyLoading;
+    status.textContent=historyLoading?t('pending'):historyFailed?t('sqlHistoryUnavailable')
+      :historyEntries?.length===0?t('sqlHistoryEmpty'):'';
+    list.replaceChildren(...(historyEntries||[]).map(entry=>{
+      const line=node('li');
+      const outcome=entry.outcome==='EXECUTED'?t('SUCCEEDED'):entry.outcome==='CANCELLED'?t('SQL_WORKSPACE_CANCELLED'):t('FAILED');
+      const summary=[outcome,entry.elapsedMillis==null?null:entry.elapsedMillis+' ms',
+        entry.returnedRows==null?null:t('sqlHistoryReturned')+' '+entry.returnedRows,
+        entry.affectedRows==null?null:t('sqlHistoryAffected')+' '+entry.affectedRows,
+        entry.sqlState, entry.truncated?t('sqlTruncated'):null].filter(Boolean);
+      line.append(node('time',new Date(entry.at).toLocaleString()),node('span',' · '+summary.join(' · '),'subtle'));
+      if(entry.statement)line.append(node('code',entry.statement));
+      return line;
+    }));
+  }
+
+  async function refreshExecutionHistory() {
+    if(!historyRoute)return;
+    const ticket=++historyRequest;
+    historyLoading=true;
+    historyFailed=false;
+    renderExecutionHistory();
+    try{
+      const page=await api(historyRoute);
+      if(ticket===historyRequest)historyEntries=page.entries;
+    }catch(error){
+      if(ticket===historyRequest){
+        historyEntries=null;
+        historyFailed=true;
+      }
+    }finally{
+      if(ticket===historyRequest){
+        historyLoading=false;
+        renderExecutionHistory();
+      }
+    }
+  }
+
+  function exportCsv(columns,rows) {
+    const csvCell=value=>{
+      let str=String(value??'');
+      if (/^[\t\r\n]|^\s*[=+@-]/.test(str))str="'"+str;
+      return '"'+str.replaceAll('"','""')+'"';
+    };
+    const data=[columns,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\ufeff'+data+'\r\n'],{type:'text/csv;charset=utf-8'}));
+    const anchor=node('a');anchor.href=url;anchor.download='rivomesh-result.csv';anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
   function renderControls() {
     const product = products.get(selected?.product);
     const nativeData = Boolean(product?.nativeData);
@@ -220,6 +360,17 @@
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
     controls.execute.disabled = waitingForDatabase || !product?.nativeSql;
+    setLabel($('sql-execute-current'), product?.sqlEditorDialect==='SQL_SERVER'?'sqlRunBatch':'sqlRunCurrent');
+    for(const button of [$('sql-execute-current'),$('sql-format')]){
+      button.hidden=nativeData||!product?.nativeSql;
+      button.disabled=controls.execute.disabled;
+    }
+    $('sql-completions').setAttribute('aria-label',t('sqlSuggestions'));
+    completion.hide();
+    renderHighlight();
+    $('sql-cancel').hidden=!execution;
+    $('sql-cancel').disabled=Boolean(execution?.cancelling);
+    renderExecutionHistory();
     $('sql-generate').disabled = waitingForDatabase || !currentScope || !product?.nativeSql || nativeData;
     controls.connection.disabled = changingContext || !directory.size;
     controls.role.disabled = changingContext || !selected;
@@ -704,10 +855,9 @@
   }
 
   function quote(identifier) {
-    if (window.RivomeshLegacyJdbcProfiles?.[selected.product]?.identifierStyle === 'BACKTICK') return '`' + identifier.replaceAll('`', '``') + '`';
-    if (window.RivomeshLegacyJdbcProfiles?.[selected.product]?.identifierStyle === 'BRACKET') return '[' + identifier.replaceAll(']', ']]') + ']';
-    const delimiter = usesBacktickIdentifiers(selected.product) ? '`' : '"';
-    return delimiter + identifier.replaceAll(delimiter, delimiter + delimiter) + delimiter;
+    const open=editorOptions().identifierQuote;
+    const close=open==='['?']':open;
+    return open+identifier.replaceAll(close,close+close)+close;
   }
 
   function qualifiedObject() {
@@ -721,6 +871,7 @@
     if (!currentScope || !selected || running) return;
     controls.database.value = currentScope.catalog;
     controls.input.value = 'SELECT * FROM ' + qualifiedObject();
+    renderHighlight();
     controls.input.focus();
   }
 
@@ -733,14 +884,28 @@
     }
   }
 
-  async function execute() {
+  async function execute(currentOnly=false) {
     if (!visible || running || !selected || controls.execute.disabled) return;
-    const sql = (controls.input.value.slice(controls.input.selectionStart, controls.input.selectionEnd)
-      || controls.input.value).trim();
-    if (!sql) { controls.input.focus(); return; }
+    const selection=controls.input.value.slice(controls.input.selectionStart,controls.input.selectionEnd);
+    const inSql=!products.get(selected.product)?.nativeData;
+    const sql=(selection||(currentOnly&&inSql
+      ?sqlEditor.currentStatement(controls.input.value,controls.input.selectionStart,editorOptions())
+      :controls.input.value)).trim();
+    if(!sql){
+      if(currentOnly&&controls.input.value.trim())controls.error.textContent=t('sqlSelectStatement');
+      controls.input.focus();return;
+    }
+    if(inSql&&sqlEditor.hasClientCommands(sql,editorOptions())){
+      controls.error.textContent=t('sqlClientCommand');
+      controls.input.focus();return;
+    }
     const ticket = generation;
     const payload = {revision: selected.revision, role: controls.role.value, sql, limit: 200};
     if (controls.database.value) payload.database = controls.database.value;
+    if(products.get(selected.product)?.nativeSqlCancel){
+      payload.executionId=bridge.requestId();
+      execution={id:payload.executionId,route:route('sql')+'/cancel',cancelling:false};
+    }
     running = true;
     clearResult();
     $('sql-results-panel').hidden = false;
@@ -760,7 +925,10 @@
       if (!output.results.length) controls.results.append(label('p', 'sqlNoResults', 'subtle'));
       for (const result of output.results) {
         if (result.affectedRows != null) controls.results.append(node('p', t('sqlAffected') + ' · ' + result.affectedRows));
-        else controls.results.append(grid(result.columns, result.rows, result));
+        else {
+          controls.results.append(grid(result.columns,result.rows,result));
+          if(result.columns.length)controls.results.append(action(t('sqlExportCsv'),()=>exportCsv(result.columns,result.rows)));
+        }
         if (result.truncated) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
       }
       if (output.moreResults) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
@@ -772,7 +940,12 @@
     } finally {
       delete $('sql-elapsed').dataset.sqlI18n;
       running = false;
-      if (visible) renderControls();
+      execution=null;
+      if (visible) {
+        renderControls();
+        if(ticket===generation&&$('sql-history').open)void refreshExecutionHistory();
+        else if(ticket===generation)historyEntries=null;
+      }
     }
   }
 
@@ -787,6 +960,7 @@
       catalogLoading = false;
       clearRelation();
       clearResult();
+      renderExecutionHistory();
     }
   }
 
@@ -808,6 +982,9 @@
     targetId = '';
     databasePin = '';
     controls.input.value = '';
+    completion.hide();
+    $('sql-format').hidden=true;
+    renderHighlight();
     controls.tree.replaceChildren();
     controls.connection.replaceChildren();
     controls.role.replaceChildren();
@@ -828,10 +1005,42 @@
   $('sql-generate').onclick = generate;
   $('sql-copy-object').onclick = () => { if (currentScope && selected) void copy(qualifiedObject()); };
   $('sql-workspace-form').onsubmit = event => { event.preventDefault(); void execute(); };
-  controls.input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      void execute();
+  $('sql-history').ontoggle=()=>{
+    if($('sql-history').open&&historyEntries===null&&!historyLoading)void refreshExecutionHistory();
+  };
+  $('sql-history-refresh').onclick=()=>void refreshExecutionHistory();
+  $('sql-cancel').onclick=async()=>{
+    const attempt=execution;
+    if(!attempt||attempt.cancelling)return;
+    attempt.cancelling=true;
+    renderControls();
+    try{
+      const result=await api(attempt.route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
+        body:JSON.stringify({executionId:attempt.id})});
+      if(execution===attempt)setLabel($('sql-elapsed'),result.requested?'sqlCancelRequested':'sqlCancelNotRunning');
+    }catch(error){if(execution===attempt)controls.error.textContent=error.message;}
+    finally{if(execution===attempt){attempt.cancelling=false;renderControls();}}
+  };
+  $('sql-execute-current').onclick=()=>void execute(true);
+  const completion=sqlEditor.attachCompletion(controls.input,$('sql-completions'),{
+    enabled:()=>visible&&Boolean(selected)&&!controls.execute.disabled&&!$('sql-format').hidden,
+    options:editorOptions,choices:completionChoices
+  });
+  $('sql-format').onclick=()=>{
+    if(!sqlEditor.formatInput(controls.input,editorOptions())){
+      controls.error.textContent=t('sqlFormatUnavailable');
+      return;
+    }
+    controls.error.textContent='';
+    completion.hide();
+    renderHighlight();
+    controls.input.focus();
+  };
+  controls.input.addEventListener('input',renderHighlight);
+  controls.input.addEventListener('scroll',syncHighlightScroll);
+  controls.input.addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){
+      event.preventDefault();void execute(true);
     }
   });
 

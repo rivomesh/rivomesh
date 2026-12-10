@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.JdbcWorkspaceProvider.CatalogDialect;
+import io.github.rivomesh.api.JdbcWorkspaceProvider.RoleSql;
 
 import java.util.Map;
 import java.util.Set;
@@ -8,6 +9,32 @@ import java.util.Set;
 /** PG catalog name comparisons, preview text and driver observation settings. */
 public enum PgWorkspaceCatalog implements CatalogDialect {
     INSTANCE;
+
+    public static final String CURRENT_DATABASE_SQL = "SELECT pg_catalog.current_database()";
+
+    public static final String DATABASE_LIST_SQL = """
+            SELECT datname FROM pg_catalog.pg_database
+            WHERE datallowconn AND (NOT datistemplate OR datname=pg_catalog.current_database())
+              AND pg_catalog.has_database_privilege(oid,'CONNECT')
+            ORDER BY datname
+            """;
+
+    public static final RoleSql ROLE_SQL = new RoleSql(CURRENT_DATABASE_SQL,
+            "SELECT 1 FROM pg_catalog.pg_namespace LIMIT 1", """
+            SELECT pg_catalog.has_schema_privilege(oid, 'USAGE')
+            FROM pg_catalog.pg_namespace WHERE nspname = ? LIMIT 1
+            """, true);
+
+    private static final Set<String> TEMPLATE_DATABASES = Set.of("template0", "template1");
+    private static final Set<String> SYSTEM_SCHEMAS = Set.of("pg_catalog", "pg_toast", "information_schema");
+
+    public static boolean visibleCatalog(String name) {
+        return !TEMPLATE_DATABASES.contains(name);
+    }
+
+    public static boolean visibleSchema(String name) {
+        return !SYSTEM_SCHEMAS.contains(name) && !name.startsWith("pg_temp_") && !name.startsWith("pg_toast_temp_");
+    }
 
     private static final Set<String> READABLE_TYPES = Set.of("character", "character varying", "text", "boolean",
             "smallint", "integer", "bigint", "numeric", "real", "double precision", "date", "interval",

@@ -26,7 +26,7 @@ public final class ClickHouseCatalog {
             case TABLE -> "SELECT name,engine FROM system.tables WHERE is_temporary=0 AND database="
                     + literal(catalog) + afterName(after) + " ORDER BY name";
             case COLUMN -> "SELECT name,type,position FROM system.columns WHERE database=" + literal(catalog)
-                    + " AND table=" + literal(table) + (after == null ? "" : " AND position > " + position(after))
+                    + " AND table=" + literal(table) + (after == null ? "" : " AND position > " + AnalyticalCatalog.columnPosition(after))
                     + " ORDER BY position";
             default -> throw invalid();
         };
@@ -129,17 +129,7 @@ public final class ClickHouseCatalog {
         return "unhex('" + HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8)) + "')";
     }
 
-    private static int position(String value) {
-        try {
-            int parsed = Integer.parseInt(value);
-            if (parsed > 0 && value.equals(Integer.toString(parsed))) return parsed;
-        } catch (NumberFormatException invalid) {
-            // The cursor will be refused using the same stable code as other selections.
-        }
-        throw invalid();
-    }
-
-    private static int parsePosition(JsonNode value) { return position(value.asText()); }
+    private static int parsePosition(JsonNode value) { return AnalyticalCatalog.columnPosition(value.asText()); }
 
     private static AnalyticalCatalog.Projection project(String nativeType) {
         String type = nativeType.replaceFirst("^LowCardinality\\((.*)\\)$", "$1")

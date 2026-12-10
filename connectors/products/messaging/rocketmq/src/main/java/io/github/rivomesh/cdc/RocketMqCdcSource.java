@@ -211,12 +211,7 @@ public final class RocketMqCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema table) {
         if (origin == null || !TABLE_ID.equals(table.id)) throw new IllegalStateException("ROCKETMQ_SOURCE_BASELINE_REQUIRED");
-        SourcePosition baseline = origin.encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return baseline; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(origin.encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {

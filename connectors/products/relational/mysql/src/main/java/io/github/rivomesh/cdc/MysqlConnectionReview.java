@@ -1,10 +1,12 @@
 package io.github.rivomesh.cdc;
 
+import com.mysql.cj.jdbc.exceptions.MySQLStatementCancelledException;
 import io.github.rivomesh.api.JdbcConnectionReview;
 import io.github.rivomesh.api.JdbcSourceRoleReview.Check;
 import io.github.rivomesh.api.JdbcSourceRoleReview.Reader;
 import io.github.rivomesh.api.JdbcSourceRoleReview.Status;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.CatalogDialect;
+import io.github.rivomesh.api.JdbcWorkspaceProvider.EditorDialect;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.RoleSql;
 
 import java.sql.Connection;
@@ -65,6 +67,12 @@ public final class MysqlConnectionReview implements JdbcConnectionReview {
     }
 
     @Override public String workspaceDatabasesSql() { return "SHOW DATABASES"; }
+    @Override public EditorDialect editorDialect() { return EditorDialect.MYSQL; }
+
+    @Override public boolean workspaceStatementCancelled(SQLException failure) {
+        return failure instanceof MySQLStatementCancelledException
+                || (failure.getErrorCode() == 1317 && "70100".equals(failure.getSQLState()));
+    }
 
     @Override public boolean visibleWorkspaceDatabase(String name) {
         return !Set.of("information_schema", "performance_schema", "mysql", "sys").contains(name);

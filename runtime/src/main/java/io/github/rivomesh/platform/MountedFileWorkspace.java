@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.NativeSnapshotProvider.Preview;
 import io.github.rivomesh.api.SnapshotFileProvider;
 import io.github.rivomesh.cdc.SnapshotFiles;
 
@@ -18,7 +19,6 @@ final class MountedFileWorkspace {
     private static final Pattern SELECT = Pattern.compile(
             "\\s*SELECT\\s+\\*\\s+FROM\\s+(?:(" + STEM + ")|\"(" + STEM + ")\")"
                     + "(?:\\s+LIMIT\\s+([1-9][0-9]{0,8}))?\\s*;?\\s*", Pattern.CASE_INSENSITIVE);
-    private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
     private static final int COLUMN_LIMIT = 256;
 
@@ -81,7 +81,7 @@ final class MountedFileWorkspace {
             if (preview.columns().isEmpty() || preview.columns().size() > COLUMN_LIMIT
                     || preview.columns().stream().anyMatch(java.util.Objects::isNull))
                 throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_RESPONSE_INVALID");
-            var columns = preview.columns().stream().map(MountedFileWorkspace::bounded).toList();
+            var columns = preview.columns().stream().map(Preview::clipCell).toList();
             var rows = new ArrayList<List<String>>();
             int remaining = RESPONSE_LIMIT - columns.stream().mapToInt(MountedFileWorkspace::jsonBytes).sum();
             if (remaining < 0) throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_RESPONSE_INVALID");
@@ -91,7 +91,7 @@ final class MountedFileWorkspace {
                 var cells = new ArrayList<String>(row.size());
                 int bytes = 0;
                 for (String cell : row) {
-                    String value = bounded(cell);
+                    String value = Preview.clipCell(cell);
                     cells.add(value);
                     bytes += jsonBytes(value);
                 }
@@ -137,9 +137,5 @@ final class MountedFileWorkspace {
 
     private static int jsonBytes(String value) {
         return value == null ? 5 : 6 * value.length() + 3;
-    }
-
-    private static String bounded(String value) {
-        return value == null || value.length() <= CELL_LIMIT ? value : value.substring(0, CELL_LIMIT);
     }
 }

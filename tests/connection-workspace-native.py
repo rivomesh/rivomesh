@@ -2,6 +2,7 @@
 """Exercise connection roles, browsing, probe history and permission scope with a disposable PostgreSQL."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -152,6 +153,8 @@ GRANT USAGE ON SCHEMA permission_target TO reader;
                             "autoStart": False, "tasksDirectory": str(fixture / "tasks"),
                             "dataDirectory": str(fixture / "state"),
                             "users": [{"id": "query-viewer", "role": "VIEWER", "token": "${RM_CONNECTION_NATIVE_VIEWER}"}]}
+                other_admin = secrets.token_hex(24)
+                platform["users"].append({"id": "other-admin", "role": "ADMIN", "token": other_admin})
                 if args.workspace_chrome:
                     platform["sessions"] = {"secureCookie": False}
                 retired_data = []
@@ -310,6 +313,23 @@ REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
 
                     status, selected_rows = native_sql(read_pin, 'SELECT id FROM commerce."Orders & mail"')
                     assert status == 200 and selected_rows["results"][0]["rows"] == [["1"]], selected_rows
+                    execution_id = uuid4().hex
+                    with ThreadPoolExecutor(max_workers=1) as execution:
+                        pending = execution.submit(native_sql, read_pin | {"executionId": execution_id}, "SELECT pg_sleep(8)")
+                        cancel_path = workspace + "/sql/cancel"
+                        def running():
+                            check = pg("psql", "-AtX", "-h", str(socket_dir), "-p", str(postgres), "-U", "admin",
+                                       "-d", "postgres", sql="SELECT count(*) FROM pg_stat_activity WHERE usename='reader' "
+                                       "AND state='active' AND query LIKE '%pg_sleep(8)%';")
+                            return check.stdout.strip()
+                        wait_for(running, lambda count: count == "1", "native SQL reached PostgreSQL")
+                        assert request(cancel_path, "POST", {"executionId": execution_id}, actor=viewer)[0] == 403
+                        cancelled = request(cancel_path, "POST", {"executionId": execution_id})
+                        assert cancelled == (200, {"requested": True}), cancelled
+                        status, interrupted = pending.result(timeout=5)
+                        assert status == 422 and interrupted["code"] == "SQL_WORKSPACE_CANCELLED", interrupted
+                        assert request(cancel_path, "POST", {"executionId": execution_id}) == (200, {"requested": False})
+                    accepted("Native JDBC cancellation targets only the authenticated request and stops the PostgreSQL statement")
                     status, refused = native_sql(read_pin, 'INSERT INTO commerce."Orders & mail" VALUES (2, NULL)')
                     assert status == 422 and "permission denied" in refused["detail"], refused
                     assert native_sql(write_pin, "SELECT 1", actor=viewer)[0] == 403
@@ -366,7 +386,25 @@ REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
                     assert status == 200 and any(event.get("action") == "EXECUTE_NATIVE_SQL"
                                                  and event.get("subjectId") == "workspace-native"
                                                  for event in audit["events"]), audit
+                    sql_events = [event["sql"] for event in audit["events"] if event.get("action") == "EXECUTE_NATIVE_SQL"
+                                  and event.get("sql")]
+                    assert any(event.get("affectedRows") == 5 and event["statement"].startswith("INSERT INTO ?")
+                               for event in sql_events), sql_events
+                    assert any(event.get("outcome") == "CANCELLED" and event.get("sqlState") == "57014"
+                               for event in sql_events), sql_events
                     assert "INSERT INTO public.items" not in json.dumps(audit)
+                    history_path = workspace + "/sql/history?"
+                    status, saved = request(history_path + urlencode(write_pin))
+                    assert status == 200 and any(entry.get("affectedRows") == 5 for entry in saved["entries"]), saved
+                    assert "public.items" not in json.dumps(saved) and "updated" not in json.dumps(saved), saved
+                    status, source_history = request(history_path + urlencode(read_pin))
+                    assert status == 200 and any(entry["outcome"] == "CANCELLED"
+                                                for entry in source_history["entries"]), source_history
+                    assert request(history_path + urlencode(write_pin), actor=other_admin) == (200, {"entries": []})
+                    assert request(history_path + urlencode(write_pin | {"database": "workspace private"})) == (200, {"entries": []})
+                    assert request(history_path + urlencode(write_pin | {"revision": "stale"}))[0] == 409
+                    assert request(history_path + urlencode(write_pin), actor=viewer)[0] == 403
+                    accepted("Workspace history keeps sanitized results and separates accounts, roles, databases, and connection revisions")
                     accepted("Native SQL uses the saved database role, permits committed DDL and DML, respects read-only grants, and browses another database")
                     if args.workspace_chrome:
                         subprocess.run(["node", Path(__file__).parent / "ui/browser-sql-workspace.mjs", args.workspace_chrome, url],
@@ -686,7 +724,19 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                         assert status == 400 and rejected["code"] == "CONNECTION_QUERY_INVALID", rejected
                         status, audit = request("/api/audit?limit=1000")
                         assert status == 200 and submission["queryId"] in json.dumps(audit)
+                        restricted_sql = [event["sql"] for event in audit["events"] if event.get("sql")
+                                          and event.get("action") == "EXECUTE_CONNECTION_QUERY"]
+                        assert any(event.get("outcome") == "READ" and event.get("returnedRows") == 1
+                                   and event["statement"].startswith("SELECT ?") for event in restricted_sql), restricted_sql
                         assert "SELECT id, sensitive_text" not in json.dumps(audit) and query_secret not in json.dumps(audit)
+                        def restricted_history(profile, actor=auth):
+                            return request(base + "/query/history?" + urlencode({
+                                "revision": revision, "profileRevision": profile["profileRevision"],
+                            }), actor=actor)
+
+                        status, history = restricted_history(provisioned["profile"])
+                        assert status == 200 and any(entry["outcome"] == "TIMEOUT" for entry in history["entries"]), history
+                        assert restricted_history(provisioned["profile"], actor=viewer)[0] == 403
                         grant_route = profile_route + "/readers"
                         grant = {"expectedRevision": revision,
                                  "expectedProfileRevision": provisioned["profile"]["profileRevision"],
@@ -695,6 +745,8 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                         assert status == 403 and denied["code"] == "FORBIDDEN"
                         status, granted = request(grant_route, "PUT", grant)
                         assert status == 200 and granted["profile"]["readers"] == ["query-viewer"], granted
+                        assert restricted_history(granted["profile"], actor=viewer) == (200, {"entries": []})
+                        assert restricted_history(provisioned["profile"], actor=viewer)[0] == 409
                         query_catalog = base + "/query-catalog?"
                         status, approved = request(query_catalog + urlencode({"revision": revision}), actor=viewer)
                         assert status == 200 and approved["database"] == "postgres", (status, approved)
@@ -718,6 +770,12 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                         delegated_id = str(uuid4())
                         status, queried = request(base + "/query", "POST", {**submission, "queryId": delegated_id}, actor=viewer)
                         assert status == 200 and queried["rows"] == [["1", None]], queried
+                        status, history = restricted_history(granted["profile"], actor=viewer)
+                        assert status == 200 and len(history["entries"]) == 1, history
+                        observed = history["entries"][0]
+                        assert observed["outcome"] == "READ" and observed["returnedRows"] == 1, observed
+                        assert observed["statement"] == "SELECT ? , ? FROM ? . ? WHERE ? = ?", observed
+                        assert restricted_history(granted["profile"]) == (200, {"entries": []})
                         status, audit = request(f"/api/audit?after={audit_cursor}&limit=50")
                         assert status == 200 and any(event.get("correlation") == delegated_id
                                                     and event.get("actorRole") == "VIEWER"
@@ -727,19 +785,27 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                             "expectedProfileRevision": granted["profile"]["profileRevision"], "readers": [],
                         })
                         assert status == 200 and cleared["profile"]["readers"] == [], cleared
+                        assert restricted_history(granted["profile"], actor=viewer)[0] == 403
+                        assert restricted_history(cleared["profile"], actor=viewer)[0] == 403
                         assert request(query_catalog + urlencode({"revision": revision}), actor=viewer)[0] == 403
                         accepted("The read-only connection loads live details for granted objects and revocation also closes the catalog")
                         status, denied = request(base + "/query", "POST", {**submission, "queryId": str(uuid4())}, actor=viewer)
                         assert status == 403 and denied["code"] == "FORBIDDEN"
+                        status, regranted = request(grant_route, "PUT", {**grant,
+                            "expectedProfileRevision": cleared["profile"]["profileRevision"],
+                        })
+                        assert status == 200 and restricted_history(regranted["profile"], actor=viewer) == (200, {"entries": []})
+                        assert restricted_history(granted["profile"], actor=viewer)[0] == 409
+                        accepted("Restricted history separates accounts and profile revisions and rejects revoked and superseded grants")
                         accepted("Delegated SQL access exposes only granted connections, audits the viewer role, and honors explicit revocation")
                         status, revoked = request(profile_route, "DELETE", {
-                            "expectedRevision": revision, "expectedProfileRevision": cleared["profile"]["profileRevision"],
+                            "expectedRevision": revision, "expectedProfileRevision": regranted["profile"]["profileRevision"],
                         })
                         assert status == 200 and revoked == {"profile": None}
                         status, denied = request(base + "/query", "POST", {**submission, "queryId": str(uuid4())})
                         assert status == 409 and denied["code"] == "CONNECTION_QUERY_PROFILE_UNAVAILABLE"
                         transport = "verified TLS" if authority else "a database with TLS disabled and no query trust file"
-                        accepted(f"A dedicated PostgreSQL profile uses {transport}, masks data, audits without SQL, and rejects writes and revoked profiles")
+                        accepted(f"A dedicated PostgreSQL profile uses {transport}, masks data, audits a limited SQL preview, and rejects writes and revoked profiles")
                 report["status"] = "PASS"
             finally:
                 if process is not None and process.poll() is None:

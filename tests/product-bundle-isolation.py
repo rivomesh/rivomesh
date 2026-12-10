@@ -65,7 +65,6 @@ def core_tree_digest():
                      *(Path("connectors/jdbc") / module / path
                        for module in ("pg-sql-compat", "pg-jdbc-client")
                        for path in ("src", "pom.xml")),
-                     "runtime/control-store-jdbc/src", "runtime/control-store-jdbc/pom.xml",
                      "connectors/products/relational/h2-database/local/src",
                      "connectors/products/relational/h2-database/local/pom.xml"):
         base = ROOT / location

@@ -3,6 +3,7 @@ package io.github.rivomesh.cdc;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.ConnectorCapability.Role;
 import io.github.rivomesh.api.NativeSnapshotProvider;
+import io.github.rivomesh.api.NativeSnapshotProvider.Preview;
 import io.github.rivomesh.platform.TaskService;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +12,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NativeSnapshotsTest {
+    @Test void previewCellLimitKeepsCompleteCodePoints() {
+        String prefix = "x".repeat(Preview.CELL_LIMIT - 1);
+        assertEquals(prefix, Preview.clipCell(prefix + "\uD83D\uDE00"));
+        assertEquals(prefix + "x", Preview.clipCell(prefix + "x" + "\uD83D\uDE00"));
+        assertNull(Preview.clipCell(null));
+    }
+
     @Test void retainsLegacyProductIdsForEitherAssembly() {
         assertFalse(NativeSnapshots.legacyProducts().isEmpty());
         for (String product : NativeSnapshots.legacyProducts()) {

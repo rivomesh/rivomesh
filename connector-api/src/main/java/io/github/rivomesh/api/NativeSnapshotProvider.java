@@ -79,7 +79,17 @@ public interface NativeSnapshotProvider {
 
     record CatalogSelection(String catalog, String schema, String table, String after, int limit) {}
     record CatalogItem(String name, String kind, Integer ordinal) {}
-    record Preview(List<String> columns, List<List<String>> rows, boolean truncated) {}
+    record Preview(List<String> columns, List<List<String>> rows, boolean truncated) {
+        public static final int CELL_LIMIT = 8_192;
+
+        /** Bounds preview text in UTF-16 units while keeping complete code points. */
+        public static String clipCell(String value) {
+            if (value == null || value.length() <= CELL_LIMIT) return value;
+            int end = Character.isSurrogatePair(value.charAt(CELL_LIMIT - 1), value.charAt(CELL_LIMIT))
+                    ? CELL_LIMIT - 1 : CELL_LIMIT;
+            return value.substring(0, end);
+        }
+    }
 
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     Profile profile();

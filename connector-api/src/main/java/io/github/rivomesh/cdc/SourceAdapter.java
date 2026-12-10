@@ -23,6 +23,15 @@ public interface SourceAdapter extends AutoCloseable {
     interface Snapshot extends AutoCloseable {
         SourcePosition baseline();
         List<List<Cell>> next(int maximumRows)throws Exception;
+
+        /** An incremental source can establish a baseline without reading historical rows. */
+        static Snapshot positionOnly(SourcePosition position) {
+            return new Snapshot() {
+                @Override public SourcePosition baseline() { return position; }
+                @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
+                @Override public void close() {}
+            };
+        }
     }
     interface Stream extends AutoCloseable { void check()throws Exception; }
     /** One source-consistent view across tables; the write gate is bounded and explicitly released. */

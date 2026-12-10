@@ -20,7 +20,6 @@
     "snapshotFilePeerRequired": "SNAPSHOT_FILE_POSTGRESQL_SNAPSHOT_REQUIRED",
     "truncateIdentityRequired": "POSTGRESQL_TRUNCATE_PRIMARY_KEY_REQUIRED",
     "routeCutoverJournalRequired": "ROUTE_CUTOVER_COLOCATED_POSTGRESQL_REQUIRED",
-    "bucketExchangeDialectRequired": "EXCHANGE_POSTGRESQL_REQUIRED",
     "targetAdditionJournalRequired": "TARGET_ADDITION_COLOCATED_POSTGRESQL_REQUIRED",
     "legacyJdbcUrlPrefix": "jdbc:postgresql://"
   },

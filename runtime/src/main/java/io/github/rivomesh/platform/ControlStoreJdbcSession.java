@@ -1,5 +1,6 @@
-package io.github.rivomesh;
+package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PgCompatibleJdbcSession;
 import io.github.rivomesh.api.JdbcSessionProvider;
 import java.sql.Connection;
 import java.sql.SQLException;

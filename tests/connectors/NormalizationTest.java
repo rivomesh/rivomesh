@@ -25,6 +25,7 @@ class NormalizationTest {
         List<Cell> equivalent=new ArrayList<>(duplicate);equivalent.set(2,Cell.value("{\"null\":null,\"integer\":18446744073709551615.0}"));
         SourceTransaction raw=JdbcSinkTest.transaction(2,change(t,"delete-one",Change.Operation.DELETE,equivalent,null),change(t,"update-other",Change.Operation.UPDATE,equivalent,JdbcSinkTest.row(2,"changed")));
         journal.append(lease,raw);Journal.Record record=journal.read("fast",1).get(0);SourceTransaction normalized=journal.normalize(lease,record,schemas,baselines,filter);
+        assertEquals(Codec.encode(raw), Codec.encode(record.transaction));
         assertNotEquals(normalized.changes.get(0).rowId,normalized.changes.get(1).rowId);assertEquals(64,normalized.changes.get(1).rowId.length());
         assertEquals(Codec.encode(normalized),Codec.encode(journal.normalize(lease,record,schemas,baselines,filter)));journal.acknowledge(lease,"fast",2);
         long identityBytes=((Number)journal.status().get("identityBytes")).longValue();assertTrue(identityBytes<original);

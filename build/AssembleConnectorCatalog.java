@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -57,7 +58,7 @@ public final class AssembleConnectorCatalog {
             String track = document.path("track").asText();
             JsonNode entry = document.get("entry");
             JsonNode order = document.get("order");
-            if ((!track.equals("roadmap") && !track.equals("assessment"))
+            if (!List.of("roadmap", "assessment", "product").contains(track)
                     || !(entry instanceof ObjectNode object)
                     || !object.path("id").asText().matches("[A-Z][A-Z0-9_]{0,63}")
                     || !object.path("category").asText().matches("[A-Z][A-Z0-9_]{0,31}")
@@ -72,17 +73,21 @@ public final class AssembleConnectorCatalog {
         }
         candidates.sort(Comparator.comparingInt(Candidate::order).thenComparing(candidate -> candidate.entry().path("id").asText()));
         Files.createDirectories(console);
-        writeCandidates(candidates, "roadmap", console.resolve("adapter-roadmap.js"), "RivomeshAdapterRoadmap");
-        writeCandidates(candidates, "assessment", console.resolve("adapter-assessments.js"), "RivomeshAdapterAssessments");
+        Files.writeString(console.resolve("adapter-roadmap.js"),
+                catalogScript(candidates, "roadmap", "RivomeshAdapterRoadmap")
+                        + catalogScript(candidates, "product", "RivomeshAdapterProductDetails"));
+        Files.writeString(console.resolve("adapter-assessments.js"),
+                catalogScript(candidates, "assessment", "RivomeshAdapterAssessments"));
     }
 
     private static void validateCandidate(String track, ObjectNode entry, Path descriptor) throws IOException {
         if (entry.has("icon") && !entry.path("icon").asText().matches("(?:assessments/)?[a-zA-Z0-9_-]+\\.(?:png|svg|ico)")) {
             throw new IOException("Invalid product catalog artwork path: " + descriptor);
         }
-        if (track.equals("assessment")) {
+        if (track.equals("assessment") || track.equals("product")) {
             for (String field : List.of("description", "descriptionZh")) {
-                if (entry.path(field).asText().isBlank()) throw new IOException("Missing " + field + " in " + descriptor);
+                if (!entry.path(field).isTextual() || entry.path(field).asText().isBlank())
+                    throw new IOException("Missing " + field + " in " + descriptor);
             }
         } else {
             for (String field : List.of("zh", "en")) {
@@ -92,14 +97,30 @@ public final class AssembleConnectorCatalog {
                 }
             }
         }
+        if (track.equals("product")) validateWebsite("website", entry, descriptor);
+        if (track.equals("product") || entry.has("commercialSupport") || entry.has("commercialSupportZh") || entry.has("supportWebsite")) {
+            for (String field : List.of("commercialSupport", "commercialSupportZh")) {
+                if (!entry.path(field).isTextual() || entry.path(field).asText().isBlank())
+                    throw new IOException("Missing " + field + " in " + descriptor);
+            }
+            validateWebsite("supportWebsite", entry, descriptor);
+        }
     }
 
-    private static void writeCandidates(List<Candidate> candidates, String track, Path file, String property) throws IOException {
+    private static void validateWebsite(String field, ObjectNode entry, Path descriptor) throws IOException {
+        URI address;
+        try { address = URI.create(entry.path(field).asText()); }
+        catch (IllegalArgumentException invalid) { throw new IOException("Invalid " + field + " in " + descriptor, invalid); }
+        if (!"https".equals(address.getScheme()) || address.getHost() == null || address.getUserInfo() != null)
+            throw new IOException("Invalid " + field + " in " + descriptor);
+    }
+
+    private static String catalogScript(List<Candidate> candidates, String track, String property) throws IOException {
         var entries = JSON.createArrayNode();
         for (Candidate candidate : candidates) {
             if (candidate.track().equals(track)) entries.add(candidate.entry());
         }
-        Files.writeString(file, "window." + property + " = " + JSON.writeValueAsString(entries) + ";\n");
+        return "window." + property + " = " + JSON.writeValueAsString(entries) + ";\n";
     }
 
     private static void copyProductManuals(Path product, Path compatibility, Path docs, Path output) throws IOException {

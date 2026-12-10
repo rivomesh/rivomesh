@@ -1,6 +1,6 @@
 package io.github.rivomesh.cdc;
 
-import io.github.rivomesh.api.JdbcWorkspaceProvider;
+import io.github.rivomesh.api.MysqlProtocolOlapWorkspace;
 import io.github.rivomesh.api.ConnectorCapability;
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.AnalyticalTargetProvider.Login;
@@ -13,7 +13,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
 
-public final class DorisSourceProvider implements CatalogSnapshotProvider, JdbcWorkspaceProvider {
+public final class DorisSourceProvider implements CatalogSnapshotProvider, MysqlProtocolOlapWorkspace {
 
     @Override public int spiVersion() { return io.github.rivomesh.api.ConnectorProtocol.SPI.version(); }
 
@@ -48,25 +48,18 @@ public final class DorisSourceProvider implements CatalogSnapshotProvider, JdbcW
                 List.of(new ConnectorCapability.Profile("4.1.3", "SINGLE_FE_BE_OLAP", List.of(ConnectorCapability.Mode.SNAPSHOT))));
     }
 
-    @Override public String driver() { return "com.mysql.cj.jdbc.Driver"; }
-    @Override public String databaseListSql() { return "SHOW DATABASES"; }
-
     @Override public RoleSql roleSql() {
-        return new RoleSql("SELECT DATABASE()", "SELECT 1 FROM information_schema.SCHEMATA LIMIT 1",
+        return new RoleSql(currentDatabaseSql(), "SELECT 1 FROM information_schema.SCHEMATA LIMIT 1",
                 "SELECT 1 FROM information_schema.SCHEMATA WHERE CAST(SCHEMA_NAME AS BINARY) = CAST(? AS BINARY) LIMIT 1", false);
     }
 
     @Override public java.util.List<String> identityQueries() { return java.util.List.of("SELECT VERSION()"); }
 
-    @Override public boolean visibleCatalog(String name) {
-        return !java.util.Set.of("information_schema", "mysql", "__internal_schema").contains(name);
-    }
-
     @Override
     public List<AnalyticalCatalog.Item> browse(NativeSnapshotProvider.Login login,
             NativeSnapshotProvider.CatalogSelection selection, AnalyticalCatalog.Kind kind,
             Map<String, String> options) throws Exception {
-        if (kind == AnalyticalCatalog.Kind.COLUMN) DorisCatalog.afterPosition(selection.after());
+        if (kind == AnalyticalCatalog.Kind.COLUMN) AnalyticalCatalog.columnPosition(selection.after());
         return DorisCatalog.browse(new Login(login.endpoint(), login.username(), login.credential()),
                 kind, selection.catalog(), selection.table(), selection.after(), selection.limit() + 1);
     }

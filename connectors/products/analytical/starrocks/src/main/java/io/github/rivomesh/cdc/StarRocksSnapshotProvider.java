@@ -1,7 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.ConnectorCapability;
-import io.github.rivomesh.api.JdbcWorkspaceProvider;
+import io.github.rivomesh.api.MysqlProtocolOlapWorkspace;
 import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.CatalogSnapshotProvider;
@@ -20,13 +20,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-public final class StarRocksSnapshotProvider implements CatalogSnapshotProvider.Target, JdbcWorkspaceProvider {
+public final class StarRocksSnapshotProvider implements CatalogSnapshotProvider.Target, MysqlProtocolOlapWorkspace {
 
     @Override public int spiVersion() { return io.github.rivomesh.api.ConnectorProtocol.SPI.version(); }
-
-    @Override public String driver() { return "com.mysql.cj.jdbc.Driver"; }
-    @Override public String databaseListSql() { return "SHOW DATABASES"; }
-    @Override public String currentDatabaseSql() { return "SELECT DATABASE()"; }
 
     @Override public RoleSql roleSql() {
         return new RoleSql(currentDatabaseSql(), "SELECT 1 FROM information_schema.SCHEMATA LIMIT 1",
@@ -35,10 +31,6 @@ public final class StarRocksSnapshotProvider implements CatalogSnapshotProvider.
 
     @Override public java.util.List<String> identityQueries() {
         return java.util.List.of("SELECT current_version(), @@version_comment");
-    }
-
-    @Override public boolean visibleCatalog(String name) {
-        return !java.util.Set.of("information_schema", "mysql", "__internal_schema").contains(name);
     }
 
     @Override

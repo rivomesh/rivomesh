@@ -278,6 +278,9 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
                 ddl_events = [event for event in events["events"] if event.get("correlation") == ddl["id"]]
                 assert any(event["code"] == "WORKSPACE_WRITE_COMMITTED" and "DDL" in event["action"]
                            for event in ddl_events), ddl_events
+                ddl_audit = next(event["sql"] for event in ddl_events if event.get("code") == "WORKSPACE_WRITE_COMMITTED")
+                assert ddl_audit["statement"] == "ALTER TABLE ? ADD COLUMN ?", ddl_audit
+                assert ddl_audit["outcome"] == "COMMITTED" and "affectedRows" not in ddl_audit, ddl_audit
                 report["checks"].append("DDL restricted to independent owner and one fixed nullable built-in column")
                 report["checks"].append("DDL fingerprint and ownership drift rejected, actual ALTER TABLE rolled back on authorization failure")
                 report["checks"].append("native DDL commit preserved rows and emitted a distinct DDL audit event")
@@ -300,6 +303,14 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
             by_code = {event.get("code"): event.get("actorId") for event in events}
             assert by_code.get("WORKSPACE_WRITE_APPROVED") == "reviewer", events
             assert by_code.get("WORKSPACE_WRITE_COMMITTED") == "legacy-admin", events
+            committed = next(event for event in events if event.get("code") == "WORKSPACE_WRITE_COMMITTED")
+            overview = committed["sql"]
+            assert overview["statement"] == "UPDATE ? SET ? = ? WHERE ? = ?", overview
+            assert overview["affectedRows"] == 1 and overview["outcome"] == "COMMITTED", overview
+            assert overview["elapsedMillis"] >= 0 and overview["executor"] == committed["nodeId"], committed
+            status, filtered = request("/api/audit?" + urlencode({"connection": committed["subjectId"],
+                "node": committed["nodeId"], "outcome": "COMMITTED", "request": approved["id"]}))
+            assert status == 200 and [event["id"] for event in filtered["events"]] == [committed["id"]], filtered
             assert all(secret not in json.dumps(audit) for secret in (
                 writer_credential, connection_credential, "forbidden-stale-overwrite", "would-have-committed"))
             report["checks"].append("approval and execution audit records retain actor and outcome without credentials or data values")

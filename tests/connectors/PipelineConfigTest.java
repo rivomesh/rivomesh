@@ -6,6 +6,54 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PipelineConfigTest {
+    @Test void nativeTypePreservationIsOptInAndRequiresACompatiblePair() throws Exception {
+        var task = config();
+        var target = task.targets.getFirst();
+        target.setProductId("POSTGRESQL");
+        String original = task.fingerprint();
+        var document = (com.fasterxml.jackson.databind.node.ObjectNode) Model.JSON.valueToTree(task);
+        var targetDocument = (com.fasterxml.jackson.databind.node.ObjectNode) document.path("targets").get(0);
+        assertFalse(targetDocument.has("preserveNativeTypes"));
+        targetDocument.put("preserveNativeTypes", false);
+        assertEquals(original, PipelineConfig.parse(document.toString(), java.nio.file.Path.of(".")).fingerprint());
+
+        target.preserveNativeTypes = true;
+        assertEquals("TARGET_NATIVE_TYPE_PROFILE_UNSUPPORTED",
+                assertThrows(IllegalArgumentException.class, task::validate).getMessage());
+        task.source.type = "POSTGRESQL";
+        task.source.database = "business";
+        task.source.topology = "SINGLE";
+        task.source.initializeStructuredSourceOptions("postgresql");
+        task.source.structuredSourceOptions("postgresql").put("url", "jdbc:postgresql://source.example:5432/business");
+        task.source.structuredSourceOptions("postgresql").put("publication", "feed");
+        target.preserveNativeTypes = false;
+        String standard = task.fingerprint();
+        target.preserveNativeTypes = true;
+        assertNotEquals(standard, task.fingerprint());
+        assertTrue(task.targetSettings(target, "generation").preserveNativeTypes);
+        String integers = task.fingerprint();
+
+        target.nativeTypeProfile = "postgresql-scalar-v2";
+        assertEquals("TARGET_NATIVE_TYPE_PROFILE_CONFLICT",
+                assertThrows(IllegalArgumentException.class, task::validate).getMessage());
+        target.preserveNativeTypes = false;
+        var roundTrip = PipelineConfig.parse(Model.JSON.writeValueAsString(task), java.nio.file.Path.of("."));
+        assertEquals(task.fingerprint(), roundTrip.fingerprint());
+        assertNotEquals(standard, roundTrip.fingerprint());
+        assertNotEquals(integers, roundTrip.fingerprint());
+        assertEquals(target.nativeTypeProfile, task.targetSettings(target, "generation").nativeTypeProfile);
+        target.nativeTypeProfile = "unknown-v9";
+        assertEquals("TARGET_NATIVE_TYPE_PROFILE_UNSUPPORTED",
+                assertThrows(IllegalArgumentException.class, task::validate).getMessage());
+        target.nativeTypeProfile = "postgresql-scalar-v2";
+        var wrongSource = config();
+        var wrongTarget = wrongSource.targets.getFirst();
+        wrongTarget.setProductId("POSTGRESQL");
+        wrongTarget.nativeTypeProfile = target.nativeTypeProfile;
+        assertEquals("TARGET_NATIVE_TYPE_PROFILE_UNSUPPORTED",
+                assertThrows(IllegalArgumentException.class, wrongSource::validate).getMessage());
+    }
+
     @Test void localTaskWithoutAnExplicitJournalNamespaceUsesSyncLog() throws Exception {
         var document = (com.fasterxml.jackson.databind.node.ObjectNode) Model.JSON.valueToTree(config());
         var journal = (com.fasterxml.jackson.databind.node.ObjectNode) document.path("journal");

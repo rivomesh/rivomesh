@@ -147,6 +147,16 @@ public interface JdbcWorkspaceProvider {
     default boolean nextResultWithoutCloseFlag() { return false; }
     default String prepareSql(String sql) { return sql; }
 
+    /** Optional connection properties for interactive statement execution. */
+    default Map<String, String> executionProperties(int timeoutSeconds) { return Map.of(); }
+
+    /** Recognizes driver errors caused by a requested JDBC statement cancellation. */
+    default boolean statementCancelled(SQLException failure) { return false; }
+
+    /** Lexical profile for editor operations. JDBC continues to own execution. */
+    enum EditorDialect { POSTGRESQL, MYSQL, SQL_SERVER, ORACLE }
+    default EditorDialect editorDialect() { return null; }
+
     enum SelectLimit { FIRST, FETCH_FIRST, TOP }
     default SelectLimit selectLimit() { return null; }
 

@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 public final class FanoutDispatcher {
     public interface Transformer { SourceTransaction normalize(Journal.Record record)throws Exception; }
     private final Journal journal;
+    private final String pipeline;
     private final Journal.Lease lease;
     private final List<SinkAdapter> sinks;
     private final Map<String,TableSchema> schemas;
@@ -23,8 +24,14 @@ public final class FanoutDispatcher {
     }
     public FanoutDispatcher(Journal journal,Journal.Lease lease,List<SinkAdapter> sinks,Map<String,TableSchema> schemas,
                             Transformer transformer,Predicate<SourcePosition> atOrBeforeStart){
+        this(journal, lease, sinks, schemas, transformer, atOrBeforeStart, null);
+    }
+    public FanoutDispatcher(Journal journal, Journal.Lease lease, List<SinkAdapter> sinks,
+                            Map<String, TableSchema> schemas, Transformer transformer,
+                            Predicate<SourcePosition> atOrBeforeStart, String pipeline) {
         this.journal=journal;this.lease=lease;this.sinks=new ArrayList<>(sinks);this.schemas=schemas;
         this.transformer=sourceTransformer(transformer);this.atOrBeforeStart=atOrBeforeStart;
+        this.pipeline = pipeline;
     }
     private SourceTransaction project(SinkAdapter sink,SourceTransaction normalized){
         return TransactionProjection.project(normalized,change->schemas.get(change.tableId),sink::includes);
@@ -69,12 +76,20 @@ public final class FanoutDispatcher {
                         applied++;
                         continue;
                     }
+                    var preparation = CdcPhaseEvent.start(pipeline);
                     projected=normalizeProject(sink,record,diagnostic);
-                    diagnostic.phase=SubscriberFailure.Phase.TARGET_APPLY;sink.apply(lease.epoch,record.sequence,projected);
+                    CdcPhaseEvent.finish(preparation, "targetPrepare", sink.id(), lease.epoch, record.sequence);
+                    diagnostic.phase=SubscriberFailure.Phase.TARGET_APPLY;
+                    var application = CdcPhaseEvent.start(pipeline);
+                    sink.apply(lease.epoch,record.sequence,projected);
+                    CdcPhaseEvent.finish(application, "targetApply", sink.id(), lease.epoch, record.sequence);
                     diagnostic.phase=SubscriberFailure.Phase.JOURNAL_ACK;
                     boolean observed=sink.consistency()==SinkAdapter.Consistency.TRANSACTIONAL
                             &&projected.kind==SourceTransaction.Kind.DATA&&!projected.changes.isEmpty();
-                    acknowledge(sink.id(),record.sequence,observed);applied++;
+                    var acknowledgment = CdcPhaseEvent.start(pipeline);
+                    acknowledge(sink.id(),record.sequence,observed);
+                    CdcPhaseEvent.finish(acknowledgment, "journalAck", sink.id(), lease.epoch, record.sequence);
+                    applied++;
                 }
                 if(sub.errorCode!=null||retryAfter.containsKey(sink.id())){
                     retrying(sink.id(),null);

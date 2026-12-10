@@ -260,7 +260,8 @@ final class RatisOwnerQueries implements AutoCloseable {
                     CORRECTION_SCHEMA, CORRECTION_PREVIEW, CAPTURE_RECOVERY, CAPTURE_EXCLUSIONS,
                     VALIDATION_REPORTS, VALIDATION_REPORT, VALIDATION_STORAGE, VALIDATION_DIFFERENCES, REPAIR_PLAN,
                     SOURCE_DDL_REVIEW, DESTINATION_RECEIPT,
-                    MESSAGE_NOTICE_PLAN, MESSAGE_PUBLICATION_RECEIPT, TASK_METRICS, NODE_METRICS, TASK_METRICS_FRAGMENT -> true;
+                    MESSAGE_NOTICE_PLAN, MESSAGE_PUBLICATION_RECEIPT, TASK_METRICS, NODE_METRICS, TASK_METRICS_FRAGMENT,
+                    NODE_DIAGNOSTICS, NODE_DIAGNOSTICS_CLEANUP, DIAGNOSTICS_CLEANUP -> true;
             default -> false;
         };
     }
@@ -272,13 +273,14 @@ final class RatisOwnerQueries implements AutoCloseable {
         var principal = tasks.currentPrincipal(actor);
         if (request.admin() && !principal.administers()) throw new SecurityException("FORBIDDEN");
         if (request.kind != TaskRequest.Kind.NODE_RECOVERY_BUNDLE && request.kind != TaskRequest.Kind.NODE_METRICS
-                && !principal.task(request.taskId)) {
+                && !request.nodeDiagnostics() && !principal.task(request.taskId)) {
             throw new NoSuchElementException("TASK_NOT_FOUND");
         }
         var current = lease.get();
         try {
             commands.confirmPolicy();
-            if (request.kind == TaskRequest.Kind.NODE_METRICS) return nodeMetrics(request, principal, current);
+            if (request.kind == TaskRequest.Kind.NODE_METRICS || request.nodeDiagnostics())
+                return nodeObservation(request, principal, current);
             if (request.kind == TaskRequest.Kind.NODE_RECOVERY_BUNDLE) {
                 if (!principal.node(request.taskId) || request.backupKey == null) throw new SecurityException("FORBIDDEN");
                 String backupKey = request.backupKey;
@@ -381,12 +383,12 @@ final class RatisOwnerQueries implements AutoCloseable {
         return view;
     }
 
-    private Map<String, Object> nodeMetrics(TaskRequest request, AccessControl.Principal principal,
+    private Map<String, Object> nodeObservation(TaskRequest request, AccessControl.Principal principal,
                                              ControlStore.Lease current) throws Exception {
         if (!principal.node(request.taskId)) throw new NoSuchElementException("WORKSPACE_METRICS_NO_LOCAL_SERIES");
         var collector = nodes.nodeMetricsCollector(request.taskId);
         request.workspaceNodeCollector = collector;
-        if (request.taskId.equals(current.nodeId)) return executeNodeMetrics(request, principal, current);
+        if (request.taskId.equals(current.nodeId)) return executeNodeObservation(request, principal, current);
         if (!waitSlot.tryAcquire()) throw new TaskService.Conflict("OWNER_QUERY_CAPACITY");
         try {
             var result = submitAndAwait(request.taskId, collector.directory(), request, principal);
@@ -399,14 +401,15 @@ final class RatisOwnerQueries implements AutoCloseable {
         }
     }
 
-    private Map<String, Object> executeNodeMetrics(TaskRequest request, AccessControl.Principal principal,
+    private Map<String, Object> executeNodeObservation(TaskRequest request, AccessControl.Principal principal,
                                                     ControlStore.Lease current) throws IOException {
         var collector = request.workspaceNodeCollector;
         if (collector == null || !collector.nodeId().equals(current.nodeId) || !collector.directory().equals(directory)
                 || !collector.incarnation().equals(current.incarnation) || collector.epoch() != current.epoch)
             throw new TaskService.Conflict("WORKSPACE_METRICS_NODE_UNAVAILABLE");
         verifyNodeMetricsCollector(collector);
-        var result = tasks.nodeWorkspaceHistory(request, principal);
+        var result = request.nodeDiagnostics() ? tasks.nodeDiagnostics(request, principal)
+                : tasks.nodeWorkspaceHistory(request, principal);
         verifyNodeMetricsCollector(collector);
         return result;
     }
@@ -531,6 +534,7 @@ final class RatisOwnerQueries implements AutoCloseable {
             case TASK_METRICS -> (request.workspacePriorAssignment == null ? "metrics/" : "metrics/scope/") + request.taskId;
             case TASK_METRICS_FRAGMENT -> "metrics/prior/" + request.taskId;
             case NODE_METRICS -> "metrics/node/" + request.taskId;
+            case NODE_DIAGNOSTICS, NODE_DIAGNOSTICS_CLEANUP -> "diagnostics/node/" + request.taskId;
             default -> request.taskId;
         };
         String key = probe ? connectionProbeKey(node) : request.kind == TaskRequest.Kind.CONFIG_PREVIEW
@@ -668,9 +672,9 @@ final class RatisOwnerQueries implements AutoCloseable {
             if (connection) {
                 request.validate();
                 value = executeConnectionQuery(request, principal, query.expiresAt());
-            } else if (request.kind == TaskRequest.Kind.NODE_METRICS) {
+            } else if (request.kind == TaskRequest.Kind.NODE_METRICS || request.nodeDiagnostics()) {
                 request.validate();
-                value = executeNodeMetrics(request, principal, current);
+                value = executeNodeObservation(request, principal, current);
             } else if (request.kind == TaskRequest.Kind.TASK_METRICS_FRAGMENT) {
                 value = executePriorMetrics(request, principal, current);
             } else if (request.kind == TaskRequest.Kind.NODE_RECOVERY_BUNDLE) {
@@ -790,7 +794,7 @@ final class RatisOwnerQueries implements AutoCloseable {
 
     private static String replyKey(String key, Slot slot, TaskRequest request) {
         String reply = "query-reply/" + key;
-        return metricsRequest(request) || isConnectionQuery(request) || request.kind == TaskRequest.Kind.CONFIG_PREVIEW
+        return metricsRequest(request) || request.nodeDiagnostics() || isConnectionQuery(request) || request.kind == TaskRequest.Kind.CONFIG_PREVIEW
                 ? reply + "/" + slot.id() : reply;
     }
 

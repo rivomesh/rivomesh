@@ -15,9 +15,9 @@
   bridge.register({
     queryIdentity: '配置查询权限', queryWorkspaceObjects: '可查询的对象',
     queryWorkspaceObjectDetails: '对象结构', queryWorkspaceGenerate: '生成 SELECT',
-    queryWorkspaceComplete: '插入对象名', queryWorkspaceIndexes: '索引',
+    queryWorkspaceSuggestions: 'SQL 候选', queryWorkspaceIndexes: '索引',
     queryWorkspaceConfigureConnection: '请在连接详情中配置只读账号与查询权限。',
-    connectionQueryWorkspace: '只读 SQL 工作区', queryWorkspaceClose: '关闭', queryWorkspaceReload: '重新读取配置',
+    connectionQueryWorkspace: '只读数据工作区', queryWorkspaceClose: '关闭', queryWorkspaceReload: '重新读取配置',
     queryWorkspaceReaders: '获准查询的账号', queryWorkspaceReaderHint: '输入账号 ID，用逗号或空格分开。留空并保存会撤销委派。替换查询档案后请重新授权。',
     queryWorkspaceSaveReaders: '保存查询授权', queryWorkspaceReadersSaved: '查询授权已保存。',
     queryWorkspaceNoGrants: '此节点没有可查询的连接。', CONNECTION_QUERY_READER_INVALID: '请核对账号 ID。账号须已启用且每个只填写一次。',
@@ -44,6 +44,8 @@
     queryWorkspaceResult: '查询结果', queryWorkspaceDownload: '下载结果 CSV', queryWorkspaceRows: '返回行数', queryWorkspaceNoRows: '未返回任何行。',
     queryWorkspaceTruncated: '结果达到行数或字段长度限制，部分内容已截断。',
     queryWorkspaceRedacted: '已遮蔽', queryWorkspaceNull: 'NULL', queryWorkspaceObserved: '执行时间',
+    queryWorkspaceHistory: '查询历史', queryWorkspaceHistoryRefresh: '刷新历史',
+    queryWorkspaceHistoryEmpty: '当前查询档案暂无记录。', queryWorkspaceHistoryUnavailable: '无法读取查询历史。',
     CONNECTION_QUERY_INVALID: '请核对 SELECT 语句、筛选参数和最大行数。',
     CONNECTION_QUERY_FORBIDDEN: '此账号或查询配置不允许读取选定的表、列或筛选值。',
     CONNECTION_QUERY_PROFILE_UNAVAILABLE: '当前执行节点的查询配置已不可用。请重新读取配置。',
@@ -60,9 +62,9 @@
   }, {
     queryIdentity: 'Configure query access', queryWorkspaceObjects: 'Authorized objects',
     queryWorkspaceObjectDetails: 'Object details', queryWorkspaceGenerate: 'Generate SELECT',
-    queryWorkspaceComplete: 'Insert object name', queryWorkspaceIndexes: 'Indexes',
+    queryWorkspaceSuggestions: 'SQL suggestions', queryWorkspaceIndexes: 'Indexes',
     queryWorkspaceConfigureConnection: 'Configure the read-only account and query access on the saved connection.',
-    connectionQueryWorkspace: 'Read-only SQL workspace', queryWorkspaceClose: 'Close', queryWorkspaceReload: 'Reload profile',
+    connectionQueryWorkspace: 'Read-only data workspace', queryWorkspaceClose: 'Close', queryWorkspaceReload: 'Reload profile',
     queryWorkspaceReaders: 'Accounts allowed to query', queryWorkspaceReaderHint: 'Enter account IDs separated by commas or spaces. Save an empty list to revoke access. Grant access again after replacing a query profile.',
     queryWorkspaceSaveReaders: 'Save query access', queryWorkspaceReadersSaved: 'Query access saved.',
     queryWorkspaceNoGrants: 'There are no query connections granted on this node.', CONNECTION_QUERY_READER_INVALID: 'Use distinct account IDs for enabled accounts.',
@@ -89,6 +91,8 @@
     queryWorkspaceResult: 'Query results', queryWorkspaceDownload: 'Download results as CSV', queryWorkspaceRows: 'Returned rows', queryWorkspaceNoRows: 'The query returned zero rows.',
     queryWorkspaceTruncated: 'The results reached a row or value-length limit and were truncated.',
     queryWorkspaceRedacted: 'Redacted', queryWorkspaceNull: 'NULL', queryWorkspaceObserved: 'Observed at',
+    queryWorkspaceHistory: 'Query history', queryWorkspaceHistoryRefresh: 'Refresh history',
+    queryWorkspaceHistoryEmpty: 'No entries for this query profile.', queryWorkspaceHistoryUnavailable: 'Query history is unavailable.',
     CONNECTION_QUERY_INVALID: 'Check the SELECT statement, filter parameters, and row limit.',
     CONNECTION_QUERY_FORBIDDEN: 'The account or query profile does not allow the selected table, columns, or filters.',
     CONNECTION_QUERY_PROFILE_UNAVAILABLE: 'This executor’s query profile is no longer available. Reload the profile.',
@@ -163,9 +167,10 @@
       ? error.code : 'CONNECTION_QUERY_FAILED';
     state.error = code;
     if (code === 'CONNECTION_REVISION_CHANGED') state.connectionStale = true;
-    if (state.connectionStale || ['CONNECTION_QUERY_PROFILE_CHANGED', 'CONNECTION_QUERY_PROFILE_UNAVAILABLE'].includes(code)) {
+    if (state.connectionStale || ['FORBIDDEN', 'CONNECTION_QUERY_PROFILE_CHANGED', 'CONNECTION_QUERY_PROFILE_UNAVAILABLE'].includes(code)) {
       state.profileKnown = false;
       state.result = null;
+      resetHistory(state);
       state.credential.value = '';
       state.revokeConfirmation.hidden = true;
     }
@@ -185,8 +190,13 @@
 
   function applyProfile(state, result) {
     const profile = profileMetadata(result);
-    if (profile?.profileRevision !== state.profile?.profileRevision || profile?.state !== 'ACTIVE') state.result = null;
+    if (profile?.profileRevision !== state.profile?.profileRevision || profile?.state !== 'ACTIVE') {
+      state.result = null;
+      resetHistory(state);
+    }
     state.profile = profile;
+    state.completion.hide();
+    state.authorizedRelations=[];
     state.readers.value = profile?.readers.join(', ') ?? '';
     state.profileKnown = true;
     state.revokeConfirmation.hidden = true;
@@ -204,10 +214,10 @@
     try {
       const response = await bridge.api(`${state.route}/query-catalog?${query}`);
       if (!current()) return;
+      state.authorizedRelations=response.relations.filter(table=>identifierPattern.test(table.schema)&&identifierPattern.test(table.name));
       const objects = element('section'), list = element('ul'), details = element('section');
       const groups = new Map();
-      for (const table of response.relations) {
-        if (!identifierPattern.test(table.schema) || !identifierPattern.test(table.name)) continue;
+      for (const table of state.authorizedRelations) {
         if (!groups.has(table.schema)) {
           const group = element('li'), branch = element('details'), children = element('ul');
           branch.open = true;branch.append(element('summary', table.schema),children);group.append(branch);list.append(group);
@@ -240,16 +250,8 @@
               .map(column => column.name).filter(name => identifierPattern.test(name));
             if (relation.type === 'TABLE' && fields.length) details.append(button('queryWorkspaceGenerate', () => {
               state.sql.value = `SELECT ${fields.join(', ')} FROM ${qualified}`;
+              state.completion.hide();
               state.parameters.value = '';state.sql.focus();
-            }));
-            const completion = element('select');
-            const suggestions = [qualified, ...fields];
-            for (const value of suggestions) {
-              const option = element('option', value);option.value = value;completion.append(option);
-            }
-            details.append(label('queryWorkspaceComplete', completion), button('queryWorkspaceComplete', () => {
-              state.sql.setRangeText(completion.value, state.sql.selectionStart, state.sql.selectionEnd, 'end');
-              state.sql.focus();
             }));
           } catch (error) {
             if (current() && ticket === state.relationRequest) details.replaceChildren(element('p', error.message, 'error'));
@@ -272,6 +274,74 @@
   function queryReady(state) {
     return !profileLocked(state) && state.profile?.state === 'ACTIVE'
       && state.profile.connectionRevision === state.entry.revision;
+  }
+
+  function queryCompletions(state, range, script) {
+    const schema=/([a-z_][a-z0-9_]*)\.$/i.exec(script.slice(0,range.start))?.[1];
+    if (schema) return state.authorizedRelations.filter(table=>table.schema===schema)
+      .map(table=>({label:table.name,value:table.name}));
+    const fields=state.authorizedRelations.flatMap(table=>(table.columns||[]).map(column=>column.name)
+      .filter(name=>identifierPattern.test(name)));
+    return [...state.authorizedRelations.map(table=>({label:table.name,value:table.schema+'.'+table.name})),
+      ...[...fields,'SELECT','FROM','WHERE','AND'].map(value=>({label:value,value}))];
+  }
+
+  function resetHistory(state) {
+    ++state.historyRequest;
+    state.historyEntries = null;
+    state.historyLoading = false;
+    state.historyFailed = false;
+    state.history.open = false;
+  }
+
+  async function loadHistory(state) {
+    if (active !== state || !queryReady(state) || !canQuery()) return;
+    const profileRevision = state.profile.profileRevision, ticket = ++state.historyRequest;
+    const current = () => active === state && state.historyRequest === ticket && state.profile?.profileRevision === profileRevision;
+    const params = new URLSearchParams({revision: state.entry.revision, profileRevision});
+    state.historyLoading = true;
+    state.historyFailed = false;
+    renderHistory(state);
+    try {
+      const page = await bridge.api(`${state.route}/query/history?${params}`);
+      if (current()) state.historyEntries = page.entries;
+    } catch (error) {
+      if (current()) {
+        state.historyEntries = null;
+        state.historyFailed = true;
+        if (['FORBIDDEN', 'CONNECTION_QUERY_FORBIDDEN', 'CONNECTION_QUERY_PROFILE_CHANGED',
+          'CONNECTION_QUERY_PROFILE_UNAVAILABLE', 'CONNECTION_REVISION_CHANGED'].includes(error?.code)) {
+          state.profileKnown = false;
+          state.result = null;
+          resetHistory(state);
+          handleFailure(state, error);
+          render();
+        }
+      }
+    } finally {
+      if (current()) {
+        state.historyLoading = false;
+        renderHistory(state);
+      }
+    }
+  }
+
+  function renderHistory(state) {
+    state.history.hidden = state.manage || !state.profileKnown || state.profile?.state !== 'ACTIVE' || state.connectionStale;
+    state.historyRefresh.disabled = state.historyLoading || !queryReady(state);
+    state.historyStatus.textContent = state.historyLoading ? t('pending')
+      : state.historyFailed ? t('queryWorkspaceHistoryUnavailable')
+      : state.historyEntries?.length === 0 ? t('queryWorkspaceHistoryEmpty') : '';
+    state.historyList.replaceChildren(...(state.history.hidden ? [] : state.historyEntries || []).map(entry => {
+      const line = element('li'), at = new Date(entry.at);
+      const outcome = entry.outcome === 'READ' ? t('SUCCEEDED') : bridge.explain(`CONNECTION_QUERY_${entry.outcome}`);
+      const summary = [outcome, entry.elapsedMillis == null ? null : `${entry.elapsedMillis} ms`,
+        entry.returnedRows == null ? null : `${t('queryWorkspaceRows')} · ${entry.returnedRows}`,
+        entry.truncated ? t('queryWorkspaceTruncated') : null].filter(Boolean);
+      line.append(element('time', at.toLocaleString()), element('span', ' · ' + summary.join(' · '), 'subtle'));
+      if (entry.statement) line.append(element('code', entry.statement));
+      return line;
+    }));
   }
 
   async function loadProfile(state) {
@@ -477,7 +547,9 @@
       if (active === state) {
         const focused = document.activeElement;
         state.query = null;
+        state.historyEntries = null;
         render();
+        if (state.history.open) void loadHistory(state);
         if (focused === state.cancel && !state.run.disabled) state.run.focus({preventScroll: true});
       }
     }
@@ -608,6 +680,8 @@
       for (const column of table.columns) column.remove.disabled = table.columns.length === 1;
     }
     state.queryFields.disabled = !queryReady(state);
+    state.suggestions.setAttribute('aria-label', t('queryWorkspaceSuggestions'));
+    if (state.queryFields.disabled) state.completion.hide();
     state.run.disabled = state.queryFields.disabled;
     state.cancel.disabled = !query || query.cancelling || query.cancelled;
     state.queryStatus.textContent = query?.cancelling ? t('queryWorkspaceCancelling')
@@ -616,6 +690,7 @@
       : state.result ? `${t('queryWorkspaceRows')} · ${state.result.rows.length}` : '';
     state.errorNode.textContent = state.error && !connectionStale ? bridge.explain(state.error) : '';
     renderResults(state);
+    renderHistory(state);
   }
 
   function close() {
@@ -631,6 +706,7 @@
     state.sql.value = '';
     state.result = null;
     state.output.replaceChildren();
+    state.completion.hide();
     state.dialog.close(); state.dialog.remove();
   }
 
@@ -646,7 +722,8 @@
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     const state = {entry: {id: entry.id, name: entry.name, revision: entry.revision, product: entry.product}, route: `/connections/${encodeURIComponent(entry.id)}`,
       dialog, title, exit, manage, catalogRequest: 0, relationRequest: 0, tables: [], profileBusy: false,
-      profileKnown: false, profile: null, query: null, result: null};
+      profileKnown: false, profile: null, query: null, result: null, historyRequest: 0,
+      historyEntries: null, historyLoading: false, historyFailed: false, authorizedRelations: []};
 
     const profilePanel = element('section');
     state.profileStatus = live(element('p', null, 'callout'));
@@ -686,9 +763,19 @@
     state.queryFields = element('fieldset');
     state.sql = element('textarea'); state.sql.rows = 4; state.sql.maxLength = 4096; state.sql.required = true; state.sql.spellcheck = false;
     state.sql.placeholder = 'SELECT column_name FROM schema_name.table_name WHERE filter_column = ?';
+    state.suggestions=element('ul',null,'sql-suggestions');
+    state.suggestions.id='restricted-sql-completions';
+    state.suggestions.hidden=true;
+    state.suggestions.setAttribute('role','listbox');
+    const editor=element('div',null,'sql-editor-input');
+    editor.append(label('queryWorkspaceSql',state.sql),state.suggestions);
+    state.completion=window.RivomeshSqlEditor.attachCompletion(state.sql,state.suggestions,{
+      enabled:()=>active===state&&queryReady(state)&&canQuery(),
+      options:()=>({}),choices:(range,script)=>queryCompletions(state,range,script)
+    });
     state.parameters = element('textarea'); state.parameters.rows = 2; state.parameters.maxLength = 8192; state.parameters.placeholder = '[]';
     state.limit = input('number', {min: 1, max: maxRows, step: 1, value: 20, required: ''});
-    state.queryFields.append(caption('p', 'queryWorkspaceSqlHelp', 'subtle'), label('queryWorkspaceSql', state.sql),
+    state.queryFields.append(caption('p', 'queryWorkspaceSqlHelp', 'subtle'), editor,
       label('queryWorkspaceParameters', state.parameters), label('queryWorkspaceLimit', state.limit));
     state.run = button('queryWorkspaceRun', null, 'primary'); state.run.type = 'submit';
     state.run.setAttribute('form', queryForm.id);
@@ -699,12 +786,20 @@
     state.errorNode = live(element('p', null, 'error'), 'alert');
     state.output = element('section');
     state.catalog = element('section',null,'query-catalog');
+    state.history = element('details', null, 'restricted-query-history');
+    state.historyRefresh = button('queryWorkspaceHistoryRefresh', () => loadHistory(state));
+    state.historyStatus = live(element('p', null, 'subtle'));
+    state.historyList = element('ol');
+    state.history.append(caption('summary', 'queryWorkspaceHistory'), state.historyRefresh, state.historyStatus, state.historyList);
+    state.history.ontoggle = () => {
+      if (state.history.open && state.historyEntries === null && !state.historyLoading) void loadHistory(state);
+    };
     queryForm.append(state.queryFields);
     queryForm.onsubmit = event => { event.preventDefault(); execute(state); };
 
     addTable(state);
     bridge.layoutDialog(dialog, title, exit, manage ? [profilePanel,state.errorNode]
-      : [profilePanel,state.catalog,queryForm,state.errorNode,state.output], manage ? null : actions);
+      : [profilePanel,state.catalog,queryForm,state.errorNode,state.output,state.history], manage ? null : actions);
     document.body.append(dialog);
     active = state;
     render(); bridge.showManagedDialog(dialog); loadProfile(state);

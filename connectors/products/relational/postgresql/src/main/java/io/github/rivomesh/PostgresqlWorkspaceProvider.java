@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Set;
 
 public final class PostgresqlWorkspaceProvider implements JdbcWorkspaceProvider {
     private static final ConsoleText CONSOLE_TEXT = loadConsoleText();
@@ -51,6 +50,7 @@ public final class PostgresqlWorkspaceProvider implements JdbcWorkspaceProvider 
     }
 
     @Override public String product() { return PostgresqlTargetProvider.PRODUCT; }
+    @Override public EditorDialect editorDialect() { return EditorDialect.POSTGRESQL; }
 
     @Override public ConnectionProfile jdbcConnectionProfile() {
         return new ConnectionProfile("PostgreSQL", "https://www.postgresql.org/", "jdbc:postgresql://",
@@ -77,23 +77,11 @@ public final class PostgresqlWorkspaceProvider implements JdbcWorkspaceProvider 
 
     @Override public String driver() { return "org.postgresql.Driver"; }
 
-    @Override public String databaseListSql() {
-        return """
-                SELECT datname FROM pg_catalog.pg_database
-                WHERE datallowconn AND (NOT datistemplate OR datname=pg_catalog.current_database())
-                  AND pg_catalog.has_database_privilege(oid,'CONNECT')
-                ORDER BY datname
-                """;
-    }
+    @Override public String databaseListSql() { return PgWorkspaceCatalog.DATABASE_LIST_SQL; }
 
-    @Override public String currentDatabaseSql() { return "SELECT pg_catalog.current_database()"; }
+    @Override public String currentDatabaseSql() { return PgWorkspaceCatalog.CURRENT_DATABASE_SQL; }
 
-    @Override public RoleSql roleSql() {
-        return new RoleSql(currentDatabaseSql(), "SELECT 1 FROM pg_catalog.pg_namespace LIMIT 1", """
-                SELECT pg_catalog.has_schema_privilege(oid, 'USAGE')
-                FROM pg_catalog.pg_namespace WHERE nspname = ? LIMIT 1
-                """, true);
-    }
+    @Override public RoleSql roleSql() { return PgWorkspaceCatalog.ROLE_SQL; }
 
     @Override public CatalogDialect catalogDialect() { return PgWorkspaceCatalog.INSTANCE; }
 
@@ -120,14 +108,9 @@ public final class PostgresqlWorkspaceProvider implements JdbcWorkspaceProvider 
         };
     }
 
-    @Override public boolean visibleCatalog(String name) {
-        return !Set.of("template0", "template1").contains(name);
-    }
+    @Override public boolean visibleCatalog(String name) { return PgWorkspaceCatalog.visibleCatalog(name); }
 
-    @Override public boolean visibleSchema(String name) {
-        return !Set.of("pg_catalog", "pg_toast", "information_schema").contains(name)
-                && !name.startsWith("pg_temp_") && !name.startsWith("pg_toast_temp_");
-    }
+    @Override public boolean visibleSchema(String name) { return PgWorkspaceCatalog.visibleSchema(name); }
 
     @Override public SourceReadiness sourceReadiness() {
         return new SourceReadiness("""

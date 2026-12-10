@@ -71,6 +71,20 @@ function closeSessionSettings(){
 }
 function close(){generation++;state=null;erase();closeSessionSettings();$('accounts-oidc').open=false;$('accounts-oidc-form').reset();$('accounts-oidc-error').textContent='';$('accounts-list').replaceChildren();$('accounts-error').textContent='';$('accounts-mode').textContent='';$('account-form').classList.add('hidden');$('account-preview').textContent='';$('account-task-options').replaceChildren();$('account-extra-tasks').value='';$('account-node-ids').value='';$('account-id').value='';$('account-error').textContent='';$('accounts-activation-ack').checked=false;}
 function button(label,handler){const b=node('button',t(label));b.type='button';b.disabled=state.busy;b.onclick=handler;return b;}
+bridge.register({
+ sessionEffective:'当前登录策略',sessionRememberOn:'记住浏览器已开启',sessionRememberOff:'记住浏览器已关闭',
+ oidcEligibility:'页面配置 OIDC 需要 Ratis 共享账号、浏览器会话和公开 HTTPS 控制台地址。',
+ oidcDeploymentEnabled:'当前组织登录由部署配置启用。',oidcBlocked_RATIS_MANAGED_ACCOUNTS:'启用 Ratis 托管账号',
+ oidcBlocked_BROWSER_SESSIONS:'启用浏览器会话',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'启用安全 Cookie 并配置公开 HTTPS 控制台地址',
+ oidcMissingRequirements:'页面配置还需要'
+},{
+ sessionEffective:'Effective sign-in policy',sessionRememberOn:'Remember browser is on',sessionRememberOff:'Remember browser is off',
+ oidcEligibility:'Console OIDC settings require Ratis-managed accounts, browser sessions, and a public HTTPS origin.',
+ oidcDeploymentEnabled:'Organization sign-in is enabled by deployment configuration.',oidcBlocked_RATIS_MANAGED_ACCOUNTS:'enable Ratis-managed accounts',
+ oidcBlocked_BROWSER_SESSIONS:'enable browser sessions',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'enable secure cookies and configure a public HTTPS origin',
+ oidcMissingRequirements:'Required for console configuration'
+});
+
 function render(){
  $('accounts-nav').textContent=t('accountsTitle');$('accounts-nav').disabled=!bridge.can('ACCOUNT_ADMIN');if(!bridge.can('ACCOUNT_ADMIN')&&state){bridge.openPage('tasks');return;}
  document.querySelectorAll('[data-accounts-i18n]').forEach(e=>e.textContent=t(e.dataset.accountsI18n));if(!state)return;
@@ -82,6 +96,16 @@ function render(){
  $('accounts-sessions-revoke').classList.toggle('hidden',!managed||!policy);
  $('accounts-sessions-revoke').querySelector('button').disabled=busy||state.sessionSettingsBusy;
  $('accounts-oidc').classList.toggle('hidden',state.page?.oidcConfiguration!==true);
+ const oidcEligibility=$('accounts-oidc-eligibility');
+ oidcEligibility.classList.toggle('hidden',!state.page||state.page.oidcConfiguration===true);
+ const blockers=(state.page?.oidcConfigurationBlockers||[]).map(code=>t('oidcBlocked_'+code));
+ oidcEligibility.textContent=[state.page?.oidcDeploymentEnabled?t('oidcDeploymentEnabled'):'',
+  blockers.length?t('oidcMissingRequirements')+' · '+blockers.join(' / '):t('oidcEligibility')].filter(Boolean).join(' ');
+ if(policy){
+  const seconds=new Intl.NumberFormat(document.documentElement.lang,{style:'unit',unit:'second'});
+  $('accounts-session-effective').textContent=[t('sessionEffective'),t(policy.rememberBrowser?'sessionRememberOn':'sessionRememberOff'),
+   t('sessionIdle')+' · '+seconds.format(policy.idleSeconds),t('sessionAbsolute')+' · '+seconds.format(policy.absoluteSeconds)].join(' / ');
+ }
  if(state.provider)$('accounts-oidc-status').textContent=t(state.provider.enabled?'oidcActive':'oidcOff');
  const shared=state.page?.authority==='SHARED';
  for(const user of state.page?.users||[]){

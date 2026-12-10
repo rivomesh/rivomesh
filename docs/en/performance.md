@@ -55,6 +55,7 @@ capacity reference rows. Inspect `containers.log` for startup/runtime failures.
 | `cdcChangesPerSecond` | Number of changed rows, including deleted and inserted rows, divided by that interval |
 | `afterWritesCatchUpSeconds` | Observed time between finishing source writes and observing the final target state |
 | `snapshotContentSha256`, `cdcContentSha256` | Source and target ordered row streams must match, including IDs, versions and exact payload bytes |
+| `singleRowBurstLatencyMillis` | Pass `--latency-samples 200` to report p50, p95, p99 and maximum latency for a burst of single-row transactions |
 
 Transactions are bounded to at most 500 changed rows. Validation streams row
 bytes rather than collecting the dataset in Python memory. Byte validation runs
@@ -62,12 +63,16 @@ after each timed phase; a count-only match cannot produce a passing report.
 The final target contains updated rows, the expected deletes and newly inserted
 rows. Polling and Docker CLI overhead are included in observation times.
 
-This profile is one MySQL 8.4 source, one PostgreSQL 17.12 target, one primary-key
-table, fixed-width ASCII payload and either journal mode. Source loading warms caches;
-it is not a cold-storage experiment. It measures neither peak sink throughput
-nor p95/p99 event latency, durable snapshot-END acknowledgement, failover RTO or
-steady-state saturation. It does not establish JSON/keyless/large-catalog,
-multi-target, remote-journal, commercial database or cluster performance.
+With `--latency-samples 200`, the script sends a burst of 200 single-row
+autocommits after CDC catches up. Each sample spans the MySQL statement's UTC
+timestamp to the PostgreSQL target commit on the same Docker VM clock. Both
+timestamps come from the databases. The script compares source and target
+content after the burst. [PostgreSQL commit timestamp](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP)
+
+This profile covers one MySQL 8.4 source, one PostgreSQL 17.12 target, one
+primary-key table, fixed-width ASCII payload and either journal mode. Source
+loading warms caches. Peak throughput, failover, steady-state saturation and
+multi-table or multi-target performance need separate measurements.
 
 ## Measured 100,000-row reference
 
@@ -130,6 +135,20 @@ After all snapshots are acknowledged, the fixture pauses only the destination. I
 The fixture kills the Worker during the outage, unpauses the destination and starts a fresh Worker process. Recovery must reach the final source offset and target acknowledgment in the original journal generation at a newer epoch. It compares all ordered source and target row bytes and the original snapshot identifiers. The reported recovery time runs from Worker restart through the final acknowledged transaction.
 
 On the same Temurin 21 artifact with two CPUs per service, the source committed 768 changes and wrote 12,724,136 binlog bytes. Capture held at sequence 3 and target acknowledgment at 0 for 5.34 seconds over nine observations. The maximum observed logical size was 3,244,602 bytes against a 3,538,944-byte quota. Journal relations occupied 638,976 bytes at the stalled cut. After SIGKILL and restart, the Worker reached acknowledgment 24 and the final source offset in 18.76 seconds. All 64 rows matched, all 32 snapshot identifiers stayed identical, and collection reduced pending logical bytes to zero. [Exact artifact, measurements and content hashes](../verification/baseline.json)
+
+Add `--fanout --hold-seconds 60` to run a second, independent PostgreSQL destination. The online target must apply the durable prefix while the paused target holds its previous acknowledgment. The fixture samples capture and subscription positions and logical quota, and verifies that the lease renews before killing the Worker. After restart it compares each MySQL GTID with the journal receipt order, checks both final target receipts, content and snapshot IDs, and confirms collection of the raw and normalized payloads. The report records source writes, observed backpressure, the online target acknowledgment and catch-up after restart.
+
+### Sustained writes and CDC phase timing
+
+The fan-out fixture waits 250 ms between source transactions and pauses one destination after both destinations acknowledge writes. After unpausing, both must advance while source writes continue. Once they catch up, the fixture verifies all GTIDs, receipts, snapshot IDs and row contents.
+
+```bash
+python3 tests/catalog-benchmark.py --slow-target --fanout --sustained-seconds 300 \
+  --hold-seconds 45 --schemas 12 --timeout 420 --jfr "$JAVA_HOME/bin/jfr" \
+  --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar --output target/catalog-sustained
+```
+
+The fixture opts into the disabled-by-default `io.github.rivomesh.CdcPhase` JFR event. It records the phase, journal sequence, subscription, lease epoch and duration for successful stages in ordinary delivery. Native MySQL and PostgreSQL commit timestamps on the shared Docker VM clock measure source-to-journal latency. Queueing uses the worker's monotonic clock. The durable commit falls between the start and end of the append call, so those two points bound the interval until target preparation starts. The report also gives p50, p95, p99 and maximum durations for successful journal appends, normalization and projection, target apply and journal acknowledgment. The fixture retains `cdc-phases.jfr`, `journal-commit-times.tsv` and `manifest.json` for review. [JFR configuration](https://docs.oracle.com/en/java/javase/21/jfapi/flight-recorder-configurations.html) · [PostgreSQL commit timestamps](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP)
 
 ## Analytical write samples
 

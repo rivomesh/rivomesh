@@ -113,11 +113,7 @@ public final class RabbitSuperStreamCdcSource implements SourceAdapter {
         if (baseline == null || !RabbitStreamCdcSource.table().id.equals(table.id))
             throw new IllegalStateException("RABBIT_SUPER_STREAM_SOURCE_BASELINE_REQUIRED");
         var initial = baseline;
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return initial; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(initial);
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) throws Exception {

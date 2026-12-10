@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.ConversionPlan;
+import io.github.rivomesh.api.JdbcTargetPairing;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 
 import java.util.List;
@@ -18,20 +19,39 @@ final class TargetConversion {
     static ConversionPlan plan(String targetId, TargetProduct product, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
                                JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical) {
-        return plan(targetId, product, product.wireId(), uniquePolicy, routing, schema, destination, policy, analytical, null);
+        return plan(targetId, product, product.wireId(), uniquePolicy, routing, schema, destination, policy, analytical, null, false, null, null);
     }
 
     static ConversionPlan plan(String targetId, TargetProduct product, String wireProduct, JdbcSink.UniquePolicy uniquePolicy,
                                TableRouting routing, TableSchema schema, TableRouting.Destination destination,
-                               JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot) {
+                               JdbcTargets.Policy policy, AnalyticalTargets.Entry analytical, NativeSnapshotProvider snapshot,
+                               boolean preserveNativeTypes, String nativeTypeProfile, String sourceProduct) {
         var source = new ConversionPlan.SourceSchema(schema.id, schema.version,
                 Codec.sha256(Codec.encode(schema)));
         String productId = snapshot != null ? snapshot.profile().product() : analytical != null ? analytical.profile().product()
                 : policy == null ? wireProduct : policy.entry().profile().product();
         var target = new ConversionPlan.Destination(targetId, productId, destination.namespace(), destination.table());
-        var columns = schema.columns.stream().map(column -> column(product, wireProduct, column, policy, analytical, snapshot)).toList();
+        var columns = schema.columns.stream().map(column -> {
+            var nativeType = nativeType(preserveNativeTypes, nativeTypeProfile, sourceProduct, productId, schema, column);
+            return nativeType == null ? column(product, wireProduct, column, policy, analytical, snapshot)
+                    : new ConversionPlan.Column(column.name, column.name, nativeType.declaration(), column.nullable, null);
+        }).toList();
         return new ConversionPlan(ConnectorProtocol.CONVERSION_PLAN.version(), source, target,
                 uniquePolicy.name(), partition(routing, schema), columns);
+    }
+
+    static JdbcTargetPairing.NativeType nativeType(boolean preserve, String profile, String sourceProduct,
+                                                    String product, TableSchema table, TableSchema.Column column) {
+        if (!preserve && profile == null) return null;
+        var pairing = nativePairing(profile, sourceProduct, product, table);
+        if (pairing == null) return null;
+        return profile == null ? pairing.nativeType(table, column) : pairing.nativeType(profile, table, column);
+    }
+
+    static JdbcTargetPairing nativePairing(String profile, String sourceProduct, String product, TableSchema table) {
+        // Named profiles are selected using the task's source product. Historical schemas can store an engine name.
+        String source = profile != null && sourceProduct != null ? sourceProduct : table.sourceEngine;
+        return JdbcTargetPairings.find(source, product);
     }
 
     private static ConversionPlan.Partition partition(TableRouting routing, TableSchema schema) {

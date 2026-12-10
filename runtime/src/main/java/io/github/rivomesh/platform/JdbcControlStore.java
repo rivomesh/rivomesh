@@ -5,7 +5,6 @@ import io.github.rivomesh.api.EmbeddedStorage;
 import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.Model;
-import io.github.rivomesh.ControlStoreJdbcDialect;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.JdbcControlDialect;
 import java.sql.*;

@@ -37,6 +37,12 @@ public final class OracleWorkspaceProvider implements JdbcWorkspaceProvider, Jdb
     @Override public ConsoleText jdbcConsoleText() { return CONSOLE_TEXT; }
 
     @Override public String product() { return "ORACLE"; }
+    @Override public EditorDialect editorDialect() { return EditorDialect.ORACLE; }
+
+    @Override public boolean statementCancelled(SQLException failure) {
+        return failure.getErrorCode() == 1013;
+    }
+
     @Override public String driver() { return "oracle.jdbc.OracleDriver"; }
     @Override public String databaseListSql() { return currentDatabaseSql(); }
     @Override public String currentDatabaseSql() { return "SELECT SYS_CONTEXT('USERENV','CON_NAME') FROM dual"; }
@@ -48,6 +54,12 @@ public final class OracleWorkspaceProvider implements JdbcWorkspaceProvider, Jdb
 
     @Override public Map<String, String> observationProperties(int millis) {
         return Map.of("oracle.net.CONNECT_TIMEOUT", Integer.toString(millis), "oracle.jdbc.ReadTimeout", Integer.toString(millis));
+    }
+
+    @Override public Map<String, String> executionProperties(int timeoutSeconds) {
+        // Allow the JDBC statement deadline and its in-band cancel response before closing the socket.
+        return Map.of("oracle.net.disableOob", "true",
+                "oracle.jdbc.ReadTimeout", Integer.toString((timeoutSeconds + 2) * 1000));
     }
 
     @Override public String orderedName(String expression) { return "NLSSORT(" + expression + ", 'NLS_SORT=BINARY')"; }

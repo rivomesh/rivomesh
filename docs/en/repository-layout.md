@@ -22,6 +22,7 @@ For the Docker development instance, run `bash deploy/development/refresh.sh --a
 | --- | --- |
 | [connector-api/](../../connector-api/) | The source, destination and journal interfaces, shared payloads and protocol tests. Product modules can depend on this artifact without pulling in the executable application or its native drivers. |
 | [runtime/](../../runtime/) | Executable application, replication engine, control plane, console assets and Java unit tests. |
+| [Runtime control-store JDBC implementation](../../runtime/src/main/java/io/github/rivomesh/platform/ControlStoreJdbcDialect.java) | The Controller uses this built-in implementation to check the shared control schema and configure JDBC sessions. It uses the PostgreSQL-compatible protocol. PostgreSQL source and target connectors are packaged separately. |
 | [connectors/products/](../../connectors/products/) | First-party product connectors, including bundled modules and the independently assembled CSV Provider. |
 | [connectors/jdbc/](../../connectors/jdbc/) | Shared PostgreSQL-family JDBC transport and protocol. Native GaussDB and GBase 8c drivers live with their products. |
 | [Hive client](../../connectors/products/analytical/hive/transport/pom.xml) | The Hive product owns its HiveServer2 client and private SDK. Broker clients also belong to their product directories. |
@@ -64,6 +65,8 @@ java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
 Use the same launch classpath for the Controller, Agent and CLI. Locally launched Workers inherit it. Include each product's required third-party JARs, for example DuckDB JDBC for Parquet. For Redis key/value or Streams tasks, include the Redis product JAR and its Maven runtime dependencies. Install one implementation per product and role and restart the affected processes to discover a replacement. A compatible replacement preserves the product ID, V1 settings, native positions and receipt formats used by existing tasks. [Provider compatibility gate](../../tests/product-bundle-isolation.py) · [Parquet dependencies](../../connectors/products/lakehouse/parquet/README.md)
 
 Place the POM, implementations, `META-INF/services/<interface>` entries and packaged resources in the product directory. Optional `catalog-v1.json` declares a display entry with a `roadmap` or `assessment` track. A catalog-only product can supply that descriptor and its artwork under `compatibility/console/brand/`. Put legacy wire profiles and attribution in the product’s `compatibility/` directory. The assembly checks an executable and a catalog-only addition in an isolated source tree. [Role contracts](../../connector-api/src/main/java/io/github/rivomesh/api/) · [Directory-only gate](../../tests/product-directory-assembly.py)
+
+An implemented product can use the `product` track in `catalog-v1.json` for detail-page content. Supply the product ID, category, name, English and Chinese descriptions, commercial support summaries, and HTTPS product and support links. The catalog assembler reads these fields. Providers declare connector roles and availability. Existing roadmap entries can carry the same detail fields. [PostgreSQL example](../../connectors/products/relational/postgresql/catalog-v1.json) · [StarRocks example](../../connectors/products/analytical/starrocks/catalog-v1.json)
 
 ## Adapter and control contracts
 

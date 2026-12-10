@@ -24,6 +24,10 @@ Pages use fixed `after/through` bounds, oldest first, 100 by default, maximum 10
 
 ## Console and exports
 
+Data workspace audit details include the sanitized statement, connection revision, executor, role, elapsed time and result row count. Affected rows, truncation and SQLSTATE appear where applicable. Ratis cluster audit copies completed SQL summaries from the executing node. Details appear after replication. The node audit keeps the full local event history.
+
+Audit search combines time, actor, node, task, connection, action, outcome, error code and request ID. Chain export uses a contiguous sequence window. Use filters to locate an event, then export by sequence to include the adjacent records needed for verification.
+
 ADMIN opens **Security audit**, reviews sequence/time/identity/route/task/result and uses **Next page**. **Refresh retained window** starts a new window. **Export this page** downloads only the current 100 events and proofs, not all history; changed boundaries prevent download. Close/sign-out clears records and fences late responses.
 
 For a full streaming export, use a management machine with Python 3 and an environment-supplied ADMIN token:

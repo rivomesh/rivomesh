@@ -23,7 +23,8 @@ trusted_tls = fixture["trusted_tls"]
 PROBE = r"""
 package io.github.rivomesh.platform;
 
-import java.nio.file.Path;
+import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,10 +45,13 @@ public final class SqlServerBoundedQueryProbe {
                 "secret", column(BoundedSelect.Type.TEXT, true), "active", column(BoundedSelect.Type.BOOLEAN, false),
                 "derived", column(BoundedSelect.Type.INTEGER, false), "amount", column(BoundedSelect.Type.INTEGER, false));
         var views = new BoundedSelect.Table("reporting", "order_view");
-        var nativeProfile = new SqlServerQueryProfile(args[0], Integer.parseInt(args[1]), "query_fixture",
-                "query_reader", System.getenv("RM_SQL_QUERY_PASSWORD"), args[2].isEmpty() ? null : Path.of(args[2]),
-                System.getenv("RM_SQL_QUERY_TRUST"), "false", false,
-                Map.of(table, columns, views, Map.of("id", columns.get("id"))), () -> {});
+        var provider = NativeQueryProfile.provider("SQLSERVER");
+        var endpoint = new RestrictedJdbcQueryProvider.Endpoint(args[0], Integer.parseInt(args[1]), "query_fixture",
+                "query_reader", System.getenv("RM_SQL_QUERY_PASSWORD"), null, "false", "rivomesh-connection-query");
+        var transport = new RestrictedJdbcQueryProvider.Transport(args[2].isEmpty() ? null : args[2],
+                System.getenv("RM_SQL_QUERY_TRUST"), false, JdbcConnections::open);
+        var nativeProfile = new NativeQueryProfile(provider, endpoint.database(), endpoint.login(),
+                Map.of(table, columns, views, Map.of("id", columns.get("id"))), () -> provider.open(endpoint, transport));
         var receipts = new java.util.concurrent.CopyOnWriteArrayList<ConnectionQuery.AuditEvent>();
         try (var query = new ConnectionQuery((scope, action) -> SCOPE.equals(scope), unused -> nativeProfile, receipts::add)) {
             switch (args[3]) {
@@ -139,7 +143,10 @@ def exercise(args, folder, port, trust, sql, report, env, name):
     source = folder / "SqlServerBoundedQueryProbe.java"
     source.write_text(PROBE)
     dependencies = os.pathsep.join([str(args.artifact.resolve()), str(args.jdbc_driver.resolve())])
-    run(args.java_home / "bin/javac", "--release", "21", "-cp", dependencies, "-d", folder, source)
+    try:
+        run(args.java_home / "bin/javac", "--release", "21", "-cp", dependencies, "-d", folder, source)
+    except subprocess.CalledProcessError as failure:
+        raise AssertionError(failure.stderr) from failure
     classes = os.pathsep.join([str(folder), dependencies])
 
     def probe(mode, host="localhost"):
@@ -188,6 +195,8 @@ def console_api(args, folder, port, trust, report, env):
     configuration = folder / "platform.json"
     platform = {"bind": "127.0.0.1", "port": control, "authToken": "${RM_SQL_QUERY_TOKEN}",
                 "dataDirectory": str(folder / "data"), "tasksDirectory": str(folder / "tasks")}
+    if args.workspace_chrome:
+        platform["sessions"] = {"secureCookie": False}
     if trust:
         platform.update(sqlServerQueryTrustStoreFile=str(trust), sqlServerQueryTrustStorePassword="${RM_SQL_QUERY_TRUST}")
     configuration.write_text(json.dumps(platform))
@@ -259,6 +268,15 @@ def console_api(args, folder, port, trust, report, env):
             assert status == 200 and result["results"][0]["rows"] == [["1"], ["2"]] and result["results"][0]["truncated"], result
             status, denied = native("DELETE FROM reporting.orders", "SOURCE")
             assert status == 422 and denied["code"] == "SQL_WORKSPACE_DATABASE_ERROR", denied
+            if args.workspace_chrome:
+                status, created = native("CREATE TABLE dbo.[Sales ]]Q1] ([Item Value] nvarchar(40))")
+                assert status == 200, created
+                status, inserted = native("INSERT INTO dbo.[Sales ]]Q1] VALUES (N'quoted result')")
+                assert status == 200, inserted
+                subprocess.run(["node", Path(__file__).parent / "ui/browser-sql-native.mjs", args.workspace_chrome,
+                                f"http://127.0.0.1:{control}", "sqlserver", "native-sqlserver", saved["revision"]],
+                               env=env | {"RIVOMESH_NATIVE_BROWSER_TOKEN": token}, check=True, timeout=120)
+                report["checks"].append("Chrome SQL Server quoted completion, GO batch execution, CSV and cancellation history")
             status, objects = request(base + "/query-catalog?revision=" + revision)
             assert status == 200 and objects["database"] == "query_fixture", (status, objects)
             status, detail = request(base + "/query-catalog?revision=" + revision + "&schema=reporting&table=orders")
@@ -274,7 +292,7 @@ def console_api(args, folder, port, trust, report, env):
             assert status == 200 and result["rows"] == [["9223372036854775807", "😀" * 128, None]]
             assert result["truncated"], result
 
-            status, audit = request("/api/audit")
+            status, audit = request(f"/api/audit?request={query_id}")
             assert status == 200, (status, audit)
             events = [item for item in audit["events"] if item.get("correlation") == query_id]
             assert any(item.get("code") == "SUCCEEDED" for item in events) and "secret-value" not in json.dumps(events)
@@ -297,7 +315,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--with-api", action="store_true", help="Also verify the packaged Controller routes")
     parser.add_argument("--without-tls-trust", action="store_true", help="Use the default SQL Server transport without a provisioned CA")
+    parser.add_argument("--workspace-chrome", type=Path, help="Verify the packaged SQL editor through Chrome")
     args = parser.parse_args()
+    if args.workspace_chrome:
+        args.with_api = True
     if os.environ.get("ACCEPT_EULA") != "Y":
         parser.error("Set ACCEPT_EULA=Y before starting the disposable SQL Server Developer fixture")
     report = {"status": "FAIL", "checks": [], "hostArchitecture": platform.machine(), "containerPlatform": "linux/amd64"}

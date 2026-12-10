@@ -75,6 +75,13 @@ try {
  await browser.evaluate('document.querySelector("#accounts-nav").click()');
  await waitFor(()=>browser.evaluate('!document.querySelector("#accounts-sessions").classList.contains("hidden")'),
   'admin session settings');
+ assert.deepEqual(await browser.evaluate(`fetch('/api/accounts').then(response=>response.json()).then(page=>page.oidcConfigurationBlockers)`),
+  ['RATIS_MANAGED_ACCOUNTS','HTTPS_PUBLIC_ORIGIN']);
+ assert(await browser.evaluate(`(() => {
+  const note=document.querySelector('#accounts-oidc-eligibility');
+  return note.offsetWidth>0 && /Ratis/.test(note.textContent) && /HTTPS/.test(note.textContent) &&
+   document.querySelector('#accounts-oidc').classList.contains('hidden');
+ })()`));
  await browser.evaluate(`(()=>{
   document.querySelector('#accounts-sessions').open=true;
   const form=document.querySelector('#accounts-sessions-form');
@@ -86,6 +93,36 @@ try {
  await waitFor(()=>browser.evaluate('/已保存|settings saved/.test(document.querySelector("#accounts-sessions-result").textContent)'),
   'policy saved from the console');
  accept('Admin changes the browser retention and both time limits through the packaged console');
+ await browser.evaluate("document.querySelector('#adapters-nav').click()");
+ const productButton='[data-adapter-product=POSTGRESQL] .adapter-details-button';
+ await waitFor(()=>browser.evaluate(`Boolean(document.querySelector('${productButton}'))`),'installed PostgreSQL card');
+ for (const [width,language] of [[1280,'en'],[390,'zh-CN']]) {
+  await browser.cdp('Emulation.setDeviceMetricsOverride',{width,height:720,deviceScaleFactor:1,mobile:false});
+  await browser.evaluate(`if(document.documentElement.lang!==${JSON.stringify(language)})document.querySelector('#language').click()`);
+  await browser.evaluate(`document.querySelector('${productButton}').focus()`);
+  await browser.key('Enter',13);
+  const dialog = await browser.evaluate(`(() => {
+   const dialog=document.querySelector('.adapter-detail-dialog[open]'), bounds=dialog.getBoundingClientRect();
+   const content=dialog.querySelector('.dialog-content');
+   return {fits:bounds.left>=0&&bounds.right<=innerWidth&&content.scrollWidth===content.clientWidth,
+    intro:dialog.querySelector('.adapter-product-overview p').textContent,
+    support:dialog.querySelector('.adapter-product-support p').textContent,
+    links:[...dialog.querySelectorAll('a')].map(link=>[link.href,link.target,link.rel]),
+    onConsole:location.origin===${JSON.stringify(url)}};
+  })()`);
+  assert(dialog.fits&&dialog.onConsole);
+  assert.match(dialog.intro,language==='en'?/logical replication/:/逻辑复制/);
+  assert.match(dialog.support,language==='en'?/Independent companies/:/独立厂商/);
+  assert.deepEqual(dialog.links,[
+   ['https://www.postgresql.org/','_blank','noopener noreferrer'],
+   ['https://www.postgresql.org/support/professional_support/','_blank','noopener noreferrer']
+  ]);
+  await browser.key('Escape',27);
+  await waitFor(()=>browser.evaluate(`!document.querySelector('.adapter-detail-dialog[open]')&&document.activeElement.matches('${productButton}')`),
+   'connector dialog returns focus');
+ }
+ await browser.cdp('Emulation.clearDeviceMetricsOverride');
+ accept('Connector details show localized product and support information on desktop and mobile');
  await browser.evaluate('document.querySelector("#tasks-nav").click()');
  await browser.evaluate('document.querySelector("#logout").click()');
  await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'first logout');

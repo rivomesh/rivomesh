@@ -11,7 +11,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
     private static final String VERSION = "SELECT pg_catalog.version()";
@@ -20,7 +19,7 @@ public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
 
     @Override public String product() { return KingbaseSourceProvider.PRODUCT; }
     @Override public String driver() { return KingbaseSourceProvider.DRIVER; }
-    @Override public String currentDatabaseSql() { return "SELECT pg_catalog.current_database()"; }
+    @Override public String currentDatabaseSql() { return PgWorkspaceCatalog.CURRENT_DATABASE_SQL; }
     @Override public String catalogCapability() { return "LOCAL_KINGBASE"; }
 
     @Override public ConnectionProfile jdbcConnectionProfile() {
@@ -43,28 +42,13 @@ public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
         };
     }
 
-    @Override public String databaseListSql() {
-        return """
-                SELECT datname FROM pg_catalog.pg_database
-                WHERE datallowconn AND (NOT datistemplate OR datname=pg_catalog.current_database())
-                  AND pg_catalog.has_database_privilege(oid,'CONNECT')
-                ORDER BY datname
-                """;
-    }
+    @Override public String databaseListSql() { return PgWorkspaceCatalog.DATABASE_LIST_SQL; }
 
-    @Override public RoleSql roleSql() {
-        return new RoleSql(currentDatabaseSql(), "SELECT 1 FROM pg_catalog.pg_namespace LIMIT 1", """
-                SELECT pg_catalog.has_schema_privilege(oid, 'USAGE')
-                FROM pg_catalog.pg_namespace WHERE nspname = ? LIMIT 1
-                """, true);
-    }
+    @Override public RoleSql roleSql() { return PgWorkspaceCatalog.ROLE_SQL; }
 
-    @Override public boolean visibleCatalog(String name) { return !Set.of("template0", "template1").contains(name); }
+    @Override public boolean visibleCatalog(String name) { return PgWorkspaceCatalog.visibleCatalog(name); }
 
-    @Override public boolean visibleSchema(String name) {
-        return !Set.of("pg_catalog", "pg_toast", "information_schema").contains(name)
-                && !name.startsWith("pg_temp_") && !name.startsWith("pg_toast_temp_");
-    }
+    @Override public boolean visibleSchema(String name) { return PgWorkspaceCatalog.visibleSchema(name); }
 
     @Override public String inspect(Connection connection) throws SQLException {
         var name = connection.getMetaData().getDatabaseProductName();

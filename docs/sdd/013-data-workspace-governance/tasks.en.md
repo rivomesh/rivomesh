@@ -1,6 +1,6 @@
 # RM-SDD-013 v0.1 · Data workspace, connection grants and audit · Tasks
 
-- [ ] T-DW-01 The data workspace exposes native SQL and native data querying. Non-admins use only their granted restricted query profiles, with out-of-scope or side-effecting statements rejected by the server.
-- [ ] T-DW-02 SQL audits record sanitized statements and execution summaries. The server supports combined audit filters and retains contiguous audit-chain export.
-- [ ] T-DW-03 The editor supports dialect and object completion, formatting, current statement execution, cancellation, result export and query history within current connection grants.
-- [ ] T-DW-04 Fix connection creation layout in both locales, group connection card actions, open first-party connector details and show effective session and OIDC eligibility in the console.
+- [x] T-DW-01 The data workspace exposes native SQL and native data querying. Non-admins use only their granted restricted query profiles, with out-of-scope or side-effecting statements rejected by the server.
+- [x] T-DW-02 SQL audits record sanitized statements and execution summaries. The server supports combined audit filters and retains contiguous audit-chain export.
+- [x] T-DW-03 The editor supports dialect and object completion, formatting, current statement execution, cancellation, result export and query history within current connection grants.
+- [x] T-DW-04 Fix connection creation layout in both locales, group connection card actions, open first-party connector details and show effective session and OIDC eligibility in the console.

@@ -21,6 +21,30 @@ GBASE_8A = "strongduanmu/gbase8a-nolicense:9.5.3.28.12-aarch64"
 GBASE_8S = "rivomesh-fixtures/gbase8s:e5faf7135"
 
 
+def wait_for_sqli(args, fixture, driver, directory):
+    # The local onstat check can succeed while the first remote SQLI handshake is still slow.
+    source = directory / "SqliReady.java"
+    source.write_text("""import java.sql.DriverManager;
+
+class SqliReady {
+    public static void main(String[] args) throws Exception {
+        Class.forName("com.gbasedbt.jdbc.Driver");
+        try (var db = DriverManager.getConnection(args[0], "rm_reader", System.getenv("RM_SQLI_READER_PASSWORD"));
+             var statement = db.createStatement();
+             var rows = statement.executeQuery("SELECT FIRST 1 DBINFO('dbname') FROM systables")) {
+            if (!rows.next() || !"rm_catalog".equals(rows.getString(1).strip()))
+                throw new IllegalStateException("Unexpected fixture database");
+        }
+    }
+}
+""")
+    environment = os.environ | {"RM_SQLI_READER_PASSWORD": fixture.reader_password}
+    result = subprocess.run([args.java, "-cp", str(driver.resolve()), source, fixture.endpoint()],
+                            env=environment, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise AssertionError(fixture.redact(result.stderr))
+
+
 class Fixture:
     def __init__(self, engine, image):
         self.engine = engine
@@ -176,6 +200,9 @@ def verify(args, fixture, driver, report):
 
     with tempfile.TemporaryDirectory(prefix=f"rivomesh-catalog-{fixture.engine}-") as temporary:
         directory = Path(temporary)
+        if fixture.engine == "8s":
+            wait_for_sqli(args, fixture, driver, directory)
+            accepted("remote SQLI login and catalog query succeed after cold startup")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

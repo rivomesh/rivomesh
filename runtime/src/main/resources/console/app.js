@@ -210,6 +210,7 @@ Object.assign(messages.zh,{
  operationsDeploymentManual:'启动、日志和部署命令',
  operationsReleaseManual:'制品及外置 JDBC 驱动',
  operationsMigration:'离线迁移与已有目标接管',
+ wizardJournalProduct:'日志数据库产品',
  operationsAdoptionManual:'接管既有目标及恢复约束',
  operationsAnalytical:'分析库对象与回执维护',
  operationsAnalyticalHelp:'从对应产品手册选择已验证的检查或迁移档案。记录原回执，在维护窗口使用同一份计划核对中断阶段。',
@@ -240,6 +241,7 @@ Object.assign(messages.en,{
  operationsReleaseManual:'Artifacts and external JDBC drivers',
  operationsMigration:'Offline migration and existing destination adoption',
  operationsAdoptionManual:'Existing destination adoption and constraints',
+ wizardJournalProduct:'Journal database product',
  operationsAnalytical:'Maintain analytics objects and receipts',
  operationsAnalyticalHelp:'Choose a verified review or migration profile from the product guide. Record the original receipt and use the same plan to identify an interrupted phase.',
  operationsEvidence:'Export audits and check broker receipts',
@@ -484,7 +486,7 @@ for(const option of document.querySelectorAll('[data-default-jdbc-workspace]')){
  option.value=defaultJdbcWorkspace||'';
  option.textContent=legacyJdbcProfiles[defaultJdbcWorkspace]?.workspace?.name||'';
 }
-function forgetSession(){if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.close();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function forgetSession(){closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.close();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
 const catalogObjectPaths = {
   DATABASE:'M3 5c0-4 14-4 14 0s-14 4-14 0Zm0 0v10c0 4 14 4 14 0V5M3 10c0 4 14 4 14 0',
@@ -583,7 +585,7 @@ function translateOperationsManuals(){
   return [item];
  }));
  for(const manual of $('operations-view').querySelectorAll('[data-operator-manual]'))
-  manual.href='/operations/'+language+'/'+manual.dataset.operatorManual+'.md';
+  manual.href='/operations/'+language+'/'+manual.dataset.operatorManual;
 }
 function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshConnectionQueryWorkspace?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();}
 Object.assign(messages.zh,{
@@ -614,6 +616,11 @@ for(const language of ['zh','en'])Object.assign(messages[language],legacyMessage
 function explain(code){return message(code)||(code&&code.startsWith('SQL_')?t('SQL'):t('UNKNOWN'))+(code?' ['+code+']':'');}
 function notify(message){$('notice').textContent=message;$('notice').classList.remove('hidden');}
 function requestId(){return 'ui_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');}
+function suggestedResourceId(prefix, qualifier=''){
+ const slug=qualifier.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,32).replace(/^-+|-+$/g,'');
+ const suffix=requestId().slice(3,19);
+ return [prefix,slug,suffix].filter(Boolean).join('-');
+}
 async function api(path,options={}){
  const generation=sessionGeneration;
  const r=await fetch('/api'+path,{...options,credentials:'same-origin',headers:{...(options.method&&options.method!=='GET'&&session?.csrfToken?{'X-CSRF-Token':session.csrfToken}:{}),...options.headers}});
@@ -633,6 +640,10 @@ async function refresh(sessionVerified=false){
     busy=generation;
    }
    session=recovered;
+  }
+  if(window.location.hash==='#operations'){
+   window.history.replaceState(null,'',window.location.pathname+window.location.search);
+   openOperationsGuide('operations-tasks');
   }
   if(!taskLoading)await loadTaskPage();
   if(generation!==sessionGeneration)return;
@@ -972,7 +983,6 @@ function renderNodeTasks(node,card){
   for(const task of node.tasks){
    const row=text('li','','node-task-row'),state=text('div','','node-task-status');
    state.append(badge(task.workerState||'UNKNOWN'));
-   if(task.observedAt)state.append(nodeTime(task.observedAt));
    row.append(text('span',task.id,'node-task-id'),state);
    const actions=text('div','','node-task-actions');
    nodeTaskControls(actions,node,task);
@@ -1002,6 +1012,11 @@ function renderNodeCard(node,{standalone,ratis,expanded}){
  if((current||routedHistory)&&allowed){
   const history=window.RivomeshWorkspaceMetrics?.button('/nodes/'+encodeURIComponent(node.id)+'/metrics',{},node.id,'node');
   if(history){history.dataset.nodeFocus=node.id+'/metrics';actions.append(history);}
+ }
+ if((current||routedHistory)&&allowed&&can('ACCOUNT_ADMIN')&&node.role!=='CONTROLLER'){
+  const logs=text('button',t('nodeDiagnostics'),'quiet');
+  logs.type='button';logs.dataset.nodeFocus=node.id+'/diagnostics';
+  logs.onclick=()=>openNodeDiagnostics(node.id);actions.append(logs);
  }
  const policy=nodePage.executionPolicy;
  if(policy?.nodeActionsAllowed&&node.role!=='CONTROLLER'&&nodePage.voterConfiguration?.members?.includes(node.id)&&allowed){
@@ -1337,10 +1352,11 @@ $('task-list-back').onclick=showTaskList;
 function render(){
  window.RivomeshAudit?.render();window.RivomeshAccounts?.render();window.RivomeshConnections?.render();
  mountClusterTaskCatalog();
- const sqlNavigation=$('query-workspace-nav'),nativeWorkspace=session?.sqlWorkspaceAvailable===true;
+ const sqlNavigation=$('query-workspace-nav'),nativeWorkspace=session?.sqlWorkspaceAvailable===true&&can('ACCOUNT_ADMIN');
  sqlNavigation.textContent=t(nativeWorkspace?'query-workspace':'connectionQueryWorkspace');
- sqlNavigation.classList.toggle('hidden',nativeWorkspace?!can('ACCOUNT_ADMIN'):!session?.connectionQueryAvailable||can('ACCOUNT_ADMIN'));
+ sqlNavigation.classList.toggle('hidden',!nativeWorkspace&&!session?.connectionQueryAvailable);
  if(nativeWorkspace)sqlNavigation.removeAttribute('aria-haspopup');
+ else sqlNavigation.setAttribute('aria-haspopup','dialog');
  renderOwners();const global=globalTasks();document.querySelector('[data-i18n=localControl]').textContent=t(session?.ratisTaskCommands?'ratisControl':global?'globalControl':'localControl');
  $('task-filter').classList.toggle('hidden',!session);
  $('task-filter-owner').classList.toggle('hidden',!global);
@@ -1710,7 +1726,7 @@ Object.assign(messages.zh,{
  JOURNAL_BUSY:'同步日志的执行租约被占用，Worker 会在退避后重新申请。',
  JOURNAL_LEASE_LOST:'Worker 失去了同步日志的执行租约，正在重新申请。',
  PIPELINE_PAUSED:'任务处于持久暂停状态，Worker 正在等待恢复。',
- diagnosticsRestartedDetail:'控制器已启动新的 Worker 进程，后续采集状态会出现在时间线。',
+ diagnosticsRestartedDetail:'控制器正在启动新的 Worker 进程。重新就绪和启动失败都会记录在这里。',
  diagnosticsReadyDetail:'Worker 已完成启动或重连，并进入采集循环。同步进度可在任务详情查看。',
  diagnosticsJournalDetail:'持久日志空间达到限制。检查日志存储容量和目标积压。',
  diagnosticsJournalClearedDetail:'持久日志已恢复接收事务。',
@@ -1727,7 +1743,7 @@ Object.assign(messages.zh,{
  TARGET_PREPARE_ERROR:'准备目标表或回执结构失败。检查目标对象和账号权限。',
  TARGET_WRITE_FAILED:'写入目标失败。检查目标账号权限、约束和提交回执。',
  diagnostic_WORKER_EXITED:'执行进程异常退出',diagnostic_WORKER_START_FAILED:'执行进程启动失败',
- diagnostic_WORKER_RESTARTING:'已自动重启执行进程',
+ diagnostic_WORKER_RESTARTING:'正在自动重启执行进程',
  diagnosticsFailureContexts:'近期故障细节',diagnosticsSourceColumn:'源端列',diagnosticsColumnType:'源端数据类型',
  diagnosticsDecodedType:'解码数据类型',diagnosticsTypeOid:'类型 OID',diagnosticsException:'异常与代码位置',
  diagnosticsOriginalColumnFailure:'旧版报错列（按当前目录复核）',
@@ -1775,7 +1791,7 @@ Object.assign(messages.en,{
  JOURNAL_BUSY:'The journal execution lease is held. The Worker will request it again after the backoff.',
  JOURNAL_LEASE_LOST:'The Worker lost the journal execution lease and will request it again.',
  PIPELINE_PAUSED:'The task is durably paused. The Worker is waiting for it to resume.',
- diagnosticsRestartedDetail:'The controller started a new Worker process. Later events show its capture status.',
+ diagnosticsRestartedDetail:'The controller is starting a new Worker. This timeline records readiness or startup failure.',
  diagnosticsReadyDetail:'The Worker started or reconnected and entered the capture loop. Task details show sync progress.',
  diagnosticsJournalDetail:'The journal has reached its storage limit. Check available journal space and destination backlog.',
  diagnosticsJournalClearedDetail:'The journal is accepting transactions again.',
@@ -1792,7 +1808,7 @@ Object.assign(messages.en,{
  TARGET_PREPARE_ERROR:'Preparing destination tables or receipts failed. Check destination objects and account privileges.',
  TARGET_WRITE_FAILED:'Writing to the destination failed. Check grants, constraints, and the commit receipt.',
  diagnostic_WORKER_EXITED:'Worker exited with an error',diagnostic_WORKER_START_FAILED:'Worker could not start',
- diagnostic_WORKER_RESTARTING:'Worker restarted automatically',
+ diagnostic_WORKER_RESTARTING:'Restarting Worker automatically',
  diagnosticsFailureContexts:'Recent failure details',diagnosticsSourceColumn:'Source column',diagnosticsColumnType:'Source data type',
  diagnosticsDecodedType:'Decoded data type',diagnosticsTypeOid:'Type OID',diagnosticsException:'Exception and code location',
  diagnosticsOriginalColumnFailure:'Column from the earlier failure (checked against the current catalog)',
@@ -1842,7 +1858,7 @@ function diagnosticTimeline(events,pipeline,since,nextCursor,owner,task,subscrip
   if(item.exitCode!==undefined)label+=' · '+t('diagnosticsExitCode')+' '+item.exitCode;
   const state=['CAPTURE_FAILURE','WORKER_EXITED','WORKER_START_FAILED','TARGET_PAUSED'].includes(item.event)||sourceRecoveryViews[task.sourceType]?.failedDiagnostic?.(item.event)?'FAILED':
    ['RETRY','WORKER_RESTARTING','TARGET_RETRYING'].includes(item.event)?'RETRYING':null;
-  return {...item,label,state,owner,subscription,sourceType:task.sourceType};
+  return {...item,label,state,owner,subscription:subscription||item.subscriptionId,sourceType:task.sourceType};
  });
  if(pipeline){
   const lowerBound=nextCursor&&events.length?Date.parse(events.at(-1).at):-Infinity;
@@ -2005,7 +2021,7 @@ function diagnosticRow(item,expanded){
  date.dateTime=item.at;
  if(item.state==='FAILED')row.classList.add('diagnostic-failed');
  if(item.state==='RETRYING')row.classList.add('diagnostic-retrying');
- if(['CAPTURE_READY','JOURNAL_CHECKPOINT_RECOVERED'].includes(item.event)||sourceRecoveryViews[item.sourceType]?.readyDiagnostic?.(item.event))row.classList.add('diagnostic-ready');
+ if(['CAPTURE_READY','CAPTURE_RECOVERED','SNAPSHOT_COMPLETE','TARGET_SNAPSHOT_DELIVERED','JOURNAL_CHECKPOINT_RECOVERED'].includes(item.event)||sourceRecoveryViews[item.sourceType]?.readyDiagnostic?.(item.event))row.classList.add('diagnostic-ready');
  const body=text('div','','diagnostic-entry-body'),heading=text('div','','diagnostic-entry-heading');
  heading.append(text('strong',item.label));
  if(item.state)heading.append(badge(item.state));
@@ -2018,10 +2034,10 @@ function diagnosticRow(item,expanded){
  const failedStep=sourceConnection?diagnosticConnectionStep(item.connectionEvidence):null;
  const address=sourceConnection?diagnosticEndpointText(item.sourceEndpoints):null;
  const primary=failedStep&&item.code==='SOURCE_CONNECTION_TIMEOUT'?failedStep+' · '+t('diagnosticsTimedOut'):description;
- const summary=[primary,address,item.actor].filter(Boolean).join(' · ');
+ const summary=[primary,address,item.actor,item.taskId].filter(Boolean).join(' · ');
  if(summary)body.append(text('p',summary,'diagnostic-reason'));
  const eventNotes={
-  CAPTURE_READY:'diagnosticsReadyDetail',WORKER_RESTARTING:'diagnosticsRestartedDetail',
+  CAPTURE_READY:'diagnosticsReadyDetail',CAPTURE_RECOVERED:'diagnosticsReadyDetail',WORKER_RESTARTING:'diagnosticsRestartedDetail',
   JOURNAL_CHECKPOINT_RECOVERED:'diagnosticsCheckpointRecoveredDetail',
   BACKPRESSURE:'diagnosticsJournalDetail',BACKPRESSURE_CLEARED:'diagnosticsJournalClearedDetail',
   TARGET_RETRY_CLEARED:'diagnosticsTargetClearedDetail'
@@ -2046,6 +2062,9 @@ function diagnosticRow(item,expanded){
  field('diagnosticsDestination',item.subscription);
  field('diagnosticsOperator',item.actor);
  field('ownerNode',item.owner);
+ field('diagnosticsTaskId',item.taskId,true);
+ field('diagnosticsSnapshotTable',item.tableReference,true);
+ field('diagnosticsSnapshotRows',item.snapshotRows);
  field('diagnosticsEventTime',item.at);
  field('diagnosticsEventId',item.id,true);
  if(sourceConnection){
@@ -2135,6 +2154,140 @@ function diagnosticFailureContexts(contexts,sourceType){
  return section;
 }
 
+Object.assign(messages.zh,{
+ nodeDiagnostics:'节点日志',diagnosticsTaskId:'任务 ID',diagnosticsDownloadHistory:'导出筛选后的日志',
+ diagnosticsPrune:'清理历史日志',diagnosticsPruneDays:'保留天数',
+ diagnosticsPruneHelp:'仅删除早于所选保留期限且已轮转的诊断日志段。运行中的日志、同步断点和安全审计会保留。',
+ diagnosticsPruneResult:'已清理日志段数',diagnostic_CAPTURE_RECOVERED:'采集已恢复',
+ diagnostic_SNAPSHOT_STARTED:'开始读取表快照',diagnostic_SNAPSHOT_COMPLETE:'表快照已写入同步日志',
+ diagnostic_TARGET_SNAPSHOT_DELIVERED:'目标已应用表快照',diagnosticsSnapshotTable:'快照表指纹',diagnosticsSnapshotRows:'快照行数',
+ DIAGNOSTICS_NODE_UNAVAILABLE:'无法读取所选节点的诊断日志。请核对节点状态和访问范围。',
+ DIAGNOSTICS_PAGE_INVALID:'诊断筛选条件或保留期限无效。'
+});
+Object.assign(messages.en,{
+ nodeDiagnostics:'Node logs',diagnosticsTaskId:'Task ID',diagnosticsDownloadHistory:'Export filtered logs',
+ diagnosticsPrune:'Clean up logs',diagnosticsPruneDays:'Days to retain',
+ diagnosticsPruneHelp:'Remove rotated diagnostic segments older than this period. Active logs, sync checkpoints, and security audit are retained.',
+ diagnosticsPruneResult:'Log segments removed',diagnostic_CAPTURE_RECOVERED:'Capture recovered',
+ diagnostic_SNAPSHOT_STARTED:'Started reading table snapshot',diagnostic_SNAPSHOT_COMPLETE:'Table snapshot written to the sync journal',
+ diagnostic_TARGET_SNAPSHOT_DELIVERED:'Target applied table snapshots',diagnosticsSnapshotTable:'Snapshot table fingerprint',diagnosticsSnapshotRows:'Snapshot rows',
+ DIAGNOSTICS_NODE_UNAVAILABLE:'Diagnostics for this node are unavailable. Check node health and access.',
+ DIAGNOSTICS_PAGE_INVALID:'The diagnostics filter or retention period is invalid.'
+});
+
+function downloadDiagnosticJson(filename,report){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
+ const link=text('a');link.href=url;link.download=filename;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),0);
+}
+
+function diagnosticHistoryButton(dialog,filename,route,query,error){
+ const button=text('button',t('diagnosticsDownloadHistory'),'quiet');button.type='button';
+ button.onclick=async()=>{
+  button.disabled=true;error.hidden=true;
+  try{
+   const filters=query(),params=new URLSearchParams(filters);params.set('limit','25');
+   const events=[],failureContexts=[],sourceConnectionFailures={};
+   let cursor='',nodeId,observedAt,sourceEndpoints;
+   const seenCursors=new Set();
+   const isOpen=()=>workerDiagnosticsDialog===dialog;
+   do{
+    if(cursor)params.set('after',cursor);
+    const page=await api(route+'?'+params);
+    if(!isOpen())return;
+    nodeId=page.nodeId||page.ownerNodeId;
+    observedAt=page.observedAt;
+    sourceEndpoints=page.sourceEndpoints||sourceEndpoints;
+    events.push(...page.events);failureContexts.push(...(page.failureContexts||[]));
+    Object.assign(sourceConnectionFailures,page.sourceConnectionFailures||{});
+    cursor=page.nextCursor;
+    if(seenCursors.has(cursor))throw new Error(t('DIAGNOSTICS_CURSOR_EXPIRED'));
+    if(cursor){seenCursors.add(cursor);await new Promise(resolve=>setTimeout(resolve,130));}
+   }while(cursor&&isOpen());
+   if(isOpen())downloadDiagnosticJson(filename,{formatVersion:1,nodeId,observedAt,filters,events,
+    failureContexts,sourceEndpoints,sourceConnectionFailures});
+  }catch(failure){if(workerDiagnosticsDialog===dialog){error.textContent=failure.message;error.hidden=false;}}
+  finally{button.disabled=false;}
+ };
+ return button;
+}
+
+function diagnosticCleanup(dialog,route,refresh){
+ const container=text('details','','diagnostic-details');
+ container.append(text('summary',t('diagnosticsPrune')),text('p',t('diagnosticsPruneHelp'),'subtle'));
+ const label=text('label'),days=text('select');
+ for(const value of [14,7,3,1]){
+  const option=text('option',String(value));option.value=value;days.append(option);
+ }
+ label.append(text('span',t('diagnosticsPruneDays')),days);
+ const submit=text('button',t('diagnosticsPrune'),'quiet'),result=text('p','','subtle');
+ result.setAttribute('role','status');submit.type='button';
+ submit.onclick=async()=>{
+  submit.disabled=true;
+  try{
+   const cleaned=await api(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
+    body:JSON.stringify({days:Number(days.value)})});
+   if(workerDiagnosticsDialog!==dialog)return;
+   result.textContent=t('diagnosticsPruneResult')+' · '+cleaned.removedSegments;
+   await refresh();
+  }catch(failure){if(workerDiagnosticsDialog===dialog)result.textContent=failure.message;}
+  finally{submit.disabled=false;}
+ };
+ container.append(label,submit,result);return container;
+}
+
+function openNodeDiagnostics(nodeId){
+ closeWorkerDiagnostics();
+ const dialog=text('dialog','','failure-review-dialog worker-diagnostics'),content=text('section');
+ const close=text('button',t('diagnosticsClose')),title=t('nodeDiagnostics')+' · '+nodeId;
+ const route='/nodes/'+encodeURIComponent(nodeId)+'/diagnostics';
+ const filters=text('form','','diagnostic-filters'),taskId=text('input'),since=text('input');
+ const taskLabel=text('label'),sinceLabel=text('label'),refresh=text('button',t('diagnosticsRefresh'),'quiet');
+ const error=text('p','','callout warning'),actions=text('div');
+ error.hidden=true;error.setAttribute('role','alert');
+ taskId.maxLength=128;since.type='datetime-local';
+ taskLabel.append(text('span',t('diagnosticsTaskId')),taskId);
+ sinceLabel.append(text('span',t('diagnosticsSince')),since);
+ filters.append(taskLabel,sinceLabel,refresh);
+ const query=()=>{
+  const values={};
+  if(taskId.value.trim())values.taskId=taskId.value.trim();
+  if(since.value)values.since=new Date(since.value).toISOString();
+  return values;
+ };
+ let loaded=[],sequence=0,applied={};
+ async function load(cursor=''){
+  const ticket=++sequence;
+  if(!cursor){loaded=[];applied=query();}
+  const params=new URLSearchParams({...applied,limit:20});
+  if(cursor)params.set('after',cursor);
+  content.replaceChildren(text('p',t('pending')));
+  try{
+   const page=await api(route+'?'+params);
+   if(workerDiagnosticsDialog!==dialog||ticket!==sequence)return;
+   loaded.push(...page.events);
+   const list=text('ol','','diagnostic-timeline'),expanded=new Set();
+   const rows=diagnosticTimeline(loaded,null,-Infinity,page.nextCursor,page.nodeId,{},null);
+   list.append(...rows.map(item=>diagnosticRow(item,expanded)));
+   content.replaceChildren(text('p',t('diagnosticsObservedAt')+' · '+new Date(page.observedAt).toLocaleString(),'subtle'),
+    loaded.length?list:text('p',t('diagnosticsEmpty'),'subtle'));
+   if(page.nextCursor){
+    const more=text('button',t('diagnosticsOlder'),'quiet');
+    more.type='button';more.onclick=()=>load(page.nextCursor);content.append(more);
+   }
+  }catch(failure){if(workerDiagnosticsDialog===dialog&&ticket===sequence)content.replaceChildren(text('p',failure.message,'callout warning'));}
+ }
+ filters.onsubmit=event=>{event.preventDefault();load();};
+ close.type='button';close.onclick=closeWorkerDiagnostics;
+ dialog.setAttribute('aria-label',title);
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeWorkerDiagnostics();});
+ actions.append(diagnosticHistoryButton(dialog,'rivomesh-'+nodeId+'-logs.json',route,query,error));
+ const body=[filters,error,content];
+ if(!session?.taskScope)body.push(diagnosticCleanup(dialog,route,load));
+ layoutDialog(dialog,text('h2',title),close,body,actions);
+ workerDiagnosticsDialog=dialog;
+ document.body.append(dialog);showManagedDialog(dialog);load();
+}
 let workerDiagnosticsDialog;
 function closeWorkerDiagnostics(){
  if(!workerDiagnosticsDialog)return;
@@ -2180,18 +2333,23 @@ function openWorkerDiagnostics(task){
   try{
    const bundle=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostic-bundle');
    if(workerDiagnosticsDialog!==dialog)return;
-   const url=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\n'],{type:'application/json'}));
-   const link=text('a');link.href=url;link.download='rivomesh-'+task.id+'-diagnostics.json';link.click();
-   setTimeout(()=>URL.revokeObjectURL(url),0);
+   downloadDiagnosticJson('rivomesh-'+task.id+'-diagnostics.json',bundle);
   }catch(error){downloadError.textContent=error.message;downloadError.hidden=false;}
   finally{download.disabled=false;}
  };
- exportActions.append(download);
+ const taskDiagnosticRoute='/tasks/'+encodeURIComponent(task.id)+'/diagnostics';
+ exportActions.append(download,diagnosticHistoryButton(dialog,'rivomesh-'+task.id+'-logs.json',taskDiagnosticRoute,()=>{
+  const values={};
+  if(scope.value)values.subscriptionId=scope.value;
+  if(category.value)values.category=category.value;
+  if(since.value)values.since=new Date(since.value).toISOString();
+  return values;
+ },downloadError));
  function updateCategories(){
   const target=Boolean(scope.value);
   categoryCaption.textContent=t(target?'diagnosticsEventFilter':'diagnosticsPhaseFilter');
   const all=text('option',t('diagnosticsAll'));all.value='';category.replaceChildren(all);
-  const categories=target?['TARGET_PAUSED','TARGET_RETRYING','TARGET_RETRY_CLEARED']:pipelineFaultStages;
+  const categories=target?['TARGET_PAUSED','TARGET_RETRYING','TARGET_RETRY_CLEARED','TARGET_SNAPSHOT_DELIVERED']:pipelineFaultStages;
   for(const value of categories){
    const option=text('option',target?t('diagnostic_'+value):diagnosticPhaseLabel(value,task.sourceType));
    option.value=value;category.append(option);
@@ -2200,7 +2358,7 @@ function openWorkerDiagnostics(task){
  scope.onchange=()=>{updateCategories();load();};
  category.onchange=()=>load();since.onchange=()=>load();
  updateCategories();
- layoutDialog(dialog,text('h2',title),close,[summary,filters,downloadError,...(connectorDiagnostics?[connectorDiagnostics.element]:[]),content],exportActions);
+ layoutDialog(dialog,text('h2',title),close,[summary,filters,downloadError,...(connectorDiagnostics?[connectorDiagnostics.element]:[]),content,diagnosticCleanup(dialog,taskDiagnosticRoute,load)],exportActions);
  document.body.append(dialog);showManagedDialog(dialog);
  connectorDiagnostics?.load();
  async function load(cursor=''){
@@ -3417,13 +3575,14 @@ function adapterCategoryOf(id){
  if(messagingAdapters.has(id))return 'MESSAGING';
  return 'RELATIONAL';
 }
-function roadmapMark(candidate,name){
+function roadmapMark(candidate,name,linked=true){
  const classes=['connection-mark'];
  if(candidate.wide)classes.push('connection-mark-wide');
  if(candidate.onDark)classes.push('adapter-mark-dark');
  if(candidate.mark)classes.push('adapter-assessment-icon');
- const link=text(candidate.website?'a':'span','',classes.join(' '));
- if(candidate.website){
+ const link=text(candidate.website&&linked?'a':'span','',classes.join(' '));
+ if(candidate.website&&!linked)link.dataset.website=candidate.website;
+ if(candidate.website&&linked){
   link.href=candidate.website;link.target='_blank';link.rel='noopener noreferrer';
   link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
  }
@@ -3441,6 +3600,60 @@ function roadmapMark(candidate,name){
  }else fillMark();
  return link;
 }
+Object.assign(messages.zh,{adapterDetails:'连接器详情',adapterProductOverview:'产品简介',adapterProductSupport:'商业支持',
+ adapterOpenSupport:'查看支持信息',adapterSupportUnknown:'未收录商业支持信息',adapterRivomeshCapabilities:'RivoMesh 连接器能力'});
+Object.assign(messages.en,{adapterDetails:'Connector details',adapterProductOverview:'Product overview',adapterProductSupport:'Commercial support',
+ adapterOpenSupport:'View support information',adapterSupportUnknown:'Commercial support details are unavailable',adapterRivomeshCapabilities:'RivoMesh connector capabilities'});
+
+let adapterDetailDialog;
+function closeAdapterDetails(){
+ adapterDetailDialog?.close();
+ adapterDetailDialog?.remove();
+ adapterDetailDialog=null;
+}
+
+function adapterDetailsLink(label,website){
+ if(typeof website!=='string'||!website.startsWith('https://'))return null;
+ const link=text('a',t(label),'quiet');
+ link.href=website;link.target='_blank';link.rel='noopener noreferrer';
+ return link;
+}
+
+function openAdapterDetails(card,name,heading,product,website){
+ closeAdapterDetails();
+ const dialog=text('dialog','','failure-review-dialog adapter-detail-dialog'),body=text('section','','adapter-detail-body');
+ const title=name+' · '+t('adapterDetails'),close=text('button',t('diagnosticsClose'),'quiet');
+ close.onclick=closeAdapterDetails;
+ dialog.setAttribute('aria-label',title);
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeAdapterDetails();});
+ const description=(lang==='zh'?product?.descriptionZh:null)||product?.description;
+ const support=(lang==='zh'?product?.commercialSupportZh:null)||product?.commercialSupport;
+ if(description){
+  const overview=text('section','','adapter-product-overview');
+  overview.append(text('h3',t('adapterProductOverview')),text('p',description));
+  body.append(overview);
+ }
+ const capabilitiesSection=text('section','','adapter-detail-capabilities');
+ for(const child of card.children){
+  if(child!==heading&&!child.classList.contains('adapter-assessment-description'))capabilitiesSection.append(child.cloneNode(true));
+ }
+ const supportSection=text('section','','adapter-product-support');
+ supportSection.append(text('h3',t('adapterProductSupport')),text('p',support||t('adapterSupportUnknown')));
+ body.append(supportSection);
+ if(capabilitiesSection.children.length){
+  capabilitiesSection.prepend(text('h3',t('adapterRivomeshCapabilities')));
+  body.append(capabilitiesSection);
+ }
+ const footer=text('div');
+ for(const link of [adapterDetailsLink('connectionOpenSite',website),adapterDetailsLink('adapterOpenSupport',product?.supportWebsite)]){
+  if(link)footer.append(link);
+ }
+ layoutDialog(dialog,text('h2',title),close,[body],footer.children.length?footer:null);
+ adapterDetailDialog=dialog;
+ document.body.append(dialog);
+ showManagedDialog(dialog);
+}
+
 function selectAdapterCategory(category){
  adapterCategory=category;
  $('adapter-category-select').value=category;
@@ -3524,6 +3737,7 @@ function renderAdapters(){
   products.get(id).push(adapter);
  }
  const plans=new Map((window.RivomeshAdapterRoadmap||[]).map(candidate=>[candidate.id,candidate]));
+ const profiles=new Map((window.RivomeshAdapterProductDetails||[]).map(product=>[product.id,product]));
  for(const [id,candidate] of plans){
   if(products.has(id))continue;
   products.set(id,['SOURCE','SINK'].map((role,index)=>({
@@ -3540,6 +3754,7 @@ function renderAdapters(){
  const terms=query.split(/\s+/).filter(Boolean);
  for(const [id,roles] of products){
   const candidate=plans.get(id)||assessments.get(id),category=roles.find(role=>role.category)?.category||candidate?.category||adapterCategoryOf(id);
+  const product=profiles.get(id)||candidate;
   if(adapterCategory!=='ALL'&&adapterCategory!==category)continue;
   const matches=roles.filter(adapter=>(statusFilter==='ALL'||adapter.status===statusFilter)
     &&(roleFilter==='ALL'||adapter.role===roleFilter));
@@ -3547,30 +3762,38 @@ function renderAdapters(){
   const productLabel=window.RivomeshConnections?.productLabel(id);
   const name=(lang==='zh'?candidate?.nameZh:null)||candidate?.name||roles.find(role=>role.name)?.name||productLabel||id;
   const searchText=[name,id,candidate?.name,candidate?.nameZh,productLabel,t('adapterCategory_'+category),
-   candidate?.description,candidate?.descriptionZh,...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
+   product?.name,product?.nameZh,product?.description,product?.descriptionZh,...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
    .filter(Boolean).join(' ').toLowerCase();
   if(!terms.every(term=>searchText.includes(term)))continue;
   const status=adapterStatusOrder.find(value=>matches.some(adapter=>adapter.status===value));
   const assessment=assessments.get(id);
-  visibleProducts.push({id,name,category,status,roles,candidate,assessment});
+  visibleProducts.push({id,name,category,status,roles,candidate,assessment,product});
  }
  const byName=new Intl.Collator(lang==='zh'?'zh-CN':'en',{numeric:true,sensitivity:'base'});
  visibleProducts.sort((a,b)=>adapterStatusOrder.indexOf(a.status)-adapterStatusOrder.indexOf(b.status)
   ||byName.compare(a.name,b.name)||byName.compare(a.id,b.id));
- $('adapter-roadmap-guide').href='/operations/'+(lang==='zh'?'zh-CN':'en')+'/connector-roadmap.md';
+ $('adapter-roadmap-guide').href='/operations/'+(lang==='zh'?'zh-CN':'en')+'/connector-roadmap';
  const trademarks=[...new Set(visibleProducts.map(({id})=>legacyMessage(id)?.trademark||fixedData(id)?.trademark).filter(Boolean))];
  const trademarksNotice=$('adapter-trademarks');
  trademarksNotice.textContent=trademarks.map(t).join(' ');
  trademarksNotice.classList.toggle('hidden',!trademarks.length);
- for(const {id,name,category,status,roles,candidate,assessment} of visibleProducts){
+ for(const {id,name,category,status,roles,candidate,assessment,product} of visibleProducts){
   const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
   box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
   if(plans.has(id))box.dataset.adapterRoadmap='';
   const brand=roles.find(role=>role.logo);
-  const mark=brand?window.RivomeshConnections?.brandMark(id,brand.logo,brand)
-   :candidate?roadmapMark(candidate,name):window.RivomeshConnections?.brandMark(id);
-  const heading=text('div','','adapter-card-heading'),identity=text('div','');
-  identity.append(text('strong',name),text('span',t('adapterCategory_'+category),'adapter-category-label'));
+  const mark=brand?window.RivomeshConnections?.brandMark(id,brand.logo,brand,false)
+   :candidate?roadmapMark(candidate,name,false):window.RivomeshConnections?.brandMark(id,undefined,undefined,false);
+  const heading=text('div','','adapter-card-heading'),identity=text('div','','adapter-card-identity');
+  const details=text('button',name,'adapter-details-button');
+  details.type='button';details.setAttribute('aria-haspopup','dialog');
+  const showDetails=()=>{
+   details.focus({preventScroll:true});
+   openAdapterDetails(box,name,heading,product,product?.website||brand?.website||mark?.dataset.website);
+  };
+  details.onclick=showDetails;
+  box.onclick=event=>{if(!event.target.closest('button,a,input,select'))showDetails();};
+  identity.append(details,text('span',t('adapterCategory_'+category),'adapter-category-label'));
   if(mark)heading.append(mark);
   heading.append(identity);
   if(assessment){
@@ -3647,7 +3870,7 @@ function renderPreparedSourceCut(root,task){
  }
 }
 
-function openCreate(){if(!can('TASK_CREATE'))return;step=0;$('create-form').reset();delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
+function openCreate(){if(!can('TASK_CREATE'))return;step=0;$('create-form').reset();$('create-form').elements.jobId.value=suggestedResourceId('task');delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
 function updateBrokerSourceFields(form){
  const profile=brokerWizards[wizardSource()]?.source;
  for(const field of profile?.fields||[]){
@@ -3926,7 +4149,7 @@ function loginOptions(body){
  return {method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)};
 }
 $('query-workspace-nav').onclick=()=>{
- if(session?.sqlWorkspaceAvailable){if(can('ACCOUNT_ADMIN'))window.RivomeshSqlWorkspace?.open();}
+ if(session?.sqlWorkspaceAvailable&&can('ACCOUNT_ADMIN'))window.RivomeshSqlWorkspace?.open();
  else window.RivomeshConnectionQueryWorkspace?.openPicker();
 };
 $('workspace-writes-nav').onclick=()=>window.RivomeshWorkspaceWrites?.open();
@@ -5313,7 +5536,7 @@ Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization'
 Object.assign(messages.zh,{targetHelp:'选择目标产品并逐库显式映射，可添加多个目标实例。版本和验收范围见能力目录；高级连接设置可导入 YAML。'});
 Object.assign(messages.en,{targetHelp:'Select products and explicitly map each database; add independent destinations. See the capability catalog for versions and acceptance scope. Import YAML for advanced connection settings.'});
 
-window.RivomeshConfiguration={api,can,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,requestId,render,command,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(can('ACCOUNT_ADMIN')&&session?.sqlWorkspaceAvailable)view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
+window.RivomeshConfiguration={api,can,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(can('ACCOUNT_ADMIN')&&session?.sqlWorkspaceAvailable)view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
 
 Object.assign(messages.zh,{taskScope:"限定任务数",TASK_NOT_FOUND:"任务不存在或当前账号无权访问。"});
 Object.assign(messages.en,{taskScope:"Granted tasks",TASK_NOT_FOUND:"Task unavailable or not granted to this account."});

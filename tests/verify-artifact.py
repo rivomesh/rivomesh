@@ -31,6 +31,11 @@ if os.environ.get('RIVOMESH_RELEASE_MANIFEST'):
     snapshot_sources=json.loads(source_path.read_text())
 with zipfile.ZipFile(artifact) as jar:
     names = jar.namelist()
+    for implementation in ("ControlStoreJdbcDialect", "ControlStoreJdbcSession"):
+        assert f"io/github/rivomesh/platform/{implementation}.class" in names, implementation
+    jdbc_sessions = jar.read("META-INF/services/io.github.rivomesh.api.JdbcSessionProvider").decode().splitlines()
+    assert jdbc_sessions.count("io.github.rivomesh.platform.ControlStoreJdbcSession") == 1, jdbc_sessions
+    assert "io.github.rivomesh.ControlStoreJdbcSession" not in jdbc_sessions, jdbc_sessions
     legacy_products = {
         "stateful-v1.json": ("product", {"MONGODB", "REDIS"}),
         "message-connector-v1.json": ("id", {"REDIS_STREAMS"}),

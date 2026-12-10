@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import com.fasterxml.jackson.databind.*;
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.AnalyticalHttpLimits;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -10,10 +11,8 @@ import javax.net.ssl.SSLException;
 
 /** Bounded HTTP boundary. Callers own idempotency; ambiguous writes are never retried here. */
 public final class ClickHouseHttpClient implements AutoCloseable {
-    public static final class Settings {
+    public static final class Settings extends AnalyticalHttpLimits {
         public String url,username,password;
-        public int connectTimeoutMillis=5000,requestTimeoutMillis=30000;
-        public int maximumRequestBytes=16*1024*1024,maximumResponseBytes=1024*1024;
         public int keeperReplicas;
         boolean closeConnectionAfterRequest;
     }
@@ -35,8 +34,7 @@ public final class ClickHouseHttpClient implements AutoCloseable {
                 ||uri.getRawPath()!=null&&!uri.getRawPath().isEmpty()&&!uri.getRawPath().equals("/")
                 ||username==null||username.isEmpty()||username.contains(":")||password==null
                 ||username.chars().anyMatch(c->c<32||c==127)||password.chars().anyMatch(c->c<32||c==127)
-                ||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000
-                ||settings.maximumRequestBytes<1024||settings.maximumRequestBytes>64*1024*1024||settings.maximumResponseBytes<1024||settings.maximumResponseBytes>16*1024*1024)
+                ||!settings.validHttpLimits())
             throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
         keeperReplicas=settings.keeperReplicas;
         closeConnectionAfterRequest=settings.closeConnectionAfterRequest;

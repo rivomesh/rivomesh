@@ -16,12 +16,16 @@ import java.net.http.HttpResponse;
 import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,6 +34,182 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RatisRoutedCommandsTest {
     private static final String VIEWER_TOKEN = "scoped-ratis-catalog-viewer-test-token";
     @TempDir Path directory;
+
+    public static final class FailingDiagnosticWorker {
+        public static void main(String[] args) {
+            String table = "a".repeat(64);
+            System.err.println("PIPELINE_RETRY Busy JOURNAL_STORAGE JOURNAL_BUSY 250");
+            System.err.println("PIPELINE_DIAGNOSTIC CLEAR");
+            System.err.println("PIPELINE_STAGE SNAPSHOT_STARTED " + table);
+            System.err.println("PIPELINE_STAGE SNAPSHOT_COMPLETE " + table + " 2");
+            System.err.println("TARGET_SNAPSHOT_DELIVERED pg");
+            io.github.rivomesh.FailureDiagnostics.emit("SOURCE_CONNECT", "SOURCE_CONNECTION_TIMEOUT", null,
+                    new SQLException("private fixture message", "08001", 57));
+            System.err.println("PIPELINE_DIAGNOSTIC SOURCE_CONNECT SOURCE_CONNECTION_TIMEOUT");
+            System.exit(12);
+        }
+    }
+
+    public static final class RecoveredDiagnosticWorker {
+        public static void main(String[] args) throws InterruptedException {
+            System.err.println("PIPELINE_DIAGNOSTIC CLEAR");
+            new CountDownLatch(1).await();
+        }
+    }
+
+    @Test
+    void routesWorkerFailureRetryAndRecoveryFromTheActualExecutor() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = socket(); var b = socket(); var c = socket()) {
+            peers = Map.of("a", a.getLocalPort(), "b", b.getLocalPort(), "c", c.getLocalPort());
+        }
+        var a = config("a", peers);
+        var b = config("b", peers);
+        var c = config("c", peers);
+        var backend = new PlatformTest.Backend();
+        backend.initialize("orders");
+        var starts = new AtomicInteger();
+        var workers = new TaskWorker.Factory() {
+            @Override public TaskWorker start(Path config, Path log, int heap) {
+                throw new AssertionError("Expected the supervisor's launch options");
+            }
+
+            @Override public TaskWorker start(Path config, Path log, int heap, TaskWorker.LaunchOptions options) throws Exception {
+                int attempt = starts.incrementAndGet();
+                assertEquals(attempt > 1, options.restarting());
+                String main = attempt == 1 ? FailingDiagnosticWorker.class.getName() : RecoveredDiagnosticWorker.class.getName();
+                return new TaskWorker.Jvm(config, log, heap, Set.of(), Map.of(), main, options);
+            }
+        };
+        try (var firstTask = tasks(a, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var executorTask = new TaskService(b, backend, workers);
+             var thirdTask = tasks(c, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var ingress = new ConsoleServer(a, firstTask);
+             var executor = new ConsoleServer(b, executorTask);
+             var third = new ConsoleServer(c, thirdTask)) {
+            third.start();
+            ingress.start();
+            executor.start();
+            var orders = PlatformTest.task("orders");
+            orders.targets.getFirst().url = "jdbc:postgresql://gaussdb:5432/test";
+            executorTask.create(Model.JSON.writeValueAsString(orders), "create_diag_orders");
+            executorTask.command("orders", "START", PlatformTest.revision(executorTask, "orders"), "start_diag_orders", -1);
+            String remote = endpoint(ingress);
+            String route = "/api/tasks/orders/diagnostics";
+            var log = Path.of(b.dataDirectory, "logs", "orders.log");
+            PlatformTest.await(() -> Model.JSON.valueToTree(WorkerDiagnostics.page(log, "", 20, null))
+                    .findValuesAsText("event").stream().filter("CAPTURE_RECOVERED"::equals).count() == 2);
+            assertEquals(2, starts.get());
+            var task = get(remote, route);
+            assertEquals("b", task.path("ownerNodeId").asText());
+            var timeline = task.path("events");
+            assertEquals(List.of("CAPTURE_RECOVERED", "WORKER_RESTARTING", "WORKER_EXITED", "CAPTURE_FAILURE",
+                    "SNAPSHOT_COMPLETE", "SNAPSHOT_STARTED", "CAPTURE_RECOVERED", "RETRY"), timeline.findValuesAsText("event"));
+            assertEquals("JOURNAL_BUSY", timeline.at("/7/code").asText());
+            assertEquals("250", timeline.at("/7/retryDelayMillis").asText());
+            assertEquals("12", timeline.at("/2/exitCode").asText());
+            assertEquals("SOURCE_CONNECTION_TIMEOUT", timeline.at("/3/code").asText());
+            assertEquals("2", timeline.at("/4/snapshotRows").asText());
+            assertEquals(timeline.at("/4/tableReference"), timeline.at("/5/tableReference"));
+            assertTrue(Instant.parse(timeline.at("/0/at").asText()).isAfter(Instant.parse(timeline.at("/1/at").asText())));
+            var facts = task.at("/failureContexts/0/causes/0");
+            assertEquals("08001", facts.path("sqlState").asText());
+            assertEquals(57, facts.path("vendorCode").asInt());
+
+            var node = get(remote, "/api/nodes/b/diagnostics?taskId=orders");
+            assertEquals("b", node.path("nodeId").asText());
+            assertTrue(node.path("events").findValuesAsText("id").containsAll(timeline.findValuesAsText("id")));
+            var target = get(remote, route + "?subscriptionId=pg");
+            assertEquals("TARGET_SNAPSHOT_DELIVERED", target.at("/events/0/event").asText());
+            var bundle = get(remote, "/api/tasks/orders/diagnostic-bundle");
+            assertEquals(timeline, bundle.at("/capture/events"));
+            assertEquals(task.path("failureContexts"), bundle.path("failureContexts"));
+            for (var payload : List.of(task, node, bundle)) {
+                assertFalse(payload.toString().contains("private fixture message"));
+                assertFalse(payload.toString().contains("source-secret"));
+            }
+        }
+    }
+
+    @Test
+    void filtersReplicatedSqlAuditAndExportsTheUnfilteredChain() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = socket(); var b = socket(); var c = socket()) {
+            peers = Map.of("a", a.getLocalPort(), "b", b.getLocalPort(), "c", c.getLocalPort());
+        }
+        var a = config("a", peers);
+        var b = config("b", peers);
+        var c = config("c", peers);
+        var password = "audit-fixture-password";
+        try (var db = DriverManager.getConnection("jdbc:h2:"+directory.resolve("audit-db"), "sa", password);
+             var setup = db.createStatement()) {
+            setup.execute("CREATE TABLE ITEM (ID INTEGER PRIMARY KEY, NOTE VARCHAR(80))");
+            setup.executeUpdate("INSERT INTO ITEM VALUES (1,'fixture-original-value')");
+        }
+        var database = org.h2.tools.Server.createTcpServer("-tcpPort", "0", "-baseDir", directory.toString()).start();
+        try (var firstTask = tasks(a, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var secondTask = tasks(b, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var thirdTask = tasks(c, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var ingress = new ConsoleServer(a, firstTask);
+             var executor = new ConsoleServer(b, secondTask);
+             var third = new ConsoleServer(c, thirdTask)) {
+            third.start();
+            ingress.start();
+            executor.start();
+            String remote = endpoint(ingress), local = endpoint(executor);
+            PlatformTest.await(() -> PlatformTest.http(local, "/api/connections", PlatformTest.TOKEN, null, null).status == 200
+                    && PlatformTest.http(remote, "/api/cluster/audit", PlatformTest.TOKEN, null, null).status == 200);
+            var connection = Map.of("id", "audit-fixture", "name", "Audit fixture", "product", "H2_DATABASE",
+                    "endpoint", "jdbc:h2:tcp://127.0.0.1:"+database.getPort()+"/audit-db",
+                    "username", "sa", "credential", password, "roles", Map.of("SOURCE", Map.of(), "SINK", Map.of()));
+            var saved = post(local, "/api/connections", Model.JSON.writeValueAsString(connection), "create_audit_fixture", 201);
+            String revision = saved.path("revision").asText();
+            String query = "/api/v1/connections/audit-fixture/sql";
+            var read = Model.JSON.writeValueAsString(Map.of("revision", revision, "role", "SOURCE", "limit", 10,
+                    "sql", "SELECT NOTE FROM ITEM WHERE ID=1"));
+            var write = Model.JSON.writeValueAsString(Map.of("revision", revision, "role", "SINK", "limit", 10,
+                    "sql", "UPDATE ITEM SET NOTE='fixture-updated-value' WHERE ID=1"));
+            assertTrue(post(local, query, read, "fixture_query_read", 200).toString().contains("fixture-original-value"));
+            post(local, query, write, "fixture_query_write", 200);
+            assertTrue(post(local, query, read, "fixture_query_read_again", 200).toString().contains("fixture-updated-value"));
+
+            String audit = "/api/cluster/audit";
+            String filters = "?actor=admin&node=b&connection=audit-fixture&action=EXECUTE_NATIVE_SQL&outcome=EXECUTED";
+            PlatformTest.await(() -> get(remote, audit+filters).path("events").size() == 3);
+            var first = get(remote, audit+filters+"&limit=1");
+            var readEvent = first.at("/events/0");
+            assertTrue(first.path("filtered").asBoolean());
+            assertEquals("b", readEvent.path("originNodeId").asText());
+            assertEquals("b", readEvent.at("/sql/executor").asText());
+            assertEquals("SOURCE", readEvent.at("/sql/role").asText());
+            assertEquals("SELECT ? FROM ? WHERE ? = ?", readEvent.at("/sql/statement").asText());
+            assertEquals(1, readEvent.at("/sql/returnedRows").asInt());
+            assertEquals(revision, readEvent.at("/sql/connectionRevision").asText());
+            long through = first.path("through").asLong();
+            var second = get(local, audit+filters+"&limit=1&through="+through+"&after="+first.path("next").asLong());
+            var writeEvent = second.at("/events/0");
+            assertEquals("SINK", writeEvent.at("/sql/role").asText());
+            assertEquals("UPDATE ? SET ? = ? WHERE ? = ?", writeEvent.at("/sql/statement").asText());
+            assertEquals(1, writeEvent.at("/sql/affectedRows").asInt());
+            assertTrue(writeEvent.at("/sql/elapsedMillis").isIntegralNumber());
+            var requested = get(remote, audit+filters+"&request=fixture_query_write&through="+through);
+            assertEquals(writeEvent, requested.at("/events/0"));
+            assertEquals(1, requested.path("events").size());
+
+            var chainFirst = get(remote, audit+"/export?limit=1&through="+through);
+            var chainNext = get(local, audit+"/export?limit=100&through="+through+"&after="+chainFirst.path("next").asLong());
+            assertEquals(chainFirst.at("/events/0/hash"), chainNext.path("previousHash"));
+            assertEquals(chainFirst.path("throughHash"), chainNext.path("throughHash"));
+            assertTrue(chainNext.path("events").findValuesAsText("hash").contains(writeEvent.path("hash").asText()));
+            assertEquals(400, PlatformTest.http(remote, audit+"/export?connection=audit-fixture", PlatformTest.TOKEN, null, null).status);
+            assertEquals(403, PlatformTest.http(remote, audit+filters, VIEWER_TOKEN, null, null).status);
+            assertFalse(chainNext.toString().contains(password));
+            assertFalse(chainNext.toString().contains("fixture-original-value"));
+            assertFalse(chainNext.toString().contains("fixture-updated-value"));
+        } finally {
+            database.stop();
+        }
+    }
 
     @Test
     void testsSavedConnectionRoleOnAnotherRegisteredExecutor() throws Exception {
@@ -69,6 +249,21 @@ class RatisRoutedCommandsTest {
                 return healthy.containsAll(peers.keySet()) && page.path("localNodeEpoch").asLong() > 0
                         && PlatformTest.http(executor, "/readyz", null, null, null).status == 200;
             });
+            Path executorLog=Path.of(b.dataDirectory,"logs","routed-orders.log");
+            WorkerDiagnostics.append(executorLog,WorkerDiagnostics.Event.SNAPSHOT_COMPLETE,null);
+            var routedLogs=get(ingress,"/api/nodes/b/diagnostics?taskId=routed-orders");
+            assertEquals("b",routedLogs.path("nodeId").asText());
+            assertEquals("NODE_LOCAL",routedLogs.path("coverage").asText());
+            assertEquals("SNAPSHOT_COMPLETE",routedLogs.path("events").get(0).path("event").asText());
+            var rotated=executorLog.resolveSibling("node-diagnostics.jsonl.1");
+            java.nio.file.Files.writeString(rotated,"rotated sample");
+            java.nio.file.Files.setLastModifiedTime(rotated,java.nio.file.attribute.FileTime.from(
+                    Instant.now().minus(java.time.Duration.ofDays(8))));
+            var cleaned=post(ingress,"/api/nodes/b/diagnostics","{\"days\":7}","routed_log_cleanup",200);
+            assertEquals(1,cleaned.path("removedSegments").asInt());
+            assertFalse(java.nio.file.Files.exists(rotated));
+            assertTrue(java.nio.file.Files.exists(executorLog.resolveSibling("node-diagnostics.jsonl")));
+
             String collection = "/api/connections";
             String id = "pg-route";
             var connection = Map.of("id", id, "name", "Routed PostgreSQL probe", "product", "POSTGRESQL",

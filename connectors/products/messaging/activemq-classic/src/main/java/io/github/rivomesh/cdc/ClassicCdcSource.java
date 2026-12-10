@@ -7,7 +7,6 @@ import io.github.rivomesh.transport.classic.ClassicTransport;
 import java.net.URI;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Captures a provisioned KahaDB queue with a persistent identity marker and ordered publisher sequence. */
 public final class ClassicCdcSource implements SourceAdapter {
@@ -153,12 +152,7 @@ public final class ClassicCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema table) {
         if (origin == null || !TABLE_ID.equals(table.id)) throw invalid("BASELINE_REQUIRED");
-        SourcePosition baseline = origin.encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return baseline; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(origin.encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {
@@ -166,7 +160,7 @@ public final class ClassicCdcSource implements SourceAdapter {
         origin = initial.initial();
         var result = new Capture(initial, receiver);
         capture = result;
-        result.thread.start();
+        result.start();
         return result;
     }
 
@@ -200,47 +194,38 @@ public final class ClassicCdcSource implements SourceAdapter {
         return error;
     }
 
-    private final class Capture implements Stream {
-        final Receiver receiver;
-        final Thread thread;
-        final AtomicBoolean closed = new AtomicBoolean();
-        volatile Exception failure;
-        ClassicQueuePosition durable;
-
-        Capture(ClassicQueuePosition durable, Receiver receiver) {
-            this.receiver = receiver;
-            this.durable = durable;
-            thread = Thread.ofPlatform().name("rivomesh-classic-capture").daemon().unstarted(this::run);
+    private final class Capture extends OrderedQueueCapture<ClassicQueuePosition, ClassicTransport.Received> {
+        private Capture(ClassicQueuePosition initial, Receiver receiver) {
+            super(initial, receiver, "rivomesh-classic-capture", "CLASSIC_SOURCE_CLOSE_TIMEOUT");
         }
 
-        void run() {
-            try {
-                transport.subscribe(durable.marker());
-                while (!closed.get()) {
-                    var message = transport.receive();
-                    if (message == null || closed.get()) continue;
-                    long sequence = message.sequence();
-                    String digest = Codec.sha256(message.jmsId() + "\n" + Codec.sha256(message.body()));
-                    if (sequence < durable.last()) throw invalid("SEQUENCE_MOVED_BACKWARD");
-                    if (sequence == durable.last() && !digest.equals(durable.digest())) throw invalid("REDELIVERY_CONTENT_CHANGED");
-                    if (sequence > durable.last()) {
-                        var advanced = durable.following(sequence, digest);
-                        receiver.committed(transaction(advanced, message));
-                        durable = advanced;
-                    }
-                    if (!closed.get()) transport.acknowledge();
-                }
-            } catch (Exception error) {
-                if (!closed.get()) failure = translated(error);
+        @Override protected void subscribe(ClassicQueuePosition position) throws Exception {
+            transport.subscribe(position.marker());
+        }
+
+        @Override protected ClassicTransport.Received receive() throws Exception {
+            return transport.receive();
+        }
+
+        @Override protected PendingDelivery<ClassicQueuePosition> prepare(ClassicQueuePosition durable,
+                ClassicTransport.Received message) {
+            String digest = Codec.sha256(message.jmsId() + "\n" + Codec.sha256(message.body()));
+            long sequence = message.sequence();
+            if (sequence < durable.last()) throw invalid("SEQUENCE_MOVED_BACKWARD");
+            if (sequence == durable.last()) {
+                if (!digest.equals(durable.digest())) throw invalid("REDELIVERY_CONTENT_CHANGED");
+                return null;
             }
+            var advanced = durable.following(sequence, digest);
+            return new PendingDelivery<>(advanced, transaction(advanced, message));
         }
 
-        @Override public void check() throws Exception { if (failure != null) throw failure; }
+        @Override protected void acknowledge(ClassicTransport.Received message) throws Exception {
+            transport.acknowledge();
+        }
 
-        @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) receiver.cancelled();
-            thread.join(10_000);
-            if (thread.isAlive()) throw invalid("CLOSE_TIMEOUT");
+        @Override protected Exception translateFailure(Exception error) {
+            return translated(error);
         }
     }
 }

@@ -42,7 +42,7 @@ public interface TaskWorker {
         }
     }
 
-    record LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit) {}
+    record LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit, boolean restarting) {}
 
     interface Factory {
         TaskWorker start(Path config, Path log, int heapMiB) throws Exception;
@@ -62,6 +62,7 @@ public interface TaskWorker {
         private final String processEpoch = UUID.randomUUID().toString();
         private volatile JvmTelemetry.Sample jvmSample;
         private volatile Instant readyAt;
+        private boolean captureRecoveryPending;
         private static final int DIAGNOSTIC_LINE_LIMIT=8192;
         private static final String DIAGNOSTIC_PREFIX="PIPELINE_DIAGNOSTIC ";
         private static final Pattern DIAGNOSTIC=Pattern.compile("([A-Z_]{1,32}) ([A-Z][A-Z0-9_]{1,127})");
@@ -75,12 +76,16 @@ public interface TaskWorker {
         }
         Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
             Map<String,String> parent,String main)throws Exception{
-            this(config,log,heapMiB,protectedNames,grants,parent,main,new LaunchOptions(null,null),null,false);
+            this(config,log,heapMiB,protectedNames,grants,parent,main,new LaunchOptions(null,null,false),null,false);
+        }
+        Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,String> parent,String main,
+            LaunchOptions options)throws Exception{
+            this(config,log,heapMiB,protectedNames,null,parent,main,options,null,false);
         }
         static Factory factory(PlatformConfig deployment){
             return new Factory(){
                 @Override public TaskWorker start(Path config,Path log,int heapMiB)throws Exception{
-                    return start(config,log,heapMiB,new LaunchOptions(null,null));
+                    return start(config,log,heapMiB,new LaunchOptions(null,null,false));
                 }
                 @Override public TaskWorker start(Path config,Path log,int heapMiB,LaunchOptions options)throws Exception{
                     return new Jvm(config,log,heapMiB,deployment.protectedEnvironment,deployment.workerSecretReferences,
@@ -93,6 +98,7 @@ public interface TaskWorker {
         private Jvm(Path config,Path log,int heapMiB,Set<String> protectedNames,Map<String,List<String>> grants,
                     Map<String,String> parent,String main,LaunchOptions options,
                     RatisDataArchiveCommand.WorkerProfile replica,boolean requireController)throws Exception{
+            captureRecoveryPending=options.restarting();
             String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
             byte[] projection=PrivateFiles.read(config,1024*1024);
             String definition=new String(projection,StandardCharsets.UTF_8);
@@ -161,18 +167,24 @@ public interface TaskWorker {
             else if("JOURNAL_BACKPRESSURE".equals(message))record(log,WorkerDiagnostics.Event.BACKPRESSURE,null);
             else if("JOURNAL_BACKPRESSURE_CLEARED".equals(message))record(log,WorkerDiagnostics.Event.BACKPRESSURE_CLEARED,null);
             else if(message.startsWith("PIPELINE_RETRY ")){
-                try { WorkerDiagnostics.observeRetry(log,message); }
+                // A lease retry can precede a successful open without producing a capture failure marker.
+                try { captureRecoveryPending |= WorkerDiagnostics.observeRetry(log,message); }
                 catch (IOException unavailable) { /* The Worker can retry without a diagnostic record. */ }
             }
             else if(message.startsWith("TARGET_")){
                 try{WorkerDiagnostics.observeTarget(log,message);}
                 catch(IOException unavailable){/* Target diagnostics are best effort, like capture diagnostics. */}
+            }else if (message.startsWith("PIPELINE_STAGE ")) {
+                try { WorkerDiagnostics.observeSnapshot(log,message); }
+                catch (IOException unavailable) { /* Snapshot diagnostics are best effort. */ }
             }else if(message.startsWith(DIAGNOSTIC_PREFIX)){
                 String value=message.substring(DIAGNOSTIC_PREFIX.length());
                 if("CLEAR".equals(value)){
+                    boolean recovered=diagnostic!=null||captureRecoveryPending;
                     diagnostic=null;
+                    captureRecoveryPending=false;
                     if (readyAt == null) readyAt = Instant.now();
-                    record(log,WorkerDiagnostics.Event.CAPTURE_READY,null);
+                    record(log,recovered ? WorkerDiagnostics.Event.CAPTURE_RECOVERED : WorkerDiagnostics.Event.CAPTURE_READY,null);
                 }else{
                     Matcher match=DIAGNOSTIC.matcher(value);
                     if(match.matches())try{
@@ -241,7 +253,13 @@ public interface TaskWorker {
             }return result;
         }
         public boolean alive() { return process.isAlive(); }
-        public int exitCode() { return process.exitValue(); }
+        public int exitCode() {
+            int code = process.exitValue();
+            // Read the last failure marker before the supervisor records the exit and starts another worker.
+            try { output.join(1000); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            return code;
+        }
         public synchronized void requestStop() {
             if(stopRequested==0)stopRequested=System.nanoTime();
             process.destroy();

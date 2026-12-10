@@ -2,6 +2,8 @@ package io.github.rivomesh.platform;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -132,7 +134,13 @@ final class ConnectionQueryTest {
         assertFalse(audited.toString().contains("private-query-value"));
     }
 
-    @Test void cancellationUsesTheExactAuthorizedScopeAndCancelsAndAbortsJdbc() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = PlatformConfig.Role.class, names = {"ADMIN", "VIEWER"})
+    void cancellationUsesTheExactAuthorizedScopeAndCancelsAndAbortsJdbc(PlatformConfig.Role role) throws Exception {
+        var submitted = new ConnectionQuery.Scope("reader", role, SCOPE.connectionId(), SCOPE.revision(), SCOPE.executor(), "profile-1");
+        String cancellationProfile = role == PlatformConfig.Role.ADMIN ? null : submitted.profileRevision();
+        var allowed = new ConnectionQuery.Scope(submitted.actor(), role, SCOPE.connectionId(), SCOPE.revision(),
+                SCOPE.executor(), cancellationProfile);
         var running = new CountDownLatch(1);
         var cancelled = new CountDownLatch(1);
         var aborted = new CountDownLatch(1);
@@ -159,24 +167,27 @@ final class ConnectionQueryTest {
                 scope -> profile(() -> connection), audited::add)) {
             UUID queryId = UUID.randomUUID();
             var requester = CompletableFuture.runAsync(() ->
-                    assertCode(CANCELLED, () -> service.execute(SCOPE, queryId, READ, List.of(), 2), "cancelled"));
+                    assertCode(CANCELLED, () -> service.execute(submitted, queryId, READ, List.of(), 2), "cancelled"));
             assertTrue(running.await(2, TimeUnit.SECONDS));
-            assertCode(FORBIDDEN, () -> service.cancel(new ConnectionQuery.Scope("denied", SCOPE.actorRole(), SCOPE.connectionId(),
-                    SCOPE.revision(), SCOPE.executor(), null), queryId), "cancel permission");
-            assertFalse(service.cancel(new ConnectionQuery.Scope("other", SCOPE.actorRole(), SCOPE.connectionId(),
-                    SCOPE.revision(), SCOPE.executor(), null), queryId));
-            assertFalse(service.cancel(new ConnectionQuery.Scope(SCOPE.actor(), SCOPE.actorRole(), SCOPE.connectionId(),
-                    "other-revision", SCOPE.executor(), null), queryId));
-            assertFalse(service.cancel(new ConnectionQuery.Scope(SCOPE.actor(), PlatformConfig.Role.OPERATOR,
-                    SCOPE.connectionId(), SCOPE.revision(), SCOPE.executor(), null), queryId));
-            assertTrue(service.cancel(SCOPE, queryId));
+            assertCode(FORBIDDEN, () -> service.cancel(new ConnectionQuery.Scope("denied", role, SCOPE.connectionId(),
+                    SCOPE.revision(), SCOPE.executor(), cancellationProfile), queryId), "cancel permission");
+            assertFalse(service.cancel(new ConnectionQuery.Scope("other", role, SCOPE.connectionId(),
+                    SCOPE.revision(), SCOPE.executor(), cancellationProfile), queryId));
+            assertFalse(service.cancel(new ConnectionQuery.Scope(submitted.actor(), role, SCOPE.connectionId(),
+                    "other-revision", SCOPE.executor(), cancellationProfile), queryId));
+            assertFalse(service.cancel(new ConnectionQuery.Scope(submitted.actor(), PlatformConfig.Role.OPERATOR,
+                    SCOPE.connectionId(), SCOPE.revision(), SCOPE.executor(), cancellationProfile), queryId));
+            if (role == PlatformConfig.Role.VIEWER)
+                assertFalse(service.cancel(new ConnectionQuery.Scope(submitted.actor(), role, SCOPE.connectionId(),
+                        SCOPE.revision(), SCOPE.executor(), "profile-2"), queryId));
+            assertTrue(service.cancel(allowed, queryId));
             assertTrue(cancelled.await(2, TimeUnit.SECONDS));
             assertTrue(aborted.await(2, TimeUnit.SECONDS));
             requester.get(2, TimeUnit.SECONDS);
         }
         assertEquals(2, audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED).count());
         assertTrue(audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED)
-                .allMatch(event -> event.scope().actorRole() == PlatformConfig.Role.VIEWER));
+                .allMatch(event -> event.scope().actorRole() == role));
     }
 
     @Test

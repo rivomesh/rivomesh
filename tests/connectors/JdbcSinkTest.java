@@ -112,6 +112,34 @@ class JdbcSinkTest {
             Change insertion=insert(t,2,"new");insertion.rowId=Codec.sha256(insertion.eventId);sink.apply(2,2,transaction(2,insertion));assertEquals(2,count(settings,t.name));
         }
     }
+    @Test void failedSnapshotBatchRollsBackRowsAndResumesTheSamePart() throws Exception {
+        JdbcSink.Settings settings=settings();
+        TableSchema table=schema(false);
+        Journal.SnapshotState manifest=snapshot(table);
+        manifest.nextPart=1;
+        manifest.rows=2;
+        Journal.SnapshotPart part=new Journal.SnapshotPart();
+        part.rows=List.of(row(1,"first"),row(1,"duplicate-primary-key"));
+        try(JdbcSink sink=new JdbcSink(settings)){
+            sink.activate(1);
+            sink.prepare(1,table);
+            sink.beginSnapshot(1,table,manifest);
+            assertThrows(SQLException.class,()->sink.snapshotPart(1,table,manifest.snapshotId,part));
+            assertEquals(0,count(settings,table.name));
+            assertEquals(0,sink.beginSnapshot(1,table,manifest).nextPart);
+        }
+        try(JdbcSink sink=new JdbcSink(settings)){
+            sink.activate(2);
+            sink.prepare(2,table);
+            assertEquals(0,sink.beginSnapshot(2,table,manifest).nextPart);
+            part.rows=List.of(row(1,"first"),row(2,"second"));
+            sink.snapshotPart(2,table,manifest.snapshotId,part);
+            sink.snapshotPart(2,table,manifest.snapshotId,part);
+            sink.finishSnapshot(2,table,manifest);
+            assertEquals(2,count(settings,table.name));
+        }
+    }
+
     @Test void incompleteImagesAndSnapshotsNeverAdvanceCheckpoints()throws Exception{
         JdbcSink.Settings settings=settings();TableSchema t=schema(false);
         try(JdbcSink sink=new JdbcSink(settings)){

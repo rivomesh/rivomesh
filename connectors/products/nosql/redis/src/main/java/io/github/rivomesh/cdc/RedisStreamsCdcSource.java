@@ -127,12 +127,7 @@ public final class RedisStreamsCdcSource implements SourceAdapter {
     @Override public Snapshot snapshot(TableSchema table) {
         if (origin == null || !RedisIngressStream.table().id.equals(table.id))
             throw new IllegalStateException("REDIS_SOURCE_BASELINE_REQUIRED");
-        SourcePosition initial = origin.encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return initial; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(origin.encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {

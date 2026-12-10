@@ -2,7 +2,6 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.EmbeddedStorage;
 
-import io.github.rivomesh.LegacyJdbcOperations;
 
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineValidationBarrier;
@@ -11,6 +10,7 @@ import io.github.rivomesh.PgRelationChecks;
 import io.github.rivomesh.api.JdbcLegacyWriter;
 import io.github.rivomesh.api.JdbcSqlTarget;
 import io.github.rivomesh.api.JdbcTargetDialect;
+import io.github.rivomesh.api.JdbcTargetPairing;
 import io.github.rivomesh.api.JdbcTargetProvider.NativeReceiptProfile;
 import io.github.rivomesh.api.JdbcTargetMaintenance;
 import io.github.rivomesh.api.JdbcTargetMaintenance.RelationLock;
@@ -58,6 +58,10 @@ public final class JdbcSink implements SinkAdapter {
         public String receiptJournalNamespace;
         public boolean acknowledgeTextConversions,existingForeignKeys,incrementalOnly;
         public boolean reuseBusinessStructure;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean preserveNativeTypes;
+        public String nativeTypeProfile;
+        public String sourceProduct;
         public UniquePolicy uniquePolicy=UniquePolicy.DOWNGRADE_BUSINESS;
         public Map<String,String> databases=new TreeMap<>();
         public List<TableRouting.Rule> tableRoutes=List.of();
@@ -645,35 +649,6 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
 
-    record ExchangeCheckpoint(long sequence, long epoch, String observedAt) {}
-
-    static ExchangeCheckpoint exchangeCheckpoint(Settings settings, TableSchema table) throws Exception {
-        var dialect = JdbcTargets.dialect(settings.product, settings.jdbcPolicy);
-        if (dialect == null) throw new IllegalArgumentException(LegacyJdbcOperations.name("bucketExchangeDialectRequired", "EXCHANGE_JDBC_DIALECT_REQUIRED"));
-        try (var sink = new JdbcSink(settings, OpenMode.DETACHED);
-             var connection = JdbcConnections.open(settings.driver, settings.url, settings.username, settings.password,
-                     dialect.checkpointConnectionProperties());
-             var guard = new RepairConnectionGuard(connection, 5000)) {
-            connection.setReadOnly(true);
-            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-            connection.setAutoCommit(false);
-            sink.requireCurrentLayout(connection);
-            sink.skipAware = sink.skipColumns(connection, false) == 2;
-            Checkpoint checkpoint = sink.readCheckpoint(connection, null, false);
-            if (checkpoint.skipOperation != null || !"COMPLETE".equals(sink.snapshotCheckpoint(connection, table, false).state)) return null;
-            if (checkpoint.sequence > 0 && (checkpoint.transactionId == null
-                    || !io.github.rivomesh.recovery.FailureEvidence.hash(checkpoint.transactionHash))) return null;
-            try {
-                String observed = dialect.databaseTime(connection);
-                if (observed == null) return null;
-                guard.verify();
-                return new ExchangeCheckpoint(checkpoint.sequence, checkpoint.epoch, observed);
-            } finally {
-                connection.rollback();
-            }
-        }
-    }
-
     Checkpoint verifyWriterCut(long maximumEpoch,long sequence,List<TableSchema> tables,
                                Map<String,Journal.SnapshotState> expected)throws Exception{
         try(Connection c=connect();RepairConnectionGuard guard=new RepairConnectionGuard(c,30000)){
@@ -978,7 +953,7 @@ public final class JdbcSink implements SinkAdapter {
                 int parameter = 1;
                 for (String name : keys(row.table)) {
                     int column = row.table.column(name);
-                    bind(read, parameter++, row.table.columns.get(column), row.key.get(column));
+                    bind(read, parameter++, row.table, row.table.columns.get(column), row.key.get(column));
                 }
             }
             try (ResultSet result = read.executeQuery()) {
@@ -1134,6 +1109,14 @@ public final class JdbcSink implements SinkAdapter {
     String type(TableSchema.Column col){
         return TargetConversion.column(settings.product,settings.productId(),col,settings.jdbcPolicy).requireType();
     }
+    private String type(TableSchema table, TableSchema.Column col){
+        var nativeType = preservedType(table, col);
+        return nativeType == null ? type(col) : nativeType.declaration();
+    }
+    private JdbcTargetPairing.NativeType preservedType(TableSchema table, TableSchema.Column column) {
+        return TargetConversion.nativeType(settings.preserveNativeTypes, settings.nativeTypeProfile,
+                settings.sourceProduct, settings.productId(), table, column);
+    }
     static String columnType(TargetProduct product,TableSchema.Column col){
         return columnType(product, col, JdbcTargets.dialect(product, null));
     }
@@ -1184,7 +1167,10 @@ public final class JdbcSink implements SinkAdapter {
     private String columnDefinitions(TableSchema table){
         var destination=route(table);
         if(TargetOwnership.reserved(destination.table()))throw new IllegalArgumentException("RESERVED_TARGET_TABLE_NAME");
-        var plan=TargetConversion.plan(settings.id,settings.product,settings.uniquePolicy,routing,table,destination,settings.jdbcPolicy);
+        String wireProduct = settings.preserveNativeTypes || settings.nativeTypeProfile != null
+                ? settings.productId() : settings.product.wireId();
+        var plan=TargetConversion.plan(settings.id,settings.product,wireProduct,settings.uniquePolicy,routing,table,
+                destination,settings.jdbcPolicy,null,null,settings.preserveNativeTypes,settings.nativeTypeProfile,settings.sourceProduct);
         List<String> definitions=new ArrayList<>();
         var pairing = JdbcTargetPairings.find(table.sourceEngine, settings.productId());
         for(int i=0;i<plan.columns().size();i++){
@@ -1272,10 +1258,18 @@ public final class JdbcSink implements SinkAdapter {
                     var nativeMatch = pairing.columnMatches(col, m, i + 1);
                     if (nativeMatch != null) matches = nativeMatch;
                 }
-                if(!matches)throw new IllegalStateException("TARGET_COLUMN_TYPE_MISMATCH",new IllegalStateException("column="+col.name+", expected="+col.type+", actual="+actual+", jdbc="+jdbc+", precision="+m.getPrecision(i+1)+", scale="+m.getScale(i+1)));
+                var preservedType = preservedType(table, col);
+                if (preservedType != null) matches = preservedType.matches(m, i + 1);
+                if(!matches)throw new IllegalStateException("TARGET_COLUMN_TYPE_MISMATCH",new IllegalStateException("column="+col.name+", expected="+(preservedType == null ? col.type : preservedType.declaration())+", actual="+actual+", jdbc="+jdbc+", precision="+m.getPrecision(i+1)+", scale="+m.getScale(i+1)));
                 if(m.isAutoIncrement(i+1))throw new IllegalStateException("TARGET_IDENTITY_COLUMN_REQUIRES_PLAN");
             }
             if(table.keyless()&&(!ROW_ID.equals(m.getColumnName(m.getColumnCount()))||m.getColumnType(m.getColumnCount())!=Types.VARCHAR||m.getPrecision(m.getColumnCount())<64))throw new IllegalStateException("TARGET_ROW_ID_MISMATCH");
+        }
+        if (settings.nativeTypeProfile != null) {
+            var nativePairing = TargetConversion.nativePairing(settings.nativeTypeProfile, settings.sourceProduct,
+                    settings.productId(), table);
+            if (nativePairing != null)
+                nativePairing.checkNativeTypes(settings.nativeTypeProfile, c, destination(table), targetName(table), table);
         }
         var catalog=sqlTarget==null?null:sqlTarget.tableCatalog(c,destination(table),targetName(table));
         if(catalog!=null){
@@ -1416,7 +1410,7 @@ public final class JdbcSink implements SinkAdapter {
             if(!name.equals(restored))throw new IllegalStateException("EXISTING_UNIQUE_REQUIRES_PLAN");
         }
     }
-    private void bind(PreparedStatement p,int n,TableSchema.Column col,Cell value)throws Exception{
+    private void bind(PreparedStatement p,int n,TableSchema table,TableSchema.Column col,Cell value)throws Exception{
         if(value==null||!value.present)throw new IllegalArgumentException("ROW_IMAGE_INCOMPLETE");
         if(value.value==null){p.setNull(n,sqlTarget==null?Types.NULL:sqlTarget.nullJdbcType(col));return;}
         String v=value.value;
@@ -1442,7 +1436,15 @@ public final class JdbcSink implements SinkAdapter {
             case FLOAT32:p.setFloat(n,Float.parseFloat(v));break;
             case FLOAT64:p.setDouble(n,Double.parseDouble(v));break;
             case BOOLEAN:if(!Arrays.asList("true","false","1","0").contains(v))throw new IllegalArgumentException("BOOLEAN_VALUE_INVALID");p.setBoolean(n,v.equals("true")||v.equals("1"));break;
-            case BYTES:case GEOMETRY:p.setBytes(n,Base64.getDecoder().decode(v));break;
+            case BYTES:case GEOMETRY:
+                byte[] bytes = Base64.getDecoder().decode(v);
+                if (settings.nativeTypeProfile != null) {
+                    var pairing = TargetConversion.nativePairing(settings.nativeTypeProfile, settings.sourceProduct,
+                            settings.productId(), table);
+                    if (pairing != null) bytes = pairing.binaryParameter(settings.nativeTypeProfile, table, col, bytes);
+                }
+                p.setBytes(n,bytes);
+                break;
             case DATE:
                 TemporalValues.bindDate(p,n,col,v);
                 break;
@@ -1465,11 +1467,79 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
     private void image(TableSchema table,List<Cell> row){if(row==null||row.size()!=table.columns.size())throw new IllegalArgumentException("ROW_WIDTH_INVALID");for(Cell cell:row)if(cell==null||!cell.present)throw new IllegalArgumentException("ROW_IMAGE_INCOMPLETE");}
-    private void insert(Connection c,TableSchema table,List<Cell> row,String rowId)throws Exception{
-        image(table,row);List<String> columns=table.columns.stream().map(col->q(col.name)).collect(Collectors.toList());if(table.keyless())columns.add(q(ROW_ID));
-        try(PreparedStatement p=c.prepareStatement("INSERT INTO "+table(table)+" ("+String.join(",",columns)+") VALUES ("+String.join(",",Collections.nCopies(columns.size(),"?"))+")")){
-            for(int i=0;i<row.size();i++)bind(p,i+1,table.columns.get(i),row.get(i));if(table.keyless()){requireRowId(rowId);p.setString(row.size()+1,rowId);}if(p.executeUpdate()!=1)throw new IllegalStateException("TARGET_INSERT_COUNT_MISMATCH");
+    private PreparedStatement prepareInsert(Connection connection,TableSchema table)throws SQLException{
+        List<String> columns=new ArrayList<>(table.columns.stream().map(col->q(col.name)).toList());
+        if(table.keyless())columns.add(q(ROW_ID));
+        return connection.prepareStatement("INSERT INTO "+table(table)+" ("+String.join(",",columns)
+                +") VALUES ("+String.join(",",Collections.nCopies(columns.size(),"?"))+")");
+    }
+
+    private void bindInsert(PreparedStatement statement,TableSchema table,List<Cell> row,String rowId)throws Exception{
+        image(table,row);
+        for(int index=0;index<row.size();index++)bind(statement,index+1,table,table.columns.get(index),row.get(index));
+        if(table.keyless()){
+            requireRowId(rowId);
+            statement.setString(row.size()+1,rowId);
         }
+    }
+
+    private void insert(Connection c,TableSchema table,List<Cell> row,String rowId)throws Exception{
+        try(PreparedStatement statement=prepareInsert(c,table)){
+            bindInsert(statement,table,row,rowId);
+            if(statement.executeUpdate()!=1)throw new IllegalStateException("TARGET_INSERT_COUNT_MISMATCH");
+        }
+    }
+
+    private void writeSnapshotRows(Connection connection,TableSchema table,String snapshotId,Journal.SnapshotPart part)
+            throws Exception {
+        Savepoint beforeRows=null;
+        try{
+            var metadata=connection.getMetaData();
+            if(part.rows.size()>1&&metadata.supportsBatchUpdates()&&metadata.supportsSavepoints()){
+                beforeRows=connection.setSavepoint();
+                try(PreparedStatement statement=prepareInsert(connection,table)){
+                    if(writeSnapshotRows(statement,table,snapshotId,part,true))return;
+                }
+            }
+        }catch(SQLFeatureNotSupportedException unsupported){
+            // Some drivers advertise batched writes but disable them for this statement.
+        }
+        if(beforeRows!=null)connection.rollback(beforeRows);
+        try(PreparedStatement statement=prepareInsert(connection,table)){
+            writeSnapshotRows(statement,table,snapshotId,part,false);
+        }
+    }
+
+    private boolean writeSnapshotRows(PreparedStatement statement,TableSchema table,String snapshotId,
+                                      Journal.SnapshotPart part,boolean batch)throws Exception {
+        var bucket=routing.bucket(table);
+        int queued=0;
+        for(int ordinal=0;ordinal<part.rows.size();ordinal++){
+            List<Cell> row=part.rows.get(ordinal);
+            if(bucket!=null&&!bucket.includes(table,row))continue;
+            String rowId=table.keyless()?Codec.sha256(snapshotId+":"+part.part+":"+ordinal):null;
+            bindInsert(statement,table,row,rowId);
+            if(batch){
+                statement.addBatch();
+                if(++queued==256){
+                    if(!verifyBatch(statement,queued))return false;
+                    queued=0;
+                }
+            }else if(statement.executeUpdate()!=1)throw new IllegalStateException("TARGET_INSERT_COUNT_MISMATCH");
+        }
+        return queued==0||verifyBatch(statement,queued);
+    }
+
+    private static boolean verifyBatch(PreparedStatement statement,int expected)throws SQLException{
+        int[] counts=statement.executeBatch();
+        statement.clearBatch();
+        if(counts.length!=expected)throw new IllegalStateException("TARGET_INSERT_COUNT_MISMATCH");
+        boolean exact=true;
+        for(int count:counts){
+            if(count==Statement.SUCCESS_NO_INFO)exact=false;
+            else if(count!=1)throw new IllegalStateException("TARGET_INSERT_COUNT_MISMATCH");
+        }
+        return exact;
     }
     private void requireRowId(String id){if(id==null||!id.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("ROW_IDENTITY_REQUIRED");}
     private void repairProduct(){
@@ -1660,7 +1730,7 @@ public final class JdbcSink implements SinkAdapter {
     private void verifyReviewedColumn(Connection c,TableSchema table)throws SQLException{
         var column=table.columns.getLast();
         var changes = nativeSchemaChanges();
-        changes.verifyNullableColumn(c, maintenanceRelation(table), column.name, type(column), changes.reviewPolicy().changedCut());
+        changes.verifyNullableColumn(c, maintenanceRelation(table), column.name, type(table, column), changes.reviewPolicy().changedCut());
     }
 
     void applyReviewedSchema(Connection c,TableSchema before,TableSchema after,
@@ -1671,7 +1741,7 @@ public final class JdbcSink implements SinkAdapter {
         String stale = changes.reviewPolicy().changedCut();
         if(index==null){
             TableSchema.Column added=after.columns.getLast();
-            changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(added.name, type(added), null, null, null, false));
+            changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(added.name, type(after, added), null, null, null, false));
         }else if(renamed!=null){
             String identity=verifyReviewedIndex(c,before,index,true);
             changes.alter(c, relation, Alteration.INDEX_RENAME, index.targetName, renamed.targetName);
@@ -2124,8 +2194,8 @@ public final class JdbcSink implements SinkAdapter {
         String where=keys(table).stream().map(k->q(k)+"=?").collect(Collectors.joining(" AND "));
         String query=update?"UPDATE "+table(table)+" SET "+table.columns.stream().map(col->q(col.name)+"=?").collect(Collectors.joining(","))+" WHERE "+where:"DELETE FROM "+table(table)+" WHERE "+where;
         try(PreparedStatement p=c.prepareStatement(query)){
-            int n=1;if(update)for(int i=0;i<table.columns.size();i++)bind(p,n++,table.columns.get(i),change.after.get(i));
-            if(table.keyless()){requireRowId(change.rowId);p.setString(n,change.rowId);}else for(String key:keys(table)){int i=table.column(key);Cell cell=change.before.get(i);if(cell.value==null)throw new IllegalArgumentException("IDENTITY_IS_NULL");bind(p,n++,table.columns.get(i),cell);}
+            int n=1;if(update)for(int i=0;i<table.columns.size();i++)bind(p,n++,table,table.columns.get(i),change.after.get(i));
+            if(table.keyless()){requireRowId(change.rowId);p.setString(n,change.rowId);}else for(String key:keys(table)){int i=table.column(key);Cell cell=change.before.get(i);if(cell.value==null)throw new IllegalArgumentException("IDENTITY_IS_NULL");bind(p,n++,table,table.columns.get(i),cell);}
             if(p.executeUpdate()!=1)throw new IllegalStateException("TARGET_ROW_MISSING_OR_AMBIGUOUS");
         }
     }
@@ -2383,7 +2453,7 @@ public final class JdbcSink implements SinkAdapter {
             for(List<Cell> row:source){
                 if(remaining.put(RowValues.identity(table,row,null),Codec.sha256(RowValues.canonical(table,row)))!=null)
                     throw new IllegalStateException("TARGET_BASELINE_SOURCE_IDENTITY_DUPLICATE");
-                for(int key:keys)bind(query,parameter++,table.columns.get(key),row.get(key));
+                for(int key:keys)bind(query,parameter++,table,table.columns.get(key),row.get(key));
             }
             try(var rows=query.executeQuery()){
                 while(rows.next()){
@@ -2424,13 +2494,7 @@ public final class JdbcSink implements SinkAdapter {
                     return null;
                 }
                 if(part.part!=cp.nextPart||!"BUILDING".equals(cp.state))throw new IllegalStateException("SNAPSHOT_PART_GAP");
-                var bucket=routing.bucket(table);
-                int ordinal=0;
-                for(List<Cell> row:part.rows){
-                    if(bucket==null||bucket.includes(table,row))
-                        insert(c,table,row,Codec.sha256(snapshotId+":"+part.part+":"+ordinal));
-                    ordinal++;
-                }
+                writeSnapshotRows(c,table,snapshotId,part);
                 sql(c,"UPDATE "+metadata("table")+" SET next_part=?,row_count=?,last_part_hash=? WHERE pipeline_id=? AND subscription_id=? AND table_id=?",Math.addExact(cp.nextPart,1),Math.addExact(cp.rows,part.rows.size()),hash,settings.pipelineId,settings.id,table.id);
                 return null;
             });

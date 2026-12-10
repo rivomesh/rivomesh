@@ -50,8 +50,8 @@ final class MysqlColumn {
                     : date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS"));
         }
         if (binary()) return Base64.getEncoder().encodeToString((byte[]) value);
-        if (value instanceof byte[]) {
-            String text = new String((byte[]) value, charset(charset));
+        if (value instanceof byte[] bytes) {
+            String text = decodeText(bytes, charset);
             // MySQL returns CHAR values without trailing pad spaces to ordinary JDBC readers.
             if (mysqlType.equals("char")) {
                 int end = text.length(); while (end > 0 && text.charAt(end - 1) == ' ') end--;
@@ -84,6 +84,17 @@ final class MysqlColumn {
             return result;
         }
         return value.toString();
+    }
+
+    private static String decodeText(byte[] bytes, String charset) {
+        String text = new String(bytes, charset(charset));
+        if (!"latin1".equals(charset) || text.indexOf('\uFFFD') < 0) return text;
+        // MySQL maps the five undefined Windows-1252 bytes to matching Unicode C1 controls.
+        char[] characters = text.toCharArray();
+        for (int i = 0; i < characters.length; i++) {
+            if (characters[i] == '\uFFFD') characters[i] = (char) Byte.toUnsignedInt(bytes[i]);
+        }
+        return new String(characters);
     }
 
     private static String json(Object value) {

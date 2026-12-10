@@ -12,6 +12,42 @@ public interface JdbcTargetPairing {
     String sourceProduct();
     Set<String> targetProducts();
 
+    record NativeType(String declaration, int jdbcType, String typeName, Integer precision, Integer scale) {
+        public NativeType(String declaration, int jdbcType, String typeName) {
+            this(declaration, jdbcType, typeName, null, null);
+        }
+
+        public boolean matches(int actualJdbcType, String actualTypeName) {
+            return jdbcType == actualJdbcType && typeName.equalsIgnoreCase(actualTypeName);
+        }
+
+        public boolean matches(ResultSetMetaData metadata, int index) throws SQLException {
+            return matches(metadata.getColumnType(index), metadata.getColumnTypeName(index))
+                    && (precision == null || precision == metadata.getPrecision(index))
+                    && (scale == null || scale == metadata.getScale(index));
+        }
+    }
+
+    default boolean supportsNativeTypes() { return false; }
+
+    /** Returns an exact native mapping, or null to retain the standard conversion. */
+    default NativeType nativeType(TableSchema table, TableSchema.Column column) { return null; }
+
+    /** Published profile identifiers must keep their mappings stable across releases. */
+    default Set<String> nativeTypeProfiles() { return Set.of(); }
+
+    default NativeType nativeType(String profile, TableSchema table, TableSchema.Column column) { return null; }
+
+    /** Adapts bytes for JDBC writes and key predicates under a named native profile. */
+    default byte[] binaryParameter(String profile, TableSchema table, TableSchema.Column column, byte[] value) {
+        return value;
+    }
+
+    /** Checks target catalog details that JDBC metadata cannot represent reliably. */
+    default void checkNativeTypes(String profile, Connection connection, String namespace, String relation,
+                                  TableSchema table) throws SQLException {}
+
+
     default void validateProjection(TableSchema table) {}
 
     /** Checks the native profile and optionally returns its identity for a connection preview. */

@@ -5,6 +5,7 @@ import {JSDOM} from 'jsdom';
 
 const file = new URL('../../runtime/src/main/resources/console/connection-query-workspace.js', import.meta.url);
 const script = await readFile(file, 'utf8');
+const editorScript=await readFile(new URL('sql-editor.js',file),'utf8');
 const productProfiles = Object.assign({}, ...await Promise.all(['mysql', 'sqlserver'].map(async product =>
   JSON.parse(await readFile(new URL(
     `../../connectors/products/relational/${product}/compatibility/console/jdbc-wizard-v1.json`, import.meta.url), 'utf8')))));
@@ -18,7 +19,7 @@ const deferred = () => {
   return {promise, resolve};
 };
 
-function setup(context, handler, admin = true) {
+function setup(context, handler, admin = true, reader = false) {
   const dom = new JSDOM('<html lang="en"><body></body></html>', {runScripts: 'outside-only', url: 'http://localhost:8080/'});
   const {window} = dom, {document} = window;
   const calls = [], translations = {en: {}, 'zh-CN': {}};
@@ -37,11 +38,11 @@ function setup(context, handler, admin = true) {
         if (path.includes('table=')) return {type:'TABLE',comment:'Orders comment',columns:[
           {name:'id',nativeType:'bigint',nullable:false},{name:'note',nativeType:'text',nullable:true}
         ],indexes:{orders_pkey:['id']}};
-        return {database:'business',relations:[{schema:'public',name:'orders'}]};
+        return {database:'business',relations:[{schema:'public',name:'orders',columns:[{name:'id'},{name:'note'}]}]};
       }
       return handler(request);
     },
-    can: permission => admin && permission === 'ACCOUNT_ADMIN',
+    can: permission => admin && permission === 'ACCOUNT_ADMIN' || reader && permission === 'TASK_READ',
     t: key => translations[document.documentElement.lang][key] ?? key,
     explain: key => translations[document.documentElement.lang][key] ?? key,
     requestId: () => 'request-receipt',
@@ -49,7 +50,7 @@ function setup(context, handler, admin = true) {
     layoutDialog: (dialog, title, exit, sections, actions) => dialog.append(title, exit, ...sections, ...(actions ? [actions] : [])),
     showManagedDialog: dialog => dialog.setAttribute('open', '')
   };
-  window.eval(script);
+  window.eval(editorScript);window.eval(script);
   context.after(() => window.close());
   const view = window.RivomeshConnectionQueryWorkspace;
   return {window, document, view, calls};
@@ -138,7 +139,7 @@ test('renders bounded query results as text and forwards exact BIGINT parameters
   assert.match(ui.document.body.textContent, /row or value-length limit/);
   ui.document.documentElement.lang = 'zh-CN';
   ui.view.render();
-  assert.match(ui.document.body.textContent, /只读 SQL 工作区.*已遮蔽/s);
+  assert.match(ui.document.body.textContent, /只读数据工作区.*已遮蔽/s);
 });
 
 test('opens a MySQL profile and exports only the bounded result with spreadsheet-safe text', async context => {
@@ -233,10 +234,37 @@ test('query workspace discovers authorized objects and generates a bounded SELEC
   labelled(ui, 'queryWorkspaceGenerate').click();
   assert.equal(field(ui, 'queryWorkspaceSql').value, 'SELECT id, note FROM public.orders');
   const sql = field(ui, 'queryWorkspaceSql');
-  sql.value = 'SELECT ';
+  sql.value = 'SELECT no';
   sql.setSelectionRange(sql.value.length, sql.value.length);
-  ui.document.querySelector('.query-catalog select').value = 'note';
-  ui.document.querySelector('button[data-query-workspace-i18n="queryWorkspaceComplete"]').click();
+  sql.dispatchEvent(new ui.window.Event('input',{bubbles:true}));
+  const choice=ui.document.querySelector('#restricted-sql-completions [role=option]');
+  assert.equal(choice.textContent,'note');
+  sql.dispatchEvent(new ui.window.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
   assert.equal(sql.value, 'SELECT note');
   assert.equal(ui.calls[2].path, endpoint+'/query-catalog?revision=connection-revision&schema=public&table=orders');
+});
+
+test('read-only users load only scoped query history and a denied refresh clears the displayed history', async context => {
+  let revoked = false;
+  const path = endpoint + '/query/history?revision=connection-revision&profileRevision=profile-revision';
+  const ui = setup(context, request => {
+    if (request.path === path) {
+      if (revoked) throw Object.assign(new Error('Forbidden'), {code: 'FORBIDDEN'});
+      return {entries: [{at: '2026-12-09T01:02:03Z', statement: 'SELECT ? FROM ?', outcome: 'READ',
+        elapsedMillis: 17, returnedRows: 2}]};
+    }
+    assert.equal(request.path, endpoint + '/query-profile?revision=connection-revision');
+    return {profile: activeProfile};
+  }, false, true);
+  ui.view.open(entry);
+  await check(() => !labelled(ui, 'queryWorkspaceRun').disabled);
+  const history = ui.document.querySelector('.restricted-query-history');
+  assert.equal(ui.calls.some(call => call.path === path), false);
+  labelled(ui, 'queryWorkspaceHistory').click();
+  await check(() => history.querySelector('code')?.textContent === 'SELECT ? FROM ?');
+  assert.match(history.textContent, /17 ms/);
+  revoked = true;
+  labelled(ui, 'queryWorkspaceHistoryRefresh').click();
+  await check(() => history.hidden && labelled(ui, 'queryWorkspaceRun').disabled);
+  assert.equal(history.querySelector('code'), null);
 });

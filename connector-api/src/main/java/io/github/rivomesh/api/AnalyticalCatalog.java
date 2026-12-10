@@ -1,5 +1,8 @@
 package io.github.rivomesh.api;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +25,49 @@ public final class AnalyticalCatalog {
         var page = items.subList(0, limit);
         var last = page.getLast();
         return new Page(page, last.position() == null ? last.name() : last.position().toString());
+    }
+
+    /** A missing token starts at zero. Returned column tokens are canonical positive ordinals. */
+    public static int columnPosition(String value) {
+        if (value == null) return 0;
+        try {
+            int position = Integer.parseInt(value);
+            if (position > 0 && value.equals(Integer.toString(position))) return position;
+        } catch (NumberFormatException invalid) {
+            // Use the stable selection error for malformed tokens.
+        }
+        throw invalidSelection();
+    }
+
+    public static PreparedStatement boundedQuery(Connection connection, int limit, String sql, Object... parameters)
+            throws SQLException {
+        var statement = connection.prepareStatement(sql);
+        try {
+            statement.setQueryTimeout(5);
+            statement.setMaxRows(limit);
+            for (int index = 0; index < parameters.length; index++) statement.setObject(index + 1, parameters[index]);
+            return statement;
+        } catch (SQLException failure) {
+            try { statement.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+    }
+
+    public static PreparedStatement detailQuery(Connection connection, String sql, Object... parameters) throws SQLException {
+        return boundedQuery(connection, ROW_LIMIT + 1, sql, parameters);
+    }
+
+    public static <T> void addDetail(List<T> values, T item) {
+        if (values.size() >= ROW_LIMIT) throw new Conflict("CONNECTION_EXPLORER_RESPONSE_TOO_LARGE");
+        values.add(item);
+    }
+
+    public static IllegalArgumentException invalidSelection() {
+        return new IllegalArgumentException("CONNECTION_EXPLORER_SELECTION_INVALID");
+    }
+
+    public static IllegalArgumentException tableNotVisible() {
+        return new IllegalArgumentException("CONNECTION_EXPLORER_TABLE_NOT_VISIBLE");
     }
 
     /** Read-only operations for a product's catalog and opaque continuation tokens. */

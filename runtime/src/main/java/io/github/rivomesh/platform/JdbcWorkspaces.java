@@ -33,6 +33,14 @@ final class JdbcWorkspaces {
 
     static boolean legacy(String product) { return product != null && LEGACY.containsKey(product); }
 
+    static JdbcWorkspaceProvider.EditorDialect editorDialect(String product) {
+        var provider = find(product);
+        var dialect = provider == null ? null : provider.editorDialect();
+        if (dialect != null) return dialect;
+        var review = JdbcConnectionReviews.workspace(product);
+        return review == null ? null : review.editorDialect();
+    }
+
     static List<String> products() {
         return Stream.concat(LEGACY.keySet().stream(), PROVIDERS.values().stream()
                         .filter(provider -> provider.jdbcConnectionProfile() != null).map(JdbcWorkspaceProvider::product))

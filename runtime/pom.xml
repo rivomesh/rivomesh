@@ -7,12 +7,12 @@
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-standard-products</artifactId><version>${project.version}</version><type>pom</type></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-platform-support</artifactId><version>${project.version}</version><type>pom</type><scope>runtime</scope></dependency>
     <dependency><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-yaml</artifactId><version>2.17.3</version></dependency>
+    <dependency><groupId>org.commonmark</groupId><artifactId>commonmark-ext-gfm-tables</artifactId><version>0.27.1</version></dependency>
     <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-simple</artifactId><version>1.7.36</version></dependency>
     <dependency><groupId>org.apache.ratis</groupId><artifactId>ratis-server</artifactId><version>3.3.1</version></dependency>
     <dependency><groupId>org.apache.ratis</groupId><artifactId>ratis-grpc</artifactId><version>3.3.1</version></dependency>
     <dependency><groupId>org.apache.ratis</groupId><artifactId>ratis-metrics-default</artifactId><version>3.3.1</version></dependency>
     <dependency><groupId>com.rabbitmq</groupId><artifactId>amqp-client</artifactId><version>5.36.0</version><scope>test</scope></dependency>
-    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-control-store-jdbc</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-pg-sql-compat</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.apache.pulsar</groupId><artifactId>pulsar-client-api</artifactId><version>4.0.14</version><scope>test</scope></dependency>
     <dependency><groupId>org.apache.rocketmq</groupId><artifactId>rocketmq-client</artifactId><version>5.5.1</version><scope>test</scope><exclusions><exclusion><groupId>org.rocksdb</groupId><artifactId>rocksdbjni</artifactId></exclusion></exclusions></dependency>

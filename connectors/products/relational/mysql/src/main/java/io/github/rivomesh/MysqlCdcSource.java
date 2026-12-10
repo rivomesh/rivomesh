@@ -252,7 +252,7 @@ public final class MysqlCdcSource implements RetainedTransactionSource {
             if(columns.isEmpty())throw new IllegalStateException("GENERATED_INPUTS_MISSING");
             if(evaluator==null)evaluator=selected.connect();context(evaluator,table);
             // Historical literals only. This query never fetches a current source row.
-            try(PreparedStatement p=evaluator.prepareStatement("SELECT "+readExpression(generated.generationExpression,generated.type)+" FROM (SELECT "+String.join(",",columns)+") AS `_rivomesh_values`")){
+            try(PreparedStatement p=evaluator.prepareStatement("SELECT "+readExpression(generated.generationExpression,generated)+" FROM (SELECT "+String.join(",",columns)+") AS `_rivomesh_values`")){
                 p.setQueryTimeout(10);for(int n=0;n<fields.size();n++){int field=fields.get(n);if(table.columns.get(field).type==TableSchema.Type.BYTES)p.setBytes(n+1,row.get(field).value==null?null:Base64.getDecoder().decode(row.get(field).value));else p.setString(n+1,row.get(field).value);}
                 try(ResultSet rs=p.executeQuery()){if(!rs.next())throw new IllegalStateException("GENERATED_VALUE_MISSING");row.set(i,jdbc(table,i,rs,1));}
             }

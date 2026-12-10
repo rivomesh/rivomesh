@@ -119,7 +119,6 @@ DEFAULT_SERVICE_LISTENER = FREE
     (folder / "sqlnet.ora").write_text("""
 NAMES.DIRECTORY_PATH=(EZCONNECT,TNSNAMES)
 DISABLE_OOB=ON
-BREAK_POLL_SKIP=1000
 """ + wallet)
 
 
@@ -157,8 +156,11 @@ def console_api(args, folder, port, trust, env, report):
     token = secrets.token_hex(24)
     env = env | {"RM_ORACLE_CONSOLE": token}
     configuration = folder / "platform.json"
-    configuration.write_text(json.dumps({"bind": "127.0.0.1", "port": control, "authToken": "${RM_ORACLE_CONSOLE}",
-                                         "dataDirectory": str(folder / "data"), "tasksDirectory": str(folder / "tasks")}))
+    platform = {"bind": "127.0.0.1", "port": control, "authToken": "${RM_ORACLE_CONSOLE}",
+                "dataDirectory": str(folder / "data"), "tasksDirectory": str(folder / "tasks")}
+    if args.workspace_chrome:
+        platform["sessions"] = {"secureCookie": False}
+    configuration.write_text(json.dumps(platform))
     hosts = folder / "hosts"
     cp = os.pathsep.join([str(args.artifact.resolve()), str(args.jdbc_driver.resolve())])
     client = build_opener(ProxyHandler({}))
@@ -229,6 +231,16 @@ def console_api(args, folder, port, trust, env, report):
             status, rejected = request("/api/v1/connections/oracle-wrong-host/relation?" + stale)
             assert status == 409 and rejected.get("code") == "CONNECTION_TLS_REJECTED", (status, rejected)
             report["checks"].append("wrong hostname rejected for connection test and metadata with a sanitized TLS code")
+
+            if args.workspace_chrome:
+                status, denied = request("/api/v1/connections/oracle-free-tcps/sql",
+                    {"revision": revision, "role": "SINK", "database": "FREEPDB1", "limit": 2,
+                     "sql": 'DELETE FROM RM_FIXTURE."Sales Q1"'})
+                assert status == 422 and denied["code"] == "SQL_WORKSPACE_DATABASE_ERROR", (status, denied)
+                subprocess.run(["node", Path(__file__).parent / "ui/browser-sql-native.mjs", args.workspace_chrome,
+                                f"http://127.0.0.1:{control}", "oracle", "oracle-free-tcps", revision],
+                               env=env | {"RIVOMESH_NATIVE_BROWSER_TOKEN": token}, check=True, timeout=120)
+                report["checks"].append("Chrome Oracle quoted completion, alternative strings, CSV and cancellation history")
         finally:
             process.terminate()
             try:
@@ -248,7 +260,10 @@ def main():
     parser.add_argument("--image", default="gvenzl/oracle-free:23-slim")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--with-api", action="store_true", help="Also verify saved profiles and native catalog through the Controller API")
+    parser.add_argument("--workspace-chrome", type=Path, help="Verify the packaged SQL editor through Chrome")
     args = parser.parse_args()
+    if args.workspace_chrome:
+        args.with_api = True
     report = {"status": "FAIL", "checks": [], "image": args.image}
     for name, path in [("artifactSha256", args.artifact), ("driverSha256", args.jdbc_driver)]:
         with path.open("rb") as stream:
@@ -305,6 +320,15 @@ INSERT INTO RM_FIXTURE.ORDERS VALUES(1, 'scoped-read');
 CREATE USER RM_QUERY IDENTIFIED BY "{password}";
 GRANT CREATE SESSION TO RM_QUERY;
 GRANT SELECT ON RM_FIXTURE.ORDERS TO RM_QUERY;
+COMMIT;
+"""
+            if args.workspace_chrome:
+                seed += """
+CREATE TABLE RM_FIXTURE."Sales Q1"("Item Value" VARCHAR2(40));
+INSERT INTO RM_FIXTURE."Sales Q1" VALUES ('quoted result');
+GRANT SELECT ON RM_FIXTURE."Sales Q1" TO RM_QUERY;
+GRANT SELECT ON SYS.V_$SESSION TO RM_QUERY;
+GRANT SELECT ON SYS.V_$SQL TO RM_QUERY;
 COMMIT;
 """
             try:

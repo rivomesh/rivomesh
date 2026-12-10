@@ -176,12 +176,7 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema schema) {
         if (origin == null || !TABLE_ID.equals(schema.id)) throw new IllegalStateException("NATS_SOURCE_BASELINE_REQUIRED");
-        SourcePosition baseline = origin.encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return baseline; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(origin.encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {

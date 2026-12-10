@@ -20,7 +20,6 @@ import java.util.Set;
 import static java.util.Map.entry;
 
 public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
-    private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
     private static final String SOURCE_ONLY = "HBASE_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED";
 
@@ -114,7 +113,7 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
         if ("tables".equals(operation)) {
             if (request.size() != 1) throw invalid();
             for (var table : hbase(login, "/").path("table")) {
-                rows.add(List.of(bounded(table.path("name").asText())));
+                rows.add(List.of(Preview.clipCell(table.path("name").asText())));
                 if (rows.size() > limit) break;
             }
             return table(List.of("table"), rows, limit);
@@ -128,8 +127,8 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
         JsonNode response = hbase(login, "/" + segment(table) + "/" + segment(row));
         for (var record : response.path("Row")) {
             for (var cell : record.path("Cell")) {
-                rows.add(List.of(bounded(record.path("key").asText()), bounded(cell.path("column").asText()),
-                        cell.path("timestamp").asText(), bounded(cell.path("$").asText())));
+                rows.add(List.of(Preview.clipCell(record.path("key").asText()), Preview.clipCell(cell.path("column").asText()),
+                        cell.path("timestamp").asText(), Preview.clipCell(cell.path("$").asText())));
                 if (rows.size() > limit) return table(List.of("row_base64", "column_base64", "timestamp", "value_base64"), rows, limit);
             }
         }
@@ -185,9 +184,6 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
         return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    private static String bounded(String text) {
-        return text == null || text.length() <= CELL_LIMIT ? text : text.substring(0, CELL_LIMIT);
-    }
 
     private static String arg(JsonNode request, String field) {
         String value = request.path(field).textValue();

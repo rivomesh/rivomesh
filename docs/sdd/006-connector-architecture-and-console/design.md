@@ -222,7 +222,7 @@ ClickHouse、Doris 与 StarRocks 的全量源端通过 `CatalogSnapshotProvider`
 
 数据库源通过 `ObjectScope` 声明目录对象层级和是否可逐表选择。控制面向连接目录和向导发布声明，任务配置使用同一声明校验显式表范围。外部 JDBC 目标的源产品和同步模式继续共用 `TaskProfile`。V1 向导使用已有关系目标配对，并继续读取原有源字段组与映射。
 
-`connector-api` 的 `TemporalValues` 根据已持久化的列语义规范化运行时比较值、修复输入和 JDBC 回读。旧日志在源连接器缺席时仍能按同一规则重放。`runtime/control-store-jdbc` 持有平台控制库的事务方言、时钟、锁键和默认会话初始化。JDBC 会话优先选用已安装产品的实现。独立部署可从外部提供 PG JDBC 客户端，控制库使用平台默认会话策略。`pgjdbc-client` 包装驱动及地址解析。`pg-sql-compat` 提供共享目录、会话初始化和 SQL 值转换。
+`connector-api` 的 `TemporalValues` 根据已持久化的列语义规范化运行时比较值、修复输入和 JDBC 回读。旧日志在源连接器缺席时仍能按同一规则重放。`runtime` 的 `platform` 包持有控制库事务方言、时钟、锁键和默认会话初始化。JDBC 会话优先选用已安装产品的实现。独立部署可从外部提供 PG JDBC 客户端，控制库使用平台默认会话策略。`pgjdbc-client` 包装驱动及地址解析。`pg-sql-compat` 提供共享目录、会话初始化和 SQL 值转换。
 
 ## 验收层次
 

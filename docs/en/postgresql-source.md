@@ -78,6 +78,12 @@ Preflight reports `POSTGRESQL_NUMERIC_PRECISION_REQUIRED` for unconstrained `NUM
 
 Append `--source-image postgres:17.12 --numeric-values` to the fixture command below to verify PostgreSQL and MySQL snapshots, key changes, duplicate keyless updates and deletes, restart at the original LSN, and rejection of a transaction containing `NaN`.
 
+### Same-engine native type mapping
+
+For a new PostgreSQL-to-PostgreSQL task, set `nativeTypeProfile: postgresql-scalar-v2` on the target in YAML. The profile preserves `smallint`, `integer` and both bounded and unbounded `varchar`. It also requires exact precision and scale for standard `numeric(p,s)` declarations. Numeric columns with negative scales or scales greater than their precision use the shared conversions described above.
+
+The profile has its own configuration fingerprint. Use it for a new task or a fresh baseline. Existing tasks retain their mappings. The older `preserveNativeTypes: true` option keeps its integer-only mapping and is mutually exclusive with the new profile. Configure the new profile through YAML. [Database verification](../sdd/014-sync-performance/acceptance.en.md#postgresql-native-type-mapping)
+
 ### Floating-point types
 
 PostgreSQL `REAL` and `DOUBLE PRECISION` map to the same types on a PostgreSQL target and to `FLOAT` and `DOUBLE` on MySQL. Snapshot and pgoutput sessions select exact floating-point text. Native checks cover adjacent representable values, subnormals, SQL NULL, keyless duplicates and continuation after restart. Both signs of zero are copied as zero and share the same row identity. [PostgreSQL floating-point types](https://www.postgresql.org/docs/17/datatype-numeric.html#DATATYPE-FLOAT) · [MySQL floating-point types](https://dev.mysql.com/doc/refman/8.4/en/floating-point-types.html)

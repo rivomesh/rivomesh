@@ -59,6 +59,8 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
     config = home / "platform.json"
     platform = {"bind": "127.0.0.1", "port": port, "authToken": "${RM_QUERY_TOKEN}",
                 "dataDirectory": str(home / "data"), "tasksDirectory": str(home / "tasks")}
+    if args.workspace_chrome:
+        platform["sessions"] = {"secureCookie": False}
     if not args.without_tls:
         platform.update(mysqlQueryTrustStoreFile="trust.p12", mysqlQueryTrustStorePassword="${RM_QUERY_TRUST_PASSWORD}")
     config.write_text(json.dumps(platform))
@@ -141,6 +143,14 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
             assert status == 200 and result["results"][0]["rows"] == [["1"], ["2"]] and result["results"][0]["truncated"], result
             status, denied = native("DELETE FROM sales.orders", "SOURCE")
             assert status == 422 and denied["code"] == "SQL_WORKSPACE_DATABASE_ERROR", denied
+            if args.workspace_chrome:
+                quoted_table = "`Sales ``Q1`"
+                sql(f"CREATE TABLE sales.{quoted_table} (`Item Value` varchar(30));"
+                    f" INSERT INTO sales.{quoted_table} VALUES ('quoted result');")
+                subprocess.run(["node", Path(__file__).parent / "ui/browser-sql-native.mjs",
+                                args.workspace_chrome, f"http://127.0.0.1:{port}", "mysql", "native-mysql", saved["revision"]],
+                               env=env | {"RIVOMESH_NATIVE_BROWSER_TOKEN": token}, check=True, timeout=120)
+                report["checks"].append("Chrome MySQL quoted completion, formatting, statement execution, CSV, cancellation and history")
             status, objects = request(base + "/query-catalog?revision=" + revision)
             assert status == 200 and objects["database"] == "sales", (status, objects)
             status, detail = request(base + "/query-catalog?revision=" + revision + "&schema=sales&table=orders")
@@ -207,7 +217,7 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
             assert query("SELECT id FROM sales.orders")[0] == 200
             report["checks"].append("cancellation during native table lock and successful retry")
 
-            status, page = request("/api/audit")
+            status, page = request(f"/api/audit?request={query_id}")
             assert status == 200, (status, page)
             events = [item for item in page["events"] if item.get("correlation") == query_id]
             actions = {(item.get("action"), item.get("code")) for item in events}
@@ -230,6 +240,7 @@ def main():
     parser.add_argument("--java-home", type=Path, required=True)
     parser.add_argument("--image", default="mysql:8.4.13")
     parser.add_argument("--without-tls", action="store_true", help="Run against MySQL with TLS disabled")
+    parser.add_argument("--workspace-chrome", type=Path, help="Exercise the native MySQL editor through Chrome")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     with args.artifact.open("rb") as artifact:

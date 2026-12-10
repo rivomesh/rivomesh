@@ -38,7 +38,7 @@ public final class DorisCatalog {
                     table(client, database, table);
                     yield query(client, "SELECT COLUMN_NAME AS item_name, DATA_TYPE AS item_type, ORDINAL_POSITION AS item_position"
                                     + " FROM internal.information_schema.columns WHERE" + SELECTED_TABLE
-                                    + " AND ORDINAL_POSITION>" + afterPosition(after) + " ORDER BY ORDINAL_POSITION" + orderLimit,
+                                    + " AND ORDINAL_POSITION>" + AnalyticalCatalog.columnPosition(after) + " ORDER BY ORDINAL_POSITION" + orderLimit,
                                     database, table)
                             .stream().map(row -> new AnalyticalCatalog.Item(row.get("item_name"), row.get("item_type"),
                                     Integer.parseInt(row.get("item_position")))).toList();
@@ -187,15 +187,6 @@ public final class DorisCatalog {
             }
             throw failure;
         }
-    }
-
-    public static int afterPosition(String value) {
-        if (value == null) return 0;
-        try {
-            int position = Integer.parseInt(value);
-            if (position > 0 && value.equals(Integer.toString(position))) return position;
-        } catch (NumberFormatException ignored) { }
-        throw invalid();
     }
 
     private static IllegalArgumentException invalid() {

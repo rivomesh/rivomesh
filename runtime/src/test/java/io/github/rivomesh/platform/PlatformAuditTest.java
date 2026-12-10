@@ -27,6 +27,75 @@ class PlatformAuditTest {
             assertTrue(text.contains("UNAUTHORIZED"));assertTrue(text.contains("FORBIDDEN"));assertTrue(text.contains("reader"));assertTrue(text.contains("GET_CONFIGURATION"));assertTrue(text.contains("GET_AUDIT_EXPORT"));assertTrue(text.contains(AuditStore.hash("private-request-header")));
         }
     }
+    @Test void filtersScannedEventsAndKeepsTheContinuousProofExport() throws Exception {
+        PlatformConfig c=config();
+        try (TaskService service=new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers());
+             ConsoleServer server=new ConsoleServer(c,service)) {
+            server.start();
+            String base="http://127.0.0.1:"+server.port();
+            var event=new AuditStore.Event();
+            event.kind="SQL_TEST";
+            event.actorId="alice";
+            event.action="EXECUTE_NATIVE_SQL";
+            event.status="RESPONSE_PREPARED";
+            event.subjectId="saved-orders";
+            event.nodeId="node-a";
+            event.clientRequestHash=AuditStore.hash("original-request");
+            event.sql=WorkspaceSqlAudit.start("SELECT * FROM orders WHERE key = 'private-value'",
+                    "revision-1","node-a","SOURCE").finished("EXECUTED",14,2L,null,false,null);
+            service.appendAudit(event);
+
+            String filters="actor=alice&node=node-a&connection=saved-orders&action=EXECUTE_NATIVE_SQL&request=original-request";
+            var filtered=PlatformTest.http(base,"/api/audit?"+filters,PlatformTest.TOKEN,null,null);
+            assertEquals(200,filtered.status);
+            var report=Model.JSON.readTree(filtered.text);
+            assertTrue(report.path("filtered").asBoolean());
+            assertEquals(1,report.path("events").size());
+            assertEquals(2,report.path("events").get(0).path("sql").path("returnedRows").asLong());
+            assertFalse(report.has("previousHash"));
+            assertFalse(filtered.text.contains("private-value"));
+            assertEquals(400,PlatformTest.http(base,"/api/audit/export?actor=alice",PlatformTest.TOKEN,null,null).status);
+            var exported=PlatformTest.http(base,"/api/audit/export?limit=100",PlatformTest.TOKEN,null,null);
+            assertEquals(200,exported.status);
+            assertTrue(Model.JSON.readTree(exported.text).has("previousHash"));
+        }
+    }
+
+    @Test void sqlAuditElidesQuotedValuesCommentsAndUnclassifiedTokens() {
+        String sql="/* private comment */ UPDATE sensitive_table SET password='hidden password', value=$x$ secret SELECT $x$ "
+                +"WHERE \"private key\"=20261209";
+        String statement=WorkspaceSqlAudit.preview(sql);
+        assertTrue(statement.startsWith("UPDATE ? SET ? = ? , ? = ? WHERE ? = ?"));
+        for(String privateText:List.of("private comment","sensitive_table","hidden password","secret","private key","20261209"))
+            assertFalse(statement.contains(privateText));
+    }
+    @Test void workspaceHistorySurvivesRestartAndFollowsAuditRetention() throws Exception {
+        String firstScope = AuditStore.hash("first-scope"), secondScope = AuditStore.hash("second-scope");
+        try (var store = new AuditStore(directory, 2)) {
+            store.append(workspaceExecution(firstScope, "SELECT 'private-first-value'", 1L));
+            store.append(workspaceExecution(secondScope, "UPDATE example SET id=14", 2L));
+            assertEquals("SELECT ?",store.workspaceHistory(firstScope).getFirst().statement());
+            assertTrue(store.workspaceHistory(AuditStore.hash("other-account")).isEmpty());
+        }
+        try (var store = new AuditStore(directory, 2)) {
+            assertEquals(1L,store.workspaceHistory(firstScope).getFirst().returnedRows());
+            assertEquals(2L,store.workspaceHistory(secondScope).getFirst().returnedRows());
+            store.append(workspaceExecution(secondScope, "SELECT 20", 3L));
+            assertTrue(store.workspaceHistory(firstScope).isEmpty());
+            assertEquals(List.of(3L, 2L),store.workspaceHistory(secondScope).stream()
+                    .map(AuditStore.WorkspaceEntry::returnedRows).toList());
+            assertEquals(2,((List<?>)store.page(0,0,100).get("events")).size());
+        }
+    }
+
+    private static AuditStore.Event workspaceExecution(String scope, String sql, long rows) {
+        var event = new AuditStore.Event();
+        event.kind="HTTP_END";
+        event.action="EXECUTE_NATIVE_SQL";
+        event.operationHash=scope;
+        event.sql=WorkspaceSqlAudit.start(sql,"revision","local","SOURCE").finished("EXECUTED",5,rows,null,false,null);
+        return event;
+    }
     @Test void asyncResultsAndActorsSurviveControllerRestart()throws Exception{
         PlatformConfig c=config();AccessControl.Principal actor=new AccessControl.Principal("audited_operator",PlatformConfig.Role.OPERATOR);
         try(TaskService service=new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers())){

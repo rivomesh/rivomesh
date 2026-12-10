@@ -186,6 +186,10 @@ public final class PipelineConfig {
         public JsonNode connectorOptions;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String connectorKind;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean preserveNativeTypes;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String nativeTypeProfile;
 
         public StatefulTargetProvider.Settings statefulSettings(String generation, String fingerprint) {
             return new StatefulTargetProvider.Settings(new StatefulTargetProvider.Login(url, username, password),
@@ -732,6 +736,14 @@ public final class PipelineConfig {
                     throw new IllegalArgumentException(LegacyJdbcOperations.name("foreignKeyProfileRequired", "FOREIGN_KEY_PROFILE_REQUIRED"));
             }
             t.validateLegacyJdbcOptions();
+            if (t.preserveNativeTypes || t.nativeTypeProfile != null) {
+                if (t.preserveNativeTypes && t.nativeTypeProfile != null)
+                    throw new IllegalArgumentException("TARGET_NATIVE_TYPE_PROFILE_CONFLICT");
+                var pairing = JdbcTargetPairings.find(effectiveSourceType(), t.productId());
+                if (!t.product.jdbcSink() || pairing == null || (t.preserveNativeTypes
+                        ? !pairing.supportsNativeTypes() : !pairing.nativeTypeProfiles().contains(t.nativeTypeProfile)))
+                    throw new IllegalArgumentException("TARGET_NATIVE_TYPE_PROFILE_UNSUPPORTED");
+            }
             boolean messaging = t.product != null && t.product.messaging();
             t.validateLegacyAnalyticalGroups(false);
             if (legacyAnalytical(t)) {
@@ -1055,6 +1067,9 @@ public final class PipelineConfig {
         }
         settings.incrementalOnly = target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY;
         settings.reuseBusinessStructure = target.reuseBusinessStructure();
+        settings.preserveNativeTypes = target.preserveNativeTypes;
+        settings.nativeTypeProfile = target.nativeTypeProfile;
+        settings.sourceProduct = effectiveSourceType();
         settings.url = target.url;
         settings.username = target.username;
         settings.password = target.password;
@@ -1237,7 +1252,9 @@ public final class PipelineConfig {
             entry.profile().options().stream().filter(option->!option.physicalIdentity())
                     .forEach(option->options.remove(option.key()));
             output.put("connectorOptions",options);
-        }outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
+        }if(t.preserveNativeTypes)output.put("preserveNativeTypes",true);
+        if (t.nativeTypeProfile != null) output.put("nativeTypeProfile", t.nativeTypeProfile);
+        outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
     }
     public List<String> subscribers(){List<String> ids=new ArrayList<>();for(Target target:targets)ids.add(target.id);return ids;}
     public boolean onlySnapshots() {

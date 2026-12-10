@@ -107,12 +107,7 @@ public final class IbmMqCdcSource implements SourceAdapter {
 
     @Override public Snapshot snapshot(TableSchema table) {
         if (!TABLE.equals(table.id) || queueIdentity == null) throw new IllegalStateException("IBM_MQ_SOURCE_POSITION_INVALID");
-        SourcePosition baseline = new Position(queueIdentity, "").encode();
-        return new Snapshot() {
-            @Override public SourcePosition baseline() { return baseline; }
-            @Override public List<List<Cell>> next(int maximumRows) { return List.of(); }
-            @Override public void close() {}
-        };
+        return Snapshot.positionOnly(new Position(queueIdentity, "").encode());
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) throws Exception {

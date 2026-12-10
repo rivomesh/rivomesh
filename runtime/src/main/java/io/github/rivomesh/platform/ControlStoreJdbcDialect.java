@@ -1,12 +1,12 @@
-package io.github.rivomesh;
+package io.github.rivomesh.platform;
 
 import io.github.rivomesh.api.JdbcControlDialect;
 import java.sql.Connection;
 import java.sql.SQLException;
 
 /** SQL used by the default shared control-store backend. */
-public final class ControlStoreJdbcDialect implements JdbcControlDialect {
-    public static final String JDBC_DRIVER = "org.postgresql.Driver";
+final class ControlStoreJdbcDialect implements JdbcControlDialect {
+    static final String JDBC_DRIVER = "org.postgresql.Driver";
     private static final int TIMEOUT_SECONDS = 5;
 
     @Override public String driver() {

@@ -536,6 +536,30 @@ class PlatformTest {
         PlatformConfig c=config();c.users.add(user("viewer",PlatformConfig.Role.VIEWER,TOKEN));assertEquals("PLATFORM_USER_TOKEN_COLLISION",assertThrows(IllegalArgumentException.class,c::validateAccess).getMessage());
         c.users.clear();c.authToken=null;c.users.add(user("reader",PlatformConfig.Role.VIEWER,TOKEN));assertEquals("PLATFORM_ADMIN_REQUIRED",assertThrows(IllegalArgumentException.class,c::validateAccess).getMessage());c.users.get(0).role=PlatformConfig.Role.ADMIN;c.validateAccess();c.users.add(user("reader",PlatformConfig.Role.OPERATOR,"different-operations-token-at-least-24"));assertEquals("PLATFORM_USERS_INVALID",assertThrows(IllegalArgumentException.class,c::validateAccess).getMessage());
     }
+    @Test void consoleServesLocalizedOperationsManualsAsHtml() throws Exception {
+        var config = config();
+        try (var service = new TaskService(config, new Backend(), new Workers());
+             var server = new ConsoleServer(config, service);
+             var client = HttpClient.newHttpClient()) {
+            server.start();
+            String base = "http://127.0.0.1:" + server.port();
+            for (String locale : List.of("en", "zh-CN")) {
+                String path = "/operations/" + locale + "/connector-roadmap";
+                var request = HttpRequest.newBuilder(URI.create(base + path)).GET().build();
+                var page = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, page.statusCode());
+                assertEquals("text/html; charset=utf-8", page.headers().firstValue("Content-Type").orElseThrow());
+                assertTrue(page.body().contains("<html lang=\"" + locale + "\">"));
+                assertTrue(page.body().contains("<table>"));
+                assertTrue(page.body().contains("href=\"/operations/" + locale + "/messaging#"));
+                assertTrue(page.body().contains("href=\"/#operations\""));
+                assertEquals(200, http(base, path + ".md", null, null, null).status);
+                assertEquals(200, http(base, "/operations/" + locale + "/dm", null, null, null).status);
+            }
+            assertEquals(404, http(base, "/operations/en/not-a-guide", null, null, null).status);
+        }
+    }
+
     @Test void httpRequiresAuthPreservesSecretsAndServesTheActualUi()throws Exception{
         PlatformConfig c=config();Backend backend=new Backend();Workers workers=new Workers();
         try(TaskService service=new TaskService(c,backend,workers);ConsoleServer server=new ConsoleServer(c,service)){

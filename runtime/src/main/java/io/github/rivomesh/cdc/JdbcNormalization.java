@@ -108,20 +108,35 @@ final class JdbcNormalization {
                 }}
             }
             if(record.sequence!=Math.addExact((long)job.get("normalized"),1))throw new IllegalStateException("NORMALIZATION_SEQUENCE_GAP");
-            SourceTransaction normalized=Codec.decode(raw,SourceTransaction.class);List<Change> changes=new ArrayList<>();long delta=0;Set<String> seeds=new HashSet<>();
-            for(Change change:normalized.changes){
-                if(change.operation==Change.Operation.BARRIER){changes.add(change);continue;}
-                TableSchema table=schemas.get(change.tableId);if(table==null)throw new IllegalStateException("HISTORICAL_SCHEMA_MISSING");
-                SourcePosition baseline=baselines.get(table.id);if(baseline==null)throw new IllegalStateException("SNAPSHOT_BASELINE_MISSING");
-                if(filter.includes(baseline,normalized.id))continue;
-                if(table.version!=change.schemaVersion)throw new IllegalStateException("HISTORICAL_SCHEMA_VERSION_MISSING");
-                if(change.operation==Change.Operation.DDL||change.operation==Change.Operation.SNAPSHOT)throw new IllegalStateException("DDL_OR_SNAPSHOT_PLAN_REQUIRED");
-                if(change.operation==Change.Operation.TRUNCATE&&table.primaryKey.isEmpty())
+            SourceTransaction normalized = TransactionCopy.header(record.transaction);
+            long delta = 0;
+            Set<String> seeds = new HashSet<>();
+            for (Change rawChange : record.transaction.changes) {
+                if (rawChange.operation == Change.Operation.BARRIER) {
+                    normalized.changes.add(TransactionCopy.change(rawChange));
+                    continue;
+                }
+                TableSchema table = schemas.get(rawChange.tableId);
+                if (table == null) throw new IllegalStateException("HISTORICAL_SCHEMA_MISSING");
+                SourcePosition baseline = baselines.get(table.id);
+                if (baseline == null) throw new IllegalStateException("SNAPSHOT_BASELINE_MISSING");
+                if (filter.includes(baseline, normalized.id)) continue;
+                if (table.version != rawChange.schemaVersion)
+                    throw new IllegalStateException("HISTORICAL_SCHEMA_VERSION_MISSING");
+                if (rawChange.operation == Change.Operation.DDL || rawChange.operation == Change.Operation.SNAPSHOT)
+                    throw new IllegalStateException("DDL_OR_SNAPSHOT_PLAN_REQUIRED");
+                if (rawChange.operation == Change.Operation.TRUNCATE && table.primaryKey.isEmpty())
                     throw new IllegalStateException(LegacyJdbcOperations.name("truncateIdentityRequired", "TRUNCATE_PRIMARY_KEY_REQUIRED"));
-                if(table.keyless()){if(seeds.add(table.id))requireSeed(c,table);delta=Math.addExact(delta,identify(c,table,change));}
-                changes.add(change);
+                Change change = TransactionCopy.change(rawChange);
+                if (table.keyless()) {
+                    if (seeds.add(table.id)) requireSeed(c, table);
+                    delta = Math.addExact(delta, identify(c, table, change));
+                }
+                normalized.changes.add(change);
             }
-            normalized.changes=changes;normalized.validate();String payload=Codec.encode(normalized);long bytes=payload.getBytes(StandardCharsets.UTF_8).length;
+            normalized.validate();
+            String payload = Codec.encode(normalized);
+            long bytes = payload.getBytes(StandardCharsets.UTF_8).length;
             journal.capacity(job,Math.subtractExact(Math.addExact(delta,bytes),reserved));
             execute(c,"INSERT INTO "+t("normalized")+" (pipeline_id,stream_seq,raw_hash,payload,payload_hash,payload_bytes) VALUES (?,?,?,?,?,?)",pipeline,record.sequence,rawHash,payload,Codec.sha256(payload),bytes);
             execute(c,"UPDATE "+t("log")+" SET payload_bytes=? WHERE pipeline_id=? AND stream_seq=?",rawBytes,pipeline,record.sequence);

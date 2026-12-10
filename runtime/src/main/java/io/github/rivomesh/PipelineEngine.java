@@ -268,7 +268,9 @@ public final class PipelineEngine implements AutoCloseable {
                         boolean waiting=false;
                         while(!cancelled&&!stopped){
                             try{
-                                journal.append(lease,transaction,reserve);
+                                var timing = CdcPhaseEvent.start(config.pipelineId);
+                                long sequence = journal.append(lease,transaction,reserve);
+                                CdcPhaseEvent.finishAppend(timing, lease.epoch, sequence, transaction.sourceCommittedAt);
                                 durability.retain(journal, lease);
                                 if(waiting)System.err.println("JOURNAL_BACKPRESSURE_CLEARED");
                                 return;
@@ -299,6 +301,7 @@ public final class PipelineEngine implements AutoCloseable {
                                 journal.finishSnapshot(lease,snapshot);
                             }else{
                                 phase=Phase.SOURCE_SNAPSHOT;
+                                snapshotStage("SNAPSHOT_STARTED", table, null);
                                 try(SourceAdapter.Snapshot read=source.snapshot(table)){
                                     phase=Phase.JOURNAL_STORAGE;
                                     snapshot=journal.beginSnapshot(lease,"source",table,read.baseline());
@@ -313,6 +316,7 @@ public final class PipelineEngine implements AutoCloseable {
                                     }
                                     journal.finishSnapshot(lease,snapshot);
                                 }
+                                snapshotStage("SNAPSHOT_COMPLETE", table, snapshot.rows);
                             }
                         }
                         if(streaming)while(!journal.seedIdentities(lease,table,snapshot))check(heartbeat,capture);
@@ -387,6 +391,7 @@ public final class PipelineEngine implements AutoCloseable {
                 if (cut.equals(completed.baseline)) continue;
                 if (!replace) throw new IllegalStateException("TARGET_START_POSITION_CHANGED");
             }
+            snapshotStage("SNAPSHOT_STARTED", table, null);
             try (var rows = source.snapshot(table)) {
                 var snapshot = replace ? journal.beginUnpublishedSourceSnapshot(lease, table, cut)
                         : journal.beginSnapshot(lease, "source", table, cut);
@@ -398,9 +403,15 @@ public final class PipelineEngine implements AutoCloseable {
                     durability.retain(journal, lease);
                 }
                 journal.finishSnapshot(lease, snapshot);
+                snapshotStage("SNAPSHOT_COMPLETE", table, snapshot.rows);
             }
         }
         source.verifySnapshotCut();
+    }
+
+    private static void snapshotStage(String stage, TableSchema table, Long rows) {
+        String reference = Codec.sha256(table.id);
+        System.err.println("PIPELINE_STAGE " + stage + " " + reference + (rows == null ? "" : " " + rows));
     }
 
     private Map<String,SourcePosition> initialSubscriptionStarts(JdbcJournal journal,Journal.Lease lease,
@@ -463,11 +474,17 @@ public final class PipelineEngine implements AutoCloseable {
             try{
                 while(active()){
                     healthy(heartbeat,capture);
+                    if (dispatcher != null) {
+                        int applied = dispatcher.drain(100);
+                        if (applied == 0) Thread.sleep(config.pollIntervalMillis);
+                        continue;
+                    }
                     Journal.Subscription subscription=null;for(Journal.Subscription sub:journal.subscriptions())if(target.id.equals(sub.id))subscription=sub;
                     if(subscription==null)throw new IllegalStateException("SUBSCRIPTION_NOT_FOUND");
                     if(!"RUNNING".equals(subscription.state)){Thread.sleep(config.pollIntervalMillis);continue;}
                     SubscriberFailure preparation=new SubscriberFailure();preparation.phase=SubscriberFailure.Phase.TARGET_ACTIVATE;
-                    if(dispatcher==null)try{
+                    try{
+                        boolean snapshotDelivered = false;
                         if(sink==null){
                             if (target.product.jdbcSink() && !target.product.usesProductSessionWriter()
                                     && !JdbcSink.requiresOpenedDestinationIdentity(target.productId(), source)) {
@@ -484,16 +501,20 @@ public final class PipelineEngine implements AutoCloseable {
                             analytical.prepareVerifiedBaseline(journal, lease, schemas.values(), snapshots,
                                     () -> healthy(heartbeat, capture), preparation);
                         }
-                        else if(start==null)
+                        else if(start==null) {
                             SnapshotDispatcher.prepare(journal,lease,sink,schemas.values(),snapshots,()->healthy(heartbeat,capture),preparation);
+                            snapshotDelivered = schemas.values().stream().anyMatch(sink::includes);
+                        }
                         else
                             SnapshotDispatcher.prepareForChanges(lease,sink,schemas.values(),()->healthy(heartbeat,capture),preparation);
                         if(target.effectiveSyncMode()==PipelineConfig.SyncMode.SNAPSHOT_ONLY){
                             try{journal.completeSnapshotDelivery(lease,target.id,snapshots.size());}
                             catch(JdbcJournal.Fenced fenced){throw fenced;}
                             catch(Exception failure){throw new FanoutDispatcher.JournalFailure(Phase.JOURNAL_ACK,failure);}
+                            if (snapshotDelivered) System.err.println("TARGET_SNAPSHOT_DELIVERED " + target.id);
                             return;
                         }
+                        if (snapshotDelivered) System.err.println("TARGET_SNAPSHOT_DELIVERED " + target.id);
                         if(subscription.errorCode!=null){
                             try{journal.retrying(lease,target.id,null);}catch(Exception storageFailure){throw new SourceFailure(storageFailure);}
                             FailureDiagnostics.targetRetryCleared(target.id);
@@ -508,7 +529,7 @@ public final class PipelineEngine implements AutoCloseable {
                                 throw new FanoutDispatcher.JournalFailure(Phase.JOURNAL_STORAGE, unavailable);
                             }
                             return normalized;
-                        },start==null?null:position->source.covers(start,position));
+                        },start==null?null:position->source.covers(start,position),config.pipelineId);
                     }catch(JdbcJournal.Fenced|SourceFailure|FanoutDispatcher.JournalFailure|InterruptedException global){throw global;}
                     catch(Exception targetFailure){
                         var writer = JdbcTargets.sessionWriter(target.product, target.productId());
@@ -522,7 +543,6 @@ public final class PipelineEngine implements AutoCloseable {
                         }
                         String code=errorCode(targetFailure);journal.pauseFailure(lease,target.id,code,preparation);FailureDiagnostics.targetPaused(target.id,code,targetFailure);continue;
                     }
-                    int applied=dispatcher.drain(100);if(applied==0)Thread.sleep(config.pollIntervalMillis);
                 }
             }catch(Throwable problem){if(active()&&!(problem instanceof InterruptedException))failure.compareAndSet(null,problem);}
             finally{if(sink!=null)try{sink.close();}catch(Exception ignored){/* Source/sink checkpoints resolve any uncertain business commit. */}}
@@ -650,7 +670,7 @@ public final class PipelineEngine implements AutoCloseable {
             }
             result.putAll(storagePlans);
             tableRoutes(config,tables,result);
-            result.put("projectionPreview",ProjectionPreview.inspect(config.targets,tables));
+            result.put("projectionPreview",ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType()));
             addIndexPreview(config,tables,result);
             for (PipelineConfig.Target target : config.targets) {
                 var sqlTarget = JdbcVendorProfiles.sqlTarget(target.productId());
@@ -723,7 +743,7 @@ public final class PipelineEngine implements AutoCloseable {
                 source.checkReadAccess();
             failureScope="MAPPING";
             tableRoutes(config,tables,null);
-            var projection = ProjectionPreview.inspect(config.targets,tables);
+            var projection = ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType());
             if(checkDraft)previewDraftChecks(config,source,tables,permissions,projection);
             if (permissions.present()) projection.put("permissionReview", permissions.view());
             TargetPreflightReviews.inspect(config, tables, projection);

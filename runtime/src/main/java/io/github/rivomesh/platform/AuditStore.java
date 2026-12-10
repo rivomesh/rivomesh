@@ -27,16 +27,20 @@ final class AuditStore implements AutoCloseable {
         public String actorId,actorRole,action,taskId,operationHash,peer,status,code;
         public Integer httpStatus;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public WorkspaceSqlAudit sql;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String subjectId,accessIdentity,accessRevision;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public Map<String,Object> migrationAnchor;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public long accessVersion;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        public String originNodeId, originStoreId, originHash;
+        public String originNodeId, originStoreId, originHash, nodeId;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public long originSequence;
     }
+    record WorkspaceEntry(String at, String statement, String outcome, Long elapsedMillis, Long returnedRows,
+                          Long affectedRows, Boolean truncated, String code, String sqlState) {}
     private final Connection connection;
     private final int retention;
     private String identity;
@@ -56,6 +60,12 @@ final class AuditStore implements AutoCloseable {
             try(Statement sql=connection.createStatement()){
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_state (id INT PRIMARY KEY, anchor_seq BIGINT NOT NULL, anchor_hash VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL, last_hash VARCHAR(64) NOT NULL, store_id VARCHAR(36) NOT NULL)");
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_event (event_seq BIGINT PRIMARY KEY, event_key VARCHAR(64) NOT NULL UNIQUE, payload VARCHAR(8192) NOT NULL, previous_hash VARCHAR(64) NOT NULL, event_hash VARCHAR(64) NOT NULL)");
+                sql.execute("""
+                        CREATE TABLE IF NOT EXISTS rm_workspace_history (
+                            scope_hash VARCHAR(64) NOT NULL,
+                            event_seq BIGINT NOT NULL REFERENCES rm_audit_event(event_seq) ON DELETE CASCADE,
+                            PRIMARY KEY (scope_hash, event_seq))
+                        """);
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_access_anchor (id INT PRIMARY KEY,directory_id VARCHAR(36),directory_version BIGINT NOT NULL,directory_revision VARCHAR(36))");
                 sql.execute("INSERT INTO rm_access_anchor SELECT 1,NULL,0,NULL WHERE NOT EXISTS (SELECT 1 FROM rm_access_anchor)");
                 sql.execute("INSERT INTO rm_audit_state SELECT 1,0,'"+ZERO+"',0,'"+ZERO+"','"+UUID.randomUUID().toString()+"' WHERE NOT EXISTS (SELECT 1 FROM rm_audit_state)");
@@ -135,6 +145,13 @@ final class AuditStore implements AutoCloseable {
             try(PreparedStatement insert=connection.prepareStatement("INSERT INTO rm_audit_event VALUES(?,?,?,?,?)")){
                 insert.setLong(1,value.sequence);insert.setString(2,value.id);insert.setString(3,payload);insert.setString(4,lastHash);insert.setString(5,next);insert.executeUpdate();
             }
+            if (workspaceExecution(value)) {
+                try (PreparedStatement index=connection.prepareStatement("INSERT INTO rm_workspace_history VALUES (?,?)")) {
+                    index.setString(1,value.operationHash);
+                    index.setLong(2,value.sequence);
+                    index.executeUpdate();
+                }
+            }
             if(value.accessVersion>0){
                 Map<String,Object> anchor=accessAnchor();long version=((Number)anchor.get("version")).longValue();
                 if(value.accessVersion!=version+1||version>0&&!Objects.equals(value.accessIdentity,anchor.get("identity"))||value.accessIdentity==null||!value.accessIdentity.matches("[a-f0-9-]{36}")||value.accessRevision==null||!value.accessRevision.matches("[a-f0-9-]{36}"))throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
@@ -156,6 +173,36 @@ final class AuditStore implements AutoCloseable {
         try(Statement statement=connection.createStatement();ResultSet row=statement.executeQuery("SELECT directory_id,directory_version,directory_revision FROM rm_access_anchor WHERE id=1")){
             if(!row.next())throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISSING");Map<String,Object> result=new LinkedHashMap<>();result.put("identity",row.getString(1));result.put("version",row.getLong(2));result.put("revision",row.getString(3));return result;
         }
+    }
+    private static boolean workspaceExecution(Event value) {
+        return value.operationHash != null && value.sql != null && value.sql.elapsedMillis() != null
+                && ("HTTP_END".equals(value.kind) && "EXECUTE_NATIVE_SQL".equals(value.action)
+                    || "CONNECTION_QUERY_FINISHED".equals(value.kind) && "EXECUTE_CONNECTION_QUERY".equals(value.action));
+    }
+
+    synchronized List<WorkspaceEntry> workspaceHistory(String scope) throws Unavailable {
+        try {
+            if (closed) throw new IOException("AUDIT_CLOSED");
+            List<WorkspaceEntry> entries = new ArrayList<>();
+            try (PreparedStatement query=connection.prepareStatement("""
+                    SELECT e.event_seq, e.event_key, e.payload, e.previous_hash, e.event_hash
+                    FROM rm_workspace_history h JOIN rm_audit_event e ON e.event_seq = h.event_seq
+                    WHERE h.scope_hash = ? ORDER BY h.event_seq DESC LIMIT 20
+                    """)) {
+                query.setString(1,scope);
+                try (ResultSet rows=query.executeQuery()) {
+                    while (rows.next()) {
+                        Event value = event(rows,rows.getLong("event_seq"),rows.getString("previous_hash"));
+                        if (!workspaceExecution(value) || !scope.equals(value.operationHash))
+                            throw new IOException("AUDIT_WORKSPACE_INDEX_INVALID");
+                        var sql = value.sql;
+                        entries.add(new WorkspaceEntry(value.at, sql.statement(), sql.outcome(), sql.elapsedMillis(),
+                                sql.returnedRows(), sql.affectedRows(), sql.truncated(), value.code, sql.sqlState()));
+                    }
+                }
+            }
+            return List.copyOf(entries);
+        } catch (Exception failure) { throw new Unavailable(failure); }
     }
     synchronized Map<String,Object> page(long after,long through,int limit)throws Unavailable{
         try{

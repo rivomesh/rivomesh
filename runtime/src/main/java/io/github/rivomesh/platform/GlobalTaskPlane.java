@@ -103,7 +103,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
                 commands.update(request.taskId,selected.yaml,request,actor);return get(request.taskId,actor);
             }
             case VALIDATION_REPORTS:case VALIDATION_REPORT:case VALIDATION_DIFFERENCES:case VALIDATION_STORAGE:case REPAIR_PLAN:case CAPTURE_RECOVERY:case SOURCE_DDL_REVIEW:case CAPTURE_EXCLUSIONS:case DIAGNOSTICS:
-            case DIAGNOSTIC_BUNDLE:case FAILURE_EVIDENCE_SUMMARY:case FAILURE_EVIDENCE_EVENTS:case SKIP_PLAN:case SKIP_PLANS:case GAPS:case GAP_VERIFICATION:case CORRECTION_SCHEMA:case CORRECTION_PREVIEW:return queries.await(queries.submit(request,actor),actor);
+            case DIAGNOSTIC_BUNDLE:case DIAGNOSTICS_CLEANUP:case FAILURE_EVIDENCE_SUMMARY:case FAILURE_EVIDENCE_EVENTS:case SKIP_PLAN:case SKIP_PLANS:case GAPS:case GAP_VERIFICATION:case CORRECTION_SCHEMA:case CORRECTION_PREVIEW:return queries.await(queries.submit(request,actor),actor);
             default:throw new TaskService.Conflict("GLOBAL_CONFIGURATION_WORKFLOW_PENDING");
         }
     }

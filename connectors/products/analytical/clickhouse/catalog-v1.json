@@ -1,0 +1,14 @@
+{
+  "track": "product",
+  "entry": {
+    "id": "CLICKHOUSE",
+    "name": "ClickHouse",
+    "category": "ANALYTICAL",
+    "website": "https://clickhouse.com/Clickhouse",
+    "description": "A column-oriented SQL engine for analytical workloads such as event aggregation, observability and data warehousing.",
+    "descriptionZh": "面向分析负载的列式 SQL 引擎，适用于事件聚合、可观测性和数据仓库。",
+    "commercialSupport": "ClickHouse offers a support program. Coverage depends on the edition or deployment subscribed to.",
+    "commercialSupportZh": "ClickHouse 提供商业支持计划，范围取决于订阅的产品版本或部署方式。",
+    "supportWebsite": "https://clickhouse.com/support/program"
+  }
+}

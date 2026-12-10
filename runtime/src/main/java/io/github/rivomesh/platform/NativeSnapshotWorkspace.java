@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.NativeSnapshotProvider.Preview;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.cdc.NativeSnapshots;
@@ -22,7 +23,6 @@ final class NativeSnapshotWorkspace {
     static final String MISSING_PROVIDER = "NATIVE_SNAPSHOT_PROVIDER_NOT_INSTALLED";
     private static final String INVALID_QUERY = "DATA_WORKSPACE_REQUEST_INVALID";
     private static final String SPI_UNSUPPORTED = "CONNECTOR_SPI_VERSION_UNSUPPORTED";
-    private static final int CELL_LIMIT = 8_192;
     private static final int RESPONSE_LIMIT = 262_144;
 
     private NativeSnapshotWorkspace() {}
@@ -73,7 +73,7 @@ final class NativeSnapshotWorkspace {
     private static NativeSqlWorkspace.Tabular bounded(NativeSnapshotProvider.Preview preview, int limit) {
         if (preview.columns().isEmpty() || preview.columns().size() > 128)
             throw new TaskService.Conflict("SQL_WORKSPACE_RESPONSE_LIMIT");
-        var columns = preview.columns().stream().map(NativeSnapshotWorkspace::cell).toList();
+        var columns = preview.columns().stream().map(Preview::clipCell).toList();
         var retained = new ArrayList<List<String>>();
         int remaining = RESPONSE_LIMIT - columns.stream().mapToInt(NativeSnapshotWorkspace::jsonBytes).sum();
         if (remaining < 0) throw new TaskService.Conflict("SQL_WORKSPACE_RESPONSE_LIMIT");
@@ -83,7 +83,7 @@ final class NativeSnapshotWorkspace {
             var values = new ArrayList<String>();
             int bytes = 0;
             for (String item : row) {
-                String value = cell(item);
+                String value = Preview.clipCell(item);
                 values.add(value);
                 bytes += jsonBytes(value);
             }
@@ -121,10 +121,6 @@ final class NativeSnapshotWorkspace {
             String prefix = provider.profile().errorPrefix() + "_";
             return code.startsWith(prefix) && code.substring(prefix.length()).matches("[A-Z0-9_]{1,96}");
         });
-    }
-
-    private static String cell(String value) {
-        return value == null || value.length() <= CELL_LIMIT ? value : value.substring(0, CELL_LIMIT);
     }
 
     private static int jsonBytes(String value) {

@@ -22,6 +22,7 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 | --- | --- |
 | [connector-api/](../../connector-api/) | 源、目标和日志接口，共享数据模型及协议测试。产品模块只需依赖该制品即可编译，无需引入运行程序及其原生驱动。 |
 | [runtime/](../../runtime/) | 可执行应用，同步引擎、控制面、控制台资源和 Java 单元测试。 |
+| [runtime 控制库 JDBC 实现](../../runtime/src/main/java/io/github/rivomesh/platform/ControlStoreJdbcDialect.java) | Controller 使用内置实现检查共享控制库结构并配置 JDBC 会话。它使用 PostgreSQL 兼容协议，业务数据的 PostgreSQL 源端和目标端连接器独立装配。 |
 | [connectors/products/](../../connectors/products/) | 正式产品连接器、产品资源和需要供旧任务使用的兼容声明。 |
 | [connectors/jdbc/](../../connectors/jdbc/) | PostgreSQL 系列共享 JDBC 传输与协议。GaussDB、GBase 8c 的原生驱动归入各自产品目录。 |
 | [Hive 客户端](../../connectors/products/analytical/hive/transport/pom.xml) | HiveServer2 客户端与私有 SDK 随 Hive 产品装配。消息客户端也由各自产品维护。 |
@@ -64,6 +65,8 @@ java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
 Controller、Agent 和 CLI 使用同一套类路径，本地启动的 Worker 会继承。按产品补齐第三方依赖，例如 Parquet 所需的 DuckDB JDBC。外置 Redis 键值或 Streams 任务需装配 Redis 产品 JAR 和它的 Maven 运行时依赖。每个产品角色装载一份实现，替换 JAR 后重启相关进程。兼容替换需要保留存量任务使用的产品 ID、V1 配置格式、原生位点和目标回执格式。 [Provider 兼容门禁](../../tests/product-bundle-isolation.py) · [Parquet 依赖](../../connectors/products/lakehouse/parquet/README.md)
 
 在产品目录中放置 POM、Provider 实现、各角色的 `META-INF/services/<接口全名>` 注册文件，以及随 JAR 打包的资源。可选的 `catalog-v1.json` 声明路线图或评估条目。纯目录产品可只提交该声明及 `compatibility/console/brand/` 下的图标。V1 协议档案和图标署名归入产品的 `compatibility/`。隔离验收会检查可执行产品和纯目录产品的新增差异。 [角色契约](../../connector-api/src/main/java/io/github/rivomesh/api/) · [产品目录验收](../../tests/product-directory-assembly.py)
+
+已实现的产品可在 `catalog-v1.json` 使用 `product` 类型补充详情。填写产品 ID、分类、名称、中英文简介和商业支持说明，并提供产品及支持的 HTTPS 链接。该类型由目录装配器读取，连接器角色和可用状态仍由 Provider 声明。有路线图条目的产品可以直接在原条目中附加这些详情字段。[PostgreSQL 示例](../../connectors/products/relational/postgresql/catalog-v1.json) · [StarRocks 示例](../../connectors/products/analytical/starrocks/catalog-v1.json)
 
 ## 适配器与控制面接口
 

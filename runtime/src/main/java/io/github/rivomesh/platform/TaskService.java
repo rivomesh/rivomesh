@@ -1102,9 +1102,12 @@ public final class TaskService implements AutoCloseable {
         event.actorId = observation.scope().actor();
         event.actorRole = observation.scope().actorRole().name();
         event.subjectId = observation.scope().connectionId();
+        event.nodeId = observation.scope().executor();
         event.correlation = observation.queryId().toString();
         event.status = observation.stage().name();
         event.code = observation.code() == null ? null : observation.code().name();
+        event.sql = observation.sql();
+        event.operationHash = observation.historyScope();
         try {
             appendAudit(event);
         } catch (AuditStore.Unavailable unavailable) {
@@ -1118,9 +1121,11 @@ public final class TaskService implements AutoCloseable {
         event.actorId = observation.actor();
         event.actorRole = PlatformConfig.Role.ADMIN.name();
         event.subjectId = observation.connectionId();
+        event.nodeId = observation.executor();
         event.correlation = observation.correlation();
         event.status = observation.stage().name();
         event.code = observation.code();
+        event.sql = observation.sql();
         try {
             appendAudit(event);
         } catch (AuditStore.Unavailable unavailable) {
@@ -1143,13 +1148,16 @@ public final class TaskService implements AutoCloseable {
     synchronized AuditStore.Event auditBegin(String action,String task,AccessControl.Principal actor,String peer,String request,String subject)throws AuditStore.Unavailable{
         flushAudit();AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_BEGIN";event.correlation=event.id;event.action=action;event.taskId=entries.containsKey(task)?task:null;event.peer=peer;
         event.subjectId=subject;
+        event.nodeId=Objects.toString(workspaceMetricsNodeId,"local");
         if(actor!=null){event.actorId=actor.id;event.actorRole=actor.role.name();}
         if(request!=null)event.clientRequestHash=AuditStore.hash(request);appendAudit(event);return event;
     }
     synchronized void auditComplete(AuditStore.Event begin,int status,String code)throws AuditStore.Unavailable{
         AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_END";event.correlation=begin.correlation;event.action=begin.action;event.taskId=begin.taskId;event.peer=begin.peer;event.actorId=begin.actorId;event.actorRole=begin.actorRole;event.clientRequestHash=begin.clientRequestHash;event.httpStatus=status;event.status=status>=400?"REJECTED":"RESPONSE_PREPARED";event.code=code!=null&&code.matches("[A-Z0-9_]{1,120}")?code:null;
         event.subjectId=begin.subjectId;
+        event.nodeId=begin.nodeId;
         event.operationHash=begin.operationHash;
+        event.sql=begin.sql;
         appendAudit(event);
     }
     synchronized Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{
@@ -1157,6 +1165,20 @@ public final class TaskService implements AutoCloseable {
     }
     Map<String, Object> localAuditPage(long after, int limit) throws AuditStore.Unavailable {
         return audit.page(after, 0, limit);
+    }
+    String workspaceHistoryScope(AccessControl.Principal actor, String id, String revision, String role, String database) {
+        // Bind the derived history index to the authenticated account and exact workspace without storing database names.
+        return AuditStore.hash(io.github.rivomesh.cdc.Codec.encode(
+                Arrays.asList("workspace-history-v1", queryReaderKey(actor), id, revision, role, database)));
+    }
+
+    String restrictedQueryHistoryScope(AccessControl.Principal actor, ConnectionQueryProfiles.View profile) {
+        return AuditStore.hash(io.github.rivomesh.cdc.Codec.encode(List.of("restricted-query-history-v1",
+                queryReaderKey(actor), profile.connectionId(), profile.connectionRevision(), profile.profileRevision())));
+    }
+
+    List<AuditStore.WorkspaceEntry> workspaceHistory(String scope) throws AuditStore.Unavailable {
+        return audit.workspaceHistory(scope);
     }
     private AccountDirectory.State accounts() {
         if (config.ratisManagedAccess()) {
@@ -1222,10 +1244,14 @@ public final class TaskService implements AutoCloseable {
         return accountProfile(view);
     }
     private Map<String,Object> accountProfile(Map<String,Object> view){
-        if (ratisAccess != null) {
-            view.put("passwordManagement",true);
-            view.put("oidcConfiguration",config.sessions.secureCookie && config.sessions.publicOrigin != null);
-        }
+        if (ratisAccess != null) view.put("passwordManagement",true);
+        var oidcBlockers = new ArrayList<String>();
+        if (ratisAccess == null) oidcBlockers.add("RATIS_MANAGED_ACCOUNTS");
+        if (!config.sessions.enabled) oidcBlockers.add("BROWSER_SESSIONS");
+        if (!config.sessions.secureCookie || config.sessions.publicOrigin == null) oidcBlockers.add("HTTPS_PUBLIC_ORIGIN");
+        view.put("oidcConfiguration",oidcBlockers.isEmpty());
+        view.put("oidcConfigurationBlockers",oidcBlockers);
+        if (config.oidc != null) view.put("oidcDeploymentEnabled",true);
         String issuer = externalIdentityIssuer();
         if (issuer != null) view.put("externalIdentityIssuer",issuer);
         return view;
@@ -1272,7 +1298,7 @@ public final class TaskService implements AutoCloseable {
         if (ratisAccess != null) return accountProfile(ratisAccess.mutate(action,id,body,request,actor));
         if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor);
         if(!change.replayed){Registry next=copy();next.version=2;next.accounts=change.state;next.auditOutbox.add(change.audit);persist(next);flushAudit();verifyAccessAnchor();}
-        Map<String,Object> result=AccountDirectory.view(accounts());result.put("replayed",change.replayed);result.put("subjectId",change.userId);return result;
+        Map<String,Object> result=AccountDirectory.view(accounts());result.put("replayed",change.replayed);result.put("subjectId",change.userId);return accountProfile(result);
     }
     public static void recoverAccess(PlatformConfig config,String id)throws Exception{
         if (config.ratisManagedAccess()) throw new Conflict("RATIS_SHARED_ACCOUNT_RECOVERY_REQUIRED");
@@ -3360,8 +3386,10 @@ public final class TaskService implements AutoCloseable {
                                 var topologyRisk = SourceCaptureRecovery.topologyRisk(entry.config.pipeline);
                                 var capturePermit = topologyRisk != null && topologyRiskActive(entry,committed)
                                         ? topologyRisk.workerPermit(id) : null;
+                                boolean restarting = entry.exits > 0;
+                                if (restarting) WorkerDiagnostics.supervisorEvent(log, WorkerDiagnostics.Event.WORKER_RESTARTING, null);
                                 return workers.start(entry.path,log,config.workerHeapMiB,
-                                        new TaskWorker.LaunchOptions(PublicationHistoryEnrollments.workerGrant(grant),capturePermit));
+                                        new TaskWorker.LaunchOptions(PublicationHistoryEnrollments.workerGrant(grant),capturePermit,restarting));
                             };
                             entry.worker=workerLease==null?start.start(publicationGrant(entry))
                                     :workerLease.prepareAndLaunch(()->publicationGrant(entry), start);
@@ -3372,7 +3400,6 @@ public final class TaskService implements AutoCloseable {
                                     recordWorkerLifecycle(entry, ProcessEvent.RESTARTED, Instant.now(), null);
                                 }
                                 entry.workerRestartSubject = null;
-                                if (entry.exits > 0) WorkerDiagnostics.supervisorEvent(log, WorkerDiagnostics.Event.WORKER_RESTARTING, null);
                             }
                         }
                         catch(Exception e){recordWorkerLifecycle(entry, ProcessEvent.START_FAILED, Instant.now(), null);entry.workerRuntime=null;slots.release();entry.permit=false;try{entry.config.closeLocalJournal();}catch(Exception close){e.addSuppressed(close);}throw e;}
@@ -4035,6 +4062,39 @@ public final class TaskService implements AutoCloseable {
         Entry entry = require(request.taskId);
         if (!registry.tasks.get(request.taskId).revision.equals(request.revision)) throw new Conflict("REVISION_CHANGED");
         return entry.config;
+    }
+
+    synchronized Map<String,Object> nodeDiagnostics(TaskRequest request, AccessControl.Principal supplied) throws IOException {
+        ensureOpen();
+        request.validate();
+        var actor=currentPrincipal(supplied);
+        String node=Objects.toString(workspaceMetricsNodeId(),"local");
+        if (!actor.administers() || !actor.node(node)) throw new SecurityException("FORBIDDEN");
+        if (!node.equals(request.taskId)) throw new Conflict("DIAGNOSTICS_NODE_UNAVAILABLE");
+        if (!diagnosticReads.take(System.nanoTime())) throw new Conflict("DIAGNOSTICS_RATE_LIMITED");
+        Map<String,Object> result;
+        if (request.kind==TaskRequest.Kind.NODE_DIAGNOSTICS_CLEANUP) {
+            if (actor.taskIds!=null) throw new SecurityException("FORBIDDEN");
+            Instant cutoff=WorkerDiagnostics.cleanupCutoff(request.diagnosticSince);
+            result=new LinkedHashMap<>(Map.of("removedSegments",WorkerDiagnostics.pruneNode(logDirectory,cutoff)));
+        } else {
+            result=WorkerDiagnostics.nodePage(logDirectory,request.cursor,request.limit,request.diagnosticTaskId,
+                    request.diagnosticSince,actor::task);
+        }
+        result.put("nodeId",node);
+        result.put("coverage","NODE_LOCAL");
+        return result;
+    }
+
+    synchronized Map<String,Object> cleanupTaskDiagnostics(TaskRequest request, AccessControl.Principal supplied) throws IOException {
+        ensureOpen();
+        request.validate();
+        var actor=currentPrincipal(supplied);
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        if (!actor.task(request.taskId) || !nodeAllowed(actor)) throw new NoSuchElementException("TASK_NOT_FOUND");
+        require(request.taskId);
+        Instant cutoff=WorkerDiagnostics.cleanupCutoff(request.diagnosticSince);
+        return Map.of("removedSegments",WorkerDiagnostics.pruneTask(logDirectory.resolve(request.taskId+".log"),cutoff));
     }
 
     synchronized Map<String,Object> workerDiagnostics(TaskRequest request,AccessControl.Principal actor)throws Exception{

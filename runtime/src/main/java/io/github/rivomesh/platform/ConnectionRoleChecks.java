@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.PgWorkspaceCatalog;
 import io.github.rivomesh.api.JdbcSourceRoleReview;
 import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.cdc.AnalyticalConnectionV1;
@@ -233,15 +234,9 @@ final class ConnectionRoleChecks {
         }
     }
 
-    private static final JdbcWorkspaceProvider.RoleSql MPP_ROLE_SQL = new JdbcWorkspaceProvider.RoleSql(
-            "SELECT pg_catalog.current_database()", "SELECT 1 FROM pg_catalog.pg_namespace LIMIT 1", """
-                    SELECT pg_catalog.has_schema_privilege(oid, 'USAGE')
-                    FROM pg_catalog.pg_namespace WHERE nspname = ? LIMIT 1
-                    """, true);
-
     private static JdbcWorkspaceProvider.RoleSql workspaceRoleSql(String product) {
         if (RelationalConnections.clusterCatalog(product)
-                || AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP)) return MPP_ROLE_SQL;
+                || AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP)) return PgWorkspaceCatalog.ROLE_SQL;
         var workspace = JdbcWorkspaces.supports(product) ? JdbcWorkspaces.require(product).roleSql() : null;
         if (workspace != null) return workspace;
         var review = JdbcConnectionReviews.find(product);

@@ -11,7 +11,6 @@ import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -58,18 +57,24 @@ final class WorkerDiagnostics {
     enum Event {
         CAPTURE_READY, CAPTURE_FAILURE, RETRY, WORKER_EXITED, WORKER_START_FAILED, WORKER_RESTARTING,
         BACKPRESSURE, BACKPRESSURE_CLEARED, JOURNAL_CHECKPOINT_RECOVERED,
-        TARGET_PAUSED, TARGET_RETRYING, TARGET_RETRY_CLEARED;
+        SNAPSHOT_STARTED, SNAPSHOT_COMPLETE, CAPTURE_RECOVERED,
+        TARGET_PAUSED, TARGET_RETRYING, TARGET_RETRY_CLEARED, TARGET_SNAPSHOT_DELIVERED;
 
-        boolean target(){return this==TARGET_PAUSED||this==TARGET_RETRYING||this==TARGET_RETRY_CLEARED;}
+        boolean target(){return this==TARGET_PAUSED||this==TARGET_RETRYING||this==TARGET_RETRY_CLEARED||this==TARGET_SNAPSHOT_DELIVERED;}
     }
 
     private static final int SEGMENT_BYTES=64*1024;
+    private static final int ROTATED_SEGMENTS=7;
+    private static final Duration RETENTION=Duration.ofDays(14);
     private static final int LEGACY_LOG_BYTES=512*1024;
     private static final String EVENT_ID="[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
     private static final String SUBSCRIPTION_ID="[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
     private static final Pattern TARGET_FAILURE=Pattern.compile(
             "(TARGET_PAUSED|TARGET_RETRYING) ("+SUBSCRIPTION_ID+") ([A-Z][A-Z0-9_]{0,127})");
-    private static final Pattern TARGET_RECOVERY=Pattern.compile("(TARGET_RETRY_CLEARED) ("+SUBSCRIPTION_ID+")");
+    private static final Pattern TARGET_RECOVERY=Pattern.compile("(TARGET_RETRY_CLEARED|TARGET_SNAPSHOT_DELIVERED) ("+SUBSCRIPTION_ID+")");
+    private static final String TABLE_REFERENCE = "[0-9a-f]{64}";
+    private static final Pattern SNAPSHOT_STAGE = Pattern.compile(
+            "PIPELINE_STAGE (SNAPSHOT_STARTED|SNAPSHOT_COMPLETE)(?: (" + TABLE_REFERENCE + ")(?: ([0-9]{1,19}))?)?");
 
     private static final Pattern RAW_RETRY = Pattern.compile(
             "PIPELINE_RETRY ([A-Za-z0-9_]*)(?: ([A-Z_]+) ([A-Z][A-Z0-9_]{1,127}) ([0-9]{1,19}))?");
@@ -169,13 +174,27 @@ final class WorkerDiagnostics {
         append(rawLog, Event.CAPTURE_FAILURE, detail);
     }
 
-    static synchronized void observeRetry(Path rawLog, String message) throws IOException {
-        var fields = RAW_RETRY.matcher(message);
+    static synchronized void observeSnapshot(Path rawLog, String message) throws IOException {
+        var fields = SNAPSHOT_STAGE.matcher(message);
         if (!fields.matches()) return;
+        Event event = Event.valueOf(fields.group(1));
+        String table = fields.group(2);
+        String rows = fields.group(3);
+        if (table == null) append(rawLog, event, "-");
+        else if (event == Event.SNAPSHOT_STARTED && rows == null) append(rawLog, event, table);
+        else if (event == Event.SNAPSHOT_COMPLETE && rows != null) {
+            try { append(rawLog, event, table + " " + Long.parseLong(rows)); }
+            catch (NumberFormatException invalid) { /* Invalid progress report. */ }
+        }
+    }
+
+    static synchronized boolean observeRetry(Path rawLog, String message) throws IOException {
+        var fields = RAW_RETRY.matcher(message);
+        if (!fields.matches()) return false;
         if (fields.group(2) == null) {
             String code = legacyRetryCode(fields.group(1));
             append(rawLog, Event.RETRY, code == null ? "-" : Phase.JOURNAL_STORAGE.name() + " " + code);
-            return;
+            return !"PIPELINE_PAUSED".equals(code);
         }
         try {
             var phase = Phase.valueOf(fields.group(2));
@@ -183,8 +202,10 @@ final class WorkerDiagnostics {
             long delay = Long.parseLong(fields.group(4));
             append(rawLog, Event.RETRY, phase.name() + " "
                     + (publicRetryCode(code) ? code : "-") + " " + delay);
+            return !"PIPELINE_PAUSED".equals(code);
         } catch (IllegalArgumentException rejected) {
             // Return only structured, recognized retry data.
+            return false;
         }
     }
 
@@ -226,12 +247,15 @@ final class WorkerDiagnostics {
     }
 
     static synchronized void observeTarget(Path rawLog,String message)throws IOException{
-        Matcher fields=message.startsWith("TARGET_RETRY_CLEARED ")
-                ?TARGET_RECOVERY.matcher(message):TARGET_FAILURE.matcher(message);
-        if (!fields.matches()) return;
+        Matcher fields=TARGET_RECOVERY.matcher(message);
+        boolean success=fields.matches();
+        if (!success) {
+            fields=TARGET_FAILURE.matcher(message);
+            if (!fields.matches()) return;
+        }
         Event event = Event.valueOf(fields.group(1));
         String detail = fields.group(2);
-        if (event != Event.TARGET_RETRY_CLEARED && publicTargetCode(fields.group(3)))
+        if (!success && publicTargetCode(fields.group(3)))
             detail += " " + fields.group(3);
         append(rawLog,event,detail);
     }
@@ -243,18 +267,87 @@ final class WorkerDiagnostics {
     private static void append(Path rawLog, String event, boolean target, String detail) throws IOException {
         byte[] line=(UUID.randomUUID()+" "+Instant.now()+" "+event+" "+detail+"\n")
                 .getBytes(StandardCharsets.US_ASCII);
-        appendLine(segment(rawLog,target,false),segment(rawLog,target,true),line);
+        appendLine(segment(rawLog,target),line);
+        String filename=rawLog.getFileName().toString();
+        if (filename.endsWith(".log") && rawLog.getParent()!=null) {
+            String taskId=filename.substring(0,filename.length()-4);
+            if (taskId.matches(SUBSCRIPTION_ID)) {
+                var fields=new ArrayList<Map<String,String>>(1);
+                Set<String> subscriptions=target ? Set.of(detail.split(" ", 2)[0]) : null;
+                readLine(new String(line,StandardCharsets.US_ASCII).stripTrailing(),subscriptions,fields);
+                if (!fields.isEmpty()) {
+                    var nodeEvent=fields.getFirst();
+                    nodeEvent.put("taskId",taskId);
+                    appendLine(nodeTimeline(rawLog.getParent()),
+                            (Codec.encode(nodeEvent)+"\n").getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        }
     }
 
-    private static void appendLine(Path current, Path previous, byte[] line) throws IOException {
-        if(Files.isRegularFile(current,LinkOption.NOFOLLOW_LINKS)&&Files.size(current)+line.length>SEGMENT_BYTES)
-            Files.move(current,previous,StandardCopyOption.REPLACE_EXISTING);
-        try(OutputStream out=Files.newOutputStream(current,StandardOpenOption.CREATE,StandardOpenOption.APPEND,
-                LinkOption.NOFOLLOW_LINKS)){
+    private static void appendLine(Path current, byte[] line) throws IOException {
+        if (line.length > SEGMENT_BYTES) throw new IOException("DIAGNOSTICS_SEGMENT_LIMIT");
+        if (Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS) && Files.size(current)+line.length>SEGMENT_BYTES) {
+            prune(current, Instant.now().minus(RETENTION));
+            for (int index=ROTATED_SEGMENTS; index>0; index--) {
+                Path from = index == 1 ? current : rotated(current, index-1);
+                if (Files.isRegularFile(from, LinkOption.NOFOLLOW_LINKS))
+                    Files.move(from, rotated(current,index), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        try (OutputStream out=Files.newOutputStream(current, StandardOpenOption.CREATE, StandardOpenOption.APPEND,
+                LinkOption.NOFOLLOW_LINKS)) {
             PrivateFiles.ownerOnly(current);
             out.write(line);
         }
     }
+
+    static Instant cleanupCutoff(String raw) {
+        try {
+            Instant cutoff=Instant.parse(raw);
+            if (cutoff.isAfter(Instant.now().minus(Duration.ofDays(1))))
+                throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+            return cutoff;
+        } catch (NullPointerException | DateTimeParseException invalid) {
+            throw new IllegalArgumentException("DIAGNOSTICS_PAGE_INVALID");
+        }
+    }
+
+    static synchronized int pruneTask(Path log, Instant cutoff) throws IOException {
+        return prune(segment(log,false),cutoff) + prune(segment(log,true),cutoff) + prune(failureSegment(log),cutoff);
+    }
+
+    private static int prune(Path current, Instant cutoff) throws IOException {
+        int removed = 0;
+        for (int index=1; index<=ROTATED_SEGMENTS; index++) {
+            Path path=rotated(current,index);
+            if (Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)
+                    && Files.getLastModifiedTime(path,LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff)
+                    && Files.deleteIfExists(path)) removed++;
+        }
+        return removed;
+    }
+
+    private static Path rotated(Path current, int index) {
+        return current.resolveSibling(current.getFileName()+"."+index);
+    }
+
+    private static List<Path> retained(Path current) {
+        List<Path> paths=new ArrayList<>();
+        Instant cutoff=Instant.now().minus(RETENTION);
+        for (int index=ROTATED_SEGMENTS; index>0; index--) {
+            Path path=rotated(current,index);
+            try {
+                if (Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)
+                        && !Files.getLastModifiedTime(path,LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff))
+                    paths.add(path);
+            } catch (NoSuchFileException ignored) { /* Rotated segment already absent. */ }
+            catch (IOException unavailable) { /* Other segments may still be readable. */ }
+        }
+        paths.add(current);
+        return paths;
+    }
+
 
     static void recordFailure(Path rawLog, String phase, String code, String subscription, Throwable failure) {
         try { observeFailure(rawLog,Codec.encode(FailureDiagnostics.context(phase,code,subscription,failure))); }
@@ -264,13 +357,13 @@ final class WorkerDiagnostics {
     static synchronized void observeFailure(Path rawLog, String json) {
         try {
             var context = publicFailure(json);
-            if (context != null) appendLine(failureSegment(rawLog,false),failureSegment(rawLog,true),
+            if (context != null) appendLine(failureSegment(rawLog),
                     (context+"\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException ignored) { /* A missing context must not stop diagnostics. */ }
     }
 
-    private static Path failureSegment(Path log, boolean previous) {
-        return log.resolveSibling(log.getFileName()+".failures"+(previous?".1":""));
+    private static Path failureSegment(Path log) {
+        return log.resolveSibling(log.getFileName()+".failures");
     }
 
     static String publicCode(String code) {
@@ -327,8 +420,7 @@ final class WorkerDiagnostics {
 
     static synchronized List<JsonNode> failureContexts(Path rawLog, Set<String> subscriptions) throws IOException {
         List<JsonNode> failures = new ArrayList<>();
-        for (boolean previous : new boolean[]{true,false}) {
-            Path path = failureSegment(rawLog,previous);
+        for (Path path : retained(failureSegment(rawLog))) {
             try {
                 if (Files.size(path) > SEGMENT_BYTES) throw new IOException("DIAGNOSTICS_SEGMENT_LIMIT");
                 try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
@@ -350,8 +442,7 @@ final class WorkerDiagnostics {
     static synchronized Map<String,Object> bundleEvents(Path rawLog, Set<String> subscriptions) throws IOException {
         var failures = failureContexts(rawLog,subscriptions);
         var targetEvents = new ArrayList<Map<String,String>>();
-        read(segment(rawLog,true,true),subscriptions,targetEvents);
-        read(segment(rawLog,true,false),subscriptions,targetEvents);
+        for (Path path : retained(segment(rawLog,true))) read(path,subscriptions,targetEvents);
         Collections.reverse(targetEvents);
         return Map.of("failureContexts",failures.stream().limit(16).toList(),
                 "failureContextsTruncated",failures.size()>16,"capture",page(rawLog,"",25,null),
@@ -367,8 +458,7 @@ final class WorkerDiagnostics {
         Instant earliest=validatePage(cursor,limit,subscription,category,since);
         List<Map<String,String>> events=new ArrayList<>();
         Set<String> targets = subscription == null ? null : Set.of(subscription);
-        read(segment(rawLog,subscription!=null,true),targets,events);
-        read(segment(rawLog,subscription!=null,false),targets,events);
+        for (Path path : retained(segment(rawLog,subscription!=null))) read(path,targets,events);
         Collections.reverse(events);
         if (subscription == null && events.stream().anyMatch(event ->
                 "RETRY".equals(event.get("event")) && !event.containsKey("phase")
@@ -466,10 +556,10 @@ final class WorkerDiagnostics {
         // Old structured records omitted diagnostic codes. Use raw markers only when both complete
         // streams still line up, so a missing, rotated or delayed log cannot assign the wrong cause.
         if (Files.exists(log.resolveSibling(log.getFileName() + ".1"), LinkOption.NOFOLLOW_LINKS)
-                || Files.exists(segment(log,false,true), LinkOption.NOFOLLOW_LINKS)
+                || Files.exists(rotated(segment(log,false),1), LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(log, LinkOption.NOFOLLOW_LINKS)) return;
         var structured = newestFirst.reversed().stream()
-                .filter(item -> !item.get("event").startsWith("WORKER_")).toList();
+                .filter(item -> !item.get("event").startsWith("WORKER_") && !item.get("event").startsWith("SNAPSHOT_")).toList();
         var markers = new ArrayList<LegacyMarker>();
         try (var input = Files.newInputStream(log,LinkOption.NOFOLLOW_LINKS)) {
             var bytes = input.readNBytes(LEGACY_LOG_BYTES + 1);
@@ -485,7 +575,9 @@ final class WorkerDiagnostics {
         for (int index = 0; index < markers.size(); index++) {
             var marker = markers.get(index);
             var event = structured.get(index);
-            if (!marker.event().name().equals(event.get("event"))
+            boolean sameEvent = marker.event().name().equals(event.get("event"))
+                    || marker.event() == Event.CAPTURE_READY && Event.CAPTURE_RECOVERED.name().equals(event.get("event"));
+            if (!sameEvent
                     || marker.event() == Event.CAPTURE_FAILURE
                     && (!marker.phase().equals(event.get("phase"))
                     || event.containsKey("code") && !event.get("code").equals(marker.code()))) return;
@@ -528,71 +620,126 @@ final class WorkerDiagnostics {
         };
     }
 
-    private static Path segment(Path log,boolean target,boolean previous){
-        return log.resolveSibling(log.getFileName()+(target?".target-events":".events")+(previous?".1":""));
+    private static Path segment(Path log,boolean target){
+        return log.resolveSibling(log.getFileName()+(target?".target-events":".events"));
+    }
+
+    private static Path nodeTimeline(Path directory) {
+        return directory.resolve("node-diagnostics.jsonl");
+    }
+
+    static synchronized Map<String,Object> nodePage(Path directory, String cursor, int limit, String taskId,
+                                                     String since, java.util.function.Predicate<String> allowed)
+            throws IOException {
+        Instant earliest=validatePage(cursor,limit,taskId,null,since);
+        var rows=new ArrayList<JsonNode>();
+        for (Path path : retained(nodeTimeline(directory))) {
+            for (String line : readText(path, StandardCharsets.UTF_8).split("\n")) {
+                if (line.isEmpty()) continue;
+                try {
+                    JsonNode row=Codec.JSON.readTree(line);
+                    String subject=row.path("taskId").asText();
+                    if (subject.matches(SUBSCRIPTION_ID) && allowed.test(subject)
+                            && (taskId==null || taskId.equals(subject))
+                            && row.path("id").asText().matches(EVENT_ID)
+                            && (earliest==null || !Instant.parse(row.path("at").asText()).isBefore(earliest)))
+                        rows.add(row);
+                } catch (IOException | IllegalArgumentException | DateTimeParseException invalid) {
+                    // A partial write cannot supply an event.
+                }
+            }
+        }
+        Collections.reverse(rows);
+        int start=0;
+        if (!cursor.isEmpty()) {
+            while (start<rows.size() && !rows.get(start).path("id").asText().equals(cursor)) start++;
+            if (start==rows.size()) throw new TaskService.Conflict("DIAGNOSTICS_CURSOR_EXPIRED");
+            start++;
+        }
+        int end=Math.min(start+limit,rows.size());
+        var result=new LinkedHashMap<String,Object>();
+        result.put("events",rows.subList(start,end));
+        result.put("nextCursor",end<rows.size()?rows.get(end-1).path("id").asText():null);
+        result.put("observedAt",Instant.now().toString());
+        return result;
+    }
+
+    static synchronized int pruneNode(Path directory, Instant cutoff) throws IOException {
+        return prune(nodeTimeline(directory),cutoff);
+    }
+
+    private static String readText(Path path, java.nio.charset.Charset charset) throws IOException {
+        try (InputStream input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes=input.readNBytes(SEGMENT_BYTES+1);
+            if (bytes.length>SEGMENT_BYTES) throw new IOException("DIAGNOSTICS_SEGMENT_LIMIT");
+            return new String(bytes,charset);
+        } catch (NoSuchFileException ignored) {
+            return "";
+        }
     }
 
     private static void read(Path path,Set<String> subscriptions,List<Map<String,String>> events)throws IOException{
-        try(InputStream input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS);
-            ByteArrayOutputStream buffer=new ByteArrayOutputStream()){
-            byte[] bytes=new byte[4096];
-            for(int n;(n=input.read(bytes))!=-1;){
-                if(buffer.size()+n>SEGMENT_BYTES)throw new IOException("DIAGNOSTICS_SEGMENT_LIMIT");
-                buffer.write(bytes,0,n);
-            }
-            String text=new String(buffer.toByteArray(),StandardCharsets.US_ASCII);
-            for(String line:text.split("\n")){
-                if(line.length()>272)continue;
-                String[] fields=line.split(" ",-1);
-                if(fields.length<4||fields.length>6||!fields[0].matches(EVENT_ID))continue;
-                try{
-                    Map<String,String> item=new LinkedHashMap<>();
-                    item.put("id",fields[0]);
-                    item.put("at",Instant.parse(fields[1]).toString());
-                    var productEvent = subscriptions == null ? LegacyJdbcOperations.diagnosticEvent(fields[2]) : null;
-                    if (productEvent != null) {
-                        switch (productEvent) {
-                            case NONE -> {
-                                if (fields.length != 4 || !"-".equals(fields[3])) continue;
-                            }
-                            case SCHEMA_FAILURE -> {
-                                if (fields.length > 5 || !"DDL".equals(fields[3])) continue;
-                                item.put("phase","DDL");
-                                if (fields.length == 5 && publicCode(fields[4]) != null) item.put("code",fields[4]);
-                            }
-                        }
-                        item.put("event", fields[2]);
-                        events.add(item);
-                        continue;
+        for (String line : readText(path,StandardCharsets.US_ASCII).split("\n"))
+            readLine(line,subscriptions,events);
+    }
+
+    private static void readLine(String line,Set<String> subscriptions,List<Map<String,String>> events) {
+        if(line.length()>272)return;
+        String[] fields=line.split(" ",-1);
+        if(fields.length<4||fields.length>6||!fields[0].matches(EVENT_ID))return;
+        try{
+            Map<String,String> item=new LinkedHashMap<>();
+            item.put("id",fields[0]);
+            item.put("at",Instant.parse(fields[1]).toString());
+            var productEvent = subscriptions == null ? LegacyJdbcOperations.diagnosticEvent(fields[2]) : null;
+            if (productEvent != null) {
+                switch (productEvent) {
+                    case NONE -> {
+                        if (fields.length != 4 || !"-".equals(fields[3])) return;
                     }
-                    Event event=Event.valueOf(fields[2]);
-                    if(event.target()!=(subscriptions!=null))continue;
-                    if(fields.length==6 && event!=Event.RETRY)continue;
-                    if(fields.length==5 && event!=Event.RETRY && event!=Event.CAPTURE_FAILURE
-                            && event!=Event.TARGET_PAUSED && event!=Event.TARGET_RETRYING)continue;
-                    item.put("event",event.name());
-                    if(event.target()){
-                        if(!subscriptions.contains(fields[3]))continue;
-                        item.put("subscriptionId",fields[3]);
-                        if(fields.length==5 && publicTargetCode(fields[4]))item.put("code",fields[4]);
-                    } else if (event == Event.CAPTURE_FAILURE) {
-                        item.put("phase", Phase.valueOf(fields[3]).name());
-                        if (fields.length == 5 && publicCaptureCode(fields[4])) item.put("code", fields[4]);
-                    } else if (event == Event.RETRY && !"-".equals(fields[3])) {
-                        item.put("phase", Phase.valueOf(fields[3]).name());
-                        if (fields.length >= 5 && publicRetryCode(fields[4])) item.put("code", fields[4]);
-                        if (fields.length == 6 && fields[5].matches("[0-9]{1,19}"))
-                            item.put("retryDelayMillis", Long.toString(Long.parseLong(fields[5])));
-                    } else if (event == Event.WORKER_EXITED) {
-                        item.put("exitCode", Integer.toString(Integer.parseInt(fields[3])));
-                    } else if (!"-".equals(fields[3])) continue;
-                    events.add(item);
-                }catch(IllegalArgumentException|java.time.format.DateTimeParseException rejected){
-                    // Return only records that match the structured diagnostic format.
+                    case SCHEMA_FAILURE -> {
+                        if (fields.length > 5 || !"DDL".equals(fields[3])) return;
+                        item.put("phase","DDL");
+                        if (fields.length == 5 && publicCode(fields[4]) != null) item.put("code",fields[4]);
+                    }
                 }
+                item.put("event", fields[2]);
+                events.add(item);
+                return;
             }
-        }catch(NoSuchFileException ignored){
-            // A worker has not emitted an event for this segment yet.
+            Event event=Event.valueOf(fields[2]);
+            if(event.target()!=(subscriptions!=null))return;
+            if(fields.length==6 && event!=Event.RETRY)return;
+            if(fields.length==5 && event!=Event.RETRY && event!=Event.CAPTURE_FAILURE
+                    && event!=Event.TARGET_PAUSED && event!=Event.TARGET_RETRYING && event!=Event.SNAPSHOT_COMPLETE)return;
+            item.put("event",event.name());
+            if(event.target()){
+                if(!subscriptions.contains(fields[3]))return;
+                item.put("subscriptionId",fields[3]);
+                if(fields.length==5 && publicTargetCode(fields[4]))item.put("code",fields[4]);
+            } else if (event == Event.SNAPSHOT_STARTED || event == Event.SNAPSHOT_COMPLETE) {
+                if (!"-".equals(fields[3])) {
+                    if (!fields[3].matches(TABLE_REFERENCE) || (fields.length == 5) != (event == Event.SNAPSHOT_COMPLETE)) return;
+                    item.put("tableReference", fields[3]);
+                    if (fields.length == 5) {
+                        if (!fields[4].matches("[0-9]{1,19}")) return;
+                        item.put("snapshotRows", Long.toString(Long.parseLong(fields[4])));
+                    }
+                } else if (fields.length != 4) return;
+            } else if (event == Event.CAPTURE_FAILURE) {
+                item.put("phase", Phase.valueOf(fields[3]).name());
+                if (fields.length == 5 && publicCaptureCode(fields[4])) item.put("code", fields[4]);
+            } else if (event == Event.RETRY && !"-".equals(fields[3])) {
+                item.put("phase", Phase.valueOf(fields[3]).name());
+                if (fields.length >= 5 && publicRetryCode(fields[4])) item.put("code", fields[4]);
+                if (fields.length == 6 && fields[5].matches("[0-9]{1,19}"))
+                    item.put("retryDelayMillis", Long.toString(Long.parseLong(fields[5])));
+            } else if (event == Event.WORKER_EXITED) {
+                item.put("exitCode", Integer.toString(Integer.parseInt(fields[3])));
+            } else if (!"-".equals(fields[3])) return;
+            events.add(item);
+        }catch(IllegalArgumentException|java.time.format.DateTimeParseException rejected){
+            // Return only records that match the structured diagnostic format.
         }
     }
 }

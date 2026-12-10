@@ -19,7 +19,8 @@ services:
     environment:
       POSTGRES_PASSWORD: Bench@Test123
       POSTGRES_DB: bench
-    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "fsync=on", "-c", "synchronous_commit=on"]
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "fsync=on", "-c", "synchronous_commit=on",
+              "-c", "track_commit_timestamp=${RIVOMESH_BENCH_COMMIT_TIMESTAMPS:-off}"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d bench"]
       interval: 3s

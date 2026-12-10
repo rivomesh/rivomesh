@@ -24,7 +24,6 @@ public final class SqlServerWorkspaceProvider implements JdbcWorkspaceProvider, 
     private static final String SQLSERVER_PERMISSION_COLUMN = "CASE WHEN CHARINDEX(N'[', c.name) > 0"
                 + " OR CHARINDEX(N']', c.name) > 0 OR CHARINDEX(N'\"', c.name) > 0 OR CHARINDEX(N'.', c.name) > 0"
                 + " OR DATALENGTH(c.name) <> DATALENGTH(LTRIM(RTRIM(c.name))) THEN QUOTENAME(c.name) ELSE c.name END";
-    private static final String ORACLE_OBJECTS = "object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')";
 
     private static final ConsoleText CONSOLE_TEXT = loadConsoleText();
 
@@ -40,6 +39,12 @@ public final class SqlServerWorkspaceProvider implements JdbcWorkspaceProvider, 
     @Override public ConsoleText jdbcConsoleText() { return CONSOLE_TEXT; }
 
     @Override public String product() { return "SQLSERVER"; }
+    @Override public EditorDialect editorDialect() { return EditorDialect.SQL_SERVER; }
+
+    @Override public boolean statementCancelled(SQLException failure) {
+        return "HY008".equals(failure.getSQLState());
+    }
+
     @Override public String driver() { return SqlServerTargetDialect.DRIVER; }
     @Override public String databaseListSql() {
         return "SELECT name FROM sys.databases WHERE state=0 AND HAS_DBACCESS(name)=1 ORDER BY name";

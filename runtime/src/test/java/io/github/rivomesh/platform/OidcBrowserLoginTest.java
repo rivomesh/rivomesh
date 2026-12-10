@@ -72,6 +72,9 @@ class OidcBrowserLoginTest {
                 assertTrue(json(send(provider.client,left+"/auth/oidc/available","GET",Map.of(),null),200).path("enabled").asBoolean());
                 JsonNode directoryPage=json(send(provider.client,left+"/api/accounts","GET",admin(null),null),200);
                 assertEquals(provider.issuer,directoryPage.path("externalIdentityIssuer").textValue());
+                assertTrue(directoryPage.path("oidcDeploymentEnabled").asBoolean());
+                assertFalse(directoryPage.path("oidcConfiguration").asBoolean());
+                assertEquals("RATIS_MANAGED_ACCOUNTS",directoryPage.path("oidcConfigurationBlockers").get(0).asText());
                 assertFalse(directoryPage.toString().contains(SECRET));
                 assertFalse(directoryPage.toString().contains(provider.publicKey));
                 cluster.create(left,"allowed","b");
@@ -285,6 +288,9 @@ class OidcBrowserLoginTest {
             String initialCookie = cookie(loggedIn,"__Host-rivomesh-session");
             String csrf = json(loggedIn,200).path("csrfToken").textValue();
             var account = json(send(provider.client,left+"/api/accounts","GET",Map.of("Cookie",initialCookie),null),200);
+            assertTrue(account.path("oidcConfiguration").asBoolean());
+            assertTrue(account.path("oidcConfigurationBlockers").isArray());
+            assertTrue(account.path("oidcConfigurationBlockers").isEmpty());
             var delegate = Model.JSON.createObjectNode().put("id","automation").put("role","ADMIN").put("enabled",true)
                     .put("token",PlatformTest.TOKEN).put("expectedRevision",account.path("revision").textValue());
             json(send(provider.client,right+"/api/accounts","POST",Map.of("Origin",ORIGIN,"Cookie",initialCookie,

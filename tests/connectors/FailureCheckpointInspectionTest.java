@@ -106,12 +106,42 @@ class FailureCheckpointInspectionTest {
         try(Connection c=JdbcConnections.open(target.driver,target.url,target.username,target.password);Statement sql=c.createStatement()){sql.execute("DROP TABLE "+JdbcSinkTest.q(target,target.metadataSchema)+"."+JdbcSinkTest.q(target,JdbcSink.metadataName(target,"job")));}
         if(target.product==TargetProduct.fromName("MYSQL"))code("SINK_METADATA_TABLES_MISSING",()->inspect());else assertThrows(SQLException.class,()->inspect());try(Connection c=JdbcConnections.open(target.driver,target.url,target.username,target.password);ResultSet rs=c.getMetaData().getTables(null,target.metadataSchema,JdbcSink.metadataName(target,"job"),null)){assertFalse(rs.next());}
     }
-    @Test void projectionKeepsBarriersAndFiltersMultipleDatabasesWithoutMutatingEvidence()throws Exception{
-        TableSchema other=Codec.decode(Codec.encode(table),TableSchema.class);other.database="other";other.id=TableSchema.identity("other","","items");
-        Change excluded=JdbcSinkTest.insert(other,2,"excluded-value"),barrier=new Change();barrier.operation=Change.Operation.BARRIER;barrier.eventId="barrier-1";
-        SourceTransaction tx=Codec.decode(Codec.encode(normalized),SourceTransaction.class);tx.changes.add(excluded);tx.changes.add(barrier);String original=Codec.encode(tx);
-        Map<String,TableSchema> schemas=new HashMap<>();schemas.put(table.id,table);schemas.put(other.id,other);
-        SourceTransaction projected=TransactionProjection.project(tx,c->schemas.get(c.tableId),t->target.databases.containsKey(t.database));assertEquals(2,projected.changes.size());assertEquals(Change.Operation.BARRIER,projected.changes.get(1).operation);assertEquals(original,Codec.encode(tx));
-        assertEquals(Codec.sha256(Codec.encode(projected)),Codec.sha256(Codec.encode(TransactionProjection.project(tx,c->schemas.get(c.tableId),t->"sales".equals(t.database)))));
+    @Test void projectionKeepsBarriersAndMatchesTheDurableReceiptWithoutSharingMutableImages() {
+        TableSchema other = Codec.decode(Codec.encode(table), TableSchema.class);
+        other.database = "other";
+        other.id = TableSchema.identity("other", "", "items");
+        Change barrier = new Change();
+        barrier.eventId = "barrier-1";
+        barrier.operation = Change.Operation.BARRIER;
+        barrier.attributes.put("cut", "retained");
+
+        SourceTransaction raw = Codec.decode(Codec.encode(normalized), SourceTransaction.class);
+        raw.sourceCommittedAt = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        raw.attributes.put("route", "sales");
+        Change update = raw.changes.getFirst();
+        update.operation = Change.Operation.UPDATE;
+        update.before = Arrays.asList(Cell.value("1"), Cell.value(null), Cell.missing());
+        update.attributes.put("kind", "update");
+        raw.changes.add(JdbcSinkTest.insert(other, 2, "excluded-value"));
+        raw.changes.add(barrier);
+        String original = Codec.encode(raw);
+
+        SourceTransaction oldProjection = Codec.decode(original, SourceTransaction.class);
+        oldProjection.changes.remove(1);
+        var schemas = Map.of(table.id, table, other.id, other);
+        var projected = TransactionProjection.project(raw, change -> schemas.get(change.tableId),
+                model -> target.databases.containsKey(model.database));
+        assertEquals(Codec.encode(oldProjection), Codec.encode(projected));
+        assertNull(projected.sourceCommittedAt);
+        assertEquals(Change.Operation.BARRIER, projected.changes.getLast().operation);
+
+        projected.attributes.clear();
+        Change selected = projected.changes.getFirst();
+        selected.attributes.clear();
+        selected.before.getFirst().value = "mutated before";
+        selected.after.getFirst().value = "mutated after";
+        projected.changes.getLast().attributes.clear();
+        projected.changes.clear();
+        assertEquals(original, Codec.encode(raw));
     }
 }
