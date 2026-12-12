@@ -25,6 +25,31 @@ class AuditStoreTest {
         }
         try(AuditStore reopened=new AuditStore(directory,3)){assertEquals(3L,reopened.page(0,0,3).get("anchorSequence"));}
     }
+    @Test void anOlderDatabaseBuildsItsTimeIndexWithoutChangingTheAuditChain() throws Exception {
+        String originalHash;
+        try (var store = new AuditStore(directory, 3)) {
+            for (String at : List.of("2024-01-02T00:00:00Z", "2024-01-01T00:00:00Z")) {
+                var item = event();
+                item.at = at;
+                store.append(item);
+            }
+            originalHash = (String) store.page(0, 0, 10).get("throughHash");
+        }
+        try (var connection = open(); var sql = connection.createStatement()) {
+            sql.execute("DROP TABLE rm_audit_time");
+        }
+        try (var store = new AuditStore(directory, 3)) {
+            var first = store.auditTimeline(null, 1, Map.of());
+            assertEquals("2024-01-02T00:00:00Z", ((Map<?,?>)((List<?>)first.get("events")).getFirst()).get("at"));
+            assertEquals(originalHash, store.page(0, 0, 10).get("throughHash"));
+            store.append(event());
+            store.append(event());
+            var older = store.auditTimeline((String)first.get("next"), 1, Map.of());
+            assertEquals(true, older.get("retentionAdvanced"));
+            assertEquals("2024-01-01T00:00:00Z", ((Map<?,?>)((List<?>)older.get("events")).getFirst()).get("at"));
+        }
+    }
+
     @Test void changedContentBlocksReopen()throws Exception{
         try(AuditStore store=new AuditStore(directory,1000)){store.append(event());}
         try(Connection connection=open();Statement sql=connection.createStatement()){sql.executeUpdate("UPDATE rm_audit_event SET payload=REPLACE(payload,'TEST','OTHER')");}

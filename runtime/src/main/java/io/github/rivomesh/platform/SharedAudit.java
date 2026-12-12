@@ -10,11 +10,20 @@ final class SharedAudit {
     private final JdbcControlStore db;
     private final String cluster;
     private final int retention;
-    SharedAudit(JdbcControlStore db,String cluster,int retention){this.db=db;this.cluster=cluster;this.retention=retention;}
+    private final JdbcAuditTimeline timeline;
+
+    SharedAudit(JdbcControlStore db,String cluster,int retention){
+        this.db=db;
+        this.cluster=cluster;
+        this.retention=retention;
+        this.timeline=new JdbcAuditTimeline(db.table("audit_event"), db.table("audit_time"), cluster);
+    }
     void initialize(Connection c)throws SQLException{
         String suffix=db.tableSuffix();
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_head")+" (cluster_id VARCHAR(128) PRIMARY KEY,store_id VARCHAR(36) NOT NULL,anchor_seq BIGINT NOT NULL,anchor_hash VARCHAR(64) NOT NULL,last_seq BIGINT NOT NULL,last_hash VARCHAR(64) NOT NULL,access_identity VARCHAR(36),access_version BIGINT NOT NULL,access_revision VARCHAR(36))"+suffix);
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_event")+" (cluster_id VARCHAR(128) NOT NULL,event_seq BIGINT NOT NULL,event_key VARCHAR(36) NOT NULL,payload TEXT NOT NULL,previous_hash VARCHAR(64) NOT NULL,event_hash VARCHAR(64) NOT NULL,PRIMARY KEY(cluster_id,event_seq),UNIQUE(cluster_id,event_key))"+suffix);
+        JdbcControlStore.execute(c,timeline.schema()+suffix);
+        db.index(c,"audit_time","rmc_audit_time_order","cluster_id,at_second desc,at_nano desc,event_seq desc");
         JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("audit_receipt")+" (cluster_id VARCHAR(128) NOT NULL,event_key VARCHAR(36) NOT NULL,payload_hash VARCHAR(64) NOT NULL,PRIMARY KEY(cluster_id,event_key))"+suffix);
     }
     boolean exists(Connection c)throws SQLException{try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("audit_head")+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){return r.next();}}
@@ -67,6 +76,53 @@ final class SharedAudit {
         long cut=value.sequence-retention;if(cut>h.anchor){h.anchorHash=hashAt(c,cut,h);h.anchor=cut;db.update(c,"DELETE FROM "+db.table("audit_event")+" WHERE cluster_id=? AND event_seq<=?",cluster,cut);}
         db.update(c,"UPDATE "+db.table("audit_head")+" SET anchor_seq=?,anchor_hash=?,last_seq=?,last_hash=?,access_identity=?,access_version=?,access_revision=? WHERE cluster_id=?",h.anchor,h.anchorHash,value.sequence,hash,h.accessIdentity,h.accessVersion,h.accessRevision,cluster);
     }
+    Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws AuditStore.Unavailable {
+        try (Connection connection = db.connect()) {
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            connection.setAutoCommit(false);
+            long through = head(connection, false).last;
+            connection.commit();
+            catchUpTimeline(connection, through);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            var current = head(connection, false);
+            var history = new AuditSearch.History(current.store, current.anchor, Math.max(current.anchor, through), retention);
+            var page = AuditSearch.dateOrder(history, (end, cutoff, count) ->
+                    timeline.read(connection, end, cutoff, count, "SQL_EXECUTION".equals(filters.get("type")), this::verify),
+                    before, limit, filters);
+            connection.commit();
+            return page;
+        } catch (TaskService.Conflict | IllegalArgumentException rejection) {
+            throw rejection;
+        } catch (Exception failure) {
+            throw new AuditStore.Unavailable(new IOException("SHARED_AUDIT_UNAVAILABLE", failure));
+        }
+    }
+
+    private void catchUpTimeline(Connection connection, long through) throws Exception {
+        long cursor;
+        do {
+            // Serialize each batch with audit writes and release the lock between batches.
+            Head head = head(connection, true);
+            cursor = timeline.coveredThrough(connection, head.anchor);
+            if (cursor < through) {
+                String previous = hashAt(connection, cursor, head);
+                var missing = new ArrayList<AuditStore.Event>();
+                try (var query = db.prepare(connection, "SELECT * FROM " + db.table("audit_event")
+                        + " WHERE cluster_id=? AND event_seq>? AND event_seq<=? ORDER BY event_seq LIMIT 1000",
+                        cluster, cursor, through); var rows = query.executeQuery()) {
+                    while (rows.next()) {
+                        missing.add(verify(rows, ++cursor, previous));
+                        previous = rows.getString("event_hash");
+                    }
+                }
+                if (missing.isEmpty() || !previous.equals(hashAt(connection, cursor, head)))
+                    throw new IOException("AUDIT_CHAIN_INVALID");
+                timeline.add(connection, missing);
+            }
+            connection.commit();
+        } while (cursor < through);
+    }
+
     boolean containsReceipt(Connection c,String eventId)throws SQLException{
         try(PreparedStatement p=db.prepare(c,"SELECT payload_hash FROM "+db.table("audit_receipt")+" WHERE cluster_id=? AND event_key=?",cluster,eventId);ResultSet r=p.executeQuery()){return r.next();}
     }

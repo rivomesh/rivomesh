@@ -93,12 +93,20 @@ public interface RestrictedJdbcQueryProvider {
 
     record Relation(String type, String comment, List<ColumnDetail> columns, Map<String, List<String>> indexes) {}
     record ColumnDetail(String name, String nativeType, boolean nullable, String comment, boolean queryable) {}
+    record QueryTable(String schema, String name, List<Column> columns) {}
 
     enum TrustFormat { ROOT_CERTIFICATE, KEYSTORE }
 
     default TrustFormat trustFormat() { return TrustFormat.ROOT_CERTIFICATE; }
 
     default boolean available() { return true; }
+
+    /** Opts the product into role-scoped querying with the saved source login. */
+    default boolean usesSavedSourceCredential() { return false; }
+
+    default List<QueryTable> queryTables(Connection connection, String businessSchema) throws SQLException {
+        throw new java.sql.SQLFeatureNotSupportedException("Saved source credential query is unavailable");
+    }
 
     default boolean queryTimedOut(SQLException failure) { return false; }
 

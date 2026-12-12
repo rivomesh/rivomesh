@@ -2,6 +2,7 @@ import {registerGapVerificationTests} from './gap-verification-cases.mjs';
 import {registerHandoffTests} from './handoff-cases.mjs';
 import {registerRecoveryTests} from './recovery-cases.mjs';
 import {test} from 'node:test';
+import {generateKeyPairSync,webcrypto} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
@@ -44,6 +45,7 @@ const adapterAssessmentsScript='window.RivomeshAdapterAssessments='+candidates('
 const configurationScript=await readFile(new URL('configuration-editor.js',root),'utf8');
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
+const systemSettingsScript=await readFile(new URL('system-settings.js',root),'utf8');
 const connectionsScript=await readFile(new URL('connections.js',root),'utf8');
 const readinessScript=await readFile(new URL('connection-readiness.js',root),'utf8');
 const explorerScript=await readFile(new URL('connection-explorer.js',root),'utf8');
@@ -87,7 +89,7 @@ const flush=async()=>{for(let i=0;i<4;i++)await new Promise(setImmediate);};
 function setup(initial=[],role='ADMIN',browser={authenticated:false}){
   const dom=new JSDOM(html,{url:'http://localhost:8080/',runScripts:'outside-only'}),w=dom.window;
   const calls=[],authCalls=[],setupCalls=[],tasks=[...initial];
-  w.localStorage.setItem('rivomesh-language','zh');
+  w.localStorage.setItem('rivomesh-language',browser.language??'zh');
   w.setInterval=()=>0;
   w.scrollTo=()=>{};
   browser.channels??=[];
@@ -126,7 +128,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     if(options.method&&options.method!=='GET'&&!(['/api/session','/api/session/password'].includes(path)&&options.method==='POST'))assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
     if(path==='/api/session/logout'){browser.authenticated=false;return{ok:true,status:200,json:async()=>({status:'SIGNED_OUT'})};}
     let data;
-    if(path==='/api/session'||path==='/api/session/password')data={id:'test-user',role,recoveryReview:Boolean(browser.recoveryReview),recoveryCommit:Boolean(browser.recoveryCommit),recoverySkip:Boolean(browser.recoverySkip),ratisTaskCommands:Boolean(browser.ratisTaskCommands),authentication:'COOKIE',csrfToken:'test-csrf',nodeId:'node-a',nodeRole:browser.nodeRole||'CONTROLLER_WORKER',taskControlScope:browser.taskControlScope||'LOCAL',nodeScope:browser.nodeIds??null,permissions:['TASK_READ',...(role!=='VIEWER'?['TASK_CONTROL']:[]),...(role==='ADMIN'?['TASK_CREATE','TASK_CONFIG','AUDIT_READ','ACCOUNT_ADMIN']:[])]};
+    if(path==='/api/session'||path==='/api/session/password')data={id:'test-user',role,recoveryReview:Boolean(browser.recoveryReview),recoveryCommit:Boolean(browser.recoveryCommit),recoverySkip:Boolean(browser.recoverySkip),ratisTaskCommands:Boolean(browser.ratisTaskCommands),authentication:'COOKIE',csrfToken:'test-csrf',nodeId:'node-a',nodeRole:browser.nodeRole||'CONTROLLER_WORKER',taskControlScope:browser.taskControlScope||'LOCAL',nodeScope:browser.nodeIds??null,permissions:role==='AUDITOR'?['AUDIT_READ']:['TASK_READ',...(role!=='VIEWER'?['TASK_CONTROL']:[]),...(role==='ADMIN'?['TASK_CREATE','TASK_CONFIG','AUDIT_READ','AUDIT_DETAIL_READ','ACCOUNT_ADMIN']:[])]};
     else if(path==='/api/capabilities')data=fixtureCapabilities(browser.capabilities??[{id:'MYSQL',role:'SOURCE',status:'AVAILABLE',note:''},{id:'PULSAR',role:'SINK',status:'PLANNED',note:''},
       {id:'POSTGRESQL',role:'SINK',status:'VERIFIED'},...analyticalTargets]);
     else if(options.method==='POST'&&['/api/tasks','/api/v1/tasks'].includes(path)){
@@ -136,7 +138,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(adapterRoadmapScript);w.eval(adapterAssessmentsScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(adapterRoadmapScript);w.eval(adapterAssessmentsScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
@@ -1295,7 +1297,7 @@ test('operations guide exposes offline manuals without enabling management actio
  }finally{ui.dom.window.close();}
 });
 
-test('capture diagnostics pages are restricted to administrators and close on sign-out',async()=>{
+test('task readers can page diagnostic events while technical actions require an administrator',async()=>{
  const task={id:'diagnose',formatVersion:1,workerState:'RUNNING',desired:'RUNNING',operations:[],destinations:[],
   status:{run_state:'RUNNING'}};
  for(const role of ['ADMIN','VIEWER']){
@@ -1312,9 +1314,10 @@ test('capture diagnostics pages are restricted to administrators and close on si
   try{
    await login(ui);
    const button=ui.d.querySelector('[data-worker-diagnostics]');
-   if(role==='VIEWER'){assert.equal(button,null);continue;}
+   assert.ok(button);
    button.click();await flush();
    const dialog=ui.d.querySelector('.worker-diagnostics');
+   assert.equal(dialog.querySelectorAll('.dialog-footer button').length,role==='ADMIN'?2:1);
    assert.match(dialog.textContent,/agent-a/);
    assert.match(dialog.textContent,/采集失败 · 源库连接/);
    assert.match(dialog.querySelector('.diagnostic-reason').textContent,/具体原因未记录/);
@@ -4085,24 +4088,25 @@ test('the audit dialog uses shared task audit and can switch to local security e
  };
  try{
   await login(ui);ui.d.getElementById('audit-nav').click();await flush();
-  assert.equal(requests.at(-1),'/api/cluster/audit?limit=100');
+  assert.equal(requests.at(-1),'/api/cluster/audit?type=OPERATION&order=desc&limit=100');
   assert.match(ui.d.getElementById('audit-events').textContent,/RATIS_COMMAND_ADMITTED/);
   const scope=ui.d.getElementById('audit-scope');scope.value='local';scope.dispatchEvent(new ui.w.Event('change'));await flush();
-  assert.equal(requests.at(-1),'/api/audit?limit=100');
+  assert.equal(requests.at(-1),'/api/audit?type=OPERATION&order=desc&limit=100');
   assert.match(ui.d.getElementById('audit-events').textContent,/HTTP_END/);
  }finally{ui.dom.window.close();}
 });
 test('audit permission, safe rendering, fixed-window pagination and page export',async()=>{
  for(const role of ['VIEWER','OPERATOR']){const ui=setup([],role);try{await login(ui);assert.equal(ui.d.getElementById('audit-nav').disabled,true);ui.d.getElementById('audit-nav').click();assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),true);}finally{ui.dom.window.close();}}
- const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>{if(path.startsWith('/api/audit')){ui.calls.push({path,...options});return{ok:true,status:200,json:async()=>path.includes('after=1')?auditPage(1,2,null):auditPage()};}return original(path,options);};
+ const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>{if(path.startsWith('/api/audit')){ui.calls.push({path,...options});return{ok:true,status:200,json:async()=>path.includes('before=cursor%7E2')||path.includes('/export?')?auditPage(0,2,null):auditPage(0,2,'cursor~2')};}return original(path,options);};
   ui.d.getElementById('audit-nav').click();await flush();assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),false);assert.match(ui.d.getElementById('audit-events').textContent,/<img src=x/);assert.equal(ui.d.querySelector('#audit-events img'),null);
-  ui.d.getElementById('audit-next').click();await flush();assert.ok(ui.calls.some(call=>call.path==='/api/audit?after=1&through=2&limit=100'));assert.equal(ui.d.getElementById('audit-next').disabled,true);
-  let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:audit';};ui.w.URL.revokeObjectURL=()=>{};ui.w.HTMLAnchorElement.prototype.click=function(){};ui.d.getElementById('audit-export').click();await flush();assert.equal(blobs,1);assert.ok(ui.calls.some(call=>call.path==='/api/audit/export?after=1&through=2&limit=100'));
+  ui.d.getElementById('audit-next').click();await flush();assert.ok(ui.calls.some(call=>call.path==='/api/audit?type=OPERATION&order=desc&before=cursor%7E2&limit=100'));assert.equal(ui.d.getElementById('audit-next').disabled,true);
+  let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:audit';};ui.w.URL.revokeObjectURL=()=>{};ui.w.HTMLAnchorElement.prototype.click=function(){};ui.d.getElementById('audit-export').click();await flush();assert.equal(blobs,1);assert.equal(ui.calls.some(call=>call.path.startsWith('/api/audit/export?')),false);
+  ui.d.getElementById('audit-chain-export').click();await flush();assert.equal(blobs,2);assert.ok(ui.calls.some(call=>call.path==='/api/audit/export?after=0&through=2&limit=100'));
   ui.d.getElementById('language').click();assert.match(ui.d.getElementById('page-title').textContent,/Security audit/);
  }finally{ui.dom.window.close();}
 });
 test('late audit responses after logout cannot restore security records',async()=>{
- const ui=setup();try{await login(ui);const original=ui.w.fetch;let resolve;ui.w.fetch=(path,options)=>path.startsWith('/api/audit')?new Promise(done=>resolve=done):original(path,options);ui.d.getElementById('audit-nav').click();await flush();ui.d.getElementById('logout').click();resolve({ok:true,status:200,json:async()=>auditPage()});await flush();assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),true);assert.equal(ui.d.getElementById('audit-events').textContent,'');assert.equal(ui.d.getElementById('audit-proof').textContent,'');}finally{ui.dom.window.close();}
+ const ui=setup();try{await login(ui);const original=ui.w.fetch;let resolve;ui.w.fetch=(path,options)=>path.startsWith('/api/audit')?new Promise(done=>resolve=done):original(path,options);ui.d.getElementById('audit-nav').click();await flush();ui.d.getElementById('logout').click();resolve({ok:true,status:200,json:async()=>auditPage()});await flush();assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),true);assert.equal(ui.d.getElementById('audit-events').textContent,'');assert.equal(ui.d.getElementById('audit-window').textContent,'');}finally{ui.dom.window.close();}
 });
 test('audit applies combined server filters and displays structured SQL without a chain proof',async()=>{
  const ui=setup(),fallback=ui.w.fetch,requests=[];
@@ -4120,14 +4124,214 @@ test('audit applies combined server filters and displays structured SQL without 
   const filters=ui.d.getElementById('audit-filters');filters.elements.actor.value='alice';filters.elements.node.value='node-a';
   filters.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.match(requests.at(-1),/actor=alice&node=node-a/);
-  assert.equal(ui.d.getElementById('audit-proof-panel').hidden,true);
+  assert.match(ui.d.getElementById('audit-window').textContent,/筛选结果/);
   assert.match(ui.d.getElementById('audit-events').textContent,/SELECT \* FROM \?/);
   assert.match(ui.d.getElementById('audit-events').textContent,/返回行数 · 2/);
  }finally{ui.dom.window.close();}
 });
 
+test('SQL audit toggle finds executions and shows their summaries immediately',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const paths=[];
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  paths.push(path);
+  const template=auditPage(0,20,null);
+  const page=path.includes('type=SQL_EXECUTION')?{...template,filtered:true,events:[{
+   kind:'HTTP_END',action:'EXECUTE_NATIVE_SQL',subjectId:'reports',actorId:'test-user',
+   sql:{statement:'SELECT ?',elapsedMillis:3,returnedRows:1},sequence:5,at:'2026-12-10T00:00:00Z'
+  }]}:template;
+  return {ok:true,status:200,json:async()=>page};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  const toggle=ui.d.getElementById('audit-sql-only');
+  assert.equal(toggle.textContent,'只看 SQL 执行');
+  toggle.click();await flush();
+  assert.equal(toggle.getAttribute('aria-pressed'),'true');
+  assert.match(paths.at(-1),/type=SQL_EXECUTION/);
+  const result=ui.d.getElementById('audit-events');
+  assert.match(result.textContent,/reports/);
+  assert.match(result.textContent,/SELECT \?/);
+  assert.match(result.textContent,/返回行数 · 1/);
+  assert.equal(result.querySelector('details').open,true);
+  toggle.click();await flush();
+  assert.match(paths.at(-1),/type=OPERATION/);
+ }finally{ui.dom.window.close();}
+});
+
+test('an auditor lands on security audit and sees only summaries and exports',async()=>{
+ const ui=setup([],'AUDITOR',{ratisTaskCommands:true}),fallback=ui.w.fetch;
+ const requests=[];
+ ui.w.fetch=async(path,options)=>{
+  requests.push(path);
+  if(path.startsWith('/api/cluster/audit'))return {ok:true,status:200,json:async()=>({
+   ...auditPage(0,20,null),events:[{id:'cd8de6f7-d5a8-49a7-9ec5-946435fbfdfa',sequence:20,kind:'HTTP_END',
+    originNodeId:'node-b',action:'EXECUTE_NATIVE_SQL',actorId:'source-operator',at:'2026-12-10T00:00:00Z',
+    sql:{statement:'SELECT ?',elapsedMillis:5,returnedRows:1}}]
+  })};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);await flush();
+  assert.equal(ui.d.getElementById('page-title').textContent,'安全审计');
+  assert.equal(ui.d.getElementById('audit-view').classList.contains('hidden'),false);
+  const visible=[...ui.d.querySelectorAll('nav .nav')].filter(button=>!button.classList.contains('hidden')).map(button=>button.id);
+  assert.deepEqual(visible,['audit-nav']);
+  assert.equal(ui.d.getElementById('new-task').classList.contains('hidden'),true);
+  assert.equal(ui.d.getElementById('import-task').classList.contains('hidden'),true);
+  assert.match(ui.d.getElementById('audit-events').textContent,/source-operator/);
+  assert.equal(ui.d.querySelector('.audit-original-sql'),null);
+  assert.equal(ui.d.getElementById('audit-export').disabled,false);
+  assert.equal(ui.d.getElementById('audit-chain-export').disabled,false);
+  assert(requests.some(path=>path.startsWith('/api/cluster/audit?')));
+  assert(requests.every(path=>!/^\/api\/(?:tasks|connections|capabilities|nodes)/.test(path)));
+ }finally{ui.dom.window.close();}
+});
+
+test('audit opens original SQL and execution results without putting values in the list',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const id='cd8de6f7-d5a8-49a7-9ec5-946435fbfdfa';
+ const statement="UPDATE reports SET label = '<b>literal</b>' RETURNING label";
+ const requests=[];
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  requests.push(path);
+  if(path==='/api/audit/sql-details/'+id)return {ok:true,status:200,json:async()=>({
+   statement,results:[{columns:['label','optional'],rows:[['<b>literal</b>',null]]},{columns:[],rows:[],affectedRows:2}],
+   previewLimited:true,moreResults:false
+  })};
+  return {ok:true,status:200,json:async()=>({...auditPage(0,20,null),events:[{
+   id,kind:'HTTP_END',action:'EXECUTE_NATIVE_SQL',subjectId:'reports',actorId:'test-user',httpStatus:200,
+   sql:{statement:'UPDATE ? SET ? = ? RETURNING ?',elapsedMillis:5,returnedRows:1},sequence:5,at:'2026-12-10T00:00:00Z'
+  }]})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  ui.d.getElementById('audit-sql-only').click();await flush();
+  assert.doesNotMatch(ui.d.getElementById('audit-events').textContent,/literal/);
+  assert.equal(requests.filter(path=>path.includes('sql-details')).length,0);
+  const original=ui.d.querySelector('.audit-original-sql');
+  assert.equal(original.closest('details'),null);
+  assert.equal(ui.d.querySelector('#audit-events pre').closest('details').open,false);
+  original.click();await flush();
+  const dialog=ui.d.querySelector('.audit-sql-detail-dialog[open]');
+  assert.equal(dialog.querySelector('pre').textContent,statement);
+  assert.deepEqual([...dialog.querySelectorAll('tbody td')].map(cell=>cell.textContent),['<b>literal</b>','NULL']);
+  assert.equal(dialog.querySelector('tbody b'),null);
+  assert.match(dialog.textContent,/影响行数 · 2/);
+  assert.match(dialog.textContent,/已达到预览上限/);
+  dialog.querySelector('button').click();
+  assert.equal(ui.d.querySelector('.audit-sql-detail-dialog'),null);
+ }finally{ui.dom.window.close();}
+});
+
+test('audit shows approved write parameters and separates the JDBC count from rollback',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const id='181897f7-fa12-418a-a391-b19439889365';
+ const statement='UPDATE ONLY "business"."stock" SET "note" = ?::pg_catalog.text';
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  if(path==='/api/audit/sql-details/'+id)return {ok:true,status:200,json:async()=>({
+   statement,results:[],previewLimited:false,moreResults:false,
+   write:{outcome:'ROLLED_BACK',code:'WORKSPACE_WRITE_REAUTHORIZATION_FAILED',statementAffectedRows:1,
+    parameters:[{type:'BIGINT',value:'9223372036854775807'},{type:'TEXT',value:null}]}
+  })};
+  return {ok:true,status:200,json:async()=>({...auditPage(0,20,null),events:[{
+   id,kind:'WORKSPACE_WRITE_FINISHED',action:'EXECUTE_WORKSPACE_WRITE',subjectId:'reports',actorId:'test-user',
+   sql:{statement:'UPDATE ? SET ?',outcome:'ROLLED_BACK',elapsedMillis:5,affectedRows:0},sequence:5,at:'2026-12-10T00:00:00Z'
+  }]})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  assert.equal(ui.d.querySelector('#audit-events .badge').textContent,'已回滚');
+  ui.d.querySelector('.audit-original-sql').click();await flush();
+  const dialog=ui.d.querySelector('.audit-sql-detail-dialog[open]');
+  assert.equal(dialog.querySelector('pre').textContent,statement);
+  assert.match(dialog.textContent,/事务结果 · 已回滚/);
+  assert.match(dialog.textContent,/语句返回的影响行数 · 1/);
+  assert.deepEqual([...dialog.querySelectorAll('tbody td')].map(cell=>cell.textContent),
+   ['1','BIGINT','9223372036854775807','2','TEXT','NULL']);
+ }finally{ui.dom.window.close();}
+});
+
+test('cluster audit opens original SQL using the shared event sequence',async()=>{
+ const ui=setup([],'ADMIN',{ratisTaskCommands:true}),fallback=ui.w.fetch;
+ const requests=[];
+ const sequence=537;
+ const statement="SELECT 'value from a different node'";
+ const id='6b6f46f7-d5a8-49a7-9ec5-946435fbfdfa';
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/cluster/audit'))return fallback(path,options);
+  requests.push(path);
+  if(path==='/api/cluster/audit/sql-details/'+sequence)return {ok:true,status:200,json:async()=>({statement,results:[]})};
+  return {ok:true,status:200,json:async()=>({...auditPage(0,sequence,null),events:[{
+   id,sequence,originNodeId:'node-b',at:'2026-12-10T00:00:00Z',kind:'HTTP_END',action:'EXECUTE_NATIVE_SQL',
+   actorId:'test-user',sql:{statement:'SELECT ?',elapsedMillis:2,returnedRows:1}
+  }]})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  assert.match(ui.d.getElementById('audit-events').textContent,/SELECT \?/);
+  ui.d.querySelector('.audit-original-sql').click();await flush();
+  assert.equal(requests.at(-1),'/api/cluster/audit/sql-details/'+sequence);
+  assert.equal(ui.d.querySelector('.audit-sql-detail-dialog pre').textContent,statement);
+ }finally{ui.dom.window.close();}
+});
+
+test('ordinary audit reads as actor, action, target and result with technical detail available',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const paths=[];
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  paths.push(path);
+  const events=[{
+   kind:'HTTP_END',action:'POST_TASK_ACTION_PAUSE',taskId:'orders',actorId:'operator-a',actorDisplayName:'值班运维',actorRole:'OPERATOR',
+   sequence:5,at:'2026-12-10T08:30:00Z',httpStatus:202,correlation:'request-42'
+  },{
+   kind:'ACCOUNT_COMMITTED',action:'ACCOUNT_UPDATE',subjectId:'reader-a',actorId:'admin-a',actorRole:'ADMIN',
+   sequence:4,at:'2026-12-10T08:29:00Z',status:'COMMITTED'
+  }];
+  return {ok:true,status:200,json:async()=>({...auditPage(0,5,null),events})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  assert.match(paths.at(-1),/type=OPERATION/);
+  const root=ui.d.getElementById('audit-events');
+  const [pause,update]=root.querySelectorAll('tbody tr');
+  assert.equal(pause.querySelector('time').dateTime,'2026-12-10T08:30:00Z');
+  assert.match(pause.cells[1].textContent,/值班运维.*operator-a/);
+  assert.match(update.cells[1].textContent,/admin-a/);
+  assert.equal(pause.cells[2].textContent,'暂停任务');
+  assert.match(pause.cells[3].textContent,/orders.*任务/);
+  assert.equal(pause.cells[4].querySelector('.badge').textContent,'已受理');
+  const details=pause.querySelector('details');
+  assert.equal(details.open,false);
+  assert.match(details.textContent,/request-42/);
+  assert.match(details.textContent,/POST_TASK_ACTION_PAUSE/);
+  details.open=true;
+  ui.w.RivomeshAudit.render();
+  assert.equal(root.querySelector('.audit-event-details'),details);
+  assert.equal(details.open,true);
+  ui.d.getElementById('audit-reload').click();await flush();
+  assert.equal(root.querySelector('.audit-event-details').open,true);
+  assert.equal(update.cells[2].textContent,'修改账号');
+  assert.match(update.cells[3].textContent,/reader-a.*账号/);
+  assert.equal(ui.d.getElementById('last-refresh'),null);
+  ui.d.getElementById('audit-all-events').click();await flush();
+  assert.doesNotMatch(paths.at(-1),/type=/);
+  ui.d.getElementById('language').click();
+  assert.equal(root.querySelector('tbody tr').cells[2].textContent,'Pause task');
+ }finally{ui.dom.window.close();}
+});
+
 test('audit export refuses a changed retention boundary',async()=>{
- const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>path.startsWith('/api/audit')?{ok:true,status:200,json:async()=>path.includes('/export')?{...auditPage(),after:1}:auditPage()}:original(path,options);ui.d.getElementById('audit-nav').click();await flush();let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:bad';};ui.d.getElementById('audit-export').click();await flush();assert.equal(blobs,0);assert.match(ui.d.getElementById('audit-error').textContent,/窗口已变化/);}finally{ui.dom.window.close();}
+ const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>path.startsWith('/api/audit')?{ok:true,status:200,json:async()=>path.includes('/export')?{...auditPage(),after:1}:auditPage()}:original(path,options);ui.d.getElementById('audit-nav').click();await flush();let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:bad';};ui.d.getElementById('audit-chain-export').click();await flush();assert.equal(blobs,0);assert.match(ui.d.getElementById('audit-error').textContent,/窗口已变化/);}finally{ui.dom.window.close();}
 });
 
 
@@ -4160,7 +4364,7 @@ function setupAccounts(mode='MANAGED'){
    }
   }
   return{ok:true,status:200,json:async()=>structuredClone({...page,authority:control.shared?'SHARED':'LOCAL',
-   externalIdentityIssuer:control.externalIssuer,users:page.users.map(user=>user.id==='limited'&&control.nodeIds!==undefined?{...user,nodeIds:control.nodeIds}:user)})};
+   externalIdentityIssuer:control.externalIssuer,organizationLoginRecoveryAvailable:control.recoverOrganization,users:[...page.users,...(control.extraUsers??[])].map(user=>user.id==='limited'&&control.nodeIds!==undefined?{...user,nodeIds:control.nodeIds}:user)})};
  };return Object.assign(ui,{accounts:control});
 }
 async function openAccounts(ui){await login(ui);ui.d.getElementById('accounts-nav').click();await flush();}
@@ -4169,6 +4373,168 @@ function accountAction(ui,label){
  return [...card.querySelectorAll('button')].find(button=>button.textContent===label);
 }
 function submitAccount(ui){ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));}
+
+test('an administrator can explicitly restore enrollment for a specific organization identity',async()=>{
+ const ui=setupAccounts();
+ try{
+  ui.accounts.externalIssuer='https://identity.example.test';
+  ui.accounts.recoverOrganization=true;
+  ui.accounts.extraUsers=[
+   {id:'org-deleted',displayName:'Former organization member',role:'MEMBER',enabled:false,deleted:true,organizationEnrolled:true,organizationLoginRecovery:true},
+   {id:'org-unlinked',displayName:'Unknown historical identity',role:'MEMBER',enabled:false,deleted:true,organizationEnrolled:true},
+   {id:'org-enabled',displayName:'Current organization member',role:'MEMBER',enabled:true,organizationEnrolled:true},
+   {id:'local-deleted',displayName:'Former local member',role:'MEMBER',enabled:false,deleted:true}
+  ];
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  const restore=[...byId('accounts-list').querySelectorAll('button')].filter(button=>button.textContent==='恢复组织登录');
+  assert.equal(restore.length,1);
+  assert.match(restore[0].closest('section').textContent,/Former organization member/);
+  assert.doesNotMatch(ui.d.querySelector('#account-directory .account-toolbar').textContent,/恢复组织登录/);
+  restore[0].click();
+  assert.equal(byId('account-dialog').open,true);
+  assert.equal(byId('account-organization-recovery-record').textContent,'Former organization member');
+  assert.equal(byId('account-external-bind').classList.contains('hidden'),true);
+  assert.equal(byId('account-save').textContent,'确认恢复');
+  assert.equal(ui.accounts.calls,0);
+  submitAccount(ui);await flush();
+  const request=ui.calls.find(call=>call.path==='/api/accounts/org-deleted/organization-login-recovery');
+  assert.equal(request.method,'POST');
+  assert.deepEqual(JSON.parse(request.body),{expectedRevision:'accounts-1',issuer:ui.accounts.externalIssuer,confirmed:true});
+  assert.equal(byId('account-dialog').open,false);
+ }finally{ui.dom.window.close();}
+});
+
+test('organization sign-in imports a selected public JWKS key without sending the pasted document',async()=>{
+ const ui=setupAccounts(),fallback=ui.w.fetch;
+ Object.defineProperty(ui.w.crypto,'subtle',{value:webcrypto.subtle});
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ const profile={enabled:true,revision:'provider-1',issuer:'https://identity.example.test',
+  authorizationEndpoint:'https://identity.example.test/authorize',tokenEndpoint:'https://identity.example.test/token',
+  clientId:'console',secretConfigured:true,supportsBackChannelLogout:false,
+  callbackUrl:'https://console.example.test/auth/oidc/callback'};
+ let posted;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/oidc/settings'){
+   if(options.method==='PUT')posted=JSON.parse(options.body);
+   return reply(profile);
+  }
+  const response=await fallback(path,options);
+  if(path==='/api/accounts'&&response.ok)return reply({...await response.json(),oidcConfiguration:true});
+  return response;
+ };
+ const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const key={...publicKey.export({format:'jwk'}),kid:'maxkey_sig',alg:'RS256',use:'sig'};
+ const spki=publicKey.export({type:'spki',format:'der'}).toString('base64');
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('system-settings-nav').click();await flush();
+  assert.equal(byId('system-settings-view').classList.contains('hidden'),false);
+  assert.equal(byId('accounts-view').contains(byId('accounts-oidc')),false);
+  byId('settings-tab-session').click();
+  assert.equal(byId('settings-panel-session').hidden,false);
+  assert.equal(byId('settings-panel-organization').hidden,true);
+  byId('settings-tab-session').dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  assert.equal(byId('settings-tab-organization').getAttribute('aria-selected'),'true');
+  assert.equal(ui.d.activeElement,byId('settings-tab-organization'));
+  assert.equal(byId('settings-panel-organization').hidden,false);
+  assert.equal(byId('settings-panel-session').hidden,true);
+  await flush();
+  assert.equal(byId('system-settings-organization-reload').disabled,false);
+  const form=byId('accounts-oidc-form'),fields=form.elements;
+  const callback=byId('accounts-oidc-routes').textContent;
+  assert.match(callback,/\/auth\/oidc\/callback$/);
+  for(const [protocol,method] of [['OIDC','GET'],['OAUTH2','GET'],['CAS','GET'],['SAML','POST'],
+   ['JWT','POST'],['TOKEN_BASED','POST'],['FORM_BASED','POST']]){
+   fields.protocol.value=protocol;
+   fields.protocol.dispatchEvent(new ui.w.Event('change'));
+   assert.equal(byId('accounts-oidc-routes').textContent,callback);
+   assert.match(byId('organization-callback-help').textContent,new RegExp(method));
+   assert.equal(fields.enrollOnFirstSignIn.disabled,protocol==='FORM_BASED');
+  }
+  fields.protocol.value='OIDC';
+  fields.protocol.dispatchEvent(new ui.w.Event('change'));
+  const input=byId('accounts-oidc-jwks-input'),result=byId('accounts-oidc-jwks-result');
+  const trigger=()=>byId('accounts-oidc-jwks-import').onclick();
+  input.value=JSON.stringify({keys:[key,{...key,kid:'other_sig'}]});
+  await trigger();
+  assert.match(result.textContent,/多个可用密钥/);
+  assert.equal(fields.rsaPublicKey.value,'');
+  fields.keyId.value=key.kid;
+  input.value=JSON.stringify({keys:[{...privateKey.export({format:'jwk'}),kid:key.kid}]});
+  await trigger();
+  assert.match(result.textContent,/仅接受公开/);
+  assert.equal(fields.rsaPublicKey.value,'');
+  input.value=JSON.stringify({keys:[key,{...key,kid:'other_sig'}]});
+  await trigger();
+  assert.equal(fields.keyId.value,key.kid);
+  assert.equal(fields.rsaPublicKey.value,spki);
+  assert.equal(input.value,'');
+  assert.equal(posted,undefined);
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posted,{enabled:true,expectedRevision:profile.revision,issuer:profile.issuer,
+   authorizationEndpoint:profile.authorizationEndpoint,tokenEndpoint:profile.tokenEndpoint,
+   clientId:profile.clientId,keyId:key.kid,rsaPublicKey:spki,backChannelLogout:false});
+  profile.enrollOnFirstSignIn=true;
+  byId('system-settings-organization-reload').click();await flush();
+  assert.equal(fields.enrollOnFirstSignIn.checked,true);
+  fields.enrollOnFirstSignIn.click();
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal('enrollOnFirstSignIn' in posted,false);
+  fields.enrollOnFirstSignIn.click();
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(posted.enrollOnFirstSignIn,true);
+  fields.enrollOnFirstSignIn.checked=false;
+  fields.protocol.value='CAS';fields.protocol.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(fields.clientId.disabled,true);
+  assert.equal(fields.tokenEndpoint.required,true);
+  assert.match(byId('setting-help-protocol').textContent,/CAS/);
+  assert.match(byId('setting-help-tokenEndpoint').textContent,/serviceValidate/);
+  fields.tokenEndpoint.value=profile.issuer+'/sign/authz/cas/p3/serviceValidate';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posted,{enabled:true,expectedRevision:profile.revision,protocol:'CAS',issuer:profile.issuer,
+   authorizationEndpoint:profile.authorizationEndpoint,tokenEndpoint:profile.issuer+'/sign/authz/cas/p3/serviceValidate',
+   backChannelLogout:false});
+  fields.protocol.value='TOKEN_BASED';fields.protocol.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(fields.maxKeyTokenKey.disabled,true);
+  assert.equal(form.querySelector('[name="maxKeyCompatibility"]'),null);
+  assert.equal(fields.maxKeyAuthorizationEndpoint.required,false);
+  assert.equal(fields.maxKeyTicketEndpoint.disabled,true);
+  assert.equal(fields.userInfoEndpoint.disabled,true);
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(posted.protocol,'TOKEN_BASED');
+  assert.equal('maxKeyAuthorizationEndpoint' in posted,false);
+  assert.equal('maxKeyTokenKey' in posted,false);
+  fields.maxKeyAuthorizationEndpoint.value=profile.issuer+'/sign/authz/oauth/v20/authorize';
+  fields.maxKeyAuthorizationEndpoint.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(fields.maxKeyTicketEndpoint.required,true);
+  fields.tokenEndpoint.value=profile.issuer+'/sign/authz/oauth/v20/token';
+  fields.tokenEndpoint.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(fields.maxKeyTokenKey.disabled,false);
+  assert.equal(fields.maxKeyTokenKey.required,true);
+  assert.equal(fields.maxKeyTicketEndpoint.required,false);
+  assert.equal(fields.userInfoEndpoint.required,false);
+  assert.match(byId('organization-callback-help').textContent,/POST/);
+  fields.authorizationEndpoint.value=profile.issuer+'/sign/authz/tokenbased/fixture';
+  fields.maxKeyAuthorizationEndpoint.value=profile.authorizationEndpoint;
+  fields.tokenEndpoint.value=profile.tokenEndpoint;
+  fields.maxKeyTicketEndpoint.value=profile.issuer+'/sign/onlineticket/validate';
+  fields.userInfoEndpoint.value=profile.issuer+'/sign/api/connect/v10/userinfo';
+  fields.maxKeyTokenKey.value='fixtureKey123456';
+  fields.clientSecret.value='fixture-client-secret';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(posted.protocol,'TOKEN_BASED');
+  assert.equal(posted.maxKeyTokenKey,'fixtureKey123456');
+  assert.equal(posted.maxKeyTicketEndpoint,profile.issuer+'/sign/onlineticket/validate');
+  assert.equal(posted.maxKeyAuthorizationEndpoint,profile.authorizationEndpoint);
+  assert.equal(posted.backChannelLogout,false);
+  assert.equal(fields.maxKeyTokenKey.value,'');
+  fields.enabled.click();
+  assert.equal(fields.enrollOnFirstSignIn.disabled,true);
+ }finally{ui.dom.window.close();}
+});
+
 test('an administrator binds and revokes an organization identity with the current directory revision and CSRF',async()=>{
  const ui=setupAccounts();
  try{
@@ -6541,7 +6907,8 @@ test('GaussDB exposes both read-only relation formats and distinguishes observed
    connectionExplorer:'LOCAL_GAUSSDB',connectionCatalogFormats:['NATIVE','POSTGRESQL'],connectionExplorerPreview:false,
    connectionExplorerRoles:['SINK']}]);
   if(path.startsWith('/api/connections?'))return response({connections:[{id:'gauss',name:'Warehouse',product:'GAUSSDB',
-   endpoint:'jdbc:postgresql://gauss.example:5432/business',revision:metadata.revision,status:'UNTESTED',roles:{SINK:{}}}]});
+   endpoint:'jdbc:postgresql://gauss.example:5432/business',revision:metadata.revision,status:'UNTESTED',roles:{SINK:{}},
+   lastTest:{code:'CONNECTION_REACHABLE',role:'SINK',...metadata}}]});
   if(path.includes('/connections/gauss/')){
    const request=new URL(path,'http://localhost'),query=request.searchParams;
    requests.push(request);
@@ -6584,6 +6951,19 @@ test('GaussDB exposes both read-only relation formats and distinguishes observed
   await login(ui);ui.d.getElementById('connections-nav').click();await flush();
   assert.match(root().textContent,/单机档案支持全量读取.*商用分布式档案可查看目录.*写入待实库验收/);
   assert.match(root().textContent,/检查数据库身份/);
+  root().querySelector('.saved-connection-test').open=true;
+  const more=()=>root().querySelector('[data-connection-action=more]');
+  assert.equal(root().querySelector('.saved-connection-menu').hidden,true);
+  more().click();
+  assert.equal(root().querySelector('.saved-connection-menu').hidden,false);
+  ui.w.RivomeshConnections.render();
+  assert.equal(root().querySelector('.saved-connection-test').open,true);
+  assert.equal(root().querySelector('.saved-connection-menu').hidden,false);
+  more().focus();
+  more().dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(root().querySelector('.saved-connection-menu').hidden,true);
+  ui.d.getElementById('connection-reload').click();await flush();
+  assert.equal(root().querySelector('.saved-connection-test').open,true);
   await browse('浏览库表');
   assert.ok(![...dialog().querySelectorAll('button')].some(button=>button.textContent==='预览数据'));
   await click(dialog(),'查看结构详情');
@@ -6598,6 +6978,7 @@ test('GaussDB exposes both read-only relation formats and distinguishes observed
   assert.equal(requests.at(-1).searchParams.get('format'),'POSTGRESQL');
   await click(dialog(),'关闭');
   ui.d.getElementById('language').click();await flush();
+  assert.equal(root().querySelector('.saved-connection-test').open,true);
   assert.match(root().textContent,/commercial distributed profile supports catalog browsing.*Pipeline writes await native qualification/);
   await browse('Browse database objects');
   distribution=null;
@@ -6661,7 +7042,7 @@ test('account activation is explicit and newly generated tokens stay out of prev
  const ui=setupAccounts('CONFIG');try{await openAccounts(ui);assert.equal(ui.d.getElementById('accounts-new').disabled,true);assert.equal(ui.d.getElementById('accounts-activate').disabled,true);ui.d.getElementById('accounts-activation-ack').checked=true;ui.d.getElementById('accounts-activation-ack').dispatchEvent(new ui.w.Event('change'));ui.d.getElementById('accounts-activate').click();await flush();assert.equal(ui.d.getElementById('accounts-new').disabled,false);ui.d.getElementById('accounts-new').click();ui.d.getElementById('account-id').value='new-viewer';ui.d.getElementById('account-generate').click();const secret=ui.d.getElementById('account-token').value;assert.match(secret,/^[a-f0-9]{64}$/);assert.equal(ui.d.getElementById('account-token').type,'password');assert.doesNotMatch(ui.d.getElementById('account-preview').textContent,new RegExp(secret));ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();assert.equal(ui.calls.filter(c=>c.path==='/api/accounts'&&c.method==='POST').length,0);ui.d.getElementById('account-token-saved').checked=true;ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const call=ui.calls.find(c=>c.path==='/api/accounts'&&c.method==='POST');assert.equal(JSON.parse(call.body).token,secret);assert.deepEqual(JSON.parse(call.body).taskIds,[]);assert.equal(ui.d.getElementById('account-token').value,'');assert.equal(ui.w.localStorage.length,1);assert.equal(ui.w.sessionStorage.length,0);assert.doesNotMatch(ui.d.getElementById('accounts-list').textContent,new RegExp(secret));}finally{ui.dom.window.close();}
 });
 test('account grants retain unloaded IDs and lost-response retries retain the request identity',async()=>{
- const ui=setupAccounts();try{await openAccounts(ui);const cards=ui.d.querySelectorAll('#accounts-list .subscription-card');cards[1].querySelector('button').click();assert.equal(ui.d.getElementById('account-extra-tasks').value,'future-task');ui.d.getElementById('account-extra-tasks').value='future-task\nnew-task';ui.accounts.lose=true;ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();assert.match(ui.d.getElementById('account-error').textContent,/结果尚未确认/);ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const puts=ui.calls.filter(c=>c.method==='PUT');assert.equal(puts.length,2);assert.equal(puts[0].body,puts[1].body);assert.equal(puts[0].headers['X-Request-ID'],puts[1].headers['X-Request-ID']);assert.deepEqual(JSON.parse(puts[0].body).taskIds,['future-task','new-task']);assert.equal(ui.d.getElementById('account-form').classList.contains('hidden'),true);}finally{ui.dom.window.close();}
+ const ui=setupAccounts();try{await openAccounts(ui);const cards=ui.d.querySelectorAll('#accounts-list .subscription-card');cards[1].querySelector('button').click();assert.equal(ui.d.getElementById('account-dialog').open,true);assert.match(ui.d.querySelector('#account-task-options .account-picker-chip').textContent,/future-task/);ui.accounts.lose=true;ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();assert.match(ui.d.getElementById('account-error').textContent,/结果尚未确认/);ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const puts=ui.calls.filter(c=>c.method==='PUT');assert.equal(puts.length,2);assert.equal(puts[0].body,puts[1].body);assert.equal(puts[0].headers['X-Request-ID'],puts[1].headers['X-Request-ID']);assert.deepEqual(JSON.parse(puts[0].body).taskIds,['future-task']);assert.equal(ui.d.getElementById('account-dialog').open,false);}finally{ui.dom.window.close();}
 });
 test('accounts close clears credentials and old directory responses cannot reopen the view',async()=>{
  const ui=setupAccounts();try{await openAccounts(ui);ui.d.getElementById('accounts-new').click();ui.d.getElementById('account-generate').click();ui.d.getElementById('logout').click();assert.equal(ui.d.getElementById('account-token').value,'');assert.equal(ui.d.getElementById('accounts-list').textContent,'');assert.equal(ui.d.getElementById('accounts-view').classList.contains('hidden'),true);await login(ui);let resolve;ui.accounts.defer=()=>new Promise(done=>resolve=done);ui.d.getElementById('accounts-nav').click();await flush();ui.d.getElementById('tasks-nav').click();resolve({ok:true,status:200,json:async()=>({mode:'MANAGED',revision:'late',users:[{id:'late-user',role:'ADMIN',taskIds:null}]})});await flush();assert.equal(ui.d.getElementById('accounts-view').classList.contains('hidden'),true);assert.equal(ui.d.getElementById('accounts-list').textContent,'');}finally{ui.dom.window.close();}
@@ -7356,11 +7737,30 @@ test('shared identity mode explains cross-node revocation in both languages',asy
  const ui=setupAccounts();try{ui.accounts.shared=true;await openAccounts(ui);assert.match(ui.d.getElementById('accounts-mode').textContent,/共享账号与会话权威/);ui.d.getElementById('language').click();assert.match(ui.d.getElementById('accounts-mode').textContent,/Shared identity\/session authority/);assert.equal(ui.d.getElementById('accounts-activation').classList.contains('hidden'),true);}finally{ui.dom.window.close();}
 });
 
+test('selecting the auditor role clears task and node grants in the account editor',async()=>{
+ const ui=setupAccounts();
+ try{
+  ui.accounts.shared=true;
+  ui.accounts.nodeIds=['node-a'];
+  await openAccounts(ui);
+  ui.d.querySelectorAll('#accounts-list .subscription-card')[1].querySelector('button').click();
+  const role=ui.d.getElementById('account-role');
+  role.value='AUDITOR';
+  role.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(role.selectedOptions[0].textContent,'审计员');
+  assert.equal(ui.d.getElementById('account-grants').classList.contains('hidden'),true);
+  assert.equal(ui.d.getElementById('account-node-grants').classList.contains('hidden'),true);
+  submitAccount(ui);await flush();
+  const update=ui.calls.find(call=>call.method==='PUT');
+  assert.deepEqual(JSON.parse(update.body),{expectedRevision:'accounts-1',role:'AUDITOR',enabled:true,taskIds:null,nodeIds:null});
+ }finally{ui.dom.window.close();}
+});
+
 test('shared account editing preserves original and unloaded node scopes',async()=>{
- const ui=setupAccounts();try{ui.accounts.shared=true;ui.accounts.nodeIds=['node-a','future-node'];await openAccounts(ui);const card=ui.d.querySelectorAll('#accounts-list .subscription-card')[1];card.querySelector('button').click();assert.equal(ui.d.getElementById('account-node-scope').value,'SELECTED');assert.equal(ui.d.getElementById('account-node-ids').value,'node-a\nfuture-node');ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const update=ui.calls.find(call=>call.method==='PUT');assert.deepEqual(JSON.parse(update.body).nodeIds,['future-node','node-a']);}finally{ui.dom.window.close();}
+ const ui=setupAccounts();try{ui.accounts.shared=true;ui.accounts.nodeIds=['node-a','future-node'];await openAccounts(ui);const card=ui.d.querySelectorAll('#accounts-list .subscription-card')[1];card.querySelector('button').click();assert.equal(ui.d.getElementById('account-node-scope').value,'SELECTED');assert.match(ui.d.getElementById('account-node-options').textContent,/node-a.*future-node/);ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const update=ui.calls.find(call=>call.method==='PUT');assert.deepEqual(JSON.parse(update.body).nodeIds,['future-node','node-a']);}finally{ui.dom.window.close();}
 });
 test('shared new accounts default to the current node and require explicit all-node expansion',async()=>{
- const ui=setupAccounts();try{ui.accounts.shared=true;await openAccounts(ui);ui.d.getElementById('accounts-new').click();assert.equal(ui.d.getElementById('account-node-ids').value,'node-a');assert.deepEqual(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,['node-a']);ui.d.getElementById('account-node-scope').value='ALL';ui.d.getElementById('account-node-scope').dispatchEvent(new ui.w.Event('change'));assert.equal(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,null);ui.d.getElementById('logout').click();assert.equal(ui.d.getElementById('account-node-ids').value,'');}finally{ui.dom.window.close();}
+ const ui=setupAccounts();try{ui.accounts.shared=true;await openAccounts(ui);ui.d.getElementById('accounts-new').click();assert.match(ui.d.querySelector('#account-node-options .account-picker-chip').textContent,/node-a/);assert.deepEqual(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,['node-a']);ui.d.getElementById('account-node-scope').value='ALL';ui.d.getElementById('account-node-scope').dispatchEvent(new ui.w.Event('change'));assert.equal(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,null);ui.d.getElementById('logout').click();assert.equal(ui.d.getElementById('account-node-options').childElementCount,0);}finally{ui.dom.window.close();}
 });
 test('empty selected node scope does not silently become all nodes',async()=>{
  const ui=setupAccounts();try{ui.accounts.shared=true;ui.accounts.nodeIds=[];await openAccounts(ui);ui.d.querySelectorAll('#accounts-list .subscription-card')[1].querySelector('button').click();assert.equal(ui.d.getElementById('account-node-scope').value,'SELECTED');assert.deepEqual(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,[]);ui.d.getElementById('account-role').value='ADMIN';ui.d.getElementById('account-role').dispatchEvent(new ui.w.Event('change'));assert.equal(ui.d.getElementById('account-node-scope').disabled,true);assert.equal(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,null);}finally{ui.dom.window.close();}
@@ -7688,6 +8088,180 @@ test('Ratis node recovery downloads the selected node and previews only sanitize
  ui.w.close();
 });
 
+function featureRole(name,permission,resourceIds,members=[]){
+ return {name,grants:[{permission,scope:'SELECTED',resourceIds}],members};
+}
+
+test('workspace grants use a searchable single connection choice in the role editor',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ let posted;
+ const role=featureRole('Reports readers','WORKSPACE_READ',['old-connection']);
+ const users=[{id:'analyst',displayName:'Analyst',role:'MEMBER',enabled:true,taskIds:null},
+  {id:'operator',role:'OPERATOR',enabled:true,taskIds:null}];
+ const accounts={mode:'MANAGED',authority:'LOCAL',revision:'account-revision',users,roles:{'reports-read':role}};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path.startsWith('/api/connections?limit=50'))return reply({connections:[{id:'reports',name:'Reporting DB'}]});
+  if(path==='/api/accounts/roles/reports-read'&&options.method==='PUT'){
+   posted=JSON.parse(options.body);
+   return reply({...accounts,roles:{'reports-read':{...role,grants:posted.grants,members:posted.members}}});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('account-section-roles').click();
+  byId('feature-role-list').querySelector('button').click();await flush();
+  assert.equal(byId('feature-grant-dialog').open,true);
+  assert.deepEqual([...byId('feature-role-members').querySelectorAll('input[type=checkbox]')].map(input=>input.value),['analyst','operator']);
+  const resources=byId('feature-grant-scopes').querySelector('[data-feature-permission=WORKSPACE_READ]').closest('.feature-grant-row').querySelector('.account-picker');
+  const search=resources.querySelector('input[type=search]');
+  search.value='reporting';search.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(resources.querySelectorAll('input[type=radio]').length,1);
+  resources.querySelector('input[value=reports]').click();
+  byId('feature-role-members').querySelector('input[value=analyst]').click();
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posted,{expectedRevision:'account-revision',name:'Reports readers',members:['analyst'],
+   grants:[{permission:'WORKSPACE_READ',scope:'SELECTED',resourceIds:['reports']}]});
+ }finally{ui.dom.window.close();}
+});
+
+test('workspace readers only see their authorized connection picker',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const requests=[];let execution;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const reply=await fallback(path,options),session=await reply.json();
+   return {...reply,json:async()=>({...session,managedNavigation:true,permissions:['WORKSPACE_READ'],connectionQueryAvailable:true})};
+  }
+  requests.push(path);
+  if(path==='/api/query-connections?limit=20')
+   return{ok:true,status:200,json:async()=>({connections:[{id:'reports',name:'Authorized reports',revision:'report-revision',product:'OPENGAUSS'}]})};
+  if(path==='/api/connections/reports/query-profile?revision=report-revision')
+   return{ok:true,status:200,json:async()=>({profile:{state:'ACTIVE',tableCount:0,usesConnectionCredential:true,
+    executor:'local',connectionRevision:'report-revision',profileRevision:'report-revision'}})};
+  if(path.startsWith('/api/connections/reports/query-catalog'))
+   return{ok:true,status:200,json:async()=>({database:'postgres',relations:[{schema:'public',name:'workspace_probe',columns:[]}]})};
+  if(path==='/api/connections/reports/query'){
+   execution=JSON.parse(options.body);
+   if(execution.sql.startsWith('UPDATE'))return {ok:false,status:403,json:async()=>({code:'CONNECTION_QUERY_READ_ONLY'})};
+   return {ok:true,status:200,json:async()=>({columns:[{name:'id'}],rows:[['42']]})};
+  }
+  return fallback(path,options);
+ };
+ try{
+  ui.w.eval(sqlWorkspaceScript);
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  for(const id of ['tasks','nodes','connections','adapters','accounts','audit','operations'])
+   assert.equal(byId(id+'-nav').classList.contains('hidden'),true,id);
+  assert.equal(byId('query-workspace-nav').classList.contains('hidden'),false);
+  assert.equal(byId('query-workspace-view').classList.contains('hidden'),false);
+  assert.equal(byId('query-workspace-nav').textContent,'数据工作区');
+  assert.equal(byId('sql-account-field').hidden,true);
+  assert.match(byId('sql-connection').textContent,/Authorized reports/);
+  assert.ok(requests.includes('/api/connections/reports/query-profile?revision=report-revision'));
+  assert.ok(requests.includes('/api/connections/reports/query-catalog?revision=report-revision'));
+  assert.equal(requests.some(path=>path.startsWith('/api/tasks')||path==='/api/capabilities'),false);
+  assert.equal(ui.d.querySelector('dialog[aria-labelledby=connection-query-picker]'),null);
+  byId('sql-input').value='SELECT id FROM public.workspace_probe WHERE id = ?';
+  byId('sql-input').dispatchEvent(new ui.w.Event('input'));
+  assert.equal(byId('sql-parameters-field').hidden,false);
+  byId('sql-parameters').value='[42]';
+  byId('sql-execute').click();await flush();
+  assert.equal(execution.expectedRevision,'report-revision');
+  assert.deepEqual(execution.parameters,[42]);
+  assert.match(byId('sql-results').textContent,/42/);
+  byId('sql-input').value='UPDATE public.workspace_probe SET id = 5';
+  byId('sql-execute').click();await flush();
+  assert.match(byId('sql-error').textContent,/只有只读权限/);
+  assert.equal(requests.some(path=>path.startsWith('/api/v1/connections')),false);
+  byId('logout').click();await flush();
+  assert.equal(ui.d.querySelector('dialog[aria-labelledby=connection-query-picker]'),null);
+  assert.equal(ui.d.getElementById('connection-query-title'),null);
+ }finally{ui.dom.window.close();}
+});
+
+test('standalone system settings show effective limits and a separate pending revision',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const settings={maxTasks:20,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
+  validationRetentionMinimumDays:0,auditMaxEvents:1000000,autoStart:false,validationArchiveReclaim:false};
+ const route='/api/nodes/local-member/settings',reply=value=>({ok:true,status:200,json:async()=>value});
+ let reviewed;
+ let current={standalone:true,active:true,effective:settings,revision:'',
+  browserEntry:{publicOrigin:'http://127.0.0.1:8080',secureCookie:false},
+  callbackUrl:'http://127.0.0.1:8080/auth/oidc/callback',
+  runtime:{registeredTasks:6,availableWorkerSlots:1,controllerHeapMiB:1024,processors:4,javaVersion:'21'}};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),standaloneSettingsNode:'local-member'});
+  }
+  if(path===route+'/validate'){
+   reviewed=JSON.parse(options.body);
+   return reply({requiresRestart:true,callbackUrl:'https://mesh.example.com/auth/oidc/callback'});
+  }
+  if(path===route&&options.method==='PUT'){
+   current={...current,published:JSON.parse(options.body).settings,phase:'RESTART_REQUIRED',revision:'settings-revision'};
+   return reply(current);
+  }
+  if(path===route)return reply(current);
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  assert.equal(byId('system-settings-nav').classList.contains('hidden'),false);
+  assert.equal(byId('system-settings-nav').textContent,'系统设置');
+  byId('system-settings-nav').click();await flush();
+  const heading=byId('node-settings-runtime').querySelector('h3');
+  const labels=()=>[heading.textContent,byId('node-settings-check').textContent,byId('node-settings-publish').textContent];
+  assert.deepEqual(labels(),['当前生效设置','预检','发布设置']);
+  byId('language').click();
+  assert.equal(byId('system-settings-nav').textContent,'System settings');
+  assert.deepEqual(labels(),['Effective settings','Validate','Publish settings']);
+  byId('language').click();
+  assert.deepEqual(labels(),['当前生效设置','预检','发布设置']);
+  assert.equal(byId('system-settings-view').classList.contains('hidden'),false);
+  assert.equal(byId('node-settings-dialog').open,false);
+  assert.equal(byId('node-settings-title').textContent,'节点运行设置');
+  assert.equal(byId('node-settings-node').textContent,'local-member');
+  assert.equal(byId('node-settings-version').hidden,true);
+  assert.match(byId('node-settings-runtime-values').textContent,/Worker 堆内存（MiB）256/);
+  const input=ui.d.querySelector('#node-settings-fields [name=workerHeapMiB]');
+  input.value='512';input.dispatchEvent(new ui.w.Event('input'));
+  assert.match(byId('node-browser-entry').querySelector('h4').textContent,/对外访问/);
+  const origin=byId('node-public-origin'),secure=byId('node-secure-cookie');
+  assert.equal(origin.value,'http://127.0.0.1:8080');
+  assert.equal(secure.checked,false);
+  origin.value='https://mesh.example.com';origin.dispatchEvent(new ui.w.Event('input'));
+  secure.click();
+  byId('node-settings-check').click();await flush();
+  assert.deepEqual(reviewed.settings.browserEntry,{publicOrigin:'https://mesh.example.com',secureCookie:true});
+  assert.match(byId('node-settings-preview').textContent,/https:\/\/mesh.example.com\/auth\/oidc\/callback/);
+  byId('node-settings-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(byId('node-settings-phase').textContent,'已保存，等待重启');
+  assert.equal(byId('node-settings-version').hidden,false);
+  assert.match(byId('node-active-callback').textContent,/http:\/\/127\.0\.0\.1:8080/);
+  assert.equal(origin.value,'https://mesh.example.com');
+  assert.equal(byId('node-settings-revision').textContent,'settings-revision');
+  assert.equal(ui.d.querySelector('#node-settings-fields [name=workerHeapMiB]').value,'512');
+  assert.match(byId('node-settings-runtime-values').textContent,/Worker 堆内存（MiB）256/);
+ }finally{ui.dom.window.close();}
+});
+
+test('node settings initialize their English labels before the first open',()=>{
+ const ui=setup([],'ADMIN',{language:'en'});
+ try{
+  const dialog=ui.d.getElementById('node-settings-dialog');
+  assert.equal(dialog.open,false);
+  assert.deepEqual(['#node-settings-runtime h3','#node-settings-check','#node-settings-publish'].map(selector=>
+   dialog.querySelector(selector).textContent),['Effective settings','Validate','Publish settings']);
+ }finally{ui.dom.window.close();}
+});
+
 test('a node settings publication is tied to its latest preview and original node',async()=>{
  const ui=setup([]),fallback=ui.w.fetch;
  const settings={maxTasks:10,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
@@ -7724,6 +8298,73 @@ test('a node settings publication is tied to its latest preview and original nod
  assert.deepEqual(requestBody.map(body=>body.settings.maxRunningTasks),[3,4,4]);
  assert.match(byId('node-settings-phase').textContent,/已保存，等待重启/);
  ui.w.close();
+});
+
+test('delegated account navigation exposes only membership for the projected users and roles',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const changes=[];
+ let member=false;
+ ui.w.fetch=async(path,options)=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),managedNavigation:true,permissions:['ACCOUNT_MEMBERSHIP_MANAGE']}):response;
+  }
+  if(path==='/api/accounts/ordinary-user/memberships'){
+   changes.push(JSON.parse(options.body));member=true;
+  }
+  if(path.startsWith('/api/accounts'))return reply({mode:'MANAGED',membershipsOnly:true,revision:'account-r1',
+   users:[{id:'ordinary-user',role:'MEMBER',displayName:'普通用户',enabled:true}],
+   roles:{'report-reader':{name:'报表只读',members:member?['ordinary-user']:[],grants:[]}}});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  assert(!byId('accounts-nav').classList.contains('hidden'));
+  assert(byId('accounts-new').hidden);
+  assert(byId('feature-role-new').hidden);
+  const buttons=[...byId('accounts-list').querySelectorAll('button')];
+  assert.equal(buttons.length,1);
+  buttons[0].click();
+  const memberBox=byId('feature-grant-scopes').querySelector('input[type=checkbox]');
+  memberBox.click();
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.deepEqual(changes,[{expectedRevision:'account-r1',roleIds:['report-reader']}]);
+ }finally{ui.w.close();}
+});
+
+test('node operators see only the scoped runtime action and cannot edit retention or sign-in settings',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const settings={maxTasks:10,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
+  validationRetentionMinimumDays:0,auditMaxEvents:1000000,autoStart:false,validationArchiveReclaim:false};
+ ui.w.fetch=async(path,options)=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),managedNavigation:true,permissions:['NODE_READ','NODE_RUNTIME_MANAGE'],
+    nodeRuntimeScope:['node-b']}):response;
+  }
+  if(path.startsWith('/api/nodes?'))return reply({mode:'CLUSTER',nodes:[
+   {id:'node-b',state:'HEALTHY',runtimeSettings:true},{id:'node-c',state:'HEALTHY'}
+  ]});
+  if(path==='/api/nodes/node-b/settings')return reply({active:true,effective:settings,revision:''});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('nodes-nav').click();await flush();
+  assert.deepEqual([...ui.d.querySelectorAll('[data-settings-node]')].map(button=>button.dataset.settingsNode),['node-b']);
+  ui.d.querySelector('[data-settings-node="node-b"]').click();await flush();
+  assert.equal(ui.d.querySelector('[name=workerHeapMiB]').disabled,false);
+  assert.equal(ui.d.querySelector('[name=auditMaxEvents]').disabled,true);
+  assert.equal(ui.d.querySelector('[name=validationArchiveReclaim]').disabled,true);
+  assert(byId('node-browser-entry').classList.contains('hidden'));
+  assert(byId('accounts-nav').classList.contains('hidden'));
+  assert(byId('system-settings-nav').classList.contains('hidden'));
+ }finally{ui.w.close();}
 });
 
 test('advanced task YAML publishes exactly the file reviewed for the current revision',async()=>{
@@ -8030,4 +8671,467 @@ test('SQL results collapse large values and format JSON details without changing
   assert.ok(dialog.querySelector('[data-sql-i18n=sqlCellTruncated]'));
   assert.equal(dialog.querySelector('.sql-cell-full code'),null);
  }finally{ui.dom.window.close();}
+});
+
+test('task role members see the task menu and can control only explicitly granted tasks',async()=>{
+ const tasks=['reports','orders'].map(id=>({id,revision:'revision',formatVersion:1,desired:'STOPPED',
+  workerState:'STOPPED',status:{},operations:[],destinations:[]}));
+ const ui=setup(tasks,'MEMBER'),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  const response=await fallback(path,options);
+  return path==='/api/session'&&response.ok?{...response,json:async()=>({...await response.json(),
+   managedNavigation:true,taskScope:['orders','reports'],taskControlIds:['orders']})}:response;
+ };
+ try{
+  await login(ui);
+  const visible=[...ui.d.querySelectorAll('nav .nav')].filter(button=>!button.classList.contains('hidden')).map(button=>button.id);
+  assert.deepEqual(visible,['tasks-nav']);
+  assert.equal(ui.d.getElementById('new-task').classList.contains('hidden'),true);
+  assert.equal(ui.d.getElementById('import-task').classList.contains('hidden'),true);
+  const cards=[...ui.d.querySelectorAll('#task-list .task-card')];
+  cards.find(card=>card.textContent.includes('reports')).click();
+  assert.equal(ui.d.querySelector('[data-task-action=START]').disabled,true);
+  cards.find(card=>card.textContent.includes('orders')).click();
+  assert.equal(ui.d.querySelector('[data-task-action=START]').disabled,false);
+  assert.ok(ui.calls.every(call=>!/^\/api\/(nodes|connections|audit|accounts)\b/.test(call.path)));
+ }finally{ui.dom.window.close();}
+});
+
+test('unified role editor searches all task pages and keeps selections across searches',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ let posted;
+ const accounts={mode:'MANAGED',authority:'LOCAL',revision:'account-revision',users:[],roles:{}};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path==='/api/tasks?limit=50')return reply({tasks:[{id:'orders',name:'Order sync'}],next:'second'});
+  if(path==='/api/tasks?limit=50&after=second')return reply({tasks:[{id:'remote-inventory',name:'Warehouse sync'}]});
+  if(path==='/api/accounts/roles/ops'&&options.method==='PUT'){
+   posted=JSON.parse(options.body);return reply(accounts);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('account-section-roles').click();
+  byId('feature-role-new').click();
+  byId('feature-role-id').value='ops';byId('feature-role-name').value='Operators';
+  const grant=byId('feature-grant-scopes').querySelector('[data-feature-permission=TASK_CONTROL]');
+  grant.click();
+  const row=grant.closest('.feature-grant-row'),mode=row.querySelector('select'),search=row.querySelector('input[type=search]');
+  mode.value='SELECTED';mode.dispatchEvent(new ui.w.Event('change'));await flush();
+  const find=name=>{search.value=name;search.dispatchEvent(new ui.w.Event('input'));};
+  find('order');row.querySelector('input[value=orders]').click();
+  find('warehouse');row.querySelector('input[value=remote-inventory]').click();
+  assert.equal(row.querySelectorAll('input[data-picker-value]').length,1);
+  assert.equal(row.querySelectorAll('.account-picker-chip').length,2);
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posted,{expectedRevision:'account-revision',name:'Operators',members:[],
+   grants:[{permission:'TASK_CONTROL',scope:'SELECTED',resourceIds:['orders','remote-inventory']}]});
+ }finally{ui.dom.window.close();}
+});
+
+test('feature roles select individual functions and save without a connection identifier',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ let posted;
+ const accounts={mode:'MANAGED',authority:'LOCAL',revision:'feature-revision',
+  users:[{id:'member',displayName:'值班',role:'MEMBER',enabled:true,taskIds:null}],roles:{},
+  defaultRoles:[{id:'VIEWER',permissions:['TASK_READ']},{id:'MEMBER',permissions:[]}]};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path==='/api/accounts/roles/ops'&&options.method==='PUT'){
+   posted=JSON.parse(options.body);
+   return reply({...accounts,roles:{ops:{name:posted.name,grants:posted.grants,members:posted.members}}});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('account-section-roles').click();
+  assert.match(byId('feature-role-list').querySelector('[data-system-role=VIEWER]').textContent,/查看者.*VIEWER.*同步任务/s);
+  assert.match(byId('feature-role-list').querySelector('[data-system-role=MEMBER]').textContent,/成员.*初始无功能权限/s);
+  assert.equal(byId('feature-role-list').querySelector('[data-system-role] button'),null);
+  byId('feature-role-new').click();
+  byId('feature-role-id').value='ops';
+  byId('feature-role-name').value='当班审计';
+  byId('feature-grant-scopes').querySelector('[data-feature-permission=AUDIT_READ]').click();
+  byId('feature-role-members').querySelector('input[type=checkbox]').click();
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posted,{expectedRevision:'feature-revision',name:'当班审计',members:['member'],
+   grants:[{permission:'AUDIT_READ',scope:'ALL',resourceIds:[]}]});
+  assert.match(byId('feature-role-list').textContent,/当班审计.*安全审计.*member/s);
+  byId('account-section-users').click();
+  byId('accounts-new').click();
+  assert.deepEqual([...byId('account-role').options].map(option=>option.textContent),
+   ['查看者','操作员','管理员','审计员','成员']);
+  byId('account-create-role-options').querySelector('[data-picker-value=ops]').click();
+  assert.deepEqual(JSON.parse(byId('account-preview').textContent).roleIds,['ops']);
+
+ }finally{ui.dom.window.close();}
+});
+
+test('account filters and role assignment preserve role scopes and direct grants',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ let posted;
+ const pending={id:'org-1',displayName:'林新版',role:'MEMBER',enabled:true,taskIds:null,organizationEnrolled:true};
+ const active={id:'org-2',displayName:'相邻账号',role:'MEMBER',enabled:true,taskIds:null,organizationEnrolled:true};
+ const local={id:'local-1',displayName:'已有本地账号',role:'VIEWER',enabled:true,taskIds:null};
+ const roles={audit:{name:'现场审计',members:[active.id],grants:[{permission:'AUDIT_READ',scope:'ALL',resourceIds:[]}]},
+  detail:{name:'原文组',members:[],grants:[{permission:'AUDIT_DETAIL_READ',scope:'ALL',resourceIds:[]}]}};
+ const accounts={mode:'MANAGED',authority:'LOCAL',revision:'account-membership-revision',users:[pending,active,local],roles};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path==='/api/accounts/org-1/memberships'&&options.method==='PUT'){
+   posted=JSON.parse(options.body);
+   roles.audit.members.push(pending.id);
+   roles.detail.members.push(pending.id);
+   return reply(accounts);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id),list=byId('accounts-list'),filter=byId('account-directory-filter');
+  filter.value='PENDING';filter.dispatchEvent(new ui.w.Event('change'));
+  assert.match(list.textContent,/林新版/);
+  assert.doesNotMatch(list.textContent,/已有本地账号|相邻账号/);
+  const search=byId('account-find');
+  search.value='ORG-1';search.dispatchEvent(new ui.w.Event('input'));
+  assert.match(list.textContent,/林新版/);
+  [...list.querySelectorAll('button')].find(button=>button.textContent==='分配角色').click();
+  for(const id of ['audit','detail'])byId('feature-grant-scopes').querySelector('input[value='+id+']').click();
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.deepEqual(posted,{expectedRevision:'account-membership-revision',roleIds:['audit','detail']});
+  assert.match(list.textContent,/没有匹配的账号/);
+  filter.value='ORGANIZATION';filter.dispatchEvent(new ui.w.Event('change'));
+  assert.match(list.textContent,/现场审计.*原文组/s);
+  assert.match(list.textContent,/合并后的范围.*查看原始 SQL 和结果.*角色 现场审计/s);
+ }finally{ui.dom.window.close();}
+});
+
+test('a zero-permission member sees the welcome page and makes no data requests',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const attempted=[];
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/')&&!['/api/session','/api/setup'].includes(path))attempted.push(path);
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok){
+   const session=await response.json();
+   return {...response,json:async()=>({...session,id:'pending',displayName:'待授权账号',role:'MEMBER',managedNavigation:true,
+    permissions:[],taskScope:[]})};
+  }
+  return response;
+ };
+ try{
+  await login(ui);
+  for(const menu of ['tasks','nodes','connections','query-workspace','adapters','accounts','audit','system-settings','operations'])
+   assert(ui.d.getElementById(menu+'-nav').classList.contains('hidden'));
+  assert(!ui.d.getElementById('access-welcome-view').classList.contains('hidden'));
+  assert.match(ui.d.getElementById('session-info').textContent,/待授权账号/);
+  assert.deepEqual(attempted,[]);
+ }finally{ui.dom.window.close();}
+});
+
+for(const cluster of [false,true])test('delegated task and connection creation use scoped controls ('+(cluster?'Ratis':'standalone')+')',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const posts=[];
+ ui.w.fetch=async(path,options={})=>{
+  const reply=data=>({ok:true,status:200,json:async()=>data});
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),managedNavigation:true,permissions:[],taskScope:[],
+    delegatedTaskCreateAvailable:true,delegatedTaskCluster:cluster,connectionStatusAvailable:true,connectionCreateAvailable:true});
+  }
+  if(path.startsWith('/api/task-connection-options'))return reply({connections:[
+   {id:'orders',name:'Orders',product:cluster?'POSTGRESQL':'MYSQL',revision:'source-revision',roles:['SOURCE'],publicationRequired:cluster,
+    ...(cluster?{streamingTargets:{POSTGRESQL:['SNAPSHOT_AND_INCREMENTAL','INCREMENTAL_ONLY']}}:{})},
+   {id:'warehouse',name:'Warehouse',product:'POSTGRESQL',revision:'sink-revision',roles:['SINK']}
+  ],next:null,...(cluster?{executors:[{id:'node-b'}]}:{})});
+  if(path==='/api/connection-products')return reply([{id:'POSTGRESQL',roles:[{role:'SINK'}]}]);
+  if(path.startsWith('/api/connection-status'))return reply({connections:[],next:null});
+  if(options.method==='POST'&&['/api/tasks/delegated','/api/connections'].includes(path)){
+   posts.push({path,body:JSON.parse(options.body),header:options.headers['X-Request-ID']});
+   return reply({id:posts.at(-1).body.id});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  assert(!byId('tasks-nav').classList.contains('hidden'));
+  assert(!byId('connections-nav').classList.contains('hidden'));
+  assert(byId('import-task').classList.contains('hidden'));
+  assert(byId('query-workspace-nav').classList.contains('hidden'));
+  assert(!byId('new-task').disabled);
+  byId('new-task').click();await flush();
+  const taskForm=byId('delegated-task-form');
+  const [id,sourceScope,targetScope,publication]=taskForm.querySelectorAll('input');
+  const {tables,syncMode}=taskForm.elements;
+  assert.equal(publication.disabled,!cluster);
+  assert.equal(syncMode.options.length,cluster?3:1);
+  if(cluster){
+   publication.value='reporting_stock';
+   syncMode.value='INCREMENTAL_ONLY';
+   syncMode.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+   const baseline=[...taskForm.querySelectorAll('p')].find(node=>node.textContent.includes('核对基线'));
+   assert.ok(baseline&&!baseline.hidden);
+   tables.value='invoice\ninvoice';
+   taskForm.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+   assert.equal(posts.length,0);
+   syncMode.value='SNAPSHOT_AND_INCREMENTAL';
+  }
+  [id.value,sourceScope.value,tables.value,targetScope.value]=['orders_daily','orders',cluster?'invoice\nshipment':'invoice','reporting'];
+  taskForm.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  byId('connections-nav').click();await flush();
+  assert(!byId('connection-create').disabled);
+  byId('connection-create').click();await flush();
+  const connectionForm=byId('connection-delegated-form');
+  const [name,connectionId,endpoint]=connectionForm.querySelectorAll('input');
+  [name.value,connectionId.value,endpoint.value]=['Reporting','reporting','jdbc:postgresql://db.example/reporting'];
+  connectionForm.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(posts.map(({path,body})=>({path,body})),[
+   {path:'/api/tasks/delegated',body:{id:'orders_daily',source:{id:'orders',revision:'source-revision'},
+    target:{id:'warehouse',revision:'sink-revision'},sourceScope:'orders',targetScope:'reporting',
+    ...(cluster?{ownerNodeId:'node-b',sourcePublication:'reporting_stock',tables:['invoice','shipment'],syncMode:'SNAPSHOT_AND_INCREMENTAL'}:{table:'invoice'})}},
+   {path:'/api/connections',body:{id:'reporting',name:'Reporting',product:'POSTGRESQL',
+    endpoint:'jdbc:postgresql://db.example/reporting',username:'',roles:{SINK:{}}}}
+  ]);
+  assert(posts.every(row=>typeof row.header==='string'&&row.header.length>=8));
+ }finally{ui.dom.window.close();}
+});
+
+test('session policy managers see only the browser session settings tab',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const reads=[];
+ ui.w.fetch=async(path,options={})=>{
+  const reply=data=>({ok:true,status:200,json:async()=>data});
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),managedNavigation:true,permissions:['SESSION_POLICY_MANAGE'],taskScope:[]});
+  }
+  reads.push(path);
+  if(path==='/api/session/settings')return reply({revision:'fixture',rememberBrowser:true,idleSeconds:900,
+   absoluteSeconds:3600,editable:true});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);await flush();
+  const byId=id=>ui.d.getElementById(id);
+  assert(!byId('system-settings-nav').classList.contains('hidden'));
+  for(const section of ['accounts','nodes','audit','connections','tasks','query-workspace'])
+   assert(byId(section+'-nav').classList.contains('hidden'));
+  assert(byId('settings-tab-runtime').hidden);
+  assert(byId('settings-tab-organization').hidden);
+  assert.equal(byId('settings-tab-session').getAttribute('aria-selected'),'true');
+  assert.equal(byId('accounts-sessions-form').elements.idleSeconds.value,'900');
+  assert(byId('accounts-sessions-revoke').classList.contains('hidden'));
+  assert(reads.includes('/api/session/settings'));
+  assert(!reads.some(path=>path.startsWith('/api/accounts')||path.startsWith('/api/oidc/settings')));
+ }finally{ui.dom.window.close();}
+});
+
+test('a session revoker opens only the revoke form and submits the checked directory revision',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),managedNavigation:true,permissions:['SESSION_REVOKE_ALL'],taskScope:[]});
+  }
+  requests.push({path,...options});
+  if(path==='/api/session/revocation')return reply(options.method==='POST'?{status:'REVOKED'}:{editable:true,revision:'directory-r1'});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);await flush();
+  const form=ui.d.getElementById('accounts-sessions-revoke');
+  assert(!form.classList.contains('hidden'));
+  assert(ui.d.getElementById('accounts-sessions-form').classList.contains('hidden'));
+  assert(ui.d.getElementById('settings-tab-organization').hidden);
+  form.elements.confirm.checked=true;
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+  const posted=requests.find(row=>row.method==='POST');
+  assert.equal(posted.path,'/api/session/revocation');
+  assert.deepEqual(JSON.parse(posted.body),{expectedRevision:'directory-r1'});
+  assert(!requests.some(row=>row.path.startsWith('/api/accounts')||row.path==='/api/session/settings'));
+ }finally{ui.dom.window.close();}
+});
+
+test('stopped task controls submit only changed tuning fields through the scoped route',async()=>{
+ const task={id:'scoped-tuning',formatVersion:1,revision:'task-r1',desired:'STOPPED',workerState:'STOPPED',
+  status:{},operations:[],destinations:[],tuning:{chunkSize:1000,pollIntervalMillis:200,journalMaxBytes:1073741824}};
+ for(const role of ['VIEWER','OPERATOR']){
+  const ui=setup([task],role),fallback=ui.w.fetch,writes=[];
+  ui.w.fetch=async(path,options={})=>{
+   if(path==='/api/tasks/scoped-tuning/tuning'){
+    writes.push(JSON.parse(options.body));return{ok:true,status:200,json:async()=>task};
+   }
+   return fallback(path,options);
+  };
+  try{
+   await login(ui);
+   const button=ui.d.querySelector('[data-task-tuning]');
+   assert.equal(Boolean(button),role==='OPERATOR');
+   if(!button)continue;
+   button.click();
+   const form=ui.d.getElementById('task-tuning-form');
+   form.querySelector('input').value='512';
+   form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+   assert.deepEqual(writes,[{expectedRevision:'task-r1',tuning:{chunkSize:512}}]);
+  }finally{ui.dom.window.close();}
+ }
+});
+
+test('account and role directories have one creation entry each and create an account in a dialog',async()=>{
+ const ui=setupAccounts(),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options={})=>{
+  const result=await fallback(path,options);
+  if(path!=='/api/accounts'||options.method)return result;
+  return {...result,json:async()=>({...await result.json(),roles:{
+   ops:featureRole('Tasks','TASK_READ',['orders']), analyst:featureRole('Reports','WORKSPACE_READ',['reports'])
+  }})};
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('accounts-new').click();
+  assert.equal(byId('account-dialog').open,true);
+  assert.equal(byId('account-dialog').contains(byId('account-form')),true);
+  byId('account-generate').click();
+  byId('account-dialog').dispatchEvent(new ui.w.Event('cancel',{cancelable:true}));
+  assert.equal(byId('account-dialog').open,false);
+  assert.equal(byId('account-token').value,'');
+  byId('account-section-roles').click();
+  assert.equal(byId('account-directory').classList.contains('hidden'),true);
+  assert.equal(byId('feature-roles').classList.contains('hidden'),false);
+  assert.equal(byId('task-role-new'),null);
+  assert.equal(byId('workspace-role-new'),null);
+  assert.equal(byId('feature-role-list').querySelectorAll('.account-card').length,2);
+  assert.equal(byId('feature-role-new').disabled,false);
+ }finally{ui.dom.window.close();}
+});
+
+test('credential rotation uses the granted JDBC role and redacted revision',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ const entry={id:'reporting',name:'Reporting',product:'POSTGRESQL',roles:['SOURCE','SINK'],
+  status:'UNTESTED',credentialRevision:'connection-r1',credentialRoles:['SOURCE','SINK']};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),managedNavigation:true,permissions:[],taskScope:[],connectionStatusAvailable:true});
+  }
+  if(path.startsWith('/api/connection-status'))return reply({connections:[entry],next:null});
+  if(path==='/api/connections/reporting/credentials'){
+   requests.push({method:options.method,body:JSON.parse(options.body)});return reply(entry);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);await flush();
+  ui.d.querySelector('[data-connection-action=rotate-credential]').click();
+  const form=ui.d.getElementById('connection-rotation-form');
+  form.querySelector('select').value='SINK';
+  const password=form.querySelector('input');
+  assert.equal(password.type,'password');
+  password.value='test-only-rotation';
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+  assert.deepEqual(requests,[{method:'PUT',body:{expectedRevision:'connection-r1',role:'SINK',credential:'test-only-rotation'}}]);
+ }finally{ui.dom.window.close();}
+});
+
+test('connection delegates can test from an authorized node and patch only role defaults',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ const entry={id:'reports',name:'Reports',product:'POSTGRESQL',roles:['SOURCE','SINK'],status:'UNTESTED',
+  probeRevision:'revision-1',probeRoles:['SINK'],configurationRevision:'revision-1',
+  configurationRoles:{SINK:{businessSchema:'reporting',managementSchema:''}}};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),managedNavigation:true,permissions:[],taskScope:[],connectionStatusAvailable:true});
+  }
+  if(path.startsWith('/api/connection-status'))return reply({connections:[entry],next:null,probeExecutors:[{id:'node-b'}]});
+  if(path.startsWith('/api/connections/reports/')){
+   requests.push({path,method:options.method,body:JSON.parse(options.body)});
+   return reply({...entry,revision:'revision-1',status:'REACHABLE',lastTest:{revision:'revision-1',role:'SINK',
+    nodeId:'node-b',status:'REACHABLE',code:'CONNECTION_REACHABLE',observedAt:'2026-12-01T01:02:03Z'}});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);await flush();
+  const selector=ui.d.getElementById('connection-probe-executor');
+  selector.value='node-b';
+  selector.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+  ui.d.querySelector('[data-connection-action=test-SINK]').click();await flush();
+  ui.d.querySelector('[data-connection-action=role-settings]').click();
+  const form=ui.d.getElementById('connection-role-settings-form');
+  form.elements.businessSchema.value='';
+  form.elements.managementSchema.value='receipt_data';
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+  assert.deepEqual(requests,[
+   {path:'/api/connections/reports/test',method:'POST',body:{expectedRevision:'revision-1',role:'SINK',executorNodeId:'node-b'}},
+   {path:'/api/connections/reports/role-settings',method:'PUT',body:{expectedRevision:'revision-1',role:'SINK',
+    settings:{businessSchema:null,managementSchema:'receipt_data'}}}
+  ]);
+  assert.equal(ui.d.querySelector('[data-connection-action=browse]').disabled,true);
+  assert.equal(ui.d.querySelector('[data-connection-action=edit]').disabled,true);
+ }finally{ui.dom.window.close();}
+});
+
+test('the unified role form preserves retained task IDs outside the current catalog',async()=>{
+ const ui=setupAccounts(),fallback=ui.w.fetch,writes=[];
+ const role=featureRole('Imported role','TASK_READ',['orders']);
+ ui.w.fetch=async(path,options={})=>{
+  if(options.method==='PUT')writes.push({path,body:JSON.parse(options.body)});
+  const result=await fallback(path,options);
+  if(!path.startsWith('/api/accounts'))return result;
+  return {...result,json:async()=>({...await result.json(),formatVersion:2,roles:{imported:role}})};
+ };
+ try{
+  await openAccounts(ui);
+  ui.d.getElementById('account-section-roles').click();
+  ui.d.querySelector('#feature-role-list button').click();
+  ui.d.getElementById('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));
+  await flush();
+  assert.deepEqual(writes,[{path:'/api/accounts/roles/imported',body:{expectedRevision:'accounts-1',name:'Imported role',members:[],
+   grants:[{permission:'TASK_READ',scope:'SELECTED',resourceIds:['orders']}]}}]);
+ }finally{ui.dom.window.close();}
+});
+
+test('each single feature grant opens just the matching console menu',async()=>{
+ const menus=[
+  ['tasks-nav','TASK_READ'],['nodes-nav','NODE_READ'],['connections-nav','CONNECTION_READ'],
+  ['query-workspace-nav','WORKSPACE_READ'],['adapters-nav','CONNECTORS_READ'],['accounts-nav','ACCOUNT_MEMBERSHIP_MANAGE'],
+  ['audit-nav','AUDIT_READ'],['system-settings-nav','SESSION_POLICY_MANAGE'],['operations-nav','GUIDE_READ'],
+ ];
+ for(const [expected,permission] of menus){
+  const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+  ui.w.fetch=async(path,options)=>{
+   if(path.startsWith('/api/connection-status')||path.startsWith('/api/query-connections'))
+    return {ok:true,status:200,json:async()=>({connections:[],next:null})};
+   if(path.startsWith('/api/audit'))return {ok:true,status:200,json:async()=>auditPage(0,0,null)};
+   const reply=await fallback(path,options);
+   if(path!=='/api/session'||!reply.ok)return reply;
+   const session=await reply.json();
+   return {ok:true,status:200,json:async()=>({...session,managedNavigation:true,permissions:[permission],
+    connectionStatusAvailable:expected==='connections-nav',connectionQueryAvailable:expected==='query-workspace-nav'})};
+  };
+  try{
+   await login(ui);
+   const visible=menus.map(([id])=>id).filter(id=>!ui.d.getElementById(id).classList.contains('hidden'));
+   assert.deepEqual(visible,[expected],permission);
+  }finally{ui.w.close();}
+ }
 });

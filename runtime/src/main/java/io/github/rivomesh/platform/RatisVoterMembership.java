@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -137,6 +138,18 @@ final class RatisVoterMembership {
         }
         var applied = new Receipt(pending, pending.joining() == null ? "REMOVED" : "JOINED");
         return record(previous.revision(), desired, saved.revision(), applied);
+    }
+
+    RatisControlStore.Change accountMigrationGuard(Set<String> expected) throws IOException {
+        var current = store.value(KEY);
+        var version = requireState();
+        var state = version.state();
+        if (current.revision() != version.revision() || state.pending() != null
+                || !expected.equals(state.voters().keySet())
+                || !matches(store.voterConfiguration().voters(), state.voters())) {
+            throw new TaskService.Conflict("ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED");
+        }
+        return new RatisControlStore.Change(KEY, current.revision(), current.value());
     }
 
     RatisControlStore.Change placementGuard(String node) throws IOException {

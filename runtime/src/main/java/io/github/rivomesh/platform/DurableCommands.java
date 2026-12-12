@@ -103,7 +103,7 @@ final class DurableCommands {
             throw new TaskService.Conflict("COMMAND_RECORD_INVALID");
         return command;
     }
-    static void authorize(TaskRequest request,AccessControl.Principal actor){if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operates())throw new SecurityException("FORBIDDEN");}
+    static void authorize(TaskRequest request,AccessControl.Principal actor){if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operatesTask(request.taskId))throw new SecurityException("FORBIDDEN");}
     Stored replay(Connection c,TaskRequest request,AccessControl.Principal actor)throws Exception{
         Stored previous=read(c,request.requestId);if(previous==null)return null;if(!actor.id.equals(previous.actor))throw new TaskService.Conflict("REQUEST_IDENTITY_CHANGED");if(!signature(request,actor).equals(previous.inputHash))throw new TaskService.Conflict("REQUEST_ID_REUSED");return previous;
     }
@@ -168,7 +168,7 @@ final class DurableCommands {
     static AccessControl.Principal actor(AccountDirectory.State state,Stored command){
         AccountDirectory.User user=state.users.get(command.actor);
         if(user==null||!user.enabled||user.deleted||!Objects.equals(command.actorRevision,state.revision))return null;
-        AccessControl.Principal actor=new AccessControl.Principal(user.id,user.role,user.taskIds,state.revision,user.nodeIds);
+        AccessControl.Principal actor=AccountDirectory.principal(state,user);
         if(!actor.task(command.task)||!actor.node(command.owner))return null;
         try{authorize(command.request,actor);return actor;}catch(SecurityException denied){return null;}
     }

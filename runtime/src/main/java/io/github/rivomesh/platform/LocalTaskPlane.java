@@ -33,7 +33,7 @@ final class LocalTaskPlane implements TaskControlPlane {
     }
     Map<String,Object> invoke(TaskRequest supplied,AccessControl.Principal proposed,long ownerDeadlineNanos)throws Exception{
         TaskRequest r=supplied.snapshot();AccessControl.Principal actor=tasks.currentPrincipal(proposed);
-        if(r.kind==TaskRequest.Kind.ACTION&&!actor.operates())throw new SecurityException("FORBIDDEN");
+        if((r.kind==TaskRequest.Kind.ACTION||r.tuning())&&!actor.operatesTask(r.taskId))throw new SecurityException("FORBIDDEN");
         if(r.admin()&&!actor.administers())throw new SecurityException("FORBIDDEN");
         if(r.kind!=TaskRequest.Kind.LIST&&r.kind!=TaskRequest.Kind.CREATE&&(!tasks.nodeAllowed(actor)||!actor.task(r.taskId)))throw new NoSuchElementException("TASK_NOT_FOUND");
         if(r.skipRecovery()&&!tasks.skipRecoveryEnabled())throw new TaskService.Conflict("SKIP_DISABLED");
@@ -60,7 +60,8 @@ final class LocalTaskPlane implements TaskControlPlane {
                 if (Boolean.TRUE.equals(r.configurationProjection))
                     return tasks.previewEditedTaskProjection(r.taskId, r.document, r.revision, actor, ownerDeadlineNanos);
                 return tasks.previewConfiguration(r.taskId,r.document,r.revision,actor,ownerDeadlineNanos);
-            case CONFIG_UPDATE:return tasks.updateConfiguration(r.taskId,r.document,r.revision,r.requestId,actor);
+            case CONFIG_UPDATE:return r.tuning() ? tasks.tuneConfiguration(r, actor)
+                    : tasks.updateConfiguration(r.taskId,r.document,r.revision,r.requestId,actor);
             case ROUTE_CUTOVER:return tasks.stageRouteCutover(r,actor);
             case MANAGED_REKEY:return tasks.stageManagedRekey(r,actor);
             case RESTORE_PREVIEW:return tasks.previewRestoreConfiguration(r.taskId,r.reference,r.revision);

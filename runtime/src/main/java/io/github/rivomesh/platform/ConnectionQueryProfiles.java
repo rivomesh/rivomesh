@@ -31,7 +31,41 @@ final class ConnectionQueryProfiles {
     enum State { ACTIVE, STALE }
 
     record View(String connectionId, String connectionRevision, String profileRevision, String executor,
-                State state, int tableCount, List<String> readers) {}
+                State state, int tableCount, List<String> readers,
+                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                boolean usesConnectionCredential) {
+        View(String connectionId, String connectionRevision, String profileRevision, String executor,
+             State state, int tableCount, List<String> readers) {
+            this(connectionId, connectionRevision, profileRevision, executor, state, tableCount, readers, false);
+        }
+    }
+    record ReaderAccess(String actor, String key, Set<String> workspaceConnections, boolean allWorkspaceConnections) {
+        ReaderAccess(String actor, String key, Set<String> workspaceConnections) {
+            this(actor, key, workspaceConnections, false);
+        }
+
+        static ReaderAccess direct(String actor, String key) {
+            return new ReaderAccess(actor, key, null);
+        }
+
+        boolean permits(Stored stored) {
+            if (stored == null) return false;
+            if (permitsWorkspaceConnection(stored.connectionId())) return true;
+            return isDirectReader(stored);
+        }
+
+        boolean permitsWorkspaceConnection(String id) {
+            return allWorkspaceConnections || workspaceConnections != null && workspaceConnections.contains(id);
+        }
+
+        private boolean isDirectReader(Stored stored) {
+            return key != null && key.equals(stored.readers().get(actor));
+        }
+
+        boolean connectionActive(ConnectionRegistry.Definition definition, Stored stored) {
+            return definition.archivedAt() == null || isDirectReader(stored);
+        }
+    }
     record Entry(String id, String name, String revision, String product) {}
     record Page(List<Entry> connections, String next) {}
     record CatalogTable(String schema, String name, List<CatalogColumn> columns) {}
@@ -59,7 +93,10 @@ final class ConnectionQueryProfiles {
         @Override public String toString() { return "Query profile " + profileRevision; }
     }
 
-    private record Active(Stored stored, Address address) {}
+    private record Active(Stored stored, Address address, String businessSchema, String managementSchema) {
+        Active(Stored stored, Address address) { this(stored, address, null, null); }
+        boolean usesConnectionCredential() { return stored.tables().isEmpty(); }
+    }
 
     private static final Pattern CONNECTION_ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     private static final Pattern EXECUTOR_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
@@ -130,6 +167,8 @@ final class ConnectionQueryProfiles {
                                 String login, String credential,
                                 Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables) throws IOException {
         var definition = connection(connectionId, expectedConnectionRevision);
+        if (NativeQueryProfile.provider(definition.product()).usesSavedSourceCredential())
+            throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE");
         Address address = address(definition);
         validateCredentials(definition, login, credential);
         List<TableRule> allowed = tableRules(tables);
@@ -160,48 +199,67 @@ final class ConnectionQueryProfiles {
     }
 
     synchronized View readerView(String id, String revision, String actor, String actorKey) throws IOException {
-        Stored stored = readable(id, revision, actor, actorKey);
+        return readerView(id, revision, ReaderAccess.direct(actor, actorKey));
+    }
+
+    synchronized View readerView(String id, String revision, ReaderAccess access) throws IOException {
+        Stored stored = readable(id, revision, access);
         return new View(stored.connectionId(), stored.connectionRevision(), stored.profileRevision(), stored.executor(),
-                State.ACTIVE, stored.tables().size(), List.of());
+                State.ACTIVE, stored.tables().size(), List.of(), stored.tables().isEmpty());
     }
 
     synchronized Page readerPage(String after, int limit, String actor, String actorKey) throws IOException {
+        return readerPage(after, limit, ReaderAccess.direct(actor, actorKey));
+    }
+
+    synchronized Page readerPage(String after, int limit, ReaderAccess access) throws IOException {
         if (after == null || !after.isEmpty() && !CONNECTION_ID.matcher(after).matches() || limit < 1 || limit > 50)
             throw invalid();
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return new Page(List.of(), null);
-        List<String> ids;
-        try (var paths = Files.list(directory)) {
-            ids = paths.map(p -> p.getFileName().toString()).filter(name -> name.endsWith(".query-profile"))
-                    .map(name -> name.substring(0, name.length() - ".query-profile".length()))
-                    .filter(id -> CONNECTION_ID.matcher(id).matches() && id.compareTo(after) > 0).sorted().toList();
+        List<String> ids = List.of();
+        if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            try (var paths = Files.list(directory)) {
+                ids = paths.map(p -> p.getFileName().toString()).filter(name -> name.endsWith(".query-profile"))
+                        .map(name -> name.substring(0, name.length() - ".query-profile".length()))
+                        .filter(id -> CONNECTION_ID.matcher(id).matches() && id.compareTo(after) > 0).sorted().toList();
+            }
         }
-        List<Entry> entries = new ArrayList<>();
+        var entries = new java.util.TreeMap<String, Entry>();
         for (String id : ids) {
             Stored stored = read(id);
-            if (!granted(stored, actor, actorKey)) continue;
+            if (!access.permits(stored)) continue;
             try {
                 var definition = connection(id, stored.connectionRevision());
-                if (!matches(stored, definition)) continue;
-                if (entries.size() == limit)
-                    return new Page(List.copyOf(entries), entries.getLast().id());
-                entries.add(new Entry(id, definition.name(), definition.revision(), definition.product()));
+                if (!matches(stored, definition) || !access.connectionActive(definition, stored)) continue;
+                entries.put(id, new Entry(id, definition.name(), definition.revision(), definition.product()));
+                if (entries.size() > limit) break;
             } catch (TaskService.Conflict | NoSuchElementException stale) {
                 // Stale or removed connections are omitted from the granted directory.
             }
         }
-        return new Page(List.copyOf(entries), null);
+        if (access.allWorkspaceConnections() || access.workspaceConnections() != null && !access.workspaceConnections().isEmpty()) {
+            Set<String> explicit = Set.copyOf(ids);
+            for (var definition : registry.queryCandidates(after, limit, candidate ->
+                    access.permitsWorkspaceConnection(candidate.id()) && !explicit.contains(candidate.id())
+                            && savedSource(candidate) != null)) {
+                entries.put(definition.id(), new Entry(definition.id(), definition.name(), definition.revision(), definition.product()));
+            }
+        }
+        var visible = entries.values().stream().limit(limit).toList();
+        return new Page(visible, entries.size() > limit ? visible.getLast().id() : null);
     }
 
-    private Stored readable(String id, String revision, String actor, String actorKey) throws IOException {
+    private Stored readable(String id, String revision, ReaderAccess access) throws IOException {
         if (id == null || !CONNECTION_ID.matcher(id).matches()) throw invalid();
         Stored stored = read(id);
-        if (!granted(stored, actor, actorKey)) throw new SecurityException("FORBIDDEN");
-        if (!matches(stored, connection(id, revision))) throw changed();
+        if (stored == null && access.permitsWorkspaceConnection(id)) {
+            var source = savedSource(connection(id, revision));
+            if (source != null) return source.stored();
+        }
+        if (!access.permits(stored)) throw new SecurityException("FORBIDDEN");
+        var definition = connection(id, revision);
+        if (!access.connectionActive(definition, stored)) throw new SecurityException("FORBIDDEN");
+        if (!matches(stored, definition)) throw changed();
         return stored;
-    }
-
-    private static boolean granted(Stored stored, String actor, String actorKey) {
-        return stored != null && actorKey != null && actorKey.equals(stored.readers().get(actor));
     }
 
     private static void validateReaders(Map<String, String> readers) {
@@ -228,13 +286,14 @@ final class ConnectionQueryProfiles {
     }
 
     /** Can be passed directly as the bounded query resolver. No profile is returned across executors or revisions. */
-    synchronized ConnectionQuery.Profile resolve(ConnectionQuery.Scope request) {
+    ConnectionQuery.Profile resolve(ConnectionQuery.Scope request) {
         Active current = active(request);
         if (current == null) return null;
         var address = current.address();
         var stored = current.stored();
         if (request.profileRevision() != null && !request.profileRevision().equals(stored.profileRevision())) return null;
-        var tables = tables(stored.tables());
+        var tables = current.usesConnectionCredential() ? connectionTables(current) : tables(stored.tables());
+        if (tables.isEmpty()) return null;
         var provider = NativeQueryProfile.provider(address.product());
         return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
@@ -253,6 +312,14 @@ final class ConnectionQueryProfiles {
 
     Catalog catalog(ConnectionQuery.Scope scope) {
         var profile = catalogProfile(scope);
+        if (profile.usesConnectionCredential()) {
+            var relations = connectionTables(profile).entrySet().stream().map(entry ->
+                    new CatalogTable(entry.getKey().schema(), entry.getKey().name(), entry.getValue().entrySet().stream()
+                            .map(column -> new CatalogColumn(column.getKey(), column.getValue().type().name(), false)).toList()))
+                    .toList();
+            requireActive(scope, profile.stored().profileRevision());
+            return new Catalog(profile.address().database(), relations);
+        }
         return new Catalog(profile.address().database(), profile.stored().tables().stream()
                 .map(table -> new CatalogTable(table.schema(), table.table(), table.columns().entrySet().stream()
                         .map(column -> new CatalogColumn(column.getKey(), column.getValue().type().name(),
@@ -262,6 +329,13 @@ final class ConnectionQueryProfiles {
     Relation relation(ConnectionQuery.Scope scope, String schema, String name) {
         var selection = new BoundedSelect.Table(schema, name);
         var access = catalogProfile(scope);
+        if (access.usesConnectionCredential()) {
+            var columns = connectionTables(access).get(selection);
+            if (columns == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
+            requireActive(scope, access.stored().profileRevision());
+            return new Relation("TABLE", null, columns.entrySet().stream().map(column ->
+                    new ColumnDetail(column.getKey(), column.getValue().type().name(), true, null, true)).toList(), Map.of());
+        }
         var rule = access.stored().tables().stream()
                 .filter(table -> table.schema().equals(selection.schema()) && table.table().equals(selection.name()))
                 .findFirst().orElseThrow(() -> new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN));
@@ -367,10 +441,52 @@ final class ConnectionQueryProfiles {
         try {
             var definition = connection(request.connectionId(), request.revision());
             Stored stored = read(request.connectionId());
-            if (stored == null || !matches(stored, definition)) return null;
+            if (stored == null) return savedSource(definition);
+            if (!matches(stored, definition)) return null;
             return new Active(stored, address(definition));
         } catch (IOException | NoSuchElementException | IllegalArgumentException | TaskService.Conflict unavailable) {
             return null;
+        }
+    }
+
+    private Active savedSource(ConnectionRegistry.Definition definition) {
+        if (definition.archivedAt() != null || !supports(definition.product())
+                || !NativeQueryProfile.provider(definition.product()).usesSavedSourceCredential()) return null;
+        try {
+            var address = address(definition);
+            var source = definition.forRole(ConnectionRegistry.Role.SOURCE);
+            var settings = definition.roleSettings(ConnectionRegistry.Role.SOURCE);
+            if (!BoundedSelect.identifier(source.username()) || !credential(source.credential())
+                    || settings.database() != null && !address.database().equals(settings.database())) return null;
+            var stored = new Stored(source.id(), source.revision(), source.revision(), executor,
+                    address.fingerprint(), source.username(), source.credential(), List.of(), Map.of());
+            return new Active(stored, address, settings.businessSchema(), settings.managementSchema());
+        } catch (TaskService.Conflict | IllegalArgumentException unavailable) {
+            return null;
+        }
+    }
+
+    private Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> connectionTables(Active profile) {
+        if (!catalogSlots.tryAcquire()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.BUSY);
+        var address = profile.address();
+        var stored = profile.stored();
+        var provider = NativeQueryProfile.provider(address.product());
+        try (var connection = NativeQueryProfile.open(provider, address.host(), address.port(), address.database(),
+                stored.login(), stored.credential(), rootCertificate, address.transport())) {
+            var tables = new LinkedHashMap<BoundedSelect.Table, Map<String, BoundedSelect.Column>>();
+            for (var table : provider.queryTables(connection, profile.businessSchema())) {
+                if (table.schema().equals(profile.managementSchema())) continue;
+                var columns = new LinkedHashMap<String, BoundedSelect.Column>();
+                for (var column : table.columns())
+                    columns.put(column.name(), new BoundedSelect.Column(BoundedSelect.Type.valueOf(column.type().name()), false));
+                if (!columns.isEmpty()) tables.put(new BoundedSelect.Table(table.schema(), table.name()), columns);
+            }
+            return tables;
+        } catch (SQLException failure) {
+            throw new ConnectionQuery.Failure(provider.queryTimedOut(failure)
+                    ? ConnectionQuery.Code.TIMEOUT : ConnectionQuery.Code.PROFILE_REJECTED);
+        } finally {
+            catalogSlots.release();
         }
     }
 

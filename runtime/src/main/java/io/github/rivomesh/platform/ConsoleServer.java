@@ -25,10 +25,12 @@ public final class ConsoleServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService executor;
     private final TaskService tasks;
+    private final boolean standaloneAuthorization;
     private final TaskControlPlane control;
     private final NodeDirectory nodes;
     private final GlobalControl global;
     private final PlatformConfig.Sessions sessionConfig;
+    private final String publicPath;
     private final BrowserSessions sessions;
     private final BrowserSessionPolicy browserSessionPolicy;
     private final ConnectionRegistry connections;
@@ -38,11 +40,29 @@ public final class ConsoleServer implements AutoCloseable {
     private final ConnectionQueryApi connectionQuery;
     private final NativeSqlWorkspace sqlWorkspace = new NativeSqlWorkspace();
     private final OidcBrowserLogin oidc;
+    private static final System.Logger AUTH_LOG = System.getLogger(OidcBrowserLogin.class.getName());
     private final ControlCipher ratisOidcCipher;
     private final java.net.http.HttpClient oidcTransport;
     private record OidcContext(OidcBrowserLogin client, String revision) {}
+    private static final int OIDC_CALLBACK_RETRY_SECONDS = 5;
+    private static final class OidcCallback {
+        final CompletableFuture<BrowserSessions.Issued> result = new CompletableFuture<>();
+        volatile long retryDeadlineNanos;
+    }
+    private final ConcurrentMap<String, OidcCallback> oidcCallbacks = new ConcurrentHashMap<>();
+    private final Semaphore oidcCallbackReceipts = new Semaphore(64);
     private final boolean agentOnly;
-    private static final class AuditScope {final AuditStore.Event begin;boolean done;AuditScope(AuditStore.Event begin){this.begin=begin;}}
+    private static final class AuditScope {
+        final AuditStore.Event begin;
+        WorkspaceSqlDetail sqlDetail;
+        boolean done;
+
+        AuditScope(AuditStore.Event begin) { this.begin = begin; }
+    }
+    private static final String WORKSPACE_WRITE_CONNECTIONS = "/api/workspace-write-connections";
+    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[a-f0-9-]{36})?)";
+    private static final String AUDIT_SQL_DETAIL_ROUTE = "/api/audit/sql-details/[a-f0-9-]{36}";
+    private static final String CLUSTER_SQL_DETAIL_ROUTE = "/api/cluster/audit/sql-details/[1-9][0-9]{0,18}";
     private record SqlExecutionKey(String actor,String connection,String executionId) {}
     private final java.util.concurrent.ConcurrentMap<SqlExecutionKey,NativeSqlWorkspace.Cancellation> activeSql =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -59,12 +79,14 @@ public final class ConsoleServer implements AutoCloseable {
     ConsoleServer(PlatformConfig config, TaskService tasks, TaskControlPlane control,
                   java.net.http.HttpClient oidcTransport, java.time.Clock sessionClock) throws Exception {
         this.tasks=tasks;
+        standaloneAuthorization = config.cluster == null;
         oidc=config.oidc==null?null:new OidcBrowserLogin(config,tasks.sharedAccess(),oidcTransport,java.time.Clock.systemUTC());
         agentOnly=config.cluster!=null&&config.cluster.role==ClusterConfig.Role.AGENT;
         sessionConfig=config.sessions;
+        publicPath=sessionConfig.publicPath();
         ratisOidcCipher = config.ratisManagedAccess()
                 ? new ControlCipher(config.cluster.ratis.commandKey,config.cluster.id,"ratis-oidc-browser") : null;
-        this.oidcTransport = ratisOidcCipher != null && oidcTransport == null
+        this.oidcTransport = oidcTransport == null
                 ? java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4))
                     .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build() : oidcTransport;
         server=HttpServer.create(new InetSocketAddress(config.bind,config.port),32);
@@ -101,11 +123,8 @@ public final class ConsoleServer implements AutoCloseable {
                     ? null : new WorkspaceWrites(java.nio.file.Path.of(config.dataDirectory).resolve("workspace-writes"),
                     executorId, queryCa, connections, (id, login, password) -> {
                         if (connectionQuery != null) connectionQuery.requireDistinctWriter(id, login, password);
-                    }, proof -> {
-                        var current = tasks.currentPrincipal(new AccessControl.Principal(proof.id(),
-                                PlatformConfig.Role.ADMIN, null, proof.authorizationRevision()));
-                        if (!current.administers() || !current.node(executorId)) throw new SecurityException("FORBIDDEN");
-                    }, tasks::recordWorkspaceWrite);
+                    }, proof -> tasks.currentPrincipal(new AccessControl.Principal(proof.id(),
+                            PlatformConfig.Role.ADMIN, null, proof.authorizationRevision())), tasks::recordWorkspaceWrite);
         } catch (Exception failure) {
             if (browser != null) browser.close();
             if (shared != null) shared.close();
@@ -117,7 +136,7 @@ public final class ConsoleServer implements AutoCloseable {
     }
     public void start() throws Exception {
         try {
-            nodes.start(this::probeSavedConnection, this::browseSavedConnection, this::previewRoutedDraft);
+            nodes.start(this::probeSavedConnection, this::browseSavedConnection, this::previewRoutedDraft, workspaceWrites);
             if (global != null) global.start();
             server.start();
             tasks.recordManagementReady();
@@ -134,12 +153,23 @@ public final class ConsoleServer implements AutoCloseable {
             headers.set("X-Content-Type-Options","nosniff");headers.set("X-Frame-Options","DENY");
             headers.set("Cache-Control","no-store");headers.set("Referrer-Policy","no-referrer");
             headers.set("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-            String path=exchange.getRequestURI().getPath(),method=exchange.getRequestMethod();
+            String method=exchange.getRequestMethod();
+            if (!publicPath.isEmpty() && publicPath.equals(exchange.getRequestURI().getRawPath()) && method.equals("GET")) {
+                headers.set("Location", publicPath + "/");
+                exchange.sendResponseHeaders(308, -1);
+                return;
+            }
+            String path=requestPath(exchange);
             if((path.equals("/healthz")||path.equals("/readyz"))&&method.equals("GET")){boolean ready=!path.equals("/readyz")||nodes.ready()&&tasks.accessReady()&&(global==null||global.ready());json(exchange,ready?200:503,Collections.singletonMap("status",ready?"UP":"CONTROL_STORE_UNAVAILABLE"));return;}
             if(agentOnly){error(exchange,404,"AGENT_PROBE_ONLY");return;}
             if(path.equals(OidcBrowserLogin.ROOT+"available")&&method.equals("GET")){
-                var provider = tasks.ratisProvider();
-                json(exchange,200,Map.of("enabled",oidc!=null||provider!=null&&provider.enabled()));return;
+                var provider = tasks.oidcProvider();
+                json(exchange,200,Map.of("enabled",oidc!=null||provider!=null&&provider.enabled()
+                        && OidcBrowserLogin.validBrowserOrigin(tasks.oidcSessions(), standaloneAuthorization)));return;
+            }
+            if (path.equals(OidcBrowserLogin.ROOT + "sign-in-help") && method.equals("GET")) {
+                sendOidcSignInHelp(exchange);
+                return;
             }
             if(path.equals(OidcBrowserLogin.START)||path.equals(OidcBrowserLogin.CALLBACK)){
                 oidcLogin(exchange,path,method);return;
@@ -178,7 +208,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
+                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
@@ -195,7 +225,8 @@ public final class ConsoleServer implements AutoCloseable {
                 try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {
                     if(in==null){error(exchange,404,"NOT_FOUND");return;}
                     byte[] bytes=read(in,2*1024*1024);
-                    if (manualPage) bytes = OperationsManual.render(path, bytes);
+                    if (manualPage) bytes = ConsoleAddress.rewriteHtml(OperationsManual.render(path, bytes), publicPath, false);
+                    if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, publicPath, true);
                     String contentType=manualPage?"text/html; charset=utf-8"
                             :resource.endsWith(".js")?"application/javascript; charset=utf-8"
                             :resource.endsWith(".css")?"text/css; charset=utf-8"
@@ -214,12 +245,21 @@ public final class ConsoleServer implements AutoCloseable {
             BrowserSessions.Session browser=sessionConfig.enabled?sessions.find(cookieId):null;
             if(browser!=null&&!tasks.sessionCurrent(browser.principal)){sessions.revoke(cookieId);browser=null;}
             boolean cookieAuth=authorization==null;
-            AccessControl.Principal principal=cookieAuth?(browser==null?null:browser.principal):tasks.authenticate(authorization);
+            if (cookieAuth && browser != null && browser.oidcSession != null
+                    && browser.oidcSession.sealedMaxKeyTicket() != null && !path.equals("/api/session/logout")) {
+                var context = oidcContext();
+                if (context == null || !context.client().recheckMaxKeySession(browser.oidcSession.sealedMaxKeyTicket())) {
+                    sessions.revoke(cookieId);
+                    browser = null;
+                } else requireCurrentOidc(context);
+            }
+            AccessControl.Principal principal=cookieAuth?(browser==null?null:tasks.currentPrincipal(browser.principal)):tasks.authenticate(authorization);
             String auditPath = path.startsWith("/api/v1/tasks/") ? "/api" + path.substring("/api/v1".length()) : path;
-            String[] auditParts=auditPath.split("/");String auditTask=auditParts.length>=4&&auditParts[2].equals("tasks")?auditParts[3]:null;
+            String[] auditParts=auditPath.split("/");String auditTask=auditParts.length>=4&&auditParts[2].equals("tasks")
+                    && !(method.equals("POST") && path.equals("/api/tasks/delegated")) ? auditParts[3] : null;
             auditScope.set(new AuditScope(tasks.auditBegin(auditAction(method,path),auditTask,principal,
                     exchange.getRemoteAddress().getAddress().getHostAddress(),exchange.getRequestHeaders().getFirst("X-Request-ID"),
-                    connectionAuditSubject(path))));
+                    auditSubject(auditPath))));
             if(principal==null) {
                 if(cookieAuth&&cookieId!=null)headers.set("Set-Cookie",sessions.clearedCookie());
                 headers.set("WWW-Authenticate","Bearer");error(exchange,401,"UNAUTHORIZED");return;
@@ -240,24 +280,51 @@ public final class ConsoleServer implements AutoCloseable {
                 if(origin!=null&&!sessionOrigin(exchange,origin)){error(exchange,403,"ORIGIN_REJECTED");return;}
                 if(!tasks.sessionCurrent(principal)){error(exchange,401,"UNAUTHORIZED");return;}
                 BrowserSessions.Issued issued=sessions.create(principal);sessions.revoke(cookieId);
-                headers.set("Set-Cookie",sessions.credentialCookie(issued));json(exchange,200,consoleIdentity(issued.session.view()));return;
+                headers.set("Set-Cookie",sessions.credentialCookie(issued));json(exchange,200,consoleIdentity(issued.session.view(), issued.session.principal));return;
             }
             if(path.equals("/api/session/logout")&&method.equals("POST")){
                 // A Bearer token never authorizes revoking a different browser's session.
                 if(!cookieAuth){error(exchange,403,"SESSION_COOKIE_REQUIRED");return;}
                 sessions.revoke(cookieId);headers.set("Set-Cookie",sessions.clearedCookie());json(exchange,200,Collections.singletonMap("status","SIGNED_OUT"));return;
             }
+            if (!accountRoute(principal, path, method)) {
+                error(exchange, 403, "FORBIDDEN");
+                return;
+            }
+            if (path.startsWith("/api/operations/") && method.equals("GET")) {
+                if (!principal.administers() && !principal.grants.allows(AccountGrants.Permission.GUIDE_READ))
+                    throw new SecurityException("FORBIDDEN");
+                tasks.currentPrincipal(principal);
+                String manual = path.substring("/api".length());
+                if (!OperationsManual.isMarkdownPath(manual + ".md")) {error(exchange,404,"NOT_FOUND");return;}
+                try (InputStream in = getClass().getResourceAsStream("/console" + manual + ".md")) {
+                    if (in == null) {error(exchange,404,"NOT_FOUND");return;}
+                    byte[] html = OperationsManual.render(manual, read(in, 2 * 1024 * 1024), "/api");
+                    headers.set("Content-Type", "text/html; charset=utf-8");
+                    exchange.sendResponseHeaders(200, html.length);
+                    exchange.getResponseBody().write(html);
+                }
+                return;
+            }
             if (path.equals("/api/session/settings") && Set.of("GET", "PUT").contains(method)) {
-                if (!principal.administers()) throw new SecurityException("FORBIDDEN");
-                var settings = method.equals("GET") ? browserSessionPolicy.current() : browserSessionPolicy.update(body(exchange));
+                if (!principal.managesSessionPolicy()) throw new SecurityException("FORBIDDEN");
+                var settings = method.equals("GET") ? browserSessionPolicy.current()
+                        : tasks.updateBrowserSessionPolicy(browserSessionPolicy, body(exchange), principal);
                 json(exchange, 200, browserSessionPolicy.view(settings));
                 return;
             }
-            if (path.equals("/api/accounts/revoke-sessions") && method.equals("POST")) {
+            if (path.equals("/api/session/revocation") && method.equals("GET")) {
+                json(exchange, 200, tasks.sessionRevocationView(principal));
+                return;
+            }
+            if ((path.equals("/api/accounts/revoke-sessions") || path.equals("/api/session/revocation"))
+                    && method.equals("POST")) {
+                if (!principal.revokesBrowserSessions()) throw new SecurityException("FORBIDDEN");
                 var revoked = tasks.mutateAccounts("REVOKE_SESSIONS", null, body(exchange),
                         singleHeader(exchange, "X-Request-ID"), principal);
                 if (cookieAuth) headers.set("Set-Cookie", sessions.clearedCookie());
-                json(exchange, 200, revoked);
+                json(exchange, 200, path.equals("/api/session/revocation")
+                        ? Map.of("revision", revoked.get("revision"), "status", "REVOKED") : revoked);
                 return;
             }
             if (path.equals("/api/session/activity") && method.equals("POST")) {
@@ -268,11 +335,13 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if (cookieAuth && !method.equals("GET")) sessions.touch(cookieId);
             if(path.equals("/api/nodes")&&method.equals("GET")){
-                if(!principal.administers()){error(exchange,403,"FORBIDDEN");return;}
+                if(!principal.readsNodes()){error(exchange,403,"FORBIDDEN");return;}
                 var query=nodeQuery(exchange.getRequestURI().getRawQuery());
-                var page=nodes.page(query.getOrDefault("after",""),Integer.parseInt(query.getOrDefault("limit","20")));
+                var page=nodes.readablePage(query.getOrDefault("after",""),Integer.parseInt(query.getOrDefault("limit","20")),
+                        tasks.currentPrincipal(principal));
                 page.put("taskControlScope",control.localOnly()?"LOCAL":"GLOBAL");
-                if(nodes.hasExecutionPolicy())page.put("executionPolicy",nodes.executionPolicy(principal));
+                if(principal.administers()&&nodes.hasExecutionPolicy())page.put("executionPolicy",nodes.executionPolicy(principal));
+                tasks.currentPrincipal(principal);
                 json(exchange,200,page);return;
             }
             if (method.equals("GET") && path.matches("/api/nodes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/metrics")) {
@@ -376,8 +445,8 @@ public final class ConsoleServer implements AutoCloseable {
                 return;
             }
             if (path.matches("/api/nodes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/settings(/validate)?")) {
-                if (!tasks.currentPrincipal(principal).administers()) throw new SecurityException("FORBIDDEN");
                 String nodeId = path.split("/")[3];
+                if (!tasks.currentPrincipal(principal).managesNodeRuntime(nodeId)) throw new SecurityException("FORBIDDEN");
                 boolean preview = path.endsWith("/validate");
                 try {
                     if (method.equals("GET") && !preview) {
@@ -402,13 +471,26 @@ public final class ConsoleServer implements AutoCloseable {
                         Integer.parseInt(query.getOrDefault("limit", "20")), principal));
                 return;
             }
-            boolean sharedTaskAudit = path.equals("/api/cluster/audit") || path.equals("/api/cluster/audit/export");
-            if((sharedTaskAudit||path.equals("/api/audit")||path.equals("/api/audit/export"))&&method.equals("GET")){
-                if(!principal.administers()){error(exchange,403,"FORBIDDEN");return;}
+            boolean clusterSqlDetail = path.matches(CLUSTER_SQL_DETAIL_ROUTE);
+            if (method.equals("GET") && (clusterSqlDetail || path.matches(AUDIT_SQL_DETAIL_ROUTE))) {
+                if (!principal.readsAuditDetails()) {error(exchange,403,"FORBIDDEN");return;}
+                String detailId = path.substring(path.lastIndexOf('/') + 1);
+                var detail = clusterSqlDetail ? nodes.routedAuditSqlDetail(Long.parseLong(detailId), principal)
+                        : tasks.workspaceSqlDetail(detailId, principal);
+                if (detail.isPresent()) json(exchange, 200, detail.get());
+                else error(exchange, 404, "AUDIT_SQL_DETAIL_NOT_FOUND");
+                return;
+            }
+            if (auditSummaryRoute(path) && method.equals("GET")) {
+                if (!principal.audits()) {error(exchange,403,"FORBIDDEN");return;}
+                boolean sharedTaskAudit = path.startsWith("/api/cluster/");
                 if (sharedTaskAudit && !nodes.ratisTaskRouting()) {error(exchange,404,"NOT_FOUND");return;}
                 boolean export=path.endsWith("/export");
                 var allowed=new ArrayList<>(List.of("after","through","limit"));
-                if (!export) allowed.addAll(AuditSearch.FILTERS);
+                if (!export) {
+                    allowed.addAll(AuditSearch.FILTERS);
+                    allowed.addAll(List.of("order", "before"));
+                }
                 var query=pageQuery(exchange.getRequestURI().getRawQuery(),2048,"AUDIT_QUERY_INVALID",allowed);
                 long after=auditNumber(query,"after",0),through=auditNumber(query,"through",0),limit=auditNumber(query,"limit",100);
                 if(limit<1||limit>1000)throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
@@ -416,41 +498,88 @@ public final class ConsoleServer implements AutoCloseable {
                 AuditSearch.Pages pages=sharedTaskAudit ? (a,b,c)->nodes.routedTaskAudit(a,b,c,principal) : tasks::auditPage;
                 var filters=new LinkedHashMap<String,String>();
                 for (String filter:AuditSearch.FILTERS) if (query.containsKey(filter)) filters.put(filter,query.get(filter));
-                json(exchange,200,filters.isEmpty()?pages.page(after,through,(int)limit)
-                        :AuditSearch.search(pages,after,through,(int)limit,filters));return;
+                Map<String,Object> page;
+                if ("desc".equals(query.get("order"))) {
+                    if (query.containsKey("after") || query.containsKey("through"))
+                        throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
+                    String before = query.get("before");
+                    page = sharedTaskAudit ? nodes.routedTaskAuditTimeline(before, (int)limit, filters, principal)
+                            : tasks.auditTimeline(before, (int)limit, filters);
+                } else {
+                    if (query.containsKey("order") || query.containsKey("before"))
+                        throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
+                    page = filters.isEmpty()?pages.page(after,through,(int)limit)
+                            :AuditSearch.search(pages,after,through,(int)limit,filters);
+                }
+                if (!export) page = AuditSearch.withActorDisplayNames(page, tasks.auditActorDisplayNames());
+                json(exchange, 200, page);
+                return;
             }
-            if(path.equals("/api/session")&&method.equals("GET")){json(exchange,200,consoleIdentity(cookieAuth?browser.view():principal.view()));return;}
+            if(path.equals("/api/session")&&method.equals("GET")){json(exchange,200,consoleIdentity(cookieAuth?browser.view():principal.view(), principal));return;}
             if (path.equals("/api/oidc/settings")) {
                 if (!principal.administers()) { error(exchange,403,"FORBIDDEN"); return; }
-                if (!tasks.ratisManagedAccess()) { error(exchange,404,"NOT_FOUND"); return; }
+                if (!tasks.ratisManagedAccess() && tasks.localOidcSettings() == null) { error(exchange,404,"NOT_FOUND"); return; }
                 if (method.equals("GET")) {
-                    json(exchange,200,tasks.ratisProviderView());
+                    json(exchange,200,tasks.ratisManagedAccess() ? tasks.ratisProviderView() : tasks.oidcProviderView(principal));
                     return;
                 }
                 if (method.equals("PUT")) {
-                    json(exchange,200,tasks.configureRatisProvider(body(exchange),singleHeader(exchange,"X-Request-ID"),principal));
+                    var input = body(exchange);
+                    String request = singleHeader(exchange, "X-Request-ID");
+                    json(exchange,200,tasks.ratisManagedAccess() ? tasks.configureRatisProvider(input,request,principal)
+                            : tasks.configureLocalOidc(input,request,principal));
                     return;
                 }
                 error(exchange,405,"METHOD_NOT_ALLOWED");
                 return;
             }
             if(path.equals("/api/accounts")||path.startsWith("/api/accounts/")){
-                if(!principal.administers()){error(exchange,403,"FORBIDDEN");return;}
+                if (!principal.administers() && !accountMembershipRoute(principal, path, method))
+                    throw new SecurityException("FORBIDDEN");
                 if(path.equals("/api/accounts")&&method.equals("GET")){
                     var accounts = tasks.accountView(principal);
-                    accounts.put("browserSessionPolicy", browserSessionPolicy.view(browserSessionPolicy.current()));
+                    if (principal.administers())
+                        accounts.put("browserSessionPolicy", browserSessionPolicy.view(browserSessionPolicy.current()));
                     json(exchange,200,accounts);return;
                 }
+                if (path.equals("/api/accounts/authorization-migration")) {
+                    if (method.equals("GET")) {
+                        json(exchange, 200, tasks.accountRoleMigrationPlan(principal, nodes));
+                        return;
+                    }
+                    if (method.equals("POST")) {
+                        json(exchange, 200, tasks.migrateAccountRoles(body(exchange),
+                                singleHeader(exchange, "X-Request-ID"), principal, nodes));
+                        return;
+                    }
+                    error(exchange, 405, "METHOD_NOT_ALLOWED");
+                    return;
+                }
                 if(path.equals("/api/accounts/activate")&&method.equals("POST")){json(exchange,200,tasks.mutateAccounts("ACTIVATE",null,body(exchange),exchange.getRequestHeaders().getFirst("X-Request-ID"),principal));return;}
-                if(path.equals("/api/accounts")&&method.equals("POST")){json(exchange,201,tasks.mutateAccounts("CREATE",null,body(exchange),exchange.getRequestHeaders().getFirst("X-Request-ID"),principal));return;}
+                if(path.equals("/api/accounts")&&method.equals("POST")){
+                    accountMutation(exchange,"CREATE",null,201,principal,cookieAuth?browser:null,cookieId);
+                    return;
+                }
+                if (path.matches("/api/accounts/roles/[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+                        && Set.of("PUT", "DELETE").contains(method)) {
+                    String action = method.equals("PUT") ? "ROLE_SAVE" : "ROLE_DELETE";
+                    accountMutation(exchange,action,path.substring(path.lastIndexOf('/') + 1),200,principal,cookieAuth?browser:null,cookieId);
+                    return;
+                }
                 String[] accountPath=path.split("/");
                 if(accountPath.length>=4&&accountPath[3].matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")){
                     String action=accountPath.length==4&&method.equals("PUT")?"UPDATE":accountPath.length==4&&method.equals("DELETE")?"DELETE":accountPath.length==5&&accountPath[4].equals("token")&&method.equals("POST")?"TOKEN":null;
+                    if (accountPath.length == 5 && accountPath[4].equals("organization-login-recovery") && method.equals("POST"))
+                        action = AccountDirectory.RECOVER_ORGANIZATION_LOGIN;
                     if(accountPath.length==5&&accountPath[4].equals("external-identity"))
                         action=switch(method){case "PUT" -> "EXTERNAL_BIND";case "DELETE" -> "EXTERNAL_REVOKE";default -> null;};
+                    if (accountPath.length == 5 && accountPath[4].equals("grants") && method.equals("PUT"))
+                        action = "DIRECT_GRANTS_SAVE";
+                    if (accountPath.length == 5 && accountPath[4].equals("memberships") && method.equals("PUT"))
+                        action = "MEMBERSHIPS_SAVE";
                     if (tasks.ratisManagedAccess() && accountPath.length == 5 && accountPath[4].equals("password")
                             && method.equals("POST")) action = "PASSWORD";
-                    if(action!=null){json(exchange,200,tasks.mutateAccounts(action,accountPath[3],body(exchange),exchange.getRequestHeaders().getFirst("X-Request-ID"),principal));return;}
+                    if(action!=null){accountMutation(exchange,action,accountPath[3],200,principal,cookieAuth?browser:null,cookieId);return;}
                 }
                 error(exchange,404,"NOT_FOUND");return;
             }
@@ -462,7 +591,116 @@ public final class ConsoleServer implements AutoCloseable {
                 taskWorkspaceHistory(exchange, path.split("/")[3], principal);
                 return;
             }
-            if(path.startsWith("/api/tasks/")&&control.localOnly()&&!tasks.nodeAllowed(principal)){error(exchange,404,"TASK_NOT_FOUND");return;}
+            // Routed requests check the task's owner. The node serving this HTTP request may differ.
+            if (path.startsWith("/api/tasks/") && control.localOnly() && !nodes.ratisTaskRouting() && !tasks.nodeAllowed(principal)) {
+                error(exchange, 404, "TASK_NOT_FOUND");
+                return;
+            }
+            if (path.equals("/api/task-connection-options") && method.equals("GET")) {
+                var actor = tasks.currentPrincipal(principal);
+                if (!canCreateTask(actor)) throw new SecurityException("FORBIDDEN");
+                var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160,
+                        "CONNECTION_PAGE_INVALID", List.of("after", "limit"));
+                try {
+                    var bindings = connections.delegatedBindings(query.getOrDefault("after", ""),
+                            Integer.parseInt(query.getOrDefault("limit", "20")),
+                            actor.grants.scope(AccountGrants.Permission.CONNECTION_USE));
+                    if (nodes.supportsDelegatedTaskPlacement()) {
+                        var response = new LinkedHashMap<String, Object>();
+                        response.put("connections", bindings.connections());
+                        response.put("next", bindings.next());
+                        response.put("executors", nodes.delegatedTaskExecutors(actor));
+                        json(exchange, 200, response);
+                    } else json(exchange, 200, bindings);
+                } catch (IOException unavailable) { throw new ControlStore.Unavailable(unavailable); }
+                return;
+            }
+            if (path.equals("/api/tasks/delegated") && method.equals("POST")) {
+                if (!canCreateTask(principal)) throw new SecurityException("FORBIDDEN");
+                JsonNode input = body(exchange);
+                String owner = null;
+                if (nodes.supportsDelegatedTaskPlacement()) {
+                    owner = ConnectionRegistry.text(input, "ownerNodeId", 64, false);
+                    if (input instanceof com.fasterxml.jackson.databind.node.ObjectNode object) object.remove("ownerNodeId");
+                }
+                var request = DelegatedTaskCreation.read(input);
+                var audit = auditScope.get();
+                if (audit != null) {
+                    audit.begin.subjectId = request.id();
+                    audit.begin.taskId = request.id();
+                }
+                String requestId = singleHeader(exchange, "X-Request-ID");
+                if (owner == null) {
+                    json(exchange, 201, tasks.createDelegated(request, requestId, principal, connections));
+                } else {
+                    var command = TaskRequest.of(TaskRequest.Kind.CREATE, request.id());
+                    command.requestId = requestId;
+                    command.ownerNodeId = owner;
+                    command.delegatedCreation = request;
+                    json(exchange, 202, nodes.routePlacement(command, principal));
+                }
+                return;
+            }
+            if (path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/creator-access") && method.equals("DELETE")) {
+                if (!principal.administers()) throw new SecurityException("FORBIDDEN");
+                JsonNode input = body(exchange);
+                if (!input.isObject() || input.size() != 1) throw new IllegalArgumentException("DELEGATED_TASK_REQUEST_INVALID");
+                String task = path.split("/")[3];
+                var result = standaloneAuthorization
+                        ? tasks.revokeTaskCreator(task, ConnectionRegistry.text(input, "expectedRevision", 36, false), principal)
+                        : nodes.revokeRatisTaskCreator(task, ConnectionRegistry.text(input, "expectedRevision", 64, false), principal);
+                json(exchange, 200, result);
+                return;
+            }
+            if (connectionProbeRoute(path, method)) {
+                testSavedConnection(exchange, path.split("/")[3], principal);
+                return;
+            }
+            if (connectionRoleConfigurationRoute(path, method)) {
+                configureSavedConnectionRole(exchange, path.split("/")[3], principal);
+                return;
+            }
+            if (connectionCredentialRoute(path, method)) {
+                rotateConnectionCredential(exchange, path.split("/")[3], principal);
+                return;
+            }
+            if (!principal.administers() && (path.equals("/api/connections") && method.equals("POST")
+                    || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/metadata") && method.equals("PUT")
+                    || method.equals("POST") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:archive|restore)"))) {
+                delegatedConnection(exchange, path, method, principal);
+                return;
+            }
+            if (method.equals("GET") && path.equals(WORKSPACE_WRITE_CONNECTIONS)) {
+                var actor = tasks.currentPrincipal(principal);
+                if (!canUseDelegatedWrites(actor)) throw new SecurityException("FORBIDDEN");
+                var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160,
+                        "WORKSPACE_WRITE_REQUEST_INVALID", List.of("after", "limit"));
+                var page = connections.workspaceWriteConnections(query.getOrDefault("after", ""),
+                        Integer.parseInt(query.getOrDefault("limit", "20")), actor,
+                        id -> !nodes.workspaceWriteRouting() || nodes.workspaceWriteVisible(id, actor));
+                tasks.currentPrincipal(actor);
+                json(exchange, 200, page);
+                return;
+            }
+            if (path.matches(WORKSPACE_WRITE_ROUTE)) {
+                workspaceWrite(exchange, path, method, principal);
+                return;
+            }
+            if (taskTuningRoute(path, method)) {
+                String task = path.split("/")[3];
+                if (!principal.task(task)) throw new NoSuchElementException("TASK_NOT_FOUND");
+                if (!principal.operatesTask(task)) throw new SecurityException("FORBIDDEN");
+                var supplied = body(exchange);
+                if (!supplied.isObject() || supplied.size() != 2)
+                    throw new IllegalArgumentException("TASK_TUNING_INVALID");
+                var request = TaskRequest.of(TaskRequest.Kind.CONFIG_UPDATE, task);
+                request.taskTuning = true;
+                request.revision = supplied.path("expectedRevision").textValue();
+                request.document = supplied.path("tuning");
+                request.requestId = singleHeader(exchange, "X-Request-ID");
+                invokeRatisOrLocal(exchange, request, principal, 200);
+                return;
+            }
             if(!method.equals("GET")&&!principal.administers()){
                 if(!principal.operates()||!method.equals("POST")||!path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions")){error(exchange,403,"FORBIDDEN");return;}
             }
@@ -476,10 +714,24 @@ public final class ConsoleServer implements AutoCloseable {
                     request.taskId=query.get("taskId");
                     request.listFilter=TaskListFilter.read(query);
                 }
-                json(exchange,200,control.invoke(request,principal));return;
+                var result = control.invoke(request, principal);
+                var remote = nodes.remoteCreatorTasks(principal);
+                if (!remote.isEmpty()) {
+                    var listed = new ArrayList<Object>((List<?>) result.get("tasks"));
+                    listed.addAll(remote);
+                    result = new LinkedHashMap<>(result);
+                    result.put("tasks", listed);
+                }
+                json(exchange, 200, result);
+                return;
             }
             if (path.equals("/api/connection-products") && method.equals("GET")) {
-                if (!principal.administers()) throw new SecurityException("FORBIDDEN");
+                if (!principal.administers()) {
+                    if (!canCreateConnection(tasks.currentPrincipal(principal))) throw new SecurityException("FORBIDDEN");
+                    json(exchange, 200, ConnectionRegistry.products().stream()
+                            .filter(row -> ConnectionRegistry.delegatedProduct(String.valueOf(row.get("id")))).toList());
+                    return;
+                }
                 boolean queryAvailable = connectionQuery != null && principal.node(tasks.workspaceMetricsNodeId());
                 var products = ConnectionRegistry.products().stream().map(product -> {
                     var view = new LinkedHashMap<>(product);
@@ -514,7 +766,7 @@ public final class ConsoleServer implements AutoCloseable {
                 var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160,
                         "CONNECTION_QUERY_INVALID", List.of("after", "limit"));
                 json(exchange, 200, connectionQuery.readerPage(query.getOrDefault("after", ""),
-                        Integer.parseInt(query.getOrDefault("limit", "20")), principal.id, tasks.queryReaderKey(principal)));
+                        Integer.parseInt(query.getOrDefault("limit", "20")), tasks.queryReaderAccess(principal)));
                 return;
             }
             if (path.equals("/api/connection-status") && method.equals("GET")) {
@@ -523,17 +775,38 @@ public final class ConsoleServer implements AutoCloseable {
                 if (!actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
                 var query = connectionPageQuery(exchange);
                 ConnectionRegistry.Page page;
+                boolean canRouteTests;
                 try {
-                    page = connections.statusPage(tasks.queryReaderKey(actor), query.getOrDefault("after", ""),
-                            Integer.parseInt(query.getOrDefault("limit", "20")), actor.nodeIds,
-                            ConnectionRegistry.Filters.read(query));
+                    var scope = actor.grants.scope(AccountGrants.Permission.CONNECTION_READ);
+                    String accountKey = tasks.queryReaderKey(actor), after = query.getOrDefault("after", "");
+                    int limit = Integer.parseInt(query.getOrDefault("limit", "20"));
+                    var filters = ConnectionRegistry.Filters.read(query);
+                    var controlScope = supportsConnectionDelegation() ? actor.grants.scope(AccountGrants.Permission.CONNECTION_CONTROL)
+                            : AccountGrants.ResourceScope.EMPTY;
+                    var archiveScope = supportsConnectionDelegation()
+                            ? actor.grants.scope(AccountGrants.Permission.CONNECTION_ARCHIVE) : AccountGrants.ResourceScope.EMPTY;
+                    var credentialScope = supportsConnectionDelegation()
+                            ? actor.grants.scope(AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE)
+                            : AccountGrants.ResourceScope.EMPTY;
+                    var testScope = supportsConnectionDelegation() ? actor.grants.scope(AccountGrants.Permission.CONNECTION_TEST)
+                            : AccountGrants.ResourceScope.EMPTY;
+                    var configScope = supportsConnectionDelegation() ? actor.grants.scope(AccountGrants.Permission.CONNECTION_CONFIGURE)
+                            : AccountGrants.ResourceScope.EMPTY;
+                    page = actor.managedNavigation() || credentialScope.available() || testScope.available() || configScope.available()
+                            ? connections.scopedStatusPage(accountKey, after, limit, actor.nodeIds,
+                            filters, scope, controlScope, archiveScope, credentialScope, testScope, configScope, supportsConnectionDelegation())
+                            : connections.statusPage(accountKey, after, limit, actor.nodeIds, filters);
+                    canRouteTests = nodes.supportsDelegatedTaskPlacement()
+                            && page.connections().stream().anyMatch(connection -> connection.containsKey("probeRoles"));
                 } catch (IOException unavailable) { throw new ControlStore.Unavailable(unavailable); }
                 tasks.currentPrincipal(actor);
-                json(exchange, 200, page);
-                return;
-            }
-            if (path.matches("/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[a-f0-9-]{36})?)")) {
-                workspaceWrite(exchange, path, method, principal);
+                if (canRouteTests) {
+                    var data = new LinkedHashMap<String, Object>();
+                    data.put("connections", page.connections());
+                    data.put("next", page.next());
+                    data.put("probeExecutors", nodes.delegatedTaskExecutors(actor));
+                    json(exchange, 200, data);
+                } else json(exchange, 200, page);
                 return;
             }
             if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/cancel")) {
@@ -591,6 +864,19 @@ public final class ConsoleServer implements AutoCloseable {
                         }
                     } else {
                         String id = path.substring("/api/connections/".length());
+                        if (supportsConnectionDelegation() && method.equals("DELETE") && id.endsWith("/creator-access")) {
+                            String connectionId = id.substring(0, id.lastIndexOf('/'));
+                            var input = body(exchange);
+                            Map<String, Object> changed;
+                            synchronized (tasks) {
+                                var actor = tasks.currentPrincipal(principal);
+                                if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+                                changed = connections.revokeCreatorAccess(connectionId, input, tasks.guardManagedAccess(actor));
+                            }
+                            auditConnectionVersion(connectionId, (String) changed.get("revision"));
+                            json(exchange, 200, changed);
+                            return;
+                        }
                         if (method.equals("POST") && (id.endsWith("/archive") || id.endsWith("/restore"))) {
                             String connectionId = id.substring(0, id.lastIndexOf('/'));
                             if (!tasks.currentPrincipal(principal).administers()) throw new SecurityException("FORBIDDEN");
@@ -614,23 +900,6 @@ public final class ConsoleServer implements AutoCloseable {
                             String connectionId = id.substring(0, id.lastIndexOf('/'));
                             String executor = tasks.nodeId() == null ? "local" : tasks.nodeId();
                             json(exchange, 200, connections.preflight(connectionId, body(exchange), executor));
-                            return;
-                        }
-                        if (method.equals("POST") && id.endsWith("/test")) {
-                            String connectionId = id.substring(0, id.length() - "/test".length());
-                            var request = ConnectionRegistry.ProbeRequest.read(body(exchange));
-                            String executor = tasks.nodeId() == null ? "local" : tasks.nodeId();
-                            Map<String, Object> observed;
-                            if (request.executorNodeId() == null) {
-                                observed = probeSavedConnection(connectionId, request.revision(), request.role(), executor, () -> {});
-                            } else {
-                                if (!principal.node(request.executorNodeId())) throw new SecurityException("FORBIDDEN");
-                                connections.binding(connectionId, request.revision());
-                                observed = nodes.routeConnectionProbe(connectionId, request, principal);
-                                connections.binding(connectionId, request.revision());
-                            }
-                            auditConnectionVersion(connectionId, request.revision());
-                            json(exchange, 200, observed);
                             return;
                         }
                         if (method.equals("GET") && id.endsWith("/metrics")) {
@@ -680,8 +949,11 @@ public final class ConsoleServer implements AutoCloseable {
                     if(request.placement==null)throw new IllegalArgumentException("TASK_PLACEMENT_INVALID");
                 }
                 var placement = nodes.routePlacement(request, principal);
-                json(exchange, placement == null && control.localOnly() ? 201 : 202,
-                        placement == null ? control.invoke(request, principal) : placement);
+                var created = placement == null ? control.invoke(request, principal) : placement;
+                var audited = auditScope.get();
+                if (audited != null && created.getOrDefault("taskId", created.get("id")) instanceof String id
+                        && id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) audited.begin.taskId = id;
+                json(exchange, placement == null && control.localOnly() ? 201 : 202, created);
                 return;
             }
             if (method.equals("GET") && path.matches("/api/v1/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/configuration/export")) {
@@ -704,7 +976,6 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/configuration(?:/.*)?")&&!principal.administers()){error(exchange,403,"FORBIDDEN");return;}
             String[] parts=path.split("/");
-            if(parts.length>=4&&parts[1].equals("api")&&parts[2].equals("tasks")&&!principal.task(parts[3])){error(exchange,404,"TASK_NOT_FOUND");return;}
             if (parts.length == 6 && parts[1].equals("api") && parts[2].equals("tasks")
                     && parts[4].equals("control-commands") && method.equals("GET")) {
                 try {
@@ -715,6 +986,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 return;
             }
+            if(parts.length>=4&&parts[1].equals("api")&&parts[2].equals("tasks")&&!principal.task(parts[3])){error(exchange,404,"TASK_NOT_FOUND");return;}
             if (parts.length == 5 && parts[1].equals("api") && parts[2].equals("tasks")
                     && parts[4].equals("ratis-handoff") && method.equals("GET")) {
                 json(exchange, 200, nodes.ratisHandoffStatus(parts[3], principal));
@@ -1202,7 +1474,8 @@ public final class ConsoleServer implements AutoCloseable {
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("actions")&&method.equals("POST")) {
                 JsonNode body=body(exchange);
                 String action=body.path("action").asText(""),revision=body.path("expectedRevision").asText("");
-                if(!principal.administers()&&!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action)){error(exchange,403,"FORBIDDEN");return;}
+                if(!principal.operatesTask(parts[3])||
+                        !principal.administers()&&!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action)){error(exchange,403,"FORBIDDEN");return;}
                 for (var profile : LegacyMessageTaskRoutes.INSTALLED) profile.validateAction(action, body);
                 long generation=body.has("errorCount")&&body.get("errorCount").isIntegralNumber()?body.get("errorCount").asLong():-1;
                 ValidationRequest validation=body.hasNonNull("validation")?Model.JSON.treeToValue(body.get("validation"),ValidationRequest.class):null;
@@ -1247,7 +1520,7 @@ public final class ConsoleServer implements AutoCloseable {
         catch(ConnectionQuery.Failure failure){
             int status = switch (failure.code()) {
                 case INVALID -> 400;
-                case FORBIDDEN -> 403;
+                case FORBIDDEN, READ_ONLY -> 403;
                 case PROFILE_UNAVAILABLE, PROFILE_REJECTED, ALREADY_RUNNING, CANCELLED, NOT_RUNNING -> 409;
                 case BUSY -> 429;
                 case AUDIT_UNAVAILABLE -> 503;
@@ -1257,17 +1530,17 @@ public final class ConsoleServer implements AutoCloseable {
             error(exchange,status,failure.getMessage());
         }
         catch(NoSuchElementException e){
-            String path = exchange.getRequestURI().getPath();
-            error(exchange,404,"WORKSPACE_METRICS_NO_LOCAL_SERIES".equals(e.getMessage()) ? e.getMessage()
+            String path = requestPath(exchange);
+            error(exchange,404,Set.of("WORKSPACE_METRICS_NO_LOCAL_SERIES","TASK_ROLE_NOT_FOUND").contains(Objects.toString(e.getMessage(),"")) ? e.getMessage()
                     : path.startsWith("/api/connections/") || "CONNECTION_NOT_FOUND".equals(e.getMessage()) ? "CONNECTION_NOT_FOUND"
                     : path.startsWith("/api/accounts") || path.startsWith("/api/connection-access/") ? "ACCOUNT_NOT_FOUND" : "TASK_NOT_FOUND");
         }
         catch(SecurityException e){error(exchange,403,"FORBIDDEN");}
         catch(IllegalArgumentException e){
             String message=e.getMessage();
-            boolean known=message!=null&&("TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|HANDOFF|MATERIALIZED_RECOVERY|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
-                    ||(exchange.getRequestURI().getPath().startsWith("/api/accounts")
-                    || exchange.getRequestURI().getPath().equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP)_[A-Z_]+"));
+            boolean known=message!=null&&("TASK_TUNING_INVALID".equals(message)||"DELEGATED_TASK_REQUEST_INVALID".equals(message)||"TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|HANDOFF|MATERIALIZED_RECOVERY|NODE_SETTINGS|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
+                    ||(requestPath(exchange).startsWith("/api/accounts")
+                    || requestPath(exchange).equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP|TASK_ROLE)_[A-Z_]+"));
             error(exchange,400,known||LegacyJdbcOperations.publicError(message)||SourceDdlRoutes.publicError(message)||LegacyMessageTaskRoutes.INSTALLED.stream().anyMatch(profile -> profile.publicCode(message))
                     ||io.github.rivomesh.cdc.BrokerMessageBindings.publicConfigurationCode(message)
                     ||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
@@ -1323,22 +1596,77 @@ public final class ConsoleServer implements AutoCloseable {
         var issued = sessions.create(actor);
         sessions.revoke(cookie);
         exchange.getResponseHeaders().set("Set-Cookie",sessions.credentialCookie(issued));
-        json(exchange,200,consoleIdentity(issued.session.view()));
+        json(exchange,200,consoleIdentity(issued.session.view(), issued.session.principal));
     }
 
     private void invokeRatisOrLocal(HttpExchange exchange, TaskRequest request, AccessControl.Principal actor,
                                             int localStatus) throws Exception {
         boolean changesTask = request.mutation();
+        var audited = auditScope.get();
+        if (audited != null && changesTask && request.kind == TaskRequest.Kind.ACTION && request.action != null
+                && request.action.matches("[A-Z][A-Z0-9_]{0,79}") && request.taskId != null
+                && request.taskId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) {
+            audited.begin.taskId = request.taskId;
+            audited.begin.action = AuditSearch.TASK_REQUEST_PREFIX + request.action;
+        }
         Map<String, Object> routed = changesTask ? nodes.routeCommand(request, actor) : nodes.routeOwnerQuery(request, actor);
-        json(exchange, routed != null && changesTask ? 202 : localStatus,
-                routed == null ? control.invoke(request, actor) : routed);
+        var result = routed == null ? control.invoke(request, actor) : routed;
+        if (actor.administers() && request.kind == TaskRequest.Kind.VIEW) {
+            var creator = nodes.ratisTaskCreator(request.taskId);
+            if (creator != null) {
+                result = new LinkedHashMap<>(result);
+                result.put("creatorAccessActive", true);
+                result.put("creatorAccessRevision", creator.revision());
+            }
+        }
+        json(exchange, routed != null && changesTask ? 202 : localStatus, result);
     }
 
-    private Map<String, Object> consoleIdentity(Map<String, Object> identity) {
+    private void accountMutation(HttpExchange exchange, String action, String subject, int status,
+                                 AccessControl.Principal actor, BrowserSessions.Session browser, String cookieId) throws Exception {
+        var result = tasks.mutateAccounts(action, subject, body(exchange), singleHeader(exchange, "X-Request-ID"), actor);
+        boolean role = action.equals("ROLE_SAVE") || action.equals("ROLE_DELETE");
+        if (browser != null && actor.administers() && !Boolean.TRUE.equals(result.get("replayed"))
+                && (role || !actor.id.equals(result.get("subjectId")))) {
+            try {
+                var renewed = tasks.administratorAfterAccountMutation(actor, result.get("revision"));
+                if (renewed != null) {
+                    var issued = sessions.continueAfterAccountMutation(cookieId, browser, renewed);
+                    exchange.getResponseHeaders().set("Set-Cookie", sessions.credentialCookie(issued));
+                }
+            } catch (TaskService.Conflict | ControlStore.Unavailable | ControlStore.Fenced | ControlStore.Expired failure) {
+                // The mutation is committed. If a concurrent revocation won, normal sign-in is required.
+                System.getLogger(ConsoleServer.class.getName()).log(System.Logger.Level.INFO,
+                        "ACCOUNT_MUTATION_SESSION_CONTINUATION " + TaskService.safeCode(failure));
+            }
+        }
+        json(exchange,status,result);
+    }
+
+    private Map<String, Object> consoleIdentity(Map<String, Object> identity, AccessControl.Principal actor) {
+        identity.putAll(actor.view());
         identity.put("nodeId", tasks.nodeId());
         identity.put("nodeRole", tasks.nodeRole());
         identity.put("taskControlScope", control.localOnly() ? "LOCAL" : "GLOBAL");
         if (nodes.ratisTaskRouting()) identity.put("ratisTaskCommands", true);
+        if (nodes.workspaceWriteRouting() && (actor.administers() || canUseDelegatedWrites(actor))) {
+            identity.put("workspaceWritesRouted", true);
+            identity.put("workspaceWritesAvailable", true);
+        } else if (canUseDelegatedWrites(actor)) identity.put("workspaceWritesAvailable", true);
+        if (Boolean.TRUE.equals(identity.get("managedNavigation"))) {
+            var permissions = (List<?>) identity.get("permissions");
+            if (connectionQuery != null && permissions.contains("WORKSPACE_READ")) identity.put("connectionQueryAvailable", true);
+            if (canCreateConnection(actor)) identity.put("connectionCreateAvailable", true);
+            if (canCreateTask(actor)) {
+                identity.put("delegatedTaskCreateAvailable", true);
+                if (nodes.supportsDelegatedTaskPlacement()) identity.put("delegatedTaskCluster", true);
+            }
+            if (managedConnectionDirectory(actor)) identity.put("connectionStatusAvailable", true);
+            return identity;
+        }
+        if (PlatformConfig.Role.AUDITOR.name().equals(identity.get("role"))) return identity;
+        if (nodes.standaloneSettingsNode() != null && identity.get("permissions") instanceof List<?> permissions
+                && permissions.contains("ACCOUNT_ADMIN")) identity.put("standaloneSettingsNode", nodes.standaloneSettingsNode());
         if (nodes.dynamicVoters()) identity.put("ratisDynamicVoters", true);
         for (var profile : LegacyMessageTaskRoutes.INSTALLED) profile.sessionCapabilities(nodes, identity);
         identity.put("recoveryReview", tasks.failureReviewEnabled());
@@ -1346,22 +1674,25 @@ public final class ConsoleServer implements AutoCloseable {
         identity.put("recoverySkip", tasks.skipRecoveryEnabled());
         if (connectionQuery != null) identity.put("connectionQueryAvailable", true);
         if (connections != null && !agentOnly) identity.put("sqlWorkspaceAvailable", true);
-        if (workspaceWrites != null) identity.put("workspaceWritesAvailable", true);
+        if (workspaceWrites != null && actor.administers()) identity.put("workspaceWritesAvailable", true);
         if (connections != null) identity.put("connectionStatusAvailable", true);
         return identity;
     }
 
-    private OidcContext oidcContext() {
+    private OidcContext oidcContext() throws IOException {
         if (oidc != null) return new OidcContext(oidc,null);
-        var provider = tasks.ratisProvider();
-        if (provider == null || !provider.enabled()) return null;
-        return new OidcContext(new OidcBrowserLogin(provider.settings(), sessionConfig, nodes.oidcState(),
-                ratisOidcCipher, provider.revision(), oidcTransport, java.time.Clock.systemUTC()), provider.revision());
+        var provider = tasks.oidcProvider();
+        var browserOrigin = tasks.oidcSessions();
+        if (provider == null || !provider.enabled() || !OidcBrowserLogin.validBrowserOrigin(browserOrigin, standaloneAuthorization)) return null;
+        var local = tasks.localOidcSettings();
+        return new OidcContext(new OidcBrowserLogin(provider.settings(), browserOrigin,
+                local == null ? nodes.oidcState() : local, local == null ? ratisOidcCipher : local.cipher(false),
+                provider.revision(), oidcTransport, java.time.Clock.systemUTC(), standaloneAuthorization), provider.revision());
     }
 
     private void requireCurrentOidc(OidcContext context) {
         if (context.revision() == null) return;
-        var provider = tasks.ratisProvider();
+        var provider = tasks.oidcProvider();
         if (provider == null || !provider.enabled() || !context.revision().equals(provider.revision())) {
             throw new OidcBrowserLogin.Denied();
         }
@@ -1370,10 +1701,13 @@ public final class ConsoleServer implements AutoCloseable {
     private void oidcLogin(HttpExchange exchange,String path,String method)throws Exception {
         OidcContext context = oidcContext();
         if(context==null){error(exchange,404,"NOT_FOUND");return;}
-        if(!method.equals("GET")){error(exchange,405,"METHOD_NOT_ALLOWED");return;}
         boolean start=OidcBrowserLogin.START.equals(path);
+        boolean post = !start && method.equals("POST") && context.client().usesPostCallback();
+        boolean get = method.equals("GET") && (start || !context.client().usesPostCallback() || context.client().nativeMaxKeyToken());
+        if (!post && !get) { error(exchange,405,"METHOD_NOT_ALLOWED"); return; }
         String peer=exchange.getRemoteAddress().getAddress().getHostAddress();
-        AuditStore.Event event=tasks.auditBegin(start?"GET_OIDC_START":"GET_OIDC_CALLBACK",null,null,peer,null);
+        String operation=start?"GET_OIDC_START":method+"_OIDC_CALLBACK";
+        AuditStore.Event event=tasks.auditBegin(operation,null,null,peer,null);
         auditScope.set(new AuditScope(event));
         List<String> cookies=exchange.getRequestHeaders().get("Cookie");
         String query=exchange.getRequestURI().getRawQuery();
@@ -1383,24 +1717,213 @@ public final class ConsoleServer implements AutoCloseable {
             OidcBrowserLogin.Start login=context.client().begin(sessions.cookieId(cookies));
             requireCurrentOidc(context);
             finishAudit(302,null);
-            response.set("Set-Cookie",OidcBrowserLogin.setBinding(login.binding()));
+            response.set("Set-Cookie",context.client().setBinding(login.binding()));
             response.set("Location",login.location());
             exchange.sendResponseHeaders(302,-1);
             return;
         }
-        OidcBrowserLogin.Login login=context.client().finish(query,BrowserSessions.readCookie(cookies,OidcBrowserLogin.COOKIE));
-        AccessControl.Principal principal=tasks.oidcPrincipal(login.identity());
-        if(principal==null)throw new OidcBrowserLogin.Denied();
+        String binding=BrowserSessions.readCookie(cookies,context.client().cookieName());
+        String body=null;
+        String origin=null;
+        if(post){
+            String contentType=singleHeader(exchange,"Content-Type");
+            if(query!=null||contentType==null||!contentType.split(";",2)[0].trim().equalsIgnoreCase("application/x-www-form-urlencoded"))
+                throw new OidcBrowserLogin.Denied();
+            origin=singleHeader(exchange,"Origin");
+            body=new String(read(exchange.getRequestBody(),144*1024),StandardCharsets.UTF_8);
+        }
+        if (post && context.client().nativeMaxKeyToken()) {
+            var confirmation = context.client().continueMaxKeyToken(body, binding, origin);
+            requireCurrentOidc(context);
+            finishAudit(303,null);
+            response.set("Set-Cookie",context.client().setBinding(confirmation.binding()));
+            response.set("Location",confirmation.location());
+            exchange.sendResponseHeaders(303,-1);
+            return;
+        }
+        String accept = exchange.getRequestHeaders().getFirst("Accept");
+        boolean browserCallback = !post && context.client().usesCodeCallback()
+                && accept != null && accept.contains("text/html");
+        BrowserSessions.Issued issued;
+        try {
+            issued = finishOidcCallback(context, post, query, binding, body, origin, event, browserCallback);
+        } catch (OidcBrowserLogin.Denied denied) {
+            var headers = exchange.getRequestHeaders();
+            AUTH_LOG.log(System.Logger.Level.INFO,
+                    "OIDC_CALLBACK_REJECTED correlation={0} reason={1} document={2} embedded={3}",
+                    event.correlation, denied.reason, "document".equals(headers.getFirst("Sec-Fetch-Dest")),
+                    "iframe".equals(headers.getFirst("Sec-Fetch-Dest")));
+            if (accept != null && accept.contains("text/html") || "document".equals(headers.getFirst("Sec-Fetch-Dest"))) {
+                finishAudit(401, "OIDC_LOGIN_DENIED");
+                String reason = denied.reason == OidcBrowserLogin.Rejection.LOCAL_ACCOUNT_UNAVAILABLE ? "account" : "attempt";
+                response.set("Referrer-Policy", "no-referrer");
+                response.set("Location", publicPath + OidcBrowserLogin.ROOT + "sign-in-help?reason=" + reason
+                        + "&reference=" + event.correlation);
+                exchange.sendResponseHeaders(303, -1);
+                return;
+            }
+            throw denied;
+        }
+        response.add("Set-Cookie",context.client().setBinding(null));
+        response.add("Set-Cookie",sessions.credentialCookie(issued));
+        if (browserCallback) {
+            sendOidcCompletion(exchange);
+        } else {
+            response.set("Location",publicPath + "/");
+            exchange.sendResponseHeaders(303,-1);
+        }
+    }
+
+    private BrowserSessions.Issued finishOidcCallback(OidcContext context, boolean post, String query, String binding,
+                                                       String body, String origin, AuditStore.Event event,
+                                                       boolean browserCallback) throws Exception {
+        if (post || !context.client().usesCodeCallback()) {
+            return issueOidcSession(context, post, query, binding, body, origin, event, 303);
+        }
+        int status = browserCallback ? 200 : 303;
+        // Identify the validated browser attempt even when a provider sends a second code for the same state.
+        String key = context.revision() + ":" + context.client().codeAttemptKey(query, binding);
+        var callback = new OidcCallback();
+        var pending = oidcCallbacks.putIfAbsent(key, callback);
+        if (pending != null) {
+            if (pending.result.isDone() && ((!browserCallback && !pending.result.isCompletedExceptionally())
+                    || pending.retryDeadlineNanos == 0 || System.nanoTime() - pending.retryDeadlineNanos >= 0)) {
+                throw new OidcBrowserLogin.Denied(OidcBrowserLogin.Rejection.ATTEMPT_UNAVAILABLE);
+            }
+            BrowserSessions.Issued issued;
+            try {
+                issued = pending.result.get(30, TimeUnit.SECONDS);
+            } catch (TimeoutException timeout) {
+                throw new OidcBrowserLogin.Unavailable();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new OidcBrowserLogin.Unavailable();
+            } catch (ExecutionException failure) {
+                if (failure.getCause() instanceof Exception cause) throw cause;
+                throw new OidcBrowserLogin.Unavailable();
+            }
+            requireCurrentOidc(context);
+            if (sessions.find(issued.id) == null || !tasks.sessionCurrent(issued.session.principal))
+                throw new OidcBrowserLogin.Denied();
+            finishOidcAudit(event, issued.session.principal, status);
+            return issued;
+        }
+        boolean retain = false;
+        try {
+            var issued = issueOidcSession(context, false, query, binding, body, origin, event, status);
+            // A browser or proxy can request the URL again before it receives the session cookie.
+            // Retain a successful browser handoff for a few seconds without exchanging another provider code.
+            retain = browserCallback && oidcCallbackReceipts.tryAcquire();
+            if (retain) callback.retryDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(OIDC_CALLBACK_RETRY_SECONDS);
+            callback.result.complete(issued);
+            return issued;
+        } catch (Exception failure) {
+            // A duplicate callback must keep the account-recovery instructions from the first denial.
+            if (failure instanceof OidcBrowserLogin.Denied denied
+                    && denied.reason == OidcBrowserLogin.Rejection.LOCAL_ACCOUNT_UNAVAILABLE
+                    && oidcCallbackReceipts.tryAcquire()) {
+                retain = true;
+                callback.retryDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(OIDC_CALLBACK_RETRY_SECONDS);
+            }
+            callback.result.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            if (retain) {
+                CompletableFuture.delayedExecutor(OIDC_CALLBACK_RETRY_SECONDS, TimeUnit.SECONDS).execute(() -> {
+                    oidcCallbacks.remove(key, callback);
+                    oidcCallbackReceipts.release();
+                });
+            } else {
+                oidcCallbacks.remove(key, callback);
+            }
+        }
+    }
+
+    private BrowserSessions.Issued issueOidcSession(OidcContext context, boolean post, String query, String binding,
+                                                      String body, String origin, AuditStore.Event event,
+                                                      int status) throws Exception {
+        AccessControl.Principal principal;
+        long expiry;
+        String previous;
+        BrowserSessions.OidcSession providerSession;
+        if(context.client().usesFormCredentials()){
+            var credentials=context.client().formCredentials(body,binding,origin);
+            principal=tasks.authenticate("Bearer "+credentials.password());
+            if(principal==null&&tasks.ratisManagedAccess())principal=tasks.authenticatePassword(credentials.username(),credentials.password());
+            if(principal==null||!credentials.username().equals(principal.id)||principal.administers())
+                throw new OidcBrowserLogin.Denied();
+            expiry=Long.MAX_VALUE;
+            previous=credentials.previousSession();
+            providerSession=null;
+        }else{
+            var login=post?context.client().finishPost(body,binding,origin):context.client().finish(query,binding);
+            requireCurrentOidc(context);
+            principal=tasks.oidcPrincipal(login.identity(),login.displayName(),context.revision());
+            if(principal==null)throw new OidcBrowserLogin.Denied(OidcBrowserLogin.Rejection.LOCAL_ACCOUNT_UNAVAILABLE);
+            expiry=login.expiresAt();
+            previous=login.previousSession();
+            providerSession=login.oidcSession();
+        }
         requireCurrentOidc(context);
-        BrowserSessions.Issued issued=sessions.create(principal,login.expiresAt(),login.oidcSession());
-        sessions.revoke(login.previousSession());
+        BrowserSessions.Issued issued=sessions.create(principal,expiry,providerSession);
+        sessions.revoke(previous);
+        finishOidcAudit(event, principal, status);
+        return issued;
+    }
+
+    private void finishOidcAudit(AuditStore.Event event, AccessControl.Principal principal, int status) throws AuditStore.Unavailable {
         event.actorId=principal.id;
         event.actorRole=principal.role.name();
-        finishAudit(303,null);
-        response.add("Set-Cookie",OidcBrowserLogin.setBinding(null));
-        response.add("Set-Cookie",sessions.credentialCookie(issued));
-        response.set("Location","/");
-        exchange.sendResponseHeaders(303,-1);
+        finishAudit(status,null);
+    }
+
+    private void sendOidcSignInHelp(HttpExchange exchange) throws IOException {
+        String query = Objects.toString(exchange.getRequestURI().getRawQuery(), "");
+        var match = java.util.regex.Pattern.compile("reason=(account|attempt)&reference=([0-9a-f-]{36})").matcher(query);
+        boolean hasReference = match.matches();
+        boolean account = hasReference && "account".equals(match.group(1));
+        String language = exchange.getRequestHeaders().getFirst("Accept-Language");
+        boolean chinese = language != null && language.startsWith("zh");
+        String title = chinese ? "无法完成组织登录" : "Organization sign-in could not be completed";
+        String message = account
+                ? chinese ? "组织身份已通过验证，但当前无法使用对应的 RivoMesh 账号。请联系管理员检查账号状态或恢复组织登录。"
+                          : "Your organization identity was verified. Ask an administrator to check the RivoMesh account or restore organization sign-in."
+                : chinese ? "这次登录申请已失效或未通过校验。请返回 RivoMesh 重新发起组织登录。"
+                          : "This sign-in attempt expired or could not be verified. Return to RivoMesh to start a new sign-in.";
+        String reference = hasReference ? (chinese ? "排查编号 " : "Support reference ") + match.group(2) : "";
+        byte[] body = """
+                <!doctype html>
+                <html lang="%s">
+                <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>%s</title><link rel="stylesheet" href="%s/app.css"></head>
+                <body><main class="oidc-sign-in-help"><section class="panel">
+                <h1>%s</h1><p>%s</p><p class="subtle">%s</p><a href="%s/">%s</a>
+                </section></main></body>
+                </html>
+                """.formatted(chinese ? "zh-CN" : "en", title, publicPath, title, message, reference, publicPath,
+                chinese ? "返回 RivoMesh" : "Return to RivoMesh").getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+    }
+
+    private void sendOidcCompletion(HttpExchange exchange) throws IOException {
+        String home = publicPath + "/";
+        String language = exchange.getRequestHeaders().getFirst("Accept-Language");
+        boolean chinese = language != null && language.startsWith("zh");
+        String title = chinese ? "返回 RivoMesh" : "Continue to RivoMesh";
+        byte[] body = """
+                <!doctype html>
+                <html lang="%s">
+                <head><meta charset="utf-8"><title>%s</title><meta http-equiv="refresh" content="0;url=%s"></head>
+                <body><a href="%s">%s</a></body>
+                </html>
+                """.formatted(chinese ? "zh-CN" : "en", title, home, home, title).getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
     }
     private void oidcLogout(HttpExchange exchange,String method)throws Exception{
         OidcContext context = oidcContext();
@@ -1430,6 +1953,242 @@ public final class ConsoleServer implements AutoCloseable {
     }
 
     private Map<String,Object> invoke(TaskRequest.Kind kind,String task,AccessControl.Principal actor)throws Exception{return control.invoke(TaskRequest.of(kind,task),actor);}
+    private static boolean auditSummaryRoute(String path) {
+        return path.equals("/api/audit") || path.equals("/api/audit/export")
+                || path.equals("/api/cluster/audit") || path.equals("/api/cluster/audit/export");
+    }
+
+    private static boolean accountMembershipRoute(AccessControl.Principal actor, String path, String method) {
+        return actor.managesAccountMemberships() && (path.equals("/api/accounts") && method.equals("GET")
+                || method.equals("PUT") && path.matches("/api/accounts/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/memberships"));
+    }
+
+    private boolean accountRoute(AccessControl.Principal actor, String path, String method) {
+        if (!actor.managedNavigation()) {
+            if (actor.auditOnly()) return auditReaderRoute(path, method);
+            return true;
+        }
+        if (path.equals("/api/session") && method.equals("GET")
+                || path.equals("/api/session/activity") && method.equals("POST")) return true;
+        if (accountMembershipRoute(actor, path, method)) return true;
+        if (actor.revokesBrowserSessions() && path.equals("/api/session/revocation")
+                && Set.of("GET", "POST").contains(method)) return true;
+        if (actor.managesSessionPolicy() && path.equals("/api/session/settings") && Set.of("GET", "PUT").contains(method)) return true;
+        if (actor.audits() && auditReaderRoute(path, method)) return true;
+        if (actor.readsAuditDetails() && method.equals("GET")
+                && (path.matches(AUDIT_SQL_DETAIL_ROUTE) || path.matches(CLUSTER_SQL_DETAIL_ROUTE))) return true;
+        if (actor.grants.allows(AccountGrants.Permission.GUIDE_READ)
+                && path.startsWith("/api/operations/") && method.equals("GET")) return true;
+        if (actor.readsNodes() && path.equals("/api/nodes") && method.equals("GET")) return true;
+        if (path.matches("/api/nodes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/settings(/validate)?")) {
+            boolean preview = path.endsWith("/validate");
+            return actor.managesNodeRuntime(path.split("/")[3])
+                    && (preview ? method.equals("POST") : Set.of("GET", "PUT").contains(method));
+        }
+        if (connectionProbeRoute(path, method)) return supportsConnectionDelegation()
+                && (actor.grants.allows(AccountGrants.Permission.CONNECTION_TEST) || hasCreatedConnection(actor));
+        if (connectionRoleConfigurationRoute(path, method)) return supportsConnectionDelegation()
+                && (actor.grants.allows(AccountGrants.Permission.CONNECTION_CONFIGURE) || hasCreatedConnection(actor));
+        if (connectionCredentialRoute(path, method)) return supportsConnectionDelegation()
+                && actor.grants.allows(AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE);
+        if (path.equals("/api/connection-status") && method.equals("GET")) return managedConnectionDirectory(actor);
+        if (path.equals("/api/connection-products") && method.equals("GET")
+                || path.equals("/api/connections") && method.equals("POST")) return canCreateConnection(actor);
+        if (path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/metadata") && method.equals("PUT"))
+            return supportsConnectionDelegation() && connections != null && actor.node(tasks.workspaceMetricsNodeId())
+                    && (actor.grants.allows(AccountGrants.Permission.CONNECTION_CONTROL) || hasCreatedConnection(actor));
+        if (method.equals("POST") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:archive|restore)")) {
+            return supportsConnectionDelegation() && connections != null && actor.node(tasks.workspaceMetricsNodeId())
+                    && actor.grants.allows(AccountGrants.Permission.CONNECTION_ARCHIVE);
+        }
+        if (canCreateTask(actor) && (path.equals("/api/task-connection-options") && method.equals("GET")
+                || path.equals("/api/tasks/delegated") && method.equals("POST")
+                || path.equals("/api/tasks") && method.equals("GET"))) return true;
+        if (actor.readsWorkspace() && workspaceReaderRoute(path, method)) return true;
+        if (canUseDelegatedWrites(actor) && (path.matches(WORKSPACE_WRITE_ROUTE)
+                || path.equals(WORKSPACE_WRITE_CONNECTIONS) && method.equals("GET"))) return true;
+        if (actor.grants.allows(AccountGrants.Permission.CONNECTORS_READ)
+                && path.equals("/api/capabilities") && method.equals("GET")) return true;
+        if (nodes.supportsDelegatedTaskPlacement() && method.equals("GET")
+                && path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/control-commands/[A-Za-z0-9_-]{8,128}"))
+            return true;
+        if (actor.readsTasks() && method.equals("GET")) {
+            return path.equals("/api/tasks") || path.equals("/api/cluster/tasks")
+                    || path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}(/(?:metrics|diagnostics))?")
+                    || path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/control-commands/(latest|[A-Za-z0-9_-]{8,128})");
+        }
+        return taskTuningRoute(path, method) && actor.readsTasks()
+                || actor.operates() && method.equals("POST")
+                && path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions");
+    }
+
+    private boolean canUseDelegatedWrites(AccessControl.Principal actor) {
+        return actor.workspaceWriteScope().available()
+                && (nodes.workspaceWriteRouting() || standaloneAuthorization && workspaceWrites != null
+                && actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")));
+    }
+
+    private boolean canCreateTask(AccessControl.Principal actor) {
+        return connections != null && actor.managedNavigation() && actor.grants.allows(AccountGrants.Permission.TASK_CREATE)
+                && (standaloneAuthorization && tasks.nodeAllowed(actor) || nodes.supportsDelegatedTaskPlacement());
+    }
+
+    private boolean supportsConnectionDelegation() {
+        return standaloneAuthorization || tasks.ratisManagedAccess();
+    }
+
+    private boolean canCreateConnection(AccessControl.Principal actor) {
+        return supportsConnectionDelegation() && connections != null && actor.managedNavigation() && actor.node(tasks.workspaceMetricsNodeId())
+                && actor.grants.allows(AccountGrants.Permission.CONNECTION_CREATE);
+    }
+
+    private boolean managedConnectionDirectory(AccessControl.Principal actor) {
+        if (connections == null || !actor.node(tasks.workspaceMetricsNodeId())) return false;
+        if (actor.grants.allows(AccountGrants.Permission.CONNECTION_READ) || canCreateConnection(actor)) return true;
+        if (supportsConnectionDelegation() && (actor.grants.allows(AccountGrants.Permission.CONNECTION_CONTROL)
+                || actor.grants.allows(AccountGrants.Permission.CONNECTION_ARCHIVE)
+                || actor.grants.allows(AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE)
+                || actor.grants.allows(AccountGrants.Permission.CONNECTION_TEST)
+                || actor.grants.allows(AccountGrants.Permission.CONNECTION_CONFIGURE))) return true;
+        try {
+            String accountKey = tasks.queryReaderKey(actor);
+            return !connections.statusAccess(accountKey).connections().isEmpty()
+                    || supportsConnectionDelegation() && connections.hasCreatorAccess(accountKey);
+        } catch (IOException unavailable) {
+            // An unavailable registry must not prevent access to unrelated menus or an existing session.
+            return false;
+        }
+    }
+
+    private boolean hasCreatedConnection(AccessControl.Principal actor) {
+        try {
+            return connections.hasCreatorAccess(tasks.queryReaderKey(actor));
+        } catch (IOException unavailable) {
+            // An unavailable registry must not prevent access to unrelated menus or an existing session.
+            return false;
+        }
+    }
+
+    private static boolean taskTuningRoute(String path, String method) {
+        return method.equals("PUT") && path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/tuning");
+    }
+
+    private static boolean connectionProbeRoute(String path, String method) {
+        return method.equals("POST") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/test");
+    }
+
+    private static boolean connectionRoleConfigurationRoute(String path, String method) {
+        return method.equals("PUT") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/role-settings");
+    }
+
+    private void testSavedConnection(HttpExchange exchange, String id, AccessControl.Principal supplied) throws Exception {
+        var actor = tasks.currentPrincipal(supplied);
+        if (!actor.administers() && !supportsConnectionDelegation()) throw new SecurityException("FORBIDDEN");
+        if (connections == null) throw new TaskService.Conflict("RATIS_COMMAND_KEY_REQUIRED");
+        requireConnectionTestAccess(actor, id);
+        var request = ConnectionRegistry.ProbeRequest.read(body(exchange));
+        Map<String, Object> observed;
+        if (request.executorNodeId() == null) {
+            String executor = Objects.toString(tasks.nodeId(), "local");
+            observed = probeSavedConnection(id, request.revision(), request.role(), executor, actor, () -> {});
+        } else {
+            if (!actor.node(request.executorNodeId())) throw new SecurityException("FORBIDDEN");
+            connections.binding(id, request.revision());
+            observed = nodes.routeConnectionProbe(id, request, actor);
+            requireConnectionTestAccess(tasks.currentPrincipal(actor), id);
+            connections.binding(id, request.revision());
+        }
+        auditConnectionVersion(id, request.revision());
+        json(exchange, 200, observed);
+    }
+
+    private void configureSavedConnectionRole(HttpExchange exchange, String id,
+                                               AccessControl.Principal supplied) throws IOException {
+        if (!supportsConnectionDelegation() || connections == null) throw new SecurityException("FORBIDDEN");
+        JsonNode input = body(exchange);
+        Map<String, Object> saved;
+        try {
+            synchronized (tasks) {
+                var actor = tasks.currentPrincipal(supplied);
+                if (!actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
+                var scope = actor.administers() ? AccountGrants.ResourceScope.ALL
+                        : actor.grants.scope(AccountGrants.Permission.CONNECTION_CONFIGURE);
+                String creatorAccountKey = scope.contains(id) ? null : tasks.queryReaderKey(actor);
+                saved = connections.configureDelegatedRole(id, input, creatorAccountKey, scope, tasks.guardManagedAccess(actor));
+            }
+        } catch (IOException unavailable) {
+            throw new ControlStore.Unavailable(unavailable);
+        }
+        auditConnectionVersion(id, (String) saved.get("configurationRevision"));
+        json(exchange, 200, saved);
+    }
+
+    private static boolean connectionCredentialRoute(String path, String method) {
+        return method.equals("PUT") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/credentials");
+    }
+
+    private void rotateConnectionCredential(HttpExchange exchange, String id, AccessControl.Principal supplied) throws IOException {
+        if (!supportsConnectionDelegation() || connections == null) throw new SecurityException("FORBIDDEN");
+        JsonNode input = body(exchange);
+        Map<String, Object> saved;
+        try {
+            synchronized (tasks) {
+                var actor = tasks.currentPrincipal(supplied);
+                if (!actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
+                var scope = actor.administers() ? AccountGrants.ResourceScope.ALL
+                        : actor.grants.scope(AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE);
+                saved = connections.rotateDelegatedCredential(id, input, scope, tasks.guardManagedAccess(actor));
+            }
+        } catch (IOException unavailable) {
+            throw new ControlStore.Unavailable(unavailable);
+        }
+        auditConnectionVersion(id, (String) saved.get("credentialRevision"));
+        json(exchange, 200, saved);
+    }
+
+    private void delegatedConnection(HttpExchange exchange, String path, String method,
+                                     AccessControl.Principal supplied) throws IOException {
+        if (!supportsConnectionDelegation() || connections == null || !supplied.node(tasks.workspaceMetricsNodeId()))
+            throw new SecurityException("FORBIDDEN");
+        boolean create = path.equals("/api/connections") && method.equals("POST");
+        JsonNode input = body(exchange);
+        String requestId = create ? singleHeader(exchange, "X-Request-ID") : null;
+        Map<String, Object> saved;
+        try {
+            synchronized (tasks) {
+                var actor = tasks.currentPrincipal(supplied);
+                String account = tasks.queryReaderKey(actor);
+                if (create) {
+                    if (!canCreateConnection(actor)) throw new SecurityException("FORBIDDEN");
+                    saved = connections.createDelegated(input, requestId, account, tasks.guardManagedAccess(actor));
+                } else if (method.equals("POST")) {
+                    saved = connections.setArchivedDelegated(path.split("/")[3], input, path.endsWith("/archive"),
+                            actor.grants.scope(AccountGrants.Permission.CONNECTION_ARCHIVE), tasks.guardManagedAccess(actor));
+                } else {
+                    saved = connections.renameDelegated(path.split("/")[3], input, account,
+                            actor.grants.scope(AccountGrants.Permission.CONNECTION_CONTROL), tasks.guardManagedAccess(actor));
+                }
+                tasks.currentPrincipal(actor);
+            }
+        } catch (IOException unavailable) { throw new ControlStore.Unavailable(unavailable); }
+        auditConnectionVersion((String) saved.get("id"),
+                Objects.toString(saved.getOrDefault("metadataRevision", saved.get("archiveRevision")), ""));
+        json(exchange, create ? 201 : 200, saved);
+    }
+
+    private static boolean auditReaderRoute(String path, String method) {
+        return method.equals("GET") && (path.equals("/api/session") || auditSummaryRoute(path))
+                || method.equals("POST") && path.equals("/api/session/activity");
+    }
+
+    private static boolean workspaceReaderRoute(String path, String method) {
+        if (method.equals("GET")) return path.equals("/api/session") || path.equals("/api/query-connections")
+                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile|query-catalog|query/history)");
+        if (method.equals("POST")) return path.equals("/api/session/activity")
+                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/query(?:/cancel)?");
+        return false;
+    }
+
     private void handleConnectionQuery(HttpExchange exchange, String relative, String method,
                                        AccessControl.Principal principal) throws Exception {
         requireQueryNode(principal);
@@ -1475,8 +2234,7 @@ public final class ConsoleServer implements AutoCloseable {
                 String revision = query.get("revision");
                 if (revision == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
                 if (principal.administers()) json(exchange, 200, connectionQuery.view(id, revision));
-                else json(exchange, 200, Map.of("profile", connectionQuery.readerView(id, revision, principal.id,
-                        tasks.queryReaderKey(principal))));
+                else json(exchange, 200, Map.of("profile", connectionQuery.readerView(id, revision, tasks.queryReaderAccess(principal))));
                 return;
             }
             if (!principal.administers()) throw new SecurityException("FORBIDDEN");
@@ -1500,7 +2258,7 @@ public final class ConsoleServer implements AutoCloseable {
             String revision = ConnectionQueryApi.connectionRevision(input);
             if (action.equals("query/cancel")) {
                 String profileRevision = principal.administers() ? null
-                        : connectionQuery.readerView(id, revision, principal.id, tasks.queryReaderKey(principal)).profileRevision();
+                        : connectionQuery.readerView(id, revision, tasks.queryReaderAccess(principal)).profileRevision();
                 json(exchange, 200, Map.of("cancelled", connectionQuery.cancel(principal, id, input, profileRevision)));
             } else {
                 var profile = queryCatalogProfile(principal, id, revision);
@@ -1517,7 +2275,7 @@ public final class ConsoleServer implements AutoCloseable {
     private ConnectionQueryProfiles.View queryCatalogProfile(AccessControl.Principal actor, String id, String revision)
             throws IOException {
         var profile = actor.administers() ? connectionQuery.adminView(id, revision)
-                : connectionQuery.readerView(id, revision, actor.id, tasks.queryReaderKey(actor));
+                : connectionQuery.readerView(id, revision, tasks.queryReaderAccess(actor));
         if (profile == null || profile.state() != ConnectionQueryProfiles.State.ACTIVE)
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
         return profile;
@@ -1625,55 +2383,82 @@ public final class ConsoleServer implements AutoCloseable {
     private void workspaceWrite(HttpExchange exchange, String path, String method, AccessControl.Principal principal)
             throws Exception {
         var actor = tasks.currentPrincipal(principal);
-        if (!actor.administers() || !actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")))
+        boolean routed = nodes.workspaceWriteRouting();
+        if ((!routed && !actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")))
+                || !actor.administers() && !canUseDelegatedWrites(actor))
             throw new SecurityException("FORBIDDEN");
-        if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
         String invalid = "WORKSPACE_WRITE_REQUEST_INVALID";
         String[] parts = path.split("/", -1);
         String id = parts[4], operation = parts[5], rawQuery = exchange.getRequestURI().getRawQuery();
+        if (!actor.administers() && !actor.workspaceWriteScope().contains(id)) throw new SecurityException("FORBIDDEN");
+        if (operation.equals("write-owner")) {
+            if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+            if (!routed) { error(exchange, 404, "NOT_FOUND"); return; }
+            pageQuery(rawQuery, 0, invalid, List.of());
+            if (method.equals("GET")) {
+                var owner = nodes.workspaceWriteOwner(id);
+                json(exchange, 200, owner == null ? null : Map.of("nodeId", owner.nodeId()));
+            } else if (method.equals("PUT")) {
+                if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+                var body = body(exchange);
+                if (!body.isObject() || body.size() != 1) throw new IllegalArgumentException(invalid);
+                var definition = connections.binding(id, ConnectionRegistry.text(body, "expectedRevision", 36, false));
+                if (definition.archivedAt() != null || !WorkspaceWriter.supports(definition.product()))
+                    throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+                tasks.currentPrincipal(actor);
+                var owner = nodes.bindWorkspaceWriteOwner(id);
+                json(exchange, 200, Map.of("nodeId", owner.nodeId()));
+            } else error(exchange, 405, "METHOD_NOT_ALLOWED");
+            return;
+        }
+        if (!routed) {
+            if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+            nodes.requireUnroutedWorkspaceWrite(id);
+        }
         boolean ddl = operation.startsWith("write-ddl-");
+        WorkspaceWriteRequest request;
+        int status = 200;
         if (operation.endsWith("profile")) {
             if (method.equals("GET")) {
                 var query = pageQuery(rawQuery, 128, invalid, List.of("revision"));
-                json(exchange, 200, ddl ? workspaceWrites.ddlProfile(id, query.get("revision"), actor)
-                        : workspaceWrites.profile(id, query.get("revision"), actor));
-            } else if (method.equals("PUT")) {
+                request = new WorkspaceWriteRequest(ddl ? WorkspaceWriteRequest.Kind.DDL_PROFILE : WorkspaceWriteRequest.Kind.PROFILE,
+                        query.get("revision"), 0, null, null);
+            } else if (method.equals("PUT") || method.equals("DELETE")) {
+                if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+                ConnectionRegistry.ProbeGuard guard = routed ? nodes.localWorkspaceWriteGuard(id) : () -> {};
+                if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
                 pageQuery(rawQuery, 0, invalid, List.of());
                 var input = body(exchange);
-                json(exchange, 200, ddl ? workspaceWrites.provisionDdl(id, input, actor)
-                        : workspaceWrites.provision(id, input, actor));
-            } else if (method.equals("DELETE")) {
-                pageQuery(rawQuery, 0, invalid, List.of());
-                var input = body(exchange);
-                if (ddl) workspaceWrites.revokeDdl(id, input, actor);
-                else workspaceWrites.revoke(id, input, actor);
-                json(exchange, 200, Map.of("state", "REVOKED"));
-            } else error(exchange, 405, "METHOD_NOT_ALLOWED");
-        } else if (ddl) {
-            if (!method.equals("POST")) {
-                error(exchange, 405, "METHOD_NOT_ALLOWED");
+                if (method.equals("PUT")) json(exchange, 200, workspaceWrites.provision(id, input, actor, ddl, guard));
+                else {
+                    workspaceWrites.revoke(id, input, actor, ddl, guard);
+                    json(exchange, 200, Map.of("state", "REVOKED"));
+                }
                 return;
-            }
-            pageQuery(rawQuery, 0, invalid, List.of());
-            json(exchange, 201, workspaceWrites.proposeDdl(id, body(exchange), actor));
-        } else if (parts.length == 6 && method.equals("GET")) {
-            var query = pageQuery(rawQuery, 128, invalid, List.of("after", "limit"));
-            json(exchange, 200, workspaceWrites.page(id, query.getOrDefault("after", ""),
-                    Integer.parseInt(query.getOrDefault("limit", "20")), actor));
+            } else { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
         } else if (parts.length == 6 && method.equals("POST")) {
             pageQuery(rawQuery, 0, invalid, List.of());
-            json(exchange, 201, workspaceWrites.propose(id, body(exchange), actor));
-        } else if (parts.length == 7 && method.equals("GET")) {
+            request = new WorkspaceWriteRequest(ddl ? WorkspaceWriteRequest.Kind.SUBMIT_DDL : WorkspaceWriteRequest.Kind.SUBMIT,
+                    null, 0, body(exchange), routed ? singleHeader(exchange, "X-Request-ID") : null);
+            status = 201;
+        } else if (!ddl && parts.length == 6 && method.equals("GET")) {
+            var query = pageQuery(rawQuery, 128, invalid, List.of("after", "limit"));
+            request = new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.PAGE, query.getOrDefault("after", ""),
+                    Integer.parseInt(query.getOrDefault("limit", "20")), null, null);
+        } else if (parts.length == 7 && (method.equals("GET") || method.equals("POST"))) {
             pageQuery(rawQuery, 0, invalid, List.of());
-            try {
-                json(exchange, 200, workspaceWrites.intent(id, parts[6], actor));
-            } catch (NoSuchElementException absent) {
-                error(exchange, 404, "WORKSPACE_WRITE_INTENT_UNKNOWN");
-            }
-        } else if (parts.length == 7 && method.equals("POST")) {
-            pageQuery(rawQuery, 0, invalid, List.of());
-            json(exchange, 200, workspaceWrites.decide(id, parts[6], body(exchange), actor));
-        } else error(exchange, 405, "METHOD_NOT_ALLOWED");
+            request = method.equals("GET") ? new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.INTENT, parts[6], 0, null, null)
+                    : new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.DECIDE, parts[6], 0, body(exchange), null);
+        } else { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+        try {
+            if (routed) request.validate();
+            json(exchange, status, routed ? nodes.routedWorkspaceWrite(id, request, actor)
+                    : request.run(workspaceWrites, id, actor, () -> {}));
+        } catch (NoSuchElementException absent) {
+            if (request.kind() != WorkspaceWriteRequest.Kind.INTENT
+                    || !"WORKSPACE_WRITE_INTENT_NOT_FOUND".equals(absent.getMessage())) throw absent;
+            error(exchange, 404, "WORKSPACE_WRITE_INTENT_UNKNOWN");
+        }
     }
 
     private Object connectionCatalog(HttpExchange exchange, String path, AccessControl.Principal principal) throws Exception {
@@ -1806,8 +2591,10 @@ public final class ConsoleServer implements AutoCloseable {
         auditConnectionVersion(id,input.path("revision").textValue());
         if (executionId!=null&&!NativeSqlWorkspace.supportsCancellation(selected.product()))
             throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
-        var summary=WorkspaceSqlAudit.start(NativeDataWorkspace.supports(selected.product())?null:input.path("sql").textValue(),
-                selected.revision(),tasks.workspaceMetricsNodeId(),role.name());
+        String submittedSql = input.path("sql").textValue();
+        String originalSql = NativeDataWorkspace.supports(selected.product()) ? null : submittedSql;
+        var summary = WorkspaceSqlAudit.start(originalSql, selected.revision(), tasks.workspaceMetricsNodeId(), role.name());
+        if (originalSql != null) tasks.prepareWorkspaceSqlDetail();
         var audited=auditScope.get();
         if (audited!=null) audited.begin.sql=summary;
         String historyScope=tasks.workspaceHistoryScope(actor,id,revision,role.name(),database);
@@ -1817,12 +2604,13 @@ public final class ConsoleServer implements AutoCloseable {
         if (key!=null&&activeSql.putIfAbsent(key,cancellation)!=null)
             throw new TaskService.Conflict("SQL_WORKSPACE_BUSY");
         try {
-            var result = sqlWorkspace.execute(selected, database, input.path("sql").textValue(),
+            var result = sqlWorkspace.execute(selected, database, submittedSql,
                     input.path("limit").intValue(),cancellation);
             if (!tasks.currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
             if (audited!=null) {
                 audited.begin.operationHash=historyScope;
                 audited.begin.sql=summary.finished(result);
+                if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.completed(originalSql, result);
             }
             json(exchange, 200, result);
         } catch (java.sql.SQLException failure) {
@@ -1831,6 +2619,7 @@ public final class ConsoleServer implements AutoCloseable {
                 audited.begin.operationHash=historyScope;
                 audited.begin.sql=summary.finished(cancelled?"CANCELLED":"DATABASE_ERROR",
                         WorkspaceSqlAudit.elapsed(began),null,null,null,failure.getSQLState());
+                if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.failed(originalSql);
             }
             String code=cancelled?"SQL_WORKSPACE_CANCELLED":NativeSqlWorkspace.code(failure);
             var response = new LinkedHashMap<String, Object>();
@@ -1897,12 +2686,39 @@ public final class ConsoleServer implements AutoCloseable {
         return page;
     }
 
+    private String requireConnectionTestAccess(AccessControl.Principal actor, String id) throws IOException {
+        if (actor.testsConnection(id)) return null;
+        String creatorAccountKey = tasks.queryReaderKey(actor);
+        if (!connections.creatorOwnsConnection(id, creatorAccountKey))
+            throw new NoSuchElementException("CONNECTION_NOT_FOUND");
+        return creatorAccountKey;
+    }
+
     private Map<String, Object> probeSavedConnection(String id, String revision, ConnectionRegistry.Role role,
-                                                     String executor, ConnectionRegistry.ProbeGuard guard) throws IOException {
+                                                     String executor, AccessControl.Principal supplied,
+                                                     ConnectionRegistry.ProbeGuard guard) throws IOException {
         if (connections == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
-        var tested = connections.test(id, revision, role, executor, guard);
+        var actor = tasks.currentPrincipal(supplied);
+        String creatorAccountKey = requireConnectionTestAccess(actor, id);
+        ConnectionRegistry.ProbeGuard authorized = () -> {
+            guard.check();
+            var current = tasks.currentPrincipal(actor);
+            if (!current.node(executor)) throw new SecurityException("FORBIDDEN");
+            requireConnectionTestAccess(current, id);
+        };
+        if (actor.administers()) {
+            var tested = connections.test(id, revision, role, executor, authorized);
+            connectionMetrics.record(tested);
+            return tested.view();
+        }
+        var observation = connections.observeSavedConnection(id, revision, role, executor, authorized, true, creatorAccountKey);
+        ConnectionRegistry.Definition tested;
+        synchronized (tasks) {
+            authorized.check();
+            tested = connections.persistProbe(id, observation, true, creatorAccountKey, tasks.guardManagedAccess(actor));
+        }
         connectionMetrics.record(tested);
-        return tested.view();
+        return connections.delegatedProbeView(tested);
     }
 
     private void taskWorkspaceHistory(HttpExchange exchange, String taskId, AccessControl.Principal actor) throws Exception {
@@ -1971,19 +2787,33 @@ public final class ConsoleServer implements AutoCloseable {
         List<String> values=exchange.getRequestHeaders().get(name);if(values==null)return null;
         if(values.size()!=1)throw new IllegalArgumentException("HEADER_AMBIGUOUS");return values.get(0);
     }
+    private String requestPath(HttpExchange exchange) {
+        var uri = exchange.getRequestURI();
+        return !publicPath.isEmpty() && uri.getRawPath().startsWith(publicPath + "/")
+                ? uri.getPath().substring(publicPath.length()) : uri.getPath();
+    }
+
     private boolean sessionOrigin(HttpExchange exchange,String origin){
         if(origin==null)return false;
-        String expected=sessionConfig.publicOrigin!=null?sessionConfig.publicOrigin:(sessionConfig.secureCookie?"https://":"http://")+singleHeader(exchange,"Host");
+        var address = sessionConfig.publicAddress();
+        String expected=address!=null?address.origin():(sessionConfig.secureCookie?"https://":"http://")+singleHeader(exchange,"Host");
         return expected.equals(origin);
     }
-    private static String auditAction(String method,String path){
+    private String auditAction(String method,String path){
+        if ("GET".equals(method) && (path.matches(AUDIT_SQL_DETAIL_ROUTE) || path.matches(CLUSTER_SQL_DETAIL_ROUTE)))
+            return "GET_AUDIT_SQL_DETAIL";
         if(path.equals("/api/cluster/execution"))return method.equals("POST")?"POST_CLUSTER_EXECUTION":"GET_CLUSTER_EXECUTION";
         if ("POST".equals(method) && "/api/session".equals(path)) return "POST_SESSION_LOGIN";
         if ("POST".equals(method) && "/api/session/logout".equals(path)) return "POST_SESSION_LOGOUT";
+        if ("/api/session/revocation".equals(path))
+            return method.equals("POST") ? "POST_SESSION_REVOCATION" : "GET_SESSION_REVOCATION";
         if ("/api/session/settings".equals(path)) return method.equals("PUT") ? "PUT_SESSION_POLICY" : "GET_SESSION_POLICY";
         if ("/api/session/activity".equals(path)) return "POST_SESSION_ACTIVITY";
         if (path.equals("/api/query-connections")) return "GET_GRANTED_QUERY_CONNECTIONS";
         if (path.equals("/api/connection-status")) return "GET_GRANTED_CONNECTION_STATUS";
+        if (path.matches("/api/accounts/roles/[^/]+")) return method + "_ACCOUNT_ROLE";
+        if (path.matches("/api/accounts/[^/]+/memberships")) return method + "_ACCOUNT_MEMBERSHIPS";
+        if (path.matches("/api/accounts/[^/]+/grants")) return method + "_ACCOUNT_GRANTS";
         if (path.matches("/api/connection-access/[^/]+")) return method + "_CONNECTION_STATUS_ACCESS";
         if (path.matches("/api/connections/[^/]+/query-profile/readers")) return "PUT_CONNECTION_QUERY_READERS";
         if (path.matches("/api/connections/[^/]+/query-profile")) return method + "_CONNECTION_QUERY_PROFILE";
@@ -1991,20 +2821,29 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/query/history")) return "GET_RESTRICTED_QUERY_HISTORY";
         if (path.matches("/api/connections/[^/]+/query(?:/cancel)?")) return "POST_CONNECTION_QUERY";
         if (path.matches("/api/connections/[^/]+/test")) return "POST_CONNECTION_TEST";
+        if (path.matches("/api/connections/[^/]+/metadata")) return "PUT_CONNECTION_METADATA";
+        if (path.matches("/api/connections/[^/]+/creator-access")) return "REVOKE_CONNECTION_CREATOR_ACCESS";
         if (path.matches("/api/connections/[^/]+/archive")) return "POST_CONNECTION_ARCHIVE";
         if (path.matches("/api/connections/[^/]+/restore")) return "POST_CONNECTION_RESTORE";
         if (path.matches("/api/connections/[^/]+/preflight")) return "POST_CONNECTION_PREFLIGHT";
         String slotAction = LegacyJdbcOperations.name("replicationSlotConnectionRoute", "replication-slot");
         if (path.matches("/api/connections/[^/]+/" + java.util.regex.Pattern.quote(slotAction)))
             return LegacyJdbcOperations.name("replicationSlotConnectionAudit", "POST_REPLICATION_SLOT");
+        if (path.matches("/api/v1/connections/[^/]+/write-owner")) return method + "_WORKSPACE_WRITE_OWNER";
         if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/history")) return "GET_WORKSPACE_HISTORY";
         if (path.equals("/api/v1/connections") || path.startsWith("/api/v1/connections/")) return method + "_CONNECTION_CATALOG";
+        if (path.equals("/api/tasks/delegated") && method.equals("POST")) return "POST_DELEGATED_TASK_CREATE";
+        if (path.matches("/api/tasks/[^/]+/creator-access") && method.equals("DELETE")) return "REVOKE_TASK_CREATOR_ACCESS";
         if ("POST".equals(method) && path.equals("/api/v1/tasks")) return "POST_REFERENCE_TASK_CREATE";
         if ("GET".equals(method) && path.matches("/api/v1/tasks/[^/]+/configuration/export")) return "GET_REFERENCE_TASK_EXPORT";
+        if (taskTuningRoute(path, method)) return "TASK_TUNING";
+        if (connectionProbeRoute(path, method)) return "TEST_SAVED_CONNECTION";
+        if (connectionRoleConfigurationRoute(path, method)) return "CONFIGURE_CONNECTION_ROLE";
+        if (connectionCredentialRoute(path, method)) return "ROTATE_CONNECTION_CREDENTIAL";
         if (path.equals("/api/connections") || path.startsWith("/api/connections/")) return method + "_CONNECTION_REGISTRY";
         if ("POST".equals(method) && "/api/tasks/preview-mapping".equals(path)) return "POST_TASK_MAPPING_PREVIEW";
         if ("POST".equals(method) && path.matches("/api/tasks/[^/]+/configuration/review-cross-database-route"))
@@ -2026,14 +2865,29 @@ public final class ConsoleServer implements AutoCloseable {
         }
         if("POST".equals(method)&&path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/(?:destination|materialization)-receipt"))
             return "POST_DESTINATION_RECEIPT";
-        String action=(path.equals("/api/accounts")||path.startsWith("/api/accounts/"))?"ACCOUNTS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/ratis-handoff(?:/(plan|execute))?")?"RATIS_HANDOFF":path.startsWith("/api/nodes/recovery-backup")?"RATIS_NODE_RECOVERY":path.matches("/api/nodes/[^/]+/settings(/validate|/credentials/validate|/deployment(/validate)?)?")?"RATIS_NODE_SETTINGS":path.equals("/api/nodes")?"NODES":path.equals("/api/audit/export")?"AUDIT_EXPORT":path.equals("/api/audit")?"AUDIT_READ":(path.equals("/api/session")||path.equals("/api/session/logout"))?"SESSION":path.equals("/api/capabilities")?"CAPABILITIES":path.equals("/api/tasks")?"TASKS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/configuration(?:/.*)?")?"CONFIGURATION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions")?"TASK_ACTION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/validations(?:/.*)?")?"VALIDATION_READ":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/recovery-receipts/[A-Za-z0-9_-]{8,128}")?"RECOVERY_RECEIPT":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/(?:diagnostics|diagnostic-bundle)")?"TASK_DIAGNOSTICS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/structure")?"TASK_STRUCTURE":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")?"TASK_READ":"UNKNOWN_API";
+        String action=(path.equals("/api/accounts")||path.startsWith("/api/accounts/"))?"ACCOUNTS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/ratis-handoff(?:/(plan|execute))?")?"RATIS_HANDOFF":path.startsWith("/api/nodes/recovery-backup")?"RATIS_NODE_RECOVERY":path.matches("/api/nodes/[^/]+/settings(/validate|/credentials/validate|/deployment(/validate)?)?")?(nodes.standaloneSettingsNode()!=null?"NODE_RUNTIME_SETTINGS":"RATIS_NODE_SETTINGS"):path.equals("/api/nodes")?"NODES":path.equals("/api/audit/export")?"AUDIT_EXPORT":path.equals("/api/audit")?"AUDIT_READ":(path.equals("/api/session")||path.equals("/api/session/logout"))?"SESSION":path.equals("/api/capabilities")?"CAPABILITIES":path.equals("/api/tasks")?"TASKS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/configuration(?:/.*)?")?"CONFIGURATION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions")?"TASK_ACTION":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/validations(?:/.*)?")?"VALIDATION_READ":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/recovery-receipts/[A-Za-z0-9_-]{8,128}")?"RECOVERY_RECEIPT":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/(?:diagnostics|diagnostic-bundle)")?"TASK_DIAGNOSTICS":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/structure")?"TASK_STRUCTURE":path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")?"TASK_READ":"UNKNOWN_API";
         return (Arrays.asList("GET","POST","PUT","DELETE","PATCH","HEAD","OPTIONS").contains(method)?method:"OTHER")+"_"+action;
     }
-    private static String connectionAuditSubject(String path) {
+    private static String auditSubject(String path) {
+        if (path.matches(AUDIT_SQL_DETAIL_ROUTE) || path.matches(CLUSTER_SQL_DETAIL_ROUTE))
+            return path.substring(path.lastIndexOf('/') + 1);
         if (path.startsWith("/api/v1/connections/")) path = "/api" + path.substring("/api/v1".length());
-        String[] segments = path.split("/");
-        if (segments.length < 4 || !segments[3].matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) return null;
-        return Set.of("connections", "connection-access").contains(segments[2]) ? segments[3] : null;
+        var segments = path.split("/");
+        if (segments.length < 4 || !auditIdentifier(segments[3])) return null;
+        return switch (segments[2]) {
+            case "connections", "connection-access" -> segments[3];
+            case "nodes" -> segments.length > 4 && Set.of("settings", "diagnostics", "metrics").contains(segments[4])
+                    ? segments[3] : null;
+            case "accounts" -> {
+                if (segments.length == 5 && segments[3].equals("roles") && auditIdentifier(segments[4])) yield segments[4];
+                yield Set.of("activate","revoke-sessions").contains(segments[3]) ? null : segments[3];
+            }
+            default -> null;
+        };
+    }
+
+    private static boolean auditIdentifier(String value) {
+        return value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     }
 
     private void auditConnectionVersion(String id, String revision) {
@@ -2067,18 +2921,18 @@ public final class ConsoleServer implements AutoCloseable {
     }
     private void finishAudit(int status,String code)throws AuditStore.Unavailable {
         AuditScope scope=auditScope.get();
-        if(scope!=null&&!scope.done){tasks.auditComplete(scope.begin,status,code);scope.done=true;}
+        if(scope!=null&&!scope.done){tasks.auditComplete(scope.begin,status,code,scope.sqlDetail);scope.done=true;}
     }
     private static void rawJson(HttpExchange e,int status,Object value) throws IOException {
         byte[] bytes=Model.JSON.writeValueAsBytes(value);e.getResponseHeaders().set("Content-Type","application/json; charset=utf-8");
         e.sendResponseHeaders(status,bytes.length);e.getResponseBody().write(bytes);
     }
     @Override public void close(){if(closed.compareAndSet(false,true)){server.stop(1);executor.shutdownNow();if(global!=null)global.close();nodes.close();if(sessions!=null)sessions.close();if(connectionQuery!=null)connectionQuery.close();if(connections!=null)connections.close();if(connectionExplorer!=null)connectionExplorer.close();if(connectionMetrics!=null)connectionMetrics.close();}}
-    private static void connectorLogo(HttpExchange exchange, io.github.rivomesh.cdc.MessageConnectors.Logo logo) throws IOException {
+    private void connectorLogo(HttpExchange exchange, io.github.rivomesh.cdc.MessageConnectors.Logo logo) throws IOException {
         var body = logo.bytes();
         var headers = exchange.getResponseHeaders();
         headers.set("Content-Type", "image/png");
-        headers.set("Cache-Control", exchange.getRequestURI().getPath().startsWith("/connector-logo/")
+        headers.set("Cache-Control", requestPath(exchange).startsWith("/connector-logo/")
                 ? "public, max-age=31536000, immutable" : "no-cache");
         headers.set("ETag", "\"" + logo.digest() + "\"");
         exchange.sendResponseHeaders(200, body.length);

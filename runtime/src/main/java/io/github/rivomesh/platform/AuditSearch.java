@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -7,10 +8,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 final class AuditSearch {
-    static final List<String> FILTERS=List.of("from","to","actor","node","task","connection","action","outcome","code","request");
+    static final List<String> FILTERS=List.of("from","to","actor","node","task","connection","action","outcome","code","request","type");
+    static final String TASK_REQUEST_PREFIX = "POST_TASK_ACTION_";
     private static final int SCAN_LIMIT=500;
+    private static final Set<String> ROUTINE_READS = Set.of("GET_SESSION", "GET_TASKS", "GET_CLUSTER_TASKS",
+            "GET_TASK_CATALOG", "GET_NODES", "GET_CAPABILITIES", "GET_CONNECTION_REGISTRY", "GET_SESSION_POLICY",
+            "GET_AUDIT_READ", "GET_CLUSTER_AUDIT", "POST_SESSION_ACTIVITY");
 
     @FunctionalInterface
     interface Pages {
@@ -19,14 +25,25 @@ final class AuditSearch {
 
     private AuditSearch() {}
 
+    static Map<String,Object> withActorDisplayNames(Map<String,Object> page, Map<String,String> names) {
+        if (names.isEmpty() || !(page.get("events") instanceof List<?> events)) return page;
+        var displayPage = new LinkedHashMap<>(page);
+        displayPage.put("events", events.stream().map(value -> {
+            if (!(value instanceof Map<?,?> event) || !(event.get("actorId") instanceof String actor))
+                return value;
+            String name = names.get(actor);
+            if (name == null) return value;
+            var displayEvent = new LinkedHashMap<Object,Object>(event);
+            displayEvent.put("actorDisplayName", name);
+            return displayEvent;
+        }).toList());
+        return displayPage;
+    }
+
     static Map<String,Object> search(Pages pages,long after,long through,int limit,Map<String,String> filters)
             throws AuditStore.Unavailable {
         Instant from=instant(filters.get("from")),to=instant(filters.get("to"));
-        if (from!=null&&to!=null&&from.isAfter(to)) throw invalid();
-        for (String name:FILTERS.subList(2,FILTERS.size())) {
-            String value=filters.get(name);
-            if (value!=null&&!value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) throw invalid();
-        }
+        validateFilters(filters, from, to);
         var retained=pages.page(after,through,SCAN_LIMIT);
         long start=number(retained,"after"),end=number(retained,"through"),scanned=start;
         var matching=new ArrayList<Map<?,?>>();
@@ -46,25 +63,141 @@ final class AuditSearch {
         return report;
     }
 
+    record Position(Instant at, long sequence) implements Comparable<Position> {
+        static Position of(AuditStore.Event event) {
+            return new Position(Instant.parse(event.at), event.sequence);
+        }
+
+        @Override public int compareTo(Position other) {
+            int time = at.compareTo(other.at);
+            return time == 0 ? Long.compare(sequence, other.sequence) : time;
+        }
+    }
+
+    record EventRow(Position position, Map<String,Object> event) {}
+
+    record History(String storeId, long anchor, long last, Integer retention) {}
+
+    private record Cursor(String storeId, long anchor, long through, Position before) {
+        static Cursor parse(String value, History history) {
+            if (value == null) return new Cursor(history.storeId(), history.anchor(), history.last(), null);
+            try {
+                String[] fields = value.split("~", -1);
+                if (fields.length != 5) throw invalid();
+                long anchor = Long.parseLong(fields[1]);
+                long through = Long.parseLong(fields[2]);
+                long sequence = Long.parseLong(fields[3]);
+                if (anchor < 0 || through <= anchor || sequence <= anchor || sequence > through) throw invalid();
+                return new Cursor(fields[0], anchor, through, new Position(Instant.parse(fields[4]), sequence));
+            } catch (NumberFormatException | DateTimeParseException failure) {
+                throw invalid();
+            }
+        }
+
+        String next(Position position) {
+            return storeId + "~" + anchor + "~" + through + "~" + position.sequence() + "~" + position.at();
+        }
+    }
+
+    @FunctionalInterface
+    interface Timeline {
+        List<EventRow> read(long through, Position before, int limit) throws Exception;
+    }
+
+    static Map<String,Object> dateOrder(History history, Timeline timeline, String before, int limit,
+                                        Map<String,String> filters) throws Exception {
+        Instant from = instant(filters.get("from")), to = instant(filters.get("to"));
+        validateFilters(filters, from, to);
+        var cursor = Cursor.parse(before, history);
+        if (!history.storeId().equals(cursor.storeId()) || cursor.through() > history.last() || cursor.anchor() > history.anchor())
+            throw new TaskService.Conflict("AUDIT_HISTORY_CHANGED");
+        if (cursor.through() < history.anchor()) throw new TaskService.Conflict("AUDIT_HISTORY_EXPIRED");
+
+        var matching = new ArrayList<Map<String,Object>>();
+        var position = cursor.before();
+        if (to != null) {
+            var upperTime = new Position(to, Long.MAX_VALUE);
+            if (position == null || position.compareTo(upperTime) > 0) position = upperTime;
+        }
+        boolean more = false;
+        scan:
+        while (cursor.through() > history.anchor()) {
+            // Most requests need a single batch, with one extra row to check for another page.
+            int count = filters.isEmpty() ? Math.min(128, limit + 1 - matching.size()) : 256;
+            var rows = timeline.read(cursor.through(), position, count);
+            for (var row : rows) {
+                if (row.position().sequence() <= history.anchor() || row.position().sequence() > cursor.through()
+                        || position != null && row.position().compareTo(position) >= 0)
+                    throw new IOException("AUDIT_TIME_INDEX_INVALID");
+                if (from != null && row.position().at().isBefore(from)) break scan;
+                if (matches(row.event(), filters, from, to)) {
+                    if (matching.size() == limit) {
+                        more = true;
+                        break scan;
+                    }
+                    matching.add(row.event());
+                }
+                position = row.position();
+            }
+            if (rows.size() < count) break;
+        }
+        var result = new LinkedHashMap<String,Object>();
+        result.put("storeId", history.storeId());
+        result.put("events", matching);
+        result.put("after", history.anchor());
+        result.put("through", cursor.through());
+        result.put("retentionEvents", history.retention());
+        result.put("retentionAdvanced", history.anchor() > cursor.anchor());
+        result.put("next", more ? cursor.next(position) : null);
+        result.put("filtered", !filters.isEmpty());
+        return result;
+    }
+
+    private static void validateFilters(Map<String,String> filters, Instant from, Instant to) {
+        if (from != null && to != null && from.isAfter(to)) throw invalid();
+        String type = filters.get("type");
+        if (type != null && !"SQL_EXECUTION".equals(type) && !"OPERATION".equals(type)) throw invalid();
+        for (String name : FILTERS.subList(2, FILTERS.size())) {
+            String value = filters.get(name);
+            if (value != null && !value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) throw invalid();
+        }
+    }
+
     private static boolean matches(Map<?,?> event,Map<String,String> f,Instant from,Instant to) {
         var sql=event.get("sql") instanceof Map<?,?> fields?fields:Map.of();
         String request=f.get("request");
         Instant at=Instant.parse(event.get("at").toString());
         return (from==null||!at.isBefore(from))&&(to==null||!at.isAfter(to))
+                && matchesType(f.get("type"), event, sql)
                 && same(f.get("actor"),event.get("actorId"))
                 && (same(f.get("node"),event.get("nodeId"))||same(f.get("node"),event.get("originNodeId"))||same(f.get("node"),sql.get("executor")))
                 && same(f.get("task"),event.get("taskId"))
                 && same(f.get("connection"),event.get("subjectId")) && (f.get("connection")==null||connectionEvent(event))
-                && same(f.get("action"),event.get("action"))
+                && matchesAction(f.get("action"),event.get("action"))
                 && (same(f.get("outcome"),event.get("status"))||same(f.get("outcome"),sql.get("outcome")))
                 && same(f.get("code"),event.get("code"))
                 && (same(request,event.get("correlation"))||same(request,event.get("clientRequestHash"))
                     ||request!=null&&same(AuditStore.hash(request),event.get("clientRequestHash")));
     }
 
+    private static boolean matchesType(String type, Map<?,?> event, Map<?,?> sql) {
+        if ("SQL_EXECUTION".equals(type)) return sql.get("statement") != null && sql.get("elapsedMillis") != null;
+        if (!"OPERATION".equals(type)) return true;
+        if ("HTTP_BEGIN".equals(event.get("kind"))) return false;
+        if (event.get("httpStatus") instanceof Number status && status.intValue() >= 400) return true;
+        return !ROUTINE_READS.contains(Objects.toString(event.get("action"), ""));
+    }
+
+    private static boolean matchesAction(String expected, Object value) {
+        if (same(expected, value)) return true;
+        if (!(value instanceof String action) || !action.startsWith(TASK_REQUEST_PREFIX)) return false;
+        return "POST_TASK_ACTION".equals(expected) || action.substring(TASK_REQUEST_PREFIX.length()).equals(expected);
+    }
+
     private static boolean connectionEvent(Map<?,?> event) {
         String action=Objects.toString(event.get("action"),"");
-        return action.contains("CONNECTION")||action.contains("NATIVE_SQL")||action.contains("WORKSPACE_WRITE");
+        return !action.endsWith("CONNECTION_STATUS_ACCESS")
+                && (action.contains("CONNECTION")||action.contains("NATIVE_SQL")||action.contains("WORKSPACE_WRITE"));
     }
 
     private static boolean same(String expected,Object actual) {

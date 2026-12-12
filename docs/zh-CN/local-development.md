@@ -12,6 +12,20 @@
 
 刷新前会记录已有任务的目标回执。刷新后核对同一修订的回执可读且没有回退，并检查原先正常运行的任务恢复运行。任一检查失败会恢复上一镜像。
 
+单节点开发环境可以在 `deploy/development/platform.yml` 的 `sessions` 中填写 `publicOrigin: http://rivomesh.test:8080` 和 `secureCookie: false`，也可以在「系统设置 → 节点运行」发布相同设置。开发域名应在本机解析到回环地址，Compose 保持只向回环地址发布端口。重启后用该域名打开控制台，并在身份源登记 `http://rivomesh.test:8080/auth/oidc/callback`。
+
+通过 Nginx 在子路径提供服务时，可将出站地址设为 `http://rivomesh.test:8080/rivo`，并登记 `http://rivomesh.test:8080/rivo/auth/oidc/callback`。下方转发保留 `/rivo/` 前缀。
+
+```nginx
+location = /rivo {
+    return 308 /rivo/;
+}
+location /rivo/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+}
+```
+
 ## 从源码启动控制台
 
 在仓库根目录操作。Maven 和应用都使用 Eclipse Temurin 21 LTS。控制台的 HTML、CSS 和 JavaScript 随应用 JAR 打包，启动时只需要 Java。Node.js 用于运行控制台测试。

@@ -73,17 +73,41 @@ try {
  await waitFor(()=>browser.evaluate('document.querySelector("#accounts-nav")?.disabled === false'),
   'signed-in management controls');
  await browser.evaluate('document.querySelector("#accounts-nav").click()');
+ await browser.evaluate("document.querySelector('#system-settings-nav').click()");
+ await waitFor(()=>browser.evaluate("!!document.querySelector('#node-settings-fields [name=workerHeapMiB]')"),
+  'inline runtime settings');
+ for(const width of [1280,390]){
+  await browser.cdp('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false});
+  const layout=await browser.evaluate(`(()=>{
+   const panel=document.querySelector('#system-settings-runtime');
+   const content=panel.querySelector('.node-settings-content');
+   const metrics=panel.querySelector('#node-settings-runtime-values');
+   const form=panel.querySelector('#node-settings-fields');
+   const browserEntry=panel.querySelector('#node-browser-entry');
+   const first=form.querySelector('label');
+   const second=first.nextElementSibling;
+   return {inset:parseFloat(getComputedStyle(content).paddingLeft),
+    verticalGap:parseFloat(getComputedStyle(form).rowGap),
+    sameRow:Math.abs(first.getBoundingClientRect().top-second.getBoundingClientRect().top)<1,
+    fits:[panel,content,metrics,form,browserEntry].every(element=>element.scrollWidth<=element.clientWidth)};
+  })()`);
+  assert(layout.inset>=16&&layout.verticalGap>=16&&layout.fits);
+  assert.equal(layout.sameRow,width===1280);
+ }
+ await browser.cdp('Emulation.clearDeviceMetricsOverride');
+ accept('Inline node settings have panel padding and reflow on narrow screens');
+ await browser.evaluate("document.querySelector('#settings-tab-organization').click()");
  await waitFor(()=>browser.evaluate('!document.querySelector("#accounts-sessions").classList.contains("hidden")'),
   'admin session settings');
  assert.deepEqual(await browser.evaluate(`fetch('/api/accounts').then(response=>response.json()).then(page=>page.oidcConfigurationBlockers)`),
-  ['RATIS_MANAGED_ACCOUNTS','HTTPS_PUBLIC_ORIGIN']);
+  ['LOCAL_MANAGED_ACCOUNTS']);
  assert(await browser.evaluate(`(() => {
   const note=document.querySelector('#accounts-oidc-eligibility');
-  return note.offsetWidth>0 && /Ratis/.test(note.textContent) && /HTTPS/.test(note.textContent) &&
+  return note.offsetWidth>0 && /本机|local|standalone/i.test(note.textContent) &&
    document.querySelector('#accounts-oidc').classList.contains('hidden');
  })()`));
  await browser.evaluate(`(()=>{
-  document.querySelector('#accounts-sessions').open=true;
+  document.querySelector('#settings-tab-session').click();
   const form=document.querySelector('#accounts-sessions-form');
   form.elements.rememberBrowser.checked=true;
   form.elements.idleSeconds.value='1200';
@@ -153,6 +177,33 @@ try {
  await open();
  await waitFor(()=>browser.evaluate('document.querySelector("#login-dialog")?.open'),'revocation after reopening');
  accept('Logout stays revoked after both restarts');
+
+ await signIn();
+ await browser.evaluate("document.querySelector('#system-settings-nav').click()");
+ await waitFor(()=>browser.evaluate("document.querySelector('#node-browser-entry')?.offsetWidth>0"),
+  'browser entry fields in node settings');
+ const nextOrigin='http://localhost:'+port;
+ const nextCallback=nextOrigin+'/auth/oidc/callback';
+ await browser.evaluate(`(() => {
+  const origin=document.querySelector('#node-public-origin');
+  origin.value=${JSON.stringify(nextOrigin)};
+  origin.dispatchEvent(new Event('input',{bubbles:true}));
+  document.querySelector('#node-settings-check').click();
+ })()`);
+ await waitFor(()=>browser.evaluate(`document.querySelector('#node-settings-preview').textContent.includes(${JSON.stringify(nextCallback)})`),
+  'preflight shows the future callback');
+ await browser.evaluate("document.querySelector('#node-settings-publish').click()");
+ await waitFor(()=>browser.evaluate("document.querySelector('#node-settings-version').hidden===false"),
+  'public origin publication');
+ assert(!await browser.evaluate(`document.querySelector('#node-active-callback').textContent.includes(${JSON.stringify(nextCallback)})`));
+ await stop();
+ await start();
+ await browser.cdp('Page.navigate',{url:nextOrigin});
+ await signIn();
+ await browser.evaluate("document.querySelector('#system-settings-nav').click()");
+ await waitFor(()=>browser.evaluate(`document.querySelector('#node-active-callback')?.textContent.includes(${JSON.stringify(nextCallback)})`),
+  'new callback is effective after restart');
+ accept('Browser entry preview and publication keep the current callback until controller restart');
  report.status='PASS';
 } finally {
  await close();

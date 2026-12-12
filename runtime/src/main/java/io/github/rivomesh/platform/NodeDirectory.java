@@ -30,9 +30,11 @@ final class NodeDirectory implements AutoCloseable {
     private volatile Confirmation confirmation;
     private RatisTaskHandoff handoff;
     private RatisTaskCommands commands;
+    private RatisTaskCreatorAccess taskCreators;
     private RatisOwnerQueries ownerQueries;
     private RatisSecurityAudit securityAudit;
     private final RatisOidcState oidcState;
+    private final RatisWorkspaceWriteRoutes workspaceWriteRoutes;
     private volatile String problem;
     private volatile boolean fenced;
     NodeDirectory(PlatformConfig config,TaskService tasks)throws Exception{
@@ -47,6 +49,8 @@ final class NodeDirectory implements AutoCloseable {
         store = config.cluster == null ? null : config.cluster.ratis == null
                 ? new JdbcControlStore(config.cluster)
                 : new RatisNodeDirectory(config.cluster, Path.of(config.dataDirectory));
+        workspaceWriteRoutes = store instanceof RatisNodeDirectory ratis && config.ratisManagedAccess()
+                ? new RatisWorkspaceWriteRoutes(ratis) : null;
         oidcState = config.ratisManagedAccess()
                 ? new RatisOidcState(((RatisNodeDirectory) store).controlStore(), this::requireRatisIdentity)
                 : null;
@@ -83,11 +87,11 @@ final class NodeDirectory implements AutoCloseable {
         StringBuilder value=new StringBuilder();for(byte b:digest.digest())value.append(String.format(Locale.ROOT,"%02x",b&255));return cachedArtifact=value.toString();
     }
     void start() throws Exception {
-        start(null, null, null);
+        start(null, null, null, null);
     }
 
     void start(RatisOwnerQueries.ConnectionProbe connectionProbe, RatisOwnerQueries.ConnectionBrowse connectionBrowse,
-               RatisOwnerQueries.DraftPreflight draftPreflight) throws Exception {
+               RatisOwnerQueries.DraftPreflight draftPreflight, WorkspaceWrites workspaceWrites) throws Exception {
         if (store == null) return;
         if (workerLease == null) {
             confirmation = register(tasks.nodeObservations());
@@ -100,12 +104,16 @@ final class NodeDirectory implements AutoCloseable {
                 commands = new RatisTaskCommands(tasks, ratis, this::currentLease, config.cluster, directory);
                 if (config.ratisManagedAccess()) {
                     tasks.bindRatisManagedAccess(new RatisManagedAccess(ratis.controlStore(), commands, config.cluster));
+                    taskCreators = new RatisTaskCreatorAccess(ratis.controlStore(), config.cluster.id);
+                    tasks.bindRatisTaskCreators(taskCreators);
+                    commands.bindDelegatedCreation(connectionRegistry(), taskCreators);
                 }
                 if (config.publicationOwnershipEvidence) {
                     tasks.bindPublicationGrantIssuer((task, projection) ->
                             commands.messageRecovery().publicationGrant(task, projection, currentLease()));
                 }
-                ownerQueries = new RatisOwnerQueries(tasks, ratis, commands, directory, this::currentLease, connectionProbe, connectionBrowse, draftPreflight);
+                ownerQueries = new RatisOwnerQueries(tasks, ratis, commands, directory, this::currentLease, connectionProbe, connectionBrowse, draftPreflight,
+                        workspaceWrites, config.cluster.ratis.workspaceWriteRouting ? workspaceWriteRoutes : null);
                 tasks.bindRatisTargetAdditionAdmission(commands::admitTargetAddition);
                 if (config.cluster.leaseMillis > config.cluster.heartbeatMillis + 6000)
                     tasks.bindRatisCrossDatabaseRouteAdmission(commands::admitCrossDatabaseRoute,commands::crossDatabaseRouteCoordinator);
@@ -202,13 +210,19 @@ final class NodeDirectory implements AutoCloseable {
         }
     }
 
+    String standaloneSettingsNode() {
+        return config.cluster == null ? node.id : null;
+    }
+
     Map<String, Object> nodeSettings(String nodeId, AccessControl.Principal actor) throws IOException {
+        if (config.cluster == null) return tasks.localNodeSettings(nodeId, actor);
         if (settings == null) throw new NoSuchElementException("NOT_FOUND");
         return settings.status(nodeId, actor);
     }
 
     Map<String, Object> nodeSettings(String nodeId, JsonNode input, String requestId, boolean publish,
                                      AccessControl.Principal actor) throws IOException {
+        if (config.cluster == null) return tasks.changeLocalNodeSettings(nodeId, input, requestId, publish, actor);
         if (settings == null) throw new NoSuchElementException("NOT_FOUND");
         return settings.change(nodeId, input, requestId, publish, actor);
     }
@@ -390,6 +404,67 @@ final class NodeDirectory implements AutoCloseable {
         return commands.taskCatalog(cursor, limit, actor);
     }
 
+    boolean workspaceWriteRouting() {
+        return workspaceWriteRoutes != null && ownerQueries != null && config.cluster.ratis.workspaceWriteRouting;
+    }
+
+    void requireUnroutedWorkspaceWrite(String connection) throws IOException {
+        if (workspaceWriteRoutes != null && workspaceWriteOwner(connection) != null)
+            throw new TaskService.Conflict("WORKSPACE_WRITE_ROUTING_DISABLED");
+    }
+
+    RatisWorkspaceWriteRoutes.Owner workspaceWriteOwner(String connection) throws IOException {
+        requireRatisIdentity();
+        return workspaceWriteRoutes.owner(connection);
+    }
+
+    RatisWorkspaceWriteRoutes.Owner bindWorkspaceWriteOwner(String connection) throws IOException {
+        requireRatisIdentity();
+        return workspaceWriteRoutes.bind(connection, currentLease());
+    }
+
+    boolean workspaceWriteVisible(String connection, AccessControl.Principal actor) {
+        try {
+            var owner = workspaceWriteOwner(connection);
+            return owner != null && actor.node(owner.nodeId());
+        } catch (IOException unavailable) {
+            throw new ControlStore.Unavailable(unavailable);
+        }
+    }
+
+    ConnectionRegistry.ProbeGuard localWorkspaceWriteGuard(String connection) throws IOException {
+        var owner = workspaceWriteOwner(connection);
+        if (owner == null) throw new TaskService.Conflict("WORKSPACE_WRITE_OWNER_REQUIRED");
+        if (!owner.nodeId().equals(node.id)) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_LOCAL_REQUIRED");
+        ConnectionRegistry.ProbeGuard guard = () -> {
+            var lease = currentLease();
+            var current = workspaceWriteRoutes.executor(connection);
+            if (!node.id.equals(current.nodeId()) || lease.epoch != current.epoch()
+                    || !lease.incarnation.equals(current.incarnation()))
+                throw new TaskService.Conflict("WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
+        };
+        guard.check();
+        return guard;
+    }
+
+    JsonNode routedWorkspaceWrite(String connection, WorkspaceWriteRequest operation, AccessControl.Principal actor)
+            throws Exception {
+        return ownerQueries.workspaceWrite(connection, operation, actor);
+    }
+
+    java.util.Optional<WorkspaceSqlDetail> routedAuditSqlDetail(long sequence, AccessControl.Principal actor)
+            throws AuditStore.Unavailable {
+        if (commands == null || ownerQueries == null) return java.util.Optional.empty();
+        var origin = commands.workspaceSqlOrigin(sequence, actor);
+        return origin == null ? java.util.Optional.empty() : ownerQueries.auditSqlDetail(origin, actor);
+    }
+
+    Map<String,Object> routedTaskAuditTimeline(String before, int limit, Map<String,String> filters,
+                                               AccessControl.Principal actor) throws AuditStore.Unavailable {
+        if (commands == null) throw new NoSuchElementException("NOT_FOUND");
+        return commands.auditTimeline(before, limit, filters, actor);
+    }
+
     Map<String, Object> routedTaskAudit(long after, long through, int limit, AccessControl.Principal actor) throws AuditStore.Unavailable {
         if (commands == null) throw new NoSuchElementException("NOT_FOUND");
         return commands.auditPage(after, through, limit, actor);
@@ -439,6 +514,45 @@ final class NodeDirectory implements AutoCloseable {
                                             AccessControl.Principal actor) throws Exception {
         if (ownerQueries == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
         return ownerQueries.previewDraft(document, executor, actor);
+    }
+
+    boolean supportsDelegatedTaskPlacement() {
+        return commands != null && taskCreators != null;
+    }
+
+    List<Map<String,Object>> remoteCreatorTasks(AccessControl.Principal actor) throws IOException {
+        if (!supportsDelegatedTaskPlacement() || actor.administers() || !actor.managedNavigation()) return List.of();
+        var ids = taskCreators.tasks(tasks.queryReaderKey(actor));
+        return ids.isEmpty() ? List.of() : ((RatisNodeDirectory) store).creatorTasks(ids, actor, currentLease());
+    }
+
+    List<Map<String, Object>> delegatedTaskExecutors(AccessControl.Principal actor) throws Exception {
+        var executors = new ArrayList<Map<String, Object>>();
+        String cursor = "";
+        do {
+            var page = store.page(cursor, 50);
+            for (Object item : (List<?>) page.get("nodes")) {
+                var node = (Map<?, ?>) item;
+                String id = (String) node.get("id");
+                if (actor.node(id) && "HEALTHY".equals(node.get("state"))
+                        && !"CONTROLLER".equals(node.get("role")) && this.node.artifactSha256.equals(node.get("artifactSha256"))) {
+                    executors.add(Map.of("id", id));
+                }
+            }
+            cursor = (String) page.get("next");
+        } while (cursor != null);
+        return executors;
+    }
+
+    RatisTaskCreatorAccess.Grant ratisTaskCreator(String taskId) throws IOException {
+        return taskCreators == null ? null : taskCreators.grant(taskId);
+    }
+
+    Map<String, Object> revokeRatisTaskCreator(String task, String expected, AccessControl.Principal supplied) throws IOException {
+        var actor = tasks.currentPrincipal(supplied);
+        if (!actor.administers() || !supportsDelegatedTaskPlacement()) throw new SecurityException("FORBIDDEN");
+        currentLease();
+        return taskCreators.revoke(task, expected, actor, tasks.guardManagedAccess(actor));
     }
 
     Map<String, Object> routePlacement(TaskRequest request, AccessControl.Principal actor) throws Exception {
@@ -529,6 +643,73 @@ final class NodeDirectory implements AutoCloseable {
         Map<String,Object> row=new LinkedHashMap<>();row.put("id",node.id);row.put("epoch",1L);row.put("state","HEALTHY");row.put("role","CONTROLLER_WORKER");row.put("version",node.version);row.put("artifactSha256",node.artifactSha256);row.put("jvm",node.jvm);row.put("architecture",node.architecture);row.put("processors",node.processors);row.put("heapBytes",node.heapBytes);row.put("taskCapacity",node.taskCapacity);row.put("runningCapacity",node.runningCapacity);row.put("lastHeartbeat",Instant.now().toString());row.put("leaseExpiresAt",null);row.put("tasks",tasks.nodeObservations());
         Map<String,Object> page=new LinkedHashMap<>();page.put("clusterId",null);page.put("mode","STANDALONE");page.put("localNodeId",node.id);page.put("observedAt",Instant.now().toString());page.put("nodes",Collections.singletonList(row));page.put("next",null);page.put("taskControlScope","LOCAL");return page;
     }
+    RatisControlStore.Change accountMigrationMembershipGuard() throws IOException {
+        return store instanceof RatisNodeDirectory ratis
+                ? ratis.accountMigrationMembershipGuard(Set.copyOf(config.cluster.authorizationMigrationNodes)) : null;
+    }
+
+    String authorizationMigrationBlocker() throws Exception {
+        if (config.cluster == null) return null;
+        var expected = Set.copyOf(config.cluster.authorizationMigrationNodes);
+        if (expected.isEmpty()) return "ACCOUNT_MIGRATION_NODE_LIST_REQUIRED";
+        try {
+            accountMigrationMembershipGuard();
+        } catch (TaskService.Conflict blocked) {
+            return blocked.getMessage();
+        }
+        if (node.artifactSha256 == null || !node.artifactSha256.matches("[0-9a-f]{64}"))
+            return "ACCOUNT_MIGRATION_ARTIFACT_REQUIRED";
+        var healthy = new java.util.HashSet<String>();
+        String cursor = "";
+        do {
+            var page = store.page(cursor, 50);
+            for (Object entry : (List<?>) page.get("nodes")) {
+                var row = (Map<?, ?>) entry;
+                if (!"HEALTHY".equals(row.get("state"))) continue;
+                String id = (String) row.get("id");
+                if (!expected.contains(id) || !node.artifactSha256.equals(row.get("artifactSha256")))
+                    return "ACCOUNT_MIGRATION_MIXED_ARTIFACTS";
+                healthy.add(id);
+            }
+            cursor = (String) page.get("next");
+        } while (cursor != null);
+        return healthy.equals(expected) ? null : "ACCOUNT_MIGRATION_NODE_UNAVAILABLE";
+    }
+
+    Map<String,Object> readablePage(String after, int limit, AccessControl.Principal actor) throws Exception {
+        if (actor.administers()) return page(after, limit);
+        if (limit < 1 || limit > 50) throw new IllegalArgumentException("NODE_CURSOR_INVALID");
+        var visible = new java.util.ArrayList<Map<String,Object>>();
+        var result = new LinkedHashMap<String,Object>();
+        String cursor = after;
+        do {
+            var source = page(cursor, limit);
+            result.put("mode", source.get("mode"));
+            for (Object raw : (java.util.List<?>) source.get("nodes")) {
+                var row = (Map<?,?>) raw;
+                String id = (String) row.get("id");
+                if (!actor.readsNode(id)) continue;
+                if (visible.size() == limit) {
+                    result.put("nodes", visible);
+                    result.put("next", visible.getLast().get("id"));
+                    return result;
+                }
+                var projected = new LinkedHashMap<String,Object>();
+                for (var field : java.util.List.of("id", "role", "state", "version", "lastHeartbeat",
+                        "taskCapacity", "runningCapacity", "architecture", "processors")) {
+                    if (row.containsKey(field)) projected.put(field, row.get(field));
+                }
+                if ((config.cluster == null || settings != null) && actor.managesNodeRuntime(id))
+                    projected.put("runtimeSettings", true);
+                visible.add(projected);
+            }
+            cursor = (String) source.get("next");
+        } while (cursor != null);
+        result.put("nodes", visible);
+        result.put("next", null);
+        return result;
+    }
+
     public void close(){
         if (!closed.compareAndSet(false, true)) return;
         if (securityAudit != null) securityAudit.close();

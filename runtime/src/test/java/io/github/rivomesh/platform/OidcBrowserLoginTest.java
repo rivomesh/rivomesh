@@ -3,11 +3,14 @@ package io.github.rivomesh.platform;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import io.github.rivomesh.Model;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -33,8 +36,11 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -55,8 +61,626 @@ class OidcBrowserLoginTest {
     @TempDir Path directory;
 
     private enum Claim {VALID, BAD_NONCE, BAD_ISSUER, BAD_SIGNATURE, WRONG_SUBJECT, WRONG_AUDIENCE, EXPIRED}
+    private enum TokenFormat {STANDARD, MAXKEY, AMBIGUOUS, MAXKEY_ERROR, OAUTH2}
     private record BrowserAttempt(String cookie,String query,Instant expiresAt,String code){}
     private record Grant(String nonce,String challenge,Claim claim,Instant expiresAt,String sid){}
+    private record TokenGate(CompletableFuture<Void> entered, CompletableFuture<Void> release) {}
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "http://rivo-dev.cscec.com:8080", "http://rivo-dev.cscec.com:8080/tools/rivo/"})
+    void standaloneCanConfigureAndUseHttpOidc(String configuredOrigin) throws Exception {
+        var config = new PlatformConfig();
+        try (var port = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            config.port = port.getLocalPort();
+        }
+        config.authToken = PlatformTest.TOKEN;
+        config.sessions.secureCookie = false;
+        config.dataDirectory = directory.resolve("data").toString();
+        config.tasksDirectory = directory.resolve("tasks").toString();
+        String loopback = "http://127.0.0.1:" + config.port;
+        boolean namedOrigin = !configuredOrigin.isEmpty();
+        if (namedOrigin) {
+            config.sessions.publicOrigin = configuredOrigin;
+            assertFalse(OidcBrowserLogin.validBrowserOrigin(config.sessions, false));
+            assertFalse(OidcBrowserLogin.validIssuer(configuredOrigin));
+        }
+        String prefix = config.sessions.publicPath();
+        String origin = namedOrigin ? config.sessions.publicAddress().origin() : loopback;
+        String base = loopback + prefix;
+
+        try (var provider = new Provider(directory, false)) {
+            provider.redirectOrigin = origin + prefix;
+            try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+                 var server = new ConsoleServer(config, tasks, null, provider.client)) {
+                server.start();
+                if (!prefix.isEmpty()) {
+                    var home = send(provider.client, base + "/", "GET", Map.of(), null);
+                    assertEquals(200, home.statusCode(), home.body());
+                    assertTrue(home.body().contains("src=\"" + prefix + "/app.js\""));
+                    assertTrue(home.body().contains("href=\"" + prefix + OidcBrowserLogin.START + "\""));
+                    assertEquals(home.body(), send(provider.client, loopback + "/", "GET", Map.of(), null).body());
+                    assertEquals(200, send(provider.client, base + "/app.js", "GET", Map.of(), null).statusCode());
+                    var manual = send(provider.client, base + "/operations/en/account-management", "GET", Map.of(), null);
+                    assertEquals(200, manual.statusCode(), manual.body());
+                    assertTrue(manual.body().contains("href=\"" + prefix + "/app.css\""));
+                    var redirect = send(provider.client, base, "GET", Map.of(), null);
+                    assertEquals(308, redirect.statusCode());
+                    assertEquals(prefix + "/", redirect.headers().firstValue("Location").orElseThrow());
+                }
+                var enableAccounts = Model.JSON.createObjectNode().put("expectedRevision", revision(provider.client, base));
+                json(send(provider.client, base + "/api/accounts/activate", "POST", admin("local_oidc_activate"), enableAccounts), 200);
+                var accounts = json(send(provider.client, base + "/api/accounts", "GET", admin(null), null), 200);
+                assertTrue(accounts.path("oidcConfiguration").asBoolean(), accounts.toString());
+                var input = Model.JSON.createObjectNode().putNull("expectedRevision").put("enabled", true)
+                        .put("issuer", provider.issuer).put("authorizationEndpoint", provider.issuer + "/authorize")
+                        .put("tokenEndpoint", provider.issuer + "/token").put("clientId", CLIENT).put("clientSecret", SECRET)
+                        .put("rsaPublicKey", provider.publicKey).put("keyId", SIGNING_KEY_ID).put("backChannelLogout", false);
+                var saved = json(send(provider.client, base + "/api/oidc/settings", "PUT", admin("local_oidc_save"), input), 200);
+                assertEquals(origin + prefix + OidcBrowserLogin.CALLBACK, saved.path("callbackUrl").asText());
+                assertEquals(saved, json(send(provider.client, base + "/api/oidc/settings", "PUT", admin("local_oidc_save"), input), 200));
+                assertFalse(saved.toString().contains(SECRET));
+                assertFalse(Files.readString(Path.of(config.dataDirectory).resolve("controller.json")).contains(SECRET));
+                var create = Model.JSON.createObjectNode().put("expectedRevision", revision(provider.client, base))
+                        .put("id", "local-viewer").put("role", "VIEWER").put("enabled", true).put("token", VIEWER_TOKEN);
+                json(send(provider.client, base + "/api/accounts", "POST", admin("local_oidc_viewer"), create), 201);
+                var bind = Model.JSON.createObjectNode().put("expectedRevision", revision(provider.client, base))
+                        .put("issuer", provider.issuer).put("subject", SUBJECT);
+                json(send(provider.client, base + ACCOUNT, "PUT", admin("local_oidc_bind"), bind), 200);
+
+                var attempt = provider.begin(base, Claim.VALID, Map.of());
+                assertTrue(attempt.cookie().startsWith(ConsoleAddress.cookieName("oidc", false, prefix) + "="));
+                var response = provider.finishTogether(attempt, base);
+                assertEquals(303, response.statusCode(), response.body());
+                assertEquals(prefix + "/", response.headers().firstValue("Location").orElseThrow());
+                String session = cookie(response, ConsoleAddress.cookieName("session", false, prefix));
+                assertTrue(response.headers().allValues("Set-Cookie").stream()
+                        .anyMatch(value -> value.startsWith(session + "; Path=" + prefix + "/; HttpOnly")));
+                assertEquals("local-viewer", json(send(provider.client, base + "/api/session", "GET",
+                        Map.of("Cookie", session), null), 200).path("id").asText());
+                assertCode(provider.finish(attempt, base), 401, "OIDC_LOGIN_DENIED");
+                if (namedOrigin) {
+                    assertCode(send(provider.client, base + "/api/session", "GET",
+                            Map.of("Cookie", session, "Origin", loopback), null), 403, "ORIGIN_REJECTED");
+                    json(send(provider.client, base + "/api/session", "GET",
+                            Map.of("Cookie", session, "Origin", origin), null), 200);
+                }
+
+                provider.tokenFormat = TokenFormat.MAXKEY;
+                var maxKeyLogin = provider.finish(provider.begin(base, Claim.VALID, Map.of()), base);
+                assertEquals(303, maxKeyLogin.statusCode(), maxKeyLogin.body());
+                for (Claim invalid : List.of(Claim.BAD_SIGNATURE, Claim.BAD_NONCE, Claim.WRONG_SUBJECT))
+                    assertCode(provider.finish(provider.begin(base, invalid, Map.of()), base), 401, "OIDC_LOGIN_DENIED");
+                for (TokenFormat invalid : List.of(TokenFormat.AMBIGUOUS, TokenFormat.MAXKEY_ERROR)) {
+                    provider.tokenFormat = invalid;
+                    assertCode(provider.finish(provider.begin(base, Claim.VALID, Map.of()), base), 401, "OIDC_LOGIN_DENIED");
+                }
+                provider.tokenFormat = TokenFormat.STANDARD;
+            }
+            try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+                 var server = new ConsoleServer(config, tasks, null, provider.client)) {
+                server.start();
+                var saved = json(send(provider.client, base + "/api/oidc/settings", "GET", admin(null), null), 200);
+                assertTrue(saved.path("enabled").asBoolean());
+                assertEquals(303, provider.finish(provider.begin(base, Claim.VALID, Map.of()), base).statusCode());
+            }
+        }
+    }
+
+    @Test void stockMaxKeyBindsOnlineTicketsAndConfirmsNativeTokens() throws Exception {
+        String ticket = "fixture-online-ticket-9290";
+        String aesKey = "fixtureKey123456";
+        var config = PlatformTest.config(directory);
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        config.sessions.secureCookie = false;
+        try (var port = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            config.port = port.getLocalPort();
+        }
+        var base = "http://127.0.0.1:" + config.port;
+        var stillOnline = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var userInfoRequests = new AtomicInteger();
+        try (var provider = new Provider(directory, false);
+             var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks, null, provider.client)) {
+            provider.redirectOrigin = base;
+            provider.sid.set(null);
+            provider.tokenFormat = TokenFormat.MAXKEY;
+            provider.server.createContext("/oidc/api/connect/v10/userinfo", exchange -> {
+                try (exchange) {
+                    userInfoRequests.incrementAndGet();
+                    if (!"Bearer unused".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                        exchange.sendResponseHeaders(401, -1);
+                        return;
+                    }
+                    reply(exchange, Model.JSON.writeValueAsString(Map.of(
+                            "sub", SUBJECT, "aud", List.of(CLIENT), "online_ticket", ticket, "userId", SUBJECT)), "application/json");
+                }
+            });
+            provider.server.createContext("/oidc/onlineticket/validate", exchange -> {
+                try (exchange) {
+                    if (!ticket.equals(form(exchange.getRequestURI().getRawQuery()).get("ticket"))) {
+                        exchange.sendResponseHeaders(400, -1);
+                        return;
+                    }
+                    reply(exchange, stillOnline.get() ? ticket : "", "text/plain");
+                }
+            });
+            server.start();
+            var client = provider.client;
+            var create = Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))
+                    .put("id", "local-viewer").put("role", "VIEWER").put("enabled", true).put("token", VIEWER_TOKEN);
+            json(send(client, base + "/api/accounts", "POST", admin("stock_maxkey_actor"), create), 201);
+            var authorization = provider.issuer + "/authz/oauth/v20/authorize";
+            var input = Model.JSON.createObjectNode().putNull("expectedRevision").put("enabled", true)
+                    .put("issuer", provider.issuer).put("authorizationEndpoint", authorization)
+                    .put("tokenEndpoint", provider.issuer + "/authz/oauth/v20/token")
+                    .put("clientId", CLIENT).put("clientSecret", SECRET)
+                    .put("rsaPublicKey", provider.publicKey).put("keyId", SIGNING_KEY_ID).put("backChannelLogout", false);
+            var saved = json(send(client, base + "/api/oidc/settings", "PUT", admin("stock_maxkey_oidc"), input), 200);
+            var bind = Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))
+                    .put("issuer", provider.issuer).put("subject", SUBJECT);
+            json(send(client, base + ACCOUNT, "PUT", admin("stock_maxkey_bind"), bind), 200);
+            assertCode(provider.finish(provider.begin(base, Claim.BAD_SIGNATURE, Map.of()), base), 401, "OIDC_LOGIN_DENIED");
+            provider.tokenFormat = TokenFormat.STANDARD;
+            var standard = provider.finish(provider.begin(base, Claim.VALID, Map.of()), base);
+            assertEquals(303, standard.statusCode(), standard.body());
+            assertEquals(0, userInfoRequests.get());
+            provider.tokenFormat = TokenFormat.MAXKEY;
+            var login = provider.finish(provider.begin(base, Claim.VALID, Map.of()), base);
+            assertEquals(303, login.statusCode(), login.body());
+            assertEquals(1, userInfoRequests.get());
+            var session = cookie(login, "rivomesh-dev-session");
+            assertEquals(200, send(client, base + "/api/session", "GET", Map.of("Cookie", session), null).statusCode());
+            stillOnline.set(false);
+            assertCode(send(client, base + "/api/session", "GET", Map.of("Cookie", session), null), 401, "UNAUTHORIZED");
+            stillOnline.set(true);
+            assertCode(send(client, base + "/api/session", "GET", Map.of("Cookie", session), null), 401, "UNAUTHORIZED");
+            input.put("expectedRevision", saved.path("revision").asText()).put("protocol", "TOKEN_BASED")
+                    .put("maxKeyAuthorizationEndpoint", authorization)
+                    .put("authorizationEndpoint", provider.issuer + "/tokenbased")
+                    .put("maxKeyTokenKey", aesKey);
+            saved = json(send(client, base + "/api/oidc/settings", "PUT", admin("stock_maxkey_token"), input), 200);
+            assertTrue(saved.path("maxKeyTokenKeyConfigured").asBoolean());
+            assertFalse(saved.toString().contains(aesKey));
+            String nativeToken = maxKeyToken(aesKey, SUBJECT, ticket);
+            assertEquals(303, finishNativeToken(provider, base, nativeToken).statusCode());
+            assertCode(finishNativeToken(provider, base, nativeToken), 401, "OIDC_LOGIN_DENIED");
+            assertCode(finishNativeToken(provider, base, maxKeyToken(aesKey, "another-user", ticket)), 401, "OIDC_LOGIN_DENIED");
+            assertCode(finishNativeToken(provider, base, maxKeyToken(aesKey, SUBJECT, "another-valid-ticket")), 401, "OIDC_LOGIN_DENIED");
+        }
+    }
+
+    private static String maxKeyToken(String key, String subject, String ticket) throws Exception {
+        var now = Instant.now();
+        var fields = Map.of("userId", subject, "online_ticket", ticket, "randomId", UUID.randomUUID().toString(),
+                "at", now.toString(), "expires", now.plusSeconds(100).toString());
+        var cipher = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding");
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,
+                new javax.crypto.spec.SecretKeySpec(key.getBytes(StandardCharsets.US_ASCII), "AES"));
+        String message = java.util.HexFormat.of().formatHex(Model.JSON.writeValueAsBytes(fields));
+        return URL64.encodeToString(cipher.doFinal(message.getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    private static HttpResponse<String> finishNativeToken(Provider provider, String base, String token) throws Exception {
+        var start = send(provider.client, base + OidcBrowserLogin.START, "GET", Map.of(), null);
+        assertEquals(302,start.statusCode());
+        var asserted = postLogin(provider.client, base + OidcBrowserLogin.CALLBACK, "token=" + token,
+                cookie(start, "rivomesh-dev-oidc"), URI.create(provider.issuer).resolve("/").toString().replaceAll("/$", ""));
+        assertEquals(303, asserted.statusCode(), asserted.body());
+        assertTrue(asserted.headers().allValues("Set-Cookie").stream().noneMatch(value -> value.startsWith("rivomesh-dev-session")));
+        var authorize = send(provider.client, asserted.headers().firstValue("Location").orElseThrow(), "GET", Map.of(), null);
+        assertEquals(302,authorize.statusCode());
+        return send(provider.client, authorize.headers().firstValue("Location").orElseThrow(), "GET",
+                Map.of("Cookie", cookie(asserted, "rivomesh-dev-oidc")), null);
+    }
+
+    @Test void standaloneFirstSignInRegistersAnOrganizationMemberAndRemembersRevocation() throws Exception {
+        var config = PlatformTest.config(directory);
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        config.sessions.secureCookie = false;
+        try (var port = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            config.port = port.getLocalPort();
+        }
+        String base = "http://127.0.0.1:" + config.port;
+        String accountPath;
+        String accountId;
+        try (var provider = new Provider(directory, false)) {
+            provider.redirectOrigin = base;
+            var matchingSubject = new java.util.concurrent.atomic.AtomicBoolean(false);
+            provider.server.createContext("/oidc/userinfo", exchange -> {
+                try (exchange) {
+                    reply(exchange, Model.JSON.writeValueAsString(Map.of(
+                            "sub", matchingSubject.get() ? SUBJECT : "other-user", "name", SUBJECT, "display_name", "组织成员示例")),
+                            "application/json");
+                }
+            });
+            try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+                 var server = new ConsoleServer(config, tasks, null, provider.client)) {
+                server.start();
+                var client = provider.client;
+                var profile = enrollmentProfile(provider).put("userInfoEndpoint", provider.issuer + "/userinfo");
+                var conflicting = profile.deepCopy().put("protocol","FORM_BASED");
+                assertCode(send(client,base+"/api/oidc/settings","PUT",admin("enroll_form_forbidden"),conflicting),
+                        400,"OIDC_CONFIG_INVALID");
+                json(send(client,base+"/api/oidc/settings","PUT",admin("enroll_local_profile"),profile),200);
+                var before = revision(client, base);
+                var signedAdmin = send(client,base+"/api/session","POST",admin(null),null);
+                String adminCookie = cookie(signedAdmin,"rivomesh-dev-session");
+                assertCode(provider.finish(provider.begin(base,Claim.BAD_SIGNATURE,Map.of()),base),401,"OIDC_LOGIN_DENIED");
+                assertEquals(1,json(send(client,base+"/api/accounts","GET",admin(null),null),200).path("users").size());
+
+                var result = provider.finish(provider.begin(base,Claim.VALID,Map.of()),base);
+                assertEquals(303,result.statusCode(),result.body());
+                var signed = Map.of("Cookie",cookie(result,"rivomesh-dev-session"));
+                var actor = json(send(client,base+"/api/session","GET",signed,null),200);
+                accountId = actor.path("id").asText();
+                assertTrue(accountId.startsWith("org-"));
+                assertEquals("MEMBER",actor.path("role").asText());
+                assertTrue(actor.path("permissions").isEmpty(),actor.toString());
+                for (var path : List.of("/api/tasks","/api/accounts","/api/nodes","/api/audit","/api/connection-status",
+                        "/api/query-connections","/api/capabilities","/api/operations/pipeline","/api/oidc/settings"))
+                    assertCode(send(client,base+path,"GET",signed,null),403,"FORBIDDEN");
+                json(send(client,base+"/api/accounts","GET",Map.of("Cookie",adminCookie),null),200);
+                var directoryView = json(send(client,base+"/api/accounts","GET",admin(null),null),200);
+                assertEquals(before,directoryView.path("revision").asText());
+                assertEquals(2,directoryView.path("users").size());
+                var row = directoryView.path("users").get(1);
+                assertTrue(row.path("organizationEnrolled").asBoolean());
+                assertEquals(SUBJECT,row.path("displayName").asText());
+                assertEquals(5,directoryView.path("defaultRoles").size());
+                assertFalse(row.has("tokenHash"));
+                assertFalse(row.has("passwordVerifier"));
+
+                accountPath = "/api/accounts/" + accountId;
+                var grants = Model.JSON.createObjectNode().put("expectedRevision",before);
+                grants.putArray("grants").addObject().put("permission","CONNECTORS_READ").put("scope","ALL").putArray("resourceIds");
+                json(send(client,base+accountPath+"/grants","PUT",admin("enroll_local_grant"),grants),200);
+                assertCode(send(client,base+"/api/session","GET",signed,null),401,"UNAUTHORIZED");
+                matchingSubject.set(true);
+                var renamed = provider.finish(provider.begin(base,Claim.VALID,Map.of()),base);
+                var renamedSession = Map.of("Cookie",cookie(renamed,"rivomesh-dev-session"));
+                var renamedActor = json(send(client,base+"/api/session","GET",renamedSession,null),200);
+                assertEquals(accountId,renamedActor.path("id").asText());
+                assertEquals("组织成员示例",renamedActor.path("displayName").asText());
+                assertEquals("组织成员示例",json(send(client,base+"/api/accounts","GET",admin(null),null),
+                        200).path("users").get(1).path("displayName").asText());
+                var granted = provider.finish(provider.begin(base,Claim.VALID,Map.of()),base);
+                var newSession = Map.of("Cookie",cookie(granted,"rivomesh-dev-session"));
+                assertEquals(accountId,json(send(client,base+"/api/session","GET",newSession,null),200).path("id").asText());
+                json(send(client,base+"/api/capabilities","GET",newSession,null),200);
+                var revoke = Model.JSON.createObjectNode().put("expectedRevision",revision(client,base));
+                json(send(client,base+accountPath+"/external-identity","DELETE",admin("enroll_local_unbind"),revoke),200);
+                assertCode(send(client,base+"/api/session","GET",newSession,null),401,"UNAUTHORIZED");
+                assertCode(provider.finish(provider.begin(base,Claim.VALID,Map.of()),base),401,"OIDC_LOGIN_DENIED");
+                var log = json(send(client,base+"/api/audit","GET",admin(null),null),200).toString();
+                assertTrue(log.contains("ACCOUNT_EXTERNAL_ENROLL"));
+                assertFalse(log.contains(SUBJECT));
+            }
+            try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+                 var server = new ConsoleServer(config, tasks, null, provider.client)) {
+                server.start();
+                var client = provider.client;
+                assertCode(provider.finish(provider.begin(base,Claim.VALID,Map.of()),base),401,"OIDC_LOGIN_DENIED");
+                var bind = Model.JSON.createObjectNode().put("expectedRevision",revision(client,base))
+                        .put("issuer",provider.issuer).put("subject",SUBJECT);
+                json(send(client,base+accountPath+"/external-identity","PUT",admin("enroll_local_rebind"),bind),200);
+                var restored = provider.finish(provider.begin(base,Claim.VALID,Map.of()),base);
+                assertEquals(accountId,json(send(client,base+"/api/session","GET",
+                        Map.of("Cookie",cookie(restored,"rivomesh-dev-session")),null),200).path("id").asText());
+                var update = Model.JSON.createObjectNode().put("expectedRevision",revision(client,base))
+                        .put("enabled",false).put("role","MEMBER").put("displayName","Organization member");
+                json(send(client,base+accountPath,"PUT",admin("enroll_local_disable"),update),200);
+                assertCode(provider.finish(provider.begin(base,Claim.VALID,Map.of()),base),401,"OIDC_LOGIN_DENIED");
+                var unlink = Model.JSON.createObjectNode().put("expectedRevision",revision(client,base));
+                json(send(client,base+accountPath+"/external-identity","DELETE",admin("enroll_local_revoke_first"),unlink),200);
+                var remove = Model.JSON.createObjectNode().put("expectedRevision",revision(client,base));
+                json(send(client,base+accountPath,"DELETE",admin("enroll_local_delete"),remove),200);
+                assertCode(provider.finish(provider.begin(base,Claim.VALID,Map.of()),base),401,"OIDC_LOGIN_DENIED");
+                assertEquals(2,json(send(client,base+"/api/accounts","GET",admin(null),null),200).path("users").size());
+
+                var deniedAttempt = provider.begin(base, Claim.VALID, Map.of());
+                assertCode(provider.finish(deniedAttempt, base), 401, "OIDC_LOGIN_DENIED");
+                int exchangesAfterDenial = provider.exchanges.get();
+                var deniedPage = send(client, base + OidcBrowserLogin.CALLBACK + "?" + deniedAttempt.query,
+                        "GET", Map.of("Cookie", deniedAttempt.cookie, "Accept", "text/html"), null);
+                assertEquals(303, deniedPage.statusCode());
+                assertEquals(exchangesAfterDenial, provider.exchanges.get());
+                var pageLocation = deniedPage.headers().firstValue("Location").orElseThrow();
+                assertTrue(pageLocation.matches("/auth/oidc/sign-in-help\\?reason=account&reference=[0-9a-f-]{36}"));
+                assertFalse(pageLocation.contains(deniedAttempt.code));
+                var help = send(client, base + pageLocation, "GET", Map.of("Accept-Language", "zh-CN"), null);
+                assertEquals(200, help.statusCode());
+                assertTrue(help.body().contains("恢复组织登录"));
+                assertTrue(help.body().contains("排查编号"));
+
+                String recoverUrl = base + accountPath + "/organization-login-recovery";
+                var recovery = Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))
+                        .put("issuer", provider.issuer);
+                assertCode(send(client, recoverUrl, "POST", admin("enroll_recovery_unconfirmed"), recovery),
+                        400, "ACCOUNT_ORGANIZATION_RECOVERY_CONFIRMATION_REQUIRED");
+                recovery.put("confirmed", true);
+                assertCode(send(client, recoverUrl, "POST", Map.of(), recovery), 401, "UNAUTHORIZED");
+                assertCode(send(client, base + "/api/accounts/legacy-admin/organization-login-recovery", "POST",
+                                admin("enroll_recovery_unknown"), recovery),
+                        409, "ACCOUNT_ORGANIZATION_LOGIN_NOT_REVOKED");
+                assertCode(send(client, recoverUrl, "POST", admin("enroll_recovery_manual"),
+                                recovery.deepCopy().put("subject", "unrelated-identity")),
+                        400, "ACCOUNT_REQUEST_INVALID");
+                var recoveredDirectory = json(send(client, recoverUrl, "POST", admin("enroll_recovery"), recovery), 200);
+                assertEquals(2, recoveredDirectory.path("users").size());
+                assertTrue(recoveredDirectory.path("users").get(1).path("deleted").asBoolean());
+                var reenrolled = provider.finish(provider.begin(base, Claim.VALID, Map.of()), base);
+                assertEquals(303, reenrolled.statusCode(), reenrolled.body());
+                var newIdentity = json(send(client, base + "/api/session", "GET",
+                        Map.of("Cookie", cookie(reenrolled, "rivomesh-dev-session")), null), 200);
+                assertNotEquals(accountId, newIdentity.path("id").asText());
+                assertEquals("MEMBER", newIdentity.path("role").asText());
+                assertTrue(newIdentity.path("permissions").isEmpty());
+                var audit = json(send(client, base + "/api/audit?order=desc&action=ACCOUNT_RECOVER_ORGANIZATION_LOGIN",
+                        "GET", admin(null), null), 200).toString();
+                assertTrue(audit.contains("ACCOUNT_RECOVER_ORGANIZATION_LOGIN"), audit);
+                assertFalse(audit.contains(SUBJECT));
+            }
+        }
+    }
+
+    @Test void historicalOrganizationRecoveryRequiresAnUnambiguousDeletionReceipt() throws Exception {
+        var state = AccountDirectory.configured(PlatformTest.config(directory));
+        var actor = new AccessControl.Principal("legacy-admin", PlatformConfig.Role.ADMIN);
+        state = AccountDirectory.mutate(state, "ACTIVATE", null,
+                Model.JSON.createObjectNode().put("expectedRevision", state.revision), "legacy_org_activate", actor, null).state;
+        var identity = AccountDirectory.ExternalIdentity.of("https://identity.example.test", SUBJECT);
+        var enrolled = AccountDirectory.enrollOrganization(state, identity, "Historical display name");
+        var firstDeleted = AccountDirectory.mutate(enrolled.state, "DELETE", enrolled.userId,
+                Model.JSON.createObjectNode().put("expectedRevision", enrolled.state.revision),
+                "legacy_org_first_delete", actor, null).state;
+        var firstRecovery = AccountDirectory.mutate(firstDeleted, AccountDirectory.RECOVER_ORGANIZATION_LOGIN,
+                enrolled.userId, Model.JSON.createObjectNode().put("expectedRevision", firstDeleted.revision)
+                        .put("issuer", identity.issuer()).put("confirmed", true), "legacy_org_first_restore", actor, null);
+        assertNull(firstRecovery.state.users.get(enrolled.userId).revokedOrganizationIdentity);
+        var reenrolled = AccountDirectory.enrollOrganization(firstRecovery.state, identity, "Historical display name");
+        String accountId = reenrolled.userId;
+        var revoked = AccountDirectory.mutate(reenrolled.state, "EXTERNAL_REVOKE", accountId,
+                Model.JSON.createObjectNode().put("expectedRevision", reenrolled.state.revision),
+                "legacy_org_revoke", actor, null).state;
+        assertEquals(identity, revoked.users.get(accountId).revokedOrganizationIdentity);
+        var deleted = AccountDirectory.mutate(revoked, "DELETE", accountId,
+                Model.JSON.createObjectNode().put("expectedRevision", revoked.revision),
+                "legacy_org_delete", actor, null).state;
+        assertEquals(identity, deleted.users.get(accountId).revokedOrganizationIdentity);
+        deleted.users.get(accountId).revokedOrganizationIdentity = null;
+        var request = Model.JSON.createObjectNode().put("expectedRevision", deleted.revision)
+                .put("issuer", identity.issuer()).put("confirmed", true);
+
+        var unrelated = new AccountDirectory.Receipt();
+        unrelated.action = "EXTERNAL_REVOKE";
+        unrelated.userId = "legacy-admin";
+        deleted.requests.put("legacy_org_other", unrelated);
+        assertThrows(TaskService.Conflict.class, () -> AccountDirectory.mutate(deleted,
+                AccountDirectory.RECOVER_ORGANIZATION_LOGIN, accountId, request, "legacy_org_ambiguous", actor, null));
+        assertTrue(deleted.revokedOrganizationIdentities.contains(identity.bindingDigest()));
+
+        deleted.requests.remove("legacy_org_other");
+        var recovered = AccountDirectory.mutate(deleted, AccountDirectory.RECOVER_ORGANIZATION_LOGIN,
+                accountId, request, "legacy_org_recover", actor, null);
+        assertEquals(accountId, recovered.userId);
+        assertTrue(recovered.state.users.get(accountId).deleted);
+        assertTrue(recovered.state.revokedOrganizationIdentities.isEmpty());
+    }
+
+    private static ObjectNode enrollmentProfile(Provider provider) {
+        return Model.JSON.createObjectNode().putNull("expectedRevision").put("enabled",true)
+                .put("issuer",provider.issuer).put("authorizationEndpoint",provider.issuer+"/authorize")
+                .put("tokenEndpoint",provider.issuer+"/token").put("clientId",CLIENT).put("clientSecret",SECRET)
+                .put("rsaPublicKey",provider.publicKey).put("keyId",SIGNING_KEY_ID).put("backChannelLogout",false)
+                .put("enrollOnFirstSignIn",true);
+    }
+
+    @Test void standaloneUsesEachConfiguredOrganizationProtocol() throws Exception {
+        var config = new PlatformConfig();
+        try (var port = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            config.port = port.getLocalPort();
+        }
+        config.authToken = PlatformTest.TOKEN;
+        config.sessions.secureCookie = false;
+        config.dataDirectory = directory.resolve("data").toString();
+        config.tasksDirectory = directory.resolve("tasks").toString();
+        String base = "http://127.0.0.1:" + config.port;
+        String callback = base + OidcBrowserLogin.CALLBACK;
+
+        try (var provider = new Provider(directory, false);
+             var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks, null, provider.client)) {
+            provider.redirectOrigin = base;
+            server.start();
+            var client = provider.client;
+            json(send(client, base + "/api/accounts/activate", "POST", admin("protocol_activate"),
+                    Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))), 200);
+            json(send(client, base + "/api/accounts", "POST", admin("protocol_create"),
+                    Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))
+                            .put("id", "local-viewer").put("role", "VIEWER").put("enabled", true).put("token", VIEWER_TOKEN)), 201);
+            String previous = null;
+            String providerOrigin = provider.issuer.substring(0, provider.issuer.lastIndexOf('/'));
+            String settingsUrl = base + "/api/oidc/settings";
+            var userInfoIdKey = new java.util.concurrent.atomic.AtomicReference<>("userId");
+            provider.server.createContext("/oidc/me", exchange -> {
+                try (exchange) {
+                    assertEquals("Bearer fixture-access", exchange.getRequestHeaders().getFirst("Authorization"));
+                    reply(exchange, Model.JSON.writeValueAsString(Map.of(userInfoIdKey.get(), SUBJECT,
+                            "username", "legacy-admin")), "application/json");
+                }
+            });
+            var ticketAvailable = new java.util.concurrent.atomic.AtomicBoolean(true);
+            provider.server.createContext("/oidc/cas-validate", exchange -> {
+                try (exchange) {
+                    var body = form(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                    assertEquals(callback, body.get("service"));
+                    boolean allowed = "ST-fixture".equals(body.get("ticket")) && ticketAvailable.getAndSet(false);
+                    reply(exchange, "<cas:serviceResponse xmlns:cas=\"http://www.yale.edu/tp/cas\">"
+                            + (allowed ? "<cas:authenticationSuccess><cas:user>" + SUBJECT + "</cas:user></cas:authenticationSuccess>"
+                            : "<cas:authenticationFailure/>") + "</cas:serviceResponse>", "application/xml");
+                }
+            });
+
+            for (var protocol : List.of("OAUTH2", "CAS", "JWT", "SAML", "TOKEN_BASED", "FORM_BASED")) {
+                var input = Model.JSON.createObjectNode().put("expectedRevision", previous).put("enabled", true)
+                        .put("protocol", protocol).put("issuer", provider.issuer)
+                        .put("authorizationEndpoint", provider.issuer + "/authorize").put("backChannelLogout", false);
+                switch (protocol) {
+                    case "OAUTH2" -> input.put("tokenEndpoint", provider.issuer + "/token")
+                            .put("userInfoEndpoint", provider.issuer + "/me").put("clientId", CLIENT).put("clientSecret", SECRET);
+                    case "CAS" -> input.put("tokenEndpoint", provider.issuer + "/cas-validate");
+                    case "JWT", "TOKEN_BASED" -> input.put("clientId", CLIENT).put("keyId", SIGNING_KEY_ID)
+                            .put("rsaPublicKey", provider.publicKey);
+                    case "SAML" -> input.put("clientId", base + "/saml").put("rsaPublicKey", provider.publicKey);
+                }
+                var saved = json(send(client, settingsUrl, "PUT", admin("protocol_" + protocol), input), 200);
+                previous = saved.path("revision").asText();
+                assertEquals(protocol, saved.path("protocol").asText());
+                assertFalse(saved.toString().contains(SECRET));
+                if (protocol.equals("OAUTH2")) {
+                    json(send(client, base + ACCOUNT, "PUT", admin("protocol_bind"),
+                            Model.JSON.createObjectNode().put("expectedRevision", revision(client, base))
+                                    .put("issuer", provider.issuer).put("subject", SUBJECT)), 200);
+                    provider.tokenFormat = TokenFormat.OAUTH2;
+                    var attempt = provider.begin(base, Claim.VALID, Map.of());
+                    assertViewer(client, base, provider.finishTogether(attempt, base));
+                    assertCode(provider.finish(attempt, base), 401, "OIDC_LOGIN_DENIED");
+                    userInfoIdKey.set("userid");
+                    var browser = provider.begin(base, Claim.VALID, Map.of());
+                    String callbackAddress = base + OidcBrowserLogin.CALLBACK + "?" + browser.query;
+                    var headers = Map.of("Cookie", browser.cookie, "Accept", "text/html");
+                    int exchanges = provider.exchanges.get();
+                    var completion = send(client, callbackAddress, "GET", headers, null);
+                    assertEquals(200, completion.statusCode(), completion.body());
+                    assertTrue(completion.body().contains("url=/"));
+                    assertTrue(completion.headers().firstValue("Location").isEmpty());
+                    String session = cookie(completion, "rivomesh-dev-session");
+                    for (int retry = 0; retry < 3; retry++) {
+                        var repeated = send(client, callbackAddress, "GET", headers, null);
+                        assertEquals(200, repeated.statusCode(), repeated.body());
+                        assertEquals(session, cookie(repeated, "rivomesh-dev-session"));
+                    }
+                    assertEquals(exchanges + 1, provider.exchanges.get());
+                    var browserDenied = send(client, callbackAddress, "GET", Map.of("Accept", "text/html"), null);
+                    assertEquals(303, browserDenied.statusCode());
+                    assertTrue(browserDenied.headers().firstValue("Location").orElseThrow()
+                            .startsWith("/auth/oidc/sign-in-help?reason=attempt&reference="));
+                    assertCode(provider.finish(browser, base), 401, "OIDC_LOGIN_DENIED");
+                    assertEquals("local-viewer", json(send(client, base + "/api/session", "GET",
+                            Map.of("Cookie", session), null), 200).path("id").asText());
+                    continue;
+                }
+                var start = send(client, base + OidcBrowserLogin.START, "GET", Map.of(), null);
+                assertEquals(302, start.statusCode(), protocol);
+                String binding = cookie(start, "rivomesh-dev-oidc");
+                String location = start.headers().firstValue("Location").orElseThrow();
+                if (protocol.equals("CAS")) {
+                    var query = form(URI.create(location).getRawQuery());
+                    assertEquals(callback, query.get("service"));
+                    String cas = callback + "?ticket=ST-fixture&state=" + query.get("state");
+                    assertViewer(client, base, send(client, cas, "GET", Map.of("Cookie", binding), null));
+                    assertCode(send(client, cas, "GET", Map.of("Cookie", binding), null), 401, "OIDC_LOGIN_DENIED");
+                    continue;
+                }
+                String body;
+                switch (protocol) {
+                    case "SAML" -> {
+                        var query = form(URI.create(location).getRawQuery());
+                        assertNotNull(query.get("SAMLRequest"));
+                        String state = query.get("RelayState");
+                        body = "RelayState=" + state + "&SAMLResponse=" + encoded(saml(provider, base, state));
+                    }
+                    case "FORM_BASED" -> body = "username=local-viewer&password=" + encoded(VIEWER_TOKEN);
+                    default -> {
+                        long now = Instant.now().getEpochSecond();
+                        var claims = Model.JSON.createObjectNode().put("iss", provider.issuer).put("aud", CLIENT)
+                                .put("sub", SUBJECT).put("iat", now).put("exp", now + 120)
+                                .put("jti", UUID.randomUUID().toString()).put("kid", SIGNING_KEY_ID);
+                        boolean token = protocol.equals("TOKEN_BASED");
+                        body = (token ? "token=" : "jwt=") + provider.sign(claims, false,
+                                token ? Map.of("alg", "RS256", "kid", SIGNING_KEY_ID, "typ", "rivomesh-token+jwt")
+                                        : Map.of("alg", "RS256"));
+                    }
+                }
+                assertCode(postLogin(client, callback, body, binding, "https://foreign.example"), 401, "OIDC_LOGIN_DENIED");
+                assertViewer(client, base, postLogin(client, callback, body, binding, providerOrigin));
+                var fresh = send(client, base + OidcBrowserLogin.START, "GET", Map.of(), null);
+                String freshBinding = cookie(fresh, "rivomesh-dev-oidc");
+                if (protocol.equals("FORM_BASED")) {
+                    assertCode(postLogin(client, callback, "username=legacy-admin&password=" + PlatformTest.TOKEN,
+                            freshBinding, providerOrigin), 401, "OIDC_LOGIN_DENIED");
+                } else {
+                    assertCode(postLogin(client, callback, body, freshBinding, providerOrigin), 401, "OIDC_LOGIN_DENIED");
+                }
+            }
+        }
+    }
+
+    private static void reply(HttpExchange exchange, String body, String type) throws java.io.IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", type);
+        exchange.sendResponseHeaders(200, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+
+    private static HttpResponse<String> postLogin(HttpClient client, String callback, String body,
+                                                   String cookie, String origin) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create(callback)).header("Cookie", cookie).header("Origin", origin)
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertViewer(HttpClient client, String base, HttpResponse<String> result) throws Exception {
+        assertEquals(303, result.statusCode(), result.body());
+        var session = json(send(client, base + "/api/session", "GET",
+                Map.of("Cookie", cookie(result, "rivomesh-dev-session")), null), 200);
+        assertEquals("local-viewer", session.path("id").asText());
+        assertEquals("VIEWER", session.path("role").asText());
+        assertTrue(Instant.parse(session.path("expiresAt").asText()).isAfter(Instant.now().plusSeconds(300)));
+    }
+
+    private static String saml(Provider provider, String base, String state) throws Exception {
+        String callback = base + OidcBrowserLogin.CALLBACK;
+        String expires = Instant.now().plusSeconds(120).toString();
+        var xml = """
+                <p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol"
+                  xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" Destination="%1$s" InResponseTo="_%2$s">
+                  <p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>
+                  <a:Assertion ID="1234567890123">
+                    <a:Issuer>%3$s</a:Issuer>
+                    <a:Subject><a:NameID>%4$s</a:NameID>
+                      <a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData
+                        Recipient="%1$s" InResponseTo="_%2$s" NotOnOrAfter="%5$s" Address="127.0.0.1"/></a:SubjectConfirmation>
+                    </a:Subject>
+                    <a:Conditions NotOnOrAfter="%5$s">
+                      <a:AudienceRestriction><a:Audience>%6$s</a:Audience></a:AudienceRestriction>
+                    </a:Conditions>
+                    <a:AuthnStatement/>
+                  </a:Assertion>
+                </p:Response>
+                """.formatted(callback, state, provider.issuer, SUBJECT, expires, base + "/saml");
+        var builder = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        builder.setNamespaceAware(true);
+        var doc = builder.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var assertion = (org.w3c.dom.Element) doc.getElementsByTagNameNS("urn:oasis:names:tc:SAML:2.0:assertion", "Assertion").item(0);
+        var signer = javax.xml.crypto.dsig.XMLSignatureFactory.getInstance("DOM");
+        var context = new javax.xml.crypto.dsig.dom.DOMSignContext(provider.signingKey, assertion);
+        context.setIdAttributeNS(assertion, null, "ID");
+        var transforms = List.of(signer.newTransform(javax.xml.crypto.dsig.Transform.ENVELOPED,
+                        (javax.xml.crypto.dsig.spec.TransformParameterSpec) null),
+                signer.newTransform(javax.xml.crypto.dsig.CanonicalizationMethod.EXCLUSIVE,
+                        (javax.xml.crypto.dsig.spec.TransformParameterSpec) null));
+        var reference = signer.newReference("#1234567890123",
+                signer.newDigestMethod(javax.xml.crypto.dsig.DigestMethod.SHA256, null), transforms, null, null);
+        var signedInfo = signer.newSignedInfo(signer.newCanonicalizationMethod(javax.xml.crypto.dsig.CanonicalizationMethod.EXCLUSIVE,
+                        (javax.xml.crypto.dsig.spec.C14NMethodParameterSpec) null),
+                signer.newSignatureMethod(javax.xml.crypto.dsig.SignatureMethod.RSA_SHA256, null), List.of(reference));
+        signer.newXMLSignature(signedInfo, null).sign(context);
+        var output = new java.io.ByteArrayOutputStream();
+        javax.xml.transform.TransformerFactory.newInstance().newTransformer().transform(
+                new javax.xml.transform.dom.DOMSource(doc), new javax.xml.transform.stream.StreamResult(output));
+        return Base64.getEncoder().encodeToString(output.toByteArray());
+    }
 
     @Test void crossControllerLoginRejectsReplayAndForeignClaimsAndSharesLocalRevocation()throws Exception{
         try(Provider provider=new Provider(directory)){
@@ -348,9 +972,90 @@ class OidcBrowserLoginTest {
             assertFalse(json(send(provider.client,right+"/auth/oidc/available","GET",Map.of(),null),200).path("enabled").asBoolean());
             assertCode(send(provider.client,right+"/api/session","GET",Map.of("Cookie",independent),null),401,"UNAUTHORIZED");
             String audit = json(send(provider.client,left+"/api/cluster/audit","GET",admin(null),null),200).toString();
+            var chronology = json(send(provider.client,left+"/api/cluster/audit?order=desc&limit=5","GET",admin(null),null),200);
+            assertFalse(chronology.path("events").isEmpty());
+            java.time.Instant lastAt = java.time.Instant.MAX;
+            for (var entry : chronology.path("events")) {
+                var at = java.time.Instant.parse(entry.path("at").asText());
+                assertFalse(at.isAfter(lastAt));
+                lastAt = at;
+            }
             assertTrue(audit.contains("ACCOUNT_OIDC_PROFILE"));
             assertFalse(audit.contains(SECRET));
             assertFalse(audit.contains(newSecret));
+        }
+    }
+
+    @Test void concurrentOrganizationCallbacksCreateOneMemberAcrossThreeRatisNodes() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
+            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
+        }
+        var a = ratis("a",peers);
+        var b = ratis("b",peers);
+        var c = ratis("c",peers);
+        try (var provider = new Provider(directory);
+             var first = new TaskService(a,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var second = new TaskService(b,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var third = new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var serverA = new ConsoleServer(a,first,null,provider.client);
+             var serverB = new ConsoleServer(b,second,null,provider.client);
+             var serverC = new ConsoleServer(c,third,null,provider.client)) {
+            serverA.start();
+            serverB.start();
+            serverC.start();
+            String left = "http://127.0.0.1:"+serverA.port();
+            String middle = "http://127.0.0.1:"+serverB.port();
+            String right = "http://127.0.0.1:"+serverC.port();
+            var client = provider.client;
+            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+            var password = "enrollment-fixture-admin-password";
+            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
+            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
+            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
+            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            String initialCookie = cookie(initial,"__Host-rivomesh-session");
+            var initialDirectory = json(send(client,left+"/api/accounts","GET",Map.of("Cookie",initialCookie),null),200);
+            var adminAccount = Model.JSON.createObjectNode().put("id","automation").put("role","ADMIN").put("enabled",true)
+                    .put("token",PlatformTest.TOKEN).put("expectedRevision",initialDirectory.path("revision").asText());
+            json(send(client,left+"/api/accounts","POST",Map.of("Origin",ORIGIN,"Cookie",initialCookie,
+                    "X-CSRF-Token",json(initial,200).path("csrfToken").asText(),"X-Request-ID","cluster_enroll_admin"),adminAccount),201);
+            json(send(client,left+"/api/oidc/settings","PUT",admin("cluster_enroll_profile"),enrollmentProfile(provider)),200);
+            var before = json(send(client,right+"/api/accounts","GET",admin(null),null),200);
+            var signedAdmin = send(client,right+"/api/session","POST",admin(null),null);
+            var operator = Map.of("Cookie",cookie(signedAdmin,"__Host-rivomesh-session"));
+            var loginA = provider.begin(left,Claim.VALID,Map.of());
+            var loginB = provider.begin(middle,Claim.VALID,Map.of());
+            var resultA = client.sendAsync(request(middle+OidcBrowserLogin.CALLBACK+"?"+loginA.query(),"GET",
+                    Map.of("Cookie",loginA.cookie()),null),HttpResponse.BodyHandlers.ofString());
+            var resultB = client.sendAsync(request(left+OidcBrowserLogin.CALLBACK+"?"+loginB.query(),"GET",
+                    Map.of("Cookie",loginB.cookie()),null),HttpResponse.BodyHandlers.ofString());
+            var replyA = resultA.get(20,TimeUnit.SECONDS);
+            var replyB = resultB.get(20,TimeUnit.SECONDS);
+            assertEquals(303,replyA.statusCode(),replyA.body());
+            assertEquals(303,replyB.statusCode(),replyB.body());
+            var memberA = Map.of("Cookie",cookie(replyA,"__Host-rivomesh-session"));
+            var memberB = Map.of("Cookie",cookie(replyB,"__Host-rivomesh-session"));
+            var principal = json(send(client,right+"/api/session","GET",memberA,null),200);
+            assertTrue(principal.path("permissions").isEmpty());
+            assertEquals(principal.path("id"),json(send(client,right+"/api/session","GET",memberB,null),200).path("id"));
+            var after = json(send(client,right+"/api/accounts","GET",operator,null),200);
+            assertEquals(before.path("revision"),after.path("revision"));
+            assertEquals(before.path("version").asLong()+1,after.path("version").asLong());
+            assertEquals(before.path("users").size()+1,after.path("users").size());
+            var log = json(send(client,right+"/api/cluster/audit","GET",admin(null),null),200);
+            int registrations = 0;
+            for (var event : log.path("events"))
+                if ("ACCOUNT_EXTERNAL_ENROLL".equals(event.path("action").asText())) registrations++;
+            assertEquals(1,registrations,log.toString());
+            assertFalse(log.toString().contains(SUBJECT));
+            var revoke = Model.JSON.createObjectNode().put("expectedRevision",after.path("revision").asText());
+            json(send(client,right+"/api/accounts/"+principal.path("id").asText()+"/external-identity","DELETE",
+                    admin("cluster_enroll_unbind"),revoke),200);
+            assertCode(send(client,left+"/api/session","GET",memberA,null),401,"UNAUTHORIZED");
+            assertCode(provider.finish(provider.begin(right,Claim.VALID,Map.of()),middle),401,"OIDC_LOGIN_DENIED");
         }
     }
 
@@ -423,7 +1128,8 @@ class OidcBrowserLoginTest {
     }
 
     private static final class Provider implements AutoCloseable {
-        private final HttpsServer server;
+        private final HttpServer server;
+        private String redirectOrigin = ORIGIN;
         private final HttpClient client;
         private final String issuer,publicKey;
         private final PrivateKey signingKey;
@@ -432,8 +1138,15 @@ class OidcBrowserLoginTest {
         private final AtomicReference<String> sid=new AtomicReference<>(FIRST_SID);
         private final AtomicReference<String> clientSecret=new AtomicReference<>(SECRET);
         private final AtomicInteger exchanges=new AtomicInteger();
+        private volatile TokenGate tokenGate;
+        private volatile TokenFormat tokenFormat=TokenFormat.STANDARD;
+        private volatile String displayName;
 
         Provider(Path directory)throws Exception{
+            this(directory, true);
+        }
+
+        Provider(Path directory, boolean tlsProvider)throws Exception{
             Path keyFile=directory.resolve("fixture.p12");
             String pass="fixture-passphrase";
             Process keytool=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","keytool").toString(),
@@ -459,11 +1172,19 @@ class OidcBrowserLoginTest {
             SSLContext clientTls=SSLContext.getInstance("TLS");
             clientTls.init(null,trust.getTrustManagers(),null);
             client=HttpClient.newBuilder().sslContext(clientTls).followRedirects(HttpClient.Redirect.NEVER).build();
-            server=HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0),8);
-            server.setHttpsConfigurator(new HttpsConfigurator(tls));
-            issuer="https://127.0.0.1:"+server.getAddress().getPort()+"/oidc";
+            var bind = new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0);
+            if (tlsProvider) {
+                var secure = HttpsServer.create(bind, 8);
+                secure.setHttpsConfigurator(new HttpsConfigurator(tls));
+                server = secure;
+            } else {
+                server = HttpServer.create(bind, 8);
+            }
+            issuer=(tlsProvider ? "https" : "http")+"://127.0.0.1:"+server.getAddress().getPort()+"/oidc";
             server.createContext("/oidc/authorize",this::authorize);
             server.createContext("/oidc/token",this::token);
+            server.createContext("/oidc/authz/oauth/v20/authorize",this::authorize);
+            server.createContext("/oidc/authz/oauth/v20/token",this::token);
             server.start();
         }
 
@@ -472,27 +1193,60 @@ class OidcBrowserLoginTest {
             HttpResponse<String> start=send(client,entry+OidcBrowserLogin.START,"GET",headers,null);
             assertEquals(302,start.statusCode(),start.body());
             String cookie=start.headers().firstValue("Set-Cookie").orElseThrow();
-            assertTrue(cookie.contains("Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=300"));
+            assertTrue(cookie.contains("Path=" + URI.create(redirectOrigin).getRawPath() + "/; HttpOnly"));
+            assertTrue(cookie.contains("SameSite=Lax; Max-Age=300"));
+            assertEquals(redirectOrigin.startsWith("https:"), cookie.contains("; Secure"));
             String authorization=start.headers().firstValue("Location").orElseThrow();
             assertFalse(authorization.contains("code_verifier"));
-            assertTrue(authorization.startsWith(issuer+"/authorize?"));
+            assertTrue(authorization.startsWith(issuer+"/authorize?")
+                    || authorization.startsWith(issuer+"/authz/oauth/v20/authorize?"));
             HttpResponse<String> authorize=send(client,authorization,"GET",Map.of(),null);
             assertEquals(302,authorize.statusCode(),authorize.body());
             URI destination=URI.create(authorize.headers().firstValue("Location").orElseThrow());
-            assertTrue(destination.toString().startsWith(ORIGIN+OidcBrowserLogin.CALLBACK+"?"));
+            assertTrue(destination.toString().startsWith(redirectOrigin+OidcBrowserLogin.CALLBACK+"?"));
             String query=destination.getRawQuery(),code=form(query).get("code");
             return new BrowserAttempt(cookie.split(";",2)[0],query,grants.get(code).expiresAt,code);
         }
         HttpResponse<String> finish(BrowserAttempt attempt,String entry)throws Exception{
             return send(client,entry+OidcBrowserLogin.CALLBACK+"?"+attempt.query,"GET",Map.of("Cookie",attempt.cookie),null);
         }
+        HttpResponse<String> finishTogether(BrowserAttempt attempt, String entry) throws Exception {
+            int before = exchanges.get();
+            var gate = new TokenGate(new CompletableFuture<>(), new CompletableFuture<>());
+            tokenGate = gate;
+            String address = entry + OidcBrowserLogin.CALLBACK + "?" + attempt.query;
+            Map<String, String> cookies = Map.of("Cookie", attempt.cookie);
+            var callback = request(address, "GET", cookies, null);
+            var first = client.sendAsync(callback, HttpResponse.BodyHandlers.ofString());
+            CompletableFuture<HttpResponse<String>> duplicate;
+            try {
+                gate.entered().get(5, TimeUnit.SECONDS);
+                assertCode(send(client, address, "GET", Map.of(), null), 401, "OIDC_LOGIN_DENIED");
+                var alternate = request(entry + OidcBrowserLogin.CALLBACK + "?"
+                        + attempt.query.replace(attempt.code, UUID.randomUUID().toString()), "GET", cookies, null);
+                duplicate = client.sendAsync(alternate, HttpResponse.BodyHandlers.ofString());
+                assertThrows(TimeoutException.class, () -> duplicate.get(750, TimeUnit.MILLISECONDS));
+            } finally {
+                gate.release().complete(null);
+                tokenGate = null;
+            }
+            var response = first.get(5, TimeUnit.SECONDS);
+            var repeated = duplicate.get(5, TimeUnit.SECONDS);
+            assertEquals(303, response.statusCode(), response.body());
+            assertEquals(303, repeated.statusCode(), repeated.body());
+            assertEquals(response.headers().allValues("Set-Cookie"), repeated.headers().allValues("Set-Cookie"));
+            assertEquals(response.headers().firstValue("Location"), repeated.headers().firstValue("Location"));
+            assertEquals(before + 1, exchanges.get());
+            return response;
+        }
         private void authorize(HttpExchange request){
             try(request){
                 Map<String,String> query=form(request.getRequestURI().getRawQuery());
                 if(!"GET".equals(request.getRequestMethod())||!CLIENT.equals(query.get("client_id"))
-                        ||!"code".equals(query.get("response_type"))||!"openid".equals(query.get("scope"))
+                        ||!"code".equals(query.get("response_type"))
+                        ||!(tokenFormat==TokenFormat.OAUTH2?"read":"openid profile").equals(query.get("scope"))
                         ||!"S256".equals(query.get("code_challenge_method"))
-                        ||!(ORIGIN+OidcBrowserLogin.CALLBACK).equals(query.get("redirect_uri"))){
+                        ||!(redirectOrigin+OidcBrowserLogin.CALLBACK).equals(query.get("redirect_uri"))){
                     request.sendResponseHeaders(400,-1);return;
                 }
                 String code=UUID.randomUUID().toString();
@@ -506,16 +1260,34 @@ class OidcBrowserLoginTest {
         private void token(HttpExchange request){
             try(request){
                 exchanges.incrementAndGet();
+                var gate = tokenGate;
+                if (gate != null) {
+                    gate.entered().complete(null);
+                    gate.release().get(6, TimeUnit.SECONDS);
+                }
                 Map<String,String> fields=form(new String(request.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
                 Grant grant=grants.remove(fields.get("code"));
                 String authorization="Basic "+Base64.getEncoder().encodeToString((encoded(CLIENT)+":"+encoded(clientSecret.get())).getBytes(StandardCharsets.US_ASCII));
                 String verifier=fields.get("code_verifier");
                 if(!"POST".equals(request.getRequestMethod())||grant==null||!authorization.equals(request.getRequestHeaders().getFirst("Authorization"))
-                        ||!"authorization_code".equals(fields.get("grant_type"))||!(ORIGIN+OidcBrowserLogin.CALLBACK).equals(fields.get("redirect_uri"))
+                        ||!"authorization_code".equals(fields.get("grant_type"))||!(redirectOrigin+OidcBrowserLogin.CALLBACK).equals(fields.get("redirect_uri"))
                         ||verifier==null||!grant.challenge.equals(URL64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII))))){
                     request.sendResponseHeaders(400,-1);return;
                 }
-                byte[] token=Model.JSON.writeValueAsBytes(Map.of("id_token",signedToken(grant),"access_token","unused"));
+                String idToken=signedToken(grant);
+                ObjectNode reply=Model.JSON.createObjectNode();
+                switch(tokenFormat){
+                    case OAUTH2 -> reply.put("value", "fixture-access").put("expiresIn", 300);
+                    case STANDARD -> reply.put("id_token",idToken).put("access_token","unused");
+                    case MAXKEY -> reply.putNull("OAuth2Exception").put("value","unused")
+                            .putObject("additionalInformation").put("id_token",idToken);
+                    case AMBIGUOUS -> reply.put("id_token",idToken).putObject("additionalInformation").put("id_token",idToken);
+                    case MAXKEY_ERROR -> {
+                        reply.putObject("OAuth2Exception").put("error","invalid_grant");
+                        reply.putObject("additionalInformation").put("id_token",idToken);
+                    }
+                }
+                byte[] token=Model.JSON.writeValueAsBytes(reply);
                 request.getResponseHeaders().set("Content-Type","application/json;charset=utf-8");
                 request.sendResponseHeaders(200,token.length);
                 request.getResponseBody().write(token);
@@ -527,7 +1299,9 @@ class OidcBrowserLoginTest {
                     .put("aud",grant.claim==Claim.WRONG_AUDIENCE?"another-client":CLIENT)
                     .put("nonce",grant.claim==Claim.BAD_NONCE?"incorrect":grant.nonce)
                     .put("iat",Instant.now().getEpochSecond()-10).put("exp",grant.expiresAt.getEpochSecond())
-                    .put("role","ADMIN").put("email","legacy-admin@example.test").put("sid",grant.sid());
+                    .put("role","ADMIN").put("email","legacy-admin@example.test");
+            if (grant.sid() != null) claims.put("sid", grant.sid());
+            if (displayName != null) claims.put("name", displayName);
             claims.putArray("groups").add("ADMIN");
             return sign(claims,grant.claim==Claim.BAD_SIGNATURE);
         }
@@ -545,7 +1319,10 @@ class OidcBrowserLoginTest {
             return client.send(request,HttpResponse.BodyHandlers.ofString());
         }
         String sign(ObjectNode claims,boolean badSignature)throws Exception{
-            String header=URL64.encodeToString(Model.JSON.writeValueAsBytes(Map.of("alg","RS256","kid",SIGNING_KEY_ID)));
+            return sign(claims,badSignature,Map.of("alg","RS256","kid",SIGNING_KEY_ID));
+        }
+        String sign(ObjectNode claims,boolean badSignature,Map<String,String> fields)throws Exception{
+            String header=URL64.encodeToString(Model.JSON.writeValueAsBytes(fields));
             String content=header+"."+URL64.encodeToString(Model.JSON.writeValueAsBytes(claims));
             Signature signer=Signature.getInstance("SHA256withRSA");
             signer.initSign(signingKey);

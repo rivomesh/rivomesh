@@ -44,7 +44,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                         +"PRIMARY KEY(cluster_id,provider_session_hash))"+suffix);
             }
             audit.initialize(c);
-            var expectedTables=new ArrayList<>(List.of("rmc_access_root","rmc_session","rmc_audit_head","rmc_audit_event","rmc_audit_receipt"));
+            var expectedTables=new ArrayList<>(List.of("rmc_access_root","rmc_session","rmc_audit_head","rmc_audit_event","rmc_audit_receipt","rmc_audit_time"));
             if(config.oidc!=null)expectedTables.add("rmc_oidc_attempt");
             if(providerLogout)expectedTables.addAll(List.of("rmc_oidc_session","rmc_oidc_logout"));
             db.checkTables(c,null,false,expectedTables.toArray(String[]::new));
@@ -101,7 +101,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
         if(actor==null||actor.authorizationRevision==null)throw new SecurityException("FORBIDDEN");
         AccountDirectory.State state=root(c,lock,identity);AccountDirectory.current(state,actor);AccountDirectory.User user=state.users.get(actor.id);
         if(user==null||!user.enabled||user.deleted)throw new SecurityException("FORBIDDEN");
-        return new AccessControl.Principal(user.id,user.role,user.taskIds,state.revision,user.nodeIds);
+        return AccountDirectory.principal(state,user);
     }
     void append(Connection c,AuditStore.Event event)throws Exception{audit.append(c,event);}
     AccountDirectory.State accounts(){
@@ -109,9 +109,16 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     }
     Map<String,Object> mutate(String action,String id,JsonNode body,String request,AccessControl.Principal actor)throws Exception{
         try(Connection c=db.connect()){
-            c.setAutoCommit(false);AccountDirectory.State current=root(c,true,identity);AccountDirectory.Change change=AccountDirectory.mutate(current,action,id,body,request,actor);
+            c.setAutoCommit(false);
+            if (AccountDirectory.MIGRATE_ROLES.equals(action)) {
+                var previous = root(c, false, identity);
+                if (previous.needsRoleMigration() || previous.formatVersion == AccountDirectory.LEGACY_FORMAT)
+                    db.lockAuthorizationMigrationRoster(c);
+            }
+            AccountDirectory.State current = root(c, true, identity);
+            AccountDirectory.Change change = AccountDirectory.mutate(current, action, id, body, request, actor, null);
             if(!change.replayed){save(c,change.state);db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=?",cluster);audit.append(c,change.audit);}
-            Map<String,Object> result=AccountDirectory.view(change.state);result.put("replayed",change.replayed);result.put("subjectId",change.userId);result.put("authority","SHARED");c.commit();return result;
+            Map<String,Object> result=AccountDirectory.mutationView(change.state, actor);result.put("replayed",change.replayed);result.put("subjectId",change.userId);result.put("authority","SHARED");c.commit();return result;
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     private void save(Connection c,AccountDirectory.State state)throws Exception{String payload=encode(state);if(db.update(c,"UPDATE "+db.table("access_root")+" SET state_payload=?,state_hash=? WHERE cluster_id=? AND store_id=?",payload,AuditStore.hash(payload),cluster,identity)!=1)throw new IOException("SHARED_ACCESS_IDENTITY_CHANGED");}
@@ -123,6 +130,9 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     }
     void append(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);}
     Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{return audit.page(after,through,limit);}
+    Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws AuditStore.Unavailable {
+        return audit.auditTimeline(before, limit, filters);
+    }
     @Override public void beginOidc(String stateHash,long lifetimeMillis){
         try(Connection c=db.connect()){
             c.setAutoCommit(false);
@@ -205,7 +215,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                 c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);AccountDirectory.State state=root(c,false,identity);long now=db.now(c);BrowserSessions.Session found=null;
                 try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("session")+" WHERE cluster_id=? AND session_hash=?",cluster,hash);ResultSet r=p.executeQuery()){
                     if(r.next()&&r.getLong("expires_at")>now&&r.getLong("last_seen")>now-config.sessions.idleSeconds*1000L&&state.revision.equals(r.getString("authorization_revision"))){
-                        AccountDirectory.User user=state.users.get(r.getString("user_id"));if(user!=null&&user.enabled&&!user.deleted){AccessControl.Principal principal=new AccessControl.Principal(user.id,user.role,user.taskIds,state.revision,user.nodeIds);found=new BrowserSessions.Session(principal,r.getString("csrf"),r.getLong("issued_at"),r.getLong("expires_at")-r.getLong("issued_at"),config.sessions.idleSeconds*1000L);found.lastSeen=r.getLong("last_seen");}
+                        AccountDirectory.User user=state.users.get(r.getString("user_id"));if(user!=null&&user.enabled&&!user.deleted){AccessControl.Principal principal=AccountDirectory.principal(state,user);found=new BrowserSessions.Session(principal,r.getString("csrf"),r.getLong("issued_at"),r.getLong("expires_at")-r.getLong("issued_at"),config.sessions.idleSeconds*1000L);found.lastSeen=r.getLong("last_seen");}
                     }
                 }c.commit();return found;
             }catch(Exception failure){throw new ControlStore.Unavailable();}

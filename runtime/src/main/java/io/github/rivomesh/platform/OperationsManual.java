@@ -39,6 +39,10 @@ final class OperationsManual {
     }
 
     static byte[] render(String path, byte[] markdown) {
+        return render(path, markdown, "");
+    }
+
+    static byte[] render(String path, byte[] markdown, String routePrefix) {
         boolean chinese = path.startsWith("/operations/zh-CN/");
         String language = chinese ? "zh-CN" : "en";
         String title = chinese ? "运维指引" : "Operations guide";
@@ -65,7 +69,7 @@ final class OperationsManual {
                     String fragment = match.group(2) == null ? "" : match.group(2);
                     if (reference.startsWith("docs")) {
                         String local = "/operations/" + reference.subpath(1, reference.getNameCount());
-                        link.setDestination(isMarkdownPath(local) ? local.substring(0, local.length() - 3) + fragment
+                        link.setDestination(isMarkdownPath(local) ? routePrefix + local.substring(0, local.length() - 3) + fragment
                                 : "https://github.com/rivomesh/rivomesh/blob/HEAD/" + reference + fragment);
                     }
                 }

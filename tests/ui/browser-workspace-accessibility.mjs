@@ -318,11 +318,16 @@ try {
     assert.ok(await evaluate(`fetch(${JSON.stringify(manual[0])}).then(r => r.text()).then(text => text.includes('apply-dm-target-layout'))`));
     await click('#accounts-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#accounts-list .subscription-card'))"), 'account directory');
-    await click('#accounts-sessions summary');
-    await click('#accounts-oidc summary');
+    await withinViewport('#accounts-view:not(.hidden)', 'account directory page');
+    await click('#system-settings-nav');
+    await waitFor(() => evaluate("!document.querySelector('#accounts-sessions').classList.contains('hidden')"), 'session settings');
+    await click('#settings-tab-session');
+    await withinViewport('#settings-panel-session:not([hidden])', 'browser session settings');
+    await click('#settings-tab-organization');
     await waitFor(() => evaluate("document.querySelector('#accounts-oidc-routes').textContent.includes('/auth/oidc/callback')"),
       'OIDC settings');
-    await withinViewport('#accounts-view:not(.hidden)', 'account, sessions and OIDC settings page');
+    await withinViewport('#settings-panel-organization:not([hidden])', 'organization login settings');
+    await withinViewport('#system-settings-view:not(.hidden)', 'system settings tabs');
 
     await click('#audit-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#audit-events table'))"), 'audit history');
@@ -330,6 +335,7 @@ try {
 
     await click('#connections-nav');
     await waitFor(() => evaluate("Boolean(document.querySelector('#connection-list article'))"), 'connection card');
+    await waitFor(() => evaluate("Boolean(document.querySelector('#connection-page-status').textContent)"), 'connection page count');
     await withinViewport('.connection-list-footer', 'connection directory footer');
     const footerLayout = await evaluate(`(() => {
       const footer = document.querySelector('.connection-list-footer');
@@ -385,10 +391,11 @@ try {
       const name = language === 'en' ? {SOURCE: 'Source', SINK: 'Destination'}[role] : {SOURCE: '源端', SINK: '目标端'}[role];
       await waitFor(() => evaluate(`(() => {
         const buttons = document.querySelectorAll('${card} [data-connection-test]');
-        const evidence = document.querySelector('${card} time');
-        return buttons.length === 2 && [...buttons].every(button => !button.disabled) && evidence?.dateTime === '${statusTime}'
-          && evidence.parentElement.textContent.startsWith(${JSON.stringify(name)})
-          && evidence.parentElement.textContent.includes('${longNode}') && evidence.parentElement.textContent.includes('${revision}');
+        const evidence = document.querySelector('${card} .saved-connection-test');
+        const facts = [...(evidence?.querySelectorAll('dd') || [])].map(value => value.textContent);
+        return buttons.length === 2 && [...buttons].every(button => !button.disabled)
+          && evidence?.querySelector('summary').textContent.split(' · ').includes(${JSON.stringify(name)})
+          && [new Date('${statusTime}').toLocaleString(), '${longNode}', '${revision}'].every(value => facts.includes(value));
       })()`), `${role} probe records its scope, node, revision and time`);
       assert.deepEqual(probeRequests.at(-1), {expectedRevision: revision, role});
     }
@@ -397,7 +404,7 @@ try {
     await evaluate(`(() => {const select=document.querySelector('${executor}'); select.value='remote-worker';
       select.dispatchEvent(new Event('change', {bubbles:true}));})()`);
     await click('[data-connection-card="orders"] [data-connection-test="SOURCE"]');
-    await waitFor(() => evaluate(`document.querySelector('[data-connection-card="orders"] time')?.parentElement.textContent.includes('remote-worker')`),
+    await waitFor(() => evaluate(`[...document.querySelectorAll('[data-connection-card="orders"] .saved-connection-test dd')].some(value=>value.textContent==='remote-worker')`),
       'probe reports the chosen remote executor');
     assert.deepEqual(probeRequests.at(-1), {expectedRevision: revision, role: 'SOURCE', executorNodeId: 'remote-worker'});
     assert.equal(await evaluate(`document.querySelector('[data-connection-card="gauss"] [data-connection-test="SINK"]').textContent`),
@@ -422,7 +429,7 @@ try {
     await checkedDialog('[aria-labelledby="connection-readiness-title"][open]', 'source readiness drawer');
     await key('Escape', 27);
 
-    await clickText('#connection-list', language === 'en' ? 'SQL workspace' : 'SQL 工作区');
+    await click('#connection-list [data-connection-card="orders"] [data-connection-action="query"]');
     await waitFor(() => evaluate("document.querySelector('#sql-connection').value==='orders' && !document.querySelector('#sql-execute').disabled"),
       'native workspace uses the saved connection');
     await evaluate("document.querySelector('#sql-input').value='SELECT id FROM public.orders'");
@@ -449,7 +456,7 @@ try {
     const useSchema = `${picker} [aria-label="${language === 'en' ? 'Use this object' : '使用此对象'} · reporting"]`;
     await waitFor(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(useSchema)}))`), 'schema choice');
     await click(useSchema);
-    assert.deepEqual(browseRequests.at(-1), {catalog: 'orders', executorNodeId: 'remote-worker', limit: '20', revision, role: 'SOURCE'});
+    assert.deepEqual(browseRequests.at(-1), {catalog: 'orders', executorNodeId: 'remote-worker', limit: '20', revision, role: 'SOURCE', businessOnly: 'true'});
     await clickText(picker, language === 'en' ? 'Apply selection' : '应用勾选');
     assert.ok(await evaluate(`document.querySelector('#create-dialog').open && !document.querySelector('${picker}')
       && document.activeElement.name === 'pgSchemas'

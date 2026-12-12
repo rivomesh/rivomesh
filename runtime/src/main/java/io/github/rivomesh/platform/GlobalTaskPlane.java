@@ -26,7 +26,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
     public boolean localOnly(){return false;}
     public Map<String,Object> invoke(TaskRequest supplied,AccessControl.Principal proposed)throws Exception{
         TaskRequest request=supplied.snapshot();AccessControl.Principal actor=tasks.principal(proposed);
-        if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operates())throw new SecurityException("FORBIDDEN");
+        if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operatesTask(request.taskId))throw new SecurityException("FORBIDDEN");
         commands.requireRecovery(request);
         if (recovery.handles(request.kind)) return recovery.invoke(request,actor);
         switch(request.kind){
@@ -90,6 +90,7 @@ final class GlobalTaskPlane implements TaskControlPlane {
             case ROUTE_CUTOVER:throw new TaskService.Conflict("ROUTE_CUTOVER_PROFILE_UNSUPPORTED");
             case MANAGED_REKEY:throw new TaskService.Conflict(LegacyJdbcOperations.rekeyCode("RATIS_REQUIRED"));
             case CONFIG_PREVIEW:case CONFIG_UPDATE:{
+                if (request.tuning()) throw new TaskService.Conflict("TASK_TUNING_PROFILE_UNSUPPORTED");
                 if(request.kind==TaskRequest.Kind.CONFIG_UPDATE&&commands.existing(request,actor)!=null)return get(request.taskId,actor);
                 GlobalTaskStore.Record record=tasks.get(request.taskId,actor);if(!Objects.equals(record.revision,request.revision))throw new TaskService.Conflict("REVISION_CHANGED");JsonNode restored=documents.restore(request.document,document(record.yaml),record.id,record.revision);
                 if(request.kind==TaskRequest.Kind.CONFIG_PREVIEW)return preview(request.taskId,restored,request.revision,

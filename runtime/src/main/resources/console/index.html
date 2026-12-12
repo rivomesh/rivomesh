@@ -18,10 +18,12 @@
   <script src="/connection-batch.js" defer></script>
   <script src="/audit.js" defer></script>
   <script src="/accounts.js" defer></script>
+  <script src="/system-settings.js" defer></script>
   <script src="/connections.js" defer></script>
   <script src="/connection-readiness.js" defer></script>
   <script src="/sql-editor.js" defer></script>
   <script src="/sql-workspace.js" defer></script>
+  <script src="/connection-query-workspace.js" defer></script>
   <script src="/connection-explorer.js" defer></script>
   <script src="/workspace-writes.js" defer></script>
   <script src="/connection-metrics.js" defer></script>
@@ -50,11 +52,12 @@
     <button class="nav active" id="tasks-nav" type="button" aria-current="page" data-i18n="tasks"></button>
     <button class="nav" id="nodes-nav" type="button" data-i18n="nodes" disabled></button>
     <button class="nav" id="connections-nav" type="button" data-i18n="connections" disabled></button>
-    <button class="nav hidden" id="query-workspace-nav" type="button" aria-haspopup="dialog" data-i18n="connectionQueryWorkspace"></button>
+    <button class="nav hidden" id="query-workspace-nav" type="button" data-i18n="query-workspace"></button>
     <button class="nav hidden" id="workspace-writes-nav" type="button" aria-haspopup="dialog" data-i18n="workspaceWrites"></button>
     <button class="nav" id="adapters-nav" type="button" data-i18n="adapters"></button>
     <button class="nav" id="accounts-nav" type="button" data-i18n="accountsTitle" disabled></button>
     <button class="nav" id="audit-nav" type="button" data-audit-i18n="auditTitle" disabled></button>
+    <button class="nav hidden" id="system-settings-nav" type="button" data-i18n="systemSettingsTitle"></button>
     <button class="nav" id="operations-nav" type="button" data-i18n="operationsGuide" disabled></button>
   </nav>
   <div class="sidebar-foot"><span class="dot"></span><span data-i18n="localControl"></span></div>
@@ -74,6 +77,12 @@
   </div>
 </header>
 <div id="notice" class="notice hidden" role="status"></div>
+<section id="access-welcome-view" class="panel access-welcome hidden" aria-labelledby="access-welcome-title">
+  <div class="access-welcome-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+  <h2 id="access-welcome-title" data-i18n="accessWelcomeTitle"></h2>
+  <p data-i18n="accessWelcomeDescription"></p>
+  <p class="subtle" data-i18n="accessWelcomeHelp"></p>
+</section>
 <section id="task-owner-control" class="panel hidden"><label><span data-i18n="ownerNode"></span><input id="task-owner" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><datalist id="owner-options"></datalist><label class="placement-option"><input id="task-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><p class="subtle" data-i18n="ownerHelp"></p><button id="owners-reload" type="button" data-i18n="nodesReload"></button><button id="owners-more" type="button" class="hidden" data-i18n="nodesNext"></button></section>
 <section id="tasks-view"><div id="task-list-page"><div class="metrics"><article><span data-i18n="totalTasks"></span><strong id="total-count">0</strong></article><article><span data-i18n="running"></span><strong id="running-count">0</strong></article><article><span data-i18n="attention"></span><strong id="attention-count">0</strong></article><article><span data-i18n="pendingTransactions"></span><strong id="pending-count">0</strong></article></div>
 <section class="panel task-panel" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title" tabindex="-1" data-i18n="pipelines"></h2><span class="live-label" data-i18n="refresh"></span></div><form id="task-filter" class="list-toolbar hidden" role="search" aria-labelledby="task-search-label">
@@ -141,7 +150,7 @@
 <section id="query-workspace-view" class="hidden">
   <div class="panel sql-workspace-toolbar">
     <label><span data-sql-i18n="sqlConnection"></span><select id="sql-connection"></select></label>
-    <label><span data-sql-i18n="sqlAccount"></span><select id="sql-role"></select></label>
+    <label id="sql-account-field"><span data-sql-i18n="sqlAccount"></span><select id="sql-role"></select></label>
     <label><span data-sql-i18n="sqlDatabase"></span><select id="sql-database"></select></label>
     <button id="sql-reload" type="button" data-sql-i18n="sqlRefresh"></button>
   </div>
@@ -162,6 +171,10 @@
             <textarea id="sql-input" rows="8" maxlength="16384" spellcheck="false" autocomplete="off" aria-labelledby="sql-editor-title"></textarea>
             <ul id="sql-completions" class="sql-suggestions" role="listbox" hidden></ul>
           </div>
+          <label id="sql-parameters-field" hidden>
+            <span data-sql-i18n="queryWorkspaceParameters"></span>
+            <input id="sql-parameters" maxlength="8192" placeholder="[]" autocomplete="off">
+          </label>
           <div class="sql-editor-actions">
             <button id="sql-execute" class="primary" type="submit" data-sql-i18n="sqlRun"></button>
             <button id="sql-cancel" class="quiet" type="button" data-sql-i18n="sqlCancel" hidden></button>
@@ -318,58 +331,61 @@
   </div>
 </section>
 <section id="accounts-view" class="panel administration-page hidden" aria-labelledby="page-title">
-<div class="administration-body">
-<p class="subtle" data-accounts-i18n="accountsHelp"></p><p id="accounts-mode" class="callout"></p>
-<div class="detail-actions"><button id="accounts-reload" type="button" data-accounts-i18n="accountsReload"></button><button id="accounts-new" type="button" class="primary" data-accounts-i18n="accountsNew"></button></div>
-<section id="accounts-activation" class="hidden"><label><input id="accounts-activation-ack" type="checkbox"><span data-accounts-i18n="accountsActivateAck"></span></label><button id="accounts-activate" type="button" data-accounts-i18n="accountsActivate"></button></section>
-<details id="accounts-sessions" class="hidden">
- <summary data-accounts-i18n="sessionSettings"></summary>
- <p class="subtle" data-accounts-i18n="sessionSettingsHelp"></p>
- <p id="accounts-session-effective" class="subtle"></p>
- <form id="accounts-sessions-form">
-  <fieldset id="accounts-sessions-fields" class="form-grid">
-   <label><input name="rememberBrowser" type="checkbox"><span data-accounts-i18n="sessionRemember"></span></label>
-   <label><span data-accounts-i18n="sessionIdle"></span><input name="idleSeconds" type="number" min="30" max="86400" required></label>
-   <label><span data-accounts-i18n="sessionAbsolute"></span><input name="absoluteSeconds" type="number" min="30" max="604800" required></label>
-   <button type="submit" data-accounts-i18n="sessionSave"></button>
-  </fieldset>
- </form>
- <form id="accounts-sessions-revoke" class="hidden">
-  <p class="subtle" data-accounts-i18n="sessionRevokeHelp"></p>
-  <label><input name="confirm" type="checkbox" required><span data-accounts-i18n="sessionRevokeConfirm"></span></label>
-  <button type="submit" data-accounts-i18n="sessionRevoke"></button>
- </form>
- <p id="accounts-sessions-result" aria-live="polite"></p>
-</details>
-<p id="accounts-oidc-eligibility" class="subtle hidden"></p>
-<details id="accounts-oidc" class="hidden">
- <summary data-accounts-i18n="oidcSettings"></summary>
- <p id="accounts-oidc-status" class="callout" role="status"></p>
- <p id="accounts-oidc-routes" class="subtle"></p>
- <form id="accounts-oidc-form">
-  <fieldset id="accounts-oidc-fields">
-   <label><input name="enabled" type="checkbox"><span data-accounts-i18n="oidcEnabled"></span></label>
-   <div id="accounts-oidc-provider" class="form-grid">
-    <label><span data-accounts-i18n="accountExternalIssuer"></span><input name="issuer" type="url" required></label>
-    <label><span data-accounts-i18n="oidcAuthorizationEndpoint"></span><input name="authorizationEndpoint" type="url" required></label>
-    <label><span data-accounts-i18n="oidcTokenEndpoint"></span><input name="tokenEndpoint" type="url" required></label>
-    <label><span data-accounts-i18n="oidcClient"></span><input name="clientId" required maxlength="128"></label>
-    <label><span data-accounts-i18n="oidcClientSecret"></span><input name="clientSecret" type="password" maxlength="2048" autocomplete="new-password"></label>
-    <label><span data-accounts-i18n="oidcSigningId"></span><input name="keyId" required maxlength="128"></label>
-    <label><span data-accounts-i18n="oidcSigningKey"></span><textarea name="rsaPublicKey" required maxlength="1024"></textarea></label>
-    <label><input name="backChannelLogout" type="checkbox"><span data-accounts-i18n="oidcBackChannelLogout"></span></label>
-   </div>
-   <button type="submit" data-accounts-i18n="oidcApply"></button>
-  </fieldset>
- </form>
- <p id="accounts-oidc-error" class="error" role="alert"></p>
-</details>
-<div id="accounts-list"></div><p id="accounts-error" class="error" role="alert"></p>
-<form id="account-form" class="hidden" novalidate><fieldset id="account-fields">
-<h3 id="account-edit-title" tabindex="-1"></h3><div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountRole"></span><select id="account-role"><option value="VIEWER">VIEWER</option><option value="OPERATOR">OPERATOR</option><option value="ADMIN">ADMIN</option></select></label></div>
+  <div class="administration-body account-administration">
+    <div class="account-navigation">
+      <div class="account-sections" role="group" aria-labelledby="page-title">
+        <button id="account-section-users" type="button" aria-pressed="true" aria-controls="account-directory" data-accounts-i18n="accountDirectoryTitle"></button>
+        <button id="account-section-roles" type="button" aria-pressed="false" aria-controls="feature-roles" data-accounts-i18n="featureRolesTitle"></button>
+      </div>
+      <button id="accounts-reload" type="button" data-accounts-i18n="accountsReload"></button>
+    </div>
+    <p id="accounts-mode" class="subtle"></p>
+    <p id="accounts-error" class="error" role="alert"></p>
+    <div id="account-directory-upgrade" class="callout account-navigation hidden">
+      <p data-accounts-i18n="accountDirectoryUpgradeHelp"></p>
+      <button id="account-directory-upgrade-action" type="button" data-accounts-i18n="accountDirectoryUpgrade"></button>
+    </div>
+    <section id="accounts-activation" class="hidden"><label><input id="accounts-activation-ack" type="checkbox"><span data-accounts-i18n="accountsActivateAck"></span></label><button id="accounts-activate" type="button" data-accounts-i18n="accountsActivate"></button></section>
+    <section id="account-directory" aria-labelledby="account-section-users">
+      <div class="account-toolbar">
+        <div class="account-filters">
+  <label><span data-accounts-i18n="accountFind"></span><input id="account-find" type="search"></label>
+  <label><span data-accounts-i18n="accountDirectoryFilter"></span><select id="account-directory-filter">
+    <option value="ALL" data-accounts-i18n="accountFilterAll"></option>
+    <option value="ORGANIZATION" data-accounts-i18n="accountFilterOrganization"></option>
+    <option value="PENDING" data-accounts-i18n="accountFilterPending"></option>
+  </select></label>
+</div>
+        <button id="accounts-new" type="button" class="primary" data-accounts-i18n="accountsNew"></button>
+      </div>
+      <div id="accounts-list" class="account-card-grid"></div>
+    </section>
+    <section id="feature-roles" class="hidden" aria-labelledby="account-section-roles">
+      <div class="account-toolbar">
+        <label><span data-accounts-i18n="featureRoleFind"></span><input id="feature-role-find" type="search"></label>
+        <button id="feature-role-new" type="button" class="primary" data-accounts-i18n="roleNew"></button>
+      </div>
+      <div id="feature-role-list" class="account-card-grid"></div>
+    </section>
+  </div>
+  <dialog id="account-dialog" class="managed-dialog account-dialog" aria-labelledby="account-edit-title">
+    <div class="dialog-frame">
+      <header class="dialog-heading">
+        <h2 id="account-edit-title" tabindex="-1"></h2>
+        <button id="account-dialog-close" type="button" data-accounts-i18n="dialogCancel"></button>
+      </header>
+      <div class="dialog-content">
+        <form id="account-form" novalidate><fieldset id="account-fields">
+<div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountSystemRole"></span><select id="account-role"><option value="VIEWER" data-accounts-i18n="defaultRoleVIEWER"></option><option value="OPERATOR" data-accounts-i18n="defaultRoleOPERATOR"></option><option value="ADMIN" data-accounts-i18n="defaultRoleADMIN"></option><option value="AUDITOR" data-accounts-i18n="defaultRoleAUDITOR"></option><option value="MEMBER" data-accounts-i18n="defaultRoleMEMBER"></option></select></label></div>
+<div id="account-create-roles" class="hidden">
+  <h3 data-accounts-i18n="accountCustomRoles"></h3>
+  <p class="subtle" data-accounts-i18n="accountCustomRolesHelp"></p>
+  <div id="account-create-role-options"></div>
+</div>
+<label id="account-display-row"><span data-accounts-i18n="accountDisplayName"></span><input id="account-display-name" maxlength="80"></label>
 <label><input id="account-enabled" type="checkbox" checked><span data-accounts-i18n="accountEnabled"></span></label>
-<section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options" class="account-grants"></div><label id="account-extra-label"><span data-accounts-i18n="accountExtraTasks"></span><textarea id="account-extra-tasks" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
-<section id="account-node-grants" class="hidden"><label><span data-accounts-i18n="accountNodeScope"></span><select id="account-node-scope"><option value="SELECTED" data-accounts-i18n="accountSelectedNodes"></option><option value="ALL" data-accounts-i18n="accountAllNodes"></option></select></label><label id="account-node-list-label"><span data-accounts-i18n="accountNodeIds"></span><textarea id="account-node-ids" rows="3"></textarea></label><p class="subtle" data-accounts-i18n="accountNodeHelp"></p></section>
+<section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options"></div><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
+<section id="account-node-grants" class="hidden"><label><span data-accounts-i18n="accountNodeScope"></span><select id="account-node-scope"><option value="SELECTED" data-accounts-i18n="accountSelectedNodes"></option><option value="ALL" data-accounts-i18n="accountAllNodes"></option></select></label><div id="account-node-options"></div><p class="subtle" data-accounts-i18n="accountNodeHelp"></p></section>
 <section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096"></label><div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
 <section id="account-password-section" class="hidden">
 <label><span data-accounts-i18n="accountNewPassword"></span><input id="account-password" type="password" minlength="15" maxlength="1024" autocomplete="new-password"></label>
@@ -379,18 +395,58 @@
 <label><span data-accounts-i18n="accountExternalSubject"></span><input id="account-external-subject" type="password" autocomplete="off" maxlength="255" aria-describedby="account-external-bind-help"></label>
 <p id="account-external-bind-help" class="subtle" data-accounts-i18n="accountExternalBindHelp"></p>
 </section>
+<section id="account-organization-recovery" class="hidden">
+  <p><span data-accounts-i18n="accountOrganizationRecoveryRecord"></span> · <strong id="account-organization-recovery-record"></strong></p>
+  <p class="callout" data-accounts-i18n="accountOrganizationRecoveryHelp"></p>
+</section>
 <p id="account-external-revoke" class="callout hidden" data-accounts-i18n="accountExternalRevokeHelp"></p>
-<p id="account-delete-help" class="callout hidden" data-accounts-i18n="accountDeleteHelp"></p><pre id="account-preview"></pre><p id="account-error" class="error" role="alert"></p><div class="detail-actions"><button id="account-cancel" type="button" data-accounts-i18n="accountCancel"></button><button id="account-save" type="submit" class="primary" data-accounts-i18n="accountSave"></button></div>
-</fieldset></form>
-</div>
+<p id="account-delete-help" class="callout hidden" data-accounts-i18n="accountDeleteHelp"></p><details id="account-preview-panel" class="account-preview"><summary data-accounts-i18n="accountPreview"></summary><pre id="account-preview"></pre></details><p id="account-error" class="error" role="alert"></p></fieldset></form>
+      </div>
+      <footer class="dialog-actions dialog-footer">
+        <button id="account-cancel" type="button" data-accounts-i18n="dialogCancel"></button>
+        <button id="account-save" type="submit" form="account-form" class="primary" data-accounts-i18n="accountSave"></button>
+      </footer>
+    </div>
+  </dialog>
+  <dialog id="feature-grant-dialog" class="managed-dialog account-dialog account-role-dialog" aria-labelledby="feature-grant-heading">
+    <div class="dialog-frame">
+      <header class="dialog-heading">
+        <h2 id="feature-grant-heading" tabindex="-1"></h2>
+        <button id="feature-dialog-close" type="button" data-accounts-i18n="dialogCancel"></button>
+      </header>
+      <div class="dialog-content">
+        <form id="feature-grant-form">
+    <fieldset id="feature-grant-fields">
+      <div id="feature-role-identity" class="form-grid">
+        <label><span data-accounts-i18n="roleId"></span><input id="feature-role-id" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}"></label>
+        <label><span data-accounts-i18n="featureRoleName"></span><input id="feature-role-name" maxlength="80"></label>
+      </div>
+      <div id="feature-grant-scopes"></div>
+      <div id="feature-role-members-section">
+        <h3 data-accounts-i18n="roleMembers"></h3>
+        <div id="feature-role-members"></div>
+      </div>
+      <p id="feature-grant-error" class="error" role="alert"></p>
+    </fieldset>
+  </form>
+      </div>
+      <footer class="dialog-actions dialog-footer">
+        <button id="feature-role-cancel" type="button" data-accounts-i18n="dialogCancel"></button>
+        <button id="feature-role-save" type="submit" form="feature-grant-form" class="primary" data-accounts-i18n="roleSave"></button>
+      </footer>
+    </div>
+  </dialog>
 </section>
 <section id="audit-view" class="panel administration-page hidden" aria-labelledby="page-title">
   <div class="administration-body">
     <p class="subtle" data-audit-i18n="auditHelp"></p>
     <div class="administration-toolbar">
       <label id="audit-scope-row" class="hidden"><span data-audit-i18n="auditScope"></span><select id="audit-scope"><option value="cluster" data-audit-i18n="auditCluster"></option><option value="local" data-audit-i18n="auditLocal"></option></select></label>
+      <button id="audit-all-events" type="button" aria-pressed="false" data-audit-i18n="auditAllEvents"></button>
+      <button id="audit-sql-only" type="button" aria-pressed="false" data-audit-i18n="auditSqlOnly"></button>
       <button id="audit-reload" type="button" data-audit-i18n="auditReload"></button>
       <button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button>
+      <button id="audit-chain-export" type="button" data-audit-i18n="auditChainExport" disabled></button>
     </div>
     <details id="audit-filter-panel">
       <summary data-audit-i18n="auditFilter"></summary>
@@ -419,7 +475,6 @@
     <div class="administration-toolbar">
       <button id="audit-next" type="button" data-audit-i18n="auditNext" disabled></button>
     </div>
-    <details id="audit-proof-panel" hidden><summary data-audit-i18n="auditProof"></summary><pre id="audit-proof"></pre></details>
   </div>
 </section>
 <section id="operations-view" class="operations-topics hidden" aria-labelledby="page-title">
@@ -480,26 +535,162 @@
     </ul>
    </details>
 </section>
-<footer><span id="last-refresh"></span></footer></main>
-<dialog id="node-settings-dialog" aria-labelledby="node-settings-title" class="managed-dialog"><div class="dialog-frame">
-  <div class="dialog-heading">
-    <h2 id="node-settings-title"></h2>
+<section id="system-settings-view" class="settings-page hidden" aria-labelledby="page-title">
+ <div class="settings-tabs" role="tablist">
+  <button type="button" role="tab" id="settings-tab-runtime" aria-selected="true" aria-controls="settings-panel-runtime" data-settings-tab="runtime" data-accounts-i18n="settingsTabRuntime"></button>
+  <button type="button" role="tab" id="settings-tab-session" aria-selected="false" aria-controls="settings-panel-session" tabindex="-1" data-settings-tab="session" data-accounts-i18n="settingsTabSession"></button>
+  <button type="button" role="tab" id="settings-tab-organization" aria-selected="false" aria-controls="settings-panel-organization" tabindex="-1" data-settings-tab="organization" data-accounts-i18n="settingsTabOrganization"></button>
+ </div>
+ <p id="system-settings-error" class="error hidden" role="alert"></p>
+ <section id="settings-panel-runtime" role="tabpanel" aria-labelledby="settings-tab-runtime">
+ <section id="system-settings-runtime" class="panel settings-runtime" aria-labelledby="node-settings-title"></section>
+ <section id="system-settings-runtime-unavailable" class="panel administration-body" hidden>
+  <h2 data-i18n="systemSettingsRuntime"></h2>
+  <p class="subtle" data-i18n="systemSettingsRuntimeHelp"></p>
+  <button id="system-settings-open-nodes" type="button" data-i18n="nodes"></button>
+ </section>
+ </section>
+ <section id="settings-panel-session" class="panel settings-panel administration-body" role="tabpanel" aria-labelledby="settings-tab-session" hidden>
+  <header class="settings-heading">
+   <div>
+    <h2 data-accounts-i18n="sessionSettings"></h2>
+    <p class="subtle" data-accounts-i18n="sessionSettingsHelp"></p>
+   </div>
+   <button id="system-settings-reload" type="button" data-i18n="systemSettingsReload"></button>
+  </header>
+  <div id="accounts-sessions" class="hidden">
+ <p id="accounts-session-effective" class="callout"></p>
+ <form id="accounts-sessions-form">
+  <fieldset id="accounts-sessions-fields" class="form-grid">
+   <label class="settings-toggle"><input name="rememberBrowser" aria-describedby="setting-help-rememberBrowser" type="checkbox"><span data-accounts-i18n="sessionRemember"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><small id="setting-help-rememberBrowser" class="subtle" data-accounts-i18n="sessionRememberHelp"></small></label>
+   <label><span data-accounts-i18n="sessionIdle"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="idleSeconds" aria-describedby="setting-help-idleSeconds" type="number" min="30" max="86400" required><small id="setting-help-idleSeconds" class="subtle" data-accounts-i18n="sessionIdleHelp"></small></label>
+   <label><span data-accounts-i18n="sessionAbsolute"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="absoluteSeconds" aria-describedby="setting-help-absoluteSeconds" type="number" min="30" max="604800" required><small id="setting-help-absoluteSeconds" class="subtle" data-accounts-i18n="sessionAbsoluteHelp"></small></label>
+  </fieldset>
+  <div class="settings-actions"><button class="primary" type="submit" form="accounts-sessions-form" data-accounts-i18n="sessionSave" id="accounts-sessions-save"></button></div>
+ </form>
+ <form id="accounts-sessions-revoke" class="settings-session-revoke hidden">
+  <h3 data-accounts-i18n="sessionRevoke"></h3>
+  <p class="subtle" data-accounts-i18n="sessionRevokeHelp"></p>
+  <label><input name="confirm" type="checkbox" required><span data-accounts-i18n="sessionRevokeConfirm"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span></label>
+  <button type="submit" data-accounts-i18n="sessionRevoke"></button>
+ </form>
+ <p id="accounts-sessions-result" aria-live="polite"></p>
+  </div>
+ </section>
+ <section id="settings-panel-organization" class="panel settings-panel administration-body" role="tabpanel" aria-labelledby="settings-tab-organization" hidden>
+  <header class="settings-heading">
+   <div>
+    <h2 data-accounts-i18n="oidcSettings"></h2>
+    <p class="subtle" data-accounts-i18n="organizationSettingsHelp"></p>
+   </div>
+   <button id="system-settings-organization-reload" type="button" data-i18n="systemSettingsReload"></button>
+  </header>
+  <p id="accounts-oidc-eligibility" class="callout hidden"></p>
+  <div id="accounts-oidc" class="hidden">
+ <p id="accounts-oidc-status" class="callout" role="status"></p>
+ <div class="settings-endpoint">
+  <p><span data-accounts-i18n="organizationCallback"></span><code id="accounts-oidc-routes"></code></p>
+  <small class="subtle" id="organization-callback-help"></small>
+ </div>
+ <p id="organization-logout-route" class="settings-endpoint subtle hidden"><span data-accounts-i18n="organizationLogoutCallback"></span> <code></code></p>
+ <form id="accounts-oidc-form">
+  <fieldset id="accounts-oidc-fields">
+   <label><input name="enabled" aria-describedby="setting-help-enabled" type="checkbox"><span data-accounts-i18n="oidcEnabled"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><small id="setting-help-enabled" class="subtle" data-accounts-i18n="oidcEnabledHelp"></small></label>
+   <div id="accounts-oidc-provider" class="form-grid">
+    <label><span data-accounts-i18n="organizationProtocol"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span>
+     <select name="protocol" required aria-describedby="setting-help-protocol">
+      <option value="OIDC">OpenID Connect</option><option value="OAUTH2">OAuth 2.0</option><option value="CAS">CAS 3.0</option>
+      <option value="SAML">SAML 2.0</option><option value="JWT">JWT</option><option value="TOKEN_BASED">TokenBased</option>
+      <option value="FORM_BASED">FormBased</option>
+     </select>
+     <small id="setting-help-protocol" class="subtle"></small>
+    </label>
+    <label><span data-accounts-i18n="accountExternalIssuer"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="issuer" aria-describedby="setting-help-issuer" type="url" required><small id="setting-help-issuer" class="subtle" data-accounts-i18n="oidcIssuerHelp"></small></label>
+    <label><span data-accounts-i18n="oidcAuthorizationEndpoint"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="authorizationEndpoint" aria-describedby="setting-help-authorizationEndpoint" type="url" required><small id="setting-help-authorizationEndpoint" class="subtle" data-accounts-i18n="oidcAuthorizationHelp"></small></label>
+    <label><span data-accounts-i18n="organizationMaxKeyAuthorization"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><input name="maxKeyAuthorizationEndpoint" type="url" aria-describedby="setting-help-maxKeyAuthorizationEndpoint"><small id="setting-help-maxKeyAuthorizationEndpoint" class="subtle" data-accounts-i18n="organizationMaxKeyAuthorizationHelp"></small></label>
+    <label><span data-accounts-i18n="oidcTokenEndpoint"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="tokenEndpoint" aria-describedby="setting-help-tokenEndpoint" type="url" required><small id="setting-help-tokenEndpoint" class="subtle" data-accounts-i18n="oidcTokenHelp"></small></label>
+    <label><span></span> <span id="organization-userInfoEndpoint-required" class="setting-required"></span><input name="userInfoEndpoint" aria-describedby="setting-help-userInfoEndpoint" type="url"><small id="setting-help-userInfoEndpoint" class="subtle"></small></label>
+    <label><span data-accounts-i18n="oidcClient"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="clientId" aria-describedby="setting-help-clientId" required maxlength="128"><small id="setting-help-clientId" class="subtle" data-accounts-i18n="oidcClientIdHelp"></small></label>
+    <label><span data-accounts-i18n="oidcClientSecret"></span> <span id="organization-secret-required" class="setting-required"></span><input name="clientSecret" aria-describedby="setting-help-clientSecret" type="password" maxlength="2048" autocomplete="new-password"><small id="setting-help-clientSecret" class="subtle" data-accounts-i18n="oidcSecretHelp"></small></label>
+    <label><span data-accounts-i18n="oidcSigningId"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><input name="keyId" aria-describedby="setting-help-keyId" required maxlength="128"><small id="setting-help-keyId" class="subtle" data-accounts-i18n="oidcSigningIdHelp"></small></label>
+    <label><span data-accounts-i18n="oidcSigningKey"></span> <span class="setting-required" data-accounts-i18n="requiredSetting"></span><textarea name="rsaPublicKey" aria-describedby="setting-help-rsaPublicKey" required maxlength="1024"></textarea><small id="setting-help-rsaPublicKey" class="subtle" data-accounts-i18n="oidcPublicKeyHelp"></small></label>
+    <label><span data-accounts-i18n="organizationMaxKeyTicket"></span> <span id="organization-maxKeyTicketEndpoint-required" class="setting-required"></span><input name="maxKeyTicketEndpoint" type="url" aria-describedby="setting-help-maxKeyTicketEndpoint"><small id="setting-help-maxKeyTicketEndpoint" class="subtle" data-accounts-i18n="organizationMaxKeyTicketHelp"></small></label>
+    <label><span data-accounts-i18n="organizationMaxKeyTokenKey"></span> <span id="organization-maxkey-key-required" class="setting-required"></span><input name="maxKeyTokenKey" type="password" autocomplete="new-password" maxlength="16" aria-describedby="setting-help-maxKeyTokenKey"><small id="setting-help-maxKeyTokenKey" class="subtle" data-accounts-i18n="organizationMaxKeyTokenKeyHelp"></small></label>
+    <details id="accounts-oidc-jwks">
+     <summary data-accounts-i18n="oidcImportJwks"></summary>
+     <p class="subtle" data-accounts-i18n="oidcJwksHelp"></p>
+     <label><span data-accounts-i18n="oidcJwksDocument"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><textarea id="accounts-oidc-jwks-input" maxlength="49152" spellcheck="false"></textarea></label>
+     <button id="accounts-oidc-jwks-import" type="button" data-accounts-i18n="oidcJwksImport"></button>
+     <p id="accounts-oidc-jwks-result" aria-live="polite"></p>
+    </details>
+    <label><input name="backChannelLogout" aria-describedby="setting-help-backChannelLogout" type="checkbox"><span data-accounts-i18n="oidcBackChannelLogout"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><small id="setting-help-backChannelLogout" class="subtle" data-accounts-i18n="oidcLogoutHelp"></small></label>
+    <label><input name="enrollOnFirstSignIn" aria-describedby="setting-help-enrollOnFirstSignIn" type="checkbox"><span data-accounts-i18n="organizationEnroll"></span> <span class="setting-required" data-accounts-i18n="optionalSetting"></span><small id="setting-help-enrollOnFirstSignIn" class="subtle" data-accounts-i18n="organizationEnrollHelp"></small></label>
+   </div>
+   <div class="settings-actions"><button class="primary" type="submit" data-accounts-i18n="oidcApply"></button></div>
+  </fieldset>
+ </form>
+ <p id="accounts-oidc-error" class="error" role="alert"></p>
+  </div>
+ </section>
+</section>
+</main>
+<dialog id="node-settings-dialog" aria-labelledby="node-settings-title" class="managed-dialog"><div class="dialog-frame" id="node-settings-frame">
+  <div class="dialog-heading node-settings-heading">
+    <div>
+      <h2 id="node-settings-title"></h2>
+      <p id="node-settings-node" class="subtle"></p>
+    </div>
     <button id="node-settings-close" class="quiet" type="button" data-i18n="close"></button>
-  </div><div class="dialog-content">
-  <p data-i18n="nodeSettingsHelp" class="subtle"></p>
-  <p id="node-settings-phase" class="callout" role="status"></p>
-  <form id="node-settings-form">
-    <div class="form-grid" id="node-settings-fields"></div>
-    <p id="node-settings-error" class="error" role="alert"></p>
-    <p id="node-settings-preview" role="status"></p>
-
-  </form>
+  </div>
+  <div class="dialog-content node-settings-content">
+  <section id="node-settings-runtime" class="node-settings-section hidden" aria-labelledby="node-settings-effective-title">
+    <h3 id="node-settings-effective-title" data-i18n="nodeSettingsEffective"></h3>
+    <dl id="node-settings-runtime-values" class="node-limits"></dl>
+  </section>
+  <section class="node-settings-section" aria-labelledby="node-settings-change-title">
+    <div class="node-settings-section-heading">
+      <h3 id="node-settings-change-title" data-i18n="nodeSettingsChange"></h3>
+      <p id="node-settings-help" class="subtle"></p>
+    </div>
+    <div class="node-settings-publication">
+      <p id="node-settings-phase" class="callout" role="status"></p>
+      <p id="node-settings-problem" class="error" role="alert" hidden></p>
+      <details id="node-settings-version" hidden>
+        <summary data-i18n="nodeSettingsVersion"></summary>
+        <dl>
+          <div id="node-settings-revision-row"><dt data-i18n="nodeSettingsRevision"></dt><dd><code id="node-settings-revision"></code></dd></div>
+          <div id="node-settings-operation-row"><dt data-i18n="nodeSettingsOperation"></dt><dd><code id="node-settings-operation"></code></dd></div>
+        </dl>
+      </details>
+    </div>
+    <form id="node-settings-form">
+      <div class="form-grid" id="node-settings-fields"></div>
+      <div class="node-settings-section hidden" id="node-browser-entry">
+        <h4 data-i18n="nodeBrowserEntryTitle"></h4>
+        <p class="subtle" data-i18n="nodeBrowserEntryHelp"></p>
+        <div class="form-grid node-browser-entry-fields">
+          <label><span data-i18n="nodePublicOrigin"></span> <span id="node-public-origin-required" class="setting-required"></span>
+            <input id="node-public-origin" type="url" maxlength="1024" spellcheck="false" aria-describedby="node-public-origin-help">
+            <small id="node-public-origin-help" data-i18n="nodePublicOriginHelp"></small>
+          </label>
+          <label class="node-settings-toggle"><input id="node-secure-cookie" type="checkbox" aria-describedby="node-secure-cookie-help">
+            <span data-i18n="nodeSecureCookie"></span>
+            <small id="node-secure-cookie-help"></small>
+          </label>
+        </div>
+        <p id="node-active-browser-entry" class="subtle"></p>
+        <p id="node-active-callback" class="subtle"></p>
+      </div>
+      <p id="node-settings-error" class="error" role="alert"></p>
+      <p id="node-settings-preview" role="status"></p>
+    </form>
+  </section>
   <details id="node-deployment">
     <summary data-i18n="nodeDeploymentTitle"></summary>
     <p data-i18n="nodeDeploymentHelp" class="subtle"></p>
     <p id="node-deployment-state" class="callout" role="status"></p>
     <form id="node-deployment-form">
-      <label><span data-i18n="nodeDeploymentFile"></span><input id="node-deployment-file" type="file" accept=".yml,.yaml,.json"></label>
+      <label><span data-i18n="nodeDeploymentFile"></span><input id="node-deployment-file" type="file" accept=".yml,.yaml,.json" aria-describedby="node-deployment-file-help"><small id="node-deployment-file-help" class="setting-field-help subtle" data-i18n="nodeDeploymentFileHelp"></small></label>
       <div class="detail-actions">
         <button id="node-deployment-preview" type="button" data-i18n="nodeSettingsValidate"></button>
         <button id="node-deployment-publish" type="submit" class="primary" data-i18n="nodeSettingsPublish" disabled></button>
@@ -514,11 +705,11 @@
     <dl id="node-credentials-active"></dl>
     <form id="node-credentials-form">
       <div class="form-grid">
-        <label><span data-i18n="nodeCredentialsKey"></span><input id="node-credentials-command" type="password" maxlength="44" autocomplete="off"></label>
-        <label><span data-i18n="nodeCredentialsHost"></span><input id="node-credentials-host" maxlength="253" autocomplete="off"></label>
-        <label><span data-i18n="nodeCredentialsCertificate"></span><input id="node-credentials-certificate" type="file" accept=".pem,.crt"></label>
-        <label><span data-i18n="nodeCredentialsCa"></span><input id="node-credentials-ca" type="file" accept=".pem,.crt"></label>
-        <label><span data-i18n="nodeCredentialsPrivate"></span><input id="node-credentials-private" type="file" accept=".pem,.key"></label>
+        <label><span data-i18n="nodeCredentialsKey"></span><input id="node-credentials-command" type="password" maxlength="44" autocomplete="off" aria-describedby="node-credentials-help-command"><small id="node-credentials-help-command" class="setting-field-help subtle" data-i18n="nodeCredentialsKeyHelp"></small></label>
+        <label><span data-i18n="nodeCredentialsHost"></span><input id="node-credentials-host" maxlength="253" autocomplete="off" aria-describedby="node-credentials-help-host"><small id="node-credentials-help-host" class="setting-field-help subtle" data-i18n="nodeCredentialsHostHelp"></small></label>
+        <label><span data-i18n="nodeCredentialsCertificate"></span><input id="node-credentials-certificate" type="file" accept=".pem,.crt" aria-describedby="node-credentials-help-certificate"><small id="node-credentials-help-certificate" class="setting-field-help subtle" data-i18n="nodeCredentialsCertificateHelp"></small></label>
+        <label><span data-i18n="nodeCredentialsCa"></span><input id="node-credentials-ca" type="file" accept=".pem,.crt" aria-describedby="node-credentials-help-ca"><small id="node-credentials-help-ca" class="setting-field-help subtle" data-i18n="nodeCredentialsCertificateHelp"></small></label>
+        <label><span data-i18n="nodeCredentialsPrivate"></span><input id="node-credentials-private" type="file" accept=".pem,.key" aria-describedby="node-credentials-help-private"><small id="node-credentials-help-private" class="setting-field-help subtle" data-i18n="nodeCredentialsCertificateHelp"></small></label>
       </div>
       <button id="node-credentials-check" type="submit" data-i18n="nodeSettingsValidate" disabled></button>
       <dl id="node-credentials-result" role="status"></dl>

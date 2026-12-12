@@ -22,7 +22,7 @@ import static io.github.rivomesh.platform.RatisControlStore.Mutation;
 final class RatisSecurityAudit implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(RatisSecurityAudit.class.getName());
     private static final Set<String> SESSION_ACTIONS = Set.of("POST_SESSION", "POST_SESSION_LOGIN", "POST_SESSION_LOGOUT",
-            "GET_OIDC_START", "GET_OIDC_CALLBACK", "POST_OIDC_BACKCHANNEL_LOGOUT", "POST_RATIS_CLAIM", "POST_PASSWORD_SESSION");
+            "GET_OIDC_START", "GET_OIDC_CALLBACK", "POST_OIDC_CALLBACK", "POST_OIDC_BACKCHANNEL_LOGOUT", "POST_RATIS_CLAIM", "POST_PASSWORD_SESSION");
     private static final Set<String> DENIAL_CODES = Set.of("UNAUTHORIZED", "FORBIDDEN", "AUTHENTICATION_CONFLICT",
             "CSRF_REJECTED", "ORIGIN_REJECTED", "SESSION_BEARER_REQUIRED", "SESSION_COOKIE_REQUIRED");
 
@@ -124,12 +124,12 @@ final class RatisSecurityAudit implements AutoCloseable {
     private static boolean securityEvent(JsonNode event) {
         String kind = event.path("kind").asText();
         String action = event.path("action").asText();
-        if ("ACCOUNT_COMMITTED".equals(kind)) return true;
+        if ("ACCOUNT_COMMITTED".equals(kind) || "WORKSPACE_WRITE_FINISHED".equals(kind)) return true;
+        if ("HTTP_END".equals(kind) && ("GET_AUDIT_SQL_DETAIL".equals(action)
+                || "PUT_WORKSPACE_WRITE_OWNER".equals(action))) return true;
         if (event.path("sql").isObject() && switch (kind) {
             case "HTTP_END" -> "EXECUTE_NATIVE_SQL".equals(action);
             case "CONNECTION_QUERY_FINISHED" -> "EXECUTE_CONNECTION_QUERY".equals(action);
-            case "WORKSPACE_WRITE_FINISHED" -> "EXECUTE_WORKSPACE_WRITE".equals(action)
-                    || "EXECUTE_DDL_WORKSPACE_WRITE".equals(action);
             default -> false;
         }) return true;
         if (!"HTTP_BEGIN".equals(kind) && !"HTTP_END".equals(kind)) return false;

@@ -27,7 +27,7 @@
   if (!controls.connection) return;
 
   bridge.register({
-    'query-workspace': '数据工作区', sqlConnection: '连接', sqlAccount: '数据库账号',
+    'query-workspace': '数据工作区', sqlScopedRead: '此连接允许查询单张授权表。请列出字段名，最多返回 32 行。', sqlConnection: '连接', sqlAccount: '数据库账号',
     sqlDatabase: '数据库', sqlRefresh: '刷新目录', sqlObjects: '数据库对象', sqlFilter: '筛选已加载对象',
     sqlEditor: 'SQL 编辑器', sqlRun: '执行 SQL', sqlResults: '执行结果', sqlStructure: '对象结构',
     sqlGenerate: '生成 SELECT', sqlSchemas: 'Schema', sqlTables: '表', sqlViews: '视图', sqlFields: '字段',
@@ -49,7 +49,7 @@
     SQL_WORKSPACE_CONNECTION_FAILED: '数据库连接失败，请核对连接、账号和网络。',
     SQL_WORKSPACE_DATABASE_UNSUPPORTED: '此连接无法切换到所选数据库。'
   }, {
-    'query-workspace': 'Data workspace', sqlConnection: 'Connection', sqlAccount: 'Database account',
+    'query-workspace': 'Data workspace', sqlScopedRead: 'Select named columns from one authorized table. Up to 32 rows are returned.', sqlConnection: 'Connection', sqlAccount: 'Database account',
     sqlDatabase: 'Database', sqlRefresh: 'Refresh catalog', sqlObjects: 'Database objects', sqlFilter: 'Filter loaded objects',
     sqlEditor: 'SQL editor', sqlRun: 'Run SQL', sqlResults: 'Results', sqlStructure: 'Object properties',
     sqlGenerate: 'Generate SELECT', sqlSchemas: 'Schemas', sqlTables: 'Tables', sqlViews: 'Views', sqlFields: 'Columns',
@@ -121,6 +121,10 @@
     referencedColumn:'sqlReferencedColumn', direction:'sqlDirection'
   };
 
+  const restricted = () => !(can('ACCOUNT_ADMIN') && bridge.session()?.sqlWorkspaceAvailable)
+    && bridge.session()?.connectionQueryAvailable && can('WORKSPACE_READ');
+  const simpleIdentifier = /^[a-z_][a-z0-9_]{0,62}$/i;
+  let queryProfile, authorizedRelations = [];
   let visible = false;
   let directory = new Map();
   let products = new Map();
@@ -169,7 +173,7 @@
   }
 
   function route(suffix) {
-    return '/v1/connections/' + encodeURIComponent(selected.id) + '/' + suffix;
+    return (restricted() ? '/connections/' : '/v1/connections/') + encodeURIComponent(selected.id) + '/' + suffix;
   }
 
   function params(scope = {}, extra = {}) {
@@ -272,6 +276,13 @@
 
   function completionChoices() {
     const database=controls.database.value;
+    if (restricted()) return [
+      ...authorizedRelations.filter(table => simpleIdentifier.test(table.schema) && simpleIdentifier.test(table.name))
+        .map(table => ({label: table.name, value: table.schema + '.' + table.name})),
+      ...[...new Set(authorizedRelations.flatMap(table => table.columns.map(column => column.name)))]
+        .filter(name => simpleIdentifier.test(name)).map(value => ({label: value, value})),
+      ...['SELECT', 'FROM', 'WHERE', 'AND'].map(value => ({label: value, value}))
+    ];
     const loaded=[...controls.tree.querySelectorAll('[data-sql-kind="SCHEMA"],[data-sql-leaf="true"]')]
       .filter(item=>item.closest('[data-sql-kind="DATABASE"]')?.dataset.sqlName===database)
       .map(item=>item.dataset.sqlName);
@@ -282,9 +293,13 @@
 
   function renderExecutionHistory() {
     const panel=$('sql-history'), list=$('sql-history-list'), status=$('sql-history-status');
-    const context=visible&&selected&&!catalogLoading&&controls.role.value&&products.get(selected.product)?.nativeSql
-      ?route('sql/history')+'?'+params(controls.database.value?{database:controls.database.value}:{})
-      :'';
+    let context = '';
+    if (visible && selected && !catalogLoading && controls.role.value && products.get(selected.product)?.nativeSql) {
+      if (!restricted()) context = route('sql/history') + '?' + params(controls.database.value ? {database: controls.database.value} : {});
+      else if (queryProfile) context = route('query/history') + '?' + new URLSearchParams({
+        revision: selected.revision, profileRevision: queryProfile.profileRevision
+      });
+    }
     if(context!==historyRoute){
       historyRoute=context;
       ++historyRequest;
@@ -299,7 +314,7 @@
       :historyEntries?.length===0?t('sqlHistoryEmpty'):'';
     list.replaceChildren(...(historyEntries||[]).map(entry=>{
       const line=node('li');
-      const outcome=entry.outcome==='EXECUTED'?t('SUCCEEDED'):entry.outcome==='CANCELLED'?t('SQL_WORKSPACE_CANCELLED'):t('FAILED');
+      const outcome=['EXECUTED','READ'].includes(entry.outcome)?t('SUCCEEDED'):entry.outcome==='CANCELLED'?t('SQL_WORKSPACE_CANCELLED'):t('FAILED');
       const summary=[outcome,entry.elapsedMillis==null?null:entry.elapsedMillis+' ms',
         entry.returnedRows==null?null:t('sqlHistoryReturned')+' '+entry.returnedRows,
         entry.affectedRows==null?null:t('sqlHistoryAffected')+' '+entry.affectedRows,
@@ -359,7 +374,13 @@
       : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? dataOperations[selected.product] ?? '';
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
-    controls.execute.disabled = waitingForDatabase || !product?.nativeSql;
+    const readOnly = restricted();
+    controls.input.maxLength = readOnly ? 4096 : 16384;
+    const parameters = $('sql-parameters');
+    $('sql-parameters-field').hidden = !readOnly || !controls.input.value.includes('?') && !parameters.value;
+    parameters.disabled = waitingForDatabase;
+    controls.execute.disabled = waitingForDatabase || !product?.nativeSql || Boolean(readOnly && !queryProfile);
+    controls.role.parentElement.hidden = Boolean(readOnly);
     setLabel($('sql-execute-current'), product?.sqlEditorDialect==='SQL_SERVER'?'sqlRunBatch':'sqlRunCurrent');
     for(const button of [$('sql-execute-current'),$('sql-format')]){
       button.hidden=nativeData||!product?.nativeSql;
@@ -371,10 +392,10 @@
     $('sql-cancel').hidden=!execution;
     $('sql-cancel').disabled=Boolean(execution?.cancelling);
     renderExecutionHistory();
-    $('sql-generate').disabled = waitingForDatabase || !currentScope || !product?.nativeSql || nativeData;
+    $('sql-generate').disabled = controls.execute.disabled || !currentScope || nativeData || Boolean(readOnly && !queryFields().length);
     controls.connection.disabled = changingContext || !directory.size;
     controls.role.disabled = changingContext || !selected;
-    controls.database.disabled = waitingForDatabase || !selected;
+    controls.database.disabled = waitingForDatabase || !selected || Boolean(readOnly);
     $('sql-reload').disabled = changingContext;
     window.RivomeshConnections?.decorateProduct(controls.connection, {
       compact: true, omitEmpty: true, searchLabel: 'sqlSearchConnections', emptyLabel: 'sqlNoMatchingConnections'
@@ -383,7 +404,7 @@
     const dataHelp=bridge.nativeLabel?.(selected?.product,'workspaceHelp')
       ||window.RivomeshLegacyMessages?.dataProducts?.[selected?.product]?.workspaceHelp
       ||(bridge.nativeSnapshotPeer?.(selected?.product,'SOURCE')?'dataWorkspaceReadOnly':'dataWorkspace_'+selected?.product);
-    mode.textContent = product ? t(nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
+    mode.textContent = product ? t(readOnly ? 'sqlScopedRead' : nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
   }
 
   function clearResult() {
@@ -413,17 +434,20 @@
     renderControls();
     setLabel(controls.status, 'pending');
     try {
-      const [supported, first] = await Promise.all([api('/connection-products'), api('/v1/connections?limit=50')]);
+      const readOnly = restricted();
+      const listRoute = readOnly ? '/query-connections?limit=20' : '/v1/connections?limit=50';
+      const [supported, first] = await Promise.all([readOnly ? [] : api('/connection-products'), api(listRoute)]);
       if (!visible || ticket !== generation) return;
       products = new Map(supported.map(product => [product.id, product]));
       const entries = [...first.connections];
       let cursor = first.next;
       while (cursor) {
-        const page = await api('/v1/connections?limit=50&after=' + encodeURIComponent(cursor));
+        const page = await api(listRoute + '&after=' + encodeURIComponent(cursor));
         if (!visible || ticket !== generation) return;
         entries.push(...page.connections);
         cursor = page.next;
       }
+      if (readOnly) for (const {product} of entries) products.set(product, {nativeSql: true});
       directory = new Map(entries.filter(entry => {
         const product = products.get(entry.product);
         return product && (product.nativeSql || product.connectionCatalogFormats?.length);
@@ -440,8 +464,8 @@
       controls.connection.value = directory.has(targetId) ? targetId : directory.keys().next().value || '';
       if (directory.size) controls.status.textContent = '';
       else {
-        setLabel(controls.status, 'sqlNoConnections');
-        $('sql-manage-connections').hidden = false;
+        setLabel(controls.status, readOnly ? 'queryWorkspaceNoGrants' : 'sqlNoConnections');
+        $('sql-manage-connections').hidden = !can('ACCOUNT_ADMIN');
       }
       changeConnection();
     } catch (error) {
@@ -456,6 +480,7 @@
   }
 
   function accountLabel(role) {
+    if (role === 'QUERY') return '';
     const name = selected.roles[role]?.username ?? selected.username;
     const label = t(role === 'SQL' ? 'sqlRoleSql' : role === 'SOURCE' ? 'sqlRoleSource' : 'sqlRoleSink');
     return name ? label + ' · ' + name : label;
@@ -466,7 +491,7 @@
     const previousRole = controls.role.value;
     selected = directory.get(controls.connection.value) || null;
     targetId = selected?.id ?? '';
-    const roles = ['SOURCE', 'SINK', 'SQL'].filter(role => Object.hasOwn(selected?.roles || {}, role));
+    const roles = restricted() && selected ? ['QUERY'] : ['SOURCE', 'SINK', 'SQL'].filter(role => Object.hasOwn(selected?.roles || {}, role));
     controls.role.replaceChildren(...roles.map(role => option(role, accountLabel(role))));
     if (previous?.id === selected?.id && roles.includes(previousRole)) controls.role.value = previousRole;
     refreshCatalog();
@@ -474,6 +499,9 @@
 
   async function refreshCatalog() {
     const ticket = ++catalogGeneration;
+    queryProfile = null;
+    authorizedRelations = [];
+    $('sql-parameters').value = '';
     clearRelation();
     clearResult();
     const pin = JSON.stringify([selected?.id, selected?.revision, controls.role.value]);
@@ -486,7 +514,24 @@
     if (!catalogLoading) return;
     controls.tree.append(label('p', 'pending', 'subtle'));
     try {
-      const listing = await api(route('sql-databases') + '?' + params());
+      const readOnly = restricted();
+      let listing;
+      if (readOnly) {
+        const scope = new URLSearchParams({revision: selected.revision});
+        const {profile} = await api(route('query-profile') + '?' + scope);
+        if (!current(ticket)) return;
+        if (profile?.state !== 'ACTIVE' || profile.connectionRevision !== selected.revision) {
+          controls.tree.replaceChildren(label('p', 'CONNECTION_QUERY_PROFILE_UNAVAILABLE', 'subtle'));
+          return;
+        }
+        const catalog = await api(route('query-catalog') + '?' + scope);
+        if (!current(ticket)) return;
+        queryProfile = profile;
+        authorizedRelations = catalog.relations;
+        listing = {databases: catalog.database ? [catalog.database] : []};
+      } else {
+        listing = await api(route('sql-databases') + '?' + params());
+      }
       if (!current(ticket)) return;
       const databases = listing.databases || [];
       if (databases.length) {
@@ -549,7 +594,11 @@
   async function loadChildren(scope, ticket, content, after) {
     if (!after) content.replaceChildren(label('p', 'pending', 'subtle'));
     try {
-      const page = await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit: '50'} : {limit: '50'}));
+      const page = restricted()
+        ? scope.schema
+          ? {kind: 'TABLE', items: authorizedRelations.filter(table => table.schema === scope.schema)}
+          : {kind: 'SCHEMA', items: [...new Set(authorizedRelations.map(table => table.schema))].map(name => ({name}))}
+        : await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit: '50'} : {limit: '50'}));
       if (!current(ticket) || !content.isConnected) return;
       if (!after) content.replaceChildren();
       content.querySelector('.sql-catalog-empty')?.remove();
@@ -591,9 +640,18 @@
     const currentDetail = () => current(ticket) && detailTicket === detailGeneration;
     if (branch) branch.replaceChildren(label('p', 'pending', 'subtle'));
     try {
-      const result = await api(route('sql-relation') + '?' + params(scope));
+      let relation;
+      if (restricted()) {
+        const query = new URLSearchParams({revision: selected.revision, schema: scope.schema, table: scope.table});
+        const metadata = await api(route('query-catalog') + '?' + query);
+        relation = {...metadata, catalog: scope.catalog, nativeSchema: scope.schema, table: scope.table,
+          columns: metadata.columns.map((column, index) => ({...column, position: index + 1})),
+          constraintsAndIndexes: {indexes: Object.entries(metadata.indexes || {}).flatMap(([name, fields]) =>
+            fields.map((column, index) => ({name, column, position: index + 1})))}};
+      } else {
+        ({relation} = await api(route('sql-relation') + '?' + params(scope)));
+      }
       if (!current(ticket)) return;
-      const relation = result.relation;
       if (branch) renderTreeProperties(branch, relation, scope, ticket);
       filterTree();
       if (!currentDetail()) return;
@@ -698,13 +756,14 @@
       const cell = node('th', name);cell.scope = 'col';head.append(cell);
     }
     const detailColumns = new Set(results?.detailColumns || []);
+    const redactedColumns = new Set(results?.redactedColumns || []);
     const clipped = new Set((results?.truncatedCells || []).map(cell => cell.row + ':' + cell.column));
     const body = table.createTBody();
     for (const [index, values] of rows.entries()) {
       const row = body.insertRow();
       for (const [column, value] of values.entries()) {
         const cell = row.insertCell();
-        const content = value == null ? 'NULL' : String(value);
+        const content = redactedColumns.has(column) ? t('queryWorkspaceRedacted') : value == null ? 'NULL' : String(value);
         const truncated = clipped.has(index + ':' + column);
         if (!results || value == null || !(detailColumns.has(column) || truncated
             || content.length > 80 || /[\r\n]/.test(content) || /^[{\[]/.test(content.trimStart()))) {
@@ -857,6 +916,7 @@
   function quote(identifier) {
     const open=editorOptions().identifierQuote;
     const close=open==='['?']':open;
+    if (restricted() && simpleIdentifier.test(identifier)) return identifier;
     return open+identifier.replaceAll(close,close+close)+close;
   }
 
@@ -867,10 +927,21 @@
     return names.filter(Boolean).map(quote).join('.');
   }
 
+  function queryFields() {
+    if (!currentScope || currentRelation?.type !== 'TABLE'
+        || ![currentScope.schema, currentScope.table].every(name => simpleIdentifier.test(name))) return [];
+    return currentRelation.columns.filter(column => column.queryable !== false && simpleIdentifier.test(column.name))
+      .slice(0, 12).map(column => column.name);
+  }
+
   function generate() {
     if (!currentScope || !selected || running) return;
     controls.database.value = currentScope.catalog;
-    controls.input.value = 'SELECT * FROM ' + qualifiedObject();
+    const columns = restricted() ? queryFields().join(', ') : '*';
+    if (!columns) return;
+    controls.input.value = 'SELECT ' + columns + ' FROM ' + qualifiedObject();
+    $('sql-parameters').value = '';
+    $('sql-parameters-field').hidden = true;
     renderHighlight();
     controls.input.focus();
   }
@@ -902,7 +973,22 @@
     const ticket = generation;
     const payload = {revision: selected.revision, role: controls.role.value, sql, limit: 200};
     if (controls.database.value) payload.database = controls.database.value;
-    if(products.get(selected.product)?.nativeSqlCancel){
+    const readOnly = restricted();
+    let body;
+    if (readOnly) {
+      const parameters = $('sql-parameters').value.trim() || '[]';
+      try {
+        if (!Array.isArray(JSON.parse(parameters))) throw new Error();
+      } catch {
+        controls.error.textContent = t('CONNECTION_QUERY_INVALID');
+        return;
+      }
+      const hex = bridge.requestId().slice(3);
+      const queryId = hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+      execution = {id: queryId, route: route('query/cancel'), revision: selected.revision, cancelling: false};
+      const query = JSON.stringify({expectedRevision: selected.revision, queryId, sql, limit: 32});
+      body = query.slice(0, -1) + ',"parameters":' + parameters + '}';
+    } else if(products.get(selected.product)?.nativeSqlCancel){
       payload.executionId=bridge.requestId();
       execution={id:payload.executionId,route:route('sql')+'/cancel',cancelling:false};
     }
@@ -912,10 +998,14 @@
     renderControls();
     setLabel($('sql-elapsed'), 'sqlResultWaiting');
     try {
-      const output = await api(route('sql'), {method: 'POST', headers: {
+      const started = performance.now();
+      const result = await api(route(readOnly ? 'query' : 'sql'), {method: 'POST', headers: {
         'Content-Type': 'application/json', 'X-Request-ID': bridge.requestId()
-      }, body: JSON.stringify(payload)});
+      }, body: body ?? JSON.stringify(payload)});
       if (!visible || ticket !== generation) return;
+      const output = readOnly ? {elapsedMillis: Math.round(performance.now() - started),
+        results: [{...result, columns: result.columns.map(column => column.name),
+          redactedColumns: result.columns.flatMap((column, index) => column.redacted ? [index] : [])}]} : result;
       $('sql-elapsed').textContent = window.RivomeshConnectionMetrics?.formatQuantity(output.elapsedMillis, 'milliseconds')
         ?? output.elapsedMillis + ' ms';
       const scope = [selected.name, accountLabel(controls.role.value), payload.database].filter(Boolean).join(' · ');
@@ -982,6 +1072,9 @@
     targetId = '';
     databasePin = '';
     controls.input.value = '';
+    $('sql-parameters').value = '';
+    queryProfile = null;
+    authorizedRelations = [];
     completion.hide();
     $('sql-format').hidden=true;
     renderHighlight();
@@ -1016,8 +1109,8 @@
     renderControls();
     try{
       const result=await api(attempt.route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
-        body:JSON.stringify({executionId:attempt.id})});
-      if(execution===attempt)setLabel($('sql-elapsed'),result.requested?'sqlCancelRequested':'sqlCancelNotRunning');
+        body:JSON.stringify(attempt.revision ? {expectedRevision: attempt.revision, queryId: attempt.id} : {executionId:attempt.id})});
+      if(execution===attempt)setLabel($('sql-elapsed'),(result.requested??result.cancelled)?'sqlCancelRequested':'sqlCancelNotRunning');
     }catch(error){if(execution===attempt)controls.error.textContent=error.message;}
     finally{if(execution===attempt){attempt.cancelling=false;renderControls();}}
   };
@@ -1036,7 +1129,10 @@
     renderHighlight();
     controls.input.focus();
   };
-  controls.input.addEventListener('input',renderHighlight);
+  controls.input.addEventListener('input', () => {
+    $('sql-parameters-field').hidden = !restricted() || !controls.input.value.includes('?') && !$('sql-parameters').value;
+    renderHighlight();
+  });
   controls.input.addEventListener('scroll',syncHighlightScroll);
   controls.input.addEventListener('keydown',event=>{
     if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){

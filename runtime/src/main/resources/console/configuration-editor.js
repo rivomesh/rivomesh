@@ -432,7 +432,7 @@ function refreshState(){
    if(state.quotaPreviewed)stopAnchor.before(sourceRepairStop);
    else stopAnchor.after(sourceRepairStop);
   }
-  sourceRepairStop.hidden=ready||!can('TASK_CONTROL')||(archived&&!bridge.canRestoreArchivedTask?.());
+  sourceRepairStop.hidden=ready||!bridge.canControlTask(task.id)||(archived&&!bridge.canRestoreArchivedTask?.());
   sourceRepairStop.disabled=busy||Boolean(task.operations?.some(op=>op.status==='PENDING'))
    ||archived&&task.workerState!=='STOPPED';
   const editor=state.bindingEditor;
@@ -1088,7 +1088,7 @@ function renderSavedPlan(){
  $('configuration-plan').hidden=false;
  bridge.renderTaskPlan($('configuration-plan-summary'),saved,saved.connectionBindings??state.connectionBindings);
 }
-function translate(){$('configuration-route-manual').href='/operations/'+document.documentElement.lang+'/pipeline';dialog.querySelectorAll('[data-config-i18n]').forEach(node=>node.textContent=t(node.dataset.configI18n));dialog.querySelectorAll('[data-config-placeholder]').forEach(node=>node.placeholder=t(node.dataset.configPlaceholder));dialog.querySelectorAll('[data-configuration-target]').forEach(node=>node.textContent=t('configurationTarget')+' · '+node.dataset.configurationTarget);if(state)$('configuration-title').textContent=t('configuration')+' · '+state.id;$('configuration-save').textContent=t(saveLabel());renderSavedPlan();renderBindingOptions();refreshState();window.RivomeshConnectionBatch?.translate();}
+function translate(){$('configuration-route-manual').href=bridge.publicPath('/operations/'+document.documentElement.lang+'/pipeline');dialog.querySelectorAll('[data-config-i18n]').forEach(node=>node.textContent=t(node.dataset.configI18n));dialog.querySelectorAll('[data-config-placeholder]').forEach(node=>node.placeholder=t(node.dataset.configPlaceholder));dialog.querySelectorAll('[data-configuration-target]').forEach(node=>node.textContent=t('configurationTarget')+' · '+node.dataset.configurationTarget);if(state)$('configuration-title').textContent=t('configuration')+' · '+state.id;$('configuration-save').textContent=t(saveLabel());renderSavedPlan();renderBindingOptions();refreshState();window.RivomeshConnectionBatch?.translate();}
 $('configuration-close').onclick=close;dialog.addEventListener('cancel',clear);$('configuration-reload').onclick=()=>{const task=currentTask();if(task)open(task,state.section);};$('configuration-more').onclick=()=>history(true);
 $('configuration-show-history').onclick=()=>{
  const heading=$('configuration-history-heading');

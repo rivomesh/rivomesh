@@ -321,7 +321,7 @@ final class OwnerQueries {
     }
     private static AccessControl.Principal actor(AccountDirectory.State accounts,Entry entry){
         AccountDirectory.User user=accounts.users.get(entry.actor);if(user==null||!user.enabled||user.deleted||!Objects.equals(accounts.revision,entry.actorRevision))throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-        AccessControl.Principal actor=new AccessControl.Principal(user.id,user.role,user.taskIds,accounts.revision,user.nodeIds);
+        AccessControl.Principal actor=AccountDirectory.principal(accounts,user);
         if(!actor.task(entry.task)||!actor.node(entry.owner))throw new SecurityException("FORBIDDEN");authorize(entry.request,actor);return actor;
     }
     List<String> pending(ControlStore.Lease lease,String directory,int limit)throws Exception{
@@ -461,7 +461,7 @@ final class OwnerQueries {
             var user=accounts.users.get(plan.actor());
             if(user==null||!user.enabled||user.deleted||!Objects.equals(accounts.revision,plan.actorRevision()))
                 throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-            var actor=new AccessControl.Principal(user.id,user.role,user.taskIds,accounts.revision,user.nodeIds);
+            var actor=AccountDirectory.principal(accounts,user);
             handoff.finishSplitTransfer(c,tasks.record(c,plan.task()),actor,plan,transfer.request());
             agents.require(c,lease,directory);
             return null;

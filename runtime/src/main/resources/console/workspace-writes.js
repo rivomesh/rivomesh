@@ -15,6 +15,18 @@
     writingConnection: ['数据库连接', 'Database connection'],
     writingChoose: ['选择连接', 'Choose a connection'],
     writingMoreConnections: ['加载更多连接', 'Load more connections'],
+    writingBindExecutor: ['固定到当前节点', 'Pin to this node'],
+    writingConfirmExecutor: ['确认由当前节点保管此连接的写入档案和变更记录？请在原记录所在的节点操作。', 'Pin this connection to the current node? Use the node holding any existing write records.'],
+    writingExecutor: ['写入执行节点', 'Write executor'],
+    writingOwnerMissing: ['请在保存原有写入记录的节点固定此连接。', 'Pin this connection on the node that holds its existing write records.'],
+    writingOwnerRemote: ['请在该节点维护写入档案。', 'Manage the write profile on that node.'],
+    WORKSPACE_WRITE_OWNER_REQUIRED: ['此连接尚未绑定写入执行节点。', 'This connection has no assigned write executor.'],
+    WORKSPACE_WRITE_ROUTING_DISABLED: ['此连接已固定执行节点，请通过已启用集群写入路由的入口访问。', 'Use a controller with workspace write routing enabled for this pinned connection.'],
+    WORKSPACE_WRITE_OWNER_ALREADY_BOUND: ['此连接已绑定其他写入执行节点。请刷新查看。', 'This connection is already pinned to another executor. Refresh the view.'],
+    WORKSPACE_WRITE_PROFILE_LOCAL_REQUIRED: ['写入档案需在固定的执行节点维护。', 'Manage the write profile on the pinned executor.'],
+    WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE: ['写入执行节点不可用。原记录仍由该节点保管。', 'The write executor is unavailable. The records stay with that node.'],
+    WORKSPACE_WRITE_ROUTING_TIMEOUT: ['等待执行节点响应超时。请刷新原申请记录核对结果。', 'Reading the executor response timed out. Refresh the original request to verify its outcome.'],
+
     writingProfile: ['写入账号和授权表', 'Writer account and table'],
     writingKind: ['操作类别', 'Operation category'],
     writingDml: ['修改数据', 'Data changes'],
@@ -37,7 +49,7 @@
     writingSave: ['验证并保存账号', 'Verify and save profile'], writingRevoke: ['撤销写入档案', 'Revoke writer profile'],
     writingConfirmRevoke: ['撤销后，此档案下已批准的变更也无法执行。', 'Revoking access blocks execution of every proposal under this profile.'],
     writingIntent: ['提交单行变更', 'Propose a one-row change'],
-    writingProposalHelp: ['先提交变更，另一位管理员批准后，由提交者执行。更新时要提供将被修改字段的旧值。', 'Submit a change for a second administrator to approve. Only the proposer can execute it. For updates, enter the current value of every changed column.'],
+    writingProposalHelp: ['先提交变更，另一位有审批权限的账号批准后，由有执行权限的原提交者执行。更新时要提供将被修改字段的旧值。', 'Submit a change for another account with review permission to approve. Only the proposer with execute permission can run it. For updates, enter the current value of every changed column.'],
     writingOperation: ['变更类型', 'Change type'],
     writingInsert: ['新增一行', 'Insert one row'], writingUpdate: ['更新一行', 'Update one row'],
     writingKeyValue: ['主键值', 'Primary key value'], writingInclude: ['修改此字段', 'Change this column'],
@@ -66,7 +78,7 @@
     WORKSPACE_WRITE_REAUTHORIZATION_FAILED: ['审批、权限或连接已变化。变更已回滚。', 'Authorization or the connection changed. The change rolled back.'],
     WORKSPACE_WRITE_DESTINATION_CHANGED: ['目标物理表已变更。请重新验证并配置写入档案。', 'The physical target table changed. Verify it and configure a new profile.'],
     WORKSPACE_WRITE_TIMEOUT: ['数据库暂时无法获得写入锁或操作超时。此次变更未提交。', 'The lock or statement deadline elapsed. The change did not commit.'],
-    WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED: ['需要另一位管理员批准。', 'Another administrator must approve this request.'],
+    WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED: ['需要另一位有审批权限的账号批准。', 'Another account with review permission must approve this request.'],
     WORKSPACE_WRITE_OUTCOME_UNKNOWN: ['请先按主键核对记录。系统不会自动重试。', 'Check the row by its key before taking further action. RivoMesh will not retry automatically.']
   };
   bridge.register(...[0, 1].map(index => Object.fromEntries(Object.entries(labels).map(([key, words]) => [key, words[index]]))));
@@ -115,6 +127,10 @@
   const isDdl = state => state.kind.value === 'DDL';
   const profileRoute = state => connectionRoute(state) + (isDdl(state) ? '/write-ddl-profile' : '/write-profile');
   const currentActor = () => bridge.session()?.id;
+  const canManageProfiles = () => bridge.can('ACCOUNT_ADMIN');
+  const available = () => bridge.session()?.workspaceWritesAvailable === true;
+  const routed = () => bridge.session()?.workspaceWritesRouted === true;
+  const may = (state, action) => canManageProfiles() || state.connection?.actions?.includes('WORKSPACE_WRITE_' + action);
   const fail = () => Object.assign(new Error(), {code: 'WORKSPACE_WRITE_REQUEST_INVALID'});
   const json = (method, payload) => ({method, headers: {'Content-Type': 'application/json', 'X-Request-ID': bridge.requestId()},
     body: typeof payload === 'string' ? payload : JSON.stringify(payload)});
@@ -140,7 +156,8 @@
   }
 
   async function directory(state, after = '') {
-    const page = await bridge.api('/connections?limit=50' + (after ? '&after=' + encodeURIComponent(after) : ''));
+    const directoryRoute = canManageProfiles() ? '/connections' : '/workspace-write-connections';
+    const page = await bridge.api(directoryRoute + '?limit=50' + (after ? '&after=' + encodeURIComponent(after) : ''));
     if (current !== state) return;
     for (const entry of Array.isArray(page.connections) ? page.connections : []) {
       if (!(entry.workspaceWrites ?? window.RivomeshLegacyJdbcProfiles?.[entry.product]?.workspace?.workspaceWrites)) continue;
@@ -191,10 +208,21 @@
 
   async function load(state, after = '') {
     const base = connectionRoute(state);
-    const [value, page] = await Promise.all([
-      after ? Promise.resolve(state.profile) : bridge.api(profileRoute(state) + '?revision=' + encodeURIComponent(state.connection.revision)),
-      bridge.api(base + '/write-intents?limit=20' + (after ? '&after=' + encodeURIComponent(after) : ''))
-    ]);
+    if (!after && routed() && canManageProfiles()) {
+      const owner = await bridge.api(base + '/write-owner');
+      if (current !== state) return;
+      state.owner = owner;
+      if (!state.owner) {
+        state.profile = null;
+        state.intents.clear();
+        state.intentCursor = '';
+        return;
+      }
+    }
+    const value = after ? state.profile
+      : await bridge.api(profileRoute(state) + '?revision=' + encodeURIComponent(state.connection.revision));
+    if (current !== state) return;
+    const page = await bridge.api(base + '/write-intents?limit=20' + (after ? '&after=' + encodeURIComponent(after) : ''));
     if (current !== state) return;
     state.profile = value && Object.hasOwn(value, 'profile') ? value.profile : value;
     if (!after) {
@@ -305,8 +333,16 @@
     const payload = ddl ? {expectedRevision: state.connection.revision, expectedProfileRevision: state.profile.profileRevision}
       : dmlProposal(state);
     const path = ddl ? '/write-ddl-intents' : '/write-intents';
-    const receipt = await bridge.api(connectionRoute(state) + path, json('POST', payload));
+    const url = connectionRoute(state) + path;
+    const request = json('POST', payload);
+    if (routed()) {
+      const pending = state.pendingProposal;
+      if (pending?.url === url && pending.body === request.body) request.headers['X-Request-ID'] = pending.id;
+      else state.pendingProposal = {url, body: request.body, id: request.headers['X-Request-ID']};
+    }
+    const receipt = await bridge.api(url, request);
     if (current !== state) return;
+    state.pendingProposal = null;
     state.intents.set(receipt.id, receipt);
     state.expanded.add(receipt.id);
     intentFields(state);
@@ -353,10 +389,10 @@
         actions.append(control);
       };
       const isProposer = currentActor() === intent.proposer;
-      if (intent.state === 'PROPOSED' && !isProposer) {
+      if (intent.state === 'PROPOSED' && !isProposer && may(state, 'APPROVE')) {
         action('writingApprove', 'APPROVE'); action('writingReject', 'REJECT');
-      } else if (intent.state === 'APPROVED' && isProposer) action('writingExecute', 'EXECUTE');
-      if (isProposer && ['PROPOSED', 'APPROVED'].includes(intent.state)) action('writingCancel', 'CANCEL');
+      } else if (intent.state === 'APPROVED' && isProposer && may(state, 'EXECUTE')) action('writingExecute', 'EXECUTE');
+      if (isProposer && may(state, 'SUBMIT') && ['PROPOSED', 'APPROVED'].includes(intent.state)) action('writingCancel', 'CANCEL');
       if (actions.childElementCount) card.append(actions);
       state.list.append(card);
     }
@@ -364,7 +400,7 @@
 
   function render(state = current) {
     if (!state) return;
-    if (!bridge.can('ACCOUNT_ADMIN')) { close(); return; }
+    if (!available()) { close(); return; }
     state.content.hidden = !state.connection;
     state.select.disabled = state.kind.disabled = state.busy;
     const ddl = isDdl(state);
@@ -372,9 +408,19 @@
     state.dmlHelp.hidden = state.dmlProposal.hidden = ddl;
     const column = state.profile?.ddlColumn;
     state.ddlDetails.textContent = column ? column.name + ' · ' + column.type + ' · ' + t('writingDdlNullable') : '';
-    state.profileControls.disabled = state.busy;
+    const executor = state.owner?.nodeId ?? state.profile?.executor;
+    const localProfile = !routed() || state.owner?.nodeId === bridge.session()?.nodeId;
+    const unassigned = routed() && canManageProfiles() && !state.owner;
+    state.ownerPanel.hidden = !routed();
+    state.ownerStatus.textContent = executor
+      ? t('writingExecutor') + ' · ' + executor + (canManageProfiles() && !localProfile ? ' · ' + t('writingOwnerRemote') : '')
+      : unassigned ? t('writingOwnerMissing') : '';
+    state.bindExecutor.hidden = !unassigned;
+    state.bindExecutor.disabled = state.busy;
+    state.profileControls.disabled = state.busy || !localProfile;
     state.intentControls.disabled = state.busy;
-    state.intentPanel.hidden = !state.profile?.active;
+    state.intentPanel.hidden = !state.profile?.active || !may(state, 'SUBMIT');
+    state.profilePanel.hidden = state.kindLabel.hidden = !canManageProfiles() || unassigned;
     state.moreIntents.hidden = !state.intentCursor;
     state.moreIntents.disabled = state.moreConnections.disabled = state.busy;
     state.addColumn.disabled = state.columns.length >= 8;
@@ -385,6 +431,10 @@
     state.busyMessage.textContent = state.busy ? t('pending') : '';
     state.profileStatus.textContent = t(!state.profile ? 'writingProfileMissing'
       : state.profile.active ? 'writingProfileReady' : 'writingProfileStale');
+    state.delegatedProfileStatus.hidden = canManageProfiles();
+    const table = state.profile?.table?.name;
+    state.delegatedProfileStatus.textContent = state.profileStatus.textContent
+      + (table ? ' · ' + table.schema + '.' + table.name : '');
     showIntents(state);
     for (const node of state.dialog.querySelectorAll('[data-writing-label]')) node.textContent = t(node.dataset.writingLabel);
   }
@@ -399,7 +449,7 @@
   }
 
   function open() {
-    if (!bridge.can('ACCOUNT_ADMIN')) return;
+    if (!available()) return;
     close();
     const dialog = element('dialog');
     const heading = caption('h2', 'workspaceWrites');
@@ -410,6 +460,7 @@
     const state = {dialog, connections: new Map(), intents: new Map(), expanded: new Set(), columns: []};
     state.select = select([]);
     state.kind = select([['DML', 'writingDml'], ['DDL', 'writingDdl']]);
+    state.kindLabel = label('writingKind', state.kind);
     state.kind.onchange = () => operate(state, async () => {
       state.profile = null;
       state.password.value = '';
@@ -420,6 +471,14 @@
     state.errorNode = element('p', null, 'error'); state.errorNode.setAttribute('role', 'alert');
     state.busyMessage = element('p', null, 'subtle'); state.busyMessage.setAttribute('role', 'status');
     state.content = element('section');
+    state.ownerPanel = element('div', null, 'detail-actions');
+    state.ownerStatus = element('p', null, 'subtle');
+    state.bindExecutor = button('writingBindExecutor', () => operate(state, async () => {
+      if (!window.confirm(t('writingConfirmExecutor'))) return;
+      await bridge.api(connectionRoute(state) + '/write-owner', json('PUT', {expectedRevision: state.connection.revision}));
+      await load(state);
+    }));
+    state.ownerPanel.append(state.ownerStatus, state.bindExecutor);
     state.profilePanel = element('details');
     state.profileStatus = element('p', null, 'subtle');
     state.profileControls = element('fieldset');
@@ -465,10 +524,14 @@
     state.list = element('div');
     state.moreIntents = button('writingMoreIntents', () => operate(state, () => load(state, state.intentCursor)));
     state.refresh = button('writingRefresh', () => operate(state, () => load(state)));
-    state.content.append(label('writingKind', state.kind), state.profilePanel, state.intentPanel, caption('h3', 'writingList'), state.refresh, state.list, state.moreIntents);
+    state.delegatedProfileStatus = element('p', null, 'subtle');
+    state.content.append(state.ownerPanel, state.kindLabel, state.profilePanel, state.delegatedProfileStatus, state.intentPanel, caption('h3', 'writingList'), state.refresh, state.list, state.moreIntents);
     state.select.onchange = () => operate(state, async () => {
       state.connection = state.connections.get(state.select.value);
+      state.owner = null;
+      state.kind.value = 'DML';
       state.profile = null;
+      state.intentCursor = '';
       state.password.value = '';
       state.intents.clear();
       state.expanded.clear();

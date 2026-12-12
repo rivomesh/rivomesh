@@ -16,7 +16,13 @@ public final class PlatformConfig {
     public String authToken;
     public enum AccessMode {CONFIG,MANAGED}
     public AccessMode accessMode=AccessMode.CONFIG;
-    public enum Role {VIEWER,OPERATOR,ADMIN}
+    public enum Role {
+        VIEWER, OPERATOR, ADMIN, WORKSPACE_READER, AUDITOR, TASK_MEMBER, MEMBER;
+
+        boolean readsTasks() { return this == VIEWER || this == OPERATOR || this == ADMIN; }
+        boolean retired() { return this == TASK_MEMBER || this == WORKSPACE_READER; }
+        Role effective() { return retired() ? MEMBER : this; }
+    }
     public static final class User {public String id,token;public Role role=Role.VIEWER;public List<String> taskIds;}
     public List<User> users=new ArrayList<>();
     public String tasksDirectory = "tasks";
@@ -65,8 +71,21 @@ public final class PlatformConfig {
     public Sessions sessions = new Sessions();
     public Oidc oidc;
     public static final class Oidc {
+        public enum Protocol {OIDC, OAUTH2, CAS, JWT, SAML, TOKEN_BASED, FORM_BASED}
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public Protocol protocol;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String userInfoEndpoint;
         public String issuer, authorizationEndpoint, tokenEndpoint, clientId, clientSecret, keyId, rsaPublicKey;
         public boolean backChannelLogout;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean enrollOnFirstSignIn;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String maxKeyAuthorizationEndpoint, maxKeyTicketEndpoint, maxKeyTokenKey;
+
+        boolean nativeMaxKeyToken() { return method() == Protocol.TOKEN_BASED && maxKeyAuthorizationEndpoint != null; }
+
+        Protocol method() { return protocol == null ? Protocol.OIDC : protocol; }
     }
 
     public static final class Sessions {
@@ -76,18 +95,18 @@ public final class PlatformConfig {
         public int idleSeconds = 1800;
         public int absoluteSeconds = 28800;
         public int maximum = 1000;
-        /** Exact external origin when TLS terminates at a reverse proxy. Never trust forwarded headers. */
+        /** Explicit external address, optionally including a reverse proxy path. */
         public String publicOrigin;
+        ConsoleAddress publicAddress() {
+            return publicOrigin == null ? null : ConsoleAddress.parse(publicOrigin, secureCookie);
+        }
+        String publicPath() {
+            return publicOrigin == null ? "" : publicAddress().path();
+        }
         void validate() {
             if (idleSeconds < 30 || idleSeconds > 86400 || absoluteSeconds < idleSeconds || absoluteSeconds > 604800 || maximum < 1 || maximum > 10000)
                 throw new IllegalArgumentException("SESSION_LIMITS_INVALID");
-            if (publicOrigin != null) {
-                java.net.URI uri;
-                try { uri = java.net.URI.create(publicOrigin); } catch (Exception invalid) { throw new IllegalArgumentException("SESSION_ORIGIN_INVALID"); }
-                if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
-                        || !"".equals(uri.getRawPath()) || !(secureCookie ? "https".equals(uri.getScheme()) : "http".equals(uri.getScheme())))
-                    throw new IllegalArgumentException("SESSION_ORIGIN_INVALID");
-            }
+            if (publicOrigin != null) publicAddress();
         }
     }
 
@@ -221,7 +240,10 @@ public final class PlatformConfig {
                 throw new IllegalArgumentException("RATIS_ACCESS_CONFIG_INVALID");
             }
         }
-        if(oidc!=null)OidcBrowserLogin.validate(this);
+        if (oidc != null) {
+            if (oidc.enrollOnFirstSignIn) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+            OidcBrowserLogin.validate(this);
+        }
         if (bind == null || bind.isEmpty()) throw new IllegalArgumentException("BIND_REQUIRED");
         InetAddress address = InetAddress.getByName(bind);
         if (ratisManagedAccess() && !sessions.secureCookie && !address.isLoopbackAddress()) {
@@ -239,7 +261,7 @@ public final class PlatformConfig {
     void validateAccess(){
         if(accessMode==null||users==null||users.size()>32)throw new IllegalArgumentException("PLATFORM_USERS_INVALID");Set<String> ids=new HashSet<>(),tokens=new HashSet<>();boolean administrator=false;
         if(authToken!=null){validateToken(authToken);ids.add("legacy-admin");tokens.add(authToken);administrator=true;}
-        for(User user:users){if(user==null||user.id==null||!user.id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")||user.role==null||!ids.add(user.id))throw new IllegalArgumentException("PLATFORM_USERS_INVALID");if(user.taskIds!=null){if(user.role==Role.ADMIN||user.taskIds.size()>10000)throw new IllegalArgumentException("PLATFORM_TASK_SCOPE_INVALID");Set<String> grants=new HashSet<>();for(String task:user.taskIds)if(task==null||!task.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||!grants.add(task))throw new IllegalArgumentException("PLATFORM_TASK_SCOPE_INVALID");}validateToken(user.token);if(!tokens.add(user.token))throw new IllegalArgumentException("PLATFORM_USER_TOKEN_COLLISION");if(user.role==Role.ADMIN)administrator=true;}
+        for(User user:users){if(user==null||user.id==null||!user.id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")||user.role==null||!ids.add(user.id))throw new IllegalArgumentException("PLATFORM_USERS_INVALID");if(user.taskIds!=null){if(user.role==Role.AUDITOR||user.role==Role.ADMIN||user.role==Role.TASK_MEMBER||user.taskIds.size()>10000)throw new IllegalArgumentException("PLATFORM_TASK_SCOPE_INVALID");Set<String> grants=new HashSet<>();for(String task:user.taskIds)if(task==null||!task.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||!grants.add(task))throw new IllegalArgumentException("PLATFORM_TASK_SCOPE_INVALID");}validateToken(user.token);if(!tokens.add(user.token))throw new IllegalArgumentException("PLATFORM_USER_TOKEN_COLLISION");if(user.role==Role.ADMIN)administrator=true;}
         if(!administrator&&!(accessMode==AccessMode.MANAGED&&authToken==null&&users.isEmpty()))throw new IllegalArgumentException("PLATFORM_ADMIN_REQUIRED");
     }
 }

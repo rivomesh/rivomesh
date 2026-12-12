@@ -20,6 +20,20 @@ class SharedAccessTest {
         AccessControl.Principal actor=service.authenticate("Bearer "+TOKEN);String revision=(String)service.accountView(actor).get("revision");service.mutateAccounts(action,id,Model.JSON.readTree("{\"expectedRevision\":\""+revision+"\""+fields+"}"),"shared_"+UUID.randomUUID().toString().replace("-",""),actor);
     }
     static BrowserSessions sessions(PlatformConfig c,TaskService tasks,Clock clock){return new BrowserSessions(c.sessions,tasks.sessionStore(),clock);}
+    @Test void chronologicalAuditCanResumeAcrossControllers() throws Exception {
+        try (var first = service(config("a")); var second = service(config("b"))) {
+            PlatformAuditTest.appendTimed(first, "2024-01-02T00:00:00Z", "alice", "newer");
+            PlatformAuditTest.appendTimed(second, "2024-01-01T00:00:00Z", "alice", "delayed");
+            var filter = Map.of("action", "AUDIT_ORDER_TEST");
+            var newest = Model.JSON.valueToTree(first.auditTimeline(null, 1, filter));
+            assertEquals("newer", newest.path("events").get(0).path("code").asText());
+            PlatformAuditTest.appendTimed(first, "2023-01-01T00:00:00Z", "alice", "arrived_after");
+            var older = Model.JSON.valueToTree(second.auditTimeline(newest.path("next").asText(), 10, filter));
+            assertEquals(1, older.path("events").size());
+            assertEquals("delayed", older.path("events").get(0).path("code").asText());
+        }
+    }
+
     @Test void missingAuditEventsMakesReadinessFailAndRestoringThemPreservesSessions()throws Exception{
         PlatformConfig c=config("a");
         try(TaskService tasks=service(c);ConsoleServer server=new ConsoleServer(c,tasks)){

@@ -62,6 +62,22 @@ Set `oidc.backChannelLogout: true` in the platform configuration or Helm values 
 
 Sign in again after enabling this option so the new session links to the provider session. Rivomesh stores a hash scoped to the issuer and client. A valid notification revokes matching browser sessions in the shared store and blocks a delayed callback for the same provider session. The endpoint accepts a form POST and returns HTTP 200 after revocation. The shared audit records `POST_OIDC_BACKCHANNEL_LOGOUT` without the token or raw session ID. Bearer credentials and distinct provider sessions keep their existing access.
 
+## Use stock MaxKey
+
+In **System settings → Organization sign-in**, select the protocol. With standard MaxKey authorization and token URLs, RivoMesh recognizes the stock MaxKey response after verifying the ID token and derives the same-origin UserInfo and online ticket validation URLs. Supply both URLs for custom MaxKey routes. Configure MaxKey to return normal JSON from UserInfo and match its `sub` to the ID token's `sub`. When MaxKey ends the session, RivoMesh revokes the corresponding browser session on its next request. A provider outage affects browser sessions that require online ticket checks.
+
+For native TokenBased, register a dedicated POST application with a 16-character AES key and include `userId` in its token. Register a same-origin OIDC client to confirm the user and ticket. Enable authorization code, PKCE S256, `openid profile`, and normal JSON UserInfo. Enter that client's confirmation authorization endpoint, token endpoint and credentials in the TokenBased form. Use the callback shown in the console for both applications and bind the MaxKey `userId`. Existing RS256 signed TokenBased profiles can leave the confirmation authorization endpoint blank. See [MaxKey setup](../sdd/013-data-workspace-governance/spec.en.md#maxkey-oidc-setup) for the stock endpoints.
+
+## Enroll accounts on first organization sign-in
+
+Organization accounts use verified profile claims such as `name`, `displayName`, or `display_name` as the display name. Standard OIDC requests `profile`. You can also enter a same-origin UserInfo endpoint in **System settings → Organization sign-in**. RivoMesh uses UserInfo claims only when its `sub` matches the ID token. An account still displaying the subject picks up the verified name on its next sign-in with a valid name. Names set by an administrator are preserved.
+
+In **System Settings → Organization sign-in**, enable **Create an account on first sign-in** for a managed standalone or Ratis profile. Upgrade every Ratis controller before enabling this setting. Keep the setting unset to require explicit account bindings. When a verified identity signs in for the first time, RivoMesh creates an account with no permissions and opens the welcome page. An administrator can find the account under **Accounts and access** and grant the required permissions. Existing bindings take precedence. FormBased requires an existing local account.
+
+Disabling an account, removing its binding, or deleting it stops that identity from registering again. To restore its access, enable the account and restore its external identity binding as needed. The directory shows when the account was enrolled, and the audit timeline shows successful organization sign-ins.
+
+To allow a blocked organization identity to enroll again, find the deleted organization account card under **Accounts and grants** and select **Restore organization sign-in**. Confirm the original account record shown in the dialog. The next successful organization sign-in enrolls a member without permissions. The original account and its audit history are retained. The browser sign-in help page includes a support reference that can be matched to the server log.
+
 ## Troubleshooting and lifecycle
 
 - **OIDC_LOGIN_DENIED**. Start again from the Rivomesh login screen. A callback can be used once, within five minutes, and only with the browser that started it. Repeated or invalid callbacks are denied. If a fresh attempt fails, confirm the exact issuer, provider subject, audience, signing key and current local account status.

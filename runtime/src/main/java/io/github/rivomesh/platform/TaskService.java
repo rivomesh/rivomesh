@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.LegacyJdbcOperations;
 
 import io.github.rivomesh.MessageRecoveryV1;
@@ -124,6 +125,8 @@ public final class TaskService implements AutoCloseable {
         public String revision=UUID.randomUUID().toString(), desired="STOPPED", fingerprint;
         public String createdBy,createdRole,createdAt;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String creatorGrant;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String archivedAt, archivedBy;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String deletedAt;
@@ -153,10 +156,19 @@ public final class TaskService implements AutoCloseable {
         public String globalTaskIdentity,globalNodeId,ownerDirectoryIdentity;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public AccountDirectory.State accounts;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String localOidcProfile;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public LocalNodeSettings localNodeSettings;
         public Map<String,Control> tasks=new LinkedHashMap<>();
         public Map<String,Receipt> requests=new LinkedHashMap<>();
         public List<AuditStore.Event> auditOutbox=new ArrayList<>();
     }
+    record LocalNodeSettings(String revision, String baseRevision, String operation, String actor,
+                             NodeRuntimeSettings settings) {}
+    private String activeLocalSettings;
+    private String localSettingsProblem;
+
     public record TargetAdditionStage(String version,String hash,String approvedCut,String originalRevision,boolean clustered) {}
     private static final class WorkerRuntime {
         final UUID attempt = UUID.randomUUID();
@@ -194,6 +206,7 @@ public final class TaskService implements AutoCloseable {
     private AuditStore audit;
     private SharedAccessStore sharedAccess;
     private volatile RatisManagedAccess ratisAccess;
+    private volatile RatisTaskCreatorAccess ratisTaskCreators;
     private boolean ratisAccessPinned;
     private String auditProblem;
     private final ConfigurationDocuments documents;
@@ -235,6 +248,7 @@ public final class TaskService implements AutoCloseable {
     private volatile PublicationGrantIssuer publicationGrantIssuer;
     private final List<Map<String,String>> invalid=new ArrayList<>();
     private final Path statePath, logDirectory, workerDirectory, workspaceMetricsDirectory;
+    private final LocalOidcSettings localOidc;
     private final FileChannel lockChannel;
     private final FileLock lock;
     private final ScheduledExecutorService scheduler;
@@ -260,7 +274,7 @@ public final class TaskService implements AutoCloseable {
         this(c,backend,workers,true);
     }
     private TaskService(PlatformConfig c,TaskBackend backend,TaskWorker.Factory workers,boolean online) throws Exception {
-        c.validate();configuredAccounts=AccountDirectory.configured(c); this.config=c; this.backend=backend; this.messageRecovery=new OwnerMessageRecovery(this,c,backend); this.workers=workers;slots=new Semaphore(c.maxRunningTasks);
+        c.validate();configuredAccounts=AccountDirectory.configured(c); this.config=c; this.backend=backend; this.messageRecovery=new OwnerMessageRecovery(this,c,backend); this.workers=workers;
         if (c.cluster != null && c.cluster.ratis != null && c.cluster.ratis.commandKey != null) {
             var referenceCipher = new ControlCipher(c.cluster.ratis.commandKey, c.cluster.id, "ratis-task-configuration");
             var referenceKey = Base64.getUrlDecoder().decode(referenceCipher.signature(c.cluster.nodeId));
@@ -275,6 +289,7 @@ public final class TaskService implements AutoCloseable {
         logDirectory=data.resolve("logs"); PrivateFiles.directory(logDirectory);
         workerDirectory=data.resolve("worker-configs");PrivateFiles.directory(workerDirectory);
         statePath=data.resolve("controller.json");
+        localOidc = c.cluster == null ? new LocalOidcSettings(data, java.time.Clock.systemUTC()) : null;
         workspaceMetricsDirectory = data.resolve("telemetry").resolve("workspace");
         workspaceMetricsNodeId = nodeId();
         versions=new ConfigurationVersions(data);
@@ -297,10 +312,11 @@ public final class TaskService implements AutoCloseable {
                 }
                 ratisAccessPinned = true;
             }
-            audit=new AuditStore(data,c.auditMaxEvents);
             if (Files.isSymbolicLink(statePath)) throw new IOException("SYMLINK_STATE");
             registry=Files.exists(statePath)?Model.JSON.readValue(Files.readAllBytes(statePath),Registry.class):new Registry();
             if ((registry.version!=1&&registry.version!=2&&registry.version!=3&&registry.version!=4) || registry.tasks==null || registry.requests==null || registry.auditOutbox==null) throw new IOException("CONTROL_STATE_INVALID");
+            if (c.cluster == null && registry.localNodeSettings != null) loadLocalSettings();
+            audit=new AuditStore(data,c.auditMaxEvents);
             if(c.cluster!=null&&!c.cluster.executes()){
                 boolean files;try(Stream<Path> paths=Files.list(Paths.get(c.tasksDirectory))){files=paths.anyMatch(p->p.getFileName().toString().matches(".*\\.ya?ml"));}
                 if(!registry.tasks.isEmpty()||files)throw new Conflict("CONTROLLER_EXECUTION_DIRECTORY_NOT_EMPTY");
@@ -333,8 +349,14 @@ public final class TaskService implements AutoCloseable {
             persist(registry);
             flushAudit();verifyAccessAnchor();
             if(c.cluster!=null&&c.cluster.sharedAccess&&sharedAccess==null)bindSharedAccess();
-            AuditStore.Event started=new AuditStore.Event();started.kind="AGENT".equals(nodeRole())?"AGENT_STARTED":"CONTROLLER_STARTED";started.status="READY";appendAudit(started);
+            AuditStore.Event started=new AuditStore.Event();started.kind="AGENT".equals(nodeRole())?"AGENT_STARTED":"CONTROLLER_STARTED";started.status="READY";
+            if (activeLocalSettings != null) {
+                started.correlation = activeLocalSettings;
+                started.code = "NODE_SETTINGS_APPLIED";
+            }
+            appendAudit(started);
         } catch (Exception e) { if(audit!=null)try{audit.close();}catch(IOException ignored){}lock.release(); lockChannel.close(); throw e; }
+        slots=new Semaphore(c.maxRunningTasks);
         controls=Executors.newFixedThreadPool(c.controlThreads,daemon("rivomesh-control"));
         validations=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(c.maxTasks),daemon("rivomesh-validation"),new ThreadPoolExecutor.AbortPolicy());
         scheduler=Executors.newSingleThreadScheduledExecutor(daemon("rivomesh-scheduler"));
@@ -720,12 +742,27 @@ public final class TaskService implements AutoCloseable {
         ratisAccess = Objects.requireNonNull(authority);
     }
 
+    void bindRatisTaskCreators(RatisTaskCreatorAccess access) {
+        ratisTaskCreators = Objects.requireNonNull(access);
+    }
+
+    synchronized BrowserSessionPolicy.Settings updateBrowserSessionPolicy(BrowserSessionPolicy policy, JsonNode input,
+                                                                            AccessControl.Principal supplied) throws IOException {
+        var actor = currentPrincipal(supplied);
+        if (!actor.managesSessionPolicy()) throw new SecurityException("FORBIDDEN");
+        return policy.update(input, guardManagedAccess(actor));
+    }
+
     boolean ratisSetupRequired() {
         return ratisAccess != null && ratisAccess.accounts() == null;
     }
 
     boolean ratisManagedAccess() {
         return config.ratisManagedAccess();
+    }
+
+    RatisControlStore.Change guardManagedAccess(AccessControl.Principal actor) throws IOException {
+        return ratisAccess == null ? null : ratisAccess.guard(actor);
     }
 
     void claimRatisAccess(String code, String id, String password) throws Exception {
@@ -1036,7 +1073,7 @@ public final class TaskService implements AutoCloseable {
         MessageRecoveryAdmission.validateTask(config, task);
         if (!task.jobId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) throw new Conflict("TASK_ID_INVALID");
         if (replacing == null && !deleted(task.jobId)
-                && entries.keySet().stream().filter(id -> !deleted(id)).count() >= config.maxTasks)
+                && entries.keySet().stream().filter(id -> !deleted(id)).count() >= localTaskCapacity())
             throw new Conflict("TASK_LIMIT");
         var serverIdentity = task.sharedServerIdentity();
         String sourceClaim = io.github.rivomesh.DatabaseSourceV1.resourceClaim(task.source, task.sourceType());
@@ -1094,7 +1131,31 @@ public final class TaskService implements AutoCloseable {
         try{flushAudit();}catch(AuditStore.Unavailable failure){auditProblem="AUDIT_UNAVAILABLE";}
     }
     private void writeRegistry(Registry next)throws IOException{PrivateFiles.write(statePath,Model.JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(next));registry=next;}
-    void appendAudit(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);if(sharedAccess!=null)sharedAccess.append(event);}
+    void appendAudit(AuditStore.Event event) throws AuditStore.Unavailable {
+        appendAudit(event, null);
+    }
+
+    private void appendAudit(AuditStore.Event event, WorkspaceSqlDetail detail) throws AuditStore.Unavailable {
+        audit.append(event, detail);
+        if (sharedAccess != null) sharedAccess.append(event);
+    }
+
+    void prepareWorkspaceSqlDetail() throws AuditStore.Unavailable {
+        audit.prepareWorkspaceSqlDetail();
+    }
+
+    Optional<WorkspaceSqlDetail> workspaceSqlDetail(String eventId, AccessControl.Principal actor) throws AuditStore.Unavailable {
+        if (!currentPrincipal(actor).readsAuditDetails()) throw new SecurityException("FORBIDDEN");
+        return audit.workspaceSqlDetail(eventId);
+    }
+    Optional<WorkspaceSqlDetail> workspaceSqlDetail(WorkspaceSqlDetail.Origin origin, AccessControl.Principal actor)
+            throws AuditStore.Unavailable {
+        var principal = currentPrincipal(actor);
+        if (!principal.readsAuditDetails() || !principal.node(origin.nodeId())) throw new SecurityException("FORBIDDEN");
+        if (!workspaceMetricsNodeId().equals(origin.nodeId())) return Optional.empty();
+        return audit.workspaceSqlDetail(origin.eventId(), origin);
+    }
+
     void recordConnectionQuery(ConnectionQuery.AuditEvent observation) {
         var event = new AuditStore.Event();
         event.kind = "CONNECTION_QUERY_" + observation.stage().name();
@@ -1109,7 +1170,9 @@ public final class TaskService implements AutoCloseable {
         event.sql = observation.sql();
         event.operationHash = observation.historyScope();
         try {
-            appendAudit(event);
+            if (observation.action() == ConnectionQuery.Action.EXECUTE && observation.stage() == ConnectionQuery.Stage.REQUESTED)
+                prepareWorkspaceSqlDetail();
+            appendAudit(event, observation.detail());
         } catch (AuditStore.Unavailable unavailable) {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.AUDIT_UNAVAILABLE);
         }
@@ -1119,7 +1182,7 @@ public final class TaskService implements AutoCloseable {
         event.kind = "WORKSPACE_WRITE_" + observation.stage().name();
         event.action = observation.action().name() + "_WORKSPACE_WRITE";
         event.actorId = observation.actor();
-        event.actorRole = PlatformConfig.Role.ADMIN.name();
+        event.actorRole = observation.actorRole().name();
         event.subjectId = observation.connectionId();
         event.nodeId = observation.executor();
         event.correlation = observation.correlation();
@@ -1127,7 +1190,9 @@ public final class TaskService implements AutoCloseable {
         event.code = observation.code();
         event.sql = observation.sql();
         try {
-            appendAudit(event);
+            if (observation.sql() != null && observation.stage() == WorkspaceWrites.Stage.REQUESTED)
+                prepareWorkspaceSqlDetail();
+            appendAudit(event, observation.detail());
         } catch (AuditStore.Unavailable unavailable) {
             throw new TaskService.Conflict("AUDIT_UNAVAILABLE");
         }
@@ -1145,21 +1210,177 @@ public final class TaskService implements AutoCloseable {
     synchronized AuditStore.Event auditBegin(String action,String task,AccessControl.Principal actor,String peer,String request)throws AuditStore.Unavailable{
         return auditBegin(action, task, actor, peer, request, null);
     }
-    synchronized AuditStore.Event auditBegin(String action,String task,AccessControl.Principal actor,String peer,String request,String subject)throws AuditStore.Unavailable{
+    synchronized AuditStore.Event auditBegin(String action,String task,AccessControl.Principal actor,String peer,String request,
+                                              String subject)throws AuditStore.Unavailable{
         flushAudit();AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_BEGIN";event.correlation=event.id;event.action=action;event.taskId=entries.containsKey(task)?task:null;event.peer=peer;
         event.subjectId=subject;
         event.nodeId=Objects.toString(workspaceMetricsNodeId,"local");
         if(actor!=null){event.actorId=actor.id;event.actorRole=actor.role.name();}
         if(request!=null)event.clientRequestHash=AuditStore.hash(request);appendAudit(event);return event;
     }
-    synchronized void auditComplete(AuditStore.Event begin,int status,String code)throws AuditStore.Unavailable{
+    void auditComplete(AuditStore.Event begin, int status, String code) throws AuditStore.Unavailable {
+        auditComplete(begin, status, code, null);
+    }
+
+    synchronized void auditComplete(AuditStore.Event begin, int status, String code, WorkspaceSqlDetail detail)
+            throws AuditStore.Unavailable {
         AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_END";event.correlation=begin.correlation;event.action=begin.action;event.taskId=begin.taskId;event.peer=begin.peer;event.actorId=begin.actorId;event.actorRole=begin.actorRole;event.clientRequestHash=begin.clientRequestHash;event.httpStatus=status;event.status=status>=400?"REJECTED":"RESPONSE_PREPARED";event.code=code!=null&&code.matches("[A-Z0-9_]{1,120}")?code:null;
         event.subjectId=begin.subjectId;
         event.nodeId=begin.nodeId;
         event.operationHash=begin.operationHash;
         event.sql=begin.sql;
-        appendAudit(event);
+        appendAudit(event, detail);
     }
+    private int localTaskCapacity() {
+        var staged = registry.localNodeSettings;
+        return config.cluster == null && staged != null && localSettingsProblem == null
+                ? Math.min(config.maxTasks, staged.settings().maxTasks()) : config.maxTasks;
+    }
+
+    private long registeredTaskCount() {
+        return registry.tasks.keySet().stream().filter(id -> !deleted(id)).count();
+    }
+
+    private String localSettingsBlocker(NodeRuntimeSettings settings) throws IOException {
+        var entry = settings.browserEntry();
+        if (entry != null) {
+            entry.validate(false);
+            var provider = localOidc.read(registry.localOidcProfile);
+            if (config.oidc != null && entry.publicOrigin() == null
+                    || provider != null && provider.enabled() && entry.callbackUrl(config.port) == null) {
+                return "NODE_SETTINGS_BROWSER_ENTRY_REQUIRED";
+            }
+        }
+        if (settings.maxTasks() < registeredTaskCount()) return "NODE_SETTINGS_TASK_LIMIT";
+        if (settings.validationArchiveReclaim() && config.validationArchiveDirectory == null)
+            return "NODE_SETTINGS_VALIDATION_ARCHIVE_REQUIRED";
+        return null;
+    }
+
+    private void loadLocalSettings() throws IOException {
+        var saved = registry.localNodeSettings;
+        if (saved.settings() == null || !uuid(saved.revision())) throw new IOException("NODE_SETTINGS_STATE_INVALID");
+        saved.settings().validate("NODE_SETTINGS_STATE_INVALID");
+        localSettingsProblem = localSettingsBlocker(saved.settings());
+        if (localSettingsProblem == null) {
+            saved.settings().apply(config);
+            activeLocalSettings = saved.revision();
+        }
+    }
+
+    synchronized Map<String,Object> localNodeSettings(String node, AccessControl.Principal actor) {
+        var principal = requireLocalNodeSettings(node, actor);
+        var saved = registry.localNodeSettings;
+        var result = new LinkedHashMap<String,Object>();
+        result.put("standalone", true);
+        result.put("active", true);
+        result.put("revision", saved == null ? "" : saved.revision());
+        result.put("effective", NodeRuntimeSettings.read(config));
+        if (principal.administers()) {
+            var browserEntry = NodeRuntimeSettings.BrowserEntry.read(config);
+            result.put("browserEntry", browserEntry);
+            result.put("callbackUrl", browserEntry.callbackUrl(config.port));
+        }
+        result.put("appliedRevision", activeLocalSettings);
+        result.put("validationArchiveConfigured", config.validationArchiveDirectory != null);
+        result.put("runtime", Map.of("javaVersion", System.getProperty("java.runtime.version"),
+                "controllerHeapMiB", Runtime.getRuntime().maxMemory() / (1024 * 1024),
+                "processors", Runtime.getRuntime().availableProcessors(), "registeredTasks", registeredTaskCount(),
+                "availableWorkerSlots", slots.availablePermits()));
+        if (saved != null) {
+            result.put("published", principal.administers() ? saved.settings() : saved.settings().withBrowserEntry(null));
+            result.put("operation", saved.operation());
+            result.put("phase", saved.revision().equals(activeLocalSettings) ? "APPLIED"
+                    : localSettingsProblem == null ? "RESTART_REQUIRED" : "BLOCKED");
+            if (localSettingsProblem != null) result.put("problem", localSettingsProblem);
+        }
+        return result;
+    }
+
+    synchronized Map<String,Object> changeLocalNodeSettings(String node, JsonNode input, String request,
+                                                            boolean publish, AccessControl.Principal actor) throws IOException {
+        var principal = requireLocalNodeSettings(node, actor);
+        String expected = input.path("expectedRevision").textValue();
+        if (input.size() != 2 || expected == null || !expected.isEmpty() && !uuid(expected)
+                || publish && (request == null || !request.matches("[A-Za-z0-9_-]{8,128}")))
+            throw new IllegalArgumentException("NODE_SETTINGS_INVALID");
+        var desired = NodeRuntimeSettings.parse(input.get("settings"), "NODE_SETTINGS_INVALID");
+        var saved = registry.localNodeSettings;
+        if (!principal.administers())
+            desired.requireOperationalChange(saved == null ? NodeRuntimeSettings.read(config) : saved.settings());
+        if (saved != null) desired = desired.inheritBrowserEntry(saved.settings());
+        if (publish && saved != null && request.equals(saved.operation())) {
+            if (!expected.equals(saved.baseRevision()) || !desired.equals(saved.settings()) || !principal.id.equals(saved.actor()))
+                throw new Conflict("NODE_SETTINGS_REQUEST_REUSED");
+            return localNodeSettings(node, principal);
+        }
+        String revision = saved == null ? "" : saved.revision();
+        if (!expected.equals(revision)) throw new Conflict("NODE_SETTINGS_CHANGED");
+        String blocker = localSettingsBlocker(desired);
+        if (blocker != null) throw new Conflict(blocker);
+        var current = saved == null ? NodeRuntimeSettings.read(config) : saved.settings();
+        boolean requiresRestart = !desired.matches(config);
+        if (current.equals(desired) || saved == null && !requiresRestart) throw new Conflict("NODE_SETTINGS_UNCHANGED");
+        if (!publish) return nodeSettingsPreview(revision,
+                principal.administers() ? desired : desired.withBrowserEntry(null), requiresRestart, config.port);
+
+        flushAudit();
+        var event = new AuditStore.Event();
+        event.kind = "OPERATION_COMMITTED";
+        event.action = "NODE_RUNTIME_SETTINGS";
+        event.status = requiresRestart ? "RESTART_REQUIRED" : "APPLIED";
+        event.code = requiresRestart ? "NODE_SETTINGS_SAVED" : "NODE_SETTINGS_CANCELLED";
+        event.actorId = principal.id;
+        event.actorRole = principal.role.name();
+        event.nodeId = node;
+        event.subjectId = node;
+        event.correlation = UUID.randomUUID().toString();
+        event.clientRequestHash = AuditStore.hash(request);
+        Registry next = copy();
+        next.localNodeSettings = new LocalNodeSettings(event.correlation, revision, request, principal.id, desired);
+        next.auditOutbox.add(event);
+        persist(next);
+        localSettingsProblem = null;
+        if (!requiresRestart) activeLocalSettings = event.correlation;
+        return localNodeSettings(node, principal);
+    }
+
+    static Map<String,Object> nodeSettingsPreview(String revision, NodeRuntimeSettings settings,
+                                                   boolean requiresRestart, int standalonePort) {
+        var result = new LinkedHashMap<String,Object>();
+        result.put("phase", "VALIDATED");
+        result.put("revision", revision);
+        result.put("settings", settings);
+        result.put("requiresRestart", requiresRestart);
+        if (settings.browserEntry() != null) {
+            result.put("callbackUrl", settings.browserEntry().callbackUrl(standalonePort));
+        }
+        return result;
+    }
+
+    private AccessControl.Principal requireLocalNodeSettings(String node, AccessControl.Principal actor) {
+        if (config.cluster != null || !Objects.equals(node, workspaceMetricsNodeId)) throw new NoSuchElementException("NOT_FOUND");
+        var principal = currentPrincipal(actor);
+        if (!principal.managesNodeRuntime(node)) throw new SecurityException("FORBIDDEN");
+        return principal;
+    }
+
+    synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws AuditStore.Unavailable {
+        flushAudit();
+        return sharedAccess == null ? audit.auditTimeline(before, limit, filters)
+                : sharedAccess.auditTimeline(before, limit, filters);
+    }
+
+    synchronized Map<String,String> auditActorDisplayNames() {
+        var directory = accounts();
+        var names = new HashMap<String,String>();
+        for (var user : directory.users.values()) {
+            String name = AccountDirectory.displayName(directory, user);
+            if (!name.equals(user.id)) names.put(user.id, name);
+        }
+        return names;
+    }
+
     synchronized Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{
         flushAudit();Map<String,Object> page=sharedAccess==null?audit.page(after,through,limit):sharedAccess.auditPage(after,through,limit);page.put("pendingOperations",registry.auditOutbox.size());page.put("problem",auditProblem);return page;
     }
@@ -1193,9 +1414,50 @@ public final class TaskService implements AutoCloseable {
         if(state==null){if(version!=0)throw new IOException("ACCOUNT_STATE_REQUIRED");}
         else if(version!=state.version||!Objects.equals(anchor.get("identity"),state.identity)||!Objects.equals(anchor.get("revision"),state.revision))throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
     }
-    synchronized AccessControl.Principal authenticate(String header){return AccountDirectory.authenticate(accounts(),header);}
-    synchronized AccessControl.Principal oidcPrincipal(AccountDirectory.ExternalIdentity identity){
-        return AccountDirectory.externalPrincipal(accounts(),identity);
+    synchronized AccessControl.Principal authenticate(String header) {
+        var state = accounts();
+        return taskCreatorGrants(state, AccountDirectory.authenticate(state, header));
+    }
+
+    private AccessControl.Principal taskCreatorGrants(AccountDirectory.State state, AccessControl.Principal actor) {
+        if (actor == null || actor.administers() || !actor.managedNavigation()) return actor;
+        String key = queryReaderKey(state, actor.id);
+        if (key == null) return actor;
+        if (ratisTaskCreators != null) {
+            try {
+                return actor.withOwnedTasks(ratisTaskCreators.tasks(key));
+            } catch (IOException unavailable) {
+                throw new ControlStore.Unavailable(unavailable);
+            }
+        }
+        if (config.cluster != null) return actor;
+        return actor.withOwnedTasks(registry.tasks.entrySet().stream()
+                .filter(entry -> entry.getValue().deletedAt == null && key.equals(entry.getValue().creatorGrant))
+                .map(Map.Entry::getKey).toList());
+    }
+    synchronized AccessControl.Principal oidcPrincipal(AccountDirectory.ExternalIdentity identity, String verifiedName,
+                                                       String verifiedRevision) throws Exception {
+        var current = accounts();
+        var bound = AccountDirectory.externalPrincipal(current, identity);
+        if (verifiedRevision == null) return bound;
+        if (bound != null && !AccountDirectory.canRefreshOrganizationName(current, identity, verifiedName)) return bound;
+        if (ratisAccess != null) return ratisAccess.enrollOrganization(identity, verifiedName, verifiedRevision);
+        if (localOidc == null) return bound;
+        var profile = oidcProvider();
+        if (profile == null || !profile.permitsEnrollment(identity, verifiedRevision)) return bound;
+
+        var enrollment = bound == null ? AccountDirectory.enrollOrganization(current, identity, verifiedName)
+                : AccountDirectory.refreshOrganizationName(current, identity, verifiedName);
+        if (enrollment == null) return bound;
+        flushAudit();
+        verifyAccessAnchor();
+        var next = copy();
+        next.accounts = enrollment.state;
+        next.auditOutbox.add(enrollment.audit);
+        persist(next);
+        flushAudit();
+        verifyAccessAnchor();
+        return AccountDirectory.externalPrincipal(enrollment.state, identity);
     }
     synchronized boolean sessionCurrent(AccessControl.Principal actor){
         AccountDirectory.State state=accounts();AccountDirectory.User user=state.users.get(actor.id);
@@ -1205,6 +1467,20 @@ public final class TaskService implements AutoCloseable {
         var state = accounts();
         AccountDirectory.current(state, actor);
         return queryReaderKey(state, actor.id);
+    }
+
+    synchronized ConnectionQueryProfiles.ReaderAccess queryReaderAccess(AccessControl.Principal actor) {
+        var state = accounts();
+        AccountDirectory.current(state, actor);
+        var user = state.users.get(actor.id);
+        if (user == null || !user.enabled || user.deleted || user.role.effective() != actor.role)
+            throw new SecurityException("FORBIDDEN");
+        var granted = AccountDirectory.principal(state, user).readableConnections;
+        if (actor.role != PlatformConfig.Role.MEMBER && !granted.available())
+            return ConnectionQueryProfiles.ReaderAccess.direct(actor.id, queryReaderKey(state, actor.id));
+        String directKey = actor.role == PlatformConfig.Role.MEMBER
+                ? null : queryReaderKey(state, actor.id);
+        return new ConnectionQueryProfiles.ReaderAccess(actor.id, directKey, granted.ids(), granted.all());
     }
 
     synchronized String connectionStatusAccountKey(AccessControl.Principal actor, String accountId) {
@@ -1238,22 +1514,29 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String,Object> accountView(AccessControl.Principal actor){
         AccountDirectory.State state=accounts();
         AccountDirectory.current(state,actor);
-        if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");
-        Map<String,Object> view=AccountDirectory.view(state);
+        if (actor == null || !actor.managesAccountMemberships()) throw new SecurityException("FORBIDDEN");
+        Map<String,Object> view=AccountDirectory.viewFor(state, actor);
+        if (!actor.administers()) return view;
         view.put("authority",sharedAccess==null&&ratisAccess==null?"LOCAL":"SHARED");
         return accountProfile(view);
     }
     private Map<String,Object> accountProfile(Map<String,Object> view){
+        if (Boolean.TRUE.equals(view.get("membershipsOnly"))) return view;
         if (ratisAccess != null) view.put("passwordManagement",true);
         var oidcBlockers = new ArrayList<String>();
-        if (ratisAccess == null) oidcBlockers.add("RATIS_MANAGED_ACCOUNTS");
+        if (ratisAccess == null && localOidc == null) oidcBlockers.add("RATIS_MANAGED_ACCOUNTS");
+        if (localOidc != null && !"MANAGED".equals(view.get("mode")))
+            oidcBlockers.add("LOCAL_MANAGED_ACCOUNTS");
         if (!config.sessions.enabled) oidcBlockers.add("BROWSER_SESSIONS");
-        if (!config.sessions.secureCookie || config.sessions.publicOrigin == null) oidcBlockers.add("HTTPS_PUBLIC_ORIGIN");
+        if (!OidcBrowserLogin.validBrowserOrigin(oidcSessions(), localOidc != null)) oidcBlockers.add("HTTPS_PUBLIC_ORIGIN");
         view.put("oidcConfiguration",oidcBlockers.isEmpty());
         view.put("oidcConfigurationBlockers",oidcBlockers);
         if (config.oidc != null) view.put("oidcDeploymentEnabled",true);
         String issuer = externalIdentityIssuer();
         if (issuer != null) view.put("externalIdentityIssuer",issuer);
+        var provider = oidcProvider();
+        if ("MANAGED".equals(view.get("mode")) && organizationRecoveryEnabled(provider))
+            view.put("organizationLoginRecoveryAvailable", true);
         return view;
     }
 
@@ -1272,21 +1555,180 @@ public final class TaskService implements AutoCloseable {
     }
 
     private Map<String,Object> withOidcRoutes(Map<String,Object> view) {
-        if (config.sessions.publicOrigin != null) {
-            view.put("callbackUrl",config.sessions.publicOrigin + OidcBrowserLogin.CALLBACK);
-            view.put("backChannelLogoutUrl",config.sessions.publicOrigin + OidcBrowserLogin.BACK_CHANNEL_LOGOUT);
+        var address = config.sessions.publicAddress();
+        if (address != null) {
+            view.put("callbackUrl",address.publicUrl(OidcBrowserLogin.CALLBACK));
+            view.put("backChannelLogoutUrl",address.publicUrl(OidcBrowserLogin.BACK_CHANNEL_LOGOUT));
         }
         return view;
     }
 
+    PlatformConfig.Sessions oidcSessions() {
+        var configured = config.sessions;
+        if (localOidc == null || configured.secureCookie || configured.publicOrigin != null || config.port == 0)
+            return configured;
+        var loopback = new PlatformConfig.Sessions();
+        loopback.enabled = configured.enabled;
+        loopback.secureCookie = false;
+        loopback.publicOrigin = "http://127.0.0.1:" + config.port;
+        return loopback;
+    }
+
+    LocalOidcSettings localOidcSettings() {
+        return localOidc;
+    }
+
+    synchronized RatisManagedAccess.Provider oidcProvider() {
+        if (localOidc == null) return ratisProvider();
+        try {
+            return localOidc.read(registry.localOidcProfile);
+        } catch (IOException failure) {
+            throw new ControlStore.Unavailable(failure);
+        }
+    }
+
+    synchronized Map<String,Object> oidcProviderView(AccessControl.Principal actor) {
+        AccountDirectory.current(accounts(), actor);
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        return configuredOidcView();
+    }
+
+    private Map<String,Object> configuredOidcView() {
+        var view = RatisManagedAccess.providerView(oidcProvider());
+        view.put("supportsBackChannelLogout", localOidc == null);
+        var address = oidcSessions().publicAddress();
+        if (address != null) {
+            view.put("callbackUrl", address.publicUrl(OidcBrowserLogin.CALLBACK));
+            if (localOidc == null) view.put("backChannelLogoutUrl", address.publicUrl(OidcBrowserLogin.BACK_CHANNEL_LOGOUT));
+        }
+        return view;
+    }
+
+    synchronized Map<String,Object> configureLocalOidc(com.fasterxml.jackson.databind.JsonNode body, String request,
+                                                      AccessControl.Principal actor) throws Exception {
+        if (localOidc == null) throw new Conflict("RATIS_MANAGED_ACCESS_REQUIRED");
+        var state = accounts();
+        AccountDirectory.current(state, actor);
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        if (!state.managed) throw new Conflict("ACCOUNT_MANAGEMENT_NOT_ENABLED");
+        var origin = oidcSessions();
+        if (!OidcBrowserLogin.validBrowserOrigin(origin, true) || !body.isObject()
+                || !body.has("expectedRevision") || !body.path("enabled").isBoolean()
+                || !(body.path("expectedRevision").isNull() || body.path("expectedRevision").isTextual())
+                || request == null || !request.matches("[A-Za-z0-9_-]{8,128}"))
+            throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        var previous = oidcProvider();
+        var cipher = localOidc.cipher(true);
+        String signature = cipher.signature(actor.id + "\n" + Model.JSON.writeValueAsString(body));
+        if (previous != null && request.equals(previous.requestId())) {
+            if (!signature.equals(previous.fingerprint())) throw new Conflict("REQUEST_ID_REUSED");
+            return oidcProviderView(actor);
+        }
+        if (!Objects.equals(previous == null ? null : previous.revision(), body.path("expectedRevision").textValue()))
+            throw new Conflict("OIDC_PROFILE_REVISION_CHANGED");
+        boolean enabled = body.path("enabled").booleanValue();
+        var prior = previous == null ? null : previous.settings();
+        if (!enabled && body.size() != 2 || enabled && body.path("backChannelLogout").asBoolean())
+            throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        var settings = enabled ? RatisManagedAccess.providerSettings(body, prior, origin, true) : prior;
+        var profile = new RatisManagedAccess.Provider(UUID.randomUUID().toString(), enabled, settings, request, signature);
+
+        flushAudit();
+        verifyAccessAnchor();
+        Registry next = copy();
+        next.localOidcProfile = localOidc.seal(profile);
+        next.accounts.revision = UUID.randomUUID().toString();
+        next.accounts.version++;
+        var event = AccountDirectory.event(next.accounts, "OIDC_PROFILE", null, actor);
+        event.clientRequestHash = AccountDirectory.hash(request);
+        next.auditOutbox.add(event);
+        persist(next);
+        localOidc.resetAttempts();
+        flushAudit();
+        verifyAccessAnchor();
+        return configuredOidcView();
+    }
+
     private String externalIdentityIssuer() {
         if (config.oidc != null) return config.oidc.issuer;
-        var provider = ratisProvider();
+        var provider = oidcProvider();
         return provider != null && provider.enabled() ? provider.settings().issuer : null;
     }
 
+    synchronized Map<String, Object> sessionRevocationView(AccessControl.Principal supplied) {
+        var actor = currentPrincipal(supplied);
+        if (!actor.revokesBrowserSessions()) throw new SecurityException("FORBIDDEN");
+        var state = accounts();
+        return Map.of("revision", state.revision, "editable", state.managed);
+    }
+
     synchronized Map<String,Object> mutateAccounts(String action,String id,com.fasterxml.jackson.databind.JsonNode body,String request,AccessControl.Principal actor)throws Exception{
-        if(("EXTERNAL_BIND".equals(action)||"EXTERNAL_REVOKE".equals(action))&&sharedAccess==null&&ratisAccess==null)
+        if (AccountDirectory.MIGRATE_ROLES.equals(action))
+            throw new IllegalArgumentException("ACCOUNT_MIGRATION_ROUTE_REQUIRED");
+        return applyAccountMutation(action, id, body, request, actor);
+    }
+
+    synchronized AccessControl.Principal administratorAfterAccountMutation(AccessControl.Principal before, Object revision) {
+        var state = accounts();
+        if (!before.administers() || !state.revision.equals(revision)) return null;
+        var user = state.users.get(before.id);
+        if (user == null || !user.enabled || user.deleted || user.role != PlatformConfig.Role.ADMIN) return null;
+        var after = AccountDirectory.principal(state, user);
+        if (!Objects.equals(before.taskIds, after.taskIds) || !Objects.equals(before.nodeIds, after.nodeIds))
+            return null;
+        for (var permission : AccountGrants.Permission.values()) {
+            if (!before.grants.scope(permission).equals(after.grants.scope(permission))) return null;
+        }
+        return after;
+    }
+
+    synchronized Map<String, Object> accountRoleMigrationPlan(AccessControl.Principal actor, NodeDirectory nodes) throws Exception {
+        var state = accounts();
+        AccountDirectory.current(state, actor);
+        boolean compatible = state.managed && (state.needsRoleMigration() || state.formatVersion == AccountDirectory.LEGACY_FORMAT);
+        String blocker = compatible ? nodes.authorizationMigrationBlocker() : null;
+        var plan = new LinkedHashMap<String, Object>(Map.of(
+                "eligible", compatible && blocker == null, "expectedRevision", state.revision,
+                "formatVersion", state.formatVersion, "targetFormatVersion", AccountDirectory.CANONICAL_FORMAT,
+                "taskRoles", state.taskRoles().size(), "workspaceRoles", state.workspaceRoles().size()));
+        if (blocker != null) plan.put("blocker", blocker);
+        return plan;
+    }
+
+    synchronized Map<String, Object> migrateAccountRoles(JsonNode body, String request, AccessControl.Principal supplied,
+                                                          NodeDirectory nodes) throws Exception {
+        var actor = currentPrincipal(supplied);
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        if (accounts().needsRoleMigration() || accounts().formatVersion == AccountDirectory.LEGACY_FORMAT) {
+            String blocker = nodes.authorizationMigrationBlocker();
+            if (blocker != null) throw new Conflict(blocker);
+            if (ratisAccess != null) {
+                var membership = nodes.accountMigrationMembershipGuard();
+                if (membership != null) {
+                    flushAudit();
+                    return accountProfile(ratisAccess.mutate(AccountDirectory.MIGRATE_ROLES, null, body, request, actor, membership));
+                }
+            }
+        }
+        return applyAccountMutation(AccountDirectory.MIGRATE_ROLES, null, body, request, actor);
+    }
+
+    private boolean organizationRecoveryEnabled(RatisManagedAccess.Provider provider) {
+        return provider != null && provider.enabled() && provider.settings().enrollOnFirstSignIn
+                && OidcBrowserLogin.validBrowserOrigin(oidcSessions(), localOidc != null);
+    }
+
+    private Map<String, Object> applyAccountMutation(String action, String id, JsonNode body, String request,
+                                                     AccessControl.Principal actor) throws Exception {
+        if (AccountDirectory.RECOVER_ORGANIZATION_LOGIN.equals(action)) {
+            if (!currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
+            var provider = oidcProvider();
+            if (!organizationRecoveryEnabled(provider))
+                throw new Conflict("ACCOUNT_ORGANIZATION_RECOVERY_UNAVAILABLE");
+            if (!provider.settings().issuer.equals(body.path("issuer").textValue()))
+                throw new IllegalArgumentException("ACCOUNT_EXTERNAL_ISSUER_UNTRUSTED");
+        }
+        if(("EXTERNAL_BIND".equals(action)||"EXTERNAL_REVOKE".equals(action))&&sharedAccess==null&&ratisAccess==null&&localOidc==null)
             throw new Conflict("SHARED_ACCESS_REQUIRED");
         if ("EXTERNAL_BIND".equals(action)) {
             String issuer = externalIdentityIssuer();
@@ -1296,9 +1738,9 @@ public final class TaskService implements AutoCloseable {
         }
         flushAudit();
         if (ratisAccess != null) return accountProfile(ratisAccess.mutate(action,id,body,request,actor));
-        if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor);
+        if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor,null,true);
         if(!change.replayed){Registry next=copy();next.version=2;next.accounts=change.state;next.auditOutbox.add(change.audit);persist(next);flushAudit();verifyAccessAnchor();}
-        Map<String,Object> result=AccountDirectory.view(accounts());result.put("replayed",change.replayed);result.put("subjectId",change.userId);return accountProfile(result);
+        Map<String,Object> result=AccountDirectory.mutationView(change.state, actor);result.put("replayed",change.replayed);result.put("subjectId",change.userId);return accountProfile(result);
     }
     public static void recoverAccess(PlatformConfig config,String id)throws Exception{
         if (config.ratisManagedAccess()) throw new Conflict("RATIS_SHARED_ACCOUNT_RECOVERY_REQUIRED");
@@ -1481,7 +1923,7 @@ public final class TaskService implements AutoCloseable {
         if(supplied==null||supplied.authorizationRevision==null)throw new SecurityException("FORBIDDEN");
         AccountDirectory.State state=accounts();AccountDirectory.current(state,supplied);AccountDirectory.User user=state.users.get(supplied.id);
         if(user==null||!user.enabled||user.deleted)throw new SecurityException("FORBIDDEN");
-        return new AccessControl.Principal(user.id,user.role,user.taskIds,state.revision,user.nodeIds);
+        return taskCreatorGrants(state, AccountDirectory.principal(state,user));
     }
     private void currentActor(AccessControl.Principal actor){AccountDirectory.current(accounts(),actor);if(!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");}
     private static String digest(String value) throws Exception {
@@ -1622,6 +2064,7 @@ public final class TaskService implements AutoCloseable {
         return ratisConfiguration(id);
     }
     synchronized TaskDefinition ownerResources(TaskRequest request)throws Exception{
+        if (request.tuning()) throw new Conflict("TASK_TUNING_PROFILE_UNSUPPORTED");
         String yaml;if(request.kind==TaskRequest.Kind.CREATE)yaml=request.yaml;else if(request.kind==TaskRequest.Kind.CONFIG_UPDATE)yaml=new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).writeValueAsString(request.document);else return null;
         TaskDefinition definition=parseTask(yaml);definition.validate();return definition;
     }
@@ -1634,8 +2077,9 @@ public final class TaskService implements AutoCloseable {
     }
     static String ownerReceiptSignature(TaskRequest request)throws Exception{
         return switch(request.kind){
-            case CREATE->digest("CREATE\n"+request.yaml);
-            case CONFIG_UPDATE->configurationSignature(request.taskId,request.revision,request.document);
+            case CREATE->request.delegatedCreation == null ? digest("CREATE\n"+request.yaml)
+                    : delegatedTaskSignature(request.delegatedCreation);
+            case CONFIG_UPDATE->request.tuning() ? tuningSignature(request) : configurationSignature(request.taskId,request.revision,request.document);
             case ROUTE_CUTOVER->routeCutoverSignature(request);
             case MANAGED_REKEY->managedRekeySignature(request);
             case TARGET_ADDITION->targetAdditionSignature(request.taskId,request.revision,request.document,request.reference);
@@ -1685,6 +2129,61 @@ public final class TaskService implements AutoCloseable {
         ensureOpen();requestId(request);
         String signature=digest("CREATE\n"+yaml);Receipt previous=replay(request,signature,actor);
         if(previous!=null&&entries.containsKey(previous.taskId))return view(previous.taskId);
+        return createReserved(yaml, request, signature, actor, reserve, null);
+    }
+
+    synchronized Map<String, Object> createDelegated(DelegatedTaskCreation request, String id,
+                                                     AccessControl.Principal supplied, ConnectionRegistry connections) throws Exception {
+        var actor = currentPrincipal(supplied);
+        if (config.cluster != null) throw new SecurityException("FORBIDDEN");
+        return createDelegatedWithReservation(request, id, actor, connections, null);
+    }
+
+    synchronized Map<String, Object> createDelegatedWithReservation(DelegatedTaskCreation request, String id,
+            AccessControl.Principal supplied, ConnectionRegistry connections,
+            java.util.function.Consumer<TaskDefinition> reserve) throws Exception {
+        var actor = currentPrincipal(supplied);
+        if (config.cluster != null && (ratisTaskCreators == null || reserve == null || !config.cluster.executes())
+                || !nodeAllowed(actor) || !actor.grants.allows(AccountGrants.Permission.TASK_CREATE))
+            throw new SecurityException("FORBIDDEN");
+        currentActor(actor);
+        ensureOpen();
+        requestId(id);
+        String signature = delegatedTaskSignature(request);
+        var previous = replay(id, signature, actor);
+        String creator = queryReaderKey(actor);
+        if (previous != null && entries.containsKey(previous.taskId)) {
+            if (!creator.equals(registry.tasks.get(previous.taskId).creatorGrant)) throw new SecurityException("FORBIDDEN");
+            return view(previous.taskId);
+        }
+        String yaml = request.materialize(connections, actor.grants.scope(AccountGrants.Permission.CONNECTION_USE));
+        return createReserved(yaml, id, signature, actor, reserve, creator);
+    }
+
+    private static String delegatedTaskSignature(DelegatedTaskCreation request) throws Exception {
+        return digest("DELEGATED_CREATE\n" + Model.JSON.writeValueAsString(request));
+    }
+
+    synchronized String appliedTaskCreator(String id) {
+        return registry.tasks.get(id).creatorGrant;
+    }
+
+    synchronized Map<String, Object> revokeTaskCreator(String id, String expected,
+                                                      AccessControl.Principal supplied) throws IOException {
+        if (config.cluster != null || !currentPrincipal(supplied).administers()) throw new SecurityException("FORBIDDEN");
+        var state = registry.tasks.get(id);
+        if (state == null || state.deletedAt != null) throw new NoSuchElementException("TASK_NOT_FOUND");
+        if (!state.revision.equals(expected)) throw new Conflict("TASK_REVISION_CHANGED");
+        if (state.creatorGrant != null) {
+            var next = copy();
+            next.tasks.get(id).creatorGrant = null;
+            persist(next);
+        }
+        return view(id);
+    }
+
+    private Map<String, Object> createReserved(String yaml, String request, String signature, AccessControl.Principal actor,
+                                               java.util.function.Consumer<TaskDefinition> reserve, String creatorGrant) throws Exception {
         TaskDefinition task=parseTask(yaml);
         if (deleted(task.jobId)) throw new Conflict("TASK_EXISTS");
         for (var target : task.pipeline.targets) {
@@ -1699,6 +2198,7 @@ public final class TaskService implements AutoCloseable {
             reserve.accept(task);
         }
         Control state=new Control();state.fingerprint=task.fingerprint();if(actor!=null){state.createdBy=actor.id;state.createdRole=actor.role.name();state.createdAt=Instant.now().toString();}
+        state.creatorGrant = creatorGrant;
         Registry next=copy();next.tasks.put(task.jobId,state);receipt(next,request,task.jobId,signature,actor);
         ConfigurationVersions.Stored stored=versions.create(task.jobId,task.workerYaml,"CREATE",request,actor,null,null);state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=path.getFileName().toString();
         // The durable pointer is authoritative, including a crash before either projection is written.
@@ -2566,6 +3066,38 @@ public final class TaskService implements AutoCloseable {
         currentActor(actor);
         ensureOpen();requestId(request);String signature=configurationSignature(id,revision,supplied);if(replay(request,signature,actor)!=null)return view(id);TaskDefinition next=candidate(id,supplied,revision);return commitConfiguration(id,next,revision,request,signature,actor,"EDIT_CONFIG");
     }
+    private static String tuningSignature(TaskRequest request) throws Exception {
+        return digest("TASK_TUNING\n" + configurationSignature(request.taskId, request.revision, request.document));
+    }
+
+    synchronized Map<String, Object> tuneConfiguration(TaskRequest request, AccessControl.Principal supplied) throws Exception {
+        ensureOpen();
+        request.validate();
+        if (!request.tuning() || config.cluster != null && !ratisManagedAccess())
+            throw new Conflict("TASK_TUNING_PROFILE_UNSUPPORTED");
+        var actor = currentPrincipal(supplied);
+        if (!actor.operatesTask(request.taskId) || !nodeAllowed(actor)) throw new SecurityException("FORBIDDEN");
+        requestId(request.requestId);
+        String id = request.taskId;
+        String signature = tuningSignature(request);
+        if (replay(request.requestId, signature, actor) != null) return view(id);
+        if (registry.tasks.get(id) == null || !registry.tasks.get(id).revision.equals(request.revision))
+            throw new Conflict("REVISION_CHANGED");
+        var saved = require(id);
+        var draft = (com.fasterxml.jackson.databind.node.ObjectNode)
+                documents.redact(document(saved.config), id, request.revision);
+        var values = request.document;
+        if (values.has("chunkSize")) draft.set("chunkSize", values.get("chunkSize"));
+        if (values.has("pollIntervalMillis")) draft.set("pollIntervalMillis", values.get("pollIntervalMillis"));
+        if (values.has("journalMaxBytes")) {
+            var journal = draft.get("journal") instanceof com.fasterxml.jackson.databind.node.ObjectNode object
+                    ? object : draft.putObject("journal");
+            journal.set("maxBytes", values.get("journalMaxBytes"));
+        }
+        return commitConfiguration(id, candidate(id, draft, request.revision), request.revision,
+                request.requestId, signature, actor, "TASK_TUNING");
+    }
+
     private Map<String,Object> commitConfiguration(String id,TaskDefinition candidate,String revision,String request,String signature,AccessControl.Principal actor,String action)throws Exception{
         Entry entry=require(id);Control current=registry.tasks.get(id);if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");if(current.operations.stream().anyMatch(o->"PENDING".equals(o.status)))throw new Conflict("OPERATION_PENDING");if("RUNNING".equals(current.desired)||entry.worker!=null&&entry.worker.alive())throw new Conflict("CONFIG_STOP_REQUIRED");
         if (config.cluster != null) {
@@ -2683,6 +3215,8 @@ public final class TaskService implements AutoCloseable {
                                             SkipRequest skip,GapVerificationRequest gap,CompensationRequest compensation,CorrectionRequest correction,
                                             String captureDigest,CaptureExclusionRequest captureExclusion) throws Exception {
         currentActor(actor);
+        if (actor != null && config.cluster == null && actor.managedNavigation() && !currentPrincipal(actor).operatesTask(id))
+            throw new SecurityException("FORBIDDEN");
         ensureOpen();requestId(request);
         boolean correcting="CORRECTION_EXECUTE".equals(action);
         boolean migratingJournal=TaskRequest.journalMigration(action);
@@ -3616,6 +4150,7 @@ public final class TaskService implements AutoCloseable {
         Entry e=require(id);Control c=registry.tasks.get(id);Map<String,Object> row=new LinkedHashMap<>();
         row.put("id",id);row.put("revision",c.revision);row.put("configurationVersion",c.configurationVersion);row.put("configurationProjectionPending",e.projectionPending);row.put("desired",c.desired);row.put("workerState",e.workerState);
         if(c.createdBy!=null){row.put("createdBy",c.createdBy);row.put("createdRole",c.createdRole);row.put("createdAt",c.createdAt);}
+        if (config.cluster == null && c.creatorGrant != null) row.put("creatorAccessActive", true);
         if (c.archivedAt != null) {
             row.put("archivedAt", c.archivedAt);
             row.put("archivedBy", c.archivedBy);
@@ -3624,6 +4159,12 @@ public final class TaskService implements AutoCloseable {
         row.put("targetSchema",e.config.targetSchema);row.put("targetType",e.config.targetType);row.put("status",e.database);row.put("observedAt",e.observedAt);row.put("problem",e.problem);
         row.put("targetCount",e.config.pipeline.targets.size());row.put("destinations",e.config.destinations((String)e.database.get("generation")));
         row.put("statusAvailable",e.statusAvailable);
+        if ((config.cluster == null || ratisManagedAccess()) && "STOPPED".equals(c.desired)
+                && c.archivedAt == null && (e.worker == null || !e.worker.alive())) {
+            var pipeline = e.config.pipeline;
+            row.put("tuning", Map.of("chunkSize", pipeline.chunkSize, "pollIntervalMillis", pipeline.pollIntervalMillis,
+                    "journalMaxBytes", pipeline.journal.maxBytes));
+        }
         row.put("workerSlotOccupied",e.permit);
         if("QUEUED".equals(e.workerState)&&e.waitingForWorkerSlot)
             row.put("workerCapacity",Map.of("limit",config.maxRunningTasks,"available",0));
@@ -4101,15 +4642,14 @@ public final class TaskService implements AutoCloseable {
         String id=request.taskId,subscription=request.subscriptionId;
         ensureOpen();
         currentActor(actor);
-        if(!actor.administers())throw new SecurityException("FORBIDDEN");
         if(!actor.task(id)||!nodeAllowed(actor))throw new NoSuchElementException("TASK_NOT_FOUND");
         Entry entry=require(id);
         if(subscription!=null&&entry.config.pipeline.targets.stream().noneMatch(target->subscription.equals(target.id)))
             throw new Conflict("DIAGNOSTICS_TARGET_UNKNOWN");
         if(!diagnosticReads.take(System.nanoTime()))throw new Conflict("DIAGNOSTICS_RATE_LIMITED");
         Map<String,Object> result=WorkerDiagnostics.page(logDirectory.resolve(id+".log"),request.cursor,
-                request.limit,subscription,request.diagnosticCategory,request.diagnosticSince);
-        if (request.cursor.isEmpty()) {
+                request.limit,subscription,request.diagnosticCategory,request.diagnosticSince,actor.administers());
+        if (actor.administers() && request.cursor.isEmpty()) {
             Instant earliest=WorkerDiagnostics.validatePage(request.cursor,request.limit,subscription,
                     request.diagnosticCategory,request.diagnosticSince);
             Set<String> targets=subscription==null ? Set.of() : Set.of(subscription);
@@ -4119,7 +4659,7 @@ public final class TaskService implements AutoCloseable {
                     .filter(item -> earliest==null || !Instant.parse(item.path("at").asText()).isBefore(earliest))
                     .limit(6).toList());
         }
-        if (subscription == null)
+        if (actor.administers() && subscription == null)
             result.put("sourceEndpoints", io.github.rivomesh.SourceConnectionDiagnostics.endpoints(entry.config.pipeline));
         result.put("ownerNodeId",Objects.toString(workspaceMetricsNodeId(),"local"));
         return result;

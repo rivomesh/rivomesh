@@ -107,6 +107,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
                            BeforeCommit beforeCommit) {
         Connection connection = null;
         boolean commitRequested = false;
+        var execution = new Execution();
         try {
             connection = connections.open(endpoint);
             begin(connection);
@@ -117,10 +118,13 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
             lock(connection, table, ddl);
             verifyIdentity(connection, table, identity, ddl);
             if (ddl) {
-                addColumn(connection, table, identity, column, change);
+                addColumn(connection, table, identity, column, change, execution);
             } else {
-                try (var mutation = mutation(connection, table, change)) {
-                    if (mutation.executeUpdate() != 1) throw conflict("WORKSPACE_WRITE_ROW_CHANGED");
+                var mutation = mutation(table, change);
+                try (var command = mutation.prepare(connection)) {
+                    execution.mutation = mutation;
+                    execution.affectedRows = command.executeUpdate();
+                    if (execution.affectedRows != 1) throw conflict("WORKSPACE_WRITE_ROW_CHANGED");
                 }
                 verifyIdentity(connection, table, identity, false);
             }
@@ -128,17 +132,17 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
             beforeCommit.verify();
             commitRequested = true;
             connection.commit();
-            return new Outcome(State.COMMITTED, "WORKSPACE_WRITE_COMMITTED");
+            return execution.outcome(State.COMMITTED, "WORKSPACE_WRITE_COMMITTED", null);
         } catch (SQLException failure) {
-            if (commitRequested) return new Outcome(State.OUTCOME_UNKNOWN, "WORKSPACE_WRITE_OUTCOME_UNKNOWN");
+            if (commitRequested) return execution.outcome(State.OUTCOME_UNKNOWN, "WORKSPACE_WRITE_OUTCOME_UNKNOWN", failure.getSQLState());
             rollback(connection);
-            return new Outcome(State.ROLLED_BACK, outcomeCode(failure));
+            return execution.outcome(State.ROLLED_BACK, outcomeCode(failure), failure.getSQLState());
         } catch (Rejection failure) {
             rollback(connection);
-            return new Outcome(State.ROLLED_BACK, approvedFailure(failure.getMessage()));
+            return execution.outcome(State.ROLLED_BACK, approvedFailure(failure.getMessage()), null);
         } catch (SecurityException | NoSuchElementException | IllegalArgumentException | IOException failure) {
             rollback(connection);
-            return new Outcome(State.ROLLED_BACK, "WORKSPACE_WRITE_REAUTHORIZATION_FAILED");
+            return execution.outcome(State.ROLLED_BACK, "WORKSPACE_WRITE_REAUTHORIZATION_FAILED", null);
         } finally {
             if (connection != null) try { connection.close(); } catch (SQLException ignored) { /* Terminal result is already known. */ }
         }
@@ -212,7 +216,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
     }
 
     private static void addColumn(Connection connection, Table before, Identity identity, Column column,
-                                  Change change) throws SQLException {
+                                  Change change, Execution execution) throws SQLException {
         if (!column.name().equals(change.key().textValue()) || change.values().size() != 1 || !change.expected().isEmpty()
                 || !change.values().containsKey(column.name())
                 || !column.type().name().equals(change.values().get(column.name()).textValue())) throw rejected();
@@ -220,14 +224,17 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         var fields = new LinkedHashMap<>(before.fields());
         fields.put(column.name(), column.type());
         var expected = new Table(before.schema(), before.name(), before.key(), before.keyType(), fields);
-        statement(connection, "ALTER TABLE ONLY " + qualified(before) + " ADD COLUMN " + quote(column.name())
-                + " pg_catalog." + nativeType(column.type()) + " NULL");
+        var mutation = new Mutation("ALTER TABLE ONLY " + qualified(before) + " ADD COLUMN " + quote(column.name())
+                + " pg_catalog." + nativeType(column.type()) + " NULL", List.of());
+        try (var command = mutation.prepare(connection)) {
+            execution.mutation = mutation;
+            command.execute();
+        }
         var after = verifyTable(connection, expected, true, column.name());
         if (!identity.samePhysicalTable(after)) throw conflict("WORKSPACE_WRITE_DESTINATION_CHANGED");
     }
 
-    private static PreparedStatement mutation(Connection connection, Table spec, Change change)
-            throws SQLException {
+    private static Mutation mutation(Table spec, Change change) {
         var columns = change.values().keySet().stream().sorted().toList();
         var bindings = new ArrayList<BoundValue>();
         String sql;
@@ -261,18 +268,39 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
             sql = "UPDATE ONLY " + qualified(spec) + " AS q SET " + String.join(", ", assignments)
                     + " WHERE " + String.join(" AND ", predicates);
         }
-        var statement = prepare(connection, sql);
-        try {
-            int ordinal = 1;
-            for (BoundValue value : bindings) value.bind(statement, ordinal++);
-            return statement;
-        } catch (SQLException | RuntimeException failure) {
-            statement.close();
-            throw failure;
+        return new Mutation(sql, List.copyOf(bindings));
+    }
+
+    private record Mutation(String sql, List<BoundValue> bindings) {
+        PreparedStatement prepare(Connection connection) throws SQLException {
+            var statement = PostgresWorkspaceWriteProvider.prepare(connection, sql);
+            try {
+                int ordinal = 1;
+                for (BoundValue value : bindings) value.bind(statement, ordinal++);
+                return statement;
+            } catch (SQLException | RuntimeException failure) {
+                statement.close();
+                throw failure;
+            }
+        }
+    }
+
+    private static final class Execution {
+        Mutation mutation;
+        Integer affectedRows;
+
+        Outcome outcome(State state, String code, String sqlState) {
+            var statement = mutation == null ? null : new StatementEvidence(mutation.sql(),
+                    mutation.bindings().stream().map(BoundValue::parameter).toList(), affectedRows, sqlState);
+            return new Outcome(state, code, statement);
         }
     }
 
     private record BoundValue(Type type, JsonNode value) {
+        Parameter parameter() {
+            return new Parameter(type, value.isNull() ? null : value.asText());
+        }
+
         void bind(PreparedStatement statement, int index) throws SQLException {
             if (value.isNull()) statement.setNull(index, Types.NULL);
             else switch (type) {

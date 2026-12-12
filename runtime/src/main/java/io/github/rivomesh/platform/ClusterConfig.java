@@ -24,6 +24,8 @@ public final class ClusterConfig {
         public List<String> voterOnlyNodes = List.of();
         RatisDeploymentCredentials.Active runtimeCredentials;
         public boolean managedAccess;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean workspaceWriteRouting;
         public boolean fixedMessageRoutes;
         public boolean dynamicVoters;
         public String joinAddress;
@@ -89,6 +91,8 @@ public final class ClusterConfig {
             }
         }
     }
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public List<String> authorizationMigrationNodes = List.of();
     public boolean sharedAccess=false;
     public boolean sharedTasks=false;
     /** Protocol5 opt-in; old execution members must stop before enabling new review requests. */
@@ -122,6 +126,7 @@ public final class ClusterConfig {
         } else {
             validateRatis();
         }
+        validateAuthorizationMigrationNodes();
         if(heartbeatMillis<100||heartbeatMillis>30000||leaseMillis<heartbeatMillis*3||leaseMillis<1000||leaseMillis>300000||maximumNodes<1||maximumNodes>10000)throw new IllegalArgumentException("CLUSTER_LIMITS_INVALID");
         if(sharedTasks){
             if(!sharedAccess||maximumTasks<1||maximumTasks>200000||maximumCommands<1||maximumCommands>100000)throw new IllegalArgumentException("GLOBAL_TASK_POLICY_INVALID");
@@ -130,7 +135,26 @@ public final class ClusterConfig {
         if(advertiseUrl!=null){URI uri;try{uri=URI.create(advertiseUrl);}catch(Exception e){throw new IllegalArgumentException("NODE_URL_INVALID");}
             if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null||!"".equals(uri.getRawPath()))throw new IllegalArgumentException("NODE_URL_INVALID");}
     }
+    private void validateAuthorizationMigrationNodes() {
+        var members = authorizationMigrationNodes;
+        if (members == null || members.size() > maximumNodes || members.stream().anyMatch(id -> !validPeerId(id))
+                || new HashSet<>(members).size() != members.size()) {
+            throw new IllegalArgumentException("ACCOUNT_MIGRATION_NODE_LIST_INVALID");
+        }
+        if (members.isEmpty()) return;
+        if (ratis == null ? !sharedAccess : !ratis.managedAccess) {
+            throw new IllegalArgumentException("ACCOUNT_MIGRATION_TOPOLOGY_UNSUPPORTED");
+        }
+        var expected = new HashSet<>(members);
+        if (!expected.contains(nodeId) || ratis != null && !ratis.dynamicVoters
+                && !expected.equals(ratis.peers == null ? ratis.peerAddresses.keySet() : ratis.peers.keySet())) {
+            throw new IllegalArgumentException("ACCOUNT_MIGRATION_NODE_LIST_INVALID");
+        }
+    }
+
     private void validateRatis() {
+        if (ratis.workspaceWriteRouting && (!ratis.managedAccess || ratis.commandKey == null))
+            throw new IllegalArgumentException("WORKSPACE_WRITE_ROUTING_CONFIG_INVALID");
         if (sharedAccess || sharedTasks || separateExecution || taskKey != null
                 || url != null || username != null || password != null) {
             throw new IllegalArgumentException("CONTROL_RATIS_REGISTRY_ONLY");

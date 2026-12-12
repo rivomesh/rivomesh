@@ -12,6 +12,20 @@ For an artifact already built with JDK 21, deploy it directly with `deploy/devel
 
 Refresh captures the receipts of existing tasks and checks that they remain readable and monotonic for the same task revision. It also checks that previously running tasks resume. A failed checkpoint check restores the previous image.
 
+For standalone development, set `publicOrigin: http://rivomesh.test:8080` and `secureCookie: false` under `sessions` in `deploy/development/platform.yml`, or publish the same settings in **System settings → Node runtime**. Resolve the development name to loopback and keep the Compose port bound to loopback. After restarting, open the console on that name and register `http://rivomesh.test:8080/auth/oidc/callback` with the identity provider.
+
+To expose the console below a path with Nginx, set the public address to `http://rivomesh.test:8080/rivo` and register `http://rivomesh.test:8080/rivo/auth/oidc/callback`. The following proxy preserves the `/rivo/` prefix.
+
+```nginx
+location = /rivo {
+    return 308 /rivo/;
+}
+location /rivo/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+}
+```
+
 ## Start the console from source
 
 Run these commands from the repository root. Maven and the application use Eclipse Temurin 21 LTS. The application JAR includes the console HTML, CSS and JavaScript. Node.js is used for console tests.

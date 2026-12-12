@@ -132,7 +132,7 @@ final class RatisDeploymentProfiles {
                     cluster.ratis.commandKey.getBytes(StandardCharsets.US_ASCII))) {
                 throw new IllegalArgumentException("RATIS_SETTINGS_DEPLOYMENT_AUTHORITY_CHANGED");
             }
-            RatisNodeSettings.Settings.read(draft).validate();
+            NodeRuntimeSettings.read(draft).validate("RATIS_SETTINGS_INVALID");
             boolean regularPaths = draft.dataDirectory != null && draft.tasksDirectory != null
                     && !Path.of(draft.dataDirectory).normalize().equals(Path.of(draft.tasksDirectory).normalize());
             if (!regularPaths || draft.sessions == null || draft.bind == null || draft.bind.isBlank()

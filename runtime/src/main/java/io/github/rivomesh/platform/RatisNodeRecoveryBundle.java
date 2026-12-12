@@ -14,19 +14,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
-import java.security.Key;
-import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.MGF1ParameterSpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
 import java.util.Arrays;
-import javax.crypto.Cipher;
-import javax.crypto.spec.OAEPParameterSpec;
-import javax.crypto.spec.PSource;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,9 +92,7 @@ public final class RatisNodeRecoveryBundle {
     }
 
     static KeyPair newRecipient() throws GeneralSecurityException {
-        var generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        return generator.generateKeyPair();
+        return RatisReplyRecipient.create();
     }
 
     static Map<String, Object> createForRecipient(PlatformConfig config, String owner, long appliedIndex,
@@ -111,14 +100,9 @@ public final class RatisNodeRecoveryBundle {
         byte[] temporary = new byte[32];
         new SecureRandom().nextBytes(temporary);
         try {
-            var recipient = KeyFactory.getInstance("RSA").generatePublic(
-                    new X509EncodedKeySpec(Base64.getDecoder().decode(encodedRecipient)));
-            if (!(recipient instanceof RSAPublicKey rsa) || rsa.getModulus().bitLength() != 2048) {
-                throw new IllegalArgumentException("RATIS_RECOVERY_REQUEST_INVALID");
-            }
+            String wrappedKey = RatisReplyRecipient.wrap(encodedRecipient, temporary);
             var archive = create(config, owner, appliedIndex, Base64.getEncoder().encodeToString(temporary));
-            return Map.of("archive", archive, "wrappedKey", Base64.getEncoder().encodeToString(
-                    oaep(Cipher.ENCRYPT_MODE, recipient).doFinal(temporary)));
+            return Map.of("archive", archive, "wrappedKey", wrappedKey);
         } catch (GeneralSecurityException invalid) {
             throw new IllegalArgumentException("RATIS_RECOVERY_REQUEST_INVALID");
         } finally {
@@ -131,8 +115,7 @@ public final class RatisNodeRecoveryBundle {
         var envelope = Model.JSON.valueToTree(routed);
         byte[] temporary = null;
         try {
-            temporary = oaep(Cipher.DECRYPT_MODE, recipient.getPrivate()).doFinal(
-                    Base64.getDecoder().decode(envelope.path("wrappedKey").asText()));
+            temporary = RatisReplyRecipient.unwrap(recipient, envelope.path("wrappedKey").asText());
             var profile = open(envelope.get("archive"), Base64.getEncoder().encodeToString(temporary));
             if (!node.equals(profile.node()) || !directory.equals(profile.volumeOwner())) {
                 throw new TaskService.Conflict("RATIS_RECOVERY_VOLUME_IDENTITY_CHANGED");
@@ -143,13 +126,6 @@ public final class RatisNodeRecoveryBundle {
         } finally {
             if (temporary != null) Arrays.fill(temporary, (byte) 0);
         }
-    }
-
-    private static Cipher oaep(int operation, Key key) throws GeneralSecurityException {
-        var cipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
-        cipher.init(operation, key, new OAEPParameterSpec("SHA-256", "MGF1",
-                MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT));
-        return cipher;
     }
 
     static Map<String, Object> preview(JsonNode archive, String key) throws IOException {

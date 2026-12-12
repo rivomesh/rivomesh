@@ -28,6 +28,7 @@ import static io.github.rivomesh.platform.ConnectionQuery.Code.CANCELLED;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.FAILED;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.FORBIDDEN;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.INVALID;
+import static io.github.rivomesh.platform.ConnectionQuery.Code.READ_ONLY;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.PROFILE_REJECTED;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.SUCCEEDED;
 import static io.github.rivomesh.platform.ConnectionQuery.Code.TIMEOUT;
@@ -53,7 +54,12 @@ final class ConnectionQueryTest {
                 audited::add)) {
             for (String sql : List.of(
                     "UPDATE reports.rows SET id = 2",
+                    "/* change */ UPDATE irp_adapter.irp_banner SET name = \"111\" WHERE id = 1",
                     "CREATE TABLE reports.other (id int)",
+                    "SELECT id FROM reports.rows; DELETE FROM reports.rows")) {
+                assertCode(READ_ONLY, () -> service.execute(SCOPE, UUID.randomUUID(), sql, List.of(), 1), sql);
+            }
+            for (String sql : List.of(
                     "SELECT * FROM reports.rows",
                     "SELECT pg_sleep(1) FROM reports.rows",
                     "SELECT nextval('other') FROM reports.rows",
@@ -88,6 +94,7 @@ final class ConnectionQueryTest {
         assertEquals(0, opened.get());
         assertFalse(audited.toString().contains("confidential"));
         assertTrue(audited.stream().anyMatch(event -> event.stage() == FINISHED && event.code() == FORBIDDEN));
+        assertTrue(audited.stream().anyMatch(event -> event.stage() == FINISHED && event.code() == READ_ONLY));
     }
 
     @Test void usesTypedBindingsAndMasksBeforeTheDatabaseReturnsResults() throws Exception {

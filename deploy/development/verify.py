@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 import subprocess
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 import urllib.request
 
 
@@ -50,10 +50,11 @@ def verify(capture=None, baseline=None, expected_artifact=None):
     token = dict(line.split('=', 1) for line in token_file.read_text().splitlines()
                  if line.startswith('RIVOMESH_TOKEN='))['RIVOMESH_TOKEN']
     origin = 'http://127.0.0.1:8080'
+    path_prefix = ''
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
     def read(path, headers=None, method='GET'):
-        request = urllib.request.Request(origin + path, headers=headers or {}, method=method)
+        request = urllib.request.Request(origin + path_prefix + path, headers=headers or {}, method=method)
         with client.open(request, timeout=10) as response:
             return response.read()
 
@@ -62,9 +63,19 @@ def verify(capture=None, baseline=None, expected_artifact=None):
         return configuration.get('config', {}).get('connectionBindings') or {}
 
     assert json.loads(read('/readyz'))['status'] == 'UP', 'RivoMesh is unavailable'
+    bearer = {'Authorization': 'Bearer ' + token}
+    identity = json.loads(read('/api/session', bearer))
+    session_origin = origin
+    if node_id := identity.get('standaloneSettingsNode'):
+        settings = json.loads(read('/api/nodes/' + quote(node_id, safe='') + '/settings', bearer))
+        if address := (settings.get('browserEntry') or {}).get('publicOrigin'):
+            parsed = urlsplit(address)
+            session_origin = f'{parsed.scheme}://{parsed.netloc}'
+            path_prefix = parsed.path.rstrip('/')
     console = read('/')
     assert b'RivoMesh' in console, 'RivoMesh UI is missing'
-    login = json.loads(read('/api/session', {'Authorization': 'Bearer ' + token, 'Origin': origin}, 'POST'))
+    # Keep credentials on loopback while exercising the configured origin and cookie path.
+    login = json.loads(read('/api/session', bearer | {'Origin': session_origin}, 'POST'))
     session = json.loads(read('/api/session'))
     assert login['csrfToken'] and session['csrfToken'], 'Session cookie was not retained'
     if capture is not None:

@@ -62,6 +62,106 @@
       },
       "dependsOn": [],
       "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-05",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "25. 系统设置",
+        "en": "25. System settings"
+      },
+      "acceptance": {
+        "zh-CN": "单节点和集群管理员可以预检并保存运行设置，区分当前值和待生效值。验收 Worker 堆内存、并行上限、运行参数和只读运行信息。 对外地址和 Secure Cookie 支持预检、发布、显示回调和重启生效。",
+        "en": "Standalone and cluster administrators can validate and save runtime settings, distinguish effective and pending values, and verify worker heap, concurrency, runtime parameters and read-only runtime information. Validate and publish public origin and Secure Cookie, show the pending callback and apply on restart."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-06",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "title": {
+        "zh-CN": "30. 用户、角色、功能与数据权限",
+        "en": "30. Users, roles, feature and data permissions"
+      },
+      "acceptance": {
+        "zh-CN": "保留内置角色，支持给账号和角色授予独立的功能与资源权限，统一约束九个菜单、接口及跨节点执行。任务和连接可按全部或单项授权并分别控制操作与新建。数据工作区按连接授权并在服务端校验只读 SQL。组织首登登记零权限账号，账号和角色独立管理，已有授权升级后保持有效。",
+        "en": "Preserve built-in roles and grant feature and resource permissions to accounts and roles. Enforce the same permissions across nine menus, APIs and routed execution. Scope task and connection access to all or selected resources and grant operation and creation separately. Authorize workspace access per connection and validate read-only SQL on the server. Register first-time organization users without grants, manage accounts and roles separately, and preserve effective grants on upgrade."
+      },
+      "dependsOn": [
+        "DW-01"
+      ],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-07",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "28. MaxKey 登录接入",
+        "en": "28. MaxKey sign-in"
+      },
+      "acceptance": {
+        "zh-CN": "使用真实 MaxKey 环境验收 OIDC、OAuth2、CAS、SAML、JWT、TokenBased 和 FormBased 接入，核对账号绑定、登录、注销和撤权。单节点支持回环地址 HTTP 开发配置。",
+        "en": "Verify OIDC, OAuth2, CAS, SAML, JWT, TokenBased and FormBased against a real MaxKey deployment, including account binding, sign-in, logout and revocation. Support loopback HTTP for standalone development."
+      },
+      "dependsOn": [
+        "DW-04"
+      ],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-08",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "29. 安全审计里的 SQL",
+        "en": "29. SQL in security audit"
+      },
+      "acceptance": {
+        "zh-CN": "管理员可按操作者、时间、连接、操作和结果筛选 SQL 审计，并查看原始 SQL、写入执行结果和查询结果前十行。分页按事件发生时间倒序，连续导出保留审计链。",
+        "en": "Administrators can filter SQL audit by actor, time, connection, action and outcome, then inspect original SQL, write outcomes and the first ten query rows. Pages sort by event time, and contiguous exports preserve the audit chain."
+      },
+      "dependsOn": [
+        "DW-02"
+      ],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-09",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "普通操作审计与页面时间显示",
+        "en": "Operation audit and page timestamps"
+      },
+      "acceptance": {
+        "zh-CN": "安全审计默认展示实际操作的发生时间、操作者、操作、对象和结果，隐藏成功的后台轮询。管理员可以切换查看全部事件并导出审计链。各页面底部移除无说明的刷新时间。",
+        "en": "Security audit defaults to showing the time, actor, action, subject and outcome of operations and hides successful background polling. Administrators can switch to all events and export the audit chain. Page footers omit the unlabeled refresh time."
+      },
+      "dependsOn": [
+        "DW-02"
+      ],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
+    },
+    {
+      "id": "DW-10",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "MaxKey 原生兼容",
+        "en": "Stock MaxKey compatibility"
+      },
+      "acceptance": {
+        "zh-CN": "使用未修改的 MaxKey 验证原生 TokenBased 登录及 OIDC 会话撤销，保留既有 RS256 TokenBased 和 OIDC 签名退出的兼容入口。",
+        "en": "Verify native TokenBased sign-in and OIDC session revocation with stock MaxKey while preserving compatibility with existing RS256 TokenBased credentials and signed OIDC logout."
+      },
+      "dependsOn": [
+        "DW-07"
+      ],
+      "verification": "docs/sdd/013-data-workspace-governance/acceptance.md"
     }
   ]
 }

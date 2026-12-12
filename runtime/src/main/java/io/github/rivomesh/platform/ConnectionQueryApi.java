@@ -44,12 +44,12 @@ final class ConnectionQueryApi implements AutoCloseable {
         return schema == null ? profiles.catalog(scope) : profiles.relation(scope, schema, table);
     }
 
-    ConnectionQueryProfiles.View readerView(String id, String revision, String actor, String key) throws IOException {
-        return profiles.readerView(id, revision, actor, key);
+    ConnectionQueryProfiles.View readerView(String id, String revision, ConnectionQueryProfiles.ReaderAccess access) throws IOException {
+        return profiles.readerView(id, revision, access);
     }
 
-    ConnectionQueryProfiles.Page readerPage(String after, int limit, String actor, String key) throws IOException {
-        return profiles.readerPage(after, limit, actor, key);
+    ConnectionQueryProfiles.Page readerPage(String after, int limit, ConnectionQueryProfiles.ReaderAccess access) throws IOException {
+        return profiles.readerPage(after, limit, access);
     }
 
     static List<String> readerIds(JsonNode input) {

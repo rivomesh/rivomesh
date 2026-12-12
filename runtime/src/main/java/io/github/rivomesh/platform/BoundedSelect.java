@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
+import io.github.rivomesh.api.SqlTokens;
 
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -9,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Parses the small SQL subset exposed to query users and emits SQL from typed, allowlisted tokens. */
@@ -26,6 +28,9 @@ final class BoundedSelect {
                     + "\\s+FROM\\s+(" + IDENTIFIER + ")\\.(" + IDENTIFIER + ")"
                     + "(?:\\s+WHERE\\s+(" + EQUALITY + "(?:\\s+AND\\s+" + EQUALITY + "){0," + (MAX_PREDICATES - 1) + "}))?\\s*",
             Pattern.CASE_INSENSITIVE);
+    private static final Set<String> WRITE_COMMANDS = Set.of(
+            "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE", "TRUNCATE", "CREATE", "ALTER", "DROP",
+            "RENAME", "GRANT", "REVOKE");
     private static final Pattern AND = Pattern.compile("\\s+AND\\s+", Pattern.CASE_INSENSITIVE);
 
     enum Type {
@@ -101,7 +106,17 @@ final class BoundedSelect {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         }
         var match = SELECT.matcher(sql);
-        if (!match.matches()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+        if (!match.matches()) {
+            // Classification only affects the diagnostic. The SELECT grammar still controls execution.
+            boolean statementStart = true;
+            for (var token : SqlTokens.read(sql, false, false, false)) {
+                if (token.depth() != 0) continue;
+                if (statementStart && WRITE_COMMANDS.contains(token.text()))
+                    throw new ConnectionQuery.Failure(ConnectionQuery.Code.READ_ONLY);
+                statementStart = ";".equals(token.text());
+            }
+            throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+        }
         var table = new Table(normalize(match.group(2)), normalize(match.group(3)));
         var allowed = tables.get(table);
         if (allowed == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);

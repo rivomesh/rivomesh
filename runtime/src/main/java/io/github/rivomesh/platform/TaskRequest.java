@@ -28,7 +28,7 @@ final class TaskRequest {
         MESSAGE_NOTICE_PREFLIGHT(MessageRecoveryV1.NOTICE_PREFLIGHT_COMMAND),
         MESSAGE_NOTICE_DISPATCH(MessageRecoveryV1.NOTICE_DISPATCH_COMMAND),
         MESSAGE_NOTICE_CATALOG_PROBE(MessageRecoveryV1.NOTICE_CATALOG_PROBE_COMMAND),
-        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT,NODE_DIAGNOSTICS,NODE_DIAGNOSTICS_CLEANUP,DIAGNOSTICS_CLEANUP;
+        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,AUDIT_SQL_DETAIL,WORKSPACE_WRITE,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT,NODE_DIAGNOSTICS,NODE_DIAGNOSTICS_CLEANUP,DIAGNOSTICS_CLEANUP;
         private final String wireName;
         Kind() { this.wireName = null; }
         Kind(String wireName) { this.wireName = wireName; }
@@ -76,6 +76,8 @@ final class TaskRequest {
     }
     public String taskId,requestId,revision,yaml,reference,cursor,reportId,planId,target,tableId,after,identityHash,action,subscriptionId,ownerNodeId;
     public String placement;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public DelegatedTaskCreation delegatedCreation;
     public TaskListFilter listFilter;
     public String diagnosticCategory,diagnosticSince,diagnosticTaskId;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -87,10 +89,17 @@ final class TaskRequest {
     public WorkspaceMetrics.Collector workspaceNodeCollector;
     public ConnectionRegistry.Role connectionProbeRole;
     public RatisNodeDirectory.ProbeExecutor connectionProbeExecutor;
+    public WorkspaceSqlDetail.Origin workspaceSqlOrigin;
+    public String workspaceSqlRecipient;
+    public WorkspaceWriteRequest workspaceWrite;
+    public String workspaceWriteRecipient;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public ConnectionExplorer.BrowseSelection connectionBrowse;
     public DatabaseStructure.Selection structure;
     public JsonNode document;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public Boolean taskTuning;
+    boolean tuning() { return Boolean.TRUE.equals(taskTuning); }
     public Boolean configurationProjection;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public Boolean crossDatabaseRouteReview;
@@ -135,7 +144,7 @@ final class TaskRequest {
     static TaskRequest of(Kind kind,String task){TaskRequest request=new TaskRequest();request.kind=kind;request.taskId=task;return request;}
     boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.MESSAGE_NOTICE_APPROVAL||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.ACTION;}
     private boolean rekeyRevision(){return revision!=null&&revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");}
-    boolean admin(){return kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&(kind!=Kind.ACTION||!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action));}
+    boolean admin(){return !tuning()&&kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.DIAGNOSTICS&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&(kind!=Kind.ACTION||!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action));}
     boolean nodeDiagnostics() {
         return kind == Kind.NODE_DIAGNOSTICS || kind == Kind.NODE_DIAGNOSTICS_CLEANUP;
     }
@@ -149,9 +158,27 @@ final class TaskRequest {
         if(taskId==null&&kind!=Kind.LIST&&kind!=Kind.CREATE
                 ||taskId!=null&&!taskId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))
             throw new IllegalArgumentException("TASK_REQUEST_ID_INVALID");
-        if (kind == Kind.CONNECTION_PROBE || kind == Kind.CONNECTION_BROWSE || kind == Kind.DRAFT_CONFIG_PREVIEW) {
+        if (kind != Kind.AUDIT_SQL_DETAIL && (workspaceSqlOrigin != null || workspaceSqlRecipient != null))
+            throw new IllegalArgumentException("AUDIT_SQL_ORIGIN_INVALID");
+        if (kind != Kind.WORKSPACE_WRITE && (workspaceWrite != null || workspaceWriteRecipient != null))
+            throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        if (kind == Kind.CONNECTION_PROBE || kind == Kind.CONNECTION_BROWSE
+                || kind == Kind.DRAFT_CONFIG_PREVIEW || kind == Kind.AUDIT_SQL_DETAIL || kind == Kind.WORKSPACE_WRITE) {
             var executor = connectionProbeExecutor;
-            if (kind == Kind.DRAFT_CONFIG_PREVIEW) {
+            if (kind == Kind.WORKSPACE_WRITE) {
+                WorkspaceWrites.connectionId(taskId);
+                if (workspaceWrite == null || workspaceWriteRecipient == null
+                        || !workspaceWriteRecipient.matches("[A-Za-z0-9+/=]{300,550}")
+                        || connectionProbeRole != null || revision != null || yaml != null || document != null)
+                    throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+                workspaceWrite.validate();
+            } else if (kind == Kind.AUDIT_SQL_DETAIL) {
+                if (workspaceSqlOrigin == null || !taskId.equals(workspaceSqlOrigin.eventId()) || executor == null
+                        || !workspaceSqlOrigin.nodeId().equals(executor.nodeId()) || workspaceSqlRecipient == null
+                        || !workspaceSqlRecipient.matches("[A-Za-z0-9+/=]{300,550}")
+                        || connectionProbeRole != null || revision != null || yaml != null || document != null)
+                    throw new IllegalArgumentException("AUDIT_SQL_ORIGIN_INVALID");
+            } else if (kind == Kind.DRAFT_CONFIG_PREVIEW) {
                 if (revision != null || yaml != null || connectionProbeRole != null || document == null || !document.isObject()
                         || !document.path("config").isObject() || !document.path("bindings").isObject()
                         || !taskId.equals(document.path("config").path("pipelineId").textValue())
@@ -237,12 +264,20 @@ final class TaskRequest {
             throw new IllegalArgumentException("HANDOFF_REQUEST_INVALID");
         if(handoffClosedReceipts!=null&&kind!=Kind.HANDOFF_EVIDENCE_PROBE&&!originalFreezeRpc())
             throw new IllegalArgumentException("HANDOFF_REQUEST_INVALID");
-        if((kind==Kind.CREATE||placementProbe())&&(yaml==null||yaml.getBytes(StandardCharsets.UTF_8).length>1024*1024))
+        if (delegatedCreation != null && (kind != Kind.CREATE || ownerNodeId == null || yaml != null
+                || document != null || !java.util.Objects.equals(taskId, delegatedCreation.id())))
+            throw new IllegalArgumentException("DELEGATED_TASK_REQUEST_INVALID");
+        if((kind==Kind.CREATE && delegatedCreation==null||placementProbe())&&(yaml==null||yaml.getBytes(StandardCharsets.UTF_8).length>1024*1024))
             throw new IllegalArgumentException("CONFIG_REQUIRED");
         if(placementProbe()&&(requestId==null||!requestId.matches("[A-Za-z0-9_-]{8,128}")
                 ||identityHash==null||!identityHash.matches("[a-f0-9]{64}")||ownerNodeId==null||document!=null))
             throw new IllegalArgumentException("PLACEMENT_PROBE_INVALID");
         if(kind==Kind.CONFIG_PREVIEW||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION){if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");ConfigurationDocuments.validate(document);}
+        if (taskTuning != null) {
+            if (!tuning() || kind != Kind.CONFIG_UPDATE || !rekeyRevision())
+                throw new IllegalArgumentException("TASK_TUNING_INVALID");
+            validateTuning(document);
+        }
         if(configurationProjection!=null&&(kind!=Kind.CONFIG_PREVIEW||!configurationProjection))
             throw new IllegalArgumentException("CONFIG_REQUIRED");
         if (crossDatabaseRouteReview != null && (kind != Kind.CONFIG_PREVIEW || !crossDatabaseRouteReview
@@ -418,5 +453,24 @@ final class TaskRequest {
     boolean failureReview(){return messageReceiptReview()||kind==Kind.DESTINATION_RECEIPT||kind==Kind.MESSAGE_NOTICE_PLAN||kind==Kind.MESSAGE_NOTICE_APPROVAL
             ||kind==Kind.MESSAGE_NOTICE_PREFLIGHT||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.MESSAGE_NOTICE_CATALOG_PROBE||kind==Kind.MESSAGE_PUBLICATION_RECEIPT||kind==Kind.FAILURE_EVIDENCE_SUMMARY
             ||kind==Kind.FAILURE_EVIDENCE_EVENTS||kind==Kind.ACTION&&"FAILURE_REVIEW".equals(action);}
+    private static void validateTuning(JsonNode patch) {
+        if (patch == null || !patch.isObject() || patch.isEmpty() || patch.size() > 3)
+            throw new IllegalArgumentException("TASK_TUNING_INVALID");
+        var fields = patch.fields();
+        while (fields.hasNext()) {
+            var field = fields.next();
+            var value = field.getValue();
+            long limit = switch (field.getKey()) {
+                case "chunkSize" -> 10_000;
+                case "pollIntervalMillis", "journalMaxBytes" -> 9_007_199_254_740_991L;
+                default -> 0;
+            };
+            long minimum = field.getKey().equals("pollIntervalMillis") ? 10 : 1;
+            if (!value.isIntegralNumber() || !value.canConvertToLong()
+                    || value.longValue() < minimum || value.longValue() > limit)
+                throw new IllegalArgumentException("TASK_TUNING_INVALID");
+        }
+    }
+
     TaskRequest snapshot()throws Exception{validate();return Model.JSON.readValue(Model.JSON.writeValueAsBytes(this),TaskRequest.class);}
 }

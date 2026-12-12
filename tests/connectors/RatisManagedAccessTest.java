@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -172,6 +173,215 @@ class RatisManagedAccessTest {
         downgrade.authToken = PlatformTest.TOKEN;
         var refusal = assertThrows(java.io.IOException.class, () -> new Entry(downgrade));
         assertEquals("RATIS_MANAGED_ACCESS_REQUIRED", refusal.getMessage());
+    }
+
+    @Test
+    void namedTaskRoleGrantsAndRevocationFollowTheReplicatedDirectory() throws Exception {
+        Map<String, Integer> peers;
+        try (var a = socket(); var b = socket(); var c = socket()) {
+            peers = Map.of("a", a.getLocalPort(), "b", b.getLocalPort(), "c", c.getLocalPort());
+        }
+        String administrator = "admin-task-roles";
+        try (var one = new Entry(config("a", peers)); var two = new Entry(config("b", peers));
+             var three = new Entry(config("c", peers))) {
+            one.server.start(); two.server.start(); three.server.start();
+            ready(one, two, three);
+            var enrolled = send(one, "/api/setup", enrollment(administrator, SETUP), null, null);
+            assertEquals(201, enrolled.statusCode(), enrolled.body());
+            var admin = login(one, administrator, SECRET);
+            int serverId = 910001;
+            for (String id : List.of("orders", "reports", "outside_node")) {
+                var task = PlatformTest.task(id);
+                task.source.serverId = serverId++;
+                task.targets.getFirst().url = "jdbc:postgresql://example.test/" + id;
+                String requestId = "task_role_fixture_" + id;
+                String owner = id.equals("outside_node") ? "b" : "c";
+                var creation = send(one, "/api/tasks", Map.of("config", task, "ownerNodeId", owner), admin, requestId);
+                assertEquals(202, creation.statusCode(), creation.body());
+                awaitTaskCommand(two, id, requestId, admin);
+            }
+            var directory = json(send(one, "/api/accounts", null, admin, null));
+            var created = send(two, "/api/accounts", Map.of("id", "task-member", "role", "MEMBER",
+                    "enabled", true, "token", VIEWER, "nodeIds", List.of("c"),
+                    "expectedRevision", directory.path("revision").asText()), admin, "task_role_create_member");
+            assertEquals(201, created.statusCode(), created.body());
+            var password = send(three, "/api/accounts/task-member/password", Map.of("password", NEXT,
+                    "expectedRevision", json(created).path("revision").asText()), login(one, administrator, SECRET),
+                    "task_role_set_member_password");
+            assertEquals(200, password.statusCode(), password.body());
+            String role = "/api/accounts/roles/orders";
+            var updated = taskRoleMutation(two, login(one, administrator, SECRET), "PUT", role, "task_role_create_orders",
+                    Map.of("expectedRevision", json(password).path("revision").asText(), "name", "Orders operators", "grants", List.of(Map.of("permission", "TASK_CONTROL", "scope", "SELECTED",
+                                    "resourceIds", List.of("orders", "outside_node"))), "members", List.of("task-member")));
+            assertEquals(200, updated.statusCode(), updated.body());
+            var readable = taskRoleMutation(one, login(two, administrator, SECRET), "PUT", "/api/accounts/roles/reports",
+                    "task_role_create_reports", Map.of("expectedRevision", json(updated).path("revision").asText(),
+                            "name", "Reports readers", "grants", List.of(Map.of("permission", "TASK_READ", "scope", "SELECTED",
+                                    "resourceIds", List.of("reports"))), "members", List.of("task-member")));
+            assertEquals(200, readable.statusCode(), readable.body());
+
+            var member = login(three, "task-member", NEXT);
+            var session = json(send(one, "/api/session", null, member, null));
+            assertEquals(Model.JSON.valueToTree(List.of("orders", "outside_node", "reports")), session.path("taskScope"));
+            assertEquals(Model.JSON.valueToTree(List.of("orders", "outside_node")), session.path("taskControlIds"));
+            assertEquals(Model.JSON.valueToTree(List.of("c")), session.path("nodeScope"));
+            assertEquals(403, send(two, "/api/nodes", null, member, null).statusCode());
+            var catalog = send(two, "/api/cluster/tasks", null, member, null);
+            assertEquals(200, catalog.statusCode(), catalog.body());
+            assertEquals(2, json(catalog).path("tasks").size(), catalog.body());
+            assertFalse(catalog.body().contains("outside_node"));
+            assertEquals(404, send(one, "/api/tasks/outside_node", null, member, null).statusCode());
+            var outsideStart = send(one, "/api/tasks/outside_node/actions",
+                    Map.of("action", "START", "expectedRevision", PlatformTest.revision(two.tasks, "outside_node")),
+                    member, "task_role_reject_start_outside");
+            assertEquals(404, outsideStart.statusCode(), outsideStart.body());
+            var readOnlyStart = send(one, "/api/tasks/reports/actions",
+                    Map.of("action", "START", "expectedRevision", PlatformTest.revision(three.tasks, "reports")),
+                    member, "task_role_reject_start_reports");
+            assertEquals(403, readOnlyStart.statusCode(), readOnlyStart.body());
+            String startId = "task_role_start_orders";
+            var start = send(two, "/api/tasks/orders/actions",
+                    Map.of("action", "START", "expectedRevision", PlatformTest.revision(three.tasks, "orders")), member, startId);
+            assertEquals(202, start.statusCode(), start.body());
+            awaitTaskCommand(one, "orders", startId, member);
+
+            var revoked = taskRoleMutation(three, login(one, administrator, SECRET), "DELETE", role,
+                    "task_role_remove_orders", Map.of("expectedRevision", json(readable).path("revision").asText()));
+            assertEquals(200, revoked.statusCode(), revoked.body());
+            assertEquals(401, send(two, "/api/session", null, member, null).statusCode());
+            var after = json(send(three, "/api/session", null, login(two, "task-member", NEXT), null));
+            assertEquals(Model.JSON.valueToTree(List.of("reports")), after.path("taskScope"));
+            assertEquals(Model.JSON.valueToTree(List.of("TASK_READ")), after.path("permissions"));
+
+            String featureRole = "/api/accounts/roles/shift";
+            var feature = taskRoleMutation(two, login(one, administrator, SECRET), "PUT", featureRole,
+                    "feature_role_create_shift", Map.of("expectedRevision", json(revoked).path("revision").asText(),
+                            "name", "Shift", "members", List.of("task-member"), "grants", List.of(
+                                    Map.of("permission", "NODE_READ", "scope", "ALL", "resourceIds", List.of()),
+                                    Map.of("permission", "TASK_CONTROL", "scope", "SELECTED", "resourceIds", List.of("orders")))));
+            assertEquals(200, feature.statusCode(), feature.body());
+            var scoped = login(three, "task-member", NEXT);
+            var authorizedNodes = send(one, "/api/nodes?limit=1", null, scoped, null);
+            assertEquals(200, authorizedNodes.statusCode(), authorizedNodes.body());
+            var visibleNodes = json(authorizedNodes);
+            assertEquals(1, visibleNodes.path("nodes").size());
+            assertEquals("c", visibleNodes.path("nodes").get(0).path("id").asText());
+            assertFalse(visibleNodes.path("nodes").get(0).has("tasks"));
+            assertTrue(visibleNodes.path("next").isNull());
+            assertEquals(403, send(one, "/api/nodes/c/settings", null, scoped, null).statusCode());
+            String stopId = "feature_role_stop_orders";
+            var stop = send(one, "/api/tasks/orders/actions",
+                    Map.of("action", "STOP", "expectedRevision", PlatformTest.revision(three.tasks, "orders")), scoped, stopId);
+            assertEquals(202, stop.statusCode(), stop.body());
+            awaitTaskCommand(two, "orders", stopId, scoped);
+            var removed = taskRoleMutation(three, login(two, administrator, SECRET), "DELETE", featureRole,
+                    "feature_role_remove_shift", Map.of("expectedRevision", json(feature).path("revision").asText()));
+            assertEquals(200, removed.statusCode(), removed.body());
+            assertEquals(401, send(one, "/api/session", null, scoped, null).statusCode());
+            assertEquals(403, send(one, "/api/nodes", null, login(three, "task-member", NEXT), null).statusCode());
+
+        }
+    }
+
+    @Test
+    void delegatedAuditDetailIsAuthorizedAgainAtTheExecutionNode() throws Exception {
+        Map<String, Integer> peers;
+        try (var a = socket(); var b = socket(); var c = socket()) {
+            peers = Map.of("a", a.getLocalPort(), "b", b.getLocalPort(), "c", c.getLocalPort());
+        }
+        String administrator = "audit-admin";
+        String auditor = "sql-reviewer";
+        String password = "isolated-h2-audit-password";
+        try (var ignored = java.sql.DriverManager.getConnection("jdbc:h2:" + home.resolve("auditdb"), "sa", password)) {
+            assertFalse(ignored.isClosed());
+        }
+        var database = org.h2.tools.Server.createTcpServer("-tcpPort", "0", "-baseDir", home.toString()).start();
+        try (var one = new Entry(config("a", peers)); var two = new Entry(config("b", peers));
+             var three = new Entry(config("c", peers))) {
+            one.server.start(); two.server.start(); three.server.start();
+            ready(one, two, three);
+            var setup = send(one, "/api/setup", enrollment(administrator, SETUP), null, null);
+            assertEquals(201, setup.statusCode(), setup.body());
+            var admin = login(three, administrator, SECRET);
+            String connectionId = "governed-audit-fixture";
+            var saved = send(two, "/api/connections", Map.of("id", connectionId, "name", "Audit fixture",
+                    "product", "H2_DATABASE", "endpoint", "jdbc:h2:tcp://127.0.0.1:" + database.getPort() + "/auditdb",
+                    "username", "sa", "credential", password, "roles", Map.of("SOURCE", Map.of())),
+                    admin, "governed_audit_connection");
+            assertEquals(201, saved.statusCode(), saved.body());
+            String statement = "SELECT 'audited private row' AS NOTE";
+            var executed = send(two, "/api/v1/connections/" + connectionId + "/sql", Map.of(
+                    "revision", json(saved).path("revision").asText(), "role", "SOURCE", "limit", 10, "sql", statement),
+                    admin, "governed_audit_query");
+            assertEquals(200, executed.statusCode(), executed.body());
+
+            var accounts = json(send(one, "/api/accounts", null, admin, null));
+            var created = send(two, "/api/accounts", Map.of("id", auditor, "role", "AUDITOR", "enabled", true,
+                    "token", VIEWER, "expectedRevision", accounts.path("revision").asText()), admin, "governed_audit_user");
+            assertEquals(201, created.statusCode(), created.body());
+            var tokenHeaders = new String[]{"Authorization", "Bearer " + VIEWER};
+            String audit = "/api/cluster/audit?connection=" + connectionId + "&type=SQL_EXECUTION";
+            PlatformTest.await(() -> {
+                var page = BrowserSessionsTest.request(one.server, "GET", audit, tokenHeaders);
+                return page.status == 200 && Model.JSON.readTree(page.text).path("events").size() == 1;
+            });
+            var summary = BrowserSessionsTest.request(one.server, "GET", audit, tokenHeaders);
+            assertEquals(200, summary.status, summary.text);
+            assertFalse(summary.text.contains("audited private row"));
+            var event = Model.JSON.readTree(summary.text).at("/events/0");
+            assertEquals("b", event.path("originNodeId").asText());
+            String detail = "/api/cluster/audit/sql-details/" + event.path("sequence").asLong();
+            assertEquals(403, BrowserSessionsTest.request(one.server, "GET", detail, tokenHeaders).status);
+
+            var grant = Map.of("permission", "AUDIT_DETAIL_READ", "scope", "ALL", "resourceIds", List.of());
+            String rolePath = "/api/accounts/roles/audit-details";
+            var role = taskRoleMutation(three, login(one, administrator, SECRET), "PUT", rolePath,
+                    "governed_audit_role", Map.of("expectedRevision", json(created).path("revision").asText(),
+                            "name", "Original SQL", "grants", List.of(grant), "members", List.of()));
+            assertEquals(200, role.statusCode(), role.body());
+            String membershipPath = "/api/accounts/" + auditor + "/memberships";
+            var membership = taskRoleMutation(one, login(three, administrator, SECRET), "PUT", membershipPath,
+                    "governed_audit_membership", Map.of("expectedRevision", json(role).path("revision").asText(),
+                            "roleIds", List.of("audit-details")));
+            assertEquals(200, membership.statusCode(), membership.body());
+
+            for (var controller : List.of(one, two, three)) {
+                var original = BrowserSessionsTest.request(controller.server, "GET", detail, tokenHeaders);
+                assertEquals(200, original.status, original.text);
+                assertEquals(statement, Model.JSON.readTree(original.text).path("statement").asText());
+                assertEquals("audited private row", Model.JSON.readTree(original.text).at("/results/0/rows/0/0").asText());
+                assertEquals(403, BrowserSessionsTest.request(controller.server, "GET", "/api/accounts", tokenHeaders).status);
+            }
+            var revoked = taskRoleMutation(three, login(one, administrator, SECRET), "PUT", membershipPath,
+                    "governed_audit_membership_revoke", Map.of("expectedRevision", json(membership).path("revision").asText(),
+                            "roleIds", List.of()));
+            assertEquals(200, revoked.statusCode(), revoked.body());
+            assertEquals(403, BrowserSessionsTest.request(one.server, "GET", detail, tokenHeaders).status);
+            assertEquals(200, BrowserSessionsTest.request(two.server, "GET", audit, tokenHeaders).status);
+        } finally {
+            database.stop();
+        }
+    }
+
+    private void awaitTaskCommand(Entry entry, String task, String request, Session session) throws Exception {
+        String route = "/api/tasks/" + task + "/control-commands/" + request;
+        PlatformTest.await(() -> {
+            var reply = send(entry, route, null, session, null);
+            assertEquals(200, reply.statusCode(), reply.body());
+            String phase = json(reply).path("phase").asText();
+            assertFalse(phase.equals("REJECTED") || phase.equals("UNKNOWN"), reply.body());
+            return phase.equals("SUCCEEDED");
+        });
+    }
+
+    private HttpResponse<String> taskRoleMutation(Entry entry, Session session, String method, String path,
+                                                  String id, Object body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(entry.origin() + path)).timeout(Duration.ofSeconds(15))
+                .header("Origin", PUBLIC_ORIGIN).header("Content-Type", "application/json")
+                .header("Cookie", session.cookie()).header("X-CSRF-Token", session.csrf())
+                .header("X-Request-ID", id)
+                .method(method, HttpRequest.BodyPublishers.ofString(Model.JSON.writeValueAsString(body))).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private void ready(Entry first, Entry second, Entry third) throws Exception {

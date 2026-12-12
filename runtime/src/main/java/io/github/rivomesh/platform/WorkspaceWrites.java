@@ -4,6 +4,7 @@ import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -19,6 +20,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
+
+import io.github.rivomesh.platform.AccountGrants.Permission;
+import static io.github.rivomesh.platform.AccountGrants.Permission.*;
 
 /** Node-local approval ledger for a single precisely bound SQL INSERT or UPDATE. */
 final class WorkspaceWrites {
@@ -38,12 +42,18 @@ final class WorkspaceWrites {
     enum Stage { REQUESTED, FINISHED }
 
     record Actor(String id, String authorizationRevision) {}
-    record AuditEvent(Action action, Stage stage, String actor, String connectionId, String correlation, String code,
-                      String executor, WorkspaceSqlAudit sql) {}
+    private record Operator(Actor proof, PlatformConfig.Role role) {
+        String id() { return proof.id(); }
+    }
+    static final List<Permission> WRITE_PERMISSIONS = List.of(WORKSPACE_WRITE_SUBMIT, WORKSPACE_WRITE_APPROVE, WORKSPACE_WRITE_EXECUTE);
+
+    record AuditEvent(Action action, Stage stage, String actor, PlatformConfig.Role actorRole,
+                      String connectionId, String correlation, String code,
+                      String executor, WorkspaceSqlAudit sql, WorkspaceSqlDetail detail) {}
 
     @FunctionalInterface
     interface Accounts {
-        void requireCurrent(Actor actor);
+        AccessControl.Principal requireCurrent(Actor actor);
     }
 
     @FunctionalInterface
@@ -143,22 +153,17 @@ final class WorkspaceWrites {
     }
 
     private ProfileView profile(String id, String revision, AccessControl.Principal principal, boolean ddl) throws IOException {
-        actor(principal);
+        var actor = actor(principal);
+        participant(actor.proof(), id, ddl);
         var definition = connection(id, revision);
         Profile profile = savedProfile(id, ddl);
         return profile == null ? null : view(profile, definition.revision().equals(profile.connectionRevision()));
     }
 
-    ProfileView provision(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        return provision(id, input, principal, false);
-    }
-
-    ProfileView provisionDdl(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        return provision(id, input, principal, true);
-    }
-
-    private ProfileView provision(String id, JsonNode input, AccessControl.Principal principal, boolean ddl) throws IOException {
-        Actor actor = actor(principal);
+    ProfileView provision(String id, JsonNode input, AccessControl.Principal principal, boolean ddl,
+                          ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = actor(principal);
+        authorize(actor.proof(), id, null);
         if (ddl) fields(input, "expectedRevision", "expectedProfileRevision", "login", "credential", "table", "column");
         else fields(input, "expectedRevision", "expectedProfileRevision", "login", "credential", "table");
         String revision = revision(input.get("expectedRevision"));
@@ -179,9 +184,10 @@ final class WorkspaceWrites {
             record(action, Stage.REQUESTED, actor, id, profileRevision, null);
             var identity = writer.inspect(address, login, credential, table, ddl);
             synchronized (this) {
-                accounts.requireCurrent(actor);
+                authorize(actor.proof(), id, null);
                 requireSeparate(connection(id, revision), login, credential, ddl);
                 compare(id, expected, ddl);
+                guard.check();
                 Profile profile = new Profile(id, revision, profileRevision, login, credential, table, identity, column);
                 store.put(profileKey(id, ddl), profile);
                 record(action, Stage.FINISHED, actor, id, profileRevision, "WORKSPACE_WRITE_PROFILE_READY");
@@ -192,87 +198,124 @@ final class WorkspaceWrites {
         }
     }
 
-    synchronized void revoke(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        revoke(id, input, principal, false);
-    }
-
-    synchronized void revokeDdl(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        revoke(id, input, principal, true);
-    }
-
-    private void revoke(String id, JsonNode input, AccessControl.Principal principal, boolean ddl) throws IOException {
-        Actor actor = actor(principal);
+    synchronized void revoke(String id, JsonNode input, AccessControl.Principal principal, boolean ddl,
+                             ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = actor(principal);
+        authorize(actor.proof(), id, null);
         fields(input, "expectedRevision", "expectedProfileRevision");
         connection(id, revision(input.get("expectedRevision")));
         String expected = revision(input.get("expectedProfileRevision"));
         compare(id, expected, ddl);
         Action action = Action.REVOKE.scoped(ddl);
+        guard.check();
         record(action, Stage.REQUESTED, actor, id, expected, null);
         store.delete(profileKey(id, ddl));
         record(action, Stage.FINISHED, actor, id, expected, "WORKSPACE_WRITE_PROFILE_REVOKED");
     }
 
-    synchronized IntentView propose(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        Actor actor = actor(principal);
+    synchronized IntentView propose(String id, JsonNode input, AccessControl.Principal principal,
+                                    String requestId, ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = actor(principal);
+        authorize(actor.proof(), id, WORKSPACE_WRITE_SUBMIT);
         fields(input, "expectedRevision", "expectedProfileRevision", "operation", "key", "values", "expected");
         Profile profile = activeProfile(id, revision(input.get("expectedRevision")), revision(input.get("expectedProfileRevision")), false);
-        return propose(actor, profile, change(input, profile.table()));
+        return propose(actor, profile, change(input, profile.table()), requestId, guard);
     }
 
-    synchronized IntentView proposeDdl(String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        Actor actor = actor(principal);
+    synchronized IntentView proposeDdl(String id, JsonNode input, AccessControl.Principal principal,
+                                       String requestId, ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = actor(principal);
+        authorize(actor.proof(), id, null);
         fields(input, "expectedRevision", "expectedProfileRevision");
         Profile profile = activeProfile(id, revision(input.get("expectedRevision")), revision(input.get("expectedProfileRevision")), true);
         DdlColumn column = profile.ddlColumn();
         var value = com.fasterxml.jackson.databind.node.TextNode.valueOf(column.name());
         var type = com.fasterxml.jackson.databind.node.TextNode.valueOf(column.type().name());
-        return propose(actor, profile, new Change(Operation.ADD_COLUMN, value, Map.of(column.name(), type), Map.of()));
+        return propose(actor, profile, new Change(Operation.ADD_COLUMN, value, Map.of(column.name(), type), Map.of()),
+                requestId, guard);
     }
 
-    private IntentView propose(Actor actor, Profile profile, Change change) throws IOException {
-        String id = UUID.randomUUID().toString();
+    private IntentView propose(Operator actor, Profile profile, Change change, String requestId,
+                               ConnectionRegistry.ProbeGuard guard) throws IOException {
         String connectionId = profile.connectionId();
+        String id = requestId == null ? UUID.randomUUID().toString()
+                : UUID.nameUUIDFromBytes((connectionId + "\n" + actor.id() + "\n" + requestId)
+                        .getBytes(StandardCharsets.UTF_8)).toString();
+        String key = intentKey(connectionId, id);
+        guard.check();
+        if (requestId != null) {
+            var existing = store.read(key, Intent.class);
+            if (existing != null) {
+                if (!actor.id().equals(existing.proposer().id()) || !profile.profileRevision().equals(existing.profileRevision())
+                        || !profile.connectionRevision().equals(existing.connectionRevision()) || !change.equals(existing.change()))
+                    throw conflict("REQUEST_ID_REUSED");
+                return view(existing);
+            }
+        }
         Instant now = clock.instant();
-        Intent proposed = new Intent(id, 1, connectionId, profile.connectionRevision(), profile.profileRevision(), actor, null,
+        Intent proposed = new Intent(id, 1, connectionId, profile.connectionRevision(), profile.profileRevision(), actor.proof(), null,
                 profile.table(), change, State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString());
         Action action = Action.PROPOSE.scoped(change.operation().ddl());
         record(action, Stage.REQUESTED, actor, connectionId, id, null);
-        store.put(intentKey(connectionId, id), proposed);
+        store.put(key, proposed);
         record(action, Stage.FINISHED, actor, connectionId, id, "WORKSPACE_WRITE_PROPOSED");
         return view(proposed);
     }
 
     synchronized IntentView intent(String connectionId, String id, AccessControl.Principal principal) throws IOException {
-        actor(principal);
-        return view(savedIntent(connectionId, id));
+        var proof = actor(principal).proof();
+        var current = participant(proof, connectionId, false);
+        var stored = visibleIntent(connectionId, id, current);
+        participant(proof, connectionId, false);
+        return view(stored);
     }
 
     synchronized Page page(String connectionId, String after, int limit, AccessControl.Principal principal) throws IOException {
-        actor(principal);
+        var proof = actor(principal).proof();
+        var current = participant(proof, connectionId, false);
         after = Objects.toString(after, "");
         if (!after.isEmpty() && !uuid(after) || limit < 1 || limit > 50) throw invalid();
         String prefix = prefix(connectionId);
-        List<String> keys = store.list(prefix, after, limit + 1);
+        List<String> keys = store.list(prefix, after, current.administers() ? limit + 1 : Integer.MAX_VALUE);
         var items = new java.util.ArrayList<IntentView>();
-        for (String key : keys.subList(0, Math.min(limit, keys.size()))) {
-            items.add(view(savedIntent(connectionId, key.substring(prefix.length()))));
+        for (String key : keys) {
+            var stored = savedIntent(connectionId, key.substring(prefix.length()));
+            if (!visible(stored, current)) continue;
+            if (items.size() == limit) {
+                participant(proof, connectionId, false);
+                return new Page(List.copyOf(items), items.getLast().id());
+            }
+            items.add(view(stored));
         }
-        String next = keys.size() > limit ? items.getLast().id() : null;
-        return new Page(List.copyOf(items), next);
+        participant(proof, connectionId, false);
+        return new Page(List.copyOf(items), null);
     }
 
-    IntentView decide(String connectionId, String id, JsonNode input, AccessControl.Principal principal) throws IOException {
-        Actor actor = actor(principal);
+    private static boolean visible(Intent intent, AccessControl.Principal principal) {
+        return principal.administers() || !intent.change().operation().ddl()
+                && (principal.id.equals(intent.proposer().id())
+                || principal.grants.scope(WORKSPACE_WRITE_APPROVE).contains(intent.connectionId()));
+    }
+
+    IntentView decide(String connectionId, String id, JsonNode input, AccessControl.Principal principal,
+                      ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = actor(principal);
+        participant(actor.proof(), connectionId, false);
         fields(input, "expectedVersion", "action");
         JsonNode version = input.get("expectedVersion");
         if (!version.isIntegralNumber() || !version.canConvertToLong() || version.longValue() < 1) throw invalid();
         Decision decision = enumeration(Decision.class, input.get("action"));
-        return decision == Decision.EXECUTE ? execute(connectionId, id, version.longValue(), actor)
-                : review(connectionId, id, version.longValue(), decision, actor);
+        return decision == Decision.EXECUTE ? execute(connectionId, id, version.longValue(), actor, guard)
+                : review(connectionId, id, version.longValue(), decision, actor, guard);
     }
 
-    private synchronized IntentView review(String connectionId, String id, long version, Decision decision, Actor actor) throws IOException {
-        Intent stored = expectedIntent(connectionId, id, version);
+    private synchronized IntentView review(String connectionId, String id, long version, Decision decision, Operator actor,
+                                           ConnectionRegistry.ProbeGuard guard) throws IOException {
+        Permission permission = decision == Decision.CANCEL ? WORKSPACE_WRITE_SUBMIT : WORKSPACE_WRITE_APPROVE;
+        var current = authorize(actor.proof(), connectionId, permission);
+        Intent stored = expectedIntent(connectionId, id, version, current);
+        boolean ddl = stored.change().operation().ddl();
+        authorize(actor.proof(), connectionId, ddl ? null : permission);
         State state = state(stored);
         Action action = Action.valueOf(decision.name()).scoped(stored.change().operation().ddl());
         Intent updated;
@@ -280,9 +323,9 @@ final class WorkspaceWrites {
             case APPROVE -> {
                 if (state != State.PROPOSED) throw changed();
                 if (actor.id().equals(stored.proposer().id())) throw conflict("WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED");
-                accounts.requireCurrent(stored.proposer());
+                authorize(stored.proposer(), connectionId, ddl ? null : WORKSPACE_WRITE_SUBMIT);
                 activeProfile(stored.connectionId(), stored.connectionRevision(), stored.profileRevision(), stored.change().operation().ddl());
-                updated = stored.transition(State.APPROVED, actor, "WORKSPACE_WRITE_APPROVED");
+                updated = stored.transition(State.APPROVED, actor.proof(), "WORKSPACE_WRITE_APPROVED");
             }
             case REJECT -> {
                 if (state != State.PROPOSED || actor.id().equals(stored.proposer().id())) throw changed();
@@ -294,14 +337,17 @@ final class WorkspaceWrites {
             }
             default -> throw invalid();
         }
-        accounts.requireCurrent(actor);
+        authorize(actor.proof(), connectionId, ddl ? null : permission);
+        guard.check();
         record(action, Stage.REQUESTED, actor, connectionId, id, null);
         store.put(intentKey(connectionId, id), updated);
         record(action, Stage.FINISHED, actor, connectionId, id, updated.code());
         return view(updated);
     }
 
-    private IntentView execute(String connectionId, String id, long version, Actor actor) throws IOException {
+    private IntentView execute(String connectionId, String id, long version, Operator actor,
+                               ConnectionRegistry.ProbeGuard guard) throws IOException {
+        authorize(actor.proof(), connectionId, WORKSPACE_WRITE_EXECUTE);
         if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
         try {
             Intent started;
@@ -309,14 +355,16 @@ final class WorkspaceWrites {
             ConnectionQueryProfiles.Address address;
             WorkspaceSqlAudit observation;
             synchronized (this) {
-                Intent stored = expectedIntent(connectionId, id, version);
-                if (state(stored) != State.APPROVED || !actor.equals(stored.proposer())) throw changed();
+                var current = authorize(actor.proof(), connectionId, WORKSPACE_WRITE_EXECUTE);
+                Intent stored = expectedIntent(connectionId, id, version, current);
+                if (state(stored) != State.APPROVED || !actor.proof().equals(stored.proposer())) throw changed();
                 profile = validateExecution(stored);
                 address = address(connection(connectionId, stored.connectionRevision()));
                 WorkspaceWriter.requireProvider(address.product());
                 observation = executionObservation(stored);
+                guard.check();
                 record(Action.EXECUTE.scoped(stored.change().operation().ddl()), Stage.REQUESTED, actor, connectionId, id,
-                        null, observation);
+                        null, observation, null);
                 started = stored.transition(State.EXECUTING, stored.approver(), null);
                 // A restart that sees an admitted write without a terminal receipt must never submit it a second time.
                 store.put(intentKey(connectionId, id), started);
@@ -324,7 +372,10 @@ final class WorkspaceWrites {
             }
             try {
                 long began = System.nanoTime();
-                var result = writer.execute(address, profile, started.change(), () -> recheckExecution(started));
+                var result = writer.execute(address, profile, started.change(), () -> {
+                    recheckExecution(started);
+                    guard.check();
+                });
                 synchronized (this) {
                     Intent completed = started.transition(State.valueOf(result.state().name()), started.approver(), result.code());
                     store.put(intentKey(connectionId, id), completed);
@@ -334,8 +385,11 @@ final class WorkspaceWrites {
                         case ROLLED_BACK -> 0L;
                         default -> null;
                     };
+                    var detail = WorkspaceSqlDetail.approvedWrite(result);
+                    String sqlState = detail == null ? null : detail.write().sqlState();
                     record(Action.EXECUTE.scoped(ddl), Stage.FINISHED, actor, connectionId, id, completed.code(),
-                            observation.finished(completed.state().name(), WorkspaceSqlAudit.elapsed(began), null, affected, null, null));
+                            observation.finished(completed.state().name(), WorkspaceSqlAudit.elapsed(began), null, affected, null, sqlState),
+                            detail);
                     return view(completed);
                 }
             } finally {
@@ -354,10 +408,14 @@ final class WorkspaceWrites {
     }
 
     private Profile validateExecution(Intent stored) throws IOException {
-        accounts.requireCurrent(stored.proposer());
-        accounts.requireCurrent(stored.approver());
-        Profile profile = activeProfile(stored.connectionId(), stored.connectionRevision(), stored.profileRevision(), stored.change().operation().ddl());
-        requireSeparate(connection(stored.connectionId(), stored.connectionRevision()), profile.login(), profile.credential(), stored.change().operation().ddl());
+        boolean ddl = stored.change().operation().ddl();
+        String connectionId = stored.connectionId();
+        var proposer = authorize(stored.proposer(), connectionId, ddl ? null : WORKSPACE_WRITE_EXECUTE);
+        if (!ddl && !proposer.administers() && !proposer.grants.scope(WORKSPACE_WRITE_SUBMIT).contains(connectionId))
+            throw new SecurityException("FORBIDDEN");
+        authorize(stored.approver(), connectionId, ddl ? null : WORKSPACE_WRITE_APPROVE);
+        Profile profile = activeProfile(connectionId, stored.connectionRevision(), stored.profileRevision(), ddl);
+        requireSeparate(connection(connectionId, stored.connectionRevision()), profile.login(), profile.credential(), ddl);
         return profile;
     }
 
@@ -368,20 +426,40 @@ final class WorkspaceWrites {
         return stored.state();
     }
 
-    private Actor actor(AccessControl.Principal principal) {
-        if (principal == null || !principal.administers() || !principal.node(executor)
-                || principal.authorizationRevision == null || principal.id == null) throw new SecurityException("FORBIDDEN");
-        var actor = new Actor(principal.id, principal.authorizationRevision);
-        accounts.requireCurrent(actor);
-        return actor;
+    private Operator actor(AccessControl.Principal principal) {
+        if (principal == null || principal.authorizationRevision == null || principal.id == null)
+            throw new SecurityException("FORBIDDEN");
+        return new Operator(new Actor(principal.id, principal.authorizationRevision), principal.role);
     }
 
-    private void record(Action action, Stage stage, Actor actor, String id, String correlation, String code) {
-        record(action, stage, actor, id, correlation, code, null);
+    private AccessControl.Principal current(Actor proof) {
+        if (proof == null) throw new SecurityException("FORBIDDEN");
+        var principal = accounts.requireCurrent(proof);
+        if (!principal.node(executor)) throw new SecurityException("FORBIDDEN");
+        return principal;
     }
 
-    private void record(Action action, Stage stage, Actor actor, String id, String correlation, String code, WorkspaceSqlAudit sql) {
-        audit.record(new AuditEvent(action, stage, actor.id(), id, correlation, code, executor, sql));
+    private AccessControl.Principal participant(Actor proof, String connectionId, boolean ddl) {
+        var principal = current(proof);
+        if (!principal.administers() && (ddl || !principal.workspaceWriteScope().contains(connectionId)))
+            throw new SecurityException("FORBIDDEN");
+        return principal;
+    }
+
+    private AccessControl.Principal authorize(Actor proof, String connectionId, Permission permission) {
+        var principal = current(proof);
+        if (!principal.administers() && (permission == null || !principal.grants.scope(permission).contains(connectionId)))
+            throw new SecurityException("FORBIDDEN");
+        return principal;
+    }
+
+    private void record(Action action, Stage stage, Operator actor, String id, String correlation, String code) {
+        record(action, stage, actor, id, correlation, code, null, null);
+    }
+
+    private void record(Action action, Stage stage, Operator actor, String id, String correlation, String code,
+                        WorkspaceSqlAudit sql, WorkspaceSqlDetail detail) {
+        audit.record(new AuditEvent(action, stage, actor.id(), actor.role(), id, correlation, code, executor, sql, detail));
     }
 
     private WorkspaceSqlAudit executionObservation(Intent intent) {
@@ -452,8 +530,15 @@ final class WorkspaceWrites {
         return result;
     }
 
-    private Intent expectedIntent(String connectionId, String id, long version) throws IOException {
+    private Intent visibleIntent(String connectionId, String id, AccessControl.Principal principal) throws IOException {
         Intent result = savedIntent(connectionId, id);
+        if (!visible(result, principal)) throw new NoSuchElementException("WORKSPACE_WRITE_INTENT_NOT_FOUND");
+        return result;
+    }
+
+    private Intent expectedIntent(String connectionId, String id, long version, AccessControl.Principal principal)
+            throws IOException {
+        Intent result = visibleIntent(connectionId, id, principal);
         if (result.version() != version) throw changed();
         return result;
     }
@@ -549,7 +634,7 @@ final class WorkspaceWrites {
         throw invalid();
     }
 
-    private static void fields(JsonNode node, String... fields) {
+    static void fields(JsonNode node, String... fields) {
         if (node == null || !node.isObject() || node.size() != fields.length) throw invalid();
         for (String field : fields) if (!node.has(field)) throw invalid();
     }
@@ -573,11 +658,11 @@ final class WorkspaceWrites {
         return value;
     }
 
-    private static boolean uuid(String value) {
+    static boolean uuid(String value) {
         return value != null && value.matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     }
 
-    private static String connectionId(String id) {
+    static String connectionId(String id) {
         if (id == null || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) throw invalid();
         return id;
     }

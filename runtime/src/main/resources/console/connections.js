@@ -2,10 +2,25 @@
 'use strict';
 const bridge=window.RivomeshConfiguration,$=id=>document.getElementById(id),t=bridge.t;
 bridge.register({
+ connectionRename:'修改显示名称',connectionRevokeCreator:'撤销创建者权限',
+ connectionRevokeCreatorQuestion:'撤销创建者对此连接的默认权限？从其他角色获得的授权仍然有效。',
+ connectionDelegatedHelp:'填写数据库的网络 JDBC 地址，不带附加参数。选择此连接的用途后，管理员可单独授权任务绑定或数据工作区访问。',
+ connectionOptionalCredential:'密码或令牌（可选）',connectionOptionalUsername:'数据库账号（可选）',
+ CONNECTION_DELEGATED_ENDPOINT_INVALID:'请输入此产品的网络 JDBC 地址，包含主机和数据库名，且不附带连接参数。'
+},{
+ connectionRename:'Rename',connectionRevokeCreator:'Revoke creator access',
+ connectionRevokeCreatorQuestion:'Revoke the default access granted to the creator? Grants from other roles stay active.',
+ connectionDelegatedHelp:'Enter a JDBC network address without additional parameters. Administrators can grant task binding or data workspace access separately.',
+ connectionOptionalCredential:'Password or token (optional)',connectionOptionalUsername:'Database account (optional)',
+ CONNECTION_DELEGATED_ENDPOINT_INVALID:'Enter a JDBC network address for this product with a host and database name. Omit connection parameters.'
+});
+bridge.register({
  connections:'连接',connectionOverview:'连接目录',connectionCreate:'添加连接',connectionEdit:'编辑',
  connectionId:'连接标识',connectionName:'显示名称',connectionProduct:'产品',connectionUsername:'账号',
  connectionEndpoint:'连接地址',connectionCredential:'密码或令牌',connectionClear:'清除已保存的凭据',
  connectionEditTitle:'编辑连接',connectionCancel:'取消',connectionIdFixed:'创建后不能修改。',
+ connectionConfigureRole:'编辑角色设置',connectionRoleSettingsHelp:'留空清除对应默认设置。保存后生成连接修订，已有任务可通过连接修订流程应用。',
+ connectionRotateCredential:'轮换角色凭据',connectionCredentialRevisionHelp:'保存会生成新连接修订。已有任务需通过连接修订流程应用新凭据。',
  connectionCredentialHelp:'留空会沿用已保存的凭据。',
  connectionCredentialPresent:'已保存',connectionCredentialStored:'已保存，留空沿用',
  connectionCredentialRemoving:'保存后将清除当前凭据。',
@@ -65,6 +80,8 @@ bridge.register({
  connectionId:'Connection ID',connectionName:'Display name',connectionProduct:'Product',connectionUsername:'Account',
  connectionEndpoint:'Connection address',connectionCredential:'Password or token',connectionClear:'Clear the saved credential',
  connectionEditTitle:'Edit connection',connectionCancel:'Cancel',connectionIdFixed:'Fixed after creation.',
+ connectionConfigureRole:'Edit role settings',connectionRoleSettingsHelp:'Leave a field blank to clear its default. Saving creates a revision that existing tasks can apply through the connection revision workflow.',
+ connectionRotateCredential:'Rotate role credential',connectionCredentialRevisionHelp:'Saving creates a connection revision. Apply the new credential to existing tasks through their connection revision workflow.',
  connectionCredentialHelp:'Leave blank to keep the saved credential.',
  connectionCredentialPresent:'Saved',connectionCredentialStored:'Saved. Leave blank to keep it.',
  connectionCredentialRemoving:'Saving will clear this credential.',
@@ -501,13 +518,13 @@ function brandLink(file,website,name,layout,linked=true){
   link.href=website;link.target='_blank';link.rel='noopener noreferrer';
   link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
  }else link.dataset.website=website;
- const logo=text('img');logo.src='/brand/connections/'+file;logo.alt='';
+ const logo=text('img');logo.src=bridge.publicPath('/brand/connections/'+file);logo.alt='';
  link.append(logo);return link;
 }
 function providerImage(product,url,box,fallback){
  if(typeof url!=='string'||!/^\/connector-logo\/[A-Z][A-Z0-9_]{0,31}\/[a-f0-9]{64}\.png$/.test(url)
     ||!url.startsWith('/connector-logo/'+product+'/'))return null;
- const image=text('img');image.alt='';image.src=url;
+ const image=text('img');image.alt='';image.src=bridge.publicPath(url);
  image.addEventListener('error',()=>box.replaceWith(fallback()),{once:true});
  box.append(image);return box;
 }
@@ -566,7 +583,7 @@ function productIcon(product,logo=connectorLogo(product)){
  const file=(marks[key]||window.RivomeshLegacyJdbcProfiles?.[key]?.brand||legacyAnalytical(key)?.brand||staticConnectorBrand(key)||roadmapBrand(key))?.[0];
  if(file){
   const image=text('img');
-  image.src='/brand/connections/'+file;image.alt='';
+  image.src=bridge.publicPath('/brand/connections/'+file);image.alt='';
   box.append(image);
  }else{
   box.append(text('span',productLabel(product).slice(0,2)));
@@ -803,6 +820,32 @@ bridge.register({
  connectionProductNoMatch:'No matching products',connectionMessagingProducts:'Messaging',
  connectionAnalyticsProducts:'Analytics',connectionDatabaseProducts:'Relational databases'
 });
+bridge.register({connectionMoreActions:'更多',connectionActionUnavailable:'当前连接或账号无法执行此操作'},
+ {connectionMoreActions:'More',connectionActionUnavailable:'This action is unavailable for the current connection or account'});
+let openCardActions=null;
+const expandedConnectionTests=new Set();
+function setCardMenu(card,open){
+ const trigger=card.querySelector('[data-connection-action="more"]');
+ const items=card.querySelector('.saved-connection-menu');
+ if(!trigger||!items)return;
+ trigger.setAttribute('aria-expanded',String(open));
+ items.hidden=!open;
+}
+function closeCardMenus(){
+ for(const card of $('connection-list').children)setCardMenu(card,false);
+ openCardActions=null;
+}
+document.addEventListener('click',event=>{
+ if(openCardActions!==null&&!event.target.closest('.saved-connection-overflow'))closeCardMenus();
+});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||openCardActions===null)return;
+ const card=[...$('connection-list').children].find(item=>item.dataset.connectionCard===openCardActions);
+ if(!card?.contains(document.activeElement))return;
+ event.preventDefault();
+ closeCardMenus();
+ card.querySelector('[data-connection-action="more"]')?.focus();
+});
 function replacementFor(opener){
  const previous=opener?.closest('[data-connection-card]');
  if(!visible||!previous)return null;
@@ -810,13 +853,16 @@ function replacementFor(opener){
  const action=key(opener);
  if(!action)return null;
  const card=[...$('connection-list').children].find(item=>item.dataset.connectionCard===previous.dataset.connectionCard);
- const replacement=card&&[...card.querySelectorAll('button:not(:disabled), a[href]')].find(control=>key(control)===action);
- return replacement||card?.querySelector('button[data-connection-action="edit"]')||$('connections-nav');
+ const replacement=card&&[...card.querySelectorAll('button:not(:disabled), a[href], summary')].find(control=>key(control)===action);
+ return replacement?.closest('[hidden]')?card.querySelector('[data-connection-action="more"]'):
+  replacement||card?.querySelector('button[data-connection-action="edit"]:not(:disabled)')||$('connections-nav');
 }
 function renderProbeNodes(){
  const panel=$('connection-probe-executors');
  if(!panel)return;
- const enabled=catalog?.some(product=>product.connectionProbeRouting==='RATIS_EXECUTOR'||product.connectionExplorerRouting==='RATIS_EXECUTOR');
+ const enabled=bridge.can('ACCOUNT_ADMIN')
+  ?catalog?.some(product=>product.connectionProbeRouting==='RATIS_EXECUTOR'||product.connectionExplorerRouting==='RATIS_EXECUTOR')
+  :probeNodes.length>0&&entries.some(entry=>entry.probeRoles?.length);
  panel.classList.toggle('hidden',!enabled);
  if(!enabled)return;
  const control=$('connection-probe-executor');
@@ -878,7 +924,7 @@ function render(){
  if(!visible)return;
  renderConnectionFilters();
  renderProbeNodes();
- $('connection-create').classList.toggle('hidden',!admin);
+ $('connection-create').classList.toggle('hidden',!admin&&!bridge.session?.()?.connectionCreateAvailable);
  $('connection-status-access').classList.toggle('hidden',!admin);
  $('connection-reload').disabled=pending;
  $('connection-create').disabled=pending||!catalog?.length;
@@ -895,6 +941,10 @@ function render(){
  $('connection-message').textContent=error||(pending?t('pending'):entries.length?'':t(Object.keys(connectionFilters).length?'connectionNoMatch':admin?'connectionEmpty':'connectionStatusEmpty'));
  const root=$('connection-list');
  const focused=root.contains(document.activeElement)?document.activeElement:null;
+ for(const evidence of root.querySelectorAll('.saved-connection-test')){
+  const id=evidence.closest('[data-connection-card]').dataset.connectionCard;
+  if(evidence.open)expandedConnectionTests.add(id);else expandedConnectionTests.delete(id);
+ }
  root.replaceChildren();
  for(const entry of entries){
   const card=text('article','','saved-connection-card');
@@ -929,13 +979,46 @@ function render(){
    archiveState.append(text('span',t('ARCHIVED'),'badge'),time);
    summary.append(archiveState);
   }
-  if(admin){
+  if(admin||entry.archiveRevision){
    const archive=text('button',t(entry.archivedAt?'connectionRestore':'connectionArchive'),'quiet');
    archive.dataset.connectionAction=entry.archivedAt?'restore':'archive';
    archive.type='button';archive.disabled=pending||archivingConnections.has(entry.id)||testing.has(entry.id);
    archive.onclick=()=>changeConnectionArchive(entry);
-   actions.append(entry.archivedAt?archive:edit);
-   if(!entry.archivedAt)actions.append(archive);
+   if(admin&&!entry.archivedAt)actions.append(edit);
+   actions.append(archive);
+  }
+  if(!admin&&entry.canRename){
+   const rename=text('button',t('connectionRename'),'quiet');
+   rename.type='button';rename.dataset.connectionAction='rename';
+   rename.onclick=()=>openDelegatedEditor(entry);
+   actions.append(rename);
+  }
+  if(entry.configurationRevision&&Object.keys(entry.configurationRoles??{}).length){
+   const settings=text('button',t('connectionConfigureRole'),'quiet');
+   settings.type='button';settings.dataset.connectionAction='role-settings';
+   settings.onclick=()=>openRoleSettings(entry);actions.append(settings);
+  }
+  if(entry.credentialRevision&&entry.credentialRoles?.length){
+   const rotate=text('button',t('connectionRotateCredential'),'quiet');
+   rotate.type='button';rotate.dataset.connectionAction='rotate-credential';
+   rotate.onclick=()=>openCredentialRotation(entry);
+   actions.append(rotate);
+  }
+  if(admin&&entry.creatorAccessActive){
+   const revoke=text('button',t('connectionRevokeCreator'),'quiet');
+   revoke.type='button';revoke.dataset.connectionAction='revoke-creator';
+   revoke.onclick=async()=>{
+    if(!window.confirm(t('connectionRevokeCreatorQuestion')))return;
+    revoke.disabled=true;
+    try{
+     await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/creator-access',{
+      method:'DELETE',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
+      body:JSON.stringify({expectedRevision:entry.revision})
+     });
+     await load();
+    }catch(cause){error=cause.message;render();}
+   };
+   actions.append(revoke);
   }
   const catalogGuidance=jdbcProfile(entry.product)?.catalogGuidance;
   if(catalogGuidance){
@@ -956,10 +1039,16 @@ function render(){
    field('connectionDetectedVersion',last.serverVersion);
    const origin=[last.role?t('connection_'+last.role):t('connectionTestShared'),
     last.serverTopology?t((jdbcProfile(entry.product)?.topologyLabelPrefix||'topology_')+last.serverTopology):null].filter(Boolean);
-   evidence.append(text('summary',[t(code),...origin].join(' · ')),facts);
+   const toggle=text('summary',[t(code),...origin].join(' · '));
+   toggle.dataset.connectionAction='test-evidence';
+   evidence.open=expandedConnectionTests.has(entry.id);
+   evidence.append(toggle,facts);
    summary.append(evidence);
   }
-  if(!admin||entry.archivedAt){appendCardActions(card,actions);root.append(card);continue;}
+  if(!admin||entry.archivedAt){
+   for(const role of entry.probeRoles??[])appendProbeAction(actions,entry,role);
+   appendCardActions(card,actions);root.append(card);continue;
+  }
   const batch=window.RivomeshConnectionBatch?.button(entry.id);
   if(batch){batch.dataset.connectionAction='batch';actions.append(batch);}
   const browseCaption=explorerCaption(product);
@@ -977,15 +1066,7 @@ function render(){
    :identityOnly||['LOCAL_JDBC','LOCAL_DATA'].includes(product?.connectionProbe)?roles.length?roles:[null]
    :sourceProbe&&roles.includes('SOURCE')?['SOURCE']:[];
   if(testRoles.length){
-   const inProgress=testing.get(entry.id);
-   for(const role of testRoles){
-    const label=identityOnly?'connectionTestIdentity':role==='SOURCE'?'connectionTestSource':role==='SINK'?(product?.journalOnly?'connectionTestJournal':'connectionTestSink'):'connectionTest';
-    const test=text('button',t(inProgress?.role===role?'connectionTesting':label),'quiet');
-    test.dataset.connectionAction='test-'+(role||'shared');
-    test.dataset.connectionTest=role||'shared';
-    test.type='button';test.disabled=Boolean(inProgress);
-    test.onclick=()=>testConnection(entry,role);actions.append(test);
-   }
+   for(const role of testRoles)appendProbeAction(actions,entry,role,product,identityOnly);
    if(window.RivomeshConnectionMetrics){
     const trend=text('button',t('connectionHistory'),'quiet');
     trend.dataset.connectionAction='history';
@@ -1001,12 +1082,13 @@ function render(){
    }
    actions.append(checks);
   }
-  const nativeWorkspace=bridge.session()?.sqlWorkspaceAvailable&&window.RivomeshSqlWorkspace;
-  if(nativeWorkspace&&(product?.nativeSql||product?.connectionCatalogFormats?.length)
-     ||!nativeWorkspace&&window.RivomeshConnectionQueryWorkspace&&product?.connectionQuery==='LOCAL_SQL'){
-   const query=text('button',t(nativeWorkspace?(((fixedData(entry.product)||dataConnector(entry.product))||bridge.nativeSnapshot?.(entry.product)?.dataWorkspaceButton)?'dataWorkspaceButton':'query-workspace'):'connectionQueryWorkspace'),'quiet');query.type='button';
+  const nativeWorkspace=bridge.session()?.sqlWorkspaceAvailable&&bridge.can('ACCOUNT_ADMIN');
+  const scopedWorkspace=bridge.session()?.connectionQueryAvailable&&bridge.can('WORKSPACE_READ');
+  if(window.RivomeshSqlWorkspace&&(nativeWorkspace&&(product?.nativeSql||product?.connectionCatalogFormats?.length)
+     ||!nativeWorkspace&&scopedWorkspace&&product?.connectionQuery==='LOCAL_SQL')){
+   const query=text('button',t(nativeWorkspace?(((fixedData(entry.product)||dataConnector(entry.product))||bridge.nativeSnapshot?.(entry.product)?.dataWorkspaceButton)?'dataWorkspaceButton':'query-workspace'):'query-workspace'),'quiet');query.type='button';
    query.dataset.connectionAction='query';
-   query.onclick=()=>nativeWorkspace?window.RivomeshSqlWorkspace.open(entry):window.RivomeshConnectionQueryWorkspace.open(entry);
+   query.onclick=()=>window.RivomeshSqlWorkspace.open(entry);
    actions.append(query);
   }
   appendCardActions(card,actions);
@@ -1016,9 +1098,30 @@ function render(){
  if(dialog.open)setInputs();
 }
 function appendCardActions(card,actions){
- if(!actions.children.length)return;
+ const items=[...actions.querySelectorAll('button')];
+ const primary=(keys,label)=>{
+  const index=items.findIndex(item=>keys.includes(item.dataset.connectionAction));
+  if(index>=0)return items.splice(index,1)[0];
+  const button=text('button',t(label),'quiet');button.type='button';button.disabled=true;
+  button.title=t('connectionActionUnavailable');
+  button.dataset.connectionAction=keys[0];return button;
+ };
+ const edit=primary(['edit','rename'],'connectionEdit'),browse=primary(['browse'],'explorerOpen');
+ for(const button of [edit,browse])if(!button.title)button.title=button.textContent;
+ const more=text('button',t('connectionMoreActions')+' ▾','quiet');
+ more.type='button';more.dataset.connectionAction='more';more.disabled=!items.length;
+ const overflow=text('div','','saved-connection-overflow'),menu=text('div','','saved-connection-menu');
+ menu.append(...items);overflow.append(more,menu);
+ actions.replaceChildren(edit,browse,overflow);
+ for(const item of items)item.addEventListener('click',closeCardMenus);
+ more.onclick=()=>{
+  const open=openCardActions!==card.dataset.connectionCard;
+  closeCardMenus();
+  if(open){openCardActions=card.dataset.connectionCard;setCardMenu(card,true);}
+ };
  const paths={
   edit:'M4 15v5h5L20 9l-5-5L4 15zm9-9l5 5',
+  rename:'M4 15v5h5L20 9l-5-5L4 15zm9-9l5 5',
   archive:'M4 8h16v12H4z M3 4h18v4H3z M9 12h6',
   restore:'M4 8h16v12H4z M12 16V4m-4 4l4-4 4 4',
   batch:'M8 3h12v14M4 7h12v14H4z M7 13h6m-3-3v6',
@@ -1041,6 +1144,7 @@ function appendCardActions(card,actions){
   icon.append(line);button.prepend(icon);
  }
  card.append(actions);
+ setCardMenu(card,items.length>0&&openCardActions===card.dataset.connectionCard);
 }
 function closeHistory(){
  if(!history)return;
@@ -1078,20 +1182,34 @@ function openHistory(connection){
  }
  range.onchange=load;load();
 }
+function appendProbeAction(actions,entry,role,product,identityOnly){
+ const inProgress=testing.get(entry.id);
+ const label=identityOnly?'connectionTestIdentity':role==='SOURCE'?'connectionTestSource':role==='SINK'
+  ?(product?.journalOnly?'connectionTestJournal':'connectionTestSink'):'connectionTest';
+ const button=text('button',t(inProgress?.role===role?'connectionTesting':label),'quiet');
+ button.dataset.connectionAction='test-'+(role||'shared');
+ button.dataset.connectionTest=role||'shared';
+ button.type='button';button.disabled=Boolean(inProgress);
+ button.onclick=()=>testConnection(entry,role);actions.append(button);
+}
 async function testConnection(entry,role){
- if(testing.has(entry.id)||!bridge.can('ACCOUNT_ADMIN'))return;
+ const admin=bridge.can('ACCOUNT_ADMIN');
+ const revision=admin?entry.revision:entry.probeRevision;
+ if(testing.has(entry.id)||!revision||!admin&&!entry.probeRoles?.includes(role))return;
  const request=bridge.requestId();
- const executorNodeId=catalog?.some(product=>product.id===entry.product&&product.connectionProbeRouting==='RATIS_EXECUTOR')?probeNode:'';
+ const routed=admin?catalog?.some(product=>product.id===entry.product&&product.connectionProbeRouting==='RATIS_EXECUTOR'):probeNodes.length>0;
+ const executorNodeId=routed?probeNode:'';
  const attempt={role};testing.set(entry.id,attempt);render();
  try{
   const result=await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/test',
    {method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
-    body:JSON.stringify({expectedRevision:entry.revision,...(role?{role}:{}),...(executorNodeId?{executorNodeId}:{})})});
+    body:JSON.stringify({expectedRevision:revision,...(role?{role}:{}),...(executorNodeId?{executorNodeId}:{})})});
   if(testing.get(entry.id)!==attempt)return;
-  if(result?.id!==entry.id||result.revision!==entry.revision||result.lastTest?.revision!==entry.revision
+  if(result?.id!==entry.id||result.revision!==revision||result.lastTest?.revision!==revision
    ||role&&result.lastTest.role!==role||executorNodeId&&result.lastTest.nodeId!==executorNodeId)
    throw new Error(t('CONNECTION_TEST_SUPERSEDED'));
-  entries=entries.map(row=>row.id===entry.id&&row.revision===entry.revision?result:row);
+  entries=entries.map(row=>row.id===entry.id&&(admin?row.revision:row.probeRevision)===revision
+   ?admin?result:{...row,lastTest:result.lastTest,status:result.status}:row);
  }catch(cause){
   if(testing.get(entry.id)===attempt)bridge.notify(cause.message);
  }finally{
@@ -1099,12 +1217,13 @@ async function testConnection(entry,role){
  }
 }
 async function changeConnectionArchive(entry){
- if(!bridge.can('ACCOUNT_ADMIN')||archivingConnections.has(entry.id))return;
+ const revision=bridge.can('ACCOUNT_ADMIN')?entry.revision:entry.archiveRevision;
+ if(!revision||archivingConnections.has(entry.id))return;
  archivingConnections.add(entry.id);error='';render();
  try{
   await bridge.api('/connections/'+encodeURIComponent(entry.id)+(entry.archivedAt?'/restore':'/archive'),{
    method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
-   body:JSON.stringify({expectedRevision:entry.revision})
+   body:JSON.stringify({expectedRevision:revision})
   });
   await load();
  }catch(cause){error=cause.message;}
@@ -1120,7 +1239,7 @@ async function load(after=connectionAfter,pages=connectionPages,filters=connecti
  const route=admin?'/connections':'/connection-status';
  try{
   let [products,page]=await Promise.all([
-   !admin||catalog?Promise.resolve(catalog):bridge.api('/connection-products'),
+   !(admin||bridge.session?.()?.connectionCreateAvailable)||catalog?Promise.resolve(catalog):bridge.api('/connection-products'),
    bridge.api(route+'?'+query)
   ]);
   if(ticket!==pageGeneration)return;
@@ -1132,6 +1251,11 @@ async function load(after=connectionAfter,pages=connectionPages,filters=connecti
   connectionAfter=after;connectionPages=pages;connectionFilters=filters;
   catalog=products;entries=page.connections;next=page.next;
   if(admin&&!after)void loadProbeNodes();
+  if(!admin){
+   probeNodes=page.probeExecutors??[];
+   probeNodesNext=null;
+   if(!probeNodes.some(node=>node.id===probeNode))probeNode='';
+  }
  }catch(cause){if(ticket===pageGeneration)error=cause.message;}
  finally{if(ticket===pageGeneration){pending=false;render();}}
 }
@@ -1192,6 +1316,149 @@ async function openStatusAccess(){
 function closeEditor(){
  editorGeneration++;saving=false;selected=null;wizardEditor=null;sourceRepairEditor=null;form.reset();
  $('connection-error').textContent='';if(dialog.open)dialog.close();
+}
+function openRoleSettings(entry){
+ const dialog=text('dialog'),title=text('h2',t('connectionConfigureRole')),close=text('button','×','quiet');
+ const form=text('form'),role=text('select'),fields=text('div','','form-grid'),feedback=text('p','','subtle');
+ const save=text('button',t('connectionSave'),'primary'),footer=text('div');footer.append(save);
+ title.id='connection-role-settings-title';dialog.setAttribute('aria-labelledby',title.id);
+ close.type='button';close.setAttribute('aria-label',t('connectionClose'));close.onclick=()=>dialog.close();
+ form.id='connection-role-settings-form';feedback.setAttribute('role','status');save.type='submit';save.setAttribute('form',form.id);
+ const roleLabel=text('label',t('connectionUsage'));roleLabel.append(role);form.append(roleLabel,fields);
+ for(const key of Object.keys(entry.configurationRoles)){
+  const option=text('option',t('connection_'+key));option.value=key;role.append(option);
+ }
+ const labels={database:'connectionSourceDatabase',expectedVersion:'connectionExpectedVersion',
+  businessSchema:'connectionBusinessSchema',managementSchema:'connectionManagementSchema'};
+ function showFields(){
+  fields.replaceChildren(...Object.entries(entry.configurationRoles[role.value]).map(([key,value])=>{
+   const label=text('label',t(labels[key])),input=text('input');
+   input.name=key;input.value=value;input.maxLength=key==='database'?128:63;label.append(input);return label;
+  }));
+ }
+ role.onchange=showFields;showFields();
+ form.append(text('p',t('connectionRoleSettingsHelp'),'subtle'),feedback);
+ bridge.layoutDialog(dialog,title,close,[form],footer);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ form.onsubmit=async event=>{
+  event.preventDefault();if(save.disabled)return;
+  const settings=Object.fromEntries([...fields.querySelectorAll('input')]
+   .map(input=>[input.name,input.value.trim()]).filter(([name,value])=>value!==entry.configurationRoles[role.value][name])
+   .map(([name,value])=>[name,value||null]));
+  if(!Object.keys(settings).length){dialog.close();return;}
+  save.disabled=true;feedback.textContent='';
+  try{
+   await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/role-settings',{
+    method:'PUT',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
+    body:JSON.stringify({expectedRevision:entry.configurationRevision,role:role.value,settings})
+   });
+   dialog.close();bridge.notify(t('connectionSaved'));await load();
+  }catch(cause){feedback.textContent=cause.message;}
+  finally{save.disabled=false;}
+ };
+ document.body.append(dialog);bridge.showManagedDialog(dialog);
+}
+function openCredentialRotation(entry){
+ const editor=text('dialog'),title=text('h2',t('connectionRotateCredential')),close=text('button','×','quiet');
+ const fieldset=text('form'),role=text('select'),secret=text('input'),feedback=text('p','','subtle');
+ title.id='connection-rotation-title';editor.setAttribute('aria-labelledby',title.id);
+ close.type='button';close.setAttribute('aria-label',t('connectionClose'));close.onclick=()=>editor.close();
+ fieldset.id='connection-rotation-form';feedback.setAttribute('role','status');
+ secret.type='password';secret.required=true;secret.maxLength=4096;secret.autocomplete='new-password';
+ for(const name of entry.credentialRoles){
+  const option=text('option',t('connection_'+name));option.value=name;role.append(option);
+ }
+ for(const [label,field] of [['connectionUsage',role],['connectionCredential',secret]]){
+  const row=text('label',t(label));row.append(field);fieldset.append(row);
+ }
+ fieldset.append(text('p',t('connectionCredentialRevisionHelp'),'subtle'),feedback);
+ const save=text('button',t('connectionSave'),'primary');
+ save.type='submit';save.setAttribute('form',fieldset.id);
+ bridge.layoutDialog(editor,title,close,[fieldset],save);
+ editor.addEventListener('close',()=>{secret.value='';editor.remove();},{once:true});
+ fieldset.onsubmit=async event=>{
+  event.preventDefault();if(save.disabled)return;
+  save.disabled=true;feedback.textContent='';
+  try{
+   await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/credentials',{
+    method:'PUT',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
+    body:JSON.stringify({expectedRevision:entry.credentialRevision,role:role.value,credential:secret.value})
+   });
+   editor.close();bridge.notify(t('connectionSaved'));await load();
+  }catch(cause){feedback.textContent=cause.message;}
+  finally{save.disabled=false;}
+ };
+ document.body.append(editor);bridge.showManagedDialog(editor);
+}
+function openDelegatedEditor(entry=null){
+ const create=entry===null;
+ if(create&&!bridge.session?.()?.connectionCreateAvailable||!create&&!entry.canRename)return;
+ const editor=text('dialog'),title=text('h2',t(create?'connectionCreate':'connectionRename'));
+ const close=text('button','×','quiet'),cancel=text('button',t('connectionCancel'),'quiet');
+ const save=text('button',t('connectionSave'),'primary'),feedback=text('p','','subtle');
+ feedback.setAttribute('role','status');
+ title.id='connection-delegated-title';editor.setAttribute('aria-labelledby',title.id);
+ close.setAttribute('aria-label',t('connectionClose'));
+ const fields=text('form'),footer=text('div');
+ fields.id='connection-delegated-form';
+ save.type='submit';save.setAttribute('form',fields.id);
+ cancel.type=close.type='button';footer.append(cancel,save);
+ const name=text('input');name.required=true;name.maxLength=120;name.value=entry?.name||'';
+ function label(key,input){const field=text('label',t(key));field.append(input);fields.append(field);}
+ label('connectionName',name);
+ const product=text('select'),id=text('input'),endpoint=text('input'),username=text('input'),credential=text('input');
+ const roles=text('fieldset');
+ if(create){
+  const products=catalog.filter(row=>!row.providerProblem);
+  if(!products.length)return;
+  for(const row of products){
+   const option=text('option',productLabel(row.id));option.value=row.id;product.append(option);
+  }
+  label('connectionProduct',product);
+  id.required=true;id.pattern='[a-z0-9][a-z0-9._\\-]{0,63}';label('connectionId',id);
+  endpoint.required=true;endpoint.maxLength=4096;label('connectionEndpoint',endpoint);
+  username.maxLength=256;label('connectionOptionalUsername',username);
+  credential.type='password';credential.autocomplete='new-password';label('connectionOptionalCredential',credential);
+  fields.append(roles,text('p',t('connectionDelegatedHelp'),'subtle'));
+  function showRoles(){
+   if(!id.value||id.value===id.dataset.suggestion){
+    id.value=bridge.suggestedResourceId('conn',product.value);
+    id.dataset.suggestion=id.value;
+   }
+   roles.replaceChildren(text('legend',t('connectionUsage')));
+   for(const role of availableRoles(product.value)){
+    const choice=text('input');choice.type='checkbox';choice.value=role;
+    choice.checked=role==='SOURCE'||role==='SINK';
+    const field=text('label','', 'inline-check');field.append(choice,t('connection_'+role));roles.append(field);
+   }
+   if(!roles.querySelector(':checked')){const first=roles.querySelector('input');if(first)first.checked=true;}
+  }
+  product.onchange=showRoles;showRoles();
+ }
+ bridge.layoutDialog(editor,title,close,[fields,feedback],footer);
+ close.onclick=cancel.onclick=()=>editor.close();
+ editor.addEventListener('close',()=>editor.remove(),{once:true});
+ let requestId=bridge.requestId();
+ fields.addEventListener('input',()=>{requestId=bridge.requestId();});
+ fields.onsubmit=async event=>{
+  event.preventDefault();if(save.disabled)return;
+  const payload=create?{name:name.value,id:id.value,product:product.value,endpoint:endpoint.value,username:username.value,
+   roles:Object.fromEntries([...roles.querySelectorAll(':checked')].map(choice=>[choice.value,{}]))}
+   :{name:name.value,expectedRevision:entry.metadataRevision};
+  if(create&&credential.value)payload.credential=credential.value;
+  if(create&&!Object.keys(payload.roles).length){feedback.textContent=t('CONNECTION_ROLES_INVALID');return;}
+  save.disabled=true;feedback.textContent='';
+  try{
+   await bridge.api(create?'/connections':'/connections/'+encodeURIComponent(entry.id)+'/metadata',{
+    method:create?'POST':'PUT',headers:{'Content-Type':'application/json','X-Request-ID':requestId},body:JSON.stringify(payload)
+   });
+   editor.close();
+   bridge.notify(t('connectionSaved'));
+   await load();
+  }catch(cause){feedback.textContent=cause.message;}
+  finally{save.disabled=false;}
+ };
+ document.body.append(editor);bridge.showManagedDialog(editor);name.focus({preventScroll:true});
 }
 function openEditor(entry=null,fromWizard=null,sourceRepair=null){
  if(!bridge.can('ACCOUNT_ADMIN')||!catalog?.length)return;
@@ -1320,7 +1587,7 @@ for(const group of roleForms){
  group.querySelector('[data-role-enabled]').onchange=setInputs;
  group.querySelector('[data-role-clear]').onchange=setInputs;
 }
-$('connection-create').onclick=()=>openEditor();
+$('connection-create').onclick=()=>bridge.can('ACCOUNT_ADMIN')?openEditor():openDelegatedEditor();
 $('connection-status-access').onclick=openStatusAccess;
 $('connection-close').onclick=closeEditor;
 $('connection-cancel').onclick=closeEditor;
@@ -1350,7 +1617,7 @@ if(probeSelector){
 function setVisible(value){
  if(value===visible)return;
  visible=value;
- if(value)load();else{closeEditor();closeStatusAccess();window.RivomeshConnectionReadiness?.close();window.RivomeshConnectionQueryWorkspace?.close();}
+ if(value)load();else{closeCardMenus();closeEditor();closeStatusAccess();window.RivomeshConnectionReadiness?.close();window.RivomeshConnectionQueryWorkspace?.close();}
 }
 function beginWizard(){
  endWizard();
@@ -1972,6 +2239,7 @@ function wizardBinding(){
 function clear(){
  pageGeneration++;visible=false;pending=false;catalog=null;entries=[];next=null;error='';testing.clear();
  connectionAfter='';connectionPages=[];connectionFilters={};archivingConnections.clear();connectionFilterForm.reset();
+ openCardActions=null;expandedConnectionTests.clear();
  probeNodesVersion++;probeNodes=[];probeNode='';probeNodesNext=null;probeNodesBusy=false;probeNodesError='';
  closeEditor();closeStatusAccess();closeHistory();endWizard();window.RivomeshConnectionBatch?.close();window.RivomeshConnectionExplorer?.close();window.RivomeshConnectionReadiness?.close();
  window.RivomeshConnectionQueryWorkspace?.close();

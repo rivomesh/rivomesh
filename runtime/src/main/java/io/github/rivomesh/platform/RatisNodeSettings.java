@@ -24,9 +24,6 @@ import static io.github.rivomesh.platform.RatisControlStore.Value;
 /** Approved per-member settings are staged on their original volume and applied on restart. */
 final class RatisNodeSettings {
     private static final String FILE = "ratis-node-settings.json";
-    private static final List<String> INTEGER_FIELDS = List.of(
-            "maxTasks", "maxRunningTasks", "workerHeapMiB", "controlThreads",
-            "validationRetentionMinimumDays", "auditMaxEvents");
     private final PlatformConfig config;
     private final TaskService tasks;
     private final RatisNodeDirectory nodes;
@@ -36,59 +33,11 @@ final class RatisNodeSettings {
     private final RatisDeploymentProfiles profiles;
     private String reportedIncarnation;
 
-    record Settings(int maxTasks, int maxRunningTasks, int workerHeapMiB, int controlThreads, long pollMillis,
-                    int validationRetentionMinimumDays, int auditMaxEvents,
-                    boolean autoStart, boolean validationArchiveReclaim) {
-        static Settings read(PlatformConfig config) {
-            return new Settings(config.maxTasks, config.maxRunningTasks, config.workerHeapMiB, config.controlThreads,
-                    config.pollMillis, config.validationRetentionMinimumDays, config.auditMaxEvents,
-                    config.autoStart, config.validationArchiveReclaim);
-        }
-
-        static Settings parse(JsonNode input) throws IOException {
-            if (input == null || !input.isObject() || input.size() != INTEGER_FIELDS.size() + 3
-                    || !input.path("pollMillis").isIntegralNumber() || !input.path("pollMillis").canConvertToLong()
-                    || !input.path("autoStart").isBoolean() || !input.path("validationArchiveReclaim").isBoolean()) {
-                throw new IllegalArgumentException("RATIS_SETTINGS_INVALID");
-            }
-            for (String field : INTEGER_FIELDS) {
-                if (!input.path(field).isIntegralNumber() || !input.path(field).canConvertToInt()) {
-                    throw new IllegalArgumentException("RATIS_SETTINGS_INVALID");
-                }
-            }
-            var settings = Model.JSON.treeToValue(input, Settings.class);
-            settings.validate();
-            return settings;
-        }
-
-        void validate() {
-            if (maxTasks < 1 || maxTasks > 200 || maxRunningTasks < 1 || maxRunningTasks > maxTasks
-                    || workerHeapMiB < 64 || workerHeapMiB > 65536 || controlThreads < 1 || controlThreads > 32
-                    || pollMillis < 100 || validationRetentionMinimumDays < 0
-                    || auditMaxEvents < 1000 || auditMaxEvents > 10000000
-                    || validationRetentionMinimumDays > io.github.rivomesh.validation.ValidationRetention.MAXIMUM_DAYS) {
-                throw new IllegalArgumentException("RATIS_SETTINGS_INVALID");
-            }
-        }
-
-        void apply(PlatformConfig config) {
-            config.maxTasks = maxTasks;
-            config.maxRunningTasks = maxRunningTasks;
-            config.workerHeapMiB = workerHeapMiB;
-            config.controlThreads = controlThreads;
-            config.pollMillis = pollMillis;
-            config.validationRetentionMinimumDays = validationRetentionMinimumDays;
-            config.auditMaxEvents = auditMaxEvents;
-            config.validationArchiveReclaim = validationArchiveReclaim;
-            config.autoStart = autoStart;
-        }
-    }
-
     record Release(String node, String directory, String revision, String baseRevision, String operation,
-                   String actor, Settings settings) {}
-    record Observation(String incarnation, String staged, String applied, Settings effective, String problem,
+                   String actor, NodeRuntimeSettings settings) {}
+    record Observation(String incarnation, String staged, String applied, NodeRuntimeSettings effective, String problem,
                        RatisDeploymentCredentials.PublicIdentity credentials, boolean validationArchiveConfigured,
-                       String deploymentDigest) {}
+                       String deploymentDigest, NodeRuntimeSettings.BrowserEntry browserEntry) {}
 
     RatisNodeSettings(PlatformConfig config, TaskService tasks, RatisNodeDirectory nodes,
                       Supplier<ControlStore.Lease> lease) {
@@ -102,7 +51,7 @@ final class RatisNodeSettings {
     }
 
     Map<String,Object> status(String nodeId, AccessControl.Principal actor) throws IOException {
-        authorize(nodeId, actor);
+        var principal = authorize(nodeId, actor, false);
         var revision = get(state.value(releaseKey(nodeId)), Release.class);
         var observation = get(state.value(observationKey(nodeId)), Observation.class);
         var member = nodes.liveRecoveryNode(nodeId);
@@ -111,15 +60,19 @@ final class RatisNodeSettings {
         result.put("active", observation != null && member.incarnation.equals(observation.incarnation()));
         if (observation != null && member.incarnation.equals(observation.incarnation())) {
             result.put("effective", observation.effective());
-            if (observation.credentials() != null) result.put("credentials", observation.credentials());
+            if (principal.administers() && observation.browserEntry() != null) {
+                result.put("browserEntry", observation.browserEntry());
+                result.put("callbackUrl", observation.browserEntry().callbackUrl(0));
+            }
+            if (principal.administers() && observation.credentials() != null) result.put("credentials", observation.credentials());
             result.put("validationArchiveConfigured", observation.validationArchiveConfigured());
-            if (observation.deploymentDigest() != null) {
+            if (principal.administers() && observation.deploymentDigest() != null) {
                 result.put("deployment", profiles.status(member, observation.deploymentDigest()));
             }
             if (observation.problem() != null) result.put("problem", observation.problem());
         }
         if (revision != null && member.ownerDirectoryId.equals(revision.directory())) {
-            result.put("published", revision.settings());
+            result.put("published", principal.administers() ? revision.settings() : revision.settings().withBrowserEntry(null));
             result.put("operation", revision.operation());
             result.put("phase", observation == null || !member.incarnation.equals(observation.incarnation()) ? "PUBLISHED"
                     : revision.revision().equals(observation.applied()) ? "APPLIED"
@@ -130,7 +83,7 @@ final class RatisNodeSettings {
 
     Map<String,Object> reviewDeployment(String nodeId, JsonNode input, String requestId,
                                         AccessControl.Principal actor) throws IOException {
-        authorize(nodeId, actor);
+        authorize(nodeId, actor, true);
         var member = nodes.liveRecoveryNode(nodeId);
         var observation = get(state.value(observationKey(nodeId)), Observation.class);
         if (observation == null || !member.incarnation.equals(observation.incarnation()) || observation.deploymentDigest() == null) {
@@ -140,7 +93,7 @@ final class RatisNodeSettings {
     }
 
     Map<String,Object> reviewCredentials(String nodeId, JsonNode input, AccessControl.Principal actor) throws IOException {
-        authorize(nodeId, actor);
+        authorize(nodeId, actor, true);
         var member = nodes.liveRecoveryNode(nodeId);
         var observation = get(state.value(observationKey(nodeId)), Observation.class);
         if (observation == null || observation.credentials() == null || !member.incarnation.equals(observation.incarnation())) {
@@ -154,8 +107,9 @@ final class RatisNodeSettings {
 
     Map<String,Object> change(String nodeId, JsonNode input, String requestId, boolean publish,
                               AccessControl.Principal actor) throws IOException {
-        authorize(nodeId, actor);
-        var settings = Settings.parse(input.get("settings"));
+        var principal = authorize(nodeId, actor, false);
+        var requested = NodeRuntimeSettings.parse(input.get("settings"), "RATIS_SETTINGS_INVALID");
+        if (!principal.administers() && requested.browserEntry() != null) throw new SecurityException("FORBIDDEN");
         String expected = input.path("expectedRevision").textValue();
         if (input.size() != 2 || expected == null || !expected.isEmpty()
                 && !expected.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
@@ -170,7 +124,7 @@ final class RatisNodeSettings {
                 var earlier = get(state.value(receipt), Release.class);
                 if (earlier != null) {
                     if (!earlier.directory().equals(member.ownerDirectoryId) || !earlier.baseRevision().equals(expected)
-                            || !earlier.settings().equals(settings) || !earlier.actor().equals(actor.id)) {
+                            || !earlier.settings().equals(requested.inheritBrowserEntry(earlier.settings())) || !earlier.actor().equals(actor.id)) {
                         throw new TaskService.Conflict("RATIS_SETTINGS_REQUEST_REUSED");
                     }
                     return Map.of("revision", earlier.revision(), "operation", requestId, "phase", "PUBLISHED");
@@ -184,16 +138,26 @@ final class RatisNodeSettings {
             if (observed == null || !member.incarnation.equals(observed.incarnation())) {
                 throw new TaskService.Conflict("RATIS_SETTINGS_OBSERVATION_REQUIRED");
             }
+            var settings = requested.inheritBrowserEntry(previous == null ? null : previous.settings());
+            if (settings.browserEntry() != null) {
+                if (observed.browserEntry() == null)
+                    throw new TaskService.Conflict("RATIS_SETTINGS_OBSERVATION_REQUIRED");
+                settings.browserEntry().validate(true);
+            }
             if (settings.validationArchiveReclaim() && !observed.validationArchiveConfigured()) {
                 throw new TaskService.Conflict("RATIS_SETTINGS_VALIDATION_ARCHIVE_REQUIRED");
             }
             var destination = nodes.settingCapacityGuard(member, settings.maxTasks());
-            if (settings.equals(previous == null ? observed.effective() : previous.settings())) {
+            var baseline = previous == null ? observed.effective() : previous.settings();
+            if (!principal.administers()) requested.requireOperationalChange(baseline);
+            if (settings.equals(baseline) || previous == null
+                    && settings.withBrowserEntry(null).equals(baseline)
+                    && java.util.Objects.equals(settings.browserEntry(), observed.browserEntry())) {
                 throw new TaskService.Conflict("RATIS_SETTINGS_UNCHANGED");
             }
-            if (!publish) return Map.of("phase", "VALIDATED", "revision", latest, "settings", settings,
-                    "requiresRestart", true);
-            authorize(nodeId, actor);
+            if (!publish) return TaskService.nodeSettingsPreview(latest,
+                    principal.administers() ? settings : settings.withBrowserEntry(null), true, 0);
+            authorize(nodeId, actor, false);
             var release = new Release(nodeId, member.ownerDirectoryId, UUID.randomUUID().toString(), latest,
                     requestId, actor.id, settings);
             String payload = Model.JSON.writeValueAsString(release);
@@ -203,6 +167,11 @@ final class RatisNodeSettings {
             var issuer = nodes.registrationGuard(lease.get());
             changes.add(issuer.key().equals(destination.key()) ? destination : issuer);
             if (!issuer.key().equals(destination.key())) changes.add(destination);
+            if (!principal.administers()) {
+                var guard = tasks.guardManagedAccess(principal);
+                if (guard == null) throw new SecurityException("FORBIDDEN");
+                changes.add(guard);
+            }
             var event = new AuditStore.Event();
             event.kind = "COMMAND";
             event.correlation = release.revision();
@@ -247,8 +216,9 @@ final class RatisNodeSettings {
                 staged = published.revision();
             }
         }
-        var observed = new Observation(current.incarnation, staged, applied, Settings.read(config), problem,
-                config.cluster.ratis.runtimeCredentials.identity(), config.validationArchiveDirectory != null, config.deploymentDigest);
+        var observed = new Observation(current.incarnation, staged, applied, NodeRuntimeSettings.read(config), problem,
+                config.cluster.ratis.runtimeCredentials.identity(), config.validationArchiveDirectory != null, config.deploymentDigest,
+                NodeRuntimeSettings.BrowserEntry.read(config));
         String key = observationKey(node);
         var before = state.value(key);
         if (observed.equals(get(before, Observation.class))) return;
@@ -274,18 +244,21 @@ final class RatisNodeSettings {
         if (!directory.equals(release.directory()) || !config.cluster.nodeId.equals(release.node())) {
             throw new IOException("RATIS_SETTINGS_STATE_INVALID");
         }
-        release.settings().validate();
+        release.settings().validate("RATIS_SETTINGS_INVALID");
+        if (release.settings().browserEntry() != null) release.settings().browserEntry().validate(true);
         release.settings().apply(config);
         config.ratisSettingsRevision = release.revision();
     }
 
-    private void authorize(String node, AccessControl.Principal actor) {
+    private AccessControl.Principal authorize(String node, AccessControl.Principal actor, boolean administratorOnly) {
         var actual = tasks.currentPrincipal(actor);
-        if (!actual.administers() || !actual.node(node)) throw new SecurityException("FORBIDDEN");
+        if (!actual.managesNodeRuntime(node) || administratorOnly && !actual.administers())
+            throw new SecurityException("FORBIDDEN");
         if (node == null || !node.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
             throw new NoSuchElementException("NOT_FOUND");
         }
         lease.get();
+        return actual;
     }
 
     private static ControlCipher cipher(PlatformConfig config) {

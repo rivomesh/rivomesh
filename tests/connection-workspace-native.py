@@ -393,6 +393,34 @@ REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
                     assert any(event.get("outcome") == "CANCELLED" and event.get("sqlState") == "57014"
                                for event in sql_events), sql_events
                     assert "INSERT INTO public.items" not in json.dumps(audit)
+                    sample_sql = "SELECT n, '审计原文' AS marker FROM generate_series(1,12) n ORDER BY n"
+                    status, sample = native_sql(read_pin, sample_sql, limit=20)
+                    assert status == 200 and len(sample["results"][0]["rows"]) == 12
+                    status, events = request("/api/audit?type=SQL_EXECUTION&order=desc&limit=40")
+                    assert status == 200 and sample_sql not in json.dumps(events, ensure_ascii=False)
+                    sampled = next(event for event in events["events"] if event["sql"].get("returnedRows") == 12)
+                    detail_path = "/api/audit/sql-details/" + sampled["id"]
+                    status, sample_detail = request(detail_path)
+                    assert status == 200 and sample_detail["statement"] == sample_sql
+                    assert sample_detail["results"][0]["rows"] == [[str(i), "审计原文"] for i in range(1, 11)]
+                    assert sample_detail["previewLimited"] is True
+                    assert request(detail_path, actor=viewer)[0] == 403
+                    assert request(detail_path, actor=other_admin)[0] == 200
+                    for verb, sql in (
+                        ("UPDATE", "UPDATE public.items SET note='updated' WHERE id=2"),
+                        ("DELETE", "DELETE FROM public.items WHERE id=5"),
+                    ):
+                        event = next(event for event in events["events"]
+                                     if event["sql"]["statement"].startswith(verb) and event["sql"].get("affectedRows") == 1)
+                        status, write_detail = request("/api/audit/sql-details/" + event["id"])
+                        assert status == 200 and write_detail["statement"] == sql
+                        assert write_detail["results"][0]["affectedRows"] == 1
+                    status, access = request("/api/audit?order=desc&action=GET_AUDIT_SQL_DETAIL")
+                    assert status == 200 and any(event["actorId"] == "other-admin" and event["subjectId"] == sampled["id"]
+                                                 and event["httpStatus"] == 200 for event in access["events"])
+                    status, exported = request("/api/audit/export?limit=1000")
+                    assert status == 200 and "审计原文" not in json.dumps(exported, ensure_ascii=False)
+                    accepted("Only administrators can view exact SQL, ten returned rows and DML results through an audited detail endpoint")
                     history_path = workspace + "/sql/history?"
                     status, saved = request(history_path + urlencode(write_pin))
                     assert status == 200 and any(entry.get("affectedRows") == 5 for entry in saved["entries"]), saved
@@ -729,6 +757,11 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                         assert any(event.get("outcome") == "READ" and event.get("returnedRows") == 1
                                    and event["statement"].startswith("SELECT ?") for event in restricted_sql), restricted_sql
                         assert "SELECT id, sensitive_text" not in json.dumps(audit) and query_secret not in json.dumps(audit)
+                        saved_query = next(event for event in audit["events"] if event.get("correlation") == submission["queryId"]
+                                           and (event.get("sql") or {}).get("outcome") == "READ")
+                        status, restricted_detail = request("/api/audit/sql-details/" + saved_query["id"])
+                        assert status == 200 and restricted_detail["statement"] == submission["sql"]
+                        assert query_secret not in json.dumps(restricted_detail)
                         def restricted_history(profile, actor=auth):
                             return request(base + "/query/history?" + urlencode({
                                 "revision": revision, "profileRevision": profile["profileRevision"],

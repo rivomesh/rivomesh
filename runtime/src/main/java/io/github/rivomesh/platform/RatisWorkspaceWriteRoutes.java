@@ -1,0 +1,66 @@
+package io.github.rivomesh.platform;
+
+import io.github.rivomesh.Model;
+
+import java.io.IOException;
+import java.util.UUID;
+
+/** Pins a connection ledger to one node and its persistent directory for the lifetime of the binding. */
+final class RatisWorkspaceWriteRoutes {
+    record Owner(String nodeId, String directory) {
+        Owner {
+            if (!AccountDirectory.id(nodeId) || directory == null || !directory.matches("[a-f0-9-]{36}"))
+                throw new IllegalArgumentException("WORKSPACE_WRITE_OWNER_INVALID");
+        }
+    }
+
+    private final RatisNodeDirectory nodes;
+    private final RatisControlStore store;
+
+    RatisWorkspaceWriteRoutes(RatisNodeDirectory nodes) {
+        this.nodes = nodes;
+        this.store = nodes.controlStore();
+    }
+
+    Owner owner(String id) throws IOException {
+        return decode(store.value(key(id)));
+    }
+
+    Owner bind(String id, ControlStore.Lease lease) throws IOException {
+        var registration = nodes.workspaceWriteExecutor(lease.nodeId);
+        if (!registration.incarnation().equals(lease.incarnation) || registration.epoch() != lease.epoch)
+            throw unavailable();
+        var candidate = new Owner(registration.nodeId(), registration.directory());
+        String key = key(id);
+        var current = store.value(key);
+        if (current.revision() == 0 || current.value().isEmpty()) {
+            var result = store.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), key,
+                    current.revision(), Model.JSON.writeValueAsString(candidate)));
+            if (result.status() == RatisControlStore.Status.APPLIED) return candidate;
+            current = store.value(key);
+        }
+        if (!candidate.equals(decode(current))) throw new TaskService.Conflict("WORKSPACE_WRITE_OWNER_ALREADY_BOUND");
+        return candidate;
+    }
+
+    RatisNodeDirectory.ProbeExecutor executor(String id) throws IOException {
+        var route = owner(id);
+        if (route == null) throw new TaskService.Conflict("WORKSPACE_WRITE_OWNER_REQUIRED");
+        var live = nodes.workspaceWriteExecutor(route.nodeId());
+        if (!route.directory().equals(live.directory())) throw unavailable();
+        return live;
+    }
+
+    private static Owner decode(RatisControlStore.Value value) throws IOException {
+        return value.revision() == 0 || value.value().isEmpty() ? null : Model.JSON.readValue(value.value(), Owner.class);
+    }
+
+    private static String key(String id) {
+        WorkspaceWrites.connectionId(id);
+        return "workspace-write/owners/" + AuditStore.hash(id);
+    }
+
+    private static TaskService.Conflict unavailable() {
+        return new TaskService.Conflict("WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
+    }
+}

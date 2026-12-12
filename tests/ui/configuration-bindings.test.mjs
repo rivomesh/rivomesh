@@ -31,6 +31,7 @@ function fixture(context, taskConfig, catalog, options = {}) {
   let request = 0;
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   window.RivomeshConfiguration = {
+    publicPath: path => path,
     api: async (path, args = {}) => {
       const method = args.method || 'GET';
       calls.push({path, method, headers: args.headers, body: args.body && JSON.parse(args.body)});

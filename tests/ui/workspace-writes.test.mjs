@@ -11,20 +11,36 @@ function setup(context) {
   const dom = new JSDOM('<html lang="en"><body></body></html>', {runScripts: 'outside-only'});
   const {window} = dom, {document} = window;
   const translations = {}, requests = [];
-  let actor = 'writer', profile, schemaProfile, intent, can = true;
+  let actor = 'writer', profile, schemaProfile, intent, can = true, actions = [];
+  let routed = false, owner, requestSequence = 0, failNextProposal = false;
+  let pendingProfileRead = false;
   window.confirm = () => true;
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   window.RivomeshConfiguration = {
-    can: () => can, session: () => ({id: actor}),
+    can: () => can, session: () => ({id: actor, nodeId: 'node-local', workspaceWritesRouted: routed,
+      workspaceWritesAvailable: can || actions.length > 0}),
     t: key => translations[key] ?? key, explain: key => translations[key] ?? key,
-    requestId: () => 'fixture-request',
+    requestId: () => 'fixture-request-' + ++requestSequence,
     api: async (path, options) => {
-      const request = {path, method: options?.method ?? 'GET', raw: options?.body};
+      const request = {path, method: options?.method ?? 'GET', raw: options?.body, id: options?.headers?.['X-Request-ID']};
       requests.push(request);
+      if (path.startsWith('/workspace-write-connections')) return {connections: [{...connection, actions}]};
       if (path.startsWith('/connections')) return {connections: [connection]};
-      if (request.method === 'GET' && path.includes('/write-profile')) return profile ?? null;
+      if (path.endsWith('/write-owner')) {
+        if (request.method === 'PUT') owner = {nodeId: 'node-local'};
+        return owner ?? null;
+      }
+      if (request.method === 'GET' && path.includes('/write-profile')) {
+        pendingProfileRead = true;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        pendingProfileRead = false;
+        return profile ?? null;
+      }
       if (request.method === 'GET' && path.includes('/write-ddl-profile')) return schemaProfile ?? null;
-      if (request.method === 'GET') return {intents: intent ? [intent] : []};
+      if (request.method === 'GET') {
+        if (routed && pendingProfileRead) throw Object.assign(new Error(), {code: 'WORKSPACE_WRITE_BUSY'});
+        return {intents: intent ? [intent] : []};
+      }
       if (request.method === 'PUT' && path.endsWith('/write-ddl-profile')) {
         const {column} = JSON.parse(options.body);
         return schemaProfile = {active: true, profileRevision: 'schema1', connectionRevision: 'r1', table, ddlColumn: column};
@@ -40,6 +56,7 @@ function setup(context) {
         return intent;
       }
       if (path.endsWith('/write-intents')) {
+        if (failNextProposal) { failNextProposal = false; throw Object.assign(new Error(), {code: 'WORKSPACE_WRITE_ROUTING_TIMEOUT'}); }
         intent = {id: 'intent1', state: 'PROPOSED', version: 1, proposer: actor, table,
           change: {operation: 'UPDATE', key: '9223372036854775807', expected: {note: 'old'}, values: {note: 'new'}}};
         return intent;
@@ -56,7 +73,17 @@ function setup(context) {
   window.eval(script);
   context.after(() => window.close());
   return {window, document, requests, view: window.RivomeshWorkspaceWrites,
-    grant: value => { can = value; }, user: value => { actor = value; }};
+    grant: value => { can = value; }, user: value => { actor = value; },
+    route: (nodeId, failProposal = false) => {
+      routed = true; owner = nodeId ? {nodeId} : null; failNextProposal = failProposal;
+      profile = {active: true, profileRevision: 'p1', connectionRevision: 'r1', table};
+    },
+    review: () => {
+      can = false; actor = 'reviewer'; actions = ['WORKSPACE_WRITE_APPROVE'];
+      profile = {active: true, profileRevision: 'p1', connectionRevision: 'r1', table};
+      intent = {id: 'intent1', state: 'PROPOSED', version: 1, proposer: 'writer', table,
+        change: {operation: 'UPDATE', key: '1', expected: {note: 'old'}, values: {note: 'new'}}};
+    }};
 }
 
 const label = (ui, key) => ui.document.querySelector(`[data-writing-label="${key}"]`);
@@ -162,4 +189,59 @@ test('limited accounts cannot open the write workspace', context => {
   ui.view.open();
   assert.equal(ui.document.querySelector('dialog'), null);
   assert.equal(ui.requests.length, 0);
+});
+
+test('an assigned reviewer sees only a scoped directory and can review without profile or execute controls', async context => {
+  const ui = setup(context);
+  ui.review();
+  ui.view.open();
+  await ready(() => field(ui, 'writingConnection').options.length === 2);
+  assert.match(ui.requests[0].path, /^\/workspace-write-connections/);
+  change(ui, field(ui, 'writingConnection'), 'orders');
+  await ready(() => label(ui, 'writingApprove') !== null);
+  assert(label(ui, 'writingProfile').parentElement.hidden);
+  assert(label(ui, 'writingIntent').parentElement.hidden);
+  assert(label(ui, 'writingKind').parentElement.hidden);
+  assert.equal(label(ui, 'writingExecute'), null);
+  label(ui, 'writingApprove').click();
+  await ready(() => ui.document.body.textContent.includes('Approved for execution by proposer'));
+  assert.equal(label(ui, 'writingExecute'), null);
+  assert.equal(ui.requests.filter(request => request.method === 'PUT').length, 0);
+});
+
+test('cluster write profiles can be maintained only on the node bound by the administrator', async context => {
+  const ui = setup(context);
+  ui.route();
+  ui.view.open();
+  await ready(() => field(ui, 'writingConnection').options.length === 2);
+  change(ui, field(ui, 'writingConnection'), 'orders');
+  await ready(() => !label(ui, 'writingBindExecutor')?.disabled
+    && ui.requests.some(request => request.path.endsWith('/write-owner')));
+  assert(label(ui, 'writingProfile').closest('details').hidden);
+  label(ui, 'writingBindExecutor').click();
+  await ready(() => ui.document.body.textContent.includes('Write executor · node-local'));
+  assert.equal(label(ui, 'writingProfile').closest('details').hidden, false);
+  assert.deepEqual(JSON.parse(ui.requests.find(request => request.method === 'PUT').raw), {expectedRevision: 'r1'});
+  ui.route('node-remote');
+  label(ui, 'writingRefresh').click();
+  await ready(() => ui.document.body.textContent.includes('Manage the write profile on that node.'));
+  assert(field(ui, 'writingPassword').closest('fieldset').disabled);
+});
+
+test('a routed proposal retried after a lost response keeps the request ID', async context => {
+  const ui = setup(context);
+  ui.route('node-remote', true);
+  ui.view.open();
+  await ready(() => field(ui, 'writingConnection').options.length === 2);
+  change(ui, field(ui, 'writingConnection'), 'orders');
+  await ready(() => ui.document.body.textContent.includes('Writer profile ready'));
+  field(ui, 'writingKeyValue').value = '4';
+  field(ui, 'writingNewValue').value = 'retry-content';
+  label(ui, 'writingSubmit').click();
+  await ready(() => ui.document.body.textContent.includes('Refresh the original request'));
+  label(ui, 'writingSubmit').click();
+  await ready(() => ui.document.body.textContent.includes('Awaiting approval'));
+  const attempts = ui.requests.filter(request => request.path.endsWith('/write-intents') && request.method === 'POST');
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0].id, attempts[1].id);
 });

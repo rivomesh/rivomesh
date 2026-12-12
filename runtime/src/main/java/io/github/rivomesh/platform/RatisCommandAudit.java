@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableSet;
+import java.util.TreeSet;
 
 import static io.github.rivomesh.platform.RatisControlStore.Change;
 import static io.github.rivomesh.platform.RatisControlStore.Value;
@@ -18,6 +20,8 @@ final class RatisCommandAudit {
     private static final String EVENTS = "audit/commands/events/";
     private final RatisControlStore store;
     private final String identity;
+    private final NavigableSet<AuditSearch.Position> positions = new TreeSet<>();
+    private Head indexed = new Head(0, AuditStore.ZERO);
 
     record Head(long sequence, String hash) {}
     record Event(String previous, String hash, String payload) {}
@@ -37,6 +41,16 @@ final class RatisCommandAudit {
         var saved = new Event(prior.hash(), hash, payload);
         return List.of(new Change(HEAD_KEY, value.revision(), Model.JSON.writeValueAsString(head)),
                 new Change(key(event.sequence), 0, Model.JSON.writeValueAsString(saved)));
+    }
+
+    WorkspaceSqlDetail.Origin workspaceSqlOrigin(long sequence) throws IOException {
+        if (sequence < 1) throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
+        var value = store.value(key(sequence));
+        if (value.revision() == 0) return null;
+        var recorded = Model.JSON.readValue(event(value, sequence).payload(), AuditStore.Event.class);
+        if (!AuditStore.workspaceDetailEvent(recorded) || recorded.originNodeId == null) return null;
+        return new WorkspaceSqlDetail.Origin(recorded.id, recorded.originNodeId, recorded.originStoreId,
+                recorded.originSequence, recorded.originHash);
     }
 
     Map<String, Object> page(long after, long through, int limit) throws IOException {
@@ -80,6 +94,41 @@ final class RatisCommandAudit {
         result.put("lastHash", head.hash());
         result.put("events", rows);
         return result;
+    }
+
+    synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws Exception {
+        var current = head(store.value(HEAD_KEY));
+        while (indexed.sequence() < current.sequence()) {
+            // Read and validate contiguous chain windows to update the in-memory time index.
+            var window = page(indexed.sequence(), current.sequence(), 200);
+            if (!indexed.hash().equals(window.get("previousHash"))) throw new IOException("AUDIT_CHAIN_INVALID");
+            for (Object value : (List<?>)window.get("events")) {
+                var row = (Map<?,?>)value;
+                long sequence = ((Number)row.get("sequence")).longValue();
+                positions.add(new AuditSearch.Position(java.time.Instant.parse(row.get("at").toString()), sequence));
+                indexed = new Head(sequence, row.get("hash").toString());
+            }
+        }
+        if (!indexed.equals(current)) throw new IOException("AUDIT_CHAIN_INVALID");
+        var history = new AuditSearch.History(identity, 0, current.sequence(), null);
+        return AuditSearch.dateOrder(history, this::byTime, before, limit, filters);
+    }
+
+    private List<AuditSearch.EventRow> byTime(long through, AuditSearch.Position before, int limit) throws IOException {
+        var ordered = before == null ? positions : positions.headSet(before, false);
+        var rows = new ArrayList<AuditSearch.EventRow>();
+        for (var position : ordered.descendingSet()) {
+            if (position.sequence() > through) continue;
+            String key = key(position.sequence());
+            var applied = store.appliedValueHint(key);
+            Event saved = event(applied.revision() == 0 ? store.value(key) : applied, position.sequence());
+            Map<String,Object> data = Model.JSON.readValue(saved.payload(), new com.fasterxml.jackson.core.type.TypeReference<>() {});
+            data.put("previousHash", saved.previous());
+            data.put("hash", saved.hash());
+            rows.add(new AuditSearch.EventRow(position, data));
+            if (rows.size() == limit) break;
+        }
+        return rows;
     }
 
     private String hash(long sequence) throws IOException {

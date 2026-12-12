@@ -17,7 +17,7 @@
     queryWorkspaceObjectDetails: '对象结构', queryWorkspaceGenerate: '生成 SELECT',
     queryWorkspaceSuggestions: 'SQL 候选', queryWorkspaceIndexes: '索引',
     queryWorkspaceConfigureConnection: '请在连接详情中配置只读账号与查询权限。',
-    connectionQueryWorkspace: '只读数据工作区', queryWorkspaceClose: '关闭', queryWorkspaceReload: '重新读取配置',
+    connectionQueryWorkspace: '数据工作区', queryWorkspaceClose: '关闭', queryWorkspaceReload: '重新读取配置',
     queryWorkspaceReaders: '获准查询的账号', queryWorkspaceReaderHint: '输入账号 ID，用逗号或空格分开。留空并保存会撤销委派。替换查询档案后请重新授权。',
     queryWorkspaceSaveReaders: '保存查询授权', queryWorkspaceReadersSaved: '查询授权已保存。',
     queryWorkspaceNoGrants: '此节点没有可查询的连接。', CONNECTION_QUERY_READER_INVALID: '请核对账号 ID。账号须已启用且每个只填写一次。',
@@ -64,7 +64,7 @@
     queryWorkspaceObjectDetails: 'Object details', queryWorkspaceGenerate: 'Generate SELECT',
     queryWorkspaceSuggestions: 'SQL suggestions', queryWorkspaceIndexes: 'Indexes',
     queryWorkspaceConfigureConnection: 'Configure the read-only account and query access on the saved connection.',
-    connectionQueryWorkspace: 'Read-only data workspace', queryWorkspaceClose: 'Close', queryWorkspaceReload: 'Reload profile',
+    connectionQueryWorkspace: 'Data workspace', queryWorkspaceClose: 'Close', queryWorkspaceReload: 'Reload profile',
     queryWorkspaceReaders: 'Accounts allowed to query', queryWorkspaceReaderHint: 'Enter account IDs separated by commas or spaces. Save an empty list to revoke access. Grant access again after replacing a query profile.',
     queryWorkspaceSaveReaders: 'Save query access', queryWorkspaceReadersSaved: 'Query access saved.',
     queryWorkspaceNoGrants: 'There are no query connections granted on this node.', CONNECTION_QUERY_READER_INVALID: 'Use distinct account IDs for enabled accounts.',
@@ -181,11 +181,13 @@
     if (profile === null) return null;
     if (!profile || !['ACTIVE', 'STALE'].includes(profile.state) || typeof profile.profileRevision !== 'string'
         || typeof profile.connectionRevision !== 'string' || typeof profile.executor !== 'string'
-        || !Number.isInteger(profile.tableCount) || profile.tableCount < 1 || profile.tableCount > maxTables) {
+        || !Number.isInteger(profile.tableCount)
+        || (profile.usesConnectionCredential === true ? profile.tableCount !== 0 : profile.tableCount < 1 || profile.tableCount > maxTables)) {
       throw failure('CONNECTION_QUERY_FAILED');
     }
     return {state: profile.state, profileRevision: profile.profileRevision, connectionRevision: profile.connectionRevision,
-      executor: profile.executor, tableCount: profile.tableCount, readers: Array.isArray(profile.readers) ? profile.readers : []};
+      executor: profile.executor, tableCount: profile.tableCount, usesConnectionCredential: profile.usesConnectionCredential === true,
+      readers: Array.isArray(profile.readers) ? profile.readers : []};
   }
 
   function applyProfile(state, result) {
@@ -247,7 +249,7 @@
               details.append(caption('h5', 'queryWorkspaceIndexes'), indexes);
             }
             const fields = relation.columns.filter(column => column.queryable !== false)
-              .map(column => column.name).filter(name => identifierPattern.test(name));
+              .map(column => column.name).filter(name => identifierPattern.test(name)).slice(0, 12);
             if (relation.type === 'TABLE' && fields.length) details.append(button('queryWorkspaceGenerate', () => {
               state.sql.value = `SELECT ${fields.join(', ')} FROM ${qualified}`;
               state.completion.hide();
@@ -490,7 +492,7 @@
     }
   }
 
-  function canQuery() { return bridge.can('ACCOUNT_ADMIN') || bridge.can('TASK_READ'); }
+  function canQuery() { return bridge.can('ACCOUNT_ADMIN') || bridge.can('TASK_READ') || bridge.can('WORKSPACE_READ'); }
 
   function queryId() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -664,7 +666,8 @@
     state.profileStatus.textContent = label ? t(label) : '';
     state.profileMetadata.textContent = profile ? [
       `${t('queryWorkspaceExecutor')} · ${profile.executor}`, `${t('queryWorkspaceRevision')} · ${profile.connectionRevision}`,
-      `${t('queryWorkspaceProfileRevision')} · ${profile.profileRevision}`, `${t('queryWorkspaceTableCount')} · ${profile.tableCount}`
+      `${t('queryWorkspaceProfileRevision')} · ${profile.profileRevision}`,
+      ...(!profile.usesConnectionCredential ? [`${t('queryWorkspaceTableCount')} · ${profile.tableCount}`] : [])
     ].join(' / ') : '';
     state.reload.disabled = profileBusy || Boolean(query) || connectionStale;
     state.profileFields.disabled = profileLocked(state);
@@ -694,7 +697,6 @@
   }
 
   function close() {
-    closePicker();
     const state = active;
     if (!state) return;
     active = null;
@@ -805,50 +807,5 @@
     render(); bridge.showManagedDialog(dialog); loadProfile(state);
   }
 
-  let picker = null;
-  function closePicker() {
-    if (!picker) return;
-    const {dialog} = picker;
-    picker = null;
-    dialog.close();
-    dialog.remove();
-  }
-
-  function openPicker() {
-    if (!canQuery()) return;
-    close();
-    const dialog = element('dialog'), title = element('h2', t('connectionQueryWorkspace'));
-    const exit = element('button', '×', 'quiet'), results = element('div');
-    exit.type = 'button';
-    exit.setAttribute('aria-label', t('queryWorkspaceClose'));
-    exit.onclick = closePicker;
-    title.id = 'connection-query-picker';
-    dialog.setAttribute('aria-labelledby', title.id);
-    dialog.addEventListener('cancel', event => { event.preventDefault(); closePicker(); });
-    bridge.layoutDialog(dialog, title, exit, [results]);
-    document.body.append(dialog);
-    const selected = {dialog};
-    picker = selected;
-    bridge.showManagedDialog(dialog);
-    async function load(after) {
-      results.replaceChildren(element('p', t('pending'), 'subtle'));
-      try {
-        const params = new URLSearchParams({limit: '20', ...(after ? {after} : {})});
-        const page = await bridge.api('/query-connections?' + params);
-        if (picker !== selected) return;
-        results.replaceChildren();
-        for (const entry of page.connections) {
-          const option = element('button', entry.name);
-          option.type = 'button'; option.onclick = () => open(entry); results.append(option);
-        }
-        if (!page.connections.length) results.append(element('p', t('queryWorkspaceNoGrants')));
-        if (page.next) results.append(button('connectionNext', () => load(page.next)));
-      } catch (error) {
-        if (picker === selected) results.replaceChildren(element('p', error.message, 'error'));
-      }
-    }
-    load();
-  }
-
-  window.RivomeshConnectionQueryWorkspace = {open, openPicker, close, render};
+  window.RivomeshConnectionQueryWorkspace = {open, close, render};
 })();

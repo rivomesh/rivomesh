@@ -141,6 +141,8 @@ final class RatisTaskCommands implements AutoCloseable {
     }
 
     private final TaskService tasks;
+    private volatile ConnectionRegistry delegatedConnections;
+    private volatile RatisTaskCreatorAccess taskCreators;
     private final LocalTaskPlane local;
     private final RatisNodeDirectory nodes;
     private final RatisControlStore store;
@@ -199,14 +201,21 @@ final class RatisTaskCommands implements AutoCloseable {
         if (failoverExecutor != null) failoverExecutor.scheduleWithFixedDelay(this::pollFailover, 0, 2, TimeUnit.SECONDS);
     }
 
+    void bindDelegatedCreation(ConnectionRegistry connections, RatisTaskCreatorAccess taskCreators) {
+        this.taskCreators = taskCreators;
+        delegatedConnections = connections;
+    }
+
     private static String operation(TaskRequest request) {
         return switch (request.kind) {
             case ACTION -> request.action != null && (TASK_ACTIONS.contains(request.action)
                     || SourceCaptureRecovery.topologyAction(request.action) != null || TaskRequest.archivalAction(request.action)
                     || TaskRequest.journalMigration(request.action) || RecoveryReceipts.supports(request))
                     ? request.action : null;
-            case CONFIG_UPDATE, ROUTE_CUTOVER, MANAGED_REKEY, TARGET_ADDITION, RESTORE, MESSAGE_NOTICE_APPROVAL, MESSAGE_NOTICE_DISPATCH -> request.kind.wireName();
-            case CREATE -> request.ownerNodeId == null ? null : request.kind.wireName();
+            case CONFIG_UPDATE -> request.tuning() ? "TASK_TUNING" : request.kind.wireName();
+            case ROUTE_CUTOVER, MANAGED_REKEY, TARGET_ADDITION, RESTORE, MESSAGE_NOTICE_APPROVAL, MESSAGE_NOTICE_DISPATCH -> request.kind.wireName();
+            case CREATE -> request.ownerNodeId == null ? null
+                    : request.delegatedCreation == null ? request.kind.wireName() : "DELEGATED_CREATE";
             default -> null;
         };
     }
@@ -223,12 +232,20 @@ final class RatisTaskCommands implements AutoCloseable {
         }
         var request = supplied.snapshot();
         boolean creating = request.kind == TaskRequest.Kind.CREATE;
-        if (creating) request.taskId = TaskDefinition.yamlTaskId(request.yaml);
+        boolean delegated = request.delegatedCreation != null;
+        if (creating && !delegated) request.taskId = TaskDefinition.yamlTaskId(request.yaml);
         var principal = tasks.currentPrincipal(actor);
-        if (!principal.operates() || request.admin() && !principal.administers()) {
-            throw new SecurityException("FORBIDDEN");
+        if (delegated) {
+            if (delegatedConnections == null || !principal.grants.allows(AccountGrants.Permission.TASK_CREATE)
+                    || !principal.node(request.ownerNodeId))
+                throw new SecurityException("FORBIDDEN");
+        } else {
+            if (!principal.operates() || request.admin() && !principal.administers())
+                throw new SecurityException("FORBIDDEN");
+            if (!principal.task(request.taskId)) throw new NoSuchElementException("TASK_NOT_FOUND");
         }
-        if (!principal.task(request.taskId)) throw new NoSuchElementException("TASK_NOT_FOUND");
+        if ((request.kind == TaskRequest.Kind.ACTION || request.tuning()) && !principal.operatesTask(request.taskId))
+            throw new SecurityException("FORBIDDEN");
         try {
             confirmPolicy();
             String key = commandKey(request.requestId);
@@ -251,7 +268,10 @@ final class RatisTaskCommands implements AutoCloseable {
                 List<Change> guards;
                 if (creating) {
                     if (!principal.node(request.ownerNodeId)) throw new NoSuchElementException("TASK_NOT_FOUND");
-                    var placement = nodes.planPlacement(request.taskId, request.ownerNodeId, request.requestId, lease.get());
+                    if (delegated) request.delegatedCreation.materialize(delegatedConnections,
+                            principal.grants.scope(AccountGrants.Permission.CONNECTION_USE));
+                    var placement = nodes.planPlacement(request.taskId, request.ownerNodeId, request.requestId, lease.get(),
+                            delegated ? NodeDirectory.artifact() : null);
                     owner = placement.owner();
                     guards = placement.changes();
                 } else {
@@ -362,7 +382,7 @@ final class RatisTaskCommands implements AutoCloseable {
 
     Map<String, Object> receipt(String taskId, String requestId, AccessControl.Principal actor) {
         var principal = tasks.currentPrincipal(actor);
-        if (!principal.task(taskId)) throw new NoSuchElementException("TASK_NOT_FOUND");
+        if ("latest".equals(requestId) && !principal.task(taskId)) throw new NoSuchElementException("TASK_NOT_FOUND");
         try {
             confirmPolicy();
             String key = "latest".equals(requestId) ? store.value(latestKey(taskId)).value() : commandKey(requestId);
@@ -371,6 +391,9 @@ final class RatisTaskCommands implements AutoCloseable {
             if (command == null || !taskId.equals(command.taskId()) || !principal.node(command.node())) {
                 throw new NoSuchElementException("TASK_NOT_FOUND");
             }
+            if (!principal.task(taskId) && !("DELEGATED_CREATE".equals(command.action())
+                    && principal.id.equals(command.actorId()) && !"latest".equals(requestId)))
+                throw new NoSuchElementException("TASK_NOT_FOUND");
             return command.view();
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);
@@ -774,8 +797,34 @@ final class RatisTaskCommands implements AutoCloseable {
         }
     }
 
+    Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters,
+                                     AccessControl.Principal actor) throws AuditStore.Unavailable {
+        if (!tasks.currentPrincipal(actor).audits()) throw new SecurityException("FORBIDDEN");
+        lease.get();
+        try {
+            confirmPolicy();
+            return audit.auditTimeline(before, limit, filters);
+        } catch (TaskService.Conflict | IllegalArgumentException rejection) {
+            throw rejection;
+        } catch (Exception failure) {
+            throw new AuditStore.Unavailable(failure);
+        }
+    }
+
+    WorkspaceSqlDetail.Origin workspaceSqlOrigin(long sequence, AccessControl.Principal actor)
+            throws AuditStore.Unavailable {
+        if (!tasks.currentPrincipal(actor).readsAuditDetails()) throw new SecurityException("FORBIDDEN");
+        lease.get();
+        try {
+            confirmPolicy();
+            return audit.workspaceSqlOrigin(sequence);
+        } catch (IOException failure) {
+            throw new AuditStore.Unavailable(failure);
+        }
+    }
+
     Map<String, Object> auditPage(long after, long through, int limit, AccessControl.Principal actor) throws AuditStore.Unavailable {
-        if (!tasks.currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
+        if (!tasks.currentPrincipal(actor).audits()) throw new SecurityException("FORBIDDEN");
         lease.get();
         try {
             confirmPolicy();
@@ -1240,7 +1289,9 @@ final class RatisTaskCommands implements AutoCloseable {
                 var owner = ownership.owner();
                 if (!command.node().equals(owner.nodeId()) || !command.directory().equals(owner.directoryId())
                         || owner.transfer() != null && !owner.transfer().complete()) return;
-                finish(value, command, result, nodes.finishDeletion(ownership));
+                var guards = new ArrayList<>(List.of(nodes.finishDeletion(ownership)));
+                if (taskCreators != null) guards.addAll(taskCreators.remove(command.taskId(), null));
+                finish(value, command, result, guards.toArray(Change[]::new));
             } else if (request.kind == TaskRequest.Kind.ACTION && !TaskRequest.DELETE_ARCHIVED_TASK.equals(request.action)
                     && !"ACCEPTED".equals(receipt.phase) && tasks.automaticFailover(command.taskId())) {
                 var ownership = nodes.ownership(command.taskId(), current);
@@ -1269,7 +1320,7 @@ final class RatisTaskCommands implements AutoCloseable {
                 }
                 if ("SUCCEEDED".equals(receipt.phase)) guards.add(completedConfiguration(command));
                 finish(value, command, result, guards.toArray(Change[]::new));
-            } else if ("SUCCEEDED".equals(receipt.phase) && Set.of("CONFIG_UPDATE", "RESTORE").contains(command.action())) {
+            } else if ("SUCCEEDED".equals(receipt.phase) && Set.of("CONFIG_UPDATE", "RESTORE", "TASK_TUNING").contains(command.action())) {
                 var ownership = nodes.ownership(command.taskId(), current);
                 var owner = ownership.owner();
                 if (command.node().equals(owner.nodeId()) && command.directory().equals(owner.directoryId())
@@ -1394,14 +1445,33 @@ final class RatisTaskCommands implements AutoCloseable {
             return;
         }
         if (receipt != null) {
-            finish(value, command, command.completed(receipt.phase, receipt.code), nodes.finishPlacement(ownership, true),
-                    completedConfiguration(command));
+            var guards = new ArrayList<>(List.of(nodes.finishPlacement(ownership, true), completedConfiguration(command)));
+            if (request.delegatedCreation != null) {
+                String creator = tasks.appliedTaskCreator(request.taskId);
+                if (creator == null || taskCreators == null)
+                    throw new TaskService.Conflict("TASK_CREATOR_ACCESS_UNAVAILABLE");
+                guards.addAll(taskCreators.open(request.taskId, creator, request.requestId));
+            }
+            finish(value, command, command.completed(receipt.phase, receipt.code), guards.toArray(Change[]::new));
             return;
         }
         try {
             tasks.pinOwnerRequest(request.requestId);
-            tasks.createWithReservation(request.yaml, request.requestId, actor.resolve(tasks),
-                    task -> nodes.admitTask(task.jobId, directory, current, resources(task), request.requestId));
+            var principal = actor.resolve(tasks);
+            if (request.delegatedCreation == null) {
+                tasks.createWithReservation(request.yaml, request.requestId, principal,
+                        task -> nodes.admitTask(task.jobId, directory, current, resources(task), request.requestId));
+            } else {
+                var input = request.delegatedCreation;
+                var connectionGuards = new ArrayList<Change>();
+                connectionGuards.add(tasks.guardManagedAccess(principal));
+                connectionGuards.add(delegatedConnections.delegatedBindingGuard(input.source()));
+                if (!input.source().id().equals(input.target().id()))
+                    connectionGuards.add(delegatedConnections.delegatedBindingGuard(input.target()));
+                tasks.createDelegatedWithReservation(input, request.requestId, principal, delegatedConnections,
+                        task -> nodes.admitTask(task.jobId, directory, current, resources(task),
+                                request.requestId, connectionGuards));
+            }
         } catch (SecurityException denied) {
             finish(value, command, command.completed("REJECTED", "AUTHORIZATION_CHANGED"), nodes.finishPlacement(ownership, false));
         } catch (IllegalArgumentException invalid) {
@@ -1410,6 +1480,11 @@ final class RatisTaskCommands implements AutoCloseable {
             if (!"OWNER_RECEIPT_CAPACITY".equals(rejected.getMessage())) {
                 finish(value, command, command.completed("REJECTED", rejected.getMessage()), nodes.finishPlacement(ownership, false));
             }
+        } catch (IllegalStateException invalid) {
+            if (request.delegatedCreation == null) throw invalid;
+            String code = TaskService.safeCode(invalid);
+            if ("CONTROL_FAILED".equals(code)) throw invalid;
+            finish(value, command, command.completed("REJECTED", code), nodes.finishPlacement(ownership, false));
         }
     }
 

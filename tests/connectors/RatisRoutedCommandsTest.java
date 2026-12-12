@@ -140,6 +140,9 @@ class RatisRoutedCommandsTest {
         var a = config("a", peers);
         var b = config("b", peers);
         var c = config("c", peers);
+        String auditor = "fixture-shared-auditor-token-at-least-32";
+        for (var config : List.of(a, b, c))
+            config.users.add(PlatformTest.user("audit-reviewer", PlatformConfig.Role.AUDITOR, auditor));
         var password = "audit-fixture-password";
         try (var db = DriverManager.getConnection("jdbc:h2:"+directory.resolve("audit-db"), "sa", password);
              var setup = db.createStatement()) {
@@ -185,6 +188,24 @@ class RatisRoutedCommandsTest {
             assertEquals("SELECT ? FROM ? WHERE ? = ?", readEvent.at("/sql/statement").asText());
             assertEquals(1, readEvent.at("/sql/returnedRows").asInt());
             assertEquals(revision, readEvent.at("/sql/connectionRevision").asText());
+            String readDetailPath = audit + "/sql-details/" + readEvent.path("sequence").asLong();
+            var auditorPage = PlatformTest.http(remote, audit + filters + "&order=desc", auditor, null, null);
+            assertEquals(200, auditorPage.status, auditorPage.text);
+            assertEquals(3, Model.JSON.readTree(auditorPage.text).path("events").size());
+            var auditorProof = PlatformTest.http(endpoint(third), audit + "/export?limit=20", auditor, null, null);
+            assertEquals(200, auditorProof.status, auditorProof.text);
+            assertTrue(Model.JSON.readTree(auditorProof.text).hasNonNull("throughHash"));
+            assertFalse(auditorProof.text.contains("fixture-updated-value"));
+            assertEquals(403, PlatformTest.http(remote, readDetailPath, auditor, null, null).status);
+            assertEquals(403, PlatformTest.http(remote, "/api/cluster/tasks", auditor, null, null).status);
+            var readDetail = get(remote, readDetailPath);
+            assertEquals("SELECT NOTE FROM ITEM WHERE ID=1", readDetail.path("statement").asText());
+            assertEquals("fixture-original-value", readDetail.at("/results/0/rows/0/0").asText());
+            assertEquals(readDetail, get(local, readDetailPath));
+            assertEquals(403, PlatformTest.http(remote, readDetailPath, VIEWER_TOKEN, null, null).status);
+            assertEquals(404, PlatformTest.http(remote, audit + "/sql-details/99999999", PlatformTest.TOKEN, null, null).status);
+            PlatformTest.await(() -> get(remote, audit + "?order=desc&type=OPERATION&action=GET_AUDIT_SQL_DETAIL")
+                    .path("events").findValuesAsText("subjectId").contains(readEvent.path("sequence").asText()));
             long through = first.path("through").asLong();
             var second = get(local, audit+filters+"&limit=1&through="+through+"&after="+first.path("next").asLong());
             var writeEvent = second.at("/events/0");
@@ -192,9 +213,15 @@ class RatisRoutedCommandsTest {
             assertEquals("UPDATE ? SET ? = ? WHERE ? = ?", writeEvent.at("/sql/statement").asText());
             assertEquals(1, writeEvent.at("/sql/affectedRows").asInt());
             assertTrue(writeEvent.at("/sql/elapsedMillis").isIntegralNumber());
+            var writeDetail = get(endpoint(third), audit + "/sql-details/" + writeEvent.path("sequence").asLong());
+            assertEquals("UPDATE ITEM SET NOTE='fixture-updated-value' WHERE ID=1", writeDetail.path("statement").asText());
+            assertEquals(1, writeDetail.at("/results/0/affectedRows").asInt());
             var requested = get(remote, audit+filters+"&request=fixture_query_write&through="+through);
             assertEquals(writeEvent, requested.at("/events/0"));
             assertEquals(1, requested.path("events").size());
+            var newer = get(remote, audit + filters + "&request=fixture_query_read_again&through=" + through).at("/events/0");
+            var newerDetail = get(remote, audit + "/sql-details/" + newer.path("sequence").asLong());
+            assertEquals("fixture-updated-value", newerDetail.at("/results/0/rows/0/0").asText());
 
             var chainFirst = get(remote, audit+"/export?limit=1&through="+through);
             var chainNext = get(local, audit+"/export?limit=100&through="+through+"&after="+chainFirst.path("next").asLong());
@@ -206,6 +233,12 @@ class RatisRoutedCommandsTest {
             assertFalse(chainNext.toString().contains(password));
             assertFalse(chainNext.toString().contains("fixture-original-value"));
             assertFalse(chainNext.toString().contains("fixture-updated-value"));
+
+            executor.close();
+            var unavailable = PlatformTest.http(remote, readDetailPath, PlatformTest.TOKEN, null, null);
+            assertEquals(409, unavailable.status, unavailable.text);
+            assertEquals("AUDIT_SQL_ORIGIN_UNAVAILABLE", Model.JSON.readTree(unavailable.text).path("code").asText());
+            assertEquals(3, get(remote, audit + filters).path("events").size());
         } finally {
             database.stop();
         }

@@ -28,7 +28,7 @@ final class ConnectionQuery implements AutoCloseable {
     enum Action { EXECUTE, CANCEL }
     enum Stage { REQUESTED, FINISHED }
     enum Code {
-        SUCCEEDED, INVALID, FORBIDDEN, PROFILE_UNAVAILABLE, PROFILE_REJECTED, ALREADY_RUNNING,
+        SUCCEEDED, INVALID, FORBIDDEN, READ_ONLY, PROFILE_UNAVAILABLE, PROFILE_REJECTED, ALREADY_RUNNING,
         BUSY, CANCELLED, NOT_RUNNING, TIMEOUT, AUDIT_UNAVAILABLE, FAILED
     }
 
@@ -59,7 +59,7 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     record AuditEvent(Scope scope, UUID queryId, Action action, Stage stage, Code code, Instant at, WorkspaceSqlAudit sql,
-                      String historyScope) {}
+                      String historyScope, WorkspaceSqlDetail detail) {}
     record OutputColumn(String name, boolean redacted) {}
     record Result(UUID queryId, String revision, String executor, Instant observedAt,
                   List<OutputColumn> columns, List<List<String>> rows, boolean truncated) {}
@@ -114,25 +114,28 @@ final class ConnectionQuery implements AutoCloseable {
         Key key = key(scope, queryId);
         long began=System.nanoTime();
         var summary=WorkspaceSqlAudit.start(sql,scope.revision(),scope.executor(),"READ_ONLY");
-        record(key, Action.EXECUTE, Stage.REQUESTED, null, summary, null);
+        record(key, Action.EXECUTE, Stage.REQUESTED, null, summary, null, null);
         Result result;
+        boolean parsed = false;
         try {
             authorize(scope, Action.EXECUTE);
             if (closed.get()) throw new Failure(Code.PROFILE_UNAVAILABLE);
             Profile profile = profiles.resolve(scope);
             if (profile == null) throw new Failure(Code.PROFILE_UNAVAILABLE);
             BoundedSelect query = profile.parse(sql, parameters, limit);
-            result = run(key, profile, query);
+            parsed = true;
+            result = run(key, profile, query, authorizeResult);
             authorizeResult.run();
         } catch (RuntimeException failure) {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
             record(key, Action.EXECUTE, Stage.FINISHED, sanitized.code(),
-                    summary.finished(sanitized.code().name(),WorkspaceSqlAudit.elapsed(began),null,null,null,null),historyScope);
+                    summary.finished(sanitized.code().name(),WorkspaceSqlAudit.elapsed(began),null,null,null,null),
+                    historyScope, parsed ? WorkspaceSqlDetail.failed(sql) : null);
             throw sanitized;
         }
         record(key, Action.EXECUTE, Stage.FINISHED, Code.SUCCEEDED,
                 summary.finished("READ",WorkspaceSqlAudit.elapsed(began),(long)result.rows().size(),null,result.truncated(),null),
-                historyScope);
+                historyScope, WorkspaceSqlDetail.restricted(sql, result));
         return result;
     }
 
@@ -153,7 +156,7 @@ final class ConnectionQuery implements AutoCloseable {
         return cancelled;
     }
 
-    private Result run(Key key, Profile profile, BoundedSelect query) {
+    private Result run(Key key, Profile profile, BoundedSelect query, Runnable authorize) {
         var attempt = new Attempt();
         if (active.putIfAbsent(key, attempt) != null) throw new Failure(Code.ALREADY_RUNNING);
         boolean submitted = false;
@@ -162,7 +165,7 @@ final class ConnectionQuery implements AutoCloseable {
             try {
                 reads.execute(() -> {
                     try {
-                        attempt.result.complete(read(key, profile, query, attempt));
+                        attempt.result.complete(read(key, profile, query, attempt, authorize));
                     } catch (SQLException failure) {
                         attempt.result.completeExceptionally(sqlFailure(profile, failure));
                     } catch (RuntimeException failure) {
@@ -190,12 +193,13 @@ final class ConnectionQuery implements AutoCloseable {
         }
     }
 
-    private static Result read(Key key, Profile profile, BoundedSelect query, Attempt attempt) throws SQLException {
+    private static Result read(Key key, Profile profile, BoundedSelect query, Attempt attempt, Runnable authorize) throws SQLException {
         attempt.ensureActive();
         try (var connection = profile.open()) {
             attempt.connection = connection;
             attempt.ensureActive();
             profile.secure(connection, attempt, query);
+            authorize.run();
             Result read = rows(connection, key, profile, query, attempt);
             connection.rollback();
             return read;
@@ -241,12 +245,13 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     private void record(Key key, Action action, Stage stage, Code code) {
-        record(key,action,stage,code,null,null);
+        record(key,action,stage,code,null,null,null);
     }
 
-    private void record(Key key, Action action, Stage stage, Code code, WorkspaceSqlAudit sql, String historyScope) {
+    private void record(Key key, Action action, Stage stage, Code code, WorkspaceSqlAudit sql, String historyScope,
+                        WorkspaceSqlDetail detail) {
         try {
-            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now(),sql,historyScope));
+            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now(),sql,historyScope,detail));
         } catch (RuntimeException failure) {
             throw new Failure(Code.AUDIT_UNAVAILABLE);
         }

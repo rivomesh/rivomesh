@@ -25,7 +25,12 @@ final class RatisManagedAccess {
     private static final long WINDOW_MILLIS = 60_000;
 
     record Envelope(String signature, String sealed) {}
-    record Provider(String revision, boolean enabled, PlatformConfig.Oidc settings, String requestId, String fingerprint) {}
+    record Provider(String revision, boolean enabled, PlatformConfig.Oidc settings, String requestId, String fingerprint) {
+        boolean permitsEnrollment(AccountDirectory.ExternalIdentity identity, String verifiedRevision) {
+            return enabled && settings != null && settings.enrollOnFirstSignIn && revision.equals(verifiedRevision)
+                    && settings.issuer.equals(identity.issuer());
+        }
+    }
     private record Cached(long revision, AccountDirectory.State state) {}
     record Attempts(long window, int count) {}
 
@@ -50,6 +55,20 @@ final class RatisManagedAccess {
         } catch (IOException error) {
             throw new ControlStore.Unavailable(error);
         }
+    }
+
+    Change guard(AccessControl.Principal actor) throws IOException {
+        commands.confirmPolicy();
+        var before = store.value(DIRECTORY);
+        var state = read(before);
+        if (state == null || actor.authorizationRevision == null) throw new SecurityException("FORBIDDEN");
+        AccountDirectory.current(state, actor);
+        var user = state.users.get(actor.id);
+        if (user == null || !user.enabled || user.deleted || user.role.effective() != actor.role)
+            throw new SecurityException("FORBIDDEN");
+        // Include the existing encrypted directory in the resource CAS. An unrelated
+        // resource write does not change the directory's logical authorization revision.
+        return new Change(DIRECTORY, before.revision(), before.value());
     }
 
     void claim(String code, String administrator, String password) throws Exception {
@@ -113,7 +132,7 @@ final class RatisManagedAccess {
     }
 
     Map<String, Object> mutate(String action, String id, JsonNode body, String request,
-                               AccessControl.Principal actor) throws Exception {
+                               AccessControl.Principal actor, Change... guards) throws Exception {
         try {
             commands.confirmPolicy();
             for (int attempt = 0; attempt < RETRIES; attempt++) {
@@ -122,13 +141,42 @@ final class RatisManagedAccess {
                 if (state == null) throw new TaskService.Conflict("RATIS_SETUP_REQUIRED");
                 var change = AccountDirectory.mutate(state, action, id, body, request, actor,
                         payload -> AccountDirectory.hash(commands.payloadSignature("account-change\n" + payload)));
-                if (change.replayed || commit(before, change.state, change.audit)) {
-                    var response = AccountDirectory.view(change.state);
+                if (change.replayed || commit(before, change.state, change.audit, guards)) {
+                    var response = AccountDirectory.mutationView(change.state, actor);
                     response.put("authority", "SHARED");
                     response.put("subjectId", change.userId);
                     response.put("replayed", change.replayed);
                     return response;
                 }
+                for (var guard : guards) {
+                    if (store.value(guard.key()).revision() != guard.expectedRevision())
+                        throw new TaskService.Conflict("ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED");
+                }
+            }
+            throw new ControlStore.Unavailable();
+        } catch (IOException error) {
+            throw new ControlStore.Unavailable(error);
+        }
+    }
+
+    AccessControl.Principal enrollOrganization(AccountDirectory.ExternalIdentity identity, String verifiedName,
+                                                 String verifiedRevision) {
+        try {
+            commands.confirmPolicy();
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                // Profile publication also updates the directory. Read the directory first so its CAS
+                // fences a profile change that races the callback.
+                var before = store.value(DIRECTORY);
+                var state = read(before);
+                var profile = readProvider(store.value(OIDC));
+                if (state == null) return null;
+                var existing = AccountDirectory.externalPrincipal(state, identity);
+                if (profile == null || !profile.permitsEnrollment(identity, verifiedRevision)) return existing;
+                var enrollment = existing == null ? AccountDirectory.enrollOrganization(state, identity, verifiedName)
+                        : AccountDirectory.refreshOrganizationName(state, identity, verifiedName);
+                if (enrollment == null) return existing;
+                if (commit(before, enrollment.state, enrollment.audit))
+                    return AccountDirectory.externalPrincipal(enrollment.state, identity);
             }
             throw new ControlStore.Unavailable();
         } catch (IOException error) {
@@ -147,7 +195,7 @@ final class RatisManagedAccess {
             if (!PasswordCredential.matches(password, verifier)) return null;
             // A success resets its own window only if no subsequent attempt has been recorded.
             store.mutate(new Mutation(UUID.randomUUID(), key, reservation, ""));
-            return new AccessControl.Principal(user.id, user.role, user.taskIds, state.revision, user.nodeIds);
+            return AccountDirectory.principal(state,user);
         } catch (IOException error) {
             throw new ControlStore.Unavailable(error);
         }
@@ -221,8 +269,9 @@ final class RatisManagedAccess {
                     throw new TaskService.Conflict("OIDC_PROFILE_REVISION_CHANGED");
                 }
                 boolean enabled = body.get("enabled").booleanValue();
-                PlatformConfig.Oidc settings = enabled ? providerSettings(body, active == null ? null : active.settings(), sessions)
+                PlatformConfig.Oidc settings = enabled ? providerSettings(body, active == null ? null : active.settings(), sessions, false)
                         : active == null ? null : active.settings();
+                if (enabled) OidcBrowserLogin.validateSharedSettings(sessions, settings);
                 if (!enabled && body.size() != 2) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
                 var next = new Provider(UUID.randomUUID().toString(), enabled, settings, requestId, signature);
                 var nextDirectory = Model.JSON.readValue(Model.JSON.writeValueAsBytes(directory), AccountDirectory.State.class);
@@ -252,14 +301,20 @@ final class RatisManagedAccess {
         result.put("status", profile != null && profile.enabled() ? "APPLIED" : "DISABLED");
         var settings = profile == null ? null : profile.settings();
         result.put("secretConfigured", settings != null && settings.clientSecret != null);
+        result.put("protocol", settings == null ? PlatformConfig.Oidc.Protocol.OIDC : settings.method());
         if (settings != null) {
             result.put("issuer", settings.issuer);
             result.put("authorizationEndpoint", settings.authorizationEndpoint);
             result.put("tokenEndpoint", settings.tokenEndpoint);
+            result.put("userInfoEndpoint", settings.userInfoEndpoint);
             result.put("clientId", settings.clientId);
             result.put("keyId", settings.keyId);
             result.put("rsaPublicKey", settings.rsaPublicKey);
             result.put("backChannelLogout", settings.backChannelLogout);
+            result.put("enrollOnFirstSignIn", settings.enrollOnFirstSignIn);
+            result.put("maxKeyAuthorizationEndpoint", settings.maxKeyAuthorizationEndpoint);
+            result.put("maxKeyTicketEndpoint", settings.maxKeyTicketEndpoint);
+            result.put("maxKeyTokenKeyConfigured", settings.maxKeyTokenKey != null);
         }
         return result;
     }
@@ -270,14 +325,34 @@ final class RatisManagedAccess {
         return Model.JSON.readValue(commands.readVerifiedPayload(OIDC,envelope.signature(),envelope.sealed()), Provider.class);
     }
 
-    private static PlatformConfig.Oidc providerSettings(JsonNode body, PlatformConfig.Oidc prior, PlatformConfig.Sessions sessions) {
+    static PlatformConfig.Oidc providerSettings(JsonNode body, PlatformConfig.Oidc prior,
+                                                PlatformConfig.Sessions sessions, boolean standalone) {
         var fields = java.util.Set.of("expectedRevision","enabled","issuer","authorizationEndpoint","tokenEndpoint",
-                "clientId","keyId","rsaPublicKey","clientSecret","backChannelLogout");
+                "clientId","keyId","rsaPublicKey","clientSecret","backChannelLogout","protocol","userInfoEndpoint",
+                "maxKeyAuthorizationEndpoint","maxKeyTicketEndpoint","maxKeyTokenKey","enrollOnFirstSignIn");
         for (var names = body.fieldNames(); names.hasNext();) {
             if (!fields.contains(names.next())) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
         }
         if (!body.path("backChannelLogout").isBoolean()) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
         var settings = new PlatformConfig.Oidc();
+        if (body.has("protocol")) {
+            String protocol = body.path("protocol").textValue();
+            if (protocol == null) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+            try {
+                settings.protocol = PlatformConfig.Oidc.Protocol.valueOf(protocol);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+            }
+        }
+        var enrollment = body.path("enrollOnFirstSignIn");
+        if (!enrollment.isMissingNode() && (!enrollment.isBoolean()
+                || enrollment.booleanValue() && settings.method() == PlatformConfig.Oidc.Protocol.FORM_BASED))
+            throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        settings.enrollOnFirstSignIn = enrollment.asBoolean();
+        settings.maxKeyAuthorizationEndpoint = optionalText(body, "maxKeyAuthorizationEndpoint");
+        settings.maxKeyTicketEndpoint = optionalText(body, "maxKeyTicketEndpoint");
+        settings.maxKeyTokenKey = optionalText(body, "maxKeyTokenKey");
+        settings.userInfoEndpoint = body.path("userInfoEndpoint").textValue();
         settings.issuer = body.path("issuer").textValue();
         settings.authorizationEndpoint = body.path("authorizationEndpoint").textValue();
         settings.tokenEndpoint = body.path("tokenEndpoint").textValue();
@@ -286,12 +361,28 @@ final class RatisManagedAccess {
         settings.rsaPublicKey = body.path("rsaPublicKey").textValue();
         settings.backChannelLogout = body.path("backChannelLogout").booleanValue();
         settings.clientSecret = body.path("clientSecret").textValue();
-        if (!body.has("clientSecret") && prior != null && prior.issuer.equals(settings.issuer)
-                && prior.clientId.equals(settings.clientId) && prior.tokenEndpoint.equals(settings.tokenEndpoint)) {
+        if (!body.has("clientSecret") && prior != null && prior.method() == settings.method()
+                && java.util.Objects.equals(prior.issuer, settings.issuer)
+                && java.util.Objects.equals(prior.clientId, settings.clientId)
+                && java.util.Objects.equals(prior.tokenEndpoint, settings.tokenEndpoint)) {
             settings.clientSecret = prior.clientSecret;
         }
-        OidcBrowserLogin.validateSettings(sessions, settings);
+        if (!body.has("maxKeyTokenKey") && prior != null && settings.nativeMaxKeyToken()
+                && java.util.Objects.equals(prior.issuer, settings.issuer)
+                && java.util.Objects.equals(prior.authorizationEndpoint, settings.authorizationEndpoint)
+                && java.util.Objects.equals(prior.maxKeyAuthorizationEndpoint, settings.maxKeyAuthorizationEndpoint)
+                && java.util.Objects.equals(prior.clientId, settings.clientId)) {
+            settings.maxKeyTokenKey = prior.maxKeyTokenKey;
+        }
+        OidcBrowserLogin.validateSettings(sessions, settings, standalone);
         return settings;
+    }
+
+    private static String optionalText(JsonNode body, String field) {
+        var value = body.path(field);
+        if (value.isMissingNode() || value.isNull()) return null;
+        if (!value.isTextual() || value.textValue().isEmpty()) throw new IllegalArgumentException("OIDC_CONFIG_INVALID");
+        return value.textValue();
     }
 
     private boolean commit(Value before, AccountDirectory.State state, AuditStore.Event event, Change... related) throws IOException {

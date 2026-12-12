@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.NoSuchElementException;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -135,6 +136,10 @@ final class RatisNodeDirectory implements ControlStore {
             if (owners.size() != 50) return;
             after = owners.getLast().key();
         }
+    }
+
+    Change accountMigrationMembershipGuard(Set<String> expected) throws IOException {
+        return membership == null ? null : membership.accountMigrationGuard(expected);
     }
 
     void reconcileMembership() throws IOException {
@@ -292,6 +297,10 @@ final class RatisNodeDirectory implements ControlStore {
                 }
                 guards.addAll(operationGuards);
                 if (commit(guards, resources)) return;
+                for (var guardCheck : operationGuards) {
+                    if (store.value(guardCheck.key()).revision() != guardCheck.expectedRevision())
+                        throw new TaskService.Conflict("TASK_ADMISSION_CHANGED");
+                }
             }
         } catch (IOException failure) {
             throw new Unavailable(failure);
@@ -320,7 +329,7 @@ final class RatisNodeDirectory implements ControlStore {
         }
     }
 
-    Placement planPlacement(String task, String node, String requestId, Lease lease) throws IOException {
+    Placement planPlacement(String task, String node, String requestId, Lease lease, String requiredArtifact) throws IOException {
         liveRegistration(lease);
         String key = ownerKey(task);
         var prior = store.value(key);
@@ -331,6 +340,8 @@ final class RatisNodeDirectory implements ControlStore {
         if (registration == null || !registration.live(observedAt(registration))
                 || registration.node().ownerDirectoryId == null) throw new TaskService.Conflict("AGENT_NOT_REGISTERED");
         if (!registration.node().executes()) throw new TaskService.Conflict("OWNER_ROLE_REQUIRED");
+        if (requiredArtifact != null && !requiredArtifact.equals(registration.node().artifactSha256))
+            throw new TaskService.Conflict("DELEGATED_TASK_OWNER_VERSION_MISMATCH");
         var directoryId = registration.node().ownerDirectoryId;
         var assigned = new TaskOwner(task, node, directoryId, null, requestId)
                 .withWorkspaceOwnership(WorkspaceOwnership.initial(node, directoryId));
@@ -489,10 +500,22 @@ final class RatisNodeDirectory implements ControlStore {
     record ProbeExecutor(String nodeId, String directory, String incarnation, long epoch) {}
 
     ProbeExecutor connectionProbeExecutor(String nodeId) throws IOException {
+        return reviewExecutor(nodeId, true, "CONNECTION_EXECUTOR_UNAVAILABLE");
+    }
+
+    ProbeExecutor auditDetailExecutor(String nodeId) throws IOException {
+        return reviewExecutor(nodeId, false, "AUDIT_SQL_ORIGIN_UNAVAILABLE");
+    }
+
+    ProbeExecutor workspaceWriteExecutor(String nodeId) throws IOException {
+        return reviewExecutor(nodeId, false, "WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
+    }
+
+    private ProbeExecutor reviewExecutor(String nodeId, boolean workerRequired, String unavailable) throws IOException {
         var registered = registration(store.value(PREFIX + nodeId));
         if (registered == null || !registered.live(observedAt(registered))
-                || registered.node().ownerDirectoryId == null || !registered.node().executes()) {
-            throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
+                || registered.node().ownerDirectoryId == null || workerRequired && !registered.node().executes()) {
+            throw new TaskService.Conflict(unavailable);
         }
         var node = registered.node();
         return new ProbeExecutor(node.id, node.ownerDirectoryId, node.incarnation, registered.epoch());
@@ -569,28 +592,52 @@ final class RatisNodeDirectory implements ControlStore {
             if (item.value().value().isEmpty()) continue;
             var owner = Model.JSON.readValue(item.value().value(), TaskOwner.class);
             if (Boolean.TRUE.equals(owner.deleted()) || !actor.task(owner.taskId()) || !actor.node(owner.nodeId())) continue;
-            if (!observations.containsKey(owner.nodeId())) {
-                observations.put(owner.nodeId(), registration(store.value(PREFIX + owner.nodeId())));
-            }
-            var node = observations.get(owner.nodeId());
-            boolean matchesDirectory = node != null && owner.directoryId().equals(node.node().ownerDirectoryId);
-            var task = !matchesDirectory ? null : node.tasks().stream().filter(value -> owner.taskId().equals(value.id))
-                    .findFirst().orElse(null);
-            boolean live = matchesDirectory && node.live(now);
-            var row = new LinkedHashMap<String, Object>();
-            row.put("id", owner.taskId());
-            row.put("ownerNodeId", owner.nodeId());
-            row.put("ownerState", live ? "HEALTHY" : matchesDirectory && node.stopped() ? "STOPPED" : "STALE");
-            row.put("handoffPending", owner.transfer() != null && !owner.transfer().complete());
-            row.put("placementPending", owner.placement() != null);
-            row.put("revision", task == null ? null : task.revision);
-            row.put("desired", task == null ? null : task.desired);
-            row.put("workerState", task == null ? "UNKNOWN" : task.workerState);
-            row.put("observedAt", task == null ? null : task.observedAt);
-            rows.add(row);
+            rows.add(taskOverview(owner, observations, now));
         }
         String next = items.size() > limit ? items.get(count - 1).key().substring(TASK_OWNERS.length()) : null;
         return new TaskCatalogPage(rows, next);
+    }
+
+    List<Map<String,Object>> creatorTasks(List<String> ids, AccessControl.Principal actor, Lease lease) throws IOException {
+        liveRegistration(lease);
+        var rows = new ArrayList<Map<String,Object>>();
+        var observations = new HashMap<String, Registration>();
+        long now = System.currentTimeMillis();
+        for (String id : ids) {
+            var stored = store.value(ownerKey(id));
+            if (stored.value() == null || stored.value().isEmpty()) continue;
+            var owner = Model.JSON.readValue(stored.value(), TaskOwner.class);
+            if (Boolean.TRUE.equals(owner.deleted()) || lease.nodeId.equals(owner.nodeId())
+                    || !actor.node(owner.nodeId()) || !actor.task(id)) continue;
+            var row = taskOverview(owner, observations, now);
+            row.put("ratisRemote", true);
+            row.put("status", Map.of());
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Map<String,Object> taskOverview(TaskOwner owner, Map<String,Registration> observations, long now)
+            throws IOException {
+        if (!observations.containsKey(owner.nodeId())) {
+            observations.put(owner.nodeId(), registration(store.value(PREFIX + owner.nodeId())));
+        }
+        var node = observations.get(owner.nodeId());
+        boolean matchesDirectory = node != null && owner.directoryId().equals(node.node().ownerDirectoryId);
+        var task = !matchesDirectory ? null : node.tasks().stream().filter(value -> owner.taskId().equals(value.id))
+                .findFirst().orElse(null);
+        boolean live = matchesDirectory && node.live(now);
+        var row = new LinkedHashMap<String, Object>();
+        row.put("id", owner.taskId());
+        row.put("ownerNodeId", owner.nodeId());
+        row.put("ownerState", live ? "HEALTHY" : matchesDirectory && node.stopped() ? "STOPPED" : "STALE");
+        row.put("handoffPending", owner.transfer() != null && !owner.transfer().complete());
+        row.put("placementPending", owner.placement() != null);
+        row.put("revision", task == null ? null : task.revision);
+        row.put("desired", task == null ? null : task.desired);
+        row.put("workerState", task == null ? "UNKNOWN" : task.workerState);
+        row.put("observedAt", task == null ? null : task.observedAt);
+        return row;
     }
 
     private static Registration requireRegistration(Lease lease, RatisControlStore.Value current) throws IOException {

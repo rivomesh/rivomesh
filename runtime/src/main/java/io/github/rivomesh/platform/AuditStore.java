@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
@@ -42,12 +43,16 @@ final class AuditStore implements AutoCloseable {
     record WorkspaceEntry(String at, String statement, String outcome, Long elapsedMillis, Long returnedRows,
                           Long affectedRows, Boolean truncated, String code, String sqlState) {}
     private final Connection connection;
+    private final Path detailKey;
+    private ControlCipher detailCipher;
+    private final JdbcAuditTimeline timeline = new JdbcAuditTimeline("rm_audit_event", "rm_audit_time", null);
     private final int retention;
     private String identity;
     String identity(){return identity;}
     private boolean closed;
     AuditStore(Path data,int retention)throws IOException{
         this.retention=retention;Connection opened=null;
+        detailKey = data.resolve("audit").resolve("workspace-sql.key");
         try{
             Path directory=data.resolve("audit");PrivateFiles.directory(directory);
             try{Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));}catch(UnsupportedOperationException ignored){}
@@ -60,11 +65,18 @@ final class AuditStore implements AutoCloseable {
             try(Statement sql=connection.createStatement()){
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_state (id INT PRIMARY KEY, anchor_seq BIGINT NOT NULL, anchor_hash VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL, last_hash VARCHAR(64) NOT NULL, store_id VARCHAR(36) NOT NULL)");
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_event (event_seq BIGINT PRIMARY KEY, event_key VARCHAR(64) NOT NULL UNIQUE, payload VARCHAR(8192) NOT NULL, previous_hash VARCHAR(64) NOT NULL, event_hash VARCHAR(64) NOT NULL)");
+                sql.execute(timeline.schema());
+                sql.execute("CREATE INDEX IF NOT EXISTS rm_audit_time_order ON rm_audit_time (at_second DESC,at_nano DESC,event_seq DESC)");
                 sql.execute("""
                         CREATE TABLE IF NOT EXISTS rm_workspace_history (
                             scope_hash VARCHAR(64) NOT NULL,
                             event_seq BIGINT NOT NULL REFERENCES rm_audit_event(event_seq) ON DELETE CASCADE,
                             PRIMARY KEY (scope_hash, event_seq))
+                        """);
+                sql.execute("""
+                        CREATE TABLE IF NOT EXISTS rm_workspace_sql_detail (
+                            event_seq BIGINT PRIMARY KEY REFERENCES rm_audit_event(event_seq) ON DELETE CASCADE,
+                            envelope CLOB NOT NULL)
                         """);
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_access_anchor (id INT PRIMARY KEY,directory_id VARCHAR(36),directory_version BIGINT NOT NULL,directory_revision VARCHAR(36))");
                 sql.execute("INSERT INTO rm_access_anchor SELECT 1,NULL,0,NULL WHERE NOT EXISTS (SELECT 1 FROM rm_access_anchor)");
@@ -98,6 +110,7 @@ final class AuditStore implements AutoCloseable {
             if (retained >= VERIFY_PAGE_SIZE)
                 LOG.log(System.Logger.Level.INFO, "AUDIT_VERIFY_STARTED retainedEvents={0}", retained);
 
+            long covered = timeline.coveredThrough(connection, anchor);
             long checked = anchor;
             long lowerBound = Long.MIN_VALUE;
             String previous = anchorHash;
@@ -109,20 +122,24 @@ final class AuditStore implements AutoCloseable {
                 query.setInt(2, VERIFY_PAGE_SIZE);
                 do {
                     int count = 0;
+                    var missing = new ArrayList<Event>();
                     query.setLong(1, lowerBound);
                     try (ResultSet rows = query.executeQuery()) {
                         while (rows.next()) {
                             if (checked == last) throw new IOException("AUDIT_CHAIN_INVALID");
-                            event(rows, ++checked, previous);
+                            Event verified = event(rows, ++checked, previous);
+                            if (checked > covered) missing.add(verified);
                             previous = rows.getString("event_hash");
                             count++;
                         }
                     }
+                    timeline.add(connection, missing);
                     if (count < VERIFY_PAGE_SIZE || checked == Long.MAX_VALUE) break;
                     lowerBound = checked + 1;
                 } while (true);
             }
             if (checked != last || !previous.equals(lastHash)) throw new IOException("AUDIT_CHAIN_INVALID");
+            connection.commit();
             if (retained >= VERIFY_PAGE_SIZE)
                 LOG.log(System.Logger.Level.INFO, "AUDIT_VERIFY_COMPLETE retainedEvents={0} elapsedMs={1}",
                         retained, (System.nanoTime() - started) / 1_000_000);
@@ -132,19 +149,45 @@ final class AuditStore implements AutoCloseable {
             connection.setTransactionIsolation(isolation);
         }
     }
-    synchronized void append(Event input)throws Unavailable{
+    void append(Event input) throws Unavailable {
+        append(input, null);
+    }
+
+    synchronized void append(Event input, WorkspaceSqlDetail detail) throws Unavailable {
         try{
             if(closed)throw new IOException("AUDIT_CLOSED");
             if(input==null||input.id==null||!input.id.matches("[a-f0-9-]{36}")||input.sequence!=0)throw new IOException("AUDIT_EVENT_INVALID");
             connection.setAutoCommit(false);head();
-            try(PreparedStatement find=connection.prepareStatement("SELECT payload FROM rm_audit_event WHERE event_key=?")){
-                find.setString(1,input.id);try(ResultSet row=find.executeQuery()){if(row.next()){Event saved=Model.JSON.readValue(row.getString(1),Event.class),requested=Model.JSON.readValue(Model.JSON.writeValueAsBytes(input),Event.class);requested.sequence=saved.sequence;if(!Model.JSON.valueToTree(saved).equals(Model.JSON.valueToTree(requested)))throw new IOException("AUDIT_EVENT_COLLISION");connection.commit();return;}}
+            try (var find = connection.prepareStatement("SELECT payload FROM rm_audit_event WHERE event_key=?")) {
+                find.setString(1, input.id);
+                try (var row = find.executeQuery()) {
+                    if (row.next()) {
+                        var saved = Model.JSON.readValue(row.getString(1), Event.class);
+                        var requested = Model.JSON.readValue(Model.JSON.writeValueAsBytes(input), Event.class);
+                        requested.sequence = saved.sequence;
+                        if (!Model.JSON.valueToTree(saved).equals(Model.JSON.valueToTree(requested))
+                                || detail != null && workspaceSqlDetail(input.id).filter(detail::equals).isEmpty())
+                            throw new IOException("AUDIT_EVENT_COLLISION");
+                        connection.commit();
+                        return;
+                    }
+                }
             }
             Event value=Model.JSON.readValue(Model.JSON.writeValueAsBytes(input),Event.class);value.sequence=last+1;
             String payload=Model.JSON.writeValueAsString(value);if(payload.length()>8192)throw new IOException("AUDIT_EVENT_TOO_LARGE");String next=chain(value.sequence,lastHash,payload);
             try(PreparedStatement insert=connection.prepareStatement("INSERT INTO rm_audit_event VALUES(?,?,?,?,?)")){
                 insert.setLong(1,value.sequence);insert.setString(2,value.id);insert.setString(3,payload);insert.setString(4,lastHash);insert.setString(5,next);insert.executeUpdate();
             }
+            if (detail != null) {
+                if (!workspaceDetailEvent(value)) throw new IOException("AUDIT_SQL_DETAIL_INVALID");
+                String envelope = detailCipher().seal(value.id + "\n" + next, Model.JSON.writeValueAsString(detail));
+                try (PreparedStatement insert = connection.prepareStatement("INSERT INTO rm_workspace_sql_detail VALUES (?,?)")) {
+                    insert.setLong(1, value.sequence);
+                    insert.setString(2, envelope);
+                    insert.executeUpdate();
+                }
+            }
+            timeline.add(connection, List.of(value));
             if (workspaceExecution(value)) {
                 try (PreparedStatement index=connection.prepareStatement("INSERT INTO rm_workspace_history VALUES (?,?)")) {
                     index.setString(1,value.operationHash);
@@ -169,6 +212,66 @@ final class AuditStore implements AutoCloseable {
         }catch(Exception failure){try{connection.rollback();}catch(SQLException ignored){}throw new Unavailable(failure);}
         finally{try{connection.setAutoCommit(true);}catch(SQLException ignored){}}
     }
+    synchronized void prepareWorkspaceSqlDetail() throws Unavailable {
+        try {
+            if (closed) throw new IOException("AUDIT_CLOSED");
+            detailCipher();
+        } catch (Exception failure) {
+            throw new Unavailable(failure);
+        }
+    }
+
+    private ControlCipher detailCipher() throws IOException, SQLException {
+        if (detailCipher != null) return detailCipher;
+        if (Files.isSymbolicLink(detailKey)) throw new IOException("AUDIT_SQL_KEY_INVALID");
+        if (!Files.exists(detailKey, LinkOption.NOFOLLOW_LINKS)) {
+            try (var query = connection.createStatement();
+                 var rows = query.executeQuery("SELECT 1 FROM rm_workspace_sql_detail LIMIT 1")) {
+                if (rows.next()) throw new IOException("AUDIT_SQL_KEY_MISSING");
+            }
+            byte[] key = new byte[32];
+            new SecureRandom().nextBytes(key);
+            try {
+                PrivateFiles.write(detailKey, Base64.getEncoder().encode(key));
+            } finally {
+                Arrays.fill(key, (byte) 0);
+            }
+        }
+        String key = new String(PrivateFiles.read(detailKey, 128), StandardCharsets.US_ASCII);
+        detailCipher = new ControlCipher(key, "workspace-sql", identity);
+        return detailCipher;
+    }
+
+    Optional<WorkspaceSqlDetail> workspaceSqlDetail(String id) throws Unavailable {
+        return workspaceSqlDetail(id, null);
+    }
+
+    synchronized Optional<WorkspaceSqlDetail> workspaceSqlDetail(String id, WorkspaceSqlDetail.Origin origin) throws Unavailable {
+        try {
+            if (closed) throw new IOException("AUDIT_CLOSED");
+            if (origin != null && !identity.equals(origin.storeId())) return Optional.empty();
+            try (var query = connection.prepareStatement("""
+                    SELECT e.event_seq, e.event_key, e.payload, e.previous_hash, e.event_hash, d.envelope
+                    FROM rm_workspace_sql_detail d JOIN rm_audit_event e ON e.event_seq = d.event_seq
+                    WHERE e.event_key = ?
+                    """)) {
+                query.setString(1, id);
+                try (var row = query.executeQuery()) {
+                    if (!row.next()) return Optional.empty();
+                    long sequence = row.getLong("event_seq");
+                    String hash = row.getString("event_hash");
+                    if (origin != null && (origin.sequence() != sequence || !origin.hash().equals(hash))) return Optional.empty();
+                    var event = event(row, sequence, row.getString("previous_hash"));
+                    if (!workspaceDetailEvent(event)) throw new IOException("AUDIT_SQL_DETAIL_INVALID");
+                    String plaintext = detailCipher().open(id + "\n" + hash, row.getString("envelope"));
+                    return Optional.of(Model.JSON.readValue(plaintext, WorkspaceSqlDetail.class));
+                }
+            }
+        } catch (Exception failure) {
+            throw new Unavailable(failure);
+        }
+    }
+
     synchronized Map<String,Object> accessAnchor()throws SQLException,IOException{
         try(Statement statement=connection.createStatement();ResultSet row=statement.executeQuery("SELECT directory_id,directory_version,directory_revision FROM rm_access_anchor WHERE id=1")){
             if(!row.next())throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISSING");Map<String,Object> result=new LinkedHashMap<>();result.put("identity",row.getString(1));result.put("version",row.getLong(2));result.put("revision",row.getString(3));return result;
@@ -178,6 +281,12 @@ final class AuditStore implements AutoCloseable {
         return value.operationHash != null && value.sql != null && value.sql.elapsedMillis() != null
                 && ("HTTP_END".equals(value.kind) && "EXECUTE_NATIVE_SQL".equals(value.action)
                     || "CONNECTION_QUERY_FINISHED".equals(value.kind) && "EXECUTE_CONNECTION_QUERY".equals(value.action));
+    }
+
+    static boolean workspaceDetailEvent(Event value) {
+        return workspaceExecution(value) || value.sql != null && value.sql.elapsedMillis() != null
+                && "WORKSPACE_WRITE_FINISHED".equals(value.kind)
+                && ("EXECUTE_WORKSPACE_WRITE".equals(value.action) || "EXECUTE_DDL_WORKSPACE_WRITE".equals(value.action));
     }
 
     synchronized List<WorkspaceEntry> workspaceHistory(String scope) throws Unavailable {
@@ -220,6 +329,20 @@ final class AuditStore implements AutoCloseable {
             if(next<end&&events.size()<limit)throw new IOException("AUDIT_CHAIN_INVALID");
             Map<String,Object> result=new LinkedHashMap<>();result.put("storeId",identity);result.put("events",events);result.put("after",begin);result.put("through",end);result.put("throughHash",throughHash);result.put("next",next<end?next:null);result.put("anchorSequence",anchor);result.put("anchorHash",anchorHash);result.put("previousHash",firstPrevious);result.put("lastSequence",last);result.put("lastHash",lastHash);result.put("retentionEvents",retention);return result;
         }catch(TaskService.Conflict|IllegalArgumentException failure){throw failure;}catch(Exception failure){throw new Unavailable(failure);}
+    }
+    synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws Unavailable {
+        try {
+            if (closed) throw new IOException("AUDIT_CLOSED");
+            head();
+            var history = new AuditSearch.History(identity, anchor, last, retention);
+            return AuditSearch.dateOrder(history, (through, cutoff, count) ->
+                    timeline.read(connection, through, cutoff, count, "SQL_EXECUTION".equals(filters.get("type")), this::event),
+                    before, limit, filters);
+        } catch (TaskService.Conflict | IllegalArgumentException rejection) {
+            throw rejection;
+        } catch (Exception failure) {
+            throw new Unavailable(failure);
+        }
     }
     @Override public synchronized void close()throws IOException{if(!closed){closed=true;try{connection.close();}catch(SQLException failure){throw new Unavailable(failure);}}}
 }

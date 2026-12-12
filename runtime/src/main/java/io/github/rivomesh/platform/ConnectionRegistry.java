@@ -217,11 +217,23 @@ final class ConnectionRegistry implements AutoCloseable {
                             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                             String serverTopology) {}
 
+    record CreatorAccess(String accountKey, String requestId, String signature, boolean revoked) {
+        CreatorAccess {
+            if (!accountKey.matches("[a-f0-9]{64}") || !requestId.matches("[A-Za-z0-9_-]{8,128}")
+                    || !signature.matches("[A-Za-z0-9_-]{43}"))
+                throw new IllegalArgumentException("CONNECTION_STORAGE_INVALID");
+        }
+
+        boolean belongsTo(String account) { return !revoked && accountKey.equals(account); }
+    }
+
     record Definition(String id, String revision, String name, String product, String endpoint, String username,
                       String credential, String createdAt, String updatedAt, ProbeObservation lastTest,
                       Map<Role, RoleSettings> roles,
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                      String archivedAt) {
+                      String archivedAt,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                      CreatorAccess creatorAccess) {
         Definition(String id, String revision, String name, String product, String endpoint, String username,
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest) {
             this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, null);
@@ -229,7 +241,13 @@ final class ConnectionRegistry implements AutoCloseable {
 
         Definition(String id, String revision, String name, String product, String endpoint, String username,
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles) {
-            this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, roles, null);
+            this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, roles, null, null);
+        }
+
+        Definition(String id, String revision, String name, String product, String endpoint, String username,
+                   String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles,
+                   String archivedAt) {
+            this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, roles, archivedAt, null);
         }
 
         Definition {
@@ -252,7 +270,7 @@ final class ConnectionRegistry implements AutoCloseable {
             return new Definition(id, revision, name, product, endpoint,
                     settings.username == null ? username : settings.username,
                     settings.credential == null ? credential : settings.credential,
-                    createdAt, updatedAt, lastTest, roles, archivedAt);
+                    createdAt, updatedAt, lastTest, roles, archivedAt, creatorAccess);
         }
 
         Map<String, Object> view() {
@@ -261,6 +279,7 @@ final class ConnectionRegistry implements AutoCloseable {
                     "createdAt", createdAt, "updatedAt", updatedAt, "status", lastTest == null ? "UNTESTED" : lastTest.status));
             if (lastTest != null) view.put("lastTest", lastTest);
             if (archivedAt != null) view.put("archivedAt", archivedAt);
+            if (creatorAccess != null) view.put("creatorAccessActive", !creatorAccess.revoked());
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
             enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential, DatabaseSources.savedSourceMembersField(product))));
             view.put("roles", enabled);
@@ -331,6 +350,16 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     synchronized Page page(String after, int limit, Filters filters) throws IOException {
+        return mappedPage(matchingDefinitions(after, limit, entry -> filters.matches(entry, entry.lastTest, true)),
+                limit, Definition::view);
+    }
+
+    List<Definition> queryCandidates(String after, int limit, java.util.function.Predicate<Definition> permitted) throws IOException {
+        return matchingDefinitions(after, limit, entry -> entry.archivedAt() == null && permitted.test(entry));
+    }
+
+    private synchronized List<Definition> matchingDefinitions(String after, int limit,
+                                                               java.util.function.Predicate<Definition> visible) throws IOException {
         if (!after.isEmpty()) requireId(after);
         if (limit < 1 || limit > 50) throw new IllegalArgumentException("CONNECTION_PAGE_INVALID");
         authorizeStore.run();
@@ -342,7 +371,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 var batch = ratis.scan(PREFIX, cursor, batchSize);
                 for (var item : batch) {
                     Definition entry = decode(item.key().substring(PREFIX.length()), item.value().value());
-                    if (filters.matches(entry, entry.lastTest, true)) matches.add(entry);
+                    if (visible.test(entry)) matches.add(entry);
                     if (matches.size() > limit) break;
                 }
                 if (batch.size() < batchSize) break;
@@ -357,14 +386,77 @@ final class ConnectionRegistry implements AutoCloseable {
                         .sorted().toList();
                 for (String id : ids) {
                     Definition entry = readLocal(id);
-                    if (filters.matches(entry, entry.lastTest, true)) matches.add(entry);
+                    if (visible.test(entry)) matches.add(entry);
                     if (matches.size() > limit) break;
                 }
             }
         }
+        return matches;
+    }
+
+    private static Page mappedPage(List<Definition> matches, int limit,
+                                   java.util.function.Function<Definition, Map<String,Object>> view) {
         int end = Math.min(limit, matches.size());
-        return new Page(matches.subList(0, end).stream().map(Definition::view).toList(),
+        return new Page(matches.subList(0, end).stream().map(view).toList(),
                 end < matches.size() ? matches.get(end - 1).id : null);
+    }
+
+    Page scopedStatusPage(String accountKey, String after, int limit, Set<String> allowedNodes, Filters filters,
+                          AccountGrants.ResourceScope scope, AccountGrants.ResourceScope control,
+                          AccountGrants.ResourceScope archive, AccountGrants.ResourceScope credentials,
+                          AccountGrants.ResourceScope tests, AccountGrants.ResourceScope configuration,
+                          boolean creatorOperations) throws IOException {
+        var legacy = statusAccess(accountKey);
+        var previousIds = Set.copyOf(legacy.connections());
+        var authorized = scope.union(control).union(archive).union(credentials).union(tests).union(configuration)
+                .union(AccountGrants.ResourceScope.selected(previousIds));
+        var entries = matchingDefinitions(after, limit, entry -> (authorized.contains(entry.id) || owns(entry, accountKey))
+                && filters.matches(entry, visibleTest(entry, allowedNodes), false));
+        if (!Objects.equals(legacy.revision(), statusAccess(accountKey).revision()))
+            throw new TaskService.Conflict("CONNECTION_STATUS_ACCESS_CHANGED");
+        return mappedPage(entries, limit, row -> {
+            boolean creator = creatorOperations && owns(row, accountKey);
+            boolean canTest = creator || tests.contains(row.id);
+            boolean legacyStatus = previousIds.contains(row.id);
+            var observation = visibleTest(row, allowedNodes);
+            var view = managedStatus(row, legacyStatus ? observation : delegatedObservation(observation),
+                    legacyStatus || scope.contains(row.id) || canTest, control.contains(row.id) || owns(row, accountKey));
+            if (canTest) addProbeFields(row, view);
+            if (creator || configuration.contains(row.id)) addConfigurationFields(row, view);
+            if (archive.contains(row.id)) view.put("archiveRevision", metadataRevision(row));
+            if (credentials.contains(row.id)) credentialRevision(row, view);
+            return view;
+        });
+    }
+
+    Page delegatedBindings(String after, int limit, AccountGrants.ResourceScope scope) throws IOException {
+        var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && entry.archivedAt == null
+                && delegatedProduct(entry.product) && !delegatedBindingRoles(entry).isEmpty());
+        return mappedPage(entries, limit, row -> {
+            var roles = delegatedBindingRoles(row);
+            return Map.of("id", row.id, "name", row.name, "product", row.product, "revision", row.revision, "roles", roles,
+                    "publicationRequired", DelegatedTaskCreation.requiresPublication(row.product), "streamingTargets",
+                    roles.contains(Role.SOURCE) ? DelegatedTaskCreation.streamingTargets(row.product) : Map.of());
+        });
+    }
+
+    Page workspaceWriteConnections(String after, int limit, AccessControl.Principal actor,
+                                   java.util.function.Predicate<String> placed) throws IOException {
+        var scope = actor.workspaceWriteScope();
+        var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && entry.archivedAt == null
+                && WorkspaceWriter.supports(entry.product) && placed.test(entry.id));
+        return mappedPage(entries, limit, row -> Map.of("id", row.id, "name", row.name, "product", row.product,
+                "revision", row.revision, "workspaceWrites", true, "actions", WorkspaceWrites.WRITE_PERMISSIONS.stream()
+                        .filter(permission -> actor.grants.scope(permission).contains(row.id)).map(Enum::name).toList()));
+    }
+
+    private static List<Role> delegatedBindingRoles(Definition entry) {
+        var roles = new ArrayList<Role>();
+        if (DelegatedTaskCreation.sourceLevel(entry.product) != null && entry.enabledRoles().containsKey(Role.SOURCE)
+                && bindingAvailable(entry.product, Role.SOURCE)) roles.add(Role.SOURCE);
+        if (JdbcTargets.find(entry.product) != null && entry.enabledRoles().containsKey(Role.SINK)
+                && bindingAvailable(entry.product, Role.SINK)) roles.add(Role.SINK);
+        return roles;
     }
 
     Map<String, Object> get(String id) throws IOException {
@@ -420,24 +512,43 @@ final class ConnectionRegistry implements AutoCloseable {
             if (id.compareTo(after) <= 0) continue;
             var definition = read(id).definition();
             if (definition == null) continue;
-            var observation = definition.lastTest();
-            boolean visibleObservation = observation != null && (allowedNodes == null || allowedNodes.contains(observation.nodeId()));
-            if (!filters.matches(definition, visibleObservation ? observation : null, false)) continue;
+            var observation = visibleTest(definition, allowedNodes);
+            if (!filters.matches(definition, observation, false)) continue;
             if (rows.size() == limit) {
                 more = true;
                 break;
             }
-            var row = new LinkedHashMap<String, Object>(Map.of("id", id, "product", definition.product(), "name", definition.name(),
-                    "roles", definition.enabledRoles().keySet().stream().sorted().toList(),
-                    "status", visibleObservation ? observation.status() : "UNTESTED"));
-            if (visibleObservation) row.put("lastTest", observation);
-            if (definition.archivedAt != null) row.put("archivedAt", definition.archivedAt);
-            rows.add(row);
+            rows.add(statusView(definition, observation, true));
             last = id;
         }
         if (!Objects.equals(access.revision(), statusAccess(accountKey).revision()))
             throw new TaskService.Conflict("CONNECTION_STATUS_ACCESS_CHANGED");
         return new Page(List.copyOf(rows), more ? last : null);
+    }
+
+    private static ProbeObservation visibleTest(Definition definition, Set<String> allowedNodes) {
+        var observation = definition.lastTest();
+        return observation == null || allowedNodes != null && !allowedNodes.contains(observation.nodeId())
+                ? null : observation;
+    }
+
+    private static Map<String,Object> statusView(Definition definition, ProbeObservation observation, boolean includeObservation) {
+        var row = new LinkedHashMap<String, Object>(Map.of("id", definition.id(), "product", definition.product(),
+                "name", definition.name(), "roles", definition.enabledRoles().keySet().stream().sorted().toList(),
+                "status", observation == null ? "UNTESTED" : observation.status()));
+        if (includeObservation && observation != null) row.put("lastTest", observation);
+        if (definition.archivedAt != null) row.put("archivedAt", definition.archivedAt);
+        return row;
+    }
+
+    private static Map<String, Object> managedStatus(Definition definition, ProbeObservation observation,
+                                                     boolean includeObservation, boolean canRename) {
+        var row = statusView(definition, observation, includeObservation);
+        if (canRename && definition.archivedAt == null) {
+            row.put("metadataRevision", metadataRevision(definition));
+            row.put("canRename", true);
+        }
+        return row;
     }
 
     private Path statusAccessPath(String accountKey) {
@@ -478,25 +589,60 @@ final class ConnectionRegistry implements AutoCloseable {
         return entry;
     }
 
+    RatisControlStore.Change delegatedBindingGuard(DelegatedTaskCreation.Reference ref) throws IOException {
+        requireId(ref.id());
+        authorizeStore.run();
+        var stored = ratis.value(PREFIX + ref.id());
+        var connection = binding(ref.id(), ref.revision());
+        if (connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        if (ratis.value(PREFIX + ref.id()).revision() != stored.revision())
+            throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        return new RatisControlStore.Change(PREFIX + ref.id(), stored.revision(), stored.value());
+    }
+
     synchronized Map<String, Object> setArchived(String id, JsonNode request, boolean archived) throws IOException {
+        return setArchived(id, request, archived, null, null);
+    }
+
+    synchronized Map<String, Object> setArchivedDelegated(String id, JsonNode request, boolean archived,
+                                                          AccountGrants.ResourceScope scope, RatisControlStore.Change authority)
+            throws IOException {
+        if (!scope.contains(id)) throw new NoSuchElementException("CONNECTION_NOT_FOUND");
+        requireDelegatedAuthority(authority);
+        return setArchived(id, request, archived, scope, authority);
+    }
+
+    private Map<String, Object> setArchived(String id, JsonNode request, boolean archived,
+                                            AccountGrants.ResourceScope delegated, RatisControlStore.Change authority) throws IOException {
         requireId(id);
         if (!request.isObject() || request.size() != 1)
             throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
-        String expected = text(request, "expectedRevision", 36, false);
+        boolean restricted = delegated != null;
+        String expected = text(request, "expectedRevision", restricted ? 64 : 36, false);
         authorizeStore.run();
         Current current = read(id);
-        Definition prior = require(current);
-        if (!prior.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
-        if (archived == (prior.archivedAt != null)) return prior.view();
-        // Catalog visibility does not invalidate the revision pinned by existing tasks.
-        var updated = new Definition(id, prior.revision, prior.name, prior.product, prior.endpoint, prior.username,
-                prior.credential, prior.createdAt, prior.updatedAt, prior.lastTest, prior.roles,
-                archived ? Instant.now().toString() : null);
-        store(updated, current.revision, "CONNECTION_REVISION_CHANGED");
-        return updated.view();
+        Definition saved = require(current);
+        if (!(restricted ? metadataRevision(saved) : saved.revision).equals(expected))
+            throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (archived != (saved.archivedAt != null)) {
+            // Catalog visibility does not invalidate the revision pinned by existing tasks.
+            String now = Instant.now().toString();
+            saved = new Definition(id, saved.revision, saved.name, saved.product, saved.endpoint, saved.username,
+                    saved.credential, saved.createdAt, now, saved.lastTest, saved.roles, archived ? now : null, saved.creatorAccess);
+            store(saved, current.revision, "CONNECTION_REVISION_CHANGED", authority);
+        }
+        if (!restricted) return saved.view();
+        var view = statusView(saved, null, false);
+        view.put("archiveRevision", metadataRevision(saved));
+        return view;
     }
 
     synchronized Map<String, Object> save(String id, JsonNode request) throws IOException {
+        return save(id, request, null, null);
+    }
+
+    private Map<String, Object> save(String id, JsonNode request, CreatorAccess creator,
+                                     RatisControlStore.Change authority) throws IOException {
         boolean create = id == null;
         Set<String> allowed = new HashSet<>(List.of("name", "endpoint", "username", "credential", "roles"));
         allowed.addAll(create ? List.of("id", "product") : List.of("expectedRevision"));
@@ -534,7 +680,8 @@ final class ConnectionRegistry implements AutoCloseable {
         if (prior != null) protectRoleCredentials(prior, endpoint, username, credential, roles, request);
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
-                credential, prior == null ? now : prior.createdAt, now, null, roles);
+                credential, prior == null ? now : prior.createdAt, now, null, roles, null,
+                prior == null ? creator : prior.creatorAccess);
         if (AnalyticalTargets.external(product)) {
             var login = changed.forRole(Role.SINK);
             AnalyticalTargets.require(product).provider().validateLogin(
@@ -558,20 +705,279 @@ final class ConnectionRegistry implements AutoCloseable {
         var sourceBinding = DatabaseSources.savedSourceBinding(product);
         if (sourceBinding != null && roles.containsKey(Role.SOURCE))
             validateSavedSourceBinding(changed, prior, request, sourceBinding);
-        store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED");
+        store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED", authority);
         return changed.view();
     }
 
+    static boolean delegatedProduct(String product) {
+        var profile = RelationalConnections.profile(product);
+        var workspace = JdbcWorkspaces.profile(product);
+        var vendor = JdbcVendorProfiles.find(product);
+        String prefix = profile != null ? profile.endpointPrefix() : workspace != null ? workspace.endpointPrefix()
+                : vendor == null ? "" : vendor.endpointPrefix();
+        return prefix.matches("jdbc:[a-z][a-z0-9]*://");
+    }
+
+    synchronized Map<String, Object> createDelegated(JsonNode request, String requestId, String accountKey,
+                                                     RatisControlStore.Change authority) throws IOException {
+        requireDelegatedAuthority(authority);
+        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}"))
+            throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
+        String id = text(request, "id", 64, false);
+        requireId(id);
+        authorizeStore.run();
+        String purpose = "DELEGATED_CONNECTION_CREATE\n" + accountKey + "\n" + requestId + "\n" + request;
+        Definition prior = read(id).definition;
+        if (prior != null) {
+            var receipt = prior.creatorAccess;
+            if (receipt == null || !receipt.belongsTo(accountKey) || !receipt.requestId().equals(requestId))
+                throw new TaskService.Conflict("CONNECTION_EXISTS");
+            if (!cipher().matches(purpose, receipt.signature())) throw new TaskService.Conflict("REQUEST_ID_REUSED");
+            return createdConnectionView(prior);
+        }
+        String product = TargetProduct.canonicalName(text(request, "product", 32, false));
+        String endpoint = text(request, "endpoint", 4096, false);
+        if (!delegatedProduct(product)
+                || !endpoint.matches("jdbc:[a-z][a-z0-9]*://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]{1,5})?/[A-Za-z0-9_.-]+"))
+            throw new IllegalArgumentException("CONNECTION_DELEGATED_ENDPOINT_INVALID");
+        if (request.path("username").asText().contains("${") || request.path("credential").asText().contains("${"))
+            throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
+        var roles = request.path("roles");
+        if (!roles.isObject() || roles.isEmpty()) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
+        for (var role : roles) {
+            if (!role.isObject() || role.size() != (role.has("database") ? 1 : 0)
+                    || role.has("database") && !text(role, "database", 128, false).matches("[A-Za-z0-9_.-]+"))
+                throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
+        }
+        save(null, request, new CreatorAccess(accountKey, requestId, cipher().signature(purpose), false), authority);
+        return createdConnectionView(require(read(id)));
+    }
+
+    boolean hasCreatorAccess(String accountKey) throws IOException {
+        return accountKey != null && !matchingDefinitions("", 1, entry -> owns(entry, accountKey)).isEmpty();
+    }
+
+    boolean creatorOwnsConnection(String id, String accountKey) throws IOException {
+        requireId(id);
+        authorizeStore.run();
+        return owns(read(id).definition, accountKey);
+    }
+
+    private static Map<String, Object> createdConnectionView(Definition saved) {
+        var view = managedStatus(saved, null, false, true);
+        addProbeFields(saved, view);
+        addConfigurationFields(saved, view);
+        return view;
+    }
+
+    private static boolean owns(Definition entry, String accountKey) {
+        return entry != null && accountKey != null && entry.creatorAccess != null && entry.creatorAccess.belongsTo(accountKey);
+    }
+
+    synchronized Map<String, Object> renameDelegated(String id, JsonNode request, String accountKey,
+                                                     AccountGrants.ResourceScope scope,
+                                                     RatisControlStore.Change authority) throws IOException {
+        requireDelegatedAuthority(authority);
+        requireId(id);
+        if (!request.isObject() || request.size() != 2) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String name = text(request, "name", 120, false);
+        String expected = text(request, "expectedRevision", 64, false);
+        authorizeStore.run();
+        var current = read(id);
+        var prior = current.definition;
+        if (prior == null || !scope.contains(id) && !owns(prior, accountKey))
+            throw new NoSuchElementException("CONNECTION_NOT_FOUND");
+        if (!metadataRevision(prior).equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        var updated = new Definition(id, prior.revision, name, prior.product, prior.endpoint, prior.username, prior.credential,
+                prior.createdAt, Instant.now().toString(), prior.lastTest, prior.roles, null, prior.creatorAccess);
+        store(updated, current.revision, "CONNECTION_REVISION_CHANGED", authority);
+        return managedStatus(updated, null, false, true);
+    }
+
+    private static List<Role> delegatedProbeRoles(Definition saved) {
+        if (saved.archivedAt != null) return List.of();
+        var profiles = PRODUCT_ROLES.getOrDefault(saved.product, List.of());
+        var supported = probeRoles(saved.product, profiles);
+        return saved.enabledRoles().keySet().stream().filter(role -> supported.contains(role.name())).sorted().toList();
+    }
+
+    private static ProbeObservation delegatedObservation(ProbeObservation observed) {
+        return observed == null ? null : new ProbeObservation(observed.status, observed.code, observed.nodeId,
+                observed.observedAt, observed.revision, observed.elapsedMillis, observed.role, null, null);
+    }
+
+    private static void addProbeFields(Definition saved, Map<String, Object> view) {
+        var roles = delegatedProbeRoles(saved);
+        if (!roles.isEmpty()) {
+            view.put("probeRevision", saved.revision);
+            view.put("probeRoles", roles);
+        }
+    }
+
+    Map<String, Object> delegatedProbeView(Definition saved) {
+        var view = statusView(saved, delegatedObservation(saved.lastTest), true);
+        addProbeFields(saved, view);
+        view.put("revision", saved.revision);
+        return view;
+    }
+
+    private static Set<String> delegatedConfigurationFields(String product, Role role) {
+        if (!delegatedProduct(product)) return Set.of();
+        var supported = allowedRoleFields(product, role);
+        return switch (role) {
+            case SOURCE -> supported.contains("expectedVersion") ? Set.of("database", "expectedVersion")
+                    : supported.contains("database") ? Set.of("database") : Set.of();
+            case SINK -> supported.contains("businessSchema") && supported.contains("managementSchema")
+                    ? Set.of("businessSchema", "managementSchema") : Set.of();
+            case SQL -> Set.of();
+        };
+    }
+
+    private static void addConfigurationFields(Definition saved, Map<String, Object> view) {
+        if (saved.archivedAt != null) return;
+        var result = new EnumMap<Role, Map<String, String>>(Role.class);
+        saved.enabledRoles().forEach((role, settings) -> {
+            var values = new LinkedHashMap<String, String>();
+            for (String field : delegatedConfigurationFields(saved.product, role).stream().sorted().toList()) {
+                values.put(field, Objects.toString(switch (field) {
+                    case "database" -> settings.database;
+                    case "expectedVersion" -> settings.expectedVersion;
+                    case "businessSchema" -> settings.businessSchema;
+                    case "managementSchema" -> settings.managementSchema;
+                    default -> throw new IllegalStateException();
+                }, ""));
+            }
+            if (!values.isEmpty()) result.put(role, values);
+        });
+        if (!result.isEmpty()) {
+            view.put("configurationRevision", saved.revision);
+            view.put("configurationRoles", result);
+        }
+    }
+
+    synchronized Map<String, Object> configureDelegatedRole(String id, JsonNode request, String creatorAccountKey,
+            AccountGrants.ResourceScope scope, RatisControlStore.Change authority) throws IOException {
+        requireDelegatedAuthority(authority);
+        requireId(id);
+        authorizeStore.run();
+        var current = read(id);
+        var prior = current.definition;
+        if (prior == null || !scope.contains(id) && !owns(prior, creatorAccountKey))
+            throw new NoSuchElementException("CONNECTION_NOT_FOUND");
+        if (!request.isObject() || request.size() != 3 || !request.path("settings").isObject()
+                || request.path("settings").isEmpty()) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String expected = text(request, "expectedRevision", 36, false);
+        Role role = role(text(request, "role", 6, false));
+        if (!expected.equals(prior.revision)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        prior.roleSettings(role);
+        var allowed = delegatedConfigurationFields(prior.product, role);
+        var fields = request.get("settings").fieldNames();
+        while (fields.hasNext()) {
+            if (!allowed.contains(fields.next())) throw new IllegalArgumentException("CONNECTION_ROLE_OPTIONS_INVALID");
+        }
+        var patch = Model.JSON.createObjectNode().set(role.name(), request.get("settings"));
+        var roles = new EnumMap<Role, RoleSettings>(Role.class);
+        roles.putAll(prior.enabledRoles());
+        roles.putAll(readRoles(prior.product, patch, prior));
+        var saved = new Definition(id, UUID.randomUUID().toString(), prior.name, prior.product, prior.endpoint,
+                prior.username, prior.credential, prior.createdAt, Instant.now().toString(), null, roles, null, prior.creatorAccess);
+        store(saved, current.revision, "CONNECTION_REVISION_CHANGED", authority);
+        var result = managedStatus(saved, null, false, false);
+        addConfigurationFields(saved, result);
+        return result;
+    }
+
+    private static void credentialRevision(Definition definition, Map<String, Object> view) {
+        if (definition.archivedAt == null && delegatedProduct(definition.product)
+                && definition.endpoint.startsWith("jdbc:")) {
+            var roles = definition.enabledRoles().keySet().stream().sorted().toList();
+            if (!roles.isEmpty()) {
+                view.put("credentialRevision", definition.revision);
+                view.put("credentialRoles", roles);
+            }
+        }
+    }
+
+    synchronized Map<String, Object> rotateDelegatedCredential(String id, JsonNode request,
+            AccountGrants.ResourceScope scope, RatisControlStore.Change authority) throws IOException {
+        requireDelegatedAuthority(authority);
+        requireId(id);
+        if (!scope.contains(id)) throw new NoSuchElementException("CONNECTION_NOT_FOUND");
+        if (!request.isObject() || request.size() != 3 || !request.hasNonNull("credential"))
+            throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String expected = text(request, "expectedRevision", 36, false);
+        var role = Role.valueOf(text(request, "role", 16, false));
+        String secret = credential(request.get("credential"));
+        if (secret.contains("${")) throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
+
+        authorizeStore.run();
+        var current = read(id);
+        var prior = require(current);
+        if (!prior.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        if (!delegatedProduct(prior.product) || !prior.endpoint.startsWith("jdbc:"))
+            throw new TaskService.Conflict("CONNECTION_DELEGATION_UNAVAILABLE");
+        var old = prior.roleSettings(role);
+        Map<Role, RoleSettings> roles = new EnumMap<>(Role.class);
+        roles.putAll(prior.enabledRoles());
+        roles.put(role, new RoleSettings(old.username, secret, old.database, old.businessSchema,
+                old.managementSchema, old.sourceMembers, old.expectedVersion, old.messageOptions));
+        var changed = new Definition(id, UUID.randomUUID().toString(), prior.name, prior.product, prior.endpoint,
+                prior.username, prior.credential, prior.createdAt, Instant.now().toString(), null, roles, null, prior.creatorAccess);
+        store(changed, current.revision, "CONNECTION_REVISION_CHANGED", authority);
+        var result = managedStatus(changed, null, false, false);
+        credentialRevision(changed, result);
+        return result;
+    }
+
+    private static String metadataRevision(Definition definition) {
+        return AuditStore.hash(definition.revision + "\n" + definition.updatedAt + "\n" + definition.name);
+    }
+
+    synchronized Map<String, Object> revokeCreatorAccess(String id, JsonNode request,
+                                                         RatisControlStore.Change authority) throws IOException {
+        requireDelegatedAuthority(authority);
+        requireId(id);
+        if (!request.isObject() || request.size() != 1) throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
+        String expected = text(request, "expectedRevision", 36, false);
+        authorizeStore.run();
+        var current = read(id);
+        var prior = require(current);
+        if (!prior.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        var creator = prior.creatorAccess;
+        if (creator == null || creator.revoked()) return prior.view();
+        var updated = new Definition(id, prior.revision, prior.name, prior.product, prior.endpoint, prior.username, prior.credential,
+                prior.createdAt, prior.updatedAt, prior.lastTest, prior.roles, prior.archivedAt,
+                new CreatorAccess(creator.accountKey(), creator.requestId(), creator.signature(), true));
+        store(updated, current.revision, "CONNECTION_REVISION_CHANGED", authority);
+        return updated.view();
+    }
+
+    private void requireDelegatedAuthority(RatisControlStore.Change authority) {
+        if (ratis != null && authority == null) throw new TaskService.Conflict("CONNECTION_DELEGATION_UNAVAILABLE");
+    }
+
     private void store(Definition changed, long expected, String conflict) throws IOException {
+        store(changed, expected, conflict, null);
+    }
+
+    private void store(Definition changed, long expected, String conflict, RatisControlStore.Change authority)
+            throws IOException {
         String id = changed.id;
         String sealed = cipher().seal(PREFIX + id, SavedConnectionV1.encode(changed));
         if (ratis == null) {
             PrivateFiles.write(path(id), sealed.getBytes(StandardCharsets.US_ASCII));
         } else {
             var write = new RatisControlStore.Change(PREFIX + id, expected, sealed);
-            var result = ratis.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), List.of(write)));
-            if (result.status() != RatisControlStore.Status.APPLIED)
+            var changes = authority == null ? List.of(write) : List.of(write, authority);
+            var result = ratis.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), changes));
+            if (result.status() != RatisControlStore.Status.APPLIED) {
+                if (authority != null && ratis.value(authority.key()).revision() != authority.expectedRevision())
+                    throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
                 throw new TaskService.Conflict(conflict);
+            }
         }
     }
 
@@ -594,19 +1000,22 @@ final class ConnectionRegistry implements AutoCloseable {
         void check() throws IOException;
     }
 
-    Definition test(String id, JsonNode request, String executor) throws IOException {
-        var probe = ProbeRequest.read(request);
-        if (probe.executorNodeId() != null && !probe.executorNodeId().equals(executor))
-            throw new IllegalArgumentException("CONNECTION_EXECUTOR_INVALID");
-        return test(id, probe.revision(), probe.role(), executor, () -> {});
+    Definition test(String id, String expected, Role role, String executor, ProbeGuard guard) throws IOException {
+        var observation = observeSavedConnection(id, expected, role, executor, guard, false, null);
+        guard.check();
+        return persistProbe(id, observation, false, null, null);
     }
 
-    Definition test(String id, String expected, Role role, String executor, ProbeGuard guard) throws IOException {
+    ProbeObservation observeSavedConnection(String id, String expected, Role role, String executor,
+                                            ProbeGuard guard, boolean delegated, String creatorAccountKey) throws IOException {
         requireId(id);
         guard.check();
         authorizeStore.run();
         Definition defined = require(read(id));
+        if (creatorAccountKey != null && !owns(defined, creatorAccountKey)) throw new SecurityException("FORBIDDEN");
         if (!defined.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (delegated && (role == null || !delegatedProbeRoles(defined).contains(role)))
+            throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
         String messageSourceProduct = BrokerMessageBindings.connectionSourceProduct(defined.product);
         var messageSource = role == Role.SOURCE ? BrokerMessageBindings.sourceConnection(messageSourceProduct) : null;
         boolean externalMessageSource = MessageSources.external(defined.product)
@@ -654,20 +1063,24 @@ final class ConnectionRegistry implements AutoCloseable {
             return jdbcObservation(login);
         }, () -> new ProbeResult("CONNECTION_TIMEOUT"));
         String code = result.code();
-        ProbeObservation observation = new ProbeObservation(code.equals("CONNECTION_REACHABLE") ? "REACHABLE" : "FAILED",
+        return new ProbeObservation(code.equals("CONNECTION_REACHABLE") ? "REACHABLE" : "FAILED",
                 code, executor, Instant.now().toString(), expected,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), role, result.serverVersion(), result.serverTopology());
-        synchronized (this) {
-            guard.check();
-            authorizeStore.run();
-            Current current = read(id);
-            Definition latest = require(current);
-            if (!latest.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
-            var tested = new Definition(id, expected, latest.name, latest.product, latest.endpoint, latest.username,
-                    latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles, latest.archivedAt);
-            store(tested, current.revision, "CONNECTION_TEST_SUPERSEDED");
-            return tested;
-        }
+    }
+
+    synchronized Definition persistProbe(String id, ProbeObservation observation, boolean delegated,
+                                         String creatorAccountKey, RatisControlStore.Change authority) throws IOException {
+        if (delegated) requireDelegatedAuthority(authority);
+        authorizeStore.run();
+        Current current = read(id);
+        Definition latest = require(current);
+        if (creatorAccountKey != null && !owns(latest, creatorAccountKey)) throw new SecurityException("FORBIDDEN");
+        if (!latest.revision.equals(observation.revision)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (delegated && latest.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        var tested = new Definition(id, latest.revision, latest.name, latest.product, latest.endpoint, latest.username,
+                latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles, latest.archivedAt, latest.creatorAccess);
+        store(tested, current.revision, "CONNECTION_TEST_SUPERSEDED", authority);
+        return tested;
     }
 
     private static boolean journalReadinessAvailable(String product) {

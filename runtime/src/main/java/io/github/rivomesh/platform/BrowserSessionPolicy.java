@@ -6,6 +6,7 @@ import io.github.rivomesh.Model;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -59,7 +60,7 @@ final class BrowserSessionPolicy {
                 "editable", file != null || ratis != null);
     }
 
-    synchronized Settings update(JsonNode input) {
+    synchronized Settings update(JsonNode input, RatisControlStore.Change authorization) {
         if (file == null && ratis == null) throw new TaskService.Conflict("SESSION_POLICY_DEPLOYMENT_ONLY");
         if (!input.isObject() || input.size() != 4 || !input.path("expectedRevision").isTextual()
                 || !input.path("rememberBrowser").isBoolean()
@@ -82,9 +83,14 @@ final class BrowserSessionPolicy {
             if (current.sameLimits(requested)) return current;
             expect(current, expected);
             var change = new RatisControlStore.Change(KEY, value.revision(), Model.JSON.writeValueAsString(requested));
-            var result = ratis.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), List.of(change)));
-            if (result.status() != RatisControlStore.Status.APPLIED)
+            var changes = new ArrayList<>(List.of(change));
+            if (authorization != null) changes.add(authorization);
+            var result = ratis.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), changes));
+            if (result.status() != RatisControlStore.Status.APPLIED) {
+                if (authorization != null && ratis.value(authorization.key()).revision() != authorization.expectedRevision())
+                    throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
                 throw new TaskService.Conflict("SESSION_POLICY_CHANGED");
+            }
             return requested;
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);

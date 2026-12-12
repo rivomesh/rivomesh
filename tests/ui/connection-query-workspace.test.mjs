@@ -139,7 +139,7 @@ test('renders bounded query results as text and forwards exact BIGINT parameters
   assert.match(ui.document.body.textContent, /row or value-length limit/);
   ui.document.documentElement.lang = 'zh-CN';
   ui.view.render();
-  assert.match(ui.document.body.textContent, /只读数据工作区.*已遮蔽/s);
+  assert.match(ui.document.body.textContent, /数据工作区.*已遮蔽/s);
 });
 
 test('opens a MySQL profile and exports only the bounded result with spreadsheet-safe text', async context => {

@@ -390,6 +390,13 @@ public final class JdbcTargets {
         return legacy == null ? null : legacy.wizard();
     }
 
+    public static boolean supportsVerifiedBaselineFrom(String product, String source) {
+        if (!supportsRecovery(product, RecoveryCapability.VERIFIED_BASELINE)) return false;
+        var entry = require(product);
+        var controls = wizard(entry);
+        return controls != null && controls.baselineSources().contains(source);
+    }
+
     private static final List<JdbcCaptureCompatibility> CAPTURE_COMPATIBILITY = ServiceLoader.load(JdbcCaptureCompatibility.class)
             .stream().map(ServiceLoader.Provider::get)
             .peek(provider -> ConnectorProtocol.SPI.requireSupported(provider.spiVersion())).toList();

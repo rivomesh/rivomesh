@@ -69,7 +69,11 @@ final class BrowserSessions implements AutoCloseable {
             view.put("expiresAt", java.time.Instant.ofEpochMilli(expiresAt).toString()); return view;
         }
     }
-    record OidcSession(String hash,long admissionExpiresAt) {}
+    record OidcSession(String hash, long admissionExpiresAt,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                       String sealedMaxKeyTicket) {
+        OidcSession(String hash, long admissionExpiresAt) { this(hash, admissionExpiresAt, null); }
+    }
     static final class Issued {
         final String id;
         final Session session;
@@ -111,6 +115,23 @@ final class BrowserSessions implements AutoCloseable {
         session = store.insert(AccountDirectory.hash(id), session, settings.rememberBrowser());
         return new Issued(id, session, settings.rememberBrowser());
     }
+    Issued continueAfterAccountMutation(String oldId, Session old, AccessControl.Principal principal) {
+        long now = clock.millis();
+        if (old.expiresAt <= now || now - old.lastSeen >= old.idleMillis)
+            throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+        var provider = old.oidcSession;
+        if (provider != null) {
+            // This session has already been authenticated. The store still fences provider logout on insert.
+            provider = new OidcSession(provider.hash(), Math.min(old.expiresAt, now + 30_000), provider.sealedMaxKeyTicket());
+        }
+        revoke(oldId);
+        String id = secret();
+        var settings = policy.current();
+        var session = new Session(principal, old.csrf, now, old.expiresAt - now,
+                Math.min(old.idleMillis, settings.idleSeconds() * 1000L), old.expiresAt, provider);
+        return new Issued(id, store.insert(AccountDirectory.hash(id), session, settings.rememberBrowser()),
+                settings.rememberBrowser());
+    }
     Session find(String id) { return valid(id) ? store.find(AccountDirectory.hash(id), clock.millis(), Long.MAX_VALUE) : null; }
     void touch(String id) { if (valid(id)) store.touch(AccountDirectory.hash(id), clock.millis()); }
     void revoke(String id) { if (valid(id)) store.remove(AccountDirectory.hash(id)); }
@@ -119,14 +140,14 @@ final class BrowserSessions implements AutoCloseable {
     static boolean csrf(Session session, String value) {
         return session != null && valid(value) && MessageDigest.isEqual(session.csrf.getBytes(StandardCharsets.US_ASCII), value.getBytes(StandardCharsets.US_ASCII));
     }
-    String cookieName() { return config.secureCookie ? "__Host-rivomesh-session" : "rivomesh-dev-session"; }
+    String cookieName() { return ConsoleAddress.cookieName("session", config.secureCookie, config.publicPath()); }
     String clearedCookie() { return cookie(null, false, 0); }
     String credentialCookie(Issued issued) {
         long remaining = Math.max(0, issued.session.expiresAt - clock.millis());
         return cookie(issued.id, issued.rememberBrowser, (remaining + 999L) / 1000L);
     }
     private String cookie(String id, boolean rememberBrowser, long seconds) {
-        return cookieName() + "=" + (id == null ? "" : id) + "; Path=/; HttpOnly; SameSite=Strict" + (config.secureCookie ? "; Secure" : "")
+        return cookieName() + "=" + (id == null ? "" : id) + "; Path=" + config.publicPath() + "/; HttpOnly; SameSite=Strict" + (config.secureCookie ? "; Secure" : "")
                 + (id == null ? "; Max-Age=0" : rememberBrowser ? "; Max-Age=" + seconds : "");
     }
     String cookieId(List<String> headers) {return readCookie(headers,cookieName());}

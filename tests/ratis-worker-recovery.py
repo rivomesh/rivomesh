@@ -1674,12 +1674,18 @@ def publish_node_settings(config):
     until(observe, "a remote entry loads current runtime settings")
     revision = prior["revision"]
     capacity = prior["effective"]["maxRunningTasks"] + 1
-    settings = dict(prior["effective"], maxRunningTasks=capacity)
+    browser_entry = {"publicOrigin": "https://mesh.example.test", "secureCookie": True}
+    settings = dict(prior["effective"], maxRunningTasks=capacity, browserEntry=browser_entry)
     request = "publish_node_settings"
     payload = {"expectedRevision": revision, "settings": settings}
     denied = json.loads(api("a", path+"/validate", False, payload, request, True))
     require(denied.get("code") == "UNAUTHORIZED", "Unauthenticated settings preview was allowed")
+    invalid = {**payload, "settings": {**settings, "browserEntry": {"publicOrigin": "http://127.0.0.1:8080", "secureCookie": False}}}
+    refused = json.loads(api("a", path+"/validate", True, invalid, request, True))
+    require(refused.get("code") == "RATIS_SETTINGS_BROWSER_ENTRY_INVALID", "Cluster accepted an insecure browser entry")
+    callback = browser_entry["publicOrigin"] + "/auth/oidc/callback"
     assessment = json.loads(api("a", path+"/validate", True, payload, request))
+    require(assessment.get("callbackUrl") == callback, "Preview did not show the future callback")
     require(assessment["phase"] == "VALIDATED" and assessment["requiresRestart"], "Settings preview skipped restart review")
     committed = json.loads(api("c", path, True, payload, request, accept_error=True, method="PUT"))
     require(committed.get("phase") == "PUBLISHED", "Settings change lacked its committed receipt: "+str(committed.get("code")))
@@ -1693,8 +1699,11 @@ def publish_node_settings(config):
         return current.get("phase") == "RESTART_REQUIRED" and current.get("revision") == committed["revision"]
 
     until(staged, "voter saves the reviewed settings to its original volume before restart")
-    require(json.loads(api("a", path, True))["effective"]["maxRunningTasks"] == capacity - 1,
-            "Runtime settings changed before the planned restart")
+    staged_state = json.loads(api("a", path, True))
+    require(staged_state["effective"]["maxRunningTasks"] == capacity - 1
+            and staged_state.get("browserEntry") == prior.get("browserEntry")
+            and staged_state["published"]["browserEntry"] == browser_entry,
+            "Runtime or browser settings changed before the planned restart")
     docker("exec", names["runtime"], "bash", "-c", 'kill -TERM "$(cat /tmp/b.pid)"')
     until(lambda: docker("exec", names["runtime"], "bash", "-c",
                          'pid=$(cat /tmp/b.pid); if [[ -r /proc/$pid/cmdline ]] && IFS= read -r -d "" exe </proc/$pid/cmdline; then echo running; else echo stopped; fi') == "stopped",
@@ -1704,7 +1713,8 @@ def publish_node_settings(config):
     def applied():
         current = json.loads(api("a", path, True))
         return current.get("phase") == "APPLIED" and current.get("revision") == committed["revision"] \
-            and current["effective"]["maxRunningTasks"] == capacity
+            and current["effective"]["maxRunningTasks"] == capacity \
+            and current.get("browserEntry") == browser_entry and current.get("callbackUrl") == callback
 
     until(applied, "the chosen voter applies the approved settings after restart")
     overview = json.loads(api("c", "api/nodes", True))

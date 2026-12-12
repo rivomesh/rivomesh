@@ -96,6 +96,40 @@ class BrowserSessionsTest {
             assertEquals(200,request(server,"GET","/api/session","Cookie",fresh.cookie()).status);assertEquals(401,request(server,"GET","/api/session","Cookie",previous.cookie()).status);
         }
     }
+    @Test void administratorKeepsTheCurrentBrowserSessionWhenEditingAnotherAccountOrRole() throws Exception {
+        PlatformConfig config = config();
+        config.users.add(PlatformTest.user("viewer", PlatformConfig.Role.VIEWER, VIEWER));
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks)) {
+            change(tasks, "ACTIVATE", null, "");
+            server.start();
+            var administrator = login(server, TOKEN);
+            var viewer = login(server, VIEWER);
+            String origin = "http://127.0.0.1:" + server.port();
+            var directory = Model.JSON.readTree(request(server, "GET", "/api/accounts", "Cookie", administrator.cookie()).text);
+            var saved = requestJson(server, "PUT", "/api/accounts/viewer", Map.of(
+                    "expectedRevision", directory.path("revision").asText(),
+                    "enabled", true, "role", "OPERATOR"), "Cookie", administrator.cookie(),
+                    "X-CSRF-Token", administrator.csrf(), "X-Request-ID", "account_test_update", "Origin", origin);
+            assertEquals(200, saved.status, saved.text);
+            assertNotNull(saved.cookie());
+            assertNotEquals(administrator.cookie(), saved.cookie());
+            assertEquals(401, request(server, "GET", "/api/session", "Cookie", viewer.cookie()).status);
+            assertEquals(401, request(server, "GET", "/api/session", "Cookie", administrator.cookie()).status);
+            var resumed = request(server, "GET", "/api/session", "Cookie", saved.cookie());
+            assertEquals(200, resumed.status);
+            assertEquals(administrator.csrf(), resumed.csrf());
+            assertEquals(Model.JSON.readTree(administrator.text).path("expiresAt"),
+                    Model.JSON.readTree(resumed.text).path("expiresAt"));
+            var role = requestJson(server, "PUT", "/api/accounts/roles/reviewers", Map.of(
+                    "expectedRevision", Model.JSON.readTree(saved.text).path("revision").asText(),
+                    "name", "Reviewers", "grants", List.of(), "members", List.of("viewer")), "Cookie", saved.cookie(),
+                    "X-CSRF-Token", resumed.csrf(), "X-Request-ID", "account_test_role", "Origin", origin);
+            assertEquals(200, role.status, role.text);
+            assertNotNull(role.cookie());
+            assertEquals(200, request(server, "GET", "/api/accounts", "Cookie", role.cookie()).status);
+        }
+    }
     @Test void productionCookieAndProxyOriginAreExplicitAndRememberingIsOptional()throws Exception{
         PlatformConfig config=config();config.sessions.secureCookie=true;config.sessions.publicOrigin="https://console.example";config.sessions.rememberBrowser=true;
         try(TaskService tasks=new TaskService(config,new PlatformTest.Backend(),new PlatformTest.Workers());ConsoleServer server=new ConsoleServer(config,tasks)){
@@ -211,6 +245,85 @@ class BrowserSessionsTest {
         }
     }
 
+    @Test void sessionPolicyManagerCannotManageAccountsOrIdentityProviders() throws Exception {
+        PlatformConfig config = config();
+        try (TaskService tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             ConsoleServer server = new ConsoleServer(config, tasks)) {
+            change(tasks, "ACTIVATE", null, "");
+            server.start();
+            String admin = "Bearer " + TOKEN;
+            String delegate = "Bearer " + VIEWER;
+            var directory = Model.JSON.readTree(request(server, "GET", "/api/accounts", "Authorization", admin).text);
+            var created = requestJson(server, "POST", "/api/accounts", Map.of(
+                            "expectedRevision", directory.path("revision").asText(), "id", "session-manager",
+                            "role", "MEMBER", "enabled", true, "token", VIEWER),
+                    "Authorization", admin, "X-Request-ID", "session_manager_create");
+            assertEquals(201, created.status, created.text);
+            var grant = requestJson(server, "PUT", "/api/accounts/session-manager/grants", Map.of(
+                            "expectedRevision", Model.JSON.readTree(created.text).path("revision").asText(),
+                            "grants", List.of(Map.of("permission", "SESSION_POLICY_MANAGE",
+                                    "scope", "ALL", "resourceIds", List.of()))),
+                    "Authorization", admin, "X-Request-ID", "session_manager_grant");
+            assertEquals(200, grant.status, grant.text);
+
+            for (String path : List.of("/api/accounts", "/api/oidc/settings", "/api/nodes", "/api/audit")) {
+                assertEquals(403, request(server, "GET", path, "Authorization", delegate).status, path);
+            }
+            assertEquals(403, requestJson(server, "POST", "/api/accounts/revoke-sessions", Map.of(),
+                    "Authorization", delegate).status);
+            var policy = request(server, "GET", "/api/session/settings", "Authorization", delegate);
+            assertEquals(200, policy.status, policy.text);
+            var update = Map.of("expectedRevision", Model.JSON.readTree(policy.text).path("revision").asText(),
+                    "rememberBrowser", true, "idleSeconds", 900, "absoluteSeconds", 3600);
+            var updated = requestJson(server, "PUT", "/api/session/settings", update, "Authorization", delegate);
+            assertEquals(200, updated.status, updated.text);
+            var revoked = requestJson(server, "PUT", "/api/accounts/session-manager/grants", Map.of(
+                            "expectedRevision", Model.JSON.readTree(grant.text).path("revision").asText(), "grants", List.of()),
+                    "Authorization", admin, "X-Request-ID", "session_manager_revoke");
+            assertEquals(200, revoked.status, revoked.text);
+            assertEquals(403, requestJson(server, "PUT", "/api/session/settings", update, "Authorization", delegate).status);
+        }
+    }
+
+    @Test void sessionRevocationGrantDoesNotExposeAccountDirectoryOrPolicy() throws Exception {
+        PlatformConfig config = config();
+        try (TaskService tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             ConsoleServer server = new ConsoleServer(config, tasks)) {
+            change(tasks, "ACTIVATE", null, "");
+            server.start();
+            String admin = "Bearer " + TOKEN, delegate = "Bearer " + VIEWER;
+            var directory = Model.JSON.readTree(request(server, "GET", "/api/accounts", "Authorization", admin).text);
+            var created = requestJson(server, "POST", "/api/accounts", Map.of(
+                            "expectedRevision", directory.path("revision").asText(), "id", "session-revoker",
+                            "role", "MEMBER", "enabled", true, "token", VIEWER),
+                    "Authorization", admin, "X-Request-ID", "session_revoker_create");
+            assertEquals(201, created.status, created.text);
+            var granted = requestJson(server, "PUT", "/api/accounts/session-revoker/grants", Map.of(
+                            "expectedRevision", Model.JSON.readTree(created.text).path("revision").asText(),
+                            "grants", List.of(Map.of("permission", "SESSION_REVOKE_ALL",
+                                    "scope", "ALL", "resourceIds", List.of()))),
+                    "Authorization", admin, "X-Request-ID", "session_revoker_grant");
+            assertEquals(200, granted.status, granted.text);
+            for (String path : List.of("/api/accounts", "/api/oidc/settings", "/api/session/settings")) {
+                assertEquals(403, request(server, "GET", path, "Authorization", delegate).status, path);
+            }
+            var browser = login(server, TOKEN);
+            assertEquals(200, browser.status, browser.text);
+            var preflight = request(server, "GET", "/api/session/revocation", "Authorization", delegate);
+            assertEquals(200, preflight.status, preflight.text);
+            var plan = Model.JSON.readTree(preflight.text);
+            assertEquals(2, plan.size());
+            assertTrue(plan.path("editable").asBoolean());
+            var response = requestJson(server, "POST", "/api/session/revocation",
+                    Map.of("expectedRevision", plan.path("revision").asText()), "Authorization", delegate,
+                    "X-Request-ID", "session_revoker_request");
+            assertEquals(200, response.status, response.text);
+            assertFalse(Model.JSON.readTree(response.text).has("users"));
+            assertEquals(401, request(server, "GET", "/api/session", "Cookie", browser.cookie()).status);
+            assertEquals(200, request(server, "GET", "/api/session", "Authorization", delegate).status);
+        }
+    }
+
     static final class MutableClock extends Clock {
         long now=1000000;public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return Instant.ofEpochMilli(now);}
     }
@@ -225,7 +338,7 @@ class BrowserSessionsTest {
         }
     }
     @Test void sessionConfigurationRejectsUnsafeOriginShapesAndInvalidLimits()throws Exception{
-        PlatformConfig config=config();config.sessions.publicOrigin="https://console.example/path";assertThrows(IllegalArgumentException.class,config::validate);
+        PlatformConfig config=config();config.sessions.publicOrigin="https://console.example/path?name=value";assertThrows(IllegalArgumentException.class,config::validate);
         config.sessions.publicOrigin="http://console.example";config.validate();config.sessions.secureCookie=true;assertThrows(IllegalArgumentException.class,config::validate);
         config.sessions.publicOrigin="https://console.example";config.validate();config.sessions.idleSeconds=0;assertThrows(IllegalArgumentException.class,config::validate);
     }

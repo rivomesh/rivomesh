@@ -455,6 +455,11 @@ final class WorkerDiagnostics {
 
     static synchronized Map<String,Object> page(Path rawLog,String cursor,int limit,String subscription,
                                                String category,String since)throws IOException{
+        return page(rawLog,cursor,limit,subscription,category,since,true);
+    }
+
+    static synchronized Map<String,Object> page(Path rawLog,String cursor,int limit,String subscription,
+                                               String category,String since,boolean includeTechnicalDetails)throws IOException{
         Instant earliest=validatePage(cursor,limit,subscription,category,since);
         List<Map<String,String>> events=new ArrayList<>();
         Set<String> targets = subscription == null ? null : Set.of(subscription);
@@ -482,7 +487,7 @@ final class WorkerDiagnostics {
         result.put("nextCursor",end<matches.size()?matches.get(end-1).get("id"):null);
         result.put("observedAt",Instant.now().toString());
         if(subscription!=null)result.put("subscriptionId",subscription);
-        else {
+        else if (includeTechnicalDetails) {
             var details = sourceConnectionFailures(rawLog, events, matches.subList(0, end));
             if (!details.isEmpty()) result.put("sourceConnectionFailures", details);
         }
