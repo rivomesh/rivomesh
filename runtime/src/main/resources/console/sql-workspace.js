@@ -19,7 +19,7 @@
     return quote === '`';
   };
   const controls = {
-    connection: $('sql-connection'), role: $('sql-role'), database: $('sql-database'),
+    connection: $('sql-connection'), role: $('sql-role'), database: $('sql-database'), fileExecutor: $('sql-file-executor'),
     tree: $('sql-object-tree'), input: $('sql-input'), error: $('sql-error'), filter: $('sql-object-filter'),
     relation: $('sql-relation'), results: $('sql-results'), execute: $('sql-execute'),
     status: $('sql-workspace-status')
@@ -27,6 +27,25 @@
   if (!controls.connection) return;
 
   bridge.register({
+    queryWorkspaceNoGrants: '此节点没有可查询的连接。',
+    queryWorkspaceParameters: '筛选参数（JSON 数组）',
+    queryWorkspaceRedacted: '已遮蔽',
+    CONNECTION_QUERY_READER_INVALID: '请核对账号 ID。账号须已启用且每个只填写一次。',
+    CONNECTION_QUERY_INVALID: '请核对 SELECT 语句、筛选参数和最大行数。',
+    CONNECTION_QUERY_FORBIDDEN: '此账号或查询配置不允许读取选定的表、列或筛选值。',
+    CONNECTION_QUERY_PROFILE_UNAVAILABLE: '当前执行节点的查询配置已不可用。请重新读取配置。',
+    CONNECTION_QUERY_PROFILE_REJECTED: '数据库未通过只读账号、权限或表结构检查。',
+    CONNECTION_QUERY_ALREADY_RUNNING: '此查询正在运行。',
+    CONNECTION_QUERY_BUSY: '执行节点正在处理其它查询，请稍后再试。',
+    CONNECTION_QUERY_TIMEOUT: '查询超时。请缩小筛选范围后重试。',
+    CONNECTION_QUERY_AUDIT_UNAVAILABLE: '审计不可用，查询未能完成。',
+    CONNECTION_QUERY_FAILED: '无法完成查询工作区请求。',
+    CONNECTION_QUERY_PROFILE_INVALID: '请检查批准的表、列和类型，避免重复名称和系统 Schema。',
+    CONNECTION_QUERY_PROFILE_CA_REQUIRED: '执行节点需要系统管理员安装可信 CA。',
+    CONNECTION_QUERY_PROFILE_CHANGED: '查询配置已被修改。请重新读取后再操作。',
+    CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: '请输入独立的只读账号和新密码。',
+    CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: '查询工作区需要单地址连接，地址须包含数据库名称且不能附带连接参数。',
+    CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: '此连接不支持查询工作区。',
     'query-workspace': '数据工作区', sqlScopedRead: '此连接允许查询单张授权表。请列出字段名，最多返回 32 行。', sqlConnection: '连接', sqlAccount: '数据库账号',
     sqlDatabase: '数据库', sqlRefresh: '刷新目录', sqlObjects: '数据库对象', sqlFilter: '筛选已加载对象',
     sqlEditor: 'SQL 编辑器', sqlRun: '执行 SQL', sqlResults: '执行结果', sqlStructure: '对象结构',
@@ -49,6 +68,25 @@
     SQL_WORKSPACE_CONNECTION_FAILED: '数据库连接失败，请核对连接、账号和网络。',
     SQL_WORKSPACE_DATABASE_UNSUPPORTED: '此连接无法切换到所选数据库。'
   }, {
+    queryWorkspaceNoGrants: 'There are no query connections granted on this node.',
+    queryWorkspaceParameters: 'Filter parameters (JSON array)',
+    queryWorkspaceRedacted: 'Redacted',
+    CONNECTION_QUERY_READER_INVALID: 'Use distinct account IDs for enabled accounts.',
+    CONNECTION_QUERY_INVALID: 'Check the SELECT statement, filter parameters, and row limit.',
+    CONNECTION_QUERY_FORBIDDEN: 'The account or query profile does not allow the selected table, columns, or filters.',
+    CONNECTION_QUERY_PROFILE_UNAVAILABLE: 'This executor’s query profile is no longer available. Reload the profile.',
+    CONNECTION_QUERY_PROFILE_REJECTED: 'The database rejected the read-only login, permissions, or table structure.',
+    CONNECTION_QUERY_ALREADY_RUNNING: 'This query is already running.',
+    CONNECTION_QUERY_BUSY: 'The executor is handling other queries. Try again shortly.',
+    CONNECTION_QUERY_TIMEOUT: 'The query timed out. Try a narrower filter.',
+    CONNECTION_QUERY_AUDIT_UNAVAILABLE: 'Audit is unavailable. The query could not complete.',
+    CONNECTION_QUERY_FAILED: 'The query workspace request failed.',
+    CONNECTION_QUERY_PROFILE_INVALID: 'Check the approved tables, columns, and types. Use unique names and application schemas.',
+    CONNECTION_QUERY_PROFILE_CA_REQUIRED: 'A system administrator must install the trusted CA on the executor.',
+    CONNECTION_QUERY_PROFILE_CHANGED: 'The query profile changed. Reload the profile before continuing.',
+    CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: 'Enter a separate read-only login and password.',
+    CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: 'Use a single-address connection with a database name and no URL parameters.',
+    CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: 'The query workspace is unavailable for this connection.',
     'query-workspace': 'Data workspace', sqlScopedRead: 'Select named columns from one authorized table. Up to 32 rows are returned.', sqlConnection: 'Connection', sqlAccount: 'Database account',
     sqlDatabase: 'Database', sqlRefresh: 'Refresh catalog', sqlObjects: 'Database objects', sqlFilter: 'Filter loaded objects',
     sqlEditor: 'SQL editor', sqlRun: 'Run SQL', sqlResults: 'Results', sqlStructure: 'Object properties',
@@ -121,18 +159,29 @@
     referencedColumn:'sqlReferencedColumn', direction:'sqlDirection'
   };
 
-  const restricted = () => !(can('ACCOUNT_ADMIN') && bridge.session()?.sqlWorkspaceAvailable)
-    && bridge.session()?.connectionQueryAvailable && can('WORKSPACE_READ');
+  const nativeWorkspace = () => can('ACCOUNT_ADMIN') && bridge.session()?.sqlWorkspaceAvailable;
+  const restricted = () => !nativeWorkspace();
+  const canReadWorkspace = () => bridge.session()?.connectionQueryAvailable && can('WORKSPACE_READ');
+  const writesAvailable = () => bridge.session()?.workspaceWritesAvailable === true;
+  const maySubmit = entry => !can('ACCOUNT_ADMIN') && Boolean(entry?.write?.actions?.includes('WORKSPACE_WRITE_SUBMIT'));
+  const mayExecuteDirect = entry => Boolean(entry?.write && (can('ACCOUNT_ADMIN')
+    || entry.write.actions?.includes('WORKSPACE_WRITE_DIRECT')));
+  const mayWrite = entry => maySubmit(entry) || mayExecuteDirect(entry);
   const simpleIdentifier = /^[a-z_][a-z0-9_]{0,62}$/i;
   let queryProfile, authorizedRelations = [];
+  let authorizedSchemas = null;
   let visible = false;
   let directory = new Map();
   let products = new Map();
   let selected = null;
+  let filePreviewRouting = false;
+  let fileCatalogReady = false;
   let targetId = '';
   let currentScope = null;
   let currentRelation = null;
   let databasePin = '';
+  let nativeDefaultDatabase = '';
+  let refreshDraft = null;
   let generation = 0;
   let catalogGeneration = 0;
   let detailGeneration = 0;
@@ -141,6 +190,7 @@
   let directoryLoading = false;
   let catalogLoading = false;
   let cellDialog = null;
+  const workspaceLayout = $('query-workspace-view').querySelector('.sql-workspace-layout');
 
   function node(tag, value, style) {
     const child = document.createElement(tag);
@@ -172,6 +222,10 @@
     return item;
   }
 
+  function restrictedFile() {
+    return restricted() && selected?.filePreview === true;
+  }
+
   function route(suffix) {
     return (restricted() ? '/connections/' : '/v1/connections/') + encodeURIComponent(selected.id) + '/' + suffix;
   }
@@ -194,7 +248,15 @@
                                     dataWorkspaceButton:'数据查询', dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
     dataWorkspaceReadOnly:'此工作区仅支持只读查询。',
 
-        dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
+    dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
+    sqlFileReadOnly:'从对象列表选取文件，执行 SELECT * FROM 文件名，最多预览 32 行。',
+    sqlFileExecutor:'文件执行节点', sqlSelectFileExecutor:'选择挂载该数据集的节点', sqlAutomaticFileExecutor:'自动选择共享挂载',
+    FILE_PREVIEW_SHARED_DATASET_UNAVAILABLE:'授权范围内暂时没有可访问此共享数据集的节点。请检查挂载和数据集标识。',
+    SNAPSHOT_FILE_DATASET_ID_MISMATCH:'该节点的挂载缺少匹配的数据集标识。',
+    FILE_PREVIEW_EXECUTOR_REQUIRED:'请选择挂载该数据集的执行节点。',
+    FILE_PREVIEW_EXECUTOR_UNAVAILABLE:'文件执行节点不可用。请刷新目录后选择挂载该数据集的节点。',
+    FILE_PREVIEW_EXECUTOR_TIMEOUT:'读取文件的执行节点响应超时，请稍后重试。',
+    FILE_PREVIEW_BUSY:'执行节点正在处理其他请求，请稍后重试。',
     DATA_WORKSPACE_REQUEST_INVALID:'查询格式无效，请使用当前产品支持的 JSON 操作。',
     DATA_WORKSPACE_QUERY_FAILED:'查询失败，请检查账号权限、查询对象和连接状态。',
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'未找到指定的表或行。'
@@ -203,7 +265,15 @@
                                     dataWorkspaceButton:'Data query', dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
     dataWorkspaceReadOnly:'This workspace accepts read-only queries.',
 
-        dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',
+    dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',
+    sqlFileReadOnly:'Choose a file and run SELECT * FROM filename to preview up to 32 rows.',
+    sqlFileExecutor:'File executor', sqlSelectFileExecutor:'Select the node with the dataset mounted', sqlAutomaticFileExecutor:'Select a shared mount automatically',
+    FILE_PREVIEW_SHARED_DATASET_UNAVAILABLE:'No authorized node can read this shared dataset. Check the mounts and dataset ID.',
+    SNAPSHOT_FILE_DATASET_ID_MISMATCH:'This node does not have a matching dataset ID on its mount.',
+    FILE_PREVIEW_EXECUTOR_REQUIRED:'Select the executor where this dataset is mounted.',
+    FILE_PREVIEW_EXECUTOR_UNAVAILABLE:'The file executor is unavailable. Refresh the catalog and select a node with this dataset mounted.',
+    FILE_PREVIEW_EXECUTOR_TIMEOUT:'The file executor timed out. Try again later.',
+    FILE_PREVIEW_BUSY:'The executor is handling another request. Try again later.',
     DATA_WORKSPACE_REQUEST_INVALID:'Invalid query. Use a JSON operation supported by this product.',
     DATA_WORKSPACE_QUERY_FAILED:'Query failed. Check permissions, the object name and the connection.',
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'The table or row was not found.'
@@ -374,20 +444,33 @@
       : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? dataOperations[selected.product] ?? '';
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
+    const submit = maySubmit(selected);
+    const direct = mayExecuteDirect(selected);
+    const write = submit || direct;
+    const executionReady = product?.nativeSql && (!restricted() || (restrictedFile() ? fileCatalogReady : queryProfile));
+    workspaceLayout.classList.toggle('hidden', Boolean(selected && !selected.query && !write));
+    $('sql-workspace-changes').hidden = !writesAvailable();
+    $('sql-workspace-changes').disabled = changingContext;
     const readOnly = restricted();
-    controls.input.maxLength = readOnly ? 4096 : 16384;
+    const file = restrictedFile();
+    const routedFile = file && filePreviewRouting;
+    controls.input.maxLength = readOnly ? (write ? 8192 : 4096) : 16384;
     const parameters = $('sql-parameters');
     $('sql-parameters-field').hidden = !readOnly || !controls.input.value.includes('?') && !parameters.value;
     parameters.disabled = waitingForDatabase;
-    controls.execute.disabled = waitingForDatabase || !product?.nativeSql || Boolean(readOnly && !queryProfile);
+    controls.execute.disabled = waitingForDatabase || !(write || executionReady);
     controls.role.parentElement.hidden = Boolean(readOnly);
+    controls.database.parentElement.hidden = file;
+    controls.fileExecutor.parentElement.hidden = !routedFile;
+    controls.fileExecutor.disabled = waitingForDatabase || !selected;
+    if (file) controls.input.placeholder = 'SELECT * FROM filename';
     setLabel($('sql-execute-current'), product?.sqlEditorDialect==='SQL_SERVER'?'sqlRunBatch':'sqlRunCurrent');
     for(const button of [$('sql-execute-current'),$('sql-format')]){
-      button.hidden=nativeData||!product?.nativeSql;
+      button.hidden=nativeData||(!product?.nativeSql&&!write);
       button.disabled=controls.execute.disabled;
     }
     $('sql-completions').setAttribute('aria-label',t('sqlSuggestions'));
-    completion.hide();
+    if (controls.execute.disabled) completion.hide();
     renderHighlight();
     $('sql-cancel').hidden=!execution;
     $('sql-cancel').disabled=Boolean(execution?.cancelling);
@@ -404,7 +487,8 @@
     const dataHelp=bridge.nativeLabel?.(selected?.product,'workspaceHelp')
       ||window.RivomeshLegacyMessages?.dataProducts?.[selected?.product]?.workspaceHelp
       ||(bridge.nativeSnapshotPeer?.(selected?.product,'SOURCE')?'dataWorkspaceReadOnly':'dataWorkspace_'+selected?.product);
-    mode.textContent = product ? t(readOnly ? 'sqlScopedRead' : nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
+    mode.textContent = write ? t(submit && direct ? 'writingBothModes' : direct ? 'writingDirectMode' : 'writingSharedMode')
+      : product ? t(file ? 'sqlFileReadOnly' : readOnly ? 'sqlScopedRead' : nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
   }
 
   function clearResult() {
@@ -425,6 +509,18 @@
     controls.relation.replaceChildren();
   }
 
+  async function connectionPages(path, ticket) {
+    const first = await api(path);
+    const connections = [...first.connections];
+    let cursor = first.next;
+    while (cursor && visible && ticket === generation) {
+      const page = await api(path + '&after=' + encodeURIComponent(cursor));
+      connections.push(...page.connections);
+      cursor = page.next;
+    }
+    return {...first, connections};
+  }
+
   async function refreshDirectory() {
     const ticket = ++generation;
     ++catalogGeneration;
@@ -434,24 +530,38 @@
     renderControls();
     setLabel(controls.status, 'pending');
     try {
-      const readOnly = restricted();
-      const listRoute = readOnly ? '/query-connections?limit=20' : '/v1/connections?limit=50';
-      const [supported, first] = await Promise.all([readOnly ? [] : api('/connection-products'), api(listRoute)]);
+      const native = nativeWorkspace();
+      const administrator = can('ACCOUNT_ADMIN');
+      const catalogPath = native ? '/v1/connections?limit=50'
+        : administrator && writesAvailable() ? '/connections?limit=50'
+        : canReadWorkspace() ? '/query-connections?limit=20' : '';
+      const [supported, queryPage, writePage] = await Promise.allSettled([
+        native ? api('/connection-products') : [],
+        catalogPath ? connectionPages(catalogPath, ticket) : {connections: []},
+        !administrator && writesAvailable() ? connectionPages('/workspace-write-connections?limit=50', ticket) : {connections: []}
+      ]);
       if (!visible || ticket !== generation) return;
-      products = new Map(supported.map(product => [product.id, product]));
-      const entries = [...first.connections];
-      let cursor = first.next;
-      while (cursor) {
-        const page = await api(listRoute + '&after=' + encodeURIComponent(cursor));
-        if (!visible || ticket !== generation) return;
-        entries.push(...page.connections);
-        cursor = page.next;
-      }
-      if (readOnly) for (const {product} of entries) products.set(product, {nativeSql: true});
-      directory = new Map(entries.filter(entry => {
+      if (supported.status === 'rejected') throw supported.reason;
+      products = new Map(supported.value.map(product => [product.id, product]));
+      filePreviewRouting = queryPage.value?.filePreviewRouting === true;
+      const entries = new Map();
+      for (const entry of queryPage.value?.connections ?? []) {
+        if (!administrator) products.set(entry.product, {nativeSql: true, nativeData: entry.filePreview, fileConnector: entry.filePreview});
         const product = products.get(entry.product);
-        return product && (product.nativeSql || product.connectionCatalogFormats?.length);
-      }).map(entry => [entry.id, entry]));
+        const query = Boolean(product && (product.nativeSql || product.connectionCatalogFormats?.length));
+        const write = administrator && !entry.archivedAt && writesAvailable() && (entry.workspaceWrites
+          ?? window.RivomeshLegacyJdbcProfiles?.[entry.product]?.workspace?.workspaceWrites) ? entry : undefined;
+        if (query || write) entries.set(entry.id, {...entry, query, write});
+      }
+      for (const entry of writePage.value?.connections ?? []) {
+        const existing = entries.get(entry.id);
+        if (!existing || existing.revision !== entry.revision) {
+          const queryError = queryPage.status === 'rejected' ? queryPage.reason : null;
+          entries.set(entry.id, {...entry, query: false, write: entry,
+            queryError, queryRevisionChanged: Boolean(existing)});
+        } else existing.write = entry;
+      }
+      directory = entries;
       controls.connection.replaceChildren(option('', t('sqlSelect')));
       for (const entry of directory.values()) {
         const product = window.RivomeshConnections?.productLabel(entry.product) || entry.product;
@@ -462,12 +572,23 @@
         controls.connection.append(choice);
       }
       controls.connection.value = directory.has(targetId) ? targetId : directory.keys().next().value || '';
-      if (directory.size) controls.status.textContent = '';
+      const directoryIssue = queryPage.status === 'rejected' && !directory.size ? queryPage : writePage;
+      if (directoryIssue.status === 'rejected') controls.status.textContent = directoryIssue.reason.message;
+      else if (directory.size) controls.status.textContent = '';
       else {
-        setLabel(controls.status, readOnly ? 'queryWorkspaceNoGrants' : 'sqlNoConnections');
+        setLabel(controls.status, native ? 'sqlNoConnections' : 'queryWorkspaceNoGrants');
         $('sql-manage-connections').hidden = !can('ACCOUNT_ADMIN');
       }
       changeConnection();
+      if (refreshDraft) {
+        const draft = refreshDraft;
+        refreshDraft = null;
+        if (selected?.id === draft.connection && selected.revision === draft.revision && (selected.query || mayWrite(selected))) {
+          controls.input.value = draft.sql;
+          controls.input.setSelectionRange(draft.start, draft.end);
+          renderHighlight();
+        }
+      }
     } catch (error) {
       if (visible && ticket === generation) controls.status.textContent = error.message;
     } finally {
@@ -490,8 +611,14 @@
     const previous = selected;
     const previousRole = controls.role.value;
     selected = directory.get(controls.connection.value) || null;
+    if (previous?.id !== selected?.id || previous?.revision !== selected?.revision) {
+      controls.fileExecutor.replaceChildren();
+      if (previous && (mayWrite(previous) || mayWrite(selected))) controls.input.value = '';
+      controls.error.textContent = '';
+      showChangeReceipt();
+    }
     targetId = selected?.id ?? '';
-    const roles = restricted() && selected ? ['QUERY'] : ['SOURCE', 'SINK', 'SQL'].filter(role => Object.hasOwn(selected?.roles || {}, role));
+    const roles = restricted() && selected?.query ? ['QUERY'] : ['SOURCE', 'SINK', 'SQL'].filter(role => Object.hasOwn(selected?.roles || {}, role));
     controls.role.replaceChildren(...roles.map(role => option(role, accountLabel(role))));
     if (previous?.id === selected?.id && roles.includes(previousRole)) controls.role.value = previousRole;
     refreshCatalog();
@@ -499,8 +626,11 @@
 
   async function refreshCatalog() {
     const ticket = ++catalogGeneration;
+    nativeDefaultDatabase = '';
+    fileCatalogReady = false;
     queryProfile = null;
     authorizedRelations = [];
+    authorizedSchemas = null;
     $('sql-parameters').value = '';
     clearRelation();
     clearResult();
@@ -509,12 +639,49 @@
     databasePin = pin;
     controls.database.replaceChildren(option('', t('sqlDefaultDatabase')));
     controls.tree.replaceChildren();
-    catalogLoading = Boolean(selected && controls.role.value);
+    catalogLoading = Boolean(selected?.query && controls.role.value);
     renderControls();
-    if (!catalogLoading) return;
+    if (!catalogLoading) {
+      if (selected?.queryError) controls.tree.append(node('p', selected.queryError.message, 'error'));
+      else if (selected?.queryRevisionChanged)
+        controls.tree.append(label('p', 'CONNECTION_QUERY_PROFILE_CHANGED', 'subtle'));
+      else if (selected && !selected.query) controls.tree.append(label('p', 'writingQueryUnavailable', 'subtle'));
+      return;
+    }
     controls.tree.append(label('p', 'pending', 'subtle'));
     try {
       const readOnly = restricted();
+      if (restrictedFile()) {
+        const scope = new URLSearchParams({revision: selected.revision});
+        if (filePreviewRouting) {
+          const previousExecutor = controls.fileExecutor.value;
+          const {executors, automatic} = await api(route('file-preview/executors') + '?' + scope);
+          if (!current(ticket)) return;
+          const ids = executors.map(node => node.id);
+          const placeholder = option('', t(automatic ? 'sqlAutomaticFileExecutor' : 'sqlSelectFileExecutor'));
+          placeholder.dataset.sqlAutomatic = String(automatic === true);
+          controls.fileExecutor.replaceChildren(placeholder, ...ids.map(id => option(id, id)));
+          controls.fileExecutor.value = ids.includes(previousExecutor) ? previousExecutor : !automatic && ids.length === 1 ? ids[0] : '';
+          if (!controls.fileExecutor.value && !automatic) {
+            controls.tree.replaceChildren(label('p', ids.length ? 'FILE_PREVIEW_EXECUTOR_REQUIRED' : 'FILE_PREVIEW_EXECUTOR_UNAVAILABLE', 'subtle'));
+            return;
+          }
+          if (controls.fileExecutor.value) scope.set('executor', controls.fileExecutor.value);
+        }
+        const result = await api(route('file-preview') + '?' + scope);
+        if (!current(ticket)) return;
+        fileCatalogReady = true;
+        controls.tree.replaceChildren();
+        for (const [file] of result.rows) {
+          controls.tree.append(action(file, () => {
+            controls.input.value = 'SELECT * FROM "' + file.replaceAll('"', '""') + '"';
+            controls.input.focus();
+          }));
+        }
+        if (!result.rows.length) controls.tree.append(label('p', 'sqlEmpty', 'subtle'));
+        if (result.truncated) controls.tree.append(label('p', 'sqlTruncated', 'subtle'));
+        return;
+      }
       let listing;
       if (readOnly) {
         const scope = new URLSearchParams({revision: selected.revision});
@@ -528,11 +695,13 @@
         if (!current(ticket)) return;
         queryProfile = profile;
         authorizedRelations = catalog.relations;
+        authorizedSchemas = catalog.schemas ?? null;
         listing = {databases: catalog.database ? [catalog.database] : []};
       } else {
         listing = await api(route('sql-databases') + '?' + params());
       }
       if (!current(ticket)) return;
+      if (!readOnly) nativeDefaultDatabase = listing.currentDatabase || '';
       const databases = listing.databases || [];
       if (databases.length) {
         controls.database.replaceChildren(...databases.map(database => option(database, database)));
@@ -591,13 +760,24 @@
     return branch;
   }
 
+  async function restrictedChildren(scope, ticket) {
+    if (!scope.schema) {
+      const schemas = authorizedSchemas ?? [...new Set(authorizedRelations.map(table => table.schema))];
+      return {kind: 'SCHEMA', items: schemas.map(name => ({name}))};
+    }
+    if (!authorizedSchemas)
+      return {kind: 'TABLE', items: authorizedRelations.filter(table => table.schema === scope.schema)};
+    const query = new URLSearchParams({revision: selected.revision, schema: scope.schema});
+    const {relations} = await api(route('query-catalog') + '?' + query);
+    if (current(ticket)) authorizedRelations.push(...relations);
+    return {kind: 'TABLE', items: relations};
+  }
+
   async function loadChildren(scope, ticket, content, after) {
     if (!after) content.replaceChildren(label('p', 'pending', 'subtle'));
     try {
       const page = restricted()
-        ? scope.schema
-          ? {kind: 'TABLE', items: authorizedRelations.filter(table => table.schema === scope.schema)}
-          : {kind: 'SCHEMA', items: [...new Set(authorizedRelations.map(table => table.schema))].map(name => ({name}))}
+        ? await restrictedChildren(scope, ticket)
         : await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit: '50'} : {limit: '50'}));
       if (!current(ticket) || !content.isConnected) return;
       if (!after) content.replaceChildren();
@@ -955,13 +1135,36 @@
     }
   }
 
+  function showChangeReceipt(receipt, connection) {
+    const status = $('sql-change-status');
+    status.replaceChildren();
+    if (!receipt) return;
+    const state = t(receipt.direct ? 'writingState_' + receipt.state : 'writingSubmitted');
+    status.append(node('span', state + ' · ' + receipt.id));
+    if (receipt.direct && receipt.affectedRows != null) {
+      status.append(node('p', t('sqlAffected') + ' · ' + receipt.affectedRows));
+    }
+    if (receipt.direct && ['ROLLED_BACK', 'OUTCOME_UNKNOWN'].includes(receipt.state)) {
+      const error = node('div', '', 'workspace-change-error');
+      error.append(node('p', bridge.explain(receipt.code)));
+      window.RivomeshWorkspaceWrites.renderSqlFailure(error, receipt.failure);
+      status.append(error);
+    }
+    const view = label('button', receipt.direct ? 'writingViewResult' : 'writingViewRequest', 'quiet');
+    view.type = 'button';
+    view.setAttribute('aria-haspopup', 'dialog');
+    view.onclick = () => window.RivomeshWorkspaceWrites.openIntent(connection, receipt.id);
+    status.append(view);
+  }
+
   async function execute(currentOnly=false) {
     if (!visible || running || !selected || controls.execute.disabled) return;
     const selection=controls.input.value.slice(controls.input.selectionStart,controls.input.selectionEnd);
     const inSql=!products.get(selected.product)?.nativeData;
-    const sql=(selection||(currentOnly&&inSql
+    const source=selection||(currentOnly&&inSql
       ?sqlEditor.currentStatement(controls.input.value,controls.input.selectionStart,editorOptions())
-      :controls.input.value)).trim();
+      :controls.input.value);
+    const sql=source.trim();
     if(!sql){
       if(currentOnly&&controls.input.value.trim())controls.error.textContent=t('sqlSelectStatement');
       controls.input.focus();return;
@@ -971,11 +1174,46 @@
       controls.input.focus();return;
     }
     const ticket = generation;
+    const tokens = inSql ? sqlEditor.lex(sql, editorOptions()).tokens.filter(token => !['space', 'comment'].includes(token.kind)) : [];
+    const command = tokens[0]?.value.toUpperCase();
+    const needsNativeSql = !restricted() && (
+      Boolean(nativeDefaultDatabase && controls.database.value && controls.database.value !== nativeDefaultDatabase)
+      || tokens.some((token, index) => token.value === ';' && index < tokens.length - 1 || token.value.toUpperCase() === 'RETURNING'));
+    if (!needsNativeSql && ['INSERT','UPDATE','DELETE'].includes(command) && mayWrite(selected)) {
+      if (selected.write.problem) controls.error.textContent = bridge.explain(selected.write.problem);
+      else {
+        running = true;
+        controls.error.textContent = '';
+        showChangeReceipt();
+        renderControls();
+        const connection = selected.write;
+        try {
+          const receipt = await window.RivomeshWorkspaceWrites.reviewSql(connection, source, controls.database.value,
+            restricted() ? null : controls.role.value);
+          if (receipt && visible && ticket === generation) showChangeReceipt(receipt, connection);
+        } catch (error) {
+          if (visible && ticket === generation) controls.error.textContent = error.message;
+        } finally {
+          running = false;
+          if (visible) renderControls();
+        }
+      }
+      return;
+    }
+    if (!selected.query || restricted() && !(restrictedFile() ? fileCatalogReady : queryProfile)) {
+      controls.error.textContent = t('writingQueryUnavailable');
+      return;
+    }
+    showChangeReceipt();
     const payload = {revision: selected.revision, role: controls.role.value, sql, limit: 200};
     if (controls.database.value) payload.database = controls.database.value;
     const readOnly = restricted();
     let body;
-    if (readOnly) {
+    const filePreview = restrictedFile();
+    if (filePreview) {
+      const executor = filePreviewRouting ? controls.fileExecutor.value || undefined : undefined;
+      body = JSON.stringify({revision: selected.revision, sql, executor});
+    } else if (readOnly) {
       const parameters = $('sql-parameters').value.trim() || '[]';
       try {
         if (!Array.isArray(JSON.parse(parameters))) throw new Error();
@@ -999,16 +1237,17 @@
     setLabel($('sql-elapsed'), 'sqlResultWaiting');
     try {
       const started = performance.now();
-      const result = await api(route(readOnly ? 'query' : 'sql'), {method: 'POST', headers: {
+      const result = await api(route(filePreview ? 'file-preview' : readOnly ? 'query' : 'sql'), {method: 'POST', headers: {
         'Content-Type': 'application/json', 'X-Request-ID': bridge.requestId()
       }, body: body ?? JSON.stringify(payload)});
       if (!visible || ticket !== generation) return;
-      const output = readOnly ? {elapsedMillis: Math.round(performance.now() - started),
+      const output = filePreview ? {elapsedMillis: Math.round(performance.now() - started), results: [result]} : readOnly ? {elapsedMillis: Math.round(performance.now() - started),
         results: [{...result, columns: result.columns.map(column => column.name),
           redactedColumns: result.columns.flatMap((column, index) => column.redacted ? [index] : [])}]} : result;
       $('sql-elapsed').textContent = window.RivomeshConnectionMetrics?.formatQuantity(output.elapsedMillis, 'milliseconds')
         ?? output.elapsedMillis + ' ms';
-      const scope = [selected.name, accountLabel(controls.role.value), payload.database].filter(Boolean).join(' · ');
+      const scope = [selected.name, accountLabel(controls.role.value), payload.database,
+        filePreview && filePreviewRouting ? (result.executorNodeId || controls.fileExecutor.value) : ''].filter(Boolean).join(' · ');
       controls.results.append(node('p', t('sqlResultsScope') + ' · ' + scope, 'subtle sql-result-scope'));
       if (output.automaticLimit != null)
         controls.results.append(node('p', t('sqlAutomaticLimit') + ' · ' + output.automaticLimit, 'subtle'));
@@ -1071,10 +1310,13 @@
     selected = null;
     targetId = '';
     databasePin = '';
+    refreshDraft = null;
     controls.input.value = '';
+    showChangeReceipt();
     $('sql-parameters').value = '';
     queryProfile = null;
     authorizedRelations = [];
+    authorizedSchemas = null;
     completion.hide();
     $('sql-format').hidden=true;
     renderHighlight();
@@ -1086,7 +1328,24 @@
     $('sql-manage-connections').hidden = true;
   }
 
+  function currentDraft() {
+    return visible && selected && controls.input.value
+      ? {connection: selected.id, revision: selected.revision, sql: controls.input.value,
+        start: controls.input.selectionStart, end: controls.input.selectionEnd} : null;
+  }
+
+  function restoreDraft(draft) {
+    if (!draft) return;
+    targetId = draft.connection;
+    refreshDraft = draft;
+  }
+
+  $('sql-workspace-changes').onclick = () => {
+    const entries = [...directory.values()].flatMap(entry => entry.write ? [entry.write] : []);
+    window.RivomeshWorkspaceWrites?.open(entries);
+  };
   controls.connection.onchange = changeConnection;
+  controls.fileExecutor.onchange = refreshCatalog;
   controls.role.onchange = refreshCatalog;
   controls.database.onchange = changeDatabase;
   controls.filter.oninput = filterTree;
@@ -1147,13 +1406,16 @@
       .map(section => section.dataset.sqlProperty));
     const connectionPlaceholder = controls.connection.querySelector('option[value=""]');
     const databasePlaceholder = controls.database.querySelector('option[value=""]');
+    const executorPlaceholder = controls.fileExecutor.querySelector('option[value=""]');
     if (connectionPlaceholder) connectionPlaceholder.textContent = t('sqlSelect');
     if (databasePlaceholder) databasePlaceholder.textContent = t('sqlDefaultDatabase');
+    if (executorPlaceholder) executorPlaceholder.textContent = t(executorPlaceholder.dataset.sqlAutomatic === 'true'
+      ? 'sqlAutomaticFileExecutor' : 'sqlSelectFileExecutor');
     if (controls.status.dataset.sqlI18n) controls.status.textContent = t(controls.status.dataset.sqlI18n);
     for (const option of controls.role.options) option.textContent = accountLabel(option.value);
     renderControls();
   }
 
   render();
-  window.RivomeshSqlWorkspace = {open, clear, setVisible, render};
+  window.RivomeshSqlWorkspace = {open, clear, setVisible, render, currentDraft, restoreDraft};
 })();

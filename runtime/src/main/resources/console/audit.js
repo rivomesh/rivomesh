@@ -13,7 +13,7 @@ bridge.register({
  auditFilterNode:'节点 ID',auditFilterTask:'任务 ID',auditFilterConnection:'连接 ID',auditFilterAction:'操作代码',
  auditFilterOutcome:'执行结果',auditFilterCode:'错误码',auditFilterRequest:'请求 ID 或关联 ID',
  auditApply:'应用筛选',auditClear:'清除筛选',auditFilteredExport:'导出本页筛选结果',
- auditSqlOnly:'只看 SQL 执行',auditContinueScan:'继续查找',auditSqlEmpty:'没有找到 SQL 执行记录。',
+ auditSqlOnly:'只看 SQL 执行',auditWorkspaceChanges:'数据变更',auditWorkspaceTable:'变更表',auditWorkspacePlannedRows:'计划行数',auditContinueScan:'继续查找',auditSqlEmpty:'没有找到 SQL 执行记录。',
  auditSqlMore:'这一页未找到 SQL 执行记录。可以继续查找更早的记录。',
  auditSql:'已保存的脱敏 SQL 摘要',auditFilteredWindow:'筛选结果',auditPageCount:'本页条数',auditRetentionAdvanced:'保留窗口已前移，部分较早记录可能已清理。',auditSqlReturned:'返回行数',
  auditSqlAffected:'影响行数',auditSqlTruncated:'结果已截断'
@@ -22,7 +22,7 @@ bridge.register({
  auditFilterNode:'Node ID',auditFilterTask:'Task ID',auditFilterConnection:'Connection ID',auditFilterAction:'Action code',
  auditFilterOutcome:'Outcome',auditFilterCode:'Error code',auditFilterRequest:'Request or correlation ID',
  auditApply:'Apply filters',auditClear:'Clear filters',auditFilteredExport:'Export filtered page',
- auditSqlOnly:'SQL executions only',auditContinueScan:'Keep searching',auditSqlEmpty:'No SQL executions found.',
+ auditSqlOnly:'SQL executions only',auditWorkspaceChanges:'Data changes',auditWorkspaceTable:'Target table',auditWorkspacePlannedRows:'Planned rows',auditContinueScan:'Keep searching',auditSqlEmpty:'No SQL executions found.',
  auditSqlMore:'No SQL executions on this page. Keep searching to check older records.',
  auditSql:'Saved redacted SQL summary',auditFilteredWindow:'Filtered results',auditPageCount:'Events on this page',auditRetentionAdvanced:'Retention advanced. Some earlier events may have been removed.',auditSqlReturned:'Rows returned',
  auditSqlAffected:'Rows affected',auditSqlTruncated:'Results truncated'
@@ -38,6 +38,7 @@ bridge.register({
  auditSubject_OTHER:'对象',auditHttpFailed:'请求失败',auditHttpDenied:'请求被拒绝',auditHttpAccepted:'已受理',
  auditHttpComplete:'请求完成',auditHttpRead:'已读取',auditRequestStarted:'请求开始',
  auditStatus_COMMITTED:'已提交',auditStatus_SUCCEEDED:'已成功',auditStatus_FAILED:'失败',auditStatus_REJECTED:'已拒绝',
+ auditStatus_PROPOSED:'待审批',auditStatus_APPROVED:'已批准',
  auditStatus_PENDING:'处理中',auditStatus_QUEUED:'排队中',auditStatus_APPLIED:'已生效',auditStatus_READY:'就绪',
  auditStatus_RESTART_REQUIRED:'待重启',auditStatus_PUBLISHED:'已发布',auditStatus_CANCELLED:'已取消',auditStatus_DISPATCHED:'已派发'
 },{
@@ -50,6 +51,7 @@ bridge.register({
  auditSubject_OTHER:'Object',auditHttpFailed:'Request failed',auditHttpDenied:'Request denied',auditHttpAccepted:'Accepted',
  auditHttpComplete:'Request completed',auditHttpRead:'Read completed',auditRequestStarted:'Request started',
  auditStatus_COMMITTED:'Committed',auditStatus_SUCCEEDED:'Succeeded',auditStatus_FAILED:'Failed',auditStatus_REJECTED:'Rejected',
+ auditStatus_PROPOSED:'Awaiting approval',auditStatus_APPROVED:'Approved',
  auditStatus_PENDING:'Pending',auditStatus_QUEUED:'Queued',auditStatus_APPLIED:'Applied',auditStatus_READY:'Ready',
  auditStatus_RESTART_REQUIRED:'Restart required',auditStatus_PUBLISHED:'Published',auditStatus_CANCELLED:'Cancelled',auditStatus_DISPATCHED:'Dispatched'
 });
@@ -132,7 +134,17 @@ const operations={
  EXECUTE_CONNECTION_QUERY:['执行受限查询','Run restricted query'],
  EXECUTE_NATIVE_SQL:['执行工作区 SQL','Run workspace SQL'],
  CANCEL_NATIVE_SQL:['取消 SQL 执行','Cancel SQL execution'],
- EXECUTE_WORKSPACE_WRITE:['执行工作区写入','Run workspace write'],
+ PREVIEW_FILTER_WORKSPACE_WRITE:['预览变更筛选','Preview change selection'],
+ PROPOSE_WORKSPACE_WRITE:['提交变更','Submit change'],
+ APPROVE_WORKSPACE_WRITE:['批准变更','Approve change'],
+ REJECT_WORKSPACE_WRITE:['拒绝变更','Reject change'],
+ CANCEL_WORKSPACE_WRITE:['撤回变更','Withdraw change'],
+ EXECUTE_WORKSPACE_WRITE:['执行变更','Execute change'],
+ EXECUTE_DIRECT_WORKSPACE_WRITE:['直接执行 SQL 变更','Execute SQL change directly'],
+ PROPOSE_DDL_WORKSPACE_WRITE:['提交结构变更','Submit schema change'],
+ APPROVE_DDL_WORKSPACE_WRITE:['批准结构变更','Approve schema change'],
+ REJECT_DDL_WORKSPACE_WRITE:['拒绝结构变更','Reject schema change'],
+ CANCEL_DDL_WORKSPACE_WRITE:['撤回结构变更','Withdraw schema change'],
  EXECUTE_DDL_WORKSPACE_WRITE:['执行工作区 DDL','Run workspace DDL'],
  POST_TASKS:['创建同步任务','Create synchronization task'],
  POST_REFERENCE_TASK_CREATE:['创建绑定连接的任务','Create task with saved connections'],
@@ -213,6 +225,11 @@ function subject(event){
  return ['OTHER',event.subjectId];
 }
 
+const workspaceDecisions = {
+ WORKSPACE_WRITE_PROPOSED: 'PROPOSED', WORKSPACE_WRITE_APPROVED: 'APPROVED',
+ WORKSPACE_WRITE_REJECTED: 'REJECTED', WORKSPACE_WRITE_CANCELLED: 'CANCELLED'
+};
+
 function outcome(event){
  if(event.kind==='HTTP_BEGIN')return ['auditRequestStarted',''];
  if(event.httpStatus>=500)return ['auditHttpFailed','bad'];
@@ -220,15 +237,82 @@ function outcome(event){
  if(event.httpStatus===202)return ['auditHttpAccepted','warn'];
  if(event.httpStatus>=200&&event.httpStatus<400)
   return [event.action?.startsWith('GET_')?'auditHttpRead':'auditHttpComplete','good'];
- const status=event.sql?.outcome||event.status;
+ const status=event.sql?.outcome||(event.kind==='WORKSPACE_WRITE_FINISHED'&&workspaceDecisions[event.code])||event.status;
  if(!status)return [null,''];
  const signal=['FAILED','REJECTED','ROLLED_BACK'].includes(status)?'bad'
-  :status==='OUTCOME_UNKNOWN'?'warn':['SUCCEEDED','COMMITTED','APPLIED','READ'].includes(status)?'good':'';
+  :['OUTCOME_UNKNOWN','PROPOSED'].includes(status)?'warn':['SUCCEEDED','COMMITTED','APPROVED','APPLIED','READ'].includes(status)?'good':'';
  return ['auditStatus_'+status,signal];
 }
 
 function eventKey(event){
  return event.id||String(event.sequence);
+}
+
+bridge.register({
+ auditActorName:'操作时的名称',auditCurrentName:'当前目录名称',auditFilterAccount:'按此账号筛选',
+ auditAuthorization:'授权变更',auditAuthorizationRole:'角色授权',auditAuthorizationDirect:'直接授权',auditAuthorizationAccount:'账号与角色',
+ auditAdded:'新增',auditRemoved:'移除',auditGrantCount:'权限项',auditScopeALL:'全部',auditScopeNONE:'无授权',auditScopeSELECTED:'指定资源',
+ auditSystemRole:'系统角色',auditAccountEnabled:'允许登录',auditTaskScope:'任务范围',auditNodeScope:'节点范围',
+ auditRoleMembers:'角色成员',auditAccountRoles:'账号角色',auditAuthorizationMore:'部分权限仅列出名称',
+ auditYes:'是',auditNo:'否'
+},{
+ auditActorName:'Name at event time',auditCurrentName:'Current directory name',auditFilterAccount:'Filter by this account',
+ auditAuthorization:'Authorization change',auditAuthorizationRole:'Role grants',auditAuthorizationDirect:'Direct grants',auditAuthorizationAccount:'Account and roles',
+ auditAdded:'Added',auditRemoved:'Removed',auditGrantCount:'Permissions',auditScopeALL:'All',auditScopeNONE:'No grant',auditScopeSELECTED:'Selected resources',
+ auditSystemRole:'System role',auditAccountEnabled:'Sign-in allowed',auditTaskScope:'Task scope',auditNodeScope:'Node scope',
+ auditRoleMembers:'Role members',auditAccountRoles:'Account roles',auditAuthorizationMore:'Some permissions are listed by name only',
+ auditYes:'Yes',auditNo:'No'
+});
+
+function sampleLabel(sample){
+ if(!sample)return '';
+ const values=sample.ids?.join(', ')||'';
+ return sample.count>(sample.ids?.length??0)?values+' ('+sample.count+')':values||String(sample.count);
+}
+
+function authorizationValue(value){
+ if(value==null)return '—';
+ if(typeof value==='boolean')return t(value?'auditYes':'auditNo');
+ if(typeof value==='string')return labeled('ROLE_'+value,value);
+ const label=labeled('auditScope'+value.scope,value.scope);
+ return value.resources?label+' · '+sampleLabel(value.resources):label;
+}
+
+function authorizationDetails(change){
+ const details=node('section','');
+ details.append(node('h4',t('auditAuthorization')));
+ const sources={ACCOUNT:'auditAuthorizationAccount',DIRECT:'auditAuthorizationDirect',ROLE:'auditAuthorizationRole'};
+ const summary=labeled(sources[change.source],change.source);
+ details.append(node('p',summary+(change.roleName?' · '+change.roleName:'')));
+ const lines=node('ul','');
+ for(const [field,label] of [['systemRole','auditSystemRole'],['enabled','auditAccountEnabled'],['taskScope','auditTaskScope'],['nodeScope','auditNodeScope']]){
+  if(change[field])lines.append(node('li',t(label)+' · '+authorizationValue(change[field].before)+' → '+authorizationValue(change[field].after)));
+ }
+ for(const [field,label] of [['roles','auditAccountRoles'],['members','auditRoleMembers']]){
+  if(!change[field])continue;
+  const descriptions=['added','removed'].filter(key=>change[field][key]?.count)
+   .map(key=>t(key==='added'?'auditAdded':'auditRemoved')+' '+sampleLabel(change[field][key]));
+  lines.append(node('li',t(label)+' · '+descriptions.join(' · ')));
+ }
+ if(change.permissions?.length)lines.append(node('li',t('auditGrantCount')+' · '+change.permissions.join(', ')));
+ for(const [permission,scope] of Object.entries(change.grantScopes??{})){
+  lines.append(node('li',permission+' · '+authorizationValue(scope.before)+' → '+authorizationValue(scope.after)));
+ }
+ if(lines.childElementCount)details.append(lines);
+ if(change.permissions?.length>Object.keys(change.grantScopes??{}).length)details.append(note(t('auditAuthorizationMore')));
+ return details;
+}
+
+function filterAccount(id){
+ if(!state||state.busy)return;
+ $('audit-filters').elements.namedItem('actor').value=id;
+ $('audit-filters').elements.namedItem('actorName').value='';
+ $('audit-filter-panel').open=true;
+ const filters={...state.filters,actor:id};
+ delete filters.actorName;
+ state.filters=filters;
+ state.page=null;
+ load();
 }
 
 function technicalDetails(event,expanded){
@@ -241,6 +325,7 @@ function technicalDetails(event,expanded){
   ['auditEventNumber',event.sequence],['auditEventCode',event.kind],['auditOperationCode',event.action],
   ['auditResultCode',event.code||event.status],['auditHttpCode',event.httpStatus],
   ['auditEventNode',event.originNodeId||event.nodeId],['auditPeer',event.peer],
+  ['auditWorkspaceTable',event.workspaceTable],['auditWorkspacePlannedRows',event.workspacePlannedRows],
   ['auditCorrelation',event.correlation||event.id],['auditRequestFingerprint',event.clientRequestHash]
  ];
  for(const [label,value] of values){
@@ -248,6 +333,7 @@ function technicalDetails(event,expanded){
   const field=node('dd','');field.append(node('code',value));fields.append(node('dt',t(label)),field);
  }
  details.append(fields);
+ if(event.authorizationChange)details.append(authorizationDetails(event.authorizationChange));
  return details;
 }
 
@@ -258,7 +344,11 @@ function auditRow(event,formatDate,expandSql,expandTechnical,expandStatement){
  time.textContent=Number.isNaN(at.getTime())?(event.at||'—'):formatDate.format(at);
  when.append(time);
  const who=node('td',event.actorDisplayName||event.actorId||t('auditNoActor'));
- if(event.actorDisplayName&&event.actorId&&event.actorDisplayName!==event.actorId)who.append(note(event.actorId));
+ if(event.actorId&&event.actorNameSource==='CURRENT_DIRECTORY')who.append(note(t('auditCurrentName')));
+ if(event.actorId&&state.filters.actorName){
+  const filter=node('button',event.actorId);filter.type='button';filter.title=t('auditFilterAccount');
+  filter.onclick=()=>filterAccount(event.actorId);who.append(filter);
+ }else if(event.actorDisplayName&&event.actorId&&event.actorDisplayName!==event.actorId)who.append(note(event.actorId));
  if(event.actorRole)who.append(note(labeled('ROLE_'+event.actorRole,event.actorRole)));
  const operation=node('td',operationLabel(event));
  const selected=subject(event),target=node('td',selected?.[1]||'—');
@@ -275,6 +365,17 @@ function auditRow(event,formatDate,expandSql,expandTechnical,expandStatement){
   execution.dataset.sqlEventKey=eventKey(event);
   result.append(execution);
  }
+ if(event.kind==='WORKSPACE_WRITE_FINISHED' && event.subjectId && event.correlation
+    && (workspaceDecisions[event.code] || event.action?.startsWith('EXECUTE_'))
+    && window.RivomeshWorkspaceWrites?.canReview()){
+  const review=node('button',t(event.action==='EXECUTE_DIRECT_WORKSPACE_WRITE'?'writingViewResult':'writingReviewRequest'));
+  review.type='button';
+  review.setAttribute('aria-haspopup','dialog');
+  review.onclick=()=>window.RivomeshWorkspaceWrites.openIntent(
+   {id:event.subjectId,name:selected?.[1]||event.subjectId},event.correlation);
+  result.append(review);
+ }
+ if(event.authorizationChange)result.append(note(t('auditAuthorization')));
  result.append(technicalDetails(event,expandTechnical));
  row.append(when,who,operation,target,result);
  return row;
@@ -313,12 +414,14 @@ function sqlDetails(sql,expanded,statementExpanded){
 }
 
 function sqlDetailButton(event){
- if(!bridge.can('AUDIT_DETAIL_READ')||!/^[a-f0-9-]{36}$/.test(event.id||'')||!event.sql.statement||event.sql.elapsedMillis==null
-     ||!['EXECUTE_NATIVE_SQL','EXECUTE_CONNECTION_QUERY','EXECUTE_WORKSPACE_WRITE','EXECUTE_DDL_WORKSPACE_WRITE'].includes(event.action))return null;
+ const proposal=event.action==='PROPOSE_WORKSPACE_WRITE'&&event.sql.outcome==='PROPOSED';
+ const execution=event.sql.elapsedMillis!=null
+  && ['EXECUTE_NATIVE_SQL','EXECUTE_CONNECTION_QUERY','EXECUTE_WORKSPACE_WRITE','EXECUTE_DIRECT_WORKSPACE_WRITE','EXECUTE_DDL_WORKSPACE_WRITE'].includes(event.action);
+ if(!bridge.can('AUDIT_DETAIL_READ')||!/^[a-f0-9-]{36}$/.test(event.id||'')||!event.sql.statement||!(proposal||execution))return null;
  const shared=state?.scope==='cluster';
  if(shared&&(!event.originNodeId||!Number.isSafeInteger(event.sequence)||event.sequence<1))return null;
  const locator=shared?event.sequence:event.id;
- const button=node('button',t('auditOriginalSql'));
+ const button=node('button',t(proposal?'auditOriginalStatement':'auditOriginalSql'));
  button.type='button';button.className='audit-original-sql';button.id='audit-sql-'+locator;
  button.onclick=()=>readSqlDetail(event,auditPath()+'/sql-details/'+locator);
  return button;
@@ -352,8 +455,9 @@ function renderSqlResult(result){
 
 function renderWriteResult(body,write){
  const outcome=labeled('auditStatus_'+write.outcome,write.outcome);
- const status=[outcome,write.code,write.sqlState?'SQLSTATE '+write.sqlState:null].filter(Boolean);
+ const status=[outcome,write.code,!write.failure&&write.sqlState?'SQLSTATE '+write.sqlState:null].filter(Boolean);
  body.append(node('p',t('auditTransactionOutcome')+' · '+status.join(' · ')));
+ if(write.failure)window.RivomeshWorkspaceWrites?.renderSqlFailure(body,write.failure);
  if(write.statementAffectedRows!=null)
   body.append(node('p',t('auditStatementRows')+' · '+write.statementAffectedRows));
  if(write.parameters.length){
@@ -367,7 +471,7 @@ function renderWriteResult(body,write){
 async function readSqlDetail(event,path){
  if(!state||!bridge.can('AUDIT_DETAIL_READ'))return;
  closeSqlDetail();
- const ticket=state.generation,dialog=node('dialog',''),heading=node('h2',t('auditOriginalSql'));
+ const ticket=state.generation,dialog=node('dialog',''),heading=node('h2',t(event.action==='PROPOSE_WORKSPACE_WRITE'?'auditOriginalStatement':'auditOriginalSql'));
  heading.id='audit-original-sql-title';dialog.setAttribute('aria-labelledby',heading.id);
  dialog.className='audit-sql-detail-dialog';
  const button=node('button',t('auditCloseSqlDetail')),body=node('div',t('loading'));
@@ -383,8 +487,16 @@ async function readSqlDetail(event,path){
  try{
   const detail=await bridge.api(path);
   if(!current(ticket)||!bridge.can('AUDIT_DETAIL_READ')||sqlDetailDialog!==dialog)return;
-  body.replaceChildren(node('h3',t(detail.write?'auditExecutedStatement':'auditOriginalStatement')),node('pre',detail.statement));
+  body.replaceChildren();
+  if(detail.statement)body.append(node('h3',t(detail.write?'auditExecutedStatement':'auditOriginalStatement')),node('pre',detail.statement));
   if(detail.write)renderWriteResult(body,detail.write);
+  for(const [index, statement] of (detail.batchStatements??[]).entries()){
+   const row=node('details','');
+   row.append(node('summary',t('auditExecutedStatement')+' · '+(index+1)),node('pre',statement.sql));
+   renderWriteResult(row,{...detail.write,statementAffectedRows:statement.affectedRows,
+    sqlState:statement.sqlState,parameters:statement.parameters,failure:null});
+   body.append(row);
+  }
   if(detail.results.some(result=>result.affectedRows==null))body.append(node('h3',t('auditReadPreview')));
   for(const result of detail.results)body.append(renderSqlResult(result));
   if(detail.previewLimited||detail.moreResults)body.append(note(t('auditPreviewLimited')));
@@ -401,10 +513,13 @@ function render(){
  $('audit-nav').disabled=!bridge.can('AUDIT_READ');if(!bridge.can('AUDIT_READ')&&state){bridge.openPage('tasks');return;}
  document.querySelectorAll('[data-audit-i18n]').forEach(element=>element.textContent=t(element.dataset.auditI18n));
  const page=state?.page,busy=Boolean(state?.busy);$('audit-reload').disabled=busy||!state;$('audit-export').disabled=busy||!page?.events.length;$('audit-next').disabled=busy||page?.next==null;
- const onlySql=state?.mode==='SQL_EXECUTION',allEvents=state?.mode==='ALL';
+ const onlySql=state?.mode==='SQL_EXECUTION',changes=state?.mode==='WORKSPACE_CHANGE',allEvents=state?.mode==='ALL';
  $('audit-sql-only').setAttribute('aria-pressed',String(onlySql));
  $('audit-sql-only').classList.toggle('primary',onlySql);
  $('audit-sql-only').disabled=busy||!state;
+ $('audit-workspace-changes').setAttribute('aria-pressed',String(changes));
+ $('audit-workspace-changes').classList.toggle('primary',changes);
+ $('audit-workspace-changes').disabled=busy||!state;
  $('audit-all-events').setAttribute('aria-pressed',String(allEvents));
  $('audit-all-events').classList.toggle('primary',allEvents);
  $('audit-all-events').disabled=busy||!state;
@@ -412,7 +527,7 @@ function render(){
  $('audit-scope-row').classList.toggle('hidden',!bridge.session()?.ratisTaskCommands);$('audit-scope').disabled=busy||!state;
  if(state)$('audit-scope').value=state.scope;
  $('audit-chain-export').disabled=busy||!page||page.through<=page.after;
- const refined=Boolean(state&&Object.keys(state.filters).length)||onlySql;
+ const refined=Boolean(state&&Object.keys(state.filters).length)||onlySql||changes;
  $('audit-export').textContent=t(refined?'auditFilteredExport':'auditExport');
  $('audit-window').textContent=page?t('auditPageCount')+' · '+page.events.length+' / '+t(refined?'auditFilteredWindow':allEvents?'auditWindow':'auditOperations')
   +' · #'+page.after+' → #'+page.through+(page.retentionAdvanced?' · '+t('auditRetentionAdvanced'):''):'';
@@ -505,6 +620,7 @@ function toggleMode(mode){
  load();
 }
 $('audit-sql-only').onclick=()=>toggleMode('SQL_EXECUTION');
+$('audit-workspace-changes').onclick=()=>toggleMode('WORKSPACE_CHANGE');
 $('audit-all-events').onclick=()=>toggleMode('ALL');
 $('audit-scope').onchange=()=>{if(!state||state.busy)return;state={generation:++generation,page:null,busy:false,scope:$('audit-scope').value,mode:state.mode,filters:state.filters};load();};
 $('audit-filters').onsubmit=event=>{
@@ -526,5 +642,5 @@ $('audit-clear-filters').onclick=()=>{
  state.page=null;
  load();
 };
-window.RivomeshAudit={open,close,render,translate:render};render();
+window.RivomeshAudit={open,close,render,translate:render,refresh:()=>load()};render();
 })();

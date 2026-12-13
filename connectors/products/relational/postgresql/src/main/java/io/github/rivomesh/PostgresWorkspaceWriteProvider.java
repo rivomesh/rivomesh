@@ -3,13 +3,14 @@ package io.github.rivomesh;
 import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
 import io.github.rivomesh.cdc.Codec;
+import org.postgresql.util.PSQLException;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -17,13 +18,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-/** Executes one approved PostgreSQL 17 change within a transaction on an explicitly bound plain table. */
+import static io.github.rivomesh.PgWorkspaceStatements.*;
+
+/** Executes an approved PostgreSQL 17 change within a transaction on an explicitly bound plain table. */
 public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteProvider {
     private static final String CHECK_LOGIN = """
             SELECT current_database()::text = ? AND session_user::text = ? AND current_user = session_user
                 AND current_setting('server_version_num')::int BETWEEN 170000 AND 179999
                 AND current_setting('server_encoding') = 'UTF8'
-                AND current_setting('transaction_read_only') = 'off'
+                AND current_setting('transaction_read_only') = ?
                 AND NOT pg_is_in_recovery()
                 AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
                 AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
@@ -73,7 +76,8 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
     private static final String WRITER_POLICY = """
             AND c.relowner <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = session_user)
             AND has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') AND has_table_privilege(c.oid, 'UPDATE')
-            AND NOT has_table_privilege(c.oid, 'DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            AND has_table_privilege(c.oid, 'DELETE') = ?
+            AND NOT has_table_privilege(c.oid, 'TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
             AND NOT has_any_column_privilege(c.oid, 'REFERENCES')
             """;
     private static final String OWNER_POLICY = """
@@ -103,28 +107,122 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
     }
 
     @Override
+    public Outcome executeReviewedSql(Endpoint endpoint, String sql, BeforeCommit beforeCommit) {
+        return PgWorkspaceStatements.executeReviewedSql(() -> connections.open(endpoint, false), sql, beforeCommit,
+                PostgresWorkspaceWriteProvider::outcomeCode, PostgresWorkspaceWriteProvider::diagnostics);
+    }
+
+    @Override
     public Outcome execute(Endpoint endpoint, Table table, Identity identity, Column column, Change change,
                            BeforeCommit beforeCommit) {
+        return executeChanges(endpoint, table, identity, column, List.of(change), beforeCommit);
+    }
+
+    @Override public boolean supportsBatch() { return true; }
+    @Override public boolean supportsDelete() { return true; }
+
+    @Override
+    public Outcome executeBatch(Endpoint endpoint, Table table, Identity identity, List<Change> changes,
+                                BeforeCommit beforeCommit) {
+        if (changes.isEmpty() || changes.stream().anyMatch(change -> change.operation().ddl())) throw rejected();
+        return executeChanges(endpoint, table, identity, null, changes, beforeCommit);
+    }
+
+    @Override public boolean supportsFilterPreview() { return true; }
+
+    @Override public List<SelectedRow> previewFilter(Endpoint endpoint, Table table, Identity identity, Filter filter) {
+        try (var connection = connections.open(endpoint)) {
+            connection.setReadOnly(true);
+            begin(connection);
+            verifyLogin(connection, endpoint, true);
+            verifyIdentity(connection, table, identity, false);
+            statement(connection, "LOCK TABLE ONLY " + qualified(table) + " IN ACCESS SHARE MODE NOWAIT");
+            verifyIdentity(connection, table, identity, false);
+            List<SelectedRow> rows = selectRows(connection, table, filter);
+            connection.rollback();
+            return rows;
+        } catch (SQLException failure) {
+            throw conflict(outcomeCode(failure));
+        }
+    }
+
+    private static List<SelectedRow> selectRows(Connection connection, Table table, Filter filter) throws SQLException {
+        if (filter.predicates().isEmpty() || filter.fields().isEmpty()
+                || !table.fields().keySet().containsAll(filter.fields())
+                || !filter.fields().containsAll(filter.predicates().keySet())
+                || filter.maxRows() < 1 || filter.maxRows() > 16
+                || filter.maxTextCodePoints() < 1 || filter.maxTextCodePoints() > 128) throw rejected();
+        var columns = new ArrayList<String>();
+        columns.add("q." + quote(table.key()));
+        for (String name : filter.fields()) {
+            String column = "q." + quote(name);
+            columns.add(table.fields().get(name) == Type.TEXT
+                    ? "pg_catalog.left(" + column + ", " + (filter.maxTextCodePoints() + 1) + ")" : column);
+        }
+        var conditions = new ArrayList<String>();
+        var bindings = new ArrayList<BoundValue>();
+        filter.predicates().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+            Type type = table.fields().get(entry.getKey());
+            conditions.add(oldValuePredicate(entry.getKey(), type));
+            bindings.add(new BoundValue(type, entry.getValue()));
+        });
+        String sql = "SELECT " + String.join(", ", columns) + " FROM ONLY " + qualified(table) + " AS q WHERE "
+                + String.join(" AND ", conditions) + " ORDER BY " + columns.getFirst() + " LIMIT " + (filter.maxRows() + 1);
+        try (var statement = new Mutation(sql, bindings).prepare(connection);
+             var result = statement.executeQuery()) {
+            var rows = new ArrayList<SelectedRow>();
+            while (result.next()) {
+                if (rows.size() == filter.maxRows()) throw conflict("WORKSPACE_WRITE_FILTER_TOO_MANY_ROWS");
+                var old = new LinkedHashMap<String, JsonNode>();
+                int index = 2;
+                for (String name : filter.fields()) {
+                    var value = columnValue(result, index++, table.fields().get(name));
+                    if (value.isTextual() && value.textValue().codePointCount(0, value.textValue().length()) > filter.maxTextCodePoints())
+                        throw conflict("WORKSPACE_WRITE_FILTER_VALUE_TOO_LARGE");
+                    old.put(name, value);
+                }
+                rows.add(new SelectedRow(columnValue(result, 1, table.keyType()), old));
+            }
+            return List.copyOf(rows);
+        }
+    }
+
+    private static JsonNode columnValue(ResultSet result, int index, Type type) throws SQLException {
+        var nodes = JsonNodeFactory.instance;
+        var value = switch (type) {
+            case BOOLEAN -> nodes.booleanNode(result.getBoolean(index));
+            case INTEGER -> nodes.numberNode(result.getInt(index));
+            case BIGINT -> nodes.numberNode(result.getLong(index));
+            case TEXT -> nodes.textNode(result.getString(index));
+        };
+        return result.wasNull() ? nodes.nullNode() : value;
+    }
+
+    private Outcome executeChanges(Endpoint endpoint, Table table, Identity identity, Column column,
+                                   List<Change> changes, BeforeCommit beforeCommit) {
         Connection connection = null;
         boolean commitRequested = false;
-        var execution = new Execution();
+        var execution = new Execution(changes.size() > 1);
         try {
             connection = connections.open(endpoint);
             begin(connection);
-            boolean ddl = change.operation().ddl();
+            boolean ddl = changes.getFirst().operation().ddl();
             if (ddl != (column != null)) throw rejected();
             verifyLogin(connection, endpoint);
             verifyIdentity(connection, table, identity, ddl);
             lock(connection, table, ddl);
             verifyIdentity(connection, table, identity, ddl);
             if (ddl) {
-                addColumn(connection, table, identity, column, change, execution);
+                addColumn(connection, table, identity, column, changes.getFirst(), execution);
             } else {
-                var mutation = mutation(table, change);
-                try (var command = mutation.prepare(connection)) {
-                    execution.mutation = mutation;
-                    execution.affectedRows = command.executeUpdate();
-                    if (execution.affectedRows != 1) throw conflict("WORKSPACE_WRITE_ROW_CHANGED");
+                for (Change change : changes) {
+                    var mutation = mutation(table, change);
+                    try (var command = mutation.prepare(connection)) {
+                        execution.mutation = mutation;
+                        execution.affectedRows = command.executeUpdate();
+                        if (execution.affectedRows != 1) throw conflict("WORKSPACE_WRITE_ROW_CHANGED");
+                        if (execution.multiple) execution.capture(null);
+                    }
                 }
                 verifyIdentity(connection, table, identity, false);
             }
@@ -134,9 +232,9 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
             connection.commit();
             return execution.outcome(State.COMMITTED, "WORKSPACE_WRITE_COMMITTED", null);
         } catch (SQLException failure) {
-            if (commitRequested) return execution.outcome(State.OUTCOME_UNKNOWN, "WORKSPACE_WRITE_OUTCOME_UNKNOWN", failure.getSQLState());
+            if (commitRequested) return execution.outcome(State.OUTCOME_UNKNOWN, "WORKSPACE_WRITE_OUTCOME_UNKNOWN", diagnostics(failure));
             rollback(connection);
-            return execution.outcome(State.ROLLED_BACK, outcomeCode(failure), failure.getSQLState());
+            return execution.outcome(State.ROLLED_BACK, outcomeCode(failure), diagnostics(failure));
         } catch (Rejection failure) {
             rollback(connection);
             return execution.outcome(State.ROLLED_BACK, approvedFailure(failure.getMessage()), null);
@@ -166,11 +264,15 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         statement(connection, "SET LOCAL row_security TO off");
     }
 
-    private static void verifyLogin(Connection connection, Endpoint endpoint)
-            throws SQLException {
+    private static void verifyLogin(Connection connection, Endpoint endpoint) throws SQLException {
+        verifyLogin(connection, endpoint, false);
+    }
+
+    private static void verifyLogin(Connection connection, Endpoint endpoint, boolean readOnly) throws SQLException {
         try (var check = prepare(connection, CHECK_LOGIN)) {
             check.setString(1, endpoint.database());
             check.setString(2, endpoint.login());
+            check.setString(3, readOnly ? "on" : "off");
             try (var result = check.executeQuery()) {
                 if (!result.next() || !result.getBoolean(1) || result.next()) throw rejected();
             }
@@ -183,6 +285,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         try (var check = prepare(connection, CHECK_TABLE.formatted(policy))) {
             check.setString(1, spec.schema());
             check.setString(2, spec.name());
+            if (!ddl) check.setBoolean(3, spec.allowDelete());
             Identity relation = null;
             var columns = new HashMap<String, Integer>();
             var fingerprint = new StringBuilder();
@@ -234,119 +337,6 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         if (!identity.samePhysicalTable(after)) throw conflict("WORKSPACE_WRITE_DESTINATION_CHANGED");
     }
 
-    private static Mutation mutation(Table spec, Change change) {
-        var columns = change.values().keySet().stream().sorted().toList();
-        var bindings = new ArrayList<BoundValue>();
-        String sql;
-        if (change.operation() == Operation.INSERT) {
-            var names = new ArrayList<String>();
-            names.add(quote(spec.key()));
-            bindings.add(new BoundValue(spec.keyType(), change.key()));
-            for (String column : columns) {
-                names.add(quote(column));
-                bindings.add(new BoundValue(spec.fields().get(column), change.values().get(column)));
-            }
-            sql = "INSERT INTO " + qualified(spec) + " (" + String.join(", ", names) + ") VALUES ("
-                    + String.join(", ", bindings.stream().map(value -> parameter(value.type())).toList()) + ")";
-        } else {
-            var assignments = new ArrayList<String>();
-            List<String> predicates = new ArrayList<>();
-            for (String column : columns) {
-                Type type = spec.fields().get(column);
-                assignments.add(quote(column) + " = " + parameter(type));
-                bindings.add(new BoundValue(type, change.values().get(column)));
-            }
-            predicates.add("q." + quote(spec.key()) + " OPERATOR(pg_catalog.=) " + parameter(spec.keyType()));
-            bindings.add(new BoundValue(spec.keyType(), change.key()));
-            for (String column : columns) {
-                Type type = spec.fields().get(column);
-                String expression = "q." + quote(column);
-                if (type == Type.TEXT) expression += " COLLATE pg_catalog.\"C\"";
-                predicates.add(expression + " IS NOT DISTINCT FROM " + parameter(type));
-                bindings.add(new BoundValue(type, change.expected().get(column)));
-            }
-            sql = "UPDATE ONLY " + qualified(spec) + " AS q SET " + String.join(", ", assignments)
-                    + " WHERE " + String.join(" AND ", predicates);
-        }
-        return new Mutation(sql, List.copyOf(bindings));
-    }
-
-    private record Mutation(String sql, List<BoundValue> bindings) {
-        PreparedStatement prepare(Connection connection) throws SQLException {
-            var statement = PostgresWorkspaceWriteProvider.prepare(connection, sql);
-            try {
-                int ordinal = 1;
-                for (BoundValue value : bindings) value.bind(statement, ordinal++);
-                return statement;
-            } catch (SQLException | RuntimeException failure) {
-                statement.close();
-                throw failure;
-            }
-        }
-    }
-
-    private static final class Execution {
-        Mutation mutation;
-        Integer affectedRows;
-
-        Outcome outcome(State state, String code, String sqlState) {
-            var statement = mutation == null ? null : new StatementEvidence(mutation.sql(),
-                    mutation.bindings().stream().map(BoundValue::parameter).toList(), affectedRows, sqlState);
-            return new Outcome(state, code, statement);
-        }
-    }
-
-    private record BoundValue(Type type, JsonNode value) {
-        Parameter parameter() {
-            return new Parameter(type, value.isNull() ? null : value.asText());
-        }
-
-        void bind(PreparedStatement statement, int index) throws SQLException {
-            if (value.isNull()) statement.setNull(index, Types.NULL);
-            else switch (type) {
-                case BOOLEAN -> statement.setBoolean(index, value.booleanValue());
-                case INTEGER -> statement.setInt(index, value.intValue());
-                case BIGINT -> statement.setLong(index, value.longValue());
-                case TEXT -> statement.setString(index, value.textValue());
-            }
-        }
-    }
-
-    private static Map<String, Integer> oids(Table table) {
-        var result = new HashMap<String, Integer>();
-        result.put(table.key(), oid(table.keyType()));
-        table.fields().forEach((name, type) -> result.put(name, oid(type)));
-        return result;
-    }
-
-    private static int oid(Type type) {
-        return switch (type) {
-            case BOOLEAN -> 16;
-            case INTEGER -> 23;
-            case BIGINT -> 20;
-            case TEXT -> 25;
-        };
-    }
-
-    private static String nativeType(Type type) {
-        return switch (type) {
-            case BOOLEAN -> "bool";
-            case INTEGER -> "int4";
-            case BIGINT -> "int8";
-            case TEXT -> "text";
-        };
-    }
-
-    private static String parameter(Type type) { return "?::pg_catalog." + nativeType(type); }
-    private static String qualified(Table table) { return quote(table.schema()) + "." + quote(table.name()); }
-    private static String quote(String name) { return PostgresqlTargetProtocol.quote(name); }
-
-    private static PreparedStatement prepare(Connection connection, String sql) throws SQLException {
-        var statement = connection.prepareStatement(sql);
-        statement.setQueryTimeout(3);
-        return statement;
-    }
-
     private static void statement(Connection connection, String sql) throws SQLException {
         try (var statement = prepare(connection, sql)) {
             statement.execute();
@@ -357,12 +347,18 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         if (connection != null) try { connection.rollback(); } catch (SQLException ignored) { /* Session close also aborts. */ }
     }
 
+    private static SqlFailure diagnostics(SQLException failure) {
+        var error = failure instanceof PSQLException postgres ? postgres.getServerErrorMessage() : null;
+        if (error == null) return new SqlFailure(failure.getSQLState(), null, null, null, null, null);
+        return new SqlFailure(failure.getSQLState(), error.getSchema(), error.getTable(), error.getColumn(), error.getConstraint(), error.getPosition());
+    }
+
     private static String outcomeCode(SQLException error) {
         String state = error.getSQLState();
         if (state == null) return "WORKSPACE_WRITE_FAILED";
+        if (state.startsWith("23")) return "WORKSPACE_WRITE_CONSTRAINT_FAILED";
         return switch (state) {
             case "42501" -> "WORKSPACE_WRITE_PROFILE_REJECTED";
-            case "23502", "23505" -> "WORKSPACE_WRITE_CONSTRAINT_FAILED";
             case "57014", "55P03" -> "WORKSPACE_WRITE_TIMEOUT";
             default -> "WORKSPACE_WRITE_FAILED";
         };

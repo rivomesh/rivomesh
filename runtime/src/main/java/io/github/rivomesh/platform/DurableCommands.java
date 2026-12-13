@@ -103,7 +103,11 @@ final class DurableCommands {
             throw new TaskService.Conflict("COMMAND_RECORD_INVALID");
         return command;
     }
-    static void authorize(TaskRequest request,AccessControl.Principal actor){if(request.admin()&&!actor.administers()||request.kind==TaskRequest.Kind.ACTION&&!actor.operatesTask(request.taskId))throw new SecurityException("FORBIDDEN");}
+    static void authorize(TaskRequest request,AccessControl.Principal actor){
+        if(request.admin()&&!actor.administers()
+                || (request.kind==TaskRequest.Kind.ACTION || request.tuning())&&!actor.operatesTask(request.taskId))
+            throw new SecurityException("FORBIDDEN");
+    }
     Stored replay(Connection c,TaskRequest request,AccessControl.Principal actor)throws Exception{
         Stored previous=read(c,request.requestId);if(previous==null)return null;if(!actor.id.equals(previous.actor))throw new TaskService.Conflict("REQUEST_IDENTITY_CHANGED");if(!signature(request,actor).equals(previous.inputHash))throw new TaskService.Conflict("REQUEST_ID_REUSED");return previous;
     }
@@ -124,6 +128,8 @@ final class DurableCommands {
         if(cancellation&&parent==null)throw new TaskService.Conflict("CANCEL_SCOPE_CHANGED");
         if(!cancellation)try(PreparedStatement p=db.prepare(c,"SELECT COUNT(*) FROM "+db.table("command")+" WHERE cluster_id=? AND priority>0 AND phase IN ('PENDING','DISPATCHED','ACCEPTED','UNKNOWN')",cluster);ResultSet r=p.executeQuery()){r.next();if(r.getLong(1)>=maximum)throw new TaskService.Conflict("COMMAND_CAPACITY");}
         Stored command=new Stored();command.id=request.requestId;command.task=task.id;command.owner=task.owner;command.directory=task.directory;command.actor=actor.id;command.actorRole=actor.role.name();command.actorRevision=actor.authorizationRevision;command.inputHash=signature(request,actor);command.acceptedRevision=task.revision;command.configurationVersion=request.kind==TaskRequest.Kind.ACTION&&task.activeConfigurationVersion!=null?task.activeConfigurationVersion:task.configurationVersion;command.request=request;command.executionTemplate=template;command.createdAt=db.now(c);command.priority=cancellation?0:1;command.parent=parent==null?null:parent.id;
+        if (TaskCommandAuthorization.supports(request) && db.ownerHasArtifact(c, task.owner, NodeDirectory.artifact()))
+            command.actorRevision = TaskCommandAuthorization.issue(actor);
         storeAccepted(c,command,acceptedCount);
         AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_ACCEPTED";event.taskId=task.id;event.action=request.action==null?request.kind.wireName():request.action;event.actorId=actor.id;event.actorRole=actor.role.name();event.clientRequestHash=AuditStore.hash(command.id);event.status="PENDING";access.append(c,event);return command;
     }
@@ -166,10 +172,8 @@ final class DurableCommands {
         AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_OUTCOME";event.taskId=command.task;event.subjectId=command.owner;event.actorId=command.actor;event.clientRequestHash=AuditStore.hash(command.id);event.action=command.request.action==null?command.request.kind.wireName():command.request.action;event.status=phase;event.code=code;access.append(c,event);
     }
     static AccessControl.Principal actor(AccountDirectory.State state,Stored command){
-        AccountDirectory.User user=state.users.get(command.actor);
-        if(user==null||!user.enabled||user.deleted||!Objects.equals(command.actorRevision,state.revision))return null;
-        AccessControl.Principal actor=AccountDirectory.principal(state,user);
-        if(!actor.task(command.task)||!actor.node(command.owner))return null;
+        var actor = TaskCommandAuthorization.resolve(state, command.actor, command.actorRole, command.actorRevision, command.request);
+        if(actor==null||!actor.task(command.task)||!actor.node(command.owner))return null;
         try{authorize(command.request,actor);return actor;}catch(SecurityException denied){return null;}
     }
     List<String> pending(AgentDirectory agents,ControlStore.Lease lease,String directory,int limit)throws Exception{
@@ -258,6 +262,18 @@ final class DurableCommands {
     }
     void verifyDispatch(Dispatch dispatch,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
         tasks.service((c,accounts)->{agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);if(terminal(command.phase))throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");return null;});
+    }
+    AccessControl.Principal currentDispatchActor(Dispatch dispatch, AgentDirectory agents, ControlStore.Lease lease,
+                                                 String directory) throws Exception {
+        return tasks.service((c, accounts) -> {
+            agents.require(c, lease, directory);
+            root(c);
+            var command = dispatched(c, dispatch, lease, directory);
+            if (!"DISPATCHED".equals(command.phase)) throw new TaskService.Conflict("COMMAND_PHASE_CHANGED");
+            var current = actor(accounts, command);
+            if (current == null) throw new SecurityException("FORBIDDEN");
+            return current;
+        });
     }
     void reserveResources(Dispatch dispatch,TaskDefinition definition,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
         if(definition==null)return;

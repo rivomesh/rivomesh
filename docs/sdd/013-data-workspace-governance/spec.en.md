@@ -109,6 +109,8 @@ System Settings has separate Node runtime, Browser sessions and Organization sig
 
 Each deployment enables one organization sign-in profile. All seven protocols share the deployment’s public origin plus `/auth/oidc/callback`. The console shows the GET or POST method for the selected protocol. For standalone HTTP development with POST callbacks, use the same loopback hostname or IP for RivoMesh and MaxKey. Ports may differ. Cluster configurations use HTTPS. Review existing account bindings when switching protocols. Applying a new profile revokes current browser sessions.
 
+Verify OIDC, OAuth2, CAS, SAML, JWT, TokenBased and FormBased against a real MaxKey deployment, including account binding, sign-in, logout and revocation. Support loopback HTTP for standalone development.
+
 | Protocol | MaxKey setup | Account binding |
 | --- | --- | --- |
 | OIDC | Confidential client, authorization code, PKCE S256, pinned RS256 key and key ID | ID token `sub` |

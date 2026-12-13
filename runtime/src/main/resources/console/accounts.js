@@ -31,6 +31,12 @@ bridge.register({
  accountOrganizationRecoveryHelp:'该身份下次通过组织登录后将登记为零权限成员。原账号及其审计记录会保留。',
  accountOrganizationRecoveryConfirm:'确认恢复',
  accountOrganizationRecoverySaved:'已允许此组织身份重新登记。请让该用户重新发起组织登录。',
+ accountOrganizationBound:'组织身份已绑定',
+ accountOrganizationUnbound:'组织身份未绑定，可由管理员重新绑定。',
+ accountOrganizationDisabled:'组织登录已停用。',
+ accountOrganizationRecoveryReady:'这条记录支持直接确认恢复组织登录。',
+ accountOrganizationRecoveryNeedsProvider:'这条记录支持恢复。启用组织登录和首登登记后可恢复。',
+ accountOrganizationNoRecovery:'这条记录当前没有可确认的组织身份恢复项。',
  ACCOUNT_ORGANIZATION_RECOVERY_UNAVAILABLE:'请先启用组织登录和首次登录登记。',
  ACCOUNT_ORGANIZATION_RECOVERY_CONFIRMATION_REQUIRED:'请确认允许此身份重新登记。',
  ACCOUNT_ORGANIZATION_LOGIN_NOT_REVOKED:'无法从这条记录恢复组织登录。请刷新账号列表确认状态。'
@@ -40,6 +46,12 @@ bridge.register({
  accountOrganizationRecoveryHelp:'After its next successful organization sign-in, this identity will enroll as a member with no permissions. The original account and audit records are retained.',
  accountOrganizationRecoveryConfirm:'Confirm recovery',
  accountOrganizationRecoverySaved:'This organization identity can enroll again. Ask the user to start a new organization sign-in.',
+ accountOrganizationBound:'Organization identity bound',
+ accountOrganizationUnbound:'An administrator can bind an organization identity to this account.',
+ accountOrganizationDisabled:'Organization sign-in is disabled.',
+ accountOrganizationRecoveryReady:'You can confirm recovery for this organization sign-in record.',
+ accountOrganizationRecoveryNeedsProvider:'Enable organization sign-in and first sign-in enrollment to restore this record.',
+ accountOrganizationNoRecovery:'This record currently has no organization identity ready for recovery.',
  ACCOUNT_ORGANIZATION_RECOVERY_UNAVAILABLE:'Enable organization sign-in and first sign-in enrollment first.',
  ACCOUNT_ORGANIZATION_RECOVERY_CONFIRMATION_REQUIRED:'Confirm that this identity may enroll again.',
  ACCOUNT_ORGANIZATION_LOGIN_NOT_REVOKED:'Organization sign-in cannot be restored from this record. Refresh the account directory and check its status.'
@@ -55,7 +67,7 @@ function cancel(){
  const dialog=$('account-dialog');
  if(dialog.open)dialog.close();
  $('account-preview-panel').open=false;
- for(const id of ['account-preview','account-error','account-task-options','account-node-options','account-create-role-options']){clearPickers($(id));$(id).replaceChildren();}
+ for(const id of ['account-preview','account-error','account-task-options','account-node-options']){clearPickers($(id));$(id).replaceChildren();}
 }
 function close(){
  cancel();closeFeatureDraft();generation++;state=null;
@@ -97,8 +109,9 @@ bridge.register({
  featureGrantTasksCreate:'同步任务 · 新建',featureGrantConnectionsUse:'连接 · 用于新任务',
  featureGrantConnectionsCreate:'连接 · 新建',featureGrantConnectionsControl:'连接 · 修改显示名称',
  featureGrantWorkspaceRead:'数据工作区 · 只读',
- featureGrantWorkspaceSubmit:'数据工作区 · 提交单行变更',featureGrantWorkspaceApprove:'数据工作区 · 审批单行变更',
- featureGrantWorkspaceExecute:'数据工作区 · 执行自己的已批准变更',featureGrantAuditRead:'安全审计 · 查看和导出摘要',featureGrantAuditDetail:'安全审计 · 查看原始 SQL 和结果（需要摘要权限）',
+ featureGrantWorkspaceSubmit:'数据工作区 · 提交变更（含同连接查询、执行自己已批准的变更）',featureGrantWorkspaceApprove:'数据工作区 · 审批变更',
+ featureGrantWorkspaceDirect:'数据工作区 · 直接执行 SQL 变更（含同连接查询）',
+ featureGrantAuditRead:'安全审计 · 查看和导出摘要',featureGrantAuditDetail:'安全审计 · 查看原始 SQL 和结果（需要摘要权限）',
  featureGrantConnectorsRead:'连接器能力 · 只读',featureGrantNodesRead:'节点目录 · 只读',featureGrantNodesManage:'节点目录 · 管理运行参数',featureGrantSessionPolicy:'系统设置 · 管理登录会话策略',featureGrantSessionRevocation:'系统设置 · 撤销全部浏览器会话',featureGrantCredentialRotation:'连接 · 轮换指定角色凭据',ACCOUNT_MIGRATION_REQUIRED:'请先升级集群授权目录，再修改角色。',featureGrantConnectionTests:'连接 · 测试登录',featureGrantConnectionConfiguration:'连接 · 编辑角色设置',featureGrantConnectionsRead:'连接 · 查看状态',featureGrantConnectionsArchive:'连接 · 归档与恢复',featureGrantGuideRead:'运维指引 · 只读',featureScopeAll:'全部（包含后续新增）',
  featureScopeSelected:'选择多个',featureScopeSingle:'选择一个',featureRoleFind:'搜索角色',featureNoRoles:'没有匹配的角色。',
  featureRoleDelete:'删除此角色及其授权？',
@@ -118,8 +131,9 @@ bridge.register({
  featureGrantTasksCreate:'Sync tasks · Create',featureGrantConnectionsUse:'Connections · Bind to new tasks',
  featureGrantConnectionsCreate:'Connections · Create',featureGrantConnectionsControl:'Connections · Rename',
  featureGrantWorkspaceRead:'Data workspace · Read only',
- featureGrantWorkspaceSubmit:'Data workspace · Submit one-row changes',featureGrantWorkspaceApprove:'Data workspace · Review one-row changes',
- featureGrantWorkspaceExecute:'Data workspace · Execute own approved changes',featureGrantAuditRead:'Security audit · Read and export summaries',featureGrantAuditDetail:'Security audit · Read original SQL and results (requires summary access)',
+ featureGrantWorkspaceSubmit:'Data workspace · Submit changes (includes querying this connection and executing your approved changes)',featureGrantWorkspaceApprove:'Data workspace · Review changes',
+ featureGrantWorkspaceDirect:'Data workspace · Execute SQL changes directly (includes querying this connection)',
+ featureGrantAuditRead:'Security audit · Read and export summaries',featureGrantAuditDetail:'Security audit · Read original SQL and results (requires summary access)',
  featureGrantConnectorsRead:'Connector capabilities · Read',featureGrantNodesRead:'Nodes · Read only',featureGrantNodesManage:'Nodes · Manage runtime settings',featureGrantSessionPolicy:'System settings · Manage browser session policy',featureGrantSessionRevocation:'System settings · Revoke all browser sessions',featureGrantCredentialRotation:'Connections · Rotate role credentials',ACCOUNT_MIGRATION_REQUIRED:'Upgrade the cluster authorization directory before editing roles.',featureGrantConnectionTests:'Connections · Test sign-in',featureGrantConnectionConfiguration:'Connections · Edit role settings',featureGrantConnectionsRead:'Connections · Read status',featureGrantConnectionsArchive:'Connections · Archive and restore',featureGrantGuideRead:'Operations guide · Read',featureScopeAll:'All (including future resources)',
  featureScopeSelected:'Select multiple',featureScopeSingle:'Select one',featureRoleFind:'Search roles',featureNoRoles:'No matching roles.',
  featureRoleDelete:'Delete this role and revoke its grants?',
@@ -131,18 +145,19 @@ const featurePermissions={
  TASK_READ:['featureGrantTasksRead','tasks'],TASK_CONTROL:['featureGrantTasksControl','tasks'],TASK_CREATE:['featureGrantTasksCreate',false],
  WORKSPACE_READ:['featureGrantWorkspaceRead','connections'],
  WORKSPACE_WRITE_SUBMIT:['featureGrantWorkspaceSubmit','connections'],WORKSPACE_WRITE_APPROVE:['featureGrantWorkspaceApprove','connections'],
- WORKSPACE_WRITE_EXECUTE:['featureGrantWorkspaceExecute','connections'],AUDIT_READ:['featureGrantAuditRead',false],AUDIT_DETAIL_READ:['featureGrantAuditDetail',false],
+ WORKSPACE_WRITE_DIRECT:['featureGrantWorkspaceDirect','connections'],
+ AUDIT_READ:['featureGrantAuditRead',false],AUDIT_DETAIL_READ:['featureGrantAuditDetail',false],
  CONNECTORS_READ:['featureGrantConnectorsRead',false],NODE_READ:['featureGrantNodesRead','nodes'],NODE_RUNTIME_MANAGE:['featureGrantNodesManage','nodes'],CONNECTION_READ:['featureGrantConnectionsRead','connections'],CONNECTION_CONTROL:['featureGrantConnectionsControl','connections'],CONNECTION_TEST:['featureGrantConnectionTests','connections'],CONNECTION_CONFIGURE:['featureGrantConnectionConfiguration','connections'],CONNECTION_ARCHIVE:['featureGrantConnectionsArchive','connections'],CONNECTION_CREDENTIAL_ROTATE:['featureGrantCredentialRotation','connections'],
  CONNECTION_CREATE:['featureGrantConnectionsCreate',false],CONNECTION_USE:['featureGrantConnectionsUse','connections'],GUIDE_READ:['featureGrantGuideRead',false]
 };
 bridge.register({
- accountSystemRole:'系统角色',accountCustomRoles:'自定义角色',accountCustomRoleType:'自定义角色',accountCustomRolesHelp:'可选。可搜索并选择多个角色，所选权限会在账号创建时一并授予。',defaultRoleType:'系统角色',defaultRoleVIEWER:'查看者',defaultRoleOPERATOR:'操作员',defaultRoleADMIN:'管理员',
+ accountWriteUnsupported:'此数据库产品暂不支持受控变更',accountSystemRole:'系统角色',accountCustomRoles:'自定义角色',accountCustomRoleType:'自定义角色',defaultRoleType:'系统角色',defaultRoleVIEWER:'查看者',defaultRoleOPERATOR:'操作员',defaultRoleADMIN:'管理员',
  defaultRoleAUDITOR:'审计员',defaultRoleMEMBER:'成员',defaultRoleNoGrants:'初始无功能权限，可通过角色或直接授权获得权限。',
  defaultRoleTaskConfig:'同步任务 · 配置',defaultRoleAccountAdmin:'账号与授权 · 管理',
  defaultRoleAdminExtra:'管理连接与系统设置，使用节点已启用的数据工作区和运维功能。',
  defaultRoleTaskScope:'账号配置可进一步限制任务范围。'
 },{
- accountSystemRole:'System role',accountCustomRoles:'Custom roles',accountCustomRoleType:'Custom role',accountCustomRolesHelp:'Optional. Search and select multiple roles to grant their permissions when the account is created.',defaultRoleType:'System role',defaultRoleVIEWER:'Viewer',defaultRoleOPERATOR:'Operator',defaultRoleADMIN:'Administrator',
+ accountWriteUnsupported:'This database product does not support approved changes yet',accountSystemRole:'System role',accountCustomRoles:'Custom roles',accountCustomRoleType:'Custom role',defaultRoleType:'System role',defaultRoleVIEWER:'Viewer',defaultRoleOPERATOR:'Operator',defaultRoleADMIN:'Administrator',
  defaultRoleAUDITOR:'Auditor',defaultRoleMEMBER:'Member',defaultRoleNoGrants:'Starts with no feature grants. Access can be assigned through roles or direct grants.',
  defaultRoleTaskConfig:'Sync tasks · Configure',defaultRoleAccountAdmin:'Accounts and access · Manage',
  defaultRoleAdminExtra:'Manages connections and system settings, and can use enabled data workspace and operations features.',
@@ -196,19 +211,26 @@ function picker(kind,initial,options={}) {
   search.setAttribute('aria-label',label);
   list.setAttribute('aria-label',label);
   const items=catalog.items??catalog;
-  const entries=new Map(items.map(item=>[item.id,item.name||item.displayName||item.id]));
+  const archived=new Set(items.filter(item=>item.archivedAt||item.desired==='ARCHIVED').map(item=>item.id));
+  const entries=new Map(items.filter(item=>!archived.has(item.id)).map(item=>[item.id,item.name||item.displayName||item.id]));
+  const shownSelections=[...selected].filter(id=>!archived.has(id)
+   && (!options.waitForCatalog||catalog.loaded||entries.has(id)));
+  const unavailable=new Map();
+  if(options.writeConnection)for(const item of items){
+   if(item.workspaceWrites===false)unavailable.set(item.id,'accountWriteUnsupported');
+  }
   const caption=id=>entries.has(id)?entries.get(id)+(entries.get(id)===id?'':' · '+id):id+' · '+t('accountResourceUnavailable');
-  const display=id=>node('span',caption(id));
+  const display=id=>node('span',caption(id)+(unavailable.has(id)?' · '+t(unavailable.get(id)):''));
   const terms=search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const matches=[...new Set([...selected,...entries.keys()])].filter(id=>{
+  const matches=[...new Set([...shownSelections,...entries.keys()])].filter(id=>{
    const text=(id+' '+(entries.get(id)??'')).toLocaleLowerCase();
    return terms.every(term=>text.includes(term));
   });
   const previous=document.activeElement;
   const focused=previous?.closest('.account-picker')===root?previous.dataset.pickerValue:undefined;
   let replacement=null;
-  chosen.replaceChildren(node('small',t('accountSelectedCount')+' · '+selected.size));
-  for(const id of selected){
+  chosen.replaceChildren(node('small',t('accountSelectedCount')+' · '+shownSelections.length));
+  for(const id of shownSelections){
    const remove=node('button',caption(id)+' ×');remove.type='button';remove.className='account-picker-chip';
    remove.onclick=()=>{selected.delete(id);draw();search.focus();options.change?.();};
    chosen.append(remove);
@@ -216,6 +238,7 @@ function picker(kind,initial,options={}) {
   const rows=matches.slice(0,60).map(id=>{
    const item=node('label',''), input=node('input','');
    input.type=single?'radio':'checkbox';input.name=group;input.value=id;input.checked=selected.has(id)&&(!single||selected.size===1);input.dataset.pickerValue=id;
+   input.disabled=unavailable.has(id)&&!selected.has(id);
    if(id===focused)replacement=input;
    input.onchange=()=>{
     if(single)selected.clear();
@@ -277,6 +300,7 @@ bridge.register({
  ACCOUNT_MIGRATION_NODE_LIST_REQUIRED:'部署配置缺少完整的集群节点清单。',
  ACCOUNT_MIGRATION_ARTIFACT_REQUIRED:'当前部署未报告构建校验值。',
  ACCOUNT_MIGRATION_MIXED_ARTIFACTS:'集群节点的构建版本不一致。请完成滚动升级后重试。',
+ ACCOUNT_PERMISSION_ROLLOUT_BLOCKED:'权限变更正在等待集群控制节点完成升级。请检查节点目录中的构建版本后重试。',
  ACCOUNT_MIGRATION_NODE_UNAVAILABLE:'节点尚未全部就绪。',
  ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED:'投票成员与确认的清单不一致，请核对当前成员后重试。'
 },{
@@ -285,6 +309,7 @@ bridge.register({
  ACCOUNT_MIGRATION_NODE_LIST_REQUIRED:'The deployment configuration needs the complete cluster node list.',
  ACCOUNT_MIGRATION_ARTIFACT_REQUIRED:'This deployment did not report a build checksum.',
  ACCOUNT_MIGRATION_MIXED_ARTIFACTS:'Nodes are running different builds. Finish the rolling upgrade and retry.',
+ ACCOUNT_PERMISSION_ROLLOUT_BLOCKED:'Permission changes are waiting for the controller upgrade to finish. Check the builds in the node directory and retry.',
  ACCOUNT_MIGRATION_NODE_UNAVAILABLE:'Some nodes are unavailable.',
  ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED:'Check the confirmed voting members before retrying.'
 });
@@ -369,7 +394,8 @@ function editFeatureGrant(role,account){
    mode.append(new Option(t('featureScopeAll'),'ALL'),new Option(t('featureScopeSingle'),'SINGLE'),
     new Option(t('featureScopeSelected'),'SELECTED'));
    mode.value=grant?.scope==='ALL'?'ALL':ids.length>1?'SELECTED':'SINGLE';
-   const selection=picker(kind,ids,{hidden:true,catalog:kind==='roles'?roleChoices():null});
+   const selection=picker(kind,ids,{hidden:true,catalog:kind==='roles'?roleChoices():null,
+    waitForCatalog:kind==='tasks'||kind==='connections',writeConnection:permission.startsWith('WORKSPACE_WRITE_')});
    featureDraft.pickers.set(permission,selection);
    const update=()=>{
     mode.classList.toggle('hidden',!checkbox.checked);
@@ -404,9 +430,10 @@ function describeGrant(grant){
   [{TASK_CONFIG:'defaultRoleTaskConfig',ACCOUNT_ADMIN:'defaultRoleAccountAdmin'}[grant.permission]??grant.permission,false];
  return t(label)+(grant.scope==='SELECTED'?' · '+grant.resourceIds.join(', '):scoped?' · '+t('featureScopeAll'):'');
 }
+const activeGrants=grants=>grants.filter(grant=>grant.permission!=='WORKSPACE_WRITE_EXECUTE');
 function combinedScopes(grants){
  const combined=new Map();
- for(const grant of grants){
+ for(const grant of activeGrants(grants)){
   const previous=combined.get(grant.permission);
   if(previous?.scope==='ALL')continue;
   combined.set(grant.permission,grant.scope==='ALL'?grant:{
@@ -422,7 +449,7 @@ function roleCard(name,id,grants,type){
  header.append(node('strong',name),badge);
  card.append(header);
  if(name!==id)card.append(node('code',id));
- for(const grant of grants)card.append(node('p',describeGrant(grant)));
+ for(const grant of activeGrants(grants))card.append(node('p',describeGrant(grant)));
  return card;
 }
 function renderFeatureRoles(managed,busy){
@@ -564,14 +591,27 @@ function renderAccountList(){
    for(const grant of combinedScopes(configured))scopes.append(node('li',describeGrant(grant)));
    details.append(node('summary',t('accountEffectiveGrants')),node('p',t('accountCombinedGrants')),scopes,sources);
    for(const role of memberRoles)
-    for(const grant of role.grants)sources.append(node('li',t('accountRoleSource')+' '+role.name+' · '+describeGrant(grant)));
-   for(const grant of user.grants??[])sources.append(node('li',t('featureDirectGrants')+' · '+describeGrant(grant)));
+    for(const grant of activeGrants(role.grants))sources.append(node('li',t('accountRoleSource')+' '+role.name+' · '+describeGrant(grant)));
+   for(const grant of activeGrants(user.grants??[]))sources.append(node('li',t('featureDirectGrants')+' · '+describeGrant(grant)));
    card.append(details);
   }
   if(!['AUDITOR','MEMBER'].includes(user.role))card.append(node('p',user.taskIds===null?t('accountAll'):user.taskIds.join(', ')));
   if(shared&&user.role!=='AUDITOR')card.append(node('p',Array.isArray(user.nodeIds)?user.nodeIds.length?t('accountNodes')+': '+user.nodeIds.join(', '):t('accountNoNodes'):t('accountAllNodes')));
-  if(user.organizationEnrolled)card.append(node('p',t('accountOrganizationEnrolled')));
   const binding=user.externalIdentity;
+  const recoveryRecorded=managed&&user.organizationLoginRecovery&&bridge.can('ACCOUNT_ADMIN');
+  const canRestore=recoveryRecorded&&page.organizationLoginRecoveryAvailable;
+  if(user.organizationEnrolled){
+   card.append(node('p',t('accountOrganizationEnrolled')));
+   let status=binding?'accountOrganizationBound':'accountOrganizationUnbound';
+   if(!user.enabled)status='accountOrganizationDisabled';
+   if(user.deleted){
+    status=recoveryRecorded?'accountOrganizationRecoveryNeedsProvider':'accountOrganizationNoRecovery';
+    if(canRestore)status='accountOrganizationRecoveryReady';
+   }
+   const detail=node('p',t(status),'subtle');
+   detail.dataset.organizationStatus=status;
+   card.append(detail);
+  }
   if(binding){
    const issuer=node('p',t('accountExternalIssuer')+' · '+binding.issuer);
    const digest=node('p',t('accountExternalDigest')+' · '+binding.subjectSha256);
@@ -590,7 +630,7 @@ function renderAccountList(){
    if(state.page.externalIdentityIssuer)actions.append(button(binding?'accountExternalReplace':'accountExternalBind',()=>edit('EXTERNAL_BIND',user)));
    if(binding)actions.append(button('accountExternalRevoke',()=>edit('EXTERNAL_REVOKE',user)));
    card.append(actions);
-  }else if(managed&&user.organizationLoginRecovery&&page.organizationLoginRecoveryAvailable&&bridge.can('ACCOUNT_ADMIN')){
+  }else if(canRestore){
    const actions=node('div','');
    actions.className='account-card-actions';
    const restore=button('accountOrganizationRecover',()=>edit('RECOVER_ORGANIZATION_LOGIN',user));
@@ -621,11 +661,7 @@ function grants(){
  if(editing&&limitedTasks&&selected)loadPickerCatalog('tasks');
 }
 function body(){
- const d=state.draft,result={expectedRevision:d.revision};if(d.action==='CREATE'){
-  result.id=$('account-id').value.trim();
-  const roleIds=d.roles?.ids();
-  if(roleIds?.length)result.roleIds=roleIds;
- }
+ const d=state.draft,result={expectedRevision:d.revision};if(d.action==='CREATE')result.id=$('account-id').value.trim();
  if(d.action==='CREATE'||d.action==='UPDATE'){
   result.role=$('account-role').value;result.enabled=$('account-enabled').checked;
   result.taskIds=['ADMIN','AUDITOR','MEMBER'].includes(result.role)||$('account-scope').value==='ALL'?null:d.tasks.ids();
@@ -673,12 +709,6 @@ function edit(action,user){
  $('account-node-scope').value=user?Array.isArray(user.nodeIds)?'SELECTED':'ALL':'SELECTED';
  const existingNodes=user?.nodeIds??(!user&&bridge.session()?.nodeId?[bridge.session().nodeId]:[]);
  const draft=state.draft;
- const assignRoles=action==='CREATE'&&roleChoices().length>0&&!directoryUpgradeRequired();
- $('account-create-roles').classList.toggle('hidden',!assignRoles);
- if(assignRoles){
-  draft.roles=picker('roles',[],{catalog:roleChoices(),change:preview});
-  $('account-create-role-options').append(draft.roles.root);
- }
  if(['CREATE','UPDATE'].includes(action)){
   draft.tasks=picker('tasks',user?.taskIds??[],{change:preview});
   draft.nodes=picker('nodes',existingNodes,{change:preview});

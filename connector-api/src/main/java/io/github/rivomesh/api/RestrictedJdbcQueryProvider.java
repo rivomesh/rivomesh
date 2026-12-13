@@ -79,6 +79,11 @@ public interface RestrictedJdbcQueryProvider {
                                Select select, java.util.Set<TableScope> allowedTables) throws SQLException {
             return secure(connection, statements, database, login, select);
         }
+
+        default boolean secureSavedConnection(Connection connection, StatementUse statements, String database, String login,
+                                              Select select, java.util.Set<TableScope> allowedTables) throws SQLException {
+            return secure(connection, statements, database, login, select, allowedTables);
+        }
     }
 
     record Transport(String trustStorePath, String trustStorePassword, boolean trustServerCertificate,
@@ -104,8 +109,18 @@ public interface RestrictedJdbcQueryProvider {
     /** Opts the product into role-scoped querying with the saved source login. */
     default boolean usesSavedSourceCredential() { return false; }
 
+    default boolean usesSavedDestinationCredential() { return false; }
+
     default List<QueryTable> queryTables(Connection connection, String businessSchema) throws SQLException {
         throw new java.sql.SQLFeatureNotSupportedException("Saved source credential query is unavailable");
+    }
+
+    default List<String> querySchemas(Connection connection) throws SQLException {
+        throw new java.sql.SQLFeatureNotSupportedException("Saved destination schema discovery is unavailable");
+    }
+
+    default List<QueryTable> queryTables(Connection connection, String schema, String table) throws SQLException {
+        return queryTables(connection, schema).stream().filter(row -> row.name().equals(table)).toList();
     }
 
     default boolean queryTimedOut(SQLException failure) { return false; }

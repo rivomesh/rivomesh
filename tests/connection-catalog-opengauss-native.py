@@ -13,6 +13,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
+from uuid import uuid4
 
 
 def main():
@@ -28,10 +29,11 @@ def main():
     name = "rivomesh-catalog-opengauss-" + secrets.token_hex(4)
     owner, reader, focused, outsider = ("Ri8!" + secrets.token_hex(12) for _ in range(4))
     token = secrets.token_hex(24)
+    workspace_member = secrets.token_hex(24)
     env = os.environ | {"GS_PASSWORD": owner, "GS_DB": "sync_test", "GS_USERNAME": "sync_test",
                         "GS_HOST_AUTH_METHOD": "sha256", "OTHER_PG_CONF": "password_encryption_type = 2",
                         "RM_OPENGAUSS_CATALOG_TOKEN": token}
-    safe = (owner, reader, focused, outsider, token)
+    safe = (owner, reader, focused, outsider, token, workspace_member)
 
     def accepted(label):
         evidence["checks"].append(label)
@@ -96,6 +98,10 @@ CREATE USER catalog_bystander PASSWORD '{outsider}';
 GRANT USAGE ON SCHEMA sales TO detail_reader, focused_reader, catalog_bystander;
 GRANT SELECT ON sales."Order & mail", sales.customer, sales."Order view" TO detail_reader;
 GRANT SELECT(id, double_units) ON sales."Order & mail" TO focused_reader;
+CREATE TABLE public.workspace_probe(id bigint PRIMARY KEY, title text NOT NULL);
+INSERT INTO public.workspace_probe VALUES (42, 'fixture');
+CREATE VIEW public.workspace_probe_view AS SELECT * FROM public.workspace_probe;
+GRANT SELECT ON public.workspace_probe, public.workspace_probe_view TO detail_reader;
 """)
         port = docker("port", name, "5432/tcp").stdout.strip().splitlines()[0].rsplit(":", 1)[1]
         with tempfile.TemporaryDirectory(prefix="rivomesh-open-catalog-") as temporary:
@@ -110,9 +116,12 @@ GRANT SELECT(id, double_units) ON sales."Order & mail" TO focused_reader;
             url = f"http://127.0.0.1:{control}"
             http = build_opener(ProxyHandler({}))
 
-            def request(path, body=None):
-                headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
-                ordinary = Request(url + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+            def request(path, body=None, method=None, actor=token):
+                headers = {"Authorization": "Bearer " + actor, "Content-Type": "application/json"}
+                if body is not None:
+                    headers["X-Request-ID"] = "og_catalog_" + secrets.token_hex(12)
+                ordinary = Request(url + path, data=None if body is None else json.dumps(body).encode(),
+                                   headers=headers, method=method)
                 try:
                     response = http.open(ordinary, timeout=18)
                 except HTTPError as rejected:
@@ -122,11 +131,11 @@ GRANT SELECT(id, double_units) ON sales."Order & mail" TO focused_reader;
                     assert not any(value.encode() in encoded for value in safe), "Response exposes a credential"
                     return response.status, json.loads(encoded)
 
-            def register(ident, username, credential):
+            def register(ident, username, credential, role="SINK"):
                 status, response = request("/api/connections", {
                     "id": ident, "name": ident, "product": "OPENGAUSS", "username": username,
                     "endpoint": f"jdbc:postgresql://127.0.0.1:{port}/sync_test?sslmode=disable",
-                    "credential": credential, "roles": {"SINK": {}},
+                    "credential": credential, "roles": {role: {}},
                 })
                 assert status == 201, (status, response)
                 return response["revision"]
@@ -198,6 +207,37 @@ GRANT SELECT(id, double_units) ON sales."Order & mail" TO focused_reader;
                     assert get("detail", revision, "order & mail")[0] == 400
                     assert get("detail", revision, "Order & mail", catalog="postgres")[0] == 409
                     accepted("View ownership, schema and table permissions, case and database scope are enforced")
+
+                    read_revision = register("workspace", "detail_reader", reader, role="SOURCE")
+                    status, directory = request("/api/accounts")
+                    assert status == 200, directory
+                    status, active = request("/api/accounts/activate", {"expectedRevision": directory["revision"]})
+                    assert status == 200, active
+                    status, created = request("/api/accounts", {"expectedRevision": active["revision"],
+                        "id": "workspace-reader", "role": "MEMBER", "enabled": True, "token": workspace_member})
+                    assert status == 201, created
+                    status, granted = request("/api/accounts/workspace-reader/grants", {"expectedRevision": created["revision"],
+                        "grants": [{"permission": "WORKSPACE_READ", "scope": "SELECTED", "resourceIds": ["workspace"]}]}, "PUT")
+                    assert status == 200, granted
+                    status, visible = request("/api/query-connections", actor=workspace_member)
+                    assert status == 200 and [row["id"] for row in visible["connections"]] == ["workspace"], visible
+                    base = "/api/connections/workspace"
+                    status, catalog = request(base + "/query-catalog?" + urlencode({"revision": read_revision}), actor=workspace_member)
+                    assert status == 200, catalog
+                    assert "workspace_probe" in {table["name"] for table in catalog["relations"]}
+                    assert "workspace_probe_view" not in {table["name"] for table in catalog["relations"]}
+                    query = {"expectedRevision": read_revision, "queryId": str(uuid4()), "limit": 10,
+                             "sql": "SELECT id, title FROM public.workspace_probe WHERE id = ?", "parameters": [42]}
+                    status, result = request(base + "/query", query, actor=workspace_member)
+                    assert status == 200 and result["rows"] == [["42", "fixture"]], result
+                    status, rejected = request(base + "/query", query | {"queryId": str(uuid4()),
+                        "sql": "DELETE FROM public.workspace_probe", "parameters": []}, actor=workspace_member)
+                    assert status == 403 and rejected["code"] == "CONNECTION_QUERY_READ_ONLY", rejected
+                    status, _ = request("/api/accounts/workspace-reader/grants", {"expectedRevision": granted["revision"],
+                        "grants": []}, "PUT")
+                    assert status == 200
+                    assert request("/api/query-connections", actor=workspace_member)[0] == 403
+                    accepted("The shared workspace runs a parameterized read with the saved openGauss source login and rejects writes, views and revoked access")
                     evidence["status"] = "PASS"
                 finally:
                     service.terminate()

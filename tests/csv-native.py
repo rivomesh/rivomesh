@@ -73,12 +73,12 @@ def controller(java, classpath, configuration, env, label, output, token, addres
                                    cwd=ROOT, env=env | {"RM_CSV_FIXTURE_TOKEN": token},
                                    stdout=log, stderr=subprocess.STDOUT)
 
-        def request(path, body=None, expected=200):
-            headers = {"Authorization": "Bearer " + token}
+        def request(path, body=None, expected=200, *, actor=None, method=None):
+            headers = {"Authorization": "Bearer " + (actor or token)}
             if body is not None:
                 headers.update({"Content-Type": "application/json", "X-Request-ID": "csv_" + secrets.token_hex(8)})
             req = Request(f"http://127.0.0.1:{address}" + path, headers=headers,
-                          data=None if body is None else json.dumps(body).encode())
+                          data=None if body is None else json.dumps(body).encode(), method=method)
             try:
                 response = urlopen(req, timeout=15)
             except HTTPError as failure:
@@ -195,7 +195,7 @@ def main():
         address = listener.getsockname()[1]
     platform = output / "platform.json"
     platform.write_text(json.dumps({"bind": "127.0.0.1", "port": address,
-        "authToken": "${RM_CSV_FIXTURE_TOKEN}", "autoStart": False, "sessions": {"secureCookie": False},
+        "authToken": "${RM_CSV_FIXTURE_TOKEN}", "accessMode": "MANAGED", "autoStart": False, "sessions": {"secureCookie": False},
         "tasksDirectory": str(output / "tasks"), "dataDirectory": str(output / "controller")}))
     cli_file = output / "preflight.json"
     fault_file = output / "publication-fault.json"
@@ -282,6 +282,25 @@ line two$v$),(2,'',NULL),(3,$v$\N$v$,'literal');
             source = save(request, "fixture-pg-source", "POSTGRESQL", endpoints["source"], ("SOURCE",), password)
             destination = save(request, "fixture-pg-sink", "POSTGRESQL", endpoints["destination"], ("SINK",), password)
             journal = save(request, "fixture-pg-journal", "POSTGRESQL", endpoints["journal"], ("SINK",), password)
+            member = secrets.token_hex(32)
+            accounts = request("/api/accounts")
+            accounts = request("/api/accounts", {"expectedRevision": accounts["revision"], "id": "file-reviewer",
+                                                 "role": "MEMBER", "enabled": True, "token": member}, expected=201)
+            request("/api/accounts/file-reviewer/grants", {
+                "expectedRevision": accounts["revision"],
+                "grants": [{"permission": "WORKSPACE_READ", "scope": "SELECTED", "resourceIds": ["fixture-csv"]}],
+            }, method="PUT")
+            scoped = request("/api/query-connections", actor=member)["connections"]
+            assert [(row["id"], row["filePreview"]) for row in scoped] == [("fixture-csv", True)], scoped
+            file_preview = "/api/connections/fixture-csv/file-preview"
+            listed = request(file_preview + "?" + urlencode({"revision": saved["revision"]}), actor=member)
+            assert ["manual"] in listed["rows"], listed
+            result = request(file_preview, {"revision": saved["revision"],
+                                           "sql": "SELECT * FROM manual LIMIT 2"}, actor=member)
+            assert len(result["rows"]) == 2, result
+            request(file_preview, {"revision": saved["revision"], "sql": "DELETE FROM manual"}, expected=(400, 409), actor=member)
+            request("/api/connections/fixture-pg-source/file-preview?" + urlencode({"revision": source["revision"]}),
+                    expected=403, actor=member)
             for role in ("SOURCE", "SINK"):
                 probe = request("/api/connections/fixture-csv/test", {"role": role, "expectedRevision": saved["revision"]})
                 assert "CONNECTION_REACHABLE" in json.dumps(probe), probe

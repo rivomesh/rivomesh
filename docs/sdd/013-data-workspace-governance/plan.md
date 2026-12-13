@@ -1,5 +1,7 @@
 # RM-SDD-013 v0.1 · 数据工作区、连接授权与审计 · 计划
 
+[权限实施设计](authorization-design.md) · [变更计划与验收](authorization-change-plan.md)
+
 先接入现有受限查询入口并记录操作结果，再扩展编辑器、卡片和配置页面。按权限过滤可见元数据。
 
 ## T-DW-06 实施顺序

@@ -100,7 +100,9 @@ class OidcBrowserLoginTest {
                     assertTrue(home.body().contains("href=\"" + prefix + OidcBrowserLogin.START + "\""));
                     assertEquals(home.body(), send(provider.client, loopback + "/", "GET", Map.of(), null).body());
                     assertEquals(200, send(provider.client, base + "/app.js", "GET", Map.of(), null).statusCode());
-                    var manual = send(provider.client, base + "/operations/en/account-management", "GET", Map.of(), null);
+                    assertCode(send(provider.client, base + "/operations/en/account-management", "GET", Map.of(), null),
+                            401, "UNAUTHORIZED");
+                    var manual = send(provider.client, base + "/operations/en/account-management", "GET", admin(null), null);
                     assertEquals(200, manual.statusCode(), manual.body());
                     assertTrue(manual.body().contains("href=\"" + prefix + "/app.css\""));
                     var redirect = send(provider.client, base, "GET", Map.of(), null);
@@ -334,6 +336,13 @@ class OidcBrowserLoginTest {
                 var grants = Model.JSON.createObjectNode().put("expectedRevision",before);
                 grants.putArray("grants").addObject().put("permission","CONNECTORS_READ").put("scope","ALL").putArray("resourceIds");
                 json(send(client,base+accountPath+"/grants","PUT",admin("enroll_local_grant"),grants),200);
+                var refresh = send(client,base+"/api/session","GET",
+                        Map.of("Cookie", signed.get("Cookie"), "X-Rivomesh-Session-Refresh", "1"),null);
+                var updatedActor = json(refresh,200);
+                assertEquals(accountId, updatedActor.path("id").asText());
+                assertEquals("CONNECTORS_READ", updatedActor.path("permissions").get(0).asText());
+                var updatedSession = Map.of("Cookie", cookie(refresh, "rivomesh-dev-session"));
+                json(send(client,base+"/api/capabilities","GET",updatedSession,null),200);
                 assertCode(send(client,base+"/api/session","GET",signed,null),401,"UNAUTHORIZED");
                 matchingSubject.set(true);
                 var renamed = provider.finish(provider.begin(base,Claim.VALID,Map.of()),base);
@@ -735,7 +744,7 @@ class OidcBrowserLoginTest {
                 JsonNode mapping=bound.path("users").get(1).path("externalIdentity");
                 assertEquals(provider.issuer,mapping.path("issuer").textValue());
                 assertEquals(AccountDirectory.hash(SUBJECT),mapping.path("subjectSha256").textValue());
-                assertCode(send(provider.client,left+"/api/session","GET",Map.of("Cookie",adminCookie),null),401,"UNAUTHORIZED");
+                json(send(provider.client,left+"/api/session","GET",Map.of("Cookie",adminCookie),null),200);
 
                 HttpResponse<String> oldViewer=send(provider.client,right+"/api/session","POST",Map.of("Authorization","Bearer "+VIEWER_TOKEN),null);
                 assertEquals(200,oldViewer.statusCode(),oldViewer.body());

@@ -16,6 +16,24 @@ final class AccountDirectory {
     static final String RECOVER_ORGANIZATION_LOGIN = "RECOVER_ORGANIZATION_LOGIN";
     static final String MIGRATE_ROLES = "MIGRATE_ROLES";
     static final Set<String> ROLE_DIRECTORY_WRITES = Set.of("UPDATE", "ROLE_SAVE", "ROLE_DELETE", "MEMBERSHIPS_SAVE");
+    private static final Set<String> PERMISSION_EDITS = Set.of("ROLE_SAVE", "ROLE_DELETE", "DIRECT_GRANTS_SAVE", "MEMBERSHIPS_SAVE",
+            "WORKSPACE_ROLE_SAVE", "WORKSPACE_ROLE_DELETE", "TASK_ROLE_SAVE", "TASK_ROLE_DELETE");
+
+    static boolean changesAccountCredentials(State state, String action, String subject, JsonNode body) {
+        return switch (action) {
+            case "TOKEN", "PASSWORD", "DELETE", "EXTERNAL_BIND", "EXTERNAL_REVOKE" -> true;
+            case "UPDATE" -> state.users.containsKey(subject) && body.path("enabled").isBoolean()
+                    && state.users.get(subject).enabled != body.path("enabled").booleanValue();
+            default -> false;
+        };
+    }
+
+    static boolean preservesBrowserSessions(State state, String action, String subject, JsonNode body) {
+        if (PERMISSION_EDITS.contains(action)) return true;
+        if (!"UPDATE".equals(action) || subject == null || body == null || !body.path("enabled").isBoolean()) return false;
+        var previous = state.users.get(subject);
+        return previous != null && previous.enabled == body.path("enabled").booleanValue();
+    }
 
     record WorkspaceRole(String connectionId, List<String> members) {
         WorkspaceRole {
@@ -49,6 +67,8 @@ final class AccountDirectory {
         public List<AccountGrants.Grant> grants = List.of();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String passwordVerifier;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public String credentialRevision;
         public PlatformConfig.Role role;
         public boolean enabled=true,deleted;
         public List<String> taskIds;
@@ -79,6 +99,13 @@ final class AccountDirectory {
     public static final class State {
         public int formatVersion = LEGACY_FORMAT;
         public String identity,revision;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public String browserSecurityRevision;
+        String browserRevision() { return browserSecurityRevision == null ? revision : browserSecurityRevision; }
+        String browserRevision(User user) {
+            return user.credentialRevision == null ? browserRevision()
+                    : hash("browser-credential-v1\n" + browserRevision() + "\n" + user.id + "\n" + user.credentialRevision);
+        }
         public long version;
         public boolean managed;
         public Map<String,User> users=new LinkedHashMap<>();
@@ -330,7 +357,22 @@ final class AccountDirectory {
             if (role.members().contains(user.id)) grants.addAll(role.grants());
         }
         return new AccessControl.Principal(user.id, user.role.effective(), user.taskIds, state.revision, user.nodeIds,
-                new AccountGrants.Effective(grants), displayName(state, user));
+                new AccountGrants.Effective(grants), displayName(state, user), state.browserRevision(user),
+                auditDisplayName(state, user));
+    }
+
+    static AccessControl.Principal browserPrincipal(State state, String id, String revision) {
+        var user = state.users.get(id);
+        return user == null || !user.enabled || user.deleted || !Objects.equals(revision, state.browserRevision(user))
+                ? null : principal(state, user);
+    }
+
+    static boolean browserRotationCurrent(State state, String id, String credentialRevision,
+                                          AccessControl.Principal replacement) {
+        return state != null && replacement.id.equals(id)
+                && Objects.equals(state.revision, replacement.authorizationRevision)
+                && Objects.equals(credentialRevision, replacement.browserSecurityRevision)
+                && browserPrincipal(state, id, credentialRevision) != null;
     }
 
     static String displayName(State state, User user) {
@@ -338,11 +380,19 @@ final class AccountDirectory {
         return user.id.equals("legacy-admin") && !state.users.containsKey("admin") ? "admin" : user.id;
     }
 
+    static String auditDisplayName(State state, User user) {
+        String name = displayName(state, user);
+        var identity = user.externalIdentity == null ? user.revokedOrganizationIdentity : user.externalIdentity;
+        return identity != null && identity.subjectSha256().equals(hash(name)) ? user.id : name;
+    }
+
     static void current(State state,AccessControl.Principal actor){
         if(actor!=null&&actor.authorizationRevision!=null&&!Objects.equals(actor.authorizationRevision,state.revision))throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
     }
     static void validate(State state){
         if(state==null||(state.formatVersion != LEGACY_FORMAT && state.formatVersion != CANONICAL_FORMAT)||!state.managed||state.identity==null||!state.identity.matches("[a-f0-9-]{36}")||state.revision==null||!state.revision.matches("[a-f0-9-]{36}")||state.version<1||state.users==null||state.users.size()>MAX_USERS||state.requests==null||state.requests.size()>MAX_RECEIPTS)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
+        if (state.browserSecurityRevision != null && !state.browserSecurityRevision.matches("[a-f0-9-]{36}"))
+            throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
         if (state.revokedOrganizationIdentities == null
                 || state.revokedOrganizationIdentities.size() > MAX_REVOKED_ORGANIZATION_IDENTITIES
                 || state.revokedOrganizationIdentities.stream().anyMatch(digest -> digest == null || !digest.matches("[a-f0-9]{64}")))
@@ -352,6 +402,8 @@ final class AccountDirectory {
             User u=entry.getValue();if(u==null||!entry.getKey().equals(u.id)||!id(u.id)||u.role==null||u.tokenHash==null&&u.passwordVerifier==null&&u.organizationEnrolledAt==null
                     ||u.tokenHash!=null&&(!u.tokenHash.matches("[a-f0-9]{64}")||!hashes.add(u.tokenHash))
                     ||u.passwordVerifier!=null&&!PasswordCredential.valid(u.passwordVerifier)||u.deleted&&u.enabled)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
+            if (u.credentialRevision != null && !u.credentialRevision.matches("[a-f0-9-]{36}"))
+                throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
             if(u.externalIdentity!=null&&(u.deleted||!bindings.add(u.externalIdentity)
                     ||state.revokedOrganizationIdentities.contains(u.externalIdentity.bindingDigest())))
                 throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
@@ -421,6 +473,7 @@ final class AccountDirectory {
         else if(!nodes.isNull()){if(!nodes.isArray())throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_INVALID");u.nodeIds=new ArrayList<>();for(JsonNode node:nodes){if(!node.isTextual())throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_INVALID");u.nodeIds.add(node.asText());}nodeScope(u.role,u.nodeIds);Collections.sort(u.nodeIds);}
         if(previous==null){if(!body.path("token").isTextual())throw new IllegalArgumentException("ACCOUNT_TOKEN_INVALID");u.tokenHash=tokenHash(body.path("token").asText(),true);}else{if(body.has("token"))throw new IllegalArgumentException("ACCOUNT_TOKEN_ROUTE_REQUIRED");u.tokenHash=previous.tokenHash;u.passwordVerifier=previous.passwordVerifier;u.externalIdentity=previous.externalIdentity;u.organizationEnrolledAt=previous.organizationEnrolledAt;}
         u.grants = previous == null ? List.of() : previous.grants;
+        if (previous != null) u.credentialRevision = previous.credentialRevision;
         var name = body.get("displayName");
         if (name == null) u.displayName = previous == null ? null : previous.displayName;
         else if (!name.isNull()) {
@@ -486,6 +539,12 @@ final class AccountDirectory {
 
     static Change mutate(State current,String action,String pathId,JsonNode body,String request,AccessControl.Principal actor,
                          java.util.function.UnaryOperator<String> keyedFingerprint,boolean localMigration)throws Exception{
+        return mutate(current, action, pathId, body, request, actor, keyedFingerprint, localMigration, false);
+    }
+
+    static Change mutate(State current, String action, String pathId, JsonNode body, String request,
+                         AccessControl.Principal actor, java.util.function.UnaryOperator<String> keyedFingerprint,
+                         boolean localMigration, boolean scopedCredentials) throws Exception {
         current(current,actor);
         if (actor == null || !actor.administers() && !(
                 "MEMBERSHIPS_SAVE".equals(action) && actor.managesAccountMemberships()
@@ -526,6 +585,8 @@ final class AccountDirectory {
             String digest = recoveryDigest(next, account, issuer, legacyRecoveryAccount(next));
             if (digest == null || !next.revokedOrganizationIdentities.remove(digest))
                 throw new TaskService.Conflict("ACCOUNT_ORGANIZATION_LOGIN_NOT_REVOKED");
+            if (account.displayName != null && digest.equals(new ExternalIdentity(issuer, hash(account.displayName)).bindingDigest()))
+                account.displayName = null;
             account.revokedOrganizationIdentity = null;
         }else if(action.equals("CREATE")){
             subject = body.path("id").asText(null);
@@ -587,11 +648,25 @@ final class AccountDirectory {
             else throw new IllegalArgumentException("ACCOUNT_ACTION_INVALID");
         }
         if(subject!=null){User changed=next.users.get(subject);if(changed!=null&&changed.tokenHash!=null)for(User other:next.users.values())if(!other.id.equals(subject)&&Objects.equals(other.tokenHash,changed.tokenHash))throw new TaskService.Conflict("ACCOUNT_TOKEN_COLLISION");}
-        next.version=current.version+1;next.revision=UUID.randomUUID().toString();Receipt receipt=new Receipt();receipt.actorId=actor.id;receipt.signature=signature;receipt.userId=subject;receipt.action=action;next.requests.put(request,receipt);while(next.requests.size()>MAX_RECEIPTS)next.requests.remove(next.requests.keySet().iterator().next());validate(next);
+        next.version = current.version + 1;
+        next.revision = UUID.randomUUID().toString();
+        boolean rotateAccount = scopedCredentials && changesAccountCredentials(current, action, subject, body);
+        if (rotateAccount) next.users.get(subject).credentialRevision = next.revision;
+        boolean keepGlobalRevision = rotateAccount || preservesBrowserSessions(current, action, subject, body)
+                || scopedCredentials && Set.of("CREATE", RECOVER_ORGANIZATION_LOGIN).contains(action);
+        next.browserSecurityRevision = keepGlobalRevision ? current.browserRevision() : null;
+        Receipt receipt=new Receipt();receipt.actorId=actor.id;receipt.signature=signature;receipt.userId=subject;receipt.action=action;next.requests.put(request,receipt);while(next.requests.size()>MAX_RECEIPTS)next.requests.remove(next.requests.keySet().iterator().next());validate(next);
         AuditStore.Event event=event(next,action,subject,actor);event.clientRequestHash=hash(request);event.operationHash=signature;
+        event.authorizationChange(AuditAuthorizationChange.between(current, next, action, subject));
         Change result=new Change();result.state=next;result.audit=event;result.userId=subject;return result;
     }
-    static AuditStore.Event event(State state,String action,String subject,AccessControl.Principal actor){AuditStore.Event e=new AuditStore.Event();e.kind="ACCOUNT_COMMITTED";e.action="ACCOUNT_"+action;e.subjectId=subject;e.actorId=actor==null?"bootstrap":actor.id;e.actorRole=actor==null?"ADMIN":actor.role.name();e.accessIdentity=state.identity;e.accessRevision=state.revision;e.accessVersion=state.version;e.status="COMMITTED";return e;}
-    static Map<String,Object> view(State state){Map<String,Object> result=new LinkedHashMap<>();result.put("mode",state.managed?"MANAGED":"CONFIG");result.put("revision",state.revision);result.put("version",state.version);List<Map<String,Object>> users=new ArrayList<>();String legacyRecovery=legacyRecoveryAccount(state);for(User u:state.users.values()){Map<String,Object> row=new LinkedHashMap<>();row.put("id",u.id);row.put("displayName",displayName(state,u));row.put("grants",u.grants);row.put("role",u.role.effective().name());row.put("enabled",u.enabled);row.put("deleted",u.deleted);row.put("taskIds",u.taskIds==null?null:new ArrayList<>(u.taskIds));row.put("nodeIds",u.nodeIds==null?null:new ArrayList<>(u.nodeIds));row.put("updatedAt",u.updatedAt);if(u.externalIdentity!=null)row.put("externalIdentity",u.externalIdentity);if(u.organizationEnrolledAt!=null){row.put("organizationEnrolled",true);row.put("organizationEnrolledAt",u.organizationEnrolledAt);}if(recoveryDigest(state,u,null,legacyRecovery)!=null)row.put("organizationLoginRecovery",true);users.add(row);}result.put("users",users);result.put("formatVersion",state.formatVersion);result.put("roles",state.unifiedRoles());result.put("defaultRoles",defaultRoles());if(state.needsRoleMigration())result.put("roleDirectoryUpgradeRequired",true);return result;}
+    static AuditStore.Event event(State state,String action,String subject,AccessControl.Principal actor){AuditStore.Event e=new AuditStore.Event();e.kind="ACCOUNT_COMMITTED";e.action="ACCOUNT_"+action;e.subjectId=subject;if(actor==null){e.actorId="bootstrap";e.actorRole="ADMIN";}else e.actor(actor);e.accessIdentity=state.identity;e.accessRevision=state.revision;e.accessVersion=state.version;e.status="COMMITTED";return e;}
+    private static Map<String, AccountGrants.Role> activeRoleViews(State state) {
+        var roles = new LinkedHashMap<>(state.unifiedRoles());
+        roles.replaceAll((id, role) -> new AccountGrants.Role(role.name(), AccountGrants.active(role.grants()), role.members()));
+        return roles;
+    }
+
+    static Map<String,Object> view(State state){Map<String,Object> result=new LinkedHashMap<>();result.put("mode",state.managed?"MANAGED":"CONFIG");result.put("revision",state.revision);result.put("version",state.version);List<Map<String,Object>> users=new ArrayList<>();String legacyRecovery=legacyRecoveryAccount(state);for(User u:state.users.values()){Map<String,Object> row=new LinkedHashMap<>();row.put("id",u.id);row.put("displayName",displayName(state,u));row.put("grants",AccountGrants.active(u.grants));row.put("role",u.role.effective().name());row.put("enabled",u.enabled);row.put("deleted",u.deleted);row.put("taskIds",u.taskIds==null?null:new ArrayList<>(u.taskIds));row.put("nodeIds",u.nodeIds==null?null:new ArrayList<>(u.nodeIds));row.put("updatedAt",u.updatedAt);if(u.externalIdentity!=null)row.put("externalIdentity",u.externalIdentity);if(u.organizationEnrolledAt!=null){row.put("organizationEnrolled",true);row.put("organizationEnrolledAt",u.organizationEnrolledAt);}if(recoveryDigest(state,u,null,legacyRecovery)!=null)row.put("organizationLoginRecovery",true);users.add(row);}result.put("users",users);result.put("formatVersion",state.formatVersion);result.put("roles",activeRoleViews(state));result.put("defaultRoles",defaultRoles());if(state.needsRoleMigration())result.put("roleDirectoryUpgradeRequired",true);return result;}
 
 }

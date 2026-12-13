@@ -87,11 +87,12 @@ final class NodeDirectory implements AutoCloseable {
         StringBuilder value=new StringBuilder();for(byte b:digest.digest())value.append(String.format(Locale.ROOT,"%02x",b&255));return cachedArtifact=value.toString();
     }
     void start() throws Exception {
-        start(null, null, null, null);
+        start(null, null, null, null, null);
     }
 
     void start(RatisOwnerQueries.ConnectionProbe connectionProbe, RatisOwnerQueries.ConnectionBrowse connectionBrowse,
-               RatisOwnerQueries.DraftPreflight draftPreflight, WorkspaceWrites workspaceWrites) throws Exception {
+               RatisOwnerQueries.DraftPreflight draftPreflight, RatisOwnerQueries.FilePreview filePreview,
+               WorkspaceWrites workspaceWrites) throws Exception {
         if (store == null) return;
         if (workerLease == null) {
             confirmation = register(tasks.nodeObservations());
@@ -113,7 +114,7 @@ final class NodeDirectory implements AutoCloseable {
                             commands.messageRecovery().publicationGrant(task, projection, currentLease()));
                 }
                 ownerQueries = new RatisOwnerQueries(tasks, ratis, commands, directory, this::currentLease, connectionProbe, connectionBrowse, draftPreflight,
-                        workspaceWrites, config.cluster.ratis.workspaceWriteRouting ? workspaceWriteRoutes : null);
+                        filePreview, workspaceWrites, config.cluster.ratis.workspaceWriteRouting ? workspaceWriteRoutes : null);
                 tasks.bindRatisTargetAdditionAdmission(commands::admitTargetAddition);
                 if (config.cluster.leaseMillis > config.cluster.heartbeatMillis + 6000)
                     tasks.bindRatisCrossDatabaseRouteAdmission(commands::admitCrossDatabaseRoute,commands::crossDatabaseRouteCoordinator);
@@ -423,10 +424,31 @@ final class NodeDirectory implements AutoCloseable {
         return workspaceWriteRoutes.bind(connection, currentLease());
     }
 
+    void bindReviewedSqlWorkspaceOwner(String connection, AccessControl.Principal actor) throws IOException {
+        if (actor.node(node.id)) {
+            bindWorkspaceWriteOwner(connection);
+            return;
+        }
+        requireRatisIdentity();
+        var ratis = (RatisNodeDirectory) store;
+        for (String candidate : actor.nodeIds.stream().sorted().toList()) {
+            RatisNodeDirectory.ProbeExecutor expected;
+            try {
+                if ("AGENT".equals(ratis.liveRecoveryNode(candidate).roleName())) continue;
+                expected = ratis.workspaceWriteExecutor(candidate);
+            } catch (TaskService.Conflict unavailable) {
+                continue;
+            }
+            workspaceWriteRoutes.bind(connection, expected);
+            return;
+        }
+        throw new TaskService.Conflict("WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
+    }
+
     boolean workspaceWriteVisible(String connection, AccessControl.Principal actor) {
         try {
             var owner = workspaceWriteOwner(connection);
-            return owner != null && actor.node(owner.nodeId());
+            return owner == null ? actor.nodeIds == null || !actor.nodeIds.isEmpty() : actor.node(owner.nodeId());
         } catch (IOException unavailable) {
             throw new ControlStore.Unavailable(unavailable);
         }
@@ -493,6 +515,49 @@ final class NodeDirectory implements AutoCloseable {
         return store instanceof RatisNodeDirectory && config.cluster.ratis.commandKey != null;
     }
 
+    boolean filePreviewsRouted() {
+        return ownerQueries != null;
+    }
+
+    com.fasterxml.jackson.databind.JsonNode routeFilePreview(String id, String revision, String sql, String executor,
+                                                           AccessControl.Principal actor) throws Exception {
+        if (!filePreviewsRouted()) throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_UNAVAILABLE");
+        if (delegatedTaskExecutors(actor).stream().noneMatch(node -> executor.equals(node.get("id"))))
+            throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_UNAVAILABLE");
+        return ownerQueries.filePreview(id, revision, sql, executor, actor);
+    }
+
+    JsonNode routeSharedFilePreview(String id, String revision, String sql, String preferred,
+                                    AccessControl.Principal actor) throws Exception {
+        var eligible = delegatedTaskExecutors(actor).stream().map(row -> (String) row.get("id"))
+                .sorted(java.util.Comparator.comparing((String nodeId) -> !nodeId.equals(preferred))
+                        .thenComparing(java.util.Comparator.naturalOrder())).toList();
+        if (eligible.isEmpty()) throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_UNAVAILABLE");
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RatisOwnerQueries.CONNECTION_PROBE_TIMEOUT_MILLIS);
+        boolean timedOut = false;
+        for (int index = 0; index < eligible.size(); index++) {
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            int remainingNodes = eligible.size() - index;
+            if (remaining < 1) throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_TIMEOUT");
+            // Reserve time for a matching mount even when the preferred node stops responding before its lease expires.
+            long attemptMillis = remainingNodes == 1 ? remaining : Math.clamp(remaining / remainingNodes, 1, 4_000);
+            var executor = eligible.get(index);
+            try {
+                var result = (com.fasterxml.jackson.databind.node.ObjectNode) ownerQueries.filePreview(
+                        id, revision, sql, executor, actor, attemptMillis);
+                return result.put("executorNodeId", executor);
+            } catch (TaskService.Conflict unavailable) {
+                switch (unavailable.getMessage()) {
+                    case "FILE_PREVIEW_EXECUTOR_TIMEOUT" -> timedOut = true;
+                    case "FILE_PREVIEW_EXECUTOR_UNAVAILABLE", "FILE_PREVIEW_BUSY", "SNAPSHOT_FILE_DATASET_NOT_ACCESSIBLE",
+                            "SNAPSHOT_FILE_DATASET_ID_MISMATCH", "SNAPSHOT_FILE_PROVIDER_NOT_INSTALLED" -> { }
+                    default -> throw unavailable;
+                }
+            }
+        }
+        throw new TaskService.Conflict(timedOut ? "FILE_PREVIEW_EXECUTOR_TIMEOUT" : "FILE_PREVIEW_SHARED_DATASET_UNAVAILABLE");
+    }
+
     Map<String, Object> routeConnectionProbe(String id, ConnectionRegistry.ProbeRequest request,
                                               AccessControl.Principal actor) throws Exception {
         if (ownerQueries == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
@@ -521,7 +586,7 @@ final class NodeDirectory implements AutoCloseable {
     }
 
     List<Map<String,Object>> remoteCreatorTasks(AccessControl.Principal actor) throws IOException {
-        if (!supportsDelegatedTaskPlacement() || actor.administers() || !actor.managedNavigation()) return List.of();
+        if (!supportsDelegatedTaskPlacement() || actor.administers()) return List.of();
         var ids = taskCreators.tasks(tasks.queryReaderKey(actor));
         return ids.isEmpty() ? List.of() : ((RatisNodeDirectory) store).creatorTasks(ids, actor, currentLease());
     }
@@ -646,6 +711,35 @@ final class NodeDirectory implements AutoCloseable {
     RatisControlStore.Change accountMigrationMembershipGuard() throws IOException {
         return store instanceof RatisNodeDirectory ratis
                 ? ratis.accountMigrationMembershipGuard(Set.copyOf(config.cluster.authorizationMigrationNodes)) : null;
+    }
+
+    boolean browserPermissionRolloutReady() throws Exception {
+        if (config.cluster == null || !config.cluster.sharedAccess && !config.ratisManagedAccess()) return true;
+        var expected = new HashSet<>(config.cluster.authorizationMigrationNodes);
+        String cursor = "";
+        var observed = new HashSet<String>();
+        do {
+            var page = store.page(cursor, 50);
+            if (cursor.isEmpty() && expected.isEmpty() && page.get("voterConfiguration") instanceof Map<?, ?> voters
+                    && voters.get("members") instanceof List<?> members)
+                for (Object member : members) expected.add((String) member);
+            for (var item : (List<?>) page.get("nodes")) {
+                var row = (Map<?, ?>) item;
+                String id = (String) row.get("id");
+                if ("AGENT".equals(row.get("role"))) {
+                    observed.add(id);
+                    continue;
+                }
+                if (!node.artifactSha256.equals(row.get("artifactSha256"))) {
+                    // Keep stopped controllers in the check unless the configured rollout roster retired them.
+                    if (expected.isEmpty() || expected.contains(id) || "HEALTHY".equals(row.get("state"))) return false;
+                } else {
+                    observed.add(id);
+                }
+            }
+            cursor = (String) page.get("next");
+        } while (cursor != null);
+        return observed.contains(node.id) && observed.containsAll(expected);
     }
 
     String authorizationMigrationBlocker() throws Exception {

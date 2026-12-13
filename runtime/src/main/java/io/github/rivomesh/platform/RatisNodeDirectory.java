@@ -499,8 +499,18 @@ final class RatisNodeDirectory implements ControlStore {
 
     record ProbeExecutor(String nodeId, String directory, String incarnation, long epoch) {}
 
+    boolean ownerHasArtifact(TaskOwner owner, String artifact) throws IOException {
+        var registered = registration(store.value(PREFIX + owner.nodeId()));
+        return registered != null && owner.directoryId().equals(registered.node().ownerDirectoryId)
+                && artifact.equals(registered.node().artifactSha256);
+    }
+
     ProbeExecutor connectionProbeExecutor(String nodeId) throws IOException {
         return reviewExecutor(nodeId, true, "CONNECTION_EXECUTOR_UNAVAILABLE");
+    }
+
+    ProbeExecutor filePreviewExecutor(String nodeId) throws IOException {
+        return reviewExecutor(nodeId, true, "FILE_PREVIEW_EXECUTOR_UNAVAILABLE");
     }
 
     ProbeExecutor auditDetailExecutor(String nodeId) throws IOException {

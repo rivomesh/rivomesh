@@ -38,6 +38,8 @@ public final class PlatformConfig {
     public String validationArchiveDirectory;
     public boolean validationArchiveReclaim;
     final WorkspaceQueryTrust workspaceQueryTrust = new WorkspaceQueryTrust();
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public String workspaceWriteCaDirectory;
 
     @com.fasterxml.jackson.annotation.JsonAnySetter
     void legacyWorkspaceTrust(String key, String value) {
@@ -159,6 +161,11 @@ public final class PlatformConfig {
         if(c.validationArchiveDirectory!=null&&!c.validationArchiveDirectory.isBlank())
             c.validationArchiveDirectory=parent.resolve(c.validationArchiveDirectory).normalize().toString();
         c.workspaceQueryTrust.resolve(parent, c::protectReference, PlatformConfig::resolveToken);
+        if (c.workspaceWriteCaDirectory != null) {
+            if (c.workspaceWriteCaDirectory.isBlank() || c.workspaceWriteCaDirectory.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException("WORKSPACE_WRITE_TRUST_REQUIRED");
+            c.workspaceWriteCaDirectory = parent.resolve(c.workspaceWriteCaDirectory).normalize().toString();
+        }
         RatisNodeSettings.load(c);
         if (c.dataReplicaProfile != null) {
             if (c.dataReplicaProfile.isBlank() || c.cluster == null || c.cluster.ratis == null || c.cluster.ratis.commandKey == null) {

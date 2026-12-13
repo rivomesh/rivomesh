@@ -28,6 +28,8 @@ final class AccountGrants {
         WORKSPACE_READ("[a-z0-9][a-z0-9._-]{0,63}"),
         WORKSPACE_WRITE_SUBMIT("[a-z0-9][a-z0-9._-]{0,63}"),
         WORKSPACE_WRITE_APPROVE("[a-z0-9][a-z0-9._-]{0,63}"),
+        WORKSPACE_WRITE_DIRECT("[a-z0-9][a-z0-9._-]{0,63}"),
+        // Preserved for stored account and role records. Submitting a change now also grants its execution.
         WORKSPACE_WRITE_EXECUTE("[a-z0-9][a-z0-9._-]{0,63}"),
         CONNECTION_READ("[a-z0-9][a-z0-9._-]{0,63}"),
         NODE_READ("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"),
@@ -47,6 +49,7 @@ final class AccountGrants {
         }
 
         boolean scoped() { return resourceIdPattern != null; }
+        boolean active() { return this != WORKSPACE_WRITE_EXECUTE; }
     }
 
     enum Scope { ALL, SELECTED }
@@ -113,6 +116,7 @@ final class AccountGrants {
 
         Effective(Collection<Grant> source) {
             for (var grant : source) {
+                if (!grant.permission().active()) continue;
                 var scope = grant.scope() == Scope.ALL ? ResourceScope.ALL : ResourceScope.selected(grant.resourceIds());
                 grants.merge(grant.permission(), scope, ResourceScope::union);
             }
@@ -121,6 +125,10 @@ final class AccountGrants {
         ResourceScope scope(Permission permission) { return grants.getOrDefault(permission, ResourceScope.EMPTY); }
         boolean allows(Permission permission) { return grants.containsKey(permission); }
         boolean empty() { return grants.isEmpty(); }
+    }
+
+    static List<Grant> active(Collection<Grant> grants) {
+        return grants.stream().filter(grant -> grant.permission().active()).toList();
     }
 
     static List<Grant> validated(List<Grant> grants) {
@@ -145,7 +153,7 @@ final class AccountGrants {
             }
             grants.add(new Grant(permission, scope, strings(row.path("resourceIds"), 200)));
         }
-        return validated(grants);
+        return active(validated(grants));
     }
 
     static List<String> strings(JsonNode input, int max) {

@@ -31,6 +31,10 @@ public final class CsvSnapshotProvider implements SnapshotFileProvider {
         MountedCsv.dataset(endpoint);
     }
 
+    @Override public String preferredPreviewNode(String endpoint) {
+        return MountedCsv.preferredPreviewNode(endpoint);
+    }
+
     @Override public void validateSource(SourceSettings settings) {
         validateConnection(settings.endpoint());
         if (settings.clusterId() == null || !settings.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -68,6 +72,7 @@ public final class CsvSnapshotProvider implements SnapshotFileProvider {
                 if (row == null) break;
                 rows.add(row);
             }
+            directory.check();
             return new Preview(columns, List.copyOf(rows));
         }
     }

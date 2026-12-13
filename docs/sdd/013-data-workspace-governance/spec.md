@@ -109,6 +109,8 @@ MaxKey 4.2.0 的原生 ID Token 缺少 sid。单节点与 Ratis 从配置的标�
 
 每个部署启用一套组织登录档案。七种协议共用部署对外地址加 `/auth/oidc/callback` 作为登录回调，页面显示对应协议的 GET 或 POST 方式。在单节点使用 HTTP 验证 POST 回调时，RivoMesh 和 MaxKey 使用同一个回环主机名或 IP，可使用不同端口。集群配置使用 HTTPS。更换协议后，核对已绑定账号使用的新协议用户标识。应用新档案会撤销现有浏览器会话。
 
+使用真实 MaxKey 环境验收 OIDC、OAuth2、CAS、SAML、JWT、TokenBased 和 FormBased 接入，核对账号绑定、登录、注销和撤权。单节点支持回环地址 HTTP 开发配置。
+
 | 协议 | MaxKey 配置 | RivoMesh 账号绑定 |
 | --- | --- | --- |
 | OIDC | 机密客户端、授权码、PKCE S256、RS256 公钥与密钥 ID | ID token 的 `sub` |

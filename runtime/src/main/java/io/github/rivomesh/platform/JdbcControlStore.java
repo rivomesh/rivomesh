@@ -79,6 +79,13 @@ final class JdbcControlStore implements ControlStore {
         PreparedStatement p=c.prepareStatement(sql);p.setQueryTimeout(5);for(int i=0;i<args.length;i++)p.setObject(i+1,args[i]);return p;
     }
     int update(Connection c,String sql,Object...args)throws SQLException{try(PreparedStatement p=prepare(c,sql,args)){return p.executeUpdate();}}
+
+    boolean ownerHasArtifact(Connection connection, String owner, String artifact) throws Exception {
+        try (var statement = prepare(connection, "SELECT metadata FROM " + table("node") + " WHERE cluster_id=? AND node_id=?",
+                config.id, owner); var rows = statement.executeQuery()) {
+            return rows.next() && artifact.equals(Model.JSON.readValue(rows.getString(1), Node.class).artifactSha256);
+        }
+    }
     void requireDurableTaskTable(Connection c,String name)throws SQLException{
         if(embedded)return;
         String table = "rmc_" + name;

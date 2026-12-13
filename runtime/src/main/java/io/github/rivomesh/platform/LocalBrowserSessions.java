@@ -83,7 +83,7 @@ final class LocalBrowserSessions implements BrowserSessions.Store {
                     Stored candidate = read(file);
                     if (candidate == null) continue;
                     if (candidate.expired(epoch, session.lastSeen, session.idleMillis)
-                            || !Objects.equals(candidate.authorizationRevision, session.principal.authorizationRevision))
+                            || tasks.browserSessionPrincipal(candidate.actorId, candidate.authorizationRevision) == null)
                         Files.deleteIfExists(file);
                     else active++;
                 }
@@ -92,7 +92,7 @@ final class LocalBrowserSessions implements BrowserSessions.Store {
             if (Files.exists(key, LinkOption.NOFOLLOW_LINKS)) throw new TaskService.Conflict("SESSION_ID_REUSED");
             if (!rememberBrowser) return ephemeral.insert(digest, session);
             var actor = session.principal;
-            write(key, new Stored(epoch, actor.id, actor.role, actor.authorizationRevision, session.csrf,
+            write(key, new Stored(epoch, actor.id, actor.role, actor.browserSecurityRevision, session.csrf,
                     session.lastSeen, session.expiresAt, session.idleMillis, session.oidcSession));
             return session;
         } catch (IOException failure) {
@@ -101,25 +101,47 @@ final class LocalBrowserSessions implements BrowserSessions.Store {
     }
 
     @Override
-    public BrowserSessions.Session find(String digest, long now, long idleMillis) {
+    public synchronized BrowserSessions.Session find(String digest, long now, long idleMillis) {
         BrowserSessions.Session memory = ephemeral.find(digest, now, idleMillis);
         if (memory != null) return memory;
         try {
             Stored stored = read(path(digest));
             if (stored == null || stored.expired(epoch, now, idleMillis)) return null;
-            AccessControl.Principal actor;
-            try {
-                actor = tasks.currentPrincipal(new AccessControl.Principal(
-                        stored.actorId, stored.role, null, stored.authorizationRevision));
-            } catch (SecurityException stale) {
-                return null;
-            } catch (TaskService.Conflict stale) {
-                if ("AUTHORIZATION_CHANGED".equals(stale.getMessage())) return null;
-                throw stale;
-            }
-            if (actor.role != stored.role) return null;
+            var actor = tasks.browserSessionPrincipal(stored.actorId, stored.authorizationRevision);
+            if (actor == null) return null;
             return new BrowserSessions.Session(actor, stored.csrf, stored.lastSeen, stored.expiresAt - stored.lastSeen,
                     stored.idleMillis, stored.expiresAt, stored.provider);
+        } catch (IOException failure) {
+            throw new ControlStore.Unavailable(failure);
+        }
+    }
+
+    @Override
+    public synchronized boolean rotate(String oldDigest, String newDigest, BrowserSessions.Session previous,
+                                       BrowserSessions.Session replacement, long now) {
+        var memory = ephemeral.find(oldDigest, now, Long.MAX_VALUE);
+        if (memory != null) {
+            synchronized (tasks) {
+                return tasks.browserRotationCurrent(memory.principal.id, memory.principal.browserSecurityRevision, replacement.principal)
+                        && ephemeral.rotate(oldDigest, newDigest, previous, replacement, now);
+            }
+        }
+        Path oldPath = path(oldDigest);
+        Path newPath = path(newDigest);
+        try {
+            var stored = read(oldPath);
+            if (stored == null || stored.expired(epoch, now, previous.idleMillis) || !stored.csrf.equals(previous.csrf)
+                    || Files.exists(newPath, LinkOption.NOFOLLOW_LINKS)) return false;
+            synchronized (tasks) {
+                if (!tasks.browserRotationCurrent(stored.actorId, stored.authorizationRevision, replacement.principal))
+                    return false;
+                replacement.lastSeen = Math.max(replacement.lastSeen, stored.lastSeen);
+                // Updating before renaming leaves one recoverable session if the rename is interrupted.
+                write(oldPath, new Stored(epoch, stored.actorId, stored.role, stored.authorizationRevision, replacement.csrf,
+                        replacement.lastSeen, stored.expiresAt, stored.idleMillis, stored.provider));
+                PrivateFiles.moveWithinDirectory(oldPath, newPath);
+                return true;
+            }
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);
         }

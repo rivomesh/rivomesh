@@ -52,6 +52,72 @@ class CommandDispatchTest {
     @Test void revocationBetweenClaimAndLocalBindingPreventsNewExecution()throws Exception{
         a.enqueue(action("request_check_job","CHECK"),admin());DurableCommands.Dispatch ticket=claim("request_check_job");changeDirectory();assertEquals("AUTHORIZATION_CHANGED",assertThrows(TaskService.Conflict.class,()->bind(ticket,"local-original")).getMessage());complete(ticket,"REJECTED","AUTHORIZATION_CHANGED");
     }
+    @Test void scopedCommandSurvivesUnrelatedGrantsAndRechecksRevocationAfterLocalBinding() throws Exception {
+        owner.node.artifactSha256 = NodeDirectory.artifact();
+        owner.registry.heartbeat(owner.lease, owner.node, List.of());
+        keepLeaseCurrent();
+        String operatorToken = "command-operator-private-token-at-least-32-bytes";
+        editAccount("CREATE", null, "request_scoped_command_member", Map.of(
+                "id", "command-operator", "role", "MEMBER", "enabled", true, "token", operatorToken, "nodeIds", List.of("a")));
+        var controlGrant = Map.of("permission", "TASK_CONTROL", "scope", "SELECTED", "resourceIds", List.of("job"));
+        editAccount("DIRECT_GRANTS_SAVE", "command-operator", "request_scoped_command_grant", Map.of("grants", List.of(controlGrant)));
+        var request = action("request_scoped_command", "STOP");
+        var actor = AccountDirectory.authenticate(fixture.access.accounts(), "Bearer " + operatorToken);
+        a.enqueue(request, actor);
+
+        editAccount("DIRECT_GRANTS_SAVE", "legacy-admin", "request_unrelated_command_grant", Map.of("grants",
+                List.of(Map.of("permission", "GUIDE_READ", "scope", "ALL", "resourceIds", List.of()))));
+        var ticket = claim(request.requestId);
+        assertNotNull(ticket);
+        assertTrue(TaskCommandAuthorization.scoped(ticket.command.actorRevision));
+        assertEquals(fixture.access.accounts().revision, ticket.actor.authorizationRevision);
+        bind(ticket, "local-control-revision");
+
+        editAccount("DIRECT_GRANTS_SAVE", "command-operator", "request_scoped_command_revoke", Map.of("grants", List.of()));
+        var resumed = claim(request.requestId);
+        assertNull(resumed.actor);
+        assertNotNull(resumed.command.localRequest);
+        assertThrows(SecurityException.class, () ->
+                b.currentDispatchActor(resumed, owner.b, owner.lease, fixture.directory));
+        complete(resumed, "REJECTED", "AUTHORIZATION_CHANGED");
+        assertEquals("REJECTED", b.view(request.requestId, admin()).get("status"));
+    }
+
+    @Test void authorizationProofForRoutineControlCannotAuthorizeRecoveryOrCreation() throws Exception {
+        var current = fixture.access.accounts();
+        var submittingAdmin = admin();
+        var recovery = action("request_advanced_proof", "REPAIR_EXECUTE");
+        var capture = action("request_capture_proof", "CAPTURE_EXCLUDE");
+        var creation = TaskRequest.of(TaskRequest.Kind.CREATE, "job-created");
+        var requests = List.of(recovery, capture, creation);
+        String legacyProof = submittingAdmin.authorizationRevision;
+        String routineProof = TaskCommandAuthorization.issue(submittingAdmin);
+        assertTrue(TaskCommandAuthorization.scoped(routineProof));
+
+        for (var request : requests) {
+            assertFalse(TaskCommandAuthorization.supports(request));
+            assertNull(TaskCommandAuthorization.resolve(current, submittingAdmin.id, "ADMIN", routineProof, request));
+            assertNotNull(TaskCommandAuthorization.resolve(current, submittingAdmin.id, "ADMIN", legacyProof, request));
+            assertNull(TaskCommandAuthorization.resolve(current, submittingAdmin.id, "OPERATOR", legacyProof, request));
+        }
+
+        editAccount("DIRECT_GRANTS_SAVE", submittingAdmin.id, "request_change_legacy_proof",
+                Map.of("grants", List.of(Map.of("permission", "GUIDE_READ", "scope", "ALL", "resourceIds", List.of()))));
+        var updated = fixture.access.accounts();
+        assertEquals(current.browserRevision(), updated.browserRevision());
+        assertNotEquals(current.revision, updated.revision);
+        for (var request : requests)
+            assertNull(TaskCommandAuthorization.resolve(updated, submittingAdmin.id, "ADMIN", legacyProof, request));
+        assertNotNull(TaskCommandAuthorization.resolve(updated, submittingAdmin.id, "ADMIN", routineProof,
+                action("request_routine_proof", "STOP")));
+    }
+
+    private void editAccount(String action, String id, String request, Map<String, Object> fields) throws Exception {
+        var body = new LinkedHashMap<>(fields);
+        body.put("expectedRevision", fixture.access.accounts().revision);
+        fixture.access.mutate(action, id, Model.JSON.valueToTree(body), request, admin());
+    }
+
     void changeDirectory()throws Exception{
         fixture.access.mutate("CREATE",null,Model.JSON.readTree("{\"expectedRevision\":\""+fixture.access.accounts().revision+"\",\"id\":\"viewer\",\"role\":\"VIEWER\",\"enabled\":true,\"taskIds\":[],\"token\":\"viewer-test-token-at-least-32-bytes\"}"),"request_create_viewer",admin());
     }

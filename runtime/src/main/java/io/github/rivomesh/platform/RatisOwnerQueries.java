@@ -33,7 +33,7 @@ final class RatisOwnerQueries implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(RatisOwnerQueries.class.getName());
     private static final long TIMEOUT_MILLIS = 8_000;
     private static final long MESSAGE_EVIDENCE_TIMEOUT_MILLIS = 25_000;
-    private static final long CONNECTION_PROBE_TIMEOUT_MILLIS = 16_000;
+    static final long CONNECTION_PROBE_TIMEOUT_MILLIS = 16_000;
     private static final long CONFIG_PREVIEW_DATABASE_MILLIS = 4_000;
     private static final long CONFIG_PREVIEW_REPLY_RESERVE_MILLIS = 1_500;
     private static final int CATALOG_REPLY_BYTES = 56 * 1024;
@@ -57,6 +57,11 @@ final class RatisOwnerQueries implements AutoCloseable {
         Map<String, Object> run(com.fasterxml.jackson.databind.JsonNode document, AccessControl.Principal actor,
                                 String executor) throws Exception;
     }
+    @FunctionalInterface
+    interface FilePreview {
+        NativeSqlWorkspace.Tabular run(String id, String revision, String sql,
+                                       ConnectionRegistry.ProbeGuard guard) throws IOException;
+    }
     record Slot(String id, String task, String directory, long expiresAt, String signature, String sealed, Result result) {
         boolean pending(long now) {
             return result == null && expiresAt > now;
@@ -79,6 +84,7 @@ final class RatisOwnerQueries implements AutoCloseable {
     private final ConnectionProbe connectionProbe;
     private final ConnectionBrowse connectionBrowse;
     private final DraftPreflight draftPreflight;
+    private final FilePreview filePreview;
     private final WorkspaceWrites workspaceWrites;
     private final RatisWorkspaceWriteRoutes workspaceWriteRoutes;
     private final ThreadPoolExecutor probeExecutor = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
@@ -101,7 +107,7 @@ final class RatisOwnerQueries implements AutoCloseable {
     RatisOwnerQueries(TaskService tasks, RatisNodeDirectory nodes, RatisTaskCommands commands,
                       String directory, Supplier<ControlStore.Lease> lease, ConnectionProbe connectionProbe,
                       ConnectionBrowse connectionBrowse, DraftPreflight draftPreflight,
-                      WorkspaceWrites workspaceWrites, RatisWorkspaceWriteRoutes workspaceWriteRoutes) {
+                      FilePreview filePreview, WorkspaceWrites workspaceWrites, RatisWorkspaceWriteRoutes workspaceWriteRoutes) {
         this.tasks = tasks;
         local = new LocalTaskPlane(tasks);
         this.nodes = nodes;
@@ -112,6 +118,7 @@ final class RatisOwnerQueries implements AutoCloseable {
         this.connectionProbe = connectionProbe;
         this.connectionBrowse = connectionBrowse;
         this.draftPreflight = draftPreflight;
+        this.filePreview = filePreview;
         this.workspaceWrites = workspaceWrites;
         this.workspaceWriteRoutes = workspaceWriteRoutes;
         executor = Executors.newSingleThreadScheduledExecutor(work -> {
@@ -189,6 +196,22 @@ final class RatisOwnerQueries implements AutoCloseable {
         return Model.JSON.readTree(reply.open("ratis-workspace-write", workspaceReplyBinding(request), recipient));
     }
 
+    com.fasterxml.jackson.databind.JsonNode filePreview(String connection, String revision, String sql, String target,
+                                                        AccessControl.Principal actor) throws Exception {
+        return filePreview(connection, revision, sql, target, actor, 0);
+    }
+
+    com.fasterxml.jackson.databind.JsonNode filePreview(String connection, String revision, String sql, String target,
+                                                        AccessControl.Principal actor, long queuedMillis) throws Exception {
+        var request = TaskRequest.of(TaskRequest.Kind.WORKSPACE_FILE_PREVIEW, connection);
+        request.revision = revision;
+        var recipient = RatisReplyRecipient.create();
+        request.filePreview = new TaskRequest.FilePreview(sql, RatisReplyRecipient.encode(recipient));
+        var result = nodeReview(request, target, actor, queuedMillis);
+        var reply = Model.JSON.convertValue(result, RatisReplyRecipient.Sealed.class);
+        return Model.JSON.readTree(reply.open("ratis-workspace-file-preview", workspaceReplyBinding(request), recipient));
+    }
+
     private static String workspaceReplyBinding(TaskRequest request) throws IOException {
         return AuditStore.hash(Model.JSON.writeValueAsString(request));
     }
@@ -196,6 +219,7 @@ final class RatisOwnerQueries implements AutoCloseable {
     private RatisNodeDirectory.ProbeExecutor reviewExecutor(TaskRequest request, String target) throws IOException {
         return switch (request.kind) {
             case AUDIT_SQL_DETAIL -> nodes.auditDetailExecutor(target);
+            case WORKSPACE_FILE_PREVIEW -> nodes.filePreviewExecutor(target);
             case WORKSPACE_WRITE -> {
                 if (workspaceWriteRoutes == null) throw new TaskService.Conflict("WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
                 var current = workspaceWriteRoutes.executor(request.taskId);
@@ -210,6 +234,7 @@ final class RatisOwnerQueries implements AutoCloseable {
         return switch (request.kind) {
             case AUDIT_SQL_DETAIL -> "AUDIT_SQL_ORIGIN_UNAVAILABLE";
             case WORKSPACE_WRITE -> "WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE";
+            case WORKSPACE_FILE_PREVIEW -> "FILE_PREVIEW_EXECUTOR_UNAVAILABLE";
             default -> "CONNECTION_EXECUTOR_UNAVAILABLE";
         };
     }
@@ -218,12 +243,18 @@ final class RatisOwnerQueries implements AutoCloseable {
         return switch (request.kind) {
             case AUDIT_SQL_DETAIL -> "AUDIT_SQL_ORIGIN_TIMEOUT";
             case WORKSPACE_WRITE -> "WORKSPACE_WRITE_ROUTING_TIMEOUT";
+            case WORKSPACE_FILE_PREVIEW -> "FILE_PREVIEW_EXECUTOR_TIMEOUT";
             default -> "CONNECTION_EXECUTOR_TIMEOUT";
         };
     }
 
     private Map<String, Object> nodeReview(TaskRequest request, String target, AccessControl.Principal actor)
             throws Exception {
+        return nodeReview(request, target, actor, 0);
+    }
+
+    private Map<String, Object> nodeReview(TaskRequest request, String target, AccessControl.Principal actor,
+                                           long queuedMillis) throws Exception {
         var principal = nodeReviewPrincipal(actor, target, request.kind, request.taskId);
         commands.confirmPolicy();
         request.connectionProbeExecutor = reviewExecutor(request, target);
@@ -231,10 +262,11 @@ final class RatisOwnerQueries implements AutoCloseable {
         var scope = request.connectionProbeExecutor;
         if (!connectionWaitSlot.tryAcquire()) throw new TaskService.Conflict(nodeReviewCapacity(request));
         try {
-            if (target.equals(lease.get().nodeId)) {
+            if (queuedMillis == 0 && target.equals(lease.get().nodeId)) {
                 return executeNodeReview(request, principal, System.currentTimeMillis() + CONNECTION_PROBE_TIMEOUT_MILLIS);
             }
-            var result = submitAndAwait(target, scope.directory(), request, principal);
+            var result = submitAndAwait(target, scope.directory(), request, principal,
+                    queuedMillis == 0 ? CONNECTION_PROBE_TIMEOUT_MILLIS : queuedMillis);
             nodeReviewPrincipal(principal, target, request.kind, request.taskId);
             requireReviewRegistration(request, scope);
             return verifyNodeReviewResult(request, result);
@@ -246,7 +278,7 @@ final class RatisOwnerQueries implements AutoCloseable {
     private static boolean isNodeReview(TaskRequest request) {
         return request.kind == TaskRequest.Kind.CONNECTION_PROBE || request.kind == TaskRequest.Kind.CONNECTION_BROWSE
                 || request.kind == TaskRequest.Kind.DRAFT_CONFIG_PREVIEW || request.kind == TaskRequest.Kind.AUDIT_SQL_DETAIL
-                || request.kind == TaskRequest.Kind.WORKSPACE_WRITE;
+                || request.kind == TaskRequest.Kind.WORKSPACE_WRITE || request.kind == TaskRequest.Kind.WORKSPACE_FILE_PREVIEW;
     }
 
     private static String nodeReviewCapacity(TaskRequest request) {
@@ -255,6 +287,7 @@ final class RatisOwnerQueries implements AutoCloseable {
             case DRAFT_CONFIG_PREVIEW -> "MAPPING_PREVIEW_BUSY";
             case AUDIT_SQL_DETAIL -> "AUDIT_SQL_DETAIL_BUSY";
             case WORKSPACE_WRITE -> "WORKSPACE_WRITE_BUSY";
+            case WORKSPACE_FILE_PREVIEW -> "FILE_PREVIEW_BUSY";
             default -> "CONNECTION_PROBE_BUSY";
         };
     }
@@ -267,6 +300,7 @@ final class RatisOwnerQueries implements AutoCloseable {
             case CONNECTION_PROBE -> true;
             case AUDIT_SQL_DETAIL -> current.readsAuditDetails();
             case WORKSPACE_WRITE -> current.administers() || current.workspaceWriteScope().contains(subject);
+            case WORKSPACE_FILE_PREVIEW -> current.administers() || current.readableConnections.contains(subject);
             default -> current.administers();
         };
         if (!allowed || target == null || !current.node(target)) throw new SecurityException("FORBIDDEN");
@@ -284,8 +318,16 @@ final class RatisOwnerQueries implements AutoCloseable {
         boolean draft = request.kind == TaskRequest.Kind.DRAFT_CONFIG_PREVIEW;
         boolean auditDetail = request.kind == TaskRequest.Kind.AUDIT_SQL_DETAIL;
         boolean write = request.kind == TaskRequest.Kind.WORKSPACE_WRITE;
-        if (write ? workspaceWrites == null || workspaceWriteRoutes == null
-                : !auditDetail && (draft ? draftPreflight == null : browse ? connectionBrowse == null : connectionProbe == null))
+        boolean file = request.kind == TaskRequest.Kind.WORKSPACE_FILE_PREVIEW;
+        boolean available = switch (request.kind) {
+            case WORKSPACE_WRITE -> workspaceWrites != null && workspaceWriteRoutes != null;
+            case WORKSPACE_FILE_PREVIEW -> filePreview != null;
+            case AUDIT_SQL_DETAIL -> true;
+            case DRAFT_CONFIG_PREVIEW -> draftPreflight != null;
+            case CONNECTION_BROWSE -> connectionBrowse != null;
+            default -> connectionProbe != null;
+        };
+        if (!available)
             throw new TaskService.Conflict(nodeReviewUnavailable(request));
         var scope = request.connectionProbeExecutor;
         ConnectionRegistry.ProbeGuard guard = () -> {
@@ -302,6 +344,11 @@ final class RatisOwnerQueries implements AutoCloseable {
             var value = request.workspaceWrite.run(workspaceWrites, request.taskId, actor, guard);
             result = Model.JSON.convertValue(RatisReplyRecipient.Sealed.seal("ratis-workspace-write",
                     workspaceReplyBinding(request), Model.JSON.writeValueAsString(value), request.workspaceWriteRecipient),
+                    new com.fasterxml.jackson.core.type.TypeReference<>() {});
+        } else if (file) {
+            var value = filePreview.run(request.taskId, request.revision, request.filePreview.sql(), guard);
+            result = Model.JSON.convertValue(RatisReplyRecipient.Sealed.seal("ratis-workspace-file-preview",
+                    workspaceReplyBinding(request), Model.JSON.writeValueAsString(value), request.filePreview.recipient()),
                     new com.fasterxml.jackson.core.type.TypeReference<>() {});
         } else if (auditDetail) {
             guard.check();
@@ -324,7 +371,8 @@ final class RatisOwnerQueries implements AutoCloseable {
     }
 
     private static Map<String, Object> verifyNodeReviewResult(TaskRequest request, Map<String, Object> value) {
-        if (request.kind == TaskRequest.Kind.AUDIT_SQL_DETAIL || request.kind == TaskRequest.Kind.WORKSPACE_WRITE) return value;
+        if (request.kind == TaskRequest.Kind.AUDIT_SQL_DETAIL || request.kind == TaskRequest.Kind.WORKSPACE_WRITE
+                || request.kind == TaskRequest.Kind.WORKSPACE_FILE_PREVIEW) return value;
         if (request.kind == TaskRequest.Kind.DRAFT_CONFIG_PREVIEW) {
             if (!request.connectionProbeExecutor.nodeId().equals(value.get("nodeId")) || !value.containsKey("projectionPreview"))
                 throw new TaskService.Conflict("CONTROL_PAYLOAD_INVALID");
@@ -689,7 +737,8 @@ final class RatisOwnerQueries implements AutoCloseable {
             case "FORBIDDEN" -> throw new SecurityException(outcome);
             case "TASK_NOT_FOUND", "WORKSPACE_METRICS_NO_LOCAL_SERIES" -> throw new NoSuchElementException(outcome);
             case "CONNECTION_NOT_FOUND", "WORKSPACE_WRITE_INTENT_NOT_FOUND" -> throw new NoSuchElementException(outcome);
-            case "REQUEST_INVALID", "CONNECTION_EXPLORER_SELECTION_INVALID", "WORKSPACE_WRITE_REQUEST_INVALID", "REQUEST_ID_REQUIRED"
+            case "REQUEST_INVALID", "CONNECTION_EXPLORER_SELECTION_INVALID", "WORKSPACE_WRITE_REQUEST_INVALID",
+                 "CONNECTION_QUERY_INVALID", "REQUEST_ID_REQUIRED"
                     -> throw new IllegalArgumentException(outcome);
             default -> throw new TaskService.Conflict(outcome);
         }
@@ -824,6 +873,8 @@ final class RatisOwnerQueries implements AutoCloseable {
         } catch (IllegalArgumentException invalid) {
             String outcome = "CONNECTION_EXPLORER_SELECTION_INVALID".equals(invalid.getMessage())
                     || operation == TaskRequest.Kind.WORKSPACE_WRITE && "WORKSPACE_WRITE_REQUEST_INVALID".equals(invalid.getMessage())
+                    || operation == TaskRequest.Kind.WORKSPACE_FILE_PREVIEW && (MountedFileWorkspace.errorCode(invalid.getMessage())
+                    || "CONNECTION_QUERY_INVALID".equals(invalid.getMessage()))
                     ? invalid.getMessage() : "REQUEST_INVALID";
             result = new Result(outcome, null, null);
         } catch (Exception error) {

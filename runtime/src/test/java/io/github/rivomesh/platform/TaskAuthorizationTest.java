@@ -36,6 +36,44 @@ class TaskAuthorizationTest {
         AccessControl access=new AccessControl(c);grants.clear();AccessControl.Principal principal=access.authenticate("Bearer "+OPERATOR);assertTrue(principal.task("allowed"));assertTrue(principal.task("future_task"));assertFalse(principal.task("allowed_suffix"));assertFalse(principal.task("other"));assertThrows(UnsupportedOperationException.class,()->principal.taskIds.add("other"));assertEquals(2,((List<?>)principal.view().get("taskScope")).size());assertFalse(new AccessControl(c).authenticate("Bearer "+OPERATOR).task("allowed"));
         assertTrue(access.authenticate("Bearer "+PlatformTest.TOKEN).task("any_task"));
     }
+    @Test void systemRolesWithCustomGrantsSeeTheDelegatedWorkspaceAndKeepTheirTaskScope() throws Exception {
+        var config = config();
+        config.users.add(scoped("viewer", PlatformConfig.Role.VIEWER, VIEWER, List.of("view-task")));
+        config.users.add(scoped("operator", PlatformConfig.Role.OPERATOR, OPERATOR, List.of("operate-task")));
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks)) {
+            server.start();
+            var admin = tasks.authenticate("Bearer " + PlatformTest.TOKEN);
+            var activated = tasks.mutateAccounts("ACTIVATE", null, Model.JSON.valueToTree(Map.of(
+                    "expectedRevision", admin.authorizationRevision)), "overlay_activate", admin);
+            for (String id : List.of("viewer", "operator")) {
+                admin = tasks.authenticate("Bearer " + PlatformTest.TOKEN);
+                var saved = tasks.mutateAccounts("DIRECT_GRANTS_SAVE", id, Model.JSON.valueToTree(Map.of(
+                        "expectedRevision", activated.get("revision"), "grants", List.of(
+                        Map.of("permission", "TASK_CREATE", "scope", "ALL", "resourceIds", List.of()),
+                        Map.of("permission", "WORKSPACE_READ", "scope", "SELECTED", "resourceIds", List.of("reports"))))),
+                        "overlay_grants_" + id, admin);
+                activated = saved;
+                String token = id.equals("viewer") ? VIEWER : OPERATOR;
+                var session = BrowserSessionsTest.request(server, "GET", "/api/session", "Authorization", "Bearer " + token);
+                var view = Model.JSON.readTree(session.text);
+                assertEquals(200, session.status);
+                assertTrue(view.path("managedNavigation").asBoolean());
+                assertTrue(view.path("connectionQueryAvailable").asBoolean());
+                assertTrue(view.path("delegatedTaskCreateAvailable").asBoolean());
+                assertFalse(view.has("sqlWorkspaceAvailable"));
+                assertFalse(view.has("connectionStatusAvailable"));
+                assertEquals(Model.JSON.valueToTree(List.of(id.equals("viewer") ? "view-task" : "operate-task")),
+                        view.path("taskScope"));
+                assertEquals(id.equals("operator"), Model.JSON.convertValue(view.path("permissions"), List.class)
+                        .contains("TASK_CONTROL"));
+                assertEquals(200, BrowserSessionsTest.request(server, "GET", "/api/task-connection-options",
+                        "Authorization", "Bearer " + token).status);
+                assertEquals(403, BrowserSessionsTest.request(server, "GET", "/api/connections",
+                        "Authorization", "Bearer " + token).status);
+            }
+        }
+    }
     @Test void invalidScopesAndScopedAdministratorsAreRejected()throws Exception{
         PlatformConfig c=config();PlatformConfig.User user=scoped("operator",PlatformConfig.Role.OPERATOR,OPERATOR,Arrays.asList("good","good"));c.users.add(user);assertThrows(IllegalArgumentException.class,c::validateAccess);
         for(String invalid:Arrays.asList("*","../other","a/b","")){user.taskIds=Arrays.asList(invalid);assertThrows(IllegalArgumentException.class,c::validateAccess);}

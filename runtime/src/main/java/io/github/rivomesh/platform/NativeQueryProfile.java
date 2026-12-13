@@ -41,13 +41,28 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
     private final RestrictedJdbcQueryProvider provider;
     private final String database;
     private final String login;
-    private final Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables;
+    private final java.util.function.Function<BoundedSelect.Table, Map<String, BoundedSelect.Column>> lookup;
     private final Set<RestrictedJdbcQueryProvider.TableScope> allowedTables;
     private final Connector connector;
+    private final boolean savedCredential;
 
     NativeQueryProfile(RestrictedJdbcQueryProvider provider, String database, String login, Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables,
                          Connector connector) {
-        if (!BoundedSelect.identifier(database) || !BoundedSelect.identifier(login) || tables.isEmpty()) {
+        this(provider, database, login, tables, connector, false);
+    }
+
+    NativeQueryProfile(RestrictedJdbcQueryProvider provider, String database, String login,
+                       Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables,
+                       Connector connector, boolean savedCredential) {
+        this(provider, database, login, tables, connector, savedCredential, null);
+    }
+
+    NativeQueryProfile(RestrictedJdbcQueryProvider provider, String database, String login,
+                       Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables,
+                       Connector connector, boolean savedCredential,
+                       java.util.function.Function<BoundedSelect.Table, Map<String, BoundedSelect.Column>> lookup) {
+        if (!BoundedSelect.identifier(database) || !BoundedSelect.identifier(login)
+                || tables.isEmpty() && (!savedCredential || lookup == null)) {
             throw new IllegalArgumentException("Invalid native query profile");
         }
         var copy = new HashMap<BoundedSelect.Table, Map<String, BoundedSelect.Column>>();
@@ -61,24 +76,25 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
         this.dialect = Objects.requireNonNull(provider.dialect());
         this.database = database;
         this.login = login;
-        this.tables = Map.copyOf(copy);
+        this.lookup = lookup == null ? Map.copyOf(copy)::get : lookup;
         this.allowedTables = copy.keySet().stream()
                 .map(table -> new RestrictedJdbcQueryProvider.TableScope(table.schema(), table.name()))
                 .collect(Collectors.toUnmodifiableSet());
         this.connector = Objects.requireNonNull(connector);
+        this.savedCredential = savedCredential;
     }
 
     static Connection open(RestrictedJdbcQueryProvider provider, String host, int port, String database, String login,
                            String password, java.nio.file.Path rootCertificate, String sslMode) throws SQLException {
         return provider.open(new RestrictedJdbcQueryProvider.Endpoint(host, port, database, login, password,
                 rootCertificate == null ? null : rootCertificate.toString(),
-                rootCertificate == null ? sslMode : "verify-full", "rivomesh-connection-query"));
+                rootCertificate == null || sslMode.startsWith("verify-") ? sslMode : "verify-full", "rivomesh-connection-query"));
     }
 
     @Override public boolean timedOut(SQLException failure) { return provider.queryTimedOut(failure); }
 
     @Override public BoundedSelect parse(String sql, List<?> parameters, int limit) {
-        return BoundedSelect.parse(sql, parameters, limit, tables);
+        return BoundedSelect.parse(sql, parameters, limit, lookup);
     }
 
     @Override public String sql(BoundedSelect query) {
@@ -95,7 +111,13 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
     }
 
     @Override public void secure(Connection connection, ConnectionQuery.Attempt attempt, BoundedSelect query) throws SQLException {
-        if (!dialect.secure(connection, attempt::use, database, login, query.restrictedSelect(), allowedTables)) {
+        var scope = allowedTables.isEmpty()
+                ? Set.of(new RestrictedJdbcQueryProvider.TableScope(query.table().schema(), query.table().name()))
+                : allowedTables;
+        boolean allowed = savedCredential
+                ? dialect.secureSavedConnection(connection, attempt::use, database, login, query.restrictedSelect(), scope)
+                : dialect.secure(connection, attempt::use, database, login, query.restrictedSelect(), allowedTables);
+        if (!allowed) {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_REJECTED);
         }
     }

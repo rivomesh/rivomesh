@@ -7,11 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "build"))
 
 from runtime_artifact import packaged_artifact
+from verify import checkpoint_comparison, checkpoint_wait_seconds
 
 
 class RuntimeArtifactTest(unittest.TestCase):
@@ -126,6 +128,49 @@ fi
         self.assertEqual(checks[1].split(" --expected-artifact ")[0],
                          checks[2].split(" --expected-artifact ")[0])
         self.assertTrue(checks[2].endswith(" --expected-artifact " + "a" * 64))
+
+
+class CheckpointComparisonTest(unittest.TestCase):
+    def test_checkpoint_wait_uses_the_refresh_startup_window(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(checkpoint_wait_seconds(), 30)
+        with patch.dict(os.environ, RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS='150'):
+            self.assertEqual(checkpoint_wait_seconds(), 150)
+        with patch.dict(os.environ, RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS='0'):
+            with self.assertRaisesRegex(ValueError, 'positive number of seconds'):
+                checkpoint_wait_seconds()
+
+    def test_classifies_changed_revision_desired_state_and_receipt_regression(self):
+        original = {'revision': 'before', 'desired': 'RUNNING', 'state': 'RUNNING', 'worker': 'RUNNING',
+                    'receipts': {'target-1': 2}, 'bindings': {'source': {'id': 'provider'}}}
+        before = dict.fromkeys(['advanced', 'revision', 'desired', 'regressed', 'missing'], original)
+        advanced = {'revision': 'before', 'desired': 'RUNNING', 'statusAvailable': True, 'workerState': 'RUNNING',
+                    'status': {'run_state': 'RUNNING', 'subscriptions': [{'id': 'target-1', 'acknowledged': 3}]}}
+        tasks = [
+            advanced | {'id': 'advanced'},
+            advanced | {'id': 'revision', 'revision': 'after'},
+            advanced | {'id': 'desired', 'desired': 'PAUSED'},
+            advanced | {'id': 'regressed', 'status': {'run_state': 'RUNNING',
+                'subscriptions': [{'id': 'target-1', 'acknowledged': 1}]}},
+        ]
+        self.assertEqual(checkpoint_comparison(before, tasks, lambda _: original['bindings']),
+                         (['advanced'], ['revision', 'desired'], ['regressed', 'missing']))
+
+    def test_strict_comparison_checks_previously_empty_bindings(self):
+        baseline = {'sample': {'revision': 'same', 'desired': 'PAUSED', 'state': 'PAUSED', 'worker': 'STOPPED',
+                               'receipts': {'target-1': 2}, 'bindings': {}}}
+        tasks = [{'id': 'sample', 'revision': 'same', 'desired': 'PAUSED', 'statusAvailable': True,
+                  'workerState': 'STOPPED', 'status': {'run_state': 'PAUSED',
+                      'subscriptions': [{'id': 'target-1', 'acknowledged': 2}]}}]
+        def changed_bindings(_):
+            return {'source': {'id': 'unexpected'}}
+
+        self.assertEqual(checkpoint_comparison(baseline, tasks, changed_bindings), (['sample'], [], []))
+        self.assertEqual(checkpoint_comparison(baseline, tasks, changed_bindings, strict=True), ([], [], ['sample']))
+        self.assertEqual(checkpoint_comparison(baseline, tasks, lambda _: {}, strict=True), (['sample'], [], []))
+        del baseline['sample']['bindings']
+        with self.assertRaisesRegex(ValueError, 'baseline has no connection bindings'):
+            checkpoint_comparison(baseline, tasks, changed_bindings, strict=True)
 
 
 if __name__ == "__main__":

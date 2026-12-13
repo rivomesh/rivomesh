@@ -50,7 +50,7 @@ class PlatformAuditTest {
             begin.sql = WorkspaceSqlAudit.start(sql, "fixture-revision", "local", "SOURCE")
                     .finished("EXECUTED", 5, 1L, null, false, null);
             begin.operationHash = AuditStore.hash("auditor-history-scope");
-            service.auditComplete(begin, 200, null, WorkspaceSqlDetail.failed(sql));
+            service.auditComplete(begin, 200, null, WorkspaceSqlDetail.statementOnly(sql));
 
             var browser = BrowserSessionsTest.login(server, auditor);
             assertEquals(200, browser.status, browser.text);
@@ -86,11 +86,13 @@ class PlatformAuditTest {
                     "grants", List.of(Map.of("permission", "AUDIT_DETAIL_READ", "scope", "ALL", "resourceIds", List.of()))),
                     "Authorization", "Bearer " + PlatformTest.TOKEN, "X-Request-ID", "grant_original_sql");
             assertEquals(200, detailGrant.status, detailGrant.text);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", detail, "Cookie", browser.cookie()).status);
-            var detailReader = BrowserSessionsTest.login(server, auditor);
+            assertEquals(409, BrowserSessionsTest.request(server, "GET", detail, "Cookie", browser.cookie()).status);
+            var updatedSession = BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", browser.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, updatedSession.status, updatedSession.text);
             assertEquals(Model.JSON.valueToTree(List.of("AUDIT_READ", "AUDIT_DETAIL_READ")),
-                    Model.JSON.readTree(detailReader.text).path("permissions"));
-            var original = BrowserSessionsTest.request(server, "GET", detail, "Cookie", detailReader.cookie());
+                    Model.JSON.readTree(updatedSession.text).path("permissions"));
+            var original = BrowserSessionsTest.request(server, "GET", detail, "Cookie", updatedSession.cookie());
             assertEquals(200, original.status, original.text);
             assertEquals(sql, Model.JSON.readTree(original.text).path("statement").asText());
             assertEquals(403, PlatformTest.http(base, "/api/accounts", auditor, null, null).status);
@@ -100,10 +102,14 @@ class PlatformAuditTest {
                     "role", "VIEWER", "enabled", true, "taskIds", List.of()),
                     "Authorization", "Bearer " + PlatformTest.TOKEN, "X-Request-ID", "revoke_auditor_role");
             assertEquals(200, changed.status, changed.text);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", query, "Cookie", browser.cookie()).status);
+            assertEquals(409, BrowserSessionsTest.request(server, "GET", query, "Cookie", updatedSession.cookie()).status);
+            var reducedSession = BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", updatedSession.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, reducedSession.status, reducedSession.text);
+            assertEquals(403, BrowserSessionsTest.request(server, "GET", query, "Cookie", reducedSession.cookie()).status);
             assertEquals(403, PlatformTest.http(base, query, auditor, null, null).status);
             assertEquals(403, PlatformTest.http(base, detail, auditor, null, null).status);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", detail, "Cookie", detailReader.cookie()).status);
+            assertEquals(403, BrowserSessionsTest.request(server, "GET", detail, "Cookie", reducedSession.cookie()).status);
         }
     }
 
@@ -157,6 +163,84 @@ class PlatformAuditTest {
             assertTrue(exported.has("previousHash"));
             assertFalse(exported.toString().contains("actorDisplayName"));
         }
+    }
+
+    @Test void preservesHistoricalActorNamesAndDerivesAuthorizationChangesFromCommittedGrants() throws Exception {
+        var config = config();
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        String memberToken = "member-private-audit-token-at-least-32";
+        try (var service = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, service)) {
+            server.start();
+            String base = "http://127.0.0.1:" + server.port();
+            var member = auditAccountMutation(server, base, "POST", "/api/accounts", Map.of(
+                    "id", "history-member", "displayName", "原值班员", "role", "MEMBER",
+                    "enabled", true, "token", memberToken));
+            assertEquals("history-member", member.path("subjectId").asText());
+            var before = service.auditBegin("HISTORICAL_NAME_TEST", null, service.authenticate("Bearer " + memberToken),
+                    "127.0.0.1", "actor_name_before");
+            auditAccountMutation(server, base, "PUT", "/api/accounts/history-member", Map.of(
+                    "displayName", "新值班员", "role", "MEMBER", "enabled", true));
+            service.auditComplete(before, 200, null);
+
+            var next = service.auditBegin("HISTORICAL_NAME_TEST", null, service.authenticate("Bearer " + memberToken),
+                    "127.0.0.1", "actor_name_after");
+            service.auditComplete(next, 200, null);
+            var grant = Map.of("permission", "WORKSPACE_READ", "scope", "SELECTED", "resourceIds", List.of("orders"));
+            auditAccountMutation(server, base, "PUT", "/api/accounts/history-member/grants", Map.of("grants", List.of(grant)));
+            auditAccountMutation(server, base, "PUT", "/api/accounts/roles/report-viewers", Map.of(
+                    "name", "报告查看者", "grants", List.of(grant), "members", List.of()));
+            auditAccountMutation(server, base, "PUT", "/api/accounts/history-member/memberships",
+                    Map.of("roleIds", List.of("report-viewers")));
+
+            String historical = java.net.URLEncoder.encode("原值班", java.nio.charset.StandardCharsets.UTF_8);
+            var matches = auditJson(base, "/api/audit?order=desc&type=OPERATION&action=HISTORICAL_NAME_TEST&actorName=" + historical);
+            var row = matches.at("/events/0");
+            assertEquals(1, matches.path("events").size());
+            assertEquals("history-member", row.path("actorId").asText());
+            assertEquals("原值班员", row.path("actorDisplayName").asText());
+            assertEquals("EVENT", row.path("actorNameSource").asText());
+            var all = auditJson(base, "/api/audit?order=desc&type=OPERATION&action=HISTORICAL_NAME_TEST&actor=history-member");
+            assertEquals("新值班员", all.at("/events/0/actorDisplayName").asText());
+            assertEquals("原值班员", all.at("/events/1/actorDisplayName").asText());
+            var direct = auditJson(base, "/api/audit?order=desc&action=ACCOUNT_DIRECT_GRANTS_SAVE").at("/events/0");
+            assertEquals("DIRECT", direct.at("/authorizationChange/source").asText());
+            assertEquals("NONE", direct.at("/authorizationChange/grantScopes/WORKSPACE_READ/before/scope").asText());
+            assertEquals("orders", direct.at("/authorizationChange/grantScopes/WORKSPACE_READ/after/resources/ids/0").asText());
+            var role = auditJson(base, "/api/audit?order=desc&action=ACCOUNT_ROLE_SAVE").at("/events/0");
+            assertEquals("ROLE", role.at("/authorizationChange/source").asText());
+            assertEquals("报告查看者", role.at("/authorizationChange/roleName").asText());
+            var membership = auditJson(base, "/api/audit?order=desc&action=ACCOUNT_MEMBERSHIPS_SAVE").at("/events/0");
+            assertEquals("report-viewers", membership.at("/authorizationChange/roles/added/ids/0").asText());
+
+            var exported = auditJson(base, "/api/audit/export?limit=100");
+            assertFalse(exported.toString().contains(memberToken));
+            String previousHash = exported.path("previousHash").asText();
+            for (var event : exported.path("events")) {
+                var payload = (com.fasterxml.jackson.databind.node.ObjectNode) event.deepCopy();
+                String hash = payload.remove("hash").asText();
+                assertEquals(previousHash, payload.remove("previousHash").asText());
+                assertEquals(hash, AuditStore.chain(payload.path("sequence").asLong(), previousHash, payload.toString()));
+                previousHash = hash;
+            }
+            assertEquals(exported.path("throughHash").asText(), previousHash);
+        }
+        try (var service = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers())) {
+            var rows = service.auditTimeline(null, 10, Map.of("actor", "history-member", "type", "OPERATION"));
+            var raw = Model.JSON.valueToTree(rows).at("/events/1/migrationAnchor/eventContext/actorNameAtEvent");
+            assertEquals("原值班员", raw.asText());
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode auditAccountMutation(ConsoleServer server, String base,
+            String method, String route, Map<String,Object> input) throws Exception {
+        var revision = auditJson(base, "/api/accounts").path("revision").asText();
+        var body = new LinkedHashMap<>(input);
+        body.put("expectedRevision", revision);
+        var response = BrowserSessionsTest.requestJson(server, method, route, body,
+                "Authorization", "Bearer " + PlatformTest.TOKEN, "X-Request-ID", UUID.randomUUID().toString());
+        assertEquals("POST".equals(method) ? 201 : 200, response.status, response.text);
+        return Model.JSON.readTree(response.text);
     }
 
     @Test void timelineOrdersLateAndTiedEventsAcrossPagesAndKeepsTheChainExport() throws Exception {
@@ -344,7 +428,7 @@ class PlatformAuditTest {
         try (var store = new AuditStore(directory, 2)) {
             store.append(event, detail);
             store.append(event, detail);
-            assertThrows(AuditStore.Unavailable.class, () -> store.append(event, WorkspaceSqlDetail.failed(sql)));
+            assertThrows(AuditStore.Unavailable.class, () -> store.append(event, WorkspaceSqlDetail.statementOnly(sql)));
             var report = Model.JSON.writeValueAsString(store.page(0, 0, 2));
             assertFalse(report.contains("literal-in-sensitive-audit"));
             assertFalse(report.contains("sensitive-result-"));
@@ -370,7 +454,7 @@ class PlatformAuditTest {
         var event = workspaceExecution(AuditStore.hash("detail-scope"), "SELECT 12", 1);
         var origin = new WorkspaceSqlDetail.Origin(event.id, "node-1", java.util.UUID.randomUUID().toString(),
                 10, AuditStore.hash("original-execution"));
-        var detail = WorkspaceSqlDetail.failed("SELECT 'private-cluster-literal'");
+        var detail = WorkspaceSqlDetail.statementOnly("SELECT 'private-cluster-literal'");
         var recipient = RatisReplyRecipient.create();
         var sealed = RatisAuditSqlReply.seal(detail, origin, RatisReplyRecipient.encode(recipient));
         assertFalse(Model.JSON.writeValueAsString(sealed).contains("private-cluster-literal"));

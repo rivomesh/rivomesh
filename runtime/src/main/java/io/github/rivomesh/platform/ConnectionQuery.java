@@ -59,7 +59,7 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     record AuditEvent(Scope scope, UUID queryId, Action action, Stage stage, Code code, Instant at, WorkspaceSqlAudit sql,
-                      String historyScope, WorkspaceSqlDetail detail) {}
+                      String historyScope, WorkspaceSqlDetail detail, String actorDisplayName) {}
     record OutputColumn(String name, boolean redacted) {}
     record Result(UUID queryId, String revision, String executor, Instant observedAt,
                   List<OutputColumn> columns, List<List<String>> rows, boolean truncated) {}
@@ -106,15 +106,20 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit) {
-        return execute(scope, queryId, sql, parameters, limit, () -> {}, null);
+        return execute(scope, queryId, sql, parameters, limit, () -> {}, null, null);
     }
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
                    String historyScope) {
+        return execute(scope, queryId, sql, parameters, limit, authorizeResult, historyScope, null);
+    }
+
+    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
+                   String historyScope, String actorDisplayName) {
         Key key = key(scope, queryId);
         long began=System.nanoTime();
         var summary=WorkspaceSqlAudit.start(sql,scope.revision(),scope.executor(),"READ_ONLY");
-        record(key, Action.EXECUTE, Stage.REQUESTED, null, summary, null, null);
+        record(key, Action.EXECUTE, Stage.REQUESTED, null, summary, null, null, actorDisplayName);
         Result result;
         boolean parsed = false;
         try {
@@ -130,18 +135,20 @@ final class ConnectionQuery implements AutoCloseable {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
             record(key, Action.EXECUTE, Stage.FINISHED, sanitized.code(),
                     summary.finished(sanitized.code().name(),WorkspaceSqlAudit.elapsed(began),null,null,null,null),
-                    historyScope, parsed ? WorkspaceSqlDetail.failed(sql) : null);
+                    historyScope, parsed ? WorkspaceSqlDetail.statementOnly(sql) : null, actorDisplayName);
             throw sanitized;
         }
         record(key, Action.EXECUTE, Stage.FINISHED, Code.SUCCEEDED,
                 summary.finished("READ",WorkspaceSqlAudit.elapsed(began),(long)result.rows().size(),null,result.truncated(),null),
-                historyScope, WorkspaceSqlDetail.restricted(sql, result));
+                historyScope, WorkspaceSqlDetail.restricted(sql, result), actorDisplayName);
         return result;
     }
 
-    boolean cancel(Scope scope, UUID queryId) {
+    boolean cancel(Scope scope, UUID queryId) { return cancel(scope, queryId, null); }
+
+    boolean cancel(Scope scope, UUID queryId, String actorDisplayName) {
         Key key = key(scope, queryId);
-        record(key, Action.CANCEL, Stage.REQUESTED, null);
+        record(key, Action.CANCEL, Stage.REQUESTED, null, actorDisplayName);
         boolean cancelled;
         try {
             authorize(scope, Action.CANCEL);
@@ -149,10 +156,10 @@ final class ConnectionQuery implements AutoCloseable {
             cancelled = attempt != null && stop(attempt, Code.CANCELLED);
         } catch (RuntimeException failure) {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
-            record(key, Action.CANCEL, Stage.FINISHED, sanitized.code());
+            record(key, Action.CANCEL, Stage.FINISHED, sanitized.code(), actorDisplayName);
             throw sanitized;
         }
-        record(key, Action.CANCEL, Stage.FINISHED, cancelled ? Code.CANCELLED : Code.NOT_RUNNING);
+        record(key, Action.CANCEL, Stage.FINISHED, cancelled ? Code.CANCELLED : Code.NOT_RUNNING, actorDisplayName);
         return cancelled;
     }
 
@@ -244,14 +251,15 @@ final class ConnectionQuery implements AutoCloseable {
         if (!auth.allowed(scope, action)) throw new Failure(Code.FORBIDDEN);
     }
 
-    private void record(Key key, Action action, Stage stage, Code code) {
-        record(key,action,stage,code,null,null,null);
+    private void record(Key key, Action action, Stage stage, Code code, String actorDisplayName) {
+        record(key,action,stage,code,null,null,null,actorDisplayName);
     }
 
     private void record(Key key, Action action, Stage stage, Code code, WorkspaceSqlAudit sql, String historyScope,
-                        WorkspaceSqlDetail detail) {
+                        WorkspaceSqlDetail detail, String actorDisplayName) {
         try {
-            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now(),sql,historyScope,detail));
+            audit.record(new AuditEvent(key.scope(), key.queryId(), action, stage, code, Instant.now(),
+                    sql, historyScope, detail, actorDisplayName));
         } catch (RuntimeException failure) {
             throw new Failure(Code.AUDIT_UNAVAILABLE);
         }

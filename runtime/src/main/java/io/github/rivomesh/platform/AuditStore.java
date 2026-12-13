@@ -21,6 +21,10 @@ final class AuditStore implements AutoCloseable {
     private static final int VERIFY_PAGE_SIZE = 256;
     private static final System.Logger LOG = System.getLogger(AuditStore.class.getName());
     static final class Unavailable extends IOException {Unavailable(Throwable cause){super("AUDIT_UNAVAILABLE",cause);}}
+    static final String EVENT_CONTEXT = "eventContext";
+    static final String ACTOR_NAME = "actorNameAtEvent";
+    static final String AUTHORIZATION_CHANGE = "authorizationChange";
+
     public static final class Event {
         public int version=1;
         public long sequence;
@@ -32,6 +36,10 @@ final class AuditStore implements AutoCloseable {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String subjectId,accessIdentity,accessRevision;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String workspaceTable;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public Integer workspacePlannedRows;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public Map<String,Object> migrationAnchor;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public long accessVersion;
@@ -39,6 +47,42 @@ final class AuditStore implements AutoCloseable {
         public String originNodeId, originStoreId, originHash, nodeId;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public long originSequence;
+
+        void actor(AccessControl.Principal principal) {
+            if (principal == null) return;
+            actorId = principal.id;
+            actorRole = principal.role.name();
+            rememberActorName(principal.auditDisplayName == null ? principal.id : principal.auditDisplayName);
+        }
+
+        void rememberActorName(String name) {
+            if (name != null && AccountGrants.validName(name)) putContext(ACTOR_NAME, name);
+        }
+
+        void authorizationChange(Map<String,Object> change) {
+            if (!change.isEmpty()) putContext(AUTHORIZATION_CHANGE, change);
+        }
+
+        void copyActor(Event from) {
+            actorId = from.actorId;
+            actorRole = from.actorRole;
+            if (from.migrationAnchor != null && from.migrationAnchor.get(EVENT_CONTEXT) instanceof Map<?,?> context
+                    && context.get(ACTOR_NAME) instanceof String name) rememberActorName(name);
+        }
+
+        private void putContext(String key, Object value) {
+            // The v1 envelope's optional map is already accepted by installed audit readers.
+            var envelope = new java.util.LinkedHashMap<String,Object>();
+            var context = new java.util.LinkedHashMap<String,Object>();
+            if (migrationAnchor != null) {
+                envelope.putAll(migrationAnchor);
+                if (migrationAnchor.get(EVENT_CONTEXT) instanceof Map<?,?> existing)
+                    existing.forEach((field, data) -> context.put((String) field, data));
+            }
+            context.put(key, value);
+            envelope.put(EVENT_CONTEXT, context);
+            migrationAnchor = envelope;
+        }
     }
     record WorkspaceEntry(String at, String statement, String outcome, Long elapsedMillis, Long returnedRows,
                           Long affectedRows, Boolean truncated, String code, String sqlState) {}
@@ -284,9 +328,11 @@ final class AuditStore implements AutoCloseable {
     }
 
     static boolean workspaceDetailEvent(Event value) {
-        return workspaceExecution(value) || value.sql != null && value.sql.elapsedMillis() != null
-                && "WORKSPACE_WRITE_FINISHED".equals(value.kind)
-                && ("EXECUTE_WORKSPACE_WRITE".equals(value.action) || "EXECUTE_DDL_WORKSPACE_WRITE".equals(value.action));
+        if (workspaceExecution(value)) return true;
+        if (value.sql == null || !"WORKSPACE_WRITE_FINISHED".equals(value.kind)) return false;
+        if ("PROPOSE_WORKSPACE_WRITE".equals(value.action)) return "WORKSPACE_WRITE_PROPOSED".equals(value.code);
+        return value.sql.elapsedMillis() != null && ("EXECUTE_WORKSPACE_WRITE".equals(value.action)
+                || "EXECUTE_DIRECT_WORKSPACE_WRITE".equals(value.action) || "EXECUTE_DDL_WORKSPACE_WRITE".equals(value.action));
     }
 
     synchronized List<WorkspaceEntry> workspaceHistory(String scope) throws Unavailable {

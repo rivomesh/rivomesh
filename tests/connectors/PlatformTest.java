@@ -545,18 +545,21 @@ class PlatformTest {
             String base = "http://127.0.0.1:" + server.port();
             for (String locale : List.of("en", "zh-CN")) {
                 String path = "/operations/" + locale + "/connector-roadmap";
-                var request = HttpRequest.newBuilder(URI.create(base + path)).GET().build();
+                assertEquals(401, http(base, path, null, null, null).status);
+                assertEquals(401, http(base, path + ".md", null, null, null).status);
+                var request = HttpRequest.newBuilder(URI.create(base + path))
+                        .header("Authorization", "Bearer " + TOKEN).GET().build();
                 var page = client.send(request, HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, page.statusCode());
                 assertEquals("text/html; charset=utf-8", page.headers().firstValue("Content-Type").orElseThrow());
                 assertTrue(page.body().contains("<html lang=\"" + locale + "\">"));
                 assertTrue(page.body().contains("<table>"));
-                assertTrue(page.body().contains("href=\"/operations/" + locale + "/messaging#"));
+                assertTrue(page.body().contains("href=\"/api/operations/" + locale + "/messaging#"));
                 assertTrue(page.body().contains("href=\"/#operations\""));
-                assertEquals(200, http(base, path + ".md", null, null, null).status);
-                assertEquals(200, http(base, "/operations/" + locale + "/dm", null, null, null).status);
+                assertEquals(200, http(base, path + ".md", TOKEN, null, null).status);
+                assertEquals(200, http(base, "/operations/" + locale + "/dm", TOKEN, null, null).status);
             }
-            assertEquals(404, http(base, "/operations/en/not-a-guide", null, null, null).status);
+            assertEquals(404, http(base, "/operations/en/not-a-guide", TOKEN, null, null).status);
         }
     }
 

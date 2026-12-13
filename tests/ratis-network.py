@@ -29,7 +29,7 @@ def until(label, predicate):
     raise AssertionError(label)
 
 
-def certificates(root, nodes):
+def certificates(root, nodes, hosts=None):
     ca = root / "ca.pem"
     signer = root / "ca.key"
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "2",
@@ -41,7 +41,7 @@ def certificates(root, nodes):
         key = home / "peer.key"
         csr = root / (node + ".csr")
         ext = root / (node + ".ext")
-        ext.write_text(f"subjectAltName=DNS:{node}\nextendedKeyUsage=serverAuth,clientAuth\n")
+        ext.write_text(f"subjectAltName=DNS:{node if hosts is None else hosts[node]}\nextendedKeyUsage=serverAuth,clientAuth\n")
         run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-sha256", "-subj", "/CN=" + node,
             "-keyout", str(key), "-out", str(csr))
         run("openssl", "x509", "-req", "-CA", str(ca), "-CAkey", str(signer), "-CAcreateserial",

@@ -10,12 +10,13 @@ import static io.github.rivomesh.platform.AccountGrants.ResourceScope;
 /** Immutable credential snapshot. Only fixed-length digests are retained by the HTTP server. */
 final class AccessControl {
     static final class Principal {
-        final String id,authorizationRevision;final PlatformConfig.Role role;final Set<String> taskIds,nodeIds;
+        final String id,authorizationRevision,browserSecurityRevision;final PlatformConfig.Role role;final Set<String> taskIds,nodeIds;
         private final ResourceScope control;
         private final ResourceScope readable;
         final ResourceScope readableConnections;
         final AccountGrants.Effective grants;
         final String displayName;
+        final String auditDisplayName;
         Principal(String id,PlatformConfig.Role role){this(id,role,null);}
         Principal(String id,PlatformConfig.Role role,Collection<String> taskIds){this(id,role,taskIds,null);}
         Principal(String id,PlatformConfig.Role role,Collection<String> taskIds,String revision){this(id,role,taskIds,revision,null);}
@@ -24,6 +25,18 @@ final class AccessControl {
         }
         Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
                   Collection<String> nodeIds, AccountGrants.Effective grants, String displayName) {
+            this(id, role, taskIds, revision, nodeIds, grants, displayName, revision);
+        }
+        Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
+                  Collection<String> nodeIds, AccountGrants.Effective grants, String displayName,
+                  String browserSecurityRevision) {
+            this(id, role, taskIds, revision, nodeIds, grants, displayName, browserSecurityRevision, displayName);
+        }
+        Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
+                  Collection<String> nodeIds, AccountGrants.Effective grants, String displayName,
+                  String browserSecurityRevision, String auditDisplayName) {
+            this.auditDisplayName = auditDisplayName;
+            this.browserSecurityRevision = browserSecurityRevision;
             this.id = id;
             this.role = role;
             this.grants = grants;
@@ -42,10 +55,12 @@ final class AccessControl {
         private Principal(Principal prior, ResourceScope owned) {
             id = prior.id;
             authorizationRevision = prior.authorizationRevision;
+            browserSecurityRevision = prior.browserSecurityRevision;
             role = prior.role;
             grants = prior.grants;
             readableConnections = prior.readableConnections;
             displayName = prior.displayName;
+            auditDisplayName = prior.auditDisplayName;
             nodeIds = prior.nodeIds;
             control = prior.control.union(owned);
             readable = prior.readable.union(owned);
@@ -71,10 +86,12 @@ final class AccessControl {
         boolean operates(){return role==PlatformConfig.Role.OPERATOR||control.available();}
         boolean operatesTask(String id){return control.contains(id);}
         boolean readsTasks(){return role.readsTasks() || readable.available();}
-        boolean readsWorkspace(){return grants.allows(WORKSPACE_READ);}
+        boolean readsWorkspace(){return readableConnections.available() || workspaceWriterReadScope().available();}
+        ResourceScope workspaceWriterReadScope() {
+            return grants.scope(WORKSPACE_WRITE_SUBMIT).union(grants.scope(WORKSPACE_WRITE_DIRECT));
+        }
         ResourceScope workspaceWriteScope() {
-            return grants.scope(WORKSPACE_WRITE_SUBMIT).union(grants.scope(WORKSPACE_WRITE_APPROVE))
-                    .union(grants.scope(WORKSPACE_WRITE_EXECUTE));
+            return workspaceWriterReadScope().union(grants.scope(WORKSPACE_WRITE_APPROVE));
         }
         boolean readsNodes(){return administers()||grants.allows(NODE_READ)||grants.allows(NODE_RUNTIME_MANAGE);}
         boolean readsNode(String id){return node(id)&&(administers()||grants.scope(NODE_READ).contains(id)
@@ -93,11 +110,39 @@ final class AccessControl {
         boolean revokesBrowserSessions() {
             return administers() || nodeIds == null && grants.allows(SESSION_REVOKE_ALL);
         }
+
+        String browserAccessVersion() {
+            var parts = new ArrayList<String>();
+            parts.add(role.name());
+            parts.add(nodeIds == null ? "*" : String.join(",", nodeIds.stream().sorted().toList()));
+            parts.add(scopeVersion(readable));
+            parts.add(scopeVersion(control));
+            for (var permission : AccountGrants.Permission.values()) {
+                if (permission == WORKSPACE_WRITE_DIRECT && !grants.allows(permission)) continue;
+                parts.add(scopeVersion(grants.scope(permission)));
+            }
+            return AccountDirectory.hash(String.join("|", parts));
+        }
+
+        private static String scopeVersion(ResourceScope scope) {
+            return scope.all() ? "*" : String.join(",", scope.ids().stream().sorted().toList());
+        }
+
         Map<String,Object> view() {
             var result = new LinkedHashMap<String,Object>();
             result.put("id", id);
             result.put("role", role.name());
             result.put("displayName", displayName);
+            var workspace = new ArrayList<String>();
+            var workspacePermissions = new ArrayList<>(WorkspaceWrites.WRITE_PERMISSIONS);
+            workspacePermissions.addFirst(WORKSPACE_READ);
+            for (var permission : workspacePermissions) {
+                if (permission == WORKSPACE_WRITE_DIRECT && !grants.allows(permission)) continue;
+                var scope = grants.scope(permission);
+                workspace.add(scope.all() ? "*" : String.join(",", scope.ids().stream().sorted().toList()));
+            }
+            result.put("workspaceAccessVersion", AccountDirectory.hash("2|" + role.name() + "|" + String.join("|", workspace)
+                    + "|" + (nodeIds == null ? "*" : String.join(",", nodeIds.stream().sorted().toList()))));
             if (managedNavigation()) result.put("managedNavigation", true);
             result.put("taskScope", taskIds == null ? null : taskIds.stream().sorted().toList());
             result.put("nodeScope", nodeIds == null ? null : new ArrayList<>(nodeIds));
@@ -105,6 +150,9 @@ final class AccessControl {
             var permissions = new ArrayList<String>();
             if (readsTasks()) permissions.add("TASK_READ");
             if (readsWorkspace()) permissions.add("WORKSPACE_READ");
+            for (var permission : WorkspaceWrites.WRITE_PERMISSIONS) {
+                if (grants.allows(permission)) permissions.add(permission.name());
+            }
             if (grants.allows(CONNECTION_READ) || grants.allows(CONNECTION_CONTROL)) permissions.add("CONNECTION_READ");
             if (grants.allows(CONNECTION_CREATE)) permissions.add("CONNECTION_CREATE");
             if (readsNodes()) permissions.add("NODE_READ");

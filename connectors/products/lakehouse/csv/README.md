@@ -42,3 +42,15 @@ To import files, select one or more file stems in namespace csv. Supply a Postgr
 The first header column supplies the key. Each key must be unique, nonempty and at most 2,048 UTF-8 bytes. All imported columns are text. Headers have up to 256 distinct lowercase identifiers. Dataset and file stems begin with a lowercase ASCII letter and can contain lowercase letters, digits and underscores. A file can contain up to 250,000 data rows and 32 MiB. An individual record can use up to 128 KiB. Quoted values may contain delimiters, quotes and newlines. The unquoted marker \N is SQL NULL. Quoted "\N" and quoted "" retain their original string values. The SQL workspace can preview the contents of one file at a time.
 
 An exported table uses a single primary key. The file begins with that key's column, followed by the other columns in source order. Column values use the source's text wire representation. The published name is `<prefix>__<table>.csv`. The file stem fits PostgreSQL’s 63-byte identifier limit. Outputs become visible only as complete files. Name conflicts are rejected. A retry verifies the staged digest and file identity before advancing the original snapshot receipt. Keep each destination's hidden `.rivo_csv_<prefix>` directory with the dataset to retain identity, per-part receipts and publication proofs. Tasks can use a local journal or a separately configured PostgreSQL journal connection.
+
+### Shared read-only workspace preview
+
+A saved connection can opt in to automatic executor selection with an explicit dataset identity and a preferred node.
+
+```text
+csv://local/reports?datasetId=22dc7f8a-668d-4aaa-9795-2cd12741304a&preferredNode=node-a
+```
+
+Use a unique UUID for each shared dataset. Provision `.rivomesh-dataset-id` in the dataset directory on the shared filesystem with the UUID as its only line. Each executor uses its own configured CSV root to mount that same dataset directory. Keep the marker on the shared filesystem and assign a new identity to independent copies.
+
+The connection revision preserves the preferred executor. When it is unavailable, a routed read-only preview can use another healthy executor authorized for the current user, after the provider checks the same dataset ID. The response identifies the executor that returned the rows. Plain `csv://local/<dataset>` endpoints continue to use explicit executor selection. File writes use the synchronization task owner and its existing publication receipts.

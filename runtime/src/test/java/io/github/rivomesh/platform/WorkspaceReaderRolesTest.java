@@ -79,7 +79,12 @@ final class WorkspaceReaderRolesTest {
             var browser = BrowserSessionsTest.login(server, READER);
             assertEquals(200, browser.status, browser.text);
             call(server, "DELETE", role, ADMIN, Map.of("expectedRevision", granted.path("revision").asText()), 200);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", "/api/query-connections", "Cookie", browser.cookie()).status);
+            assertEquals(409, BrowserSessionsTest.request(server, "GET", "/api/query-connections", "Cookie", browser.cookie()).status);
+            var retained = BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", browser.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, retained.status, retained.text);
+            assertTrue(Model.JSON.readTree(retained.text).path("permissions").isEmpty());
+            assertEquals(403, BrowserSessionsTest.request(server, "GET", "/api/query-connections", "Cookie", retained.cookie()).status);
             call(server, "GET", "/api/query-connections?limit=20", READER, null, 403);
             call(server, "GET", "/api/connections/reports/query-profile?revision=" + allowed, READER, null, 403);
             call(server, "GET", "/api/tasks", READER, null, 403);
@@ -121,6 +126,72 @@ final class WorkspaceReaderRolesTest {
                     query(allowed, "DELETE FROM public.report"), 403);
             call(server, "POST", "/api/v1/connections/reports/sql", READER,
                     query(allowed, "SELECT id FROM public.report"), 403);
+        }
+    }
+
+    @Test void submitGrantInheritsOnlyReadsOnEligibleConnectionsWithoutADeploymentCa() throws Exception {
+        var config = PlatformTest.config(directory);
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks)) {
+            server.start();
+            for (String id : List.of("allowed-write", "other-write")) {
+                call(server, "POST", "/api/connections", ADMIN, Map.of(
+                        "id", id, "name", id, "product", "OPENGAUSS",
+                        "endpoint", "jdbc:postgresql://db.example/app", "username", "writer",
+                        "credential", "fixture-owner-password"), 201);
+            }
+            var files = call(server, "POST", "/api/connections", ADMIN, Map.of(
+                    "id", "files", "name", "Files", "product", "PARQUET",
+                    "endpoint", "parquet://local/reports", "roles", Map.of("SOURCE", Map.of())), 201);
+            var outside = call(server, "GET", "/api/connections/other-write", ADMIN, null, 200);
+            var initial = call(server, "GET", "/api/accounts", ADMIN, null, 200);
+            var created = call(server, "POST", "/api/accounts", ADMIN, Map.of(
+                    "expectedRevision", initial.path("revision").asText(), "id", "submitter",
+                    "role", "MEMBER", "enabled", true, "token", READER), 201);
+            assertFalse(call(server, "GET", "/api/session", READER, null, 200).path("workspaceWritesAvailable").asBoolean());
+            call(server, "GET", "/api/workspace-write-connections", READER, null, 403);
+            var role = call(server, "PUT", "/api/accounts/roles/submitters", ADMIN, Map.of(
+                    "expectedRevision", created.path("revision").asText(), "name", "Submitters", "members", List.of("submitter"),
+                    "grants", List.of(Map.of("permission", "WORKSPACE_WRITE_SUBMIT", "scope", "SELECTED",
+                            "resourceIds", List.of("allowed-write")))), 200);
+            var session = call(server, "GET", "/api/session", READER, null, 200);
+            assertTrue(session.path("workspaceWritesAvailable").asBoolean());
+            assertTrue(session.path("connectionQueryAvailable").asBoolean());
+            var visible = call(server, "GET", "/api/workspace-write-connections", READER, null, 200).path("connections");
+            assertEquals(1, visible.size());
+            assertEquals("allowed-write", visible.get(0).path("id").asText());
+            assertFalse(visible.get(0).has("problem"));
+            assertEquals("WORKSPACE_WRITE_SUBMIT", visible.get(0).path("actions").get(0).asText());
+            assertTrue(visible.get(0).path("workspaceWrites").asBoolean());
+            var queryDirectory = call(server, "GET", "/api/query-connections", READER, null, 200).path("connections");
+            assertEquals(1, queryDirectory.size());
+            assertEquals("allowed-write", queryDirectory.get(0).path("id").asText());
+            call(server, "GET", "/api/connections/other-write/query-profile?revision="
+                    + outside.path("revision").asText(), READER, null, 403);
+            call(server, "GET", "/api/v1/connections/other-write/write-profile", READER, null, 403);
+            var definition = call(server, "GET", "/api/connections/allowed-write", ADMIN, null, 200);
+            var profile = call(server, "GET", "/api/v1/connections/allowed-write/write-profile?revision="
+                    + definition.path("revision").asText(), READER, null, 200);
+            assertTrue(profile.isNull() || profile.path("profile").isNull());
+            assertTrue(call(server, "GET", "/api/connections/allowed-write/query-profile?revision="
+                    + definition.path("revision").asText(), READER, null, 200)
+                    .path("profile").path("usesConnectionCredential").asBoolean());
+
+            var all = call(server, "PUT", "/api/accounts/roles/submitters", ADMIN, Map.of(
+                    "expectedRevision", role.path("revision").asText(), "name", "Submitters", "members", List.of("submitter"),
+                    "grants", List.of(Map.of("permission", "WORKSPACE_WRITE_SUBMIT", "scope", "ALL", "resourceIds", List.of()))), 200);
+            var allQueries = call(server, "GET", "/api/query-connections", READER, null, 200).path("connections");
+            assertEquals(2, allQueries.size());
+            assertEquals("other-write", allQueries.get(1).path("id").asText());
+            call(server, "POST", "/api/connections/files/file-preview", READER,
+                    Map.of("revision", files.path("revision").asText(), "sql", "SELECT * FROM example"), 403);
+
+            call(server, "PUT", "/api/accounts/roles/submitters", ADMIN, Map.of(
+                    "expectedRevision", all.path("revision").asText(), "name", "Reviewers", "members", List.of("submitter"),
+                    "grants", List.of(Map.of("permission", "WORKSPACE_WRITE_APPROVE", "scope", "ALL", "resourceIds", List.of()))), 200);
+            assertFalse(call(server, "GET", "/api/session", READER, null, 200).path("connectionQueryAvailable").asBoolean());
+            call(server, "GET", "/api/query-connections", READER, null, 403);
         }
     }
 
@@ -206,6 +277,12 @@ final class WorkspaceReaderRolesTest {
             state.version = 1;
             state.formatVersion = format;
             var analyst = upgradedFixtureUser("analyst", PlatformConfig.Role.WORKSPACE_READER);
+            analyst.nodeIds = List.of("reports-node");
+            analyst.grants = List.of(
+                    new AccountGrants.Grant(AccountGrants.Permission.WORKSPACE_READ, AccountGrants.Scope.SELECTED, List.of("personal")),
+                    new AccountGrants.Grant(AccountGrants.Permission.CONNECTION_READ, AccountGrants.Scope.SELECTED, List.of("status-only")),
+                    new AccountGrants.Grant(AccountGrants.Permission.WORKSPACE_WRITE_SUBMIT, AccountGrants.Scope.SELECTED, List.of("changes")),
+                    new AccountGrants.Grant(AccountGrants.Permission.WORKSPACE_WRITE_EXECUTE, AccountGrants.Scope.ALL, List.of()));
             var operator = upgradedFixtureUser("operator", PlatformConfig.Role.TASK_MEMBER);
             state.users.put(analyst.id, analyst);
             state.users.put(operator.id, operator);
@@ -225,12 +302,17 @@ final class WorkspaceReaderRolesTest {
             var oldView = Model.JSON.valueToTree(AccountDirectory.view(state));
             assertFalse(oldView.has("workspaceRoles"));
             assertFalse(oldView.has("taskRoles"));
+            assertFalse(oldView.toString().contains("WORKSPACE_WRITE_EXECUTE"));
             var previous = state.unifiedRoles();
             assertEquals(3, previous.size());
             assertEquals("Existing role", previous.get("same-id").name());
             var before = AccountDirectory.principal(state, analyst);
-            assertTrue(before.readableConnections.contains("reports"));
-            assertFalse(before.readableConnections.contains("unrelated"));
+            assertEquals(AccountGrants.ResourceScope.selected(List.of("reports", "personal")), before.readableConnections);
+            assertEquals(AccountGrants.ResourceScope.selected(List.of("status-only")), before.grants.scope(AccountGrants.Permission.CONNECTION_READ));
+            assertEquals(AccountGrants.ResourceScope.selected(List.of("changes")), before.workspaceWriteScope());
+            assertFalse(before.grants.allows(AccountGrants.Permission.WORKSPACE_WRITE_EXECUTE));
+            assertTrue(before.node("reports-node"));
+            assertFalse(before.node("other-node"));
             assertTrue(AccountDirectory.principal(state, operator).operatesTask("orders"));
 
             var actor = AccountDirectory.principal(state, state.users.get("legacy-admin"));
@@ -241,6 +323,17 @@ final class WorkspaceReaderRolesTest {
             AccountDirectory.validate(restarted);
             assertFalse(restarted.needsRoleMigration());
             assertEquals(previous, restarted.roles);
+            for (var entry : state.users.entrySet()) {
+                var original = AccountDirectory.principal(state, entry.getValue());
+                var converted = AccountDirectory.principal(restarted, restarted.users.get(entry.getKey()));
+                for (var permission : AccountGrants.Permission.values()) {
+                    assertEquals(original.grants.scope(permission), converted.grants.scope(permission),
+                            entry.getKey() + " / " + permission);
+                }
+                assertEquals(original.nodeIds, converted.nodeIds);
+                assertEquals(original.taskIds, converted.taskIds);
+                assertEquals(original.workspaceWriteScope(), converted.workspaceWriteScope());
+            }
             assertEquals(PlatformConfig.Role.MEMBER, restarted.users.get("analyst").role);
             assertEquals(PlatformConfig.Role.MEMBER, restarted.users.get("operator").role);
             assertEquals(before.readableConnections, AccountDirectory.principal(restarted, restarted.users.get("analyst")).readableConnections);
@@ -258,7 +351,8 @@ final class WorkspaceReaderRolesTest {
             var edited = AccountDirectory.mutate(state, "ROLE_SAVE", roleId, update, "role_update", actor, null, true).state;
             assertFalse(edited.needsRoleMigration());
             assertTrue(AccountDirectory.principal(edited, edited.users.get("analyst")).readableConnections.contains("another"));
-            assertFalse(AccountDirectory.principal(edited, edited.users.get("analyst")).readableConnections.contains("reports"));
+            assertEquals(AccountGrants.ResourceScope.selected(List.of("personal", "another")),
+                    AccountDirectory.principal(edited, edited.users.get("analyst")).readableConnections);
         }
     }
 

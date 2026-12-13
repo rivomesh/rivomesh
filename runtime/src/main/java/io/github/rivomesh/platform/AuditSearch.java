@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 
 final class AuditSearch {
-    static final List<String> FILTERS=List.of("from","to","actor","node","task","connection","action","outcome","code","request","type");
+    static final List<String> FILTERS=List.of("from","to","actor","actorName","node","task","connection","action","outcome","code","request","type");
     static final String TASK_REQUEST_PREFIX = "POST_TASK_ACTION_";
     private static final int SCAN_LIMIT=500;
     private static final Set<String> ROUTINE_READS = Set.of("GET_SESSION", "GET_TASKS", "GET_CLUSTER_TASKS",
@@ -25,16 +25,28 @@ final class AuditSearch {
 
     private AuditSearch() {}
 
-    static Map<String,Object> withActorDisplayNames(Map<String,Object> page, Map<String,String> names) {
-        if (names.isEmpty() || !(page.get("events") instanceof List<?> events)) return page;
+    private static Map<?,?> context(Map<?,?> event) {
+        if (event.get("migrationAnchor") instanceof Map<?,?> envelope
+                && envelope.get(AuditStore.EVENT_CONTEXT) instanceof Map<?,?> details) return details;
+        return Map.of();
+    }
+
+    static Map<String,Object> withContext(Map<String,Object> page, Map<String,String> names) {
+        if (!(page.get("events") instanceof List<?> events)) return page;
         var displayPage = new LinkedHashMap<>(page);
         displayPage.put("events", events.stream().map(value -> {
-            if (!(value instanceof Map<?,?> event) || !(event.get("actorId") instanceof String actor))
-                return value;
-            String name = names.get(actor);
-            if (name == null) return value;
+            if (!(value instanceof Map<?,?> event)) return value;
+            var details = context(event);
             var displayEvent = new LinkedHashMap<Object,Object>(event);
-            displayEvent.put("actorDisplayName", name);
+            if (details.get(AuditStore.ACTOR_NAME) instanceof String name) {
+                displayEvent.put("actorDisplayName", name);
+                displayEvent.put("actorNameSource", "EVENT");
+            } else if (event.get("actorId") instanceof String actor && names.containsKey(actor)) {
+                displayEvent.put("actorDisplayName", names.get(actor));
+                displayEvent.put("actorNameSource", "CURRENT_DIRECTORY");
+            }
+            if (details.get(AuditStore.AUTHORIZATION_CHANGE) instanceof Map<?,?> change)
+                displayEvent.put("authorizationChange", change);
             return displayEvent;
         }).toList());
         return displayPage;
@@ -156,10 +168,13 @@ final class AuditSearch {
     private static void validateFilters(Map<String,String> filters, Instant from, Instant to) {
         if (from != null && to != null && from.isAfter(to)) throw invalid();
         String type = filters.get("type");
-        if (type != null && !"SQL_EXECUTION".equals(type) && !"OPERATION".equals(type)) throw invalid();
+        if (type != null && !Set.of("SQL_EXECUTION", "OPERATION", "WORKSPACE_CHANGE").contains(type)) throw invalid();
         for (String name : FILTERS.subList(2, FILTERS.size())) {
             String value = filters.get(name);
-            if (value != null && !value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) throw invalid();
+            if (value == null) continue;
+            if ("actorName".equals(name)) {
+                if (value.isBlank() || !AccountGrants.validName(value)) throw invalid();
+            } else if (!value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) throw invalid();
         }
     }
 
@@ -170,6 +185,7 @@ final class AuditSearch {
         return (from==null||!at.isBefore(from))&&(to==null||!at.isAfter(to))
                 && matchesType(f.get("type"), event, sql)
                 && same(f.get("actor"),event.get("actorId"))
+                && matchesActorName(f.get("actorName"), event)
                 && (same(f.get("node"),event.get("nodeId"))||same(f.get("node"),event.get("originNodeId"))||same(f.get("node"),sql.get("executor")))
                 && same(f.get("task"),event.get("taskId"))
                 && same(f.get("connection"),event.get("subjectId")) && (f.get("connection")==null||connectionEvent(event))
@@ -180,8 +196,19 @@ final class AuditSearch {
                     ||request!=null&&same(AuditStore.hash(request),event.get("clientRequestHash")));
     }
 
+    private static boolean matchesActorName(String filter, Map<?,?> event) {
+        if (filter == null) return true;
+        return context(event).get(AuditStore.ACTOR_NAME) instanceof String name
+                && name.toLowerCase(java.util.Locale.ROOT).contains(filter.strip().toLowerCase(java.util.Locale.ROOT));
+    }
+
     private static boolean matchesType(String type, Map<?,?> event, Map<?,?> sql) {
         if ("SQL_EXECUTION".equals(type)) return sql.get("statement") != null && sql.get("elapsedMillis") != null;
+        if ("WORKSPACE_CHANGE".equals(type))
+            return "WORKSPACE_WRITE_FINISHED".equals(event.get("kind"))
+                    || event.get("httpStatus") instanceof Number status && status.intValue() >= 400
+                    && "HTTP_END".equals(event.get("kind"))
+                    && Objects.toString(event.get("action"), "").contains("WORKSPACE_WRITE");
         if (!"OPERATION".equals(type)) return true;
         if ("HTTP_BEGIN".equals(event.get("kind"))) return false;
         if (event.get("httpStatus") instanceof Number status && status.intValue() >= 400) return true;

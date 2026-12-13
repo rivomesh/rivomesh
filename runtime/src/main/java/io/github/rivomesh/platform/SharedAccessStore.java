@@ -55,7 +55,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
             if(chosen==null){
                 if(expected!=null||audit.exists(c))throw new IOException("SHARED_ACCESS_STATE_REQUIRED");
                 AccountDirectory.State state=copy(seed);if(!state.managed){state.managed=true;state.identity=UUID.randomUUID().toString();state.version=1;state.revision=UUID.randomUUID().toString();}
-                if(seed.managed){state.version++;state.revision=UUID.randomUUID().toString();}
+                if(seed.managed){state.version++;state.revision=UUID.randomUUID().toString();state.browserSecurityRevision=null;}
                 for(AccountDirectory.User user:state.users.values())if(user.role!=PlatformConfig.Role.ADMIN&&user.nodeIds==null)user.nodeIds=new ArrayList<>(Collections.singletonList(config.cluster.nodeId));
                 AccountDirectory.validate(state);chosen=UUID.randomUUID().toString();String payload=encode(state);
                 db.update(c,"INSERT INTO "+db.table("access_root")+" (cluster_id,store_id,policy_hash,state_payload,state_hash) VALUES (?,?,?,?,?)",cluster,chosen,policy,payload,AuditStore.hash(payload));
@@ -108,6 +108,10 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
         try(Connection c=db.connect()){c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);AccountDirectory.State state=root(c,false,identity);c.commit();available=true;return state;}catch(TaskService.Conflict conflict){available=false;throw conflict;}catch(Exception failure){available=false;throw new ControlStore.Unavailable();}
     }
     Map<String,Object> mutate(String action,String id,JsonNode body,String request,AccessControl.Principal actor)throws Exception{
+        return mutate(action, id, body, request, actor, false);
+    }
+    Map<String,Object> mutate(String action, String id, JsonNode body, String request,
+                              AccessControl.Principal actor, boolean scopedCredentials) throws Exception {
         try(Connection c=db.connect()){
             c.setAutoCommit(false);
             if (AccountDirectory.MIGRATE_ROLES.equals(action)) {
@@ -116,8 +120,15 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                     db.lockAuthorizationMigrationRoster(c);
             }
             AccountDirectory.State current = root(c, true, identity);
-            AccountDirectory.Change change = AccountDirectory.mutate(current, action, id, body, request, actor, null);
-            if(!change.replayed){save(c,change.state);db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=?",cluster);audit.append(c,change.audit);}
+            AccountDirectory.Change change = AccountDirectory.mutate(current, action, id, body, request, actor, null, false, scopedCredentials);
+            if (!change.replayed) {
+                save(c, change.state);
+                if (!current.browserRevision().equals(change.state.browserRevision()))
+                    db.update(c, "DELETE FROM " + db.table("session") + " WHERE cluster_id=?", cluster);
+                else if (scopedCredentials && AccountDirectory.changesAccountCredentials(current, action, id, body))
+                    db.update(c, "DELETE FROM " + db.table("session") + " WHERE cluster_id=? AND user_id=?", cluster, id);
+                audit.append(c, change.audit);
+            }
             Map<String,Object> result=AccountDirectory.mutationView(change.state, actor);result.put("replayed",change.replayed);result.put("subjectId",change.userId);result.put("authority","SHARED");c.commit();return result;
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
@@ -125,7 +136,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     void recover(String id,AccountDirectory.User seed)throws Exception{
         if(seed==null||seed.role!=PlatformConfig.Role.ADMIN)throw new IllegalArgumentException("ACCOUNT_RECOVERY_ADMIN_REQUIRED");
         try(Connection c=db.connect()){
-            c.setAutoCommit(false);AccountDirectory.State state=copy(root(c,true,identity));AccountDirectory.User restored=Model.JSON.readValue(Model.JSON.writeValueAsBytes(seed),AccountDirectory.User.class);restored.enabled=true;restored.deleted=false;restored.updatedAt=Instant.ofEpochMilli(db.now(c)).toString();state.users.put(id,restored);state.version++;state.revision=UUID.randomUUID().toString();AccountDirectory.validate(state);save(c,state);db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=?",cluster);AuditStore.Event event=AccountDirectory.event(state,"RECOVER",id,null);event.actorId="offline-recovery";audit.append(c,event);c.commit();
+            c.setAutoCommit(false);AccountDirectory.State state=copy(root(c,true,identity));AccountDirectory.User restored=Model.JSON.readValue(Model.JSON.writeValueAsBytes(seed),AccountDirectory.User.class);restored.enabled=true;restored.deleted=false;restored.updatedAt=Instant.ofEpochMilli(db.now(c)).toString();state.users.put(id,restored);state.version++;state.revision=UUID.randomUUID().toString();state.browserSecurityRevision=null;AccountDirectory.validate(state);save(c,state);db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=?",cluster);AuditStore.Event event=AccountDirectory.event(state,"RECOVER",id,null);event.actorId="offline-recovery";audit.append(c,event);c.commit();
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     void append(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);}
@@ -204,7 +215,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                 BrowserSessions.Session saved=new BrowserSessions.Session(proposed.principal,proposed.csrf,now,
                         config.sessions.absoluteSeconds*1000L,idle,proposed.credentialExpiresAt,proposed.oidcSession);
                 if(saved.expiresAt<=now)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-                db.update(c,"INSERT INTO "+db.table("session")+" (cluster_id,session_hash,user_id,authorization_revision,csrf,issued_at,last_seen,expires_at) VALUES (?,?,?,?,?,?,?,?)",cluster,hash,user.id,state.revision,saved.csrf,now,now,saved.expiresAt);
+                db.update(c,"INSERT INTO "+db.table("session")+" (cluster_id,session_hash,user_id,authorization_revision,csrf,issued_at,last_seen,expires_at) VALUES (?,?,?,?,?,?,?,?)",cluster,hash,user.id,state.browserRevision(user),saved.csrf,now,now,saved.expiresAt);
                 if(saved.oidcSession!=null)db.update(c,"INSERT INTO "+db.table("oidc_session")
                         +" (cluster_id,session_hash,provider_session_hash) VALUES (?,?,?)",cluster,hash,saved.oidcSession.hash());
                 c.commit();return saved;
@@ -214,11 +225,43 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
             try(Connection c=db.connect()){
                 c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);AccountDirectory.State state=root(c,false,identity);long now=db.now(c);BrowserSessions.Session found=null;
                 try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("session")+" WHERE cluster_id=? AND session_hash=?",cluster,hash);ResultSet r=p.executeQuery()){
-                    if(r.next()&&r.getLong("expires_at")>now&&r.getLong("last_seen")>now-config.sessions.idleSeconds*1000L&&state.revision.equals(r.getString("authorization_revision"))){
-                        AccountDirectory.User user=state.users.get(r.getString("user_id"));if(user!=null&&user.enabled&&!user.deleted){AccessControl.Principal principal=AccountDirectory.principal(state,user);found=new BrowserSessions.Session(principal,r.getString("csrf"),r.getLong("issued_at"),r.getLong("expires_at")-r.getLong("issued_at"),config.sessions.idleSeconds*1000L);found.lastSeen=r.getLong("last_seen");}
+                    if(r.next()&&r.getLong("expires_at")>now&&r.getLong("last_seen")>now-config.sessions.idleSeconds*1000L){
+                        var principal = AccountDirectory.browserPrincipal(state, r.getString("user_id"), r.getString("authorization_revision"));
+                        if(principal!=null){found=new BrowserSessions.Session(principal,r.getString("csrf"),r.getLong("issued_at"),r.getLong("expires_at")-r.getLong("issued_at"),config.sessions.idleSeconds*1000L);found.lastSeen=r.getLong("last_seen");}
                     }
                 }c.commit();return found;
             }catch(Exception failure){throw new ControlStore.Unavailable();}
+        }
+        @Override
+        public boolean rotate(String oldHash, String newHash, BrowserSessions.Session previous,
+                              BrowserSessions.Session replacement, long ignoredNow) {
+            try (Connection c = db.connect()) {
+                c.setAutoCommit(false);
+                var state = root(c, true, identity);
+                long now = db.now(c);
+                try (var locked = db.prepare(c, "SELECT user_id,authorization_revision,last_seen FROM " + db.table("session")
+                        + " WHERE cluster_id=? AND session_hash=? AND csrf=? AND expires_at>? AND last_seen>? FOR UPDATE",
+                        cluster, oldHash, previous.csrf, now, now - previous.idleMillis); var row = locked.executeQuery()) {
+                    if (!row.next() || !AccountDirectory.browserRotationCurrent(state, row.getString("user_id"),
+                            row.getString("authorization_revision"), replacement.principal)) return false;
+                    replacement.lastSeen = row.getLong("last_seen");
+                }
+                int inserted = db.update(c, "INSERT INTO " + db.table("session")
+                                + " (cluster_id,session_hash,user_id,authorization_revision,csrf,issued_at,last_seen,expires_at)"
+                                + " SELECT cluster_id,?,user_id,authorization_revision,?,issued_at,last_seen,expires_at FROM "
+                                + db.table("session") + " WHERE cluster_id=? AND session_hash=?",
+                        newHash, replacement.csrf, cluster, oldHash);
+                if (inserted != 1) return false;
+                if (providerLogout) db.update(c, "UPDATE " + db.table("oidc_session")
+                        + " SET session_hash=? WHERE cluster_id=? AND session_hash=?", newHash, cluster, oldHash);
+                db.update(c, "DELETE FROM " + db.table("session") + " WHERE cluster_id=? AND session_hash=?", cluster, oldHash);
+                c.commit();
+                return true;
+            } catch (TaskService.Conflict conflict) {
+                throw conflict;
+            } catch (Exception failure) {
+                throw new ControlStore.Unavailable(failure);
+            }
         }
         public void remove(String hash){try(Connection c=db.connect()){db.update(c,"DELETE FROM "+db.table("session")+" WHERE cluster_id=? AND session_hash=?",cluster,hash);}catch(Exception failure){throw new ControlStore.Unavailable();}}
         public void touch(String hash,long ignoredNow){try(Connection c=db.connect()){long now=db.now(c);db.update(c,"UPDATE "+db.table("session")+" SET last_seen=CASE WHEN last_seen<? THEN ? ELSE last_seen END WHERE cluster_id=? AND session_hash=? AND expires_at>? AND last_seen>?",now,now,cluster,hash,now,now-config.sessions.idleSeconds*1000L);}catch(Exception failure){throw new ControlStore.Unavailable();}}

@@ -19,6 +19,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -100,7 +101,9 @@ class RatisManagedAccessTest {
                     "expectedRevision", directory.path("revision").asText());
             var created = send(three, "/api/accounts", createViewer, initial, "ratis_test_create_viewer");
             assertEquals(201, created.statusCode(), created.body());
-            assertEquals(401, send(one, "/api/session", null, initial, null).statusCode());
+            var retained = send(one, "/api/session", null, initial, null);
+            assertEquals(200, retained.statusCode(), retained.body());
+            assertEquals(initial.csrf(), json(retained).path("csrfToken").asText());
             var viewer = client.send(HttpRequest.newBuilder(URI.create(two.origin()+"/api/session"))
                     .header("Authorization","Bearer "+VIEWER).GET().build(),HttpResponse.BodyHandlers.ofString());
             assertEquals("orders",json(viewer).path("taskScope").get(0).asText());
@@ -109,7 +112,7 @@ class RatisManagedAccessTest {
                     .header("Authorization","Bearer "+VIEWER).GET().build(),HttpResponse.BodyHandlers.ofString());
             assertEquals(403,forbidden.statusCode());
 
-            Session admin = login(one, administrator, SECRET);
+            Session admin = initial;
             JsonNode current = json(send(one, "/api/accounts", null, admin, null));
             var update = Map.of("password", NEXT, "expectedRevision", current.path("revision").asText());
             String passwordRoute = "/api/accounts/" + administrator + "/password";
@@ -248,8 +251,10 @@ class RatisManagedAccessTest {
             var revoked = taskRoleMutation(three, login(one, administrator, SECRET), "DELETE", role,
                     "task_role_remove_orders", Map.of("expectedRevision", json(readable).path("revision").asText()));
             assertEquals(200, revoked.statusCode(), revoked.body());
+            assertEquals(409, send(two, "/api/cluster/tasks", null, member, null).statusCode());
+            var refreshed = refreshSession(three, member);
             assertEquals(401, send(two, "/api/session", null, member, null).statusCode());
-            var after = json(send(three, "/api/session", null, login(two, "task-member", NEXT), null));
+            var after = json(refreshed);
             assertEquals(Model.JSON.valueToTree(List.of("reports")), after.path("taskScope"));
             assertEquals(Model.JSON.valueToTree(List.of("TASK_READ")), after.path("permissions"));
 
@@ -277,8 +282,12 @@ class RatisManagedAccessTest {
             var removed = taskRoleMutation(three, login(two, administrator, SECRET), "DELETE", featureRole,
                     "feature_role_remove_shift", Map.of("expectedRevision", json(feature).path("revision").asText()));
             assertEquals(200, removed.statusCode(), removed.body());
+            assertEquals(409, send(one, "/api/nodes", null, scoped, null).statusCode());
+            var renewed = refreshSession(three, scoped);
             assertEquals(401, send(one, "/api/session", null, scoped, null).statusCode());
-            assertEquals(403, send(one, "/api/nodes", null, login(three, "task-member", NEXT), null).statusCode());
+            var activeMember = new Session(renewed.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0],
+                    json(renewed).path("csrfToken").asText());
+            assertEquals(403, send(one, "/api/nodes", null, activeMember, null).statusCode());
 
         }
     }
@@ -388,6 +397,16 @@ class RatisManagedAccessTest {
         PlatformTest.await(() -> send(first, "/readyz", null, null, null).statusCode() == 200
                 && send(second, "/readyz", null, null, null).statusCode() == 200
                 && send(third, "/readyz", null, null, null).statusCode() == 200);
+    }
+
+    private HttpResponse<String> refreshSession(Entry entry, Session session) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(entry.origin() + "/api/session")).timeout(Duration.ofSeconds(15))
+                .header("Cookie", session.cookie()).header("X-Rivomesh-Session-Refresh", "1").GET().build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        assertTrue(response.headers().firstValue("Set-Cookie").isPresent());
+        assertNotEquals(session.csrf(), json(response).path("csrfToken").asText());
+        return response;
     }
 
     private Session login(Entry entry, String id, String password) throws Exception {

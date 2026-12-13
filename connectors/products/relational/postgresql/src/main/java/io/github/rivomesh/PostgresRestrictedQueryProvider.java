@@ -8,7 +8,10 @@ import org.postgresql.core.Oid;
 import java.net.URI;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -54,7 +57,43 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
                 AND NOT has_any_column_privilege(c.oid, 'INSERT,UPDATE,REFERENCES')
             """;
 
+    private static final int MAX_SAVED_TABLES = 512;
+    private static final int MAX_SAVED_COLUMNS = 32;
+    private static final String SAVED_RELATIONS = """
+            FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_catalog.pg_am am ON am.oid = c.relam
+            JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+            WHERE c.relkind = 'r' AND c.relpersistence = 'p' AND am.amname = 'heap'
+                AND NOT c.relrowsecurity AND NOT c.relhasrules AND NOT c.relispartition AND NOT c.relhassubclass
+                AND NOT c.relisshared AND c.relchecks = 0
+                AND (n.oid >= 16384 OR n.nspname = 'public') AND pg_catalog.left(n.nspname, 3) <> 'pg_'
+                AND n.nspname <> 'information_schema'
+                AND pg_catalog.current_setting('server_version_num')::int BETWEEN 170000 AND 179999
+                AND current_user = session_user
+                AND n.nspname ~ '^[a-z_][a-z0-9_]{0,62}$' AND c.relname ~ '^[a-z_][a-z0-9_]{0,62}$'
+                AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+                AND a.attname ~ '^[a-z_][a-z0-9_]{0,62}$' AND a.atttypid IN (16,20,23,25,1043)
+                AND a.attcollation < 16384
+                AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')
+                AND pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT')
+                AND NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_index i
+                    JOIN pg_catalog.pg_class ix ON ix.oid = i.indexrelid
+                    JOIN pg_catalog.pg_am ia ON ia.oid = ix.relam
+                    WHERE i.indrelid = c.oid AND (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL
+                        OR ia.amname <> 'btree' OR EXISTS (
+                            SELECT 1 FROM pg_catalog.unnest(i.indclass::pg_catalog.oid[]) AS opclass(oid)
+                            WHERE opclass.oid >= 16384
+                        ))
+                )
+            """;
+
+    private static final String SAVED_COLUMNS = "SELECT n.nspname, c.relname, a.attname, a.atttypid " + SAVED_RELATIONS;
+
     @Override public String product() { return "POSTGRESQL"; }
+
+    @Override public boolean usesSavedDestinationCredential() { return true; }
 
     @Override public Address address(String jdbcUrl) {
         final String unsupported = "CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED";
@@ -93,6 +132,10 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
     }
 
     @Override public Connection open(Endpoint endpoint) throws SQLException {
+        return open(endpoint, true);
+    }
+
+    Connection open(Endpoint endpoint, boolean restrictedSearchPath) throws SQLException {
         if (endpoint.host() == null || !endpoint.host().matches("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}") || endpoint.port() < 1 || endpoint.port() > 65535
                 || endpoint.credential() == null || endpoint.credential().isEmpty()) {
             throw new IllegalArgumentException("Invalid PostgreSQL query endpoint");
@@ -105,7 +148,7 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
         if (endpoint.rootCertificatePath() != null) PGProperty.SSL_ROOT_CERT.set(properties, endpoint.rootCertificatePath());
         else if (endpoint.sslMode().startsWith("verify-")) PGProperty.SSL_FACTORY.set(properties, "org.postgresql.ssl.DefaultJavaSSLFactory");
         PGProperty.APPLICATION_NAME.set(properties, endpoint.application());
-        PGProperty.CURRENT_SCHEMA.set(properties, "pg_catalog");
+        if (restrictedSearchPath) PGProperty.CURRENT_SCHEMA.set(properties, "pg_catalog");
         PGProperty.LOG_SERVER_ERROR_DETAIL.set(properties, false);
         PGProperty.LOGIN_TIMEOUT.set(properties, 3);
         PGProperty.CONNECT_TIMEOUT.set(properties, 3);
@@ -116,6 +159,51 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
     }
 
     @Override public Dialect dialect() { return this; }
+
+    @Override public List<String> querySchemas(Connection connection) throws SQLException {
+        prepare(connection, statement -> statement.setQueryTimeout(3));
+        var schemas = new ArrayList<String>();
+        try (var statement = connection.prepareStatement(
+                "SELECT DISTINCT n.nspname " + SAVED_RELATIONS + " ORDER BY n.nspname")) {
+            statement.setQueryTimeout(3);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) schemas.add(rows.getString(1));
+            }
+        } finally {
+            connection.rollback();
+        }
+        return List.copyOf(schemas);
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String businessSchema) throws SQLException {
+        return queryTables(connection, businessSchema, null);
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String businessSchema, String name) throws SQLException {
+        prepare(connection, statement -> statement.setQueryTimeout(3));
+        var tables = new LinkedHashMap<TableScope, List<Column>>();
+        String scope = businessSchema == null ? "" : " AND n.nspname = ?";
+        String relation = name == null ? "" : " AND c.relname = ?";
+        try (var statement = connection.prepareStatement(SAVED_COLUMNS + scope + relation
+                + " ORDER BY n.nspname,c.relname,a.attnum LIMIT " + MAX_SAVED_TABLES * MAX_SAVED_COLUMNS)) {
+            statement.setQueryTimeout(3);
+            if (businessSchema != null) statement.setString(1, businessSchema);
+            if (name != null) statement.setString(businessSchema == null ? 1 : 2, name);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    var table = new TableScope(rows.getString(1), rows.getString(2));
+                    if (!tables.containsKey(table) && tables.size() == MAX_SAVED_TABLES) break;
+                    var columns = tables.computeIfAbsent(table, ignored -> new ArrayList<>());
+                    if (columns.size() < MAX_SAVED_COLUMNS)
+                        columns.add(new Column(rows.getString(3), savedType(rows.getInt(4)), false));
+                }
+            }
+        } finally {
+            connection.rollback();
+        }
+        return tables.entrySet().stream().map(entry ->
+                new QueryTable(entry.getKey().schema(), entry.getKey().table(), List.copyOf(entry.getValue()))).toList();
+    }
 
     @Override public String compile(Select select) {
         var projections = select.columns().stream().map(column -> {
@@ -143,14 +231,7 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
         var columnTypes = new HashMap<String, Integer>();
         for (Column column : select.columns()) columnTypes.put(column.name(), TYPES.get(column.type()).oid());
         for (Column column : select.predicates()) columnTypes.put(column.name(), TYPES.get(column.type()).oid());
-        connection.setNetworkTimeout(Runnable::run, 4000);
-        connection.setAutoCommit(false);
-        execute(connection, statements, "SET TRANSACTION READ ONLY");
-        execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
-        execute(connection, statements, "SET LOCAL statement_timeout TO '3s'");
-        execute(connection, statements, "SET LOCAL lock_timeout TO '1s'");
-        execute(connection, statements, "SET LOCAL idle_in_transaction_session_timeout TO '5s'");
-        execute(connection, statements, "SET LOCAL row_security TO off");
+        prepare(connection, statements);
         try (var statement = connection.prepareStatement(CHECK_ACCOUNT)) {
             statement.setString(1, database);
             statement.setString(2, login);
@@ -163,6 +244,64 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
         // Prevent table-level DDL races while projecting rows. A plain SELECT uses the same lock mode.
         execute(connection, statements, "LOCK TABLE ONLY " + quote(schema) + "." + quote(table) + " IN ACCESS SHARE MODE NOWAIT");
         return checkTable(connection, statements, schema, table, columnTypes);
+    }
+
+    @Override public boolean secureSavedConnection(Connection connection, StatementUse statements, String database,
+                                                   String login, Select select, Set<TableScope> allowedTables) throws SQLException {
+        prepare(connection, statements);
+        try (var statement = connection.prepareStatement("""
+                SELECT current_database()::text = ? AND session_user::text = ? AND current_user = session_user
+                    AND current_setting('server_version_num')::int BETWEEN 170000 AND 179999
+                    AND current_setting('server_encoding') = 'UTF8'
+                    AND current_setting('transaction_read_only') = 'on'
+                """)) {
+            statement.setString(1, database);
+            statement.setString(2, login);
+            statements.use(statement);
+            try (var rows = statement.executeQuery()) {
+                if (!rows.next() || !rows.getBoolean(1)) return false;
+            }
+        }
+        if (!checkSavedTable(connection, statements, select)) return false;
+        execute(connection, statements, "LOCK TABLE ONLY " + quote(select.schema()) + "." + quote(select.table())
+                + " IN ACCESS SHARE MODE NOWAIT");
+        return checkSavedTable(connection, statements, select);
+    }
+
+    private static void prepare(Connection connection, StatementUse statements) throws SQLException {
+        connection.setNetworkTimeout(Runnable::run, 4000);
+        connection.setAutoCommit(false);
+        execute(connection, statements, "SET TRANSACTION READ ONLY");
+        execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
+        execute(connection, statements, "SET LOCAL statement_timeout TO '3s'");
+        execute(connection, statements, "SET LOCAL lock_timeout TO '1s'");
+        execute(connection, statements, "SET LOCAL idle_in_transaction_session_timeout TO '5s'");
+        execute(connection, statements, "SET LOCAL row_security TO off");
+    }
+
+    private static boolean checkSavedTable(Connection connection, StatementUse statements, Select select) throws SQLException {
+        var columns = new HashMap<String, Type>();
+        select.columns().forEach(column -> columns.put(column.name(), column.type()));
+        select.predicates().forEach(column -> columns.put(column.name(), column.type()));
+        try (var statement = connection.prepareStatement(SAVED_COLUMNS + " AND n.nspname = ? AND c.relname = ?")) {
+            statement.setString(1, select.schema());
+            statement.setString(2, select.table());
+            statements.use(statement);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) columns.remove(rows.getString(3), savedType(rows.getInt(4)));
+            }
+        }
+        return columns.isEmpty();
+    }
+
+    private static Type savedType(int oid) {
+        return switch (oid) {
+            case Oid.BOOL -> Type.BOOLEAN;
+            case Oid.INT4 -> Type.INTEGER;
+            case Oid.INT8 -> Type.BIGINT;
+            case Oid.TEXT, Oid.VARCHAR -> Type.TEXT;
+            default -> throw new IllegalArgumentException("Unsupported PostgreSQL query column");
+        };
     }
 
     private static void execute(Connection connection, StatementUse statements, String sql) throws SQLException {

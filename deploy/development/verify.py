@@ -3,6 +3,7 @@
 import argparse
 import http.cookiejar
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -24,13 +25,23 @@ def checkpoints(tasks):
     return states
 
 
-def preserved_tasks(before, tasks, bindings):
+def checkpoint_wait_seconds():
+    configured = os.environ.get('RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS', '30')
+    if not re.fullmatch(r'[1-9][0-9]{0,4}', configured):
+        raise ValueError('RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS must be a positive number of seconds')
+    return int(configured)
+
+
+def checkpoint_comparison(before, tasks, bindings, strict=False):
     after = checkpoints(tasks)
     listed = {task['id']: task for task in tasks}
-    pending = []
+    compared, changed, pending = [], [], []
     for name, original in before.items():
+        if strict and not isinstance(original.get('bindings'), dict):
+            raise ValueError('Strict checkpoint baseline has no connection bindings for ' + name)
         task = listed.get(name)
         if task and (task.get('revision') != original['revision'] or task.get('desired') != original['desired']):
+            changed.append(name)
             continue
         current = after.get(name)
         if current is None or any(current['receipts'].get(target, -1) < sequence
@@ -39,17 +50,20 @@ def preserved_tasks(before, tasks, bindings):
         elif original['state'] == 'RUNNING' and original['worker'] == 'RUNNING' and (
                 current['state'] != 'RUNNING' or current['worker'] != 'RUNNING'):
             pending.append(name)
-        elif original.get('bindings') and original['bindings'] != bindings(name):
+        elif (strict or original.get('bindings')) and original['bindings'] != bindings(name):
             pending.append(name)
-    return pending
+        else:
+            compared.append(name)
+    return compared, changed, pending
 
 
-def verify(capture=None, baseline=None, expected_artifact=None):
+def verify(capture=None, baseline=None, expected_artifact=None, strict_checkpoints=False, *,
+           origin='http://127.0.0.1:8080', container='rivomesh-dev-rivomesh-1',
+           token_file=None, output=None):
     root = Path(__file__).resolve().parents[2]
-    token_file = root / 'deploy/development/.env'
+    token_file = token_file or root / 'deploy/development/.env'
     token = dict(line.split('=', 1) for line in token_file.read_text().splitlines()
                  if line.startswith('RIVOMESH_TOKEN='))['RIVOMESH_TOKEN']
-    origin = 'http://127.0.0.1:8080'
     path_prefix = ''
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
@@ -106,7 +120,6 @@ def verify(capture=None, baseline=None, expected_artifact=None):
         ('SQLSERVER', 'SINK'),
         ('GBASE_8A', 'SINK'),
     }, 'The deployed artifact is missing current adapters'
-    container = 'rivomesh-dev-rivomesh-1'
     image = subprocess.check_output(['docker', 'inspect', '--format', '{{.Image}}', container], text=True).strip()
     jar = subprocess.check_output(['docker', 'exec', container, 'sha256sum', '/app/rivomesh.jar'],
                                   text=True).split()[0]
@@ -118,15 +131,23 @@ def verify(capture=None, baseline=None, expected_artifact=None):
               'connectionCount': connection_count, 'capabilities': capabilities}
     if baseline is not None:
         prior = json.loads(baseline.read_text())
-        deadline = time.monotonic() + 30
-        while pending := preserved_tasks(prior, json.loads(read('/api/tasks'))['tasks'], bindings):
+        deadline = time.monotonic() + checkpoint_wait_seconds()
+        while True:
+            compared, changed, pending = checkpoint_comparison(
+                prior, json.loads(read('/api/tasks'))['tasks'], bindings, strict_checkpoints)
+            if strict_checkpoints and changed:
+                raise RuntimeError('Development task revision or desired state changed: ' + ', '.join(changed))
+            if not pending:
+                break
             if time.monotonic() >= deadline:
                 raise RuntimeError('Development task checkpoints unavailable after refresh: ' + ', '.join(pending))
             time.sleep(1)
         result['checks'].extend(['existing task checkpoints', 'existing connection bindings'])
-        result['comparedTaskCount'] = len(prior)
-        result['comparedBoundTaskCount'] = sum(bool(state.get('bindings')) for state in prior.values())
-    output = root / 'target/rivomesh-dev/smoke.json'
+        result['comparedTaskCount'] = len(compared)
+        result['comparedBoundTaskCount'] = sum(bool(prior[name].get('bindings')) for name in compared)
+        result['checkpointBaselineTaskCount'] = len(prior)
+        result['changedTasksSkipped'] = changed
+    output = output or root / 'target/rivomesh-dev/smoke.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     temp = output.with_suffix('.tmp')
     temp.write_text(json.dumps(result, indent=2) + '\n')
@@ -140,5 +161,10 @@ if __name__ == '__main__':
     operation.add_argument('--capture-checkpoints', type=Path)
     operation.add_argument('--compare-checkpoints', type=Path)
     parser.add_argument('--expected-artifact', help='SHA-256 of the packaged JAR used for refresh')
+    parser.add_argument('--strict-checkpoints', action='store_true',
+                        help='Reject changed revisions, desired states and connection bindings during comparison')
     arguments = parser.parse_args()
-    verify(arguments.capture_checkpoints, arguments.compare_checkpoints, arguments.expected_artifact)
+    if arguments.strict_checkpoints and arguments.compare_checkpoints is None:
+        parser.error('--strict-checkpoints requires --compare-checkpoints')
+    verify(arguments.capture_checkpoints, arguments.compare_checkpoints, arguments.expected_artifact,
+           arguments.strict_checkpoints)

@@ -13,7 +13,7 @@ import java.util.List;
 
 /** Authenticated, atomically replaced records scoped to an executor's private directory. */
 final class WorkspaceWriteStore {
-    private static final int MAX_BYTES = 64 * 1024;
+    private static final int MAX_BYTES = 128 * 1024;
     private final Path directory;
     private final String executor;
 
@@ -40,6 +40,19 @@ final class WorkspaceWriteStore {
         byte[] bytes = cipher(true).seal(key, Model.JSON.writeValueAsString(value)).getBytes(StandardCharsets.US_ASCII);
         if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("WORKSPACE_WRITE_RECORD_TOO_LARGE");
         PrivateFiles.write(record(key), bytes);
+    }
+
+    String sealPreview(String purpose, Object preview) throws IOException {
+        return cipher(false).seal(purpose, Model.JSON.writeValueAsString(preview));
+    }
+
+    <T> T openPreview(String purpose, String token, Class<T> type, String invalidCode) throws IOException {
+        var cipher = cipher(false);
+        try {
+            return Model.JSON.readValue(cipher.open(purpose, token), type);
+        } catch (TaskService.Conflict | com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new TaskService.Conflict(invalidCode);
+        }
     }
 
     void delete(String key) throws IOException {

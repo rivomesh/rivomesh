@@ -60,7 +60,8 @@ final class RatisBrowserSessions implements BrowserSessions.Store {
         confirmPolicy.run();
         String key = key(digest);
         var actor = tasks.currentPrincipal(session.principal);
-        var proposed = new Stored(RatisTaskCommands.Principal.from(actor), session.csrf, session.lastSeen,
+        var proposed = new Stored(new RatisTaskCommands.Principal(actor.id, actor.role, actor.browserSecurityRevision),
+                session.csrf, session.lastSeen,
                 session.expiresAt, session.idleMillis, session.oidcSession);
         try {
             for (int attempt = 0; attempt < RETRIES; attempt++) {
@@ -92,14 +93,52 @@ final class RatisBrowserSessions implements BrowserSessions.Store {
             var current = read(key, store.value(key)).get(digest);
             if (current == null || current.expired(now, idleMillis)
                     || current.provider() != null && (oidc == null || oidc.revoked(current.provider(), now))) return null;
-            try {
-                return current.session(current.principal().resolve(tasks));
-            } catch (SecurityException stale) {
-                return null;
-            } catch (TaskService.Conflict stale) {
-                if ("AUTHORIZATION_CHANGED".equals(stale.getMessage())) return null;
-                throw stale;
+            var actor = tasks.browserSessionPrincipal(current.principal().id(), current.principal().revision());
+            return actor == null ? null : current.session(actor);
+        } catch (IOException failure) {
+            throw new ControlStore.Unavailable(failure);
+        }
+    }
+
+    @Override
+    public boolean rotate(String oldDigest, String newDigest, BrowserSessions.Session previous,
+                          BrowserSessions.Session replacement, long now) {
+        confirmPolicy.run();
+        String oldKey = key(oldDigest);
+        String newKey = key(newDigest);
+        try {
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                var oldValue = store.value(oldKey);
+                var oldEntries = read(oldKey, oldValue);
+                var current = oldEntries.get(oldDigest);
+                if (current == null || current.expired(now, previous.idleMillis) || !current.csrf().equals(previous.csrf))
+                    return false;
+                var authority = tasks.guardBrowserRotation(current.principal().id(), current.principal().revision(),
+                        replacement.principal);
+                if (authority == null) return false;
+                boolean sameShard = oldKey.equals(newKey);
+                var newValue = sameShard ? oldValue : store.value(newKey);
+                var newEntries = sameShard ? oldEntries : read(newKey, newValue);
+                var rotated = new Stored(current.principal(), replacement.csrf, current.lastSeen(), current.expiresAt(),
+                        current.idleMillis(), current.provider());
+                if (newEntries.putIfAbsent(newDigest, rotated) != null) return false;
+                oldEntries.remove(oldDigest);
+                var changes = new java.util.ArrayList<Change>();
+                changes.add(authority);
+                changes.add(update(oldKey, oldValue, oldEntries));
+                if (!sameShard) changes.add(update(newKey, newValue, newEntries));
+                if (current.provider() != null) {
+                    if (oidc == null) return false;
+                    var provider = current.provider();
+                    changes.add(oidc.admission(new BrowserSessions.OidcSession(provider.hash(),
+                            Math.min(current.expiresAt(), now + 30_000), provider.sealedMaxKeyTicket()), now));
+                }
+                if (commit(changes.toArray(Change[]::new))) {
+                    replacement.lastSeen = current.lastSeen();
+                    return true;
+                }
             }
+            throw new ControlStore.Unavailable();
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);
         }

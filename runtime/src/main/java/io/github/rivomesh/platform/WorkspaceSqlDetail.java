@@ -6,10 +6,15 @@ import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Administrator-only evidence attached to a completed workspace execution. */
+/** Protected statement evidence attached to a workspace audit event. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record WorkspaceSqlDetail(String statement, List<Result> results, boolean moreResults, boolean previewLimited,
-                          WriteResult write) {
+                          WriteResult write, List<JdbcWorkspaceWriteProvider.StatementEvidence> batchStatements) {
+    WorkspaceSqlDetail(String statement, List<Result> results, boolean moreResults, boolean previewLimited,
+                       WriteResult write) {
+        this(statement, results, moreResults, previewLimited, write, null);
+    }
+
     private static final int MAX_ROWS = 10;
     private static final int MAX_TEXT = 24_576;
     private static final int MAX_CELL = 1024;
@@ -29,17 +34,25 @@ record WorkspaceSqlDetail(String statement, List<Result> results, boolean moreRe
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record WriteResult(JdbcWorkspaceWriteProvider.State outcome, String code, Integer statementAffectedRows,
-                       String sqlState, List<JdbcWorkspaceWriteProvider.Parameter> parameters) {}
+                       String sqlState, List<JdbcWorkspaceWriteProvider.Parameter> parameters,
+                       JdbcWorkspaceWriteProvider.SqlFailure failure) {}
 
-    static WorkspaceSqlDetail approvedWrite(JdbcWorkspaceWriteProvider.Outcome execution) {
+    static WorkspaceSqlDetail workspaceWrite(JdbcWorkspaceWriteProvider.Outcome execution) {
         var statement = execution.statement();
+        if (!execution.batch().isEmpty()) {
+            var rows = execution.batch().stream().map(JdbcWorkspaceWriteProvider.StatementEvidence::affectedRows)
+                    .filter(java.util.Objects::nonNull).reduce(Integer::sum).orElse(null);
+            var sqlState = execution.batch().getLast().sqlState();
+            var result = new WriteResult(execution.state(), execution.code(), rows, sqlState, List.of(), execution.failure());
+            return new WorkspaceSqlDetail(null, List.of(), false, false, result, execution.batch());
+        }
         if (statement == null) return null;
         var result = new WriteResult(execution.state(), execution.code(), statement.affectedRows(),
-                statement.sqlState(), statement.parameters());
+                statement.sqlState(), statement.parameters(), execution.failure());
         return new WorkspaceSqlDetail(statement.sql(), List.of(), false, false, result);
     }
 
-    static WorkspaceSqlDetail failed(String statement) {
+    static WorkspaceSqlDetail statementOnly(String statement) {
         return new WorkspaceSqlDetail(statement, List.of(), false, false, null);
     }
 

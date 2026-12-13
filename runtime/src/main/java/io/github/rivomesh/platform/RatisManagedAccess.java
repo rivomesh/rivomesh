@@ -71,6 +71,13 @@ final class RatisManagedAccess {
         return new Change(DIRECTORY, before.revision(), before.value());
     }
 
+    Change guardBrowserRotation(String id, String credentialRevision, AccessControl.Principal replacement)
+            throws IOException {
+        var before = store.value(DIRECTORY);
+        return AccountDirectory.browserRotationCurrent(read(before), id, credentialRevision, replacement)
+                ? new Change(DIRECTORY, before.revision(), before.value()) : null;
+    }
+
     void claim(String code, String administrator, String password) throws Exception {
         try {
             commands.confirmPolicy();
@@ -112,6 +119,7 @@ final class RatisManagedAccess {
                 next.users.get(id).updatedAt = java.time.Instant.now().toString();
                 next.version++;
                 next.revision = UUID.randomUUID().toString();
+                next.browserSecurityRevision = null;
                 AccountDirectory.validate(next);
                 var event = AccountDirectory.event(next, "RECOVER_PASSWORD", id, null);
                 event.actorId = "offline-recovery";
@@ -133,6 +141,11 @@ final class RatisManagedAccess {
 
     Map<String, Object> mutate(String action, String id, JsonNode body, String request,
                                AccessControl.Principal actor, Change... guards) throws Exception {
+        return mutate(action, id, body, request, actor, false, guards);
+    }
+
+    Map<String, Object> mutate(String action, String id, JsonNode body, String request,
+                               AccessControl.Principal actor, boolean scopedCredentials, Change... guards) throws Exception {
         try {
             commands.confirmPolicy();
             for (int attempt = 0; attempt < RETRIES; attempt++) {
@@ -140,7 +153,8 @@ final class RatisManagedAccess {
                 var state = read(before);
                 if (state == null) throw new TaskService.Conflict("RATIS_SETUP_REQUIRED");
                 var change = AccountDirectory.mutate(state, action, id, body, request, actor,
-                        payload -> AccountDirectory.hash(commands.payloadSignature("account-change\n" + payload)));
+                        payload -> AccountDirectory.hash(commands.payloadSignature("account-change\n" + payload)),
+                        false, scopedCredentials);
                 if (change.replayed || commit(before, change.state, change.audit, guards)) {
                     var response = AccountDirectory.mutationView(change.state, actor);
                     response.put("authority", "SHARED");
@@ -277,6 +291,7 @@ final class RatisManagedAccess {
                 var nextDirectory = Model.JSON.readValue(Model.JSON.writeValueAsBytes(directory), AccountDirectory.State.class);
                 nextDirectory.version++;
                 nextDirectory.revision = UUID.randomUUID().toString();
+                nextDirectory.browserSecurityRevision = null;
                 var event = AccountDirectory.event(nextDirectory, "OIDC_PROFILE", null, actor);
                 event.clientRequestHash = AccountDirectory.hash(requestId);
                 event.operationHash = AccountDirectory.hash(signature);

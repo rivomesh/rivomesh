@@ -43,6 +43,11 @@ final class PrivateFiles {
         if (Files.deleteIfExists(path)) forceDirectory(path.getParent());
     }
 
+    static void moveWithinDirectory(Path from, Path to) throws IOException {
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        forceDirectory(from.getParent());
+    }
+
     private static void forceDirectory(Path directory) throws IOException {
         try (FileChannel parent = FileChannel.open(directory, StandardOpenOption.READ)) { parent.force(true); }
         catch (AccessDeniedException | UnsupportedOperationException ignored) { /* Some platforms cannot fsync directories. */ }

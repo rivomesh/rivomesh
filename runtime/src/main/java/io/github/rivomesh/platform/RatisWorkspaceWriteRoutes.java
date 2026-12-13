@@ -30,6 +30,11 @@ final class RatisWorkspaceWriteRoutes {
         var registration = nodes.workspaceWriteExecutor(lease.nodeId);
         if (!registration.incarnation().equals(lease.incarnation) || registration.epoch() != lease.epoch)
             throw unavailable();
+        return bind(id, registration);
+    }
+
+    Owner bind(String id, RatisNodeDirectory.ProbeExecutor registration) throws IOException {
+        if (!registration.equals(nodes.workspaceWriteExecutor(registration.nodeId()))) throw unavailable();
         var candidate = new Owner(registration.nodeId(), registration.directory());
         String key = key(id);
         var current = store.value(key);

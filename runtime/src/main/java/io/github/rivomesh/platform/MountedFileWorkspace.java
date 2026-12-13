@@ -29,6 +29,10 @@ final class MountedFileWorkspace {
         return entry != null && entry.problem() == null;
     }
 
+    static String preferredPreviewNode(ConnectionRegistry.Definition definition) {
+        return SnapshotFiles.require(definition.product()).provider().preferredPreviewNode(definition.endpoint());
+    }
+
     static String status(SnapshotFiles.Entry entry, SnapshotFileProvider.Role role) {
         if (entry.problem() != null) return "PLANNED";
         return entry.provider().verified(role) ? "VERIFIED" : "AVAILABLE";

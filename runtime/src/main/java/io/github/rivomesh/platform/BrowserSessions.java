@@ -8,12 +8,15 @@ import java.util.*;
 
 /** Opaque browser credentials. No API token or raw session ID is retained in the store. */
 final class BrowserSessions implements AutoCloseable {
+    private static final byte[] VERSION = "RIVO-B01".getBytes(StandardCharsets.US_ASCII);
+    private static final int STAMP_START = 24;
     interface Store extends AutoCloseable {
         Session insert(String digest, Session session);
         default Session insert(String digest, Session session, boolean rememberBrowser) {
             return insert(digest, session);
         }
         Session find(String digest, long now, long idleMillis);
+        boolean rotate(String oldDigest, String newDigest, Session previous, Session replacement, long now);
         void remove(String digest);
         void touch(String digest, long now);
         void close();
@@ -35,6 +38,15 @@ final class BrowserSessions implements AutoCloseable {
             Session session = sessions.get(digest);
             if (session != null && (now >= session.expiresAt || now - session.lastSeen >= Math.min(session.idleMillis, idleMillis))) { sessions.remove(digest); return null; }
             return session;
+        }
+        @Override
+        public synchronized boolean rotate(String oldDigest, String newDigest, Session previous, Session replacement, long now) {
+            var current = find(oldDigest, now, Long.MAX_VALUE);
+            if (current == null || !current.csrf.equals(previous.csrf) || sessions.containsKey(newDigest)) return false;
+            replacement.lastSeen = Math.max(replacement.lastSeen, current.lastSeen);
+            sessions.remove(oldDigest);
+            sessions.put(newDigest, replacement);
+            return true;
         }
         public synchronized void touch(String digest, long now) {
             Session session = sessions.get(digest);
@@ -64,8 +76,9 @@ final class BrowserSessions implements AutoCloseable {
             this.idleMillis=idleMillis;
             this.oidcSession=oidcSession;
         }
-        Map<String,Object> view() {
-            Map<String,Object> view = principal.view(); view.put("authentication", "COOKIE"); view.put("csrfToken", csrf);
+        Map<String,Object> view() { return view(principal); }
+        Map<String,Object> view(AccessControl.Principal current) {
+            Map<String,Object> view = current.view(); view.put("authentication", "COOKIE"); view.put("csrfToken", csrf);
             view.put("expiresAt", java.time.Instant.ofEpochMilli(expiresAt).toString()); return view;
         }
     }
@@ -108,7 +121,7 @@ final class BrowserSessions implements AutoCloseable {
     Issued create(AccessControl.Principal principal,long credentialExpiresAt,OidcSession oidcSession) {
         long now=clock.millis();
         if(credentialExpiresAt<=now)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-        String id=secret();
+        String id=credential(principal);
         BrowserSessionPolicy.Settings settings = policy.current();
         Session session = new Session(principal, secret(), now, settings.absoluteSeconds() * 1000L,
                 settings.idleSeconds() * 1000L, credentialExpiresAt, oidcSession);
@@ -125,7 +138,7 @@ final class BrowserSessions implements AutoCloseable {
             provider = new OidcSession(provider.hash(), Math.min(old.expiresAt, now + 30_000), provider.sealedMaxKeyTicket());
         }
         revoke(oldId);
-        String id = secret();
+        String id = credential(principal);
         var settings = policy.current();
         var session = new Session(principal, old.csrf, now, old.expiresAt - now,
                 Math.min(old.idleMillis, settings.idleSeconds() * 1000L), old.expiresAt, provider);
@@ -135,6 +148,47 @@ final class BrowserSessions implements AutoCloseable {
     Session find(String id) { return valid(id) ? store.find(AccountDirectory.hash(id), clock.millis(), Long.MAX_VALUE) : null; }
     void touch(String id) { if (valid(id)) store.touch(AccountDirectory.hash(id), clock.millis()); }
     void revoke(String id) { if (valid(id)) store.remove(AccountDirectory.hash(id)); }
+
+    boolean permissionRefreshRequired(String id, AccessControl.Principal actor) {
+        byte[] bytes = Base64.getUrlDecoder().decode(id);
+        return versioned(bytes) && !MessageDigest.isEqual(Arrays.copyOfRange(bytes, STAMP_START, bytes.length), stamp(bytes, actor));
+    }
+
+    boolean permissionsNeedRenewal(String id, AccessControl.Principal actor) {
+        byte[] bytes = Base64.getUrlDecoder().decode(id);
+        return !versioned(bytes) || permissionRefreshRequired(id, actor);
+    }
+
+    Issued refreshPermissions(String id, Session previous, AccessControl.Principal actor) {
+        if (!permissionsNeedRenewal(id, actor)) return null;
+        long now = clock.millis();
+        if (previous.expiresAt <= now || now - previous.lastSeen >= previous.idleMillis)
+            throw new TaskService.Conflict("SESSION_REFRESH_REQUIRED");
+        String replacementId = credential(actor);
+        var replacement = new Session(actor, secret(), previous.lastSeen, previous.expiresAt - previous.lastSeen,
+                previous.idleMillis, previous.credentialExpiresAt, previous.oidcSession);
+        boolean rememberBrowser = policy.current().rememberBrowser();
+        if (!store.rotate(AccountDirectory.hash(id), AccountDirectory.hash(replacementId), previous, replacement, now))
+            throw new TaskService.Conflict("SESSION_REFRESH_REQUIRED");
+        return new Issued(replacementId, replacement, rememberBrowser);
+    }
+
+    private String credential(AccessControl.Principal actor) {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        System.arraycopy(VERSION, 0, bytes, 0, VERSION.length);
+        System.arraycopy(stamp(bytes, actor), 0, bytes, STAMP_START, bytes.length - STAMP_START);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static boolean versioned(byte[] bytes) {
+        return Arrays.equals(bytes, 0, VERSION.length, VERSION, 0, VERSION.length);
+    }
+
+    private static byte[] stamp(byte[] bytes, AccessControl.Principal actor) {
+        String nonce = HexFormat.of().formatHex(bytes, VERSION.length, STAMP_START);
+        return HexFormat.of().parseHex(AccountDirectory.hash(nonce + actor.browserAccessVersion()), 0, 16);
+    }
     private String secret() { byte[] bytes = new byte[32]; random.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
     private static boolean valid(String value) { return value != null && value.matches("[A-Za-z0-9_-]{43}"); }
     static boolean csrf(Session session, String value) {

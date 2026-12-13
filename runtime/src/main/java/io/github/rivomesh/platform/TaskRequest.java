@@ -16,19 +16,21 @@ import io.github.rivomesh.validation.ValidationRetention;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 
 /** Fixed business operations shared by HTTP and durable owner dispatch. Never reflect method names. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder(alphabetic=true)
 @com.fasterxml.jackson.databind.annotation.JsonNaming(TaskPropertyNames.class)
 final class TaskRequest {
+    private static final Set<String> ROUTINE_CONTROLS = Set.of("CHECK", "START", "STOP", "PAUSE", "RESUME", "RESUME_TARGET");
     enum Kind { LIST,VIEW,CREATE,CONFIGURATION,CONFIG_BACKUP,NODE_RECOVERY_BUNDLE,CONFIG_HISTORY,CONFIG_PREVIEW,CONFIG_UPDATE,ROUTE_CUTOVER,MANAGED_REKEY(LegacyJdbcOperations.name("managedRekeyCommand", "MANAGED_REKEY")),TARGET_ADDITION,RESTORE_PREVIEW,RESTORE,VALIDATION_REPORTS,VALIDATION_REPORT,VALIDATION_DIFFERENCES,VALIDATION_STORAGE,REPAIR_PLAN,CAPTURE_RECOVERY,SOURCE_DDL_REVIEW,CAPTURE_EXCLUSIONS,DIAGNOSTICS,DIAGNOSTIC_BUNDLE,STRUCTURE,FAILURE_EVIDENCE_SUMMARY,FAILURE_EVIDENCE_EVENTS,SKIP_PLAN,SKIP_PLANS,GAPS,GAP_VERIFICATION,CORRECTION_SCHEMA,CORRECTION_PREVIEW,HANDOFF_ASSESS,HANDOFF_LATEST,HANDOFF_PROBE,HANDOFF_PREPARE,HANDOFF_PREPARATION,HANDOFF_RELEASE,HANDOFF_TARGET_FENCE,HANDOFF_START_WORKER,HANDOFF_STAGE,HANDOFF_COMMIT_OWNER,HANDOFF_FREEZE_ORIGINAL,HANDOFF_CANCEL_FREEZE,HANDOFF_OFFLINE_OWNER_COMMIT,HANDOFF_OFFLINE_READY_RPC,HANDOFF_FREEZE_ORIGINAL_RPC,HANDOFF_CANCEL_FREEZE_RPC,HANDOFF_CANDIDATE_PROBE,HANDOFF_EVIDENCE_PROBE,HANDOFF_CUSTODY_PROBE,HANDOFF_STAGING_RPC,HANDOFF_READINESS_RPC,HANDOFF_RAW_HISTORY,HANDOFF_FAILURE_HISTORY,RECOVERY_RECEIPT,AUTO_PLACEMENT_PROBE,DESTINATION_RECEIPT,
         MESSAGE_NOTICE_PLAN(MessageRecoveryV1.NOTICE_PLAN_COMMAND),
         MESSAGE_NOTICE_APPROVAL(MessageRecoveryV1.NOTICE_APPROVAL_COMMAND),
         MESSAGE_NOTICE_PREFLIGHT(MessageRecoveryV1.NOTICE_PREFLIGHT_COMMAND),
         MESSAGE_NOTICE_DISPATCH(MessageRecoveryV1.NOTICE_DISPATCH_COMMAND),
         MESSAGE_NOTICE_CATALOG_PROBE(MessageRecoveryV1.NOTICE_CATALOG_PROBE_COMMAND),
-        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,AUDIT_SQL_DETAIL,WORKSPACE_WRITE,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT,NODE_DIAGNOSTICS,NODE_DIAGNOSTICS_CLEANUP,DIAGNOSTICS_CLEANUP;
+        MESSAGE_PUBLICATION_RECEIPT(MessageRecoveryV1.PUBLICATION_RECEIPT_COMMAND),TASK_METRICS,CONNECTION_PROBE,CONNECTION_BROWSE,DRAFT_CONFIG_PREVIEW,AUDIT_SQL_DETAIL,WORKSPACE_WRITE,WORKSPACE_FILE_PREVIEW,ACTION,NODE_METRICS,TASK_METRICS_FRAGMENT,NODE_DIAGNOSTICS,NODE_DIAGNOSTICS_CLEANUP,DIAGNOSTICS_CLEANUP;
         private final String wireName;
         Kind() { this.wireName = null; }
         Kind(String wireName) { this.wireName = wireName; }
@@ -92,6 +94,19 @@ final class TaskRequest {
     public WorkspaceSqlDetail.Origin workspaceSqlOrigin;
     public String workspaceSqlRecipient;
     public WorkspaceWriteRequest workspaceWrite;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public FilePreview filePreview;
+
+    record FilePreview(String sql, String recipient) {
+        static boolean validSql(String sql) {
+            return sql != null && !sql.isBlank() && sql.length() <= 4096 && !sql.stripLeading().startsWith("{");
+        }
+
+        void validate() {
+            if ((sql != null && !validSql(sql)) || recipient == null || !recipient.matches("[A-Za-z0-9+/=]{300,550}"))
+                throw new IllegalArgumentException("CONNECTION_QUERY_INVALID");
+        }
+    }
     public String workspaceWriteRecipient;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public ConnectionExplorer.BrowseSelection connectionBrowse;
@@ -144,7 +159,8 @@ final class TaskRequest {
     static TaskRequest of(Kind kind,String task){TaskRequest request=new TaskRequest();request.kind=kind;request.taskId=task;return request;}
     boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.MESSAGE_NOTICE_APPROVAL||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.ACTION;}
     private boolean rekeyRevision(){return revision!=null&&revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");}
-    boolean admin(){return !tuning()&&kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.DIAGNOSTICS&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&(kind!=Kind.ACTION||!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action));}
+    boolean routineControl() { return kind == Kind.ACTION && action != null && ROUTINE_CONTROLS.contains(action); }
+    boolean admin(){return !tuning()&&kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.DIAGNOSTICS&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&!routineControl();}
     boolean nodeDiagnostics() {
         return kind == Kind.NODE_DIAGNOSTICS || kind == Kind.NODE_DIAGNOSTICS_CLEANUP;
     }
@@ -162,8 +178,16 @@ final class TaskRequest {
             throw new IllegalArgumentException("AUDIT_SQL_ORIGIN_INVALID");
         if (kind != Kind.WORKSPACE_WRITE && (workspaceWrite != null || workspaceWriteRecipient != null))
             throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        if (kind == Kind.WORKSPACE_FILE_PREVIEW) {
+            if (filePreview == null || connectionProbeRole != null || yaml != null || document != null)
+                throw new IllegalArgumentException("CONNECTION_QUERY_INVALID");
+            filePreview.validate();
+        } else if (filePreview != null) {
+            throw new IllegalArgumentException("CONNECTION_QUERY_INVALID");
+        }
         if (kind == Kind.CONNECTION_PROBE || kind == Kind.CONNECTION_BROWSE
-                || kind == Kind.DRAFT_CONFIG_PREVIEW || kind == Kind.AUDIT_SQL_DETAIL || kind == Kind.WORKSPACE_WRITE) {
+                || kind == Kind.DRAFT_CONFIG_PREVIEW || kind == Kind.AUDIT_SQL_DETAIL || kind == Kind.WORKSPACE_WRITE
+                || kind == Kind.WORKSPACE_FILE_PREVIEW) {
             var executor = connectionProbeExecutor;
             if (kind == Kind.WORKSPACE_WRITE) {
                 WorkspaceWrites.connectionId(taskId);

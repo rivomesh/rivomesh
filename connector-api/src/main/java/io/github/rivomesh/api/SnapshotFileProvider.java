@@ -70,6 +70,12 @@ public interface SnapshotFileProvider {
     List<String> list(String endpoint) throws Exception;
     Preview preview(String endpoint, String file, int maxRows) throws Exception;
 
+    /**
+     * The preferred executor for read-only previews of a shared dataset, or null for explicit routing.
+     * An opt-in provider must verify the persisted dataset identity on every executor before returning data.
+     */
+    default String preferredPreviewNode(String endpoint) { return null; }
+
     /** Opt in to the host's constrained SELECT parser for a single local file. */
     default boolean supportsScopedSelect() { return false; }
     default boolean selectableFile(String file) { return false; }

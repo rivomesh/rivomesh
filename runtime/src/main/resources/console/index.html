@@ -23,7 +23,6 @@
   <script src="/connection-readiness.js" defer></script>
   <script src="/sql-editor.js" defer></script>
   <script src="/sql-workspace.js" defer></script>
-  <script src="/connection-query-workspace.js" defer></script>
   <script src="/connection-explorer.js" defer></script>
   <script src="/workspace-writes.js" defer></script>
   <script src="/connection-metrics.js" defer></script>
@@ -53,7 +52,6 @@
     <button class="nav" id="nodes-nav" type="button" data-i18n="nodes" disabled></button>
     <button class="nav" id="connections-nav" type="button" data-i18n="connections" disabled></button>
     <button class="nav hidden" id="query-workspace-nav" type="button" data-i18n="query-workspace"></button>
-    <button class="nav hidden" id="workspace-writes-nav" type="button" aria-haspopup="dialog" data-i18n="workspaceWrites"></button>
     <button class="nav" id="adapters-nav" type="button" data-i18n="adapters"></button>
     <button class="nav" id="accounts-nav" type="button" data-i18n="accountsTitle" disabled></button>
     <button class="nav" id="audit-nav" type="button" data-audit-i18n="auditTitle" disabled></button>
@@ -148,11 +146,16 @@
   <p id="connection-trademarks" class="subtle hidden"></p>
 </section>
 <section id="query-workspace-view" class="hidden">
+  <div id="sql-query-workspace">
   <div class="panel sql-workspace-toolbar">
     <label><span data-sql-i18n="sqlConnection"></span><select id="sql-connection"></select></label>
     <label id="sql-account-field"><span data-sql-i18n="sqlAccount"></span><select id="sql-role"></select></label>
-    <label><span data-sql-i18n="sqlDatabase"></span><select id="sql-database"></select></label>
-    <button id="sql-reload" type="button" data-sql-i18n="sqlRefresh"></button>
+    <label id="sql-database-field"><span data-sql-i18n="sqlDatabase"></span><select id="sql-database"></select></label>
+    <label id="sql-file-executor-field" hidden><span data-sql-i18n="sqlFileExecutor"></span><select id="sql-file-executor"></select></label>
+    <div class="sql-workspace-actions">
+      <button id="sql-reload" type="button" data-sql-i18n="sqlRefresh"></button>
+      <button id="sql-workspace-changes" type="button" hidden aria-haspopup="dialog" data-i18n="workspaceChanges"></button>
+    </div>
   </div>
   <p id="sql-workspace-status" class="subtle" role="status"></p>
   <button id="sql-manage-connections" type="button" hidden data-sql-i18n="sqlManageConnections"></button>
@@ -183,6 +186,7 @@
             <kbd>Ctrl / ⌘ + Enter</kbd><span id="sql-execution-mode" class="subtle"></span>
           </div>
           <p id="sql-error" role="alert" class="error"></p>
+          <p id="sql-change-status" role="status" class="subtle"></p>
           <details id="sql-history" hidden>
             <summary data-sql-i18n="sqlHistory"></summary>
             <button id="sql-history-refresh" class="quiet" type="button" data-sql-i18n="sqlHistoryRefresh"></button>
@@ -206,6 +210,7 @@
         <div id="sql-relation" class="sql-workspace-body"></div>
       </section>
     </div>
+  </div>
   </div>
 </section>
 <section id="adapters-view" class="panel hidden" aria-labelledby="page-title">
@@ -377,11 +382,6 @@
       <div class="dialog-content">
         <form id="account-form" novalidate><fieldset id="account-fields">
 <div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountSystemRole"></span><select id="account-role"><option value="VIEWER" data-accounts-i18n="defaultRoleVIEWER"></option><option value="OPERATOR" data-accounts-i18n="defaultRoleOPERATOR"></option><option value="ADMIN" data-accounts-i18n="defaultRoleADMIN"></option><option value="AUDITOR" data-accounts-i18n="defaultRoleAUDITOR"></option><option value="MEMBER" data-accounts-i18n="defaultRoleMEMBER"></option></select></label></div>
-<div id="account-create-roles" class="hidden">
-  <h3 data-accounts-i18n="accountCustomRoles"></h3>
-  <p class="subtle" data-accounts-i18n="accountCustomRolesHelp"></p>
-  <div id="account-create-role-options"></div>
-</div>
 <label id="account-display-row"><span data-accounts-i18n="accountDisplayName"></span><input id="account-display-name" maxlength="80"></label>
 <label><input id="account-enabled" type="checkbox" checked><span data-accounts-i18n="accountEnabled"></span></label>
 <section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options"></div><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
@@ -443,6 +443,7 @@
     <div class="administration-toolbar">
       <label id="audit-scope-row" class="hidden"><span data-audit-i18n="auditScope"></span><select id="audit-scope"><option value="cluster" data-audit-i18n="auditCluster"></option><option value="local" data-audit-i18n="auditLocal"></option></select></label>
       <button id="audit-all-events" type="button" aria-pressed="false" data-audit-i18n="auditAllEvents"></button>
+      <button id="audit-workspace-changes" type="button" aria-pressed="false" data-audit-i18n="auditWorkspaceChanges"></button>
       <button id="audit-sql-only" type="button" aria-pressed="false" data-audit-i18n="auditSqlOnly"></button>
       <button id="audit-reload" type="button" data-audit-i18n="auditReload"></button>
       <button id="audit-export" type="button" data-audit-i18n="auditExport" disabled></button>
@@ -455,6 +456,7 @@
           <label><span data-audit-i18n="auditFrom"></span><input name="from" type="datetime-local" maxlength="128"></label>
           <label><span data-audit-i18n="auditTo"></span><input name="to" type="datetime-local" maxlength="128"></label>
           <label><span data-audit-i18n="auditFilterActor"></span><input name="actor" type="text" maxlength="128"></label>
+          <label><span data-audit-i18n="auditActorName"></span><input name="actorName" type="text" maxlength="160"></label>
           <label><span data-audit-i18n="auditFilterNode"></span><input name="node" type="text" maxlength="128"></label>
           <label><span data-audit-i18n="auditFilterTask"></span><input name="task" type="text" maxlength="128"></label>
           <label><span data-audit-i18n="auditFilterConnection"></span><input name="connection" type="text" maxlength="128"></label>

@@ -101,6 +101,11 @@ final class BoundedSelect {
     }
 
     static BoundedSelect parse(String sql, List<?> parameters, int limit, Map<Table, Map<String, Column>> tables) {
+        return parse(sql, parameters, limit, tables::get);
+    }
+
+    static BoundedSelect parse(String sql, List<?> parameters, int limit,
+                               java.util.function.Function<Table, Map<String, Column>> lookup) {
         if (sql == null || sql.length() > MAX_SQL_LENGTH || parameters == null || parameters.size() > MAX_PREDICATES
                 || limit < 1 || limit > MAX_ROWS) {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
@@ -118,7 +123,7 @@ final class BoundedSelect {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         }
         var table = new Table(normalize(match.group(2)), normalize(match.group(3)));
-        var allowed = tables.get(table);
+        var allowed = lookup.apply(table);
         if (allowed == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
 
         String[] projection = match.group(1).split("\\s*,\\s*");

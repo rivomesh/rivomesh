@@ -71,7 +71,11 @@ final class OwnerExecution {
             if(dispatch.actor==null){finish(dispatch,"REJECTED","AUTHORIZATION_CHANGED",lease);return;}
             commands.verifyDispatch(dispatch,agents,lease,directory);
             commands.reserveResources(dispatch,tasks.ownerResources(request),agents,lease,directory);
-            try{local.invoke(request,dispatch.actor);}
+            try{
+                var actor = TaskCommandAuthorization.scoped(dispatch.command.actorRevision)
+                        ? commands.currentDispatchActor(dispatch, agents, lease, directory) : dispatch.actor;
+                local.invoke(request,actor);
+            }
             catch(Exception failure){
                 // A reply can fail after the private controller registry is committed.
                 receipt=tasks.ownerReceipt(request,dispatch.command.actor,dispatch.command.actorRole);
@@ -84,6 +88,7 @@ final class OwnerExecution {
         catch(SecurityException denied){finish(dispatch,"REJECTED","AUTHORIZATION_CHANGED",lease);}
         catch(TaskService.Conflict conflict){
             String code=conflict.getMessage();
+            if (TaskCommandAuthorization.scoped(dispatch.command.actorRevision) && "AUTHORIZATION_CHANGED".equals(code)) return;
             if(Arrays.asList("TASK_BUSY","OPERATION_PENDING").contains(code)){finish(dispatch,"DISPATCHED","OWNER_WAITING_LOCAL_OPERATION",lease);return;}
             boolean uncertain=Arrays.asList("REVISION_CHANGED","OWNER_RECEIPT_MISMATCH","TASK_EXISTS","CONFIG_FILE_EXISTS").contains(code);
             finish(dispatch,uncertain?"UNKNOWN":"REJECTED",safe(code,"OWNER_EXECUTION_REJECTED"),lease);

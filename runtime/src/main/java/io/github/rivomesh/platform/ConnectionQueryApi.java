@@ -23,6 +23,11 @@ final class ConnectionQueryApi implements AutoCloseable {
 
     boolean supports(String product) { return profiles.supports(product); }
 
+    void requireWritePreviewColumns(String id, String revision, BoundedSelect.Table table,
+                                    java.util.Set<String> columns) throws IOException {
+        profiles.requireWritePreviewColumns(id, revision, table, columns);
+    }
+
     void requireDistinctWriter(String id, String login, String credential) throws IOException {
         profiles.requireDistinctWriter(id, login, credential);
     }
@@ -39,17 +44,18 @@ final class ConnectionQueryApi implements AutoCloseable {
 
     Object catalog(AccessControl.Principal actor, String id, String revision, String profileRevision,
                    String schema, String table) {
-        if ((schema == null) != (table == null)) throw invalid();
+        if (schema == null && table != null) throw invalid();
         var scope = new ConnectionQuery.Scope(actor.id, actor.role, id, revision, nodeId, profileRevision);
-        return schema == null ? profiles.catalog(scope) : profiles.relation(scope, schema, table);
+        return table == null ? profiles.catalog(scope, schema) : profiles.relation(scope, schema, table);
     }
 
     ConnectionQueryProfiles.View readerView(String id, String revision, ConnectionQueryProfiles.ReaderAccess access) throws IOException {
         return profiles.readerView(id, revision, access);
     }
 
-    ConnectionQueryProfiles.Page readerPage(String after, int limit, ConnectionQueryProfiles.ReaderAccess access) throws IOException {
-        return profiles.readerPage(after, limit, access);
+    ConnectionQueryProfiles.Page readerPage(String after, int limit, ConnectionQueryProfiles.ReaderAccess access,
+                                            boolean jdbc, boolean files) throws IOException {
+        return profiles.readerPage(after, limit, access, jdbc, files);
     }
 
     static List<String> readerIds(JsonNode input) {
@@ -93,7 +99,7 @@ final class ConnectionQueryApi implements AutoCloseable {
         ConnectionQuery.Scope scope = scope(actor, id, input, profileRevision);
         if (!input.path("limit").isIntegralNumber() || !input.path("limit").canConvertToInt()) throw invalid();
         var result = query.execute(scope, queryId(input), required(input, "sql", 4096),
-                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope);
+                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope, actor.auditDisplayName);
         return Map.of("queryId", result.queryId(), "revision", result.revision(), "executor", result.executor(),
                 "observedAt", result.observedAt().toString(), "columns", result.columns(), "rows", result.rows(),
                 "truncated", result.truncated());
@@ -105,7 +111,7 @@ final class ConnectionQueryApi implements AutoCloseable {
 
     boolean cancel(AccessControl.Principal actor, String id, JsonNode input, String profileRevision) {
         fields(input, "expectedRevision", "queryId");
-        return query.cancel(scope(actor, id, input, profileRevision), queryId(input));
+        return query.cancel(scope(actor, id, input, profileRevision), queryId(input), actor.auditDisplayName);
     }
 
     private ConnectionQuery.Scope scope(AccessControl.Principal actor, String id, JsonNode input, String profileRevision) {

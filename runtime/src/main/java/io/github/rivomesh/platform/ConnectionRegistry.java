@@ -259,6 +259,10 @@ final class ConnectionRegistry implements AutoCloseable {
             return roles == null ? implicitRoles(product) : roles;
         }
 
+        boolean roleEnabled(Role role) {
+            return enabledRoles().containsKey(role);
+        }
+
         RoleSettings roleSettings(Role role) {
             RoleSettings settings = enabledRoles().get(role);
             if (settings == null) throw new TaskService.Conflict("CONNECTION_ROLE_DISABLED");
@@ -283,8 +287,10 @@ final class ConnectionRegistry implements AutoCloseable {
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
             enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential, DatabaseSources.savedSourceMembersField(product))));
             view.put("roles", enabled);
-            if (WorkspaceWriter.supports(product) || JdbcWorkspaces.legacy(product))
-                view.put("workspaceWrites", WorkspaceWriter.supports(product));
+            boolean workspaceWrites = WorkspaceWriter.supports(product);
+            view.put("workspaceWrites", workspaceWrites);
+            if (WorkspaceWriter.supportsDelete(product)) view.put("workspaceDeleteWrites", true);
+            if (workspaceWrites && !WorkspaceWriter.supportsDdl(product)) view.put("workspaceDdlWrites", false);
             if (NativeQueryProfile.supports(product) || JdbcWorkspaces.legacy(product))
                 view.put("restrictedQuery", NativeQueryProfile.supports(product));
             return view;
@@ -355,7 +361,18 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     List<Definition> queryCandidates(String after, int limit, java.util.function.Predicate<Definition> permitted) throws IOException {
-        return matchingDefinitions(after, limit, entry -> entry.archivedAt() == null && permitted.test(entry));
+        var matches = new ArrayList<Definition>();
+        String cursor = after;
+        while (true) {
+            // Eligibility can consult task bindings. Evaluate it after releasing the registry lock.
+            var batch = matchingDefinitions(cursor, limit, entry -> entry.archivedAt() == null);
+            for (var candidate : batch) {
+                if (permitted.test(candidate)) matches.add(candidate);
+                if (matches.size() > limit) return matches;
+            }
+            if (batch.size() <= limit) return matches;
+            cursor = batch.getLast().id();
+        }
     }
 
     private synchronized List<Definition> matchingDefinitions(String after, int limit,
@@ -441,13 +458,24 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     Page workspaceWriteConnections(String after, int limit, AccessControl.Principal actor,
-                                   java.util.function.Predicate<String> placed) throws IOException {
-        var scope = actor.workspaceWriteScope();
-        var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && entry.archivedAt == null
-                && WorkspaceWriter.supports(entry.product) && placed.test(entry.id));
-        return mappedPage(entries, limit, row -> Map.of("id", row.id, "name", row.name, "product", row.product,
-                "revision", row.revision, "workspaceWrites", true, "actions", WorkspaceWrites.WRITE_PERMISSIONS.stream()
-                        .filter(permission -> actor.grants.scope(permission).contains(row.id)).map(Enum::name).toList()));
+                                   java.util.function.Predicate<String> placed, String unavailable, boolean archived) throws IOException {
+        var scope = actor.administers() ? AccountGrants.ResourceScope.ALL : actor.workspaceWriteScope();
+        var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && archived == (entry.archivedAt != null)
+                && placed.test(entry.id));
+        return mappedPage(entries, limit, row -> {
+            String problem = archived || WorkspaceWriter.supports(row.product) ? unavailable : "WORKSPACE_WRITE_PRODUCT_UNAVAILABLE";
+            var item = new LinkedHashMap<String, Object>();
+            item.put("id", row.id);
+            item.put("name", row.name);
+            item.put("product", row.product);
+            item.put("revision", row.revision);
+            if (archived) item.put("archivedAt", row.archivedAt);
+            item.put("workspaceWrites", problem == null);
+            item.put("actions", WorkspaceWrites.WRITE_PERMISSIONS.stream()
+                    .filter(permission -> actor.grants.scope(permission).contains(row.id)).map(Enum::name).toList());
+            if (problem != null) item.put("problem", problem);
+            return item;
+        });
     }
 
     private static List<Role> delegatedBindingRoles(Definition entry) {

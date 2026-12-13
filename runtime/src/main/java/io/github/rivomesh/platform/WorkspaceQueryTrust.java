@@ -72,6 +72,19 @@ final class WorkspaceQueryTrust {
                 .filter(Objects::nonNull).map(Path::of).findFirst().orElse(null);
     }
 
+    static Path selectCertificate(Path configuredDirectory, String selectedPath, String unavailable) {
+        if (configuredDirectory != null) {
+            try {
+                var directory = configuredDirectory.toRealPath();
+                var certificate = Path.of(selectedPath).toRealPath();
+                if (certificate.startsWith(directory) && java.nio.file.Files.isRegularFile(certificate)) return certificate;
+            } catch (IOException missing) {
+                throw new TaskService.Conflict(unavailable);
+            }
+        }
+        throw new TaskService.Conflict(unavailable);
+    }
+
     private static Map<String, Fields> load() {
         try (var input = WorkspaceQueryTrust.class.getResourceAsStream("/META-INF/rivomesh/workspace-query-trust-v1.json")) {
             if (input == null) return Map.of();

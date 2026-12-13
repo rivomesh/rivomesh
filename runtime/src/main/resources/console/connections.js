@@ -1617,7 +1617,7 @@ if(probeSelector){
 function setVisible(value){
  if(value===visible)return;
  visible=value;
- if(value)load();else{closeCardMenus();closeEditor();closeStatusAccess();window.RivomeshConnectionReadiness?.close();window.RivomeshConnectionQueryWorkspace?.close();}
+ if(value)load();else{closeCardMenus();closeEditor();closeStatusAccess();window.RivomeshConnectionReadiness?.close();}
 }
 function beginWizard(){
  endWizard();
@@ -2242,7 +2242,6 @@ function clear(){
  openCardActions=null;expandedConnectionTests.clear();
  probeNodesVersion++;probeNodes=[];probeNode='';probeNodesNext=null;probeNodesBusy=false;probeNodesError='';
  closeEditor();closeStatusAccess();closeHistory();endWizard();window.RivomeshConnectionBatch?.close();window.RivomeshConnectionExplorer?.close();window.RivomeshConnectionReadiness?.close();
- window.RivomeshConnectionQueryWorkspace?.close();
  $('connection-list').replaceChildren();$('connection-message').textContent='';
 }
 const sourceWizards=Object.fromEntries(Object.entries(window.RivomeshConnectionSourceWizards||{}).map(([product,factory])=>

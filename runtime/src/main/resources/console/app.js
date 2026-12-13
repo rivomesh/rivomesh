@@ -15,7 +15,7 @@ Object.assign(messages.en,{syncMode:'Sync mode',mode_SNAPSHOT_AND_INCREMENTAL:'S
  targetAnalyticalChangesHint:'Create a new table from the saved source cut. It includes rows inserted or updated after that cut.',
  TARGET_INCREMENTAL_MODE_UNSUPPORTED_PROFILE:'This target profile does not support changes only.',SNAPSHOT_DONE:'Snapshot complete',TARGET_SYNC_MODE_UNSUPPORTED_PROFILE:'This task profile requires continuous change capture.'});
 messages.zh.close='关闭';messages.en.close='Close';
-messages.zh.importTask='导入 YAML';messages.en.importTask='Import YAML';messages.zh.tablePreview='当前显示表数（其余表仍正常同步）：';messages.en.tablePreview='Tables shown (other tables continue syncing): ';
+messages.zh.workspaceChanges='变更记录';messages.en.workspaceChanges='Change records';
 Object.assign(messages.zh,{
  nodeScope:'限定节点数',nodes:'节点目录',nodesReload:'刷新目录',nodesNext:'下一页节点',nodesShared:'共享节点目录',nodesLocal:'当前入口',
  nodesVoters:'已提交投票节点',nodesQuorum:'写入所需多数派',nodesTransportTls:'双向 TLS',nodesTransportLocal:'回环网络',
@@ -496,7 +496,7 @@ for(const option of document.querySelectorAll('[data-default-jdbc-workspace]')){
  option.value=defaultJdbcWorkspace||'';
  option.textContent=legacyJdbcProfiles[defaultJdbcWorkspace]?.workspace?.name||'';
 }
-function forgetSession(){closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();window.RivomeshConnectionQueryWorkspace?.close();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.close();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function forgetSession(){closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
 const catalogObjectPaths = {
   DATABASE:'M3 5c0-4 14-4 14 0s-14 4-14 0Zm0 0v10c0 4 14 4 14 0V5M3 10c0 4 14 4 14 0',
@@ -597,7 +597,7 @@ function translateOperationsManuals(){
  for(const manual of $('operations-view').querySelectorAll('[data-operator-manual]'))
   manual.href=publicPath((session?.managedNavigation?'/api':'')+'/operations/'+language+'/'+manual.dataset.operatorManual);
 }
-function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshConnectionQueryWorkspace?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();}
+function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();}
 Object.assign(messages.zh,{
  JDBC_DRIVER_UNAVAILABLE:'驱动无法加载。检查执行节点的驱动文件和 classpath。',
  JDBC_DRIVER_JAVA_VERSION_UNSUPPORTED:'驱动要求更新的 Java。请提供与 Temurin 21 兼容的驱动。',
@@ -635,9 +635,25 @@ const browserBasePath=document.querySelector('meta[name=rivomesh-base-path]')?.c
 const publicPath=path=>browserBasePath+path;
 async function api(path,options={}){
  const generation=sessionGeneration;
- const r=await fetch(publicPath('/api'+path),{...options,credentials:'same-origin',headers:{...(options.method&&options.method!=='GET'&&session?.csrfToken?{'X-CSRF-Token':session.csrfToken}:{}),...options.headers}});
- const data=await r.json();if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
- if(!r.ok){const e=new Error(explain(data.code));e.code=data.code;e.status=r.status;if(typeof data.detail==='string')e.detail=data.detail;if(r.status===401){forgetSession();showLogin();}throw e;}return data;
+ const sessionRead=path==='/session'&&(!options.method||options.method==='GET');
+ const readOptions={...options,credentials:'same-origin',headers:{
+  ...(sessionRead?{'X-Rivomesh-Session-Refresh':'1'}:{}),
+  ...(options.method&&options.method!=='GET'&&session?.csrfToken?{'X-CSRF-Token':session.csrfToken}:{}),...options.headers}};
+ for(const delay of [0,120,350,700]){
+  if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+  if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
+  const r=await fetch(publicPath('/api'+path),readOptions);
+  const data=await r.json();
+  if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
+  if(r.ok)return data;
+  const needsRefresh=data.code==='SESSION_REFRESH_REQUIRED'||data.code==='CSRF_REJECTED'||r.status===401;
+  if(sessionRead&&needsRefresh&&delay!==700&&(session||r.status===409))continue;
+  if(r.status===401&&(sessionRead||!session)){forgetSession();showLogin();}
+  else if(needsRefresh&&session)setTimeout(()=>{if(generation===sessionGeneration)refresh();},0);
+  const error=new Error(explain(data.code));error.code=data.code;error.status=r.status;
+  if(typeof data.detail==='string')error.detail=data.detail;
+  throw error;
+ }
 }
 let pendingSessionVerification=null,accountMutations=0;
 async function refresh(sessionVerified=false){
@@ -651,12 +667,26 @@ async function refresh(sessionVerified=false){
    let recovered;
    try{recovered=await verification;}
    finally{if(pendingSessionVerification===verification)pendingSessionVerification=null;}
-   if(session?.csrfToken&&session.csrfToken!==recovered.csrfToken){
+   const currentView=activeView;
+   const sameLogin=session?.id===recovered.id&&session?.expiresAt===recovered.expiresAt;
+   const workspaceChanged=sameLogin&&session.workspaceAccessVersion!==recovered.workspaceAccessVersion;
+   const csrfChanged=session?.csrfToken&&session.csrfToken!==recovered.csrfToken;
+   const draft=sameLogin&&currentView==='query-workspace'&&(csrfChanged||workspaceChanged)
+    ?window.RivomeshSqlWorkspace?.currentDraft():null;
+   if(csrfChanged){
     forgetSession();
     generation=sessionGeneration;
     busy=generation;
    }
    session=recovered;
+   if(workspaceChanged){
+    window.RivomeshSqlWorkspace?.clear();
+    window.RivomeshWorkspaceWrites?.reset();
+   }
+   if(sameLogin&&currentView==='query-workspace'&&canOpenWorkspace()){
+    window.RivomeshSqlWorkspace?.restoreDraft(draft);
+    view(currentView);
+   }
   }
   if(activeView==='accounts'&&can('ACCOUNT_ADMIN')){render();return;}
   if(session.managedNavigation){
@@ -666,7 +696,7 @@ async function refresh(sessionVerified=false){
     capabilities=await api('/capabilities');
     if(generation!==sessionGeneration)return;
    }
-   const views=[(can('TASK_READ')||session.delegatedTaskCreateAvailable)&&'tasks',canOpenSqlWorkspace()&&'query-workspace',
+   const views=[(can('TASK_READ')||session.delegatedTaskCreateAvailable)&&'tasks',canOpenWorkspace()&&'query-workspace',
     can('AUDIT_READ')&&'audit',can('CONNECTORS_READ')&&'adapters',can('NODE_READ')&&'nodes',session.connectionStatusAvailable&&'connections',can('GUIDE_READ')&&'operations',can('ACCOUNT_MEMBERSHIP_MANAGE')&&'accounts',(can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))&&'system-settings'].filter(Boolean);
    if(!views.includes(activeView)){
     if(views[0]==='audit')await window.RivomeshAudit?.open();
@@ -799,6 +829,7 @@ function pollConsole(){
 }
 async function revokeBrowserSession(){
  // Serialize behind an outstanding login: a delayed Set-Cookie must also be revoked.
+ if(pendingSessionVerification)await pendingSessionVerification.catch(()=>{});
  const response=await fetch(publicPath('/api/session'),{credentials:'same-origin',headers:{},keepalive:true});
  if(response.status===401)return;
  if(!response.ok)throw new Error(t('SESSION_LOGOUT_FAILED'));
@@ -1426,7 +1457,7 @@ function render(){
  for(const id of ['new-task','import-task'])$(id).classList.toggle('hidden',auditReader);
  const sqlNavigation=$('query-workspace-nav');
  sqlNavigation.textContent=t('query-workspace');
- sqlNavigation.classList.toggle('hidden',!canOpenSqlWorkspace());
+ sqlNavigation.classList.toggle('hidden',!canOpenWorkspace());
  if(managedNavigation){
   for(const [id,permission] of Object.entries({tasks:'TASK_READ',adapters:'CONNECTORS_READ',audit:'AUDIT_READ',nodes:'NODE_READ'}))
    $(id+'-nav').classList.toggle('hidden',!can(permission));
@@ -1445,8 +1476,6 @@ function render(){
  $('task-pagination').classList.toggle('hidden',!session||!paged);
  $('tasks-first').disabled=taskLoading||!taskHistory.length;$('tasks-previous').disabled=taskLoading||!taskHistory.length;$('tasks-next').disabled=taskLoading||!latest.next;
  $('task-page-status').textContent=t('listPage').replace('{page}',taskHistory.length+1).replace('{count}',latest.tasks.length);
- $('workspace-writes-nav').textContent=t('workspaceWrites');
- $('workspace-writes-nav').classList.toggle('hidden',!session?.workspaceWritesAvailable);
  $('operations-nav').disabled=!session;
  $('system-settings-nav').classList.toggle('hidden',!can('ACCOUNT_ADMIN')&&!can('SESSION_POLICY_MANAGE')&&!can('SESSION_REVOKE_ALL'));
  window.RivomeshSystemSettings?.render();
@@ -4436,8 +4465,8 @@ function loginOptions(body){
 function canOpenSqlWorkspace(){
  return Boolean(session?.sqlWorkspaceAvailable&&can('ACCOUNT_ADMIN')||session?.connectionQueryAvailable&&can('WORKSPACE_READ'));
 }
-$('query-workspace-nav').onclick=()=>window.RivomeshSqlWorkspace?.open();
-$('workspace-writes-nav').onclick=()=>window.RivomeshWorkspaceWrites?.open();
+function canOpenWorkspace(){return canOpenSqlWorkspace()||Boolean(session?.workspaceWritesAvailable);}
+$('query-workspace-nav').onclick=()=>{if(canOpenWorkspace())view('query-workspace');};
 $('login-method-toggle').onclick=()=>{passwordLogin=!passwordLogin;$('login-error').textContent='';renderAccessSetup();};
 $('login-password-form').onsubmit=event=>{
  event.preventDefault();
@@ -4489,9 +4518,10 @@ function view(name){
  mountClusterTaskCatalog();
  window.RivomeshVoters?.setVisible(name==='nodes');
  window.RivomeshConnections?.setVisible(name==='connections');
- window.RivomeshSqlWorkspace?.setVisible(name==='query-workspace');
+ window.RivomeshSqlWorkspace?.setVisible(name==='query-workspace'&&canOpenWorkspace());
+ if(name!=='query-workspace')window.RivomeshWorkspaceWrites?.close();
  if(name==='system-settings')window.RivomeshSystemSettings?.open();
- if(name==='query-workspace')$('main-content').focus();
+ if(changed&&name==='query-workspace')$('main-content').focus();
  else if(changed&&Object.hasOwn(viewTitleKeys,name))$('page-title').focus();
 }
 
@@ -5809,6 +5839,8 @@ Object.assign(messages.zh,{ROLE_VIEWER:'只读查看',ROLE_OPERATOR:'任务运�
 Object.assign(messages.en,{ROLE_VIEWER:'Viewer',ROLE_OPERATOR:'Operator',ROLE_ADMIN:'Administrator',FORBIDDEN:'Your account does not have permission for this operation.',CONNECTION_QUERY_READ_ONLY:'Your account has read-only access to this connection. SQL that writes data or changes the schema was denied.'});
 
 Object.assign(messages.zh,{SESSION_CHANGED:'登录状态已改变，已忽略旧请求。'});Object.assign(messages.en,{SESSION_CHANGED:'Session changed; the previous request was ignored.'});
+Object.assign(messages.zh,{SESSION_REFRESH_REQUIRED:'权限已变更。正在刷新会话，请稍后重新操作。'});
+Object.assign(messages.en,{SESSION_REFRESH_REQUIRED:'Your permissions changed. The session is refreshing. Try the action again shortly.'});
 
 Object.assign(messages.zh,{REQUEST_IDENTITY_CHANGED:'该请求标识属于另一身份或角色，请刷新并使用新的请求标识。'});Object.assign(messages.en,{REQUEST_IDENTITY_CHANGED:'This request ID belongs to a different identity or role; refresh and use a new request ID.'});
 

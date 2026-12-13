@@ -81,7 +81,7 @@
     {
       "id": "DW-06",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "title": {
         "zh-CN": "30. 用户、角色、功能与数据权限",
         "en": "30. Users, roles, feature and data permissions"

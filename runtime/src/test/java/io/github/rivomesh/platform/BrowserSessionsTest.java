@@ -73,18 +73,51 @@ class BrowserSessionsTest {
         AccessControl.Principal admin=tasks.authenticate("Bearer "+TOKEN);String revision=(String)tasks.accountView(admin).get("revision");
         tasks.mutateAccounts(action,id,Model.JSON.readTree("{\"expectedRevision\":\""+revision+"\""+extra+"}"),"session_"+UUID.randomUUID().toString().replace("-",""),admin);
     }
-    @Test void rotationDisableAndGrantChangesInvalidatePreviouslyIssuedSessions()throws Exception{
+    @Test void credentialChangesInvalidateSessionsAndGrantChangesKeepThem()throws Exception{
         PlatformConfig config=config();config.users.add(PlatformTest.user("viewer",PlatformConfig.Role.VIEWER,VIEWER));
         try(TaskService tasks=new TaskService(config,new PlatformTest.Backend(),new PlatformTest.Workers());ConsoleServer server=new ConsoleServer(config,tasks)){
             change(tasks,"ACTIVATE",null,"");server.start();Reply administrator=login(server,TOKEN);Reply login=login(server,VIEWER);
-            change(tasks,"TOKEN","viewer",",\"token\":\""+NEW_TOKEN+"\"");assertEquals(401,request(server,"GET","/api/session","Cookie",login.cookie()).status);assertEquals(401,login(server,VIEWER).status);assertEquals(401,request(server,"GET","/api/session","Cookie",administrator.cookie()).status);
+            change(tasks,"TOKEN","viewer",",\"token\":\""+NEW_TOKEN+"\"");assertEquals(401,request(server,"GET","/api/session","Cookie",login.cookie()).status);assertEquals(401,login(server,VIEWER).status);assertEquals(200,request(server,"GET","/api/session","Cookie",administrator.cookie()).status);
             login=login(server,NEW_TOKEN);assertEquals(200,login.status);
             change(tasks,"UPDATE","viewer",",\"role\":\"VIEWER\",\"enabled\":false");assertEquals(401,request(server,"GET","/api/session","Cookie",login.cookie()).status);
             change(tasks,"UPDATE","viewer",",\"role\":\"VIEWER\",\"enabled\":true");login=login(server,NEW_TOKEN);assertEquals(200,login.status);
-            change(tasks,"UPDATE","viewer",",\"role\":\"OPERATOR\",\"enabled\":true,\"taskIds\":[\"only-this\"]");assertEquals(401,request(server,"GET","/api/session","Cookie",login.cookie()).status);
-            Reply fresh=login(server,NEW_TOKEN);assertEquals("OPERATOR",Model.JSON.readTree(fresh.text).path("role").asText());assertEquals("only-this",Model.JSON.readTree(fresh.text).path("taskScope").get(0).asText());
+            change(tasks,"UPDATE","viewer",",\"role\":\"OPERATOR\",\"enabled\":true,\"taskIds\":[\"only-this\"]");
+            Reply fresh=request(server,"GET","/api/session","Cookie",login.cookie()); assertEquals(200,fresh.status);assertEquals("OPERATOR",Model.JSON.readTree(fresh.text).path("role").asText());assertEquals("only-this",Model.JSON.readTree(fresh.text).path("taskScope").get(0).asText());
         }
     }
+    @Test void browserRotationRejectsAStalePermissionSnapshotForBothStorageModes() throws Exception {
+        PlatformConfig config = config();
+        config.sessions.enabled = true;
+        config.users.add(PlatformTest.user("viewer", PlatformConfig.Role.VIEWER, VIEWER));
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var store = LocalBrowserSessions.open(Path.of(config.dataDirectory), config.sessions, tasks)) {
+            change(tasks, "ACTIVATE", null, "");
+            for (boolean remember : List.of(false, true)) {
+                long now = System.currentTimeMillis();
+                String oldDigest = AccountDirectory.hash("old-" + remember);
+                String newDigest = AccountDirectory.hash("new-" + remember);
+                var viewer = tasks.authenticate("Bearer " + VIEWER);
+                var previous = new BrowserSessions.Session(viewer, "original-csrf", now, 60_000, 30_000);
+                store.insert(oldDigest, previous, remember);
+
+                String role = remember ? "VIEWER" : "OPERATOR";
+                change(tasks, "UPDATE", "viewer", ",\"role\":\"" + role + "\",\"enabled\":true");
+                var current = tasks.authenticate("Bearer " + VIEWER);
+                assertEquals(viewer.browserSecurityRevision, current.browserSecurityRevision);
+                assertNotEquals(viewer.authorizationRevision, current.authorizationRevision);
+                var stale = new BrowserSessions.Session(viewer, "stale-csrf", now, 60_000, 30_000);
+                assertFalse(store.rotate(oldDigest, newDigest, previous, stale, now));
+                assertNotNull(store.find(oldDigest, now, 30_000));
+                assertNull(store.find(newDigest, now, 30_000));
+
+                var fresh = new BrowserSessions.Session(current, "fresh-csrf", now, 60_000, 30_000);
+                assertTrue(store.rotate(oldDigest, newDigest, previous, fresh, now));
+                assertNull(store.find(oldDigest, now, 30_000));
+                assertEquals("fresh-csrf", store.find(newDigest, now, 30_000).csrf);
+            }
+        }
+    }
+
     @Test void selfRotationRequiresANewSessionAndTheSavedNewToken()throws Exception{
         PlatformConfig config=config();
         try(TaskService tasks=new TaskService(config,new PlatformTest.Backend(),new PlatformTest.Workers());ConsoleServer server=new ConsoleServer(config,tasks)){
@@ -98,6 +131,7 @@ class BrowserSessionsTest {
     }
     @Test void administratorKeepsTheCurrentBrowserSessionWhenEditingAnotherAccountOrRole() throws Exception {
         PlatformConfig config = config();
+        config.sessions.rememberBrowser = true;
         config.users.add(PlatformTest.user("viewer", PlatformConfig.Role.VIEWER, VIEWER));
         try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
              var server = new ConsoleServer(config, tasks)) {
@@ -112,22 +146,34 @@ class BrowserSessionsTest {
                     "enabled", true, "role", "OPERATOR"), "Cookie", administrator.cookie(),
                     "X-CSRF-Token", administrator.csrf(), "X-Request-ID", "account_test_update", "Origin", origin);
             assertEquals(200, saved.status, saved.text);
-            assertNotNull(saved.cookie());
-            assertNotEquals(administrator.cookie(), saved.cookie());
-            assertEquals(401, request(server, "GET", "/api/session", "Cookie", viewer.cookie()).status);
-            assertEquals(401, request(server, "GET", "/api/session", "Cookie", administrator.cookie()).status);
-            var resumed = request(server, "GET", "/api/session", "Cookie", saved.cookie());
+            assertEquals(409, request(server, "GET", "/api/tasks", "Cookie", viewer.cookie()).status);
+            var refreshed = request(server, "GET", "/api/session", "Cookie", viewer.cookie(), "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, refreshed.status, refreshed.text);
+            assertEquals("OPERATOR", Model.JSON.readTree(refreshed.text).path("role").asText());
+            assertNotEquals(viewer.cookie(), refreshed.cookie());
+            assertNotEquals(viewer.csrf(), refreshed.csrf());
+            assertEquals(Model.JSON.readTree(viewer.text).path("expiresAt"), Model.JSON.readTree(refreshed.text).path("expiresAt"));
+            var late = request(server, "GET", "/api/session", "Cookie", viewer.cookie(), "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(401, late.status);
+            assertNull(late.cookie());
+            var resumed = request(server, "GET", "/api/session", "Cookie", administrator.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
             assertEquals(200, resumed.status);
             assertEquals(administrator.csrf(), resumed.csrf());
+            assertNull(resumed.cookie());
             assertEquals(Model.JSON.readTree(administrator.text).path("expiresAt"),
                     Model.JSON.readTree(resumed.text).path("expiresAt"));
             var role = requestJson(server, "PUT", "/api/accounts/roles/reviewers", Map.of(
                     "expectedRevision", Model.JSON.readTree(saved.text).path("revision").asText(),
-                    "name", "Reviewers", "grants", List.of(), "members", List.of("viewer")), "Cookie", saved.cookie(),
+                    "name", "Reviewers", "grants", List.of(), "members", List.of("viewer")), "Cookie", administrator.cookie(),
                     "X-CSRF-Token", resumed.csrf(), "X-Request-ID", "account_test_role", "Origin", origin);
             assertEquals(200, role.status, role.text);
-            assertNotNull(role.cookie());
-            assertEquals(200, request(server, "GET", "/api/accounts", "Cookie", role.cookie()).status);
+            assertEquals(200, request(server, "GET", "/api/accounts", "Cookie", administrator.cookie()).status);
+            var unchanged = request(server, "GET", "/api/session", "Cookie", refreshed.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, unchanged.status);
+            assertNull(unchanged.cookie());
+            assertEquals(refreshed.csrf(), unchanged.csrf());
         }
     }
     @Test void productionCookieAndProxyOriginAreExplicitAndRememberingIsOptional()throws Exception{
@@ -335,6 +381,27 @@ class BrowserSessionsTest {
             clock.now+=29000;sessions.touch(first.id);clock.now+=29000;assertNotNull(sessions.find(first.id));clock.now+=2000;assertNull(sessions.find(first.id));
             BrowserSessions.Issued second=sessions.create(actor);clock.now+=30000;assertNull(sessions.find(second.id));
             BrowserSessions.Issued third=sessions.create(actor);sessions.revoke(third.id);assertNull(sessions.find(third.id));assertNotNull(sessions.create(actor));
+        }
+    }
+    @Test void rotationConsumesTheOldIdEvenAtFullCapacityWithoutExtendingTheSession() {
+        var config = new PlatformConfig.Sessions();
+        config.idleSeconds = 30;
+        config.absoluteSeconds = 60;
+        var clock = new MutableClock();
+        var viewer = new AccessControl.Principal("account", PlatformConfig.Role.VIEWER);
+        var operator = new AccessControl.Principal("account", PlatformConfig.Role.OPERATOR, List.of("orders"));
+        try (var sessions = new BrowserSessions(config, new BrowserSessions.MemoryStore(1), clock)) {
+            var old = sessions.create(viewer);
+            clock.now += 10_000;
+            assertTrue(sessions.permissionRefreshRequired(old.id, operator));
+            var refreshed = sessions.refreshPermissions(old.id, old.session, operator);
+            assertEquals(old.session.expiresAt, refreshed.session.expiresAt);
+            assertNotEquals(old.session.csrf, refreshed.session.csrf);
+            assertThrows(TaskService.Conflict.class, () -> sessions.refreshPermissions(old.id, old.session, operator));
+            assertNull(sessions.find(old.id));
+            assertNull(sessions.refreshPermissions(refreshed.id, refreshed.session, operator));
+            clock.now += 20_000;
+            assertNull(sessions.find(refreshed.id));
         }
     }
     @Test void sessionConfigurationRejectsUnsafeOriginShapesAndInvalidLimits()throws Exception{

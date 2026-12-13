@@ -4161,6 +4161,54 @@ test('SQL audit toggle finds executions and shows their summaries immediately',a
  }finally{ui.dom.window.close();}
 });
 
+test('an administrator opens the pending SQL request from data-change audit and approves it in the shared dialog',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,decisions=[];
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ let intent={id:'request-id',version:1,state:'PROPOSED',proposer:'member',canApprove:true,
+  reviewedSql:{operation:'UPDATE',database:'postgres',sql:"UPDATE report SET status='ready'"}};
+ ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/audit?')){
+   const events=[{sequence:10,at:'2026-12-13T00:00:00Z',kind:'WORKSPACE_WRITE_FINISHED',action:'PROPOSE_WORKSPACE_WRITE',
+    code:'WORKSPACE_WRITE_PROPOSED',subjectId:'orders',correlation:'request-id',actorId:'member'}];
+   if(decisions.length)events.unshift({sequence:11,at:'2026-12-13T00:00:01Z',kind:'WORKSPACE_WRITE_FINISHED',
+    action:'APPROVE_WORKSPACE_WRITE',code:'WORKSPACE_WRITE_APPROVED',status:'FINISHED',
+    subjectId:'orders',correlation:'request-id',actorId:'admin',actorDisplayName:'审批值班员'});
+   return reply({...auditPage(0,11,null),events});
+  }
+  if(path==='/api/v1/connections/orders/write-intents/request-id'){
+   if(options?.method==='POST'){
+    decisions.push(JSON.parse(options.body));
+    intent={...intent,version:2,state:'APPROVED',approver:'admin'};
+   }
+   return reply(intent);
+  }
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok)return reply({...await response.json(),workspaceWritesAvailable:true});
+  return response;
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  ui.d.getElementById('audit-workspace-changes').click();await flush();
+  const review=[...ui.d.querySelectorAll('#audit-events button')].find(button=>button.textContent==='打开变更申请');
+  assert(review);
+  review.click();await flush();
+  const dialog=ui.d.getElementById('workspace-writes-panel').closest('dialog');
+  assert(dialog.open);
+  assert.equal(dialog.querySelector('pre').textContent,intent.reviewedSql.sql);
+  assert.equal(dialog.querySelector('details').open,true);
+  ui.w.confirm=()=>true;
+  dialog.querySelector('[data-writing-label=writingApprove]').click();await flush();
+  assert.deepEqual(decisions,[{expectedVersion:1,action:'APPROVE'}]);
+  assert.match(dialog.textContent,/已批准/);
+  assert.equal(dialog.querySelector('[data-writing-label=writingExecute]'),null);
+  const approval=ui.d.querySelector('#audit-events tbody tr');
+  assert.match(approval.textContent,/审批值班员.*批准变更.*已批准/s);
+  assert(approval.querySelector('button[aria-haspopup=dialog]'));
+ }finally{ui.dom.window.close();}
+});
+
 test('an auditor lands on security audit and sees only summaries and exports',async()=>{
  const ui=setup([],'AUDITOR',{ratisTaskCommands:true}),fallback=ui.w.fetch;
  const requests=[];
@@ -4228,15 +4276,43 @@ test('audit opens original SQL and execution results without putting values in t
  }finally{ui.dom.window.close();}
 });
 
+test('audit opens the submitted SQL on a proposal with no execution duration',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const id='4a90aa83-69aa-4265-8a66-28e99680762e';
+ const statement="-- original draft\nDELETE FROM business.stock WHERE id=7 AND note='before';";
+ const requests=[];
+ ui.w.fetch=async(path,options)=>{
+  if(!path.startsWith('/api/audit'))return fallback(path,options);
+  requests.push(path);
+  if(path==='/api/audit/sql-details/'+id)return {ok:true,status:200,json:async()=>({statement,results:[]})};
+  return {ok:true,status:200,json:async()=>({...auditPage(0,20,null),events:[{
+   id,kind:'WORKSPACE_WRITE_FINISHED',action:'PROPOSE_WORKSPACE_WRITE',code:'WORKSPACE_WRITE_PROPOSED',
+   subjectId:'reports',actorId:'test-user',sql:{statement:'DELETE',outcome:'PROPOSED'},sequence:5,at:'2026-12-10T00:00:00Z'
+  }]})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('audit-nav').click();await flush();
+  assert.doesNotMatch(ui.d.getElementById('audit-events').textContent,/original draft/);
+  assert(!requests.some(path=>path.includes('sql-details')));
+  ui.d.querySelector('.audit-original-sql').click();await flush();
+  const dialog=ui.d.querySelector('.audit-sql-detail-dialog[open]');
+  assert.equal(dialog.querySelector('pre').textContent,statement);
+  assert.doesNotMatch(dialog.textContent,/事务结果/);
+ }finally{ui.dom.window.close();}
+});
+
 test('audit shows approved write parameters and separates the JDBC count from rollback',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
+ ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
  const id='181897f7-fa12-418a-a391-b19439889365';
  const statement='UPDATE ONLY "business"."stock" SET "note" = ?::pg_catalog.text';
  ui.w.fetch=async(path,options)=>{
   if(!path.startsWith('/api/audit'))return fallback(path,options);
   if(path==='/api/audit/sql-details/'+id)return {ok:true,status:200,json:async()=>({
    statement,results:[],previewLimited:false,moreResults:false,
-   write:{outcome:'ROLLED_BACK',code:'WORKSPACE_WRITE_REAUTHORIZATION_FAILED',statementAffectedRows:1,
+   write:{outcome:'ROLLED_BACK',code:'WORKSPACE_WRITE_CONSTRAINT_FAILED',statementAffectedRows:1,
+    failure:{sqlState:'23502',schema:'business',table:'stock',column:'note'},
     parameters:[{type:'BIGINT',value:'9223372036854775807'},{type:'TEXT',value:null}]}
   })};
   return {ok:true,status:200,json:async()=>({...auditPage(0,20,null),events:[{
@@ -4252,6 +4328,7 @@ test('audit shows approved write parameters and separates the JDBC count from ro
   const dialog=ui.d.querySelector('.audit-sql-detail-dialog[open]');
   assert.equal(dialog.querySelector('pre').textContent,statement);
   assert.match(dialog.textContent,/事务结果 · 已回滚/);
+  assert.match(dialog.textContent,/stock\.note 收到了 NULL，违反非空约束（SQLSTATE 23502）。.*SQLSTATE23502.*字段note/s);
   assert.match(dialog.textContent,/语句返回的影响行数 · 1/);
   assert.deepEqual([...dialog.querySelectorAll('tbody td')].map(cell=>cell.textContent),
    ['1','BIGINT','9223372036854775807','2','TEXT','NULL']);
@@ -4330,6 +4407,39 @@ test('ordinary audit reads as actor, action, target and result with technical de
  }finally{ui.dom.window.close();}
 });
 
+test('audit filters by an event-time name and switches to the stable account ID',async()=>{
+ const ui=setup();try{
+  await login(ui);
+  const original=ui.w.fetch;
+  const event={sequence:1,id:'named-audit',at:'2026-12-12T10:00:00Z',kind:'ACCOUNT_COMMITTED',
+   action:'ACCOUNT_DIRECT_GRANTS_SAVE',subjectId:'reader-a',actorId:'admin-a',actorDisplayName:'原值班员',
+   actorNameSource:'EVENT',status:'COMMITTED',authorizationChange:{source:'DIRECT',permissions:['WORKSPACE_READ'],
+    grantScopes:{WORKSPACE_READ:{before:{scope:'NONE'},after:{scope:'SELECTED',resources:{count:1,ids:['orders']}}}}}};
+  ui.w.fetch=async(path,options)=>{
+   if(!path.startsWith('/api/audit?'))return original(path,options);
+   ui.calls.push({path,...options});
+   return {ok:true,status:200,json:async()=>({...auditPage(0,1,null),events:[event]})};
+  };
+  ui.d.getElementById('audit-nav').click();await flush();
+  const form=ui.d.getElementById('audit-filters');
+  form.elements.namedItem('actorName').value='原值班';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const search=ui.calls.filter(call=>call.path.startsWith('/api/audit?')).at(-1).path;
+  assert.equal(new URL(search,'https://example.test').searchParams.get('actorName'),'原值班');
+  const result=ui.d.getElementById('audit-events');
+  const account=[...result.querySelectorAll('button')].find(button=>button.textContent==='admin-a');
+  assert.ok(account);
+  assert.match(result.textContent,/原值班员/);
+  assert.match(result.textContent,/直接授权/);
+  assert.match(result.textContent,/WORKSPACE_READ.*orders/);
+  account.click();await flush();
+  const refilter=new URL(ui.calls.filter(call=>call.path.startsWith('/api/audit?')).at(-1).path,'https://example.test');
+  assert.equal(refilter.searchParams.get('actor'),'admin-a');
+  assert.equal(refilter.searchParams.has('actorName'),false);
+  assert.equal(form.elements.namedItem('actorName').value,'');
+ }finally{ui.dom.window.close();}
+});
+
 test('audit export refuses a changed retention boundary',async()=>{
  const ui=setup();try{await login(ui);const original=ui.w.fetch;ui.w.fetch=async(path,options)=>path.startsWith('/api/audit')?{ok:true,status:200,json:async()=>path.includes('/export')?{...auditPage(),after:1}:auditPage()}:original(path,options);ui.d.getElementById('audit-nav').click();await flush();let blobs=0;ui.w.URL.createObjectURL=()=>{blobs++;return'blob:bad';};ui.d.getElementById('audit-chain-export').click();await flush();assert.equal(blobs,0);assert.match(ui.d.getElementById('audit-error').textContent,/窗口已变化/);}finally{ui.dom.window.close();}
 });
@@ -4383,13 +4493,25 @@ test('an administrator can explicitly restore enrollment for a specific organiza
    {id:'org-deleted',displayName:'Former organization member',role:'MEMBER',enabled:false,deleted:true,organizationEnrolled:true,organizationLoginRecovery:true},
    {id:'org-unlinked',displayName:'Unknown historical identity',role:'MEMBER',enabled:false,deleted:true,organizationEnrolled:true},
    {id:'org-enabled',displayName:'Current organization member',role:'MEMBER',enabled:true,organizationEnrolled:true},
+   {id:'org-disabled',displayName:'Disabled organization member',role:'MEMBER',enabled:false,organizationEnrolled:true},
    {id:'local-deleted',displayName:'Former local member',role:'MEMBER',enabled:false,deleted:true}
   ];
   await openAccounts(ui);
   const byId=id=>ui.d.getElementById(id);
+  assert.ok(byId('accounts-list').querySelector('[data-organization-status=accountOrganizationNoRecovery]'));
+  assert.ok(byId('accounts-list').querySelector('[data-organization-status=accountOrganizationUnbound]'));
+  assert.ok(byId('accounts-list').querySelector('[data-organization-status=accountOrganizationDisabled]'));
+  ui.accounts.recoverOrganization=false;
+  byId('accounts-reload').click();await flush();
+  assert.match(byId('accounts-list').querySelector('[data-organization-status=accountOrganizationRecoveryNeedsProvider]').textContent,
+   /启用组织登录和首登登记后可恢复/);
+  assert.equal([...byId('accounts-list').querySelectorAll('button')].some(button=>button.textContent==='恢复组织登录'),false);
+  ui.accounts.recoverOrganization=true;
+  byId('accounts-reload').click();await flush();
   const restore=[...byId('accounts-list').querySelectorAll('button')].filter(button=>button.textContent==='恢复组织登录');
   assert.equal(restore.length,1);
   assert.match(restore[0].closest('section').textContent,/Former organization member/);
+  assert.match(restore[0].closest('section').textContent,/支持直接确认恢复/);
   assert.doesNotMatch(ui.d.querySelector('#account-directory .account-toolbar').textContent,/恢复组织登录/);
   restore[0].click();
   assert.equal(byId('account-dialog').open,true);
@@ -4631,7 +4753,8 @@ test('organization identity controls handle unavailable login, stale revision an
   accountAction(ui,'撤销组织身份').click();
   ui.accounts.invalidate=true;
   submitAccount(ui);
-  await flush();
+  for(let attempt=0;attempt<20&&!ui.d.getElementById('login-dialog').open;attempt++)
+   await new Promise(resolve=>setTimeout(resolve,100));
   assert.equal(ui.d.getElementById('accounts-view').classList.contains('hidden'),true);
   assert.equal(ui.d.getElementById('accounts-list').textContent,'');
   assert.equal(input.value,'');
@@ -5041,6 +5164,7 @@ test('Native snapshot wizard uses the advertised peer and only permits full load
   const fetch=ui.w.fetch;
   ui.w.fetch=(path,options)=>path==='/api/v1/connections?limit=50'
    ?Promise.resolve({ok:true,status:200,json:async()=>({connections:[search]})}):fetch(path,options);
+  ui.w.RivomeshConfiguration.session().sqlWorkspaceAvailable=true;
   ui.w.eval(sqlWorkspaceScript);ui.w.RivomeshSqlWorkspace.setVisible(true);await flush();
   assert.equal(ui.root('sql-input').placeholder,'{ "operation": "indices" }');
   assert.equal(ui.root('sql-execution-mode').textContent,'查询目录里的索引');
@@ -8501,6 +8625,108 @@ test('SQL workspace shows connection marks and distinguishes generated fields, i
  }finally{ui.dom.window.close();}
 });
 
+test('a submit-only connection explains a rejected or stale query directory in the object tree',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const connection={id:'pg-target',name:'PG destination',revision:'r2',product:'POSTGRESQL'};
+ const reply=(data,status=200)=>({ok:status<400,status,json:async()=>data});
+ let queryDirectory=reply({code:'FORBIDDEN'},403);
+ let catalogRequests=0;
+ ui.w.eval(sqlWorkspaceScript);
+ ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/workspace-write-connections'))
+   return reply({connections:[{...connection,actions:['WORKSPACE_WRITE_SUBMIT']}]});
+  if(path.startsWith('/api/query-connections'))return queryDirectory;
+  if(path.includes('/query-profile?')||path.includes('/query-catalog?'))catalogRequests++;
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok)return reply({...await response.json(),managedNavigation:true,
+   permissions:['WORKSPACE_WRITE_SUBMIT','WORKSPACE_READ'],connectionQueryAvailable:true,workspaceWritesAvailable:true});
+  return response;
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  const tree=byId('sql-object-tree');
+  assert.equal(byId('sql-connection').value,'pg-target');
+  assert.match(tree.textContent,/当前账号没有执行此操作的权限/);
+  assert.equal(byId('sql-workspace-status').textContent,'');
+  assert.equal(byId('sql-workspace-changes').hidden,false);
+
+  queryDirectory=reply({connections:[{...connection,revision:'r1'}]});
+  byId('sql-reload').click();await flush();
+  assert.match(tree.textContent,/查询配置已被修改/);
+
+  queryDirectory=reply({connections:[]});
+  byId('sql-reload').click();await flush();
+  assert.match(tree.textContent,/查询目录暂不可用/);
+  assert.equal(catalogRequests,0);
+ }finally{ui.dom.window.close();}
+});
+
+test('the PostgreSQL workspace loads tables independently for every discovered schema',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const connection={id:'pg-target',name:'PG destination',revision:'revision',product:'POSTGRESQL'};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const loaded=[];
+ ui.w.eval(sqlWorkspaceScript);
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/query-connections'))return reply({connections:[connection]});
+  if(path.startsWith('/api/connections/pg-target/query-profile?'))
+   return reply({profile:{state:'ACTIVE',connectionRevision:'revision',profileRevision:'query-revision'}});
+  if(path.startsWith('/api/connections/pg-target/query-catalog?')){
+   const schema=new URL(path,'http://localhost').searchParams.get('schema');
+   if(!schema)return reply({database:'inventory',schemas:['demo_mysql','sales'],relations:[]});
+   loaded.push(schema);
+   return reply({database:'inventory',relations:[{schema,name:schema+'_items',columns:[{name:'id',type:'BIGINT'}]}]});
+  }
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok)return reply({...await response.json(),managedNavigation:true,
+   permissions:['WORKSPACE_READ','WORKSPACE_WRITE_SUBMIT'],connectionQueryAvailable:true});
+  return response;
+ };
+ try{
+  await login(ui);
+  const tree=ui.d.getElementById('sql-object-tree');
+  assert.deepEqual([...tree.querySelectorAll('[data-sql-kind=SCHEMA]')].map(branch=>branch.dataset.sqlName),['demo_mysql','sales']);
+  assert.deepEqual(loaded,[]);
+  for(const schema of ['sales','demo_mysql']){
+   const branch=tree.querySelector(`[data-sql-name=${schema}]`);
+   branch.open=true;
+   branch.dispatchEvent(new ui.w.Event('toggle'));
+   await flush();
+   assert.ok(branch.querySelector(`[data-sql-name=${schema}_items]`));
+  }
+  assert.deepEqual(loaded,['sales','demo_mysql']);
+ }finally{ui.dom.window.close();}
+});
+
+test('a SQL workspace session poll preserves editor focus and selection',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/query-connections'))return {ok:true,status:200,json:async()=>({connections:[]})};
+  const response=await fallback(path,options);
+  if(path!=='/api/session'||!response.ok)return response;
+  const session=await response.json();
+  return {...response,json:async()=>({...session,managedNavigation:true,connectionQueryAvailable:true,
+   permissions:['WORKSPACE_READ'],workspaceAccessVersion:'same-grants'})};
+ };
+ try{
+  ui.w.eval(sqlWorkspaceScript);
+  await login(ui);
+  assert.equal(ui.d.activeElement.id,'main-content');
+  const editor=ui.d.getElementById('sql-input');
+  editor.value='SELECT customer_id FROM orders';
+  editor.focus();
+  editor.setSelectionRange(7,18);
+  const reads=ui.authCalls.length;
+  await ui.w.RivomeshConfiguration.refresh();
+  assert.equal(ui.authCalls.length,reads+1);
+  assert.equal(ui.d.activeElement,editor);
+  assert.equal(editor.value,'SELECT customer_id FROM orders');
+  assert.deepEqual([editor.selectionStart,editor.selectionEnd],[7,18]);
+ }finally{ui.dom.window.close();}
+});
+
 test('SQL workspace qualifies and escapes catalog snapshot tables using the provider JDBC profile',async()=>{
  const ui=setup([],'ADMIN',{authenticated:false,capabilities:catalogFixtureCapabilities}),fallback=ui.w.fetch;
  const reply=value=>({ok:true,status:200,json:async()=>value});
@@ -8534,6 +8760,51 @@ test('SQL workspace qualifies and escapes catalog snapshot tables using the prov
   await new Promise(resolve=>setTimeout(resolve,15));await flush();
   byId('sql-generate').click();
   assert.equal(byId('sql-input').value,'SELECT * FROM `warehouse``2026`.`audit``events`');
+ }finally{ui.dom.window.close();}
+});
+
+test('a scoped mounted-file workspace uses the selected executor for both catalog and preview',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ const base='/api/connections/mounted-reports/file-preview';
+ const requests=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),managedNavigation:true,connectionQueryAvailable:true,
+    permissions:['WORKSPACE_READ'],taskScope:[]}):response;
+  }
+  if(path.startsWith('/api/query-connections'))return reply({filePreviewRouting:true,connections:[
+   {id:'mounted-reports',name:'Mounted reports',product:'CSV',revision:'mount-revision',filePreview:true}
+  ]});
+  if(path.startsWith(base+'/executors?'))return reply({executors:[{id:'node-a'},{id:'node-b'}]});
+  if(path.startsWith(base)){
+   requests.push({path,body:options.body&&JSON.parse(options.body)});
+   return reply(options.method==='POST'?{columns:['description'],rows:[['mounted in B']]}:
+    {columns:['file'],rows:[['orders']]});
+  }
+  return fallback(path,options);
+ };
+ try{
+  ui.w.eval(sqlWorkspaceScript);
+  await login(ui);await flush();
+  const byId=id=>ui.d.getElementById(id);
+  const selector=byId('sql-file-executor'),run=byId('sql-execute');
+  assert.equal(byId('sql-file-executor-field').hidden,false);
+  assert.equal(selector.value,'');
+  assert.equal(run.disabled,true);
+  assert.deepEqual(requests,[]);
+  selector.value='node-b';
+  selector.dispatchEvent(new ui.w.Event('change'));
+  await flush();
+  byId('sql-object-tree').querySelector('button').click();
+  run.click();
+  await flush();
+  assert.deepEqual(requests,[
+   {path:base+'?revision=mount-revision&executor=node-b',body:undefined},
+   {path:base,body:{revision:'mount-revision',sql:'SELECT * FROM "orders"',executor:'node-b'}}
+  ]);
+  assert.match(byId('sql-results').textContent,/mounted in B/);
  }finally{ui.dom.window.close();}
 });
 
@@ -8732,6 +9003,60 @@ test('unified role editor searches all task pages and keeps selections across se
  }finally{ui.dom.window.close();}
 });
 
+test('role editor hides archived resources and preserves existing grants when saving',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const grants=[
+  {permission:'WORKSPACE_WRITE_SUBMIT',scope:'SELECTED',resourceIds:['old-postgres','opengauss']},
+  {permission:'CONNECTION_READ',scope:'SELECTED',resourceIds:['old-postgres','opengauss']},
+  {permission:'TASK_READ',scope:'SELECTED',resourceIds:['active-task','archived-task']}
+ ];
+ const accounts={mode:'MANAGED',authority:'LOCAL',revision:'revision',users:[],
+  roles:{ops:{name:'Operators',members:[],
+   grants:[...grants,{permission:'WORKSPACE_WRITE_EXECUTE',scope:'ALL',resourceIds:[]}]}}};
+ let saved;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path==='/api/accounts/roles/ops'&&options.method==='PUT'){
+   saved=JSON.parse(options.body).grants;return reply(accounts);
+  }
+  if(path==='/api/tasks?limit=50')return reply({tasks:[
+   {id:'active-task',desired:'STOPPED'},{id:'archived-task',desired:'ARCHIVED'}
+  ]});
+  if(path==='/api/connections?limit=50&archive=ALL')return reply({connections:[
+   {id:'mysql',name:'MySQL',workspaceWrites:false},
+   {id:'old-postgres',name:'Old PostgreSQL',archivedAt:'2026-12-13T00:00:00Z',workspaceWrites:true},
+   {id:'opengauss',name:'openGauss',workspaceWrites:true}
+  ]});
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('account-section-roles').click();
+  byId('feature-role-list').querySelector('.account-card-actions button').click();
+  await flush();
+  const row=permission=>ui.d.querySelector(`[data-feature-permission=${permission}]`).closest('.feature-grant-row');
+  const write=row('WORKSPACE_WRITE_SUBMIT');
+  assert.match(write.textContent,/执行自己已批准的变更/);
+  assert.equal(ui.d.querySelector('[data-feature-permission=WORKSPACE_WRITE_EXECUTE]'),null);
+  assert.doesNotMatch(byId('feature-role-list').textContent,/WORKSPACE_WRITE_EXECUTE/);
+  const option=(container,id)=>container.querySelector(`input[data-picker-value="${id}"]`);
+  assert.equal(option(write,'mysql').disabled,true);
+  assert.match(option(write,'mysql').parentElement.textContent,/此数据库产品暂不支持受控变更/);
+  assert.equal(option(write,'opengauss').checked,true);
+  assert.equal(option(row('CONNECTION_READ'),'opengauss').checked,true);
+  assert.equal(option(row('TASK_READ'),'active-task').checked,true);
+  assert.doesNotMatch(byId('feature-grant-dialog').textContent,/old-postgres|Old PostgreSQL|archived-task/);
+  assert.equal(ui.d.querySelector('[data-picker-value="old-postgres"],[data-picker-value="archived-task"]'),null);
+  byId('language').click();await flush();
+  assert.match(option(write,'mysql').parentElement.textContent,/product does not support approved changes/);
+  byId('feature-grant-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(Object.fromEntries(saved.map(grant=>[grant.permission,grant.resourceIds])),
+   Object.fromEntries(grants.map(grant=>[grant.permission,grant.resourceIds])));
+ }finally{ui.dom.window.close();}
+});
+
 test('feature roles select individual functions and save without a connection identifier',async()=>{
  const ui=setup([]),fallback=ui.w.fetch;
  let posted;
@@ -8767,8 +9092,8 @@ test('feature roles select individual functions and save without a connection id
   byId('accounts-new').click();
   assert.deepEqual([...byId('account-role').options].map(option=>option.textContent),
    ['查看者','操作员','管理员','审计员','成员']);
-  byId('account-create-role-options').querySelector('[data-picker-value=ops]').click();
-  assert.deepEqual(JSON.parse(byId('account-preview').textContent).roleIds,['ops']);
+  assert.equal(byId('account-create-role-options'),null);
+  assert.equal(JSON.parse(byId('account-preview').textContent).roleIds,undefined);
 
  }finally{ui.dom.window.close();}
 });
@@ -8834,6 +9159,139 @@ test('a zero-permission member sees the welcome page and makes no data requests'
   assert(!ui.d.getElementById('access-welcome-view').classList.contains('hidden'));
   assert.match(ui.d.getElementById('session-info').textContent,/待授权账号/);
   assert.deepEqual(attempted,[]);
+ }finally{ui.dom.window.close();}
+});
+
+test('a submit-only member can query and submit from the same editor while retaining the object tree',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ let intent=null;
+ const submitted=[], queries=[], writeRequests=[];
+ const connection={id:'local-gauss',name:'Local openGauss',workspaceWrites:true,revision:'r1',product:'OPENGAUSS'};
+ const reply=(data,status=200)=>({ok:true,status,json:async()=>data});
+ ui.w.eval(sqlWorkspaceScript);
+ ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/workspace-write-connections'))
+   return reply({connections:[{...connection,actions:['WORKSPACE_WRITE_SUBMIT']}]});
+  if(path.startsWith('/api/query-connections'))return reply({connections:[connection]});
+  if(path.startsWith('/api/connections/local-gauss/query-profile?'))
+   return reply({profile:{state:'ACTIVE',connectionRevision:'r1',profileRevision:'read-r1'}});
+  if(path.startsWith('/api/connections/local-gauss/query-catalog?'))
+   return reply({database:'postgres',relations:[{schema:'public',name:'stock',columns:[{name:'note',type:'TEXT'}]}]});
+  if(path==='/api/connections/local-gauss/query'){
+   queries.push(JSON.parse(options.body));
+   return reply({columns:[{name:'note'}],rows:[['old']]});
+  }
+  if(path.startsWith('/api/v1/connections/local-gauss/write-target?'))
+   return reply({database:'postgres',role:'SINK',username:'saved_account'});
+  if(path.includes('/write-'))writeRequests.push(path);
+  if(path==='/api/v1/connections/local-gauss/write-intents/intent')return reply(intent);
+  if(path==='/api/v1/connections/local-gauss/write-intents?limit=20')return reply({intents:intent?[intent]:[]});
+  if(path==='/api/v1/connections/local-gauss/write-intents'&&options?.method==='POST'){
+   submitted.push(options.body);
+   intent={id:'intent',version:1,proposer:'submitter',canApprove:true,state:'PROPOSED',
+    reviewedSql:{operation:'UPDATE',database:'postgres',sql:JSON.parse(options.body).sql}};
+   return reply(intent,201);
+  }
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok){
+   const session=await response.json();
+   return reply({...session,id:'submitter',role:'MEMBER',managedNavigation:true,
+    permissions:['WORKSPACE_WRITE_SUBMIT','WORKSPACE_READ'],connectionQueryAvailable:true,workspaceWritesAvailable:true,taskScope:[]});
+  }
+  return response;
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  assert(!byId('query-workspace-view').classList.contains('hidden'));
+  assert.equal(byId('workspace-writes-panel'),null);
+  const editor=byId('sql-input'), workspace=byId('sql-query-workspace');
+  assert.equal(editor.closest('#sql-query-workspace'),workspace);
+  assert.equal(byId('sql-connection').value,'local-gauss');
+  const schema=byId('sql-object-tree').querySelector('[data-sql-kind=SCHEMA]');
+  schema.open=true;
+  schema.dispatchEvent(new ui.w.Event('toggle'));
+  await flush();
+  assert.match(byId('sql-object-tree').textContent,/stock/);
+  assert.equal(byId('sql-write-settings'),null);
+  assert.equal(byId('sql-workspace-changes').hidden,false);
+  assert.equal(byId('sql-workspace-changes').textContent,'变更记录');
+  editor.value='SELECT note FROM public.stock';
+  byId('sql-execute').click();await flush();
+  assert.equal(queries[0].sql,editor.value);
+  assert.match(byId('sql-results').textContent,/old/);
+  const draft="UPDATE public.stock SET note='new' WHERE id=9223372036854775807 AND note='old'";
+  editor.value=draft;
+  editor.focus();
+  editor.setSelectionRange(3,7);
+  await ui.w.RivomeshConfiguration.refresh();
+  assert.equal(ui.d.activeElement,editor);
+  assert.deepEqual([editor.selectionStart,editor.selectionEnd],[3,7]);
+  editor.setSelectionRange(editor.value.length,editor.value.length);
+  byId('sql-execute').click();await flush();
+  const preview=ui.d.querySelector('.workspace-editor-preview');
+  assert(preview.open);
+  assert.equal(preview.querySelector('pre').textContent,draft);
+  assert.match(preview.textContent,/Local openGauss.*postgres/s);
+  assert.equal(submitted.length,0);
+  preview.querySelector('[data-writing-label=writingClose]').click();await flush();
+  assert.equal(submitted.length,0);
+  assert.equal(editor.value,draft);
+  byId('sql-execute').click();await flush();
+  ui.d.querySelector('.workspace-editor-preview [data-writing-label=writingSubmit]').click();await flush();
+  assert.deepEqual(submitted.map(JSON.parse),[{expectedRevision:'r1',sql:draft,database:'postgres'}]);
+  assert.deepEqual(writeRequests,['/api/v1/connections/local-gauss/write-intents']);
+  assert.match(byId('sql-change-status').textContent,/已提交审批.*intent/);
+  const view=byId('sql-change-status').querySelector('button');
+  assert.equal(view.textContent,'查看申请');
+  view.click();await flush();
+  const panel=byId('workspace-writes-panel');
+  assert(panel.closest('dialog').open);
+  assert.equal(panel.querySelector('details').open,true);
+  assert.match(panel.textContent,/待审批/);
+  assert.equal(panel.querySelector('pre').textContent,draft);
+  assert.equal(panel.querySelector('[data-writing-label=writingApprove],[data-writing-label=writingExecute]'),null);
+  assert.equal(writeRequests.at(-1),'/api/v1/connections/local-gauss/write-intents/intent');
+  panel.closest('dialog').querySelector('[data-writing-label=writingClose]').click();
+  byId('sql-workspace-changes').click();await flush();
+  assert.match(byId('workspace-writes-panel').textContent,/待审批/);
+  assert.equal(editor.closest('#sql-query-workspace'),workspace);
+  assert.equal(queries.length,1);
+ }finally{ui.dom.window.close();}
+});
+
+for (const native of [true,false]) test('administrators can open change records with '
+  + (native ? 'native SQL' : 'only write routing'),async()=>{
+ const ui=setup([]),fallback=ui.w.fetch;
+ const connection={id:'orders',name:'Orders',product:'POSTGRESQL',workspaceWrites:true,revision:'r1',roles:{SOURCE:{}}};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.eval(sqlWorkspaceScript);
+ ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/connection-products')return reply([{id:'POSTGRESQL',nativeSql:true}]);
+  if(path.startsWith(native?'/api/v1/connections?':'/api/connections?'))return reply({connections:[connection]});
+  if(path.startsWith('/api/v1/connections/orders/sql-databases?'))return reply({databases:[]});
+  if(path.startsWith('/api/v1/connections/orders/write-intents?'))return reply({intents:[]});
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok)return reply({...await response.json(),sqlWorkspaceAvailable:native,workspaceWritesAvailable:true});
+  return response;
+ };
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  byId('query-workspace-nav').click();await flush();
+  const editor=byId('sql-input');
+  editor.value='SELECT 1';
+  assert.equal(editor.closest('.sql-workspace-layout').classList.contains('hidden'),false);
+  assert.equal(byId('sql-workspace-changes').hidden,false);
+  assert.equal(byId('sql-write-settings'),null);
+  byId('sql-workspace-changes').click();await flush();
+  assert.equal(byId('workspace-writes-title').textContent,'变更记录');
+  assert.equal(byId('workspace-writes-panel').querySelector('[data-writing-label=writingProfile]'),null);
+  byId('workspace-writes-panel').closest('dialog').querySelector('[data-writing-label=writingClose]').click();
+  assert.equal(editor.value,'SELECT 1');
+  assert.equal(editor.closest('#sql-query-workspace'),byId('sql-query-workspace'));
  }finally{ui.dom.window.close();}
 });
 
@@ -9113,7 +9571,8 @@ test('the unified role form preserves retained task IDs outside the current cata
 test('each single feature grant opens just the matching console menu',async()=>{
  const menus=[
   ['tasks-nav','TASK_READ'],['nodes-nav','NODE_READ'],['connections-nav','CONNECTION_READ'],
-  ['query-workspace-nav','WORKSPACE_READ'],['adapters-nav','CONNECTORS_READ'],['accounts-nav','ACCOUNT_MEMBERSHIP_MANAGE'],
+  ['query-workspace-nav','WORKSPACE_READ'],['query-workspace-nav','WORKSPACE_WRITE_DIRECT'],
+  ['adapters-nav','CONNECTORS_READ'],['accounts-nav','ACCOUNT_MEMBERSHIP_MANAGE'],
   ['audit-nav','AUDIT_READ'],['system-settings-nav','SESSION_POLICY_MANAGE'],['operations-nav','GUIDE_READ'],
  ];
  for(const [expected,permission] of menus){
@@ -9126,11 +9585,12 @@ test('each single feature grant opens just the matching console menu',async()=>{
    if(path!=='/api/session'||!reply.ok)return reply;
    const session=await reply.json();
    return {ok:true,status:200,json:async()=>({...session,managedNavigation:true,permissions:[permission],
-    connectionStatusAvailable:expected==='connections-nav',connectionQueryAvailable:expected==='query-workspace-nav'})};
+    connectionStatusAvailable:expected==='connections-nav',connectionQueryAvailable:permission==='WORKSPACE_READ',
+    workspaceWritesAvailable:permission==='WORKSPACE_WRITE_DIRECT'})};
   };
   try{
    await login(ui);
-   const visible=menus.map(([id])=>id).filter(id=>!ui.d.getElementById(id).classList.contains('hidden'));
+   const visible=[...new Set(menus.map(([id])=>id))].filter(id=>!ui.d.getElementById(id).classList.contains('hidden'));
    assert.deepEqual(visible,[expected],permission);
   }finally{ui.w.close();}
  }

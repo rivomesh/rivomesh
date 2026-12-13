@@ -60,7 +60,7 @@ public final class ConsoleServer implements AutoCloseable {
         AuditScope(AuditStore.Event begin) { this.begin = begin; }
     }
     private static final String WORKSPACE_WRITE_CONNECTIONS = "/api/workspace-write-connections";
-    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[a-f0-9-]{36})?)";
+    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-(?:filter|editor)-preview|write-target|write-direct|write-intents(?:/[a-f0-9-]{36})?)";
     private static final String AUDIT_SQL_DETAIL_ROUTE = "/api/audit/sql-details/[a-f0-9-]{36}";
     private static final String CLUSTER_SQL_DETAIL_ROUTE = "/api/cluster/audit/sql-details/[1-9][0-9]{0,18}";
     private record SqlExecutionKey(String actor,String connection,String executionId) {}
@@ -107,10 +107,13 @@ public final class ConsoleServer implements AutoCloseable {
             connectionMetrics = connections == null ? null :
                     new ConnectionMetrics(java.nio.file.Path.of(config.dataDirectory).resolve("telemetry"));
             var queryCa = config.workspaceQueryTrust.sharedCertificate();
+            var certificateDirectory = config.workspaceWriteCaDirectory == null
+                    ? null : java.nio.file.Path.of(config.workspaceWriteCaDirectory);
             connectionQuery = agentOnly || connections == null
                     ? null : new ConnectionQueryApi(new ConnectionQueryProfiles(
                     java.nio.file.Path.of(config.dataDirectory).resolve("query-profiles"), tasks.workspaceMetricsNodeId(),
-                    connections, queryCa, config.workspaceQueryTrust.stores()),
+                    connections, queryCa, certificateDirectory, config.workspaceQueryTrust.stores(),
+                    tasks::managedDestinationQuerySchemas),
                     tasks.workspaceMetricsNodeId(), tasks::recordConnectionQuery);
             browser = agentOnly ? null :
                     new BrowserSessions(sessionConfig, selected.browserSessionStore(), sessionClock, browserSessionPolicy);
@@ -119,12 +122,19 @@ public final class ConsoleServer implements AutoCloseable {
             this.control = control != null ? control : shared != null ? shared.plane : new LocalTaskPlane(tasks);
             sessions = browser;
             String executorId = Objects.toString(tasks.workspaceMetricsNodeId(), "local");
-            workspaceWrites = agentOnly || connections == null || queryCa == null || !java.nio.file.Files.isRegularFile(queryCa)
+            workspaceWrites = agentOnly || connections == null
                     ? null : new WorkspaceWrites(java.nio.file.Path.of(config.dataDirectory).resolve("workspace-writes"),
-                    executorId, queryCa, connections, (id, login, password) -> {
+                    executorId, queryCa, certificateDirectory,
+                    connections, (id, login, password) -> {
                         if (connectionQuery != null) connectionQuery.requireDistinctWriter(id, login, password);
-                    }, proof -> tasks.currentPrincipal(new AccessControl.Principal(proof.id(),
-                            PlatformConfig.Role.ADMIN, null, proof.authorizationRevision())), tasks::recordWorkspaceWrite);
+                    }, connectionQuery::requireWritePreviewColumns, proof -> {
+                        if (proof.browserSecurityRevision() == null)
+                            return tasks.currentPrincipal(new AccessControl.Principal(proof.id(),
+                                    PlatformConfig.Role.ADMIN, null, proof.authorizationRevision()));
+                        var actor = tasks.browserSessionPrincipal(proof.id(), proof.browserSecurityRevision());
+                        if (actor == null) throw new SecurityException("FORBIDDEN");
+                        return actor;
+                    }, tasks::recordWorkspaceWrite);
         } catch (Exception failure) {
             if (browser != null) browser.close();
             if (shared != null) shared.close();
@@ -136,7 +146,8 @@ public final class ConsoleServer implements AutoCloseable {
     }
     public void start() throws Exception {
         try {
-            nodes.start(this::probeSavedConnection, this::browseSavedConnection, this::previewRoutedDraft, workspaceWrites);
+            nodes.start(this::probeSavedConnection, this::browseSavedConnection, this::previewRoutedDraft,
+                    this::readMountedFiles, workspaceWrites);
             if (global != null) global.start();
             server.start();
             tasks.recordManagementReady();
@@ -159,7 +170,8 @@ public final class ConsoleServer implements AutoCloseable {
                 exchange.sendResponseHeaders(308, -1);
                 return;
             }
-            String path=requestPath(exchange);
+            String requestedPath = requestPath(exchange);
+            String path = requestedPath.startsWith("/operations/") ? "/api" + requestedPath : requestedPath;
             if((path.equals("/healthz")||path.equals("/readyz"))&&method.equals("GET")){boolean ready=!path.equals("/readyz")||nodes.ready()&&tasks.accessReady()&&(global==null||global.ready());json(exchange,ready?200:503,Collections.singletonMap("status",ready?"UP":"CONTROL_STORE_UNAVAILABLE"));return;}
             if(agentOnly){error(exchange,404,"AGENT_PROBE_ONLY");return;}
             if(path.equals(OidcBrowserLogin.ROOT+"available")&&method.equals("GET")){
@@ -208,7 +220,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/connection-query-workspace.js","/workspace-metrics.js",
+                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
@@ -218,17 +230,12 @@ public final class ConsoleServer implements AutoCloseable {
                 if (resource == null && (path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)")
                         || path.matches("/brand/assessments/[a-z0-9-]{1,64}\\.png")))
                     resource = path.substring(1);
-                boolean manualPage = !path.endsWith(".md") && OperationsManual.isMarkdownPath(path + ".md");
-                if (resource == null && (manualPage || OperationsManual.isMarkdownPath(path)))
-                    resource = path.substring(1) + (manualPage ? ".md" : "");
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}
                 try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {
                     if(in==null){error(exchange,404,"NOT_FOUND");return;}
                     byte[] bytes=read(in,2*1024*1024);
-                    if (manualPage) bytes = ConsoleAddress.rewriteHtml(OperationsManual.render(path, bytes), publicPath, false);
                     if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, publicPath, true);
-                    String contentType=manualPage?"text/html; charset=utf-8"
-                            :resource.endsWith(".js")?"application/javascript; charset=utf-8"
+                    String contentType=resource.endsWith(".js")?"application/javascript; charset=utf-8"
                             :resource.endsWith(".css")?"text/css; charset=utf-8"
                             :resource.endsWith(".svg")?"image/svg+xml"
                             :resource.endsWith(".png")?"image/png"
@@ -243,7 +250,12 @@ public final class ConsoleServer implements AutoCloseable {
             }
             String authorization=singleHeader(exchange,"Authorization"),cookieId=sessions.cookieId(exchange.getRequestHeaders().get("Cookie"));
             BrowserSessions.Session browser=sessionConfig.enabled?sessions.find(cookieId):null;
-            if(browser!=null&&!tasks.sessionCurrent(browser.principal)){sessions.revoke(cookieId);browser=null;}
+            AccessControl.Principal browserActor = browser == null ? null : tasks.browserSessionPrincipal(
+                    browser.principal.id, browser.principal.browserSecurityRevision);
+            if (browser != null && browserActor == null) {
+                sessions.revoke(cookieId);
+                browser = null;
+            }
             boolean cookieAuth=authorization==null;
             if (cookieAuth && browser != null && browser.oidcSession != null
                     && browser.oidcSession.sealedMaxKeyTicket() != null && !path.equals("/api/session/logout")) {
@@ -251,9 +263,10 @@ public final class ConsoleServer implements AutoCloseable {
                 if (context == null || !context.client().recheckMaxKeySession(browser.oidcSession.sealedMaxKeyTicket())) {
                     sessions.revoke(cookieId);
                     browser = null;
+                    browserActor = null;
                 } else requireCurrentOidc(context);
             }
-            AccessControl.Principal principal=cookieAuth?(browser==null?null:tasks.currentPrincipal(browser.principal)):tasks.authenticate(authorization);
+            AccessControl.Principal principal = cookieAuth ? browserActor : tasks.authenticate(authorization);
             String auditPath = path.startsWith("/api/v1/tasks/") ? "/api" + path.substring("/api/v1".length()) : path;
             String[] auditParts=auditPath.split("/");String auditTask=auditParts.length>=4&&auditParts[2].equals("tasks")
                     && !(method.equals("POST") && path.equals("/api/tasks/delegated")) ? auditParts[3] : null;
@@ -261,7 +274,7 @@ public final class ConsoleServer implements AutoCloseable {
                     exchange.getRemoteAddress().getAddress().getHostAddress(),exchange.getRequestHeaders().getFirst("X-Request-ID"),
                     auditSubject(auditPath))));
             if(principal==null) {
-                if(cookieAuth&&cookieId!=null)headers.set("Set-Cookie",sessions.clearedCookie());
+                // A late response from a parallel tab must not overwrite a newer session cookie.
                 headers.set("WWW-Authenticate","Bearer");error(exchange,401,"UNAUTHORIZED");return;
             }
             if(!cookieAuth&&browser!=null&&!browser.principal.id.equals(principal.id)){error(exchange,409,"AUTHENTICATION_CONFLICT");return;}
@@ -287,6 +300,20 @@ public final class ConsoleServer implements AutoCloseable {
                 if(!cookieAuth){error(exchange,403,"SESSION_COOKIE_REQUIRED");return;}
                 sessions.revoke(cookieId);headers.set("Set-Cookie",sessions.clearedCookie());json(exchange,200,Collections.singletonMap("status","SIGNED_OUT"));return;
             }
+            boolean sessionView = path.equals("/api/session") && method.equals("GET");
+            if (cookieAuth && sessionView && "1".equals(singleHeader(exchange, "X-Rivomesh-Session-Refresh"))
+                    && sessions.permissionsNeedRenewal(cookieId, principal) && nodes.browserPermissionRolloutReady()) {
+                var renewed = sessions.refreshPermissions(cookieId, browser, principal);
+                if (renewed != null) {
+                    headers.set("Set-Cookie", sessions.credentialCookie(renewed));
+                    browser = renewed.session;
+                    cookieId = renewed.id;
+                }
+            } else if (cookieAuth && !sessionView && sessions.permissionRefreshRequired(cookieId, principal)
+                    && nodes.browserPermissionRolloutReady()) {
+                error(exchange, 409, "SESSION_REFRESH_REQUIRED");
+                return;
+            }
             if (!accountRoute(principal, path, method)) {
                 error(exchange, 403, "FORBIDDEN");
                 return;
@@ -296,13 +323,16 @@ public final class ConsoleServer implements AutoCloseable {
                     throw new SecurityException("FORBIDDEN");
                 tasks.currentPrincipal(principal);
                 String manual = path.substring("/api".length());
-                if (!OperationsManual.isMarkdownPath(manual + ".md")) {error(exchange,404,"NOT_FOUND");return;}
-                try (InputStream in = getClass().getResourceAsStream("/console" + manual + ".md")) {
+                boolean markdown = manual.endsWith(".md");
+                String resource = markdown ? manual : manual + ".md";
+                if (!OperationsManual.isMarkdownPath(resource)) {error(exchange,404,"NOT_FOUND");return;}
+                try (InputStream in = getClass().getResourceAsStream("/console" + resource)) {
                     if (in == null) {error(exchange,404,"NOT_FOUND");return;}
-                    byte[] html = OperationsManual.render(manual, read(in, 2 * 1024 * 1024), "/api");
-                    headers.set("Content-Type", "text/html; charset=utf-8");
-                    exchange.sendResponseHeaders(200, html.length);
-                    exchange.getResponseBody().write(html);
+                    byte[] bytes = read(in, 2 * 1024 * 1024);
+                    if (!markdown) bytes = ConsoleAddress.rewriteHtml(OperationsManual.render(manual, bytes, "/api"), publicPath, false);
+                    headers.set("Content-Type", markdown ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseBody().write(bytes);
                 }
                 return;
             }
@@ -511,11 +541,11 @@ public final class ConsoleServer implements AutoCloseable {
                     page = filters.isEmpty()?pages.page(after,through,(int)limit)
                             :AuditSearch.search(pages,after,through,(int)limit,filters);
                 }
-                if (!export) page = AuditSearch.withActorDisplayNames(page, tasks.auditActorDisplayNames());
+                if (!export) page = AuditSearch.withContext(page, tasks.auditActorDisplayNames());
                 json(exchange, 200, page);
                 return;
             }
-            if(path.equals("/api/session")&&method.equals("GET")){json(exchange,200,consoleIdentity(cookieAuth?browser.view():principal.view(), principal));return;}
+            if(path.equals("/api/session")&&method.equals("GET")){json(exchange,200,consoleIdentity(cookieAuth ? browser.view(principal) : principal.view(), principal));return;}
             if (path.equals("/api/oidc/settings")) {
                 if (!principal.administers()) { error(exchange,403,"FORBIDDEN"); return; }
                 if (!tasks.ratisManagedAccess() && tasks.localOidcSettings() == null) { error(exchange,404,"NOT_FOUND"); return; }
@@ -582,6 +612,15 @@ public final class ConsoleServer implements AutoCloseable {
                     if(action!=null){accountMutation(exchange,action,accountPath[3],200,principal,cookieAuth?browser:null,cookieId);return;}
                 }
                 error(exchange,404,"NOT_FOUND");return;
+            }
+            if (path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/file-preview")) {
+                if (!Set.of("GET", "POST").contains(method)) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+                fileWorkspacePreview(exchange, path.split("/")[3], method, principal);
+                return;
+            }
+            if (method.equals("GET") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/file-preview/executors")) {
+                filePreviewExecutors(exchange, path.split("/")[3], principal);
+                return;
             }
             if (path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile(?:/readers)?|query-catalog|query(?:/cancel|/history)?)")) {
                 handleConnectionQuery(exchange, path.substring("/api/connections/".length()), method, principal);
@@ -672,12 +711,15 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if (method.equals("GET") && path.equals(WORKSPACE_WRITE_CONNECTIONS)) {
                 var actor = tasks.currentPrincipal(principal);
-                if (!canUseDelegatedWrites(actor)) throw new SecurityException("FORBIDDEN");
+                if (connections == null || !actor.administers() && !canListDelegatedWrites(actor)) throw new SecurityException("FORBIDDEN");
                 var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160,
-                        "WORKSPACE_WRITE_REQUEST_INVALID", List.of("after", "limit"));
+                        "WORKSPACE_WRITE_REQUEST_INVALID", List.of("after", "limit", "archive"));
+                boolean archived = "ARCHIVED".equals(query.get("archive"));
+                if (query.containsKey("archive") && !archived) throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
                 var page = connections.workspaceWriteConnections(query.getOrDefault("after", ""),
                         Integer.parseInt(query.getOrDefault("limit", "20")), actor,
-                        id -> !nodes.workspaceWriteRouting() || nodes.workspaceWriteVisible(id, actor));
+                        id -> !nodes.workspaceWriteRouting() || nodes.workspaceWriteVisible(id, actor),
+                        actor.administers() || canUseDelegatedWrites(actor) ? null : "WORKSPACE_WRITE_PROFILE_UNAVAILABLE", archived);
                 tasks.currentPrincipal(actor);
                 json(exchange, 200, page);
                 return;
@@ -762,11 +804,15 @@ public final class ConsoleServer implements AutoCloseable {
                 return;
             }
             if (path.equals("/api/query-connections") && method.equals("GET")) {
-                requireQueryNode(principal);
+                boolean localAllowed = principal.node(tasks.workspaceMetricsNodeId());
+                if (!nodes.filePreviewsRouted() || localAllowed) requireQueryNode(principal);
+                if (connectionQuery == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
                 var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160,
                         "CONNECTION_QUERY_INVALID", List.of("after", "limit"));
-                json(exchange, 200, connectionQuery.readerPage(query.getOrDefault("after", ""),
-                        Integer.parseInt(query.getOrDefault("limit", "20")), tasks.queryReaderAccess(principal)));
+                var result = connectionQuery.readerPage(query.getOrDefault("after", ""),
+                        Integer.parseInt(query.getOrDefault("limit", "20")), tasks.queryReaderAccess(principal),
+                        localAllowed, localAllowed || nodes.filePreviewsRouted());
+                json(exchange, 200, new ConnectionQueryProfiles.Page(result.connections(), result.next(), nodes.filePreviewsRouted()));
                 return;
             }
             if (path.equals("/api/connection-status") && method.equals("GET")) {
@@ -792,7 +838,8 @@ public final class ConsoleServer implements AutoCloseable {
                             : AccountGrants.ResourceScope.EMPTY;
                     var configScope = supportsConnectionDelegation() ? actor.grants.scope(AccountGrants.Permission.CONNECTION_CONFIGURE)
                             : AccountGrants.ResourceScope.EMPTY;
-                    page = actor.managedNavigation() || credentialScope.available() || testScope.available() || configScope.available()
+                    page = actor.managedNavigation() || scope.available() || controlScope.available() || archiveScope.available()
+                            || credentialScope.available() || testScope.available() || configScope.available()
                             ? connections.scopedStatusPage(accountKey, after, limit, actor.nodeIds,
                             filters, scope, controlScope, archiveScope, credentialScope, testScope, configScope, supportsConnectionDelegation())
                             : connections.statusPage(accountKey, after, limit, actor.nodeIds, filters);
@@ -1624,13 +1671,18 @@ public final class ConsoleServer implements AutoCloseable {
 
     private void accountMutation(HttpExchange exchange, String action, String subject, int status,
                                  AccessControl.Principal actor, BrowserSessions.Session browser, String cookieId) throws Exception {
-        var result = tasks.mutateAccounts(action, subject, body(exchange), singleHeader(exchange, "X-Request-ID"), actor);
+        var input = body(exchange);
+        for (var grant : input.path("grants")) {
+            if ("WORKSPACE_WRITE_DIRECT".equals(grant.path("permission").asText()) && !nodes.browserPermissionRolloutReady())
+                throw new TaskService.Conflict("WORKSPACE_WRITE_UPGRADE_REQUIRED");
+        }
+        var result = tasks.mutateAccounts(action, subject, input, singleHeader(exchange, "X-Request-ID"), actor, nodes);
         boolean role = action.equals("ROLE_SAVE") || action.equals("ROLE_DELETE");
         if (browser != null && actor.administers() && !Boolean.TRUE.equals(result.get("replayed"))
                 && (role || !actor.id.equals(result.get("subjectId")))) {
             try {
                 var renewed = tasks.administratorAfterAccountMutation(actor, result.get("revision"));
-                if (renewed != null) {
+                if (renewed != null && !Objects.equals(renewed.browserSecurityRevision, actor.browserSecurityRevision)) {
                     var issued = sessions.continueAfterAccountMutation(cookieId, browser, renewed);
                     exchange.getResponseHeaders().set("Set-Cookie", sessions.credentialCookie(issued));
                 }
@@ -1652,15 +1704,15 @@ public final class ConsoleServer implements AutoCloseable {
         if (nodes.workspaceWriteRouting() && (actor.administers() || canUseDelegatedWrites(actor))) {
             identity.put("workspaceWritesRouted", true);
             identity.put("workspaceWritesAvailable", true);
-        } else if (canUseDelegatedWrites(actor)) identity.put("workspaceWritesAvailable", true);
+        } else if (canListDelegatedWrites(actor)) identity.put("workspaceWritesAvailable", true);
+        if (canCreateConnection(actor)) identity.put("connectionCreateAvailable", true);
+        if (canCreateTask(actor)) {
+            identity.put("delegatedTaskCreateAvailable", true);
+            if (nodes.supportsDelegatedTaskPlacement()) identity.put("delegatedTaskCluster", true);
+        }
+        if (!actor.administers() && !actor.grants.empty()) identity.put("managedNavigation", true);
         if (Boolean.TRUE.equals(identity.get("managedNavigation"))) {
-            var permissions = (List<?>) identity.get("permissions");
-            if (connectionQuery != null && permissions.contains("WORKSPACE_READ")) identity.put("connectionQueryAvailable", true);
-            if (canCreateConnection(actor)) identity.put("connectionCreateAvailable", true);
-            if (canCreateTask(actor)) {
-                identity.put("delegatedTaskCreateAvailable", true);
-                if (nodes.supportsDelegatedTaskPlacement()) identity.put("delegatedTaskCluster", true);
-            }
+            if (connectionQuery != null && actor.readsWorkspace()) identity.put("connectionQueryAvailable", true);
             if (managedConnectionDirectory(actor)) identity.put("connectionStatusAvailable", true);
             return identity;
         }
@@ -2005,7 +2057,7 @@ public final class ConsoleServer implements AutoCloseable {
                 || path.equals("/api/tasks/delegated") && method.equals("POST")
                 || path.equals("/api/tasks") && method.equals("GET"))) return true;
         if (actor.readsWorkspace() && workspaceReaderRoute(path, method)) return true;
-        if (canUseDelegatedWrites(actor) && (path.matches(WORKSPACE_WRITE_ROUTE)
+        if (canListDelegatedWrites(actor) && (path.matches(WORKSPACE_WRITE_ROUTE)
                 || path.equals(WORKSPACE_WRITE_CONNECTIONS) && method.equals("GET"))) return true;
         if (actor.grants.allows(AccountGrants.Permission.CONNECTORS_READ)
                 && path.equals("/api/capabilities") && method.equals("GET")) return true;
@@ -2022,14 +2074,17 @@ public final class ConsoleServer implements AutoCloseable {
                 && path.matches("/api/tasks/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/actions");
     }
 
+    private boolean canListDelegatedWrites(AccessControl.Principal actor) {
+        return connections != null && actor.workspaceWriteScope().available()
+                && (nodes.workspaceWriteRouting() || actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")));
+    }
+
     private boolean canUseDelegatedWrites(AccessControl.Principal actor) {
-        return actor.workspaceWriteScope().available()
-                && (nodes.workspaceWriteRouting() || standaloneAuthorization && workspaceWrites != null
-                && actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")));
+        return canListDelegatedWrites(actor) && (nodes.workspaceWriteRouting() || standaloneAuthorization && workspaceWrites != null);
     }
 
     private boolean canCreateTask(AccessControl.Principal actor) {
-        return connections != null && actor.managedNavigation() && actor.grants.allows(AccountGrants.Permission.TASK_CREATE)
+        return connections != null && !actor.administers() && actor.grants.allows(AccountGrants.Permission.TASK_CREATE)
                 && (standaloneAuthorization && tasks.nodeAllowed(actor) || nodes.supportsDelegatedTaskPlacement());
     }
 
@@ -2038,7 +2093,7 @@ public final class ConsoleServer implements AutoCloseable {
     }
 
     private boolean canCreateConnection(AccessControl.Principal actor) {
-        return supportsConnectionDelegation() && connections != null && actor.managedNavigation() && actor.node(tasks.workspaceMetricsNodeId())
+        return supportsConnectionDelegation() && connections != null && !actor.administers() && actor.node(tasks.workspaceMetricsNodeId())
                 && actor.grants.allows(AccountGrants.Permission.CONNECTION_CREATE);
     }
 
@@ -2183,10 +2238,101 @@ public final class ConsoleServer implements AutoCloseable {
 
     private static boolean workspaceReaderRoute(String path, String method) {
         if (method.equals("GET")) return path.equals("/api/session") || path.equals("/api/query-connections")
-                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile|query-catalog|query/history)");
+                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile|query-catalog|query/history|file-preview(?:/executors)?)");
         if (method.equals("POST")) return path.equals("/api/session/activity")
-                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/query(?:/cancel)?");
+                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query(?:/cancel)?|file-preview)");
         return false;
+    }
+
+    private void fileWorkspacePreview(HttpExchange exchange, String id, String method,
+                                      AccessControl.Principal supplied) throws Exception {
+        var actor = filePreviewActor(supplied, id);
+        String revision, executor;
+        String sql = null;
+        if (method.equals("GET")) {
+            var query = pageQuery(exchange.getRequestURI().getRawQuery(), 160, "CONNECTION_QUERY_INVALID",
+                    List.of("revision", "executor"));
+            revision = query.get("revision");
+            executor = query.get("executor");
+        } else {
+            var request = body(exchange);
+            var requestedExecutor = request.get("executor");
+            if (!request.isObject() || request.size() != (requestedExecutor == null ? 2 : 3) || !request.path("revision").isTextual()
+                    || !request.path("sql").isTextual() || requestedExecutor != null && !requestedExecutor.isTextual())
+                throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+            revision = request.get("revision").textValue();
+            executor = requestedExecutor == null ? null : requestedExecutor.textValue();
+            sql = request.get("sql").textValue();
+            if (!TaskRequest.FilePreview.validSql(sql)) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+        }
+        if (executor != null && !executor.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"))
+            throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+        var binding = mountedFileBinding(id, revision);
+        String local = tasks.workspaceMetricsNodeId();
+        if (nodes.filePreviewsRouted()) {
+            JsonNode result;
+            if (executor == null) {
+                String preferred = MountedFileWorkspace.preferredPreviewNode(binding);
+                if (preferred == null) throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_REQUIRED");
+                result = nodes.routeSharedFilePreview(id, revision, sql, preferred, actor);
+            } else {
+                if (!actor.node(executor)) throw new SecurityException("FORBIDDEN");
+                result = nodes.routeFilePreview(id, revision, sql, executor, actor);
+            }
+            mountedFileBinding(id, revision);
+            json(exchange, 200, result);
+            return;
+        }
+        if (executor != null && !executor.equals(local)) throw new TaskService.Conflict("FILE_PREVIEW_EXECUTOR_UNAVAILABLE");
+        requireQueryNode(actor);
+        var result = readMountedFiles(id, revision, sql, () -> requireQueryNode(filePreviewActor(actor, id)));
+        json(exchange, 200, result);
+    }
+
+    private AccessControl.Principal filePreviewActor(AccessControl.Principal supplied, String id) {
+        var actor = tasks.currentPrincipal(supplied);
+        if (!actor.administers() && !actor.readableConnections.contains(id)) throw new SecurityException("FORBIDDEN");
+        return actor;
+    }
+
+    private void filePreviewExecutors(HttpExchange exchange, String id, AccessControl.Principal supplied) throws Exception {
+        var actor = filePreviewActor(supplied, id);
+        var query = pageQuery(exchange.getRequestURI().getRawQuery(), 80, "CONNECTION_QUERY_INVALID", List.of("revision"));
+        var binding = mountedFileBinding(id, query.get("revision"));
+        if (nodes.filePreviewsRouted()) {
+            json(exchange, 200, Map.of("routed", true, "executors", nodes.delegatedTaskExecutors(actor),
+                    "automatic", MountedFileWorkspace.preferredPreviewNode(binding) != null));
+        } else {
+            requireQueryNode(actor);
+            json(exchange, 200, Map.of("routed", false, "executors", List.of()));
+        }
+    }
+
+    private ConnectionRegistry.Definition mountedFileBinding(String id, String revision) throws IOException {
+        if (connections == null || revision == null || !revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))
+            throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+        var definition = connections.binding(id, revision);
+        if (definition.archivedAt() != null || !SnapshotFiles.supports(definition.product()))
+            throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_UNAVAILABLE");
+        return definition;
+    }
+
+    private NativeSqlWorkspace.Tabular readMountedFiles(String id, String revision, String sql,
+                                                        ConnectionRegistry.ProbeGuard guard) throws IOException {
+        guard.check();
+        var definition = connections.binding(id, revision);
+        if (definition.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_UNAVAILABLE");
+        try {
+            SnapshotFiles.require(definition.product());
+        } catch (IllegalArgumentException unavailable) {
+            throw new TaskService.Conflict(unavailable.getMessage());
+        }
+        var result = MountedFileWorkspace.execute(definition, sql == null ? "{\"operation\":\"files\"}" : sql,
+                sql == null ? 200 : 32);
+        guard.check();
+        if (connections.binding(id, revision).archivedAt() != null)
+            throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_UNAVAILABLE");
+        return result;
     }
 
     private void handleConnectionQuery(HttpExchange exchange, String relative, String method,
@@ -2385,7 +2531,7 @@ public final class ConsoleServer implements AutoCloseable {
         var actor = tasks.currentPrincipal(principal);
         boolean routed = nodes.workspaceWriteRouting();
         if ((!routed && !actor.node(Objects.toString(tasks.workspaceMetricsNodeId(), "local")))
-                || !actor.administers() && !canUseDelegatedWrites(actor))
+                || !actor.administers() && !canListDelegatedWrites(actor))
             throw new SecurityException("FORBIDDEN");
         String invalid = "WORKSPACE_WRITE_REQUEST_INVALID";
         String[] parts = path.split("/", -1);
@@ -2412,8 +2558,18 @@ public final class ConsoleServer implements AutoCloseable {
             return;
         }
         if (!routed) {
-            if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+            if (workspaceWrites == null || !actor.administers() && !canUseDelegatedWrites(actor))
+                throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
             nodes.requireUnroutedWorkspaceWrite(id);
+        }
+        if (operation.equals("write-target")) {
+            if (!method.equals("GET")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+            if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+            var query = pageQuery(rawQuery, 128, invalid, List.of("revision", "role"));
+            // The target is connection metadata. A pinned executor still controls execution.
+            if (routed && !nodes.workspaceWriteVisible(id, actor)) throw new SecurityException("FORBIDDEN");
+            json(exchange, 200, workspaceWrites.sqlTarget(id, query.get("revision"), query.get("role"), actor));
+            return;
         }
         boolean ddl = operation.startsWith("write-ddl-");
         WorkspaceWriteRequest request;
@@ -2436,22 +2592,60 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 return;
             } else { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+        } else if (operation.equals("write-filter-preview") || operation.equals("write-editor-preview")) {
+            if (!method.equals("POST")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+            pageQuery(rawQuery, 0, invalid, List.of());
+            var kind = operation.equals("write-editor-preview")
+                    ? WorkspaceWriteRequest.Kind.PREVIEW_EDITOR : WorkspaceWriteRequest.Kind.PREVIEW_FILTER;
+            request = new WorkspaceWriteRequest(kind, null, 0, body(exchange), null);
+        } else if (operation.equals("write-direct")) {
+            if (!method.equals("POST")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
+            if (!WorkspaceWrites.canWriteSql(actor, id, AccountGrants.Permission.WORKSPACE_WRITE_DIRECT))
+                throw new SecurityException("FORBIDDEN");
+            if (routed && !nodes.browserPermissionRolloutReady()) throw new TaskService.Conflict("WORKSPACE_WRITE_UPGRADE_REQUIRED");
+            pageQuery(rawQuery, 0, invalid, List.of());
+            var input = body(exchange);
+            if (!actor.administers() && input.has("role")) throw new SecurityException("FORBIDDEN");
+            request = new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.EXECUTE_DIRECT, null, 0, input,
+                    singleHeader(exchange, "X-Request-ID"));
         } else if (parts.length == 6 && method.equals("POST")) {
             pageQuery(rawQuery, 0, invalid, List.of());
             request = new WorkspaceWriteRequest(ddl ? WorkspaceWriteRequest.Kind.SUBMIT_DDL : WorkspaceWriteRequest.Kind.SUBMIT,
-                    null, 0, body(exchange), routed ? singleHeader(exchange, "X-Request-ID") : null);
+                    null, 0, body(exchange), singleHeader(exchange, "X-Request-ID"));
             status = 201;
         } else if (!ddl && parts.length == 6 && method.equals("GET")) {
-            var query = pageQuery(rawQuery, 128, invalid, List.of("after", "limit"));
+            var query = pageQuery(rawQuery, 160, invalid, List.of("after", "limit", "view"));
+            var view = query.containsKey("view") ? Model.JSON.createObjectNode().put("view", query.get("view")) : null;
             request = new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.PAGE, query.getOrDefault("after", ""),
-                    Integer.parseInt(query.getOrDefault("limit", "20")), null, null);
+                    Integer.parseInt(query.getOrDefault("limit", "20")), view, null);
         } else if (parts.length == 7 && (method.equals("GET") || method.equals("POST"))) {
             pageQuery(rawQuery, 0, invalid, List.of());
             request = method.equals("GET") ? new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.INTENT, parts[6], 0, null, null)
                     : new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.DECIDE, parts[6], 0, body(exchange), null);
         } else { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
         try {
-            if (routed) request.validate();
+            if (routed || request.kind() == WorkspaceWriteRequest.Kind.EXECUTE_DIRECT
+                    || request.kind() == WorkspaceWriteRequest.Kind.PAGE) request.validate();
+            if (routed) {
+                boolean reviewedSql = request.kind() == WorkspaceWriteRequest.Kind.SUBMIT && request.input().has("sql");
+                boolean direct = request.kind() == WorkspaceWriteRequest.Kind.EXECUTE_DIRECT;
+                if ((reviewedSql || direct || request.kind() == WorkspaceWriteRequest.Kind.PAGE) && nodes.workspaceWriteOwner(id) == null) {
+                    if (request.kind() == WorkspaceWriteRequest.Kind.PAGE) {
+                        json(exchange, 200, new WorkspaceWrites.Page(List.of(), null));
+                        return;
+                    }
+                    if (!WorkspaceWrites.canWriteSql(actor, id, direct ? AccountGrants.Permission.WORKSPACE_WRITE_DIRECT
+                            : AccountGrants.Permission.WORKSPACE_WRITE_SUBMIT))
+                        throw new SecurityException("FORBIDDEN");
+                    if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_EXECUTOR_UNAVAILABLE");
+                    workspaceWrites.requireReviewedSqlConnection(id, request.input());
+                    try {
+                        nodes.bindReviewedSqlWorkspaceOwner(id, actor);
+                    } catch (TaskService.Conflict conflict) {
+                        if (!"WORKSPACE_WRITE_OWNER_ALREADY_BOUND".equals(conflict.getMessage())) throw conflict;
+                    }
+                }
+            }
             json(exchange, status, routed ? nodes.routedWorkspaceWrite(id, request, actor)
                     : request.run(workspaceWrites, id, actor, () -> {}));
         } catch (NoSuchElementException absent) {
@@ -2588,6 +2782,7 @@ public final class ConsoleServer implements AutoCloseable {
         var role = ConnectionRegistry.role(input.path("role").textValue());
         String revision = input.path("revision").textValue(), database = input.path("database").textValue();
         var selected = connections.binding(id, revision).forRole(role);
+        if (selected.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         auditConnectionVersion(id,input.path("revision").textValue());
         if (executionId!=null&&!NativeSqlWorkspace.supportsCancellation(selected.product()))
             throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
@@ -2619,7 +2814,7 @@ public final class ConsoleServer implements AutoCloseable {
                 audited.begin.operationHash=historyScope;
                 audited.begin.sql=summary.finished(cancelled?"CANCELLED":"DATABASE_ERROR",
                         WorkspaceSqlAudit.elapsed(began),null,null,null,failure.getSQLState());
-                if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.failed(originalSql);
+                if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.statementOnly(originalSql);
             }
             String code=cancelled?"SQL_WORKSPACE_CANCELLED":NativeSqlWorkspace.code(failure);
             var response = new LinkedHashMap<String, Object>();
@@ -2815,6 +3010,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/accounts/[^/]+/memberships")) return method + "_ACCOUNT_MEMBERSHIPS";
         if (path.matches("/api/accounts/[^/]+/grants")) return method + "_ACCOUNT_GRANTS";
         if (path.matches("/api/connection-access/[^/]+")) return method + "_CONNECTION_STATUS_ACCESS";
+        if (path.matches("/api/connections/[^/]+/file-preview")) return method + "_CONNECTION_FILE_PREVIEW";
         if (path.matches("/api/connections/[^/]+/query-profile/readers")) return "PUT_CONNECTION_QUERY_READERS";
         if (path.matches("/api/connections/[^/]+/query-profile")) return method + "_CONNECTION_QUERY_PROFILE";
         if (path.matches("/api/connections/[^/]+/query-catalog")) return method + "_CONNECTION_QUERY_CATALOG";
@@ -2830,7 +3026,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/" + java.util.regex.Pattern.quote(slotAction)))
             return LegacyJdbcOperations.name("replicationSlotConnectionAudit", "POST_REPLICATION_SLOT");
         if (path.matches("/api/v1/connections/[^/]+/write-owner")) return method + "_WORKSPACE_WRITE_OWNER";
-        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-intents(?:/[^/]+)?)"))
+        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-(?:editor|filter)-preview|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";

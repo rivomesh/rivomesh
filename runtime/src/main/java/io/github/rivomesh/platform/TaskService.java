@@ -1111,7 +1111,9 @@ public final class TaskService implements AutoCloseable {
             for(Operation operation:task.getValue().operations){
                 Operation old=previous==null?null:previous.operations.stream().filter(item->Objects.equals(item.id,operation.id)).findFirst().orElse(null);
                 if(old!=null&&Objects.equals(old.status,operation.status))continue;
-                AuditStore.Event event=new AuditStore.Event();event.kind="OPERATION_COMMITTED";event.taskId=task.getKey();event.action=operation.action;event.status=operation.status;event.code=operation.code;event.actorId=operation.actorId;event.actorRole=operation.actorRole;event.operationHash=AuditStore.hash(operation.id);event.clientRequestHash=event.operationHash;next.auditOutbox.add(event);
+                AuditStore.Event event=new AuditStore.Event();event.kind="OPERATION_COMMITTED";event.taskId=task.getKey();event.action=operation.action;event.status=operation.status;event.code=operation.code;event.actorId=operation.actorId;event.actorRole=operation.actorRole;event.operationHash=AuditStore.hash(operation.id);event.clientRequestHash=event.operationHash;
+                event.rememberActorName(auditActorName(operation.actorId));
+                next.auditOutbox.add(event);
                 if(operation.captureExclusion!=null){event.subjectId=operation.id;event.operationHash=operation.captureExclusion.planHash;}
                 else if(operation.ddlPlanHash()!=null){event.subjectId=operation.id;event.operationHash=operation.ddlPlanHash();}
                 else if(operation.validation!=null)event.subjectId=operation.validation.reportId;
@@ -1162,6 +1164,7 @@ public final class TaskService implements AutoCloseable {
         event.action = observation.action().name() + "_CONNECTION_QUERY";
         event.actorId = observation.scope().actor();
         event.actorRole = observation.scope().actorRole().name();
+        event.rememberActorName(observation.actorDisplayName());
         event.subjectId = observation.scope().connectionId();
         event.nodeId = observation.scope().executor();
         event.correlation = observation.queryId().toString();
@@ -1179,10 +1182,15 @@ public final class TaskService implements AutoCloseable {
     }
     void recordWorkspaceWrite(WorkspaceWrites.AuditEvent observation) {
         var event = new AuditStore.Event();
+        event.id = observation.eventId();
+        event.at = observation.at();
+        event.workspaceTable = observation.table();
+        event.workspacePlannedRows = observation.plannedRows();
         event.kind = "WORKSPACE_WRITE_" + observation.stage().name();
         event.action = observation.action().name() + "_WORKSPACE_WRITE";
         event.actorId = observation.actor();
         event.actorRole = observation.actorRole().name();
+        event.rememberActorName(observation.actorDisplayName());
         event.subjectId = observation.connectionId();
         event.nodeId = observation.executor();
         event.correlation = observation.correlation();
@@ -1215,7 +1223,7 @@ public final class TaskService implements AutoCloseable {
         flushAudit();AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_BEGIN";event.correlation=event.id;event.action=action;event.taskId=entries.containsKey(task)?task:null;event.peer=peer;
         event.subjectId=subject;
         event.nodeId=Objects.toString(workspaceMetricsNodeId,"local");
-        if(actor!=null){event.actorId=actor.id;event.actorRole=actor.role.name();}
+        event.actor(actor);
         if(request!=null)event.clientRequestHash=AuditStore.hash(request);appendAudit(event);return event;
     }
     void auditComplete(AuditStore.Event begin, int status, String code) throws AuditStore.Unavailable {
@@ -1224,7 +1232,7 @@ public final class TaskService implements AutoCloseable {
 
     synchronized void auditComplete(AuditStore.Event begin, int status, String code, WorkspaceSqlDetail detail)
             throws AuditStore.Unavailable {
-        AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_END";event.correlation=begin.correlation;event.action=begin.action;event.taskId=begin.taskId;event.peer=begin.peer;event.actorId=begin.actorId;event.actorRole=begin.actorRole;event.clientRequestHash=begin.clientRequestHash;event.httpStatus=status;event.status=status>=400?"REJECTED":"RESPONSE_PREPARED";event.code=code!=null&&code.matches("[A-Z0-9_]{1,120}")?code:null;
+        AuditStore.Event event=new AuditStore.Event();event.kind="HTTP_END";event.correlation=begin.correlation;event.action=begin.action;event.taskId=begin.taskId;event.peer=begin.peer;event.copyActor(begin);event.clientRequestHash=begin.clientRequestHash;event.httpStatus=status;event.status=status>=400?"REJECTED":"RESPONSE_PREPARED";event.code=code!=null&&code.matches("[A-Z0-9_]{1,120}")?code:null;
         event.subjectId=begin.subjectId;
         event.nodeId=begin.nodeId;
         event.operationHash=begin.operationHash;
@@ -1330,8 +1338,7 @@ public final class TaskService implements AutoCloseable {
         event.action = "NODE_RUNTIME_SETTINGS";
         event.status = requiresRestart ? "RESTART_REQUIRED" : "APPLIED";
         event.code = requiresRestart ? "NODE_SETTINGS_SAVED" : "NODE_SETTINGS_CANCELLED";
-        event.actorId = principal.id;
-        event.actorRole = principal.role.name();
+        event.actor(principal);
         event.nodeId = node;
         event.subjectId = node;
         event.correlation = UUID.randomUUID().toString();
@@ -1371,11 +1378,22 @@ public final class TaskService implements AutoCloseable {
                 : sharedAccess.auditTimeline(before, limit, filters);
     }
 
+    String auditActorName(String id) {
+        if (id == null || "system".equals(id)) return null;
+        try {
+            var directory = accounts();
+            var user = directory.users.get(id);
+            return user == null ? null : AccountDirectory.auditDisplayName(directory, user);
+        } catch (ControlStore.Unavailable | ControlStore.Expired | ControlStore.Fenced unavailable) {
+            return null;
+        }
+    }
+
     synchronized Map<String,String> auditActorDisplayNames() {
         var directory = accounts();
         var names = new HashMap<String,String>();
         for (var user : directory.users.values()) {
-            String name = AccountDirectory.displayName(directory, user);
+            String name = AccountDirectory.auditDisplayName(directory, user);
             if (!name.equals(user.id)) names.put(user.id, name);
         }
         return names;
@@ -1420,7 +1438,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private AccessControl.Principal taskCreatorGrants(AccountDirectory.State state, AccessControl.Principal actor) {
-        if (actor == null || actor.administers() || !actor.managedNavigation()) return actor;
+        if (actor == null || actor.administers()) return actor;
         String key = queryReaderKey(state, actor.id);
         if (key == null) return actor;
         if (ratisTaskCreators != null) {
@@ -1459,6 +1477,18 @@ public final class TaskService implements AutoCloseable {
         verifyAccessAnchor();
         return AccountDirectory.externalPrincipal(enrollment.state, identity);
     }
+    synchronized AccessControl.Principal browserSessionPrincipal(String id, String revision) {
+        var state = accounts();
+        var actor = AccountDirectory.browserPrincipal(state, id, revision);
+        return actor == null ? null : taskCreatorGrants(state, actor);
+    }
+    synchronized boolean browserRotationCurrent(String id, String credentialRevision, AccessControl.Principal replacement) {
+        return AccountDirectory.browserRotationCurrent(accounts(), id, credentialRevision, replacement);
+    }
+    RatisControlStore.Change guardBrowserRotation(String id, String credentialRevision,
+                                                 AccessControl.Principal replacement) throws IOException {
+        return ratisAccess.guardBrowserRotation(id, credentialRevision, replacement);
+    }
     synchronized boolean sessionCurrent(AccessControl.Principal actor){
         AccountDirectory.State state=accounts();AccountDirectory.User user=state.users.get(actor.id);
         return user!=null&&user.enabled&&!user.deleted&&Objects.equals(actor.authorizationRevision,state.revision);
@@ -1469,18 +1499,39 @@ public final class TaskService implements AutoCloseable {
         return queryReaderKey(state, actor.id);
     }
 
+    synchronized ConnectionQueryProfiles.DestinationSchemas managedDestinationQuerySchemas(String connectionId, String connectionRevision) {
+        var schemas = new HashSet<String>();
+        var metadata = new HashSet<String>();
+        for (var entry : entries.values()) {
+            var task = registry.tasks.get(entry.config.jobId);
+            var pipeline = entry.config.pipeline;
+            if (task == null || pipeline.connectionBindings == null) continue;
+            var destinations = pipeline.connectionBindings.path("targets");
+            for (var target : pipeline.targets) {
+                var binding = destinations.path(target.id);
+                if (!"POSTGRESQL".equals(target.productId())
+                        || !connectionId.equals(binding.path("id").asText())
+                        || !connectionRevision.equals(binding.path("revision").asText())
+                        || !"SINK".equals(binding.path("role").asText())) continue;
+                if (!"ARCHIVED".equals(task.desired)) schemas.addAll(target.routing().namespaces());
+                metadata.add(target.metadataSchema);
+            }
+        }
+        schemas.removeAll(metadata);
+        return new ConnectionQueryProfiles.DestinationSchemas(
+                schemas.size() == 1 ? schemas.iterator().next() : null, Set.copyOf(metadata));
+    }
+
     synchronized ConnectionQueryProfiles.ReaderAccess queryReaderAccess(AccessControl.Principal actor) {
         var state = accounts();
         AccountDirectory.current(state, actor);
         var user = state.users.get(actor.id);
         if (user == null || !user.enabled || user.deleted || user.role.effective() != actor.role)
             throw new SecurityException("FORBIDDEN");
-        var granted = AccountDirectory.principal(state, user).readableConnections;
-        if (actor.role != PlatformConfig.Role.MEMBER && !granted.available())
-            return ConnectionQueryProfiles.ReaderAccess.direct(actor.id, queryReaderKey(state, actor.id));
+        var current = AccountDirectory.principal(state, user);
         String directKey = actor.role == PlatformConfig.Role.MEMBER
                 ? null : queryReaderKey(state, actor.id);
-        return new ConnectionQueryProfiles.ReaderAccess(actor.id, directKey, granted.ids(), granted.all());
+        return new ConnectionQueryProfiles.ReaderAccess(actor.id, directKey, current.readableConnections, current.workspaceWriterReadScope());
     }
 
     synchronized String connectionStatusAccountKey(AccessControl.Principal actor, String accountId) {
@@ -1638,6 +1689,7 @@ public final class TaskService implements AutoCloseable {
         Registry next = copy();
         next.localOidcProfile = localOidc.seal(profile);
         next.accounts.revision = UUID.randomUUID().toString();
+        next.accounts.browserSecurityRevision = null;
         next.accounts.version++;
         var event = AccountDirectory.event(next.accounts, "OIDC_PROFILE", null, actor);
         event.clientRequestHash = AccountDirectory.hash(request);
@@ -1665,7 +1717,21 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String,Object> mutateAccounts(String action,String id,com.fasterxml.jackson.databind.JsonNode body,String request,AccessControl.Principal actor)throws Exception{
         if (AccountDirectory.MIGRATE_ROLES.equals(action))
             throw new IllegalArgumentException("ACCOUNT_MIGRATION_ROUTE_REQUIRED");
-        return applyAccountMutation(action, id, body, request, actor);
+        return applyAccountMutation(action, id, body, request, actor, config.cluster == null);
+    }
+
+    synchronized Map<String, Object> mutateAccounts(String action, String id, JsonNode body, String request,
+                                                    AccessControl.Principal actor, NodeDirectory nodes) throws Exception {
+        if (AccountDirectory.MIGRATE_ROLES.equals(action))
+            throw new IllegalArgumentException("ACCOUNT_MIGRATION_ROUTE_REQUIRED");
+        var state = accounts();
+        boolean newRequest = !state.requests.containsKey(request);
+        boolean needsCurrentNodes = AccountDirectory.preservesBrowserSessions(state, action, id, body);
+        boolean scopedCredentials = newRequest && (needsCurrentNodes || Set.of("CREATE", AccountDirectory.RECOVER_ORGANIZATION_LOGIN).contains(action)
+                || AccountDirectory.changesAccountCredentials(state, action, id, body)) && nodes.browserPermissionRolloutReady();
+        if (newRequest && needsCurrentNodes && !scopedCredentials)
+            throw new Conflict("ACCOUNT_PERMISSION_ROLLOUT_BLOCKED");
+        return applyAccountMutation(action, id, body, request, actor, scopedCredentials);
     }
 
     synchronized AccessControl.Principal administratorAfterAccountMutation(AccessControl.Principal before, Object revision) {
@@ -1710,7 +1776,7 @@ public final class TaskService implements AutoCloseable {
                 }
             }
         }
-        return applyAccountMutation(AccountDirectory.MIGRATE_ROLES, null, body, request, actor);
+        return applyAccountMutation(AccountDirectory.MIGRATE_ROLES, null, body, request, actor, false);
     }
 
     private boolean organizationRecoveryEnabled(RatisManagedAccess.Provider provider) {
@@ -1719,7 +1785,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private Map<String, Object> applyAccountMutation(String action, String id, JsonNode body, String request,
-                                                     AccessControl.Principal actor) throws Exception {
+                                                     AccessControl.Principal actor, boolean scopedCredentials) throws Exception {
         if (AccountDirectory.RECOVER_ORGANIZATION_LOGIN.equals(action)) {
             if (!currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
             var provider = oidcProvider();
@@ -1737,8 +1803,13 @@ public final class TaskService implements AutoCloseable {
             }
         }
         flushAudit();
-        if (ratisAccess != null) return accountProfile(ratisAccess.mutate(action,id,body,request,actor));
-        if(sharedAccess!=null)return accountProfile(sharedAccess.mutate(action,id,body,request,actor));if(body.hasNonNull("nodeIds"))throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");verifyAccessAnchor();AccountDirectory.Change change=AccountDirectory.mutate(accounts(),action,id,body,request,actor,null,true);
+        if (ratisAccess != null) return accountProfile(ratisAccess.mutate(action, id, body, request, actor, scopedCredentials));
+        if (sharedAccess != null)
+            return accountProfile(sharedAccess.mutate(action, id, body, request, actor, scopedCredentials));
+        if (body.hasNonNull("nodeIds")) throw new IllegalArgumentException("ACCOUNT_NODE_SCOPE_SHARED_REQUIRED");
+        verifyAccessAnchor();
+        AccountDirectory.Change change = AccountDirectory.mutate(accounts(), action, id, body, request,
+                actor, null, true, scopedCredentials);
         if(!change.replayed){Registry next=copy();next.version=2;next.accounts=change.state;next.auditOutbox.add(change.audit);persist(next);flushAudit();verifyAccessAnchor();}
         Map<String,Object> result=AccountDirectory.mutationView(change.state, actor);result.put("replayed",change.replayed);result.put("subjectId",change.userId);return accountProfile(result);
     }
@@ -1772,7 +1843,7 @@ public final class TaskService implements AutoCloseable {
     private synchronized void recoverAccount(String id)throws Exception{
         AccountDirectory.User seed=configuredAccounts.users.get(id);if(seed==null||seed.role!=PlatformConfig.Role.ADMIN)throw new IllegalArgumentException("ACCOUNT_RECOVERY_ADMIN_REQUIRED");
         if(sharedAccess!=null){sharedAccess.recover(id,seed);return;}
-        flushAudit();verifyAccessAnchor();AccountDirectory.State current=accounts(),state=Model.JSON.readValue(Model.JSON.writeValueAsBytes(current),AccountDirectory.State.class);state.managed=true;if(state.identity==null)state.identity=UUID.randomUUID().toString();state.version=current.version+1;state.revision=UUID.randomUUID().toString();AccountDirectory.User restored=Model.JSON.readValue(Model.JSON.writeValueAsBytes(seed),AccountDirectory.User.class);restored.enabled=true;restored.deleted=false;restored.updatedAt=Instant.now().toString();state.users.put(id,restored);AccountDirectory.validate(state);
+        flushAudit();verifyAccessAnchor();AccountDirectory.State current=accounts(),state=Model.JSON.readValue(Model.JSON.writeValueAsBytes(current),AccountDirectory.State.class);state.managed=true;if(state.identity==null)state.identity=UUID.randomUUID().toString();state.version=current.version+1;state.revision=UUID.randomUUID().toString();state.browserSecurityRevision=null;AccountDirectory.User restored=Model.JSON.readValue(Model.JSON.writeValueAsBytes(seed),AccountDirectory.User.class);restored.enabled=true;restored.deleted=false;restored.updatedAt=Instant.now().toString();state.users.put(id,restored);AccountDirectory.validate(state);
         Registry next=copy();next.version=2;next.accounts=state;AuditStore.Event event=AccountDirectory.event(state,"RECOVER",id,null);event.actorId="offline-recovery";next.auditOutbox.add(event);persist(next);flushAudit();verifyAccessAnchor();
     }
     String nodeId(){return config.cluster==null?null:config.cluster.nodeId;}
@@ -1924,6 +1995,12 @@ public final class TaskService implements AutoCloseable {
         AccountDirectory.State state=accounts();AccountDirectory.current(state,supplied);AccountDirectory.User user=state.users.get(supplied.id);
         if(user==null||!user.enabled||user.deleted)throw new SecurityException("FORBIDDEN");
         return taskCreatorGrants(state, AccountDirectory.principal(state,user));
+    }
+    synchronized AccessControl.Principal taskCommandPrincipal(String id, String role, String proof, TaskRequest request) {
+        var state = accounts();
+        var actor = TaskCommandAuthorization.resolve(state, id, role, proof, request);
+        if (actor == null) throw new SecurityException("FORBIDDEN");
+        return taskCreatorGrants(state, actor);
     }
     private void currentActor(AccessControl.Principal actor){AccountDirectory.current(accounts(),actor);if(!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");}
     private static String digest(String value) throws Exception {
@@ -2282,8 +2359,7 @@ public final class TaskService implements AutoCloseable {
         event.kind = "CONFIGURATION_BACKUP";
         event.action = "EXPORT_TASK_CONFIGURATION";
         event.taskId = id;
-        event.actorId = actor.id;
-        event.actorRole = actor.role.name();
+        event.actor(actor);
         event.status = "RESPONSE_PREPARED";
         appendAudit(event);
         return backup;
@@ -4315,13 +4391,12 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){
             ensureOpen();currentActor(actor);
             AuditStore.Event event=new AuditStore.Event();event.kind="MANAGED_HANDOFF_EVIDENCE_STAGED";
-            event.taskId=request.taskId;event.subjectId=binding.preparation();event.actorId=actor.id;event.actorRole=actor.role.name();
+            event.taskId=request.taskId;event.subjectId=binding.preparation();event.actor(actor);
             event.clientRequestHash=AuditStore.hash(request.requestId);event.operationHash=binding.archive().sha256();
             event.status="STAGED";appendAudit(event);
             if(rawReceipt!=null){
                 AuditStore.Event capture=new AuditStore.Event();capture.kind="MANAGED_HANDOFF_RAW_CAPTURE_STAGED";
-                capture.taskId=request.taskId;capture.subjectId=binding.preparation();capture.actorId=actor.id;
-                capture.actorRole=actor.role.name();capture.clientRequestHash=event.clientRequestHash;
+                capture.taskId=request.taskId;capture.subjectId=binding.preparation();capture.actor(actor);capture.clientRequestHash=event.clientRequestHash;
                 capture.operationHash=rawReceipt.stagedSealSha256();capture.status="STAGED";appendAudit(capture);
             }
         }
@@ -4352,7 +4427,7 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){
             requireCandidateHandoffScope(request,actor);
             AuditStore.Event event=new AuditStore.Event();event.kind="MANAGED_HANDOFF_CANDIDATE_READY";
-            event.taskId=request.taskId;event.subjectId=ready.preparation();event.actorId=actor.id;event.actorRole=actor.role.name();
+            event.taskId=request.taskId;event.subjectId=ready.preparation();event.actor(actor);
             event.clientRequestHash=AuditStore.hash(request.requestId);event.operationHash=ready.configurationSha256();
             event.status=ready.desired();appendAudit(event);
         }
@@ -4429,7 +4504,7 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){
             requireOfflineCandidate(request,actor);
             AuditStore.Event event=new AuditStore.Event();event.kind="MANAGED_HANDOFF_OFFLINE_CANDIDATE_READY";
-            event.taskId=request.taskId;event.subjectId=plan.id();event.actorId=actor.id;event.actorRole=actor.role.name();
+            event.taskId=request.taskId;event.subjectId=plan.id();event.actor(actor);
             event.clientRequestHash=AuditStore.hash(request.requestId);event.operationHash=ready.configurationSha256();
             event.status=ready.desired();appendAudit(event);
         }
@@ -4924,7 +4999,7 @@ public final class TaskService implements AutoCloseable {
         if(!failureReviewEnabled())throw new Conflict("FAILURE_REVIEW_DISABLED");io.github.rivomesh.recovery.FailureEvidence.uuid(evidence);
         if(view!=null&&!Arrays.asList("RAW","NORMALIZED").contains(view))throw new IllegalArgumentException("FAILURE_EVIDENCE_PAGE_INVALID");
         Map<String,Object> result=backend.failureEvidence(failureEvidenceDirectory(id),failureEvidenceScope(id),evidence,view,from,limit);
-        AuditStore.Event event=new AuditStore.Event();event.kind=view==null?"FAILURE_EVIDENCE_SUMMARY_READ":"FAILURE_EVIDENCE_EVENTS_READ";event.action=view==null?"READ_FAILURE_SUMMARY":"READ_FAILURE_EVENTS";event.taskId=id;event.subjectId=evidence;event.operationHash=String.valueOf(result.get("hash"));event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;
+        AuditStore.Event event=new AuditStore.Event();event.kind=view==null?"FAILURE_EVIDENCE_SUMMARY_READ":"FAILURE_EVIDENCE_EVENTS_READ";event.action=view==null?"READ_FAILURE_SUMMARY":"READ_FAILURE_EVENTS";event.taskId=id;event.subjectId=evidence;event.operationHash=String.valueOf(result.get("hash"));event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;
     }
     Map<String,Object> reviewDestinationReceipt(TaskRequest request,AccessControl.Principal actor)throws Exception{
         TaskDefinition definition;
@@ -4955,7 +5030,7 @@ public final class TaskService implements AutoCloseable {
             if(destinationReceiptTask(request,actor).config!=definition)throw new Conflict("REVISION_CHANGED");
             AuditStore.Event audit=new AuditStore.Event();
             audit.kind="DESTINATION_RECEIPT_READ";audit.action="READ_DESTINATION_RECEIPT";audit.taskId=request.taskId;
-            audit.subjectId=request.subscriptionId;audit.actorId=actor.id;audit.actorRole=actor.role.name();
+            audit.subjectId=request.subscriptionId;audit.actor(actor);
             audit.operationHash=(String)result.get("nativeReceiptSha256");audit.status="RESPONSE_PREPARED";
             appendAudit(audit);
         }
@@ -5050,7 +5125,7 @@ public final class TaskService implements AutoCloseable {
             event.action=schema?"READ_CORRECTION_SCHEMA":"READ_CORRECTION_PREVIEW";
             event.taskId=id;event.subjectId=request.correction.evidenceId;
             event.operationHash=String.valueOf(result.getOrDefault("hash",request.correction.evidenceHash));
-            event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";
+            event.actor(actor);event.status="RESPONSE_PREPARED";
             appendAudit(event);return result;
         }
     }
@@ -5058,19 +5133,19 @@ public final class TaskService implements AutoCloseable {
         TaskDefinition definition;String authority;
         synchronized(this){definition=recoveryRead(id,actor).config;authority=accounts().revision;}
         Map<String,Object> result=backend.skipPlan(definition,plan,nativeProof);
-        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind="SKIP_PLAN_READ";event.action=nativeProof?"READ_SKIP_NATIVE_PROOF":"READ_SKIP_PLAN";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("planHash"));event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
+        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind="SKIP_PLAN_READ";event.action=nativeProof?"READ_SKIP_NATIVE_PROOF":"READ_SKIP_PLAN";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("planHash"));event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
     }
     Map<String,Object> gapVerificationPlan(String id,String plan,AccessControl.Principal actor)throws Exception{
         TaskDefinition definition;String authority;
         synchronized(this){definition=recoveryRead(id,actor).config;authority=accounts().revision;}
         Map<String,Object> result=backend.gapVerificationPlan(definition,plan);
-        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind="GAP_VERIFICATION_READ";event.action="READ_GAP_VERIFICATION";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("hash"));event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
+        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind="GAP_VERIFICATION_READ";event.action="READ_GAP_VERIFICATION";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("hash"));event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
     }
     Map<String,Object> recoveryPage(String id,String subscription,String cursor,int limit,boolean gaps,AccessControl.Principal actor)throws Exception{
         TaskDefinition definition;String authority;
         synchronized(this){definition=recoveryRead(id,actor).config;authority=accounts().revision;}
         Map<String,Object> result=backend.recoveryPage(definition,subscription,cursor,limit,gaps);
-        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind=gaps?"DATA_GAPS_READ":"SKIP_PLANS_READ";event.action=gaps?"READ_DATA_GAPS":"READ_SKIP_PLANS";event.taskId=id;event.subjectId=subscription;event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
+        synchronized(this){if(recoveryRead(id,actor).config!=definition)throw new Conflict("REVISION_CHANGED");if(!Objects.equals(authority,accounts().revision))throw new SecurityException("FORBIDDEN");AuditStore.Event event=new AuditStore.Event();event.kind=gaps?"DATA_GAPS_READ":"SKIP_PLANS_READ";event.action=gaps?"READ_DATA_GAPS":"READ_SKIP_PLANS";event.taskId=id;event.subjectId=subscription;event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;}
     }
     Map<String,Object> validationReports(String id,String after,int limit,AccessControl.Principal actor)throws Exception{
         return validationReports(id,after,limit,actor,null);
@@ -5094,7 +5169,7 @@ public final class TaskService implements AutoCloseable {
             if(definition!=require(id).config)throw new Conflict("REVISION_CHANGED");
             AuditStore.Event event=new AuditStore.Event();
             event.kind="VALIDATION_CATALOG_READ";event.action="READ_VALIDATION_CATALOG";event.taskId=id;
-            event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";
+            event.actor(actor);event.status="RESPONSE_PREPARED";
             appendAudit(event);
         }
         return page;
@@ -5106,7 +5181,7 @@ public final class TaskService implements AutoCloseable {
                                               HandoffEvidenceAdoption.Receipt authorized)throws Exception{
         currentActor(actor);if(actor==null||!actor.task(id))throw new NoSuchElementException("TASK_NOT_FOUND");Entry entry=require(id);
         if(reportId==null||!UUID.fromString(reportId).toString().equals(reportId))throw new IllegalArgumentException("VALIDATION_ID_INVALID");Map<String,Object> result=backend.validationReport(entry.config,reportsForRead(id,reportId,actor,authorized),reportId);
-        AuditStore.Event event=new AuditStore.Event();event.kind="VALIDATION_REPORT_READ";event.action="READ_VALIDATION_REPORT";event.taskId=id;event.subjectId=reportId;event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;
+        AuditStore.Event event=new AuditStore.Event();event.kind="VALIDATION_REPORT_READ";event.action="READ_VALIDATION_REPORT";event.taskId=id;event.subjectId=reportId;event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;
     }
     Map<String,Object> validationStorage(String id,String reportId,AccessControl.Principal actor)throws Exception{
         return validationStorage(id,reportId,actor,null);
@@ -5139,7 +5214,7 @@ public final class TaskService implements AutoCloseable {
         catch(io.github.rivomesh.SyncFailure unavailable){throw new Conflict(unavailable.code);}
         AuditStore.Event event=new AuditStore.Event();
         event.kind="VALIDATION_STORAGE_READ";event.action="READ_VALIDATION_STORAGE";event.taskId=id;event.subjectId=reportId;
-        event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);
+        event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);
         return result;
     }
     private Path validationArchiveRoot(){return config.validationArchiveDirectory==null?null:Paths.get(config.validationArchiveDirectory);}
@@ -5259,12 +5334,12 @@ public final class TaskService implements AutoCloseable {
         currentActor(actor);if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");if(!actor.task(id))throw new NoSuchElementException("TASK_NOT_FOUND");Entry entry=require(id);
         if(reportId==null||!UUID.fromString(reportId).toString().equals(reportId)||target==null||table==null)throw new IllegalArgumentException("VALIDATION_DIFF_SCOPE_INVALID");
         Map<String,Object> result=backend.validationDifferences(entry.config,reportsForRead(id,reportId,actor,authorized),reportId,target,table,after,limit,identity);
-        AuditStore.Event event=new AuditStore.Event();event.kind="VALIDATION_DIFFERENCE_READ";event.action=identity==null?"READ_VALIDATION_DIFFERENCES":"READ_VALIDATION_VALUES";event.taskId=id;event.subjectId=reportId;event.operationHash=AuditStore.hash(target+"\n"+table+"\n"+(identity==null?after:identity));event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;
+        AuditStore.Event event=new AuditStore.Event();event.kind="VALIDATION_DIFFERENCE_READ";event.action=identity==null?"READ_VALIDATION_DIFFERENCES":"READ_VALIDATION_VALUES";event.taskId=id;event.subjectId=reportId;event.operationHash=AuditStore.hash(target+"\n"+table+"\n"+(identity==null?after:identity));event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;
     }
     synchronized Map<String,Object> repairPlan(String id,String report,String plan,AccessControl.Principal actor)throws Exception{
         currentActor(actor);if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");if(!actor.task(id))throw new NoSuchElementException("TASK_NOT_FOUND");
         if(report==null||plan==null||!UUID.fromString(report).toString().equals(report)||!UUID.fromString(plan).toString().equals(plan))throw new IllegalArgumentException("REPAIR_REQUEST_INVALID");Entry entry=require(id);Map<String,Object> result=backend.repairPlan(entry.config,reports(id),report,plan);
-        AuditStore.Event event=new AuditStore.Event();event.kind="REPAIR_PLAN_READ";event.action="READ_REPAIR_PLAN";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("hash"));event.actorId=actor.id;event.actorRole=actor.role.name();event.status="RESPONSE_PREPARED";appendAudit(event);return result;
+        AuditStore.Event event=new AuditStore.Event();event.kind="REPAIR_PLAN_READ";event.action="READ_REPAIR_PLAN";event.taskId=id;event.subjectId=plan;event.operationHash=String.valueOf(result.get("hash"));event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;
     }
     private void ensureOpen(){if(closed)throw new Conflict("CONTROLLER_STOPPING");}
     public static String safeCode(Throwable error) {
