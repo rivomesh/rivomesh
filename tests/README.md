@@ -6,7 +6,7 @@ Run commands from the repository root with Eclipse Temurin 21 LTS. Fixture comma
 | --- | --- |
 | Java unit and module tests | [Maven verify command](../CONTRIBUTING.md) |
 | Browser console DOM tests | `npm --prefix tests/ui ci`, then `npm --prefix tests/ui test` |
-| Chromium viewport, dialog and reduced-motion checks | `node tests/ui/browser-layout.mjs "/path/to/chromium"` from the repository root |
+| Chromium viewport, dialog and reduced-motion checks | Build the Maven runtime, then run `node tests/ui/browser-layout.mjs "/path/to/chromium"` from the repository root |
 | SDD and documentation checks | `python3 tests/sdd-check.py` |
 | Release JAR structure and provider checks | `python3 tests/verify-artifact.py` after packaging |
 | PostgreSQL cross-system cutover and executor replacement | Use the [native route fixture](postgres-cross-database-route.py) with the packaged JAR, Java 21 and PostgreSQL 17 binaries. Run `--ratis-console-execute --ratis-independent --ratis-owner-loss` to remove the original owner's directory after the original prepares. Add `--ratis-loss-after-candidate` to lose it after candidate commit, or `--ratis-loss-before-prepare` to exercise rollback from an incomplete candidate attempt. Use `--ratis-loss-before-intent --ratis-recreate-original` to lose the accepted executor before native work and bring its node ID back on an empty workspace. |

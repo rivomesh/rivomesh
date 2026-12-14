@@ -20,7 +20,7 @@ final class TaskRoleGrantsTest {
     private static final String READER = "test-task-role-reader-token-32-characters";
     @TempDir Path directory;
 
-    @Test void namedRolesGrantReadAndControlPerTaskAndRevokeExistingSessions() throws Exception {
+    @Test void namedRolesGrantReadAndControlPerTaskAndRefreshBrowserAccess() throws Exception {
         var config = PlatformTest.config(directory);
         config.accessMode = PlatformConfig.AccessMode.MANAGED;
         config.sessions.secureCookie = false;
@@ -82,14 +82,19 @@ final class TaskRoleGrantsTest {
             assertEquals(200, browser.status, browser.text);
             call(server, "DELETE", "/api/accounts/roles/order_operators", ADMIN,
                     Map.of("expectedRevision", accounts.path("revision").asText()), 200);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", "/api/tasks", "Cookie", browser.cookie()).status);
+            assertEquals(409, BrowserSessionsTest.request(server, "GET", "/api/tasks", "Cookie", browser.cookie()).status);
+            var renewed = refreshBrowserAccess(server, browser);
+            var visible = BrowserSessionsTest.request(server, "GET", "/api/tasks", "Cookie", renewed.cookie());
+            assertEquals(200, visible.status, visible.text);
+            assertEquals("reports", Model.JSON.readTree(visible.text).path("tasks").get(0).path("id").asText());
+            assertEquals(1, Model.JSON.readTree(visible.text).path("tasks").size());
             assertEquals(List.of("reports"), taskIds(server, OPERATOR));
             assertEquals(List.of("reports"), taskIds(server, READER));
             call(server, "POST", "/api/tasks/orders/actions", OPERATOR, start(tasks, "orders"), 403);
         }
     }
 
-    @Test void featureRolesCombineWithDirectGrantsAndRevokeTheOldSession() throws Exception {
+    @Test void featureRolesCombineWithDirectGrantsAndRefreshBrowserAccess() throws Exception {
         var config = PlatformTest.config(directory);
         config.accessMode = PlatformConfig.AccessMode.MANAGED;
         config.sessions.secureCookie = false;
@@ -176,13 +181,26 @@ final class TaskRoleGrantsTest {
             assertEquals(200, browser.status, browser.text);
             call(server, "DELETE", "/api/accounts/roles/oncall", ADMIN,
                     Map.of("expectedRevision", accounts.path("revision").asText()), 200);
-            assertEquals(401, BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", browser.cookie()).status);
+            assertEquals(409, BrowserSessionsTest.request(server, "GET", "/api/tasks", "Cookie", browser.cookie()).status);
+            var renewed = refreshBrowserAccess(server, browser);
+            assertEquals(403, BrowserSessionsTest.request(server, "GET", "/api/tasks", "Cookie", renewed.cookie()).status);
+            assertEquals(200, BrowserSessionsTest.request(server, "GET", "/api/audit", "Cookie", renewed.cookie()).status);
             call(server, "GET", "/api/tasks", READER, null, 403);
             call(server, "GET", "/api/operations/en/account-management", READER, null, 403);
             call(server, "GET", "/api/tasks/orders/diagnostics", READER, null, 403);
             call(server, "GET", "/api/audit", READER, null, 200);
             call(server, "GET", "/api/capabilities", READER, null, 200);
         }
+    }
+
+    private static BrowserSessionsTest.Reply refreshBrowserAccess(ConsoleServer server, BrowserSessionsTest.Reply previous)
+            throws Exception {
+        var renewed = BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", previous.cookie(),
+                "X-Rivomesh-Session-Refresh", "1");
+        assertEquals(200, renewed.status, renewed.text);
+        assertNotNull(renewed.cookie());
+        assertEquals(401, BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", previous.cookie()).status);
+        return renewed;
     }
 
     @Test void retainedConnectionStatusAndRoleBasedStatusBothUseScopedViews() throws Exception {

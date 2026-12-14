@@ -5,16 +5,19 @@ import {tmpdir} from 'node:os';
 import {extname,join,resolve,sep} from 'node:path';
 import {launchChrome,waitFor} from './chromium.mjs';
 
-const [binary]=process.argv.slice(2);
-assert(binary,'Usage: node tests/ui/browser-layout.mjs <Chrome executable>');
-const assets=resolve('runtime/src/main/resources/console');
+const [binary,consoleDirectory='runtime/target/classes/console']=process.argv.slice(2);
+assert(binary,'Usage: node tests/ui/browser-layout.mjs <Chrome executable> [built console directory]');
+const assets=resolve(consoleDirectory);
+await readFile(join(assets,'index.html')).catch(error=>{
+ throw new Error('Build the Maven runtime before running the Chromium layout check.',{cause:error});
+});
 const profile=await mkdtemp(join(tmpdir(),'rivomesh-layout-'));
 const session={id:'layout-admin',role:'ADMIN',nodeId:'layout-node',permissions:[
  'TASK_READ','TASK_CONTROL','TASK_CONFIG','TASK_CREATE','AUDIT_READ','ACCOUNT_ADMIN'
 ]};
 const task={id:'layout',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',operations:[],
- statusAvailable:true,sourceType:'SQLSERVER',sourceDatabase:'sales',targetSchema:'sales_copy',
- destinations:[{id:'pg',product:'SQLSERVER',consistency:'TRANSACTIONAL'}],
+ statusAvailable:true,sourceType:'MYSQL',sourceDatabase:'sales',targetSchema:'sales_copy',
+ destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}],
  status:{phase:'STREAMING',run_state:'RUNNING',table_count:1,snapshot_rows:'2',pending_transactions:0,captured_sequence:'1',normalized_sequence:'1',
   subscriptions:[{id:'pg',state:'RUNNING',acknowledged:'1'}]}};
 const replies={
@@ -42,7 +45,7 @@ try{
  chrome=await launchChrome(binary,profile);
  const {cdp,evaluate,key}=chrome;
  await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port});
- await waitFor(()=>evaluate("!!document.querySelector('.task-flow')"),'authenticated workspace');
+ await waitFor(()=>evaluate("!!document.querySelector('.task-card.selected')"),'authenticated task list');
  for(const width of [1280,1208,1100,390]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
   const geometry=await evaluate(`(() => {

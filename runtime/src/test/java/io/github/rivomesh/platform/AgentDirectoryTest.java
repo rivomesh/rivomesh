@@ -63,7 +63,7 @@ class AgentDirectoryTest {
         a.register(lease,fixture.directory);
         fixture.a.service((c,d)->{a.require(c,lease,fixture.directory);return null;});
         assertEquals("AGENT_DIRECTORY_CHANGED",assertThrows(TaskService.Conflict.class,()->fixture.a.service((c,d)->{a.require(c,lease,UUID.randomUUID().toString());return null;})).getMessage());
-        sql("DROP TABLE rivomesh_control.rmc_audit_event");assertThrows(ControlStore.Unavailable.class,()->b.register(lease,fixture.directory));
+        sql("ALTER TABLE rivomesh_control.rmc_audit_event RENAME TO rmc_audit_event_offline");assertThrows(ControlStore.Unavailable.class,()->b.register(lease,fixture.directory));
     }
     @Test void invalidDirectoryNeverCreatesAnAdmission()throws Exception{
         for(String directory:Arrays.asList(null,"../data","1-1-1-1-1",UUID.randomUUID().toString().toUpperCase(Locale.ROOT)))assertEquals("AGENT_DIRECTORY_INVALID",assertThrows(IllegalArgumentException.class,()->a.register(lease,directory)).getMessage());

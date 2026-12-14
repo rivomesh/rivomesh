@@ -606,16 +606,6 @@ pre {
   font: inherit;
   font-size: 14px;
 }
-:is(.list-filter-fields, .adapter-query) select {
-  appearance: none;
-  padding-inline-end: 30px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-size: 5px 5px;
-  background-position: right 16px center, right 11px center;
-  background-repeat: no-repeat;
-  text-overflow: ellipsis;
-}
 .list-filter-actions, .connection-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 :is(.list-filter-actions, .adapter-query) button { min-height: var(--filter-control-height); }
 #connection-message, #connection-trademarks { margin-inline: 18px; }
@@ -1574,6 +1564,7 @@ progress{display:block;width:100%;height:10px;margin:12px 0;accent-color:var(--a
 .query-catalog ul { padding-inline-start: 1rem; }
 .query-catalog > section:first-child { max-height: 18rem; overflow: auto; }
 @media (max-width: 600px) { .query-catalog { grid-template-columns: minmax(0, 1fr); } }
+:is(.list-filter-fields, .adapter-query) select,
 :is(.sql-workspace-toolbar, .workspace-change-toolbar, #create-dialog, #configuration-dialog, .structure-controls, .workspace-metrics-fields,
   .recovery-ledger, .gap-verification-from-report) select:not([hidden]) {
   appearance: none;

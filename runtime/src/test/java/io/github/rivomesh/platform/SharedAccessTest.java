@@ -58,14 +58,23 @@ class SharedAccessTest {
             try(TaskService reopened=service(a);ConsoleServer three=new ConsoleServer(a,reopened)){three.start();assertEquals(200,BrowserSessionsTest.request(three,"GET","/api/session","Cookie",login.cookie()).status);assertEquals(200,BrowserSessionsTest.request(two,"POST","/api/session/logout","Cookie",login.cookie(),"Origin","http://127.0.0.1:"+two.port(),"X-CSRF-Token",login.csrf()).status);assertEquals(401,BrowserSessionsTest.request(three,"GET","/api/session","Cookie",login.cookie()).status);}
         }
     }
-    @Test void rotationAndGrantsInvalidateEveryNodesSessionAndStaleMutationActor()throws Exception{
+    @Test void credentialRotationRevokesSessionsAndGrantChangesRotateCookiesAcrossNodes()throws Exception{
         PlatformConfig a=config("a"),b=config("b");
         try(TaskService first=service(a);TaskService second=service(b);ConsoleServer one=new ConsoleServer(a,first);ConsoleServer two=new ConsoleServer(b,second)){
             one.start();two.start();BrowserSessionsTest.Reply admin=BrowserSessionsTest.login(one,TOKEN),viewer=BrowserSessionsTest.login(one,VIEWER);AccessControl.Principal stale=first.authenticate("Bearer "+TOKEN);
             change(second,"TOKEN","viewer",",\"token\":\""+NEW_TOKEN+"\"");assertEquals(401,BrowserSessionsTest.request(one,"GET","/api/session","Cookie",viewer.cookie()).status);assertEquals(401,BrowserSessionsTest.request(two,"GET","/api/session","Cookie",admin.cookie()).status);assertNull(first.authenticate("Bearer "+VIEWER));assertNotNull(first.authenticate("Bearer "+NEW_TOKEN));
             assertEquals("AUTHORIZATION_CHANGED",assertThrows(TaskService.Conflict.class,()->first.create(Model.JSON.writeValueAsString(PlatformTest.task("stale")),"shared_stale_create",stale)).getMessage());
             BrowserSessionsTest.Reply fresh=BrowserSessionsTest.login(two,NEW_TOKEN);assertEquals(200,BrowserSessionsTest.request(one,"GET","/api/session","Cookie",fresh.cookie()).status);
-            change(first,"UPDATE","viewer",",\"role\":\"OPERATOR\",\"enabled\":true,\"taskIds\":[\"allowed\"]");assertEquals(401,BrowserSessionsTest.request(two,"GET","/api/session","Cookie",fresh.cookie()).status);
+            change(first,"UPDATE","viewer",",\"role\":\"OPERATOR\",\"enabled\":true,\"taskIds\":[\"allowed\"]");
+            assertEquals(409, BrowserSessionsTest.request(two, "GET", "/api/tasks", "Cookie", fresh.cookie()).status);
+            var renewed = BrowserSessionsTest.request(two, "GET", "/api/session", "Cookie", fresh.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, renewed.status, renewed.text);
+            assertNotNull(renewed.cookie());
+            assertNotEquals(fresh.csrf(), renewed.csrf());
+            assertEquals("OPERATOR", Model.JSON.readTree(renewed.text).path("role").asText());
+            assertEquals(401, BrowserSessionsTest.request(one, "GET", "/api/session", "Cookie", fresh.cookie()).status);
+            assertEquals(200, BrowserSessionsTest.request(one, "GET", "/api/tasks", "Cookie", renewed.cookie()).status);
             AccessControl.Principal actor=second.authenticate("Bearer "+NEW_TOKEN);assertTrue(actor.operates());assertTrue(actor.task("allowed"));assertFalse(actor.task("other"));assertEquals("SHARED",second.accountView(second.authenticate("Bearer "+TOKEN)).get("authority"));
         }
     }
@@ -145,8 +154,13 @@ class SharedAccessTest {
             BrowserSessionsTest.Reply login=BrowserSessionsTest.login(one,VIEWER);assertEquals(200,login.status);assertEquals(200,BrowserSessionsTest.request(two,"GET","/api/session","Cookie",login.cookie()).status);
             assertEquals(200,BrowserSessionsTest.request(one,"GET","/api/tasks/same-id","Cookie",login.cookie()).status);assertEquals(404,BrowserSessionsTest.request(two,"GET","/api/tasks/same-id","Cookie",login.cookie()).status);
             assertEquals(0,Model.JSON.readTree(BrowserSessionsTest.request(two,"GET","/api/tasks","Cookie",login.cookie()).text).path("tasks").size());
-            change(first,"UPDATE","viewer",",\"role\":\"VIEWER\",\"enabled\":true,\"taskIds\":null,\"nodeIds\":[\"a\",\"b\"]");assertEquals(401,BrowserSessionsTest.request(one,"GET","/api/session","Cookie",login.cookie()).status);
-            BrowserSessionsTest.Reply expanded=BrowserSessionsTest.login(one,VIEWER);assertEquals(200,BrowserSessionsTest.request(two,"GET","/api/tasks/same-id","Cookie",expanded.cookie()).status);
+            change(first,"UPDATE","viewer",",\"role\":\"VIEWER\",\"enabled\":true,\"taskIds\":null,\"nodeIds\":[\"a\",\"b\"]");
+            assertEquals(409, BrowserSessionsTest.request(two, "GET", "/api/tasks/same-id", "Cookie", login.cookie()).status);
+            var expanded = BrowserSessionsTest.request(one, "GET", "/api/session", "Cookie", login.cookie(),
+                    "X-Rivomesh-Session-Refresh", "1");
+            assertEquals(200, expanded.status, expanded.text);
+            assertNotNull(expanded.cookie());
+            assertEquals(200, BrowserSessionsTest.request(two, "GET", "/api/tasks/same-id", "Cookie", expanded.cookie()).status);
         }
     }
     @Test void invalidNodeScopesAreRejectedAndOmittedUpdatesPreserveExistingScope()throws Exception{

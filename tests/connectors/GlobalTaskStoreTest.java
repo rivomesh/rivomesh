@@ -76,7 +76,7 @@ class GlobalTaskStoreTest extends GlobalTaskStoreFixture {
         assertEquals("task",b.create("task","a",directory,"private","request_create_01",admin).id);
     }
     @Test void auditFailureRollsBackVersionRequestAndTaskAtomically()throws Exception{
-        try(Connection c=connection();Statement s=c.createStatement()){s.execute("DROP TABLE rivomesh_control.rmc_audit_event");}
+        try(Connection c=connection();Statement s=c.createStatement()){s.execute("ALTER TABLE rivomesh_control.rmc_audit_event RENAME TO rmc_audit_event_offline");}
         assertThrows(ControlStore.Unavailable.class,()->a.create("task","a",directory,"private","request_create_01",admin));
         try(Connection c=connection();Statement s=c.createStatement()){for(String name:Arrays.asList("task_authority","task_version","task_request"))try(ResultSet r=s.executeQuery("SELECT COUNT(*) FROM rivomesh_control.rmc_"+name)){r.next();assertEquals(0,r.getInt(1));}}
     }
