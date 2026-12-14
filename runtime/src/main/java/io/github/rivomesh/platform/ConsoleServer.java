@@ -225,8 +225,6 @@ public final class ConsoleServer implements AutoCloseable {
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
                 };
-                if (resource == null && (SnapshotFiles.legacyLogoPath(path) || StatefulTargets.legacyLogoPath(path)
-                        || io.github.rivomesh.cdc.AnalyticalConnectionV1.legacyAssetPath(path))) resource = path.substring(1);
                 if (resource == null && (path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)")
                         || path.matches("/brand/assessments/[a-z0-9-]{1,64}\\.png")))
                     resource = path.substring(1);

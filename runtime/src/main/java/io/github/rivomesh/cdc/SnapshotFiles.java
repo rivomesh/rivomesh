@@ -60,10 +60,6 @@ public final class SnapshotFiles {
                 && endpoint.matches(Pattern.quote(LEGACY.products().get(product).endpointPrefix()) + "[^\\s]+");
     }
 
-    public static boolean legacyLogoPath(String path) {
-        return LEGACY.products().values().stream().anyMatch(product -> product.logoPath().equals(path));
-    }
-
     private static LegacyCatalog loadLegacy() {
         try (var resource = SnapshotFiles.class.getResourceAsStream("/META-INF/rivomesh/snapshot-file-v1.json")) {
             if (resource == null) throw new IllegalStateException("SNAPSHOT_FILE_V1_CATALOG_MISSING");

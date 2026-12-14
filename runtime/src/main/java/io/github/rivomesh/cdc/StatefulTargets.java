@@ -49,10 +49,6 @@ public final class StatefulTargets {
         return null;
     }
 
-    public static boolean legacyLogoPath(String path) {
-        return LEGACY.values().stream().anyMatch(profile -> path.equals(profile.logoPath()));
-    }
-
     public static Map<String, Object> describe(String product) {
         var legacy = known(product) ? LEGACY.get(product) : null;
         var workspace = DataWorkspaces.find(product);

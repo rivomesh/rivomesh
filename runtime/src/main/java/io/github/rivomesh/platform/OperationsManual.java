@@ -34,7 +34,7 @@ final class OperationsManual {
     static boolean isMarkdownPath(String path) {
         return MANUAL.matcher(path).matches()
                 && (CORE_GUIDE.matcher(path.substring(path.lastIndexOf('/') + 1)).matches()
-                || AnalyticalConnectionV1.legacyAssetPath(path) || CatalogSnapshots.legacyOperatorManualPath(path)
+                || AnalyticalConnectionV1.legacyOperatorManualPath(path) || CatalogSnapshots.legacyOperatorManualPath(path)
                 || ReceiptMigrations.legacyOperatorManualPath(path));
     }
 

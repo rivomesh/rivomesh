@@ -36,9 +36,9 @@ public final class AnalyticalConnectionV1 {
                 .map(Profile::defaultPort).orElse(null);
     }
 
-    public static boolean legacyAssetPath(String path) {
-        return PROFILES.values().stream().anyMatch(profile -> path.equals(profile.logoPath())
-                || profile.operatorManual() != null && (path.equals("/operations/en/" + profile.operatorManual() + ".md")
+    public static boolean legacyOperatorManualPath(String path) {
+        return PROFILES.values().stream().anyMatch(profile -> profile.operatorManual() != null
+                && (path.equals("/operations/en/" + profile.operatorManual() + ".md")
                         || path.equals("/operations/zh-CN/" + profile.operatorManual() + ".md")));
     }
 
