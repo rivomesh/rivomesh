@@ -19,6 +19,8 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 /** Captures an exact MQTT 5 topic using one durable QoS 1 subscription per task generation. */
 public final class EmqxCdcSource implements SourceAdapter {
     private static final String TYPE = "EMQX";
@@ -62,22 +64,16 @@ public final class EmqxCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = TYPE;
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("client_id", TableSchema.Type.STRING),
-                column("topic_name", TableSchema.Type.STRING), column("event_id", TableSchema.Type.STRING),
-                column("message_value", TableSchema.Type.BYTES));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("client_id", TableSchema.Type.STRING, false),
+                messageField("topic_name", TableSchema.Type.STRING, false),
+                messageField("event_id", TableSchema.Type.STRING, false),
+                messageField("message_value", TableSchema.Type.BYTES, false));
         table.primaryKey = List.of("source_id", "client_id", "event_id");
         table.identityKey = table.primaryKey;
         table.validate();
         return List.of(table);
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     @Override public SourcePosition position() throws Exception {

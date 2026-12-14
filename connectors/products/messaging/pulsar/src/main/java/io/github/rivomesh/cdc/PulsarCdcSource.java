@@ -12,6 +12,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 public final class PulsarCdcSource implements SourceAdapter {
     private static final String DATABASE = "pulsar";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
@@ -93,29 +95,21 @@ public final class PulsarCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "PULSAR";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING, false),
-                column("topic_name", TableSchema.Type.STRING, false),
-                column("topic_instance", TableSchema.Type.STRING, false),
-                column("ledger_id", TableSchema.Type.INT64, false),
-                column("entry_id", TableSchema.Type.INT64, false),
-                column("publish_time_ms", TableSchema.Type.INT64, false),
-                column("event_time_ms", TableSchema.Type.INT64, true),
-                column("message_key", TableSchema.Type.BYTES, true),
-                column("message_value", TableSchema.Type.BYTES, false),
-                column("message_properties", TableSchema.Type.JSON, false));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("topic_name", TableSchema.Type.STRING, false),
+                messageField("topic_instance", TableSchema.Type.STRING, false),
+                messageField("ledger_id", TableSchema.Type.INT64, false),
+                messageField("entry_id", TableSchema.Type.INT64, false),
+                messageField("publish_time_ms", TableSchema.Type.INT64, false),
+                messageField("event_time_ms", TableSchema.Type.INT64, true),
+                messageField("message_key", TableSchema.Type.BYTES, true),
+                messageField("message_value", TableSchema.Type.BYTES, false),
+                messageField("message_properties", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_id", "topic_instance", "ledger_id", "entry_id");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type, boolean nullable) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = nullable;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {

@@ -8,6 +8,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 /** Captures one pre-provisioned RabbitMQ stream with an exact retained-message witness. */
 public final class RabbitStreamCdcSource implements SourceAdapter {
     private static final String DATABASE = "rabbitmq";
@@ -47,22 +49,16 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "RABBITMQ_STREAM";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("stream_name", TableSchema.Type.STRING),
-                column("native_offset", TableSchema.Type.INT64), column("chunk_time_ms", TableSchema.Type.INT64),
-                column("message_value", TableSchema.Type.BYTES));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("stream_name", TableSchema.Type.STRING, false),
+                messageField("native_offset", TableSchema.Type.INT64, false),
+                messageField("chunk_time_ms", TableSchema.Type.INT64, false),
+                messageField("message_value", TableSchema.Type.BYTES, false));
         table.primaryKey = List.of("source_id", "stream_name", "native_offset");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {

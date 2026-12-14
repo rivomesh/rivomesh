@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 record KafkaIngressRecord(String cluster, String topicId, String topic, int partition, long offset, Long timestamp,
                           byte[] key, byte[] value, List<Header> headers) {
     static final String DATABASE = "kafka";
@@ -23,28 +25,20 @@ record KafkaIngressRecord(String cluster, String topicId, String topic, int part
         table.database = DATABASE;
         table.name = TABLE;
         table.sourceEngine = "KAFKA";
-        table.columns = List.of(column("source_cluster_id", TableSchema.Type.STRING, false),
-                column("source_topic_id", TableSchema.Type.STRING, false),
-                column("source_topic", TableSchema.Type.STRING, false),
-                column("source_partition", TableSchema.Type.INT64, false),
-                column("source_offset", TableSchema.Type.INT64, false),
-                column("message_timestamp_ms", TableSchema.Type.INT64, true),
-                column("message_key", TableSchema.Type.BYTES, true),
-                column("message_value", TableSchema.Type.BYTES, true),
-                column("message_headers", TableSchema.Type.JSON, false));
+        table.columns = List.of(
+                messageField("source_cluster_id", TableSchema.Type.STRING, false),
+                messageField("source_topic_id", TableSchema.Type.STRING, false),
+                messageField("source_topic", TableSchema.Type.STRING, false),
+                messageField("source_partition", TableSchema.Type.INT64, false),
+                messageField("source_offset", TableSchema.Type.INT64, false),
+                messageField("message_timestamp_ms", TableSchema.Type.INT64, true),
+                messageField("message_key", TableSchema.Type.BYTES, true),
+                messageField("message_value", TableSchema.Type.BYTES, true),
+                messageField("message_headers", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_cluster_id", "source_topic_id", "source_partition", "source_offset");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type, boolean nullable) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = nullable;
-        return column;
     }
 
     static KafkaIngressRecord from(KafkaIngressTransport.Topic topic, ConsumerRecord<byte[], byte[]> record) {

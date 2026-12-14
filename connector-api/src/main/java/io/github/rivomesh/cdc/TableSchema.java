@@ -11,6 +11,16 @@ public final class TableSchema {
         public boolean nullable=true;
         public long length;
         public int precision,scale;
+
+        /** Column projected from a message record, with a RivoMesh type as its source type. */
+        public static Column messageField(String name, Type type, boolean nullable) {
+            var column = new Column();
+            column.name = name;
+            column.type = type;
+            column.sourceType = type.name();
+            column.nullable = nullable;
+            return column;
+        }
     }
     public static final class Index {
         public String name,method;

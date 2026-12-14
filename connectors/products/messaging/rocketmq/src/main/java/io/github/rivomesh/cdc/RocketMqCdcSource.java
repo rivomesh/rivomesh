@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 public final class RocketMqCdcSource implements SourceAdapter {
     private static final String DATABASE = "rocketmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
@@ -96,26 +98,24 @@ public final class RocketMqCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "ROCKETMQ";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING, false), column("broker_name", TableSchema.Type.STRING, false),
-                column("topic_name", TableSchema.Type.STRING, false), column("anchor_hash", TableSchema.Type.STRING, false),
-                column("queue_offset", TableSchema.Type.INT64, false), column("commitlog_offset", TableSchema.Type.INT64, false),
-                column("message_id", TableSchema.Type.STRING, false), column("born_time_ms", TableSchema.Type.INT64, false),
-                column("store_time_ms", TableSchema.Type.INT64, false), column("message_keys", TableSchema.Type.STRING, true),
-                column("message_tags", TableSchema.Type.STRING, true), column("message_value", TableSchema.Type.BYTES, false),
-                column("message_properties", TableSchema.Type.JSON, false));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("broker_name", TableSchema.Type.STRING, false),
+                messageField("topic_name", TableSchema.Type.STRING, false),
+                messageField("anchor_hash", TableSchema.Type.STRING, false),
+                messageField("queue_offset", TableSchema.Type.INT64, false),
+                messageField("commitlog_offset", TableSchema.Type.INT64, false),
+                messageField("message_id", TableSchema.Type.STRING, false),
+                messageField("born_time_ms", TableSchema.Type.INT64, false),
+                messageField("store_time_ms", TableSchema.Type.INT64, false),
+                messageField("message_keys", TableSchema.Type.STRING, true),
+                messageField("message_tags", TableSchema.Type.STRING, true),
+                messageField("message_value", TableSchema.Type.BYTES, false),
+                messageField("message_properties", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_id", "broker_name", "topic_name", "anchor_hash", "queue_offset");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type, boolean nullable) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = nullable;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {

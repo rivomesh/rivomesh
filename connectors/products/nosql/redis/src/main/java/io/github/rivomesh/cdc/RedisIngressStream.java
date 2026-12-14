@@ -18,6 +18,8 @@ import java.util.Map;
 
 import static io.github.rivomesh.cdc.RedisStreamPosition.Id;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 final class RedisIngressStream {
     static final String DATABASE = "redis";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
@@ -40,21 +42,15 @@ final class RedisIngressStream {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "REDIS_STREAMS";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("stream_name", TableSchema.Type.STRING),
-                column("message_id", TableSchema.Type.STRING), column("message_fields", TableSchema.Type.JSON));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("stream_name", TableSchema.Type.STRING, false),
+                messageField("message_id", TableSchema.Type.STRING, false),
+                messageField("message_fields", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_id", "stream_name", "message_id");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     static Jedis connect(Login login) throws Exception {

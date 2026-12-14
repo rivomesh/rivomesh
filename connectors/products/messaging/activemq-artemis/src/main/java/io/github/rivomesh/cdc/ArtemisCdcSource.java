@@ -8,6 +8,8 @@ import java.net.URI;
 import java.util.Base64;
 import java.util.List;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 /** Captures a pre-provisioned, durable, exclusive Artemis ANYCAST queue using CORE. */
 public final class ArtemisCdcSource implements SourceAdapter {
     private static final String DATABASE = "artemis";
@@ -78,22 +80,16 @@ public final class ArtemisCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "ACTIVEMQ_ARTEMIS";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("queue_name", TableSchema.Type.STRING),
-                column("queue_identity", TableSchema.Type.STRING), column("native_id", TableSchema.Type.INT64),
-                column("message_value", TableSchema.Type.BYTES));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("queue_name", TableSchema.Type.STRING, false),
+                messageField("queue_identity", TableSchema.Type.STRING, false),
+                messageField("native_id", TableSchema.Type.INT64, false),
+                messageField("message_value", TableSchema.Type.BYTES, false));
         table.primaryKey = List.of("source_id", "queue_identity", "native_id");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {

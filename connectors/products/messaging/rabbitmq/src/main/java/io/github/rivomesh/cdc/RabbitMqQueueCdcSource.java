@@ -8,6 +8,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 public final class RabbitMqQueueCdcSource implements SourceAdapter {
     private static final String DATABASE = "rabbitmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
@@ -70,23 +72,19 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "RABBITMQ_QUEUE";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("queue_name", TableSchema.Type.STRING),
-                column("queue_instance", TableSchema.Type.STRING), column("message_id", TableSchema.Type.STRING),
-                column("message_exchange", TableSchema.Type.STRING), column("routing_key", TableSchema.Type.STRING),
-                column("message_value", TableSchema.Type.BYTES), column("message_properties", TableSchema.Type.JSON));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("queue_name", TableSchema.Type.STRING, false),
+                messageField("queue_instance", TableSchema.Type.STRING, false),
+                messageField("message_id", TableSchema.Type.STRING, false),
+                messageField("message_exchange", TableSchema.Type.STRING, false),
+                messageField("routing_key", TableSchema.Type.STRING, false),
+                messageField("message_value", TableSchema.Type.BYTES, false),
+                messageField("message_properties", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_id", "queue_instance", "message_id");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {

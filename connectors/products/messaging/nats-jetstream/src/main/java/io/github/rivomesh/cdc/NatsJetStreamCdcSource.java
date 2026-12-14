@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
+
 final class NatsJetStreamCdcSource implements SourceAdapter {
     private static final String DATABASE = "jetstream";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
@@ -85,23 +87,19 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
         table.database = DATABASE;
         table.name = "messages";
         table.sourceEngine = "NATS_JETSTREAM";
-        table.columns = List.of(column("source_id", TableSchema.Type.STRING), column("stream_name", TableSchema.Type.STRING),
-                column("stream_instance", TableSchema.Type.STRING), column("stream_sequence", TableSchema.Type.INT64),
-                column("message_subject", TableSchema.Type.STRING), column("message_timestamp_ms", TableSchema.Type.INT64),
-                column("message_value", TableSchema.Type.BYTES), column("message_headers", TableSchema.Type.JSON));
+        table.columns = List.of(
+                messageField("source_id", TableSchema.Type.STRING, false),
+                messageField("stream_name", TableSchema.Type.STRING, false),
+                messageField("stream_instance", TableSchema.Type.STRING, false),
+                messageField("stream_sequence", TableSchema.Type.INT64, false),
+                messageField("message_subject", TableSchema.Type.STRING, false),
+                messageField("message_timestamp_ms", TableSchema.Type.INT64, false),
+                messageField("message_value", TableSchema.Type.BYTES, false),
+                messageField("message_headers", TableSchema.Type.JSON, false));
         table.primaryKey = List.of("source_id", "stream_name", "stream_instance", "stream_sequence");
         table.identityKey = table.primaryKey;
         table.validate();
         return table;
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.sourceType = type.name();
-        column.nullable = false;
-        return column;
     }
 
     @Override public List<TableSchema> discover() throws Exception {
