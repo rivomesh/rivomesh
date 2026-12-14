@@ -166,7 +166,13 @@ public final class CrossDatabaseRoutePreflight {
     }
 
     static Connection connect(PipelineConfig.Target target, long deadline) throws SQLException {
-        return nativeRoutes(target).connect(target.url, target.username, target.password, Math.min(3_000, remaining(deadline)));
+        long loginMillis = Math.min(3_000, remaining(deadline));
+        var routes = nativeRoutes(target);
+        if (io.github.rivomesh.JdbcConnections.hasManagedCaReference(target.url))
+            return io.github.rivomesh.platform.WorkerJdbcTrust.openBounded(PipelineConfig.targetDriver(target),
+                    target.url, target.username, target.password, java.util.Map.of("loginTimeout", String.valueOf(loginMillis / 1000.0),
+                            "connectTimeout", "3", "socketTimeout", "5", "cancelSignalTimeout", "1"));
+        return routes.connect(target.url, target.username, target.password, loginMillis);
     }
 
     static void pin(Connection connection, JdbcCrossDatabaseRoutes nativeRoutes, TableRouting.Rule rule, boolean readOnly)

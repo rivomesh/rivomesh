@@ -53,6 +53,9 @@ public interface NativeSnapshotProvider {
     @FunctionalInterface
     interface JdbcAccess {
         Connection open(String driver, String url, String user, String password, Map<String, String> options) throws SQLException;
+
+        /** Optional per-endpoint trust for capture clients that do not use JDBC sockets. */
+        default javax.net.ssl.SSLSocketFactory managedSslSocketFactory(String url) throws SQLException { return null; }
     }
 
     record Login(String endpoint, String username, String credential, JdbcAccess jdbc) {

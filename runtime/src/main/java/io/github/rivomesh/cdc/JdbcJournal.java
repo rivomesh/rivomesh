@@ -40,6 +40,8 @@ public final class JdbcJournal implements NormalizedJournal {
         public String productId() { return providerProduct != null ? providerProduct : legacyProductId(); }
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean implicitExternalNamespace;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        Map<String, String> managedLoginTimeouts = Map.of();
         public String writerAssignment,writerNode;
         public boolean managedWriter;
         public boolean deliveryTiming;
@@ -162,7 +164,10 @@ public final class JdbcJournal implements NormalizedJournal {
         }
     }
     Connection connect()throws SQLException{
-        Connection connection = JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
+        Connection connection = settings.managedLoginTimeouts.isEmpty()
+                ? JdbcConnections.open(settings.driver, settings.url, settings.username, settings.password)
+                : io.github.rivomesh.platform.WorkerJdbcTrust.openBounded(settings.driver, settings.url,
+                        settings.username, settings.password, settings.managedLoginTimeouts);
         try {
             var legacyWriter = JournalStores.legacyCatalog(settings.driver);
             if (legacyWriter != null && settings.product != null)

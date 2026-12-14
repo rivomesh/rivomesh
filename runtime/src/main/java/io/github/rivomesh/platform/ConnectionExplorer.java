@@ -104,6 +104,7 @@ final class ConnectionExplorer implements AutoCloseable {
     }
 
     private final Connector connector;
+    private final ManagedFiles managedFiles;
     @FunctionalInterface
     interface MessageResourceReader {
         List<String> browse(MessageSourceProvider provider, MessageSourceProvider.Login login,
@@ -120,9 +121,14 @@ final class ConnectionExplorer implements AutoCloseable {
             });
 
     ConnectionExplorer() {
-        this(definition -> JdbcConnections.open(workspaceDriver(definition.product()),
+        this((ManagedFiles) null);
+    }
+
+    ConnectionExplorer(ManagedFiles managedFiles) {
+        this(definition -> ManagedJdbcTrust.open(managedFiles, definition.product(), workspaceDriver(definition.product()),
                 definition.endpoint(), definition.username().isEmpty() ? null : definition.username(), definition.credential(),
-                timeoutProperties(definition.product())));
+                timeoutProperties(definition.product())), MessageSourceProvider::browse,
+                MessageResourceCatalog::listDestination, managedFiles);
     }
 
     private static String workspaceDriver(String product) {
@@ -140,6 +146,12 @@ final class ConnectionExplorer implements AutoCloseable {
 
     ConnectionExplorer(Connector connector, MessageResourceReader messageResources,
                        MessageResourceCatalog.Connector topicConnector) {
+        this(connector, messageResources, topicConnector, null);
+    }
+
+    private ConnectionExplorer(Connector connector, MessageResourceReader messageResources,
+                               MessageResourceCatalog.Connector topicConnector, ManagedFiles managedFiles) {
+        this.managedFiles = managedFiles;
         this.connector = connector;
         this.messageResources = messageResources;
         this.topicConnector = topicConnector;
@@ -219,6 +231,7 @@ final class ConnectionExplorer implements AutoCloseable {
         String catalog = scopeSelection.catalog(), schema = scopeSelection.schema(), table = scopeSelection.table();
         String after = scopeSelection.after();
         int limit = scopeSelection.limit();
+        requireManagedCatalogPath(definition);
         if (io.github.rivomesh.cdc.JdbcTargets.external(definition.product())
                 && Profile.find(definition.product()) == null && !JdbcWorkspaces.nativeBrowse(definition.product())) {
             if (role != null && role != ConnectionRegistry.Role.SINK)
@@ -402,6 +415,7 @@ final class ConnectionExplorer implements AutoCloseable {
         selection.validate();
         if (selection.format() == null)
             return browse(definition, executor, selection, role);
+        requireManagedCatalogPath(definition);
         if (!ConnectionCatalog.supports(definition.product()))
             throw new TaskService.Conflict("CONNECTION_CATALOG_RELATION_UNAVAILABLE");
         if (JdbcWorkspaces.nativeBrowse(definition.product())) {
@@ -447,6 +461,17 @@ final class ConnectionExplorer implements AutoCloseable {
         });
     }
 
+    private static void requireManagedCatalogPath(ConnectionRegistry.Definition definition) {
+        String product = definition.product();
+        if (!JdbcConnections.hasManagedCaReference(definition.endpoint())) return;
+        if (NativeSnapshots.supports(product) || EndpointJdbcCatalog.supports(product)
+                || StatefulTargets.catalogCapability(product) != null || NativeDataWorkspace.externalSource(product)
+                || !JdbcWorkspaces.nativeBrowse(product) && (AnalyticalTargets.catalog(product) != null
+                        || CatalogSnapshots.hasCatalogProfile(product)
+                        || io.github.rivomesh.cdc.JdbcTargets.external(product) && Profile.find(product) == null))
+            throw new TaskService.Conflict("CONNECTION_MANAGED_CA_PATH_UNSUPPORTED");
+    }
+
     private static Kind nativeBrowseKind(BrowseSelection selection) {
         selection.validate();
         if (selection.catalog() == null && selection.schema() != null
@@ -460,10 +485,10 @@ final class ConnectionExplorer implements AutoCloseable {
         T run(Connection connection, JdbcWorkspaceProvider workspace) throws SQLException;
     }
 
-    private static <T> T nativeCatalog(ConnectionRegistry.Definition definition, NativeCatalogRead<T> read) {
+    private <T> T nativeCatalog(ConnectionRegistry.Definition definition, NativeCatalogRead<T> read) {
         var workspace = JdbcWorkspaces.require(definition.product());
-        try (var connection = JdbcConnections.open(workspace.driver(), definition.endpoint(), definition.username(),
-                definition.credential(), workspace.catalogConnectionProperties())) {
+        try (var connection = ManagedJdbcTrust.open(managedFiles, definition.product(), workspace.driver(),
+                definition.endpoint(), definition.username(), definition.credential(), workspace.catalogConnectionProperties())) {
             workspace.inspect(connection);
             return read.run(connection, workspace);
         } catch (SQLException failure) {
@@ -497,6 +522,7 @@ final class ConnectionExplorer implements AutoCloseable {
 
     Preview preview(ConnectionRegistry.Definition definition, String executor, String catalog, String schema, String table,
                     int limit) {
+        requireManagedCatalogPath(definition);
         if (MessageConnectorV1.source(definition.product()) != null
                 || BrokerMessageBindings.catalogBrowse(definition.product()) != null || AnalyticalTargets.catalog(definition.product()) != null
                 || CatalogSnapshots.relationMetadata(definition.product())

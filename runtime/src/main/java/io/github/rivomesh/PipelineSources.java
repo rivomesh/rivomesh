@@ -166,7 +166,7 @@ public final class PipelineSources {
     }
 
     static Object flatSettings(String product, Config.Source source) {
-        return DatabaseSources.flatSettings(product, Model.JSON.valueToTree(source), JdbcConnections::open, Sql::retryable);
+        return DatabaseSources.flatSettings(product, Model.JSON.valueToTree(source), JdbcConnections.sourceAccess(), Sql::retryable);
     }
 
     static void validateFlat(String product, Config.Source source, int maxTransactionRows) {
@@ -205,7 +205,7 @@ public final class PipelineSources {
 
     static DatabaseSourceProvider.Context context(PipelineConfig config, String generation) {
         return new DatabaseSourceProvider.Context(config.pipelineId, generation, config.maxTransactionRows,
-                config.databases, config.sourceTables, JdbcConnections::open, config.source::resolveVariables);
+                config.databases, config.sourceTables, JdbcConnections.sourceAccess(), config.source::resolveVariables);
     }
 
     static Object configuredSettings(PipelineConfig config, DatabaseSourceV1.Profile profile) {

@@ -259,6 +259,7 @@ final class ConnectionTaskBindings {
         bindSource(task, bindings, registry, provenance, existing, allowArchived);
         if (bindings.has("targets")) bindTargets(task, object(bindings.get("targets")), registry, provenance, existing, allowArchived);
         if (bindings.has("journal")) bindJournal(task, bindings.get("journal"), registry, provenance, allowArchived);
+        WorkerJdbcTrust.validateTask(task);
         return task;
     }
 
@@ -466,8 +467,25 @@ final class ConnectionTaskBindings {
     private static void bindSavedSource(ObjectNode source, ConnectionRegistry.Definition definition, boolean existing,
                                         DatabaseSourceProvider.SavedSourceBinding binding) {
         try {
-            binding.bind(source, Model.JSON.valueToTree(new Config.Source()), definition.endpoint(),
-                    definition.roleSettings(SOURCE).sourceMembers(), existing);
+            var defaults = Model.JSON.valueToTree(new Config.Source());
+            String current = source.path("jdbcOptions").textValue();
+            String selected = definition.endpoint();
+            if (existing && "MYSQL".equals(definition.product()) && current != null
+                    && io.github.rivomesh.JdbcConnections.hasManagedCaReference(current)
+                    && io.github.rivomesh.JdbcConnections.hasManagedCaReference(selected)) {
+                int query = selected.indexOf('?');
+                String options = selected.substring(query + 1);
+                if (!WorkerJdbcTrust.connectionIdentity(current).equals(WorkerJdbcTrust.connectionIdentity(options)))
+                    throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
+                binding.bind(source, defaults, selected.substring(0, query + 1) + current,
+                        definition.roleSettings(SOURCE).sourceMembers(), true);
+                source.put("jdbcOptions", options);
+            } else {
+                binding.bind(source, defaults, selected, definition.roleSettings(SOURCE).sourceMembers(), existing);
+                if (!existing && "MYSQL".equals(definition.product())
+                        && io.github.rivomesh.JdbcConnections.hasManagedCaReference(selected))
+                    source.put("sslMode", "VERIFY_IDENTITY");
+            }
         } catch (DatabaseSourceProvider.SavedSourceBinding.Conflict rejected) {
             throw new TaskService.Conflict(rejected.getMessage());
         }
@@ -574,7 +592,7 @@ final class ConnectionTaskBindings {
                                                          boolean allowArchived, boolean nativeSnapshot)
             throws IOException {
         requireReference(node, role);
-        var connection = registry.binding(node.get("id").textValue(), node.get("revision").textValue()).forRole(role);
+        var connection = registry.jdbcBinding(node.get("id").textValue(), node.get("revision").textValue()).forRole(role);
         if (!allowArchived && connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         if (nativeSnapshot || NativeSnapshots.supports(connection.product())) NativeSnapshots.require(connection.product());
         if (CatalogSnapshots.hasCatalogProfile(connection.product())) {

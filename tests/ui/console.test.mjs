@@ -43,6 +43,7 @@ const configurationScript=await readFile(new URL('configuration-editor.js',root)
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
 const systemSettingsScript=await readFile(new URL('system-settings.js',root),'utf8');
+const managedFilesScript=await readFile(new URL('managed-files.js',root),'utf8');
 const connectionsScript=await readFile(new URL('connections.js',root),'utf8');
 const readinessScript=await readFile(new URL('connection-readiness.js',root),'utf8');
 const explorerScript=await readFile(new URL('connection-explorer.js',root),'utf8');
@@ -136,8 +137,27 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(jdbcProfilesScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(jdbcProfilesScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(managedFilesScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
+test('translates Files labels and CA examples on first load and after changing language', async () => {
+ const {dom,d}=setup();
+ try {
+  await flush();
+  const label=key=>d.querySelector('[data-i18n="'+key+'"]').textContent;
+  assert.equal(label('managedFiles'),'文件管理');
+  assert.equal(label('managedFileReload'),'刷新');
+  assert.equal(label('managedFileContent'),'文件（最多 1 MiB）');
+  assert.equal(label('managedFileCa'),'CA 证书');
+  assert.equal(label('managedFileUpload'),'上传文件');
+  assert.equal(label('managedFileExamples'),'JDBC CA 引用示例');
+  assert.deepEqual([...d.querySelectorAll('.workspace-nav button')].slice(0,2).map(button=>button.id),['nodes-nav','tasks-nav']);
+  d.getElementById('language').click();
+  assert.equal(label('managedFiles'),'Files');
+  assert.equal(label('managedFileKind'),'File type');
+  assert.equal(label('managedFileContent'),'File (up to 1 MiB)');
+  assert.equal(label('managedFileExamples'),'JDBC CA reference examples');
+ } finally {dom.window.close();}
+});
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
 function detailFixture(role='ADMIN'){
@@ -4786,6 +4806,8 @@ test('the connection workspace saves a reusable endpoint and clears the credenti
   await login(ui);ui.d.getElementById('connections-nav').click();await flush();
   ui.d.getElementById('connection-create').click();
   const form=ui.d.getElementById('connection-form'),fields=form.elements;
+  assert.match(fields.endpoint.placeholder,/^jdbc:mysql:/);
+  assert.ok(ui.d.getElementById('connection-endpoint-help').textContent);
   fields.connectionId.value='warehouse';
   fields.name.value='Warehouse';
   fields.endpoint.value='jdbc:mysql://mysql.example:3306';

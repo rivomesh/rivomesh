@@ -19,6 +19,7 @@
   <script src="/accounts.js" defer></script>
   <script src="/system-settings.js" defer></script>
   <script src="/connections.js" defer></script>
+  <script src="/managed-files.js" defer></script>
   <script src="/connection-readiness.js" defer></script>
   <script src="/sql-editor.js" defer></script>
   <script src="/sql-workspace.js" defer></script>
@@ -47,9 +48,10 @@
     </button>
   </div>
   <nav class="workspace-nav" aria-label="RivoMesh">
-    <button class="nav active" id="tasks-nav" type="button" aria-current="page" data-i18n="tasks"></button>
     <button class="nav" id="nodes-nav" type="button" data-i18n="nodes" disabled></button>
+    <button class="nav active" id="tasks-nav" type="button" aria-current="page" data-i18n="tasks"></button>
     <button class="nav" id="connections-nav" type="button" data-i18n="connections" disabled></button>
+    <button class="nav hidden" id="managed-files-nav" type="button" data-i18n="managedFiles"></button>
     <button class="nav hidden" id="query-workspace-nav" type="button" data-i18n="query-workspace"></button>
     <button class="nav" id="adapters-nav" type="button" data-i18n="adapters"></button>
     <button class="nav" id="accounts-nav" type="button" data-i18n="accountsTitle" disabled></button>
@@ -106,6 +108,30 @@
   <button id="task-list-back" class="quiet" type="button"><span aria-hidden="true">←</span> <span data-i18n="taskListBack"></span></button>
   <div class="panel detail-panel" id="task-detail"></div>
 </section></section>
+<section id="managed-files-view" class="panel hidden" aria-labelledby="managed-files-title">
+  <div class="panel-heading"><h2 id="managed-files-title" data-i18n="managedFiles"></h2>
+    <button id="managed-files-reload" type="button" data-i18n="managedFileReload"></button>
+  </div>
+  <form id="managed-file-upload" class="list-toolbar">
+    <div class="list-filter-fields">
+      <label><span data-i18n="managedFileKind"></span><select name="kind">
+        <option value="CA" data-i18n="managedFileCa"></option>
+        <option value="CSV">CSV</option>
+        <option value="JSON">JSON</option>
+      </select></label>
+      <label><span data-i18n="managedFileContent"></span><input name="file" type="file" accept=".pem,.crt,.csv,.json" required></label>
+    </div>
+    <button class="primary" type="submit" data-i18n="managedFileUpload"></button>
+  </form>
+  <details class="managed-file-examples">
+    <summary data-i18n="managedFileExamples"></summary>
+    <p class="subtle" data-i18n="managedFileExampleHelp"></p>
+    <ul id="managed-file-examples-list"></ul>
+  </details>
+  <p id="managed-files-message" class="subtle" role="status"></p>
+  <div id="managed-files-list" class="adapter-grid"></div>
+  <button id="managed-files-next" type="button" data-i18n="managedFileMore" hidden></button>
+</section>
 <section id="connections-view" class="panel hidden">
   <div class="panel-heading"><h2 data-connections-i18n="connectionOverview"></h2>
     <div class="connection-heading-actions">
@@ -916,6 +942,22 @@
         <label><span data-connections-i18n="connectionProduct"></span><select name="product" required></select></label>
         <label><span data-connections-i18n="connectionUsername"></span><input name="username" maxlength="256" autocomplete="off" spellcheck="false"></label>
         <label class="connection-editor-span"><span data-connections-i18n="connectionEndpoint"></span><input name="endpoint" required maxlength="4096" autocomplete="off" spellcheck="false" aria-describedby="connection-endpoint-help"><small id="connection-endpoint-help" class="hidden"></small></label>
+        <div id="connection-ca-tools" class="connection-editor-span" hidden>
+          <details class="connection-ca-example">
+            <summary data-i18n="managedFileCaExample"></summary>
+            <p class="subtle" data-i18n="managedFileCaExampleHelp"></p>
+            <p><code id="connection-ca-example"></code></p>
+          </details>
+          <button id="connection-ca-select" type="button" aria-expanded="false" aria-controls="connection-ca-fields" data-i18n="managedFileInsertCa"></button>
+          <input id="connection-ca-upload" class="hidden" type="file" accept=".pem,.crt" aria-label="CA" hidden>
+          <div id="connection-ca-fields" hidden>
+            <label><span data-i18n="managedFileCa"></span><select id="connection-ca-file"></select></label>
+            <label><span data-i18n="managedFileVersions"></span><select id="connection-ca-version"></select></label>
+            <button id="connection-ca-insert" type="button" data-i18n="managedFileInsert"></button>
+            <button id="connection-ca-new" type="button" data-i18n="managedFileUpload"></button>
+          </div>
+          <p id="connection-ca-message" class="subtle" role="status"></p>
+        </div>
         <div class="connection-editor-span connection-credential-field">
           <label><span data-connections-i18n="connectionCredential"></span><input name="credential" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="connection-credential-help"></label>
           <label id="connection-clear-label" class="connection-credential-clear hidden"><input name="clearCredential" type="checkbox"><span data-connections-i18n="connectionClear"></span></label>

@@ -6,6 +6,8 @@
       "wholeDatabase": false,
       "endpointPrefix": "jdbc:dm://"
     },
+    "savedEndpoint": "jdbc:dm://dm.example:5236",
+    "endpointHelp": "connectionDmAddress",
     "legacyTarget": true,
     "name": "DM",
     "brand": [
@@ -43,6 +45,7 @@
     },
     "consoleText": {
       "zh": {
+        "connectionDmAddress": "填写达梦实例的 JDBC 主机和端口，通常使用 5236。同步用途的 Schema 在任务中选择。",
         "targetDmBaselineHint": "预装达梦 8.1.4.80 单实例的普通表和回执结构。账号需要可读取依赖目录，并在校验时获得写入锁。",
         "operationsDamengManual": "达梦回执和归属迁移",
         "DM_BASELINE_PROFILE_UNQUALIFIED": "达梦既有表接管使用 8.1.4.80 正常打开的单实例。",
@@ -76,6 +79,7 @@
         "operationsDamengMigrationHint": "使用 prepare-dm-target-layout 导出计划，再用 apply-dm-target-layout 执行。"
       },
       "en": {
+        "connectionDmAddress": "Enter the Dameng JDBC host and port, typically 5236. Select the schema in the sync task.",
         "targetDmBaselineHint": "Preload ordinary tables and receipt metadata on a single Dameng 8.1.4.80 instance. The task account needs catalog reads and a write-excluding table lock.",
         "operationsDamengManual": "Dameng receipt and ownership migration",
         "DM_BASELINE_PROFILE_UNQUALIFIED": "Existing-table adoption uses a single open Dameng 8.1.4.80 instance.",

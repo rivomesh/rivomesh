@@ -21,6 +21,8 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-013 · 数据工作区、连接授权与审计 | [中文规格](013-data-workspace-governance/spec.md) / [English](013-data-workspace-governance/spec.en.md) | [计划](013-data-workspace-governance/plan.md) / [Acceptance](013-data-workspace-governance/acceptance.en.md) |
 | RM-SDD-014 · 同步性能与原生类型保真 | [中文规格](014-sync-performance/spec.md) / [English](014-sync-performance/spec.en.md) | [计划](014-sync-performance/plan.md) / [Acceptance](014-sync-performance/acceptance.en.md) |
 
+| RM-SDD-015 · 文件管理与连接 CA | [中文规格](015-managed-connection-files/spec.md) / [English](015-managed-connection-files/spec.en.md) | [任务](015-managed-connection-files/tasks.md) / [Acceptance](015-managed-connection-files/acceptance.en.md) |
+
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 
 Each package contains spec,plan,tasks,acceptance and requirements.json. NEW/PARTIAL/DONE are implementation states;P0/P1/P2 are proposed priorities. Planned capabilities are never presented as supported.

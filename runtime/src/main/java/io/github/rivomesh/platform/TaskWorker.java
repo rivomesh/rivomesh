@@ -42,7 +42,12 @@ public interface TaskWorker {
         }
     }
 
-    record LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit, boolean restarting) {}
+    record LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit, boolean restarting,
+                         WorkerJdbcTrust.Manifest trust) {
+        LaunchOptions(LaunchGrant grant, WorkerPermit capturePermit, boolean restarting) {
+            this(grant, capturePermit, restarting, null);
+        }
+    }
 
     interface Factory {
         TaskWorker start(Path config, Path log, int heapMiB) throws Exception;
@@ -50,6 +55,7 @@ public interface TaskWorker {
             if (options.capturePermit() != null)
                 throw new IllegalStateException(options.capturePermit().unsupportedCode());
             if (options.grant() != null) throw new IllegalStateException(options.grant().requiredCode());
+            if (options.trust() != null) throw new IllegalStateException("CONNECTION_MANAGED_CA_PATH_UNSUPPORTED");
             return start(config, log, heapMiB);
         }
     }
@@ -113,6 +119,14 @@ public interface TaskWorker {
                     throw new IllegalStateException(capturePermit.scopeChangedCode());
                 command.add("-D" + capturePermit.property() + "=" + capturePermit.task());
             }
+            var trust = options.trust();
+            Path trustFile = trust == null ? null : config.toAbsolutePath()
+                    .resolveSibling(".worker-ca-" + processEpoch + ".json");
+            if (trustFile != null) {
+                if (!io.github.rivomesh.cdc.Codec.sha256(projection).equals(trust.projection()))
+                    throw new IllegalStateException("WORKER_CA_PROJECTION_CHANGED");
+                command.add("-D" + WorkerJdbcTrust.PROPERTY + "=" + trustFile);
+            }
             command.addAll(List.of("-cp", cp, main));
             var journal = replica == null ? null : WorkerSecretReferences.taskDocument(definition).path("journal");
             if (journal != null && journal.path("replicateLocalJournal").asBoolean()) {
@@ -125,7 +139,22 @@ public interface TaskWorker {
             command.add(config.toAbsolutePath().toString());
             ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
             if (options.grant() != null) options.grant().install(projection, environment);
-            builder.environment().clear();builder.environment().putAll(environment);process=builder.start();
+            builder.environment().clear();
+            builder.environment().putAll(environment);
+            try {
+                if (trustFile != null) PrivateFiles.write(trustFile, io.github.rivomesh.Model.JSON.writeValueAsBytes(trust));
+                process = builder.start();
+            } catch (IOException | RuntimeException failure) {
+                if (trustFile != null) {
+                    try { PrivateFiles.delete(trustFile); }
+                    catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                }
+                throw failure;
+            }
+            if (trustFile != null) process.onExit().thenRun(() -> {
+                try { PrivateFiles.delete(trustFile); }
+                catch (IOException cleanup) { trustFile.toFile().deleteOnExit(); }
+            });
             output = new Thread(() -> {
                 try (InputStream in = process.getInputStream()) {
                     byte[] buffer = new byte[8192]; int n;

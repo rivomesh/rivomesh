@@ -194,7 +194,7 @@ Object.assign(messages.zh,{ROLE_MEMBER:'成员',accessWelcomeTitle:'欢迎使用
 Object.assign(messages.en,{ROLE_MEMBER:'Member',accessWelcomeTitle:'Welcome to RivoMesh',
  accessWelcomeDescription:'Manage synchronization tasks, connections and data queries here.',
  accessWelcomeHelp:'Your account is awaiting access. Contact an administrator to request the features you need.'});
-const viewTitleKeys={'system-settings':'systemSettingsTitle',accounts:'accountsTitle',audit:'auditTitle',operations:'operationsGuide'};
+const viewTitleKeys={'managed-files':'managedFiles','system-settings':'systemSettingsTitle',accounts:'accountsTitle',audit:'auditTitle',operations:'operationsGuide'};
 Object.assign(messages.zh,{skipToContent:'跳到主要内容',darkTheme:'深色外观',loginOidc:'使用组织账号登录'});
 Object.assign(messages.en,{skipToContent:'Skip to main content',darkTheme:'Dark theme',loginOidc:'Sign in with your organization'});
 Object.assign(messages.zh,{
@@ -597,7 +597,7 @@ function translateOperationsManuals(){
  for(const manual of $('operations-view').querySelectorAll('[data-operator-manual]'))
   manual.href=publicPath((session?.managedNavigation?'/api':'')+'/operations/'+language+'/'+manual.dataset.operatorManual);
 }
-function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();}
+function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();window.RivomeshManagedFiles?.render();}
 Object.assign(messages.zh,{
  JDBC_DRIVER_UNAVAILABLE:'驱动无法加载。检查执行节点的驱动文件和 classpath。',
  JDBC_DRIVER_JAVA_VERSION_UNSUPPORTED:'驱动要求更新的 Java。请提供与 Temurin 21 兼容的驱动。',
@@ -697,7 +697,7 @@ async function refresh(sessionVerified=false){
     if(generation!==sessionGeneration)return;
    }
    const views=[(can('TASK_READ')||session.delegatedTaskCreateAvailable)&&'tasks',canOpenWorkspace()&&'query-workspace',
-    can('AUDIT_READ')&&'audit',can('CONNECTORS_READ')&&'adapters',can('NODE_READ')&&'nodes',session.connectionStatusAvailable&&'connections',can('GUIDE_READ')&&'operations',can('ACCOUNT_MEMBERSHIP_MANAGE')&&'accounts',(can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))&&'system-settings'].filter(Boolean);
+    can('AUDIT_READ')&&'audit',can('CONNECTORS_READ')&&'adapters',can('NODE_READ')&&'nodes',session.connectionStatusAvailable&&'connections',session.managedFilesAvailable&&'managed-files',can('GUIDE_READ')&&'operations',can('ACCOUNT_MEMBERSHIP_MANAGE')&&'accounts',(can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))&&'system-settings'].filter(Boolean);
    if(!views.includes(activeView)){
     if(views[0]==='audit')await window.RivomeshAudit?.open();
     else if(views[0]==='nodes'){view('nodes');await loadNodes('');}
@@ -1455,6 +1455,7 @@ function render(){
   $(id+'-nav').classList.toggle('hidden',auditReader);
  $('audit-nav').classList.remove('hidden');
  for(const id of ['new-task','import-task'])$(id).classList.toggle('hidden',auditReader);
+ $('managed-files-nav').classList.toggle('hidden',!session?.managedFilesAvailable);
  const sqlNavigation=$('query-workspace-nav');
  sqlNavigation.textContent=t('query-workspace');
  sqlNavigation.classList.toggle('hidden',!canOpenWorkspace());
@@ -4461,7 +4462,7 @@ function view(name){
   if(activeView==='audit')window.RivomeshAudit?.close();
  }
  activeView=name;
- for(const item of ['tasks','adapters','nodes','connections','query-workspace','accounts','audit','operations','system-settings']){
+ for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings']){
   const current=name===item, navigation=$(item+'-nav');
   $(item+'-view').classList.toggle('hidden',!current);
   const active=current;
@@ -4474,6 +4475,7 @@ function view(name){
  mountClusterTaskCatalog();
  window.RivomeshVoters?.setVisible(name==='nodes');
  window.RivomeshConnections?.setVisible(name==='connections');
+ window.RivomeshManagedFiles?.setVisible(name==='managed-files');
  window.RivomeshSqlWorkspace?.setVisible(name==='query-workspace'&&canOpenWorkspace());
  if(name!=='query-workspace')window.RivomeshWorkspaceWrites?.close();
  if(name==='system-settings')window.RivomeshSystemSettings?.open();
@@ -5934,8 +5936,10 @@ Object.assign(messages.en,{safeCoveredSequence:'Safe coverage (includes explicit
 
 
 
-translate();
-restoreSession();
+document.addEventListener('DOMContentLoaded',()=>{
+ translate();
+ restoreSession();
+},{once:true});
 
 Object.assign(messages.zh,{
  wizardSelectedSourceDatabases:'源数据库',wizardWholeSourceDatabase:'整个数据库',

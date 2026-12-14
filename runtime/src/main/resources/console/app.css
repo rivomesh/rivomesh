@@ -2386,3 +2386,7 @@ body.operations-manual { display: block; }
 .oidc-sign-in-help .panel { padding: clamp(20px, 5vw, 36px); }
 .oidc-sign-in-help h1 { margin-top: 0; }
 .oidc-sign-in-help a { display: inline-block; margin-top: 12px; }
+
+.managed-file-examples{padding:1rem 1.125rem 0}
+.managed-file-examples li{margin-block:.5rem}
+.managed-file-examples code,.connection-ca-example code{overflow-wrap:anywhere}

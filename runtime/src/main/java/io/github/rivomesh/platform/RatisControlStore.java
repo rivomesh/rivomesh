@@ -48,8 +48,9 @@ final class RatisControlStore implements AutoCloseable {
     record Change(String key, long expectedRevision, String value) {
         Change {
             validateKey(key);
+            int limit = key.startsWith(ManagedFiles.CONTENT) ? ManagedFiles.MAX_SEALED_CONTENT_BYTES : MAX_VALUE_BYTES;
             if (expectedRevision < 0 || value == null
-                    || value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES) {
+                    || value.getBytes(StandardCharsets.UTF_8).length > limit) {
                 throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
             }
         }
@@ -122,8 +123,14 @@ final class RatisControlStore implements AutoCloseable {
             changes = List.copyOf(changes);
             Set<String> keys = new HashSet<>();
             int bytes = 0;
+            boolean hasFileContent = false;
             for (var change : changes) {
-                bytes += change.value().getBytes(StandardCharsets.UTF_8).length;
+                if (change.key().startsWith(ManagedFiles.CONTENT)) {
+                    if (hasFileContent) throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
+                    hasFileContent = true;
+                } else {
+                    bytes += change.value().getBytes(StandardCharsets.UTF_8).length;
+                }
                 if (bytes > MAX_VALUE_BYTES || !keys.add(change.key())) {
                     throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
                 }

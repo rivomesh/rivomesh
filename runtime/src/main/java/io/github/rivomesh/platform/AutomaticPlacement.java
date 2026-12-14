@@ -130,8 +130,13 @@ final class AutomaticPlacement {
         var legacy = profile == null ? JournalStores.legacyPlacementProbe(journal.productId()) : null;
         if (legacy == null && (profile == null || profile.probeTimeoutSeconds() <= 0))
             throw new TaskService.Conflict("PLACEMENT_JOURNAL_UNAVAILABLE");
-        try (var connection = legacy == null ? provider.connectProbe(journal.url, journal.username, journal.password)
-                : legacy.connect(journal.url, journal.username, journal.password)) {
+        var endpoint = legacy == null ? profile : legacy.connectionProfile();
+        try (var connection = io.github.rivomesh.JdbcConnections.hasManagedCaReference(journal.url)
+                ? WorkerJdbcTrust.openBounded(endpoint.driver(), journal.url, journal.username, journal.password,
+                        legacy == null ? Map.of("connectTimeout", "3", "loginTimeout", "4", "socketTimeout", "4")
+                                : Map.of("connectTimeout", "3000", "socketTimeout", "4000"))
+                : legacy == null ? provider.connectProbe(journal.url, journal.username, journal.password)
+                        : legacy.connect(journal.url, journal.username, journal.password)) {
             if (connection == null) throw new TaskService.Conflict("PLACEMENT_JOURNAL_UNAVAILABLE");
             connection.setReadOnly(true);
             try (var statement = connection.createStatement()) {

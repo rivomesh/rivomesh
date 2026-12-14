@@ -99,10 +99,10 @@ final class ConnectionQueryProfiles {
 
     record Address(String product, String host, int port, String database, String transport,
                    boolean allowPublicKeyRetrieval, boolean trustServerCertificate,
-                   String certificatePath, boolean explicitTransport) {
+                   String certificatePath, boolean explicitTransport, ManagedJdbcTrust.Selection managedTrust) {
         Address(String product, String host, int port, String database, String transport,
                 boolean allowPublicKeyRetrieval, boolean trustServerCertificate) {
-            this(product, host, port, database, transport, allowPublicKeyRetrieval, trustServerCertificate, null, false);
+            this(product, host, port, database, transport, allowPublicKeyRetrieval, trustServerCertificate, null, false, null);
         }
 
         String fingerprint() {
@@ -199,6 +199,12 @@ final class ConnectionQueryProfiles {
         return NativeQueryProfile.supports(product) && trustAvailable(
                 NativeQueryProfile.provider(product).trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE
                         ? trustStorePath(product) : rootCertificate);
+    }
+
+    private boolean supports(ConnectionRegistry.Definition definition) {
+        if (JdbcConnections.hasManagedCaReference(definition.endpoint()))
+            return NativeQueryProfile.supports(definition.product());
+        return supports(definition.product());
     }
 
     synchronized View view(String connectionId, String expectedConnectionRevision) throws IOException {
@@ -354,6 +360,7 @@ final class ConnectionQueryProfiles {
         var provider = NativeQueryProfile.provider(address.product());
         return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
+            if (address.managedTrust() != null) return openManaged(provider, address, stored);
             if (provider.trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE) {
                 var endpoint = new RestrictedJdbcQueryProvider.Endpoint(address.host(), address.port(), address.database(),
                         stored.login(), stored.credential(), null, address.transport(), "rivomesh-connection-query");
@@ -366,6 +373,25 @@ final class ConnectionQueryProfiles {
                     stored.credential(), certificate(address), verifiedTransport(address));
         }, current.usesConnectionCredential(), current.discoversSchemas()
                 ? table -> connectionTables(current, table.schema(), table.name()).get(table) : null);
+    }
+
+    private java.sql.Connection openManaged(RestrictedJdbcQueryProvider provider, Address address, Stored stored)
+            throws SQLException {
+        boolean pem = provider.trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.ROOT_CERTIFICATE;
+        try {
+            return ManagedJdbcTrust.openScoped(registry.managedFiles(), address.managedTrust(), pem, material -> {
+                if (pem) return NativeQueryProfile.open(provider, address.host(), address.port(), address.database(),
+                        stored.login(), stored.credential(), material.path(), address.transport());
+                var endpoint = new RestrictedJdbcQueryProvider.Endpoint(address.host(), address.port(), address.database(),
+                        stored.login(), stored.credential(), null, address.transport(), "rivomesh-connection-query");
+                return provider.open(endpoint, new RestrictedJdbcQueryProvider.Transport(material.path().toString(),
+                        material.password(), false, JdbcConnections::open, false));
+            });
+        } catch (SQLException failure) {
+            if (ManagedJdbcTrust.trustRejected(failure))
+                throw new ConnectionQuery.Failure(ConnectionQuery.Code.TRUST_REJECTED);
+            throw failure;
+        }
     }
 
     Catalog catalog(ConnectionQuery.Scope scope, String schema) {
@@ -528,7 +554,7 @@ final class ConnectionQueryProfiles {
     }
 
     private Active savedConnection(ConnectionRegistry.Definition definition, boolean writerGrant) {
-        if (definition.archivedAt() != null || !supports(definition.product())) return null;
+        if (definition.archivedAt() != null || !supports(definition)) return null;
         var provider = NativeQueryProfile.provider(definition.product());
         boolean source = provider.usesSavedSourceCredential() && definition.roleEnabled(ConnectionRegistry.Role.SOURCE);
         boolean destination = provider.usesSavedDestinationCredential() && definition.roleEnabled(ConnectionRegistry.Role.SINK);
@@ -588,8 +614,9 @@ final class ConnectionQueryProfiles {
         var address = profile.address();
         var stored = profile.stored();
         var provider = NativeQueryProfile.provider(address.product());
-        try (var connection = NativeQueryProfile.open(provider, address.host(), address.port(), address.database(),
-                stored.login(), stored.credential(), certificate(address), verifiedTransport(address))) {
+        try (var connection = address.managedTrust() != null ? openManaged(provider, address, stored)
+                : NativeQueryProfile.open(provider, address.host(), address.port(), address.database(),
+                        stored.login(), stored.credential(), certificate(address), verifiedTransport(address))) {
             return read.read(provider, connection);
         } catch (SQLException failure) {
             throw new ConnectionQuery.Failure(provider.queryTimedOut(failure)
@@ -601,8 +628,8 @@ final class ConnectionQueryProfiles {
 
     private ConnectionRegistry.Definition connection(String id, String revision) throws IOException {
         if (id == null || !CONNECTION_ID.matcher(id).matches() || !revision(revision)) throw invalid();
-        var definition = registry.binding(id, revision);
-        if (!supports(definition.product())) {
+        var definition = registry.jdbcBinding(id, revision);
+        if (!supports(definition)) {
             throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE");
         }
         return definition;
@@ -633,6 +660,19 @@ final class ConnectionQueryProfiles {
             throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
         var provider = NativeQueryProfile.provider(definition.product());
         String endpoint = definition.endpoint();
+        if (JdbcConnections.hasManagedCaReference(endpoint)) {
+            var trust = ManagedJdbcTrust.parse(definition.product(), endpoint);
+            if (trust.requiresChannelBinding())
+                throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
+            var address = provider.address(trust.endpoint());
+            String transport = switch (definition.product()) {
+                case "MYSQL" -> "VERIFY_IDENTITY";
+                case "SQLSERVER" -> "true";
+                default -> "verify-full";
+            };
+            return new Address(definition.product(), address.host(), address.port(), address.database(),
+                    transport, false, false, null, true, trust);
+        }
         int params = endpoint.indexOf('?');
         String root = null;
         var retained = new ArrayList<String>();
@@ -651,7 +691,7 @@ final class ConnectionQueryProfiles {
         var address = provider.address(endpoint);
         return new Address(definition.product(), address.host(), address.port(), address.database(),
                 address.transport(), address.allowPublicKeyRetrieval(), address.trustServerCertificate(), root,
-                retained.stream().anyMatch(pair -> pair.startsWith("sslmode=")));
+                retained.stream().anyMatch(pair -> pair.startsWith("sslmode=")), null);
     }
 
     static void validateCredentials(ConnectionRegistry.Definition definition, String login, String credential) {

@@ -4,7 +4,6 @@ import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import io.github.rivomesh.api.SqlTokens;
-import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
@@ -180,7 +179,7 @@ final class WorkspaceWrites {
         this.accounts = Objects.requireNonNull(accounts);
         this.audit = Objects.requireNonNull(audit);
         this.clock = Clock.systemUTC();
-        this.writer = new WorkspaceWriter(trustedRoot, trustDirectory);
+        this.writer = new WorkspaceWriter(trustedRoot, trustDirectory, connections.managedFiles());
     }
 
     synchronized void requireDistinctReader(String connectionId, String login, String credential) throws IOException {
@@ -335,7 +334,7 @@ final class WorkspaceWrites {
         String revision = revision(input.get("expectedRevision"));
         var definition = connection(connectionId, revision);
         var role = reviewedRole(definition);
-        var endpoint = reviewedEndpoint(definition, role);
+        var endpoint = reviewedTarget(definition, role);
         requireReviewedDatabase(endpoint.database(), input);
         var sql = new ReviewedSql(operation, input.get("sql").textValue(), endpoint.database(), null);
         String id = proposalId(connectionId, actor.id(), requestId);
@@ -385,8 +384,7 @@ final class WorkspaceWrites {
         boolean admitted = false;
         try {
             Intent started;
-            Endpoint endpoint;
-            String product;
+            WorkspaceWriter.ReviewedTarget endpoint;
             WorkspaceSqlAudit observation;
             synchronized (this) {
                 var authorized = authorize(actor.proof(), connectionId, WORKSPACE_WRITE_DIRECT);
@@ -405,9 +403,8 @@ final class WorkspaceWrites {
                 if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
                 admitted = true;
                 var definition = connection(connectionId, revision);
-                product = definition.product();
                 var role = executionRole(definition, requestedRole, authorized);
-                endpoint = reviewedEndpoint(definition, role);
+                endpoint = reviewedTarget(definition, role);
                 if (requestedDatabase != null && !requestedDatabase.equals(endpoint.database()))
                     throw conflict("WORKSPACE_WRITE_DATABASE_MISMATCH");
                 var sql = new ReviewedSql(operation, sqlText, endpoint.database(), role.name());
@@ -420,10 +417,10 @@ final class WorkspaceWrites {
                 executing.add(id);
             }
             long began = System.nanoTime();
-            var result = writer.executeReviewedSql(product, endpoint, sqlText, () -> {
+            var result = writer.executeReviewedSql(endpoint, sqlText, () -> {
                 var authorized = authorize(actor.proof(), connectionId, WORKSPACE_WRITE_DIRECT);
                 var current = connection(connectionId, revision);
-                reviewedEndpoint(current, executionRole(current, requestedRole, authorized));
+                reviewedTarget(current, executionRole(current, requestedRole, authorized));
                 guard.check();
             });
             return finishExecution(started, actor, Action.EXECUTE_DIRECT, observation, began, result);
@@ -569,7 +566,7 @@ final class WorkspaceWrites {
                 if (actor.id().equals(stored.proposer().id())) throw conflict("WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED");
                 authorize(stored.proposer(), connectionId, ddl ? null : WORKSPACE_WRITE_SUBMIT);
                 if (stored.reviewedSql() != null) {
-                    reviewedEndpoint(connection(connectionId, stored.connectionRevision()));
+                    reviewedTarget(connection(connectionId, stored.connectionRevision()));
                 } else {
                     activeProfile(connectionId, stored.connectionRevision(), stored.profileRevision(), ddl);
                 }
@@ -599,7 +596,7 @@ final class WorkspaceWrites {
             Intent started;
             Profile profile;
             ConnectionQueryProfiles.Address address;
-            Endpoint endpoint;
+            WorkspaceWriter.ReviewedTarget endpoint;
             WorkspaceSqlAudit observation;
             synchronized (this) {
                 var current = authorize(actor.proof(), connectionId, WORKSPACE_WRITE_SUBMIT);
@@ -608,7 +605,7 @@ final class WorkspaceWrites {
                 profile = validateExecution(stored);
                 var definition = connection(connectionId, stored.connectionRevision());
                 address = address(definition);
-                endpoint = profile == null ? reviewedEndpoint(definition) : null;
+                endpoint = profile == null ? reviewedTarget(definition) : null;
                 if (profile != null) writer.validateTransport(address, profile);
                 observation = executionObservation(stored);
                 guard.check();
@@ -627,7 +624,7 @@ final class WorkspaceWrites {
                 };
                 var result = started.reviewedSql() == null
                         ? writer.execute(address, profile, started.changes(), verify)
-                        : writer.executeReviewedSql(address.product(), endpoint, started.reviewedSql().sql(), verify);
+                        : writer.executeReviewedSql(endpoint, started.reviewedSql().sql(), verify);
                 return finishExecution(started, actor, Action.EXECUTE.scoped(started.operation().ddl()), observation, began, result);
             } finally {
                 synchronized (this) {
@@ -671,7 +668,7 @@ final class WorkspaceWrites {
         authorize(stored.proposer(), connectionId, ddl ? null : WORKSPACE_WRITE_SUBMIT);
         authorize(stored.approver(), connectionId, ddl ? null : WORKSPACE_WRITE_APPROVE);
         if (stored.reviewedSql() != null) {
-            reviewedEndpoint(connection(connectionId, stored.connectionRevision()));
+            reviewedTarget(connection(connectionId, stored.connectionRevision()));
             return null;
         }
         Profile profile = activeProfile(connectionId, stored.connectionRevision(), stored.profileRevision(), ddl);
@@ -780,7 +777,7 @@ final class WorkspaceWrites {
     private ConnectionRegistry.Definition connection(String id, String revision) throws IOException {
         connectionId(id);
         if (!uuid(revision)) throw invalid();
-        var definition = connections.binding(id, revision);
+        var definition = connections.jdbcBinding(id, revision);
         if (definition.archivedAt() != null) throw conflict("CONNECTION_ARCHIVED");
         if (!WorkspaceWriter.supports(definition.product())) {
             if (JdbcWorkspaces.legacy(definition.product())) WorkspaceWriter.requireProvider(definition.product());
@@ -802,13 +799,13 @@ final class WorkspaceWrites {
             throw conflict("WORKSPACE_WRITE_DATABASE_MISMATCH");
     }
 
-    private Endpoint reviewedEndpoint(ConnectionRegistry.Definition definition) {
-        return reviewedEndpoint(definition, reviewedRole(definition));
+    private WorkspaceWriter.ReviewedTarget reviewedTarget(ConnectionRegistry.Definition definition) {
+        return reviewedTarget(definition, reviewedRole(definition));
     }
 
-    private Endpoint reviewedEndpoint(ConnectionRegistry.Definition definition, ConnectionRegistry.Role role) {
+    private WorkspaceWriter.ReviewedTarget reviewedTarget(ConnectionRegistry.Definition definition, ConnectionRegistry.Role role) {
         var login = definition.forRole(role);
-        return writer.reviewedEndpoint(address(definition), login.username(), login.credential());
+        return writer.reviewedTarget(address(definition), login.username(), login.credential());
     }
 
     private static ConnectionRegistry.Role executionRole(ConnectionRegistry.Definition definition, String requestedRole,

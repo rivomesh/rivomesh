@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit;
 
 /** Adds one supported message target for CDC only at an eligible stopped task's captured cut. */
 public final class OfflineTargetAddition {
+    private static final java.util.Map<String, String> TARGET_ADDITION_TIMEOUTS = java.util.Map.of(
+            "loginTimeout", "1", "connectTimeout", "1", "socketTimeout", "1", "cancelSignalTimeout", "1",
+            "sslResponseTimeout", "1000", "gssResponseTimeout", "1000");
     private OfflineTargetAddition() {}
 
     public record Result(String code,String targetId,String generation,long startSequence,SourcePosition startPosition) {}
@@ -81,7 +84,10 @@ public final class OfflineTargetAddition {
             if(remainingMillis(deadlineNanos)<2000)return new ApprovalPreview(ownerReviewUnavailable(targetId),null);
             var settings=before.existingJournalSettings();
             var nativeAddition = nativeAddition(before);
-            try(var connection=nativeAddition.connectReview(settings.url, settings.username, settings.password)){
+            try(var connection=io.github.rivomesh.JdbcConnections.hasManagedCaReference(settings.url)
+                    ? io.github.rivomesh.platform.WorkerJdbcTrust.openBounded(settings.driver, settings.url,
+                            settings.username, settings.password, TARGET_ADDITION_TIMEOUTS)
+                    : nativeAddition.connectReview(settings.url, settings.username, settings.password)){
                 if(connection==null)return new ApprovalPreview(ownerReviewUnavailable(targetId),null);
                 long remaining=remainingMillis(deadlineNanos);
                 if(remaining<1)return new ApprovalPreview(ownerReviewUnavailable(targetId),null);
@@ -186,7 +192,11 @@ public final class OfflineTargetAddition {
         var settings=before.existingJournalSettings();
         String localFile=local(before)?LocalMessageTargetAddition.fileIdentity(before):null;
         var external=localFile==null?nativeAddition(before):null;
-        if(owner)settings.url=external.boundedUrl(settings.url);
+        if (owner) {
+            if (io.github.rivomesh.JdbcConnections.hasManagedCaReference(settings.url))
+                settings.managedLoginTimeouts = TARGET_ADDITION_TIMEOUTS;
+            else settings.url=external.boundedUrl(settings.url);
+        }
         String previous=before.fingerprint(), candidate=after.fingerprint();
         boolean committing=false;
         try(var journal=new JdbcJournal(settings);var connection=journal.connect();

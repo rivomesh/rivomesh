@@ -34,11 +34,12 @@ public final class ConsoleServer implements AutoCloseable {
     private final BrowserSessions sessions;
     private final BrowserSessionPolicy browserSessionPolicy;
     private final ConnectionRegistry connections;
+    private final ManagedFiles managedFiles;
     private final ConnectionExplorer connectionExplorer;
     private final WorkspaceWrites workspaceWrites;
     private final ConnectionMetrics connectionMetrics;
     private final ConnectionQueryApi connectionQuery;
-    private final NativeSqlWorkspace sqlWorkspace = new NativeSqlWorkspace();
+    private final NativeSqlWorkspace sqlWorkspace;
     private final OidcBrowserLogin oidc;
     private static final System.Logger AUTH_LOG = System.getLogger(OidcBrowserLogin.class.getName());
     private final ControlCipher ratisOidcCipher;
@@ -103,7 +104,9 @@ public final class ConsoleServer implements AutoCloseable {
             }
             browserSessionPolicy = agentOnly ? null : selected.browserSessionPolicy();
             connections = agentOnly && !selected.connectionProbesRouted() ? null : selected.connectionRegistry();
-            connectionExplorer = connections == null ? null : new ConnectionExplorer();
+            managedFiles = agentOnly ? null : selected.managedFiles();
+            connectionExplorer = connections == null ? null : new ConnectionExplorer(managedFiles);
+            sqlWorkspace = new NativeSqlWorkspace(managedFiles);
             connectionMetrics = connections == null ? null :
                     new ConnectionMetrics(java.nio.file.Path.of(config.dataDirectory).resolve("telemetry"));
             var queryCa = config.workspaceQueryTrust.sharedCertificate();
@@ -220,7 +223,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/workspace-metrics.js",
+                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
@@ -698,6 +701,10 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if (connectionCredentialRoute(path, method)) {
                 rotateConnectionCredential(exchange, path.split("/")[3], principal);
+                return;
+            }
+            if (path.equals("/api/managed-files") || path.startsWith("/api/managed-files/")) {
+                handleManagedFiles(exchange, method, path, principal);
                 return;
             }
             if (!principal.administers() && (path.equals("/api/connections") && method.equals("POST")
@@ -1216,7 +1223,10 @@ public final class ConsoleServer implements AutoCloseable {
                     var configuration = nodes.routedConfiguration(id, principal);
                     if(configuration==null)configuration=invoke(TaskRequest.Kind.CONFIGURATION,id,principal);
                     if(exportConfiguration) {
-                        String yaml=ConfigurationDocuments.portableYaml(Model.JSON.valueToTree(configuration.get("config")),id);
+                        JsonNode document = Model.JSON.valueToTree(configuration.get("config"));
+                        String yaml = WorkerJdbcTrust.required(document)
+                                ? ConfigurationDocuments.referenceYaml(document, connections)
+                                : ConfigurationDocuments.portableYaml(document, id);
                         json(exchange,200,Map.of("yaml",yaml));
                     } else {
                         json(exchange,200,configuration);
@@ -1565,7 +1575,7 @@ public final class ConsoleServer implements AutoCloseable {
             int status = switch (failure.code()) {
                 case INVALID -> 400;
                 case FORBIDDEN, READ_ONLY -> 403;
-                case PROFILE_UNAVAILABLE, PROFILE_REJECTED, ALREADY_RUNNING, CANCELLED, NOT_RUNNING -> 409;
+                case PROFILE_UNAVAILABLE, PROFILE_REJECTED, TRUST_REJECTED, ALREADY_RUNNING, CANCELLED, NOT_RUNNING -> 409;
                 case BUSY -> 429;
                 case AUDIT_UNAVAILABLE -> 503;
                 case TIMEOUT -> 504;
@@ -1582,7 +1592,7 @@ public final class ConsoleServer implements AutoCloseable {
         catch(SecurityException e){error(exchange,403,"FORBIDDEN");}
         catch(IllegalArgumentException e){
             String message=e.getMessage();
-            boolean known=message!=null&&("TASK_TUNING_INVALID".equals(message)||"DELEGATED_TASK_REQUEST_INVALID".equals(message)||"TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|HANDOFF|MATERIALIZED_RECOVERY|NODE_SETTINGS|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
+            boolean known=message!=null&&("TASK_TUNING_INVALID".equals(message)||"DELEGATED_TASK_REQUEST_INVALID".equals(message)||"TASK_PLACEMENT_INVALID".equals(message)||"TASK_DELETE_CONFIRMATION_REQUIRED".equals(message)||"OIDC_CONFIG_INVALID".equals(message)||"SESSION_LIMITS_INVALID".equals(message)||"TARGET_EXISTING_STRUCTURE_PROFILE_UNSUPPORTED".equals(message)||message.matches("(CONFIG_BACKUP|CONNECTION|CORRECTION|CROSS_DATABASE_ROUTE|HANDOFF|MATERIALIZED_RECOVERY|MANAGED_FILE|NODE_SETTINGS|RATIS_RECOVERY|RATIS_SETTINGS|STRUCTURE|WORKSPACE_WRITE|WORKSPACE_METRIC|WORKSPACE_METRICS)_[A-Z_]+")
                     ||(requestPath(exchange).startsWith("/api/accounts")
                     || requestPath(exchange).equals("/api/setup"))&&message.matches("(ACCOUNT|RATIS_SETUP|TASK_ROLE)_[A-Z_]+"));
             error(exchange,400,known||LegacyJdbcOperations.publicError(message)||SourceDdlRoutes.publicError(message)||LegacyMessageTaskRoutes.INSTALLED.stream().anyMatch(profile -> profile.publicCode(message))
@@ -1702,6 +1712,10 @@ public final class ConsoleServer implements AutoCloseable {
             identity.put("workspaceWritesRouted", true);
             identity.put("workspaceWritesAvailable", true);
         } else if (canListDelegatedWrites(actor)) identity.put("workspaceWritesAvailable", true);
+        if (managedFiles != null && actor.administers()) {
+            identity.put("managedFilesAvailable", true);
+            identity.put("managedCaParameters", ConnectionRegistry.managedCaParameters());
+        }
         if (canCreateConnection(actor)) identity.put("connectionCreateAvailable", true);
         if (canCreateTask(actor)) {
             identity.put("delegatedTaskCreateAvailable", true);
@@ -2145,10 +2159,10 @@ public final class ConsoleServer implements AutoCloseable {
             observed = probeSavedConnection(id, request.revision(), request.role(), executor, actor, () -> {});
         } else {
             if (!actor.node(request.executorNodeId())) throw new SecurityException("FORBIDDEN");
-            connections.binding(id, request.revision());
+            connections.jdbcBinding(id, request.revision());
             observed = nodes.routeConnectionProbe(id, request, actor);
             requireConnectionTestAccess(tasks.currentPrincipal(actor), id);
-            connections.binding(id, request.revision());
+            connections.jdbcBinding(id, request.revision());
         }
         auditConnectionVersion(id, request.revision());
         json(exchange, 200, observed);
@@ -2545,7 +2559,7 @@ public final class ConsoleServer implements AutoCloseable {
                 if (workspaceWrites == null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
                 var body = body(exchange);
                 if (!body.isObject() || body.size() != 1) throw new IllegalArgumentException(invalid);
-                var definition = connections.binding(id, ConnectionRegistry.text(body, "expectedRevision", 36, false));
+                var definition = connections.jdbcBinding(id, ConnectionRegistry.text(body, "expectedRevision", 36, false));
                 if (definition.archivedAt() != null || !WorkspaceWriter.supports(definition.product()))
                     throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
                 tasks.currentPrincipal(actor);
@@ -2670,7 +2684,7 @@ public final class ConsoleServer implements AutoCloseable {
             if (!selection.keySet().equals(Set.of("revision", "role")))
                 throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
             var role = ConnectionRegistry.role(selection.get("role"));
-            var selected = connections.binding(parts[4], selection.get("revision")).forRole(role);
+            var selected = connections.jdbcBinding(parts[4], selection.get("revision")).forRole(role);
             NativeSqlWorkspace.DatabasePage databases;
             if (NativeSqlWorkspace.listsDatabases(selected.product())) {
                 databases = sqlWorkspace.databases(selected);
@@ -2682,7 +2696,7 @@ public final class ConsoleServer implements AutoCloseable {
                 databases = new NativeSqlWorkspace.DatabasePage(names, initial.next() != null,
                         names.size() == 1 ? names.getFirst() : null);
             }
-            connections.binding(parts[4], selection.get("revision"));
+            connections.jdbcBinding(parts[4], selection.get("revision"));
             if (!tasks.currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
             return databases;
         }
@@ -2718,7 +2732,7 @@ public final class ConsoleServer implements AutoCloseable {
         }
         if (remote != null && !actor.node(remote)) throw new SecurityException("FORBIDDEN");
         var role = query.containsKey("role") ? ConnectionRegistry.role(query.get("role")) : null;
-        var selected = connections.binding(id, revision);
+        var selected = connections.jdbcBinding(id, revision);
         if (role != null) selected = selected.forRole(role);
         String executor = tasks.nodeId() == null ? "local" : tasks.nodeId();
         String catalog = query.get("catalog"), schema = query.get("schema"), table = query.get("table");
@@ -2751,7 +2765,7 @@ public final class ConsoleServer implements AutoCloseable {
                         : routed;
             }
         }
-        connections.binding(id, revision);
+        connections.jdbcBinding(id, revision);
         if (versioned) tasks.currentPrincipal(actor);
         return result;
     }
@@ -2772,7 +2786,7 @@ public final class ConsoleServer implements AutoCloseable {
         String executionId=input.has("executionId")?sqlExecutionId(input):null;
         var role = ConnectionRegistry.role(input.path("role").textValue());
         String revision = input.path("revision").textValue(), database = input.path("database").textValue();
-        var selected = connections.binding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision).forRole(role);
         if (selected.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         auditConnectionVersion(id,input.path("revision").textValue());
         if (executionId!=null&&!NativeSqlWorkspace.supportsCancellation(selected.product()))
@@ -2832,10 +2846,10 @@ public final class ConsoleServer implements AutoCloseable {
         String revision=selection.get("revision"), database=selection.get("database");
         if (revision==null || !selection.containsKey("role")) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         var role = ConnectionRegistry.role(selection.get("role"));
-        var selected = connections.binding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision).forRole(role);
         NativeSqlWorkspace.database(selected,database);
         var entries = tasks.workspaceHistory(tasks.workspaceHistoryScope(actor,id,revision,role.name(),database));
-        connections.binding(id,revision);
+        connections.jdbcBinding(id,revision);
         tasks.currentPrincipal(actor);
         return Map.of("entries",entries);
     }
@@ -2865,10 +2879,10 @@ public final class ConsoleServer implements AutoCloseable {
                                                           String executor, ConnectionExplorer.BrowseSelection selection,
                                                           ConnectionRegistry.ProbeGuard guard) throws IOException {
         if (connectionExplorer == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
-        var selected = connections.binding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision).forRole(role);
         guard.check();
         var page = connectionExplorer.catalog(selected, executor, selection, role);
-        connections.binding(id, revision);
+        connections.jdbcBinding(id, revision);
         return page;
     }
 
@@ -2985,7 +2999,75 @@ public final class ConsoleServer implements AutoCloseable {
         String expected=address!=null?address.origin():(sessionConfig.secureCookie?"https://":"http://")+singleHeader(exchange,"Host");
         return expected.equals(origin);
     }
+    private void handleManagedFiles(HttpExchange exchange, String method, String path,
+                                    AccessControl.Principal supplied) throws Exception {
+        var actor = tasks.currentPrincipal(supplied);
+        if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+        if (managedFiles == null) throw new TaskService.Conflict("MANAGED_FILES_UNAVAILABLE");
+        try {
+            String[] segments = path.split("/", -1);
+            if (segments.length == 3) {
+                if (method.equals("GET")) {
+                    json(exchange, 200, managedFiles.list(pageQuery(exchange.getRequestURI().getRawQuery(), 96,
+                            "MANAGED_FILE_INVALID", List.of("after")).getOrDefault("after", "")));
+                    return;
+                }
+                if (method.equals("POST")) {
+                    var saved = managedFiles.upload(null, body(exchange, ManagedFiles.MAX_UPLOAD_BODY_BYTES), tasks.guardManagedAccess(actor));
+                    auditConnectionVersion(saved.id(), Integer.toString(saved.version()));
+                    json(exchange, 201, saved);
+                    return;
+                }
+            }
+            if (segments.length >= 4 && segments[3].matches(ManagedFiles.ID)) {
+                String id = segments[3];
+                if (segments.length == 5 && segments[4].equals("references") && method.equals("GET")) {
+                    managedFiles.entry(id);
+                    var matches = connections.managedFileReferences(id);
+                    boolean more = matches.size() > 50;
+                    json(exchange, 200, Map.of("connections", more ? matches.subList(0, 50) : matches, "more", more));
+                    return;
+                }
+                if (segments.length == 5 && segments[4].equals("versions")) {
+                    if (method.equals("GET")) {
+                        json(exchange, 200, managedFiles.versions(id));
+                        return;
+                    }
+                    if (method.equals("POST")) {
+                        var saved = managedFiles.upload(id, body(exchange, ManagedFiles.MAX_UPLOAD_BODY_BYTES), tasks.guardManagedAccess(actor));
+                        auditConnectionVersion(id, Integer.toString(saved.version()));
+                        json(exchange, 201, saved);
+                        return;
+                    }
+                }
+                if (segments.length == 6 && segments[4].equals("versions") && segments[5].matches("[1-9][0-9]?")
+                        && method.equals("GET")) {
+                    auditConnectionVersion(id, segments[5]);
+                    json(exchange, 200, managedFiles.download(id, Integer.parseInt(segments[5])));
+                    return;
+                }
+                if (segments.length == 5 && segments[4].equals("archive") && method.equals("POST")) {
+                    var saved = managedFiles.archive(id, body(exchange), tasks.guardManagedAccess(actor));
+                    auditConnectionVersion(id, Integer.toString(saved.version()));
+                    json(exchange, 200, saved);
+                    return;
+                }
+            }
+            error(exchange, 404, "NOT_FOUND");
+        } catch (NoSuchElementException absent) {
+            error(exchange, 404, "MANAGED_FILE_GONE");
+        } catch (IOException unavailable) {
+            if (unavailable instanceof AuditStore.Unavailable) throw unavailable;
+            throw new ControlStore.Unavailable(unavailable);
+        }
+    }
+
     private String auditAction(String method,String path){
+        if (path.equals("/api/managed-files") || path.startsWith("/api/managed-files/")) {
+            if (method.equals("POST")) return path.endsWith("/archive") ? "ARCHIVE_MANAGED_FILE" : "UPLOAD_MANAGED_FILE";
+            return path.matches("/api/managed-files/[^/]+/versions/[0-9]+")
+                    ? "DOWNLOAD_MANAGED_FILE" : "LIST_MANAGED_FILES";
+        }
         if ("GET".equals(method) && (path.matches(AUDIT_SQL_DETAIL_ROUTE) || path.matches(CLUSTER_SQL_DETAIL_ROUTE)))
             return "GET_AUDIT_SQL_DETAIL";
         if(path.equals("/api/cluster/execution"))return method.equals("POST")?"POST_CLUSTER_EXECUTION":"GET_CLUSTER_EXECUTION";
@@ -3062,7 +3144,7 @@ public final class ConsoleServer implements AutoCloseable {
         var segments = path.split("/");
         if (segments.length < 4 || !auditIdentifier(segments[3])) return null;
         return switch (segments[2]) {
-            case "connections", "connection-access" -> segments[3];
+            case "connections", "connection-access", "managed-files" -> segments[3];
             case "nodes" -> segments.length > 4 && Set.of("settings", "diagnostics", "metrics").contains(segments[4])
                     ? segments[3] : null;
             case "accounts" -> {
@@ -3091,9 +3173,12 @@ public final class ConsoleServer implements AutoCloseable {
     }
     private static JsonNode configurationDocument(JsonNode body)throws IOException{JsonNode document=body.get("config");if(document==null&&body.hasNonNull("yaml")&&body.get("yaml").isTextual())document=new ObjectMapper(new YAMLFactory()).enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body.get("yaml").asText());if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");ConfigurationDocuments.validate(document);return document;}
     private static JsonNode body(HttpExchange e) throws IOException {
+        return body(e, 1024*1024);
+    }
+    private static JsonNode body(HttpExchange e, int limit) throws IOException {
         String type=e.getRequestHeaders().getFirst("Content-Type");
         if(type==null||!type.toLowerCase(Locale.ROOT).startsWith("application/json"))throw new IllegalArgumentException("JSON_REQUIRED");
-        JsonNode value=new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(read(e.getRequestBody(),1024*1024));
+        JsonNode value=new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(read(e.getRequestBody(),limit));
         if(value==null||!value.isObject())throw new IllegalArgumentException("JSON_OBJECT_REQUIRED");return value;
     }
     private static byte[] read(InputStream in,int limit) throws IOException {

@@ -1,0 +1,54 @@
+{
+  "specId": "RM-SDD-015",
+  "version": "0.1",
+  "requirements": [
+    {
+      "id": "MF-01",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "文件管理、权限与版本",
+        "en": "File management, authorization and versions"
+      },
+      "acceptance": {
+        "zh-CN": "管理员可上传、下载、归档不超过 1 MiB 的 CA、CSV 和 JSON，文件按版本保留，操作可审计，单机和 Ratis 存储保持一致。",
+        "en": "Administrators can upload, download and archive CA, CSV and JSON files up to 1 MiB. Versions are retained and audited in standalone and Ratis deployments."
+      },
+      "verification": "docs/sdd/015-managed-connection-files/acceptance.md"
+    },
+    {
+      "id": "MF-02",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "MF-01"
+      ],
+      "title": {
+        "zh-CN": "连接串引用与修订",
+        "en": "URL references and revisions"
+      },
+      "acceptance": {
+        "zh-CN": "文件页提供 JDBC 示例，连接页可在 JDBC URL 的原生证书参数插入托管文件引用，保存固定版本，发现重复和冲突参数时拒绝配置。",
+        "en": "The file page shows JDBC examples and the JDBC URL editor inserts a managed file reference into the native certificate parameter. Saving pins the version and rejects duplicate or conflicting parameters."
+      },
+      "verification": "docs/sdd/015-managed-connection-files/acceptance.md"
+    },
+    {
+      "id": "MF-03",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "dependsOn": [
+        "MF-02"
+      ],
+      "title": {
+        "zh-CN": "多数据库建连与任务执行",
+        "en": "Multi-database connection and task execution"
+      },
+      "acceptance": {
+        "zh-CN": "在 PostgreSQL、openGauss、MySQL、SQL Server 和 Oracle 的已支持用途验证独立 CA、主机身份、节点接管和轮换。",
+        "en": "Validate scoped CA trust, host identity, node takeover and rotation for supported PostgreSQL, openGauss, MySQL, SQL Server and Oracle operations."
+      }
+    }
+  ]
+}

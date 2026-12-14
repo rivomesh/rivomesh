@@ -120,7 +120,14 @@ final class NativeSqlWorkspace {
         return RelationalConnections.clusterCatalog(product) || AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP);
     }
 
+    private final ManagedFiles managedFiles;
+
+    NativeSqlWorkspace() { this(null); }
+
+    NativeSqlWorkspace(ManagedFiles managedFiles) { this.managedFiles = managedFiles; }
+
     DatabasePage databases(ConnectionRegistry.Definition definition) {
+        requireManagedSqlPath(definition);
         String product = definition.product();
         if (MountedFileWorkspace.supports(product)) {
             String dataset = io.github.rivomesh.cdc.SnapshotFiles.require(product).profile().namespace();
@@ -138,7 +145,7 @@ final class NativeSqlWorkspace {
         }
     }
 
-    private static DatabasePage jdbcDatabases(ConnectionRegistry.Definition definition) throws SQLException {
+    private DatabasePage jdbcDatabases(ConnectionRegistry.Definition definition) throws SQLException {
         String product = definition.product();
         if (EndpointJdbcCatalog.supports(product)) {
             try (var ignored = EndpointJdbcCatalog.open(definition)) {
@@ -259,6 +266,7 @@ final class NativeSqlWorkspace {
                       Cancellation cancellation) throws SQLException, IOException {
         if (sql == null || sql.isBlank() || sql.length() > MAX_SQL_LENGTH || sql.indexOf(0) >= 0
                 || rowLimit < 1 || rowLimit > 200) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
+        requireManagedSqlPath(definition);
         if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product());
         var scoped = database(definition, selectedDatabase);
         acquire();
@@ -280,7 +288,7 @@ final class NativeSqlWorkspace {
         }
     }
 
-    private static Execution jdbc(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit, long began,Cancellation cancellation)
+    private Execution jdbc(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit, long began,Cancellation cancellation)
             throws SQLException, IOException {
         try (var connection = open(definition, true); var statement = connection.createStatement()) {
             var workspace = JdbcWorkspaces.find(definition.product());
@@ -490,7 +498,8 @@ final class NativeSqlWorkspace {
         if (NativeDataWorkspace.supports(definition.product()) || JdbcWorkspaces.boundCatalog(definition.product()))
             throw new IllegalArgumentException("SQL_WORKSPACE_DATABASE_UNSUPPORTED");
         if (!selectableDatabase(database)) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
-        String endpoint = definition.endpoint();
+        var trust = ManagedJdbcTrust.parse(definition.product(), definition.endpoint());
+        String endpoint = trust.endpoint();
         if (pathDatabase(definition.product())) {
             endpoint = JdbcDatabasePath.select(endpoint, database);
         } else {
@@ -499,7 +508,7 @@ final class NativeSqlWorkspace {
             endpoint = selection.endpoint(endpoint, database);
         }
         return new ConnectionRegistry.Definition(definition.id(), definition.revision(), definition.name(),
-                definition.product(), endpoint, definition.username(), definition.credential(), definition.createdAt(),
+                definition.product(), trust.url(endpoint), definition.username(), definition.credential(), definition.createdAt(),
                 definition.updatedAt(), definition.lastTest(), definition.roles());
     }
 
@@ -510,6 +519,8 @@ final class NativeSqlWorkspace {
 
     static String code(SQLException failure) {
         if (failure instanceof JdbcConnections.DriverFailure) return "JDBC_DRIVER_UNAVAILABLE";
+        if (failure.getMessage() != null && failure.getMessage().startsWith("CONNECTION_MANAGED_CA_"))
+            return failure.getMessage();
         if (failure instanceof CatalogSnapshotProvider.WorkspaceFailure workspaceFailure)
             return workspaceFailure.code().name();
         if (failure instanceof SQLTimeoutException || "57014".equals(failure.getSQLState())) return "SQL_WORKSPACE_TIMEOUT";
@@ -518,7 +529,15 @@ final class NativeSqlWorkspace {
         return "SQL_WORKSPACE_DATABASE_ERROR";
     }
 
-    private static Connection open(ConnectionRegistry.Definition definition, boolean execution) throws SQLException {
+    private static void requireManagedSqlPath(ConnectionRegistry.Definition definition) {
+        String product = definition.product();
+        if (JdbcConnections.hasManagedCaReference(definition.endpoint()) && (NativeDataWorkspace.supports(product)
+                || EndpointJdbcCatalog.supports(product) || CatalogSnapshots.httpWorkspaceProfile(product)
+                || AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.SESSION)))
+            throw new TaskService.Conflict("CONNECTION_MANAGED_CA_PATH_UNSUPPORTED");
+    }
+
+    private Connection open(ConnectionRegistry.Definition definition, boolean execution) throws SQLException {
         if (!supports(definition.product())) throw new IllegalArgumentException("SQL_WORKSPACE_PRODUCT_UNAVAILABLE");
         if (EndpointJdbcCatalog.supports(definition.product())) return EndpointJdbcCatalog.open(definition);
         var nativeProvider = NativeSnapshots.find(definition.product());
@@ -534,8 +553,8 @@ final class NativeSqlWorkspace {
         var driverDefaults = JdbcConnectionReviews.forWorkspaceDriver(driver);
         if (driverDefaults != null) driverDefaults.workspaceConnectionDefaults().forEach(settings::putIfAbsent);
         if (review != null) review.requireWorkspace(definition.product());
-        var connection = JdbcConnections.open(driver, definition.endpoint(), definition.username(), definition.credential(),
-                Map.copyOf(settings));
+        var connection = ManagedJdbcTrust.open(managedFiles, definition.product(), driver,
+                definition.endpoint(), definition.username(), definition.credential(), Map.copyOf(settings));
         try {
             if (nativeProvider != null) {
                 nativeProvider.prepareJdbc(connection);

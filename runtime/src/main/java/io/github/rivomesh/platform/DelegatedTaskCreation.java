@@ -147,8 +147,8 @@ record DelegatedTaskCreation(String id, Reference source, Reference target, Stri
 
     String materialize(ConnectionRegistry connections, AccountGrants.ResourceScope allowed) throws IOException {
         if (!allowed.contains(source.id) || !allowed.contains(target.id)) throw new SecurityException("FORBIDDEN");
-        var from = connections.binding(source.id, source.revision);
-        var to = connections.binding(target.id, target.revision);
+        var from = connections.jdbcBinding(source.id, source.revision);
+        var to = connections.jdbcBinding(target.id, target.revision);
         if (from.archivedAt() != null || to.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         var level = sourceLevel(from.product());
         var destination = JdbcTargets.find(to.product());

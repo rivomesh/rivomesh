@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import time
 
+from ratis_fixture_tls import certificates
+
 NODES = ("mesh-a", "mesh-b", "mesh-c")
 PORT = 19111
 
@@ -27,27 +29,6 @@ def until(label, predicate):
             return
         time.sleep(1)
     raise AssertionError(label)
-
-
-def certificates(root, nodes, hosts=None):
-    ca = root / "ca.pem"
-    signer = root / "ca.key"
-    run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "2",
-        "-subj", "/CN=RivoMesh local network fixture", "-keyout", str(signer), "-out", str(ca))
-    for node in nodes:
-        home = root / node
-        home.mkdir(mode=0o755)
-        (home / "ca.pem").write_bytes(ca.read_bytes())
-        key = home / "peer.key"
-        csr = root / (node + ".csr")
-        ext = root / (node + ".ext")
-        ext.write_text(f"subjectAltName=DNS:{node if hosts is None else hosts[node]}\nextendedKeyUsage=serverAuth,clientAuth\n")
-        run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-sha256", "-subj", "/CN=" + node,
-            "-keyout", str(key), "-out", str(csr))
-        run("openssl", "x509", "-req", "-CA", str(ca), "-CAkey", str(signer), "-CAcreateserial",
-            "-days", "2", "-sha256", "-in", str(csr), "-extfile", str(ext), "-out", str(home / "peer.pem"))
-        # The real image runs under a nonroot UID. The test key stays private on the host.
-        key.chmod(0o644)
 
 
 def main():

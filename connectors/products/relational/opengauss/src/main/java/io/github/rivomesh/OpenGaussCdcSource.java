@@ -7,7 +7,6 @@ import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;
-import io.github.rivomesh.gaussdb.jdbc.Driver;
 import io.github.rivomesh.gaussdb.jdbc.PGConnection;
 import io.github.rivomesh.gaussdb.jdbc.replication.LogSequenceNumber;
 import io.github.rivomesh.gaussdb.jdbc.replication.PGReplicationStream;
@@ -22,7 +21,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -96,15 +94,8 @@ final class OpenGaussCdcSource implements SourceAdapter {
     }
 
     private Connection replication() throws SQLException {
-        var props=new Properties();
-        props.setProperty("user",source.username());
-        if (source.password()!=null) props.setProperty("password",source.password());
-        props.setProperty("replication","database");
-        props.setProperty("assumeMinServerVersion","9.4");
-        props.setProperty("preferQueryMode","simple");
-        var connection=new Driver().connect(source.url(),props);
-        if (connection==null) throw new SQLException("OPENGAUSS_SOURCE_URL_INVALID","08001");
-        return connection;
+        return context.jdbc().open(DRIVER, source.url(), source.username(), source.password(),
+                Map.of("replication", "database", "assumeMinServerVersion", "9.4", "preferQueryMode", "simple"));
     }
 
     private static Identity identify(Connection connection) throws SQLException {

@@ -4,7 +4,9 @@ import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.stream.Collectors;
@@ -18,9 +20,12 @@ final class WorkspaceWriter {
     private final Path trustedRoot;
     private final Path trustDirectory;
 
-    WorkspaceWriter(Path trustedRoot) { this(trustedRoot, null); }
+    private final ManagedFiles managedFiles;
 
-    WorkspaceWriter(Path trustedRoot, Path trustDirectory) {
+    WorkspaceWriter(Path trustedRoot) { this(trustedRoot, null, null); }
+
+    WorkspaceWriter(Path trustedRoot, Path trustDirectory, ManagedFiles managedFiles) {
+        this.managedFiles = managedFiles;
         this.trustedRoot = trustedRoot == null ? null : trustedRoot.toAbsolutePath().normalize();
         this.trustDirectory = trustDirectory == null ? null : trustDirectory.toAbsolutePath().normalize();
     }
@@ -45,8 +50,9 @@ final class WorkspaceWriter {
     JdbcWorkspaceWriteProvider.Identity inspect(ConnectionQueryProfiles.Address address, String login, String credential,
                                                 WorkspaceWrites.TableSpec spec, boolean ddl, boolean allowDelete) {
         try {
-            return requireProvider(address.product()).inspect(endpoint(address, login, credential, transport(address)), table(spec, allowDelete), ddl);
-        } catch (JdbcWorkspaceWriteProvider.Rejection failure) {
+            return withEndpoint(address, login, credential, transport(address),
+                    endpoint -> requireProvider(address.product()).inspect(endpoint, table(spec, allowDelete), ddl));
+        } catch (JdbcWorkspaceWriteProvider.Rejection | SQLException failure) {
             throw new TaskService.Conflict(failure.getMessage());
         }
     }
@@ -59,7 +65,6 @@ final class WorkspaceWriter {
                 JdbcWorkspaceWriteProvider.Operation.valueOf(change.operation().name()), change.key(),
                 change.values(), change.expected())).toList();
         var provider = requireProvider(address.product());
-        var endpoint = endpoint(address, profile.login(), profile.credential(), approvedTransport(profile));
         var table = table(profile.table(), profile.allowDelete());
         JdbcWorkspaceWriteProvider.BeforeCommit guard = () -> {
             try {
@@ -68,21 +73,39 @@ final class WorkspaceWriter {
                 throw new JdbcWorkspaceWriteProvider.Rejection(failure.getMessage());
             }
         };
-        if (approved.size() == 1)
-            return provider.execute(endpoint, table, profile.identity(), ddl, approved.getFirst(), guard);
-        return provider.executeBatch(endpoint, table, profile.identity(), approved, guard);
+        return executeWithEndpoint(address, profile.login(), profile.credential(), approvedTransport(profile),
+                endpoint -> approved.size() == 1
+                        ? provider.execute(endpoint, table, profile.identity(), ddl, approved.getFirst(), guard)
+                        : provider.executeBatch(endpoint, table, profile.identity(), approved, guard));
     }
 
-    Endpoint reviewedEndpoint(ConnectionQueryProfiles.Address address, String login, String credential) {
+    record ReviewedTarget(ConnectionQueryProfiles.Address address, String login, String credential) {
+        String database() { return address.database(); }
+        @Override public String toString() { return "Reviewed write target"; }
+    }
+
+    ReviewedTarget reviewedTarget(ConnectionQueryProfiles.Address address, String login, String credential) {
         requireProvider(address.product());
         if (login == null || login.isBlank() || credential == null || credential.isEmpty())
             throw new TaskService.Conflict("WORKSPACE_WRITE_CONNECTION_ACCOUNT_REQUIRED");
-        return endpoint(address, login, credential, address.transport());
+        validateTransport(address, address.transport());
+        return new ReviewedTarget(address, login, credential);
     }
 
-    JdbcWorkspaceWriteProvider.Outcome executeReviewedSql(String product, Endpoint endpoint, String sql,
+    JdbcWorkspaceWriteProvider.Outcome executeReviewedSql(ReviewedTarget target, String sql,
                                                            JdbcWorkspaceWriteProvider.BeforeCommit beforeCommit) {
-        return requireProvider(product).executeReviewedSql(endpoint, sql, beforeCommit);
+        var provider = requireProvider(target.address().product());
+        return executeWithEndpoint(target.address(), target.login(), target.credential(), target.address().transport(),
+                endpoint -> provider.executeReviewedSql(endpoint, sql, beforeCommit));
+    }
+
+    private JdbcWorkspaceWriteProvider.Outcome executeWithEndpoint(ConnectionQueryProfiles.Address address, String login,
+            String credential, String mode, java.util.function.Function<Endpoint, JdbcWorkspaceWriteProvider.Outcome> run) {
+        try {
+            return withEndpoint(address, login, credential, mode, run);
+        } catch (SQLException unavailable) {
+            return new JdbcWorkspaceWriteProvider.Outcome(JdbcWorkspaceWriteProvider.State.ROLLED_BACK, unavailable.getMessage());
+        }
     }
 
     String transport(ConnectionQueryProfiles.Address address) {
@@ -96,11 +119,42 @@ final class WorkspaceWriter {
     }
 
     void validateTransport(ConnectionQueryProfiles.Address address, WorkspaceWrites.Profile profile) {
-        trustedCertificate(address, approvedTransport(profile));
+        validateTransport(address, approvedTransport(profile));
     }
 
-    private Endpoint endpoint(ConnectionQueryProfiles.Address address, String login, String credential, String mode) {
-        var root = trustedCertificate(address, mode);
+    private void validateTransport(ConnectionQueryProfiles.Address address, String mode) {
+        if (address.managedTrust() == null) {
+            trustedCertificate(address, mode);
+            return;
+        }
+        requireVerifiedMode(mode);
+        try { ManagedJdbcTrust.requireAvailable(managedFiles, address.managedTrust()); }
+        catch (SQLException failure) { throw new TaskService.Conflict(failure.getMessage()); }
+    }
+
+    private <T> T withEndpoint(ConnectionQueryProfiles.Address address, String login, String credential, String mode,
+                               java.util.function.Function<Endpoint, T> run) throws SQLException {
+        if (address.managedTrust() == null)
+            return run.apply(endpoint(address, login, credential, mode, trustedCertificate(address, mode)));
+        requireVerifiedMode(mode);
+        var material = ManagedJdbcTrust.material(managedFiles, address.managedTrust(), true);
+        try {
+            return run.apply(endpoint(address, login, credential, mode, material.path()));
+        } finally {
+            try { material.close(); }
+            catch (IOException cleanup) {
+                System.getLogger(WorkspaceWriter.class.getName()).log(System.Logger.Level.WARNING,
+                        "CONNECTION_MANAGED_CA_CLEANUP_FAILED");
+            }
+        }
+    }
+
+    private static void requireVerifiedMode(String mode) {
+        if (!mode.equals("verify-full")) throw new TaskService.Conflict("WORKSPACE_WRITE_TLS_MODE_MISMATCH");
+    }
+
+    private static Endpoint endpoint(ConnectionQueryProfiles.Address address, String login, String credential,
+                                     String mode, Path root) {
         return new Endpoint(address.host(), address.port(), address.database(), login, credential,
                 root == null ? null : root.toString(), mode, "rivomesh-workspace-write");
     }

@@ -83,7 +83,7 @@ public final class PostgresqlSourceProvider implements DatabaseSourceProvider.Co
     @Override
     public SourceAdapter open(PostgresSourceSettings settings, Context context) throws Exception {
         return new PostgresqlCdcSource(settings, context.pipelineId(), context.generation(), context.databases(),
-                context.maximumRows(), (driver, url, user, password) -> context.jdbc().open(driver, url, user, password, Map.of()),
+                context.maximumRows(), context.jdbc(),
                 context.tables());
     }
 

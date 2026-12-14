@@ -42,12 +42,7 @@ public final class PostgresqlCdcSource implements PostgresqlCapture {
     private static final Pattern NAME=Pattern.compile("[a-z_][a-z0-9_]{0,30}");
     private final PostgresSourceSettings config;
     private final Options options;
-    private final JdbcOpener jdbc;
-
-    @FunctionalInterface
-    public interface JdbcOpener {
-        Connection open(String driver, String url, String username, String password) throws SQLException;
-    }
+    private final io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess jdbc;
 
     private final Set<String> namespaces;
     private final Map<String,List<String>> selectedTables;
@@ -93,12 +88,12 @@ public final class PostgresqlCdcSource implements PostgresqlCapture {
     }
 
     public PostgresqlCdcSource(PostgresSourceSettings settings, String pipelineId, String generation,
-                               List<String> databases, int maximumRows, JdbcOpener jdbc) throws Exception {
+                               List<String> databases, int maximumRows, io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess jdbc) throws Exception {
         this(settings,pipelineId,generation,databases,maximumRows,jdbc,Map.of());
     }
 
     public PostgresqlCdcSource(PostgresSourceSettings settings, String pipelineId, String generation,
-                               List<String> databases, int maximumRows, JdbcOpener jdbc,
+                               List<String> databases, int maximumRows, io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess jdbc,
                                Map<String,List<String>> selectedTables) throws Exception {
         this.selectedTables = Map.copyOf(selectedTables);
         String start = validate(settings, maximumRows);
@@ -139,19 +134,12 @@ public final class PostgresqlCdcSource implements PostgresqlCapture {
     }
 
     Connection sql()throws Exception{
-        return jdbc.open(DRIVER,options.url(),config.username(),config.password());
+        return jdbc.open(DRIVER,options.url(),config.username(),config.password(),Map.of());
     }
 
     private Connection replication()throws Exception{
-        Properties properties=new Properties();
-        properties.setProperty("user",config.username());
-        if(config.password()!=null)properties.setProperty("password",config.password());
-        properties.setProperty("assumeMinServerVersion","17");
-        properties.setProperty("replication","database");
-        properties.setProperty("preferQueryMode","simple");
-        Connection connection=new org.postgresql.Driver().connect(options.url(),properties);
-        if(connection==null)throw new SQLException("POSTGRESQL_REPLICATION_URL_MISMATCH","08001");
-        return connection;
+        return jdbc.open(DRIVER, options.url(), config.username(), config.password(),
+                Map.of("assumeMinServerVersion", "17", "replication", "database", "preferQueryMode", "simple"));
     }
 
     private String[] identify(Connection c)throws Exception{
@@ -197,7 +185,7 @@ public final class PostgresqlCdcSource implements PostgresqlCapture {
     @Override public void requireSeparateDatabase(String driver,String url,String username,String password)throws Exception{
         boolean gaussDriver = GAUSS_DRIVER.equals(driver);
         if (!DRIVER.equals(driver) && !gaussDriver) return;
-        try (Connection connection = jdbc.open(driver, url, username, password)) {
+        try (Connection connection = jdbc.open(driver, url, username, password, Map.of())) {
             verifySeparateDatabase(connection, gaussDriver, false);
         }
     }

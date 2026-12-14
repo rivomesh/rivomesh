@@ -93,7 +93,7 @@ public final class TaskDefinition {
     }
     void validate(){pipeline.validate();}
     String fingerprint()throws Exception{return pipeline.fingerprint();}
-    String stateIdentity(){JdbcJournal.Settings settings=pipeline.journalSettings();return pipeline.journal.mode+"\n"+settings.driver+"\n"+settings.url+"\n"+settings.namespace;}
+    String stateIdentity(){JdbcJournal.Settings settings=pipeline.journalSettings();return pipeline.journal.mode+"\n"+settings.driver+"\n"+WorkerJdbcTrust.connectionIdentity(settings.url)+"\n"+settings.namespace;}
     String sourceType(){return pipeline.effectiveSourceType();}
     List<Config.Endpoint> endpoints(){return pipeline.source.endpoints();}
     record ServerIdentity(String namespace, Config.Source source) {
@@ -176,15 +176,16 @@ public final class TaskDefinition {
     }
 
     private static String destination(PipelineConfig.Target target) {
-        if (target.providedJdbc()) return target.jdbcPolicy().entry().provider().destinationKey(target.url);
         String product = target.productId();
+        String endpoint = WorkerJdbcTrust.nativeEndpoint(product, target.url);
+        if (target.providedJdbc()) return target.jdbcPolicy().entry().provider().destinationKey(endpoint);
         String key = null;
         if (io.github.rivomesh.cdc.StatefulTargets.supports(product))
             key = io.github.rivomesh.cdc.StatefulTargets.require(product).destinationAddressKey(target.url);
         else if (io.github.rivomesh.cdc.MessageConnectorV1.destination(product) != null
                 || io.github.rivomesh.cdc.BrokerMessageBindings.canonicalTargetAddress(product))
             key = io.github.rivomesh.cdc.MessageConnectors.require(product).provider().destinationAddressKey(target.url);
-        return key == null ? destination(target.url) : key;
+        return key == null ? destination(endpoint) : key;
     }
 
     Map<String,Set<String>> spaces(boolean metadata){

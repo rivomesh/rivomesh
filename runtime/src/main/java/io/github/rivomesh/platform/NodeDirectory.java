@@ -35,6 +35,7 @@ final class NodeDirectory implements AutoCloseable {
     private RatisSecurityAudit securityAudit;
     private final RatisOidcState oidcState;
     private final RatisWorkspaceWriteRoutes workspaceWriteRoutes;
+    private final ManagedFiles managedFiles;
     private volatile String problem;
     private volatile boolean fenced;
     NodeDirectory(PlatformConfig config,TaskService tasks)throws Exception{
@@ -49,6 +50,8 @@ final class NodeDirectory implements AutoCloseable {
         store = config.cluster == null ? null : config.cluster.ratis == null
                 ? new JdbcControlStore(config.cluster)
                 : new RatisNodeDirectory(config.cluster, Path.of(config.dataDirectory));
+        managedFiles = createManagedFiles();
+        tasks.bindManagedFiles(managedFiles);
         workspaceWriteRoutes = store instanceof RatisNodeDirectory ratis && config.ratisManagedAccess()
                 ? new RatisWorkspaceWriteRoutes(ratis) : null;
         oidcState = config.ratisManagedAccess()
@@ -628,10 +631,21 @@ final class NodeDirectory implements AutoCloseable {
         if (store instanceof RatisNodeDirectory ratis) {
             if (config.cluster.ratis.commandKey == null) return null;
             var cipher = new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "connections");
-            return new ConnectionRegistry(null, ratis.controlStore(), cipher, this::requireRatisIdentity);
+            return new ConnectionRegistry(null, ratis.controlStore(), cipher, this::requireRatisIdentity, managedFiles);
         }
         Path directory = Path.of(config.dataDirectory).toAbsolutePath().normalize().resolve("connections");
-        return new ConnectionRegistry(directory, null, null, () -> {});
+        return new ConnectionRegistry(directory, null, null, () -> {}, managedFiles);
+    }
+
+    ManagedFiles managedFiles() { return managedFiles; }
+
+    private ManagedFiles createManagedFiles() {
+        if (store instanceof RatisNodeDirectory ratis) {
+            if (config.cluster.ratis.commandKey == null) return null;
+            var cipher = new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "managed-files");
+            return new ManagedFiles(null, ratis.controlStore(), cipher, this::requireRatisIdentity);
+        }
+        return tasks.managedFiles();
     }
 
     BrowserSessionPolicy browserSessionPolicy() {

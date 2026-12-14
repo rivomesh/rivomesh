@@ -19,6 +19,8 @@ import threading
 import time
 import uuid
 
+from ratis_fixture_tls import certificates
+
 
 class DockerCommandTimeout(RuntimeError):
     pass
@@ -97,12 +99,16 @@ profile.add_argument("--catalog-structure", action="store_true", help="Read live
 profile.add_argument("--capacity-report", type=Path, help="Measure a steady-state MySQL to PostgreSQL capacity sample")
 parser.add_argument("--soak-report", type=Path, help="Append one JSON result per completed fault cycle")
 parser.add_argument("--retain-failed-journal", action="store_true", help="Save a private H2 backup of the synthetic fixture on soak failure")
-parser.add_argument("--runtime-memory", default="1g", help="Docker memory limit for the shared fixture runtime")
+parser.add_argument("--runtime-memory", default="1g", help="Docker memory limit per fixture runtime")
 parser.add_argument("--runtime-processors", type=int, default=0, help="View of CPUs per test Controller JVM")
 parser.add_argument("--controller-heap", type=int, default=180, help="Controller heap in MiB")
 parser.add_argument("--worker-heap", type=int, default=128, help="Worker heap in MiB")
 parser.add_argument("--verify-assignment-metrics", action="store_true",
                     help="Verify retained task and subscription metrics after managed automatic failover")
+parser.add_argument("--with-managed-ca", action="store_true",
+                    help="Use a pinned PostgreSQL CA during managed automatic failover")
+parser.add_argument("--isolated-controllers", action="store_true",
+                    help="Put each Controller and data peer in a separate TLS-enabled container and simulate whole-node loss")
 profile.add_argument("--jdbc-provider", type=Path,
                     help="Roll the standalone PostgreSQL Text provider under a three-voter control plane")
 args = parser.parse_args()
@@ -114,6 +120,10 @@ if args.retain_failed_journal and not args.soak_report:
     parser.error("--retain-failed-journal requires --soak-report")
 if args.verify_assignment_metrics and not args.managed_auto_failover:
     parser.error("--verify-assignment-metrics requires --managed-auto-failover")
+if args.with_managed_ca and not args.managed_auto_failover:
+    parser.error("--with-managed-ca requires --managed-auto-failover")
+if args.isolated_controllers and not args.managed_auto_failover:
+    parser.error("--isolated-controllers requires --managed-auto-failover")
 if args.runtime_processors < 0 or args.runtime_processors > 32:
     parser.error("--runtime-processors must be in 0..32")
 if not 128 <= args.controller_heap <= 2048 or not 64 <= args.worker_heap <= 2048:
@@ -149,11 +159,18 @@ if args.control_topology:
     ports = {member: 19301 + index for index, member in enumerate(members)}
 if args.managed_data_restore:
     peers, ports = {"a": 19311}, {"a": 19301}
+if args.isolated_controllers:
+    names.pop("runtime")
+    names.update({node: f"{tag}-{node}" for node in peers})
 if args.handoff:
     names["pg2"] = tag + "-pg2"
 command_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
 archive_key = base64.b64encode(secrets.token_bytes(32)).decode("ascii") if args.managed_data_restore or args.managed_auto_failover or args.offline_task_backup else None
 assignments = {node: str(uuid.uuid4()) for node in ("a", "b")}
+
+def runtime_container(node=None):
+    return names[node] if args.isolated_controllers else names["runtime"]
+
 
 def psql(statement, database="test", node="pg"):
     return docker("exec", names[node], "psql", "-U", "postgres", "-d", database,
@@ -170,7 +187,7 @@ def api(node, path, authorized=False, body=None, request=None, accept_error=Fals
         headers += ["-X", method, "-H", "Content-Type: application/json", "-H", "X-Request-ID: " + request,
                     "--data-binary", json.dumps(body)]
     limits = {} if transport_timeout is None else {"timeout": transport_timeout}
-    return docker("exec", names["runtime"], "curl", "-sS" if accept_error else "-fsS", "--max-time", str(timeout),
+    return docker("exec", runtime_container(node), "curl", "-sS" if accept_error else "-fsS", "--max-time", str(timeout),
                   *headers, f"http://127.0.0.1:{ports[node]}/{path}", **limits)
 
 
@@ -247,7 +264,7 @@ def start(node, configuration=None, replacement_journal=False):
     launch = "-cp /candidate.jar:/provider.jar io.github.rivomesh.Main" if node in provider_nodes else "-jar /candidate.jar"
     if args.handoff:
         launch = " ".join(handoff_launch(replacement=replacement_journal))
-    docker("exec", "-d", names["runtime"], "bash", "-c",
+    docker("exec", "-d", runtime_container(node), "bash", "-c",
            f'echo $$ >/tmp/{node}.pid && exec java -Xmx{args.controller_heap}m {processors}{log_level}{launch} serve "$1" >/tmp/{node}.log 2>&1',
            "start-controller", configuration or f"/fixture/{node}.json")
 
@@ -263,11 +280,14 @@ def start_runtime(config, volume=None, restored=False, seed_tasks=True):
                                  (handoff_postgresql, "/postgresql.jar")):
         if module:
             plugin_mount += ["--mount", f"type=bind,source={module},target={mounted_path},readonly"]
-    docker("run", "-d", "--name", names["runtime"], "--network", tag, "--memory", args.runtime_memory,
-           "--no-healthcheck", "-e", "RIVOMESH_TEST_TOKEN="+token, *credentials, *state,
-           "--mount", f"type=bind,source={jar},target=/candidate.jar,readonly", *plugin_mount,
-           "--mount", f"type=bind,source={config},target=/fixture,readonly",
-           "--entrypoint", "sleep", image, "infinity")
+    for node in peers if args.isolated_controllers else (None,):
+        network_alias = ["--network-alias", f"mesh-{node}"] if node else []
+        fixture = config / node if node else config
+        docker("run", "-d", "--name", runtime_container(node), "--network", tag, *network_alias,
+               "--memory", args.runtime_memory, "--no-healthcheck", "-e", "RIVOMESH_TEST_TOKEN="+token,
+               *credentials, *state, "--mount", f"type=bind,source={jar},target=/candidate.jar,readonly",
+               *plugin_mount, "--mount", f"type=bind,source={fixture},target=/fixture,readonly",
+               "--entrypoint", "sleep", image, "infinity")
     if seed_tasks:
         docker("exec", names["runtime"], "bash", "-c",
                "umask 077; for n in a b; do mkdir -p /tmp/tasks/$n; cp /fixture/orders-$n.yaml /tmp/tasks/$n/orders.yaml; done")
@@ -285,7 +305,7 @@ WORKER_PID_SCRIPT = """for process in /proc/[0-9]*; do
 
 
 def worker_pid(node="a", task="orders"):
-    return docker("exec", names["runtime"], "bash", "-c", WORKER_PID_SCRIPT, "worker-pid", node, task)
+    return docker("exec", runtime_container(node), "bash", "-c", WORKER_PID_SCRIPT, "worker-pid", node, task)
 
 
 def start_task(node, request):
@@ -313,8 +333,13 @@ def checkpoint(node="pg"):
     return generation, int(epoch), int(sequence)
 
 
-def kill_process(pid):
-    docker("exec", names["runtime"], "bash", "-c", 'kill -KILL "$1"', "kill-fixture", pid)
+def kill_process(pid, node=None):
+    docker("exec", runtime_container(node), "bash", "-c", 'kill -KILL "$1"', "kill-fixture", pid)
+
+
+def stop_fixture_process(process):
+    node = process.removeprefix("data-")
+    kill_process(docker("exec", runtime_container(node), "cat", f"/tmp/{process}.pid"), node)
 
 
 def verify_execution_policy():
@@ -1207,7 +1232,7 @@ def data_archives():
 
 
 def start_data_peer(name):
-    docker("exec", "-d", names["runtime"], "bash", "-c",
+    docker("exec", "-d", runtime_container(name.removeprefix("data-")), "bash", "-c",
            'echo $$ >/tmp/"$1".pid; exec java -Xmx200m -XX:ActiveProcessorCount=2 -jar /candidate.jar '
            'ratis-data-peer /fixture/"$1".json >/tmp/"$1".log 2>&1', "data-peer", name)
 
@@ -1331,6 +1356,55 @@ def verify_external_jdbc_rolling(original):
           + " provider=" + hashlib.sha256(provider.read_bytes()).hexdigest(), flush=True)
 
 
+def managed_ca_target():
+    def openssl(*arguments):
+        subprocess.run(("openssl", *map(str, arguments)), check=True, capture_output=True, timeout=20)
+
+    def save(path, body, request):
+        reply = json.loads(api("a", path, True, body, request, accept_error=True))
+        require("code" not in reply, str(reply.get("code")))
+        return reply
+
+    with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-managed-ca-") as temporary:
+        directory = Path(temporary)
+        for name in ("ca", "unrelated"):
+            openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=" + name,
+                    "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", directory / (name + ".key"),
+                    "-out", directory / (name + ".pem"))
+        native = directory / "sink.ext"
+        native.write_text("subjectAltName=DNS:sink\nextendedKeyUsage=serverAuth\n")
+        openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=sink",
+                "-keyout", directory / "sink.key", "-out", directory / "sink.csr")
+        openssl("x509", "-req", "-in", directory / "sink.csr", "-CA", directory / "ca.pem",
+                "-CAkey", directory / "ca.key", "-set_serial", "1", "-days", "2", "-extfile", native,
+                "-out", directory / "sink.pem")
+        for filename in ("sink.key", "sink.pem"):
+            docker("cp", str(directory / filename), names["pg"] + ":/tmp/" + filename)
+            docker("exec", "-u", "root", names["pg"], "chown", "postgres:postgres", "/tmp/" + filename)
+        docker("exec", "-u", "root", names["pg"], "chmod", "600", "/tmp/sink.key")
+        psql("ALTER SYSTEM SET ssl_cert_file='/tmp/sink.pem'")
+        psql("ALTER SYSTEM SET ssl_key_file='/tmp/sink.key'")
+        psql("ALTER SYSTEM SET ssl=on")
+        psql("SELECT pg_reload_conf()")
+
+        def content(filename):
+            return {"kind":"CA", "name":"worker-ca.pem",
+                    "base64":base64.b64encode((directory / filename).read_bytes()).decode("ascii")}
+
+        saved = save("api/managed-files", content("ca.pem"), "upload_managed_worker_ca")
+        connection = save("api/connections", {
+            "id":"managed-db-sink", "name":"Verified PostgreSQL sink", "product":"POSTGRESQL",
+            "endpoint":"jdbc:postgresql://sink:5432/test?sslmode=verify-full&sslrootcert=rivomesh://files/" + saved["id"] + "@1",
+            "username":"postgres", "credential":password
+        }, "save_managed_worker_sink")
+        rotated = save("api/managed-files/" + saved["id"] + "/versions",
+                       dict(content("unrelated.pem"), expectedVersion=1), "rotate_managed_worker_ca")
+        require(rotated["version"] == 2, "The unrelated CA was not published as version 2")
+        original_digest = hashlib.sha256((directory / "ca.pem").read_bytes()).hexdigest()
+    bindings = {"targets":{"pg":{"id":connection["id"],"revision":connection["revision"],"role":"SINK"}}}
+    return bindings, saved["id"], original_digest
+
+
 def verify_managed_auto_failover(original):
     for peer in ("data-a", "data-b", "data-c"):
         start_data_peer(peer)
@@ -1370,7 +1444,34 @@ def verify_managed_auto_failover(original):
         require(json.loads(api("c", path, True, body, request))["status"] == "COMMITTED",
                 "Execution policy did not commit")
 
-    api("c", "api/tasks", True, {"config": candidate, "ownerNodeId": "a"}, "enroll_automatic_task")
+    def stop_owner(node):
+        if args.isolated_controllers:
+            container = runtime_container(node)
+            docker("kill", "--signal", "KILL", container)
+            require(docker("inspect", "--format", "{{.State.Running}}/{{.State.Pid}}", container) == "false/0",
+                    f"Controller or data peer on simulated host {node} might still be running")
+            print(f"PASS simulated host {node} is offline with its Controller, Worker and data peer", flush=True)
+        else:
+            stop_fixture_process(node)
+            until(lambda: not worker_pid(node), f"the failed Controller {node} leaves no orphan Worker")
+            discard_local_journal(node)
+
+    def discard_local_journal(node):
+        docker("exec", runtime_container(node), "mv", f"/tmp/state/{node}/journals/orders",
+               f"/tmp/lost-{node}-journal")
+
+    def verify_pinned_ca(node):
+        if args.with_managed_ca:
+            content = json.loads(api(node, f"api/managed-files/{ca_id}/versions/1", True))
+            require(hashlib.sha256(base64.b64decode(content["base64"], validate=True)).hexdigest() == ca_digest,
+                    f"The pinned CA was unavailable or changed on node {node}")
+            print(f"PASS node {node} reads the original pinned CA from the surviving quorum", flush=True)
+
+    enrollment = {"config": candidate, "ownerNodeId": "a"}
+    if args.with_managed_ca:
+        bindings, ca_id, ca_digest = managed_ca_target()
+        enrollment["bindings"] = bindings
+    api("c", "api/tasks", True, enrollment, "enroll_automatic_task")
     until(lambda: receipt("enroll_automatic_task")["phase"] == "SUCCEEDED", "Ratis enrolls the recoverable task")
     revision = json.loads(api("a", path, True))["revision"]
     api("c", path + "/actions", True,
@@ -1411,8 +1512,7 @@ def verify_managed_auto_failover(original):
 
     policy("PAUSE_NODE", "pause_automatic_owner", "a")
     until(lambda: not worker_pid(), "intentional node hold stops the original Worker")
-    kill_process(docker("exec", names["runtime"], "cat", "/tmp/a.pid"))
-    docker("exec", names["runtime"], "mv", "/tmp/state/a/journals/orders", "/tmp/lost-first-journal")
+    stop_owner("a")
     mysql("INSERT INTO sales.items VALUES(3,'after-first-owner-loss')")
 
     def old_expired():
@@ -1435,7 +1535,7 @@ def verify_managed_auto_failover(original):
             "Automatic migration exceeded the candidate's Worker capacity")
     print("PASS automatic migration waits while the candidate has no capacity", flush=True)
     for peer in ("data-b","data-c"):
-        kill_process(docker("exec", names["runtime"], "cat", f"/tmp/{peer}.pid"))
+        stop_fixture_process(peer)
     capacity_action("STOP", "release_backup_capacity")
     until(lambda: not worker_pid("b","capacity"), "the backup executor releases its Worker slot")
     time.sleep(5)
@@ -1447,6 +1547,7 @@ def verify_managed_auto_failover(original):
     until(lambda: owner("c","b"), "another Controller materializes the committed task configuration", seconds=140)
     until(lambda: rows() == "1:snapshot,2:before-owner-loss,3:after-first-owner-loss" and worker_pid("b"),
           "the new owner restores the independent journal and delivers the pending transaction", seconds=180)
+    verify_pinned_ca("b")
     relocated = checkpoint()
     require(relocated[0] == initial[0] and relocated[1] > initial[1] and relocated[2] == initial[2] + 1,
             "Automatic migration did not preserve the journal generation and advance the target writer fence")
@@ -1467,6 +1568,10 @@ def verify_managed_auto_failover(original):
         require(unavailable.get("code") == "WORKSPACE_METRICS_NODE_UNAVAILABLE" and not unavailable.get("buckets"),
                 "An offline predecessor must report a gap and cannot return another owner's history")
 
+    if args.isolated_controllers:
+        docker("start", runtime_container("a"))
+        discard_local_journal("a")
+        start_data_peer("data-a")
     start("a")
     until(lambda: "UP" in api("a","readyz"), "the original controller returns with stale local task state")
     mysql("INSERT INTO sales.items VALUES(4,'after-old-owner-returns')")
@@ -1483,20 +1588,23 @@ def verify_managed_auto_failover(original):
 
             until(retained_series, "the former owner serves its original " + ("subscription" if scope else "task") + " series")
 
-    kill_process(docker("exec", names["runtime"], "cat", "/tmp/b.pid"))
-    until(lambda: not worker_pid("b"), "the failed second controller leaves no orphan Worker")
-    docker("exec", names["runtime"], "mv", "/tmp/state/b/journals/orders", "/tmp/lost-second-journal")
+    require(bool(worker_pid("b")), "The active Worker is missing before the second owner failure")
+    stop_owner("b")
     mysql("INSERT INTO sales.items VALUES(5,'after-second-owner-loss')")
     until(lambda: owner("c","a"), "the surviving Controller reclaims the task after a second owner failure", seconds=150)
     until(lambda: psql("SELECT count(*) FROM replica.items WHERE id=5") == "1",
           "the twice-recovered task advances its native checkpoint", seconds=180)
+    verify_pinned_ca("a")
     final = checkpoint()
     require(final[0] == retained[0] and final[1] > retained[1] and final[2] == retained[2] + 1 and not worker_pid("c"),
             "Repeated failover changed the data generation, repeated a transaction, or scheduled a voting-only node")
     audit = json.loads(api("c", "api/cluster/audit?limit=100", True))
     moves = [event["subjectId"] for event in audit["events"] if event["action"] == "AUTOMATIC_TASK_FAILOVER"]
     require(sorted(moves) == ["a", "b"], "The shared audit omitted a completed failover")
-
+    require(rows() == "1:snapshot,2:before-owner-loss,3:after-first-owner-loss,4:after-old-owner-returns,5:after-second-owner-loss",
+            "The destination did not retain exactly the five expected rows")
+    print(f"PASS both failovers are audited and five target rows retain one journal generation "
+          f"with checkpoint {initial[2]} -> {final[2]}", flush=True)
 
 
 def verify_managed_data_restore():
@@ -2391,6 +2499,9 @@ def soak():
 with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
     config = Path(tmp)
     os.chmod(config, 0o755)
+    tls = {"certificate": "peer.pem", "privateKey": "peer.key", "caCertificate": "ca.pem"}
+    if args.isolated_controllers:
+        certificates(config, peers, {member: f"mesh-{member}" for member in peers})
     for member in peers:
         cfg = {"bind":"127.0.0.1", "port":ports[member], "authToken":"${RIVOMESH_TEST_TOKEN}",
                "tasksDirectory":f"/tmp/tasks/{member}", "dataDirectory":f"/tmp/state/{member}",
@@ -2406,7 +2517,11 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
             cfg["cluster"]["leaseMillis"] = 9000
         if args.managed_auto_failover:
             cfg["maxRunningTasks"] = 1
-            cfg["cluster"]["ratis"].update(commandKey=command_key, voterOnlyNodes=["c"])
+            ratis = cfg["cluster"]["ratis"]
+            ratis.update(commandKey=command_key, voterOnlyNodes=["c"])
+            if args.isolated_controllers:
+                ratis.pop("peers")
+                ratis.update(peerAddresses={node: f"mesh-{node}:{port}" for node, port in peers.items()}, tls=tls)
             cfg["cluster"].update(heartbeatMillis=1000, leaseMillis=9000)
             if member != "c":
                 cfg["dataReplicaProfile"] = f"/fixture/data-{member}.json"
@@ -2424,7 +2539,8 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
         if args.routed:
             cfg["workerSecretReferences"] = {task_id: ["RATIS_FIXTURE_PASSWORD"]
                                               for task_id in ("orders", "remote_placement", "orders_overlap")}
-        (config / (member+".json")).write_text(json.dumps(cfg))
+        home = config / member if args.isolated_controllers else config
+        (home / (member+".json")).write_text(json.dumps(cfg))
     task = {"formatVersion":1,"pipelineId":"orders","nodeId":"a",
             "source":{"host":"source","database":"sales","username":"root","password":password,
                       "clusterId":tag,"serverId":19321},
@@ -2433,11 +2549,16 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
             "targets":[{"id":"pg","product":"POSTGRESQL","url":"jdbc:postgresql://sink:5432/test",
                         "username":"postgres","password":password,"metadataSchema":"sync_meta","mappings":{"sales":"replica"}}]}
     if args.data_archives or args.data_durability or args.data_failover or args.managed_data_restore or args.managed_auto_failover or args.offline_task_backup:
-        data_peers = {f"data-{node}": f"127.0.0.1:{19411 + index}" for index, node in enumerate("abc")}
+        data_hosts = {node: f"mesh-{node}" if args.isolated_controllers else "127.0.0.1" for node in "abc"}
+        data_peers = {f"data-{node}": f"{data_hosts[node]}:{19411 + index}" for index, node in enumerate("abc")}
         for data_id in data_peers:
             profile = {"id": tag+"-data", "nodeId": data_id, "peers": data_peers,
                        "dataDirectory": "/tmp/data-replica/"+data_id, "archiveKeyEnvironment": "RATIS_ARCHIVE_KEY"}
-            (config / (data_id + ".json")).write_text(json.dumps(profile))
+            home = config
+            if args.isolated_controllers:
+                home = config / data_id.removeprefix("data-")
+                profile["tls"] = tls
+            (home / (data_id + ".json")).write_text(json.dumps(profile))
     if args.managed_data_restore:
         task["leaseMillis"] = 15000
         task["journal"]["replicateLocalJournal"] = True
@@ -2635,14 +2756,14 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
                 pass
         for name in peers:
             try:
-                print(docker("exec",names["runtime"],"tail","-24","/tmp/"+name+".log"), file=sys.stderr)
+                print(docker("exec",runtime_container(name),"tail","-24","/tmp/"+name+".log"), file=sys.stderr)
                 if name in ("a", "b"):
                     print(api(name, "api/tasks", True), file=sys.stderr)
-                    faults = docker("exec", names["runtime"], "bash", "-c",
+                    faults = docker("exec", runtime_container(name), "bash", "-c",
                                     'grep -A 32 "^PIPELINE_OWNER_FAILURE" "$1" | tail -75', "journal-diagnostics",
                                     f"/tmp/state/{name}/logs/orders.log")
                     print(faults, file=sys.stderr)
-                    print(docker("exec", names["runtime"], "tail", "-24",
+                    print(docker("exec", runtime_container(name), "tail", "-24",
                                  f"/tmp/state/{name}/logs/orders.log"), file=sys.stderr)
             except RuntimeError:
                 pass

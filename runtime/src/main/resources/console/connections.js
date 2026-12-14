@@ -306,8 +306,12 @@ function text(tag,value,className=''){
  const item=document.createElement(tag);item.textContent=value||'';if(className)item.className=className;return item;
 }
 bridge.register({
+ connectionEndpointPlaceholder:'填写连接地址',
+ connectionEndpointHelp:'请填写执行节点可访问的地址。账号和凭据请单独填写。',
  connectionLoopbackEndpointHelp:'此地址从执行节点访问。部署在 Docker 时，127.0.0.1 和 localhost 指向容器自身。访问宿主机的发布端口可使用 host.docker.internal（Docker Desktop）。',
 },{
+ connectionEndpointPlaceholder:'Enter the connection address',
+ connectionEndpointHelp:'Enter an address reachable from the execution node. Provide the username and credentials separately.',
  connectionLoopbackEndpointHelp:'The execution node opens this address. In Docker, 127.0.0.1 and localhost point to the container. On Docker Desktop, use host.docker.internal for a port published on the host.',
 });
 function brokerProtocol(product){return brokerWizards[product]?.protocol||null;}
@@ -354,20 +358,42 @@ function providedTargetProducts(){
  return (catalog||[]).filter(row=>row.fileConnector?.available||row.dataConnector?.available||[row.messageConnector,row.jdbcConnector].some(profile=>profile?.external&&profile.available)
     ||Boolean(row.analyticalConnector?.available&&(row.analyticalConnector.external||row.analyticalConnector.wizard)));
 }
+function endpointExample(product){
+ const broker=brokerWizards[product];
+ return jdbcConnector(product)?.endpointExample||databaseSource(product)?.hints?.endpointExample
+  ||bridge.nativeSnapshotUi?.(product)?.endpointExample||catalogSnapshot(product)?.hints?.endpointExample
+  ||fileConnector(product)?.endpointExample||dataConnector(product)?.endpointExample||fixedData(product)?.endpointExample
+  ||jdbcWorkspace(product)?.endpointExample||hints[product]||broker?.protocol?.endpointExample||broker?.endpointExample
+  ||broker?.target?.endpointExample||legacyMessages[product]?.source?.endpointExample
+  ||legacyMessages[product]?.destination?.endpointExample||analyticalConnector(product)?.endpointExample
+  ||analyticalConnector(product)?.wizard?.endpointExample
+  ||(journalConnector(product)?.endpointPrefix ? journalConnector(product).endpointPrefix+'db.example.com/app' : '')
+  ||t('connectionEndpointPlaceholder');
+}
+function endpointDescription(product,address){
+ const broker=brokerWizards[product];
+ const help=bridge.nativeLabel?.(product,'connectionHelp')||bridge.nativeLabel?.(product,'endpointHelp')
+  ||fixedData(product)?.endpointHelp||legacyAnalytical(product)?.endpointHelp
+  ||(fileConnector(product)?'mountedFileEndpointHelp':broker?.protocol?.endpointHelp||broker?.endpointHelp
+   ||legacyCatalogProfile(product)?.endpointHelp||jdbcProfile(product)?.endpointHelp);
+ const workspaceHint=jdbcWorkspace(product)?.endpointHelp?.[document.documentElement.lang==='zh-CN'?'zh':'en'];
+ const description=help?t(help):workspaceHint||t('connectionEndpointHelp');
+ const loopback=/(?:\/\/|@|,)\s*(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?=[:/;,]|$)/i.test(address.trim());
+ return loopback ? description+' '+t('connectionLoopbackEndpointHelp') : description;
+}
 function endpointHelp(){
+ const product=fields.product.value;
+ window.RivomeshManagedFiles?.showConnectionTools(product);
  const field=$('connection-endpoint-help');
- const broker=brokerWizards[fields.product.value];
- const help=bridge.nativeLabel?.(fields.product.value,'connectionHelp')||bridge.nativeLabel?.(fields.product.value,'endpointHelp')||fixedData(fields.product.value)?.endpointHelp||legacyAnalytical(fields.product.value)?.endpointHelp||(fileConnector(fields.product.value)?'mountedFileEndpointHelp':broker?.protocol?.endpointHelp||broker?.endpointHelp||legacyCatalogProfile(fields.product.value)?.endpointHelp||jdbcProfile(fields.product.value)?.endpointHelp);
- const loopback=/(?:\/\/|@|,)\s*(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?=[:/;,]|$)/i.test(fields.endpoint.value.trim());
- const workspaceHint=window.RivomeshLegacyJdbcProfiles?.[fields.product.value]?.workspace?.endpointHelp?.[document.documentElement.lang==='zh-CN'?'zh':'en'];
- field.textContent=[help?t(help):workspaceHint,loopback&&t('connectionLoopbackEndpointHelp')].filter(Boolean).join(' ');
- field.classList.toggle('hidden',!field.textContent);
+ field.textContent=endpointDescription(product,fields.endpoint.value);
+ field.classList.remove('hidden');
 }
 fields.endpoint.addEventListener('input',endpointHelp);
 function credentialFeedback(){
  const help=$('connection-credential-help'),hasSaved=selected?.credentialConfigured===true;
  const clear=hasSaved&&fields.clearCredential.checked;
- const identityChanged=hasSaved&&(fields.endpoint.value.trim()!==selected.endpoint
+ const endpointIdentity=window.RivomeshManagedFiles?.endpointWithoutCa??(value=>value);
+ const identityChanged=hasSaved&&(endpointIdentity(fields.endpoint.value.trim())!==endpointIdentity(selected.endpoint)
   ||fields.username.value.trim()!==(selected.username||''));
  const needsCredential=identityChanged&&!fields.credential.value&&!clear;
  fields.credential.disabled=saving||clear||Boolean(fileConnector(fields.product.value));
@@ -390,8 +416,7 @@ function setInputs(){
  $('connection-id-help').hidden=!selected;
  dialog.dataset.productFixed=String(Boolean(selected||wizardEditor||sourceRepairEditor));
  const mounted=Boolean(fileConnector(fields.product.value));
- fields.endpoint.placeholder=jdbcConnector(fields.product.value)?.endpointExample||databaseSource(fields.product.value)?.hints?.endpointExample||bridge.nativeSnapshotUi?.(fields.product.value)?.endpointExample||catalogSnapshot(fields.product.value)?.hints?.endpointExample||fileConnector(fields.product.value)?.endpointExample||(fixedData(fields.product.value)?.endpointExample||(jdbcWorkspace(fields.product.value)?.endpointExample||hints[fields.product.value]))
-  ||journalConnector(fields.product.value)?.endpointPrefix||analyticalConnector(fields.product.value)?.wizard?.endpointExample||(analyticalConnector(fields.product.value)?'http://db.example:8123':'');
+ fields.endpoint.placeholder=endpointExample(fields.product.value);
  endpointHelp();
 
  for(const control of fields){
@@ -953,6 +978,7 @@ function render(){
   const product=catalog?.find(row=>row.id===entry.product);
   const identityOnly=['LOCAL_IDENTITY','NATIVE_ENGINE_IDENTITY'].includes(product?.connectionProbe);
   if(product?.providerProblem)summary.append(text('p',t(product.providerProblem),'subtle'));
+  if(entry.managedCa)summary.append(text('p',t('managedFileConnectionConfigured'),'subtle'));
   const roles=Array.isArray(entry.roles)?entry.roles:entry.roles?Object.keys(entry.roles):availableRoles(entry.product);
   const edit=text('button',t('connectionEdit'),'quiet');edit.type='button';edit.onclick=()=>openEditor(entry);
   edit.dataset.connectionAction='edit';
@@ -1414,10 +1440,17 @@ function openDelegatedEditor(entry=null){
   label('connectionProduct',product);
   id.required=true;id.pattern='[a-z0-9][a-z0-9._\\-]{0,63}';label('connectionId',id);
   endpoint.required=true;endpoint.maxLength=4096;label('connectionEndpoint',endpoint);
+  const description=text('small');
+  description.id='connection-delegated-endpoint-help';
+  endpoint.setAttribute('aria-describedby',description.id);
+  endpoint.parentElement.append(description);
+  endpoint.oninput=()=>{description.textContent=endpointDescription(product.value,endpoint.value);};
   username.maxLength=256;label('connectionOptionalUsername',username);
   credential.type='password';credential.autocomplete='new-password';label('connectionOptionalCredential',credential);
   fields.append(roles,text('p',t('connectionDelegatedHelp'),'subtle'));
   function showRoles(){
+   endpoint.placeholder=endpointExample(product.value);
+   description.textContent=endpointDescription(product.value,endpoint.value);
    if(!id.value||id.value===id.dataset.suggestion){
     id.value=bridge.suggestedResourceId('conn',product.value);
     id.dataset.suggestion=id.value;

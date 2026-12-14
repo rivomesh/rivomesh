@@ -392,7 +392,9 @@ public final class PipelineConfig {
 
     static PipelineConfig load(Path file, String publicationGrant) throws Exception {
         byte[] document = Files.readAllBytes(file);
-        var config = parse(new String(document, StandardCharsets.UTF_8), file.toAbsolutePath().getParent());
+        String yaml = new String(document, StandardCharsets.UTF_8);
+        io.github.rivomesh.platform.WorkerJdbcTrust.install(document, yaml().readTree(yaml));
+        var config = parse(yaml, file.toAbsolutePath().getParent());
         if (publicationGrant != null)
             config.publicationOwnershipGrant = PublicationReceiptProtocol.require().decodeGrant(publicationGrant, config.pipelineId, document);
         return config;
@@ -404,6 +406,7 @@ public final class PipelineConfig {
         ObjectMapper mapper=yaml();
         JsonNode document=mapper.readTree(value);
         requireCurrentFormat(document);
+        io.github.rivomesh.platform.WorkerJdbcTrust.validateTask(document);
         LegacySourceOptionGroups.validateDocument(document.path("source"));
         PipelineConfig c;
         try {
@@ -483,7 +486,8 @@ public final class PipelineConfig {
         var vendor = product != null && product.legacyJdbc()
                 ? JdbcVendorProfiles.require(productId) : JdbcVendorProfiles.find(productId);
         if (vendor != null) {
-            if (!vendor.validEndpoint(url)) throw new IllegalArgumentException("TARGET_URL_INVALID");
+            String nativeUrl = io.github.rivomesh.platform.WorkerJdbcTrust.nativeEndpoint(productId, url);
+            if (!vendor.validEndpoint(nativeUrl)) throw new IllegalArgumentException("TARGET_URL_INVALID");
             return;
         }
         driver(product);
@@ -927,16 +931,17 @@ public final class PipelineConfig {
     }
 
     private static String targetEndpointKey(Target target, boolean includesProvidedJdbc) {
+        String endpoint = io.github.rivomesh.platform.WorkerJdbcTrust.nativeEndpoint(target.productId(), target.url);
         if (target.providedJdbc())
-            return JdbcTargets.require(target.productId()).provider().destinationKey(target.url).toLowerCase(Locale.ROOT);
+            return JdbcTargets.require(target.productId()).provider().destinationKey(endpoint).toLowerCase(Locale.ROOT);
         if (includesProvidedJdbc && JdbcTargets.legacy(target.productId())) {
             try {
-                return JdbcTargets.require(target.productId()).provider().destinationKey(target.url).toLowerCase(Locale.ROOT);
+                return JdbcTargets.require(target.productId()).provider().destinationKey(endpoint).toLowerCase(Locale.ROOT);
             } catch (IllegalArgumentException unsupportedAddress) {
                 // The V1 driver also accepts addresses that have no single-host key.
             }
         }
-        return target.url.split("\\?", 2)[0].toLowerCase(Locale.ROOT);
+        return endpoint.split("\\?", 2)[0].toLowerCase(Locale.ROOT);
     }
 
     private void validateProvidedJdbc(Target target) {
@@ -1208,6 +1213,8 @@ public final class PipelineConfig {
             MessageSourceTasks.fingerprintV1(this, identity);
         else if (MessageSourceTasks.usesProviderSettings(source, effectiveSourceType()))
             MessageSourceTasks.fingerprintProviderSettings(this, identity);
+        identity.replaceAll((key, value) -> value instanceof String url
+                ? io.github.rivomesh.platform.WorkerJdbcTrust.connectionIdentity(url) : value);
         identity.putAll(flatHistoricalOptions);
         if(publicationHistoryFromFirstSend)identity.put(MessageRecoveryV1.HISTORY_PROPERTY,true);
         Map<String,SyncMode> syncModes=new TreeMap<>();
@@ -1231,7 +1238,7 @@ public final class PipelineConfig {
                             .thenComparing(TableRouting.Rule::sourceTable)).toList()));
         if(includeTableRoutes&&!routes.isEmpty())identity.put("targetTableRoutes",routes);
         // Keep the recorded standalone Huawei receipt identity when reading a task created before the product merge.
-        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product.fingerprintProduct());output.put("url",t.url);t.legacyNativeOptions.forEach((group, value) -> output.put(NativeSnapshotV1.option(group).key(), value));output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.existingForeignKeys)output.put(LegacyJdbcOperations.property("existingForeignKeys"),true);String optionGroup=JdbcTargetOptionsV1.group(t.productId());if(optionGroup!=null)output.put("storageProfile",JdbcTargetOptionsV1.profile(optionGroup).storageProfile());if(legacyAnalytical(t))output.putAll(analyticalConfiguration(t).identity());if(t.product!=null&&t.product.messaging())output.put("messaging",BrokerMessageBindings.fingerprintTarget(t));if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
+        Map<String,Object> outputs=new TreeMap<>();for(Target t:targets){Map<String,Object> output=new TreeMap<>();output.put("product",t.providerProduct!=null?t.productId():t.product.fingerprintProduct());output.put("url",io.github.rivomesh.platform.WorkerJdbcTrust.connectionIdentity(t.url));t.legacyNativeOptions.forEach((group, value) -> output.put(NativeSnapshotV1.option(group).key(), value));output.put("metadataSchema",t.metadataSchema);output.put("mappings",new TreeMap<>(t.mappings));output.put("uniquePolicy",t.uniquePolicy);if(t.existingForeignKeys)output.put(LegacyJdbcOperations.property("existingForeignKeys"),true);String optionGroup=JdbcTargetOptionsV1.group(t.productId());if(optionGroup!=null)output.put("storageProfile",JdbcTargetOptionsV1.profile(optionGroup).storageProfile());if(legacyAnalytical(t))output.putAll(analyticalConfiguration(t).identity());if(t.product!=null&&t.product.messaging())output.put("messaging",BrokerMessageBindings.fingerprintTarget(t));if(t.product==TargetProduct.PROVIDED_MESSAGE){var entry=MessageConnectors.require(t.productId());output.put("connectorProfile",entry.profile().profile());output.put("connectorOptions",MessageConnectors.identityOptions(entry,t.normalizedConnectorOptions(entry)));}if(t.providedJdbc()){
             var policy=t.jdbcPolicy();
             output.put("connectorProfile",policy.entry().profile().id());
             if (policy.entry().providerEngine()) output.put("connectorEngine",policy.entry().engineId());

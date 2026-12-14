@@ -1,5 +1,7 @@
 {
   "OCEANBASE": {
+    "savedEndpoint": "jdbc:mysql://oceanbase.example:2881/app",
+    "endpointHelp": "connectionOceanBaseAddress",
     "legacyTarget": true,
     "legacyJournalReadiness": true,
     "catalogSnapshotSource": true,
@@ -25,6 +27,7 @@
     },
     "consoleText": {
       "zh": {
+        "connectionOceanBaseAddress": "填写 OceanBase MySQL 模式业务租户的 JDBC 地址，并在账号字段使用 用户名@租户名。",
         "targetOceanBaseBaselineHint": "预装目标表，并核对账号可读取目录和锁住业务表。仅增量接入支持 OceanBase MySQL 租户的单观察节点直连配置。",
         "OCEANBASE_MYSQL_USER_TENANT_REQUIRED": "需要 OceanBase MySQL 兼容的业务租户，请核对目标地址、模式及用户名@租户名。",
         "TARGET_BASELINE_OCEANBASE4356_REQUIRED": "已有表接管要求 OceanBase CE 4.3.5.6 的 MySQL 租户。",
@@ -44,6 +47,7 @@
         "oceanBaseHelp": "OceanBase 首批支持 MySQL 兼容的业务租户，请使用 用户名@租户名。启动会核验产品、租户及强一致读取；自动创建映射数据库，不创建租户。业务 UNIQUE/GSI 可按策略转为普通索引，接管前需重建约束。Oracle 兼容模式尚未支持。"
       },
       "en": {
+        "connectionOceanBaseAddress": "Enter the JDBC address of an OceanBase MySQL-mode user tenant. Use user@tenant in the username field.",
         "targetOceanBaseBaselineHint": "Preload the destination tables and grant catalog and table locking access. Changes-only adoption uses a directly connected single-observer OceanBase MySQL tenant.",
         "OCEANBASE_MYSQL_USER_TENANT_REQUIRED": "An OceanBase MySQL-mode user tenant is required. Check the endpoint, mode and user@tenant.",
         "TARGET_BASELINE_OCEANBASE4356_REQUIRED": "Existing-table adoption requires an OceanBase CE 4.3.5.6 MySQL tenant.",

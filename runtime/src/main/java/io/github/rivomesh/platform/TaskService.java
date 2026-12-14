@@ -286,6 +286,7 @@ public final class TaskService implements AutoCloseable {
         }
 
         Path data=Paths.get(c.dataDirectory).toAbsolutePath().normalize();
+        if (c.cluster == null) managedFiles = new ManagedFiles(data.resolve("managed-files"), null, null, () -> {});
         PrivateFiles.directory(data); PrivateFiles.directory(Paths.get(c.tasksDirectory));
         logDirectory=data.resolve("logs"); PrivateFiles.directory(logDirectory);
         workerDirectory=data.resolve("worker-configs");PrivateFiles.directory(workerDirectory);
@@ -879,6 +880,11 @@ public final class TaskService implements AutoCloseable {
             default -> false;
         };
     }
+    private volatile ManagedFiles managedFiles;
+
+    ManagedFiles managedFiles() { return managedFiles; }
+    void bindManagedFiles(ManagedFiles files) { managedFiles = files; }
+
     TaskDefinition parseTask(String yaml)throws Exception{
         return parseTask(yaml,Paths.get(config.tasksDirectory));
     }
@@ -1022,7 +1028,7 @@ public final class TaskService implements AutoCloseable {
         if (budget <= 0) throw new Conflict("MAPPING_PREVIEW_TIMEOUT");
         Future<Map<String, Object>> preview;
         try {
-            preview = projectionChecks.submit(work);
+            preview = projectionChecks.submit(() -> WorkerJdbcTrust.withFiles(managedFiles, work));
         } catch (RejectedExecutionException busy) {
             throw new Conflict("MAPPING_PREVIEW_BUSY");
         }
@@ -2294,8 +2300,11 @@ public final class TaskService implements AutoCloseable {
         }
         AutomaticPlacement.requireWorker(candidate.pipeline,TaskWorker.Jvm.environment(
                 config.workerEnvironment(),request.yaml,config.protectedEnvironment,config.workerSecretReferences));
-        AutomaticPlacement.probeJournal(candidate.pipeline);
-        AutomaticPlacement.probeConnectors(candidate.pipeline);
+        WorkerJdbcTrust.withFiles(managedFiles, () -> {
+            AutomaticPlacement.probeJournal(candidate.pipeline);
+            AutomaticPlacement.probeConnectors(candidate.pipeline);
+            return null;
+        });
         return AutomaticPlacement.receipt(request);
     }
     private com.fasterxml.jackson.databind.JsonNode document(TaskDefinition task)throws Exception{return new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).readTree(task.workerYaml);}
@@ -3534,7 +3543,12 @@ public final class TaskService implements AutoCloseable {
             try {
                 boolean validation; synchronized(this){validation=registry.tasks.get(task.getKey()).operations.stream().anyMatch(o->"PENDING".equals(o.status)&&(TaskRequest.journalMigration(o.action)||SourceDdlRoutes.forAction(o.action)!=null||Arrays.asList("VALIDATE","VALIDATE_RETRY","REPAIR_PLAN","REPAIR_EXECUTE","FAILURE_REVIEW","CAPTURE_RETAIN","CAPTURE_EXCLUDE",ROUTE_CUTOVER,MANAGED_REKEY,TARGET_ADDITION,"CONFIRM_COMMIT","SKIP_TRANSACTION","SKIP_RETRY","SKIP_RECOVER","SKIP_CANCEL","GAP_VERIFY_PLAN","GAP_VERIFY_EXECUTE","COMPENSATION_PLAN","COMPENSATION_EXECUTE","CORRECTION_EXECUTE",ValidationArchive.COPY,ValidationArchive.RESTORE,ValidationArchive.RECLAIM,TaskRequest.MESSAGE_RECEIPT_REVIEW_ACTION).contains(o.action)));}
                 (validation||automaticSchemaReplayDue(task.getValue())?validations:controls).execute(() -> {
-                try { reconcile(task.getKey(),task.getValue()); }
+                try {
+                    WorkerJdbcTrust.withFiles(managedFiles, () -> {
+                        reconcile(task.getKey(), task.getValue());
+                        return null;
+                    });
+                }
                 catch(Exception e){task.getValue().problem=safeCode(e);}
                 finally{task.getValue().busy.set(false);}
             }); } catch(RejectedExecutionException e){task.getValue().busy.set(false);}
@@ -3987,6 +4001,9 @@ public final class TaskService implements AutoCloseable {
                             else PrivateFiles.write(entry.path,entry.config.workerYaml.getBytes(StandardCharsets.UTF_8));
                             if(!entry.config.pipeline.publicationHistoryFromFirstSend)entry.config.holdLocalJournal();
                             Path log=logDirectory.resolve(id+".log");
+                            String yaml = entry.config.workerYaml;
+                            var trust = WorkerJdbcTrust.prepare(WorkerSecretReferences.taskDocument(yaml),
+                                    yaml.getBytes(StandardCharsets.UTF_8), managedFiles);
                             OwnerWorkerLease.PreparedStart<PublicationOwnership.Grant> start = grant -> {
                                 entry.workerRuntime = new WorkerRuntime(runtimeSubject);
                                 recordWorkerLifecycle(entry, ProcessEvent.START_ATTEMPT, Instant.now(), null);
@@ -3996,7 +4013,8 @@ public final class TaskService implements AutoCloseable {
                                 boolean restarting = entry.exits > 0;
                                 if (restarting) WorkerDiagnostics.supervisorEvent(log, WorkerDiagnostics.Event.WORKER_RESTARTING, null);
                                 return workers.start(entry.path,log,config.workerHeapMiB,
-                                        new TaskWorker.LaunchOptions(PublicationHistoryEnrollments.workerGrant(grant),capturePermit,restarting));
+                                        new TaskWorker.LaunchOptions(PublicationHistoryEnrollments.workerGrant(grant),
+                                                capturePermit, restarting, trust));
                             };
                             entry.worker=workerLease==null?start.start(publicationGrant(entry))
                                     :workerLease.prepareAndLaunch(()->publicationGrant(entry), start);
@@ -5342,6 +5360,7 @@ public final class TaskService implements AutoCloseable {
     public static String safeCode(Throwable error) {
         if(error instanceof Conflict)return error.getMessage();
         String message = error.getMessage();
+        if (WorkerJdbcTrust.publicError(message)) return message;
         if (message != null && (error instanceof IllegalStateException || error instanceof IllegalArgumentException)
                 && (unavailableConnector(message) || PreparedMessageTargets.publicError(message) || MessageRecoveryV1.publicError(message))) return message;
         if (LocalJournalCheckpointRecovery.missingLob(error)) return LocalJournalCheckpointRecovery.DAMAGED;

@@ -1167,9 +1167,7 @@ public final class JdbcSink implements SinkAdapter {
     private String columnDefinitions(TableSchema table){
         var destination=route(table);
         if(TargetOwnership.reserved(destination.table()))throw new IllegalArgumentException("RESERVED_TARGET_TABLE_NAME");
-        String wireProduct = settings.preserveNativeTypes || settings.nativeTypeProfile != null
-                ? settings.productId() : settings.product.wireId();
-        var plan=TargetConversion.plan(settings.id,settings.product,wireProduct,settings.uniquePolicy,routing,table,
+        var plan=TargetConversion.plan(settings.id,settings.product,settings.productId(),settings.uniquePolicy,routing,table,
                 destination,settings.jdbcPolicy,null,null,settings.preserveNativeTypes,settings.nativeTypeProfile,settings.sourceProduct);
         List<String> definitions=new ArrayList<>();
         var pairing = JdbcTargetPairings.find(table.sourceEngine, settings.productId());

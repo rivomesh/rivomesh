@@ -289,9 +289,11 @@ final class ConnectionRegistry implements AutoCloseable {
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
             enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential, DatabaseSources.savedSourceMembersField(product))));
             view.put("roles", enabled);
+            boolean managedTrust = JdbcConnections.hasManagedCaReference(endpoint);
+            if (managedTrust) view.put("managedCa", true);
             boolean workspaceWrites = WorkspaceWriter.supports(product);
             view.put("workspaceWrites", workspaceWrites);
-            if (WorkspaceWriter.supportsDelete(product)) view.put("workspaceDeleteWrites", true);
+            if (workspaceWrites && WorkspaceWriter.supportsDelete(product)) view.put("workspaceDeleteWrites", true);
             if (workspaceWrites && !WorkspaceWriter.supportsDdl(product)) view.put("workspaceDdlWrites", false);
             if (NativeQueryProfile.supports(product) || JdbcWorkspaces.legacy(product))
                 view.put("restrictedQuery", NativeQueryProfile.supports(product));
@@ -300,6 +302,21 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     record Page(List<Map<String, Object>> connections, String next) {}
+
+    record FileReference(String connectionId, String name, String connectionRevision, int version) {}
+
+    List<FileReference> managedFileReferences(String file) throws IOException {
+        var references = new ArrayList<FileReference>();
+        for (var definition : matchingDefinitions("", 50, entry -> {
+            String endpoint = entry.endpoint;
+            return JdbcConnections.hasManagedCaReference(endpoint) && ManagedJdbcTrust.parse(entry.product, endpoint).id().equals(file);
+        })) {
+            var selected = ManagedJdbcTrust.parse(definition.product, definition.endpoint);
+            references.add(new FileReference(definition.id, definition.name, definition.revision, selected.version()));
+        }
+        return List.copyOf(references);
+    }
+
     record Filters(String query, String product, Role role, String status, String archive) {
         static Filters read(Map<String, String> fields) {
             String query = fields.getOrDefault("q", "").trim().toLowerCase(Locale.ROOT);
@@ -346,11 +363,21 @@ final class ConnectionRegistry implements AutoCloseable {
                 return thread;
             });
 
+    private final ManagedFiles managedFiles;
+
+    ManagedFiles managedFiles() { return managedFiles; }
+
     ConnectionRegistry(Path directory, RatisControlStore ratis, ControlCipher clusterCipher, Runnable authorizeStore) {
+        this(directory, ratis, clusterCipher, authorizeStore, null);
+    }
+
+    ConnectionRegistry(Path directory, RatisControlStore ratis, ControlCipher clusterCipher, Runnable authorizeStore,
+                       ManagedFiles managedFiles) {
         this.directory = directory;
         this.ratis = ratis;
         this.clusterCipher = clusterCipher;
         this.authorizeStore = authorizeStore;
+        this.managedFiles = managedFiles;
     }
 
     Page page(String after, int limit) throws IOException {
@@ -612,6 +639,12 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     Definition binding(String id, String expectedRevision) throws IOException {
+        var entry = jdbcBinding(id, expectedRevision);
+        requireUnmanagedOperation(entry);
+        return entry;
+    }
+
+    Definition jdbcBinding(String id, String expectedRevision) throws IOException {
         requireId(id);
         authorizeStore.run();
         Definition entry = require(read(id));
@@ -619,11 +652,16 @@ final class ConnectionRegistry implements AutoCloseable {
         return entry;
     }
 
+    private static void requireUnmanagedOperation(Definition connection) {
+        if (JdbcConnections.hasManagedCaReference(connection.endpoint))
+            throw new TaskService.Conflict("CONNECTION_MANAGED_CA_PATH_UNSUPPORTED");
+    }
+
     RatisControlStore.Change delegatedBindingGuard(DelegatedTaskCreation.Reference ref) throws IOException {
         requireId(ref.id());
         authorizeStore.run();
         var stored = ratis.value(PREFIX + ref.id());
-        var connection = binding(ref.id(), ref.revision());
+        var connection = jdbcBinding(ref.id(), ref.revision());
         if (connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         if (ratis.value(PREFIX + ref.id()).revision() != stored.revision())
             throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
@@ -691,23 +729,34 @@ final class ConnectionRegistry implements AutoCloseable {
 
         String name = text(request, "name", 120, false);
         String product = create ? TargetProduct.canonicalName(text(request, "product", 32, false)) : prior.product;
-        String endpoint = text(request, "endpoint", 4096, false);
+        var selectedTrust = ManagedJdbcTrust.parse(product, text(request, "endpoint", 4096, false));
+        var priorTrust = ManagedJdbcTrust.parse(product, prior == null ? "" : prior.endpoint);
+        String nativeAddress = selectedTrust.endpoint();
         var endpointPolicy = endpointPolicy(product);
-        if (endpointPolicy != null) endpoint = endpointPolicy.forStorage(endpoint);
+        if (endpointPolicy != null) nativeAddress = endpointPolicy.forStorage(nativeAddress);
+        String endpoint = selectedTrust.url(nativeAddress);
+        if (endpoint.length() > 4096) throw new IllegalArgumentException("CONNECTION_ENDPOINT_INVALID");
+        try {
+            ManagedJdbcTrust.validateFile(managedFiles, selectedTrust,
+                    java.util.Objects.equals(selectedTrust.reference(), priorTrust.reference()));
+        } catch (NoSuchElementException absent) {
+            throw new IllegalArgumentException("CONNECTION_MANAGED_CA_INVALID");
+        }
         String username = text(request, "username", 256, true);
         if (create && CatalogSnapshots.hasCatalogProfile(product)) {
             String problem = InstalledProductRoles.problem(product, "SOURCE");
             if (problem != null) throw new IllegalArgumentException(problem);
         }
-        validateEndpoint(product, endpoint);
+        validateEndpoint(product, nativeAddress);
         String credential = request.has("credential") ? credential(request.get("credential")) : prior == null ? null : prior.credential;
         if (prior != null && !request.has("credential") && prior.credential != null
-                && (!endpoint.equals(prior.endpoint) || !username.equals(prior.username)))
+                && (!nativeAddress.equals(priorTrust.endpoint()) || !username.equals(prior.username)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         Map<Role, RoleSettings> roles = readRoles(product, request.get("roles"), prior);
         if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product) && (!username.isEmpty() || credential != null))
             throw new IllegalArgumentException("SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED");
-        if (prior != null) protectRoleCredentials(prior, endpoint, username, credential, roles, request);
+        if (prior != null) protectRoleCredentials(withEndpoint(prior, priorTrust.endpoint()),
+                nativeAddress, username, credential, roles, request);
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles, null,
@@ -734,9 +783,16 @@ final class ConnectionRegistry implements AutoCloseable {
         }
         var sourceBinding = DatabaseSources.savedSourceBinding(product);
         if (sourceBinding != null && roles.containsKey(Role.SOURCE))
-            validateSavedSourceBinding(changed, prior, request, sourceBinding);
+            validateSavedSourceBinding(withEndpoint(changed, nativeAddress),
+                    prior == null ? null : withEndpoint(prior, priorTrust.endpoint()), request, sourceBinding);
         store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED", authority);
         return changed.view();
+    }
+
+    private static Definition withEndpoint(Definition value, String endpoint) {
+        return new Definition(value.id, value.revision, value.name, value.product, endpoint, value.username,
+                value.credential, value.createdAt, value.updatedAt, value.lastTest, value.roles,
+                value.archivedAt, value.creatorAccess);
     }
 
     static boolean delegatedProduct(String product) {
@@ -1063,6 +1119,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
+            if (JdbcConnections.hasManagedCaReference(login.endpoint)) return managedJdbcObservation(login);
             String problem = role == null && !CatalogSnapshots.hasCatalogProfile(login.product)
                     ? null : InstalledProductRoles.problem(login.product, role == null ? "SOURCE" : role.name());
             if (problem != null) return new ProbeResult(problem);
@@ -1221,13 +1278,52 @@ final class ConnectionRegistry implements AutoCloseable {
         binding(connection.id, connection.revision);
     }
 
+    private ProbeResult managedJdbcObservation(Definition login) {
+        try {
+            var product = jdbcProduct(login.product);
+            try (var connection = ManagedJdbcTrust.open(managedFiles, login.product, jdbcDriver(login.product, product),
+                    login.endpoint, login.username, login.credential, ConnectionExplorer.timeoutProperties(login.product))) {
+                var workspace = JdbcWorkspaces.find(login.product);
+                if (workspace != null) workspace.inspect(connection);
+                return new ProbeResult("CONNECTION_REACHABLE", serverVersion(connection));
+            }
+        } catch (SQLException failure) {
+            if (failure.getMessage() != null && failure.getMessage().startsWith("CONNECTION_MANAGED_CA_"))
+                return new ProbeResult(failure.getMessage());
+            return new ProbeResult(jdbcError(jdbcProduct(login.product), login.product, failure));
+        } catch (IllegalArgumentException | IllegalStateException mismatch) {
+            return new ProbeResult("CONNECTION_PROFILE_MISMATCH");
+        }
+    }
+
     private static Connection open(Definition connection, TargetProduct product) throws SQLException {
-        var workspace = JdbcWorkspaces.find(connection.product);
-        String driver = workspace != null ? workspace.driver() : product == TargetProduct.PROVIDED_CATALOG
-                ? CatalogSnapshots.requireConnectionProfile(connection.product).jdbcDriver() : PipelineConfig.driver(product, connection.product);
-        return JdbcConnections.open(driver, connection.endpoint,
+        requireUnmanagedOperation(connection);
+        return JdbcConnections.open(jdbcDriver(connection.product, product), connection.endpoint,
                 connection.username.isEmpty() ? null : connection.username, connection.credential,
                 ConnectionExplorer.timeoutProperties(connection.product));
+    }
+
+    private static String jdbcDriver(String product, TargetProduct engine) {
+        var workspace = JdbcWorkspaces.find(product);
+        return workspace != null ? workspace.driver() : engine == TargetProduct.PROVIDED_CATALOG
+                ? CatalogSnapshots.requireConnectionProfile(product).jdbcDriver()
+                : PipelineConfig.driver(engine, product);
+    }
+
+    static Map<String, String> managedCaParameters() {
+        return ManagedJdbcTrust.parameters().entrySet().stream().filter(item -> managedCaDriverAvailable(item.getKey()))
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    private static boolean managedCaDriverAvailable(String product) {
+        if (!jdbcProbe(product)) return false;
+        try {
+            String driver = jdbcDriver(product, jdbcProduct(product));
+            return driver != null && java.sql.Driver.class.isAssignableFrom(
+                    Class.forName(driver, false, ConnectionRegistry.class.getClassLoader()));
+        } catch (ClassNotFoundException | LinkageError | IllegalArgumentException unavailable) {
+            return false;
+        }
     }
 
     private record ProbeResult(String code, String serverVersion, String serverTopology) {

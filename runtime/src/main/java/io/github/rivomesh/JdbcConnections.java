@@ -6,6 +6,8 @@ import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.JdbcSessionProvider;
 
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,6 +16,34 @@ import java.util.ServiceLoader;
 
 /** Select the requested driver explicitly when several compatible drivers coexist. */
 public final class JdbcConnections {
+    private static final String MANAGED_FILE_SCHEME = "rivomesh://";
+    public static final String MANAGED_CA_FILE_PREFIX = MANAGED_FILE_SCHEME + "files/";
+
+    public static boolean isManagedCaOption(String key, String value) {
+        return key.equalsIgnoreCase("rivomeshCa") || value != null
+                && value.regionMatches(true, 0, MANAGED_FILE_SCHEME, 0, MANAGED_FILE_SCHEME.length());
+    }
+
+    /** Managed references must be consumed before an address is passed to a native driver. */
+    public static boolean hasManagedCaReference(String address) {
+        if (address == null) return false;
+        for (String part : address.split("[?&;]")) {
+            int equals = part.indexOf('=');
+            String key = equals < 0 ? part : part.substring(0, equals);
+            String value = equals < 0 ? null : part.substring(equals + 1);
+            if (isManagedCaOption(key, value)) return true;
+            if (part.indexOf('%') < 0) continue;
+            try {
+                String decodedKey = URLDecoder.decode(key, StandardCharsets.UTF_8);
+                if (isManagedCaOption(decodedKey, null) || value != null && isManagedCaOption(decodedKey,
+                        URLDecoder.decode(value, StandardCharsets.UTF_8))) return true;
+            } catch (IllegalArgumentException malformedOption) {
+                // Drivers retain responsibility for non-managed URL options.
+            }
+        }
+        return false;
+    }
+
     private JdbcConnections(){}
 
     private static final class Sessions {
@@ -62,6 +92,8 @@ public final class JdbcConnections {
 
     public static Connection open(String driver, String url, String username, String password,
                                   Map<String, String> driverProperties) throws SQLException {
+        if (hasManagedCaReference(url))
+            return io.github.rivomesh.platform.WorkerJdbcTrust.open(driver, url, username, password, driverProperties);
         var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
         try{
             Driver instance=Class.forName(driver).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
@@ -84,7 +116,8 @@ public final class JdbcConnections {
             }
             if(c==null)throw new SQLException("DRIVER_URL_MISMATCH","08001");
             try {
-                if (session != null) session.initialize(c);
+                // Logical replication connections do not accept SQL session initialization.
+                if (session != null && !"database".equals(properties.getProperty("replication"))) session.initialize(c);
             } catch (SQLException | RuntimeException | LinkageError failure) {
                 try { c.close(); } catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
                 throw failure;
@@ -102,6 +135,21 @@ public final class JdbcConnections {
         }
     }
 
+    public static io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess sourceAccess() { return SourceAccess.INSTANCE; }
+
+    private enum SourceAccess implements io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess {
+        INSTANCE;
+
+        @Override public Connection open(String driver, String url, String user, String password,
+                                         Map<String, String> options) throws SQLException {
+            return JdbcConnections.open(driver, url, user, password, options);
+        }
+
+        @Override public javax.net.ssl.SSLSocketFactory managedSslSocketFactory(String url) throws SQLException {
+            return io.github.rivomesh.platform.WorkerJdbcTrust.mysqlSocketFactory(url);
+        }
+    }
+
     public static boolean maskedDatabaseLogin(String driver, Throwable failure) {
         var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
         SQLException databaseError = Sql.sqlCause(failure);
@@ -109,6 +157,7 @@ public final class JdbcConnections {
     }
 
     public static boolean retryDatabaseLogin(String driver, String url, String username, String password) {
+        if (hasManagedCaReference(url)) return false;
         var session = driver == null ? null : Sessions.PROVIDERS.get(driver);
         if (session == null) return false;
         try {
