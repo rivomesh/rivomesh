@@ -42,19 +42,6 @@ final class WorkspaceWriteStore {
         PrivateFiles.write(record(key), bytes);
     }
 
-    String sealPreview(String purpose, Object preview) throws IOException {
-        return cipher(false).seal(purpose, Model.JSON.writeValueAsString(preview));
-    }
-
-    <T> T openPreview(String purpose, String token, Class<T> type, String invalidCode) throws IOException {
-        var cipher = cipher(false);
-        try {
-            return Model.JSON.readValue(cipher.open(purpose, token), type);
-        } catch (TaskService.Conflict | com.fasterxml.jackson.core.JsonProcessingException invalid) {
-            throw new TaskService.Conflict(invalidCode);
-        }
-    }
-
     void delete(String key) throws IOException {
         PrivateFiles.delete(record(key));
     }

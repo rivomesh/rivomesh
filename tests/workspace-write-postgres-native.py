@@ -298,8 +298,8 @@ def exercise(args, home, pg_port, root, sql, report, writer_credential, ddl_cred
         with result:
             return result.status, json.load(result)
 
-    def boot(log):
-        return subprocess.Popen([args.java_home / "bin/java", "-Xmx192m", "-jar", args.artifact.resolve(), "serve", config],
+    def boot(log, artifact=None):
+        return subprocess.Popen([args.java_home / "bin/java", "-Xmx192m", "-jar", (artifact or args.artifact).resolve(), "serve", config],
                                 env=env, stdout=log, stderr=log)
 
     def stop(server):
@@ -593,58 +593,82 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
                              ddl if ddl_credential else None)
             sql("CREATE TABLE business.direct_fixture (slot integer PRIMARY KEY, counter integer NOT NULL); "
                 "INSERT INTO business.direct_fixture VALUES (1, 0), (2, 0); "
-                "GRANT SELECT, UPDATE ON business.direct_fixture TO workspace_writer;")
+                "GRANT SELECT, UPDATE, DELETE ON business.direct_fixture TO workspace_writer;")
             direct_status, direct_connection = request("/api/connections", {
                 "id": "direct-postgres", "name": "Direct PostgreSQL", "product": "POSTGRESQL",
                 "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres{jdbc_tls}",
                 "username": "workspace_writer", "credential": writer_credential, "roles": {"SINK": {}}})
             assert direct_status == 201
             direct_workspace_writes(request, sql, direct_connection, "postgres", connection_id)
-            status, proposal = request("/api/v1/connections/direct-postgres/write-intents", {
-                "expectedRevision": direct_connection["revision"], "database": "postgres",
-                "sql": "UPDATE business.direct_fixture SET counter = counter + 1 WHERE slot = 2"})
-            assert status == 201, proposal
-            status, audited = request("/api/audit?" + urlencode({"request": proposal["id"],
-                                                                 "type": "WORKSPACE_CHANGE", "order": "desc"}))
-            assert status == 200, audited
-            reviewed = next(event["sql"] for event in audited["events"] if event.get("code") == "WORKSPACE_WRITE_PROPOSED")
-            assert reviewed["role"] == "CONNECTION_ACCOUNT" and reviewed["elapsedMillis"] == 0, reviewed
-            sql("DROP TABLE business.direct_fixture;")
             report["checks"].append("Scoped direct SQL uses the saved login, persists replay and rollback receipts, and records its own audit action")
-            sql("INSERT INTO business.stock VALUES (82, 'preview-then-delete', false); "
-                "GRANT DELETE ON business.stock TO workspace_writer;")
-            status, current_profile = request(profiles + "?" + urlencode({"revision": revision}))
+            status, profile_view = request(profiles + "?" + urlencode({"revision": revision}))
             assert status == 200
-            status, delete_profile = request(profiles, profile_input | {"allowDelete": True,
-                "expectedProfileRevision": current_profile["profileRevision"]}, method="PUT")
-            assert status == 200 and delete_profile["allowDelete"], delete_profile
-            delete_revision = {"expectedRevision": revision, "expectedProfileRevision": delete_profile["profileRevision"]}
-            original = "DELETE FROM business.stock WHERE id=82 AND note='preview-then-delete' AND available=FALSE;"
-            status, preview = request(api + "/write-editor-preview", delete_revision | {"operation": "DELETE", "sql": original,
-                "rows": [{"key": 82, "values": {}, "expected": {"note": "preview-then-delete", "available": False}}]})
-            assert status == 200 and preview["rows"][0]["key"] == "82", preview
-            status, deletion = request(intents, delete_revision | {"editorPreviewToken": preview["token"]})
-            assert status == 201, deletion
+            structured = {"expectedRevision": revision, "expectedProfileRevision": profile_view["profileRevision"],
+                          "operation": "DELETE", "rows": [{"key": 82, "values": {},
+                          "expected": {"note": "historical-delete", "available": False}}]}
+            assert request(api + "/write-editor-preview", structured | {"sql": "DELETE FROM business.stock"}) == (
+                405, {"code": "METHOD_NOT_ALLOWED"})
+            assert request(intents, {"expectedRevision": revision, "expectedProfileRevision": profile_view["profileRevision"],
+                                     "editorPreviewToken": "v1.retired"}) == (400, {"code": "WORKSPACE_WRITE_REQUEST_INVALID"})
+            assert request(intents, structured) == (409, {"code": "WORKSPACE_WRITE_DELETE_UNAVAILABLE"})
+
+            direct_intents = "/api/v1/connections/direct-postgres/write-intents"
+            original = "DELETE FROM business.direct_fixture WHERE slot=2 AND counter=1;"
+            status, deletion = request(direct_intents, {"expectedRevision": direct_connection["revision"],
+                                                        "database": "postgres", "sql": original})
+            assert status == 201 and deletion["reviewedSql"]["sql"] == original, deletion
+            assert sql("SELECT count(*) FROM business.direct_fixture WHERE slot=2;") == "1"
             status, event_page = request("/api/audit?" + urlencode({"request": deletion["id"],
                                                                     "type": "WORKSPACE_CHANGE", "order": "desc"}))
             assert status == 200
             submitted = next(event for event in event_page["events"] if event.get("code") == "WORKSPACE_WRITE_PROPOSED")
             overview = submitted["sql"]
-            assert overview["role"] == "RESTRICTED_WRITER" and overview.get("elapsedMillis") is None, overview
+            assert overview["role"] == "CONNECTION_ACCOUNT" and overview["elapsedMillis"] == 0, overview
             assert request("/api/audit/sql-details/" + submitted["id"])[1]["statement"] == original
             assert request("/api/audit/sql-details/" + submitted["id"], actor=viewer)[0] == 403
-            assert sql("SELECT count(*) FROM business.stock WHERE id=82;") == "1"
             approver_revision = request("/api/accounts")[1]["revision"]
             status, enabled = request("/api/accounts/reviewer", {"expectedRevision": approver_revision,
                 "role": "ADMIN", "enabled": True}, method="PUT")
             assert status == 200, enabled
-            status, approved_delete = decide(deletion, "APPROVE", reviewer)
+            delete_path = direct_intents + "/" + deletion["id"]
+            status, approved_delete = request(delete_path, {"expectedVersion": deletion["version"], "action": "APPROVE"}, actor=reviewer)
             assert status == 200, approved_delete
-            status, deleted = decide(approved_delete, "EXECUTE")
-            assert status == 200 and deleted["state"] == "COMMITTED", deleted
-            assert sql("SELECT count(*) FROM business.stock WHERE id=82;") == "0"
-            sql("REVOKE DELETE ON business.stock FROM workspace_writer;")
-            report["checks"].append("PostgreSQL opted-in DELETE, editor preview, protected original SQL and approved execution")
+            status, deleted = request(delete_path, {"expectedVersion": approved_delete["version"], "action": "EXECUTE"})
+            assert status == 200 and deleted["state"] == "COMMITTED" and deleted["affectedRows"] == 1, deleted
+            assert sql("SELECT count(*) FROM business.direct_fixture WHERE slot=2;") == "0"
+            sql("DROP TABLE business.direct_fixture;")
+            report["checks"].append("PostgreSQL reviews and executes the exact DELETE SQL with protected audit and rejects retired editor previews")
+
+            if args.previous_editor_artifact:
+                sql("INSERT INTO business.stock VALUES (82, 'historical-delete', false); "
+                    "GRANT DELETE ON business.stock TO workspace_writer;")
+                stop(server)
+                server = boot(log, args.previous_editor_artifact)
+                wait_for(lambda: request("/readyz", actor=None), lambda item: item[0] == 200, "Historical controller unavailable")
+                status, delete_profile = request(profiles, profile_input | {"allowDelete": True,
+                    "expectedProfileRevision": profile_view["profileRevision"]}, method="PUT")
+                assert status == 200, delete_profile
+                old_scope = {"expectedRevision": revision, "expectedProfileRevision": delete_profile["profileRevision"]}
+                old_sql = "DELETE FROM business.stock WHERE id=82 AND note='historical-delete' AND available=FALSE;"
+                status, preview = request(api + "/write-editor-preview", structured | old_scope | {"sql": old_sql})
+                assert status == 200, preview
+                status, old_intent = request(intents, old_scope | {"editorPreviewToken": preview["token"]})
+                assert status == 201, old_intent
+                status, old_approval = decide(old_intent, "APPROVE", reviewer)
+                assert status == 200 and old_approval["state"] == "APPROVED", old_approval
+                status, audit = request("/api/audit?" + urlencode({"request": old_intent["id"],
+                                                                  "type": "WORKSPACE_CHANGE", "order": "desc"}))
+                assert status == 200
+                audit_id = next(event["id"] for event in audit["events"] if event.get("code") == "WORKSPACE_WRITE_PROPOSED")
+                stop(server)
+                server = boot(log)
+                wait_for(lambda: request("/readyz", actor=None), lambda item: item[0] == 200, "Upgraded controller unavailable")
+                assert request(intents + "/" + old_intent["id"]) == (200, old_approval)
+                assert request("/api/audit/sql-details/" + audit_id)[1]["statement"] == old_sql
+                status, receipt = decide(old_approval, "EXECUTE")
+                assert status == 200 and receipt["state"] == "COMMITTED", receipt
+                assert sql("SELECT count(*) FROM business.stock WHERE id=82;") == "0"
+                report["checks"].append("Upgrades an already approved structured DELETE without losing original SQL audit or execution")
         finally:
             stop(server)
 
@@ -1371,25 +1395,22 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
 
         if not args.previous_artifact:
             editor_original = "-- editor-routed\nUPDATE business.stock SET note='preview only' WHERE id=1 AND note='cluster-written';"
-            scope = {"expectedRevision": revision, "expectedProfileRevision": profile["profileRevision"]}
-            preview, _ = check("c", base + "/write-editor-preview", scope | {"operation": "UPDATE", "sql": editor_original,
-                "rows": [{"key": 1, "values": {"note": "preview only"}, "expected": {"note": "cluster-written"}}]},
-                actor=writer)
+            editor_input = {"expectedRevision": revision, "database": "postgres", "sql": editor_original}
+            edit, _ = check("a", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")
+            assert edit["executor"] == "b" and edit["reviewedSql"]["sql"] == editor_original
             stop("b")
             start("b")
             ready("b")
             wait_for(lambda: request("c", base + "/write-profile?" + urlencode({"revision": revision}), actor=writer),
                      lambda reply: reply[0] == 200, "Ratis write executor did not recover")
-            editor_input = scope | {"editorPreviewToken": preview["token"]}
-            edit, _ = check("a", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")
-            assert edit["executor"] == "b" and "editor-routed" not in json.dumps(edit)
-            assert check("c", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")[0]["id"] == edit["id"]
+            assert check("c", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")[0] == edit
             proposal_url = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": edit["id"]})
             event = wait_for(lambda: next((row for row in check("c", proposal_url)[0]["events"]
                             if row.get("code") == "WORKSPACE_WRITE_PROPOSED"), None), bool, "Editor proposal audit was not replicated")
+            assert "editor-routed" not in json.dumps(event)
             assert check("c", "/api/cluster/audit/sql-details/" + str(event["sequence"]))[0]["statement"] == editor_original
             assert decide(edit, "CANCEL", writer, "a")["state"] == "CANCELLED"
-            report["checks"].append("Ratis preserves editor preview across executor restart and records protected SQL audit")
+            report["checks"].append("Ratis replays approved SQL workflow submissions across executor restart and protects SQL audit details")
 
         revoked = decide(propose("cluster-written", "blocked-by-revoke"), "APPROVE", reviewer, "c")
         account_mutation("/routed-reviewer/grants", {"grants": []})
@@ -2313,6 +2334,8 @@ def main():
                         help="Restore the isolated three-node control volumes to their pre-conversion checkpoint")
     parser.add_argument("--verify-shared", action="store_true", help="Verify shared JDBC account migration on PostgreSQL")
     parser.add_argument("--chrome", type=Path, help="Verify the routed workspace in Chrome with --verify-ratis")
+    parser.add_argument("--previous-editor-artifact", type=Path,
+                        help="Generate a historical approved editor DELETE and execute it with the candidate")
     parser.add_argument("--previous-artifact", type=Path,
                         help="Initialize the Ratis fixture from an earlier JAR and verify its legacy role directory across rolling upgrades")
     parser.add_argument("--session-baseline", type=Path,

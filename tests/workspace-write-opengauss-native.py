@@ -405,66 +405,41 @@ GRANT SELECT ON business.stock TO source_login;
                 assert decide(denied, "EXECUTE")["state"] == "ROLLED_BACK"
                 gsql("GRANT UPDATE ON business.stock TO workspace_writer;")
                 editor_preview = api + "/write-editor-preview"
-                delete_rows = [
-                    {"key": 2, "values": {}, "expected": {"note": "left", "available": True}},
-                    {"key": 9223372036854775807, "values": {}, "expected": {"note": "", "available": True}},
-                ]
-                exact_sql = ("-- editor revision\nDELETE FROM business.stock WHERE "
-                             "(id=2 AND note='left' AND available=TRUE) OR "
-                             "(id=9223372036854775807 AND note='' AND available=TRUE);")
-                assert request(editor_preview, revisions | {"operation": "DELETE", "rows": delete_rows, "sql": exact_sql},
-                               expect=409)["code"] == "WORKSPACE_WRITE_DELETE_UNAVAILABLE"
-                allow_delete = profile_input | {"expectedProfileRevision": profile["profileRevision"], "allowDelete": True}
-                assert request(api + "/write-profile", allow_delete, "PUT", expect=409
-                               )["code"] == "WORKSPACE_WRITE_PROFILE_REJECTED"
-                gsql("GRANT DELETE ON business.stock TO workspace_writer;")
-                delete_profile = request(api + "/write-profile", allow_delete, "PUT")
-                assert delete_profile["allowDelete"] and delete_profile["supportsDelete"]
-                delete_revision = revisions | {"expectedProfileRevision": delete_profile["profileRevision"]}
+                assert request(editor_preview, {}, expect=405)["code"] == "METHOD_NOT_ALLOWED"
+                assert request(intents, revisions | {"editorPreviewToken": "v1.retired"},
+                               expect=400)["code"] == "WORKSPACE_WRITE_REQUEST_INVALID"
+                gsql("GRANT SELECT, DELETE ON business.stock TO source_login;")
+                conditions = "(id=2 AND note='left' AND available=TRUE) OR (id=9223372036854775807 AND note='' AND available=TRUE)"
+                exact_sql = ("-- editor revision\nDELETE FROM business.stock WHERE (" + conditions + ") "
+                             "AND (SELECT count(*) FROM business.stock WHERE " + conditions + ")=2;")
+                delete_request = {"expectedRevision": connection["revision"], "database": "controlled_write", "sql": exact_sql}
 
-                def preview_delete(rows, text=exact_sql, actor=proposer, expect=200):
-                    return request(editor_preview, delete_revision | {"operation": "DELETE", "rows": rows, "sql": text},
-                                   actor=actor, expect=expect)
+                def propose_delete(request_id, payload=delete_request, expect=201):
+                    return request(intents, payload, expect=expect, request_id=request_id)
 
-                assert request(intents, delete_revision | {"operation": "DELETE", "rows": delete_rows},
-                               expect=409)["code"] == "WORKSPACE_WRITE_EDITOR_PREVIEW_REQUIRED"
-                preview_delete([{"key": 2, "values": {}, "expected": {"note": "left"}}], expect=400)
-                preview_delete([{"key": index, "values": {}, "expected": {"note": "", "available": True}}
-                                for index in range(5)], expect=400)
-
-                def propose_delete(preview, actor=proposer, expect=201, request_id=None):
-                    return request(intents, delete_revision | {"editorPreviewToken": preview["token"]}, actor=actor,
-                                   expect=expect, request_id=request_id)
-
-                preview = preview_delete(delete_rows)
-                assert preview["table"] == "business.stock" and preview["operation"] == "DELETE"
-                assert [row["key"] for row in preview["rows"]] == ["2", "9223372036854775807"]
-                propose_delete(preview, actor=approver, expect=409)
+                deletion = propose_delete("fixture_sql_delete")
+                assert deletion["reviewedSql"]["sql"] == exact_sql and deletion.get("profileRevision") is None
+                assert propose_delete("fixture_sql_delete") == deletion
+                assert propose_delete("fixture_sql_delete", delete_request | {"sql": exact_sql + " -- different"},
+                                      expect=409)["code"] == "REQUEST_ID_REUSED"
                 assert gsql("SELECT count(*) FROM business.stock WHERE id IN (2,9223372036854775807);").stdout.strip() == "2"
-                deletion = propose_delete(preview, request_id="fixture_editor_delete")
-                assert "editor revision" not in json.dumps(deletion)
-                assert propose_delete(preview_delete(delete_rows), request_id="fixture_editor_delete")["id"] == deletion["id"]
-                assert propose_delete(preview_delete(delete_rows, text=exact_sql + " -- different"),
-                                      expect=409, request_id="fixture_editor_delete")["code"] == "REQUEST_ID_REUSED"
-                submitted_events = request("/api/audit?" + urlencode({"request": deletion["id"], "type": "WORKSPACE_CHANGE"}))
+                submitted_events = request("/api/audit?" + urlencode(
+                    {"request": deletion["id"], "type": "WORKSPACE_CHANGE", "order": "desc"}))
                 submit_event = next(row for row in submitted_events["events"] if row.get("code") == "WORKSPACE_WRITE_PROPOSED")
                 assert "editor revision" not in json.dumps(submitted_events)
                 assert request("/api/audit/sql-details/" + submit_event["id"])["statement"] == exact_sql
-                assert not request("/api/audit?" + urlencode({"request": deletion["id"], "type": "SQL_EXECUTION"}))["events"]
                 approved_delete = decide(deletion, "APPROVE", approver)
                 gsql("UPDATE business.stock SET note='changed' WHERE id=9223372036854775807;")
-                rolled_back = decide(approved_delete, "EXECUTE")
-                assert rolled_back["state"] == "ROLLED_BACK" and rolled_back["code"] == "WORKSPACE_WRITE_ROW_CHANGED", rolled_back
+                unchanged = decide(approved_delete, "EXECUTE")
+                assert unchanged["state"] == "COMMITTED" and unchanged["affectedRows"] == 0, unchanged
                 assert gsql("SELECT note FROM business.stock WHERE id=2;").stdout.strip() == "left"
                 gsql("UPDATE business.stock SET note='' WHERE id=9223372036854775807;")
-                approved_delete = decide(propose_delete(preview_delete(delete_rows)), "APPROVE", approver)
-                assert decide(approved_delete, "EXECUTE")["state"] == "COMMITTED"
+                approved_delete = decide(propose_delete("fixture_sql_delete_eligible"), "APPROVE", approver)
+                executed = decide(approved_delete, "EXECUTE")
+                assert executed["state"] == "COMMITTED" and executed["affectedRows"] == 2, executed
                 assert gsql("SELECT count(*) FROM business.stock WHERE id IN (2,9223372036854775807);").stdout.strip() == "0"
-                gsql("INSERT INTO business.stock VALUES (2, 'left', true); REVOKE DELETE ON business.stock FROM workspace_writer;")
-                profile = request(api + "/write-profile", profile_input | {
-                    "expectedProfileRevision": delete_profile["profileRevision"]}, "PUT")
-                revisions = revisions | {"expectedProfileRevision": profile["profileRevision"]}
-                accepted("Opt-in DELETE preview and scoped approval, original SQL audit, request replay and atomic stale-row rollback")
+                gsql("INSERT INTO business.stock VALUES (2, 'left', true); REVOKE DELETE ON business.stock FROM source_login;")
+                accepted("Canonical DELETE approval, SQL audit, replay, and zero affected rows when the approved predicates no longer match")
 
                 state = request("/api/accounts")
                 pending = reviewed("UPDATE", [change(2, "denied-approval", "left")])

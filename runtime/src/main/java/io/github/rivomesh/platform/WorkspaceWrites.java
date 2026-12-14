@@ -30,8 +30,6 @@ import static io.github.rivomesh.platform.AccountGrants.Permission.*;
 
 /** Node-local approval ledger for SQL changes bound to a saved connection revision. */
 final class WorkspaceWrites {
-    private static final Duration PREVIEW_LIFETIME = Duration.ofMinutes(10);
-    private static final int MAX_PREVIEW_TOKEN = 14000;
     private static final Duration PROPOSAL_LIFETIME = Duration.ofHours(1);
     private static final int MAX_FIELDS = 8;
     private static final int MAX_BATCH_ROWS = 16;
@@ -159,8 +157,6 @@ final class WorkspaceWrites {
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                       JdbcWorkspaceWriteProvider.SqlFailure failure, boolean direct) {}
     record SqlTarget(String database, String role, String username) {}
-    record EditorPreview(String token, String expiresAt, String table, Operation operation, List<ChangeView> rows) {}
-    private record EditorSelection(String profileRevision, Actor actor, String expiresAt, List<Change> changes, String sql) {}
     record Page(List<IntentView> intents, String next) {}
 
     private final WorkspaceWriteStore store;
@@ -292,17 +288,7 @@ final class WorkspaceWrites {
         proposalFields(input);
         if (input.has("sql")) return proposeReviewedSql(id, input, actor, requestId, guard);
         Profile profile = activeProfile(id, revision(input.get("expectedRevision")), revision(input.get("expectedProfileRevision")), false);
-        if (input.has("editorPreviewToken")) {
-            var selection = store.openPreview("editor-preview:" + id, text(input.get("editorPreviewToken"), MAX_PREVIEW_TOKEN),
-                    EditorSelection.class, "WORKSPACE_WRITE_EDITOR_PREVIEW_INVALID");
-            if (!selection.actor().equals(actor.proof()) || !selection.profileRevision().equals(profile.profileRevision()))
-                throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_INVALID");
-            return propose(actor, profile, selection.changes(), requestId, guard, Instant.parse(selection.expiresAt()), selection.sql());
-        }
-        var changes = proposedChanges(input, profile);
-        if (changes.getFirst().operation() == Operation.DELETE)
-            throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_REQUIRED");
-        return propose(actor, profile, changes, requestId, guard, null, null);
+        return propose(actor, profile, proposedChanges(input, profile), requestId, guard);
     }
 
     private static Operation reviewedSqlOperation(JsonNode input) {
@@ -368,7 +354,7 @@ final class WorkspaceWrites {
         var proposed = new Intent(id, 1, connectionId, revision, null, actor.proof(), null, null, null,
                 State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(), null, null,
                 Codec.sha256(sql.sql()), sql, null, null, false);
-        return recordProposal(key, proposed, actor, sql.sql());
+        return recordProposal(key, proposed, actor);
     }
 
     private static String proposalId(String connectionId, String actor, String requestId) {
@@ -449,25 +435,6 @@ final class WorkspaceWrites {
         }
     }
 
-    synchronized EditorPreview previewEditor(String id, JsonNode input, AccessControl.Principal principal,
-                                             ConnectionRegistry.ProbeGuard guard) throws IOException {
-        fields(input, "expectedRevision", "expectedProfileRevision", "operation", "rows", "sql");
-        var actor = actor(principal);
-        authorize(actor.proof(), id, WORKSPACE_WRITE_SUBMIT);
-        Profile profile = activeProfile(id, revision(input.get("expectedRevision")), revision(input.get("expectedProfileRevision")), false);
-        String sql = text(input.get("sql"), 8192);
-        if (sql.indexOf(0) >= 0) throw invalid();
-        var changes = proposedChanges(input, profile);
-        var expiry = clock.instant().plus(PREVIEW_LIFETIME);
-        var selection = new EditorSelection(profile.profileRevision(), actor.proof(), expiry.toString(), changes, sql);
-        guard.check();
-        String token = store.sealPreview("editor-preview:" + id, selection);
-        if (token.length() > MAX_PREVIEW_TOKEN) throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_TOO_LARGE");
-        var table = profile.table().name();
-        return new EditorPreview(token, expiry.toString(), table.schema() + "." + table.name(),
-                changes.getFirst().operation(), changes.stream().map(WorkspaceWrites::changeView).toList());
-    }
-
     synchronized IntentView proposeDdl(String id, JsonNode input, AccessControl.Principal principal,
                                        String requestId, ConnectionRegistry.ProbeGuard guard) throws IOException {
         var actor = actor(principal);
@@ -478,47 +445,43 @@ final class WorkspaceWrites {
         var value = com.fasterxml.jackson.databind.node.TextNode.valueOf(column.name());
         var type = com.fasterxml.jackson.databind.node.TextNode.valueOf(column.type().name());
         return propose(actor, profile, List.of(new Change(Operation.ADD_COLUMN, value, Map.of(column.name(), type), Map.of())),
-                requestId, guard, null, null);
+                requestId, guard);
     }
 
     private IntentView propose(Operator actor, Profile profile, List<Change> changes, String requestId,
-                               ConnectionRegistry.ProbeGuard guard, Instant previewDeadline, String sql) throws IOException {
+                               ConnectionRegistry.ProbeGuard guard) throws IOException {
         String connectionId = profile.connectionId();
         String id = proposalId(connectionId, actor.id(), requestId);
         String key = intentKey(connectionId, id);
-        String sqlHash = sql == null ? null : Codec.sha256(sql);
         guard.check();
         if (requestId != null) {
             var existing = store.read(key, Intent.class);
             if (existing != null) {
                 if (!actor.id().equals(existing.proposer().id()) || !profile.profileRevision().equals(existing.profileRevision())
                         || !profile.connectionRevision().equals(existing.connectionRevision()) || !changes.equals(existing.changes())
-                        || !Objects.equals(sqlHash, existing.submittedSqlHash()))
+                        || existing.submittedSqlHash() != null)
                     throw conflict("REQUEST_ID_REUSED");
                 return view(publishAudit(key, existing));
             }
         }
         Instant now = clock.instant();
-        if (previewDeadline != null && !previewDeadline.isAfter(now))
-            throw conflict(sql == null ? "WORKSPACE_WRITE_FILTER_PREVIEW_EXPIRED" : "WORKSPACE_WRITE_EDITOR_PREVIEW_EXPIRED");
         Change change = changes.getFirst();
         Intent proposed = new Intent(id, 1, connectionId, profile.connectionRevision(), profile.profileRevision(), actor.proof(), null,
                 profile.table(), change, State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(),
-                changes.size() > 1 ? changes : null, null, sqlHash, null, null, null, false);
-        return recordProposal(key, proposed, actor, sql);
+                changes.size() > 1 ? changes : null, null, null, null, null, null, false);
+        return recordProposal(key, proposed, actor);
     }
 
-    private IntentView recordProposal(String key, Intent proposed, Operator actor, String sql) throws IOException {
+    private IntentView recordProposal(String key, Intent proposed, Operator actor) throws IOException {
         Action action = Action.PROPOSE.scoped(proposed.operation().ddl());
-        boolean reviewedSql = proposed.reviewedSql() != null;
+        var sql = proposed.reviewedSql();
         var summary = sql == null ? null : new WorkspaceSqlAudit(proposed.operation().name(),
-                proposed.connectionRevision(), executor, reviewedSql ? "CONNECTION_ACCOUNT" : "RESTRICTED_WRITER",
+                proposed.connectionRevision(), executor, "CONNECTION_ACCOUNT",
                 Stage.REQUESTED.name(), null, null, null, null, null);
         record(action, Stage.REQUESTED, actor, proposed.connectionId(), proposed.id(), null, summary, null);
         return view(complete(key, proposed, action, actor, "WORKSPACE_WRITE_PROPOSED",
-                summary == null ? null : new WorkspaceSqlAudit(summary.statement(), summary.connectionRevision(),
-                        executor, summary.role(), State.PROPOSED.name(), reviewedSql ? 0L : null, null, null, null, null),
-                sql == null ? null : WorkspaceSqlDetail.statementOnly(sql)));
+                summary == null ? null : summary.finished(State.PROPOSED.name(), 0, null, null, null, null),
+                sql == null ? null : WorkspaceSqlDetail.statementOnly(sql.sql())));
     }
 
     synchronized IntentView intent(String connectionId, String id, AccessControl.Principal principal) throws IOException {
@@ -966,7 +929,6 @@ final class WorkspaceWrites {
             if (input.has("database")) fields(input, "expectedRevision", "sql", "database");
             else fields(input, "expectedRevision", "sql");
         }
-        else if (input.has("editorPreviewToken")) fields(input, "expectedRevision", "expectedProfileRevision", "editorPreviewToken");
         else if (input.has("rows")) fields(input, "expectedRevision", "expectedProfileRevision", "operation", "rows");
         else fields(input, "expectedRevision", "expectedProfileRevision", "operation", "key", "values", "expected");
     }
@@ -974,7 +936,7 @@ final class WorkspaceWrites {
     private static List<Change> proposedChanges(JsonNode input, Profile profile) {
         var operation = enumeration(Operation.class, input.get("operation"));
         if (operation.ddl()) throw invalid();
-        if (operation == Operation.DELETE && !profile.allowDelete()) throw conflict("WORKSPACE_WRITE_DELETE_UNAVAILABLE");
+        if (operation == Operation.DELETE) throw conflict("WORKSPACE_WRITE_DELETE_UNAVAILABLE");
         if (!input.has("rows")) return List.of(change(input, profile.table(), operation));
         var rows = input.get("rows");
         if (!rows.isArray() || rows.isEmpty() || rows.size() > profile.maxRows()
@@ -999,8 +961,7 @@ final class WorkspaceWrites {
         boolean valid = switch (operation) {
             case INSERT -> values.keySet().equals(spec.fields().keySet()) && expected.isEmpty();
             case UPDATE -> !values.isEmpty() && expected.keySet().equals(values.keySet());
-            case DELETE -> values.isEmpty() && expected.keySet().equals(spec.fields().keySet());
-            case ADD_COLUMN -> false;
+            case DELETE, ADD_COLUMN -> false;
         };
         if (!valid) throw invalid();
         return new Change(operation, key, values, expected);
