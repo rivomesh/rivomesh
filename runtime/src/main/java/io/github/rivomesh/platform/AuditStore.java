@@ -5,11 +5,11 @@ import io.github.rivomesh.api.EmbeddedStorage.FileMode;
 import io.github.rivomesh.api.EmbeddedStorage.FileKind;
 
 import io.github.rivomesh.Model;
+import io.github.rivomesh.cdc.Codec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.*;
 import java.time.Instant;
@@ -129,7 +129,7 @@ final class AuditStore implements AutoCloseable {
             verify();
         }catch(Exception failure){if(opened!=null)try{opened.close();}catch(SQLException ignored){}throw new Unavailable(failure);}
     }
-    static String hash(String value){try{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));char[] result=new char[bytes.length*2];final char[] hex="0123456789abcdef".toCharArray();for(int i=0;i<bytes.length;i++){int b=bytes[i]&255;result[i*2]=hex[b>>>4];result[i*2+1]=hex[b&15];}return new String(result);}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
+    static String hash(String value) { return Codec.sha256(value); }
     private long anchor,last;private String anchorHash,lastHash;
     private void head()throws SQLException,IOException{
         try(Statement sql=connection.createStatement();ResultSet row=sql.executeQuery("SELECT anchor_seq,anchor_hash,last_seq,last_hash,store_id FROM rm_audit_state WHERE id=1")){

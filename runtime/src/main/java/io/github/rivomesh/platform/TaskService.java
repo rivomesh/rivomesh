@@ -5,6 +5,7 @@ import io.github.rivomesh.LegacyJdbcOperations;
 
 import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
+import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.JdbcEndpointProfiles;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
 import io.github.rivomesh.cdc.SourceSchemaWorkflows;
@@ -1407,12 +1408,12 @@ public final class TaskService implements AutoCloseable {
     }
     String workspaceHistoryScope(AccessControl.Principal actor, String id, String revision, String role, String database) {
         // Bind the derived history index to the authenticated account and exact workspace without storing database names.
-        return AuditStore.hash(io.github.rivomesh.cdc.Codec.encode(
+        return AuditStore.hash(Codec.encode(
                 Arrays.asList("workspace-history-v1", queryReaderKey(actor), id, revision, role, database)));
     }
 
     String restrictedQueryHistoryScope(AccessControl.Principal actor, ConnectionQueryProfiles.View profile) {
-        return AuditStore.hash(io.github.rivomesh.cdc.Codec.encode(List.of("restricted-query-history-v1",
+        return AuditStore.hash(Codec.encode(List.of("restricted-query-history-v1",
                 queryReaderKey(actor), profile.connectionId(), profile.connectionRevision(), profile.profileRevision())));
     }
 
@@ -2003,10 +2004,6 @@ public final class TaskService implements AutoCloseable {
         return taskCreatorGrants(state, actor);
     }
     private void currentActor(AccessControl.Principal actor){AccountDirectory.current(accounts(),actor);if(!nodeAllowed(actor))throw new SecurityException("FORBIDDEN");}
-    private static String digest(String value) throws Exception {
-        byte[] hash=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder s=new StringBuilder();
-        for(byte b:hash)s.append(String.format("%02x",b&255));return s.toString();
-    }
     private static void requestId(String id) {
         if (id==null || !id.matches("[A-Za-z0-9_-]{8,128}")) throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
     }
@@ -2031,15 +2028,15 @@ public final class TaskService implements AutoCloseable {
         if(compensation!=null)compensation.validate(action);
         if(correction!=null)correction.validate(false,true);
         if(gap!=null)gap.validate("GAP_VERIFY_EXECUTE".equals(action));
-        return digest(id+"\n"+action+"\n"+revision+"\n"+errorCount+(subscription==null?"":"\n"+subscription)+(validation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(validation))+(repair==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(repair))+(commit==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(commit))+(skip==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(skip))+(gap==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(gap))+(compensation==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(compensation))+(correction==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(correction))+(captureDigest==null?"":"\n"+captureDigest)+(captureExclusion==null?"":"\n"+io.github.rivomesh.cdc.Codec.encode(captureExclusion)));
+        return Codec.sha256(id+"\n"+action+"\n"+revision+"\n"+errorCount+(subscription==null?"":"\n"+subscription)+(validation==null?"":"\n"+Codec.encode(validation))+(repair==null?"":"\n"+Codec.encode(repair))+(commit==null?"":"\n"+Codec.encode(commit))+(skip==null?"":"\n"+Codec.encode(skip))+(gap==null?"":"\n"+Codec.encode(gap))+(compensation==null?"":"\n"+Codec.encode(compensation))+(correction==null?"":"\n"+Codec.encode(correction))+(captureDigest==null?"":"\n"+captureDigest)+(captureExclusion==null?"":"\n"+Codec.encode(captureExclusion)));
     }
-    private static String configurationSignature(String id,String revision,com.fasterxml.jackson.databind.JsonNode document)throws Exception{return digest("EDIT_CONFIG\n"+id+"\n"+revision+"\n"+Model.JSON.writeValueAsString(document));}
+    private static String configurationSignature(String id,String revision,com.fasterxml.jackson.databind.JsonNode document)throws Exception{return Codec.sha256("EDIT_CONFIG\n"+id+"\n"+revision+"\n"+Model.JSON.writeValueAsString(document));}
     private static String routeCutoverSignature(TaskRequest request)throws Exception{
         String scope=ROUTE_CUTOVER+"\n"+configurationSignature(request.taskId,request.revision,request.document);
         if(request.crossDatabaseRouteApproval!=null)
-            scope+="\n"+digest(request.crossDatabaseRouteApproval.document())+"\n"
+            scope+="\n"+Codec.sha256(request.crossDatabaseRouteApproval.document())+"\n"
                     +request.crossDatabaseRouteApproval.documentSha256()+"\n"+request.reference;
-        return digest(scope);
+        return Codec.sha256(scope);
     }
     private String crossDatabaseRouteProof(String task,String revision,com.fasterxml.jackson.databind.JsonNode draft,
                                            AccessControl.Principal actor,String sha256)throws Exception {
@@ -2048,7 +2045,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private static String managedRekeySignature(TaskRequest request)throws Exception {
-        return digest(MANAGED_REKEY+"\n"+configurationSignature(request.taskId,request.revision,request.document)+"\n"
+        return Codec.sha256(MANAGED_REKEY+"\n"+configurationSignature(request.taskId,request.revision,request.document)+"\n"
                 +Model.JSON.writeValueAsString(request.managedRekeyApproval)+"\n"+request.reference+"\n"+request.ownerNodeId);
     }
 
@@ -2058,7 +2055,7 @@ public final class TaskService implements AutoCloseable {
                 +"\n"+actor.id+"\n"+actor.authorizationRevision+"\n"+request.ownerNodeId+"\n"
                 +Model.JSON.writeValueAsString(review)+"\n"+planDigest);
     }
-    private static String restoreSignature(String id,String revision,String reference)throws Exception{return digest("RESTORE_CONFIG\n"+id+"\n"+revision+"\n"+reference);}
+    private static String restoreSignature(String id,String revision,String reference)throws Exception{return Codec.sha256("RESTORE_CONFIG\n"+id+"\n"+revision+"\n"+reference);}
     static final class OwnerReceipt {
         final String phase,code;
         final MessageReceiptReview.Observation messageReceiptReview;
@@ -2154,7 +2151,7 @@ public final class TaskService implements AutoCloseable {
     }
     static String ownerReceiptSignature(TaskRequest request)throws Exception{
         return switch(request.kind){
-            case CREATE->request.delegatedCreation == null ? digest("CREATE\n"+request.yaml)
+            case CREATE->request.delegatedCreation == null ? Codec.sha256("CREATE\n"+request.yaml)
                     : delegatedTaskSignature(request.delegatedCreation);
             case CONFIG_UPDATE->request.tuning() ? tuningSignature(request) : configurationSignature(request.taskId,request.revision,request.document);
             case ROUTE_CUTOVER->routeCutoverSignature(request);
@@ -2204,7 +2201,7 @@ public final class TaskService implements AutoCloseable {
         if(config.cluster!=null&&!config.cluster.executes())throw new Conflict("OWNER_ROLE_REQUIRED");
         currentActor(actor);
         ensureOpen();requestId(request);
-        String signature=digest("CREATE\n"+yaml);Receipt previous=replay(request,signature,actor);
+        String signature=Codec.sha256("CREATE\n"+yaml);Receipt previous=replay(request,signature,actor);
         if(previous!=null&&entries.containsKey(previous.taskId))return view(previous.taskId);
         return createReserved(yaml, request, signature, actor, reserve, null);
     }
@@ -2238,7 +2235,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private static String delegatedTaskSignature(DelegatedTaskCreation request) throws Exception {
-        return digest("DELEGATED_CREATE\n" + Model.JSON.writeValueAsString(request));
+        return Codec.sha256("DELEGATED_CREATE\n" + Model.JSON.writeValueAsString(request));
     }
 
     synchronized String appliedTaskCreator(String id) {
@@ -2584,7 +2581,7 @@ public final class TaskService implements AutoCloseable {
 
     private static String targetAdditionSignature(String id,String revision,com.fasterxml.jackson.databind.JsonNode supplied,
                                                    String approval)throws Exception{
-        return digest(TARGET_ADDITION+"\n"+configurationSignature(id,revision,supplied)+"\n"+approval);
+        return Codec.sha256(TARGET_ADDITION+"\n"+configurationSignature(id,revision,supplied)+"\n"+approval);
     }
 
     private boolean ratisTargetAdditionSupported(TaskDefinition candidate){
@@ -3143,7 +3140,7 @@ public final class TaskService implements AutoCloseable {
         ensureOpen();requestId(request);String signature=configurationSignature(id,revision,supplied);if(replay(request,signature,actor)!=null)return view(id);TaskDefinition next=candidate(id,supplied,revision);return commitConfiguration(id,next,revision,request,signature,actor,"EDIT_CONFIG");
     }
     private static String tuningSignature(TaskRequest request) throws Exception {
-        return digest("TASK_TUNING\n" + configurationSignature(request.taskId, request.revision, request.document));
+        return Codec.sha256("TASK_TUNING\n" + configurationSignature(request.taskId, request.revision, request.document));
     }
 
     synchronized Map<String, Object> tuneConfiguration(TaskRequest request, AccessControl.Principal supplied) throws Exception {
@@ -3218,7 +3215,7 @@ public final class TaskService implements AutoCloseable {
         ensureOpen();requestId(request);String signature=restoreSignature(id,revision,selected);if(replay(request,signature,actor)!=null)return view(id);Entry entry=require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");ConfigurationVersions.Stored stored=resolveReference(id,state,selected);TaskDefinition candidate=parseTask(stored.yaml);if(!id.equals(candidate.jobId))throw new Conflict("CONFIG_TASK_ID_CHANGED");validateTask(candidate,id);return commitConfiguration(id,candidate,revision,request,signature,actor,"RESTORE_CONFIG");
     }
     private static String recoveryCancelSignature(TaskRequest request)throws Exception{
-        return digest("RECOVERY_CANCEL\n"+request.taskId+"\n"+request.revision+"\n"+request.reference);
+        return Codec.sha256("RECOVERY_CANCEL\n"+request.taskId+"\n"+request.revision+"\n"+request.reference);
     }
     synchronized Map<String,Object> cancelRecovery(TaskRequest supplied,AccessControl.Principal actor)throws Exception{
         ensureOpen();
@@ -4037,7 +4034,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private static String topologyRiskProjection(Entry entry) {
-        return io.github.rivomesh.cdc.Codec.sha256(entry.config.workerYaml);
+        return Codec.sha256(entry.config.workerYaml);
     }
 
     private static boolean topologyRiskActive(Entry entry,Control control) {
@@ -5296,7 +5293,7 @@ public final class TaskService implements AutoCloseable {
         appendAudit(event);
     }
     private static String validationMaintenanceSignature(TaskRequest request)throws Exception{
-        return digest(request.action+"\n"+request.taskId+"\n"+request.revision+"\n"
+        return Codec.sha256(request.action+"\n"+request.taskId+"\n"+request.revision+"\n"
                 +Model.JSON.writeValueAsString(request.reviewValidationRetention()?request.validationRetention:request.validationArchive));
     }
     synchronized Map<String,Object> validationMaintenance(TaskRequest request,AccessControl.Principal actor)throws Exception{
