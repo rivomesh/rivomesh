@@ -116,7 +116,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
             c.setAutoCommit(false);
             if (AccountDirectory.MIGRATE_ROLES.equals(action)) {
                 var previous = root(c, false, identity);
-                if (previous.needsRoleMigration() || previous.formatVersion == AccountDirectory.LEGACY_FORMAT)
+                if (previous.requiresRoleDirectoryMigration())
                     db.lockAuthorizationMigrationRoster(c);
             }
             AccountDirectory.State current = root(c, true, identity);

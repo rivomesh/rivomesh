@@ -402,11 +402,7 @@ final class WorkspaceWrites {
         var proposed = new Intent(id, 1, connectionId, revision, null, actor.proof(), null, null, null,
                 State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(), null, null,
                 Codec.sha256(sql.sql()), sql, null, null, false);
-        var observation = executionObservation(proposed);
-        record(Action.PROPOSE, Stage.REQUESTED, actor, connectionId, id, null, observation, null);
-        return view(complete(key, proposed, Action.PROPOSE, actor, "WORKSPACE_WRITE_PROPOSED",
-                observation.finished(State.PROPOSED.name(), 0, null, null, null, null),
-                WorkspaceSqlDetail.statementOnly(sql.sql())));
+        return recordProposal(key, proposed, actor, sql.sql());
     }
 
     private static String proposalId(String connectionId, String actor, String requestId) {
@@ -624,13 +620,19 @@ final class WorkspaceWrites {
         Intent proposed = new Intent(id, 1, connectionId, profile.connectionRevision(), profile.profileRevision(), actor.proof(), null,
                 profile.table(), change, State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(),
                 changes.size() > 1 ? changes : null, null, sqlHash, null, null, null, false);
-        Action action = Action.PROPOSE.scoped(change.operation().ddl());
-        var summary = sql == null ? null : new WorkspaceSqlAudit(change.operation().name(),
-                profile.connectionRevision(), executor, "RESTRICTED_WRITER", "REQUESTED", null, null, null, null, null);
-        record(action, Stage.REQUESTED, actor, connectionId, id, null, summary, null);
+        return recordProposal(key, proposed, actor, sql);
+    }
+
+    private IntentView recordProposal(String key, Intent proposed, Operator actor, String sql) throws IOException {
+        Action action = Action.PROPOSE.scoped(proposed.operation().ddl());
+        boolean reviewedSql = proposed.reviewedSql() != null;
+        var summary = sql == null ? null : new WorkspaceSqlAudit(proposed.operation().name(),
+                proposed.connectionRevision(), executor, reviewedSql ? "CONNECTION_ACCOUNT" : "RESTRICTED_WRITER",
+                Stage.REQUESTED.name(), null, null, null, null, null);
+        record(action, Stage.REQUESTED, actor, proposed.connectionId(), proposed.id(), null, summary, null);
         return view(complete(key, proposed, action, actor, "WORKSPACE_WRITE_PROPOSED",
-                summary == null ? null : new WorkspaceSqlAudit(summary.statement(), profile.connectionRevision(),
-                        executor, summary.role(), "PROPOSED", null, null, null, null, null),
+                summary == null ? null : new WorkspaceSqlAudit(summary.statement(), summary.connectionRevision(),
+                        executor, summary.role(), State.PROPOSED.name(), reviewedSql ? 0L : null, null, null, null, null),
                 sql == null ? null : WorkspaceSqlDetail.statementOnly(sql)));
     }
 

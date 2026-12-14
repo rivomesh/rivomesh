@@ -153,6 +153,10 @@ final class AccountDirectory {
                     || users.values().stream().anyMatch(user -> user.role.retired());
         }
 
+        boolean requiresRoleDirectoryMigration() {
+            return formatVersion == LEGACY_FORMAT || needsRoleMigration();
+        }
+
         Map<String, AccountGrants.Role> unifiedRoles() {
             if (workspaceRoles.isEmpty() && taskRoles.isEmpty() && importedRoles.isEmpty()) return roles;
             var previous = new TreeMap<String, ImportedAccountRole>(importedRoles);

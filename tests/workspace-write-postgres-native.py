@@ -661,6 +661,15 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
                 "username": "workspace_writer", "credential": writer_credential, "roles": {"SINK": {}}})
             assert direct_status == 201
             direct_workspace_writes(request, sql, direct_connection, "postgres", connection_id)
+            status, proposal = request("/api/v1/connections/direct-postgres/write-intents", {
+                "expectedRevision": direct_connection["revision"], "database": "postgres",
+                "sql": "UPDATE business.direct_fixture SET counter = counter + 1 WHERE slot = 2"})
+            assert status == 201, proposal
+            status, audited = request("/api/audit?" + urlencode({"request": proposal["id"],
+                                                                 "type": "WORKSPACE_CHANGE", "order": "desc"}))
+            assert status == 200, audited
+            reviewed = next(event["sql"] for event in audited["events"] if event.get("code") == "WORKSPACE_WRITE_PROPOSED")
+            assert reviewed["role"] == "CONNECTION_ACCOUNT" and reviewed["elapsedMillis"] == 0, reviewed
             sql("DROP TABLE business.direct_fixture;")
             report["checks"].append("Scoped direct SQL uses the saved login, persists replay and rollback receipts, and records its own audit action")
             sql("INSERT INTO business.stock VALUES (82, 'preview-then-delete', false); "
@@ -681,6 +690,8 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
                                                                     "type": "WORKSPACE_CHANGE", "order": "desc"}))
             assert status == 200
             submitted = next(event for event in event_page["events"] if event.get("code") == "WORKSPACE_WRITE_PROPOSED")
+            overview = submitted["sql"]
+            assert overview["role"] == "RESTRICTED_WRITER" and overview.get("elapsedMillis") is None, overview
             assert request("/api/audit/sql-details/" + submitted["id"])[1]["statement"] == original
             assert request("/api/audit/sql-details/" + submitted["id"], actor=viewer)[0] == 403
             assert sql("SELECT count(*) FROM business.stock WHERE id=82;") == "1"

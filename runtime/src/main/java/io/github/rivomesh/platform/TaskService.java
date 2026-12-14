@@ -1752,7 +1752,7 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String, Object> accountRoleMigrationPlan(AccessControl.Principal actor, NodeDirectory nodes) throws Exception {
         var state = accounts();
         AccountDirectory.current(state, actor);
-        boolean compatible = state.managed && (state.needsRoleMigration() || state.formatVersion == AccountDirectory.LEGACY_FORMAT);
+        boolean compatible = state.managed && state.requiresRoleDirectoryMigration();
         String blocker = compatible ? nodes.authorizationMigrationBlocker() : null;
         var plan = new LinkedHashMap<String, Object>(Map.of(
                 "eligible", compatible && blocker == null, "expectedRevision", state.revision,
@@ -1766,7 +1766,7 @@ public final class TaskService implements AutoCloseable {
                                                           NodeDirectory nodes) throws Exception {
         var actor = currentPrincipal(supplied);
         if (!actor.administers()) throw new SecurityException("FORBIDDEN");
-        if (accounts().needsRoleMigration() || accounts().formatVersion == AccountDirectory.LEGACY_FORMAT) {
+        if (accounts().requiresRoleDirectoryMigration()) {
             String blocker = nodes.authorizationMigrationBlocker();
             if (blocker != null) throw new Conflict(blocker);
             if (ratisAccess != null) {
