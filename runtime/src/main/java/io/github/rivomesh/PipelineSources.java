@@ -12,9 +12,8 @@ import io.github.rivomesh.cdc.TableSchema;
 import java.util.List;
 import java.util.Set;
 import io.github.rivomesh.cdc.BrokerMessageBindings;
-import io.github.rivomesh.cdc.LegacyMessageSources;
 import io.github.rivomesh.cdc.MessageConnectorV1;
-import io.github.rivomesh.cdc.ProvidedMessageSources;
+import io.github.rivomesh.cdc.MessageSourceTasks;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.util.Arrays;
 import java.util.TreeSet;
@@ -49,8 +48,8 @@ public final class PipelineSources {
             DatabaseSources.require(type).validateTask(TaskScopes.source(config));
             return;
         }
-        if (ProvidedMessageSources.selected(config.source, type)) {
-            ProvidedMessageSources.validate(config);
+        if (MessageSourceTasks.usesProviderSettings(config.source, type)) {
+            MessageSourceTasks.validate(config);
             return;
         }
         if (nativeSnapshot) {
@@ -81,7 +80,7 @@ public final class PipelineSources {
             return;
         }
         if (message != null) {
-            LegacyMessageSources.validate(config);
+            MessageSourceTasks.validate(config);
             return;
         }
         if (CatalogSnapshots.hasCatalogProfile(type)) {
@@ -130,7 +129,7 @@ public final class PipelineSources {
             DatabaseSources.requireExternalSource(type);
             return openDatabaseSource(config, generation, externalDatabaseSettings(config));
         }
-        if (ProvidedMessageSources.selected(config.source, type)) return ProvidedMessageSources.open(config, generation);
+        if (MessageSourceTasks.usesProviderSettings(config.source, type)) return MessageSourceTasks.open(config, generation);
         if (PipelineFileSnapshots.selected(config)) return PipelineFileSnapshots.openSource(config);
         if (PipelineNativeSnapshots.selected(config)) return PipelineNativeSnapshots.openSource(config);
         var configured = DatabaseSourceV1.find(type);
@@ -138,7 +137,7 @@ public final class PipelineSources {
             return openDatabaseSource(config, generation, configuredSettings(config, configured));
         if (StatefulTargets.supports(type) || DatabaseSources.usesNativeSettings(type) || legacyNativeAnalytical(type))
             return openDatabaseSource(config, generation, nativeSettings(config));
-        if (MessageConnectorV1.source(type) != null) return LegacyMessageSources.open(config, generation);
+        if (MessageConnectorV1.source(type) != null) return MessageSourceTasks.open(config, generation);
         if (CatalogSnapshotSource.selected(config)) return CatalogSnapshotSource.openSnapshot(config);
         if (BrokerMessageBindings.source(type)) return BrokerMessageBindings.open(config, generation);
         if (VendorJdbcSnapshotSource.supports(type)) return VendorJdbcSnapshotSource.open(config);

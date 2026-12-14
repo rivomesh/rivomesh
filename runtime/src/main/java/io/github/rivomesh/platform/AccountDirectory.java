@@ -201,6 +201,7 @@ final class AccountDirectory {
     }
     static State configured(PlatformConfig config){
         State s=new State();
+        s.formatVersion = CANONICAL_FORMAT;
         if(config.authToken!=null)add(s,"legacy-admin",PlatformConfig.Role.ADMIN,config.authToken,null);
         for(PlatformConfig.User user:config.users)add(s,user.id,user.role.effective(),user.token,user.role.retired()?null:user.taskIds);
         s.revision=hash(encode(s.users));return s;
@@ -216,6 +217,7 @@ final class AccountDirectory {
     static State initialPasswordAdmin(String id, String password) {
         if (!id(id)) throw new IllegalArgumentException("ACCOUNT_ID_INVALID");
         State state = new State();
+        state.formatVersion = CANONICAL_FORMAT;
         state.managed = true;
         state.identity = UUID.randomUUID().toString();
         state.revision = UUID.randomUUID().toString();

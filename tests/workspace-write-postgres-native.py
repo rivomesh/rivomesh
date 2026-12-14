@@ -1619,10 +1619,15 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
             for node in controllers:
                 ready(node)
             refresh_admin()
-        planned = wait_for(lambda: check("c", migration)[0], lambda plan: plan["eligible"], "Ratis migration roster not healthy")
-        applied, _ = check("c", migration, {"expectedRevision": planned["expectedRevision"]}, request_id="ratis_directory_migrate")
+        planned, _ = check("c", migration)
+        if planned["formatVersion"] == 1:
+            planned = wait_for(lambda: check("c", migration)[0], lambda plan: plan["eligible"], "Ratis migration roster not healthy")
+            applied, _ = check("c", migration, {"expectedRevision": planned["expectedRevision"]}, request_id="ratis_directory_migrate")
+            refresh_admin()
+        else:
+            assert not planned["eligible"]
+            applied, _ = check("c", "/api/accounts")
         assert applied["formatVersion"] == 2
-        refresh_admin()
         check("a", "/api/accounts/task-roles/retired-role", {"expectedRevision": applied["revision"],
               "taskIds": ["delegated-snapshot"], "permission": "READ", "members": []}, "PUT", status=404)
         if "orders-old" in applied["roles"]:
@@ -2134,7 +2139,7 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
                 ready(node)
             refresh_admin()
             restored, _ = check("c", "/api/accounts")
-            assert restored["formatVersion"] == 1 and restored["revision"] == pre_migration["revision"]
+            assert restored["formatVersion"] == pre_migration["formatVersion"] and restored["revision"] == pre_migration["revision"]
             if args.previous_artifact:
                 assert restored["taskRoles"]["orders-old"]["members"] == pre_migration["roles"]["orders-old"]["members"]
                 assert restored["workspaceRoles"]["reports-old"]["members"] == pre_migration["roles"]["reports-old"]["members"]
@@ -2232,10 +2237,11 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
             raise AssertionError((str(error), node, reasons[-5:])) from error
 
     try:
-        start("a")
-        start("b", args.previous_artifact or args.session_baseline)
-        ready("a")
+        previous = args.previous_artifact or args.session_baseline
+        start("b", previous)
         ready("b")
+        start("a")
+        ready("a")
         route = "/api/accounts/authorization-migration"
         ingress = "b" if args.previous_artifact or args.session_baseline else "a"
         original = check(ingress, "/api/accounts")
@@ -2277,25 +2283,31 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
             assert renewed["csrfToken"] != original["csrfToken"] and renewed["expiresAt"] == original["expiresAt"]
             check("b", "/api/session", actor=original_cookie, status=401)
             report["checks"].append("Shared JDBC preserves a real older browser session during rollout and renews it after the final controller upgrades")
-        plan = wait_for(lambda: request("a", route), lambda reply: reply[0] == 200 and reply[1]["eligible"],
-                        "Shared access migration members not ready")[1]
         previous_scope = check("b", "/api/session", actor=reader)["taskScope"]
         backup = dump("dw_access")
-        request_id = "shared_migrate_fixture_replay"
-        body = {"expectedRevision": plan["expectedRevision"]}
-        state = check("a", route, body, request_id=request_id)
-        replay = check("b", route, body, request_id=request_id)
-        assert state["formatVersion"] == 2 and replay["replayed"] and replay["revision"] == state["revision"]
+        if before["formatVersion"] == 1:
+            plan = wait_for(lambda: request("a", route), lambda reply: reply[0] == 200 and reply[1]["eligible"],
+                            "Shared access migration members not ready")[1]
+            request_id = "shared_migrate_fixture_replay"
+            body = {"expectedRevision": plan["expectedRevision"]}
+            state = check("a", route, body, request_id=request_id)
+            replay = check("b", route, body, request_id=request_id)
+            assert replay["replayed"] and replay["revision"] == state["revision"]
+            assert check("b", "/api/audit?action=ACCOUNT_MIGRATE_ROLES")["events"]
+            stop("b")
+            offline_replay = check("a", route, body, request_id=request_id)
+            assert offline_replay["replayed"] and offline_replay["revision"] == state["revision"]
+            start("b")
+            ready("b")
+            report["checks"].append("PostgreSQL shared directory migrates atomically with audit and stable cross-controller replay")
+        else:
+            assert not check("a", route)["eligible"]
+            state = check("a", "/api/accounts")
+            report["checks"].append("A fresh PostgreSQL shared directory starts in the canonical role format")
+        assert state["formatVersion"] == 2
         assert state["roles"]["legacy-orders"] == {"name": "legacy-orders", "grants": grants, "members": ["legacy-reader"]}
         assert check("b", "/api/session", actor=reader)["taskScope"] == previous_scope
-        assert check("b", "/api/audit?action=ACCOUNT_MIGRATE_ROLES")["events"]
-        stop("b")
-        offline_replay = check("a", route, body, request_id=request_id)
-        assert offline_replay["replayed"] and offline_replay["revision"] == state["revision"]
-        start("b")
-        ready("b")
         assert check("b", "/api/accounts")["revision"] == state["revision"]
-        report["checks"].append("PostgreSQL shared directory rejects mixed builds and migrates atomically with audit and stable cross-controller replay")
         status, old, headers = exchange("a", "/api/session", {}, actor=reader)
         assert status == 200, old
         old_cookie = {"Cookie": headers["Set-Cookie"].split(";", 1)[0]}

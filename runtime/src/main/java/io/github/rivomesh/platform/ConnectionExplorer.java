@@ -19,8 +19,8 @@ import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.cdc.JdbcEndpointProfiles;
 import io.github.rivomesh.api.JdbcEndpointProfile.Purpose;
 import io.github.rivomesh.cdc.NativeSnapshots;
-import io.github.rivomesh.cdc.LegacyMessageSources;
 import io.github.rivomesh.cdc.MessageConnectorV1;
+import io.github.rivomesh.cdc.MessageSourceTasks;
 import io.github.rivomesh.cdc.MessageSources;
 import io.github.rivomesh.cdc.BrokerMessageBindings;
 import io.github.rivomesh.cdc.CatalogSnapshots;
@@ -352,7 +352,7 @@ final class ConnectionExplorer implements AutoCloseable {
             if (catalog != null || schema != null || table != null || limit < 1 || limit > PAGE_LIMIT
                     || after != null && !after.matches(legacyMessage.resourceName())) throw invalid();
             return execute(() -> {
-                var streams = LegacyMessageSources.listStreams(ConnectionRegistry.legacyStreamSource(definition.forRole(role)));
+                var streams = MessageSourceTasks.listStreams(ConnectionRegistry.v1StreamSource(definition.forRole(role)));
                 if (streams.size() > legacyMessage.maxResources())
                     throw new TaskService.Conflict("CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE");
                 var items = streams.stream().filter(name -> name != null && name.matches(legacyMessage.resourceName())).distinct().sorted()

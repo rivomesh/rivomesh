@@ -4124,7 +4124,7 @@ function sourceConfiguration(f){
  }else if(legacyMessage(type)?.source){
   const profile=legacyMessage(type).source;
   Object.assign(source,{type,[profile.group]:{
-   stream:f.legacyStreamSourceStream.value.trim(),[profile.consumerOption]:f.legacyStreamSourceDurable.value.trim(),start:f.legacyStreamSourceStart.value}});
+   stream:f.streamSourceStream.value.trim(),[profile.consumerOption]:f.streamSourceDurable.value.trim(),start:f.streamSourceStart.value}});
  }else{
   source.type=type;
  }
@@ -4647,12 +4647,12 @@ function sourceMode(){
  const capture=jdbcCaptureWizard(type);
  renderProvidedMessageSourceOptions(type,messageProfile);
  if(streamSource){
-  f.legacyStreamSourceUrl.placeholder=streamSource.endpointExample;
-  f.legacyStreamSourceExtra.placeholder=streamSource.fallbackExample||'';
-  f.legacyStreamSourceStream.maxLength=streamSource.streamLength||63;
-  f.legacyStreamSourceStream.pattern=streamSource.streamPattern||String.raw`[A-Za-z][A-Za-z0-9_\-]{0,62}`;
-  f.legacyStreamSourceDurable.pattern=streamSource.consumerPattern||String.raw`[A-Za-z][A-Za-z0-9_\-]{0,62}`;
-  const label=f.legacyStreamSourceDurable.previousElementSibling;
+  f.streamSourceUrl.placeholder=streamSource.endpointExample;
+  f.streamSourceExtra.placeholder=streamSource.fallbackExample||'';
+  f.streamSourceStream.maxLength=streamSource.streamLength||63;
+  f.streamSourceStream.pattern=streamSource.streamPattern||String.raw`[A-Za-z][A-Za-z0-9_\-]{0,62}`;
+  f.streamSourceDurable.pattern=streamSource.consumerPattern||String.raw`[A-Za-z][A-Za-z0-9_\-]{0,62}`;
+  const label=f.streamSourceDurable.previousElementSibling;
   label.dataset.i18n=streamSource.consumerLabel;
   label.textContent=t(streamSource.consumerLabel);
  }
@@ -4663,8 +4663,8 @@ function sourceMode(){
   section.classList.toggle('hidden',!active);
   section.querySelectorAll('input,textarea,select').forEach(input=>input.disabled=!active);
  });
- f.legacyStreamSourceExtra.disabled=!streamSource?.fallbackExample;
- f.legacyStreamSourceExtra.closest('label').hidden=f.legacyStreamSourceExtra.disabled;
+ f.streamSourceExtra.disabled=!streamSource?.fallbackExample;
+ f.streamSourceExtra.closest('label').hidden=f.streamSourceExtra.disabled;
  for(const section of document.querySelectorAll('[data-jdbc-capture-feature]')){
   const visible=Boolean(capture?.[section.dataset.jdbcCaptureFeature]);
   section.hidden=!visible;
@@ -5430,8 +5430,8 @@ function validateStep(index){const f=$('create-form').elements;
    address.setCustomValidity(new RegExp(profile.endpointPattern,'i').test(endpoint)?'':t(profile.endpointError));
   }else if(legacyMessage(type)?.source){
    const profile=legacyMessage(type),source=profile.source;
-   const primary=f.legacyStreamSourceUrl.value.trim();
-   const extra=source.fallbackExample?f.legacyStreamSourceExtra.value.trim():'';
+   const primary=f.streamSourceUrl.value.trim();
+   const extra=source.fallbackExample?f.streamSourceExtra.value.trim():'';
    const prefix=primary.split('://')[0];
    const candidates=[primary,...(extra?extra.split(',').map(value=>value.trim()):[])];
    const address=source.databasePath
@@ -5439,7 +5439,7 @@ function validateStep(index){const f=$('create-form').elements;
     :/^(?:\[[a-f0-9:.]+\]|[a-z0-9][a-z0-9._-]*)(?::[0-9]{1,5})?$/i;
    const valid=profile.schemes.includes(prefix)&&candidates.every(value=>value.startsWith(prefix+'://')
     &&address.test(value.slice(prefix.length+3)));
-   f.legacyStreamSourceUrl.setCustomValidity(valid?'':t(source.endpointError||'CONNECTION_ENDPOINT_INVALID'));
+   f.streamSourceUrl.setCustomValidity(valid?'':t(source.endpointError||'CONNECTION_ENDPOINT_INVALID'));
   }else if(namedTableSource(type)){
    const profile=namedTableSource(type),tables=namedTableValues(f,profile);
    const exclusive=profile.exclusiveTable,fence=exclusive?f[exclusive.field].value.trim():null;

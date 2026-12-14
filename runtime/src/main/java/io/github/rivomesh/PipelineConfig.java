@@ -712,7 +712,7 @@ public final class PipelineConfig {
                         &&(t.messaging==null||!t.messaging.retainPublicationAttempts);
                 boolean existingDatabase=(JdbcTargets.supportsRecovery(t.productId(), JdbcTargetProvider.RecoveryCapability.VERIFIED_BASELINE)
                         && (jdbcHistoricalStart(historicalCapture)||compatibleCapture()!=null||configuredDatabaseSource||supportsLegacyTask(LegacyTaskFeature.DEFAULT_TARGET_PAIRING)||BrokerMessageBindings.source(effectiveSourceType())||MessageConnectorV1.source(effectiveSourceType())!=null
-                        || ProvidedMessageSources.selected(source, effectiveSourceType()))
+                        || MessageSourceTasks.usesProviderSettings(source, effectiveSourceType()))
                         ||JdbcTargets.legacyVerifiedBaseline(t.product, t.productId(), effectiveSourceType())
                         ||(t.product.requiresLegacyIncrementalReceipt()
                                 ||t.product.legacyIncrementalBaseline()||JdbcVendorProfiles.allowsLegacyBaseline(t.productId())
@@ -1110,7 +1110,7 @@ public final class PipelineConfig {
         return AnalyticalTargets.operations(target.productId()).legacyConfiguration(document);
     }
 
-    static int legacyAnalyticalMessageLimit(Target target) {
+    static int v1AnalyticalMessageLimit(Target target) {
         var configuration = analyticalConfiguration(target);
         if (configuration == null) throw new IllegalArgumentException(target.productId() + "_CONFIG_INVALID");
         return configuration.maximumMessageBytes();
@@ -1205,9 +1205,9 @@ public final class PipelineConfig {
         if (BrokerMessageBindings.source(effectiveSourceType()))
             BrokerMessageBindings.fingerprintSource(this, identity);
         else if (MessageConnectorV1.source(effectiveSourceType()) != null)
-            LegacyMessageSources.fingerprint(this, identity);
-        else if (ProvidedMessageSources.selected(source, effectiveSourceType()))
-            ProvidedMessageSources.fingerprint(this, identity);
+            MessageSourceTasks.fingerprintV1(this, identity);
+        else if (MessageSourceTasks.usesProviderSettings(source, effectiveSourceType()))
+            MessageSourceTasks.fingerprintProviderSettings(this, identity);
         identity.putAll(flatHistoricalOptions);
         if(publicationHistoryFromFirstSend)identity.put(MessageRecoveryV1.HISTORY_PROPERTY,true);
         Map<String,SyncMode> syncModes=new TreeMap<>();

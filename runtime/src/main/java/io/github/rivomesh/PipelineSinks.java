@@ -28,12 +28,13 @@ public final class PipelineSinks {
         if (CatalogSnapshots.hasCatalogTargetProfile(target.productId()))
             return CatalogSnapshots.target(target.productId()).openTarget(target.nativeSettings(config.fingerprint()),
                     new JdbcPublicationStore(journal,target.id,lease),Sql::retryable);
-        if(target.providedAnalytical())return MessageSink.analytical(target.productId(),config.analyticalSettings(target,generation),
-                new JdbcPublicationStore(journal,target.id,lease),4*1024*1024);
-        if (PipelineConfig.legacyAnalytical(target))
-            return new LegacyAnalyticalSink(target.productId(), config.analyticalSettings(target, generation),
-                    new JdbcPublicationStore(journal, target.id, lease), PipelineConfig.legacyAnalyticalMessageLimit(target),
+        boolean analyticalProvider = target.providedAnalytical();
+        if (analyticalProvider || PipelineConfig.legacyAnalytical(target)) {
+            int maximumMessageBytes = analyticalProvider ? 4 * 1024 * 1024 : PipelineConfig.v1AnalyticalMessageLimit(target);
+            return MessageSink.analytical(target.productId(), config.analyticalSettings(target, generation),
+                    new JdbcPublicationStore(journal, target.id, lease), maximumMessageBytes,
                     target.effectiveSyncMode() == PipelineConfig.SyncMode.INCREMENTAL_ONLY);
+        }
         if(target.product.messaging()){
             var store=new JdbcPublicationStore(journal,target.id,lease);
             if (MessagePublishers.usesNativeRelay(config, target))

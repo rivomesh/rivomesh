@@ -1038,17 +1038,11 @@ final class WorkspaceWrites {
     private IntentView view(Intent record) throws IOException {
         State state = state(record);
         String code = state == State.OUTCOME_UNKNOWN && record.code() == null ? "WORKSPACE_WRITE_OUTCOME_UNKNOWN" : record.code();
-        var failure = record.failure();
-        if (failure == null && state == State.ROLLED_BACK && !record.direct()) {
-            // Verified historical diagnostics can be added without replacing the sealed execution receipt.
-            failure = store.read("legacy-failure-" + intentKey(record.connectionId(), record.id()),
-                    JdbcWorkspaceWriteProvider.SqlFailure.class);
-        }
         return new IntentView(record.id(), record.version(), record.connectionId(), record.connectionRevision(),
                 record.profileRevision(), record.proposer().id(), record.approver() == null ? null : record.approver().id(),
                 executor, record.table(), record.change() == null ? null : changeView(record.change()), state, code, record.proposedAt(), record.expiresAt(),
                 record.rows() == null ? null : record.rows().stream().map(WorkspaceWrites::changeView).toList(),
-                state == State.PROPOSED && canApproveProposal(record), record.reviewedSql(), record.affectedRows(), failure, record.direct());
+                state == State.PROPOSED && canApproveProposal(record), record.reviewedSql(), record.affectedRows(), record.failure(), record.direct());
     }
 
     private static ChangeView changeView(Change change) {

@@ -57,7 +57,7 @@ public final class Gbase8aExportProductNative {
             journal.initialize(FINGERPRINT, GENERATION, List.of(ID));
             var lease = journal.claim(phase, 60000);
             var store = new JdbcPublicationStore(journal, ID, lease);
-            try (var sink = new LegacyAnalyticalSink("GBASE_8A",
+            try (var sink = MessageSink.analytical("GBASE_8A",
                     new io.github.rivomesh.api.AnalyticalTargetProvider.Settings(
                             new io.github.rivomesh.api.AnalyticalTargetProvider.Login(url, settings.username(), password),
                             pipeline, ID, GENERATION, FINGERPRINT, owner, mapping, routing, RowValues::canonical,
@@ -75,7 +75,7 @@ public final class Gbase8aExportProductNative {
                 var witness = dir.resolve("prepared");
                 if (phase.equals("mismatch")) {
                     try {
-                        sink.prepareVerifiedBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
+                        sink.prepareAnalyticalBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                         throw new AssertionError("Wrong contents accepted");
                     } catch (IllegalStateException rejected) {
                         check("GBASE8A_SEALED_EXPORT_CONTENT_MISMATCH".equals(rejected.getMessage()),rejected.toString());
@@ -119,7 +119,7 @@ public final class Gbase8aExportProductNative {
                 if (phase.equals("replaced-native")) {
                     check(!recorded.equals(actualPhysical), "same-name fixture replacement must change a native ID");
                     try {
-                        sink.prepareVerifiedBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
+                        sink.prepareAnalyticalBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                         throw new AssertionError("Native replacement accepted");
                     } catch (IllegalStateException rejected) {
                         check("GBASE8A_SEALED_EXPORT_HISTORY_REPLACED".equals(rejected.getMessage()),rejected.toString());
@@ -131,7 +131,7 @@ public final class Gbase8aExportProductNative {
                 check(recorded.equals(actualPhysical), "original native ownership ID");
                 if (phase.equals("changed-seed")) {
                     try {
-                        sink.prepareVerifiedBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
+                        sink.prepareAnalyticalBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                         throw new AssertionError("Replacement export accepted");
                     } catch (IllegalStateException rejected) {
                         check("GBASE8A_SEALED_EXPORT_FILE_CHANGED".equals(rejected.getMessage()),rejected.toString());
@@ -162,7 +162,7 @@ public final class Gbase8aExportProductNative {
                 if (phase.equals("resume")) {
                     check(!Files.exists(staged), "seed file should be withdrawn");
                     check(!journal.hasTargetSnapshotReceipt(ID), "intentional ack gap");
-                    sink.prepareVerifiedBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
+                    sink.prepareAnalyticalBaseline(journal,lease,List.of(table),Map.of(table.id,snapshot),()->{},new SubscriberFailure());
                     check(journal.hasTargetSnapshotReceipt(ID) && journal.captured().equals(position(1)), "same captured cut");
                     var change = new Change();
                     change.eventId = "move";

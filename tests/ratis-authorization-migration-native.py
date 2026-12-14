@@ -119,21 +119,17 @@ def run_fixture(args, home):
         checked("/api/setup", {"code": code, "id": "fixture-admin", "password": password}, status=201, anonymous=True)
         sign_in()
         route = "/api/accounts/authorization-migration"
-        blocked, _ = checked(route)
-        assert not blocked["eligible"] and blocked["blocker"] == "ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED"
-        checked(route, {"expectedRevision": blocked["expectedRevision"]}, status=409)
+        plan, _ = checked(route)
+        assert plan["formatVersion"] == 2 and not plan["eligible"]
+        rejected, _ = checked(route, {"expectedRevision": plan["expectedRevision"]}, status=409)
+        assert rejected["code"] == "ACCOUNT_ROLES_ALREADY_MIGRATED"
         stop()
         start([node])
         sign_in()
-        ready, _ = checked(route)
-        assert ready["eligible"] and ready["formatVersion"] == 1
-        applied, _ = checked(route, {"expectedRevision": ready["expectedRevision"]})
-        assert applied["formatVersion"] == 2
-        sign_in()
         directory, _ = checked("/api/accounts")
-        assert directory["revision"] == applied["revision"]
-        assert checked("/api/cluster/audit?action=ACCOUNT_MIGRATE_ROLES")[0]["events"]
-        print("PASS dynamic Ratis rejects a mismatched roster and commits conversion with the confirmed membership")
+        assert directory["revision"] == plan["expectedRevision"] and directory["formatVersion"] == 2
+        assert not checked("/api/cluster/audit?action=ACCOUNT_MIGRATE_ROLES")[0]["events"]
+        print("PASS fresh dynamic Ratis starts in format 2 and keeps it across restart")
     finally:
         stop()
 
@@ -256,13 +252,19 @@ def run_rolling_fixture(args, home):
 
     live, preconversion, postconversion = (home / state for state in ("live", "pre", "post"))
     try:
-        start(first, current, live)
-        wait_for("Initial voter becomes ready", lambda: ready(first))
+        start(first, previous, live)
+        wait_for("Initial older voter becomes ready", lambda: ready(first))
         checked(first, "/api/setup", {"code": bootstrap, "id": "fixture-admin", "password": password},
                 status=201, identity={})
         sign_in(first)
+        directory, _ = checked(first, "/api/accounts")
+        assert directory.get("formatVersion", 1) == 1
+        stop_all()
+        start(first, current, live)
+        wait_for("Upgraded voter restores the older directory", lambda: ready(first))
+        sign_in(first)
         blocked, _ = checked(first, migration)
-        assert blocked["blocker"] == "ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED", blocked.get("blocker")
+        assert blocked["formatVersion"] == 1 and blocked["blocker"] == "ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED", blocked
         start(second, previous, live)
         view, _ = checked(first, voters)
         join = {"action": "JOIN", "nodeId": second, "pairingCode": pairing, "certificateSha256": pins[second],

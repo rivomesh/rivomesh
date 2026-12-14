@@ -32,7 +32,7 @@ public final class DorisParquetBaselineNative {
             journal.initialize(FINGERPRINT, GENERATION, List.of(ID));
             var lease = journal.claim(phase, 60000);
             var store = new JdbcPublicationStore(journal, ID, lease);
-            try (var sink = new LegacyAnalyticalSink("DORIS", DorisTargetProvider.fromNative(settings), store, 1024 * 1024, false)) {
+            try (var sink = MessageSink.analytical("DORIS", DorisTargetProvider.fromNative(settings), store, 1024 * 1024, false)) {
                 var snapshot = journal.snapshot("source", table.id);
                 if (snapshot == null) {
                     journal.baseline(lease, position(1));
@@ -50,7 +50,7 @@ public final class DorisParquetBaselineNative {
                 check(Files.readString(directory.resolve("cut")).equals(snapshot.snapshotId), "original snapshot identity");
                 switch (phase) {
                     case "name-cut-ready" -> {
-                        sink.prepareVerifiedBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
+                        sink.prepareAnalyticalBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
                         check(acknowledgements(journal) == 2, "both source manifests must be acknowledged");
                         check(journal.captured().equals(position(1)) && sink.checkpoint().sequence == 0, "original source cut");
                         check(rows(sql, settings).equals(List.of("1|原始", "2|preserve")), "exact original rows before name cutover");
@@ -62,7 +62,7 @@ public final class DorisParquetBaselineNative {
                             case "collision" -> "OUTPUT_ALREADY_EXISTS";
                             default -> "BACKEND_CHANGED";
                         };
-                        reject(() -> sink.prepareVerifiedBaseline(journal, lease, tables, snapshots, () -> {},
+                        reject(() -> sink.prepareAnalyticalBaseline(journal, lease, tables, snapshots, () -> {},
                                 new SubscriberFailure()), expected);
                         check(acknowledgements(journal) == 0, "rejected baseline must leave source ack unchanged");
                         check(sql.query("SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA=?",
@@ -85,7 +85,7 @@ public final class DorisParquetBaselineNative {
                         halt(journal, lease, "PASS_NATIVE_SEAL_AND_PARTIAL_COPY_NOT_YET_VISIBLE");
                     }
                     case "changed-file" -> {
-                        reject(() -> sink.prepareVerifiedBaseline(journal, lease, tables, snapshots, () -> {},
+                        reject(() -> sink.prepareAnalyticalBaseline(journal, lease, tables, snapshots, () -> {},
                                 new SubscriberFailure()), "CONTENT_MISMATCH");
                         check(rows(sql, settings).isEmpty() && acknowledgements(journal) == 0, "changed file must not publish");
                         System.out.println("PASS_CHANGED_FILE_AND_ORIGINAL_CUT_REJECTED");
@@ -107,7 +107,7 @@ public final class DorisParquetBaselineNative {
                         halt(journal, lease, "PASS_NATIVE_VISIBLE_BEFORE_JOURNAL_ACK");
                     }
                     case "resume", "advance" -> {
-                        sink.prepareVerifiedBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
+                        sink.prepareAnalyticalBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
                         check(acknowledgements(journal) == 2, "both source manifests must be acknowledged");
                         if (phase.equals("resume")) {
                             check(journal.captured().equals(position(1)) && sink.checkpoint().sequence == 0, "first source cut");
@@ -131,7 +131,7 @@ public final class DorisParquetBaselineNative {
                     }
                     case "lost-native" -> {
                         try {
-                            sink.prepareVerifiedBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
+                            sink.prepareAnalyticalBaseline(journal, lease, tables, snapshots, () -> {}, new SubscriberFailure());
                             throw new AssertionError("Replacement physical table was accepted");
                         } catch (IllegalStateException failure) {
                             check("DORIS_RESOURCE_ID_CHANGED".equals(failure.getMessage()), failure.toString());

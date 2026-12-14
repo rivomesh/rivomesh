@@ -184,11 +184,14 @@ with zipfile.ZipFile(artifact) as jar:
         "io/github/rivomesh/h2/H2WorkspaceProvider.class",
         "META-INF/rivomesh/h2/logo.png",
         "io/github/rivomesh/platform/AccountDirectory.class",
-        "io/github/rivomesh/cdc/LegacyAnalyticalSink.class",
+        "io/github/rivomesh/cdc/MessageSink.class",
+        "io/github/rivomesh/cdc/MessageSourceTasks.class",
     ):
         assert name in names, "Missing runtime class: " + name
     receipt_spi = "META-INF/services/io.github.rivomesh.cdc.PublicationReceiptProtocol"
     assert jar.read(receipt_spi).decode().split() == ["io.github.rivomesh.cdc.KafkaPublicationReceiptProtocol"]
+    for predecessor in ("LegacyAnalyticalSink", "LegacyMessageSources", "ProvidedMessageSources"):
+        assert f"io/github/rivomesh/cdc/{predecessor}.class" not in names
     assert "io/github/rivomesh/platform/OpenAiAdviceProvider.class" not in names
     assert "console/workspace-advice.js" not in names
     for name in ("io/github/rivomesh/cdc/DmProfile.class", "io/github/rivomesh/cdc/DmStorage.class"):

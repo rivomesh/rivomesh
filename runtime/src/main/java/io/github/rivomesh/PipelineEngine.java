@@ -496,9 +496,9 @@ public final class PipelineEngine implements AutoCloseable {
                         if(sink instanceof JdbcSink sql && target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY
                                 && source.hasRelationalSnapshot() && !(source instanceof SlotCaptureSource && schemas.isEmpty()))
                             SnapshotDispatcher.prepareVerifiedBaseline(journal,lease,sql,schemas.values(),snapshots,()->healthy(heartbeat,capture),preparation);
-                        else if (sink instanceof LegacyAnalyticalSink analytical && analytical.hasBaseline()) {
+                        else if (sink instanceof MessageSink analytical && analytical.hasAnalyticalBaseline()) {
                             preparation.phase = SubscriberFailure.Phase.TARGET_PREPARE;
-                            analytical.prepareVerifiedBaseline(journal, lease, schemas.values(), snapshots,
+                            analytical.prepareAnalyticalBaseline(journal, lease, schemas.values(), snapshots,
                                     () -> healthy(heartbeat, capture), preparation);
                         }
                         else if(start==null) {
@@ -777,7 +777,7 @@ public final class PipelineEngine implements AutoCloseable {
     private static void previewDraftChecks(PipelineConfig config,SourceAdapter source,List<TableSchema> tables,
                                            FlowPermissionReview permissions,Map<String,Object> projection)throws InterruptedException{
         var checks=new ArrayList<DraftCheck>();
-        boolean providedMessage = ProvidedMessageSources.selected(config.source, config.effectiveSourceType());
+        boolean providedMessage = MessageSourceTasks.usesProviderSettings(config.source, config.effectiveSourceType());
         String type = providedMessage ? config.effectiveSourceType() : source.type();
         if (providedMessage || BrokerMessageBindings.source(type) || MessageConnectorV1.source(type) != null) {
             try {

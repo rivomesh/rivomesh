@@ -1,5 +1,10 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.AnalyticalBaseline;
+import io.github.rivomesh.api.AnalyticalOperations;
+import io.github.rivomesh.api.AnalyticalRouting;
+import io.github.rivomesh.api.AnalyticalTargetProvider;
+
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -7,10 +12,14 @@ import java.util.*;
 public final class MessageSink implements SinkAdapter {
     public interface Factory {ConfirmedPublisher open()throws Exception;}
 
+    private record AnalyticalPreparation(AnalyticalTargetProvider.Settings settings, AnalyticalOperations operations,
+                                         AnalyticalOperations.Baseline baseline) {}
+
     private final String id,generation;
     private final Consistency consistency;
     private final Map<String,String> mappings;
-    private final io.github.rivomesh.api.AnalyticalRouting routing;
+    private final AnalyticalRouting routing;
+    private final AnalyticalPreparation analyticalPreparation;
     private final Set<String> namespaces;
     private final PublicationStore store;
     private final Factory factory;
@@ -32,24 +41,27 @@ public final class MessageSink implements SinkAdapter {
     }
     public MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
                        PublicationOwnership.Grant ownershipGrant,boolean incrementalOnly)throws Exception{
-        this(id,mappings,store,factory,maximumMessageBytes,ownershipGrant,incrementalOnly,null);
-    }
-    MessageSink(String id,Map<String,String> mappings,PublicationStore store,Factory factory,int maximumMessageBytes,
-                PublicationOwnership.Grant ownershipGrant,boolean incrementalOnly,io.github.rivomesh.api.AnalyticalRouting routing)throws Exception{
-        this(id, mappings, store, factory, maximumMessageBytes, ownershipGrant, incrementalOnly, routing,
-                Consistency.AT_LEAST_ONCE_EVENTS);
+        this(id, mappings, store, factory, maximumMessageBytes, ownershipGrant, incrementalOnly, null,
+                Consistency.AT_LEAST_ONCE_EVENTS, null);
     }
 
-    public static MessageSink analytical(String product, io.github.rivomesh.api.AnalyticalTargetProvider.Settings settings,
-                                  PublicationStore store, int maximumMessageBytes) throws Exception {
+    public static MessageSink analytical(String product, AnalyticalTargetProvider.Settings settings,
+                                         PublicationStore store, int maximumMessageBytes, boolean incrementalOnly) throws Exception {
+        AnalyticalPreparation preparation = null;
+        if (AnalyticalTargets.legacy(product)) {
+            var operations = AnalyticalTargets.operations(product);
+            preparation = new AnalyticalPreparation(settings, operations, operations.baseline(settings.options(), incrementalOnly));
+        }
         return new MessageSink(settings.subscriptionId(), settings.mappings(), store,
-                () -> AnalyticalTargets.open(product, settings), maximumMessageBytes, null, false, settings.routing(),
-                Consistency.VERSIONED_MATERIALIZATION);
+                () -> AnalyticalTargets.open(product, settings), maximumMessageBytes, null,
+                preparation != null && preparation.baseline().publicationOnly(), settings.routing(),
+                Consistency.VERSIONED_MATERIALIZATION, preparation);
     }
 
     private MessageSink(String id, Map<String,String> mappings, PublicationStore store, Factory factory,
                         int maximumMessageBytes, PublicationOwnership.Grant ownershipGrant, boolean incrementalOnly,
-                        io.github.rivomesh.api.AnalyticalRouting routing, Consistency consistency) throws Exception {
+                        AnalyticalRouting routing, Consistency consistency, AnalyticalPreparation analyticalPreparation) throws Exception {
+        this.analyticalPreparation = analyticalPreparation;
         this.consistency = consistency;
         if(id==null||mappings==null||mappings.isEmpty()||maximumMessageBytes<1024)throw new IllegalArgumentException("MESSAGE_SINK_CONFIG_INVALID");
         var receipts = store instanceof PublicationReceiptProtocol.ReceiptStore available ? available : null;
@@ -62,6 +74,46 @@ public final class MessageSink implements SinkAdapter {
         this.evidence = ownershipGrant == null ? (scopes, publisher) -> store::committed
                 : PublicationReceiptProtocol.require().observe(id, generation, receipts, ownershipGrant);
     }
+    public boolean hasAnalyticalBaseline() {
+        return analyticalPreparation != null && analyticalPreparation.baseline().configured();
+    }
+
+    public void prepareAnalyticalBaseline(JdbcJournal journal, Journal.Lease lease, Collection<TableSchema> schemas,
+                                         Map<String, Journal.SnapshotState> snapshots, SnapshotDispatcher.Health health,
+                                         SubscriberFailure diagnostic) throws Exception {
+        var preparation = analyticalPreparation;
+        if (preparation == null) throw new IllegalStateException("ANALYTICAL_BASELINE_UNAVAILABLE");
+        var baseline = preparation.baseline();
+        if (!baseline.configured() || !(store instanceof JdbcPublicationStore jdbc))
+            throw baseline.invalid("CONFIG_INVALID");
+        var selected = schemas.stream().filter(this::includes).toList();
+        if (selected.size() != 1) throw baseline.invalid("SINGLE_TABLE_REQUIRED");
+        var table = selected.getFirst();
+        var snapshot = SnapshotDispatcher.snapshot(snapshots, table);
+        health.check();
+        activate(lease.epoch);
+        var settings = preparation.settings();
+        AnalyticalBaseline.PriorReceipt previous;
+        try (var connection = journal.connect()) {
+            var receipt = jdbc.offlineReceipt(connection, settings.generation());
+            previous = new AnalyticalBaseline.PriorReceipt(
+                    receipt.progress(), receipt.sequence(), receipt.identityHash(), journal.hasTargetSnapshotReceipt(settings.subscriptionId()));
+        }
+        preparation.operations().retainBaseline(settings, journal, jdbc, lease.epoch,
+                previous, table, snapshot, health::check);
+        if (baseline.delivery() == AnalyticalOperations.BaselineDelivery.COPY_SNAPSHOT) {
+            SnapshotDispatcher.prepare(journal, lease, this, schemas, snapshots, health, diagnostic);
+            return;
+        }
+        prepare(lease.epoch, table);
+        for (var observed : schemas) {
+            health.check();
+            try { journal.acknowledgeSnapshot(lease,id(),SnapshotDispatcher.snapshot(snapshots,observed)); }
+            catch (JdbcJournal.Fenced|InterruptedException|FanoutDispatcher.JournalFailure failure) { throw failure; }
+            catch (Exception failure) { throw new FanoutDispatcher.JournalFailure(PipelineFailure.Phase.JOURNAL_STORAGE,failure); }
+        }
+    }
+
     @Override public String id(){return id;}
     @Override public boolean includes(TableSchema table){return routing==null?mappings.containsKey(table.database):routing.includes(table);}
     @Override public Consistency consistency(){return consistency;}

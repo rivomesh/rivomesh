@@ -54,9 +54,9 @@ public final class ClickHouseExistingBaselineNative {
             require(Files.readString(work.resolve("cut")).equals(snapshot.snapshotId),"Exact original snapshot");
             var sourceTables=List.of(table,excluded);
             Map<String,Journal.SnapshotState> snapshots=Map.of(table.id,snapshot,excluded.id,journal.snapshot("source",excluded.id));
-            try(var sink=new LegacyAnalyticalSink("CLICKHOUSE", ClickHouseTargetProvider.fromNative(config), store, 1024*1024, false)) {
+            try(var sink=MessageSink.analytical("CLICKHOUSE", ClickHouseTargetProvider.fromNative(config), store, 1024*1024, false)) {
                 if(negative) {
-                    try { sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure()); }
+                    try { sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure()); }
                     catch(IllegalStateException rejected) {
                         String expected = mismatch ? "CONTENT_MISMATCH" : duplicate ? "DUPLICATE_PRIMARY_KEY" : "OUTPUT_ALREADY_EXISTS";
                         require(("CLICKHOUSE_BACKUP_BASELINE_"+expected).equals(rejected.getMessage()),rejected.getMessage());
@@ -71,7 +71,7 @@ public final class ClickHouseExistingBaselineNative {
                     throw new AssertionError("Mismatch was accepted");
                 }
                 if(phase.equals("crash")) {
-                    sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{
+                    sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{
                         if(store.schemaPrepared(table)&&!journal.hasTargetSnapshotReceipt(ID)) {
                             require("[[\"1\",\"from backup\"],[\"2\",\"must preserve\"]]".equals(data(client,output+"."+TABLE)),"Published baseline output");
                             require(managedParts(client,config.metadataDatabase)==0,"No baseline rows were copied into managed history");
@@ -86,12 +86,12 @@ public final class ClickHouseExistingBaselineNative {
                 require(Files.readString(work.resolve("root")).equals(rootIdentity(client,config.metadataDatabase)),"Same native publication root");
                 if(phase.equals("verify-server-restart")) {
                     require(journal.captured().equals(position(3))&&sink.checkpoint().sequence==2,"Native/replayed cut retained after observer restart");
-                    sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
+                    sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
                     require(acknowledgements(journal)==2&&"[[\"3\",\"moved\"],[\"4\",\"new\"]]".equals(data(client,output+"."+TABLE)),
                             "Published view and both ACKs retained without FILE grant");
                     System.out.println("PASS_NATIVE_OBSERVER_RESTART_SAME_BACKUP_UUID_SCOPED_READER");
                 } else if(phase.equals("replaced-seed")) {
-                    try { sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure()); }
+                    try { sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure()); }
                     catch(IllegalStateException blocked) {
                         require("CLICKHOUSE_BACKUP_BASELINE_SEED_OR_CUT_CHANGED".equals(blocked.getMessage()),blocked.getMessage());
                         require(sink.checkpoint().sequence==2&&acknowledgements(journal)==2,"Original checkpoint stays unchanged");
@@ -104,7 +104,7 @@ public final class ClickHouseExistingBaselineNative {
                     throw new AssertionError("Same rows from a different physical backup were admitted");
                 } else if(phase.equals("resume")) {
                     require(!journal.hasTargetSnapshotReceipt(ID),"Persisted native commit existed before H2 snapshot ack");
-                    sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
+                    sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
                     require(acknowledgements(journal)==2&&managedParts(client,config.metadataDatabase)==0,"Recovered baseline without copy");
                     var tx=transaction(2,change(table,"move",Change.Operation.UPDATE,row(1,"from backup"),row(3,"moved")));
                     require(journal.append(lease,tx)==1,"First source change");sink.apply(lease.epoch,1,tx);journal.acknowledge(lease,ID,1);
@@ -112,7 +112,7 @@ public final class ClickHouseExistingBaselineNative {
                     System.out.println("PASS_FIRST_RESTART_NATIVE_ROOT_SOURCE_CUT_AND_PK_TOMBSTONE");
                 } else if(phase.equals("advance")) {
                     require(journal.captured().equals(position(2))&&sink.checkpoint().sequence==1,"Exact source and publication restart checkpoint");
-                    sink.prepareVerifiedBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
+                    sink.prepareAnalyticalBaseline(journal,lease,sourceTables,snapshots,()->{},new SubscriberFailure());
                     var old=transaction(2,change(table,"move",Change.Operation.UPDATE,row(1,"from backup"),row(3,"moved")));
                     sink.apply(lease.epoch,1,old);
                     var next=transaction(3,change(table,"delete",Change.Operation.DELETE,row(2,"must preserve"),null),

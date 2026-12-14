@@ -6468,7 +6468,7 @@ test('message source wizard uses a source-scoped picker and creates a credential
    const dialog=await ui.picker(source);
    ui.choice(dialog,stream).click();
    assert.equal(ui.requests.at(-1).role,'SOURCE');
-   (product==='KAFKA'?f.kafkaSourceGroup:f.legacyStreamSourceDurable).value=group;
+   (product==='KAFKA'?f.kafkaSourceGroup:f.streamSourceDurable).value=group;
    ui.root('next-step').click();
    assert.equal(f.targetType.value,'POSTGRESQL');
    assert.equal(f.syncMode.value,'INCREMENTAL_ONLY');

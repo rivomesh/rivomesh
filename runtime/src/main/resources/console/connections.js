@@ -221,7 +221,7 @@ function resourceCatalog(product,capability){
  const configured=brokerWizards[product]?.resourceCatalog;
  if(configured&&capability===configured.capability)return configured;
  if(capability&&capability===legacyStream(product)?.explorer)return {
-  capability,caption:'explorerStreamsOpen',kind:'STREAM',sourceField:'legacyStreamSourceStream',targetField:'stream'
+  capability,caption:'explorerStreamsOpen',kind:'STREAM',sourceField:'streamSourceStream',targetField:'stream'
  };
  return null;
 }
@@ -282,12 +282,12 @@ const savedSourceMembers=Object.fromEntries(Object.entries(window.RivomeshLegacy
   form.querySelector('[data-connection-role="SOURCE"] [data-role-fields]').append(label);
   return [product,{...spec,label,input}];
  }));
-const legacyStreamSourceLabel=text('label','','hidden'),legacyStreamSourceTitle=text('span'),legacyStreamSourceInput=text('input');
-legacyStreamSourceTitle.dataset.connectionsI18n='legacyStreamSourceEndpoints';
-legacyStreamSourceInput.maxLength=4096;
-legacyStreamSourceInput.autocomplete='off';
-legacyStreamSourceLabel.append(legacyStreamSourceTitle,legacyStreamSourceInput);
-form.querySelector('[data-connection-role="SOURCE"] [data-role-fields]').append(legacyStreamSourceLabel);
+const streamSourceLabel=text('label','','hidden'),streamSourceTitle=text('span'),streamSourceInput=text('input');
+streamSourceTitle.dataset.connectionsI18n='streamSourceEndpoints';
+streamSourceInput.maxLength=4096;
+streamSourceInput.autocomplete='off';
+streamSourceLabel.append(streamSourceTitle,streamSourceInput);
+form.querySelector('[data-connection-role="SOURCE"] [data-role-fields]').append(streamSourceLabel);
 const savedBrokerProfiles=Object.fromEntries(Object.entries(brokerWizards).filter(([,profile])=>profile.savedSource)
  .map(([product,{savedSource}])=>[product,{key:savedSource.key,fields:savedSource.fields.map(([key,caption,list,options])=>({key,caption,list,options:options||{}}))}]));
 bridge.register({connectionSourceBrokerName:'Broker 名称'},
@@ -465,10 +465,10 @@ function setInputs(){
   const enabled=sourceEnabled&&(brokerWizards[fields.product.value]?.savedSourceAlias||fields.product.value)===product;
   input.disabled=saving||!enabled;input.closest('label').classList.toggle('hidden',!enabled);
  }
- const legacyStreamSource=legacyStream(fields.product.value)?.fallbackExample&&roleForms.find(group=>group.dataset.connectionRole==='SOURCE')
+ const streamSource=legacyStream(fields.product.value)?.fallbackExample&&roleForms.find(group=>group.dataset.connectionRole==='SOURCE')
   .querySelector('[data-role-enabled]').checked;
- legacyStreamSourceLabel.classList.toggle('hidden',!legacyStreamSource);
- legacyStreamSourceInput.disabled=!legacyStreamSource||saving;
+ streamSourceLabel.classList.toggle('hidden',!streamSource);
+ streamSourceInput.disabled=!streamSource||saving;
  for(const [product,{label,input}] of Object.entries(savedSourceMembers)){
   const active=sourceEnabled&&fields.product.value===product;
   label.classList.toggle('hidden',!active);
@@ -504,7 +504,7 @@ function setRoleValues(entry){
  }
  for(const {group,field,input} of Object.values(savedSourceMembers))
   input.value=(entry?.roles?.SOURCE?.[group]?.[field]||[]).join(', ');
- legacyStreamSourceInput.value=(entry?.roles?.SOURCE?.[legacyStream(entry?.product)?.group]?.endpoints||[]).join(', ');
+ streamSourceInput.value=(entry?.roles?.SOURCE?.[legacyStream(entry?.product)?.group]?.endpoints||[]).join(', ');
  for(const profile of Object.values(savedBrokerProfiles))for(const {key,list,input,options} of profile.fields){
   const value=entry?.roles?.SOURCE?.[profile.key]?.[key];
   input.value=list?(value||[]).join(', '):(value??options.initial??'');
@@ -1535,7 +1535,7 @@ form.onsubmit=async event=>{
    else if(prior?.roles?.SOURCE?.[group])config[group]=null;
   }
   if(role==='SOURCE'&&legacyStream(fields.product.value)?.fallbackExample){
-   const candidates=legacyStreamSourceInput.value.trim();
+   const candidates=streamSourceInput.value.trim();
    config[legacyStream(fields.product.value).group]={endpoints:candidates?candidates.split(',').map(value=>value.trim()):[]};
   }
   const product=fields.product.value;
@@ -2130,7 +2130,7 @@ function syncWizard(){
  if(bridge.usesJdbcSourceFields(product))sources[product]=[form.pgUrl];
  if(fixedData(product)?.source)sources[product]=[form.fixedDataSourceUrl];
  if(legacyStream(product))sources[product]=legacyStream(product).fallbackExample
-  ?[form.legacyStreamSourceUrl,form.legacyStreamSourceExtra]:[form.legacyStreamSourceUrl];
+  ?[form.streamSourceUrl,form.streamSourceExtra]:[form.streamSourceUrl];
  const setSource=(controls,definition)=>{
   const [address]=controls;
   if(brokerConnection?.fill){
@@ -2149,7 +2149,7 @@ function syncWizard(){
   }
   if(address)address.value=definition.endpoint;
   if(legacyStream(product)?.fallbackExample)
-   form.legacyStreamSourceExtra.value=(definition.roles?.SOURCE?.[legacyStream(product).group]?.endpoints||[]).join(', ');
+   form.streamSourceExtra.value=(definition.roles?.SOURCE?.[legacyStream(product).group]?.endpoints||[]).join(', ');
  };
  const savedBroker=(!brokerConnection&&Object.hasOwn(savedBrokerProfiles,product))||Boolean(messageSource(product));
  const controls=savedBroker?[]:isCatalogSnapshot(product)?[form.catalogSourceUrl]

@@ -23,8 +23,8 @@ import io.github.rivomesh.cdc.JdbcVendorProfiles;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.cdc.JdbcEndpointProfiles;
 import io.github.rivomesh.api.JdbcEndpointProfile.Purpose;
-import io.github.rivomesh.cdc.LegacyMessageSources;
 import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.cdc.MessageSourceTasks;
 import io.github.rivomesh.cdc.MessageSources;
 import io.github.rivomesh.cdc.TargetProduct;
 import io.github.rivomesh.cdc.MessageConnectors;
@@ -1391,7 +1391,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
     static Config.Source structuredMessageSource(Definition login, String group) {
         var profile = BrokerMessageBindings.savedAdmission(login.product());
-        if (profile == null) return legacyStreamSource(login);
+        if (profile == null) return v1StreamSource(login);
         String sourceProduct = BrokerMessageBindings.connectionSourceProduct(login.product());
         var projection = BrokerMessageBindings.savedProjection(sourceProduct);
         if (projection != null && projection.bootstrap() != null)
@@ -1468,7 +1468,7 @@ final class ConnectionRegistry implements AutoCloseable {
         return new MessageSourceProvider.Login(login.endpoint(), login.username(), login.credential(), List.of());
     }
 
-    static Config.Source legacyStreamSource(Definition login) {
+    static Config.Source v1StreamSource(Definition login) {
         var profile = MessageConnectorV1.source(login.product);
         var configured = login.roleSettings(Role.SOURCE).messageOptions().get(profile.group());
         var source = new Config.Source();
@@ -1483,7 +1483,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static String legacyStreamObservation(Definition login) {
         try {
-            return LegacyMessageSources.probeStatus(legacyStreamSource(login));
+            return MessageSourceTasks.probeStatus(v1StreamSource(login));
         } catch (IllegalArgumentException | IllegalStateException unavailable) {
             return "CONNECTION_PROFILE_MISMATCH";
         } catch (Exception unavailable) {
@@ -1498,12 +1498,12 @@ final class ConnectionRegistry implements AutoCloseable {
             MessageSources.require(login.product()).validateLogin(messageLogin(login));
             return;
         }
-        var configured = legacyStreamSource(login);
-        LegacyMessageSources.validateConnection(configured);
+        var configured = v1StreamSource(login);
+        MessageSourceTasks.validateConnection(configured);
         if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
         boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
                 ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        var original = legacyStreamSource(prior.forRole(Role.SOURCE));
+        var original = v1StreamSource(prior.forRole(Role.SOURCE));
         if (!explicitlyEntered && !original.messageSource(original.type).endpoints.equals(configured.messageSource(configured.type).endpoints))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
